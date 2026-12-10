@@ -326,7 +326,12 @@ export function rowInStates(row, picked = [], [from, to] = [0, 11]) {
 // fits the code and the Possibly Ended chip under it (156 px). Entity and
 // Category stay on one line with the full text on hover, so rows keep their
 // height. A width the person drags wins.
-export const MRE_WIDTHS = { vendor: 176, entity: 128, category: 84, expected: 76 };
+// Step 3 of the 12/06/2026 plan: the headings read "Category" and "Expected"
+// in full (they were "CATE..." and "EXPE..."). They need 92 and 82 px as
+// Title Case words; the Vendor column gives the 14 px (a long name already
+// wraps, and it keeps the 156 px its chip needs): 166 + 128 + 92 + 82 +
+// 9 x 74 = 1,134, still nine months in the 1,136 px box.
+export const MRE_WIDTHS = { vendor: 166, entity: 128, category: 92, expected: 82 };
 export const MONTH_WIDTH = 74;
 const nameWrap = { whiteSpace: 'normal', overflowWrap: 'anywhere' };
 export const defaultWidth = (key) => MRE_WIDTHS[key] || (/^m\d+$/.test(key) ? MONTH_WIDTH : undefined);

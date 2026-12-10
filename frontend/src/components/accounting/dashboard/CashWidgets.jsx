@@ -27,9 +27,9 @@ export function InvestWidget() {
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12 }}>
-        {stat('Total market value', <ExplainFigure label="Total market value" onOpen={() => explain((c) => investmentsExplain(c))}>{m(mv)}</ExplainFigure>)}
+        {stat('Total Market Value', <ExplainFigure label="Total market value" onOpen={() => explain((c) => investmentsExplain(c))}>{m(mv)}</ExplainFigure>)}
         {stat('Month', <Delta v={prior ? (mv - prior) / prior : null} style={{ fontSize: 15 }} />)}
-        {stat('Unrealized gain', <ExplainFigure label="Unrealized gain" onOpen={() => explain((c) => unrealizedExplain(c))}>{m(mv - cost, { paren: true })}</ExplainFigure>, toneColor(mv - cost >= 0))}
+        {stat('Unrealized Gain', <ExplainFigure label="Unrealized gain" onOpen={() => explain((c) => unrealizedExplain(c))}>{m(mv - cost, { paren: true })}</ExplainFigure>, toneColor(mv - cost >= 0))}
         {stat(cashSplit.ncOnly ? 'Non-controllable cash + investments' : 'Controllable cash + investments', cashLoading ? (cashDown ? 'Could not load' : '...') : <ExplainFigure label="Cash and investments" onOpen={() => explain((c) => liquidExplain(c))}>{m(cashSplit.onHand + mv, { compact: true })}</ExplainFigure>)}
       </div>
       <Meter segments={groups.map((g) => ({ share: g.share, color: g.color, title: `${g.g}: ${m(g.mv)}` }))} />
@@ -111,7 +111,7 @@ export function EntityCashWidget() {
       ) : null}
       {ncEntities.length ? (
         <div style={{ borderTop: ctlEntities.length ? '1px dashed var(--border-color)' : 'none', paddingTop: ctlEntities.length ? 12 : 0 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><Eyebrow>Non-controllable</Eyebrow><Chip tone="fyi">FYI</Chip></span><span style={{ fontSize: 15, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: 'var(--text-muted)' }}><ExplainFigure label="Non-controllable cash" onOpen={() => explain((c) => cashOnHandExplain(c, null, 'nc'))}>{m(nc)}</ExplainFigure></span></div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><Eyebrow>Non-Controllable</Eyebrow><Chip tone="fyi">FYI</Chip></span><span style={{ fontSize: 15, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: 'var(--text-muted)' }}><ExplainFigure label="Non-controllable cash" onOpen={() => explain((c) => cashOnHandExplain(c, null, 'nc'))}>{m(nc)}</ExplainFigure></span></div>
           <div>{ncEntities.map((e, i) => row(e, i, nc, true))}</div>
         </div>
       ) : null}
@@ -184,10 +184,10 @@ export function CashForecastWidget() {
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12 }}>
-        {stat('Opening cash', m(f.opening, { compact: true }), undefined, `${cashSplit.ncOnly ? 'non-controllable' : 'controllable'}, at the month end`, (c) => cashOnHandExplain(c))}
+        {stat('Opening Cash', m(f.opening, { compact: true }), undefined, `${cashSplit.ncOnly ? 'non-controllable' : 'controllable'}, at the month end`, (c) => cashOnHandExplain(c))}
         {stat(`${mShort(f.months[last])} ending`, m(f.end[last], { compact: true }), undefined, undefined, (c) => budgetCellExplain(c, f, last, 'end'))}
-        {stat('Low point', m(low, { compact: true }), low < f.minCash ? BAD : undefined, mShort(f.months[lowIdx]), (c) => budgetCellExplain(c, f, lowIdx, 'end'))}
-        {stat('Minimum cash target', m(f.minCash, { compact: true }), undefined, 'one month of payroll and debt', (c) => minCashExplain(c, f))}
+        {stat('Low Point', m(low, { compact: true }), low < f.minCash ? BAD : undefined, mShort(f.months[lowIdx]), (c) => budgetCellExplain(c, f, lowIdx, 'end'))}
+        {stat('Minimum Cash Target', m(f.minCash, { compact: true }), undefined, 'one month of payroll and debt', (c) => minCashExplain(c, f))}
         {stat(`${FORECAST_MONTHS}-month net`, m(f.end[last] - f.opening, { compact: true, paren: true }), toneColor(f.end[last] - f.opening >= 0), undefined, (c) => budgetSpanExplain(c, f))}
       </div>
       <Lines data={data} series={[{ key: 'end', label: 'Ending cash', color: 'var(--wk-brand-ink, #2b45e1)' }]} height={150} hline={{ v: f.minCash, label: 'minimum' }} />

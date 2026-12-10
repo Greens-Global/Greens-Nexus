@@ -11709,7 +11709,7 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .ent-summary { margin: 6px 0 10px; font-size: var(--fs-body, 13px); color: var(--text-secondary); }
 .ent-table-wrap { overflow-x: auto; }
 .ent-table { border-collapse: collapse; table-layout: fixed; font-size: var(--fs-body, 13px); font-variant-numeric: tabular-nums; }
-.ent-table th { position: relative; text-align: left; font-weight: 500; font-size: var(--fs-label, 12px); color: var(--text-secondary); padding: 8px 10px; border-bottom: 1px solid var(--border-hover); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ent-table th { position: relative; text-align: left; font-weight: 600; font-size: var(--fs-label, 12px); color: var(--text-secondary); padding: 8px 10px; border-bottom: 1px solid var(--border-hover); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ent-table td { padding: 8px 10px; border-bottom: 1px solid var(--border-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ent-table th.acct-num, .ent-table td.acct-num { text-align: right; }
 .ent-table tbody tr { cursor: pointer; }
@@ -12482,3 +12482,21 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .acct-explain .acct-drill:hover, .acct-explain .acct-drill:focus-visible { color: var(--wk-brand, #2b45e1); text-decoration-color: var(--wk-brand, #2b45e1); }
 /* The panel body takes focus when it opens so Escape and the keys reach it; it is not a Tab stop, so it draws no ring of its own (its figures do). */
 .acct-explain[tabindex="-1"]:focus { outline: none; }
+
+/* ── Accounting tables: calmer headings (Neil, 12/06/2026 plan, step 3 - plan
+   https://claude.ai/artifact/VUxomWVHbTDdEvx8F2Sztb) ── Looks only - no
+   figure, filter or column changes. The 12/09 readability pass gave the
+   Reports table and the ledger lines Title Case headings; every other
+   Accounting table follows here (Report Center, Payroll Summary, both Monthly
+   Recurring grids, Management Fees, Intercompany, Investments, Reference Data,
+   General Ledger Accounts, Access, Packages, a journal's lines). The
+   Dashboard tabs keep theirs until step 4 comes back to Neil as a drawing. */
+/* Step 4 (12/10/2026): the Dashboard tabs' tables follow too. */
+.acct-module :is(.acct-report, .acct-lines, .req-table) th { font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-secondary); }
+/* The Overview's attention line: each phrase opens its place and underlines on hover. */
+.acct-attn:hover > span, .acct-attn:focus-visible > span { text-decoration: underline; text-underline-offset: 2px; }
+/* The last heading's resize handle stays inside the table. Straddling the
+   edge like the others it stuck out 6px and gave a table that fits its box a
+   sideways scroll bar (GL Accounts). */
+.acct-module th:last-child > .acct-col-resizer { right: 0 !important; width: 7px !important; }
+.acct-module th:last-child > .acct-col-resizer::after { left: auto; right: 0; transform: none; }

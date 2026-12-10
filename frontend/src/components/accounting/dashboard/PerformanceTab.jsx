@@ -31,6 +31,10 @@ const SECTIONS = [
   { id: 'commentary', label: 'Commentary' },
 ];
 
+// The model names its tiles in sentence case; a tile's label is Title Case
+// like every other label (the name itself stays the key).
+const TILE_WORDS = { 'Operating expenses': 'Operating Expenses', 'Net income': 'Net Income' };
+
 export default function PerformanceTab({ canEdit }) {
   const { m, period, fromKey, ledger, lines, periodLabel, loading, act } = useDash();
   const openStatement = useStatementOpen();
@@ -76,12 +80,16 @@ export default function PerformanceTab({ canEdit }) {
       {loading || !perf ? <LoadingBox height={84} /> : (
         <div className="cards-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12 }}>
           {perf.tiles.map((t) => (
-            <Tile key={t.name} label={t.name} value={TILE_LINES[t.name] ? <ExplainFigure onOpen={tileOpen(t)} label={t.name}>{m(t.actual, { compact: true })}</ExplainFigure> : m(t.actual, { compact: true })}
-              sub={<span>
-                <span style={{ color: t.vsBudget != null ? toneColor(t.goodBudget) : undefined }}>{t.vsBudget != null && TILE_LINES[t.name] ? <ExplainFigure onOpen={vsOpen(t, true)} label={`${t.name} vs budget`}>{pct(t.vsBudget)}</ExplainFigure> : '-'} vs budget</span>
-                {' · '}
-                <span style={{ color: t.vsPrior != null ? toneColor(t.goodPrior) : undefined }}>{t.vsPrior != null && TILE_LINES[t.name] && pyLines ? <ExplainFigure onOpen={vsOpen(t, false)} label={`${t.name} vs last year`}>{pct(t.vsPrior)}</ExplainFigure> : t.vsPrior != null ? pct(t.vsPrior) : '-'} vs last year</span>
-              </span>} />
+            <Tile key={t.name} label={TILE_WORDS[t.name] || t.name} value={TILE_LINES[t.name] ? <ExplainFigure onOpen={tileOpen(t)} label={t.name}>{m(t.actual, { compact: true })}</ExplainFigure> : m(t.actual, { compact: true })}
+              // A comparison with nothing to compare is left out, not drawn as a
+              // dash ("- vs budget · -56.4% vs last year" with no budget entered).
+              sub={t.vsBudget == null && t.vsPrior == null ? 'No budget or prior year to compare' : (
+                <span>
+                  {t.vsBudget != null ? <span style={{ color: toneColor(t.goodBudget) }}>{TILE_LINES[t.name] ? <ExplainFigure onOpen={vsOpen(t, true)} label={`${t.name} vs budget`}>{pct(t.vsBudget)}</ExplainFigure> : pct(t.vsBudget)} vs budget</span> : null}
+                  {t.vsBudget != null && t.vsPrior != null ? ' · ' : null}
+                  {t.vsPrior != null ? <span style={{ color: toneColor(t.goodPrior) }}>{TILE_LINES[t.name] && pyLines ? <ExplainFigure onOpen={vsOpen(t, false)} label={`${t.name} vs last year`}>{pct(t.vsPrior)}</ExplainFigure> : pct(t.vsPrior)} vs last year</span> : null}
+                </span>
+              )} />
           ))}
         </div>
       )}

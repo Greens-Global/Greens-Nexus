@@ -58,7 +58,7 @@ export default function RecurringOverview() {
   const t = table.totals;
   const shown = all ? items : items.slice(0, SHOWN);
   const th = (key, label, right = true) => (
-    <th aria-label={label} style={{ position: 'relative', width: cw.width(key), textAlign: right ? 'right' : 'left', fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', padding: '8px 10px', borderBottom: '1px solid var(--border-color)', whiteSpace: 'nowrap' }}>
+    <th aria-label={label} style={{ position: 'relative', width: cw.width(key), textAlign: right ? 'right' : 'left', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', padding: '8px 10px', borderBottom: '1px solid var(--border-color)', whiteSpace: 'nowrap' }}>
       {label}<ColumnResizer {...cw.resizer(key, label)} />
     </th>
   );

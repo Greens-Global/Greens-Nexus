@@ -65,10 +65,10 @@ export function PartnersWidget() {
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       <div style={tiles}>
-        <Tile label="Partner capital" value={fig('Partner capital', (c) => partnerCapitalExplain(c, s), m(s.capital, { compact: true }))} />
-        <Tile label="Scheduled distributions YTD" value={fig('Scheduled distributions year to date', (c) => scheduledDistExplain(c, s), m(s.ytd, { compact: true }))} />
-        <Tile label="Annualized yield" value={fig('Annualized yield', (c) => yieldExplain(c, s), pctTxt(s.annualizedYield))} />
-        <Tile label="Next quarterly" value={fig('Next quarterly distribution', (c) => nextQuarterlyExplain(c, s), m(s.nextQuarterly, { compact: true }))} sub={fmtLong(s.nextQuarterDate)} />
+        <Tile label="Partner Capital" value={fig('Partner capital', (c) => partnerCapitalExplain(c, s), m(s.capital, { compact: true }))} />
+        <Tile label="Scheduled Distributions YTD" value={fig('Scheduled distributions year to date', (c) => scheduledDistExplain(c, s), m(s.ytd, { compact: true }))} />
+        <Tile label="Annualized Yield" value={fig('Annualized yield', (c) => yieldExplain(c, s), pctTxt(s.annualizedYield))} />
+        <Tile label="Next Quarterly" value={fig('Next quarterly distribution', (c) => nextQuarterlyExplain(c, s), m(s.nextQuarterly, { compact: true }))} sub={fmtLong(s.nextQuarterDate)} />
       </div>
       <div className="req-table-wrapper">
         <table className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
@@ -111,10 +111,10 @@ export function ValuationWidget() {
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       <div style={tiles}>
-        <Tile label="Implied value" value={fig('Implied value', (c) => impliedValueExplain(c, v, ents), m(v.value, { compact: true }))} sub={`${pctTxt(v.blendedCap, 2)} blended cap`} />
+        <Tile label="Implied Value" value={fig('Implied value', (c) => impliedValueExplain(c, v, ents), m(v.value, { compact: true }))} sub={`${pctTxt(v.blendedCap, 2)} blended cap`} />
         <Tile label="Debt" value={fig('Debt', (c) => debtExplain(c), m(v.debt, { compact: true }))} />
         <Tile label="Equity" value={fig('Equity', (c) => equityExplain(c, v, ents), m(v.equity, { compact: true }))} subColor={toneColor(v.equity >= 0)} />
-        <Tile label="Loan to value" value={fig('Loan to value', (c) => ltvExplain(c, v, ents), pctTxt(v.ltv, 0))} sub={<Chip tone={v.ltvTone === 'High' ? 'bad' : v.ltvTone === 'Moderate' ? 'wait' : 'ok'}>{v.ltvTone}</Chip>} />
+        <Tile label="Loan to Value" value={fig('Loan to value', (c) => ltvExplain(c, v, ents), pctTxt(v.ltv, 0))} sub={<Chip tone={v.ltvTone === 'High' ? 'bad' : v.ltvTone === 'Moderate' ? 'wait' : 'ok'}>{v.ltvTone}</Chip>} />
       </div>
       <Meter segments={[{ share: v.ltv, color: v.ltv > 0.7 ? BAD : v.ltv > 0.6 ? WARN :'var(--wk-brand-ink, #2b45e1)' }]} />
       <div className="req-table-wrapper">
@@ -159,9 +159,9 @@ export function MaturityWidget() {
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       <div style={tiles}>
-        <Tile label="Total debt" value={<ExplainFigure label="Total debt" onOpen={() => explain((c) => debtExplain(c))}>{compact(s.total)}</ExplainFigure>} />
-        <Tile label="Weighted rate" value={rate == null ? '-' : <ExplainFigure label="Weighted rate" onOpen={() => explain((c) => weightedRateExplain(c))}>{`${rate.toFixed(2)}%`}</ExplainFigure>} sub={unrated ? `Rate not set on ${unrated} loan${unrated === 1 ? '' : 's'}` : undefined} />
-        <Tile label="Annual debt service" value={<ExplainFigure label="Annual debt service" onOpen={() => explain((c) => debtServiceExplain(c, { months: 12, every: true, title: 'Annual Debt Service', lead: 'Twelve months of the principal and interest payment kept on each loan under Financing > Loans.' }))}>{compact(s.annualService)}</ExplainFigure>} />
+        <Tile label="Total Debt" value={<ExplainFigure label="Total debt" onOpen={() => explain((c) => debtExplain(c))}>{compact(s.total)}</ExplainFigure>} />
+        <Tile label="Weighted Rate" value={rate == null ? '-' : <ExplainFigure label="Weighted rate" onOpen={() => explain((c) => weightedRateExplain(c))}>{`${rate.toFixed(2)}%`}</ExplainFigure>} sub={unrated ? `Rate not set on ${unrated} loan${unrated === 1 ? '' : 's'}` : undefined} />
+        <Tile label="Annual Debt Service" value={<ExplainFigure label="Annual debt service" onOpen={() => explain((c) => debtServiceExplain(c, { months: 12, every: true, title: 'Annual Debt Service', lead: 'Twelve months of the principal and interest payment kept on each loan under Financing > Loans.' }))}>{compact(s.annualService)}</ExplainFigure>} />
         <Tile label={`Maturing within ${MATURITY_SOON_MONTHS} mo`} value={<ExplainFigure label={`Maturing within ${MATURITY_SOON_MONTHS} months`} onOpen={() => explain((c) => maturingSoonExplain(c, MATURITY_SOON_MONTHS))}>{compact(soon)}</ExplainFigure>} />
       </div>
       {undated ? <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Maturity date not set on {undated} of {loans.length} loan{loans.length === 1 ? '' : 's'}{years.length ? ' - they are not in the chart.' : ', so there is nothing to chart yet.'} Set it under Financing &gt; Loans.</div> : null}

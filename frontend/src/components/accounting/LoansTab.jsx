@@ -788,7 +788,10 @@ export default function LoansTab({ canEdit = false }) {
         .acct-loans .loan-group-toggle svg { flex-shrink: 0; margin-top: 2px; }
         .acct-loans .acct-term { border: none; background: none; padding: 0; margin: 0; font: inherit; color: inherit; line-height: inherit; cursor: pointer; display: inline; text-align: inherit; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-color); }
         .acct-loans .acct-term { text-decoration-style: dotted; }
-        .acct-loans .acct-term-add { color: var(--wk-brand-ink, #2b45e1); text-decoration: none; font-weight: 600; }
+        /* 12/10/2026 (UI/UX pass, step 5): "Add" is quiet until its row is pointed at or it
+           has the focus. A loan with no terms drew three or four bold links, 13 rows deep. */
+        .acct-loans .acct-term-add { color: var(--text-secondary); text-decoration: none; }
+        .acct-loans tr:hover .acct-term-add, .acct-loans .acct-term-add:focus-visible { color: var(--wk-brand-ink, #2b45e1); text-decoration: underline; text-decoration-style: solid; }
         .acct-loans .acct-term:hover { color: var(--wk-brand-ink, #2b45e1); text-decoration-color: var(--wk-brand, #2b45e1); }
         .acct-loans .loan-name { white-space: normal; overflow-wrap: anywhere; }
         .acct-loan-menu-item:hover, .acct-loan-menu-item:focus-visible { background: var(--bg-secondary) !important; }

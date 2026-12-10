@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, Settings, X } from 'lucide-react';
 import { api } from '../../api';
+import { SkeletonBlocks } from '../AsyncState';
 import { formatDate, formatDateTime } from '../../lib/datetime';
 import { ValueStepper, control, fitSelect, widest } from './reportControls';
 import { EgnyteField } from './LoanDialogs';
@@ -220,7 +221,7 @@ function RecurringSettingsDialog({ onClose, recheck }) {
           <button type="button" onClick={onClose} aria-label="Close" style={arrow}><X size={18} /></button>
         </div>
         <div className="nx-fill" style={{ padding: '14px 24px 6px', display: 'grid', gap: 16, overflowY: 'auto', alignContent: 'start' }}>
-          {!s ? <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Loading...</div> : (
+          {!s ? <SkeletonBlocks count={3} /> : (
             <>
               <div>
                 <label style={lbl} htmlFor="rs-months">Possibly Ended After (Months)</label>

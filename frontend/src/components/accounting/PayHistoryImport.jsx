@@ -18,7 +18,7 @@ import { payHistoryTemplate, payTypeLabel, payUnit, readPayHistoryFile } from '.
 // prices, so no Time Sheet reads a different rate afterwards. Needs Pay &
 // Benefits' own write permission as well as this report's.
 
-const th = { textAlign: 'left', padding: '6px 8px', fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', borderBottom: '1px solid var(--border-color)' };
+const th = { textAlign: 'left', padding: '6px 8px', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', borderBottom: '1px solid var(--border-color)' };
 const td = { padding: '5px 8px', borderBottom: '1px solid var(--border-color)', fontSize: 13, verticalAlign: 'top' };
 const muted = { color: 'var(--text-muted)', fontSize: 12 };
 const step = { margin: 0, fontSize: 13, lineHeight: 1.5 };

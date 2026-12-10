@@ -253,8 +253,11 @@ export default function ReportBuilder({ canPublish = true }) {
         </div>
       </div>
 
+      {/* 12/10/2026 (UI/UX pass, step 5): the row groups and the report's name are ONE
+          card parted by a hairline - they were two boxes between the toolbar and the result. */}
+      <div style={{ ...card, padding: 0 }}>
       {/* Row groups (item 11): named lines, each the total of the accounts mapped to it. */}
-      <div style={{ ...card, padding: '8px 10px' }}>
+      <div style={{ padding: '8px 10px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <button type="button" onClick={() => setGroupsOpen((v) => !v)} aria-expanded={groupsOpen}
             style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 600, fontSize: 14, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--text-primary)' }}>
@@ -285,7 +288,7 @@ export default function ReportBuilder({ canPublish = true }) {
       </div>
 
       {/* Name it, then Save (private) or Publish (the accounting team). */}
-      <div style={{ ...card, padding: '8px 10px', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+      <div style={{ padding: '8px 10px', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', borderTop: '1px solid var(--border-color)' }}>
         <input type="text" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} aria-label="Report name" placeholder="Name this report"
           style={{ ...control, flex: '1 1 260px', maxWidth: 420 }} />
         <button type="button" className="secondary-btn" onClick={() => save('save')} disabled={!name.trim() || !!saving} style={small}>
@@ -319,11 +322,12 @@ export default function ReportBuilder({ canPublish = true }) {
         </span>
         {saveNote && <button type="button" style={iconBtn} onClick={() => setSaveNote('')} aria-label="Dismiss"><X size={13} /></button>}
       </div>
+      </div>
 
       {error && <div role="alert" style={{ ...card, padding: 12, color: 'var(--bad-fg, #dc2626)', borderColor: 'var(--bad-fg, #dc2626)', fontSize: 14 }}>{error}</div>}
       {running && !shown && <div role="status" aria-label="Running the report" style={{ ...card, padding: 12 }}><SkeletonBlocks count={4} /></div>}
       {!running && !shown && !error && (
-        <div style={{ ...card, padding: 22, textAlign: 'center', color: 'var(--text-secondary)', fontSize: 14 }}>
+        <div style={{ padding: '18px 10px', textAlign: 'center', color: 'var(--text-secondary)', fontSize: 14 }}>
           {chart === null ? 'Loading the GL accounts...' : `Pick the accounts, filters and period, then Run. ${picked ? `${picked} ${picked === 1 ? 'account' : 'accounts'} picked.` : 'Nothing picked runs every account.'}`}
         </div>
       )}

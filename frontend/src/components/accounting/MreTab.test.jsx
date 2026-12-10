@@ -507,19 +507,21 @@ describe('MreTab call of 10/27', () => {
     const entityCell = name.closest('tr').cells[1];
     expect(entityCell.querySelector('.mre-main').textContent).toBe('Greens Escondido, LLC.');
     expect(within(entityCell).getByTestId('entity-code').textContent).toBe('15000');
-    // Narrower by default: 176 and 128 px (with Category 84, Expected 76 and
-    // nine 74 px months: 1,130 px, inside the 1,136 px grid at 1440 with the
+    // Narrower by default: 166 and 128 px (with Category 92, Expected 82 and
+    // nine 74 px months: 1,134 px, inside the 1,136 px grid at 1440 with the
     // side menu open). A long vendor name wraps onto a second line instead of
     // "..."; the entity stays on one line with its full name on hover.
-    expect(vendorCell.style.width).toBe('176px');
+    // Step 3 of the 12/06/2026 plan moved 14 px from Vendor to Category and
+    // Expected so their headings read in full.
+    expect(vendorCell.style.width).toBe('166px');
     expect(vendorCell.style.whiteSpace).toBe('normal');
     expect(name.closest('.mre-name')).toBeTruthy();
     expect(css).toMatch(/\.acct-report\.mre-grid \.mre-name \{[^}]*-webkit-line-clamp: 2/);
     expect(entityCell.style.width).toBe('128px');
     expect(entityCell.style.whiteSpace).toBe('nowrap');
     expect(entityCell.title).toBe('Greens Escondido, LLC. (15000)');
-    expect(name.closest('tr').cells[2].style.width).toBe('84px');
-    expect(name.closest('tr').cells[3].style.width).toBe('76px');
+    expect(name.closest('tr').cells[2].style.width).toBe('92px');
+    expect(name.closest('tr').cells[3].style.width).toBe('82px');
     expect(name.closest('tr').cells[3].classList.contains('mre-x')).toBe(true);
     // The filter boxes still find a line by its code or its name.
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter Vendor' }), { target: { value: 'V-MSFT' } });
