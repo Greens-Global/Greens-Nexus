@@ -62,11 +62,11 @@ export default function CashTab() {
       } />
       {loading || cashLoading || !plan ? <LoadingBox height={84} failed={cashDown} /> : (
         <div className="cards-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 }}>
-          <Tile label="Cash on hand" value={<ExplainFigure label="Cash on hand" onOpen={() => explain((c) => cashOnHandExplain(c))}>{m(cashSplit.onHand, { compact: true })}</ExplainFigure>} sub={cashSplit.ncOnly ? `non-controllable · ${cashSplit.onHandEntities.length} partner ${cashSplit.onHandEntities.length === 1 ? 'entity' : 'entities'}` : cashSplit.nc ? `+ ${m(cashSplit.nc, { compact: true })} non-controllable` : 'controllable'} />
+          <Tile label="Cash on Hand" value={<ExplainFigure label="Cash on hand" onOpen={() => explain((c) => cashOnHandExplain(c))}>{m(cashSplit.onHand, { compact: true })}</ExplainFigure>} sub={cashSplit.ncOnly ? `non-controllable · ${cashSplit.onHandEntities.length} partner ${cashSplit.onHandEntities.length === 1 ? 'entity' : 'entities'}` : cashSplit.nc ? `+ ${m(cashSplit.nc, { compact: true })} non-controllable` : 'controllable'} />
           <Tile label="Investments" value={<ExplainFigure label="Investments" onOpen={() => explain((c) => investmentsExplain(c))}>{m(mv, { compact: true })}</ExplainFigure>} sub="stocks and bonds" />
-          <Tile label="Net debt" value={<ExplainFigure label="Net debt" onOpen={() => explain((c) => netDebtExplain(c))}>{m(debt - cashSplit.onHand - mv, { compact: true })}</ExplainFigure>} sub="debt less cash and investments" />
+          <Tile label="Net Debt" value={<ExplainFigure label="Net debt" onOpen={() => explain((c) => netDebtExplain(c))}>{m(debt - cashSplit.onHand - mv, { compact: true })}</ExplainFigure>} sub="debt less cash and investments" />
           <Tile label="Runway" value={<ExplainFigure label="Runway" onOpen={() => explain((c) => runwayExplain(c))}>{fixed ? `${run.toFixed(1)} mo` : '-'}</ExplainFigure>} sub="vs fixed obligations" />
-          <Tile label="Total cash in 6 months" value={six ? <ExplainFigure label="Total cash in 6 months" onOpen={() => explain((c) => sixMonthsExplain(c))}>{m(six.end, { compact: true })}</ExplainFigure> : '-'} sub={six && last ? `${S.name} · ${six.end >= last.end ? '+' : ''}${m(six.end - last.end, { compact: true })} vs today` : undefined} subColor={six && last ? toneColor(six.end >= last.end) : undefined} />
+          <Tile label="Total Cash in 6 Months" value={six ? <ExplainFigure label="Total cash in 6 months" onOpen={() => explain((c) => sixMonthsExplain(c))}>{m(six.end, { compact: true })}</ExplainFigure> : '-'} sub={six && last ? `${S.name} · ${six.end >= last.end ? '+' : ''}${m(six.end - last.end, { compact: true })} vs today` : undefined} subColor={six && last ? toneColor(six.end >= last.end) : undefined} />
         </div>
       )}
       <SectionTabs tabs={SECTIONS} value={section} onChange={setSection} />

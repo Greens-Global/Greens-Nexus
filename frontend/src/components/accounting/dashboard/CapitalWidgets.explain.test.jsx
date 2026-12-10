@@ -47,7 +47,7 @@ describe('PartnersWidget', () => {
   it('says the distributions are scheduled, and opens how', () => {
     render(<PartnersWidget />);
     expect(screen.queryByText('Distributions YTD')).toBeNull();
-    expect(screen.getByText('Scheduled distributions YTD')).toBeTruthy();
+    expect(screen.getByText('Scheduled Distributions YTD')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /^Scheduled distributions year to date/ }));
     expect(panel().textContent).toMatch(/Worked out, not paid/);
     expect(panel().textContent).toMatch(/\$6,000 a month × 10 months/);

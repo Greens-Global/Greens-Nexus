@@ -60,7 +60,7 @@ export default function UntrackedRecurring({ kind = 'mre', load, reloadKey = '',
   if (!text) return null;
   const more = (Number(data.untracked.count) || 0) - rows.length;
   const th = (key, label, right = false) => (
-    <th aria-label={label} style={{ position: 'relative', width: cw.width(key), textAlign: right ? 'right' : 'left', fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', padding: '8px 10px', borderBottom: '1px solid var(--border-color)', whiteSpace: 'nowrap' }}>
+    <th aria-label={label} style={{ position: 'relative', width: cw.width(key), textAlign: right ? 'right' : 'left', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', padding: '8px 10px', borderBottom: '1px solid var(--border-color)', whiteSpace: 'nowrap' }}>
       {label}<ColumnResizer {...cw.resizer(key, label)} />
     </th>
   );

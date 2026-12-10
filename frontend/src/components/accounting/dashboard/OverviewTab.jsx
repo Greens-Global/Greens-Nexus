@@ -245,9 +245,13 @@ export default function OverviewTab({ canEdit: mayEdit }) {
             <>
               <AlertTriangle size={14} style={{ color: 'var(--warn-fg)' }} />
               {shown.map((a, i) => (
-                <button key={i} type="button" onClick={() => { if (a.target === 'recon') requestReconFocus('behind'); goFor(a.target); }} style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer' }}>
-                  <Chip tone={a.severity === 0 ? 'bad' : 'wait'}>{a.text}</Chip>
-                </button>
+                // One line of words, each opening its place - not a row of pills (11/17/2026).
+                <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  {i ? <span aria-hidden="true" style={{ color: 'var(--text-muted)' }}>·</span> : null}
+                  <button type="button" className="acct-attn" onClick={() => { if (a.target === 'recon') requestReconFocus('behind'); goFor(a.target); }} style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', font: 'inherit' }}>
+                    <Chip tone={a.severity === 0 ? 'bad' : 'wait'} icon={false} style={{ fontSize: 13 }}>{a.text}</Chip>
+                  </button>
+                </span>
               ))}
               {attention.length > 4 ? <button type="button" onClick={() => setAttnAll((v) => !v)} style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', font: 'inherit', fontSize: 12, color: 'var(--wk-brand-ink, #2b45e1)' }}>{attnAll ? 'Show less' : `+${attention.length - 4} more`}</button> : null}
             </>
