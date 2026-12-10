@@ -147,7 +147,7 @@ jobs:
 
   test-pdf-tools:
     name: PDF Tools Engine (Playwright)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # Playwright 1.61 cannot install its fonts on ubuntu-latest (26.04) - pinned until Playwright is upgraded.
     defaults:
       run:
         working-directory: e2e
