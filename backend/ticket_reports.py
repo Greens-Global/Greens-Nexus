@@ -915,7 +915,7 @@ def recipients_due(db: Session, now: datetime, armed: datetime | None = None) ->
 def _fmt_hours(h) -> str:
     if h is None:
         return "-"
-    return f"{h:.1f} hrs" if h < 48 else f"{h / 24:.1f} days"
+    return f"{h:z.1f} hrs" if h < 48 else f"{h / 24:z.1f} days"
 
 
 def _fmt_pct(p) -> str:

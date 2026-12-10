@@ -2,6 +2,7 @@
 // picks, what the viewer last chose, and how a figure the data cannot support
 // reads. The figures themselves are added up on the server (ops_portfolio.py).
 
+import { fixed } from '../lib/numberText';
 const KEY = 'nexus:ops-portfolio:';
 
 // The viewer's last selection: [] = every connected property. Browser storage
@@ -52,7 +53,7 @@ export function selectionLabel(ids, properties) {
 }
 
 // "12.34%" or a dash; the server sends percentages already multiplied out.
-export const pctText = (v) => (v == null ? '-' : `${Number(v).toFixed(2)}%`);
+export const pctText = (v) => (v == null ? '-' : `${fixed(v, 2)}%`);
 export const signed = (n) => (n == null ? '-' : `${n > 0 ? '+' : ''}${n.toLocaleString('en-US')}`);
 export const net = (m) => (m ? m.ins - m.outs : null);
 

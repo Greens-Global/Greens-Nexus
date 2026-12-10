@@ -35,6 +35,7 @@ import ChangeState from './revenue/ChangeState';
 import { CHECKABLE, ENTERABLE, LEAVABLE, PUSHABLE, batchSentence, stateOf, cancelBlocked, inGroups, lettersLeftOut, mayMarkNotSent, mayPushHere } from './revenue/cubbyPush';
 import OpsGrid from './OpsGrid';
 import TenantHistory from './TenantHistory';
+import { signOf, signedFixed } from '../lib/numberText';
 
 const cash = (c) => money(c, { exact: true });
 
@@ -45,8 +46,8 @@ export function overUnderPct(t) {
   if (!t?.street) return null;
   return Math.round(((t.rent - t.street) / t.street) * 1000) / 10;
 }
-export const overUnderText = (p) => (p == null ? '-' : `${p > 0 ? '+' : ''}${p.toFixed(1)}%`);
-const signed = (c) => `${c > 0 ? '+' : c < 0 ? '-' : ''}${cash(Math.abs(c))}`;
+export const overUnderText = (p) => (p == null ? '-' : `${signedFixed(p, 1)}%`);
+const signed = (c) => `${signOf(c / 100, 2)}${cash(Math.abs(c))}`;
 const SECTIONS = [
   { key: 'tenants', label: 'Tenants' },
   { key: 'strategies', label: 'Strategies' },

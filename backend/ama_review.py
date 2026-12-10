@@ -156,7 +156,7 @@ def ledger_entry(data: dict) -> dict:
         g = next((x for x in intacct if x.get("record_no") and x.get("record_no") == ln.get("intacct_record_no")), {}) or {}
         debit, credit = _r2(ln.get("debit")), _r2(ln.get("credit"))
         tr, amount = (1, debit) if debit else (-1, credit)
-        carry = {"ACCOUNTNO": str(ln.get("gl_code") or ""), "TR_TYPE": str(tr), "TRX_AMOUNT": f"{amount:.2f}",
+        carry = {"ACCOUNTNO": str(ln.get("gl_code") or ""), "TR_TYPE": str(tr), "TRX_AMOUNT": f"{amount:z.2f}",
                  "DESCRIPTION": ln.get("description") or g.get("memo") or "", "LOCATION": str(ln.get("location") or ""),
                  "DEPARTMENT": str(ln.get("department") or ""), "VENDORID": g.get("vendor_id") or "", "CUSTOMERID": g.get("customer_id") or "",
                  "PROJECTID": g.get("project_id") or "", "CLASSID": g.get("class_id") or "", "ITEMID": g.get("item_id") or "",
@@ -239,7 +239,7 @@ def line_problem(batch: dict, idx: Optional[int], rv: dict) -> tuple[str, bool]:
         return "The AMA line could not be found exactly once on the entry. Make this change in Intacct.", False
     ln = batch["lines"][idx]
     if abs(signed(ln) - _r2(rv["amount"])) >= 0.005:
-        return f"The line's amount in the entry ({signed(ln):,.2f}) is not the AMA line's ({_r2(rv['amount']):,.2f}). Nothing was changed.", False
+        return f"The line's amount in the entry ({signed(ln):z,.2f}) is not the AMA line's ({_r2(rv['amount']):z,.2f}). Nothing was changed.", False
     target = target_account(rv)
     if ln.get("accountNo") == target and _fields_done(ln, rv) and _memo_done(ln, rv):
         return "", True

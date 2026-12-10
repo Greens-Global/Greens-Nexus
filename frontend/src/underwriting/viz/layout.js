@@ -18,6 +18,7 @@
 // 'grid', 'track', 'onfill', 'surface'); each painter owns what they are.
 // Sizes are the type scale's (11 / 12 / 13).
 
+import { minus, signedFixed } from '../../lib/numberText';
 const META = 11; const LABEL = 12; const BODY = 13;
 const GAP = 2;                 // the surface gap between touching fills
 const ROW = 28;                // a row of a bar list
@@ -64,13 +65,14 @@ export function niceScale(lo, hi, n = 4) {
 export function tickText(kind, v) {
   if (!isNum(v)) return '';
   if (kind === 'pct') return `${Math.round(v * 100)}%`;
-  if (kind === 'change') return `${v > 0 ? '+' : ''}${Math.round(v * 100)}%`;
+  if (kind === 'change') return `${signedFixed(v * 100, 0)}%`;
   if (kind === 'x') return `${Number(v.toFixed(2))}x`;
   if (kind === 'money') {
     const a = Math.abs(v); const sign = v < 0 ? '-' : '';
     if (a >= 1e6) return `${sign}$${Number((a / 1e6).toFixed(2))}M`;
     if (a >= 1e3) return `${sign}$${Number((a / 1e3).toFixed(1))}K`;
-    return `${sign}$${Number(a.toFixed(a < 10 && a % 1 ? 2 : 0))}`;
+    const t = String(Number(a.toFixed(a < 10 && a % 1 ? 2 : 0)));
+    return `${minus(v, t)}$${t}`;
   }
   return Number(v.toFixed(2)).toLocaleString('en-US');
 }

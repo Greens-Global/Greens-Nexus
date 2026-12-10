@@ -1962,7 +1962,7 @@ def create_checkout(body: CheckoutIn, user: dict = Depends(get_current_user), db
         total_value = sum(float(i.asset_value or 0) for i in val_rows)
         notif_body = (f"{body.requested_by} has submitted a Checkout Request - "
                       f"{order_count} item{'s' if order_count != 1 else ''}"
-                      + (f", total value **${total_value:,.0f}**" if total_value > 0 else "")
+                      + (f", total value **${total_value:z,.0f}**" if total_value > 0 else "")
                       + ".\nPlease review, approve or reject.")
         if not already_notified:
             # Targeted: only the manager the employee picked gets the notification.

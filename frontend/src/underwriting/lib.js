@@ -4,6 +4,7 @@
 import { formatDate, formatDateTime } from '../lib/datetime';
 import { FS } from '../lib/typeScale';
 import { metricDef } from './engine/defaults';
+import { fixed, minus } from '../lib/numberText';
 
 export const H2 = { fontSize: FS.section, fontWeight: 700, color: 'var(--ink)', margin: '30px 0 4px', letterSpacing: '-0.01em' };
 export const H3 = { fontSize: FS.title, fontWeight: 700, color: 'var(--ink)', margin: '22px 0 6px' };
@@ -31,13 +32,14 @@ export function money(v, { compact = false, cents = false } = {}) {
   const sign = v < 0 ? '-' : '';
   if (compact && a >= 1e6) return `${sign}$${(a / 1e6).toFixed(a >= 1e7 ? 1 : 2)}M`;
   if (compact && a >= 1e4) return `${sign}$${Math.round(a / 1e3).toLocaleString('en-US')}K`;
-  return `${sign}$${a.toLocaleString('en-US', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 })}`;
+  const t = a.toLocaleString('en-US', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 });
+  return `${minus(v, t)}$${t}`;
 }
 /** A ratio as a percent: 0.0725 -> 7.3%. */
-export const pct = (v, digits = 1) => (isNum(v) ? `${(v * 100).toFixed(digits)}%` : DASH);
+export const pct = (v, digits = 1) => (isNum(v) ? `${fixed(v * 100, digits)}%` : DASH);
 /** A percent already in points: 7.25 -> 7.3%. */
-export const pts = (v, digits = 1) => (isNum(v) ? `${Number(v).toFixed(digits)}%` : DASH);
-export const mult = (v) => (isNum(v) ? `${v.toFixed(2)}x` : DASH);
+export const pts = (v, digits = 1) => (isNum(v) ? `${fixed(v, digits)}%` : DASH);
+export const mult = (v) => (isNum(v) ? `${fixed(v, 2)}x` : DASH);
 export const count = (v, digits = 0) => (isNum(v) ? v.toLocaleString('en-US', { maximumFractionDigits: digits }) : DASH);
 
 /** A figure by its format key. `asRule` = the value is in a rule's units (15 for 15%). */

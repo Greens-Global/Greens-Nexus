@@ -22,6 +22,7 @@ import { clientId, useLoad } from '../lib/job';
 import { loadChanges } from '../constructionOffline';
 import FieldTicketSheet from './FieldTicketSheet';
 import { formatHoursWords } from '../../lib/hoursText';
+import { minus } from '../../lib/numberText';
 
 const CO_STATUS = {
   draft: { label: 'Draft', color: TONE.slate },
@@ -40,7 +41,8 @@ const TICKET_STATUS = {
 
 const money = (v) => {
   const n = Number(v || 0);
-  return `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const t = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `${minus(n, t)}$${t}`;
 };
 const days = (n) => (n ? `${n > 0 ? '+' : ''}${n} day${Math.abs(n) === 1 ? '' : 's'}` : 'No schedule change');
 const quiet = { fontSize: 13, color: 'var(--text-secondary)' };

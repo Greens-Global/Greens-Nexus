@@ -4,6 +4,7 @@ import { api } from '../api';
 import { useTrailCrumbs } from '../components/PageTrail';
 import { formatCurrency, formatDate, formatMultiple, formatPercent } from './lib/format';
 import { EmptyState, ErrorState, LoadingState, StatusText, ThinBar, useIrLoad } from './lib/ui';
+import { showsZero } from '../lib/numberText';
 
 // The external investor portal - what a granted, non-staff investor sees when
 // they open Investor Relations (see the role branch in views/InvestorRelations.jsx).
@@ -39,7 +40,8 @@ function fileIcon(name) {
 // capital-account statement (CapitalAccountsTab.jsx): calls −, distributions +.
 function signedAmount(v) {
   const n = Number(v) || 0;
-  return `${n < 0 ? '−' : '+'}${formatCurrency(Math.abs(n))}`;
+  const t = formatCurrency(Math.abs(n));
+  return `${showsZero(t) ? '' : n < 0 ? '−' : '+'}${t}`;
 }
 
 const isNum = v => v !== null && v !== undefined;

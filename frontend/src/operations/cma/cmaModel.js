@@ -5,12 +5,13 @@
 import { money } from '../model';
 import { formatDate } from '../../lib/datetime';
 import { csvName, downloadCsv } from '../csv';
+import { showsZero, signedFixed } from '../../lib/numberText';
 
 export const dash = '-';
 export const usd = (c) => (c == null ? dash : money(c, { exact: c % 100 !== 0 }));
 export const usdExact = (c) => (c == null ? dash : money(c, { exact: true }));
-export const signedUsd = (c) => (c == null ? dash : `${c > 0 ? '+' : c < 0 ? '-' : ''}${usd(Math.abs(c))}`);
-export const pctText = (x, digits = 1) => (x == null ? dash : `${x > 0 ? '+' : ''}${(x * 100).toFixed(digits)}%`);
+export const signedUsd = (c) => { if (c == null) return dash; const t = usd(Math.abs(c)); return `${showsZero(t) ? '' : c > 0 ? '+' : '-'}${t}`; };
+export const pctText = (x, digits = 1) => (x == null ? dash : `${signedFixed(x * 100, digits)}%`);
 export const occText = (r) => (r.total ? `${(r.occupancy * 100).toFixed(1)}%` : dash);
 export const toCents = (s) => {
   const n = Number(String(s ?? '').replace(/[$,\s]/g, ''));

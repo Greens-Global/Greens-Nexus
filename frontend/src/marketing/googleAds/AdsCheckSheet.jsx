@@ -5,6 +5,7 @@ import { formatDate, formatPacificDateTime } from '../../lib/datetime'
 import { FS } from '../../lib/typeScale'
 import Modal from '../shared/Modal'
 import { C } from '../theme'
+import { minus, noMinusZero, showsZero } from '../../lib/numberText'
 
 // Check Against Google (Neil, 12/04/2026: "if the data is not accurate, then
 // it's just dangerous"). Asks Google Ads, live, for its own totals over the
@@ -15,9 +16,9 @@ import { C } from '../theme'
 // sentences, hairline rows, a difference as red words.
 
 const LABEL = { impressions: 'Impressions', clicks: 'Clicks', conversions: 'Conversions', spend: 'Spend' }
-const money = (n) => `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-const num = (m, n) => (m === 'spend' ? money(n) : n.toLocaleString('en-US', { maximumFractionDigits: 2 }))
-const signed = (m, n) => (n > 0 ? '+' : '') + num(m, n)
+const money = (n) => { const t = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); return `${minus(n, t)}$${t}` }
+const num = (m, n) => (m === 'spend' ? money(n) : noMinusZero(n.toLocaleString('en-US', { maximumFractionDigits: 2 })))
+const signed = (m, n) => { const t = num(m, n); return (n > 0 && !showsZero(t) ? '+' : '') + t }
 const line = { borderTop: '1px solid ' + C.gray100 }
 const cell = { padding: '6px 12px 6px 0', fontSize: FS.body, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }
 

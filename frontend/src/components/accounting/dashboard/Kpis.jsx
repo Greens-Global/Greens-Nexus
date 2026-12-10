@@ -6,8 +6,9 @@ import { Chip, Delta, LoadingBox } from './Bits';
 import { Sparkline } from './Charts';
 import { RUNWAY_TARGET_MONTHS, useDash } from './DashContext';
 import { useHoldings, usePerf, useRecon, useRunway, useTrend } from './hooks';
+import { signedFixed } from '../../../lib/numberText';
 
-const signed = (n, digits = 1) => `${n >= 0 ? '+' : '-'}${Math.abs(n).toFixed(digits)}`;
+const signed = (n, digits = 1) => signedFixed(n, digits);
 
 // Headline-number widgets: one figure, a note, a change pill and, where a
 // history exists, a sparkline.

@@ -194,7 +194,7 @@ def _get_review(db: Session, review_id: str, reach: Optional[set], lock: bool = 
 
 
 def _label(r: models.AccountingAmaLineReview) -> str:
-    parts = [f"Entry {r.entry_no}" if r.entry_no else "", f"${abs(_r2(r.amount)):,.2f}" if r.amount else ""]
+    parts = [f"Entry {r.entry_no}" if r.entry_no else "", f"${abs(_r2(r.amount)):z,.2f}" if r.amount else ""]
     return " · ".join(p for p in parts if p) or "a ledger line"
 
 

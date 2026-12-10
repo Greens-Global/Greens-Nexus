@@ -257,7 +257,7 @@ def days_vacant(rent_roll: list[dict], leases: list[dict], today: date) -> dict[
 # ── Guardrails ───────────────────────────────────────────────────────────────
 
 def _usd(c) -> str:
-    return f"${(c or 0) / 100:,.2f}"
+    return f"${(c or 0) / 100:z,.2f}"
 
 
 def guard(old_web: int | None, new_web: int, old_standard: int | None, new_standard: int | None,
@@ -302,7 +302,7 @@ def promo_text(p: dict) -> str:
     amount = float(p.get("amount") or 0)
     if calc == "percent":
         return f"First {months} {amount:g}% off"
-    return f"${amount:,.2f} off for {'1 month' if periods == 1 else months}"
+    return f"${amount:z,.2f} off for {'1 month' if periods == 1 else months}"
 
 
 def validate_promo(p: dict) -> list[str]:

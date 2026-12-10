@@ -126,7 +126,7 @@ def pay_text(op_or_dict) -> str:
     cents = (get("pay_period") or "year") == "hour"
 
     def fmt(v):
-        return f"{sym}{v:,.2f}" if cents else f"{sym}{v:,.0f}"
+        return f"{sym}{v:z,.2f}" if cents else f"{sym}{v:z,.0f}"
     word = _PERIOD_WORD.get(get("pay_period") or "year", "per year")
     if lo is not None and hi is not None and lo != hi:
         return f"{fmt(lo)} - {fmt(hi)} {word}"
