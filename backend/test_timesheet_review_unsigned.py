@@ -221,5 +221,40 @@ class SignedOnPaperTests(MatrixCase):
         self.assertEqual(self._post(HR).status_code, 409)
 
 
+
+class ReviewNoticeCheckTests(MatrixCase):
+    """12/10/2026 (bell_reconcile): a Time Sheet review notice whose side no
+    longer owes a move is settled by the half-hourly check."""
+
+    def _open(self, who, title):
+        self.db.expire_all()
+        return [n for n in self.db.query(models.NexusNotification).filter_by(recipient=who, title=title).all()
+                if not n.actioned]
+
+    def test_sent_back_settles_the_reviewers_ask_and_keeps_the_employees(self):
+        import bell_reconcile
+        self._to("with_manager")
+        self.assertTrue(self._open(MGR, "Time Sheet to Review"))
+        tsr.send_back(self.db, self._rv(), MGR, "Check Monday")
+        bell_reconcile.reconcile(self.db)
+        self.assertFalse(self._open(MGR, "Time Sheet to Review"))
+        self.assertTrue(self._open(EMP, "Time Sheet Sent Back"))
+
+    def test_signed_settles_everything_about_the_period(self):
+        import bell_reconcile
+        self._to("signing")
+        req_id = self._rv().sign_request_id
+        party = self.db.query(models.HrSignParty).filter_by(request_id=req_id, email=EMP).first()
+        bar = self.db.query(models.NexusNotification).filter_by(recipient=EMP, ref_id=req_id).first()
+        self.assertFalse(bar.actioned)
+        party.status = "signed"            # the hook: their own ask is done at once
+        self.db.commit()
+        self.db.expire_all()
+        self.assertTrue(self.db.get(models.NexusNotification, bar.id).actioned)
+        bell_reconcile.reconcile(self.db)
+        open_ = [n for n in self.db.query(models.NexusNotification).filter_by(recipient=EMP).all()
+                 if not n.actioned and n.priority == 1]
+        self.assertEqual(open_, [])
+
 if __name__ == "__main__":
     unittest.main()

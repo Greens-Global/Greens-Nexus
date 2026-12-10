@@ -130,6 +130,46 @@ class ReimbursementTests(unittest.TestCase):
         self.assertEqual([h["label"] for h in out["history"]],
                          ["Submitted", "Approved", "Receipt Added", "Approved by HR", "Paid"])
 
+    # ── Stale notices (Neil, 12/10/2026, bell_settle) ───────────────────────
+    def _open(self, email):
+        return [n.title for n in self.db.query(models.NexusNotification)
+                .filter(models.NexusNotification.recipient == email, models.NexusNotification.actioned == False)  # noqa: E712
+                .order_by(models.NexusNotification.created_at).all()]
+
+    def test_a_step_that_is_done_leaves_the_bar(self):
+        r = self._file(receipts=[R1])
+        self.assertEqual(self._open(NEIL), ["Reimbursement to Approve"])
+        self._decide(r["id"], MGR)
+        self.assertEqual(self._open(NEIL), [])                          # his part is done
+        self.assertEqual(self._open(CHARMI), ["Reimbursement for HR"])  # HR's has just begun
+        self._decide(r["id"], HR)
+        self.assertEqual(self._open(CHARMI), [])
+        # Kept in the bell, settled - never deleted.
+        self.assertIn("Reimbursement to Approve", self._bells(NEIL))
+
+    def test_cancel_and_send_back_settle_the_waiting_notice(self):
+        r = self._file()
+        rb.cancel(r["id"], user=EMP, db=self.db)
+        self.assertNotIn("Reimbursement to Approve", self._open(NEIL))
+        r = self._file()
+        self._decide(r["id"], MGR, "send_back", "Wrong amount")
+        self.assertEqual(self._open(NEIL), ["Reimbursement Canceled"])   # news from the first claim stays
+        self.assertIn("Reimbursement Sent Back", self._open(SAGAR))
+
+    def test_the_half_hourly_check_settles_what_a_bulk_write_moved(self):
+        import bell_reconcile
+        r = self._file()
+        self.db.query(models.ExpenseReimbursement).filter_by(id=r["id"]).update({"status": "rejected"})
+        self.db.commit()
+        self.assertEqual(self._open(NEIL), ["Reimbursement to Approve"])   # no hook saw it
+        out = bell_reconcile.reconcile(self.db)
+        self.assertEqual(out.get("reimbursement"), 1)
+        self.assertEqual(self._open(NEIL), [])
+        live = self._file()                                                 # still waiting: left alone
+        bell_reconcile.reconcile(self.db)
+        self.assertEqual(self._open(NEIL), ["Reimbursement to Approve"])
+        self.assertTrue(live)
+
     def test_no_hr_contact_means_the_global_admins(self):
         self.db.query(models.HrEntity).update({"hr_contact_email": ""})
         self.db.add(models.NexusRole(email="owner@example.com", role="owner"))

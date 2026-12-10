@@ -202,6 +202,12 @@ _ticket_events.wire(SessionLocal)
 # (request_memo.py, 12/07/2026); anything the session writes clears it.
 import request_memo as _request_memo  # noqa: E402
 _request_memo.wire(SessionLocal)
+# A notice that asks someone to act is settled once its record moved on
+# (Neil, 12/10/2026, bell_settle.py) - an envelope signed or voided, a
+# reimbursement decided, a policy signed, a packet voided - whichever path
+# moved it. bell_reconcile.py's half-hourly check catches the rest.
+import bell_settle as _bell_settle  # noqa: E402
+_bell_settle.wire(SessionLocal)
 
 
 class Base(DeclarativeBase):

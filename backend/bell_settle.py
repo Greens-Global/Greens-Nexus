@@ -1,0 +1,124 @@
+"""A notice that asks someone to act is settled once the thing it asks about
+has moved on (Neil, 12/10/2026: "We don't want stale notifications").
+
+Plan: https://claude.ai/artifact/9jMyb2Anwm4GsbekLNvpjt . Most action notices
+were never marked done when the thing they asked about was decided,
+canceled, voided, expired or signed some other way, so they stayed on the
+yellow bar until someone clicked them off. Three parts, one meaning of
+"settled" - the one notify_rollup.resolve_rollup already used: `actioned`
+true, priority back to 0. The notice leaves the bar and Needs Action and stays
+in the bell like any handled notice; nothing is ever deleted.
+
+  1. settle() - the one helper. A module calls it where the thing moves on.
+  2. wire() - a before_flush hook on SessionLocal that settles, whichever path
+     moved the record (the feature_request_sync pattern):
+       - a Nexus Sign envelope that is no longer out (signed by everyone,
+         voided, declined, expired) settles every "Signature Required" for
+         it; a signer who signed, approved, acknowledged or declined settles
+         their own;
+       - a policy signature (KbSignature) settles that person's "Please Sign
+         a Policy" for the page;
+       - a reimbursement whose status changes settles the notices of the step
+         before (the module rings the next step's in the same save);
+       - an HR packet (life event) voided or expired settles its asks;
+         completed settles its signing-stage asks only - completion itself
+         asks for the next step ("Enter Pay", "Start the Hiring Packet").
+  3. bell_reconcile.py - the half-hourly check behind both, for the paths
+     that write with a bulk UPDATE (no hook sees those) and the kinds whose
+     state is not one row.
+
+The hook queries the DATABASE for open notices; notices added in the same
+save are still in session.new, so the next step's notice is never settled by
+the save that rang it.
+"""
+from __future__ import annotations
+
+from sqlalchemy import event, inspect, or_
+
+# A Nexus Sign party is done with the envelope once it is in one of these.
+PARTY_DONE = ("signed", "approved", "acknowledged", "declined")
+SIGN_TITLE = "Signature Required:"          # routers/esign._notify_party
+# hr_life_events: the asks that belong to the signing stage of a packet.
+LIFE_SIGNING_ASKS = ("Ready to Verify -", "Sign Once -", "Needs Attention -", "Details Received -")
+LIFE_DEAD = ("voided", "expired")
+
+
+def _open(q, N):
+    return q.filter(or_(N.actioned == False, N.actioned.is_(None)))   # noqa: E712
+
+
+def settle(db, *, ref_id: str, recipients=None, types=None, title_prefixes=None) -> int:
+    """Settle the open notices about `ref_id` - only `recipients` when
+    given (emails), only of `types` (notification types) and only whose
+    title starts with one of `title_prefixes` when given. Returns how many.
+    Never raises: a notice must never cost the save it rides on."""
+    if not ref_id:
+        return 0
+    from models import NexusNotification as N
+    try:
+        q = _open(db.query(N).filter(N.ref_id == ref_id), N)
+        if recipients is not None:
+            who = sorted({(e or "").strip().lower() for e in recipients} - {""})
+            if not who:
+                return 0
+            q = q.filter(N.recipient.in_(who))
+        if types:
+            q = q.filter(N.type.in_(list(types)))
+        if title_prefixes:
+            q = q.filter(or_(*[N.title.like(f"{p}%") for p in title_prefixes]))
+        n = 0
+        for row in q.all():
+            row.actioned, row.priority = True, 0
+            n += 1
+        return n
+    except Exception as e:   # noqa: BLE001
+        print(f"[bell-settle] {ref_id}: {type(e).__name__}: {str(e)[:160]}")
+        return 0
+
+
+def _changed(obj, attr: str):
+    """(old, new) when `attr` changed in this flush, else None."""
+    hist = getattr(inspect(obj).attrs, attr).history
+    if not hist.has_changes():
+        return None
+    old = hist.deleted[0] if hist.deleted else None
+    new = getattr(obj, attr)
+    return None if old == new else (old, new)
+
+
+def settle_for_flush(session) -> int:
+    """What the hook does - kept callable for the tests."""
+    import models
+    n = 0
+    for obj in list(session.dirty):
+        if isinstance(obj, models.HrSignRequest):
+            ch = _changed(obj, "status")
+            if ch and (obj.status or "") != "pending":
+                n += settle(session, ref_id=obj.id, title_prefixes=(SIGN_TITLE,))
+        elif isinstance(obj, models.HrSignParty):
+            ch = _changed(obj, "status")
+            if ch and (obj.status or "") in PARTY_DONE and obj.email:
+                n += settle(session, ref_id=obj.request_id, recipients=[obj.email], title_prefixes=(SIGN_TITLE,))
+        elif isinstance(obj, models.ExpenseReimbursement):
+            if _changed(obj, "status"):
+                from routers.reimbursements import NOTIFY_TYPE
+                n += settle(session, ref_id=obj.id, types=(NOTIFY_TYPE,))
+        elif isinstance(obj, models.HrLifeEvent):
+            ch = _changed(obj, "status")
+            if ch and obj.status in LIFE_DEAD:
+                n += settle(session, ref_id=obj.id)
+            elif ch and obj.status == "completed":
+                n += settle(session, ref_id=obj.id, title_prefixes=LIFE_SIGNING_ASKS)
+    for obj in list(session.new):
+        if isinstance(obj, models.KbSignature) and obj.user_email:
+            n += settle(session, ref_id=obj.doc_id, recipients=[obj.user_email], types=("kb_sign_required",))
+    return n
+
+
+def wire(session_factory):
+    @event.listens_for(session_factory, "before_flush")
+    def _settle_moved_on(session, _ctx, _instances):
+        try:
+            settle_for_flush(session)
+        except Exception as e:   # noqa: BLE001 - a notice must never fail the save
+            print(f"[bell-settle] hook: {type(e).__name__}: {str(e)[:160]}")

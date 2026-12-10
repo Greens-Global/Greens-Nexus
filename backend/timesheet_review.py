@@ -2106,6 +2106,8 @@ def on_completed(db: Session, req) -> None:
         db.add(TimeApproval(id=str(uuid.uuid4()), approved_by=approver, approved_at=r.agreed_at or _now(),
                             kind="manager", note=f"Agreed in review; Nexus Sign {req.id}", **base))
     corrected = in_correction(r)
+    # Signed: nothing about the period asks anyone for anything (12/10/2026).
+    _settle_period_notices(db, r.employee_email, r.period_start, req.id)
     r.status = "completed"
     _round(db, r, by=approver or r.hr_email, action="completed")
     if corrected:
