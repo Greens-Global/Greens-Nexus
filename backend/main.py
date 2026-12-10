@@ -5717,6 +5717,10 @@ async def lifespan(app: FastAPI):
                 # up once, server-side, paced; the browser no longer calls Nominatim.
                 from asset_geocode import geocode_loop
                 _tasks.append(_a.create_task(geocode_loop()))
+                # One-shot (12/09/2026): each unpinned property connected to its
+                # folder under the Asset Management Egnyte root, when unambiguous.
+                from asset_egnyte_autopin import autopin_loop
+                _tasks.append(_a.create_task(autopin_loop()))
                 # Construction jobsites' weather points (Neil, 10/30/2026): the
                 # projects that predate project-based weather get their address
                 # placed once, through the same one-a-second pacer.
@@ -6527,3 +6531,5 @@ from routers import underwriting_own as underwriting_own_router  # noqa: E402
 app.include_router(underwriting_own_router.router)  # /underwriting/ops/own: start a deal from one of our own facilities - Operations' unit mix as a draft reading (12/09/2026)
 from routers import underwriting_books as underwriting_books_router  # noqa: E402
 app.include_router(underwriting_books_router.router)  # /underwriting/deals/{id}/books: twelve months from our own books as a draft reading - Accounting grant and entity access (Neil, 12/09/2026)
+from routers import status as status_router  # noqa: E402 - new tables status_incidents, status_me_too: create_all + the RLS sweep
+app.include_router(status_router.router)  # /status: Nexus Status - incidents, planned windows, Me Too (Neil, 12/10/2026)

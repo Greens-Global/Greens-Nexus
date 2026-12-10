@@ -63,6 +63,9 @@ export const MODULES = [
   // Manager role, on the teams the person is named Scheduler on; full also
   // clears and imports weeks and decides swaps on those teams (routers/timeclock.py SHIFT_GRANT).
   { id: 'shifts',              label: 'Team' },
+  // Nexus Status (Neil, 12/10/2026, routers/status.py): editor posts and
+  // updates incidents and planned windows; full also removes a post.
+  { id: 'status',              label: 'Status' },
 ];
 
 // Per-module permission levels an Access Group can grant - mirrors a
