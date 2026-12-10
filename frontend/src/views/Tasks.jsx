@@ -81,9 +81,9 @@ const DEFAULT_SUB = 'home';
 const PAGE_ACTION_SUBS = ['home', 'projects', 'portfolios', 'teams', 'mine', 'tasks'];
 const ALL_SUBS = [...TASK_SUBS, 'manage'];
 
-function SubView({ sub, projectId, returnTo, onNavigate, onExitManage, pageActions }) {
+function SubView({ sub, projectId, returnTo, onNavigate, onExitManage, pageActions, homeBar }) {
   switch (sub) {
-    case 'home':       return <HomeView onNavigate={onNavigate} actions={pageActions} />;
+    case 'home':       return <HomeView onNavigate={onNavigate} actions={pageActions} ownsBar={!!homeBar} onManage={homeBar?.onManage} />;
     case 'mine':       return <MyTasksView onOpenTask={(id) => onNavigate('open-task', id)} onNavigate={onNavigate} actions={pageActions} />;
     /* Back returns to wherever the drill-in STARTED (Home widgets link into
        projects too) - a hardcoded 'projects' stranded people who came from
@@ -96,7 +96,7 @@ function SubView({ sub, projectId, returnTo, onNavigate, onExitManage, pageActio
     case 'templates':  return <TemplatesView onNavigate={onNavigate} />;
     case 'teams':      return <TeamsView onNavigate={onNavigate} actions={pageActions} />;
     case 'manage':     return <ManageView onExit={onExitManage} />;
-    default:           return <HomeView onNavigate={onNavigate} actions={pageActions} />;
+    default:           return <HomeView onNavigate={onNavigate} actions={pageActions} ownsBar={!!homeBar} onManage={homeBar?.onManage} />;
   }
 }
 
@@ -238,6 +238,10 @@ export default function Tasks({ activeSub, onSubChange, onNavigate }) {
   // is what publishes the tabs to the top header.
   const narrow = useNarrow();
   const actionsInPage = PAGE_ACTION_SUBS.includes(sub) && !narrow && !person && !personTasks;
+  // A phone draws no bar over Home (Round 3, 12/10/2026): Customize and
+  // Manage took a row of their own before anything else, so Home ends its
+  // first line with the timer and ONE "..." menu holding both, by name.
+  const homeOwnsBar = isMobile && !person && !personTasks && (sub === 'home' || !ALL_SUBS.includes(sub));
   // ...and on a phone the floating "+" makes this page's own thing (see
   // FAB_CREATES). Computers have no floating button (Neil, 11/02/2026).
   const fabCreate = FAB_CREATES[sub] || '';
@@ -331,7 +335,7 @@ export default function Tasks({ activeSub, onSubChange, onNavigate }) {
           shares the row. Hidden on Manage, which has no module tabs and
           carries its own Exit on its sub-tab strip. */}
       {!onManage && !personFromOutside && (
-        <div className="nx-primary-bar" style={{ display: actionsInPage ? 'none' : 'flex', alignItems: 'center', gap: 12, padding: '0 16px', borderBottom: '1px solid var(--border-color)', background: 'var(--bg-card)', flexShrink: 0 }}>
+        <div className="nx-primary-bar" style={{ display: actionsInPage || homeOwnsBar ? 'none' : 'flex', alignItems: 'center', gap: 12, padding: '0 16px', borderBottom: '1px solid var(--border-color)', background: 'var(--bg-card)', flexShrink: 0 }}>
           {/* Phones get the module's tabs from MobileNav's bottom bar instead,
               so the strip is only rendered from ~641px up. */}
           {/* The page trail rides the bar here (Neil, 11/04/2026): Tasks has no
@@ -411,7 +415,8 @@ export default function Tasks({ activeSub, onSubChange, onNavigate }) {
           />
         ) : (
           <SubView sub={sub} projectId={projectId} returnTo={returnSub} onNavigate={subNavigate} onExitManage={() => go('home')}
-            pageActions={actionsInPage ? barActions : undefined} />
+            pageActions={actionsInPage ? barActions : undefined}
+            homeBar={homeOwnsBar ? { onManage: canManage ? () => go('manage') : undefined } : undefined} />
         )}
       </div>
       {/* A task opened from header search - hosted here so it works from any tab. */}
