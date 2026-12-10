@@ -80,7 +80,10 @@ describe('the Send wizard', () => {
     const types = [...document.querySelectorAll('[data-field-type]')];
     expect(types.length).toBeGreaterThan(5);
     for (const b of types) expect(b.style.cssText).not.toMatch(/solid|dashed/);
+    // Nothing is in hand until a type is picked (B1, 12/10/2026).
     const sign = types.find(b => b.getAttribute('data-field-type') === 'sign');
+    expect(sign.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(sign);
     expect(sign.getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(types.find(b => b.getAttribute('data-field-type') === 'date'));
     expect(sign.getAttribute('aria-pressed')).toBe('false');

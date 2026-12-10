@@ -7,6 +7,7 @@ import {
   CalendarDays, CheckSquare, ALargeSmall, Copy, Search,
   User, CircleDot, Check, Paperclip, Printer, Cloud, Save, FilePlus2, Briefcase,
 } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { api } from '../api';
 import { PdfEditor } from './PdfEditor';
 import { isDocx } from '../lib/docxFile';
@@ -31,6 +32,7 @@ import { rcolor } from './esign/signerColors';
 import EnvelopeDocument from './esign/EnvelopeDocument';
 import SendManyPanel from './esign/SendManyPanel';
 import { suggestFromPdf, fieldsFor, linesNamed } from './esign/suggestFields';
+import useFieldInHand from './esign/useFieldInHand';
 import { kindOf, personOk, titleFor } from './esign/sendMany';
 import { SORTS, sortRequests, stateLine, signedCount, signersOf, requestsCsv, downloadCsv } from './esign/sentRequests';
 import { openRecord } from '../lib/recordKinds';
@@ -173,8 +175,18 @@ const FL = { fontSize: 12, fontWeight: 600, color: 'var(--ink)', display: 'block
 // Name box that auto-fills the email: type a teammate's name, matching people
 // drop down beneath, picking one populates name + email. Free text stays as a
 // custom (external) name. The Egnyte-Sign "add recipient" interaction.
-function NameCombo({ value, employees, onChange, onPick, placeholder, style }) {
+// Up, Down and Enter choose from the suggestions, and a name typed out in
+// full that belongs to one teammate fills their email when the box is left
+// (B3, 12/10/2026: Enter used to leave "Jordan" typed and the email empty).
+function exactTeammate(value, employees) {
+  const q = String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!q) return null;
+  const hits = (employees || []).filter(e => e.workEmail && `${e.firstName || ''} ${e.lastName || ''}`.trim().toLowerCase().replace(/\s+/g, ' ') === q);
+  return hits.length === 1 ? hits[0] : null;
+}
+function NameCombo({ value, employees, onChange, onPick, placeholder, style, invalid = false, inputProps = {} }) {
   const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(0);
   // Portaled (AnchoredMenu) so the send wizard's scrolling modal body can't
   // clip the matches; sized to the input it drops from.
   const inputRef = useRef(null);
@@ -186,16 +198,35 @@ function NameCombo({ value, employees, onChange, onPick, placeholder, style }) {
     return (employees || []).filter(e => e.workEmail &&
       (`${e.firstName} ${e.lastName}`.toLowerCase().includes(q) || String(e.workEmail).toLowerCase().includes(q))).slice(0, 6);
   }, [value, employees]);
+  const listOpen = open && matches.length > 0;
+  const choose = (e) => { onPick(e); setOpen(false); };
+  const onKeyDown = (ev) => {
+    if (!listOpen) return;
+    if (ev.key === 'ArrowDown') { ev.preventDefault(); setHi(i => (i + 1) % matches.length); }
+    else if (ev.key === 'ArrowUp') { ev.preventDefault(); setHi(i => (i - 1 + matches.length) % matches.length); }
+    else if (ev.key === 'Enter' || ev.key === 'Tab') {
+      // Tab takes the highlighted one only when one is plainly meant: a
+      // single suggestion. Enter always does.
+      if (ev.key === 'Tab' && matches.length > 1) return;
+      ev.preventDefault(); choose(matches[Math.min(hi, matches.length - 1)]);
+    } else if (ev.key === 'Escape') { ev.stopPropagation(); setOpen(false); }
+  };
+  const onBlur = () => setTimeout(() => {
+    setOpen(false);
+    const one = exactTeammate(inputRef.current?.value, employees);
+    if (one) onPick(one);
+  }, 150);
   return (
     <div style={{ position: 'relative', ...style }}>
-      <input ref={inputRef} className="form-input" style={{ width: '100%' }} placeholder={placeholder || 'Full name - type to search teammates'}
-        value={value} onChange={e => { onChange(e.target.value); show(); }}
-        onFocus={show} onBlur={() => setTimeout(() => setOpen(false), 150)} />
-      <AnchoredMenu anchorRef={inputRef} open={open && matches.length > 0} onClose={() => setOpen(false)} role="listbox"
+      <input ref={inputRef} className="form-input" style={{ width: '100%', ...(invalid ? INVALID : null) }} placeholder={placeholder || 'Full name - type to search teammates'}
+        aria-invalid={invalid || undefined} aria-autocomplete="list" aria-expanded={listOpen} role="combobox" {...inputProps}
+        value={value} onChange={e => { onChange(e.target.value); setHi(0); show(); }} onKeyDown={onKeyDown}
+        onFocus={show} onBlur={onBlur} />
+      <AnchoredMenu anchorRef={inputRef} open={listOpen} onClose={() => setOpen(false)} role="listbox"
         style={{ width: inputW || undefined, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 10, boxShadow: 'var(--shadow-lg)' }}>
-        {matches.map(e => (
-          <button key={e.id} onMouseDown={ev => ev.preventDefault()} onClick={() => { onPick(e); setOpen(false); }}
-            style={{ display: 'block', width: '100%', textAlign: 'left', padding: '8px 12px', background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'Inter,sans-serif' }}>
+        {matches.map((e, i) => (
+          <button key={e.id} role="option" aria-selected={i === hi} onMouseDown={ev => ev.preventDefault()} onMouseEnter={() => setHi(i)} onClick={() => choose(e)}
+            style={{ display: 'block', width: '100%', textAlign: 'left', padding: '8px 12px', background: i === hi ? 'var(--mist)' : 'none', border: 'none', cursor: 'pointer', fontFamily: 'Inter,sans-serif' }}>
             <span style={{ display: 'block', fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>{e.firstName} {e.lastName}</span>
             <span style={{ display: 'block', fontSize: 11, color: 'var(--muted)' }}>{e.workEmail}</span>
           </button>
@@ -204,6 +235,13 @@ function NameCombo({ value, employees, onChange, onPick, placeholder, style }) {
     </div>
   );
 }
+// A file's size in words people read: KB under a megabyte (a 3 KB file read
+// "0.0 MB" - B8, 12/10/2026).
+const fileSize = (bytes) => (bytes < 1048576
+  ? `${Math.max(1, Math.round((bytes || 0) / 1024))} KB`
+  : `${(bytes / 1048576).toFixed(1)} MB`);
+// A box that still needs something, once Next has been pressed.
+const INVALID = { borderColor: 'hsl(var(--color-red))', boxShadow: '0 0 0 1px hsl(var(--color-red))' };
 
 // Egnyte-Sign-style right panel: numbered recipient list, a "place fields for"
 // dropdown, and a 2-column field grid (drag onto the page, or select + click).
@@ -240,7 +278,8 @@ function FieldsPanel({ recipients, activeIdx, onPick, activeType, setActiveType,
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2px 8px', marginTop: 10 }}>
         {types.map(([ft, M]) => (
           <button key={ft} draggable onDragStart={e => e.dataTransfer.setData('field', ft)} onClick={() => setActiveType(ft)}
-            title="Drag onto the document, or select and click the page" aria-pressed={activeType === ft} data-field-type={ft}
+            title={activeType === ft ? 'Click the page to drop it - Escape puts it back' : 'Pick it up, then click the page - or drag it onto the document'}
+            aria-pressed={activeType === ft} data-field-type={ft}
             style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 8px', borderRadius: 7, cursor: 'grab', textAlign: 'left', fontFamily: 'Inter,sans-serif',
               border: 'none', background: activeType === ft ? 'var(--mist)' : 'none' }}>
             <M.Icon size={15} style={{ color: c.solid, flexShrink: 0 }} />
@@ -248,6 +287,11 @@ function FieldsPanel({ recipients, activeIdx, onPick, activeType, setActiveType,
           </button>
         ))}
       </div>
+      <p data-hand-hint style={{ fontSize: 12, color: activeType ? 'var(--ink)' : 'var(--muted)', margin: '8px 0 0', lineHeight: 1.5 }}>
+        {activeType
+          ? `${FIELD_META[activeType]?.label || 'Field'} in hand - click the page where it goes. Escape puts it back.`
+          : 'Pick a field, then click the page to drop it - or drag it on.'}
+      </p>
       <div style={{ flex: 1 }} />
       <div style={{ marginTop: 14, fontSize: 12, fontWeight: 700, color: placed ? 'hsl(var(--color-green))' : 'var(--muted)' }}>
         {placed} field{placed === 1 ? '' : 's'} placed
@@ -1085,7 +1129,7 @@ function UploadField({ field, style, innerRef, record, busy, disabled, error,
 // own high layer must pass it: Workday's time sheet signing sits at z 4000
 // and the pad (1400) opened BEHIND it - "I click Sign and nothing happens"
 // (Miranda, 11/04/2026).
-export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi, onCleared, uploadApi, paperApi, historyApi, copyApi, onReportBreak, fieldError = null, layer = 0 }) {
+export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi, onCleared, uploadApi, paperApi, historyApi, copyApi, onReportBreak, fieldError = null, layer = 0, finishSlot = null }) {
   // Phone widths: the action bar's one row of controls does not fit, and the
   // signer should never have to scroll back up to finish (Sagar, Sep 22 2026).
   const narrow = useIsMobile('(max-width: 720px)');
@@ -1334,7 +1378,10 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
   const jumpNext = () => {
     setBarHidden(true);
     if (atEnd) {                       // nothing left above - go to the finish bar
-      window.scrollTo({ top: document.body.scrollHeight, behavior: scrollBehavior() });
+      // The bar under the document, wherever the scrolling happens: inside
+      // Nexus the signing panel scrolls, not the window (B6, 12/10/2026).
+      if (endBarRef.current?.scrollIntoView) endBarRef.current.scrollIntoView({ block: 'end', behavior: scrollBehavior() });
+      else window.scrollTo({ top: document.body.scrollHeight, behavior: scrollBehavior() });
       return;
     }
     setStarted(true);
@@ -1377,15 +1424,18 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
   const [tabLeft, setTabLeft] = useState(0);
   const docRef = useRef(null);
   const finishBarRef = useRef(null);      // the pinned Finish bar - the tab stays below it
+  const endBarRef = useRef(null);         // the bar under the document - the tab stays above it
   // The opening bar stands down as soon as the signer engages with the
   // document - by scrolling past its first screen, or by pressing START.
   const [barHidden, setBarHidden] = useState(false);
   useEffect(() => {
     if (!payload.myTurn || barHidden) return undefined;
-    const onScroll = () => { if (window.scrollY > 120) setBarHidden(true); };
+    // Heard in the capture phase: inside Nexus it is the signing panel that
+    // scrolls, and its scroll never reaches the window.
+    const onScroll = (e) => { if (Math.max(window.scrollY, e?.target?.scrollTop || 0) > 120) setBarHidden(true); };
     onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    window.addEventListener('scroll', onScroll, { passive: true, capture: true });
+    return () => window.removeEventListener('scroll', onScroll, { capture: true });
   }, [payload.myTurn, barHidden]);
   useEffect(() => {
     if (!payload.myTurn || (!nextTask && !started)) { setTabTop(null); return undefined; }
@@ -1398,7 +1448,11 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
       if (doc) setTabLeft(Math.max(0, Math.min(window.innerWidth - 70, doc.left - 46)));
       const bar = finishBarRef.current?.getBoundingClientRect();
       const min = Math.max(12, bar ? bar.bottom + 6 : 0);
-      const max = Math.max(min, window.innerHeight - 110);
+      // Never on the bar under the document once it is in view: the tab sat
+      // over its own "Go to Signature" (B6, 12/10/2026).
+      const end = endBarRef.current?.getBoundingClientRect();
+      const floor = end && end.top < window.innerHeight ? end.top - 44 : window.innerHeight - 110;
+      const max = Math.max(min, Math.min(window.innerHeight - 110, floor));
       // Until START is pressed the tab waits at the TOP of the document, where
       // the signer's eye already is - not beside a field further down that
       // they have not been introduced to yet.
@@ -1410,15 +1464,51 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
     };
     place();
     const onMove = () => { if (!raf) raf = requestAnimationFrame(place); };
-    window.addEventListener('scroll', onMove, { passive: true });
+    // Capture: the panel that scrolls inside Nexus never tells the window, so
+    // the tab used to stay where it was and lose its field mid-page (B6).
+    window.addEventListener('scroll', onMove, { passive: true, capture: true });
     window.addEventListener('resize', onMove);
     return () => {
       if (raf) cancelAnimationFrame(raf);
-      window.removeEventListener('scroll', onMove);
+      window.removeEventListener('scroll', onMove, { capture: true });
       window.removeEventListener('resize', onMove);
     };
   }, [payload.myTurn, started, cursorTask, nextTarget, nextTask, zoom]);
 
+  // The floating zoom rises above the bar under the document once that bar
+  // is on screen - it sat over that bar's Finish (B7, 12/10/2026).
+  const [zoomLift, setZoomLift] = useState(0);
+  useEffect(() => {
+    if (narrow || isTemplate) return undefined;
+    let raf = 0;
+    const lift = () => {
+      raf = 0;
+      const end = endBarRef.current?.getBoundingClientRect();
+      setZoomLift(end && end.top < window.innerHeight ? Math.min(window.innerHeight - 60, Math.max(0, window.innerHeight - end.top + 10)) : 0);
+    };
+    lift();
+    const onMove = () => { if (!raf) raf = requestAnimationFrame(lift); };
+    window.addEventListener('scroll', onMove, { passive: true, capture: true });
+    window.addEventListener('resize', onMove);
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      window.removeEventListener('scroll', onMove, { capture: true });
+      window.removeEventListener('resize', onMove);
+    };
+  }, [narrow, isTemplate]);
+  const zoomControls = (
+    <>
+      <button className="secondary-btn" title="Zoom out" aria-label="Zoom out"
+        onClick={() => setZoom(z => Math.max(0.6, +(z - 0.15).toFixed(2)))}
+        style={{ padding: '5px 9px' }}><ZoomOut size={13} /></button>
+      <span style={{ fontSize: 12, fontWeight: 700, minWidth: 44, textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
+        {Math.round(zoom * 100)}%
+      </span>
+      <button className="secondary-btn" title="Zoom in" aria-label="Zoom in"
+        onClick={() => setZoom(z => Math.min(2, +(z + 0.15).toFixed(2)))}
+        style={{ padding: '5px 9px' }}><ZoomIn size={13} /></button>
+    </>
+  );
   const sigPreview = (h = 40) => sig?.kind === 'drawn'
     ? <img src={sig.data} alt="signature" style={{ maxHeight: h, maxWidth: '100%', display: 'block' }} />
     : <span style={{ fontFamily: '"Segoe Script","Brush Script MT",cursive', fontSize: h * 0.55 }}>{sig?.data}</span>;
@@ -1579,7 +1669,7 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
           return <span key={f.id} style={{ ...st, display: 'flex', alignItems: 'center', fontSize: 11, color: 'var(--muted)', border: '1px dotted #d1d5db', borderRadius: 4, paddingLeft: 4, background: 'rgba(255,255,255,0.6)', whiteSpace: 'nowrap', overflow: 'hidden' }}>{nm}</span>;
         }
         if (f.type === 'date' && mine) {
-          return <span key={f.id} style={{ ...st, display: 'flex', alignItems: 'center', fontSize: 11, color: 'var(--muted)', border: '1px dotted #d1d5db', borderRadius: 4, paddingLeft: 4, background: 'rgba(255,255,255,0.6)' }}>{sig ? formatDate(new Date()) : 'date signed'}</span>;
+          return <span key={f.id} style={{ ...st, display: 'flex', alignItems: 'center', fontSize: 11, color: 'var(--muted)', border: '1px dotted #d1d5db', borderRadius: 4, paddingLeft: 4, background: 'rgba(255,255,255,0.6)', whiteSpace: 'nowrap', overflow: 'hidden' }}><span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{sig ? formatDate(new Date()) : (narrow ? 'Date' : 'Date Signed')}</span></span>;
         }
         if (f.type === 'initials' && mine) {
           return <span key={f.id} style={{ ...st, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: '"Segoe Script",cursive', fontSize: 12, border: '1px dotted #d1d5db', borderRadius: 4, background: 'rgba(255,255,255,0.6)' }}>{initialsOf(payload.myName)}</span>;
@@ -1756,32 +1846,11 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
     </>
   );
 
-  return (
-    <div>
-      {/* The Finish bar (Neil, Oct 22: "I absolutely hate that Finish is all
-          the way at the bottom ... a bar at the top that lets you click
-          Finish so you don't miss it"). Pinned to the top of whatever
-          scrolls - the window on the public page, the panel in Nexus - and
-          always there on your turn: progress (the way in to what is left)
-          and Finish, under the same rules as the bar under the document.
-          The counter is the way IN to the list of what is left: a bare
-          "3/8" tells a signer they are not finished but not what is missing
-          (review section 7). */}
-      {payload.myTurn && (
-        <div ref={finishBarRef} className="nx-finish-bar" data-testid="finish-bar"
-          style={{ position: 'sticky', top: 0, zIndex: 26, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
-            background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 12, boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
-            padding: narrow ? 'calc(8px + env(safe-area-inset-top, 0px)) 12px 8px' : '8px 14px' }}>
-          {/* The server's 422 sentence, once more here above Finish: the field
-              it names may be on page 4 of a 5-page I-9 while the signer is
-              looking at page 1. The field's own note is the live region (the
-              alert); this line is a plain repeat, so it is not announced twice. */}
-          {fieldErr && (
-            <span data-testid="finish-bar-error" style={{ flexBasis: '100%', fontSize: 12, fontWeight: 600, color: 'var(--dk-red-ink, #b91c1c)', lineHeight: 1.35 }}>
-              {fieldErr.message}
-            </span>
-          )}
-          {actsNotSigns || !required.length ? (
+  const inHeader = !!finishSlot;
+  // Progress (the way in to what is left) and Finish, drawn in the header
+  // when the screen has one and pinned over the page when it does not.
+  const progressControl = (
+          actsNotSigns || !required.length ? (
             <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {actsNotSigns ? 'Nothing to fill in' : 'Ready to sign'}
             </span>
@@ -1793,11 +1862,13 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
               style={{ background: 'none', border: 'none', padding: '2px 0', cursor: 'pointer', fontFamily: 'Inter,sans-serif',
                 fontSize: 12, fontWeight: 700, color: allDone ? 'hsl(var(--color-green))' : 'var(--muted)',
                 display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span style={{ width: narrow ? 56 : 90, height: 5, borderRadius: 4, background: 'var(--line)', overflow: 'hidden', display: 'inline-block' }}>
+              {!(inHeader && narrow) && <span style={{ width: narrow ? 56 : 90, height: 5, borderRadius: 4, background: 'var(--line)', overflow: 'hidden', display: 'inline-block' }}>
                 <span style={{ display: 'block', height: '100%', width: '100%', transformOrigin: 'left center', transform: `scaleX(${required.length ? doneCount / required.length : 1})`,
                   background: allDone ? 'hsl(var(--color-green-solid))' : '#fbbf24', transition: 'transform var(--dur-md) var(--ease-out), background-color var(--dur-md) var(--ease-out)' }} />
-              </span>
-              {allDone ? 'All fields complete' : `${doneCount} of ${required.length} fields`}
+              </span>}
+              {inHeader && narrow
+                ? `${doneCount}/${required.length}`
+                : allDone ? 'All fields complete' : `${doneCount} of ${required.length} fields`}
               {allDone ? <CheckCircle size={12} /> : <ChevronDown size={12} style={{ transform: listOpen ? 'rotate(180deg)' : 'none', transition: 'transform var(--dur-sm) var(--ease-out)' }} />}
             </button>
             {/* Portaled so the page's scroll areas can't clip it (phones). */}
@@ -1829,25 +1900,71 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
               </div>
             </AnchoredMenu>
           </div>
+          )
+  );
+  const finishButton = (
+    <button className="primary-btn" disabled={!canAct || busy} onClick={primaryAction}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 7, opacity: canAct && !busy ? 1 : 0.5, fontSize: 13, flexShrink: 0 }}>
+      {busy ? <Spinner size={14} /> : <CheckCircle size={14} />} {primaryLabel}
+    </button>
+  );
+  return (
+    <div>
+      {/* The Finish bar (Neil, Oct 22: "I absolutely hate that Finish is all
+          the way at the bottom ... a bar at the top that lets you click
+          Finish so you don't miss it"). Where the screen has a header of its
+          own - the signing panel in Nexus, the public signing page - progress
+          and Finish stand at that header's right, outside what scrolls, so
+          they never sit over the document (Neil, 12/10/2026: "It's weird that
+          the finish button doesn't just stay fixed on the top right and
+          instead covers the document"). Without a header they pin to the top
+          of what scrolls, as before. The counter is the way IN to the list of
+          what is left: a bare "3/8" tells a signer they are not finished but
+          not what is missing (review section 7). */}
+      {payload.myTurn && (finishSlot ? createPortal(
+        <div ref={finishBarRef} className="nx-finish-bar" data-testid="finish-bar" data-in-header
+          style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: narrow ? 8 : 14 }}>
+            {progressControl}
+            {finishButton}
+          </div>
+          {/* The server's 422 sentence, once more beside Finish: the field it
+              names may be on page 4 of a 5-page I-9 while the signer is
+              looking at page 1. The field's own note is the live region (the
+              alert); this line is a plain repeat, so it is not announced twice. */}
+          {fieldErr && (
+            <span data-testid="finish-bar-error" style={{ maxWidth: 360, textAlign: 'right', fontSize: 12, fontWeight: 600, color: 'var(--dk-red-ink, #b91c1c)', lineHeight: 1.35 }}>
+              {fieldErr.message}
+            </span>
           )}
+        </div>, finishSlot) : (
+        <div ref={finishBarRef} className="nx-finish-bar" data-testid="finish-bar"
+          style={{ position: 'sticky', top: 0, zIndex: 26, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
+            background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 12, boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
+            padding: narrow ? 'calc(8px + env(safe-area-inset-top, 0px)) 12px 8px' : '8px 14px' }}>
+          {fieldErr && (
+            <span data-testid="finish-bar-error" style={{ flexBasis: '100%', fontSize: 12, fontWeight: 600, color: 'var(--dk-red-ink, #b91c1c)', lineHeight: 1.35 }}>
+              {fieldErr.message}
+            </span>
+          )}
+          {progressControl}
           <span style={{ flex: 1 }} />
-          <button className="primary-btn" disabled={!canAct || busy} onClick={primaryAction}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 7, opacity: canAct && !busy ? 1 : 0.5, fontSize: 13, flexShrink: 0 }}>
-            {busy ? <Spinner size={14} /> : <CheckCircle size={14} />} {primaryLabel}
-          </button>
+          {finishButton}
         </div>
-      )}
+      ))}
       {/* The opening bar: what has been done so far and what is left. It is an
           INTRODUCTION, not furniture - once the signer starts, or scrolls into
           the document, it gets out of the way and the tab plus the bar under
           the document carry the rest (Sagar, Sep 22 2026). */}
       {payload.myTurn && !barHidden && (
         <div style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 12, padding: '10px 16px', marginBottom: 14, display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', boxShadow: '0 2px 8px rgba(0,0,0,0.07)' }}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, flex: 1, minWidth: narrow ? 0 : 240, color: 'var(--muted)' }}>
+          {/* On a phone the sentence takes its own line and is short: squeezed
+              beside the links it wrapped one word a line (B7, 12/10/2026). */}
+          <span data-intro-line style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, flex: narrow ? '1 1 100%' : 1, minWidth: narrow ? 0 : 240, color: 'var(--muted)' }}>
             <ShieldCheck size={14} style={{ color: 'hsl(var(--color-green))', flexShrink: 0 }} />
             <span>{actsNotSigns
-              ? `Consent recorded and identity verified. Review the document, then ${actLabel}.`
-              : 'Consent recorded and identity verified. Complete the highlighted fields, then Finish.'}</span>
+              ? (narrow ? `Identity verified. Review it, then ${actLabel}.` : `Consent recorded and identity verified. Review the document, then ${actLabel}.`)
+              : (narrow ? 'Identity verified. Fill in the highlighted fields, then Finish.' : 'Consent recorded and identity verified. Complete the highlighted fields, then Finish.')}</span>
           </span>
           <ConsentDisclosures payload={payload} />
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -1941,43 +2058,42 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
               </span>
             )}
             <span style={{ flex: 1 }} />
+            {narrow && <span data-zoom-inline style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>{zoomControls}</span>}
             {(payload.copyUrl || copyApi) && (
               <button className="secondary-btn" onClick={downloadDoc} disabled={!!copyBusy}
-                title="Download the document, without the Certificate of Completion"
-                style={{ padding: '5px 11px', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <Download size={13} /> {copyBusy === 'download' ? 'Preparing…' : 'Download'}
+                title="Download the document, without the Certificate of Completion" aria-label="Download"
+                style={{ padding: narrow ? '5px 9px' : '5px 11px', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                {/* On a phone the row also carries the zoom: the words would
+                    push Print onto a line of its own, under the tab. */}
+                {copyBusy === 'download' ? <Spinner size={13} /> : <Download size={13} />}
+                {!narrow && (copyBusy === 'download' ? 'Preparing…' : 'Download')}
               </button>
             )}
             <button className="secondary-btn" onClick={printDoc} disabled={!!copyBusy}
-              title="Print the document, without the Certificate of Completion"
-              style={{ padding: '5px 11px', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <Printer size={13} /> {copyBusy === 'print' ? 'Preparing…' : 'Print'}
+              title="Print the document, without the Certificate of Completion" aria-label="Print"
+              style={{ padding: narrow ? '5px 9px' : '5px 11px', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              {copyBusy === 'print' ? <Spinner size={13} /> : <Printer size={13} />}
+              {!narrow && (copyBusy === 'print' ? 'Preparing…' : 'Print')}
             </button>
             {copyErr && (
               <span role="alert" style={{ fontSize: 12, color: 'hsl(350,62%,42%)', width: '100%', textAlign: 'right' }}>{copyErr}</span>
             )}
           </div>
         )}
-        {!isTemplate && (
-          <div style={{ position: 'fixed', right: 18, bottom: 'calc(18px + env(safe-area-inset-bottom, 0px))',
+        {/* A phone keeps the zoom in the row above the page: floating in the
+            corner it sat under the phone's tab bar (B6, 12/10/2026). */}
+        {!isTemplate && !narrow && (
+          <div data-zoom-float style={{ position: 'fixed', right: 18, bottom: zoomLift ? zoomLift : 'calc(18px + env(safe-area-inset-bottom, 0px))',
             zIndex: 24, display: 'flex', alignItems: 'center', gap: 6, padding: '6px 8px',
             border: '1px solid var(--line)', borderRadius: 999, background: 'var(--card)',
             boxShadow: '0 4px 14px rgba(0,0,0,0.16)' }}>
-            <button className="secondary-btn" title="Zoom out" aria-label="Zoom out"
-              onClick={() => setZoom(z => Math.max(0.6, +(z - 0.15).toFixed(2)))}
-              style={{ padding: '5px 9px' }}><ZoomOut size={13} /></button>
-            <span style={{ fontSize: 12, fontWeight: 700, minWidth: 44, textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
-              {Math.round(zoom * 100)}%
-            </span>
-            <button className="secondary-btn" title="Zoom in" aria-label="Zoom in"
-              onClick={() => setZoom(z => Math.min(2, +(z + 0.15).toFixed(2)))}
-              style={{ padding: '5px 9px' }}><ZoomIn size={13} /></button>
+            {zoomControls}
           </div>
         )}
         {/* A packet whose template has no typed letter is only its PDFs - no
             empty white page in front of them. */}
         {(!isTemplate || (payload.body || []).length > 0) && (
-        <div ref={docRef} style={{ border: '1px solid var(--line)', borderRadius: 12, padding: isTemplate ? '30px 38px' : '24px 12px', background: isTemplate ? '#fff' : 'var(--mist)', color: '#111827' }}>
+        <div ref={docRef} style={{ border: '1px solid var(--line)', borderRadius: 12, padding: isTemplate ? (narrow ? '20px 16px' : '30px 38px') : (narrow ? '10px 4px' : '24px 12px'), background: isTemplate ? '#fff' : 'var(--mist)', color: '#111827', overflowX: narrow ? 'auto' : undefined }}>
           {isTemplate
             ? (payload.body || []).map(renderPara)
             : <PdfDoc url={payload.pdfUrl} zoom={zoom} onPageCount={setDocPages}
@@ -2016,7 +2132,7 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
           document, and appears when the signer gets there (Sagar, Sep 22
           2026). The tab is what follows them down the page. */}
       {payload.myTurn && (
-        <div style={{ marginTop: 14,
+        <div ref={endBarRef} data-end-bar style={{ marginTop: 14,
           display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
           background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 12,
           padding: narrow ? '10px 12px calc(10px + env(safe-area-inset-bottom, 0px))' : '10px 16px',
@@ -2067,6 +2183,10 @@ export function SignModal({ partyId, onClose, onDone, toastOk, toastErr, layer =
   const [reporting, setReporting] = useState(false);   // CA: Report a Missed Break
   const [fieldError, setFieldError] = useState(null);  // a 422 naming one field - shown under it, not toasted
   const [boxRef, boxH] = useFillHeight();
+  // Progress and Finish stand at this header's right (SigningDoc portals them
+  // here), outside the panel that scrolls - never over the document.
+  const [finishSlot, setFinishSlot] = useState(null);
+  const narrow = useIsMobile('(max-width: 720px)');
   const load = useCallback(
     () => api.mySignRender(partyId).then(setPayload),
     [partyId]);
@@ -2122,21 +2242,22 @@ export function SignModal({ partyId, onClose, onDone, toastOk, toastErr, layer =
 
   return (
     <div ref={boxRef} style={fillPanelStyle(boxH)}>
-      <div style={{ padding: '12px 22px', borderBottom: '1px solid var(--line)', display: 'flex', alignItems: 'center', gap: 12, background: 'var(--card)', flexShrink: 0 }}>
-        <button className="secondary-btn" onClick={onClose} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13 }}><ChevronLeft size={14} /> Back</button>
-        <FileSignature size={18} style={{ color: 'var(--pine)' }} />
+      <div style={{ padding: narrow ? '10px 12px' : '12px 22px', borderBottom: '1px solid var(--line)', display: 'flex', alignItems: 'center', gap: narrow ? 8 : 12, background: 'var(--card)', flexShrink: 0 }}>
+        <button className="secondary-btn" onClick={onClose} aria-label="Back" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13, flexShrink: 0 }}><ChevronLeft size={14} />{!narrow && ' Back'}</button>
+        {!narrow && <FileSignature size={18} style={{ color: 'var(--pine)', flexShrink: 0 }} />}
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 15, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{payload?.title || 'Loading…'}</div>
           <div style={{ fontSize: 12, color: 'var(--muted)' }}>Review &amp; sign</div>
         </div>
+        <div ref={setFinishSlot} data-finish-slot style={{ flexShrink: 0 }} />
       </div>
-      <div style={{ overflowY: 'auto', flex: 1, padding: '20px clamp(12px, 6vw, 60px)' }}>
+      <div style={{ overflowY: 'auto', flex: 1, padding: '20px clamp(8px, 5vw, 60px)' }}>
         <div style={{ maxWidth: 1180, margin: '0 auto' }}>
           {!payload
             ? <LoadingState />
             : <SigningDoc payload={payload} busy={busy} onSubmit={submit} onAct={act} onDecline={decline}
                 gateApi={gateApi} onCleared={() => load().catch(() => {})} uploadApi={uploadApi}
-                historyApi={historyApi} fieldError={fieldError} layer={layer}
+                historyApi={historyApi} fieldError={fieldError} layer={layer} finishSlot={finishSlot}
                 onReportBreak={payload.breakAttestation?.reviewId && payload.breakAttestation.canReport !== false
                   ? () => setReporting(true) : undefined} />}
           {/* CA-rule staff: Report a Missed Break instead of signing - the
@@ -2240,7 +2361,7 @@ export function AttachmentPlacer({ attachment, roles, onSave, onClose, toastErr 
   const [fields, setFields] = useState(attachment.fields || []);
   const [initialFields] = useState(() => JSON.stringify(attachment.fields || []));
   const [activeRole, setActiveRole] = useState(0);
-  const [activeType, setActiveType] = useState('sign');
+  const hand = useFieldInHand(FIELD_META);   // a field is placed only once picked up
   const [optsFor, setOptsFor] = useState(null);   // field id whose options are being edited
   const [labelFor, setLabelFor] = useState(null); // upload field whose label is being edited
   const [mergeFor, setMergeFor] = useState(null); // offer field whose value is being picked
@@ -2253,7 +2374,7 @@ export function AttachmentPlacer({ attachment, roles, onSave, onClose, toastErr 
   }, [attachment.path]);
 
   const roleKey = (i) => roles[i]?.key || roles[0]?.key || 'employee';
-  function place(page, x, y, type = activeType) {
+  function place(page, x, y, type) {
     const meta = FIELD_META[type] || FIELD_META.sign;
     const id = `a${Date.now()}`;
     setFields(fs => [...fs, { id, role: meta.merge ? '' : roleKey(activeRole), type, page,
@@ -2295,8 +2416,7 @@ export function AttachmentPlacer({ attachment, roles, onSave, onClose, toastErr 
   };
   const roleIdx = (key) => Math.max(0, roles.findIndex(r => r.key === key));
   const overlay = (pageIdx) => (
-    <div data-atpage style={{ position: 'absolute', inset: 0 }}
-      onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); place(pageIdx, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); }}
+    <div data-atpage {...hand.pageProps(pageIdx, place)} style={{ position: 'absolute', inset: 0, ...hand.pageProps(pageIdx, place).style }}
       onDragOver={e => e.preventDefault()}
       onDrop={(e) => { e.preventDefault(); const t = e.dataTransfer.getData('field'); if (t) { const r = e.currentTarget.getBoundingClientRect(); place(pageIdx, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, t); } }}>
       {fields.filter(f => f.page === pageIdx).map(f => {
@@ -2328,6 +2448,7 @@ export function AttachmentPlacer({ attachment, roles, onSave, onClose, toastErr 
           </div>
         );
       })}
+      {hand.ghostOn(pageIdx, (hand.inHand && FIELD_META[hand.inHand]?.merge ? MERGE_COLOR : rcolor(activeRole)).solid)}
     </div>
   );
 
@@ -2372,7 +2493,7 @@ export function AttachmentPlacer({ attachment, roles, onSave, onClose, toastErr 
         </div>
         <FieldsPanel recipients={roles.map((r, i) => ({ label: r.label || r.key, sub: `Signs ${_ord(i + 1)}`, color: rcolor(i) }))}
           activeIdx={activeRole} onPick={setActiveRole} offerFields
-          activeType={activeType} setActiveType={setActiveType} placed={fields.length} />
+          activeType={hand.inHand} setActiveType={hand.pick} placed={fields.length} />
       </div>
     </Modal>
       {mergeFor && fields.find(f => f.id === mergeFor) && (
@@ -2476,6 +2597,8 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
   const { myEmail } = useRole() || {};
   const [boxRef, boxH] = useFillHeight();
   const isMobile = useIsMobile();
+  const underWide = useIsMobile('(max-width: 1599px)');
+  const roomyBar = !isMobile && !underWide;   // room for the "what is left" line beside Send
   // Resuming a draft: the wizard's own state, as it was saved. Everything
   // below reads `dr` for its initial value, so a resumed draft opens exactly
   // where it was left (Sagar, Sep 22 2026).
@@ -2545,11 +2668,12 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
   const [routing, setRouting] = useState(dr?.routing || 'sequential');   // sequential | parallel
   const [merge, setMerge] = useState(dr?.merge || {});
   const [parties, setParties] = useState(dr?.parties?.map(p => ({ ...p })) || prefill?.parties?.map(p => ({ ...p })) || []);
+  const [tried, setTried] = useState(false);   // Next was pressed with a recipient missing something
   const [busy, setBusy] = useState(false);
   // Field editor state (pdf mode)
   const [fields, setFields] = useState(dr?.fields || []);
   const [activeRecipient, setActiveRecipient] = useState(0); // index into signerParties
-  const [activeType, setActiveType] = useState('sign');
+  const hand = useFieldInHand(FIELD_META);   // a field is placed only once picked up (B1)
   const [zoom, setZoom] = useState(1);
   const [pdfEditOpen, setPdfEditOpen] = useState(false);
   const [optsFor, setOptsFor] = useState(null);   // field id whose options are being edited
@@ -2607,6 +2731,19 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
     }
     setSavingDraft(false);
   }
+  // The X asks once anything has been done (B4, 12/10/2026): it used to throw
+  // the file, the people and every placed field away on one click. Save as
+  // Draft is the ordinary Save Draft; Escape is Keep Editing.
+  const started = !!(file || templateId || fields.length || people.length || message.trim()
+    || parties.some(p => String(p.name || '').trim() || String(p.email || '').trim()));
+  async function requestClose() {
+    if (!started || busy) { if (!busy) onClose(); return; }
+    const answer = await dialog.confirm('Save it as a draft to finish later from the Drafts tab, or discard the document, the recipients and the fields placed so far.', {
+      title: 'Close This Envelope?', confirmText: 'Save as Draft', extraText: 'Discard', cancelText: 'Keep Editing',
+    });
+    if (answer === true) saveDraft();
+    else if (answer === 'extra') onClose();
+  }
   const draftBtn = (
     <button className="secondary-btn" onClick={saveDraft} disabled={savingDraft || busy}
       title="Keep this and finish it later"
@@ -2623,6 +2760,9 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
   // gets a signature field or a recipient color.
   const NON_SIGNING_ROLES = ['cc', 'approver', 'certified_delivery'];
   const isCC = (p) => NON_SIGNING_ROLES.includes(p.party_role || 'signer');
+  // What a recipient still needs before Next: a name, then an email.
+  const partyGap = (p) => (!String(p.name || '').trim() ? 'name'
+    : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(p.email || '').trim()) ? 'email' : '');
   // Signers with their party-array index (colors key off the array index)
   const signerParties = parties.map((p, i) => ({ p, i })).filter(x => !isCC(x.p));
 
@@ -2682,7 +2822,9 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
   }, []);
   const shownDocTemplates = useMemo(() => {
     const q = tplQuery.trim().toLowerCase();
-    const all = docTemplates || [];
+    // A field form (an inspection, a Near Miss report) is filled from
+    // Workday's Fill a Form, never sent for signature (B9, 12/10/2026).
+    const all = (docTemplates || []).filter(t => (t.docType || 'document') !== 'form');
     if (!q) return all.slice(0, 12);       // the most-used handful, not all 60
     return all.filter(t => t.name.toLowerCase().includes(q)
                         || (t.department || '').toLowerCase().includes(q)
@@ -2904,7 +3046,7 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
   };
 
   // ── Field placement (click OR drag from palette; move + resize on page) ─────
-  function placeField(page, x, y, type = activeType) {
+  function placeField(page, x, y, type) {
     const owner = signerParties[activeRecipient]?.p;
     if (!owner?._rk) return;
     const meta = FIELD_META[type] || FIELD_META.sign;
@@ -2953,8 +3095,7 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
 
   const recipIdx = (role) => Math.max(0, parties.findIndex(p => p._rk === role));
   const editorOverlay = (pageIdx) => (
-    <div data-espage style={{ position: 'absolute', inset: 0 }}
-      onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); placeField(pageIdx, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); }}
+    <div data-espage {...hand.pageProps(pageIdx, placeField)} style={{ position: 'absolute', inset: 0, ...hand.pageProps(pageIdx, placeField).style }}
       onDragOver={e => e.preventDefault()}
       onDrop={(e) => { e.preventDefault(); const t = e.dataTransfer.getData('field'); if (t) { const r = e.currentTarget.getBoundingClientRect(); placeField(pageIdx, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, t); } }}>
       {fields.filter(f => f.page === pageIdx).map(f => {
@@ -2985,6 +3126,7 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
           </div>
         );
       })}
+      {hand.ghostOn(pageIdx, rcolor(signerParties[activeRecipient]?.i ?? 0).solid)}
     </div>
   );
 
@@ -3046,7 +3188,24 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
   const steps = isPdf ? ['Document', 'Recipients & Fields', 'Review & Send']
                       : ['Document', 'Recipients', 'Preview', 'Review & Send'];
   const partiesOk = () => (many ? people.length > 0 && people.every(personOk)
-    : signerParties.length > 0 && parties.every(p => p.name.trim() && /@/.test(p.email)));
+    : signerParties.length > 0 && parties.every(p => !partyGap(p)));
+  // The first recipient still missing something - marked on the form once
+  // Next has been pressed, and named in the message (B3, 12/10/2026).
+  const firstGap = (() => {
+    if (many) return null;
+    for (let i = 0; i < parties.length; i++) { const gap = partyGap(parties[i]); if (gap) return { i, gap }; }
+    return null;
+  })();
+  const gapMessage = (g) => {
+    const p = parties[g.i]; const first = (p.name || '').trim().split(/\s+/)[0];
+    const who = isCC(p) ? `copy ${g.i + 1}` : `signer ${g.i + 1}`;
+    if (g.gap === 'name') return `Add a name for ${who}.`;
+    if (!String(p.email || '').trim()) return `Add ${first ? `${first}'s` : `${who}'s`} email.`;
+    return `${first ? `${first}'s` : `The ${who}'s`} email does not look right.`;
+  };
+  const gapAt = (i, gap) => (tried && firstGap?.i === i && firstGap.gap === gap ? { 'data-party-gap': '' } : {});
+  const badName = (i) => tried && !many && partyGap(parties[i]) === 'name';
+  const badEmail = (i) => tried && !many && partyGap(parties[i]) === 'email';
   const stepOk = () => {
     if (step === 0) return source === 'template' ? !!tpl : !!file;
     if (isPdf) return step !== 1 || (partiesOk() && fields.length > 0);
@@ -3057,18 +3216,46 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
     if (step === 0) return 'Pick a template or upload a PDF first.';
     if (many && people.length === 0) return 'Add the people this goes to - type a name or paste a list.';
     if (signerParties.length === 0) return 'At least one recipient has to sign - the rest can receive copies.';
-    if (!partiesOk()) return 'Every recipient needs a name and a valid email.';
+    if (!partiesOk()) return firstGap ? gapMessage(firstGap) : 'Every recipient needs a name and a valid email.';
     if (isPdf && step === 1 && fields.length === 0) return 'Drag at least one field onto the document.';
     return '';
   };
   // One set of nav actions behind two bars - the desktop top bar and the mobile
   // bottom bar below it - so a phone can never end up on a step it cannot leave.
   const goBack = () => { setStepDir(-1); setStep(s => s - 1); };
-  const goNext = () => { if (!stepOk()) { toastErr(stepHint()); return; } setStepDir(1); setStep(s => s + 1); };
+  const goNext = () => {
+    if (!stepOk()) {
+      toastErr(stepHint());
+      if (step === 1 && firstGap) {
+        setTried(true);
+        // The box that needs it, scrolled to and focused once it is marked.
+        setTimeout(() => {
+          const el = document.querySelector('[data-party-gap]');
+          el?.scrollIntoView?.({ block: 'nearest', behavior: scrollBehavior() });
+          el?.focus?.({ preventScroll: true });
+        }, 0);
+      }
+      return;
+    }
+    setStepDir(1); setStep(s => s + 1);
+  };
   const sendBlocked = busy || !excludedAck || !documentClass || classBlocked;
   const sendTitle = classBlocked ? 'This document type cannot be signed electronically'
-    : !documentClass ? 'Pick the document type first'
-    : excludedAck ? '' : 'Confirm the document type first';
+    : !documentClass ? 'Pick the document type to send'
+    : excludedAck ? '' : 'Tick the confirmation to send';
+  // What is left before Send, said on screen beside it - not only in a
+  // tooltip (B5, 12/10/2026).
+  const sendWhy = busy ? '' : sendTitle;
+  const whyLine = sendWhy && step === steps.length - 1 && (
+    <span data-send-why role="status" style={{ fontSize: 13, color: classBlocked ? 'hsl(var(--color-red))' : 'var(--muted)', maxWidth: 220 }}>{sendWhy}</span>
+  );
+  // Who hears first, by the signing order actually picked.
+  const nSigners = signerParties.length;
+  const firstName = (signerParties[0]?.p?.name || '').trim();
+  const whoHears = many ? 'Everyone is notified right away, each with an envelope of their own. You can remind, void or track them under Sent Requests.'
+    : nSigners <= 1 ? `${firstName || 'The signer'} is notified right away. You can remind, void or track it under Sent Requests.`
+    : routing === 'parallel' ? 'Everyone is notified right away and can sign in any order. You can remind, void or track it under Sent Requests.'
+    : `${firstName || 'Signer 1'} is notified right away; the others follow in order. You can remind, void or track it under Sent Requests.`;
 
   // Send To Many: the SAME send as one envelope, once a person - each envelope
   // is its own legal record with its own trail, so each goes through the one
@@ -3185,7 +3372,7 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
           instead and the envelope title moves into step 0. */}
       {!isMobile && (
       <div style={{ padding: '10px 18px', borderBottom: '1px solid var(--line)', display: 'flex', alignItems: 'center', gap: 12, background: 'var(--card)', flexShrink: 0, flexWrap: 'wrap' }}>
-        <button onClick={onClose} title="Discard and go back" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 6 }}><X size={19} /></button>
+        <button onClick={requestClose} title="Close" aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 6 }}><X size={19} /></button>
         <input className="form-input" value={title} onChange={e => setTitle(e.target.value)} placeholder="Envelope title…"
           style={{ fontWeight: 700, fontSize: 14, width: 'min(300px, 26vw)' }} />
         <div style={{ flex: 1, display: 'flex', gap: 4, justifyContent: 'center', flexWrap: 'wrap' }}>
@@ -3201,7 +3388,8 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
             </button>
           ))}
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          {roomyBar && whyLine}
           {draftBtn}
           {step > 0 && <button className="secondary-btn" onClick={goBack} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 13 }}><ChevronLeft size={13} /> Back</button>}
           {step < steps.length - 1 ? (
@@ -3329,7 +3517,7 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
                   {isPdf && file ? (
                     <>
                       <span style={{ fontSize: 13, fontWeight: 700 }}>{file.name}</span>
-                      <span style={{ fontSize: 12, color: 'var(--muted)' }}>{(file.size / 1024 / 1024).toFixed(1)} MB · click to replace</span>
+                      <span style={{ fontSize: 12, color: 'var(--muted)' }}>{fileSize(file.size)} · click to replace</span>
                     </>
                   ) : (
                     <>
@@ -3449,9 +3637,11 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
                       )}
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                      <NameCombo value={p.name} employees={employees}
+                      <NameCombo value={p.name} employees={employees} invalid={badName(i)}
+                        inputProps={gapAt(i, 'name')}
                         onChange={v => setParty(i, 'name', v)} onPick={emp => pickEmployee(i, emp.id)} />
-                      <input className="form-input" placeholder="email@…" value={p.email} onChange={e => setParty(i, 'email', e.target.value)} />
+                      <input className="form-input" placeholder="email@…" value={p.email} onChange={e => setParty(i, 'email', e.target.value)}
+                        aria-invalid={badEmail(i) || undefined} {...gapAt(i, 'email')} style={badEmail(i) ? INVALID : undefined} />
                     </div>
                     {!cc && (
                       /* Capacity to bind - printed on the Certificate of
@@ -3507,8 +3697,12 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
         {/* STEP 1 (pdf) - Recipients & fields on ONE page, Egnyte-Sign style */}
         {step === 1 && isPdf && (
           <div style={{ display: 'flex', height: '100%', minHeight: 0, alignItems: 'stretch' }}>
-            <div style={{ flex: 1, overflowY: 'auto', padding: '30px 20px', minWidth: 0 }}>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 6, marginBottom: 10, position: 'sticky', top: 0, zIndex: 30 }}>
+            {/* The page tools are a row of their own above the scrolling
+                pages - they used to stick to the top of the scroll with
+                nothing behind them and sat on the document's words (B2,
+                12/10/2026). */}
+            <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+              <div data-page-tools style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 6, padding: '8px 20px', borderBottom: '1px solid var(--line)', background: 'var(--card)', flexShrink: 0 }}>
                 {pageInView.pages > 0 && (
                   <span aria-live="polite" style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600, marginRight: 8, fontVariantNumeric: 'tabular-nums' }}>
                     Page {pageInView.page} of {pageInView.pages}
@@ -3520,14 +3714,16 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
                 <span style={{ alignSelf: 'center', fontSize: 12, fontWeight: 700, color: 'var(--muted)', width: 42, textAlign: 'center' }}>{Math.round(zoom * 100)}%</span>
                 <button className="secondary-btn" onClick={() => setZoom(z => Math.min(1.6, +(z + 0.15).toFixed(2)))} style={{ padding: '5px 9px' }}><ZoomIn size={13} /></button>
               </div>
-              <PdfDoc file={file} zoom={zoom} renderOverlay={editorOverlay} labels={false}
-                onPageInView={(i, n) => setPageInView(v => (v.page === i + 1 && v.pages === n ? v : { page: i + 1, pages: n }))} />
+              <div style={{ flex: 1, overflowY: 'auto', padding: '24px 20px 30px', minHeight: 0 }}>
+                <PdfDoc file={file} zoom={zoom} renderOverlay={editorOverlay} labels={false}
+                  onPageInView={(i, n) => setPageInView(v => (v.page === i + 1 && v.pages === n ? v : { page: i + 1, pages: n }))} />
+              </div>
             </div>
             <FieldsPanel width={368} note={suggestNote}
               recipients={many ? [{ label: 'Each Person', sub: '', color: rcolor(signerParties[0]?.i || 0) }]
                 : signerParties.map(({ p, i }) => ({ label: p.name || `Recipient ${i + 1}`, sub: p.email || '', color: rcolor(i) }))}
               activeIdx={many ? 0 : activeRecipient} onPick={many ? () => {} : setActiveRecipient}
-              activeType={activeType} setActiveType={setActiveType} placed={fields.length}
+              activeType={hand.inHand} setActiveType={hand.pick} placed={fields.length}
               recipientsSlot={(
                 <div style={{ marginBottom: 4 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
@@ -3583,11 +3779,13 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
                                 style={{ background: 'none', border: 'none', color: 'hsl(var(--color-red))', cursor: 'pointer', display: 'flex', padding: 2 }}><Trash2 size={12} /></button>
                             )}
                           </div>
-                          <NameCombo value={p.name} employees={employees}
+                          <NameCombo value={p.name} employees={employees} invalid={badName(i)}
+                            inputProps={gapAt(i, 'name')}
                             onChange={v => setParty(i, 'name', v)} onPick={emp => pickEmployee(i, emp.id)}
                             placeholder="Full name - type to search" />
                           <input className="form-input" placeholder="email@…" value={p.email}
-                            onChange={e => setParty(i, 'email', e.target.value)} style={{ width: '100%', marginTop: 6, fontSize: 12 }} />
+                            aria-invalid={badEmail(i) || undefined} {...gapAt(i, 'email')}
+                            onChange={e => setParty(i, 'email', e.target.value)} style={{ width: '100%', marginTop: 6, fontSize: 12, ...(badEmail(i) ? INVALID : null) }} />
                           {!cc && (
                             <>
                               <input className="form-input" style={{ marginTop: 6, width: '100%', fontSize: 12 }}
@@ -3697,7 +3895,7 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
                     <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '5px 0' }}>
                       <span style={{ width: 22, height: 22, borderRadius: '50%', background: cc ? 'var(--mist)' : rcolor(i).solid, color: cc ? 'var(--muted)' : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 800, flexShrink: 0 }}>{cc ? 'CC' : i + 1}</span>
                       <span style={{ fontSize: 13, fontWeight: 600, flex: 1 }}>{p.name}{roleNote && <span style={{ fontSize: 11, color: 'var(--muted)', fontWeight: 500 }}> · {roleNote}</span>}</span>
-                      <span style={{ fontSize: 12, color: 'var(--muted)' }}>{p.email} · {p.kind}{p.access_code ? ' · 🔒 code' : ''}</span>
+                      <span style={{ fontSize: 12, color: 'var(--muted)', overflowWrap: 'anywhere', textAlign: 'right' }}>{p.email} · {p.kind === 'external' ? 'Outside' : 'Teammate'}{p.access_code ? ', access code' : ''}</span>
                     </div>
                   );
                 })}
@@ -3710,7 +3908,8 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
                 </div>
                 <div style={{ maxWidth: 220 }}>
                   <label style={FL}>Expires</label>
-                  <input type="date" className="form-input" style={{ width: '100%' }} value={expiresOn} onChange={e => setExpiresOn(e.target.value)} />
+                  <DateField value={expiresOn} onChange={(d) => setExpiresOn(d || '')} noPast placeholder="No Expiration" title="Expiration date"
+                    style={{ width: '100%', height: 36, padding: '0 12px', border: '1px solid var(--line)', borderRadius: 10, background: 'var(--card)', fontSize: 13, boxSizing: 'border-box' }} />
                 </div>
               </div>
               <div style={{ display: 'grid', gap: 12, gridTemplateColumns: '2fr 1fr', marginTop: 14 }}>
@@ -3799,9 +3998,12 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
                 )}
               </div>
             </div>
+            {/* Where the bar has no room beside Send (a phone, most laptops -
+                it pushed the step pills onto two rows), the line stands here,
+                under the last thing to do. */}
+            {!roomyBar && whyLine && <p style={{ margin: '12px 0 0', textAlign: 'center' }}>{whyLine}</p>}
             <p style={{ fontSize: 12, color: 'var(--muted)', marginTop: 12, textAlign: 'center' }}>
-              {many ? 'Everyone is notified right away, each with an envelope of their own. You can remind, void or track them under Sent Requests.'
-                : 'Signer 1 is notified immediately; everyone else follows in order. You can remind, void or track it under Sent requests.'}
+              {whoHears}
             </p>
           </div>
         )}
@@ -3810,7 +4012,7 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
       {/* Mobile nav: the top bar's job in one row that does not wrap. */}
       {isMobile && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '9px 12px', borderTop: '1px solid var(--line)', background: 'var(--card)', flexShrink: 0 }}>
-          <button onClick={onClose} title="Discard and go back" aria-label="Close"
+          <button onClick={requestClose} title="Close" aria-label="Close"
             style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4, flexShrink: 0 }}>
             <X size={19} />
           </button>
@@ -3941,14 +4143,20 @@ export function RequestDetailModal({ requestId, onClose, onChanged, toastOk, toa
   // Change Expiration (12/01/2026): a new last day, or none, for an envelope
   // that is still out. `exp` is the day in the box while the row is open.
   const [exp, setExp] = useState(null);
-  async function saveExpiration(day) {
-    if (busy) return; setBusy('expiration');
+  // `fromSave`: the Save button (ui/LoadingButton) closes the row itself once
+  // its check has been seen, and rolls back when the change did not land.
+  async function saveExpiration(day, fromSave = false) {
+    if (busy) return false; setBusy('expiration');
+    let ok = false;
     try {
       const out = await api.changeSignExpiration(requestId, day);
       toastOk(out.expiresOn ? `Expires ${formatDate(out.expiresOn, out.expiresOn)}.` : 'No expiration date now.');
-      setExp(null); load(); onChanged();
+      if (!fromSave) setExp(null);
+      load(); onChanged(); ok = true;
     } catch (e) { toastErr(e?.message || 'Could not change the expiration date.'); }
     setBusy('');
+    if (fromSave && !ok) throw new Error('not saved');
+    return fromSave ? () => setExp(null) : ok;
   }
   // Send Again: the Send wizard, holding this envelope's document, fields and
   // people. The owner of the wizard takes it from here.
@@ -4028,7 +4236,7 @@ export function RequestDetailModal({ requestId, onClose, onChanged, toastOk, toa
               <div data-nx-noguard={expDirty ? undefined : ''} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', padding: '4px 0 10px' }}>
                 <DateField value={exp} onChange={(d) => setExp(d || '')} noPast placeholder="Pick a Date" title="Expiration date"
                   style={{ minWidth: 150, height: 30, padding: '0 10px', border: '1px solid var(--line)', borderRadius: 8, background: 'var(--card)', fontSize: 13, boxSizing: 'border-box' }} />
-                <button className="primary-btn" disabled={!!busy || !expDirty || !exp} onClick={() => saveExpiration(exp)} style={{ fontSize: 12, padding: '5px 12px' }}>{busy === 'expiration' ? 'Saving...' : 'Save'}</button>
+                <LoadingButton disabled={(!!busy && busy !== 'expiration') || !expDirty || !exp} onClick={() => saveExpiration(exp, true)} style={{ fontSize: 12, padding: '5px 12px' }}>Save</LoadingButton>
                 {req.expiresOn && <button className="secondary-btn" disabled={!!busy} onClick={() => saveExpiration('')} style={{ fontSize: 12, padding: '5px 10px' }}>No Expiration</button>}
                 <button className="secondary-btn" disabled={!!busy} onClick={() => setExp(null)} style={{ fontSize: 12, padding: '5px 10px' }}>Cancel</button>
                 <span style={{ fontSize: 12, color: 'var(--muted)', flexBasis: '100%' }}>
@@ -4258,16 +4466,20 @@ export default function ESign({ employees = [], entities = [], prefill = null, n
   // Only what is on screen and still out can be reminded.
   const pickedRows = visibleRequests.filter(r => r.status === 'pending' && picked.has(r.id));
   const togglePick = (id) => setPicked(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+  // For the Remind button (ui/LoadingButton): the ticks clear once its check
+  // has been seen; nothing reminded at all rolls it back.
   async function remindPicked() {
-    if (reminding || !pickedRows.length) return;
+    if (reminding || !pickedRows.length) return false;
     setReminding(true);
     let ok = 0; const failed = [];
     for (const r of pickedRows) {
       try { await api.remindSign(r.id); ok++; } catch (e) { failed.push(`${r.title} (${e?.message || 'not sent'})`); }
     }
-    setReminding(false); setPicked(new Set()); loadRequests();
+    setReminding(false); loadRequests();
     if (failed.length) toastErr(`${ok} reminded. Not reminded: ${failed.join('; ')}.`);
     else toastOk(`Reminded the signer${ok === 1 ? '' : 's'} on ${ok} envelope${ok === 1 ? '' : 's'}.`);
+    if (!ok) throw new Error('none reminded');
+    return () => setPicked(new Set());
   }
   const exportCsv = () => {
     const d = new Date();
@@ -4382,9 +4594,9 @@ export default function ESign({ employees = [], entities = [], prefill = null, n
                 {pickedRows.length > 0 && (
                   <>
                     <span aria-live="polite" style={{ fontSize: 13, color: 'var(--muted)' }}>{pickedRows.length} selected</span>
-                    <button className="secondary-btn" disabled={reminding} onClick={remindPicked} style={{ fontSize: 13 }}>
-                      {reminding ? 'Reminding...' : `Remind ${pickedRows.length}`}
-                    </button>
+                    <LoadingButton className="secondary-btn" onClick={remindPicked} busyLabel="Reminding…" doneLabel="Reminded" style={{ fontSize: 13 }}>
+                      {`Remind ${pickedRows.length}`}
+                    </LoadingButton>
                   </>
                 )}
                 <button ref={sortBtn} className="secondary-btn" onClick={() => setSortOpen(o => !o)} aria-haspopup="menu" aria-expanded={sortOpen} title="Order"
@@ -4461,7 +4673,7 @@ export default function ESign({ employees = [], entities = [], prefill = null, n
                     style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 14px' }}>
                     Resume <ChevronRight size={13} />
                   </button>
-                  <button title="Delete this draft"
+                  <button title="Delete this draft" aria-label={`Delete the draft ${d.title}`}
                     onClick={() => dialog.confirm(`Delete the draft "${d.title}"? This can't be undone.`, {
                       title: 'Delete Draft?', hold: true, holdMs: HOLD_RECORD_MS, confirmText: 'Delete', doneText: 'Deleted',
                       onConfirm: async () => {
@@ -4469,7 +4681,7 @@ export default function ESign({ employees = [], entities = [], prefill = null, n
                         catch (e) { throw new Error(e?.message || 'Could not delete that draft.', { cause: e }); }
                       },
                     })}
-                    style={{ background: 'none', border: '1px solid var(--line)', borderRadius: 8, cursor: 'pointer', color: 'hsl(var(--color-red))', display: 'flex', padding: 7 }}><Trash2 size={13} /></button>
+                    style={{ background: 'none', border: 'none', borderRadius: 8, cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 7 }}><Trash2 size={14} /></button>
                 </div>
               ))}
             </>
