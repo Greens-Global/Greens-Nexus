@@ -9,9 +9,9 @@ export const isReconBehind = (r) => r?.status === 'Behind' || r?.status === 'Dif
 
 let pending = null;
 
-/** Park a request: 'behind' shows the accounts behind. */
+/** Park a request: 'behind' shows the accounts behind, 'all' every account. */
 export function requestReconFocus(show) {
-  pending = show === 'behind' ? 'behind' : null;
+  pending = show === 'behind' || show === 'all' ? show : null;
 }
 
 /** What is parked, without taking it (safe in a render or a state initializer). */

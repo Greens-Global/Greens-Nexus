@@ -25,8 +25,10 @@ export function Sparkline({ values, color = BRAND, height = 36 }) {
 }
 
 // `onPick(index)`: a click on the chart picks that point's row of `data`.
+const picker = (data, onPick) => (onPick ? (st) => { const i = Number(st?.activeTooltipIndex ?? st?.activeIndex); if (Number.isInteger(i) && i >= 0 && i < data.length) onPick(i); } : undefined);
+
 export function AreaTrend({ data, series, height = 180, zero = true, onPick }) {
-  const pick = onPick ? (st) => { const i = Number(st?.activeTooltipIndex ?? st?.activeIndex); if (Number.isInteger(i) && i >= 0 && i < data.length) onPick(i); } : undefined;
+  const pick = picker(data, onPick);
   return (
     <div style={{ height, width: '100%', cursor: onPick ? 'pointer' : undefined }}>
       <ResponsiveContainer width="100%" height="100%">
@@ -45,11 +47,11 @@ export function AreaTrend({ data, series, height = 180, zero = true, onPick }) {
   );
 }
 
-export function Bars({ data, series, height = 180, stacked, xKey = 'label' }) {
+export function Bars({ data, series, height = 180, stacked, xKey = 'label', onPick }) {
   return (
-    <div style={{ height, width: '100%' }}>
+    <div style={{ height, width: '100%', cursor: onPick ? 'pointer' : undefined }}>
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barGap={3}>
+        <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barGap={3} onClick={picker(data, onPick)}>
           <CartesianGrid vertical={false} strokeOpacity={0.15} />
           <XAxis dataKey={xKey} tick={tick} tickLine={false} axisLine={false} />
           <YAxis tick={tick} tickLine={false} axisLine={false} tickFormatter={(v) => compact(Number(v))} width={58} />
@@ -84,11 +86,11 @@ export function ColoredBars({ data, height = 160, valueLabel }) {
 }
 
 // `count` draws plain numbers (the Close Pace chart counts tasks, not dollars).
-export function Lines({ data, series, height = 170, zero = true, hline, xKey = 'label', count = false }) {
+export function Lines({ data, series, height = 170, zero = true, hline, xKey = 'label', count = false, onPick }) {
   return (
-    <div style={{ height, width: '100%' }}>
+    <div style={{ height, width: '100%', cursor: onPick ? 'pointer' : undefined }}>
       <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+        <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} onClick={picker(data, onPick)}>
           <CartesianGrid vertical={false} strokeOpacity={0.15} />
           <XAxis dataKey={xKey} tick={tick} tickLine={false} axisLine={false} interval="preserveStartEnd" />
           <YAxis tick={tick} tickLine={false} axisLine={false} tickFormatter={(v) => (count ? String(v) : compact(Number(v)))} width={count ? 32 : 58} domain={zero ? [0, 'auto'] : ['auto', 'auto']} />
