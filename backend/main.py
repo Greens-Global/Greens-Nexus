@@ -1758,6 +1758,7 @@ def _run_migrations():
             "ALTER TABLE hr_documents ADD COLUMN title VARCHAR DEFAULT ''",
             # A demo deal, its adder's alone (12/10/2026). models.UwDeal.
             "ALTER TABLE uw_deals ADD COLUMN demo BOOLEAN DEFAULT 0",
+            "ALTER TABLE item_assignments ADD COLUMN batch_ref_id VARCHAR DEFAULT ''",
             # Start the Raise (12/10/2026, routers/ir_underwriting.py). models.IrFund.
             "ALTER TABLE ir_funds ADD COLUMN uw_deal_id VARCHAR DEFAULT ''",
             "ALTER TABLE ir_funds ADD COLUMN uw_scenario_id VARCHAR DEFAULT ''",
@@ -4249,6 +4250,7 @@ def _run_migrations():
         "ALTER TABLE hr_documents ADD COLUMN IF NOT EXISTS title VARCHAR DEFAULT ''",
         # A demo deal, its adder's alone (12/10/2026). models.UwDeal.
         "ALTER TABLE uw_deals ADD COLUMN IF NOT EXISTS demo BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE item_assignments ADD COLUMN IF NOT EXISTS batch_ref_id VARCHAR DEFAULT ''",
         # Start the Raise (12/10/2026, routers/ir_underwriting.py). models.IrFund.
         "ALTER TABLE ir_funds ADD COLUMN IF NOT EXISTS uw_deal_id VARCHAR DEFAULT ''",
         "ALTER TABLE ir_funds ADD COLUMN IF NOT EXISTS uw_scenario_id VARCHAR DEFAULT ''",

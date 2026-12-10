@@ -5,6 +5,7 @@
 // the due date (orange while it runs, red once overdue, green once back), what
 // this person may do with it, and ONE timeline of its checkouts, assignments
 // and edits with the handover and return photos side by side.
+import { canAssignItem, isFreeToBorrow } from '../model/borrow';
 import { useEffect, useMemo, useState } from 'react';
 import { Pencil, ShoppingCart, RotateCcw, Clock, Wrench, User, Camera, CheckCircle, XCircle, Unlock, X as XIcon, MapPin, QrCode } from 'lucide-react';
 import { SkeletonBlocks } from '../../components/AsyncState';
@@ -121,8 +122,7 @@ export function ItemRecord({ itemId, onClose, onEdit, onOpenDetails, borrowable 
   const mineAsg = liveAsg && lc(liveAsg.assigneeEmail) === lc(myEmail) ? liveAsg : null;
   const isMyAlloc = liveCo && lc(liveCo.assignedAllocatorEmail) === lc(myEmail);
   const photoOptional = item.pictureRequired === false;
-  const canBorrow = !liveCo && !liveAsg && item.ownershipType === 'transient' && item.status === 'available'
-    && !item.hasActiveRequest && item.opStatus !== 'lost' && borrowable;
+  const canBorrow = !liveCo && !liveAsg && item.ownershipType === 'transient' && isFreeToBorrow(item) && borrowable;
 
   // ── The actions this person may take, most likely first ───────────────────
   const btns = [];
@@ -171,8 +171,8 @@ export function ItemRecord({ itemId, onClose, onEdit, onOpenDetails, borrowable 
   }
   if (isManager) {
     if (liveCo?.status === 'allocated' && !mineCo && !pendingCo) secondary('force', 'Force Return', RotateCcw, () => setSheet({ kind: 'force', co: liveCo }));
-    if (item.ownershipType === 'permanent' && !liveAsg) secondary('assign', 'Assign', User, () => setSheet({ kind: 'assign' }));
-    if (item.ownershipType === 'permanent' && liveAsg?.status === 'active') secondary('reassign', 'Reassign', User, () => setSheet({ kind: 'assign' }));
+    if (item.ownershipType === 'permanent' && canAssignItem(item) && !liveAsg) secondary('assign', 'Assign', User, () => setSheet({ kind: 'assign' }));
+    if (item.ownershipType === 'permanent' && canAssignItem(item) && liveAsg?.status === 'active') secondary('reassign', 'Reassign', User, () => setSheet({ kind: 'assign' }));
     if (item.ownershipType === 'transient' && !liveCo) secondary('loc', 'Set Location', MapPin, () => setSheet({ kind: 'assign' }));
     if (item.opStatus !== 'in_repair' && !liveCo && !liveAsg) {
       secondary('repair', 'Mark In Repair', Wrench, () => api.updateItem(item.id, { op_status: 'in_repair' })

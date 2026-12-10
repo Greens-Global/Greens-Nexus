@@ -706,6 +706,7 @@ class ItemAssignment(Base):
     next_assignee_email = Column(String, default="")   # reassignment chain target
     next_assignee_name  = Column(String, default="")
     created_at          = Column(String, default="")
+    batch_ref_id        = Column(String, default="")  # first assignment in the notification batch
 
 
 class NexusRole(Base):

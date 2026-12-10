@@ -2,6 +2,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { api } from '../api';
 import { supabase } from '../lib/supabase';
+import { todayISO, daysBetween } from '../inventory/model/due';
 import { cleanName } from '../lib/utils';
 import { toViewUrl } from '../lib/storageView';
 
@@ -232,7 +233,7 @@ export function InventoryProvider({ children }) {
       // loan on the server; days here is only the optimistic row's guess.
       const dueDate = cartItem.dueDate || '';
       const itemDays = dueDate
-        ? Math.max(1, Math.round((new Date(`${dueDate}T12:00:00`) - new Date(new Date().toDateString())) / 86400000))
+        ? Math.max(1, daysBetween(todayISO(), dueDate))
         : (cartItem.days ?? 1);
       const optimistic = {
         id, itemId: cartItem.item.id, itemName: cartItem.item.name,
@@ -248,7 +249,7 @@ export function InventoryProvider({ children }) {
         id, item_id: cartItem.item.id, item_name: cartItem.item.name,
         item_type: cartItem.item.itemType, requested_by: beneficiaryName,
         requested_by_email: beneficiaryEmail, raised_by: raisedBy,
-        department: cartItem.item.department, days: itemDays, reason,
+        department: cartItem.item.department, ...(dueDate ? {} : { days: itemDays }), reason,
         due_date: dueDate,
         asset_value: itemValue,
         checkout_photo_url: cartItem.photoUrl || '',
