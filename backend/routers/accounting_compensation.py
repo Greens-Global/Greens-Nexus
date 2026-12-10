@@ -910,7 +910,7 @@ def _us(day: str) -> str:
 
 
 def _pay_words(pay_type: str, rate: float) -> str:
-    return f"{float(rate):,.2f} {'per month' if pay_type == 'fixed' else 'per hour'}"
+    return f"{float(rate):z,.2f} {'per month' if pay_type == 'fixed' else 'per hour'}"
 
 
 def plan_pay_history(db: Session, rows: list, user: dict, today: str) -> dict:

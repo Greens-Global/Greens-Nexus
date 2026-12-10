@@ -8,9 +8,10 @@ import { Upload } from 'lucide-react';
 import { money, count, monthLabel } from './model';
 import { dataAsOf, isStale, managedLabel } from './thirdParty';
 import ThirdPartyUpload from './ThirdPartyUpload';
+import { fixed } from '../lib/numberText';
 
 const dash = (v, fmt) => (v === null || v === undefined ? '-' : fmt(v));
-const pctText = (v) => `${Number(v).toFixed(1)}%`;
+const pctText = (v) => `${fixed(v, 1)}%`;
 
 function AsOf({ f }) {
   return (

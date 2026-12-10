@@ -314,9 +314,9 @@ def gaps(rows: list[dict], comps_by_name: dict[str, list[dict]], groups_ok: bool
             continue
         sell, set_ = r["sell"] or 0, r.get("set") or 0
         if sell <= ODD_CENTS:
-            odd.append(f"{r['name']} (Sell ${sell / 100:,.2f})")
+            odd.append(f"{r['name']} (Sell ${sell / 100:z,.2f})")
         elif set_ and abs(sell - set_) / set_ > ODD_SET_GAP:
-            odd.append(f"{r['name']} (Sell ${sell / 100:,.2f} vs Set ${set_ / 100:,.2f})")
+            odd.append(f"{r['name']} (Sell ${sell / 100:z,.2f} vs Set ${set_ / 100:z,.2f})")
     add("odd", "Our Rates That Look Wrong", odd,
         "Check these pricing groups in Cubby: a $0 or $0.01 rate is a placeholder, and Sell should sit near Set.")
     if groups_ok:

@@ -473,13 +473,13 @@ def _cell(v, t: str) -> str:
     if v is None or v == "":
         return ""
     if t == "money":
-        return f"${v / 100:,.2f}"
+        return f"${v / 100:z,.2f}"
     if t == "pct":
-        return f"{v:.1f}%"
+        return f"{v:z.1f}%"
     if t in ("int", "area"):
         return f"{round(v):,}"
     if t == "num":
-        return f"{v:,.2f}" if isinstance(v, float) and not float(v).is_integer() else f"{v:,.0f}"
+        return f"{v:z,.2f}" if isinstance(v, float) and not float(v).is_integer() else f"{v:z,.0f}"
     s = str(v)
     if re.match(r"^\d{4}-\d{2}-\d{2}$", s):
         return us_date(s)
@@ -500,11 +500,11 @@ def to_csv(result: dict) -> str:
             if v is None or v == "":
                 s = ""
             elif t == "money":
-                s = f"{v / 100:.2f}"
+                s = f"{v / 100:z.2f}"
             elif t in ("int", "area"):
                 s = str(round(v))
             elif t == "pct":
-                s = f"{v:.1f}"
+                s = f"{v:z.1f}"
             elif t == "num":
                 s = f"{round(v, 4):g}"
             else:

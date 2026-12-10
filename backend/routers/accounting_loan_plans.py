@@ -559,7 +559,7 @@ def parse_prime(data: dict) -> dict:
     ref = (data.get("refRates") or [])[0]
     upper = float(ref["targetRateTo"])
     return {"ratePct": round(upper + PRIME_SPREAD, 4), "asOf": str(ref["effectiveDate"])[:10],
-            "source": f"Derived: Fed funds target upper bound {upper:.2f}% (New York Fed) + {PRIME_SPREAD:.2f}%",
+            "source": f"Derived: Fed funds target upper bound {upper:z.2f}% (New York Fed) + {PRIME_SPREAD:z.2f}%",
             "sourceUrl": "https://www.newyorkfed.org/markets/reference-rates/effr",
             "note": "Prime is not published as free data - this is the Wall Street Journal convention (Fed funds upper bound + 3%)."}
 

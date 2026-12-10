@@ -1,5 +1,6 @@
 // Shared formatting for the Investor Relations module.
 import { formatDate as usFormatDate } from '../../lib/datetime';
+import { fixed, noMinusZero } from '../../lib/numberText';
 
 // Money: whole dollars for anything >= $1,000, cents below that.
 const USD_WHOLE = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 0 });
@@ -9,14 +10,14 @@ export function formatCurrency(n) {
   if (n === null || n === undefined || n === '') return '-';
   const v = Number(n);
   if (Number.isNaN(v)) return '-';
-  return Math.abs(v) >= 1000 ? USD_WHOLE.format(v) : USD_CENTS.format(v);
+  return noMinusZero(Math.abs(v) >= 1000 ? USD_WHOLE.format(v) : USD_CENTS.format(v));
 }
 
 export function formatPercent(n) {
   if (n === null || n === undefined || n === '') return '-';
   const v = Number(n);
   if (Number.isNaN(v)) return '-';
-  return `${v.toFixed(1)}%`;
+  return `${fixed(v, 1)}%`;
 }
 
 // Multiples (DPI / TVPI / MOIC) render as "1.34x".
@@ -24,7 +25,7 @@ export function formatMultiple(n) {
   if (n === null || n === undefined || n === '') return '-';
   const v = Number(n);
   if (Number.isNaN(v)) return '-';
-  return `${v.toFixed(2)}x`;
+  return `${fixed(v, 2)}x`;
 }
 
 export function formatDate(iso) {

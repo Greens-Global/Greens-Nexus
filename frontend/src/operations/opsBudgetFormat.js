@@ -2,16 +2,17 @@
 // raw values (dollars, counts, fractions for percentages) and the variance
 // status; this only formats. A missing value is a dash, never 0%.
 
+import { fixed, minus } from '../lib/numberText';
 export const DASH = '-';
 
 export function fmtValue(unit, v) {
   if (v === null || v === undefined || Number.isNaN(v)) return DASH;
   switch (unit) {
-    case 'pct': return `${(v * 100).toFixed(1)}%`;
-    case 'money': return `${v < 0 ? '-' : ''}$${Math.round(Math.abs(v)).toLocaleString('en-US')}`;
-    case 'rate': return `${v < 0 ? '-' : ''}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    case 'rate1': return v.toFixed(1);
-    default: return Math.round(v).toLocaleString('en-US');
+    case 'pct': return `${fixed(v * 100, 1)}%`;
+    case 'money': { const t = Math.round(Math.abs(v)).toLocaleString('en-US'); return `${minus(v, t)}$${t}`; }
+    case 'rate': { const t = Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); return `${minus(v, t)}$${t}`; }
+    case 'rate1': return fixed(v, 1);
+    default: return (Math.round(v) || 0).toLocaleString('en-US');
   }
 }
 

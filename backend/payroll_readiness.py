@@ -197,20 +197,20 @@ def us_date(iso: str) -> str:
 
 
 def hrs(minutes) -> str:
-    return f"{(minutes or 0) / 60:.1f}h"
+    return f"{(minutes or 0) / 60:z.1f}h"
 
 
 def money(v, currency: str = "USD") -> str:
     v = float(v or 0)
     cur = (currency or "USD").upper()
-    return f"${v:,.2f}" if cur == "USD" else f"{cur} {v:,.2f}"
+    return f"${v:z,.2f}" if cur == "USD" else f"{cur} {v:z,.2f}"
 
 
 def _change_words(cur: float, ref: float) -> str:
     """'+32%' against a reference above zero, else the change in hours."""
     diff = cur - ref
     if ref > 0:
-        return f"{diff * 100 / ref:+.0f}%"
+        return f"{diff * 100 / ref:+z.0f}%"
     return ("+" if diff >= 0 else "") + hrs(diff)
 
 

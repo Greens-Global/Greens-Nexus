@@ -27,6 +27,7 @@ import usePackages, { useFileDoor } from '../intake/usePackages';
 import LoadingButton from '../../ui/LoadingButton';
 import { DataTable, Section } from '../ui';
 import { BODY, ERR, HINT, day, money } from '../lib';
+import { showsZero } from '../../lib/numberText';
 
 /**
  * Trailing figures beside our first year, from the newest reading that has them: the seller's
@@ -44,7 +45,7 @@ function presentedRows(packages, result, ours = false) {
   if (theirs.revenue === null && theirs.expenses === null && theirs.noi === null) return null;
   const y1 = result?.years?.[0] || {};
   const cell = (v) => (v === null || v === undefined ? '' : money(v));
-  const gap = (a, b) => (a === null || !b ? '' : `${a - b >= 0 ? '+' : '-'}${money(Math.abs(a - b))}`);
+  const gap = (a, b) => { if (a === null || !b) return ''; const t = money(Math.abs(a - b)); return `${showsZero(t) ? '' : a - b > 0 ? '+' : '-'}${t}`; };
   return [
     ['Revenue', cell(theirs.revenue), cell(y1.egi), gap(y1.egi ?? null, theirs.revenue)],
     ['Operating Expenses', cell(theirs.expenses), cell(y1.opex), gap(y1.opex ?? null, theirs.expenses)],

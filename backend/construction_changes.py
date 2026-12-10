@@ -39,6 +39,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 import models
+from number_text import minus
 
 LINK_KIND = "change_order"
 STATUSES = ("draft", "awaiting_approval", "sent", "signed", "declined", "void")
@@ -62,7 +63,8 @@ def _us(iso: str) -> str:
 
 def money(v) -> str:
     v = float(v or 0)
-    return f"{'-' if v < 0 else ''}${abs(v):,.2f}"
+    body = f"{abs(v):,.2f}"
+    return f"{minus(v, body)}${body}"
 
 
 def next_number(db: Session, model, project_id: str, prefix: str) -> str:

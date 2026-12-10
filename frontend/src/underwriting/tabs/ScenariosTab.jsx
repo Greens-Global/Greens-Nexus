@@ -8,6 +8,7 @@ import { Figure } from '../charts';
 import { MenuButton, Pick, Section } from '../ui';
 import { compareSpec } from '../viz/specs';
 import { HINT, TONE, count, money, mult, pct, problemOf, verdictTone, verdictWords, when } from '../lib';
+import { signedFixed } from '../../lib/numberText';
 
 const ROWS = [
   ['Purchase Price', (h) => money(h.price), 'price'],
@@ -40,8 +41,8 @@ function versus(key, h, base) {
   const a = h?.[key]; const b = base?.[key];
   if (typeof a !== 'number' || typeof b !== 'number' || Math.abs(a - b) < 1e-9) return '';
   const d = a - b; const sign = d > 0 ? '+' : '-';
-  if (['capIn', 'yoc', 'leveredIrr', 'unleveredIrr'].includes(key)) return `${sign}${Math.abs(d * 100).toFixed(1)} pts`;
-  if (['equityMultiple', 'dscrMin'].includes(key)) return `${sign}${Math.abs(d).toFixed(2)}x`;
+  if (['capIn', 'yoc', 'leveredIrr', 'unleveredIrr'].includes(key)) return `${signedFixed(d * 100, 1)} pts`;
+  if (['equityMultiple', 'dscrMin'].includes(key)) return `${signedFixed(d, 2)}x`;
   if (key === 'holdYears') return `${sign}${Math.abs(d)} yr`;
   if (key === 'nrsf') return `${sign}${count(Math.abs(d))}`;
   return `${sign}${money(Math.abs(d), { compact: true })}`;

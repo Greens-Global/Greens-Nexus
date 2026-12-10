@@ -730,9 +730,9 @@ def insights(user: dict = Depends(auth.require_level_or_module(2, "bi", "viewer"
             net_income = totals.get("net_income", 0) or 0
             return {
                 "stats": [
-                    {"key": "cash_on_hand", "label": "Cash on Hand", "value": f"${cash.get('total', 0):,.0f}", "tone": "good"},
-                    {"key": "net_income_mtd", "label": "Net Income (MTD)", "value": f"${net_income:,.0f}", "tone": "good" if net_income >= 0 else "critical"},
-                    {"key": "gross_profit_mtd", "label": "Gross Profit (MTD)", "value": f"${totals.get('gross_profit', 0):,.0f}", "tone": "neutral"},
+                    {"key": "cash_on_hand", "label": "Cash on Hand", "value": f"${cash.get('total', 0):z,.0f}", "tone": "good"},
+                    {"key": "net_income_mtd", "label": "Net Income (MTD)", "value": f"${net_income:z,.0f}", "tone": "good" if net_income >= 0 else "critical"},
+                    {"key": "gross_profit_mtd", "label": "Gross Profit (MTD)", "value": f"${totals.get('gross_profit', 0):z,.0f}", "tone": "neutral"},
                 ],
                 "breakdown": [],
             }

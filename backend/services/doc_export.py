@@ -655,7 +655,7 @@ def _pdf_inline_image_markup(image: dict) -> str:
         if w > _INLINE_IMAGE_MAX_PT:
             h, w = h * (_INLINE_IMAGE_MAX_PT / w), _INLINE_IMAGE_MAX_PT
         uri = f"data:{_image_mime(data)};base64," + base64.b64encode(data).decode("ascii")
-        return f'<img src="{uri}" width="{w:.1f}" height="{h:.1f}" valign="middle"/>'
+        return f'<img src="{uri}" width="{w:z.1f}" height="{h:z.1f}" valign="middle"/>'
     except Exception:
         return ""
 

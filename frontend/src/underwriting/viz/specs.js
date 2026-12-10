@@ -10,6 +10,7 @@
 // s1 (green) is ours; s0 is the neutral (what comes out, the lower side).
 import { BUDGET_CATEGORIES } from '../engine/defaults';
 import { count, day, fmtBy, money, monthWords, mult, pct } from '../lib';
+import { signedFixed } from '../../lib/numberText';
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const HUES = ['s1', 's2', 's3', 's4', 's5'];
@@ -333,7 +334,7 @@ export function ratesSpec(mkt) {
   const rel = (v, l) => (isNum(v) && v > 0 ? v / l.avg - 1 : null);
   // Whole dollars, as the table under it reads.
   const cents = (v) => money(v);
-  const change = (v) => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%`;
+  const change = (v) => `${signedFixed(v * 100, 1)}%`;
   const rows = lines.slice(0, 12).map((l) => ({
     label: l.label, low: l.n > 1 ? rel(l.low, l) : null, high: l.n > 1 ? rel(l.high, l) : null, avg: 0, ours: rel(l.ours, l),
     end: isNum(l.ours) && l.ours > 0 ? `${cents(l.ours)} to their ${cents(l.avg)}` : `Their ${cents(l.avg)}`,
@@ -394,7 +395,7 @@ export function salesSpec(mkt) {
   if (ours) {
     rows.push({
       label: 'Our Price', value: s.ours, text: usd(s.ours), color: 's1',
-      tip: [['A Sq Ft', usd(s.ours)], isNum(s.priceGap) && ['Against Their Average', `${s.priceGap >= 0 ? '+' : ''}${(s.priceGap * 100).toFixed(1)}%`]].filter(Boolean),
+      tip: [['A Sq Ft', usd(s.ours)], isNum(s.priceGap) && ['Against Their Average', `${signedFixed(s.priceGap * 100, 1)}%`]].filter(Boolean),
     });
   }
   if (rows.length < 2) return null;       // one bar ranks nothing: the table already says it

@@ -4,6 +4,7 @@
 // so "All Facilities" and a single facility render through the same code.
 // Money is integer cents until `money` formats it.
 import { formatMonthDayNumeric } from '../lib/datetime';
+import { fixed, noMinusZero } from '../lib/numberText';
 
 export const AGING = [
   { key: 'd0_30', label: '0-30 Days' },
@@ -37,8 +38,8 @@ const usdCompact = new Intl.NumberFormat('en-US', { style: 'currency', currency:
 
 export function money(cents, { compact = false, exact = false } = {}) {
   const n = (Number(cents) || 0) / 100;
-  if (exact) return usdCents.format(n);
-  return compact && Math.abs(n) >= 10000 ? usdCompact.format(n) : usd.format(n);
+  if (exact) return noMinusZero(usdCents.format(n));
+  return noMinusZero(compact && Math.abs(n) >= 10000 ? usdCompact.format(n) : usd.format(n));
 }
 
 // Cubby's own codes ("SEARCH_ENGINE") read as "Search Engine"; text staff typed is left alone.
@@ -51,7 +52,7 @@ export const count = (n) => (Number(n) || 0).toLocaleString('en-US');
 // A share as "67.2%"; a dash when there is nothing to divide by.
 export function pct(part, whole, digits = 1) {
   if (!whole) return '-';
-  return `${((part / whole) * 100).toFixed(digits)}%`;
+  return `${fixed((part / whole) * 100, digits)}%`;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

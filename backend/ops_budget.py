@@ -34,6 +34,7 @@ from __future__ import annotations
 import re
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
+from number_text import minus
 
 TZ = "America/Los_Angeles"
 CUBBY_FROM = "2026-09"           # Cubby is the actuals source from this month on
@@ -360,13 +361,15 @@ def fmt_value(metric: str, v) -> str:
         return "-"
     unit = BY_KEY[metric]["unit"]
     if unit == "pct":
-        return f"{v * 100:.1f}%"
+        return f"{v * 100:z.1f}%"
     if unit == "money":
-        return f"{'-' if v < 0 else ''}${abs(round(v)):,}"
+        body = f"{abs(round(v)):,}"
+        return f"{minus(v, body)}${body}"
     if unit == "rate":
-        return f"{'-' if v < 0 else ''}${abs(v):,.2f}"
+        body = f"{abs(v):,.2f}"
+        return f"{minus(v, body)}${body}"
     if unit == "rate1":
-        return f"{v:.1f}"
+        return f"{v:z.1f}"
     return f"{round(v):,}"
 
 
@@ -374,7 +377,7 @@ def fmt_diff(metric: str, diff) -> str:
     """The size of a difference, no sign: '1.8 pts', '$10,700', '$11.60', '13'."""
     unit = BY_KEY[metric]["unit"]
     if unit == "pct":
-        return f"{abs(diff) * 100:.1f} pts"
+        return f"{abs(diff) * 100:z.1f} pts"
     return fmt_value(metric, abs(diff))
 
 
@@ -470,7 +473,7 @@ def occupancy_takeaway(points: list[dict]) -> str:
     if len(vals) < 2:
         return ""
     first, last = vals[0], vals[-1]
-    a, b = f"{first * 100:.1f}%", f"{last * 100:.1f}%"
+    a, b = f"{first * 100:z.1f}%", f"{last * 100:z.1f}%"
     if a == b:
         line = f"Units rented held at {b} over two years."
     else:
@@ -487,7 +490,7 @@ def rate_takeaway(points: list[dict]) -> str:
     year_ago = points[-13].get("avg_standard_rate") if len(points) >= 13 else None
     if std is not None and year_ago:
         ch = (std / year_ago - 1) * 100
-        out.append(f"The standard rate is {'up' if ch >= 0 else 'down'} {abs(ch):.1f}% from a year ago." if round(ch, 1)
+        out.append(f"The standard rate is {'up' if ch >= 0 else 'down'} {abs(ch):z.1f}% from a year ago." if round(ch, 1)
                    else "The standard rate is the same as a year ago.")
     if std is not None and web is not None:
         gap = std - web

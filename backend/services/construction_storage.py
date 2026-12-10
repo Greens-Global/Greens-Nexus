@@ -83,7 +83,7 @@ def validate(kind: str, size_bytes: int, mime_type: str) -> str:
         return "That file is empty."
     cap = MAX_BYTES[kind]
     if size_bytes > cap:
-        return (f"That {kind} is {size_bytes / 1024 / 1024:.0f} MB. "
+        return (f"That {kind} is {size_bytes / 1024 / 1024:z.0f} MB. "
                 f"The limit is {cap // 1024 // 1024} MB - "
                 + ("record a shorter clip and try again."
                    if kind == "video" else "try a smaller file."))

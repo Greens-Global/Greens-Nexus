@@ -99,7 +99,7 @@ class _People:
         r = tc._rate_on(self.db, em, day, hist, row)
         month = r["payType"] == "fixed"
         v = r["monthlySalary"] if month else r["hourlyRate"]
-        return [f"{v:.2f}", "Month" if month else "Hour", r["currency"]] if v else ["", "", ""]
+        return [f"{v:z.2f}", "Month" if month else "Hour", r["currency"]] if v else ["", "", ""]
 
 
 def _time(p) -> str:
@@ -114,7 +114,7 @@ def _shift_rows(people: _People, punches):
         p = i or o
         return (people.who(p.employee_email) + [tc._us_day(p.local_date), csv_safe((i.category if i else "") or "Regular"),
                 _time(i), tc._us_day(o.local_date) if o is not None else "", _time(o),
-                f"{mins / 60:.2f}" if mins is not None else "", f"{b:.0f}" if mins is not None else "", flag]
+                f"{mins / 60:z.2f}" if mins is not None else "", f"{b:z.0f}" if mins is not None else "", flag]
                 + people.rate(p.employee_email, p.local_date) + _place(i) + _place(o)
                 + [_source(i) if i else "", _source(o) if o is not None else "",
                    csv_safe("; ".join(x for x in dict.fromkeys([(i.note if i else "") or "", (o.note if o else "") or ""]) if x))])

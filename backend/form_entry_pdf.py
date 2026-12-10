@@ -120,7 +120,7 @@ def value_text(d: dict, v) -> str:
         return " ".join(value_text({}, x) for x in v if not form_rules.is_blank(x))
     if ftype == "gps" or (isinstance(v, dict) and "lat" in v):
         try:
-            text = f"{float(v['lat']):.5f}, {float(v['lng']):.5f}"
+            text = f"{float(v['lat']):z.5f}, {float(v['lng']):z.5f}"
         except (KeyError, TypeError, ValueError):
             return str(v)
         if v.get("siteName"):

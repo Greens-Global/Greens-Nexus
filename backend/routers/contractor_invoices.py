@@ -149,7 +149,7 @@ def invoice_email(inv: ContractorInvoice, who: str, approver_name: str, approver
     subject reads like a filing name: "<invoice date> - <contractor> (<total>)",
     the total with any bonuses; the body says which month or which dates."""
     from html import escape as esc
-    total = f"{inv.currency} {inv.amount:,.2f}"
+    total = f"{inv.currency} {inv.amount:z,.2f}"
     subject = f"{us_date(inv.invoice_date)} - {who} ({total})"
     by = f"{approver_name} ({approver_email})" if approver_name and approver_name != approver_email else approver_email
     html = (f"<p>Please find attached invoice {inv.number} from {esc(who)} "
@@ -522,7 +522,7 @@ def _bell(db: Session, emp: NexusEmployee, ent: Optional[HrEntity], inv: Contrac
     from notify_rollup import upsert_rollup
     hr = ((ent.hr_contact_email if ent else "") or "").strip().lower()
     recipients = [hr] if hr else [r.email.lower() for r in db.query(NexusRole).filter(NexusRole.role == "owner").all()]
-    line = f"Invoice {inv.number}, {_period_text(inv.period_start, inv.period_end)}, {inv.currency} {inv.amount:,.2f}."
+    line = f"Invoice {inv.number}, {_period_text(inv.period_start, inv.period_end)}, {inv.currency} {inv.amount:z,.2f}."
     for who in recipients:
         upsert_rollup(db, recipient=who, key=f"contractor-invoice:{inv.id}",
                       title=f"Contractor Invoice to Approve - {_name(emp, inv.employee_email)}", line=line,
@@ -614,7 +614,7 @@ def _fonts() -> tuple:
 
 def _money(amount: float, currency: str, rupee_ok: bool) -> str:
     sym = {"INR": "₹" if rupee_ok else "Rs. ", "USD": "$", "GBP": "£", "EUR": "€"}.get((currency or "").upper())
-    return f"{sym}{float(amount or 0):,.2f}" if sym else f"{currency} {float(amount or 0):,.2f}"
+    return f"{sym}{float(amount or 0):z,.2f}" if sym else f"{currency} {float(amount or 0):z,.2f}"
 
 
 def render_pdf(snap: dict) -> bytes:
@@ -707,7 +707,7 @@ def render_pdf(snap: dict) -> bytes:
     else:
         sub = ""
         if snap.get("hours") is not None and snap.get("rate") is not None:
-            sub = f"{float(snap['hours']):,.2f} hours x {money(snap['rate'])} per hour"
+            sub = f"{float(snap['hours']):z,.2f} hours x {money(snap['rate'])} per hour"
         lines = [[cell(snap.get("description") or "Services", sub), Paragraph(esc(money(services)), R)]]
     lines += [[Paragraph(f"Bonus: {esc(b.get('description') or '')}", S),
                Paragraph(esc(money(b.get("amount", 0))), R)] for b in bonuses]

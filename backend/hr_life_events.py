@@ -163,7 +163,7 @@ def pay_text(pay: dict) -> str:
         return ""
     sym = money_prefix(pay.get("currency") or "USD")
     try:
-        amount = f"{sym}{float(pay['base']):,.2f}"
+        amount = f"{sym}{float(pay['base']):z,.2f}"
     except (TypeError, ValueError):
         return ""
     if pay.get("payBasis") == "hourly":

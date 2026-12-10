@@ -1,5 +1,6 @@
 import { formatDate } from '../../lib/datetime';
 import { T12_INCLUDE_CURRENT_MONTH, T12_MONTHS } from './assumptions';
+import { showsZero } from '../../lib/numberText';
 
 // The logic behind Accounting -> Reports, free of React so the screen, the CSV
 // export and the reporting-package PDF all read a statement the same way.
@@ -257,7 +258,7 @@ export const parse = (s) => new Date(`${s}T00:00:00`);
 export const money = (n) => {
   const v = Number(n) || 0;
   const s = Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return v < 0 ? `(${s})` : s;
+  return v < 0 && !showsZero(s) ? `(${s})` : s;
 };
 export const pct = (cur, prev) => {
   if (Math.abs(prev) < 0.005) return '';
@@ -267,7 +268,8 @@ export const pct = (cur, prev) => {
 export function share(v) {
   if (!Number.isFinite(v)) return '';
   const p = v * 100;
-  return `${p < 0 ? '(' : ''}${Math.abs(p).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%${p < 0 ? ')' : ''}`;
+  const t = Math.abs(p).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return p < 0 && !showsZero(t) ? `(${t}%)` : `${t}%`;
 }
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const endOfMonth = (y, m) => new Date(y, m + 1, 0);

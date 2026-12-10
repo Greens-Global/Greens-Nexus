@@ -20,9 +20,10 @@ import { exportTable } from './ReportTable';
 import { ExportMenu } from './ColumnsMenu';
 import { rentedAll } from './occupancy';
 import { AGING, LEAD_STATUS, OFF_MARKET_REASON, agingLabel, periodStats, tidy } from './model';
+import { fixed } from '../lib/numberText';
 
 const usd = (cents) => ((Number(cents) || 0) / 100).toFixed(2);
-const pctOf = (a, b) => (b ? `${((a / b) * 100).toFixed(1)}%` : '');
+const pctOf = (a, b) => (b ? `${fixed((a / b) * 100, 1)}%` : '');
 const yesNo = (v) => (v ? 'Yes' : 'No');
 
 // Built from what is already on screen: [title, what it is, () => [columns, rows], uses the period]

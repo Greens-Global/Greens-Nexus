@@ -100,7 +100,7 @@ def _us(day: str) -> str:
 
 
 def _usd(c) -> str:
-    return "-" if c is None else f"${c / 100:,.2f}"
+    return "-" if c is None else f"${c / 100:z,.2f}"
 
 
 def _role_ok(user: dict, role: str, db: Session) -> bool:
@@ -674,7 +674,7 @@ def _first_of_next_month(today: date) -> str:
 def _rate_item(db: Session, r: dict, fid: str, today: date) -> dict:
     occ = round(r["occupancy"] * 100)
     if r["variancePct"] is not None and r["marketAvg"]:
-        why = (f"{occ}% occupied, {abs(r['variancePct']) * 100:.1f}% {'below' if r['variancePct'] < 0 else 'above'} "
+        why = (f"{occ}% occupied, {abs(r['variancePct']) * 100:z.1f}% {'below' if r['variancePct'] < 0 else 'above'} "
                f"market avg ({_usd(r['marketAvg'])})")
     else:
         why = f"{occ}% occupied, no market average yet"
