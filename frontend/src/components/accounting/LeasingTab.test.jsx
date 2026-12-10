@@ -676,7 +676,7 @@ describe('LeasingTab shared controls', () => {
   it("Outstanding's Balance Due and Late Fees open the months behind, adding up to the figure", async () => {
     render(<LeasingTab canEdit />);
     await screen.findByText('910 SECR - Ste 100, San Clemente');
-    fireEvent.click(screen.getByRole('button', { name: /^Outstanding/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /^Outstanding/ }));
     fireEvent.click(await screen.findByRole('button', { name: /Balance due of 910 SECR/ }));
     const panel = await screen.findByTestId('acct-explain');
     expect(within(panel).getByText('Feb 2026')).toBeTruthy();
