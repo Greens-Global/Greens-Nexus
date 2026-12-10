@@ -48,7 +48,7 @@ describe("What's New > Map", () => {
   it('is the third tab for everyone inside the company and keeps its place in the address', async () => {
     render(<Changelog />);
     await screen.findByText('Whose Move Is It');
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Latest', 'Timeline', 'Map']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Latest', 'Timeline', 'Map', 'Status']);
     fireEvent.click(screen.getByRole('tab', { name: 'Map' }));
     expect(await screen.findByRole('group', { name: 'Map of Nexus' }, { timeout: 8000 })).toBeTruthy();
     expect(new URLSearchParams(window.location.search).get('tab')).toBe('map');

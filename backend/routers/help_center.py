@@ -324,44 +324,19 @@ def _live(issue: dict, today: str) -> bool:
 
 @router.get("/known-issues")
 def known_issues(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    today = _company_today()
-    issues = _load_issues(db)
-    can_edit = user["level"] >= 4
-    for i in issues:
-        i["expired"] = not _live(i, today)
-    return {"issues": issues if can_edit else [i for i in issues if not i["expired"]], "canEdit": can_edit}
+    """Known Issues moved to What's New > Status (12/10/2026): an older screen
+    still asking here reads the open incidents in the old shape."""
+    from routers import status as status_router
+    status_router.import_known_issues_once(db)
+    severity = {"info": "info", "slow": "warning", "down": "outage"}
+    issues = [{"id": d["id"], "title": d["title"], "severity": severity.get(d["impact"], "info"),
+               "note": (d["updates"][-1]["body"] if d["updates"] else ""), "until": "",
+               "posted_by": d["createdBy"], "posted_at": d["startsAt"], "expired": False}
+              for d in status_router.snapshot(db)["open"]]
+    return {"issues": issues, "canEdit": False}
 
 
 @router.put("/known-issues")
 def save_known_issues(body: IssuesIn, user: dict = Depends(require_administrator), db: Session = Depends(get_db)):
-    if len(body.issues) > KNOWN_ISSUES_MAX:
-        raise HTTPException(422, f"At most {KNOWN_ISSUES_MAX} known issues at a time")
-    before = {i.get("id"): i for i in _load_issues(db)}
-    now, email = _now(), (user["email"] or "").lower()
-    out = []
-    for i in body.issues:
-        title = (i.title or "").strip()[:120]
-        if not title:
-            raise HTTPException(422, "Every known issue needs a title")
-        if i.severity not in SEVERITIES:
-            raise HTTPException(422, "Severity is Info, Warning or Outage")
-        until = (i.until or "").strip()[:10]
-        if until:
-            try:
-                datetime.strptime(until, "%Y-%m-%d")
-            except ValueError as e:
-                raise HTTPException(422, "Until must be a date") from e
-        prev = before.get(i.id) if i.id else None
-        out.append({"id": i.id if prev else uuid.uuid4().hex[:12], "title": title, "note": (i.note or "").strip()[:500],
-                    "severity": i.severity, "until": until,
-                    "posted_by": (prev or {}).get("posted_by") or email, "posted_at": (prev or {}).get("posted_at") or now,
-                    "updated_at": now})
-    row = db.query(models.NexusSetting).filter(models.NexusSetting.key == KNOWN_ISSUES_KEY).first()
-    if not row:
-        row = models.NexusSetting(key=KNOWN_ISSUES_KEY)
-        db.add(row)
-    row.value = json.dumps(out)
-    row.updated_by = email
-    row.updated_at = now
-    db.commit()
-    return known_issues(user=user, db=db)
+    """Retired: post on What's New > Status instead."""
+    raise HTTPException(410, "Known Issues moved to What's New > Status. Post it there.")

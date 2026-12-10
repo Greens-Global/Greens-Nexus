@@ -17,6 +17,8 @@ import { PageTrailProvider, ShellTrail } from "./components/PageTrail";
 import NotificationToasts from "./components/NotificationToasts";
 import PriorityBar from "./components/PriorityBar";
 import LocationNoticeBar from "./components/LocationNoticeBar";
+import { StatusLine } from "./status/StatusNotice";
+import OutsideStatus from "./status/OutsideStatus";
 import KudosMoment from "./performance/KudosMoment";
 import { RoleChangeDeepLinkFallback } from "./components/RoleChangeRequests";
 import TimeclockWidget from "./components/TimeclockWidget";
@@ -1018,7 +1020,9 @@ function MainApp() {
             boxShadow: '0 2px 8px rgba(0,0,0,.25)',
           }}>
             <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#fca5a5', display: 'inline-block', animation: 'pulse 1.4s ease-in-out infinite' }} />
-            Service is reconnecting - data may be delayed. Retrying automatically…
+            <span>Service is reconnecting - data may be delayed. Retrying automatically…</span>
+            {/* Nexus Status's copy outside Nexus (Neil, 12/10/2026): what IT already knows. */}
+            <OutsideStatus active={serverDown} />
           </div>
         )}
         {/* Keyboard users skip the left menu and the header (navigation review, 11/12/2026). */}
@@ -1093,6 +1097,8 @@ function MainApp() {
             {!pdfHasDoc && <WidgetBoundary name="priority-bar" resetKey={widgetKey}><PriorityBar onNavigate={navigate} /></WidgetBoundary>}
             {/* A clock-in with no location (Neil, Oct 21 2026): the red Turn On / Skip bar. */}
             {!pdfHasDoc && <WidgetBoundary name="location-bar" resetKey={widgetKey}><LocationNoticeBar /></WidgetBoundary>}
+            {/* Nexus Status (Neil, 12/10/2026): one quiet line on a module a live post names. */}
+            {!pdfHasDoc && <WidgetBoundary name="status-line" resetKey={widgetKey}><StatusLine view={activeView} onOpen={() => navigate('whats-new', 'status')} /></WidgetBoundary>}
             {/* A kudos not seen yet (Neil, 11/08/2026): the small card, once. */}
             <WidgetBoundary name="kudos-moment" resetKey={widgetKey}><KudosMoment /></WidgetBoundary>
             {/* viewport-desk: the Work OS canvas (soft gray --wk-bg) for the

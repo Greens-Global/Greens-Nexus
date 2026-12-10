@@ -3484,8 +3484,6 @@ export const api = {
   helpSearchLog: (q, results, source) => req("/help-center/search-log", { method: "POST", body: JSON.stringify({ q, results, source }) }),
   helpFeedback: (data) => req("/help-center/feedback", { method: "POST", body: JSON.stringify(data) }),
   helpSignals: () => req("/help-center/signals"),
-  helpKnownIssues: () => req("/help-center/known-issues"),
-  helpSaveKnownIssues: (issues) => req("/help-center/known-issues", { method: "PUT", body: JSON.stringify({ issues }) }),
   // Training Reminders switches - see backend/kb_reminder_config.py
   getKbReminderSettings:    ()     => req("/kb-reminder-settings"),
   updateKbReminderSettings: (data) => req("/kb-reminder-settings", { method: "PUT", body: JSON.stringify(data) }),
@@ -4329,3 +4327,11 @@ api.uwOwnReading = (facilityId, dealId) => _uwSend('POST', `/ops/own/${encodeURI
 // Twelve months from our own books (12/09/2026, routers/underwriting_books.py): Accounting grant and entity access; a draft reading.
 api.uwDealBooks = (dealId) => req(_uw(`/deals/${encodeURIComponent(dealId)}/books`));
 api.uwBooksReading = (dealId) => _uwSend('POST', `/deals/${encodeURIComponent(dealId)}/books/reading`);
+// Nexus Status (Neil, 12/10/2026, routers/status.py): incidents and planned
+// windows, What's New > Status. Everyone inside reads; the `status` grant posts.
+api.status = () => req('/status');
+api.statusPost = (data) => req('/status', { method: 'POST', body: JSON.stringify(data) });
+api.statusEdit = (id, data) => req(`/status/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) });
+api.statusAddUpdate = (id, data) => req(`/status/${encodeURIComponent(id)}/updates`, { method: 'POST', body: JSON.stringify(data) });
+api.statusRemove = (id) => req(`/status/${encodeURIComponent(id)}`, { method: 'DELETE' });
+api.statusMeToo = (id, on = true) => req(`/status/${encodeURIComponent(id)}/me-too`, { method: on ? 'POST' : 'DELETE' });

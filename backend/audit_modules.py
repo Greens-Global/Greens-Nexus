@@ -172,6 +172,7 @@ _TABLE_PREFIXES: list[tuple[str, str]] = [
     ("cubby_", "operations"), ("weather_", "operations"), ("construction_", "operations"),
     ("third_party_", "assets"), ("changelog_", "settings"), ("egnyte_", "documents"),
     ("nexus_", "settings"), ("asana_", "tasks"), ("item_", "inventory"),
+    ("status_", "settings"),   # Nexus Status, What's New > Status (12/10/2026)
 ]
 
 DENIED_ACTIONS = ("Authorization denied", "Authentication failed")

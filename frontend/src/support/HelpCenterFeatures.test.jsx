@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, act, within, waitFor } from '@testing-library/react';
 
-// Help Center additions (Oct 2026): Ask Nexus, Was This Helpful?, Known
-// Issues, "How Do I..." (was "I Need To..."), the Help Center search bar, "Expect a reply by" and
+// Help Center additions (Oct 2026): Ask Nexus, Was This Helpful? (Known
+// Issues moved to Nexus Status, status/status.test.jsx), "How Do I..." (was "I Need To..."), the Help Center search bar, "Expect a reply by" and
 // the failed-search record.
 
 vi.mock('@azure/msal-react', () => ({ useMsal: () => ({ instance: {}, accounts: [] }) }));
@@ -13,7 +13,7 @@ vi.mock('../contexts/RoleContext', async (importOriginal) => ({
 }));
 
 const calls = { ask: [], log: [], feedback: [] };
-const apiState = { ask: null, askFail: null, issues: { issues: [], canEdit: false } };
+const apiState = { ask: null, askFail: null };
 vi.mock('../api', () => {
   const handlers = {
     helpAsk: (q, guide) => {
@@ -23,7 +23,6 @@ vi.mock('../api', () => {
     },
     helpSearchLog: (q, results, source) => { calls.log.push({ q, results, source }); return Promise.resolve(null); },
     helpFeedback: (d) => { calls.feedback.push(d); return Promise.resolve({ ok: true }); },
-    helpKnownIssues: () => Promise.resolve(apiState.issues),
     kbCorpusDocs: () => Promise.resolve([]),
     kbCorpusCourses: () => Promise.resolve([]),
   };
@@ -32,8 +31,6 @@ vi.mock('../api', () => {
 
 const { default: AskNexus } = await import('./AskNexus');
 const { default: HelpFeedback } = await import('./HelpFeedback');
-const { default: KnownIssuesBanner, KnownIssuesNotice } = await import('./KnownIssues');
-const { __resetKnownIssues } = await import('./knownIssuesStore');
 const { default: HowDoI } = await import('./HowDoI');
 const { default: HelpCenterSearch } = await import('./HelpCenterSearch');
 const { default: ExpectReply } = await import('./ExpectReply');
@@ -48,9 +45,9 @@ const LOAD = { timeout: 8000 };
 
 beforeEach(() => {
   calls.ask = []; calls.log = []; calls.feedback = [];
-  apiState.ask = null; apiState.askFail = null; apiState.issues = { issues: [], canEdit: false };
+  apiState.ask = null; apiState.askFail = null;
   Object.assign(role, { isExternal: false, can: () => false, myGrantedModules: new Set(), timeTrackingExempt: false });
-  __resetKnownIssues(); __resetHelpLog(); __resetKbCorpus();
+  __resetHelpLog(); __resetKbCorpus();
 });
 afterEach(cleanup);
 
@@ -104,28 +101,6 @@ describe('Was This Helpful?', () => {
     await waitFor(() => expect(calls.feedback).toHaveLength(2));
     expect(calls.feedback[1]).toMatchObject({ helpful: false, note: 'Half days' });
     expect(await screen.findByText('Thanks for the feedback.')).toBeTruthy();
-  });
-});
-
-describe('Known Issues', () => {
-  const ISSUE = { id: 'i1', title: 'Time Clock Is Slow', note: 'We are on it.', severity: 'outage', until: '', posted_at: '2026-10-28T17:00:00Z', expired: false };
-  it('shows live issues to everyone, and only administrators can manage them', async () => {
-    apiState.issues = { issues: [ISSUE], canEdit: false };
-    render(<KnownIssuesBanner />);
-    expect(await screen.findByText('Time Clock Is Slow')).toBeTruthy();
-    expect(screen.getByText(/no need to file a ticket/i)).toBeTruthy();
-    expect(screen.queryByText(/Manage Known Issues/)).toBeNull();
-  });
-  it('an administrator gets Manage Known Issues; an expired issue stays out of the banner', async () => {
-    apiState.issues = { issues: [ISSUE, { ...ISSUE, id: 'i2', title: 'Old Notice', expired: true }], canEdit: true };
-    render(<KnownIssuesBanner />);
-    expect(await screen.findByText('Manage Known Issues')).toBeTruthy();
-    expect(screen.queryByText('Old Notice')).toBeNull();
-  });
-  it('the ticket form notice names the issue', async () => {
-    apiState.issues = { issues: [ISSUE], canEdit: false };
-    render(<KnownIssuesNotice />);
-    expect(await screen.findByText(/Known Issue: Time Clock Is Slow/)).toBeTruthy();
   });
 });
 
