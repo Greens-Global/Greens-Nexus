@@ -1546,3 +1546,30 @@ export function groupTimeByDay(entries) {
   return [...byDay.values()].sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
 }
 
+
+/** Waiting On Others (12/10/2026): the open tasks the caller handed to
+ *  someone else - they made it or own it, it is assigned, and not to them.
+ *  The ONE rule, read by My Tasks' Waiting On Others view and Tasks Home.
+ *  Built from the tasks already loaded: the server always shows a task to
+ *  its creator and owner (task_util._own_sight), so nothing new is read.
+ *  Returns the tasks with `waitBucket` 'late' | 'soon' | 'later' (soon =
+ *  due today through the next 7 days) and `quietSince` (the last change). */
+export function waitingOnOthers(tasks, me, today = todayISO()) {
+  const who = (me || '').toLowerCase();
+  if (!who) return [];
+  const soonEnd = addDays(today, 7);
+  const out = [];
+  for (const t of tasks || []) {
+    if (!t || t.completed || isSection(t)) continue;
+    const mine = [t.createdBy, t.ownerId].some((e) => (e || '').toLowerCase() === who);
+    if (!mine) continue;
+    const people = taskAssignees(t).map((e) => e.toLowerCase());
+    if (!people.length || people.includes(who)) continue;
+    const waitBucket = t.dueOn && t.dueOn < today ? 'late' : t.dueOn && t.dueOn <= soonEnd ? 'soon' : 'later';
+    out.push({ task: t, waitBucket, quietSince: (t.modifiedAt || t.createdAt || '').slice(0, 10) });
+  }
+  const rank = { late: 0, soon: 1, later: 2 };
+  return out.sort((a, b) => rank[a.waitBucket] - rank[b.waitBucket]
+    || (a.task.dueOn || '9999').localeCompare(b.task.dueOn || '9999')
+    || (a.task.title || '').localeCompare(b.task.title || ''));
+}
