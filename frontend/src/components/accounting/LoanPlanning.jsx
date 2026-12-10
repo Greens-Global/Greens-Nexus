@@ -13,6 +13,8 @@ import { NOI_BASES, entityNois } from './LoanStress';
 import { DateField } from '../../tasks/components';
 import { dialog } from '../../ui/dialog';
 import { HOLD_RECORD_MS } from '../../ui/HoldButton';
+import { ExplainFigure, useExplainPanel } from './ExplainPanel';
+import { requestStatement } from './drill';
 
 // Accounting -> Loans & Financing -> Loan Planning (Charmi, item 25, Oct 15:
 // "New Loan Planning / Mortgage Calculator").
@@ -249,8 +251,59 @@ function Schedule({ plan, name }) {
   );
 }
 
-function DscrCheck({ code, entityName, ev, noiInfo, noiLoading, target }) {
+// 12/10/2026 (Neil: "see how these numbers are calculated"): every DSCR Check
+// figure opens how it is worked out; the NOI read from the books opens its
+// Income Statement on Reports.
+export function dscrExplain(which, { ev, noiInfo, code, entityName, to }) {
   const { impact, debt, plan, noiTyped } = ev;
+  const x2 = (v) => (v == null ? '-' : `${Number(v).toFixed(2)}x`);
+  const basisKey = noiTyped ? 'typed' : noiInfo?.basis || 't12';
+  const yearStart = to ? `${to.slice(0, 4)}-01-01` : '';
+  const noiFrom = basisKey === 'ytd' ? yearStart : t12From(to);
+  const statement = code && to && (basisKey === 't12' || basisKey === 'ytd')
+    ? { kind: 'run', label: 'the Income Statement on Reports', run: () => requestStatement({ entities: [code], from: noiFrom, to }) } : null;
+  const noiExplain = () => ({
+    title: `NOI${entityName ? ` - ${entityName}` : ''}`,
+    caption: basisKey === 't12' ? `Trailing twelve months to ${formatDate(to)}` : basisKey === 'ytd' ? `Year to date to ${formatDate(to)}, annualized` : basisKey === 'manual' ? 'Entered on the Stress Test' : 'Typed on this plan',
+    lead: basisKey === 'typed' ? 'The NOI typed in the NOI box on this plan. Clear it to use the entity\'s own.'
+      : basisKey === 'manual' ? 'The NOI entered by hand for this entity on the Stress Test, plus its addback.'
+        : basisKey === 'ytd' ? 'The entity\'s net operating income this year to date, scaled to twelve months, plus the Stress Test addback. The base opens the Income Statement it comes from.'
+          : 'The entity\'s net operating income over the last twelve months, plus the Stress Test addback. The base opens the Income Statement it comes from.',
+    sections: [{ rows: basisKey === 'typed' ? [{ key: 'typed', label: 'Typed NOI', amount: impact.noi }] : [
+      { key: 'base', label: basisKey === 'ytd' ? 'Annualized year-to-date NOI' : basisKey === 'manual' ? 'NOI entered by hand' : 'Trailing twelve-month NOI', amount: noiInfo?.base ?? null, open: statement },
+      ...(noiInfo?.addback ? [{ key: 'addback', label: 'Addback', sub: noiInfo.note || 'From the Stress Test', amount: noiInfo.addback }] : []),
+    ], total: { label: 'NOI', amount: impact.noi } }],
+  });
+  const noiRow = { key: 'noi', label: 'NOI', amount: impact.noi, open: { kind: 'explain', build: noiExplain } };
+  const existingRow = { key: 'existing', label: 'Existing debt service', sub: `${debt.loans} open ${debt.loans === 1 ? 'loan' : 'loans'}, a year, sized as on the Stress Test`, amount: impact.existingDebtService };
+  const planRow = { key: 'plan', label: 'This loan\'s debt service', sub: `${formatAmount(plan.payment || 0)} a payment × ${plan.frequency?.perYear || 12} a year`, amount: impact.planDebtService };
+  const totalExplain = () => ({ title: 'Total Debt Service', lead: 'A year of payments on the entity\'s open loans and on this one.', sections: [{ rows: [existingRow, planRow], total: { label: 'Total debt service', amount: impact.totalDebtService } }] });
+  const totalRow = { key: 'total', label: 'Total debt service', amount: impact.totalDebtService, open: { kind: 'explain', build: totalExplain } };
+  switch (which) {
+    case 'noi': return noiExplain();
+    case 'total': return totalExplain();
+    case 'existing': return { title: 'Existing Debt Service', lead: `A year of payments on the entity's ${debt.loans} open ${debt.loans === 1 ? 'loan' : 'loans'}, each sized from its balance, rate and amortization as the Stress Test sizes it (no rate shock). Loans left out on the Stress Test are left out here.`, sections: [{ rows: [existingRow] }], result: { label: 'DSCR today', text: x2(impact.dscrBefore) }, notes: impact.dscrBefore != null ? [`${formatAmount(impact.noi ?? 0)} NOI ÷ ${formatAmount(impact.existingDebtService)} = ${x2(impact.dscrBefore)}.`] : [] };
+    case 'plan': return { title: 'This Loan', lead: 'A year of this plan\'s amortizing payments.', sections: [{ rows: [planRow] }], result: { label: 'DSCR on its own', text: x2(impact.dscrLoanOnly) }, notes: impact.dscrLoanOnly != null ? [`${formatAmount(impact.noi ?? 0)} NOI ÷ ${formatAmount(impact.planDebtService)} = ${x2(impact.dscrLoanOnly)}.`] : [] };
+    case 'dscr': return { title: 'DSCR After', lead: 'NOI divided by the total debt service once this loan is in place.', sections: [{ rows: [noiRow, totalRow] }], result: { label: 'DSCR after', text: x2(impact.dscrAfter) }, notes: [`${formatAmount(impact.noi ?? 0)} ÷ ${formatAmount(impact.totalDebtService)} = ${x2(impact.dscrAfter)}; the target is ${x2(impact.target)}.`] };
+    case 'cushion': return { title: 'NOI Cushion', lead: 'How far NOI can fall before the DSCR drops to the target: NOI less the target times the total debt service.', sections: [{ rows: [noiRow, { key: 'need', label: `Less ${x2(impact.target)} × total debt service`, sub: `${x2(impact.target)} × ${formatAmount(impact.totalDebtService)}`, amount: -Math.round(impact.target * impact.totalDebtService * 100) / 100, open: { kind: 'explain', build: totalExplain } }] }], result: { label: 'NOI cushion', amount: impact.cushion } };
+    case 'max': {
+      const room = Math.max(0, (impact.noi ?? 0) / impact.target - impact.existingDebtService);
+      return { title: `Max Loan at ${x2(impact.target)}`, lead: 'The most debt service the NOI carries at the target, less what the open loans already take, turned into a loan amount at this plan\'s rate, amortization and payment frequency.',
+        sections: [{ rows: [
+          { key: 'carry', label: `NOI ÷ ${x2(impact.target)}`, sub: 'The most debt service a year the target allows', amount: Math.round(((impact.noi ?? 0) / impact.target) * 100) / 100, open: { kind: 'explain', build: noiExplain } },
+          { key: 'existing', label: 'Less existing debt service', amount: -impact.existingDebtService },
+        ], total: { label: 'Room for this loan, a year', amount: Math.round(room * 100) / 100 } }],
+        result: { label: 'Max loan', amount: impact.maxLoan },
+        notes: [`${formatAmount(room / (plan.frequency?.perYear || 12))} a payment, ${plan.frequency?.label?.toLowerCase() || 'monthly'}, at ${Number(plan.rate || 0).toFixed(3).replace(/0+$/, '').replace(/\.$/, '')}% over the amortization is a loan of ${formatAmount(impact.maxLoan ?? 0)}. On its own, with no other loans, it would be ${formatAmount(impact.maxLoanStandalone ?? 0)}.`] };
+    }
+    default: return null;
+  }
+}
+
+function DscrCheck({ code, entityName, ev, noiInfo, noiLoading, target, to }) {
+  const { impact, debt, plan, noiTyped } = ev;
+  const [explain, explainPanel] = useExplainPanel({ widthsKey: 'loan-planning' });
+  const how = (which, label, value) => <ExplainFigure label={label} onOpen={() => explain(() => dscrExplain(which, { ev, noiInfo, code, entityName, to }))}>{value}</ExplainFigure>;
   if (!code && !noiTyped) {
     return <div style={{ ...card, padding: '10px 12px', ...hint }}>Pick the entity the loan is for (or type its NOI) to check the DSCR and see the Max Loan at {x(target)}.</div>;
   }
@@ -266,16 +319,17 @@ function DscrCheck({ code, entityName, ev, noiInfo, noiLoading, target }) {
         <div style={hint}>{noiLoading ? 'Reading the NOI...' : 'No NOI on file for this entity - type one under NOI to check the DSCR.'}</div>
       ) : (
         <div style={{ ...grid, gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
-          <Tile title="NOI"><Amount value={impact.noi} /></Tile>
-          <Tile title="Existing Debt Service" sub={impact.dscrBefore != null ? `DSCR ${x(impact.dscrBefore)}` : 'No open loans'}><Amount value={impact.existingDebtService} /></Tile>
-          <Tile title="This Loan" sub={`DSCR on its own ${x(impact.dscrLoanOnly)}`}><Amount value={impact.planDebtService} /></Tile>
-          <Tile title="Total Debt Service" sub={impact.dscrDuringIo != null ? `${x(impact.dscrDuringIo)} while interest only` : null}><Amount value={impact.totalDebtService} /></Tile>
-          <Tile title="DSCR After" sub={`Target ${x(impact.target)}`}><span style={{ color: impact.pass === false ? 'var(--bad-fg, #dc2626)' : undefined }}>{x(impact.dscrAfter)}</span></Tile>
-          <Tile title="NOI Cushion" sub="How far NOI can fall before the target breaks"><Amount value={impact.cushion} /></Tile>
-          <Tile title={`Max Loan at ${x(impact.target)}`} sub={`After existing debt; ${formatAmount(impact.maxLoanStandalone)} on its own`}><Amount value={impact.maxLoan} /></Tile>
+          <Tile title="NOI">{how('noi', 'NOI', <Amount value={impact.noi} />)}</Tile>
+          <Tile title="Existing Debt Service" sub={impact.dscrBefore != null ? `DSCR ${x(impact.dscrBefore)}` : 'No open loans'}>{how('existing', 'Existing debt service', <Amount value={impact.existingDebtService} />)}</Tile>
+          <Tile title="This Loan" sub={`DSCR on its own ${x(impact.dscrLoanOnly)}`}>{how('plan', 'This loan', <Amount value={impact.planDebtService} />)}</Tile>
+          <Tile title="Total Debt Service" sub={impact.dscrDuringIo != null ? `${x(impact.dscrDuringIo)} while interest only` : null}>{how('total', 'Total debt service', <Amount value={impact.totalDebtService} />)}</Tile>
+          <Tile title="DSCR After" sub={`Target ${x(impact.target)}`}>{how('dscr', 'DSCR after', <span style={{ color: impact.pass === false ? 'var(--bad-fg, #dc2626)' : undefined }}>{x(impact.dscrAfter)}</span>)}</Tile>
+          <Tile title="NOI Cushion" sub="How far NOI can fall before the target breaks">{how('cushion', 'NOI cushion', <Amount value={impact.cushion} />)}</Tile>
+          <Tile title={`Max Loan at ${x(impact.target)}`} sub={`After existing debt; ${formatAmount(impact.maxLoanStandalone)} on its own`}>{how('max', 'Max loan', <Amount value={impact.maxLoan} />)}</Tile>
         </div>
       )}
       {plan.errors.length > 0 && impact.noi != null && <div style={hint}>Enter the rate and amortization to size the Max Loan.</div>}
+      {explainPanel}
     </div>
   );
 }
@@ -691,7 +745,7 @@ export default function LoanPlanning({ loans = [], entities = [], picked = [], c
         </>}
       </div>
 
-      <DscrCheck code={meta.entityCode} entityName={meta.entityCode ? entityName(meta.entityCode) : ''} ev={ev} noiInfo={nois[meta.entityCode]} noiLoading={noiLoading} target={Number(form.dscrTarget) || 1.25} />
+      <DscrCheck code={meta.entityCode} entityName={meta.entityCode ? entityName(meta.entityCode) : ''} ev={ev} noiInfo={nois[meta.entityCode]} noiLoading={noiLoading} target={Number(form.dscrTarget) || 1.25} to={to || todayIso()} />
       {ok && <Schedule plan={plan} name={dirtyName || (meta.entityCode ? entityName(meta.entityCode) : '')} />}
     </div>
   );
