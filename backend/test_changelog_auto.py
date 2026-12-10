@@ -254,6 +254,26 @@ class PublishTests(unittest.TestCase):
         self.assertEqual(p["authorId"], "")
         self.assertEqual([d["login"] for d in p["developers"]], ["pranshuup"])
 
+    def test_an_update_carries_its_place_on_the_nexus_map(self):
+        # Round 2 of the Map (Neil, 12/09/2026): the modules the change's files
+        # belong to, and the map note's own lines, are stamped at publish.
+        import nexus_map
+        with mock.patch.object(nexus_map, "modules_of_files", return_value=[{"key": "myhr", "files": 2}]) as mods, \
+                mock.patch.object(nexus_map, "map_changes_of", return_value=["Workday now works with Tasks."]) as notes:
+            self.assertEqual(self._generate()["created"], 1)
+        (p,) = self._entries()
+        self.assertEqual(p["mapModules"], [{"key": "myhr", "files": 2}])
+        self.assertEqual(p["mapChanges"], ["Workday now works with Tasks."])
+        mods.assert_called_once()
+        notes.assert_called_once_with(480)
+
+    def test_a_map_that_cannot_be_read_never_stops_a_publish(self):
+        import nexus_map
+        with mock.patch.object(nexus_map, "modules_of_files", side_effect=RuntimeError("boom")):
+            self.assertEqual(self._generate()["created"], 1)
+        (p,) = self._entries()
+        self.assertNotIn("mapModules", p)
+
     def test_claude_rewords_and_can_hold_back_an_internal_pr(self):
         self.prs = [_pr(480), _pr(481, title="Deploy: faster health probe")]
         self.polish.side_effect = None

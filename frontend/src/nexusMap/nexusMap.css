@@ -52,6 +52,13 @@
   border-style: solid; border-color: var(--wk-live); color: var(--wk-live-ink); background: var(--wk-live-tint);
 }
 .nxmap-node.is-building:not(.is-dim) .nxmap-meta { color: var(--nx-ink); }
+/* Testing: finished and on the dev site, not live yet - the brand color in
+   a dashed ring, so orange keeps its one meaning (being built). */
+.nxmap-node.is-testing:not(.is-dim) .nxmap-dot {
+  border-style: dashed; border-color: var(--nx-primary); color: var(--wk-brand-ink);
+}
+/* See on the Map: a module that gets something from what changed. */
+.nxmap-node.is-near:not(.is-dim) .nxmap-dot { border-style: dashed; border-color: var(--nx-primary); color: var(--wk-brand-ink); }
 .nxmap-node.is-picked .nxmap-dot {
   border-style: solid; border-width: 2px; border-color: var(--nx-primary); color: var(--wk-brand-ink);
   background: color-mix(in srgb, var(--nx-primary) 13%, var(--nx-surface));
@@ -75,6 +82,7 @@
 .nxmap-line { fill: none; stroke-linecap: round; }
 .nxmap-line.is-rest { stroke: var(--nx-dim); opacity: 0.22; }
 .nxmap-line.is-tie { stroke: var(--nx-primary); opacity: 0.8; stroke-dasharray: 1; stroke-dashoffset: 0; animation: nxmap-draw 320ms ease-out both; }
+.nxmap-arrowhead { fill: var(--nx-primary); }
 .nxmap-line.is-out { stroke: var(--nx-dim); opacity: 0.7; stroke-dasharray: 3 4; animation: nxmap-fade 240ms ease-out both; }
 
 @keyframes nxmap-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
@@ -104,8 +112,50 @@ a.nxmap-row { text-decoration: none; }
 .nxmap-text-btn:hover { text-decoration: underline; }
 .nxmap-text-btn:focus-visible { outline: 2px solid var(--nx-primary); outline-offset: 2px; border-radius: 4px; }
 
+/* A word with a sentence behind it (the glossary): a dotted underline, the
+   sentence on hover or tap. */
+.nxmap-term {
+  display: inline; margin: 0; padding: 0; border: none; background: transparent; font: inherit; color: inherit; cursor: help;
+  text-decoration: underline dotted; text-decoration-color: var(--nx-faint); text-underline-offset: 3px;
+}
+.nxmap-term:focus-visible { outline: 2px solid var(--nx-primary); outline-offset: 2px; border-radius: 3px; }
+.nxmap-term-pop {
+  position: absolute; z-index: 50; box-sizing: border-box; width: max-content; max-width: 280px; margin-top: 6px; padding: 8px 10px; border-radius: 8px;
+  background: var(--nx-surface); border: 1px solid var(--nx-border); box-shadow: 0 8px 24px rgba(0,0,0,0.12);
+  font-size: var(--fs-label); font-weight: 400; line-height: 1.5; color: var(--nx-ink); text-align: left; white-space: normal;
+}
+/* The Changes strip: three steps as words, arrows between - no boxes. */
+.nxmap-strip { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin: 14px 0 0; font-size: var(--fs-body); color: var(--nx-dim); }
+.nxmap-strip b { font-size: var(--fs-title); font-weight: 700; color: var(--nx-ink); margin-right: 4px; }
+.nxmap-strip .nxmap-step-arrow { color: var(--nx-faint); }
+
 @media (prefers-reduced-motion: reduce) {
   .nxmap-node, .nxmap-dot, .nxmap-name, .nxmap-fold > svg { transition: none; }
   .nxmap-node:hover .nxmap-dot { transform: none; }
-  .nxmap-line.is-tie, .nxmap-line.is-out { animation: none; }
+  .nxmap-line.is-tie, .nxmap-arrowhead { fill: var(--nx-primary); }
+.nxmap-line.is-out { animation: none; }
 }
+
+/* The map as a list (Round 2): the same marks as the drawing, as rows parted
+   by hairlines. */
+.nxmap-ltitle { margin: 0 0 2px; padding-bottom: 7px; border-bottom: 1px solid var(--nx-border); font-size: var(--fs-label); font-weight: 600; color: var(--nx-dim); }
+.nxmap-lrow {
+  display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; min-height: 52px;
+  margin: 0; padding: 8px 4px; border: none; border-top: 1px solid var(--nx-border); background: transparent;
+  color: var(--nx-ink); font: inherit; text-align: left; cursor: pointer;
+}
+.nxmap-lrow:first-child { border-top: none; }
+.nxmap-lrow:hover { background: var(--nx-hover); }
+.nxmap-lrow:focus-visible { outline: 2px solid var(--nx-primary); outline-offset: -2px; }
+.nxmap-lname { font-size: var(--fs-body); font-weight: 600; line-height: 1.3; }
+.nxmap-lmeta { font-size: var(--fs-label); line-height: 1.4; color: var(--nx-dim); }
+.nxmap-lmeta.is-hit { color: var(--wk-brand-ink); }
+.nxmap-lrow.is-system .nxmap-dot { border-style: dashed; }
+.nxmap-lrow.is-dim .nxmap-lname { color: color-mix(in srgb, var(--nx-ink) 40%, var(--nx-canvas)); }
+.nxmap-lrow.is-dim .nxmap-lmeta { color: color-mix(in srgb, var(--nx-dim) 50%, var(--nx-canvas)); }
+.nxmap-lrow.is-changed:not(.is-dim) .nxmap-dot, .nxmap-lrow.is-picked .nxmap-dot {
+  border-style: solid; border-color: var(--nx-primary); color: var(--wk-brand-ink);
+  background: color-mix(in srgb, var(--nx-primary) 13%, var(--nx-surface));
+}
+.nxmap-lrow.is-testing:not(.is-dim) .nxmap-dot, .nxmap-lrow.is-near:not(.is-dim) .nxmap-dot { border-style: dashed; border-color: var(--nx-primary); color: var(--wk-brand-ink); }
+.nxmap-lrow.is-building:not(.is-dim) .nxmap-dot { border-style: solid; border-color: var(--wk-live); color: var(--wk-live-ink); background: var(--wk-live-tint); }

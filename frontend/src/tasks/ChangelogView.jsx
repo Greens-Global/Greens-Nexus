@@ -180,7 +180,7 @@ const TABS = [
 ];
 const TAB_KEYS = new Set(TABS.map((t) => t.key));
 // The Map's own address keys, dropped when another tab is opened.
-const MAP_QUERY = { at: '', show: '', span: '' };
+const MAP_QUERY = { at: '', show: '', span: '', update: '', as: '' };
 const MAP_LINKS = { read: readQuery, write: writeQuery };
 const whenReleased = (entry) => instant(releasedKey(entry));
 
@@ -226,6 +226,29 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
   // The Map's "See All in the Timeline": the Timeline reads its filter from
   // the address when it opens, so the places go there first.
   const seeAllInTimeline = (places) => { writeQuery({ module: (places || []).join(',') }); setTab('timeline'); };
+  // See on the Map (Round 2, Neil 12/09/2026): the Map with the modules an
+  // update touched lit. Not for an outside guest, who has no Map.
+  const [mapFocus, setMapFocus] = useState('');
+  const seeOnMap = isExternal ? undefined : (id) => {
+    setOpenId(null);
+    if (activeSub) onSubChange?.(null);
+    writeQuery({ entry: '', update: id, at: '' });
+    setTabState('map');
+    writeQuery({ tab: 'map' });
+    setMapFocus(`${id}|${Date.now()}`);
+  };
+  // Follow a module from the Map: "map:<key>" beside the module names the
+  // Follow dialog keeps - every update that touched that module rings the bell.
+  const followFromMap = async (key, on, label) => {
+    const cur = me.subscription || { modules: [], categories: [], digest: false };
+    const mods = new Set(cur.modules || []);
+    if (on) mods.add(key); else mods.delete(key);
+    try {
+      const r = await api.saveTaskChangelogSubscription({ ...cur, modules: [...mods] });
+      setMe((m) => ({ ...m, subscription: r || { ...cur, modules: [...mods] } }));
+      flash(on ? `Following ${label} - updates that touch it will come to your bell.` : `No longer following ${label}.`);
+    } catch { flash('Could not save that.', true); }
+  };
   // Manage is a button, not a tab (Pranshu, Oct 16 2026): it swaps the page
   // body for the admin screen; the page trail's WHAT'S NEW returns to the tabs.
   const [managing, setManaging] = useState(false);
@@ -386,9 +409,10 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
     onPin: isAdmin ? (e) => bulk([e.id], e.pinned ? 'unpin' : 'pin') : undefined,
     // An issue reported / resolved comes back as the saved entry (Oct 18 2026).
     onEntryChanged: replaceEntry,
+    seeOnMap,
   }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isAdmin, entries, me.sinceAt, myModules]);
+    [isAdmin, entries, me.sinceAt, myModules, isExternal]);
   const openOne = openId ? entries.find((x) => x.id === openId) : null;
 
   return (
@@ -478,8 +502,9 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
           {!managing && tab === 'map' && (
             <WidgetBoundary name="nexus-map" resetKey={tab} fallback={<ErrorBanner message="The map could not be drawn." onRetry={() => window.location.reload()} />}>
               <Suspense fallback={<LoadingState label="Loading the map" minHeight={320} />}>
-                <NexusMap entries={published} whenOf={whenReleased} onOpenEntry={openEntry} onSeeAll={seeAllInTimeline}
-                  query={MAP_LINKS} flash={flash} isMobile={isMobile} />
+                <NexusMap entries={published} whenOf={whenReleased} stageOf={stageOf} onOpenEntry={openEntry} onSeeAll={seeAllInTimeline}
+                  query={MAP_LINKS} flash={flash} isMobile={isMobile} subscription={me.subscription} onFollow={followFromMap}
+                  focusUpdate={mapFocus} />
               </Suspense>
             </WidgetBoundary>
           )}
@@ -778,7 +803,7 @@ function StatsPanel({ entries }) {
 
 // ── Feed card (ported from ChangelogEntryCard) ────────────────────────────────
 function EntryCard({ entry, nameOf, onViewDetails, onEdit }) {
-  const { sinceAt, flash, onPin, all, openEntry } = useContext(ChangelogActions);
+  const { sinceAt, flash, onPin, all, openEntry, seeOnMap } = useContext(ChangelogActions);
   const pinButton = (style) => onPin && (
     <button type="button" onClick={() => onPin(entry)} aria-pressed={!!entry.pinned}
       aria-label={`${entry.pinned ? 'Unpin' : 'Pin'} ${entry.title || 'update'}`} style={style}>
@@ -864,6 +889,11 @@ function EntryCard({ entry, nameOf, onViewDetails, onEdit }) {
                   </button>
                 )}
                 {entry.tour?.length > 0 && <TakeTourButton entry={entry} style={{ ...btn('ghost'), color: NX.blueInk, padding: 0, border: 'none' }} />}
+                {seeOnMap && (
+                  <button onClick={() => seeOnMap(entry.id)} style={{ ...btn('ghost'), color: NX.dim, padding: 0 }}>
+                    <Waypoints size={13} />See on the Map
+                  </button>
+                )}
                 {onViewDetails && (
                   <button onClick={onViewDetails} style={{ ...btn('ghost'), color: NX.blueInk, padding: 0 }}>
                     View Full Details <ArrowRight size={13} />
@@ -1979,7 +2009,7 @@ function DetailCard({ entry, nameOf, myEmail, isAdmin, onClose, expanded, onTogg
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (statusOf(entry) === 'Released') recordViews([entry.id]); }, [entry.id]);
   const detailTabs = isAdmin ? [...DETAIL_TABS, 'Analytics', 'History'] : DETAIL_TABS;
-  const { all, openEntry, flash, onCommented, onPin, onEntryChanged } = useContext(ChangelogActions);
+  const { all, openEntry, flash, onCommented, onPin, onEntryChanged, seeOnMap } = useContext(ChangelogActions);
   const [issueOpen, setIssueOpen] = useState(false);
 
   const meta = typeMeta(entry.type);
@@ -2107,6 +2137,19 @@ function DetailCard({ entry, nameOf, myEmail, isAdmin, onClose, expanded, onTogg
         </div>
         {(issueOf(entry) || entry.deprecation?.removeOn) && (
           <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 6 }}><IssueChip entry={entry} /><DeprecationChip entry={entry} /></div>
+        )}
+        {/* Where it sits in Nexus (Round 2 of the Map, Neil 12/09/2026): what
+            it changed in how Nexus fits together, as the pull request's map
+            note said it, and the Map with its modules lit. */}
+        {seeOnMap && (
+          <div data-entry-map style={{ marginTop: 10, fontSize: 13, lineHeight: 1.55, color: NX.dim }}>
+            {Array.isArray(entry.mapChanges) && entry.mapChanges.length > 0 && (
+              <div style={{ color: NX.ink }}>On the Map: {entry.mapChanges.slice(0, 4).join(' ')}</div>
+            )}
+            <button type="button" onClick={() => seeOnMap(entry.id)} style={{ ...btn('ghost'), padding: 0, color: NX.blueInk }}>
+              <Waypoints size={13} />See on the Map
+            </button>
+          </div>
         )}
         {status === 'Released' && <div style={{ marginTop: 10, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
           <ReactionBar entry={entry} />

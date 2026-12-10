@@ -2057,6 +2057,10 @@ def generate_changelog_from_commits(db: Session, author_email: str = "") -> dict
             "origin": "pr",
             "status": "Released",
         }
+        # Where it sits on the Nexus Map (Round 2, Neil 12/09/2026): the
+        # modules its files belong to and what its map note said it changed.
+        import nexus_map
+        payload = nexus_map.stamp(payload, pr)
         e = models.TaskChangelogEntry(id=gen_id(), payload=payload, created_at=now, updated_at=now)
         db.add(e)
         created.append(e)
@@ -2066,6 +2070,12 @@ def generate_changelog_from_commits(db: Session, author_email: str = "") -> dict
     if created:
         import changelog_reach
         changelog_reach.on_released(db, created)
+    # A few updates published before the Map knew their modules, each run.
+    try:
+        import nexus_map
+        nexus_map.backfill_updates(db, models)
+    except Exception as exc:  # noqa: BLE001 - never fails a publish
+        print(f"[changelog] map backfill skipped: {type(exc).__name__}")
     changelog_auto._write_state(db, {
         "pr_cursor": head,
         "skipped_keys": (skipped_before + [pr["key"] for pr in skipped])[-300:],

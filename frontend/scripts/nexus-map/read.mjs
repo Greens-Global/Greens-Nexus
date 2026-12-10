@@ -33,6 +33,8 @@ import { FOLDS, NOT_MODULES, SHELL, GRAB_BAGS, HOME_DIRS, FILE_HOMES, SHARED_AT,
 } from './config.mjs';
 
 export const MAP_VERSION = 1;
+// The order of the four kinds of tie in a link's `ab` / `ba` (what flows one way).
+export const HOW_ORDER = ['screens', 'asks', 'server', 'records'];
 const WHY_KEPT = 5;       // examples of one kind of tie, debug only
 const SCREENS_KEPT = 8;   // a module's largest screen files, debug only
 
@@ -326,11 +328,18 @@ export function readNexusMap({ repoRoot, buildId = 'dev', builtAt = new Date().t
   // `why` is one example of the tie (two file names, an address, a table),
   // kept only for `debug` and only a few per kind.
   const whys = new Map();
+  // `a` is always the module that GETS something and `b` the one it gets it
+  // from: a's screens bring in b's, ask b's server, a's server files import
+  // b's, a uses a kind of record that is b's. The pair is stored once
+  // (sorted), with what flows each way in `ab` (a gets from b) and `ba`
+  // (Round 2, Neil 12/09/2026: "Gets From" and "Gives To" on the Map).
   const tie = (a, b, how, by = 1, why = null) => {
     if (!a || !b || a === b || a === SHELL || b === SHELL) return;
     const key = a < b ? `${a}|${b}` : `${b}|${a}`;
-    if (!links.has(key)) links.set(key, { screens: 0, asks: 0, server: 0, records: 0 });
-    links.get(key)[how] += by;
+    if (!links.has(key)) links.set(key, { screens: 0, asks: 0, server: 0, records: 0, ab: [0, 0, 0, 0], ba: [0, 0, 0, 0] });
+    const l = links.get(key);
+    l[how] += by;
+    l[a < b ? 'ab' : 'ba'][HOW_ORDER.indexOf(how)] += by;
     if (!debug || !why) return;
     if (!whys.has(key)) whys.set(key, { screens: [], asks: [], server: [], records: [] });
     const kept = whys.get(key)[how];

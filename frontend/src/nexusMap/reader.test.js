@@ -4,9 +4,9 @@ import { readFileSync, mkdtempSync, mkdirSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
-import { readNexusMap, MAP_VERSION } from '../../scripts/nexus-map/read.mjs';
+import { readNexusMap, MAP_VERSION, HOW_ORDER } from '../../scripts/nexus-map/read.mjs';
 import { FOLDS, NOT_MODULES, SHELL, SYSTEMS, JOB_HOMES } from '../../scripts/nexus-map/config.mjs';
-import { ABOUT, EXTRA_MODULES, FOUNDATION, RUNS_ON, SHELL as UI_SHELL, SYSTEM_ICONS } from './about';
+import { ABOUT, KEEPS, EXTRA_MODULES, FOUNDATION, RUNS_ON, SHELL as UI_SHELL, SYSTEM_ICONS } from './about';
 
 // The Nexus Map (What's New > Map, Neil 12/09/2026) is READ from the code on
 // every build. These run the reader on the real repository, so a change that
@@ -63,6 +63,8 @@ describe('the map file the build writes', () => {
   it('has one plain sentence for every module, and none for a module that is gone', () => {
     expect(UI_SHELL).toBe(SHELL);
     expect(moduleKeys.filter((k) => !ABOUT[k])).toEqual([]);
+    // ...and what it keeps, for "Gets From" and "Gives To" (Round 2).
+    expect(moduleKeys.filter((k) => !KEEPS[k])).toEqual([]);
     expect(Object.keys(ABOUT).filter((k) => !map.modules[k])).toEqual([]);
     // A module the left menu does not list is named here.
     expect(moduleKeys.filter((k) => !navViews.includes(k) && !EXTRA_MODULES[k])).toEqual([]);
@@ -83,6 +85,19 @@ describe('the map file the build writes', () => {
     }
     const pairs = map.links.map((l) => [l.a, l.b].sort().join('|'));
     expect(new Set(pairs).size).toBe(pairs.length);
+  });
+
+  it('keeps which way each tie flows, and the two ways add up to the whole', () => {
+    expect(HOW_ORDER).toEqual(['screens', 'asks', 'server', 'records']);
+    for (const l of map.links) {
+      expect(l.ab).toHaveLength(4);
+      expect(l.ba).toHaveLength(4);
+      HOW_ORDER.forEach((how, i) => expect(l.ab[i] + l.ba[i], `${l.a}|${l.b} ${how}`).toBe(l[how]));
+    }
+    // People keeps the people every other module reads: most modules get
+    // something from it, and it is never the only side that gets.
+    const fromPeople = map.links.filter((l) => (l.a === 'hr' ? l.ba : l.b === 'hr' ? l.ab : [0]).some((n) => n > 0));
+    expect(fromPeople.length).toBeGreaterThan(8);
   });
 
   it('names the outside systems, each used by modules that exist', () => {

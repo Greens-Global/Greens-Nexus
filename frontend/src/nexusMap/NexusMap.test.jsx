@@ -29,7 +29,7 @@ vi.mock('../api', () => ({
 import NexusMap from './NexusMap';
 import { stampWords } from './model';
 import { api } from '../api';
-import { PULLS, DETAIL } from './mapFixture';
+import { PULLS, TESTING, DETAIL } from './mapFixture';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const REAL = readNexusMap({ repoRoot: resolve(here, '..', '..', '..'), buildId: 'abc1234def5', builtAt: '2026-12-09T18:05:00.000Z', branch: 'dev' });
@@ -74,7 +74,12 @@ describe('the map of this repository', () => {
     // Under the left menu's own names.
     expect(node('hr').textContent).toContain('People');
     expect(node('documents').textContent).toContain('Files');
-    expect(document.querySelector('[data-nxmap-size]').textContent).toMatch(/^Nexus is \d+ modules and \d+ pages, on one server with [\d,]+ routes/);
+    // Words anyone can read (Round 2): no routes, records or lines on top.
+    expect(document.querySelector('[data-nxmap-size]').textContent).toMatch(/^Nexus is \d+ modules with \d+ pages, on one server and one database\. It connects to \d+ outside systems, such as [^.]+\.$/);
+    expect(document.querySelector('[data-nxmap-size]').textContent).not.toMatch(/routes|lines of code/);
+    // Nothing is drawn at rest; a sentence says what most of Nexus leans on.
+    expect(document.querySelectorAll('.nxmap-line')).toHaveLength(0);
+    expect(document.querySelector('[data-nxmap-leans]').textContent).toMatch(/^Most of Nexus leans on .+\. Pick any module/);
     expect(screen.getByText(/^Drawn from build abc1234 on 12\/09\/2026 at \d{1,2}:\d{2} (AM|PM)\. It redraws itself with every release\.$/)).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'How to Read This Map' })).toBeTruthy();
   });
@@ -88,12 +93,19 @@ describe('the map of this repository', () => {
     const panel = screen.getByRole('complementary', { name: 'Tickets' });
     expect(within(panel).getByRole('heading', { name: 'Tickets' })).toBeTruthy();
     expect(within(panel).getByText(/Where people ask for help/)).toBeTruthy();
-    for (const title of ['Pages', 'Works With', 'Changed Lately', 'Behind It']) expect(within(panel).getByRole('heading', { name: title })).toBeTruthy();
+    for (const title of ['Pages', 'Gets From', 'Gives To', 'Changed Lately', 'Behind It']) expect(within(panel).getByRole('heading', { name: title })).toBeTruthy();
     expect(within(panel).getByText('2 updates in the last 30 days.')).toBeTruthy();
     expect(within(panel).getByRole('button', { name: 'Open Tickets' })).toBeTruthy();
-    // A row of Works With moves the map to that module.
-    fireEvent.click(within(panel).getAllByRole('button').find((b) => /^Tasks/.test(b.textContent)));
-    expect(node('tasks').getAttribute('aria-pressed')).toBe('true');
+    // Tickets gets people from People, in the words of what People keeps.
+    const gets = within(panel).getByRole('heading', { name: 'Gets From' }).parentElement;
+    const people = within(gets).getAllByRole('button').find((b) => /^People/.test(b.textContent));
+    expect(people.textContent).toMatch(/^Peoplepeople/);
+    // The picked module's lines carry an arrowhead the way things flow.
+    expect(document.querySelectorAll('.nxmap-line.is-tie').length).toBeGreaterThan(0);
+    expect([...document.querySelectorAll('.nxmap-line.is-tie')].some((l) => l.getAttribute('marker-start') || l.getAttribute('marker-end'))).toBe(true);
+    // A row moves the map to that module.
+    fireEvent.click(people);
+    expect(node('hr').getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(written[written.length - 1]).toEqual({ at: '' });
     expect(screen.getByRole('heading', { name: 'How to Read This Map' })).toBeTruthy();
@@ -127,19 +139,22 @@ describe('the map of this repository', () => {
     expect(screen.queryByRole('button', { name: 'Open Accounting' })).toBeNull();
   });
 
-  it('shows what changed lately on the map, for the span picked', async () => {
+  it('shows what went live on the map in Changes, for the span picked', async () => {
     mount();
     await screen.findByRole('group', { name: 'Map of Nexus' });
-    fireEvent.click(screen.getByRole('button', { name: 'Changed Lately' }));
-    expect(written).toContainEqual({ show: 'changed', span: 30 });
-    // Over the map for the span picked, and in How to Read This Map for the month.
-    expect(screen.getAllByText('3 updates in the last 30 days, most in Tickets and Tasks.')).toHaveLength(2);
-    expect(node('tickets').textContent).toContain('2 updates in 30 days');
+    fireEvent.click(screen.getByRole('button', { name: 'Changes' }));
+    expect(written).toContainEqual({ show: 'changes', span: 30 });
+    // The strip: the steps a change takes, with a count at each.
+    const strip = document.querySelector('[data-nxmap-strip-steps]');
+    expect(strip.textContent).toContain('3Live in the last 30 days');
+    expect(screen.getByText('Most of the work is in Tickets and Tasks.')).toBeTruthy();
+    expect(screen.getByText('3 updates in the last 30 days, most in Tickets and Tasks.')).toBeTruthy();
+    expect(node('tickets').textContent).toContain('2 live');
     expect(node('tickets').className).toContain('is-changed');
     expect(node('accounting').className).toContain('is-dim');
     fireEvent.click(screen.getByRole('button', { name: '7 Days' }));
-    expect(node('tickets').textContent).toContain('2 updates this week');
-    expect(screen.getByText('2 updates in the last 7 days, most in Tickets.')).toBeTruthy();
+    expect(node('tickets').textContent).toContain('2 live');
+    expect(strip.textContent).toContain('2Live in the last 7 days');
     expect(node('tasks').className).toContain('is-dim');
   });
 
@@ -180,7 +195,7 @@ describe('the map of this repository', () => {
   });
 
   it('ignores a link to something that is no longer on the map', async () => {
-    query.read = () => new URLSearchParams('at=a-module-that-left&show=changed&span=11');
+    query.read = () => new URLSearchParams('at=a-module-that-left&show=changes&span=11');
     mount();
     await screen.findByRole('group', { name: 'Map of Nexus' });
     expect(screen.getByRole('heading', { name: 'How to Read This Map' })).toBeTruthy();
@@ -202,24 +217,35 @@ describe('the map of this repository', () => {
 });
 
 describe('on a phone', () => {
-  it('picks on the map first and opens the words from the strip', async () => {
+  it('opens on the list, picks a row and opens the words from the strip', async () => {
     mount({ isMobile: true });
-    await screen.findByRole('group', { name: 'Map of Nexus' });
-    expect(document.querySelector('[data-nxmap-size]').textContent).toMatch(/^Nexus is \d+ modules and \d+ pages, about [\d,]+ lines of code\.$/);
+    const list = await waitFor(() => { const el = document.querySelector('[data-nxmap-list]'); if (!el) throw new Error('no list'); return el; });
+    expect(document.querySelector('[data-nxmap-size]').textContent).toMatch(/^Nexus is \d+ modules with \d+ pages, connected to \d+ outside systems\.$/);
     expect(screen.queryByRole('complementary')).toBeNull();
+    // Each row says what it gets and gives.
+    expect(list.querySelector('[data-node="tickets"]').textContent).toMatch(/Gets from .+\./);
     fireEvent.click(node('tasks'));
     const strip = document.querySelector('[data-nxmap-strip]');
     expect(strip.textContent).toContain('Tasks');
     fireEvent.click(within(strip).getByRole('button', { name: 'Details' }));
-    expect(await screen.findByRole('heading', { name: 'Works With' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Gets From' })).toBeTruthy();
     expect(document.querySelector('[data-nxmap-strip]')).toBeNull();
+  });
+
+  it('draws the map on a phone too, from "..."', async () => {
+    mount({ isMobile: true });
+    await waitFor(() => expect(document.querySelector('[data-nxmap-list]')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Show as a Map' }));
+    expect(await screen.findByRole('group', { name: 'Map of Nexus' })).toBeTruthy();
+    expect(written).toContainEqual({ as: 'map' });
   });
 
   it('keeps how to read it one tap away', async () => {
     mount({ isMobile: true });
-    await screen.findByRole('group', { name: 'Map of Nexus' });
+    await waitFor(() => expect(document.querySelector('[data-nxmap-list]')).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: 'How to Read This Map' }));
-    expect(await screen.findByText(/Each circle is a module from the left menu/)).toBeTruthy();
+    expect(await screen.findByText((_, el) => el?.tagName === 'P' && /^Each circle is a module from the left menu/.test(el.textContent))).toBeTruthy();
   });
 });
 
@@ -252,29 +278,30 @@ describe('when there is no map to draw', () => {
 describe('being built', () => {
   const open = (detail = false) => { serverPulls = { enabled: true, pulls: PULLS, asOf: '2026-12-09T20:00:00Z', detail }; };
 
-  it('is not offered when the server does not read GitHub, and the map is as it was', async () => {
+  it('leaves the step out when the server does not read GitHub, and the map is as it was', async () => {
     serverPulls = { enabled: false, pulls: [] };
+    query = { read: () => new URLSearchParams('show=changes'), write: (patch) => written.push(patch) };
     mount();
     await screen.findByRole('group', { name: 'Map of Nexus' });
     await waitFor(() => expect(api.nexusMapPulls).toHaveBeenCalled());
-    expect(screen.queryByRole('button', { name: 'Being Built' })).toBeNull();
+    expect(document.querySelector('[data-nxmap-strip-steps]').textContent).not.toContain('Being Built');
     expect(screen.queryByRole('heading', { name: 'Being Built Now' })).toBeNull();
   });
 
-  it('is not offered when the server does not answer, and a link that asks for it shows Connections', async () => {
+  it('lands a link to the old views on Changes', async () => {
     query = { read: () => new URLSearchParams('show=building'), write: (patch) => written.push(patch) };
     mount();
     await screen.findByRole('group', { name: 'Map of Nexus' });
-    await waitFor(() => expect(api.nexusMapPulls).toHaveBeenCalled());
-    expect(screen.queryByRole('button', { name: 'Being Built' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Connections' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Changes' }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('lights the modules with open pull requests and says so in a sentence', async () => {
     open();
     mount();
-    fireEvent.click(await screen.findByRole('button', { name: 'Being Built' }));
-    expect(written).toContainEqual({ show: 'building', span: '' });
+    await screen.findByRole('group', { name: 'Map of Nexus' });
+    await waitFor(() => expect(api.nexusMapPulls).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: 'Changes' }));
+    await waitFor(() => expect(document.querySelector('[data-nxmap-strip-steps]').textContent).toContain('4Being Built'));
     expect(screen.getAllByText(/^4 changes are being built right now, most in /).length).toBeGreaterThan(0);
     expect(node('tickets').className).toContain('is-building');
     expect(node('tickets').textContent).toContain('2 being built');
@@ -295,7 +322,7 @@ describe('being built', () => {
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toContain('noopener');
     expect(link.textContent).toMatch(/#41 - Pranshu Pandey - opened \d{2}\/\d{2}\/\d{4} - Tickets, Tasks, Across Nexus$/);
-    expect(within(overview).getByText(/Being Built shows, in orange/)).toBeTruthy();
+    expect(within(overview).getByText(/follows every change on its way/)).toBeTruthy();
   });
 
   it('shows a module its own open pull requests', async () => {
@@ -307,6 +334,94 @@ describe('being built', () => {
     expect(within(panel).getByText('2 pull requests that touch Tasks are open on GitHub.')).toBeTruthy();
     expect(within(panel).getAllByRole('link').map((a) => a.getAttribute('data-pull'))).toEqual(['41', '42']);
     expect(within(panel).getByText(/#42 - Sagar Shoundik - opened .* - Draft$/)).toBeTruthy();
+  });
+});
+
+// Round 2 (Neil, 12/09/2026, plan https://claude.ai/artifact/8VAedKnexrTivHk6dUpdcZ).
+describe('round 2: updates, changes and words', () => {
+  const MORE = [
+    ...ENTRIES,
+    { id: 'm1', title: 'Mine Leads the Desk', module: 'Tickets', releasedAt: ago(0.5),
+      mapModules: [{ key: 'tickets', files: 4 }, { key: 'tasks', files: 1 }], mapChanges: ['Tickets now works with Tasks.'] },
+  ];
+
+  it('lights the modules an update touched, and the ones that may notice it', async () => {
+    query.read = () => new URLSearchParams('update=m1');
+    mount({ entries: MORE });
+    await screen.findByRole('group', { name: 'Map of Nexus' });
+    const line = document.querySelector('[data-nxmap-ripple]');
+    expect(line.textContent).toMatch(/^Mine Leads the Desk changed Tickets and Tasks\. It may also be noticed in .+, which get something from them\./);
+    expect(node('tickets').textContent).toContain('Changed by this update');
+    expect(node('tickets').className).toContain('is-changed');
+    expect(node('dashboard').textContent).toContain('May notice it');
+    // Everything else steps back.
+    expect(document.querySelectorAll('.nxmap-node.is-dim').length).toBeGreaterThan(3);
+    expect(node('server').className).toContain('is-dim');
+    fireEvent.click(within(line).getByRole('button', { name: 'Clear' }));
+    expect(written).toContainEqual({ update: '' });
+    expect(document.querySelector('[data-nxmap-ripple]')).toBeNull();
+  });
+
+  it('lists how the map changed, newest first, each opening its update', async () => {
+    const onOpenEntry = vi.fn();
+    mount({ entries: MORE, onOpenEntry });
+    const overview = await screen.findByRole('complementary', { name: 'How to Read This Map' });
+    within(overview).getByRole('heading', { name: 'How the Map Changed' });
+    fireEvent.click(within(overview).getByText('Tickets now works with Tasks.'));
+    expect(onOpenEntry).toHaveBeenCalledWith('m1');
+  });
+
+  it('shows what is testing on the dev site, from the server', async () => {
+    serverPulls = { enabled: true, pulls: PULLS, testing: TESTING, asOf: '2026-12-09T20:00:00Z' };
+    query.read = () => new URLSearchParams('show=changes&at=tickets');
+    mount();
+    const panel = await screen.findByRole('complementary', { name: 'Tickets' });
+    await within(panel).findByRole('heading', { name: 'Testing on the Dev Site' });
+    expect(within(panel).getByRole('link', { name: /Tickets: Mine leads/ }).getAttribute('href')).toBe('https://github.com/x/y/pull/39');
+    const strip = document.querySelector('[data-nxmap-strip-steps]');
+    expect(strip.textContent).toContain('4Being Built');
+    expect(strip.textContent).toContain('2Testing on the Dev Site');
+    expect(node('hr').className).toContain('is-testing');
+    expect(node('hr').textContent).toContain('1 testing');
+  });
+
+  it('follows a module from its panel through What\'s New\'s follows', async () => {
+    const onFollow = vi.fn();
+    query.read = () => new URLSearchParams('at=tickets');
+    const first = mount({ onFollow, subscription: { modules: [], categories: [] } });
+    const panel = await screen.findByRole('complementary', { name: 'Tickets' });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Follow Tickets' }));
+    expect(onFollow).toHaveBeenCalledWith('map:tickets', true, 'Tickets');
+    first.unmount();
+    mount({ onFollow, subscription: { modules: ['map:tickets'], categories: [] } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Following Tickets' }));
+    expect(onFollow).toHaveBeenLastCalledWith('map:tickets', false, 'Tickets');
+  });
+
+  it('opens a page of a module for someone who may open it', async () => {
+    const heard = vi.fn();
+    window.addEventListener('nexus:navigate', heard);
+    query.read = () => new URLSearchParams('at=documents');
+    mount();
+    const panel = await screen.findByRole('complementary', { name: 'Files' });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Nexus Sign' }));
+    expect(heard.mock.calls[0][0].detail).toEqual({ view: 'documents', sub: 'documents-esign' });
+    window.removeEventListener('nexus:navigate', heard);
+  });
+
+  it('explains a word on tap, and offers the tour once', async () => {
+    const tours = vi.fn();
+    window.addEventListener('nexus:whats-new-tour', tours);
+    try { localStorage.removeItem('nx-map-tour-offered'); } catch { /* fine */ }
+    mount();
+    const overview = await screen.findByRole('complementary', { name: 'How to Read This Map' });
+    fireEvent.click(within(overview).getByRole('button', { name: 'module' }));
+    expect(screen.getByRole('tooltip').textContent).toMatch(/^A part of Nexus with its own place in the left menu/);
+    const offer = document.querySelector('[data-nxmap-tour-offer]');
+    fireEvent.click(within(offer).getByRole('button', { name: 'Take the Tour' }));
+    expect(tours.mock.calls[0][0].detail.tour.steps.length).toBe(6);
+    expect(document.querySelector('[data-nxmap-tour-offer]')).toBeNull();
+    window.removeEventListener('nexus:whats-new-tour', tours);
   });
 });
 

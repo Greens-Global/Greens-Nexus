@@ -17,6 +17,7 @@ import { homesOf, touchedBy } from './homes.mjs';
 import { SHELL } from './config.mjs';
 
 export const NOTE_MARK = '<!-- nexus-map-note -->';
+export const DATA_MARK = '<!-- nexus-map-data ';
 // A pull request's own preview site (backend/build_preview.py DEFAULT_SUFFIX).
 const PREVIEW_SUFFIX = '.greens-nexus-dev.pages.dev';
 // A tie weaker than this is one shared helper, not two modules working
@@ -124,6 +125,11 @@ export function writeNote({ before, after, changed = [], homes, homesBefore = nu
   }
   const t = after?.totals;
   if (t) lines.push('', `<sub>With this merged: ${plural(t.modules, 'module', 'modules')}, ${plural(t.routes, 'route', 'routes')}, ${plural(t.records, 'kind of record', 'kinds of records')}, ${plural(t.jobs, 'job', 'jobs')} that run by themselves. Read from the code by rules, rewritten on every push.</sub>`);
+  // The same, for What's New to read back when it publishes the update
+  // (backend/nexus_map.py `map_changes_of` - Round 2, Neil 12/09/2026). A
+  // comment line GitHub does not show; ">" escaped so no word can close it.
+  const data = JSON.stringify({ v: 1, touched: touched.map((t) => ({ key: t.key, files: t.files })), changes }).replace(/>/g, '\\u003e');
+  lines.push('', `${DATA_MARK}${data} -->`);
   return { body: `${lines.join('\n')}\n`, touched, changes };
 }
 

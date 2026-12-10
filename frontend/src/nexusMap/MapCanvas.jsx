@@ -5,7 +5,7 @@
 // nothing is stored.
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { layoutMap, curve, strokeOf } from './layout';
-import { backbone, builtOf, builtWords, linesFor, metaLine, recentOf, recentWords } from './model';
+import { changesOf, changesWords, linesFor, metaLine } from './model';
 
 const FALLBACK_WIDTH = 960;
 
@@ -43,7 +43,9 @@ export function NodeDot({ node, r, style }) {
 
 const KIND_WORD = { module: 'module', foundation: 'part of every module', system: 'outside system' };
 
-export default function MapCanvas({ model, picked, onPick, lens = 'links', days = 30, hits = null, now }) {
+// `ripple` (See on the Map): { touched: Set, near: Set } - an update's
+// modules lit, and the modules that get something from them outlined.
+export default function MapCanvas({ model, picked, onPick, lens = 'links', days = 30, hits = null, now, ripple = null }) {
   const boxRef = useRef(null);
   const width = useWidth(boxRef);
   const [hover, setHover] = useState(null);
@@ -51,37 +53,52 @@ export default function MapCanvas({ model, picked, onPick, lens = 'links', days 
   // A node that left the map (a new build) is not hovered any more.
   const hovered = hover && model.nodes.has(hover) ? hover : null;
 
+  // Nothing is drawn at rest (Round 2): a line means something only once a
+  // module is picked or hovered.
   const focus = hovered || picked || null;
-  const lines = useMemo(() => (focus ? linesFor(model, focus) : backbone(model)), [model, focus]);
+  const lines = useMemo(() => (focus ? linesFor(model, focus) : []), [model, focus]);
   const lit = useMemo(() => {
     if (!focus) return null;
     const s = new Set([focus]);
     for (const l of lines) { s.add(l.a); s.add(l.b); }
     return s;
   }, [focus, lines]);
-  // Changed Lately counts updates; Being Built counts open pull requests.
+  // Changes: being built, testing and live, under each module.
   const counts = useMemo(() => {
-    if (lens !== 'changed' && lens !== 'building') return null;
+    if (lens !== 'changes') return null;
     const m = new Map();
-    for (const key of model.nodes.keys()) m.set(key, lens === 'building' ? builtOf(model, key).length : recentOf(model, key, days, now).length);
+    for (const key of model.nodes.keys()) m.set(key, changesOf(model, key, days, now));
     return m;
   }, [model, lens, days, now]);
 
   const maxW = Math.max(1, ...lines.filter((l) => l.kind === 'module').map((l) => l.w));
 
   return (
-    <div ref={boxRef} className="nxmap-canvas" role="group" aria-label="Map of Nexus" data-nxmap-canvas
+    <div ref={boxRef} className="nxmap-canvas" role="group" aria-label="Map of Nexus" data-nxmap-canvas data-tour="nxmap-canvas"
       style={{ height: layout ? layout.height : 420 }}>
       {layout && (
         <>
           <svg className="nxmap-lines" width={layout.width} height={layout.height} aria-hidden="true">
+            <defs>
+              <marker id="nxmap-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                <path d="M0 0L10 5L0 10z" className="nxmap-arrowhead" />
+              </marker>
+            </defs>
             {lines.map((l) => {
-              const d = curve(layout.cells.get(l.a), layout.cells.get(l.b));
+              const from = layout.cells.get(l.a);
+              const to = layout.cells.get(l.b);
+              const d = curve(from, to);
               if (!d) return null;
               const id = `${l.a}|${l.b}`;
-              if (!focus) return <path key={id} className="nxmap-line is-rest" d={d} strokeWidth={1} />;
               if (l.kind === 'system') return <path key={`${focus}:${id}`} className="nxmap-line is-out" d={d} strokeWidth={1.2} />;
-              return <path key={`${focus}:${id}`} className="nxmap-line is-tie" d={d} pathLength={1} strokeWidth={strokeOf(l.w, maxW)} />;
+              // curve() draws from the left end; "into" points at a, "out" at b.
+              const flipped = from.cx > to.cx;
+              const atA = l.into ? 'url(#nxmap-arrow)' : undefined;
+              const atB = l.out ? 'url(#nxmap-arrow)' : undefined;
+              return (
+                <path key={`${focus}:${id}`} className="nxmap-line is-tie" d={d} pathLength={1} strokeWidth={strokeOf(l.w, maxW)}
+                  markerStart={flipped ? atB : atA} markerEnd={flipped ? atA : atB} />
+              );
             })}
           </svg>
           {layout.titles.map((t) => (
@@ -89,17 +106,24 @@ export default function MapCanvas({ model, picked, onPick, lens = 'links', days 
           ))}
           {[...layout.cells.values()].map((c) => {
             const node = model.nodes.get(c.key);
-            const n = counts ? counts.get(c.key) || 0 : 0;
+            const n = counts ? counts.get(c.key) || { built: 0, testing: 0, live: 0 } : null;
+            const any = n ? n.built + n.testing + n.live > 0 : false;
             const via = hits ? hits.get(c.key) : undefined;
-            const dim = hits ? !hits.has(c.key) : lit ? !lit.has(c.key) : counts ? n === 0 : false;
-            const meta = via ? `Has ${via}` : counts && n ? (lens === 'building' ? builtWords(n) : recentWords(n, days)) : metaLine(node);
+            const inRipple = ripple ? ripple.touched.has(c.key) || ripple.near.has(c.key) : false;
+            const dim = hits ? !hits.has(c.key) : lit ? !lit.has(c.key) : ripple ? !inRipple : counts ? !any : false;
+            const meta = via ? `Has ${via}`
+              : ripple && ripple.touched.has(c.key) ? 'Changed by this update'
+                : ripple && ripple.near.has(c.key) ? 'May notice it'
+                  : n && any ? changesWords(n) : metaLine(node);
             const cls = [
               'nxmap-node', `is-${node.kind}`,
               node.off ? 'is-off' : '',
               dim ? 'is-dim' : '',
               picked === c.key ? 'is-picked' : '',
               lit && lit.has(c.key) && picked !== c.key ? 'is-lit' : '',
-              counts && n ? (lens === 'building' ? 'is-building' : 'is-changed') : '',
+              ripple && ripple.touched.has(c.key) ? 'is-changed' : '',
+              ripple && ripple.near.has(c.key) ? 'is-near' : '',
+              n && n.built ? 'is-building' : n && n.testing ? 'is-testing' : n && n.live ? 'is-changed' : '',
             ].filter(Boolean).join(' ');
             return (
               <button key={c.key} type="button" className={cls} data-node={c.key}
