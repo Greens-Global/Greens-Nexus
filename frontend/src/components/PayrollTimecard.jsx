@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
-import { ChevronLeft, ChevronRight, ChevronDown, ArrowRight, Pencil, Plus, X, CheckCircle, Download, AlertTriangle, MapPin, MapPinOff, Info, SlidersHorizontal, Lock, Printer, ClipboardList, ClipboardCheck, FileText } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronDown, ArrowRight, PanelLeftClose, Pencil, Plus, X, CheckCircle, Download, AlertTriangle, MapPin, MapPinOff, Info, SlidersHorizontal, Lock, Printer, ClipboardList, ClipboardCheck, FileText } from 'lucide-react';
 import { api } from '../api';
 import { formatDate, formatDateTime, formatMonthDayNumeric } from '../lib/datetime';
 import { useDisplayTz, formatTimeTz, utcToInputTz, inputToUtcTz, tzOffsetForInput, useOwnZone, useEmployeeZone } from '../lib/displayTz';
@@ -49,6 +49,9 @@ import TimeText, { timeWords } from './timesheet/TimeText';
 import AttentionStrip from './timesheet/AttentionStrip';
 import ApproveBar from './timesheet/ApproveBar';
 import ReviewMark, { REVIEW_MARK, reviewDone } from './timesheet/ReviewMark';
+import FoldedRail from './timesheet/FoldedRail';
+import FilterSelect from './filters/FilterSelect';
+import { readRailFolded, saveRailFolded } from './timesheet/railFold';
 import { collectAttention } from './timesheet/attention';
 import useSheetKeys from './timesheet/useSheetKeys';
 import { useTableValue } from '../tasks/tableCols';
@@ -1802,6 +1805,19 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
   // folds into the picker, which then carries its filter and review words.
   const narrow = useIsMobile(NARROW_QUERY);
   const showRail = !self && !phone && !narrow;
+  // The list folds to pictures (Neil, 12/10/2026): picking a name folds it so
+  // the Time Sheet gets the room, Show Names opens it again. People > Time's
+  // desk layout only - there the period and filters ride the toolbar, so
+  // nothing but the list goes away. Remembered in this browser.
+  const [railFolded, setRailFoldedNow] = useState(readRailFolded);
+  const setRailFolded = (v) => { setRailFoldedNow(v); saveRailFolded(v); };
+  const folded = desk && railFolded;
+  // A name picked from the open list folds it ("it should collapse after
+  // being clicked into"); the search is done with, so it is emptied.
+  const pickFromRail = (p) => {
+    setEmail(p.email);
+    if (desk) { setRailFolded(true); setRailQ(''); }
+  };
   // The list's own search, in its header (Neil, 11/06/2026). The team rows
   // carry no employee code, so it matches the name and the work email.
   const [railQ, setRailQ] = useState('');
@@ -1833,6 +1849,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
     setPStart(periodStartFor(day));
     setEmail(p.email);
     setRailQ('');
+    if (desk) setRailFolded(true);
   };
   const pickable = people.filter(p => inFilter(p.email) && (showRail || !onlyMissing || (exByEmail[p.email]?.missing || 0) > 0));
   // Everyone on the period's team list (salaried people too - the exception
@@ -1841,12 +1858,13 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
   const sidebar = people.map(p => ({ ...p, missing: exByEmail[p.email]?.missing || 0, exceptions: exByEmail[p.email]?.exceptions || 0 }))
     .sort((a, b) => (b.missing + b.exceptions) - (a.missing + a.exceptions) || a.name.localeCompare(b.name))
     .filter(p => inFilter(p.email) && (!onlyMissing || p.missing > 0) && railMatch(p));
-  const filterSel = (value, onChange, label, options) => options.length > 1 && (
-    <select className="form-input" value={value} onChange={e => onChange(e.target.value)} aria-label={label}
-      style={{ fontSize: 12, padding: '4px 6px', width: desk ? 'auto' : '100%' }}>
+  // A picked company or department shows in the brand color with an X to take it off (Neil, 12/10/2026).
+  const filterSel = (value, onChange, label, options) => (options.length > 1 || value) && (
+    <FilterSelect value={value} onChange={onChange} label={label}
+      wrapStyle={desk ? undefined : { width: '100%' }} style={{ fontSize: 12, padding: '4px 6px', width: desk ? 'auto' : '100%' }}>
       <option value="">All {label === 'Company' ? 'Companies' : 'Departments'}</option>
       {options.map(o => <option key={o} value={o}>{o}</option>)}
-    </select>
+    </FilterSelect>
   );
   // The QuickBooks IIF batch is one company's finalized time cards (Neil /
   // Charmi, Oct 16): the company picked, or the only one in the list. With
@@ -1899,7 +1917,12 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
   const employeeSidebar = showRail ? (
     // As tall as the Time Sheet beside it (Neil, 11/06/2026): the rail stretches
     // with the row and its list scrolls inside, so the list never sets the height.
-    <div data-tour="pr-sidebar" style={{ width: 280, flexShrink: 0, alignSelf: 'stretch', minHeight: 420, display: 'flex', flexDirection: 'column', border: '1px solid var(--wk-line2)', borderRadius: 14, background: 'var(--card)', boxShadow: 'var(--wk-shadow)' }} className="pr-sidebar">
+    <div data-tour="pr-sidebar" style={{ flexShrink: 0, alignSelf: 'stretch', minHeight: 420, display: 'flex', flexDirection: 'column', border: '1px solid var(--wk-line2)', borderRadius: 14, background: 'var(--card)', boxShadow: 'var(--wk-shadow)' }}
+      className={`pr-sidebar ts-rail${folded ? ' is-folded' : ''}`}>
+      {folded ? (
+        <FoldedRail people={sidebar} email={email} onPick={p => setEmail(p.email)} onExpand={() => setRailFolded(false)}
+          avatar={(p, size) => <SideAvatar name={p.name} email={p.email} photos={photos} size={size} />} />
+      ) : (<>
         {!desk && (
         <div style={{ padding: '8px 10px 6px', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 5, borderBottom: '1px solid var(--line)' }}>
           {periodNav(true)}
@@ -1914,6 +1937,12 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
         </label>
       )}
       <div style={{ padding: '6px 12px', background: 'var(--wk-hover)', fontSize: 12, fontWeight: 500, color: 'var(--wk-dim)', display: 'flex', alignItems: 'center', gap: 6 }}>
+        {desk && (
+          <button type="button" className="ts-rail-toggle" onClick={() => { setRailFolded(true); setRailQ(''); }}
+            aria-label="Show Pictures Only" title="Show Pictures Only - a wider Time Sheet">
+            <PanelLeftClose size={16} aria-hidden="true" />
+          </button>
+        )}
         {/* The search IS the column's header (Neil, 11/06/2026). */}
         <input type="search" value={railQ} placeholder="Search" aria-label="Search people"
           onChange={e => setRailQ(e.target.value)}
@@ -1934,7 +1963,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
       {sidebar.map(p => {
         const sel = p.email === email;
         return (
-          <button key={p.email} onClick={() => setEmail(p.email)} aria-current={sel ? 'true' : undefined}
+          <button key={p.email} onClick={() => pickFromRail(p)} aria-current={sel ? 'true' : undefined}
             style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%', textAlign: 'left', padding: '8px 12px', border: 'none', borderTop: '1px solid var(--line)', cursor: 'pointer', fontFamily: 'var(--wk-font)', fontSize: 13, background: sel ? 'var(--wk-brand-tint)' : 'transparent', fontWeight: sel ? 700 : 500, color: sel ? 'var(--wk-brand-ink)' : 'var(--ink)' }}>
             <SideAvatar name={p.name} email={p.email} photos={photos} />
             <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
@@ -1962,6 +1991,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
       )}
     </div>
     </div>
+      </>)}
     </div>
   ) : null;
 

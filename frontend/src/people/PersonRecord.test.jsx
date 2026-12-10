@@ -76,6 +76,13 @@ describe('Person record - HR', () => {
     expect(screen.getByText('Office & Contact')).toBeTruthy();
   }, 30000);
 
+  it("the module's top bar reads People, Time, Hiring, Incidents, Exits, Checklists, Analytics, Reports (Neil, 12/10/2026)", async () => {
+    await openLeo();
+    const order = ['People', 'Time', 'Hiring', 'Incidents', 'Exits', 'Checklists', 'Analytics', 'Reports'];
+    const seen = screen.getAllByRole('button').map(b => b.textContent.trim()).filter(x => order.includes(x));
+    expect([...new Set(seen)]).toEqual(order);
+  }, 30000);
+
   it('Job: Edit, change a field, Save calls the update once with only that field', async () => {
     await openLeo();
     tab('Job');
