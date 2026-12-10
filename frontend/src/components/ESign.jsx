@@ -6,6 +6,7 @@ import {
   RefreshCw, Ban, UploadCloud, ZoomIn, ZoomOut, ArrowRight,
   CalendarDays, CheckSquare, ALargeSmall, Copy, Search,
   User, CircleDot, Check, Paperclip, Printer, Cloud, Save, FilePlus2, Briefcase,
+  MoreVertical,
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { api } from '../api';
@@ -172,6 +173,9 @@ const SIG_FONTS = ['"Segoe Script"', '"Brush Script MT"', '"Lucida Handwriting"'
 
 // A field's label: weight, not an uppercase eyebrow (Neil, 11/17/2026).
 const FL = { fontSize: 12, fontWeight: 600, color: 'var(--ink)', display: 'block', marginBottom: 6 };
+// One row of the signer's phone "More" sheet: an icon and words, hairlines between.
+const moreRow = { display: 'flex', alignItems: 'center', gap: 12, width: '100%', minHeight: 52, padding: '8px 2px', background: 'none', border: 'none',
+  borderBottom: '1px solid var(--line)', textAlign: 'left', fontSize: 15, color: 'var(--ink)', fontFamily: 'Inter,sans-serif', cursor: 'pointer' };
 
 // Name box that auto-fills the email: type a teammate's name, matching people
 // drop down beneath, picking one populates name + email. Free text stays as a
@@ -690,7 +694,109 @@ function ConsentDisclosures({ payload }) {
 // That is also why the 7001(c)(1)(C)(ii) demonstration cannot be captured here:
 // the format the signer can open is reported later, by the viewer that
 // actually rendered it (see format_demonstrated in the sign call).
+// On a phone (Neil, 12/10/2026, from DocuSign's phone screen: "look at how
+// clear this is"): the first screen is short - who sent it and their note -
+// and the agreement, the box and I Agree stand pinned at the foot, never two
+// screens down. The disclosure opens from its link as a sheet; it still has to
+// be read to its end before the box can be ticked, the same rule as here.
+function ConsentGatePhone({ payload, busy, onAccept, onDecline }) {
+  const [read, setRead] = useState(false);
+  const [agreed, setAgreed] = useState(false);
+  const [open, setOpen] = useState(false);
+  const endRef = useRef(null);
+  const items = payload.disclosures || [];
+  const sender = payload.sender || null;
+  useEffect(() => {
+    if (!open || read) return undefined;
+    const el = endRef.current;
+    if (!el) return undefined;
+    if (typeof IntersectionObserver === 'undefined') { setRead(true); return undefined; }
+    const io = new IntersectionObserver((es) => { if (es.some(e => e.isIntersecting)) setRead(true); });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [open, read]);
+  const link = { background: 'none', border: 0, padding: 0, font: 'inherit', color: 'inherit', textDecoration: 'underline', textUnderlineOffset: 2, cursor: 'pointer' };
+  return (
+    <div data-consent-phone style={{ padding: '6px 2px 0' }}>
+      <div style={{ fontSize: 12, color: 'var(--muted, #6b7280)' }}>Step 1 of 3 - Consent</div>
+      <h2 style={{ fontSize: 24, fontWeight: 800, margin: '4px 0 14px', lineHeight: 1.2 }}>Review and Continue</h2>
+      {payload.message && (
+        <div style={{ marginBottom: 16 }}>
+          <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 4 }}>
+            Message From {sender?.name || 'the Sender'}{sender?.entity ? `, ${sender.entity}` : ''}
+          </div>
+          <p style={{ fontSize: 15, lineHeight: 1.6, margin: 0, whiteSpace: 'pre-wrap' }}>{payload.message}</p>
+        </div>
+      )}
+      <p style={{ fontSize: 13, color: 'var(--muted, #6b7280)', margin: '0 0 18px', lineHeight: 1.55 }}>
+        Electronic signing is a separate choice from agreeing to the document itself, and it is
+        optional: you can sign on paper instead. Your choice does not change the terms of the
+        agreement.
+      </p>
+      <div data-consent-actions style={{ position: 'sticky', bottom: 0, zIndex: 5, margin: '0 -8px', padding: '12px 10px calc(8px + env(safe-area-inset-bottom, 0px))', boxShadow: '0 -6px 16px rgba(0,0,0,0.06)',
+        background: 'var(--card, #fff)', borderTop: '1px solid var(--line, #e5e7eb)' }}>
+        <p style={{ fontSize: 14, lineHeight: 1.5, margin: '0 0 6px' }}>
+          Please read the <button type="button" onClick={() => setOpen(true)} style={link}>Electronic Records and Signatures Disclosure</button>.
+        </p>
+        <label onClick={(e) => { if (!read) { e.preventDefault(); setOpen(true); } }}
+          style={{ display: 'flex', gap: 12, alignItems: 'center', cursor: 'pointer', minHeight: 44 }}>
+          <input type="checkbox" checked={agreed} disabled={!read} aria-describedby={read ? undefined : 'nx-consent-hint'}
+            onChange={e => setAgreed(e.target.checked)}
+            style={{ width: 22, height: 22, flexShrink: 0, accentColor: 'var(--pine, #166534)' }} />
+          <span style={{ fontSize: 15, lineHeight: 1.4, opacity: read ? 1 : 0.6 }}>
+            I Agree to use electronic records and signatures.
+          </span>
+        </label>
+        {!read && (
+          <div id="nx-consent-hint" style={{ fontSize: 13, color: 'var(--muted, #6b7280)', margin: '2px 0 0 34px' }}>
+            Open the disclosure and read it to the end first.
+          </div>
+        )}
+        <button className="primary-btn" disabled={!agreed || busy} onClick={onAccept}
+          style={{ width: '100%', marginTop: 10, minHeight: 48, fontSize: 15, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, opacity: agreed && !busy ? 1 : 0.5 }}>
+          {busy ? <Spinner size={15} /> : null}
+          I Agree
+        </button>
+        <button type="button" onClick={onDecline}
+          style={{ width: '100%', marginTop: 2, minHeight: 40, background: 'none', border: 0, color: 'var(--muted, #6b7280)', fontSize: 14, fontWeight: 600, cursor: 'pointer', fontFamily: 'Inter,sans-serif' }}>
+          I would rather sign on paper
+        </button>
+      </div>
+      {open && (
+        <Modal title="Electronic Records and Signatures Disclosure" zIndex={1450} onClose={() => setOpen(false)}
+          footer={(close) => (
+            <>
+              <button className="secondary-btn" onClick={() => window.print()}>Print or Save a Copy</button>
+              <button className="primary-btn" onClick={() => close()}>{read ? 'Done' : 'Close'}</button>
+            </>
+          )}>
+          <div className="nx-fill" data-disclosure-sheet>
+            <div style={{ fontSize: 12, color: 'var(--muted, #6b7280)', marginBottom: 12 }}>Version {payload.consentVersion}</div>
+            {items.map(d => (
+              <div key={d.heading} style={{ marginBottom: 14 }}>
+                <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 3 }}>{d.heading}</div>
+                <div style={{ fontSize: 14, lineHeight: 1.6 }}>{d.body}</div>
+              </div>
+            ))}
+            <div style={{ fontSize: 14, lineHeight: 1.6, borderTop: '1px solid var(--line, #e5e7eb)', paddingTop: 10 }}>
+              <b>Consent:</b> {payload.consentText}
+            </div>
+            <div ref={endRef} data-disclosure-end style={{ height: 1 }} />
+            {read && <div style={{ fontSize: 13, color: 'hsl(var(--color-green))', fontWeight: 600, marginTop: 10 }}>You have read the disclosure. Close it to agree.</div>}
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
 function ConsentGate({ payload, busy, onAccept, onDecline }) {
+  const narrow = useIsMobile('(max-width: 720px)');
+  if (narrow) return <ConsentGatePhone payload={payload} busy={busy} onAccept={onAccept} onDecline={onDecline} />;
+  return <ConsentGateWide payload={payload} busy={busy} onAccept={onAccept} onDecline={onDecline} />;
+}
+
+function ConsentGateWide({ payload, busy, onAccept, onDecline }) {
   const [read, setRead] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const items = payload.disclosures || [];
@@ -813,7 +919,8 @@ function StepRail({ current }) {
 // so an emailed code is a weaker second factor than a texted one - which is
 // exactly why the sender can put a phone number on a recipient and why the
 // channel actually used is named on the certificate rather than glossed.
-function OtpGate({ payload, busy, onRequest, onVerify, error }) {
+function OtpGate({ payload, busy, onRequest, onVerify, error, resumed = false }) {
+  const narrow = useIsMobile('(max-width: 720px)');
   const channels = payload.otpChannels || [];
   const [channel, setChannel] = useState(channels[0]?.channel || 'email');
   const [sent, setSent] = useState(null);      // { channel, masked } once a code is out
@@ -834,17 +941,22 @@ function OtpGate({ payload, busy, onRequest, onVerify, error }) {
   const chLabel = (c) => (c === 'sms' ? 'Text message' : 'Email');
 
   return (
-    <div style={{ maxWidth: 520, margin: '0 auto', padding: '18px 4px' }}>
-      <div style={{ background: 'var(--card, #fff)', border: '1px solid var(--line, #e5e7eb)', borderRadius: 14, overflow: 'hidden' }}>
-        <div style={{ padding: '18px 22px', borderBottom: '1px solid var(--line, #e5e7eb)' }}>
-          <StepRail current={2} />
-          <h2 style={{ fontSize: 18, fontWeight: 800, margin: '10px 0 4px' }}>Verify It's You</h2>
-          <p style={{ fontSize: 13, color: 'var(--muted, #6b7280)', margin: 0, lineHeight: 1.55 }}>
-            We send a single-use code before showing you the document. This is recorded on the
-            signing certificate as part of how your signature was verified.
+    <div data-otp-gate data-resumed={resumed ? '' : undefined} style={{ maxWidth: 520, margin: '0 auto', padding: narrow ? '6px 2px' : '18px 4px' }}>
+      <div style={narrow ? {} : { background: 'var(--card, #fff)', border: '1px solid var(--line, #e5e7eb)', borderRadius: 14, overflow: 'hidden' }}>
+        <div style={{ padding: narrow ? '0 0 16px' : '18px 22px', borderBottom: '1px solid var(--line, #e5e7eb)' }}>
+          {resumed
+            ? <div style={{ fontSize: 12, color: 'var(--muted, #6b7280)' }}>For your security</div>
+            : narrow ? <div style={{ fontSize: 12, color: 'var(--muted, #6b7280)' }}>Step 2 of 3 - Verify</div> : <StepRail current={2} />}
+          <h2 style={{ fontSize: narrow ? 24 : 18, fontWeight: 800, margin: narrow ? '4px 0 8px' : '10px 0 4px', lineHeight: 1.2 }}>
+            {resumed ? 'Your Session Timed Out' : "Verify It's You"}
+          </h2>
+          <p style={{ fontSize: narrow ? 15 : 13, color: resumed ? 'var(--ink, #111827)' : 'var(--muted, #6b7280)', margin: 0, lineHeight: 1.55 }}>
+            {resumed
+              ? 'A verified code lets you sign for 30 minutes, and that time has passed. Send a new code to pick up where you left off - what you filled in is still here.'
+              : 'We send a single-use code before showing you the document. This is recorded on the signing certificate as part of how your signature was verified.'}
           </p>
         </div>
-        <div style={{ padding: '18px 22px' }}>
+        <div style={{ padding: narrow ? '16px 0' : '18px 22px' }}>
           {!sent ? (
             <>
               {channels.length > 1 && (
@@ -871,9 +983,10 @@ function OtpGate({ payload, busy, onRequest, onVerify, error }) {
                 </p>
               )}
               <button className="primary-btn" disabled={busy} onClick={() => send(channel)}
-                style={{ fontSize: 13, padding: '11px 26px', display: 'inline-flex', alignItems: 'center', gap: 7, opacity: busy ? 0.6 : 1 }}>
+                style={{ fontSize: narrow ? 15 : 13, padding: '11px 26px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7, opacity: busy ? 0.6 : 1,
+                  ...(narrow ? { width: '100%', minHeight: 48 } : {}) }}>
                 {busy ? <Spinner size={14} /> : <Send size={14} />}
-                Send Code
+                {resumed ? 'Send a New Code' : 'Send Code'}
               </button>
             </>
           ) : (
@@ -884,7 +997,7 @@ function OtpGate({ payload, busy, onRequest, onVerify, error }) {
               <input autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={6}
                 value={code} onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 placeholder="000000"
-                style={{ width: 200, textAlign: 'center', fontSize: 24, fontWeight: 700, letterSpacing: 10,
+                style={{ width: narrow ? '100%' : 200, textAlign: 'center', fontSize: 24, fontWeight: 700, letterSpacing: 10,
                   padding: '12px 10px', borderRadius: 10, border: '1.5px solid var(--line, #d1d5db)',
                   fontFamily: 'Inter,sans-serif', background: 'var(--card, #fff)', color: 'var(--ink, #111827)' }} />
               {error && (
@@ -892,7 +1005,8 @@ function OtpGate({ payload, busy, onRequest, onVerify, error }) {
               )}
               <div style={{ display: 'flex', gap: 14, alignItems: 'center', marginTop: 16, flexWrap: 'wrap' }}>
                 <button type="submit" className="primary-btn" disabled={code.length !== 6 || busy}
-                  style={{ fontSize: 13, padding: '11px 26px', opacity: code.length === 6 && !busy ? 1 : 0.5, display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                  style={{ fontSize: narrow ? 15 : 13, padding: '11px 26px', opacity: code.length === 6 && !busy ? 1 : 0.5, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7,
+                    ...(narrow ? { width: '100%', minHeight: 48 } : {}) }}>
                   {busy ? <Spinner size={14} /> : <ShieldCheck size={14} />}
                   Verify &amp; Continue
                 </button>
@@ -914,7 +1028,7 @@ function OtpGate({ payload, busy, onRequest, onVerify, error }) {
 // ── The two gates, driven by what the server says is outstanding ────────────
 // `payload.gate` is authoritative: the document URLs are simply absent until it
 // is empty, so this component cannot be bypassed by a client that ignores it.
-export function SigningGate({ payload, gateApi, onCleared, onDecline }) {
+export function SigningGate({ payload, gateApi, onCleared, onDecline, resumed = false }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -927,7 +1041,7 @@ export function SigningGate({ payload, gateApi, onCleared, onDecline }) {
 
   if (payload.gate === 'otp') {
     return (
-      <OtpGate payload={payload} busy={busy} error={error}
+      <OtpGate payload={payload} busy={busy} error={error} resumed={resumed}
         onRequest={(channel) => run(() => gateApi.otpRequest(channel))}
         onVerify={(code) => run(async () => { await gateApi.otpVerify(code); onCleared(); })} />
     );
@@ -1130,7 +1244,7 @@ function UploadField({ field, style, innerRef, record, busy, disabled, error,
 // own high layer must pass it: Workday's time sheet signing sits at z 4000
 // and the pad (1400) opened BEHIND it - "I click Sign and nothing happens"
 // (Miranda, 11/04/2026).
-export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi, onCleared, uploadApi, paperApi, historyApi, copyApi, onReportBreak, fieldError = null, layer = 0, finishSlot = null }) {
+export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi, onCleared, uploadApi, paperApi, historyApi, copyApi, onReportBreak, fieldError = null, layer = 0, finishSlot = null, about = null }) {
   // Phone widths: the action bar's one row of controls does not fit, and the
   // signer should never have to scroll back up to finish (Sagar, Sep 22 2026).
   const narrow = useIsMobile('(max-width: 720px)');
@@ -1147,6 +1261,33 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
   // fact, which is why this reads the timestamp instead of holding state.
   const consent = !!payload.consentAt;
   const needsGate = !!payload.gate;
+  // Session timed out (Neil, 12/10/2026, after DocuSign's "Your session has
+  // timed out"): a verified code authorizes signing for 30 minutes. When that
+  // time passes - checked every half minute and whenever the phone comes back
+  // to this tab - the screen asks the server again, which answers with the
+  // code step; the signer sends a new code right there and comes back to the
+  // document with everything they filled in still in place (this component
+  // stays mounted through the gate, so its state does). Once per deadline, so
+  // a phone whose clock runs fast asks once, not every 30 seconds.
+  const [sawDoc, setSawDoc] = useState(!needsGate);
+  if (!needsGate && !sawDoc) setSawDoc(true);
+  const clearedRef = useRef(onCleared);
+  useEffect(() => { clearedRef.current = onCleared; }, [onCleared]);
+  const askedFor = useRef('');
+  useEffect(() => {
+    const until = Date.parse(payload.verifiedUntil || '');
+    if (!payload.myTurn || needsGate || !until) return undefined;
+    const check = () => {
+      if (Date.now() < until || askedFor.current === payload.verifiedUntil) return;
+      askedFor.current = payload.verifiedUntil;
+      clearedRef.current?.();
+    };
+    const t = setInterval(check, 30000);
+    const onVis = () => { if (document.visibilityState === 'visible') check(); };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', onVis);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onVis); window.removeEventListener('focus', onVis); };
+  }, [payload.verifiedUntil, payload.myTurn, needsGate]);
   // What the signer's browser actually rendered, reported to the server as the
   // 7001(c)(1)(C)(ii) demonstration - never assumed, so a template-bodied
   // envelope reports HTML and a PDF one reports PDF.
@@ -1395,6 +1536,18 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
     setCursorId(nextTarget?.id || '');
     jumpTo(nextTarget);
   };
+  // The phone's one button (Neil, 12/10/2026, after DocuSign's Next): it is
+  // not beside any field, so it simply goes to the next empty one after the
+  // last it went to, and round again to one that was skipped.
+  const phoneNext = () => {
+    const after = started ? required.slice(cursorIdx + 1).find(t => !isDone(t)) : null;
+    const t = after || outstanding[0];
+    if (!t) return;
+    setStarted(true);
+    setCursorId(t.id);
+    jumpTo(t);
+  };
+  const [moreOpen, setMoreOpen] = useState(false);
   // Not every party signs. An approver approves and a certified-delivery
   // recipient acknowledges: the server has always refused a signature from
   // them ("an approver does not sign this document"), but the screen offered
@@ -1850,6 +2003,7 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
   if (needsGate) return (
     <>
       <SigningGate payload={payload} gateApi={gateApi} onCleared={onCleared}
+        resumed={payload.gate === 'otp' && sawDoc}
         onDecline={() => (paperApi ? setPaperStep(1) : setDeclineOpen(true))} />
       {declineOpen && declineModal}
       {paperStep > 0 && paperModal}
@@ -1860,6 +2014,8 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
   );
 
   const inHeader = !!finishSlot;
+  const phoneBar = narrow && inHeader;
+  const onGreen = phoneBar && finishSlot?.dataset?.tone === 'green';
   // Progress (the way in to what is left) and Finish, drawn in the header
   // when the screen has one and pinned over the page when it does not.
   const progressControl = (
@@ -1873,14 +2029,14 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
               aria-expanded={listOpen}
               title={allDone ? 'All required fields complete' : `${outstanding.length} required field${outstanding.length === 1 ? '' : 's'} left`}
               style={{ background: 'none', border: 'none', padding: '2px 0', cursor: 'pointer', fontFamily: 'Inter,sans-serif',
-                fontSize: 12, fontWeight: 700, color: allDone ? 'hsl(var(--color-green))' : 'var(--muted)',
+                fontSize: phoneBar ? 14 : 12, fontWeight: 700, color: onGreen ? 'rgba(255,255,255,0.95)' : allDone ? 'hsl(var(--color-green))' : 'var(--muted)', whiteSpace: 'nowrap',
                 display: 'flex', alignItems: 'center', gap: 6 }}>
               {!(inHeader && narrow) && <span style={{ width: narrow ? 56 : 90, height: 5, borderRadius: 4, background: 'var(--line)', overflow: 'hidden', display: 'inline-block' }}>
                 <span style={{ display: 'block', height: '100%', width: '100%', transformOrigin: 'left center', transform: `scaleX(${required.length ? doneCount / required.length : 1})`,
                   background: allDone ? 'hsl(var(--color-green-solid))' : '#fbbf24', transition: 'transform var(--dur-md) var(--ease-out), background-color var(--dur-md) var(--ease-out)' }} />
               </span>}
               {inHeader && narrow
-                ? `${doneCount}/${required.length}`
+                ? `${outstanding.length} Left`
                 : allDone ? 'All fields complete' : `${doneCount} of ${required.length} fields`}
               {allDone ? <CheckCircle size={12} /> : <ChevronDown size={12} style={{ transform: listOpen ? 'rotate(180deg)' : 'none', transition: 'transform var(--dur-sm) var(--ease-out)' }} />}
             </button>
@@ -1915,6 +2071,34 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
           </div>
           )
   );
+  // The phone's bar (Neil, 12/10/2026, DocuSign's "Review and complete" bar):
+  // what is left, ONE big button - Start, then Next, then Finish once every
+  // required field is done - and "..." for everything else. On the public
+  // page the bar is Nexus Green (the phone header's color), so its buttons are
+  // the white and deep tiles; inside Nexus it is the panel's own header.
+  const barBtn = { minHeight: 40, padding: '0 16px', borderRadius: 10, fontSize: 15, fontWeight: 800, fontFamily: 'Inter,sans-serif',
+    display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, flexShrink: 0, cursor: 'pointer', border: 'none' };
+  const phonePrimary = actsNotSigns || allDone ? (
+    <button data-phone-primary disabled={!canAct || busy} onClick={primaryAction}
+      className={onGreen ? undefined : 'primary-btn'}
+      style={{ ...barBtn, ...(onGreen ? { background: '#fff', color: 'var(--wk-hero-dark, #145d2e)' } : {}), opacity: canAct && !busy ? 1 : 0.55 }}>
+      {busy ? <Spinner size={14} /> : <CheckCircle size={15} />} {primaryLabel}
+    </button>
+  ) : (
+    <button data-phone-primary onClick={phoneNext} className="nx-press"
+      aria-label={started ? `Next field: ${taskName(required.slice(cursorIdx + 1).find(t => !isDone(t)) || outstanding[0])}` : 'Start signing'}
+      style={{ ...barBtn, background: '#fbbf24', color: '#78350f', boxShadow: '0 1px 4px rgba(0,0,0,0.18)' }}>
+      {started ? 'Next' : 'Start'} <ArrowRight size={15} />
+    </button>
+  );
+  const moreButton = (
+    <button type="button" aria-label="More options" onClick={() => setMoreOpen(true)}
+      className={onGreen ? undefined : 'secondary-btn'}
+      style={{ width: 40, height: 40, padding: 0, borderRadius: 10, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, cursor: 'pointer',
+        ...(onGreen ? { background: 'rgba(0,0,0,0.2)', color: '#fff', border: 'none' } : {}) }}>
+      <MoreVertical size={18} />
+    </button>
+  );
   const finishButton = (
     <button className="primary-btn" disabled={!canAct || busy} onClick={primaryAction}
       style={{ display: 'inline-flex', alignItems: 'center', gap: 7, opacity: canAct && !busy ? 1 : 0.5, fontSize: 13, flexShrink: 0 }}>
@@ -1937,9 +2121,10 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
       {payload.myTurn && (finishSlot ? createPortal(
         <div ref={finishBarRef} className="nx-finish-bar" data-testid="finish-bar" data-in-header
           style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: narrow ? 8 : 14 }}>
-            {progressControl}
-            {finishButton}
+          <div data-phone-bar={phoneBar ? '' : undefined} style={{ display: 'flex', alignItems: 'center', gap: narrow ? 8 : 14, ...(onGreen ? { color: '#fff' } : {}) }}>
+            {!(phoneBar && (allDone || actsNotSigns)) && progressControl}
+            {phoneBar ? phonePrimary : finishButton}
+            {phoneBar && moreButton}
           </div>
           {/* The server's 422 sentence, once more beside Finish: the field it
               names may be on page 4 of a 5-page I-9 while the signer is
@@ -1969,7 +2154,7 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
           INTRODUCTION, not furniture - once the signer starts, or scrolls into
           the document, it gets out of the way and the tab plus the bar under
           the document carry the rest (Sagar, Sep 22 2026). */}
-      {payload.myTurn && !barHidden && (
+      {payload.myTurn && !barHidden && !phoneBar && (
         <div style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 12, padding: '10px 16px', marginBottom: 14, display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', boxShadow: '0 2px 8px rgba(0,0,0,0.07)' }}>
           {/* On a phone the sentence takes its own line and is short: squeezed
               beside the links it wrapped one word a line (B7, 12/10/2026). */}
@@ -2015,7 +2200,7 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
           <Clock size={15} /> It isn't your turn yet - you'll be notified when it is. You can review the document below.
         </div>
       )}
-      {payload.message && (
+      {payload.message && !phoneBar && (
         <div style={{ fontSize: 13, color: 'var(--muted)', fontStyle: 'italic', marginBottom: 14 }}>“{payload.message}”</div>
       )}
       {/* CA-rule staff's time sheet (Neil, Oct 18 2026): the meal and rest
@@ -2044,7 +2229,7 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
         {/* The guide tab: plain START until it is first used, then NEXT with
             the name of the field it will take you to. Fixed to the left edge,
             level with that field's own row (see the effect above). */}
-        {payload.myTurn && (nextTask || started) && (
+        {payload.myTurn && (nextTask || started) && !phoneBar && (
           <button onClick={jumpNext} className="nx-press"
             aria-label={!started ? 'Start signing'
               : atEnd ? 'Go to the end of the document' : `Next field: ${taskName(nextTarget)}`}
@@ -2063,7 +2248,7 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
             signer scrolled (Sagar, Sep 22 2026). The zoom controls move to
             their own floating cluster in the bottom right, where they are to
             hand without standing between the reader and the page. */}
-        {!isTemplate && (
+        {!isTemplate && !phoneBar && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
             {docPages > 0 && (
               <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>
@@ -2110,7 +2295,8 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
             empty white page in front of them. */}
         {(!isTemplate || (payload.body || []).length > 0) && (
         <div ref={el => { docRef.current = el; pinchRef(el); }} data-sign-doc
-          style={{ border: '1px solid var(--line)', borderRadius: 12, padding: isTemplate ? (narrow ? '20px 16px' : '30px 38px') : (narrow ? '10px 4px' : '24px 12px'), background: isTemplate ? '#fff' : 'var(--mist)', color: '#111827', overflowX: 'auto', ...pinchStyle }}>
+          style={{ border: '1px solid var(--line)', borderRadius: 12, padding: isTemplate ? (narrow ? '20px 16px' : '30px 38px') : (narrow ? '10px 4px' : '24px 12px'), background: isTemplate ? '#fff' : 'var(--mist)', color: '#111827', overflowX: 'auto',
+            ...(phoneBar ? { border: 'none', borderRadius: 0, margin: '0 -6px', padding: isTemplate ? '18px 14px' : '4px 0', background: isTemplate ? '#fff' : 'transparent' } : {}), ...pinchStyle }}>
           {isTemplate
             ? (payload.body || []).map(renderPara)
             : <PdfDoc url={payload.pdfUrl} zoom={zoom} onPageCount={setDocPages} maxWidth={980 * zoom}
@@ -2124,7 +2310,8 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
               <FileText size={13} /> {d.name || `Document ${di + 2}`}
             </div>
             <div ref={pinchRef} data-sign-doc
-              style={{ border: '1px solid var(--line)', borderRadius: 12, padding: narrow ? '10px 4px' : '24px 12px', background: 'var(--mist)', overflowX: 'auto', ...pinchStyle }}>
+              style={{ border: '1px solid var(--line)', borderRadius: 12, padding: narrow ? '10px 4px' : '24px 12px', background: 'var(--mist)', overflowX: 'auto',
+                ...(phoneBar ? { border: 'none', borderRadius: 0, margin: '0 -6px', padding: '4px 0', background: 'transparent' } : {}), ...pinchStyle }}>
               <PdfDoc url={d.pdfUrl} zoom={zoom} maxWidth={980 * zoom} renderOverlay={signingOverlay(d.fields)} onPageSeen={notePageSeen} />
             </div>
           </div>
@@ -2178,6 +2365,57 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
         </div>
       )}
 
+      {moreOpen && (
+        <Modal title="More" zIndex={1420 + layer} onClose={() => setMoreOpen(false)}>
+          <div data-more-sheet>
+            {!isTemplate && (
+              <div style={moreRow}>
+                <ZoomIn size={17} style={{ color: 'var(--muted)' }} />
+                <span style={{ flex: 1 }}>Page Size{touch ? <span style={{ display: 'block', fontSize: 12, color: 'var(--muted)' }}>or pinch the page</span> : null}</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>{zoomControls}</span>
+              </div>
+            )}
+            {(payload.copyUrl || copyApi) && (
+              <button type="button" style={moreRow} disabled={!!copyBusy} onClick={() => { setMoreOpen(false); downloadDoc(); }}>
+                <Download size={17} style={{ color: 'var(--muted)' }} /> <span style={{ flex: 1 }}>Download a Copy</span>
+              </button>
+            )}
+            {!isTemplate && (
+              <button type="button" style={moreRow} disabled={!!copyBusy} onClick={() => { setMoreOpen(false); printDoc(); }}>
+                <Printer size={17} style={{ color: 'var(--muted)' }} /> <span style={{ flex: 1 }}>Print</span>
+              </button>
+            )}
+            {historyApi && (
+              <button type="button" style={moreRow} onClick={() => { setMoreOpen(false); setHistoryOpen(true); }}>
+                <Clock size={17} style={{ color: 'var(--muted)' }} /> <span style={{ flex: 1 }}>History</span>
+              </button>
+            )}
+            {paperApi && (
+              <button type="button" style={moreRow} disabled={busy} onClick={() => { setMoreOpen(false); setPaperStep(1); }}>
+                <FileText size={17} style={{ color: 'var(--muted)' }} /> <span style={{ flex: 1 }}>Sign on Paper</span>
+              </button>
+            )}
+            <button type="button" style={moreRow} disabled={busy} onClick={() => { setMoreOpen(false); setDeclineOpen(true); }}>
+              <XCircle size={17} style={{ color: 'var(--muted)' }} /> <span style={{ flex: 1 }}>Decline to Sign</span>
+            </button>
+            <div style={{ ...moreRow, flexWrap: 'wrap', cursor: 'default' }}>
+              <ShieldCheck size={17} style={{ color: 'hsl(var(--color-green))' }} />
+              <span style={{ flex: 1 }}>Consent recorded and identity verified</span>
+              <ConsentDisclosures payload={payload} />
+            </div>
+            {(about || payload.message) && (
+              <div data-more-about style={{ padding: '18px 2px 4px' }}>
+                <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 8 }}>About This Document</div>
+                {payload.message && (
+                  <p style={{ fontSize: 14, lineHeight: 1.6, margin: '0 0 12px', whiteSpace: 'pre-wrap' }}>{payload.message}</p>
+                )}
+                {about}
+              </div>
+            )}
+          </div>
+        </Modal>
+      )}
+
       {padOpen && <SignaturePad name={payload.myName} zIndex={1400 + layer} onClose={() => setPadOpen(false)}
         onAdopt={(s) => { setSig(s); setPadOpen(false); }} />}
 
@@ -2206,7 +2444,7 @@ export function SignModal({ partyId, onClose, onDone, toastOk, toastErr, layer =
   const [finishSlot, setFinishSlot] = useState(null);
   const narrow = useIsMobile('(max-width: 720px)');
   const load = useCallback(
-    () => api.mySignRender(partyId).then(setPayload),
+    () => api.mySignRender(partyId).then(p => { setPayload(p); return p; }),
     [partyId]);
   useEffect(() => {
     load().catch(e => { toastErr(e?.message || 'Could not load the document.'); onClose(); });
@@ -2231,6 +2469,9 @@ export function SignModal({ partyId, onClose, onDone, toastOk, toastErr, layer =
     } catch (e) {
       const d = e?.detail;
       if (d && typeof d === 'object' && !Array.isArray(d) && d.field) { setFieldError({ field: d.field, message: d.message || e.message }); setBusy(false); return; }
+      // A 403 here is a timed-out code: ask again, and the code step comes
+      // back over the document with what was filled in kept.
+      if (e?.status === 403 && (await load().catch(() => null))?.gate) { setBusy(false); return; }
       toastErr(e?.message || 'Could not sign.'); setBusy(false);
     }
   }
@@ -2243,7 +2484,10 @@ export function SignModal({ partyId, onClose, onDone, toastOk, toastErr, layer =
       toastOk(r.status === 'completed' ? 'Recorded - all parties done, document sealed.'
         : `Recorded. Next: ${r.next}.`);
       onDone();
-    } catch (e) { toastErr(e?.message || 'Could not record that.'); setBusy(false); }
+    } catch (e) {
+      if (e?.status === 403 && (await load().catch(() => null))?.gate) { setBusy(false); return; }
+      toastErr(e?.message || 'Could not record that.'); setBusy(false);
+    }
   }
   async function decline(reason) {
     setBusy(true);
