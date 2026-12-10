@@ -33,6 +33,7 @@ import EnvelopeDocument from './esign/EnvelopeDocument';
 import SendManyPanel from './esign/SendManyPanel';
 import { suggestFromPdf, fieldsFor, linesNamed } from './esign/suggestFields';
 import useFieldInHand from './esign/useFieldInHand';
+import usePinchZoom from './esign/usePinchZoom';
 import { kindOf, personOk, titleFor } from './esign/sendMany';
 import { SORTS, sortRequests, stateLine, signedCount, signersOf, requestsCsv, downloadCsv } from './esign/sentRequests';
 import { openRecord } from '../lib/recordKinds';
@@ -1205,6 +1206,12 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
   // and seeing every page are "super important" on the signer's side - an
   // external signer is reading a contract, often on a laptop screen at 100%.
   const [zoom, setZoom] = useState(1);
+  // A phone opens at the page's full width and goes up to 300% for someone
+  // who needs the words bigger; a computer keeps its 60% - 200%.
+  const zoomMin = narrow ? 1 : 0.6;
+  const zoomMax = narrow ? 3 : 2;
+  const touch = useIsMobile('(pointer: coarse)');
+  const { pinchRef, pinchStyle } = usePinchZoom({ zoom, setZoom, min: zoomMin, max: zoomMax, enabled: touch });
   const [docPages, setDocPages] = useState(0);
   // Download and Print both want the same bytes: the document itself, without
   // the Certificate of Completion (that one is behind Download Signed Copy).
@@ -1499,13 +1506,15 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
   const zoomControls = (
     <>
       <button className="secondary-btn" title="Zoom out" aria-label="Zoom out"
-        onClick={() => setZoom(z => Math.max(0.6, +(z - 0.15).toFixed(2)))}
+        disabled={zoom <= zoomMin}
+        onClick={() => setZoom(z => Math.max(zoomMin, +(z - (narrow ? 0.25 : 0.15)).toFixed(2)))}
         style={{ padding: '5px 9px' }}><ZoomOut size={13} /></button>
       <span style={{ fontSize: 12, fontWeight: 700, minWidth: 44, textAlign: 'center', fontVariantNumeric: 'tabular-nums' }}>
         {Math.round(zoom * 100)}%
       </span>
       <button className="secondary-btn" title="Zoom in" aria-label="Zoom in"
-        onClick={() => setZoom(z => Math.min(2, +(z + 0.15).toFixed(2)))}
+        disabled={zoom >= zoomMax}
+        onClick={() => setZoom(z => Math.min(zoomMax, +(z + (narrow ? 0.25 : 0.15)).toFixed(2)))}
         style={{ padding: '5px 9px' }}><ZoomIn size={13} /></button>
     </>
   );
@@ -1595,7 +1604,9 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
     if (last < para.length) parts.push(<span key={`${pi}-end`}>{para.slice(last)}</span>);
     // pre-wrap: the template editor lets authors put line breaks inside a
     // paragraph - signers must see them too, not a collapsed single line.
-    return <div key={pi} style={{ margin: '0 0 13px', fontSize: 15, lineHeight: 1.7, whiteSpace: 'pre-wrap' }}>{parts}</div>;
+    // A typed letter grows by its words and re-wraps: pinched in, it reads
+    // larger with no sideways scrolling (Neil, 12/10/2026).
+    return <div key={pi} style={{ margin: '0 0 13px', fontSize: 15 * zoom, lineHeight: 1.7, whiteSpace: 'pre-wrap' }}>{parts}</div>;
   }
 
   const signingOverlay = (docFields) => (pageIdx) => (
@@ -1607,18 +1618,20 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
         // the signer's text box and dropdown render at 16px and are scaled
         // down to the 11px look - same box on the page, no zoom (phone pass,
         // Oct 29 2026). Borders and padding are drawn 16/11 larger to match.
+        // Everything written in a field grows with the page, so a signer who
+        // pinched in reads the words at the size they asked for.
         const Z = 16 / 11;
-        const zoomSafe = { ...st, width: `${f.w * 100 * Z}%`, height: `${f.h * 100 * Z}%`, fontSize: 16, transform: `scale(${1 / Z})`, transformOrigin: '0 0' }; // type-ok: iOS zooms a field under 16px
+        const zoomSafe = { ...st, width: `${f.w * 100 * Z}%`, height: `${f.h * 100 * Z}%`, fontSize: 16 * zoom, transform: `scale(${1 / Z})`, transformOrigin: '0 0' }; // type-ok: iOS zooms a field under 16px
         if (f.type === 'merge') {
           // Printed from the offer at send; the same for every signer, never typed.
           return <span key={f.id} title={MERGE_LABEL[f.merge] || 'Offer field'}
-            style={{ ...st, display: 'flex', alignItems: 'center', fontSize: 11, color: '#111827', paddingLeft: 3, whiteSpace: 'nowrap', overflow: 'hidden', fontFamily: 'Helvetica,Arial,sans-serif' }}>{f.value || ''}</span>;
+            style={{ ...st, display: 'flex', alignItems: 'center', fontSize: 11 * zoom, color: '#111827', paddingLeft: 3, whiteSpace: 'nowrap', overflow: 'hidden', fontFamily: 'Helvetica,Arial,sans-serif' }}>{f.value || ''}</span>;
         }
         if (f.type === 'sign' && mine) {
           return (
             <button key={f.id} ref={el => { fieldRefs.current[f.id] = el; }} onClick={() => payload.myTurn && setPadOpen(true)}
               style={{ ...st, border: `2px solid ${sig ? '#10b981' : '#fbbf24'}`, background: sig ? 'rgba(16,185,129,0.08)' : 'rgba(251,191,36,0.28)', borderRadius: 6, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', fontFamily: 'Inter,sans-serif', boxShadow: sig ? 'none' : '0 2px 8px rgba(245,158,11,0.4)' }}>
-              {sig ? sigPreview(28) : <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--dk-amber-ink, #78350f)', display: 'inline-flex', alignItems: 'center', gap: 4 }}><PenTool size={11} /> Sign</span>}
+              {sig ? sigPreview(28 * zoom) : <span style={{ fontSize: 11 * zoom, fontWeight: 800, color: 'var(--dk-amber-ink, #78350f)', display: 'inline-flex', alignItems: 'center', gap: 4 }}><PenTool size={11 * zoom} /> Sign</span>}
             </button>);
         }
         if (f.type === 'check' && mine) {
@@ -1648,7 +1661,7 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
                 border: `1.5px solid ${values[f.id] ? '#10b981' : '#fbbf24'}`, borderRadius: 4, padding: '1px 4px', overflow: 'hidden',
                 background: values[f.id] ? 'rgba(16,185,129,0.05)' : 'rgba(251,191,36,0.1)', fontFamily: 'Inter,sans-serif' }}>
               {(f.options || []).map(o => (
-                <label key={o} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, whiteSpace: 'nowrap', overflow: 'hidden', cursor: payload.myTurn ? 'pointer' : 'default' }}>
+                <label key={o} style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11 * zoom, whiteSpace: 'nowrap', overflow: 'hidden', cursor: payload.myTurn ? 'pointer' : 'default' }}>
                   <input type="radio" name={f.id} checked={values[f.id] === o} disabled={!payload.myTurn}
                     onChange={() => setVal(f.id, o)} style={{ width: 11, height: 11, accentColor: '#10b981', flexShrink: 0 }} />
                   {o}
@@ -1666,13 +1679,13 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
         }
         if (f.type === 'name') {
           const nm = mine ? payload.myName : ((payload.parties || []).find(p => p.roleKey === f.role)?.name || '');
-          return <span key={f.id} style={{ ...st, display: 'flex', alignItems: 'center', fontSize: 11, color: 'var(--muted)', border: '1px dotted #d1d5db', borderRadius: 4, paddingLeft: 4, background: 'rgba(255,255,255,0.6)', whiteSpace: 'nowrap', overflow: 'hidden' }}>{nm}</span>;
+          return <span key={f.id} style={{ ...st, display: 'flex', alignItems: 'center', fontSize: 11 * zoom, color: 'var(--muted)', border: '1px dotted #d1d5db', borderRadius: 4, paddingLeft: 4, background: 'rgba(255,255,255,0.6)', whiteSpace: 'nowrap', overflow: 'hidden' }}>{nm}</span>;
         }
         if (f.type === 'date' && mine) {
-          return <span key={f.id} style={{ ...st, display: 'flex', alignItems: 'center', fontSize: 11, color: 'var(--muted)', border: '1px dotted #d1d5db', borderRadius: 4, paddingLeft: 4, background: 'rgba(255,255,255,0.6)', whiteSpace: 'nowrap', overflow: 'hidden' }}><span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{sig ? formatDate(new Date()) : (narrow ? 'Date' : 'Date Signed')}</span></span>;
+          return <span key={f.id} style={{ ...st, display: 'flex', alignItems: 'center', fontSize: 11 * zoom, color: 'var(--muted)', border: '1px dotted #d1d5db', borderRadius: 4, paddingLeft: 4, background: 'rgba(255,255,255,0.6)', whiteSpace: 'nowrap', overflow: 'hidden' }}><span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{sig ? formatDate(new Date()) : (narrow && zoom < 1.5 ? 'Date' : 'Date Signed')}</span></span>;
         }
         if (f.type === 'initials' && mine) {
-          return <span key={f.id} style={{ ...st, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: '"Segoe Script",cursive', fontSize: 12, border: '1px dotted #d1d5db', borderRadius: 4, background: 'rgba(255,255,255,0.6)' }}>{initialsOf(payload.myName)}</span>;
+          return <span key={f.id} style={{ ...st, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: '"Segoe Script",cursive', fontSize: 12 * zoom, border: '1px dotted #d1d5db', borderRadius: 4, background: 'rgba(255,255,255,0.6)' }}>{initialsOf(payload.myName)}</span>;
         }
         // Another party's box. If they have already filled or signed it, that
         // is shown - read-only, in a light tint - because this signer is
@@ -2055,6 +2068,9 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
             {docPages > 0 && (
               <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>
                 {docPages} page{docPages === 1 ? '' : 's'}
+                {/* Said once, where the zoom is: nobody pinches a page they
+                    do not know will grow. */}
+                {touch && <span data-pinch-hint style={{ fontWeight: 400 }}> - pinch to zoom</span>}
               </span>
             )}
             <span style={{ flex: 1 }} />
@@ -2093,10 +2109,11 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
         {/* A packet whose template has no typed letter is only its PDFs - no
             empty white page in front of them. */}
         {(!isTemplate || (payload.body || []).length > 0) && (
-        <div ref={docRef} style={{ border: '1px solid var(--line)', borderRadius: 12, padding: isTemplate ? (narrow ? '20px 16px' : '30px 38px') : (narrow ? '10px 4px' : '24px 12px'), background: isTemplate ? '#fff' : 'var(--mist)', color: '#111827', overflowX: narrow ? 'auto' : undefined }}>
+        <div ref={el => { docRef.current = el; pinchRef(el); }} data-sign-doc
+          style={{ border: '1px solid var(--line)', borderRadius: 12, padding: isTemplate ? (narrow ? '20px 16px' : '30px 38px') : (narrow ? '10px 4px' : '24px 12px'), background: isTemplate ? '#fff' : 'var(--mist)', color: '#111827', overflowX: 'auto', ...pinchStyle }}>
           {isTemplate
             ? (payload.body || []).map(renderPara)
-            : <PdfDoc url={payload.pdfUrl} zoom={zoom} onPageCount={setDocPages}
+            : <PdfDoc url={payload.pdfUrl} zoom={zoom} onPageCount={setDocPages} maxWidth={980 * zoom}
                 renderOverlay={signingOverlay(payload.fields)} onPageSeen={notePageSeen} />}
         </div>
         )}
@@ -2106,8 +2123,9 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
             <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink)', margin: '0 0 8px', display: 'flex', alignItems: 'center', gap: 6 }}>
               <FileText size={13} /> {d.name || `Document ${di + 2}`}
             </div>
-            <div style={{ border: '1px solid var(--line)', borderRadius: 12, padding: '24px 12px', background: 'var(--mist)' }}>
-              <PdfDoc url={d.pdfUrl} zoom={zoom} renderOverlay={signingOverlay(d.fields)} onPageSeen={notePageSeen} />
+            <div ref={pinchRef} data-sign-doc
+              style={{ border: '1px solid var(--line)', borderRadius: 12, padding: narrow ? '10px 4px' : '24px 12px', background: 'var(--mist)', overflowX: 'auto', ...pinchStyle }}>
+              <PdfDoc url={d.pdfUrl} zoom={zoom} maxWidth={980 * zoom} renderOverlay={signingOverlay(d.fields)} onPageSeen={notePageSeen} />
             </div>
           </div>
         ))}
