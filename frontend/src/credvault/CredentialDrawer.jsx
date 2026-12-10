@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   X, Copy, Check, Eye, EyeOff, ExternalLink, Pencil, Trash2, RefreshCw, Share2, Star,
-  Clock, UserMinus, Send,
+  Clock, UserMinus, Send, Users,
 } from "lucide-react";
 import { api } from "../api";
 import { useDialogFocus, trapTab } from "../lib/useDialogFocus";
@@ -16,9 +16,10 @@ import { useEscapeLayer } from "../tasks/components";
 import { formatDate, formatDateTime } from "../lib/datetime";
 import { agoLabel, actionTone, Pager, typeLabel } from "./vaultShared";
 import PersonActions from "../components/PersonActions";
-import { ACCESS_LABEL, BREACH_HINT, flagWords, healthFlags, rotationDaysLeft, rotationDueDate, secondOwners, timeLeft } from "./vaultModel";
-import { Monogram } from "./vaultCards";
+import { ACCESS_LABEL, BREACH_HINT, flagWords, healthFlags, rotationDaysLeft, rotationDueDate, secondOwners, siteOf, timeLeft } from "./vaultModel";
+import { Face, SiteIcon } from "./vaultCards";
 import HoldButton from "../ui/HoldButton";
+import ProgressTrack from "../ui/ProgressTrack";
 import { useAutoHide } from "./useAutoHide";
 
 // `clip` (the screen's): a secret copied here is wiped from the clipboard
@@ -64,9 +65,27 @@ function TotpRow({ credId, first, onCopied, clip }) {
   );
 }
 
+/** One line of the Access list (12/09/2026): the person's photo (or a group's
+ *  glyph), the name, and what they are to this login in quiet words under it. */
+function Who({ email = "", name, group = false, children }) {
+  return (
+    <span className="cv-who">
+      {group ? <span className="cv-av cv-av-group" aria-hidden="true"><Users size={14} /></span> : <Face email={email} name={name} size={28} />}
+      <span className="cv-who-words"><span className="cv-who-name">{name}</span><span className="cv-muted">{children}</span></span>
+    </span>
+  );
+}
+
+// "Copied" -> "copied the password": what happened, said as a line of the login's story.
+const DID = {
+  Created: "added this login", Imported: "imported this login", Edited: "edited it", Rotated: "changed the password", Revealed: "revealed the password",
+  Copied: "copied the password", Shared: "shared it", Requested: "asked for access", Denied: "turned down a request", Revoked: "ended someone's access",
+  Removed: "moved it to the trash", Recovered: "recovered it from the trash", Transferred: "gave it a new owner", Offboarded: "was offboarded",
+};
+
 export function CredentialDetail({
   cred, logs, myEmail, nameOf, depts = [], siteName = "", favorite, onToggleFavorite,
-  revealed, onReveal, onHide, onCopiedSecret, onClip, onCopyPassword, onCopyCode, done = "",
+  revealed, onReveal, onHide, onCopiedSecret, onClip, onCopyPassword, onCopyCode, onOpenSite, done = "",
   onEdit, onTrash, onRestore, onPurge, onShare, onRequest, onClose, onChanged,
 }) {
   const [access, setAccess] = useState(null);
@@ -130,7 +149,7 @@ export function CredentialDetail({
   return (
     <div className="cv-detail">
         <div className="cv-drawer-head">
-          <Monogram name={cred.name} dept={cred.dept} depts={depts} size={44} />
+          <SiteIcon cred={cred} depts={depts} size={48} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <h3>{cred.name}</h3>
             {cred.url && /^https?:\/\//i.test(cred.url) && <a className="cv-link cv-detail-domain" href={cred.url} target="_blank" rel="noopener noreferrer">{cred.url.replace(/^https?:\/\//, "").replace(/\/.*$/, "")}<ExternalLink size={11} /></a>}
@@ -140,6 +159,10 @@ export function CredentialDetail({
               {flags.map((f) => <span key={f.key} className={`tone-${f.tone}`} title={f.hint || f.label}> - {flagWords(f, cred)}</span>)}
             </p>
             {flags.some((f) => f.key === "breached") && <p className="cv-hint" style={{ marginTop: 6 }} data-breach-why="">{BREACH_HINT}</p>}
+            {/* The one thing most people open a login for: the same Open as its row (copies the password, opens the site). */}
+            {onOpenSite && !inTrash && cred.canReveal && siteOf(cred.url) && (
+              <button type="button" className="cv-btn-dark cv-detail-go" onClick={onOpenSite} title={`Copy the password and open ${siteOf(cred.url)}`}><ExternalLink size={14} /> Open Site</button>
+            )}
           </div>
           {!inTrash && (
             <button type="button" className={`cv-star${favorite ? " is-on" : ""}`} aria-label={favorite ? "Remove from Favorites" : "Add to Favorites"} aria-pressed={favorite} onClick={onToggleFavorite}>
@@ -218,13 +241,23 @@ export function CredentialDetail({
           {/* Details */}
           <section className="cv-section">
             <div className="cv-section-title">Details</div>
-            <dl className="cv-kv">
-              <dt>Last Rotated</dt>
-              <dd>{cred.rotatedAt ? formatDate(cred.rotatedAt) : "-"} {cred.rotatedDays === 0 ? "(today)" : cred.rotatedAt ? `(${cred.rotatedDays}d ago)` : ""}</dd>
-              <dt>Rotate Every</dt>
-              <dd>{cred.rotationMax || 90} days · {left < 0 ? <span style={{ color: "var(--cv-bad)", fontWeight: 500 }}>overdue since {rotationDueDate(cred)}</span> : left <= 10 ? <span style={{ color: "var(--cv-warn)", fontWeight: 500 }}>due {rotationDueDate(cred)}</span> : `due ${rotationDueDate(cred)}`}</dd>
-              {cred.expiresAt && <><dt>Expires</dt><dd>{formatDate(cred.expiresAt)}{cred.expiresInDays != null && cred.expiresInDays < 0 ? " (expired)" : ""}</dd></>}
-              <dt>Added</dt><dd>{cred.createdAt ? formatDate(cred.createdAt) : "-"}</dd>
+            {/* Where the password stands in its rotation, at a glance (12/09/2026): changed on the left, due on the right. */}
+            {cred.rotatedAt && !inTrash && (
+              <ProgressTrack className="cv-rotation" label="Password rotation" marker size="sm"
+                value={(cred.rotatedDays || 0) / (cred.rotationMax || 90)} state={left < 0 ? "overdue" : undefined}
+                start={`Changed ${formatDate(cred.rotatedAt)}`} end={`Due ${rotationDueDate(cred)}`}
+                note={left < 0 ? <><b>{-left} {left === -1 ? "day" : "days"} overdue</b> - change it on the site, then save the new one here</>
+                  : left === 0 ? <><b>Due today</b></> : <><b>{left} {left === 1 ? "day" : "days"} left</b> of {cred.rotationMax || 90}</>} />
+            )}
+            <dl className="cv-kv cv-facts">
+              <div><dt>Last Rotated</dt>
+                <dd>{cred.rotatedAt ? formatDate(cred.rotatedAt) : "-"} {cred.rotatedDays === 0 ? "(today)" : cred.rotatedAt ? `(${cred.rotatedDays}d ago)` : ""}</dd></div>
+              <div><dt>Rotate Every</dt>
+                <dd>{cred.rotationMax || 90} days · {left < 0 ? <span style={{ color: "var(--cv-bad)", fontWeight: 500 }}>overdue since {rotationDueDate(cred)}</span> : left <= 10 ? <span style={{ color: "var(--cv-warn)", fontWeight: 500 }}>due {rotationDueDate(cred)}</span> : `due ${rotationDueDate(cred)}`}</dd></div>
+              {cred.expiresAt && <div><dt>Expires</dt><dd>{formatDate(cred.expiresAt)}{cred.expiresInDays != null && cred.expiresInDays < 0 ? " (expired)" : ""}</dd></div>}
+              <div><dt>Added</dt><dd>{cred.createdAt ? formatDate(cred.createdAt) : "-"}</dd></div>
+              {cred.type && <div><dt>Type</dt><dd>{typeLabel(cred.type)}</dd></div>}
+              {(cred.dept || siteName) && <div><dt>Department</dt><dd>{[cred.dept, siteName].filter(Boolean).join(" - ")}</dd></div>}
             </dl>
             {cred.note && <div className="cv-note" style={{ marginTop: 10 }}>{cred.note}</div>}
           </section>
@@ -238,33 +271,35 @@ export function CredentialDetail({
               {cred.canEdit && !inTrash && <button type="button" className="cv-btn" style={{ padding: "3px 9px", fontSize: 12 }} onClick={onShare}><Share2 size={13} /> Share</button>}
             </div>
             <div className="cv-person">
-              <span>{nameOf(cred.owner)} <span className="cv-muted">· Owner</span></span>
+              <Who email={cred.owner} name={nameOf(cred.owner)}>Owner</Who>
               <PersonActions email={cred.owner} name={nameOf(cred.owner)} myEmail={myEmail} />
             </div>
             {cred.backupOwner && (
               <div className="cv-person">
-                <span>{nameOf(cred.backupOwner)} <span className="cv-muted">· Backup Owner</span></span>
+                <Who email={cred.backupOwner} name={nameOf(cred.backupOwner)}>Backup Owner</Who>
                 <PersonActions email={cred.backupOwner} name={nameOf(cred.backupOwner)} myEmail={myEmail} />
               </div>
             )}
             {access?.heads?.filter((h) => h !== cred.owner && h !== cred.backupOwner).map((h) => (
               <div className="cv-person" key={h}>
-                <span>{nameOf(h)} <span className="cv-muted">· {access?.headRoles?.[h] || "Department Head"}</span></span>
+                <Who email={h} name={nameOf(h)}>{access?.headRoles?.[h] || "Department Head"}</Who>
                 <PersonActions email={h} name={nameOf(h)} myEmail={myEmail} />
               </div>
             ))}
             {/* Who may open it (Oct 29 2026): the audience rows, or the old department rule when there are none. */}
             {(cred.audiences || []).filter((a) => cred.tier !== "Critical" || a.kind === "person").map((a) => (
               <div className="cv-person" key={`${a.kind}:${a.value}`}>
-                <span>{a.kind === "person" ? nameOf(a.value) : a.label} <span className="cv-muted">· {a.level === "view" ? "View Only" : a.kind === "person" ? "Can Open" : a.kind === "only_group" ? "Only its members open it" : "Everyone in it can open"}</span></span>
+                <Who group={a.kind !== "person"} email={a.kind === "person" ? a.value : ""} name={a.kind === "person" ? nameOf(a.value) : a.label}>
+                  {a.level === "view" ? "View Only" : a.kind === "person" ? "Can Open" : a.kind === "only_group" ? "Only its members open it" : "Everyone in it can open"}
+                </Who>
                 {a.kind === "person" && <PersonActions email={a.value} name={nameOf(a.value)} myEmail={myEmail} />}
               </div>
             ))}
-            {!(cred.audiences || []).length && cred.dept && cred.tier !== "Critical" && <div className="cv-person"><span>Everyone in {cred.dept} <span className="cv-muted">· Department</span></span></div>}
+            {!(cred.audiences || []).length && cred.dept && cred.tier !== "Critical" && <div className="cv-person"><Who group name={`Everyone in ${cred.dept}`}>Department</Who></div>}
             {cred.tier === "Critical" && <div className="cv-person"><span className="cv-muted">Critical: only the owners, the department head, admins, the people named here and people given timed access can open this.</span></div>}
             {access?.grants?.map((g) => (
               <div className="cv-person" key={g.id}>
-                <span>{g.name} <span className="cv-muted">· <Clock size={11} style={{ verticalAlign: -1 }} /> {timeLeft(g.expiresAt - now)} left</span></span>
+                <Who email={g.email || ""} name={g.name}><Clock size={11} style={{ verticalAlign: -1 }} /> {timeLeft(g.expiresAt - now)} left</Who>
                 <HoldButton size="sm" label="End Access" doneLabel="Ended" icon={UserMinus} ariaLabel={`End access for ${g.name}`}
                   fallbackMessage={`End ${g.name}'s access to ${cred.name} now?`} onConfirm={() => revoke(g)} onDone={() => dropGrant(g)} />
               </div>
@@ -306,18 +341,20 @@ export function CredentialDetail({
             {allHistory.length === 0 ? <p className="cv-hint">Nothing logged yet.</p> : (
               <div className="cv-history">
                 {history.map((e) => (
-                  <div key={e.id}>
-                    <div className="cv-history-row">
-                      <b>{e.actor}</b>
-                      <span style={actionTone(e.action)}>{e.action}</span>
-                      {e.ip ? <span className="cv-muted" title={e.userAgent || ""} style={{ fontSize: 11 }}>from {e.ip}</span> : null}
-                      <time title={formatDateTime(e.ts)}>{agoLabel(e.ts)}</time>
-                    </div>
-                    {Array.isArray(e.detail) && e.detail.length > 0 && (
-                      <div className="cv-diff">
-                        {e.detail.map((d, i) => <span key={i} style={{ marginRight: 10 }}>{d.field}: {d.from ? <><s>{d.from}</s> → </> : null}{d.to}</span>)}
+                  // One entry (12/09/2026): who, with their photo, and what they did as a sentence; when, at the
+                  // row's end; what changed, a line each, under it.
+                  <div key={e.id} className="cv-hist" data-action={e.action}>
+                    <Face email={e.actorEmail || ""} name={e.actor} size={28} />
+                    <div className="cv-hist-main">
+                      <div className="cv-hist-line">
+                        <span className="cv-hist-what"><b>{e.actor}</b> <span style={actionTone(e.action)} title={e.action}>{DID[e.action] || String(e.action || "").toLowerCase()}</span></span>
+                        <time title={formatDateTime(e.ts)}>{agoLabel(e.ts)}</time>
                       </div>
-                    )}
+                      {Array.isArray(e.detail) && e.detail.map((d, i) => (
+                        <div key={i} className="cv-diff">{d.field}: {d.from ? <><s>{d.from}</s> → </> : null}{d.to}</div>
+                      ))}
+                      {e.ip ? <div className="cv-hist-from" title={e.userAgent || ""}>from {e.ip}</div> : null}
+                    </div>
                   </div>
                 ))}
               </div>

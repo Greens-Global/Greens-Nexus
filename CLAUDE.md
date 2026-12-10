@@ -288,7 +288,8 @@ keep the diff minimal.
   server and in the browser (`test_record_kinds.py` keeps the two in step):
   note, task, job, kb, ticket, property, facility, person, document, vendor,
   deal (an Underwriting deal, 12/09/2026: by the `underwriting` grant, never
-  a figure in its line).
+  a figure in its line), investment (an Investor Relations deal, 12/10/2026:
+  by Investor Relations' own read gate, never a figure in its line).
   That list feeds the [[ links, header search, Mentioned In and a From line.
   A new kind = one `_add` in `record_kinds.py` (its `get`, and a `find` when
   it has no search route of its own) and one row in `lib/recordKinds.js`
@@ -549,8 +550,8 @@ keep the diff minimal.
   <Thing>" - through `components/NewButton.jsx`: one thing to start = it
   starts it (aria "New <Thing>"); several = its menu (icon, name, one short
   line). Tasks, Tickets, Notes, People (Person / From Hiring...), Hiring
-  (Candidate, Opening), Asset Management, Passwords (Login / Personal Login /
-  Import From a Spreadsheet...), Training (Course),
+  (Candidate, Opening), Asset Management, Passwords (Company Login / Personal
+  Login / Import From a Spreadsheet...), Training (Course),
   the Knowledge Base (Page), Forms, Construction (Job), Investor Relations
   (Deal, Investor), Workflows, Google Posts and Links use it. An empty state's
   button may name the thing ("New Job"); "Add Field" / "Add Condition" rows
@@ -852,6 +853,37 @@ keep the diff minimal.
   pushes); a guest from outside the company lists only the logins open to
   them; every copied secret goes through the screen's `clip()` (wiped after
   30 seconds, retried when Nexus gets the focus back).
+  **Ankush's feedback (12/08/2026, built inside the rules above - no filter
+  dropdown, no rail, no tiles):** search stays the one filter, and while you
+  type it offers the departments, companies, owners, locations, types and
+  tiers that match with their counts; a pick narrows to EXACTLY that value
+  and is named beside the sentence with Clear (`vaultModel.suggestFacets` /
+  `inFacet`; sorted by Department the list is one titled group per
+  department, and a heading does the same pick). The register names the
+  Company when more than one is in sight. A tick box on every row a person
+  may edit (hover or focus on a computer; "..." > Select Several on a touch
+  screen) brings a bar fixed to the bottom of the window - Edit and Move to
+  Trash. Edit is `BulkEdit.jsx` > `POST /credvault/credentials/bulk-update`:
+  every field starts as "Leave As It Is", Company / Department REPLACE each
+  login's company and department rows (people and Access Groups stay), and
+  every login goes through the single edit's own `_apply_update` - never a
+  second edit path. `+ New` says Company Login / Personal Login with
+  "password" in each line, and the add form asks for six things (Name,
+  Username, Password, Link, Company, Department) with the rest under More
+  Options. **Own department only** (`credvault._dept_reach`): an
+  Administrator, a Super Administrator and a Full grant file a login under
+  any department; everyone else only under their own or one they head - an
+  edit keeps what the login already has, and a company row is never a
+  restricted person's to add. The department head's code still applies on
+  top. **The audit export sends itself** (`vault_monthly.py`,
+  `credvault.monthly_audit`, switch `credvault_monthly`): on the first daily
+  run of a month, everyone who manages Passwords gets last month's file by
+  email and a bell with the counts (added, changed, moved to the trash,
+  deleted) - one file per company wall, never a Personal Vault row, never a
+  password; a month is the company's own Pacific month; the mark
+  (`vault_monthly_audit`) moves BEFORE anything is sent, so a crash loses a
+  month's mail rather than sending it twice. `GET /credvault/summary` is the
+  same counts for Activity and the manual export's Summary sheet.
   **The Personal Vault is encrypted in the browser** (Neil, 12/01/2026: "Yes,
   with a recovery key"; `credvault/personalCrypto.js`, WebCrypto only): a
   random AES-GCM vault key per person, wrapped by the Personal Vault password
@@ -2925,6 +2957,25 @@ carry, with construction and phase planning.
   places. Remove Demo Deals moves the caller's own to the Trash. The kind
   marks, verdict icons and stage ladder (`marks.jsx`) are the module's look -
   icons in a line, never a tile or a pill.
+- **Start the Raise (Neil, 12/10/2026, plan
+  https://claude.ai/artifact/7iqqnPCdnAi6oDWDxL6FNn, `routers/ir_underwriting.py`,
+  `underwriting/raise.js`, `StartRaiseSheet.jsx`, `DealRaise.jsx`,
+  `investor/FromUnderwriting.jsx`).** An Underwriting deal Under Contract (or
+  Closed) becomes ONE Investor Relations deal (`ir_funds.uw_deal_id`, unique) -
+  never a demo, never twice - for someone with Investor Relations at Editor
+  AND the Underwriting grant. The person ticks the terms it starts with; the
+  figures are the SAVED scenario's (`raise.keptFrom`, the rev checked - a
+  scenario changed since is a 409), worked out by the engine, never twice.
+  The PLAN kept (`ir_funds.underwritten`: the headline as Underwriting saved
+  it and the years of income, debt service and cash to investors) is read
+  only by Investor Relations readers who ALSO hold the Underwriting grant
+  (`GET /investor-relations/funds/{id}/underwritten`) - never in the deal
+  list, never the investor portal. The waterfall is the DEAL's own editable
+  tiers (`ir_funds.waterfall`; Neil: operating agreements read differently),
+  copied from the scenario as a starting point. Update From Underwriting keeps
+  the plan again and leaves the deal's terms alone. Someone without Investor
+  Relations hears nothing on the Underwriting deal, not even whether a raise
+  started. Nothing is sent to anyone.
 - Six tables (`uw_deals`, `uw_scenarios`, `uw_library`, `uw_activity`,
   `uw_packages`, `uw_readings`): made on dev and prod with RLS on
   (12/09/2026, ahead of the first deploy). A NEW `uw_` table still needs RLS

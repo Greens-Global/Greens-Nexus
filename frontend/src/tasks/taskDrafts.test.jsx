@@ -45,7 +45,6 @@ beforeEach(() => {
 });
 
 const startComment = (text) => setDraft(draftKey('t', 'comment'), { taskId: 't', kind: 'comment' }, { text });
-const tabButton = (name) => screen.getAllByRole('button').find((b) => b.textContent.trim().startsWith(name));
 
 describe('the draft store', () => {
   it('counts only boxes with words in them', () => {
@@ -67,20 +66,22 @@ describe('the draft store', () => {
 });
 
 describe('a comment started in the drawer', () => {
-  it('is still there after switching tabs', async () => {
+  // On a computer the task has no tabs since Tasks Round 2: the comment box
+  // stands at the foot of the conversation whatever the thread shows.
+  it('is still there after switching what the thread shows', async () => {
     startComment('<p>Half a thought</p>');
     render(<TaskDetailDrawer taskId="t" onClose={() => {}} />);
-    fireEvent.click(tabButton('Activity'));
-    fireEvent.click(tabButton('Comments'));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).not.toBeDisabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Field Changes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Comment' })).not.toBeDisabled());
     expect(getDraft(draftKey('t', 'comment')).text).toBe('<p>Half a thought</p>');
   });
 
-  it('marks the tab that holds it while another tab is open', () => {
+  it('stays in view when the sheet opens on the activity', async () => {
     startComment('<p>Half a thought</p>');
     render(<TaskDetailDrawer taskId="t" onClose={() => {}} initialTab="activity" />);
-    expect(screen.getAllByLabelText('Unsent draft')).toHaveLength(1);
-    expect(tabButton('Comments')).toContainElement(screen.getByLabelText('Unsent draft'));
+    expect(screen.getByTestId('task-composer')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Comment' })).not.toBeDisabled());
   });
 
   it('closing asks instead of losing it; Keep Editing stays', () => {
@@ -94,8 +95,8 @@ describe('a comment started in the drawer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Keep Editing' }));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
-    // Lands on the tab that holds the box.
-    expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
+    // Back at the box, at the foot of the conversation.
+    expect(screen.getByRole('button', { name: 'Comment' })).toBeInTheDocument();
   });
 
   it('a click outside the drawer asks too', () => {
@@ -156,12 +157,11 @@ describe('a comment started in the drawer', () => {
     expect(await screen.findByRole('button', { name: 'Comment' })).not.toBeDisabled();
   });
 
-  it('a comment that did not post says so and comes back into the box (Comments tab)', async () => {
+  it('a comment that did not post says so and comes back into the box (opened on the comments)', async () => {
     startComment('<p>Half a thought</p>');
     state.addComment = vi.fn(() => Promise.reject(new Error("Can't reach Nexus right now.")));
-    render(<TaskDetailDrawer taskId="t" onClose={() => {}} />);
-    fireEvent.click(tabButton('Comments'));
-    const send = screen.getByRole('button', { name: 'Send' });
+    render(<TaskDetailDrawer taskId="t" onClose={() => {}} initialTab="comments" />);
+    const send = await screen.findByRole('button', { name: 'Comment' });
     await waitFor(() => expect(send).not.toBeDisabled());
     fireEvent.click(send);
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent("Your comment did not post. Can't reach Nexus right now."));

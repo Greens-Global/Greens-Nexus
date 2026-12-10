@@ -1918,11 +1918,13 @@ def egnyte_folder(db: Session, req) -> str:
         # "3. Timesheets & Attendance" IS the folder - never make a second one
         # beside it - and wins over a plain one Nexus made there before.
         have: dict = {}
+        # A plural s too (12/09/2026): "3. Timesheet & Attendance" is the folder.
         for n in egnyte_wiring._list_children(base) or []:
-            k = egnyte_wiring._fold_loose(n)
-            if k not in have or (egnyte_wiring._fold(have[k]) == k and egnyte_wiring._fold(n) != k):
+            k = egnyte_wiring._plural_blind(n)
+            if k not in have or (egnyte_wiring._fold(have[k]) == egnyte_wiring._fold_loose(have[k])
+                                 and egnyte_wiring._fold(n) != egnyte_wiring._fold_loose(n)):
                 have[k] = n
-        sub = next((have[k] for k in map(egnyte_wiring._fold_loose, subs) if k in have), subs[0])
+        sub = next((have[k] for k in map(egnyte_wiring._plural_blind, subs) if k in have), subs[0])
         return f"{base.rstrip('/')}/{sub}"
     except Exception as e:      # filing must never block sealing
         print(f"[timesheet-review] no Egnyte folder for {getattr(req, 'id', '')}: {type(e).__name__}: {e}")

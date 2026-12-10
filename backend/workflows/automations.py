@@ -124,6 +124,9 @@ def jobs() -> list[dict]:
         _job("credvault_rotation", "Credential Rotation Reminders",
              "Rotation due, overdue and hard expiry, to the owner and backup owner, and the yearly check of "
              "who can open each login, to its owner.", "Daily"),
+        _job("credvault_monthly", "Passwords Monthly Audit",
+             "On the first day of a month, emails last month's audit file - who can open what, and how many logins "
+             "were added, changed and deleted - to everyone who manages Passwords. No passwords are in it.", "Monthly"),
         _job("links_health", "Link Health Check",
              "Once a week, opens every company link and marks in Manage the ones that have been down two weeks "
              "in a row. Off: nothing is checked or marked.", "Weekly"),

@@ -164,9 +164,9 @@ export const MODULE_CAPABILITIES = {
   },
   credvault: {
     viewer: 'Open Passwords (a Dashboard tab), use the shared logins their department or a share opens, and ask for the rest.',
-    editor: 'Also add and import logins.',
-    full:   'Also manage every login on their side of the company wall - edit, share, hand over, trash, recover and delete for good.',
-    tiers:  { administrator: 'the whole activity log' },
+    editor: 'Also add and import logins - under their own department, or one they head.',
+    full:   'Also manage every login on their side of the company wall - edit, share, hand over, trash, recover and delete for good - file a login under any department, and get the monthly audit file.',
+    tiers:  { administrator: 'the whole activity log, any department and the monthly audit file' },
   },
   testing: {
     viewer: 'See test cases, runs and bug reports; start a run, record results and file bugs.',

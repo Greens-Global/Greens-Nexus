@@ -416,7 +416,7 @@ class RecordKindsTests(unittest.TestCase):
         self.assertIsNone(r.json()["records"]["property:vault"])
         kinds = c.get("/records/kinds").json()["kinds"]
         self.assertEqual([k["key"] for k in kinds], list(RK.KINDS))
-        self.assertEqual({k["key"] for k in kinds if k["finds"]}, {"property", "facility", "person", "document", "vendor", "deal"})
+        self.assertEqual({k["key"] for k in kinds if k["finds"]}, {"property", "facility", "person", "document", "vendor", "deal", "investment"})
         # Mentioned In takes a ref of any kind on the list, and no other.
         self.assertEqual(c.get("/notes/mentions", params={"ref": "vendor:V-1001"}).status_code, 200)
         self.assertEqual(c.get("/notes/mentions", params={"ref": "invoice:9"}).status_code, 400)

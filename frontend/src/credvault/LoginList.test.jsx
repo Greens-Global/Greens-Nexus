@@ -2,7 +2,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import LoginList from './LoginList';
-import { healthByDept, auditRows, siteOf, noteRecent } from './vaultModel';
+import { healthByDept, auditRows, listLogins, siteOf, noteRecent } from './vaultModel';
 
 const row = (over) => ({ id: 'c1', name: 'Wi-Fi', dept: 'IT', type: 'Password', tier: 'Standard', username: 'staff', url: '', owner: 'o@x.com', backupOwner: '',
   access: 'department', canReveal: true, canEdit: false, strength: 'strong', reused: false, rotatedDays: 10, rotationMax: 90, expiresInDays: null, sharedWith: 1, audiences: [], ...over });
@@ -48,15 +48,56 @@ describe('LoginList', () => {
     expect(cell('c1', 'owner').className).toContain('cv-wide');                  // a narrow row does not repeat the owner...
     expect(cell('c4', 'owner').className).not.toContain('cv-wide');              // ...except where you have to ask them
     expect(cell('c4', 'owner').textContent).toBe('owned by o@x.com');
-    expect(cell('c4', 'state').textContent).toBe('Critical - Request Access');
+    // the tier stands after the name (12/09/2026), so the Status cell is the state alone
+    expect(document.querySelector('[data-login="c4"] .cv-l-tier').textContent).toBe('Critical');
+    expect(cell('c4', 'state').textContent).toBe('Request Access');
     // a narrow row reads as one line: a separator only between facts that are there
-    expect(document.querySelector('[data-login="c4"] .cv-l-cells').textContent).toBe('Accounting - owned by o@x.com - Critical - Request Access');
+    expect(document.querySelector('[data-login="c4"] .cv-l-cells').textContent).toBe('Accounting - owned by o@x.com - Request Access');
+    // nothing wrong with a login: the register says when it next rotates, and a narrow row leaves that out
+    render(<LoginList {...p} rows={[row({ id: 'c9', name: 'Calm', owner: 'o@x.com', rotatedDays: 10, rotationMax: 90 })]} />);
+    expect(cell('c9', 'state').textContent).toBe('rotates in 80 days');
+    expect(cell('c9', 'state').className).toContain('cv-wide');
     const head = within(document.querySelector('[data-head]'));
     expect(head.getAllByRole('button').map((b) => b.textContent)).toEqual(['Login', 'Department', 'Owner', 'Status']);
     fireEvent.click(head.getByRole('button', { name: 'Owner' }));
     expect(p.onSort).toHaveBeenCalledWith('owner');
     fireEvent.click(head.getByRole('button', { name: 'Login' }));                 // the sort in force, pressed again, stays by name
     expect(p.onSort).toHaveBeenLastCalledWith('name');
+  });
+
+  // Folding departments (Pranshu, 12/09/2026): hundreds of logins must stay tidy.
+  it('a long list is one folded line per department; a click opens it, and a search shows matches from all', () => {
+    try { localStorage.removeItem('nexus:vault-open-depts'); } catch { /* none */ }
+    const many = Array.from({ length: 24 }, (_, i) => row({ id: `m${i}`, name: `Login ${i}`, dept: i % 2 ? 'IT' : 'Ops', canEdit: true, rotatedDays: i === 1 ? 200 : 1, homeDept: i % 2 === 0 }));
+    const g = listLogins(many, { favorites: new Set(['m1']) });
+    expect(g.folds).toBe(true);
+    expect(g.sections.map((s) => [s.key, s.rows.length, s.attention])).toEqual([['favorites', 1, undefined], ['dept:IT', 12, 1], ['dept:Ops', 12, 0]]);
+    expect(listLogins(many.slice(0, 20)).folds).toBeFalsy();                      // a short list reads as it always did
+    expect(listLogins(many.slice(0, 20)).sections.map((s) => s.key)).toEqual(['all']);
+    const p = { ...props(), rows: many, favorites: new Set(), recents: [], onCheck: vi.fn(), onCheckAll: vi.fn() };
+    const { rerender } = render(<LoginList {...p} />);
+    const line = (name) => screen.getByRole('button', { name: new RegExp(`^${name}`) });
+    expect(line('IT').textContent).toContain('12 logins');
+    expect(line('IT').textContent).toContain('1 needs attention');
+    expect(line('IT').getAttribute('aria-expanded')).toBe('false');
+    expect(line('Ops').getAttribute('aria-expanded')).toBe('true');               // my own department starts open
+    expect(document.querySelectorAll('[data-login]')).toHaveLength(12);
+    expect(document.querySelectorAll('[data-head]')).toHaveLength(1);             // one heading row, over the first rows in sight
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select every login shown' }));
+    expect(p.onCheckAll.mock.calls[0][0]).toHaveLength(12);                       // the heading's box ticks only what is in sight
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all 12 in IT' })); // a department's own box ticks all of it, folded or not
+    expect(p.onCheckAll.mock.calls[1]).toEqual([many.filter((c) => c.dept === 'IT').map((c) => c.id).sort((a, b) => many.find((c) => c.id === a).name.localeCompare(many.find((c) => c.id === b).name)), true]);
+    fireEvent.click(screen.getByRole('button', { name: 'Login 1 details' }));     // a folded department's icon opens that login
+    expect(p.onOpen).toHaveBeenCalledWith('m1');
+    fireEvent.click(line('IT'));
+    expect(line('IT').getAttribute('aria-expanded')).toBe('true');
+    expect(document.querySelectorAll('[data-login]')).toHaveLength(24);
+    fireEvent.click(line('Ops'));
+    expect(document.querySelectorAll('[data-login]')).toHaveLength(12);
+    rerender(<LoginList {...p} query="Login 23" />);                              // typed words: one flat list, nothing folded
+    expect(screen.queryByRole('button', { name: /^IT/ })).toBeNull();
+    expect([...document.querySelectorAll('[data-login]')].map((r) => r.dataset.login)).toEqual(['m23']);
+    try { localStorage.removeItem('nexus:vault-open-depts'); } catch { /* none */ }
   });
 
   // Neil, 11/18/2026 (kept 12/01/2026): the sentence is the menu on every width; no
@@ -133,11 +174,79 @@ describe('LoginList', () => {
   it('Select Several puts a box on what I may edit and a line to move them to the trash', () => {
     const p = { ...props(), rows: [row({ canEdit: true }), ROWS[1]], selecting: true, checked: new Set(['c1']), onCheck: vi.fn(), onTrashChecked: vi.fn(), onDoneSelecting: vi.fn() };
     render(<LoginList {...p} />);
-    expect(screen.getAllByRole('checkbox')).toHaveLength(1);                     // GoDaddy is not mine to edit
+    expect(screen.getAllByRole('checkbox').map((b) => b.getAttribute('aria-label'))).toEqual(['Clear the selection', 'Select Wi-Fi']);   // the heading's box, then mine - GoDaddy is not mine to edit
     expect(document.querySelector('[data-selecting]').textContent).toMatch(/^1 selected/);
     fireEvent.click(screen.getByRole('button', { name: /Move to Trash/ }));
     expect(p.onTrashChecked).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(p.onDoneSelecting).toHaveBeenCalled();
+  });
+
+  // Ankush, 12/08/2026: "filters are hard to find" and "need a bulk edit option".
+  it('offers what the words typed can narrow to; a pick is said beside the sentence with Clear', () => {
+    const p = { ...props(), query: 'acc', onFacet: vi.fn() };
+    const { rerender } = render(<LoginList {...p} />);
+    const box = screen.getByRole('combobox', { name: 'Search logins' });
+    expect(screen.queryByRole('option')).toBeNull();                              // only while the box has the cursor
+    fireEvent.focus(box);
+    const opt = screen.getByRole('option');
+    expect(opt.textContent).toBe('DepartmentAccounting3 logins');
+    fireEvent.keyDown(box, { key: 'ArrowDown' });
+    expect(opt.getAttribute('aria-selected')).toBe('true');
+    fireEvent.keyDown(box, { key: 'Enter' });                                     // Enter on a suggestion picks it, not the first login
+    expect(p.onFacet).toHaveBeenCalledWith({ kind: 'dept', value: 'Accounting', label: 'Accounting' });
+    expect(p.onQuery).toHaveBeenCalledWith('');
+    expect(p.onOpen).not.toHaveBeenCalled();
+    rerender(<LoginList {...p} query="" facet={{ kind: 'dept', value: 'Accounting', label: 'Accounting' }} />);
+    expect(document.querySelector('[data-facet]').textContent).toBe('Department: Accounting - 1 login - Clear');   // Intacct is the one I can open there
+    expect(document.querySelector('[data-login="c1"]')).toBeNull();
+    fireEvent.click(within(document.querySelector('[data-facet]')).getByRole('button', { name: 'Clear' }));
+    expect(p.onFacet).toHaveBeenLastCalledWith(null);
+  });
+  it('sorted by department it reads as one group per department, and a heading narrows to it', () => {
+    const p = { ...props(), sort: 'dept', favorites: new Set(), recents: [], onFacet: vi.fn() };
+    render(<LoginList {...p} />);
+    expect([...document.querySelectorAll('.cv-sec')].map((h) => h.textContent)).toEqual(['Accounting1', 'IT2']);
+    fireEvent.click(screen.getByRole('button', { name: 'IT' }));
+    expect(p.onFacet).toHaveBeenCalledWith({ kind: 'dept', value: 'IT', label: 'IT' });
+  });
+  it('a box on every row I may edit; ticking some turns the sentence into Edit and Move to Trash', () => {
+    const rows = [row({ canEdit: true }), row({ id: 'c7', name: 'Canva', canEdit: true }), ROWS[1]];
+    const p = { ...props(), rows, checked: new Set(['c1']), onCheck: vi.fn(), onCheckAll: vi.fn(), onEditChecked: vi.fn(), onTrashChecked: vi.fn(), onDoneSelecting: vi.fn() };
+    render(<LoginList {...p} />);                                                 // not in Select Several: the boxes are there anyway
+    expect(document.querySelector('[data-sentence]')).toBeTruthy();                // the sentence stays; the bar is its own, at the bottom
+    expect(document.querySelector('[data-selecting]').textContent).toMatch(/^1 selected/);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Canva' }));
+    expect(p.onCheck).toHaveBeenCalledWith('c7');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select every login shown' }));
+    expect(p.onCheckAll).toHaveBeenCalledWith(['c7', 'c1'], true);                // by name: Canva, Wi-Fi - never GoDaddy
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(p.onEditChecked).toHaveBeenCalled();
+  });
+  it('ticks outlast a search, and the bar says when some are no longer in view', () => {
+    const rows = [row({ canEdit: true }), row({ id: 'c7', name: 'Canva', canEdit: true })];
+    const p = { ...props(), rows, checked: new Set(['c1', 'c7']), onCheck: vi.fn(), onTrashChecked: vi.fn(), onDoneSelecting: vi.fn() };
+    const { rerender } = render(<LoginList {...p} />);
+    expect(document.querySelector('[data-selecting] strong').textContent).toBe('2 selected');
+    rerender(<LoginList {...p} query="canva" />);                                 // Wi-Fi is ticked but not shown
+    expect(document.querySelector('[data-selecting] strong').textContent).toBe('2 selected - 1 not in view');
+  });
+  it('names the company only when there is more than one in sight', () => {
+    const { rerender } = render(<LoginList {...props()} rows={[row({ companyNames: ['Greens'] }), row({ id: 'c8', name: 'Zoom', companyNames: ['Greens'] })]} />);
+    expect(document.querySelector('.cv-c-co')).toBeNull();
+    expect(document.querySelector('[data-head]').textContent).not.toMatch(/Company/);
+    rerender(<LoginList {...props()} rows={[row({ companyNames: ['Greens', 'Oversite', 'GGCon'] }), row({ id: 'c8', name: 'Zoom', companyNames: ['Greens'] })]} />);
+    expect(document.querySelector('[data-head]').textContent).toMatch(/Company/);
+    const co = document.querySelector('[data-login="c1"] .cv-c-co');
+    expect(co.textContent).toBe('Greens +2');
+    expect(co.getAttribute('title')).toBe('Greens, Oversite, GGCon');
+  });
+  it('an empty list offers New Login to someone who may add one', () => {
+    const onNew = vi.fn();
+    const { rerender } = render(<LoginList {...props()} rows={[]} onNew={onNew} />);
+    fireEvent.click(screen.getByRole('button', { name: 'New Login' }));
+    expect(onNew).toHaveBeenCalled();
+    rerender(<LoginList {...props()} rows={[]} />);
+    expect(screen.queryByRole('button', { name: 'New Login' })).toBeNull();
   });
 });

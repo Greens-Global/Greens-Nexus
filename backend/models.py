@@ -706,6 +706,7 @@ class ItemAssignment(Base):
     next_assignee_email = Column(String, default="")   # reassignment chain target
     next_assignee_name  = Column(String, default="")
     created_at          = Column(String, default="")
+    batch_ref_id        = Column(String, default="")  # first assignment in the notification batch
 
 
 class NexusRole(Base):
@@ -4749,6 +4750,15 @@ class IrFund(Base):
     created_by            = Column(String, default="")
     created_at            = Column(String, default="")
     updated_at            = Column(String, default="")
+    # Start the Raise (12/10/2026, routers/ir_underwriting.py): the Underwriting
+    # deal this one was raised from - one IR deal per Underwriting deal - the
+    # scenario kept, the plan as Underwriting worked it out (read only by
+    # Underwriting grant holders, Neil) and the deal's own waterfall terms,
+    # kept as editable tiers (Neil: operating agreements read differently).
+    uw_deal_id            = Column(String, default="")
+    uw_scenario_id        = Column(String, default="")
+    underwritten          = Column(JSON, nullable=True)
+    waterfall             = Column(JSON, nullable=True)
 
 
 class IrInvestor(Base):

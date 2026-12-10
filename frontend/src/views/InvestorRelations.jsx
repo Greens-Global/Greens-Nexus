@@ -36,6 +36,8 @@ export default function InvestorRelations({ activeSub, onSubChange }) {
   const { can } = useRole();
   const isStaff = can('supervisor');
   const sub = activeSub || 'investor-dashboard';
+  // `investor-funds~<id>` opens that deal (the record kind "investment").
+  const [tab, openId = ''] = sub.split('~');
 
   return (
     <div style={{ animation: 'fadeIn var(--transition-normal) ease-in-out' }}>
@@ -44,17 +46,17 @@ export default function InvestorRelations({ activeSub, onSubChange }) {
         <>
           {/* Tabs - desktop renders them centered in the top header; phones
               keep the in-page strip (ModuleTabs handles both) */}
-          <ModuleTabs tabs={TABS} active={sub} onChange={onSubChange} />
+          <ModuleTabs tabs={TABS} active={tab} onChange={onSubChange} />
 
-          {sub === 'investor-dashboard'     && <DashboardTab onOpenTab={onSubChange} />}
-          {sub === 'investor-funds'         && <FundsTab />}
-          {sub === 'investor-investors'     && <InvestorsTab />}
-          {sub === 'investor-commitments'   && <CommitmentsTab />}
-          {sub === 'investor-capital-calls' && <CapitalCallsTab />}
-          {sub === 'investor-distributions' && <DistributionsTab />}
-          {sub === 'investor-reports'       && <CapitalAccountsTab />}
-          {sub === 'investor-documents'     && <DocumentsTab />}
-          {sub === 'investor-updates'       && <UpdatesTab />}
+          {tab === 'investor-dashboard'     && <DashboardTab onOpenTab={onSubChange} />}
+          {tab === 'investor-funds'         && <FundsTab openId={openId} />}
+          {tab === 'investor-investors'     && <InvestorsTab />}
+          {tab === 'investor-commitments'   && <CommitmentsTab />}
+          {tab === 'investor-capital-calls' && <CapitalCallsTab />}
+          {tab === 'investor-distributions' && <DistributionsTab />}
+          {tab === 'investor-reports'       && <CapitalAccountsTab />}
+          {tab === 'investor-documents'     && <DocumentsTab />}
+          {tab === 'investor-updates'       && <UpdatesTab />}
         </>
       )}
     </div>

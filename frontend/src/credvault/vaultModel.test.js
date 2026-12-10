@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   healthFlags, healthTone, inCollection, sortCredentials, sentenceCounts, listLogins, matchesQuery, flagWords, rotationRows,
-  parseSub, verifiedLabel, timeLeft, logMatches, rotationDaysLeft,
+  parseSub, verifiedLabel, timeLeft, logMatches, rotationDaysLeft, suggestFacets, inFacet, companyNamesOf,
 } from './vaultModel';
 
 const me = 'olive@x.com';
@@ -122,5 +122,45 @@ describe('deep links and labels', () => {
     expect(logMatches(e, { action: 'Edited' })).toBe(false);
     expect(logMatches(e, { from: '2026-10-11' })).toBe(false);
     expect(logMatches(e, { to: '2026-10-10' })).toBe(true);
+  });
+});
+
+// Narrow to one value (Ankush, 12/08/2026): what is typed offers the
+// departments, companies and owners that match; a pick is an exact filter.
+describe('narrowing to one value', () => {
+  const nameOf = (e) => ({ 'olive@x.com': 'Olive Owner', 'ben@x.com': 'Ben Builder' }[e] || e);
+  const rows = [
+    cred({ id: 'a', name: 'Reddit Ads', dept: 'Marketing', companyNames: ['Greens'] }),
+    cred({ id: 'b', name: 'Router', dept: 'IT', companyNames: ['Greens', 'Oversite'], owner: 'ben@x.com' }),
+    cred({ id: 'c', name: 'GitHub', dept: 'IT', companyNames: ['Greens'], tier: 'Critical' }),
+    cred({ id: 'd', name: 'Old', dept: 'IT', deletedAt: 5 }),
+  ];
+  it('offers the values that match what is typed, with their counts, never from the trash', () => {
+    expect(suggestFacets(rows, 'it', nameOf).map((f) => [f.kind, f.label, f.count])).toEqual([['dept', 'IT', 2]]);
+    expect(suggestFacets(rows, 'gre', nameOf).map((f) => [f.kind, f.label, f.count])).toEqual([['company', 'Greens', 3]]);
+    expect(suggestFacets(rows, 'builder', nameOf).map((f) => [f.kind, f.value])).toEqual([['owner', 'ben@x.com']]);   // a later word of the name too
+    expect(suggestFacets(rows, '', nameOf)).toEqual([]);
+    expect(suggestFacets(rows, 'zzz', nameOf)).toEqual([]);
+  });
+  it('a picked value is exact: IT is the department, not every login with "it" in it', () => {
+    const names = (opts) => listLogins(rows, { myEmail: me, nameOf, ...opts }).sections.flatMap((s) => s.rows.map((c) => c.name));
+    expect(names({ query: 'it' })).toEqual(['GitHub', 'Reddit Ads', 'Router']);                 // the words alone find "Reddit" too
+    expect(names({ facet: { kind: 'dept', value: 'IT' } })).toEqual(['GitHub', 'Router']);
+    expect(names({ facet: { kind: 'company', value: 'Oversite' } })).toEqual(['Router']);       // any company the login is filed under
+    expect(names({ facet: { kind: 'dept', value: 'IT' }, query: 'git' })).toEqual(['GitHub']);  // and the search still narrows inside it
+    expect(inFacet(rows[0], null)).toBe(true);
+  });
+  it('sorted by department the list is one titled group per department', () => {
+    const g = listLogins([...rows, cred({ id: 'e', name: 'Loose', dept: '' })], { sort: 'dept', myEmail: me, nameOf });
+    expect(g.sections.map((s) => [s.title, s.rows.map((c) => c.name)])).toEqual([['IT', ['GitHub', 'Router']], ['Marketing', ['Reddit Ads']], ['No Department', ['Loose']]]);
+    expect(g.sections.map((s) => s.dept)).toEqual(['IT', 'Marketing', '']);
+  });
+  it('names every company a login is filed under: its home, its company rows and its department rows', () => {
+    const cos = { 'co-a': 'Greens', 'co-b': 'Oversite', 'co-c': 'GGCon' };
+    expect(companyNamesOf({ companyId: 'co-a', audiences: [{ kind: 'department', value: 'co-a:IT' }, { kind: 'department', value: 'co-b:IT' }, { kind: 'company', value: 'co-c' }] }, cos))
+      .toEqual(['Greens', 'Oversite', 'GGCon']);
+    expect(companyNamesOf({ companyId: 'co-a', audiences: [{ kind: 'company', value: '' }] }, cos)).toEqual(['All Companies']);
+    expect(companyNamesOf({ companyId: '', audiences: [{ kind: 'department', value: 'IT' }, { kind: 'person', value: 'ben@x.com' }] }, cos)).toEqual([]);
+    expect(matchesQuery({ ...rows[1] }, 'oversite', nameOf)).toBe(true);                        // the search finds the second company
   });
 });

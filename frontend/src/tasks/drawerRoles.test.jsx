@@ -52,7 +52,11 @@ beforeEach(() => {
 });
 
 const titleBox = () => screen.getByLabelText('Task name');
-const openTime = () => fireEvent.click(screen.getByText('Time Tracking'));
+// Time Tracking sits under the fields column's More Details (Tasks Round 2).
+const openTime = () => {
+  const more = screen.getByRole('button', { name: /More Details/ });
+  if (more.getAttribute('aria-expanded') !== 'true') fireEvent.click(more);
+};
 
 describe('taskRoleFor', () => {
   const base = { projects: [project('viewer')], teams: [], taskById: {}, email: ME };
@@ -78,7 +82,7 @@ describe('the drawer by role', () => {
     render(<TaskDetailDrawer taskId="t1" onClose={() => {}} />);
     expect(screen.getByTestId('view-only-note').textContent).toMatch(/You can view this task/);
     expect(titleBox().readOnly).toBe(true);
-    expect(screen.getByTestId('fields-read-only').disabled).toBe(true);
+    expect(screen.getAllByTestId('fields-read-only').every((f) => f.disabled)).toBe(true);
     expect(screen.getByTestId('description-read-only').textContent).toBe('Replace the seal');
     expect(screen.queryByTitle('Share')).toBeNull();
     expect(screen.getByTitle('You can view this task but not change it').disabled).toBe(true);
@@ -89,20 +93,20 @@ describe('the drawer by role', () => {
     fireEvent.click(screen.getByTitle('More Actions'));
     expect(screen.queryByText('Delete Task')).toBeNull();
     expect(screen.queryByText('Duplicate Task')).toBeNull();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Comments' })[0]);
-    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+    // The comment box at the foot of the conversation is not offered.
+    expect(screen.queryByTestId('task-composer')?.querySelector('[contenteditable="true"]') || null).toBeNull();
   });
 
   it('a commenter can comment, attach and log time, but not edit fields', () => {
     state = makeStore({ role: 'commenter' });
     render(<TaskDetailDrawer taskId="t1" onClose={() => {}} />);
     expect(screen.getByTestId('view-only-note').textContent).toMatch(/comment on this task, attach files and log time/);
-    expect(screen.getByTestId('fields-read-only').disabled).toBe(true);
+    expect(screen.getAllByTestId('fields-read-only').every((f) => f.disabled)).toBe(true);
     expect(screen.getByText('Attach File')).toBeInTheDocument();
     openTime();
     expect(screen.getByRole('button', { name: /Start Timer/ })).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Comments' })[0]);
-    expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
+    // The comment box at the foot of the conversation, always in view.
+    expect(screen.getByRole('button', { name: 'Comment' })).toBeInTheDocument();
   });
 
   it('an editor gets everything, as before', () => {

@@ -63,7 +63,14 @@ class HeadCodeTests(unittest.TestCase):
         self.addCleanup(db.close)
         return db
 
+    def _put(self, who, dept):
+        """12/08/2026: a person files a login only under their own department."""
+        db = self._db()
+        db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == who).update({"department": dept})
+        db.commit()
+
     def test_adding_a_login_waits_for_the_heads_code(self):
+        self._put(EMP, "Operations")                                 # their own department; its head's code still applies
         r = self._post(EMP, {})
         self.assertEqual(r.status_code, 403, r.text)
         d = r.json()["detail"]
@@ -90,6 +97,7 @@ class HeadCodeTests(unittest.TestCase):
         self.assertEqual(self._post(BOSS, {"name": "Gate 2"}).status_code, 200)
 
     def test_a_department_with_no_head_asks_the_super_administrators(self):
+        self._put(EMP, "IT")
         d = self._post(EMP, {"dept": "IT"}).json()["detail"]
         self.assertTrue(d["scopes"][0]["fallback"])
         self.client.post("/credvault/head-code/request", json={"companyId": CO, "dept": "IT"})
@@ -148,7 +156,7 @@ class HeadCodeTests(unittest.TestCase):
 
     def test_the_import_template_has_company_and_department_dropdowns(self):
         import openpyxl
-        kit.as_(EMP)
+        kit.as_(BOSS)        # 12/08/2026: everyone else gets only the departments they may file under
         r = self.client.get("/credvault/import-template")
         self.assertEqual(r.status_code, 200, r.text)
         wb = openpyxl.load_workbook(io.BytesIO(r.content))

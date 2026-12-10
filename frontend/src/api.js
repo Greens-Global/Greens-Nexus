@@ -1967,6 +1967,9 @@ export const api = {
   cvEndExternal:     (id)        => req(`/credvault/external-shares/${id}/end`, { method: 'POST' }),
   // The yearly "who can open it - still right?" check (12/01/2026, vault_review.py).
   cvAccessReviewed:  (id)        => req(`/credvault/credentials/${id}/access-reviewed`, { method: 'POST' }),
+  // Edit several at once, and what happened this month and last (12/08/2026, vault_monthly.py).
+  cvBulkUpdate:      (body)      => req('/credvault/credentials/bulk-update', { method: 'POST', body: JSON.stringify(body) }),
+  cvSummary:         ()          => req('/credvault/summary'),
 
   // ── Documents (DMS) - Phase 1: folders + drafts/library, next to E-Sign ──
   getDocFolders:      ()             => req('/documents/folders'),
@@ -4342,3 +4345,10 @@ api.statusMeToo = (id, on = true) => req(`/status/${encodeURIComponent(id)}/me-t
 // Places and jobs (12/10/2026): what the post sheet offers, and how many a post would tell.
 api.statusPlaces = () => req('/status/places');
 api.statusAudience = (data) => req('/status/audience', { method: 'POST', body: JSON.stringify(data) });
+// Start the Raise (Neil, 12/10/2026, routers/ir_underwriting.py): an Underwriting deal under
+// contract becomes an Investor Relations deal. The plan kept with it is read only by people who
+// also have Underwriting.
+api.irRaiseForDeal = (dealId) => req(`/investor-relations/underwriting/${encodeURIComponent(dealId)}`);
+api.irStartRaise = (dealId, data) => req(`/investor-relations/underwriting/${encodeURIComponent(dealId)}/raise`, { method: 'POST', body: JSON.stringify(data) });
+api.irUnderwritten = (fundId) => req(`/investor-relations/funds/${encodeURIComponent(fundId)}/underwritten`);
+api.irUpdateUnderwritten = (fundId, data) => req(`/investor-relations/funds/${encodeURIComponent(fundId)}/underwritten`, { method: 'POST', body: JSON.stringify(data) });

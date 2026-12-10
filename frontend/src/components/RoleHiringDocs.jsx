@@ -12,6 +12,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowUp, ArrowDown, Trash2, Plus } from 'lucide-react';
 import { api } from '../api';
+import { dialog } from '../ui/dialog';
 import { Modal } from '../tasks/components';
 import { PdfPreview } from './DocumentSidePanel';
 import TemplatePicker, { TemplateMeta, rowStyle, muted, smallBtn } from './roleDocs/TemplatePicker';
@@ -47,7 +48,10 @@ const Remove = ({ label, onClick }) => (
   <button type="button" style={iconBtn} onClick={onClick} aria-label={`Remove ${label}`} title="Remove"><Trash2 size={14} /></button>
 );
 
-export default function RoleHiringDocs({ role, onSaved, toastOk, toastErr }) {
+// Another role's paperwork worth copying: something on its offer or packet.
+const hasPaperwork = (r) => offerRows(r).some((d) => d.kind === 'doc') || packetRows(r).length > 0;
+
+export default function RoleHiringDocs({ role, roles = [], onSaved, toastOk, toastErr }) {
   const [offer, setOffer] = useState(() => offerRows(role));
   const [packet, setPacket] = useState(() => packetRows(role));
   const [templates, setTemplates] = useState(null);
@@ -77,6 +81,26 @@ export default function RoleHiringDocs({ role, onSaved, toastOk, toastErr }) {
       toastOk(ok);
     } catch (e) { setPacket(before); toastErr(e?.message || 'Could not save.'); }
   }
+  // Duplicate From Role (Neil, 12/10/2026: "so that we don't have to start
+  // from scratch each time"): the other role's offer and packet documents
+  // replace this role's, in one save; this role keeps its own job description.
+  const sources = roles.filter((r) => r.id !== role.id && hasPaperwork(r));
+  async function copyFrom(src) {
+    const nextOffer = offerRows(src);
+    const nextPacket = packetRows(src);
+    const go = async () => {
+      try {
+        const r = saved(await api.updateJobRole(role.id, { offer_docs: offerWire(nextOffer), hiring_docs: nextPacket }));
+        setOffer(offerRows(r));
+        setPacket(packetRows(r));
+        toastOk(`Documents copied from ${src.name}. ${role.name} keeps its own job description.`);
+      } catch (e) { toastErr(e?.message || 'Could not copy the documents.'); }
+    };
+    const filled = offer.some((d) => d.kind === 'doc') || packet.length > 0;
+    if (filled && !(await dialog.confirm(`Replace ${role.name}'s offer and hiring packet documents with ${src.name}'s? ${role.name} keeps its own job description.`,
+      { title: 'Duplicate From Role', confirmText: 'Replace' }))) return;
+    await go();
+  }
   const move = (list, i, by) => {
     const next = [...list];
     [next[i], next[i + by]] = [next[i + by], next[i]];
@@ -102,6 +126,15 @@ export default function RoleHiringDocs({ role, onSaved, toastOk, toastErr }) {
 
   return (
     <div style={{ marginTop: 2 }}>
+      {sources.length > 0 && (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
+          <select className="form-input" value="" aria-label="Duplicate From Role" style={{ width: 'auto', fontSize: 13 }}
+            onChange={(ev) => { const src = sources.find((r) => r.id === ev.target.value); if (src) copyFrom(src); }}>
+            <option value="">Duplicate From Role...</option>
+            {sources.map((r) => <option key={r.id} value={r.id}>{r.name}{r.department ? ` - ${r.department}` : ''}</option>)}
+          </select>
+        </div>
+      )}
       <h3 style={h2}>The Offer</h3>
       <p style={lead}>The candidate signs one document: the offer letter, then these in this order. Changes save as you make them.</p>
       <div role="list" aria-label="Sent with the offer letter" style={{ borderTop: '1px solid var(--line)' }}>

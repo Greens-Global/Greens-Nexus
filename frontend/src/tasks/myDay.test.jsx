@@ -354,7 +354,7 @@ describe('the drawer sun', () => {
     await screen.findByRole('button', { name: 'Add To My Day' });
   });
 
-  it('sits in the task drawer header', async () => {
+  it('sits under "..." in the task drawer header (Tasks Round 2)', async () => {
     const t = task('t1', { title: 'In the drawer' });
     state = { ...makeStore([t]), customFields: [], statusOrder: ['not_started'], statusOrderFor: () => ['not_started'],
       teamName: () => '', loading: false, runningTimer: null, updateTask: vi.fn(() => Promise.resolve({})),
@@ -363,7 +363,8 @@ describe('the drawer sun', () => {
     apiOverride.getMyDay = vi.fn(() => Promise.resolve(payload(lib.todayISO(), { tasks: [t], addedIds: ['t1'] })));
     const { default: TaskDetailDrawer } = await import('./TaskDetailDrawer');
     render(<TaskDetailDrawer taskId="t1" onClose={() => {}} />);
-    await waitFor(() => expect(screen.getByTestId('myday-toggle').getAttribute('aria-label')).toBe('Remove From My Day'));
+    fireEvent.click(screen.getByRole('button', { name: 'More Actions' }));
+    await waitFor(() => expect(screen.getByText('Remove From My Day')).toBeTruthy());
   });
 });
 

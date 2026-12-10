@@ -1758,6 +1758,13 @@ def _run_migrations():
             "ALTER TABLE hr_documents ADD COLUMN title VARCHAR DEFAULT ''",
             # A demo deal, its adder's alone (12/10/2026). models.UwDeal.
             "ALTER TABLE uw_deals ADD COLUMN demo BOOLEAN DEFAULT 0",
+            "ALTER TABLE item_assignments ADD COLUMN batch_ref_id VARCHAR DEFAULT ''",
+            # Start the Raise (12/10/2026, routers/ir_underwriting.py). models.IrFund.
+            "ALTER TABLE ir_funds ADD COLUMN uw_deal_id VARCHAR DEFAULT ''",
+            "ALTER TABLE ir_funds ADD COLUMN uw_scenario_id VARCHAR DEFAULT ''",
+            "ALTER TABLE ir_funds ADD COLUMN underwritten JSON",
+            "ALTER TABLE ir_funds ADD COLUMN waterfall JSON",
+            "CREATE UNIQUE INDEX IF NOT EXISTS ux_ir_funds_uw_deal ON ir_funds (uw_deal_id) WHERE uw_deal_id <> ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4243,6 +4250,13 @@ def _run_migrations():
         "ALTER TABLE hr_documents ADD COLUMN IF NOT EXISTS title VARCHAR DEFAULT ''",
         # A demo deal, its adder's alone (12/10/2026). models.UwDeal.
         "ALTER TABLE uw_deals ADD COLUMN IF NOT EXISTS demo BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE item_assignments ADD COLUMN IF NOT EXISTS batch_ref_id VARCHAR DEFAULT ''",
+        # Start the Raise (12/10/2026, routers/ir_underwriting.py). models.IrFund.
+        "ALTER TABLE ir_funds ADD COLUMN IF NOT EXISTS uw_deal_id VARCHAR DEFAULT ''",
+        "ALTER TABLE ir_funds ADD COLUMN IF NOT EXISTS uw_scenario_id VARCHAR DEFAULT ''",
+        "ALTER TABLE ir_funds ADD COLUMN IF NOT EXISTS underwritten JSON",
+        "ALTER TABLE ir_funds ADD COLUMN IF NOT EXISTS waterfall JSON",
+        "CREATE UNIQUE INDEX IF NOT EXISTS ux_ir_funds_uw_deal ON ir_funds (uw_deal_id) WHERE uw_deal_id <> ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -6533,3 +6547,5 @@ from routers import underwriting_books as underwriting_books_router  # noqa: E40
 app.include_router(underwriting_books_router.router)  # /underwriting/deals/{id}/books: twelve months from our own books as a draft reading - Accounting grant and entity access (Neil, 12/09/2026)
 from routers import status as status_router  # noqa: E402 - new tables status_incidents, status_me_too: create_all + the RLS sweep
 app.include_router(status_router.router)  # /status: Nexus Status - incidents, planned windows, Me Too (Neil, 12/10/2026)
+from routers import ir_underwriting as ir_underwriting_router  # noqa: E402 - no new table (columns on ir_funds)
+app.include_router(ir_underwriting_router.router)  # /investor-relations/underwriting: Start the Raise from an Underwriting deal under contract (Neil, 12/10/2026)

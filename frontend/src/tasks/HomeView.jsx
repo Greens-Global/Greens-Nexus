@@ -3,18 +3,22 @@
 // the core of home. Bookmarks, too"): always there, Tasks and Bookmarks down
 // the left and Updates beside them as a full-height column at a desk, stacked
 // on a phone. Under them, a customizable grid of the other widgets (Week
-// ahead, By priority, Teams...), arranged in the person's profile. Its one
-// page-level control, Customize, is portaled up into the module bar next to
-// Manage rather than rendered here.
+// ahead, By priority, Teams...), arranged in the person's profile.
+// Round 3 (12/10/2026, "Home that tells you, not a wall of boxes"): one
+// sentence leads the page (homeWidgets.LeadLine), every widget is a section -
+// a title over a hairline, no card - and the late work the person handed to
+// someone else stands under Tasks as Waiting On Others. The page's own
+// controls end that first line: Customize, Manage and + New at a computer,
+// one "..." menu on a phone (Customize and Manage, named).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ChevronDown, ChevronRight, SlidersHorizontal, Plus, Circle, X, GripVertical, Check, ArrowUp, ArrowDown, ArrowLeft, ArrowRight,
-  CheckSquare, Star, Sun, CalendarDays, Flag, AlertCircle, CheckCircle2, Users, Bell, Trash2, Activity,
+  CheckSquare, Star, Sun, CalendarDays, Flag, AlertCircle, CheckCircle2, Users, Bell, Trash2, Activity, MoreHorizontal, Settings,
 } from 'lucide-react';
 import { useTasks } from './TasksContext';
 import { DeletedTasksTab as RecycleBinPanel } from './ManageView';
-import { taskIdFromUrl, clearTaskIdFromUrl, taskAssignees } from './lib';
+import { taskIdFromUrl, clearTaskIdFromUrl, taskAssignees, waitingOnOthers } from './lib';
 import { NX, FONT, btn, PRIORITY_META } from './theme';
 import { useIsMobile, DateField, notPast } from './components';
 import TaskDetailDrawer from './TaskDetailDrawer';
@@ -30,12 +34,13 @@ import TypedTaskChips from './TypedTaskChips';
 import ProjectIcon from './ProjectIcon';
 import { projectLook } from './projectLook';
 import { useMyDay } from './myDay';
+import RunningTimerChip from './RunningTimerChip';
 import {
   localISO, addDays, completedOn, focusCounts, tileCounts, upcomingGroups, dueLabel, dayTitle, isRecurring,
   byDueThenPriority, projectsAtRisk, teamWorkload, completedWeeks,
 } from './homeRules';
 import {
-  WidgetCard, WidgetHeader, ViewAll, FocusTiles, TaskLine, ProjectsAtRiskWidget, CompletedWeekWidget,
+  WidgetCard, WidgetHeader, ViewAll, LeadLine, TaskLine, WaitingOnOthersSection, ProjectsAtRiskWidget, CompletedWeekWidget,
   WeekAheadWidget, ByPriorityWidget, MyDayWidget, TeamWorkloadWidget, TeamsWidget, NotificationsWidget,
 } from './homeWidgets';
 
@@ -109,7 +114,7 @@ function MasonryCell({ masonry, style, children, ...rest }) {
     const el = innerRef.current;
     if (!el) return;
     const measure = () => setSpan((s) => {
-      const next = Math.ceil((el.getBoundingClientRect().height + 16) / 8);
+      const next = Math.ceil((el.getBoundingClientRect().height + 36) / 8);
       return next === s ? s : next;
     });
     measure();
@@ -135,7 +140,10 @@ function MyDayCard(props) {
   return <MyDayWidget myDay={myDay} {...props} />;
 }
 
-export default function HomeView({ onNavigate, actions }) {
+// `ownsBar` (Tasks.jsx, a phone): the module bar is not drawn over Home, so
+// its buttons - the running timer, Customize and `onManage` - ride the page's
+// first line instead of costing a row of their own (Round 3).
+export default function HomeView({ onNavigate, actions, ownsBar = false, onManage }) {
   const store = useTasks();
   const { tasks, projects, teams, notifications, myEmail, nameOf, createTask, toggleComplete, bookmarks } = store;
   const [tab, setTab] = useState('Upcoming');
@@ -356,9 +364,24 @@ export default function HomeView({ onNavigate, actions }) {
   const completed = myTasks.filter((t) => t.completed && completedOn(t) >= rangeStart && completedOn(t) <= today)
     .sort((a, b) => String(b.completedAt || '').localeCompare(String(a.completedAt || '')));
   const { groups: upcomingByDay, undated } = upcomingGroups(myTasks, today, rangeDef.days);
-  // The tiles and the line under them: the dashboard's own rule.
+  // The sentence that leads the page: the dashboard's own rule.
   const tiles = tileCounts(myTasks, today);
   const focus = focusCounts(myTasks, today);
+  // Waiting On Others: the LATE tasks I handed to someone else, by the one
+  // rule My Tasks' Waiting On Others view reads (lib.waitingOnOthers).
+  const handedLate = waitingOnOthers(tasks, myEmail, today).filter((w) => w.waitBucket === 'late');
+  const waitingRef = useRef(null);
+  const toWaiting = () => {
+    const el = waitingRef.current?.querySelector?.('[data-home-waiting]');
+    el?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    el?.querySelector?.('[data-waiting-row]')?.focus?.();
+  };
+  // See All opens My Tasks on its Waiting On Others view: My Tasks reads
+  // this key once on the way in (and keeps its view in the profile).
+  const seeAllWaiting = () => {
+    try { localStorage.setItem('nx.tasks.mine.view', 'waiting'); } catch { /* blocked storage */ }
+    onNavigate('mine');
+  };
   const activeTile = pick ? null
     : tab === 'Overdue' ? 'overdue' : tab === 'In Progress' ? 'inProgress'
     : tab === 'Upcoming' && range === 'day' ? 'today' : tab === 'Upcoming' && range === 'week' ? 'week' : null;
@@ -474,8 +497,7 @@ export default function HomeView({ onNavigate, actions }) {
     return () => document.removeEventListener('pointerdown', away, true);
   }, [creating]);
 
-  // Phones: slimmer card padding - the cards run edge to edge there (see the
-  // phone block in style.css) and 20px a side cost a quarter of a task title.
+  // A section, not a box (Round 3): homeWidgets.WidgetCard.
   const widgetBox = (children, extra) => <WidgetCard isMobile={isMobile} style={extra}>{children}</WidgetCard>;
   // The core's width decides side by side or stacked (CORE_WIDE). Measured,
   // not a media query: the sidebar's width changes what the column gets.
@@ -498,14 +520,18 @@ export default function HomeView({ onNavigate, actions }) {
   // left is the one from the loading skeleton (Updates leads) to a feed that
   // came back empty.
   const updatesLead = coreWide && (lead ?? 'updates') === 'updates';
+  // A feed that loaded empty is one quiet line (Round 3), so it does not
+  // claim the column's height - it takes its own.
+  const updatesFill = coreWide && !(Array.isArray(updates) && updates.length === 0);
   // Takes no height of its own (absolute inside), so the Updates column is
   // exactly as tall as Tasks + Bookmarks - with a floor, for a quiet week
   // with three tasks and no bookmarks. Keyed, like the other two core cells,
   // so a change of lead MOVES the card (its For You filter, open rows and
-  // scroll kept) instead of unmounting it.
+  // scroll kept) instead of unmounting it; the same two wrappers either way.
   const updatesColumn = () => (
-    <div key="updates" data-home-updates-column style={{ gridArea: 'updates', position: 'relative', minWidth: 0, minHeight: 520 }}>
-      <div style={{ position: 'absolute', inset: 0 }}>{renderWidget('updates')}</div>
+    <div key="updates" data-home-updates-column
+      style={{ gridArea: 'updates', position: 'relative', minWidth: 0, ...(updatesFill ? { minHeight: 520 } : { alignSelf: 'start' }) }}>
+      <div style={updatesFill ? { position: 'absolute', inset: 0 } : undefined}>{renderWidget('updates')}</div>
     </div>
   );
   // Today / This Week / This Month, in the Tasks card's header - the tabs it
@@ -591,7 +617,7 @@ export default function HomeView({ onNavigate, actions }) {
   const renderWidget = (key) => {
     if (key === 'my_tasks') return widgetBox(
       <div ref={tasksCardRef} data-home-tasks style={{ scrollMarginTop: 12 }}>
-        <WidgetHeader Icon={CheckSquare} tone={NX.blue} title="Tasks" onTitle={() => onNavigate('mine')}
+        <WidgetHeader title="Tasks" onTitle={() => onNavigate('mine')} rule={false}
           action={(tab === 'Upcoming' || tab === 'Completed') && !pick ? rangePicker : null} />
         <div role="tablist" aria-label="Tasks"
           onKeyDown={(e) => {
@@ -615,13 +641,12 @@ export default function HomeView({ onNavigate, actions }) {
             );
           })}
         </div>
+        {/* A chart's pick, said in words with a way back - never a pill. */}
         {pick && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 6px 3px 10px', borderRadius: 999, background: `${NX.blue}1a`, color: NX.blueInk, fontSize: 13, fontWeight: 600 }}>
-              {pickLabel}
-              <button type="button" onClick={() => setPick(null)} aria-label="Clear Filter" title="Clear Filter"
-                style={{ ...btn('ghost'), padding: 2, color: NX.blueInk, borderRadius: '50%' }}><X size={13} /></button>
-            </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6, fontSize: 13, color: NX.dim }}>
+            <span>Showing <strong style={{ color: NX.ink, fontWeight: 600 }}>{pickLabel}</strong></span>
+            <button type="button" onClick={() => setPick(null)} aria-label="Clear Filter" title="Clear Filter"
+              style={{ ...btn('ghost'), padding: '2px 4px', fontSize: 13, color: NX.blueInk, gap: 4 }}><X size={13} /> Clear</button>
           </div>
         )}
         {creating ? (
@@ -649,7 +674,7 @@ export default function HomeView({ onNavigate, actions }) {
             {/* DateField, never a native date box (it follows the computer's
                 region). A picked date puts the cursor back in the title, so
                 Enter saves. */}
-            <DateField compact noPast value={newDue || ''} title="Set Due Date" color={newDue ? dueColor(newDue, false) : undefined}
+            <DateField compact noPast quick value={newDue || ''} title="Set Due Date" color={newDue ? dueColor(newDue, false) : undefined}
               onChange={(v) => { setNewDue(notPast(v) || null); setTimeout(() => titleRef.current?.focus(), 0); }} />
             <button onMouseDown={(e) => { e.preventDefault(); commitCreate(true); }} style={{ ...btn('ghost'), padding: 4, color: NX.faint }} title="Details" aria-label="Details"><ChevronRight size={16} /></button>
             {/* Inside the row, so a chip's X is not a click-away. */}
@@ -676,13 +701,13 @@ export default function HomeView({ onNavigate, actions }) {
     );
     if (key === 'updates') return (
       <UpdatesCard updates={updates} failed={updatesFailed} seenAt={updatesSeenAt} nameOf={nameOf} statusMeta={store.statusMeta}
-        taskById={taskById} onOpen={openUpdate} fill={coreWide} isMobile={isMobile}
+        taskById={taskById} onOpen={openUpdate} fill={updatesFill} isMobile={isMobile}
         projectOf={projectOf} onChanged={() => setUpdatesNonce((n) => n + 1)}
         onLoadMore={updates && updates.length >= updatesLimit && updatesLimit < 100 ? () => setUpdatesLimit((n) => Math.min(100, n + 30)) : undefined} />
     );
     if (key === 'projects') return widgetBox(
       <>
-        <WidgetHeader Icon={Star} tone={NX.amber} title="Bookmarks" count={bookmarked.length || null} action={{ label: 'View All', onClick: () => onNavigate('projects') }} />
+        <WidgetHeader title="Bookmarks" count={bookmarked.length || null} action={{ label: 'View All', onClick: () => onNavigate('projects') }} />
         {/* Was "Projects": the four most recent, as cover-band tiles. Two
             problems with that (Neil, Sept 8) - the list was whatever the API
             returned rather than what you care about, and a tile is ~110px tall,
@@ -690,7 +715,7 @@ export default function HomeView({ onNavigate, actions }) {
             as LINES: the same card now holds a dozen, which is the number a
             person actually watches. Bookmark from a project's own header. */}
         {bookmarked.length === 0 ? (
-          <div style={{ padding: '6px 0', fontSize: 13, color: NX.faint }}>
+          <div data-home-quiet style={{ padding: '8px 0 2px', fontSize: 13, color: NX.faint }}>
             No bookmarks yet. Open a project and click the <strong>star</strong> next to its name to pin it here.
           </div>
         ) : (
@@ -704,8 +729,8 @@ export default function HomeView({ onNavigate, actions }) {
                   className="nx-menu-row"
                   style={{
                     display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left',
-                    padding: '7px 8px', border: 'none', borderRadius: 7, cursor: 'pointer',
-                    fontFamily: FONT, background: i % 2 === 1 ? NX.zebra : 'transparent',
+                    padding: '8px 6px', margin: '0 -6px', boxSizing: 'content-box', border: 'none', borderRadius: 6, cursor: 'pointer',
+                    borderTop: i === 0 ? 'none' : `1px solid ${NX.border2}`, fontFamily: FONT, background: 'transparent',
                   }}>
                   <ProjectIcon project={p} size={14} fallbackColor={NX.purple} />
                   <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: NX.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
@@ -723,13 +748,10 @@ export default function HomeView({ onNavigate, actions }) {
           </div>
         )}
       </>,
-      // Beside Updates it runs to the bottom of that column, so the two
-      // sides end on one line.
-      coreWide ? { height: '100%', boxSizing: 'border-box' } : undefined,
     );
     if (key === 'recycle') return widgetBox(
       <>
-        <WidgetHeader Icon={Trash2} tone={NX.dim} title="Recycle Bin" style={{ marginBottom: 4 }} />
+        <WidgetHeader title="Recycle Bin" />
         {/* scope="mine" - what YOU deleted plus what you were assigned, enforced
             server-side and NOT widened for managers. The whole workspace's is
             Manage > Recycle Bin, which is a different question. */}
@@ -764,25 +786,58 @@ export default function HomeView({ onNavigate, actions }) {
   ) : (
     <button onClick={() => setCustomizing(true)} title="Customize Widgets" style={{ ...btn('outline'), flexShrink: 0, whiteSpace: 'nowrap' }}><SlidersHorizontal size={14} /> Customize</button>
   );
+  // A phone (Round 3): the bar's buttons never take a row of their own - the
+  // running timer and ONE "..." menu (Customize, Manage - each by name) end
+  // the sentence's line. While customizing, Done stands there instead
+  // (Autofit packs columns, and a phone has one).
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef(null);
+  const menuRow = { ...btn('ghost'), width: '100%', justifyContent: 'flex-start', padding: '10px 12px', fontSize: 14, color: NX.ink, gap: 10 };
+  const phoneControls = !ownsBar ? null : (
+    <>
+      <RunningTimerChip />
+      {customizing ? (
+        <button onClick={() => { setCustomizing(false); setDragKey(null); setOverKey(null); }} style={{ ...btn('primary'), flexShrink: 0, whiteSpace: 'nowrap' }}><Check size={14} /> Done</button>
+      ) : (
+        <>
+          <button ref={moreRef} type="button" onClick={() => setMoreOpen((o) => !o)} aria-label="More Actions" title="More Actions"
+            aria-haspopup="menu" aria-expanded={moreOpen} style={{ ...btn('outline'), padding: '6px 9px', flexShrink: 0 }}><MoreHorizontal size={16} /></button>
+          <AnchoredMenu anchorRef={moreRef} open={moreOpen} onClose={() => setMoreOpen(false)} align="end"
+            style={{ width: 190, background: NX.surface, border: `1px solid ${NX.border}`, borderRadius: 10, boxShadow: '0 12px 32px rgba(0,0,0,0.16)', padding: 4 }}>
+            <div role="menu" aria-label="More Actions">
+              <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); setCustomizing(true); }} style={menuRow}><SlidersHorizontal size={15} /> Customize</button>
+              {onManage && <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); onManage(); }} style={menuRow}><Settings size={15} /> Manage</button>}
+            </div>
+          </AnchoredMenu>
+        </>
+      )}
+    </>
+  );
 
   return (
-    <div className="nx-page" style={{ padding: '24px 24px 76px', fontFamily: FONT, color: NX.ink, height: '100%', overflow: 'auto' }}>
+    <div className="nx-page" style={{ padding: '24px 32px 76px', fontFamily: FONT, color: NX.ink, height: '100%', overflow: 'auto', background: NX.surface }}>
+      {/* Phones: the page runs edge to edge (style.css), so the words keep
+          their own margin now that no card carries one. */}
+      <div style={isMobile ? { padding: '0 16px' } : undefined}>
       {/* The page-level controls (Customize, or Autofit + Done while
           customizing) live in the module bar beside Manage - the header row
           that used to carry them held nothing else once the greeting, the
           date and the counts went, so it cost a row to show one button. The
           range picker and task stats sit in the "My Tasks" card they actually
           scope. */}
-      {!inCard && barSlot && createPortal(pageControls, barSlot)}
+      {!inCard && !ownsBar && barSlot && createPortal(pageControls, barSlot)}
 
-      {/* The four tiles (Neil, Oct 23 2026): Overdue / Due Today / This Week /
-          In Progress, each a tint of what it means, each switching the Tasks
-          card below; under them the dashboard's own number. They replace the
-          pastel kit tiles, whose colors meant nothing (Completed was red) and
-          whose "/N" divided by every task the person ever had. Not on phones
-          (Neil, Oct 14): the list's tabs carry the same counts there, and the
-          tiles pushed the list below the fold. */}
-      {!isMobile && <FocusTiles counts={tiles} focus={focus} onPick={pickTile} active={activeTile} actions={inCard ? actions(pageControls) : null} />}
+      {/* The sentence that leads the page (Round 3, 12/10/2026) - what were
+          the four tiles (Neil, Oct 23 2026) and then their boxed line: the
+          dashboard's own number, then overdue / due today / this week / in
+          progress as words, each switching the Tasks list at a desk, and the
+          late work handed to someone else. On a phone it is plain words, one
+          or two lines where the bar's buttons used to take a row - the tiles
+          stayed off phones because they pushed the list below the fold
+          (Neil, Oct 14), and the sentence does not. */}
+      <LeadLine counts={tiles} focus={focus} handedLate={handedLate.length} onPick={pickTile} onHanded={toWaiting}
+        active={activeTile} interactive={!isMobile} isMobile={isMobile}
+        actions={inCard ? actions(pageControls) : phoneControls} />
 
       {/* The core. At a desk Updates LEADS (Neil, 10/31/2026): it answers
           "what changed that affects what I do next", so it takes the LEFT
@@ -799,13 +854,20 @@ export default function HomeView({ onNavigate, actions }) {
           row and today's work stay above the fold. */}
       <div ref={coreRef} data-home-core={coreWide ? 'wide' : 'stacked'} data-home-core-lead={updatesLead ? 'updates' : 'tasks'}
         style={coreWide ? {
-          display: 'grid', gap: 16, marginBottom: 16,
+          display: 'grid', columnGap: 56, rowGap: 36, marginBottom: 40,
           gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
           gridTemplateAreas: updatesLead ? '"updates tasks" "updates bookmarks"' : '"tasks updates" "bookmarks updates"',
           gridTemplateRows: 'auto 1fr',
-        } : { display: 'flex', flexDirection: 'column', gap: isMobile ? 12 : 16, marginBottom: 16 }}>
+        } : { display: 'flex', flexDirection: 'column', gap: isMobile ? 28 : 36, marginBottom: isMobile ? 28 : 40 }}>
         {(() => {
-          const tasksCell = <div key="tasks" style={{ gridArea: 'tasks', minWidth: 0 }}>{renderWidget('my_tasks')}</div>;
+          // Waiting On Others stands under the Tasks list, in the same cell,
+          // so the core keeps its three places and order everywhere.
+          const tasksCell = (
+            <div key="tasks" ref={waitingRef} style={{ gridArea: 'tasks', minWidth: 0 }}>
+              {renderWidget('my_tasks')}
+              <WaitingOnOthersSection rows={handedLate} nameOf={nameOf} today={today} onOpen={setOpenId} onSeeAll={seeAllWaiting} isMobile={isMobile} />
+            </div>
+          );
           const bookmarksCell = <div key="bookmarks" style={{ gridArea: 'bookmarks', minWidth: 0 }}>{renderWidget('projects')}</div>;
           if (!coreWide) return [tasksCell, <div key="updates" style={{ minWidth: 0 }}>{renderWidget('updates')}</div>, bookmarksCell];
           return updatesLead ? [updatesColumn(), tasksCell, bookmarksCell] : [tasksCell, updatesColumn(), bookmarksCell];
@@ -845,8 +907,8 @@ export default function HomeView({ onNavigate, actions }) {
         onDrop={customizing ? (e) => { e.preventDefault(); if (dragKey) { reorder(dragKey, null); } setDragKey(null); setOverKey(null); } : undefined}
         style={{
           display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))',
-          columnGap: 16,
-          ...(autofit && !isMobile ? { gridAutoRows: 8, rowGap: 0 } : { rowGap: 16, alignItems: 'start' }),
+          columnGap: 48,
+          ...(autofit && !isMobile ? { gridAutoRows: 8, rowGap: 0 } : { rowGap: isMobile ? 28 : 36, alignItems: 'start' }),
         }}>
         {extraWidgets.map((key) => (
           <MasonryCell key={key} masonry={autofit && !isMobile}
@@ -860,7 +922,7 @@ export default function HomeView({ onNavigate, actions }) {
             onDrop={customizing ? (e) => { e.preventDefault(); e.stopPropagation(); reorder(dragKey, key); setDragKey(null); setOverKey(null); } : undefined}
             onDragEnd={customizing ? () => { setDragKey(null); setOverKey(null); } : undefined}
             style={{
-              minWidth: 0, position: 'relative', borderRadius: 16,
+              minWidth: 0, position: 'relative', borderRadius: 12, padding: customizing ? 12 : 0,
               outline: customizing ? `2px dashed ${overKey === key ? NX.primary : NX.border}` : 'none', outlineOffset: -2,
               cursor: customizing ? 'grab' : undefined,
               opacity: dragKey === key ? 0.45 : 1,
@@ -882,6 +944,7 @@ export default function HomeView({ onNavigate, actions }) {
             {renderWidget(key)}
           </MasonryCell>
         ))}
+      </div>
       </div>
       {openId && <TaskDetailDrawer taskId={openId} onClose={() => setOpenId(null)}
         focusComment={openComment?.taskId === openId ? openComment : null} />}

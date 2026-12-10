@@ -128,7 +128,7 @@ describe('Passwords', () => {
   it('search is the filter, and it finds what I cannot open too', async () => {
     render(<CredentialVaultApp />);
     await ready();
-    const box = screen.getByRole('textbox', { name: 'Search logins' });
+    const box = screen.getByRole('combobox', { name: 'Search logins' });
     fireEvent.change(box, { target: { value: 'accounting olive' } });                  // department AND the owner's name
     expect(row('c1')).toBeTruthy();
     fireEvent.change(box, { target: { value: 'jira' } });
@@ -202,7 +202,7 @@ describe('Passwords', () => {
     expect(sentence().textContent).toMatch(/^Trash - 1 login/);
     fireEvent.click(screen.getByRole('button', { name: 'Back to All' }));
     await more('Export for an Audit');
-    expect(exportAudit).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(exportAudit).toHaveBeenCalledTimes(1));      // after the month summary is read
     expect(exportAudit.mock.calls[0][0].map((c) => c.id)).toEqual(['c1']);            // what she manages: not Ben's Jira, not the trash
     await more('Select Several');
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Stripe' }));
@@ -218,9 +218,46 @@ describe('Passwords', () => {
     render(<CredentialVaultApp />);
     await ready();
     fireEvent.click(screen.getByRole('button', { name: 'New' }));
-    expect((await screen.findAllByRole('menuitem')).map((m) => m.querySelector('.nx-new-label').textContent)).toEqual(['Login', 'Personal Login', 'Import From a Spreadsheet...']);
+    expect((await screen.findAllByRole('menuitem')).map((m) => m.querySelector('.nx-new-label').textContent)).toEqual(['Company Login', 'Personal Login', 'Import From a Spreadsheet...']);
+    expect(screen.getByRole('menuitem', { name: /Company Login/ }).textContent).toMatch(/Add a password your team shares/);   // says "password" (Ankush, 12/08/2026)
     fireEvent.click(screen.getByRole('menuitem', { name: /Personal Login/ }));
     expect(await screen.findByText(/Personal Vault/, { selector: 'h3' })).toBeTruthy();   // the unlock comes first
+  });
+
+  // Ankush, 12/08/2026: "need a bulk edit option" and "filters are hard to find".
+  it('ticked logins are edited together: only what was set is sent, for the ones I may edit', async () => {
+    const second = { ...mine, id: 'c5', name: 'Canva' };
+    calls.cvCredentials.mockResolvedValue([mine, second, theirs]);
+    calls.cvBulkUpdate = vi.fn().mockResolvedValue({ updated: 2, selected: 2 });
+    render(<CredentialVaultApp />);
+    await ready();
+    expect(screen.queryByRole('checkbox', { name: 'Select Jira Admin' })).toBeNull();   // not mine to edit: no box
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Stripe' }));           // no "Select Several" first
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Canva' }));
+    expect(document.querySelector('[data-selecting]').textContent).toMatch(/^2 selected/);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Edit 2 Logins' });
+    fireEvent.change(within(sheet).getByRole('combobox', { name: 'Tier' }), { target: { value: 'High' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Update 2 Logins' }));
+    await waitFor(() => expect(calls.cvBulkUpdate).toHaveBeenCalledWith({ ids: ['c1', 'c5'], tier: 'High' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit 2 Logins' })).toBeNull());
+    expect(await screen.findByText('2 logins updated.')).toBeTruthy();
+    expect(document.querySelector('[data-selecting]')).toBeNull();                      // the sentence is back
+  });
+  it('typing a department offers it; picking it narrows the list to exactly that department', async () => {
+    calls.cvCredentials.mockResolvedValue([mine, { ...mine, id: 'c6', name: 'Accounting Wiki', dept: 'IT' }, theirs]);
+    render(<CredentialVaultApp />);
+    await ready();
+    const box = screen.getByRole('combobox', { name: 'Search logins' });
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: 'acc' } });
+    expect(row('c6')).toBeTruthy();                                                     // the words alone find the wiki by its name
+    fireEvent.mouseDown(screen.getByRole('option', { name: /Department.*Accounting/ }));
+    expect(box.value).toBe('');
+    expect(row('c1')).toBeTruthy();
+    expect(row('c6')).toBeNull();                                                       // the pick is the department, exactly
+    fireEvent.click(within(document.querySelector('[data-facet]')).getByRole('button', { name: 'Clear' }));
+    expect(row('c6')).toBeTruthy();
   });
 
   it('every old deep link still lands: a login, a collection, the trash, Activity', async () => {
@@ -245,7 +282,7 @@ describe('Passwords', () => {
     try {
       render(<CredentialVaultApp />);
       await ready();
-      expect(document.activeElement).not.toBe(screen.getByRole('textbox', { name: 'Search logins' }));   // no keyboard popping up on arrival
+      expect(document.activeElement).not.toBe(screen.getByRole('combobox', { name: 'Search logins' }));   // no keyboard popping up on arrival
       fireEvent.click(screen.getByRole('button', { name: 'Stripe details' }));
       const dlg = await screen.findByRole('dialog', { name: 'Stripe' });
       expect(within(dlg).getByText('pay@x.com')).toBeTruthy();

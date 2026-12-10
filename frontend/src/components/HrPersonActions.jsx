@@ -7,8 +7,8 @@
 //                  no approval) with a required reason; a promotion opens
 //                  PromoteModal. Settings > Access passes no onPromote, so it
 //                  is only the direct change (Neil, Oct 22).
-//   PromoteModal - Promote: the new role, title, effective date
-//                  (can be in the past), responsibilities and pay -> a preview
+//   PromoteModal - Promote: the new role, effective date (can be in the
+//                  past) and new pay beside the existing pay -> a preview
 //                  of the letter's signing order -> sent through Nexus Sign:
 //                  the employee signs, then the manager. When it is fully
 //                  signed the role, access and pay change, and the letter is
@@ -105,7 +105,7 @@ export function RoleChangeModal({ employee: e, roles: givenRoles, onClose, onPro
             noEmail ? 'They need a work email first.' : 'Their access and title follow the new role right away - no letter to sign.',
             () => setPlain(true), noEmail)}
           {onPromote && choice(false, TrendingUp, 'hsl(var(--color-green))', 'Promotion',
-            'A promotion letter with the new responsibilities, pay and effective date, signed through Nexus Sign.', onPromote)}
+            "A promotion letter with the new pay and effective date, then the new role's job description, signed through Nexus Sign.", onPromote)}
           {plain && (
             <>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 16, fontSize: 13, flexWrap: 'wrap' }}>
@@ -140,41 +140,37 @@ const JD_LINE = {
 export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, onClose, onSent, toastErr }) {
   const changeType = mode;
   const [roles, setRoles] = useState(null);
-  const [f, setF] = useState({ role_id: '', job_title: '', effective_date: todayIso(), responsibilities: '', reason: '', salary_text: '' });
+  const [f, setF] = useState({ role_id: '', effective_date: todayIso(), reason: '', salary_text: '' });
   const [pay, setPay] = useState({ base: '', payBasis: 'salary', frequency: 'annual', currency: 'USD' });
   const [extra, setExtra] = useState({});
   const [preview, setPreview] = useState(null);
   const [ack, setAck] = useState(false);
   const [busy, setBusy] = useState('');
   const [mail, setMail] = useState(null);
-  // Increase By (Pranshu, 12/07/2026): the raise is added to their current pay
-  // and New Pay shows the sum - hourly 20 increased by 10 = 30.
-  const [cur, setCur] = useState(null);       // their pay now, or null when it can't be read
-  const [inc, setInc] = useState('');
+  // Existing Pay, read only, beside New Pay (Neil, 12/10/2026 - it replaced
+  // Increase By: HR types the new pay and the letter says what it went up by).
+  const [cur, setCur] = useState(null);       // their pay now; null = none on file, false = it did not load
   useEffect(() => { api.hiringOptions(e.company || '').then(o => setRoles(o.roles || [])).catch(() => setRoles([])); }, [e.company]);
   useEffect(() => {
     if (!canSeePay) return undefined;
     let live = true;
     Promise.resolve().then(() => api.getCompensation(e.id)).then(r => {
       const c = r?.compensation || {};
-      if (!live || !(Number(c.base) > 0)) return;
-      setCur(c);
-      // The new pay starts on the same footing as the old.
-      setPay(p => ({ ...p, payBasis: c.payBasis || p.payBasis, frequency: c.frequency || p.frequency, currency: c.currency || p.currency }));
-    }).catch(() => {});
+      if (!live) return;
+      if (Number(c.base) > 0) setCur(c);
+      // The new pay starts on the same footing as the old - never USD by
+      // default for someone paid in rupees (Neil, 12/10/2026).
+      const currency = c.currency || (r?.payroll?.country === 'IN' ? 'INR' : '');
+      setPay(p => ({ ...p, payBasis: c.payBasis || p.payBasis, frequency: c.frequency || p.frequency, currency: currency || p.currency }));
+    }).catch(() => { if (live) setCur(false); });
     return () => { live = false; };
   }, [e.id, canSeePay]);
   const set = (k, v) => { setF(p => ({ ...p, [k]: v })); setPreview(null); };
   const setP = (k, v) => { setPay(p => ({ ...p, [k]: v })); setPreview(null); };
-  // An increase only adds up on the same footing: hourly to hourly, the same frequency and currency.
-  const sameBasis = !!cur && pay.payBasis === (cur.payBasis || 'salary') && pay.currency === (cur.currency || 'USD')
-    && (pay.payBasis !== 'salary' || pay.frequency === (cur.frequency || 'annual'));
-  const cents = (n) => Math.round(n * 100) / 100;
   const curPer = !cur ? '' : cur.payBasis === 'hourly' ? 'an hour'
     : ((FREQUENCIES.find(([v]) => v === (cur.frequency || 'annual')) || [])[1] || '').toLowerCase();
-  const setIncrease = (v) => { setInc(v); setP('base', String(v).trim() === '' ? '' : String(cents(Number(cur.base) + Number(v)))); };
-  const setNewPay = (v) => { setP('base', v); setInc(sameBasis && String(v).trim() !== '' ? String(cents(Number(v) - Number(cur.base))) : ''); };
-  const setFooting = (k, v) => { setP(k, v); setInc(''); };
+  const existingPay = cur === false ? 'Could not load their pay' : !cur ? 'Not on file'
+    : `${cur.currency || 'USD'} ${Number(cur.base).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${curPer}`.trim();
   const name = [e.firstName, e.lastName].filter(Boolean).join(' ');
   const role = (roles || []).find(r => r.id === f.role_id);
   const past = f.effective_date && f.effective_date < todayIso();
@@ -217,7 +213,7 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, onClo
 
   return (
     <Modal title={`${changeType === 'promotion' ? 'Promote' : 'Change Role'} - ${name}`} onClose={onClose} zIndex={4100}
-      isDirty={!!(f.role_id || f.reason.trim() || f.responsibilities.trim()) && !busy}
+      isDirty={!!(f.role_id || f.reason.trim()) && !busy}
       footer={<>
         <button className="secondary-btn" onClick={onClose} disabled={!!busy}>Cancel</button>
         {!preview ? (
@@ -239,44 +235,37 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, onClo
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 14, fontSize: 13, flexWrap: 'wrap' }}>
             <span style={{ padding: '6px 12px', borderRadius: 10, background: 'var(--mist)' }}>{e.jobTitle || 'No title yet'}</span>
             <ArrowRight size={15} style={{ color: 'var(--muted)' }} />
-            <span style={{ padding: '6px 12px', borderRadius: 10, background: 'hsla(var(--color-green),0.1)', fontWeight: 700 }}>{f.job_title || role?.name || 'pick the new role'}</span>
+            <span style={{ padding: '6px 12px', borderRadius: 10, background: 'hsla(var(--color-green),0.1)', fontWeight: 700 }}>{role?.name || 'pick the new role'}</span>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: '0 14px' }}>
             <div><label style={lbl}>New Role *</label>
               <select className="form-input" style={{ width: '100%' }} value={f.role_id}
-                onChange={ev => { const r = (roles || []).find(x => x.id === ev.target.value); setF(p => ({ ...p, role_id: ev.target.value, job_title: r ? r.name : p.job_title })); setPreview(null); }}>
+                onChange={ev => set('role_id', ev.target.value)}>
                 <option value="">{roles === null ? 'Loading roles...' : '- pick a role -'}</option>
                 {(roles || []).map(r => <option key={r.id} value={r.id}>{r.name}{r.department ? ` - ${r.department}` : ''}</option>)}
               </select>
-              <div style={hint}>The role sets their access in Nexus - it changes when the letter is signed.</div></div>
-            {input('Title In The Letter', 'job_title', { placeholder: 'Defaults to the role name' })}
+              <div style={hint}>The role sets their access in Nexus - it changes when the letter is signed. Its job description follows the letter.</div></div>
             <div><label style={lbl}>Effective Date *</label>
               <DateField value={f.effective_date} onChange={v => set('effective_date', v || '')} placeholder="MM/DD/YYYY" title="Effective date" style={{ width: '100%' }} /></div>
           </div>
           {past && <Warn>The effective date is in the past. Pay is dated from it; any time sheet from then that is already signed is flagged for HR to review, not changed.</Warn>}
-          <label style={lbl}>New Responsibilities</label>
-          <textarea className="form-input" rows={3} style={{ width: '100%', resize: 'vertical', fontFamily: 'Inter,sans-serif', fontSize: 13 }}
-            placeholder="What changes in their day-to-day - printed in the letter" value={f.responsibilities} onChange={ev => set('responsibilities', ev.target.value)} />
           {canSeePay ? (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0 14px' }}>
-              <div><label style={lbl}>Increase By</label>
-                <input className="form-input" type="number" min="0" step="0.01" style={{ width: '100%' }} value={inc} disabled={!sameBasis}
-                  onChange={ev => setIncrease(ev.target.value)} placeholder={sameBasis ? 'Added to their pay now' : 'Set New Pay instead'} aria-label="Increase By" />
-                <div style={hint}>{!cur ? 'Their current pay is not on file.'
-                  : sameBasis ? `Now ${cur.currency || 'USD'} ${cents(Number(cur.base))} ${curPer}`
-                  : 'Only when the pay basis, frequency and currency stay the same.'}</div></div>
+              <div><label style={lbl}>Existing Pay</label>
+                <input className="form-input" readOnly tabIndex={-1} style={{ width: '100%', background: 'var(--mist)', color: 'var(--muted)' }}
+                  value={existingPay} aria-label="Existing Pay" /></div>
               <div><label style={lbl}>New Pay</label>
-                <input className="form-input" type="number" min="0" step="0.01" style={{ width: '100%' }} value={pay.base} onChange={ev => setNewPay(ev.target.value)} placeholder="Leave blank if pay stays" aria-label="New Pay" /></div>
-              <div><label style={lbl}>Paid</label>
-                <select className="form-input" style={{ width: '100%' }} value={pay.payBasis} onChange={ev => setFooting('payBasis', ev.target.value)}>
+                <input className="form-input" type="number" min="0" step="0.01" style={{ width: '100%' }} value={pay.base} onChange={ev => setP('base', ev.target.value)} placeholder="Leave blank if pay stays" aria-label="New Pay" /></div>
+              <div><label style={lbl}>Pay Type</label>
+                <select className="form-input" style={{ width: '100%' }} value={pay.payBasis} onChange={ev => setP('payBasis', ev.target.value)} aria-label="Pay Type">
                   <option value="salary">Salary</option><option value="hourly">Hourly</option>
                 </select></div>
               {pay.payBasis === 'salary' && <div><label style={lbl}>Frequency</label>
-                <select className="form-input" style={{ width: '100%' }} value={pay.frequency} onChange={ev => setFooting('frequency', ev.target.value)}>
+                <select className="form-input" style={{ width: '100%' }} value={pay.frequency} onChange={ev => setP('frequency', ev.target.value)}>
                   {FREQUENCIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select></div>}
               <div><label style={lbl}>Currency</label>
-                <select className="form-input" style={{ width: '100%' }} value={pay.currency} onChange={ev => setFooting('currency', ev.target.value)}>
+                <select className="form-input" style={{ width: '100%' }} value={pay.currency} onChange={ev => setP('currency', ev.target.value)} aria-label="Currency">
                   {currencyOptions().map(c => <option key={c.code} value={c.code}>{c.label}</option>)}
                 </select></div>
             </div>

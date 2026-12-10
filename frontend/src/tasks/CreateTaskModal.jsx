@@ -454,7 +454,7 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
   const dueField = (
     <div style={field}>
       <label style={label}>Due Date {!isEdit && req}</label>
-      <DateField value={form.dueOn} onChange={(v) => set('dueOn', v || '')} noPast placeholder="Pick a date" style={{ ...input, ...missStyle('due') }} />
+      <DateField value={form.dueOn} onChange={(v) => set('dueOn', v || '')} noPast quick placeholder="Pick a date" style={{ ...input, ...missStyle('due') }} />
     </div>
   );
   // Start Date is optional and sits beside Due Date (Sagar, Oct 13 2026: Due

@@ -20,6 +20,7 @@ import ProjectLookPicker from './ProjectLookPicker';
 import { projectLook } from './projectLook';
 import { isFollowing } from './followRules';
 import HoldButton, { HOLD_MAJOR_MS } from '../ui/HoldButton';
+import { StatusLabel } from '../components/StatusLabel';
 import { ProjectStatusChip, useProjectStatusEditor } from './projectStatus';
 import { dialog } from '../ui/dialog';
 
@@ -503,7 +504,7 @@ export function ProjectList({ cards, isMobile, nameOf, portfolioById, onOpen, on
           <div style={{
             display: 'grid', gridTemplateColumns: cols, gap: 12, alignItems: 'center',
             padding: '9px 16px', borderBottom: `1px solid ${NX.border}`, background: NX.surface2,
-            fontSize: 12, fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', color: NX.faint,
+            fontSize: 12, fontWeight: 600, color: NX.dim,
           }}>
             {listCols.map((c) => (
               <TableHead key={c.key} label={c.label} sortKey={c.sort} sort={sort} setSort={setSort}
@@ -611,8 +612,8 @@ export function ProjectList({ cards, isMobile, nameOf, portfolioById, onOpen, on
                 status: (
                   // The set status when there is one (Neil, 11/08/2026), else the rollup's word as before.
                   <div style={cell}>
-                    <ProjectStatusChip project={p} nameOf={nameOf} onSave={onSetStatus && canSetStatus?.(p) ? onSetStatus : null}
-                      fallback={<span style={chip(meta.color, meta.tint)}>{meta.label}</span>} />
+                    <ProjectStatusChip flat project={p} nameOf={nameOf} onSave={onSetStatus && canSetStatus?.(p) ? onSetStatus : null}
+                      fallback={<StatusLabel className="nx-label-flat" label={meta.label} color={meta.color} />} />
                   </div>
                 ),
                 actions: actionsCell,
