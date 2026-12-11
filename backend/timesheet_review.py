@@ -1369,7 +1369,8 @@ def _settle_period_notices(db: Session, email: str, start: str, sign_request_id:
                 who = (a.get("timecard") or a.get("email") or "").lower()
                 hit = who == email and a.get("start") == start
         if hit:
-            row.actioned = True
+            import bell_settle
+            bell_settle.close(row)
             n += 1
     return n
 

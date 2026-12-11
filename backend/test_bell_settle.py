@@ -183,6 +183,43 @@ class WorkflowApprovalTests(Base):
         self.assertEqual(bell_settle.settle(self.db, ref_id=""), 0)
 
 
+class ClosedListTests(Base):
+    """Neil, 12/11/2026: a settled notice moves to the bell's Closed list."""
+    def test_settled_goes_to_the_recipients_closed_list_and_restore_brings_it_back(self):
+        from routers import notifications
+        nid = self.bell(ANA, "Approval Needed: Spend", "wf-approval:y")
+        bell_settle.settle(self.db, ref_id="wf-approval:y")
+        self.db.commit()
+        n = self.db.get(N, nid)
+        self.assertEqual(n.closed_by, ANA)
+        bell_settle.close(n)                                   # twice is once
+        self.assertEqual(n.closed_by, ANA)
+        notifications._set_closed(n, ANA, False)               # Restore
+        self.assertEqual(n.closed_by, "")
+
+    def test_the_check_closes_too_and_a_broadcast_is_only_actioned(self):
+        req = models.HrSignRequest(id=str(uuid.uuid4()), title="Offer", status="voided")
+        self.db.add(req)
+        self.db.commit()
+        mine = self.bell(ANA, "Signature Required: Offer", req.id)
+        everyone = self.bell("", "Approval Needed: Spend", "wf-approval:z")
+        bell_reconcile.reconcile(self.db)
+        bell_settle.settle(self.db, ref_id="wf-approval:z")
+        self.db.commit()
+        self.assertEqual(self.db.get(N, mine).closed_by, ANA)
+        self.assertFalse(self.is_open(everyone))
+        self.assertEqual(self.db.get(N, everyone).closed_by or "", "")
+
+    def test_a_rollup_resolved_goes_to_closed(self):
+        import notify_rollup
+        nid = self.bell(BO, "Late Punch", "rollup-key", priority=1)
+        self.assertTrue(notify_rollup.resolve_rollup(self.db, recipient=BO, key="rollup-key",
+                                                     title="Late Punch - Settled", line="All in"))
+        self.db.commit()
+        n = self.db.get(N, nid)
+        self.assertEqual((n.actioned, n.priority, n.closed_by), (True, 0, BO))
+
+
 class UnknownIsLeftAlone(Base):
     def test_a_check_that_cannot_tell_leaves_the_notice(self):
         # A life-event-style notice whose packet is not found: None, never settled.

@@ -5,9 +5,12 @@ Plan: https://claude.ai/artifact/9jMyb2Anwm4GsbekLNvpjt . Most action notices
 were never marked done when the thing they asked about was decided,
 canceled, voided, expired or signed some other way, so they stayed on the
 yellow bar until someone clicked them off. Three parts, one meaning of
-"settled" - the one notify_rollup.resolve_rollup already used: `actioned`
-true, priority back to 0. The notice leaves the bar and Needs Action and stays
-in the bell like any handled notice; nothing is ever deleted.
+"settled" (close()): `actioned` true, priority back to 0 and, for a notice
+with a recipient, into that person's Closed list (Neil, 12/11/2026: the bell
+shows only what is live; Restore brings it back). notify_rollup.resolve_rollup
+closes the same way. Nothing is ever deleted, and nothing is settled by age
+(Neil, 12/11/2026: "I don't think anything should auto clear") - only when the
+record says nobody owes a move any more.
 
   1. settle() - the one helper. A module calls it where the thing moves on.
   2. wire() - a before_flush hook on SessionLocal that settles, whichever path
@@ -47,6 +50,20 @@ def _open(q, N):
     return q.filter(or_(N.actioned == False, N.actioned.is_(None)))   # noqa: E712
 
 
+def close(row) -> None:
+    """One notice settled: actioned, off the bar, and into its recipient's
+    Closed list (Neil, 12/11/2026: the bell shows only what is live) -
+    Restore there brings it back, the 30-day retention still applies. A
+    broadcast (no recipient) has no one person to close it for, so it is
+    only actioned."""
+    row.actioned, row.priority = True, 0
+    who = (row.recipient or "").strip().lower()
+    if who:
+        closed = [x for x in (row.closed_by or "").split(",") if x]
+        if who not in closed:
+            row.closed_by = ",".join(closed + [who])
+
+
 def settle(db, *, ref_id: str, recipients=None, types=None, title_prefixes=None) -> int:
     """Settle the open notices about `ref_id` - only `recipients` when
     given (emails), only of `types` (notification types) and only whose
@@ -68,7 +85,7 @@ def settle(db, *, ref_id: str, recipients=None, types=None, title_prefixes=None)
             q = q.filter(or_(*[N.title.like(f"{p}%") for p in title_prefixes]))
         n = 0
         for row in q.all():
-            row.actioned, row.priority = True, 0
+            close(row)
             n += 1
         return n
     except Exception as e:   # noqa: BLE001

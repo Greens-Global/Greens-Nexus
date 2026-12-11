@@ -213,7 +213,7 @@ def reconcile(db) -> dict:
                     print(f"[bell-reconcile] {c.name} {row.id}: {type(e).__name__}: {str(e)[:120]}")
                     owed = None
                 if owed is False:
-                    row.actioned, row.priority = True, 0
+                    bell_settle.close(row)
                     settled += 1
             db.commit()
         except Exception as e:   # noqa: BLE001

@@ -66,8 +66,11 @@ keep the diff minimal.
   broadcast to all managers (avoid unless intentional).
 - **A notice that asks someone to act is settled once its record moves on**
   (Neil, 12/10/2026, plan https://claude.ai/artifact/9jMyb2Anwm4GsbekLNvpjt):
-  settled = `actioned` true, priority 0 - off the bar and Needs Action, kept in
-  the bell, never deleted. `bell_settle.settle(db, ref_id=...)` is the ONE
+  settled = `actioned` true, priority 0 and into the recipient's Closed list
+  (`bell_settle.close`; Neil, 12/11/2026 - Restore brings it back), never
+  deleted. Nothing is settled by AGE (Neil, 12/11/2026: "I don't think
+  anything should auto clear") - only when its record says nobody owes a
+  move. `bell_settle.settle(db, ref_id=...)` is the ONE
   helper; its before_flush hook settles by any path for Nexus Sign (envelope
   no longer out, a signer done), reimbursements (a status change), policies
   (a KbSignature) and HR packets (voided / expired; completed = the signing
