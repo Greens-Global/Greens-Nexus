@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 
 // Workforce > Computers: a PC's Owner is the Tasks people picker (Oct 25
 // 2026) - type to search - and it assigns the picked email, or '' for
-// Unassigned (Shared), exactly as the old list did.
+// Shared Computer, exactly as the old list did.
 
 // The server keeps what was assigned, so a re-read after a save shows it.
 let owner = '';
@@ -27,13 +27,13 @@ describe('Computer owner picker', () => {
   it('searches the People list and assigns the email, then clears to shared', async () => {
     render(<AgentInstall />);
     const owner = await screen.findByRole('button', { name: /^Owner:/ });
-    expect(owner.textContent).toContain('Unassigned (Shared)');
+    expect(owner.textContent).toContain('Shared Computer');
     fireEvent.click(owner);
     fireEvent.change(screen.getByPlaceholderText('Search people…'), { target: { value: 'amy' } });
     fireEvent.click(await within(screen.getByRole('listbox')).findByText('Amy Adams'));
     await waitFor(() => expect(assign).toHaveBeenCalledWith('d1', 'amy.adams@x.com'));
     fireEvent.click(screen.getByRole('button', { name: /^Owner:/ }));
-    fireEvent.click(within(screen.getByRole('listbox')).getByText('Unassigned (Shared)'));
+    fireEvent.click(within(screen.getByRole('listbox')).getByText('Shared Computer'));
     await waitFor(() => expect(assign).toHaveBeenLastCalledWith('d1', ''));
   });
 
@@ -42,7 +42,7 @@ describe('Computer owner picker', () => {
     assign.mockClear();
     render(<AgentInstall />);
     fireEvent.click(await screen.findByRole('button', { name: /^Owner:/ }));
-    fireEvent.click(within(screen.getByRole('listbox')).getByText('Unassigned (Shared)'));
+    fireEvent.click(within(screen.getByRole('listbox')).getByText('Shared Computer'));
     expect(assign).not.toHaveBeenCalled();
   });
 });
