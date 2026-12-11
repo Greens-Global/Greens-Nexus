@@ -4350,3 +4350,6 @@ api.irRaiseForDeal = (dealId) => req(`/investor-relations/underwriting/${encodeU
 api.irStartRaise = (dealId, data) => req(`/investor-relations/underwriting/${encodeURIComponent(dealId)}/raise`, { method: 'POST', body: JSON.stringify(data) });
 api.irUnderwritten = (fundId) => req(`/investor-relations/funds/${encodeURIComponent(fundId)}/underwritten`);
 api.irUpdateUnderwritten = (fundId, data) => req(`/investor-relations/funds/${encodeURIComponent(fundId)}/underwritten`, { method: 'POST', body: JSON.stringify(data) });
+// Tasks > Recently Assigned (Neil, 12/11/2026, routers/task_handoffs.py): what I handed to someone
+// else since `since` (14 days at most) - ids, people and times; the screen joins its own tasks.
+api.getRecentHandoffs = (since) => req(`/tasks/handoffs/recent?since=${encodeURIComponent(since)}`);
