@@ -806,7 +806,7 @@ def _us_distance(meters: float) -> str:
     m = max(0.0, float(meters or 0))
     mi = m / 1609.344
     if mi >= 0.1:
-        return f"{round(mi):,} mi" if mi >= 10 else f"{mi:.1f} mi"
+        return f"{round(mi):,} mi" if mi >= 10 else f"{mi:z.1f} mi"
     return f"{round(m / 0.3048):,} ft"
 
 
@@ -3346,13 +3346,13 @@ def export_csv(start: str = "", end: str = "", mode: str = "summary",
                 return []
             if not total or "advanceRepayment" not in x:
                 return ["", ""]
-            return [f"{x['advanceRepayment']:.2f}", f"{x['netPay']:.2f}"]
+            return [f"{x['advanceRepayment']:z.2f}", f"{x['netPay']:z.2f}"]
 
         def _pcols(x: dict) -> list:
             if not ca_prem:
                 return []
-            return [f"{x.get('mealPremiumMin', 0) / 60:.2f}", f"{x.get('mealPremiumPay', 0):.2f}",
-                    f"{x.get('restPremiumMin', 0) / 60:.2f}", f"{x.get('restPremiumPay', 0):.2f}"]
+            return [f"{x.get('mealPremiumMin', 0) / 60:z.2f}", f"{x.get('mealPremiumPay', 0):z.2f}",
+                    f"{x.get('restPremiumMin', 0) / 60:z.2f}", f"{x.get('restPremiumPay', 0):z.2f}"]
         w.writerow(["Employee", "Email", "Date", "First In", "Last Out",
                     "Worked Hours", "Regular Hours", "OT Hours (1.5x)", "DT Hours (2x)",
                     "Sick Hours", "Vacation Hours", "Personal Hours",
@@ -3368,37 +3368,37 @@ def export_csv(start: str = "", end: str = "", mode: str = "summary",
             cday = {d["date"]: d for d in card["days"]}
             T = card["totals"]
             rate = card["rate"]
-            for date in sorted(r["days"]):
-                d = r["days"][date]
-                cd = cday.get(date, {})
-                w.writerow([r["name"], r["email"], date,
+            for day_key in sorted(r["days"]):
+                d = r["days"][day_key]
+                cd = cday.get(day_key, {})
+                w.writerow([r["name"], r["email"], day_key,
                             d["firstIn"][11:16] if d["firstIn"] else "",
                             d["lastOut"][11:16] if d["lastOut"] else "",
-                            f"{cd.get('workedMin', d['workedMin']) / 60:.2f}",
-                            f"{cd.get('regMin', 0) / 60:.2f}", f"{cd.get('otMin', 0) / 60:.2f}",
-                            f"{cd.get('dtMin', 0) / 60:.2f}",
-                            f"{cd.get('sickMin', 0) / 60:.2f}", f"{cd.get('vacationMin', 0) / 60:.2f}",
-                            f"{cd.get('personalMin', 0) / 60:.2f}",
+                            f"{cd.get('workedMin', d['workedMin']) / 60:z.2f}",
+                            f"{cd.get('regMin', 0) / 60:z.2f}", f"{cd.get('otMin', 0) / 60:z.2f}",
+                            f"{cd.get('dtMin', 0) / 60:z.2f}",
+                            f"{cd.get('sickMin', 0) / 60:z.2f}", f"{cd.get('vacationMin', 0) / 60:z.2f}",
+                            f"{cd.get('personalMin', 0) / 60:z.2f}",
                             d["breakMin"],
                             " ".join(d["flags"]), "", "", "", "", "", "", "", "",
-                            "yes" if (r["email"], date) in day_ok else ""]
-                           + ([f"{cd.get('diffMin', 0) / 60:.2f}", f"{cd.get('diffPay', 0):.2f}",
-                               f"{cd.get('callBackMin', 0) / 60:.2f}", f"{cd.get('callBackPay', 0):.2f}"] if prem else [])
+                            "yes" if (r["email"], day_key) in day_ok else ""]
+                           + ([f"{cd.get('diffMin', 0) / 60:z.2f}", f"{cd.get('diffPay', 0):z.2f}",
+                               f"{cd.get('callBackMin', 0) / 60:z.2f}", f"{cd.get('callBackPay', 0):z.2f}"] if prem else [])
                            + _pcols(cd) + _acols(cd, False))
             all_days_ok = bool(r["days"]) and all((r["email"], dt) in day_ok for dt in r["days"])
             w.writerow([r["name"], r["email"], "TOTAL", "", "",
-                        f"{T['workedMin'] / 60:.2f}", f"{T['regMin'] / 60:.2f}",
-                        f"{T['otMin'] / 60:.2f}", f"{T['dtMin'] / 60:.2f}",
-                        f"{T.get('sickMin', 0) / 60:.2f}", f"{T.get('vacationMin', 0) / 60:.2f}",
-                        f"{T.get('personalMin', 0) / 60:.2f}",
+                        f"{T['workedMin'] / 60:z.2f}", f"{T['regMin'] / 60:z.2f}",
+                        f"{T['otMin'] / 60:z.2f}", f"{T['dtMin'] / 60:z.2f}",
+                        f"{T.get('sickMin', 0) / 60:z.2f}", f"{T.get('vacationMin', 0) / 60:z.2f}",
+                        f"{T.get('personalMin', 0) / 60:z.2f}",
                         T["breakMin"], "",
-                        card["overtimeRule"], f"{rate:.2f}",
-                        f"{T['regPay']:.2f}", f"{T['otPay']:.2f}", f"{T['dtPay']:.2f}",
-                        f"{T.get('sickPay', 0):.2f}", f"{T.get('vacationPay', 0):.2f}",
-                        f"{T.get('personalPay', 0):.2f}", f"{T['totalPay']:.2f}",
+                        card["overtimeRule"], f"{rate:z.2f}",
+                        f"{T['regPay']:z.2f}", f"{T['otPay']:z.2f}", f"{T['dtPay']:z.2f}",
+                        f"{T.get('sickPay', 0):z.2f}", f"{T.get('vacationPay', 0):z.2f}",
+                        f"{T.get('personalPay', 0):z.2f}", f"{T['totalPay']:z.2f}",
                         "yes" if (r["email"] in approved or all_days_ok) else "no"]
-                       + ([f"{T.get('diffMin', 0) / 60:.2f}", f"{T.get('diffPay', 0):.2f}",
-                           f"{T.get('callBackMin', 0) / 60:.2f}", f"{T.get('callBackPay', 0):.2f}"] if prem else [])
+                       + ([f"{T.get('diffMin', 0) / 60:z.2f}", f"{T.get('diffPay', 0):z.2f}",
+                           f"{T.get('callBackMin', 0) / 60:z.2f}", f"{T.get('callBackPay', 0):z.2f}"] if prem else [])
                        + _pcols(T) + _acols(T, True))
     buf.seek(0)
     fname = f"timeclock-{mode}-{start or 'all'}-to-{end or 'now'}.csv"
@@ -3703,7 +3703,7 @@ def payroll_intacct_entries(cards: list[dict], *, start: str, end: str, journal:
                 if not amt:
                     continue
                 label = codes.get(pay_class) or payroll_codes.DEFAULTS[pay_class]
-                hours = f" - {float(t.get(mins_key) or 0) / 60:.2f} h" if mins_key else ""
+                hours = f" - {float(t.get(mins_key) or 0) / 60:z.2f} h" if mins_key else ""
                 lines.append({**base, "memo": f"{name} - {label}{hours}", **side(amt, True)})
                 total += amt
         total = round(total, 2)

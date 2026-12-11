@@ -31,7 +31,9 @@ is active and names that item beside its own label.
 
 Oct 22 (Neil and Charmi, Accounting's bar - all opt-in, no other module
 changes): an item may carry its own `items`, drawn as a row with an arrow
-that opens a side flyout (Reports > Financial > Income Statement > T12); a
+that opens a side flyout (Reports > Financial > Income Statement > T12, and
+a flyout may hold its own); an item may carry `pageLabel`, its full name
+where it stands alone, when its flyout name is short; a
 tab may name a `landing` item that a click on the group opens (Dashboard ->
 Overview); and `compactGroups` keeps the picked item's name OUT of the bar,
 so choosing a page never widens it.
@@ -173,7 +175,7 @@ function HeaderStrip({ entry, measured = false }) {
           onClick={probe ? undefined : () => pick(key)}>
           {Icon && <Icon size={16} strokeWidth={2} />}
           <span>{label}</span>
-          {cur && cur.label !== label && <span className="tab-group-current">{cur.label}</span>}
+          {cur && nameOf(cur) !== label && <span className="tab-group-current">{nameOf(cur)}</span>}
           {badge > 0 && <span className={`hdr-tab-badge${tone === 'alarm' ? ' hdr-tab-badge--alarm' : ''}`}>{badge}<ChangeFlash value={badge} /></span>}
           <TabCount count={count} tone={countTone} />
           {items && <ChevronDown size={14} className="tab-group-caret" />}
@@ -302,6 +304,10 @@ export default function ModuleTabs({ tabs, active, onChange, mobileInline = true
 const holds = (items, active) => !!items?.some((i) => i.key === active || holds(i.items, active));
 /** Is `active` this tab, or one of its dropdown items? */
 const tabIsActive = (tab, active) => tab.key === active || holds(tab.items, active);
+/** An item's name where it stands alone (the lit tab, More): its `pageLabel`
+ *  when it has one - a short name inside a flyout ("Last 12 Months" under
+ *  Income Statement) - else its label. */
+const nameOf = (it) => it?.pageLabel || it?.label;
 /** The item `active` names, however deep in the flyouts. */
 const findItem = (items, active) => {
   for (const i of items || []) {
@@ -370,7 +376,7 @@ export function TabGroupButton({ tab, active, onSelect, className, iconSize = 16
         }}>
         {Icon && <Icon size={iconSize} strokeWidth={2} />}
         <span>{label}</span>
-        {current && current.label !== label && <span className="tab-group-current">{current.label}</span>}
+        {current && nameOf(current) !== label && <span className="tab-group-current">{nameOf(current)}</span>}
         {tab.badge > 0 && <span className="hdr-tab-badge">{tab.badge}<ChangeFlash value={tab.badge} /></span>}
         {/* A dropdown's plain number (Tickets' Other Queues, 12/05/2026) - the same opt-in as a tab's. */}
         <TabCount count={tab.count} tone={tab.countTone} />
@@ -388,14 +394,24 @@ export function TabGroupButton({ tab, active, onSelect, className, iconSize = 16
 // flyout opens beside it, on hover, click or the right arrow key; pointing at
 // any other row closes it (Oct 22, Neil: "an arrow here and it pops out and
 // you get a secondary menu on the side").
+//
+// A plain row closes an open flyout after a short grace (12/10/2026, the
+// Income Statement's flyout inside Financial Statements): the way to a lower
+// row of a flyout crosses the rows under its own, and closing on the first
+// one lost the flyout halfway there. Reaching the flyout in time keeps it.
+const FLYOUT_GRACE_MS = 250;
 function MenuRows({ items, active, onPick }) {
   const [flyout, setFlyout] = useState(null);
+  const closing = useRef(null);
+  const keep = () => { clearTimeout(closing.current); closing.current = null; };
+  useEffect(() => keep, []);
+  const closeSoon = () => { keep(); closing.current = setTimeout(() => { closing.current = null; setFlyout(null); }, FLYOUT_GRACE_MS); };
   return items.map((it) => (it.items ? (
-    <FlyoutRow key={it.key} item={it} active={active} onPick={onPick} open={flyout === it.key}
-      onOpen={() => setFlyout(it.key)} onClose={() => setFlyout((k) => (k === it.key ? null : k))} />
+    <FlyoutRow key={it.key} item={it} active={active} onPick={onPick} open={flyout === it.key} onKeep={keep}
+      onOpen={() => { keep(); setFlyout(it.key); }} onClose={() => { keep(); setFlyout((k) => (k === it.key ? null : k)); }} />
   ) : (
     <button key={it.key} type="button" role="menuitem" aria-current={it.key === active ? 'page' : undefined}
-      onMouseEnter={() => setFlyout(null)} onClick={() => onPick(it.key)} style={rowStyle(it.key === active)}>
+      onMouseEnter={() => (flyout ? closeSoon() : null)} onClick={() => onPick(it.key)} style={rowStyle(it.key === active)}>
       {it.Icon ? <it.Icon size={15} /> : null}
       <span style={{ flex: 1 }}>{it.label}</span>
       {/* hint: a muted code after the name (Accounting's journals, 11/11/2026). */}
@@ -406,7 +422,7 @@ function MenuRows({ items, active, onPick }) {
   )));
 }
 
-function FlyoutRow({ item, active, onPick, open, onOpen, onClose }) {
+function FlyoutRow({ item, active, onPick, open, onOpen, onClose, onKeep }) {
   const row = useRef(null);
   const menuId = useId();
   const keys = useRef(false);
@@ -427,7 +443,7 @@ function FlyoutRow({ item, active, onPick, open, onOpen, onClose }) {
         <ChevronRight size={14} style={{ opacity: 0.7 }} />
       </button>
       <AnchoredMenu anchorRef={row} open={open} onClose={onClose} side="right" minWidth={200} aria-label={item.label} style={MENU_STYLE}
-        id={menuId} onKeyDown={(e) => {
+        id={menuId} onMouseEnter={onKeep} onKeyDown={(e) => {
           if (e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); onClose(); row.current?.focus(); } else rowKeys(e);
         }}>
         <MenuRows items={item.items} active={active} onPick={onPick} />
@@ -479,19 +495,26 @@ export function HeaderOverflowTabs({ entry, onPick, renderTab, ink, compact = fa
   // Plain counts folded into More add up the same way, as a plain number.
   const restCount = rest.reduce((s, t) => s + (Number(t.count) || 0), 0);
   const restRed = rest.some((t) => t.count && t.countTone === 'red');
+  // The tab you are on, when it is folded into More (12/09/2026): More names it
+  // ("More · Filing & Sorting") - a page no longer repeats its tab's name as a
+  // title, so with the tab folded away nothing else on screen would say it.
+  const folded = rest.find((t) => tabIsActive(t, active));
+  const foldedLabel = folded ? (nameOf(findItem(folded.items, active)) || folded.label) : '';
   return (
     <>
       <div ref={measure} className="hdr-tabs hdr-tabs-measure" aria-hidden="true">
         {tabs.map((t) => renderTab(t, true))}
         <button type="button" className="hdr-tab" tabIndex={-1}>
-          <MoreHorizontal size={16} strokeWidth={2} /><span>More</span><ChevronDown size={14} />
+          <MoreHorizontal size={16} strokeWidth={2} /><span>More</span>
+          {foldedLabel && <span className="tab-group-current">{foldedLabel}</span>}
+          <ChevronDown size={14} />
         </button>
       </div>
       <nav className={`hdr-tabs${compact ? ' hdr-tabs--compact' : ''}`} aria-label="Module sections" data-tour="module-tabs">
         {ink}
         {shown.map((t) => renderTab(t, false))}
         {rest.length > 0 && (
-          <TabGroupButton key="__more" className="hdr-tab" compact onSelect={onPick} active={active}
+          <TabGroupButton key="__more" className="hdr-tab" compact={!folded} onSelect={onPick} active={active}
             tab={{ key: '__more', label: 'More', Icon: MoreHorizontal, badge: restBadge, count: restCount, countTone: restRed ? 'red' : undefined,
               items: rest.map(({ key, label, Icon, badge, items, count }) => ({ key, label, Icon, badge, items, ...(count ? { hint: String(count) } : {}) })) }} />
         )}

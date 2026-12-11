@@ -8,7 +8,7 @@ One Record Reference (Neil, 12/05/2026) - record_kinds.py and /records.
     Asset Management's gate, privacy and scope; a facility by Operations'
     door and the facility reach; a person by the curated directory and its
     company wall; a document by the library; a vendor by the Accounting grant
-    and the caller's entity access;
+    and the caller's entity access; a deal by the Underwriting grant;
   * a record the caller could not open is never found, never named, and
     resolve says nothing about why one is missing;
   * a link to a new kind is kept by the sanitizer, written down, and listed
@@ -83,7 +83,8 @@ class RecordKindsTests(unittest.TestCase):
         for m in (models.PropertyAsset, models.CubbyFacility, models.HrEntity, models.NexusSetting,
                   models.NexusEmployee, models.NexusRole, models.NexusGroup, models.NexusGroupMember,
                   models.OpsAccessRule, models.TaskTicket, models.NexusNote, models.NexusRecordLink,
-                  models.Document, models.DocFolder, models.NexusAccessScope, models.ConstructionProject):
+                  models.Document, models.DocFolder, models.NexusAccessScope, models.ConstructionProject,
+                  models.UwDeal):
             db.query(m).execution_options(include_deleted=True, include_confidential=True).delete()
         db.add(models.HrEntity(id="co-greens", name="Greens Storage, LLC"))
         for u in PEOPLE:
@@ -339,6 +340,33 @@ class RecordKindsTests(unittest.TestCase):
         finally:
             accounting._with_children = was
 
+    # ── an Underwriting deal ───────────────────────────────────────────────
+
+    def test_a_deal_needs_the_underwriting_grant(self):
+        db = self.db
+        db.add(models.NexusGroup(id="g-uw", name="g-uw", allowed_modules="underwriting:viewer"))
+        for em in (STAFF["email"], GUEST["email"]):
+            db.add(models.NexusGroupMember(group_id="g-uw", email=em))
+        db.add(models.UwDeal(id="deal-elk", name="Elk Ridge RV and Boat", kind="expansion", status="screening",
+                             address="12 Marina Way", city="Elk Grove", state="CA", updated_at="2026-12-09T10:00:00"))
+        db.add(models.UwDeal(id="deal-gone", name="Elk Passed On", kind="acquisition", city="Reno", state="NV",
+                             updated_at="2026-12-08T10:00:00", deleted_at="2026-12-08T11:00:00", deleted_by=ADMIN["email"]))
+        db.commit()
+        cache.module_grants.invalidate()
+        # The grant at Viewer finds and names it; an Administrator needs no grant.
+        for who in (STAFF, ADMIN, SUPER):
+            self.assertEqual(_titles(self._find(who, "elk", ["deal"]), "deal"), ["Elk Ridge RV and Boat"], who["email"])
+            got = RK.resolve(db, who, ["deal:deal-elk", "deal:deal-gone", "deal:nope"])
+            self.assertEqual((got["deal:deal-elk"]["title"], got["deal:deal-elk"]["detail"]),
+                             ("Elk Ridge RV and Boat", "Expansion or Modification · Elk Grove, CA"))
+            self.assertIsNone(got["deal:deal-gone"])            # in the Trash: not found, not named
+            self.assertIsNone(got["deal:nope"])
+        self.assertEqual(_titles(self._find(STAFF, "marina", ["deal"]), "deal"), ["Elk Ridge RV and Boat"])    # by its address
+        # Nobody else, whatever else they hold - and never an outside guest, grant or not.
+        for who in (MANAGER, ASSETS, BOOKS, GUEST):
+            self.assertEqual(self._find(who, "elk", ["deal"]), [], who["email"])
+            self.assertIsNone(RK.resolve(db, who, ["deal:deal-elk"])["deal:deal-elk"], who["email"])
+
     def test_a_new_task_keeps_a_ref_as_its_origin_and_never_free_text(self):
         from routers import tasks
         self.assertEqual(tasks._origin_ref("entry:en1"), "entry:en1")
@@ -388,7 +416,7 @@ class RecordKindsTests(unittest.TestCase):
         self.assertIsNone(r.json()["records"]["property:vault"])
         kinds = c.get("/records/kinds").json()["kinds"]
         self.assertEqual([k["key"] for k in kinds], list(RK.KINDS))
-        self.assertEqual({k["key"] for k in kinds if k["finds"]}, {"property", "facility", "person", "document", "vendor"})
+        self.assertEqual({k["key"] for k in kinds if k["finds"]}, {"property", "facility", "person", "document", "vendor", "deal", "investment"})
         # Mentioned In takes a ref of any kind on the list, and no other.
         self.assertEqual(c.get("/notes/mentions", params={"ref": "vendor:V-1001"}).status_code, 200)
         self.assertEqual(c.get("/notes/mentions", params={"ref": "invoice:9"}).status_code, 400)

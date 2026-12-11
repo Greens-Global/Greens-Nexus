@@ -13,6 +13,8 @@ import { downloadBlob, iso, presetRange } from './reportModel';
 import { linesFile } from './linesExport';
 import { breakdown, canDrill, COMPARE_ON, orderedRows, pctText, periodLine, priorLine, PROFIT_COLUMNS, profitTable, TOTAL_CODE, totalRow } from './profitabilityModel';
 import { formatDate } from '../../lib/datetime';
+import { ExplainFigure, useExplainPanel } from './ExplainPanel';
+import { changeExplain, changePctExplain } from './profitabilityExplain';
 
 // Accounting > Reporting > Profitability (Charmi, 10/15: "a major end of year
 // report"; Neil: "we still need to make ... profitability"). One row per
@@ -22,6 +24,9 @@ import { formatDate } from '../../lib/datetime';
 // ledger (routers/accounting_profitability.py documents which accounts feed
 // which line) and honors the entity limit. Clicking a figure opens the
 // accounts behind it; an account opens its ledger lines on Reports.
+// Change $ and Change % are worked out (12/10/2026): each opens how it is
+// made - this period less the prior year, each side opening its parts, its
+// accounts and their ledger lines (profitabilityExplain.js).
 
 const PERIODS = [
   { key: 'this-year', label: 'This Year' },
@@ -33,7 +38,7 @@ const PERIODS = [
   { key: 'custom', label: 'Custom' },
 ];
 const card = { backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, boxShadow: 'var(--shadow-sm)' };
-const th = { textAlign: 'right', padding: '6px 8px', fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', borderBottom: '1px solid var(--border-color)', verticalAlign: 'bottom', minWidth: 96 };
+const th = { textAlign: 'right', padding: '6px 8px', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', borderBottom: '1px solid var(--border-color)', verticalAlign: 'bottom', minWidth: 96 };
 const thLeft = { ...th, textAlign: 'left', minWidth: 200, position: 'sticky', left: 0, background: 'var(--bg-card)', zIndex: 1 };
 const td = { padding: '5px 8px', borderBottom: '1px solid var(--border-color)', fontSize: 13, textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
 const tdLeft = { ...td, textAlign: 'left', position: 'sticky', left: 0, background: 'var(--bg-card)', whiteSpace: 'normal' };
@@ -61,6 +66,7 @@ export default function ProfitabilityReport({ limited = false }) {
   // narrower, kept per person.
   const [linesOf, setLinesOf] = useState(null);    // { account, title, entity | entities, name, from, to }
   const closeLines = useCallback(() => setLinesOf(null), []);
+  const [explainOpen, explainPanel, explainClose] = useExplainPanel({ widthsKey: 'profitability' });
   const widths = useColumnWidths('profitability', {}, { min: 60 });
   const bw = useColumnWidths('profitability-breakdown', {}, { min: 60 });
   const W = (key, base) => ({ ...base, ...headStyle(widths.width(key)), ...(base === thLeft ? { position: 'sticky' } : {}) });
@@ -128,10 +134,28 @@ export default function ProfitabilityReport({ limited = false }) {
   const lit = (code, key, period = 'current') => (open?.code === code && open?.key === key && (open.period || 'current') === period ? 'var(--wk-brand-tint, #e8ecfd)' : undefined);
   const cmpCol = PROFIT_COLUMNS.find((c) => c.key === compareOn);
   const total = data ? { code: TOTAL_CODE, name: 'Total', current: data.totals?.current, prior: data.totals?.prior } : null;
+  const xctx = data ? { rows, totals: data.totals, from: data.from, to: data.to, priorFrom: data.priorFrom, priorTo: data.priorTo, book, entityLabel } : null;
+  const explain = (build) => { setLinesOf(null); explainOpen(build); };
+  const changeFig = (row, ch, strong) => {
+    if (ch?.amount == null) return '-';
+    const amt = <Amount value={ch.amount} zero="dash" style={strong ? { fontWeight: 700 } : undefined} />;
+    return <ExplainFigure label={`Change $ for ${row.name}`} onOpen={() => explain(() => changeExplain(row, xctx, compareOn))}>{amt}</ExplainFigure>;
+  };
+  const changePctFig = (row, ch) => {
+    const text = pctText(ch?.pct);
+    if (!text) return <Figure text="-" />;
+    return <ExplainFigure label={`Change % for ${row.name}`} onOpen={() => explain(() => changePctExplain(row, xctx, compareOn))}><Figure text={text} /></ExplainFigure>;
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <ControlBar style={{ ...card, padding: '8px 10px' }}>
+      <ControlBar style={{ ...card, padding: '8px 10px' }} trailing={(
+        <ExportMenu disabled={!data || !rows.length} items={[
+            { key: 'excel', label: 'Excel', hint: 'Workbook with the totals as formulas', onPick: () => exportAs('excel'), busy: busy === 'excel' },
+            { key: 'pdf', label: 'PDF', hint: 'Landscape, ready to print', onPick: () => exportAs('pdf'), busy: busy === 'pdf' },
+            { key: 'csv', label: 'CSV', onPick: () => exportAs('csv'), busy: busy === 'csv' },
+          ]} />
+      )}>
         <select value={period} onChange={(e) => pickPeriod(e.target.value)} style={{ ...control, ...fitSelect(PERIODS.find((p) => p.key === period)?.label, { base: widest(PERIODS.map((p) => p.label)) }) }} aria-label="Period" title="Period">
           {PERIODS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
         </select>
@@ -163,13 +187,6 @@ export default function ProfitabilityReport({ limited = false }) {
         <div className="acct-bar-end">
           <BarMore level={4}>
           <SyncButton onSync={ts.sync} busy={!!state.syncing} syncedAt={ts.syncedAt} />
-          </BarMore>
-          <BarMore level={5}>
-          <ExportMenu disabled={!data || !rows.length} items={[
-            { key: 'excel', label: 'Excel', hint: 'Workbook with the totals as formulas', onPick: () => exportAs('excel'), busy: busy === 'excel' },
-            { key: 'pdf', label: 'PDF', hint: 'Landscape, ready to print', onPick: () => exportAs('pdf'), busy: busy === 'pdf' },
-            { key: 'csv', label: 'CSV', onPick: () => exportAs('csv'), busy: busy === 'csv' },
-          ]} />
           </BarMore>
         </div>
       </ControlBar>
@@ -207,8 +224,8 @@ export default function ProfitabilityReport({ limited = false }) {
                       {withPrior && (
                         <>
                           <td style={{ ...C('prior', td), background: lit(r.code, compareOn, 'prior') }}>{r.prior?.[compareOn] == null ? '-' : figure(r, cmpCol, 'prior', false)}</td>
-                          <td style={C('change', td)}>{ch.amount == null ? '-' : <Amount value={ch.amount} zero="dash" />}</td>
-                          <td style={C('changePct', td)}><Figure text={pctText(ch.pct) || '-'} /></td>
+                          <td style={C('change', td)}>{changeFig(r, ch)}</td>
+                          <td style={C('changePct', td)}>{changePctFig(r, ch)}</td>
                         </>
                       )}
                     </tr>
@@ -222,8 +239,8 @@ export default function ProfitabilityReport({ limited = false }) {
                   {withPrior && (
                     <>
                       <td style={{ ...td, fontWeight: 700, background: lit(TOTAL_CODE, compareOn, 'prior') }}>{data.totals.prior?.[compareOn] == null ? '-' : figure(total, cmpCol, 'prior', true)}</td>
-                      <td style={{ ...td, fontWeight: 700 }}>{data.totals.change?.[compareOn]?.amount == null ? '-' : <Amount value={data.totals.change[compareOn].amount} zero="dash" />}</td>
-                      <td style={{ ...td, fontWeight: 700 }}><Figure text={pctText(data.totals.change?.[compareOn]?.pct) || '-'} /></td>
+                      <td style={{ ...td, fontWeight: 700 }}>{changeFig(total, data.totals.change?.[compareOn], true)}</td>
+                      <td style={{ ...td, fontWeight: 700 }}>{changePctFig(total, data.totals.change?.[compareOn])}</td>
                     </>
                   )}
                 </tr>
@@ -254,7 +271,7 @@ export default function ProfitabilityReport({ limited = false }) {
             </tr></thead>
             <tbody>
               {lines.map((l) => {
-                const openLines = () => setLinesOf({ account: l.account, title: l.title, ...openWhere, name: openRow.name, from: openFrom, to: openTo });
+                const openLines = () => { explainClose(); setLinesOf({ account: l.account, title: l.title, ...openWhere, name: openRow.name, from: openFrom, to: openTo }); };
                 return (
                   <tr key={`${l.group}-${l.account}`}>
                     <td style={{ ...td, textAlign: 'left', ...cellStyle(bw.width('line')) }}>{l.label}</td>
@@ -275,6 +292,7 @@ export default function ProfitabilityReport({ limited = false }) {
           </table>
         </div>
       )}
+      {explainPanel}
       {linesOf && data && (
         <LinesPanel key={`${linesOf.entity || linesOf.entities.join(',')}|${linesOf.account}|${linesOf.from}`} label={`${linesOf.account} ${linesOf.title}, ${linesOf.name}`} title={`${linesOf.account} ${linesOf.title}`} widthsKey="profitability" onClose={closeLines}
           caption={`${linesOf.name}${linesOf.entity ? ` (${linesOf.entity})` : ''}, ${formatDate(linesOf.from)} - ${formatDate(linesOf.to)}, ${book === 'cash' ? 'Cash' : 'Accrual'}`}

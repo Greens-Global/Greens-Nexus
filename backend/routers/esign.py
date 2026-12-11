@@ -3229,6 +3229,9 @@ def _render_payload(db: Session, req: HrSignRequest, party: HrSignParty) -> dict
     payload["consentAt"] = party.consent_at or ""
     payload["otpChannels"] = sign_otp.channels_for(party) if gate == _GATE_OTP else []
     payload["sender"] = _sender_identity(db, req)
+    payload["verifiedUntil"] = (sign_otp.verified_until(db, party)
+                                if not gate and req.status == "pending" and _role_of(party) in _ACTING_ROLES
+                                else "")
     if gate:
         payload["parties"] = others
         return payload
@@ -3606,7 +3609,7 @@ def _apply_saved(db: Session, req: HrSignRequest, party: HrSignParty) -> None:
     _log(db, req.id, "signed",
          f"{party.name} signed with the signature they adopted once for this packet"
          + (f" on {_us_date_slash(adopted)}" if adopted else "")
-         + " (signed in to Nexus, identity verified by one-time code) - applied automatically when the packet was sent",
+         + " (signed in to Nexus, identity verified by one-time code) - applied automatically when their turn to sign came",
          party_id=party.id)
 
 
@@ -6021,6 +6024,15 @@ def _finalize(db: Session, req: HrSignRequest) -> None:
 
     if not by_nexus:
         _mail_copy(sender["name"], req.created_by, deep_link)
+    # An HR life event may name others who get the signed copy - a signed
+    # offer letter goes to the company's HR contact (Neil, 12/09/2026).
+    if (getattr(req, "link_kind", "") or "") == "life_event":
+        try:
+            import hr_life_events
+            for name, email in hr_life_events.sealed_copy_to(db, req):
+                _mail_copy(name, email, deep_link)
+        except Exception as e:      # noqa: BLE001 - the copy is a courtesy; the signing is done
+            print(f"[nexus-sign] HR copy not sent for {req.id}: {type(e).__name__}: {e}")
     for p in parties:
         if p.kind == "internal":
             if p.email != req.created_by:

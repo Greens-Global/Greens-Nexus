@@ -7,6 +7,22 @@ import { AlertTriangle } from 'lucide-react';
 import { Spinner } from '../AsyncState';
 import { useReducedMotion } from '../../lib/motion';
 
+const BASE_SCALE = 1.6;
+const MAX_PX = 3200;   // the widest a page is ever drawn, in pixels
+
+async function drawPage(pdf, n, scale) {
+  const page = await pdf.getPage(n);
+  const vp = page.getViewport({ scale });
+  const canvas = document.createElement('canvas');
+  canvas.width = vp.width; canvas.height = vp.height;
+  await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+  // A larger drawing goes as a JPEG: a PNG of a page this size is several
+  // megabytes, and a phone holds every page at once.
+  const url = scale > BASE_SCALE ? canvas.toDataURL('image/jpeg', 0.92) : canvas.toDataURL();
+  canvas.width = 0; canvas.height = 0;
+  return url;
+}
+
 // ── PDF renderer (pdfjs) - takes a File OR a URL; overlay via render-prop ─────
 // Passing the File's bytes directly (not fetch(blobUrl)) sidesteps CSP blocks
 // on blob: fetches - the "Failed to fetch" bug in v1.
@@ -25,8 +41,15 @@ export function PdfDoc({ url, file, zoom = 1, renderOverlay, onPageSeen, onPageC
   // "all pages viewed before signing" if that really happened, so this watches
   // the rendered elements rather than assuming a signature implies reading.
   const seenRef = useRef(new Set());
+  // The loaded document and the scale its pages were last drawn at: a page
+  // zoomed past 100% is drawn again with more pixels, so the words stay sharp
+  // for someone who pinched in to read them (Neil, 12/10/2026).
+  const pdfRef = useRef(null);
+  const drawnAt = useRef(BASE_SCALE);
   useEffect(() => {
     let live = true;
+    pdfRef.current = null;
+    drawnAt.current = BASE_SCALE;
     (async () => {
       try {
         // Legacy build (11/12/2026): the modern one needs browser functions an
@@ -38,20 +61,38 @@ export function PdfDoc({ url, file, zoom = 1, renderOverlay, onPageSeen, onPageC
         const pdf = await pdfjs.getDocument({ data: buf }).promise;
         const out = [];
         for (let i = 1; i <= pdf.numPages; i++) {
-          const page = await pdf.getPage(i);
-          const vp = page.getViewport({ scale: 1.6 });
-          const canvas = document.createElement('canvas');
-          canvas.width = vp.width; canvas.height = vp.height;
-          await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
-          out.push({ dataUrl: canvas.toDataURL() });
+          out.push({ dataUrl: await drawPage(pdf, i, BASE_SCALE) });
         }
-        if (live) { setPages(out); onPageCount?.(out.length); }
+        if (live) { pdfRef.current = pdf; setPages(out); onPageCount?.(out.length); }
       } catch (e) { if (live) setError(e?.message || 'Could not render the PDF.'); }
     })();
     return () => { live = false; };
   }, [url, file]);
 
   const pageCount = pages ? pages.length : 0;
+  useEffect(() => {
+    if (!pageCount || zoom <= 1) return undefined;
+    let live = true;
+    const t = setTimeout(async () => {
+      const pdf = pdfRef.current;
+      const el = pageEls.current[0];
+      if (!pdf || !el?.offsetWidth) return;
+      const first = await pdf.getPage(1);
+      const wide = first.getViewport({ scale: 1 }).width;
+      const want = (el.offsetWidth * (window.devicePixelRatio || 1)) / wide;
+      // In half steps, and no wider than MAX_PX: a phone has only so much
+      // memory, and past that the eye cannot tell.
+      const scale = Math.min(Math.ceil(want * 2) / 2, MAX_PX / wide);
+      if (scale <= drawnAt.current * 1.1) return;
+      drawnAt.current = scale;
+      for (let i = 1; i <= pdf.numPages && live; i++) {
+        const dataUrl = await drawPage(pdf, i, scale);
+        if (!live || pdfRef.current !== pdf) return;
+        setPages(ps => (ps ? ps.map((p, k) => (k === i - 1 ? { dataUrl } : p)) : ps));
+      }
+    }, 250);
+    return () => { live = false; clearTimeout(t); };
+  }, [zoom, pageCount]);
   useEffect(() => {
     if (!pageCount || !inViewCb.current || typeof IntersectionObserver === 'undefined') return undefined;
     const share = new Map();

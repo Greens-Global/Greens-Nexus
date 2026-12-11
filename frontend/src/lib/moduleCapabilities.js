@@ -27,7 +27,7 @@ export const MODULE_CAPABILITIES = {
     editor: 'Also add and edit people and HR records, hiring and checklists.',
     full:   'HR for the company - approvals, letters, leave, finalizing Time Sheets, confidential HR tickets and company-wide edits.',
     tiers:  {
-      manager: 'sees only their own team in People, and never pay',
+      manager: 'sees only their own team in People, and never pay. A backup manager with no People access of their own borrows the level of the manager they stand in for, over the people they back up',
       administrator: 'People for their company without a grant',
       super: 'deleting or restoring a person, a candidate, a company or a work site',
     },
@@ -36,7 +36,8 @@ export const MODULE_CAPABILITIES = {
     viewer: 'See salary and bank details.',
     editor: 'Change them. With Accounting at Full as well: import pay history from before Nexus (Accounting > Compensation > Pay Changes).',
     full:   'Same as Editor.',
-    tiers:  { super: 'the only tier that sees pay without this grant; an Administrator never does' },
+    // Offer pay (Neil, 12/09/2026): whoever makes an offer enters and sees the pay on that offer - no grant.
+    tiers:  { super: 'the only tier that sees pay without this grant; an Administrator never does. Whoever makes an offer enters the pay on that one offer without it' },
   },
   myhr: {
     viewer: 'Open Workday - their own time off, requests, documents and pay stubs. Everyone has it; the grant matters only for external guests.',
@@ -122,6 +123,12 @@ export const MODULE_CAPABILITIES = {
     full:   'Also delete funds, investors, commitments, documents and updates.',
     tiers:  { manager: 'edits without a grant', administrator: 'deletes' },
   },
+  underwriting: {
+    viewer: 'Open every deal, its scenarios, the packages received and the Library, try changes on screen (nothing is saved) and download the package.',
+    editor: 'Also start deals, change and save them, add scenarios, add packages received and keep what was read from them, move a deal to the Trash and keep their own Library items.',
+    full:   'Also delete a deal forever from the Trash and change or delete Library items other people shared.',
+    tiers:  { administrator: 'everything, with no grant' },
+  },
   documents: {
     viewer: 'Open Documents, read what they may see and sign what is sent to them.',
     editor: 'Also keep Nexus Sign templates, send documents for signature, copy signing links, send reminders and follow the envelopes they sent.',
@@ -157,9 +164,9 @@ export const MODULE_CAPABILITIES = {
   },
   credvault: {
     viewer: 'Open Passwords (a Dashboard tab), use the shared logins their department or a share opens, and ask for the rest.',
-    editor: 'Also add and import logins.',
-    full:   'Also manage every login on their side of the company wall - edit, share, hand over, trash, recover and delete for good.',
-    tiers:  { administrator: 'the whole activity log' },
+    editor: 'Also add and import logins - under their own department, or one they head.',
+    full:   'Also manage every login on their side of the company wall - edit, share, hand over, trash, recover and delete for good - file a login under any department, and get the monthly audit file.',
+    tiers:  { administrator: 'the whole activity log, any department and the monthly audit file' },
   },
   testing: {
     viewer: 'See test cases, runs and bug reports; start a run, record results and file bugs.',
@@ -171,6 +178,12 @@ export const MODULE_CAPABILITIES = {
     editor: 'Also drop pins, comment, work their own pins and sessions, and mint Build Tokens.',
     full:   "Also change, dismiss, reopen and check anyone's pins, and rename anyone's session.",
     tiers:  { super: 'Build Mode without a grant, and purging its media' },
+  },
+  status: {
+    viewer: "Read What's New > Status like everyone inside the company. The grant matters from Editor.",
+    editor: 'Also post an incident or a planned window, add its updates, resolve it, and get the Teams message and email when something is Down.',
+    full:   'Also remove a post made in error.',
+    tiers:  { administrator: 'everything, with no grant' },
   },
   workflows: {
     viewer: 'See workflows, their runs and the automations list.',

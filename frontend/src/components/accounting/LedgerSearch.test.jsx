@@ -49,7 +49,20 @@ describe('LedgerSearch grid', () => {
     // Call of 10/27 with Charmi, item 17 (14:48): Doc, then Location (Entity), Vendor,
     // Customer, Item, Employee, Department as Intacct lays them out. A typed search
     // has no running Balance - that is a drill-down's.
-    expect(headers()).toEqual(['Date', 'Entry', 'Doc No', 'Account', 'Description', 'Entity', 'Vendor', 'Customer', 'Item', 'Employee', 'Department', 'Journal', 'Debit', 'Credit']);
+    // The readability pass (Neil, 12/09/2026): a column with nothing in these
+    // lines folds away, with one line that says which and brings them back.
+    const all = ['Date', 'Entry', 'Doc No', 'Account', 'Description', 'Entity', 'Vendor', 'Customer', 'Item', 'Employee', 'Department', 'Journal', 'Debit', 'Credit'];
+    const folded = all.filter((h) => !headers().includes(h));
+    expect(folded.length).toBeGreaterThan(0);
+    expect(headers()).toEqual(all.filter((h) => !folded.includes(h)));
+    ['Date', 'Entry', 'Description', 'Debit', 'Credit'].forEach((h) => expect(headers()).toContain(h));
+    const foldLine = screen.getByTestId('ledger-fold-line');
+    folded.forEach((h) => expect(foldLine.textContent).toContain(h));
+    fireEvent.click(within(foldLine).getByRole('button', { name: 'Show All Columns' }));
+    expect(headers()).toEqual(all);
+    expect(screen.getByTestId('ledger-fold-line').textContent).toMatch(/^Every column is shown\./);
+    fireEvent.click(within(screen.getByTestId('ledger-fold-line')).getByRole('button', { name: 'Fold the Empty Ones' }));
+    expect(headers()).toEqual(all.filter((h) => !folded.includes(h)));
     expect(screen.getByText('08/19/2026')).toBeTruthy();
     expect(screen.getByText('INV-77')).toBeTruthy();
     expect(screen.getByText('Personal')).toBeTruthy();
@@ -84,7 +97,11 @@ describe('LedgerSearch grid', () => {
     expect(balanceOf('Fuel for vehicle')).toBe('82.00');
     expect(balanceOf('Fuel for company vehicle')).toBe('162.07');
     // Listed oldest first, as Intacct lists them, so the balance grows down the page.
-    expect([...document.querySelectorAll('.acct-lines tbody tr.acct-line-opens')].map((tr) => tr.children[4].textContent)).toEqual(['Pala Vista Gas', 'Fuel for vehicle', 'Fuel for company vehicle']);
+    expect([...document.querySelectorAll('.acct-lines tbody tr.acct-line-opens')].map((tr) => tr.children[headers().indexOf('Description')].textContent)).toEqual(['Pala Vista Gas', 'Fuel for vehicle', 'Fuel for company vehicle']);
+    // One account's lines: the Account column would say the same thing on every
+    // row, so it folds and the line above the grid names the account (12/09/2026).
+    expect(headers()).not.toContain('Account');
+    expect(screen.getByTestId('ledger-fold-line').textContent).toMatch(/^Folded away: Account \(every line is \S+ .+\)/);
     // The totals row ends on the closing figure, under Balance.
     expect(document.querySelector('.acct-grand td:nth-last-child(2)').textContent).toBe('162.07');
 
@@ -420,5 +437,20 @@ describe('LedgerSearch grid', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: /close/i }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(onEntryClosed).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a drill that says which of its lines the figure counts (12/10/2026)', () => {
+  it('shows the drill\'s caption over the lines, and nothing when there is none', async () => {
+    const caption = 'Every line on this account in the period. No Vendor counts the ones with the Vendor column empty.';
+    const { unmount } = render(<LedgerSearch term="" entities={[]} entityName="All Entities" onClose={() => {}} onClearDrill={() => {}}
+      drill={{ account: '66000', accountName: 'Payroll', from: '2026-02-01', to: '2026-02-28', book: 'accrual', caption }} />);
+    await screen.findByText('Amazon Marketplace Pay - Mop stainless steel');
+    expect(document.querySelector('.acct-drill-caption').textContent).toBe(caption);
+    unmount();
+    render(<LedgerSearch term="" entities={[]} entityName="All Entities" onClose={() => {}} onClearDrill={() => {}}
+      drill={{ account: '66000', accountName: 'Payroll', from: '2026-02-01', to: '2026-02-28', book: 'accrual' }} />);
+    await screen.findByText('Amazon Marketplace Pay - Mop stainless steel');
+    expect(document.querySelector('.acct-drill-caption')).toBeNull();
   });
 });

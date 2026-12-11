@@ -40,7 +40,7 @@ import {
 import TicketDeflection from '../support/TicketDeflection';
 // Help Center (Oct 2026): what is already known to be broken, and the
 // "searched, then filed a ticket" record (support/helpLog.js).
-import { KnownIssuesNotice } from '../support/KnownIssues';
+import { StatusNotice } from '../status/StatusNotice';
 import { logHelpSearch } from '../support/helpLog';
 import { seedHtml } from '../support/ticketSeed';
 import AnchoredMenu from '../components/AnchoredMenu';
@@ -756,7 +756,7 @@ export function CreateTicketModal({ onClose, fromTask = null, onCreated = null, 
           text={`${form.subject} ${form.description || ''}`} units={propUnits} style={sel} />
       )}
 
-      {!fromTask && <KnownIssuesNotice />}
+      {!fromTask && <StatusNotice />}
       <div style={field}>
         <label style={label}>Title {req}</label>
         <input autoFocus value={form.subject} onChange={(e) => set('subject', e.target.value)} placeholder="What is the issue? e.g. Light out in the front office"

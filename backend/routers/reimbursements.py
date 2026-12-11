@@ -64,7 +64,8 @@ STATUS_LABEL = {
 }
 ACTION_WORD = {"submitted": "Submitted", "resubmitted": "Resubmitted", "approved": "Approved",
                "hr_approved": "Approved by HR", "sent_back": "Sent Back", "rejected": "Rejected",
-               "canceled": "Canceled", "receipt": "Receipt Added", "paid": "Paid"}
+               "canceled": "Canceled", "receipt": "Receipt Added", "paid": "Paid",
+               "approver_changed": "Approver Changed"}   # leaver_asks (12/11/2026)
 
 
 def _now() -> str:
@@ -88,7 +89,7 @@ def _name(db: Session, email: str) -> str:
 
 def _money(amount: float, currency: str) -> str:
     sym = {"USD": "$", "INR": "₹", "EUR": "€", "GBP": "£"}.get((currency or "USD").upper(), "")
-    return f"{sym}{amount:,.2f}" if sym else f"{amount:,.2f} {currency}"
+    return f"{sym}{amount:z,.2f}" if sym else f"{amount:z,.2f} {currency}"
 
 
 def _log(r: ExpenseReimbursement, by: str, action: str, note: str = "") -> None:

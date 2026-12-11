@@ -428,9 +428,10 @@ class StandaloneSendTests(FederalPacketCase):
         self.assertEqual(req.documents, [])
         self.assertEqual(self._field({"fields": req.fields}, "employer_first_date")["value"], "11/16/2026")
         self.assertEqual(self._field({"fields": req.fields}, "ssn")["id"], "w4-ssn")
-        self.assertEqual(hpd.federal_subfolder("w4"), "Tax and Payroll Forms")
-        self.assertEqual(hpd.federal_subfolder("i9"), "Form I-9")
-        self.assertEqual(hpd.federal_subfolder("direct_deposit"), "Tax and Payroll Forms")
+        # Two of the person's six subfolders (12/09/2026).
+        self.assertEqual(hpd.federal_subfolder("w4"), "Paystubs & Compensation")
+        self.assertEqual(hpd.federal_subfolder("i9"), "Internal & Confidential")
+        self.assertEqual(hpd.federal_subfolder("direct_deposit"), "Paystubs & Compensation")
         # A second W-4 while the first is out is refused.
         self.assertEqual(self._send("e-ana", "w4").status_code, 409)
         # The I-9: the person, then HR.

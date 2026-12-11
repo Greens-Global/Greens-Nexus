@@ -25,6 +25,7 @@ from datetime import date, datetime, timedelta
 import httpx
 
 import models
+from number_text import sign_of
 
 _API = "https://api.anthropic.com/v1/messages"
 _MODEL = "claude-opus-5"
@@ -221,7 +222,8 @@ def _days_open(r, today: str) -> int:
 
 def _money(v) -> str:
     v = float(v or 0)
-    return f"{'-' if v < 0 else '+'}${abs(v):,.2f}"
+    body = f"{abs(v):,.2f}"
+    return f"{sign_of(v, body)}${body}"
 
 
 def money_sections(report, with_cost: bool) -> dict:

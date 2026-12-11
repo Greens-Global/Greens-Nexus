@@ -16,6 +16,8 @@ const ix = { roots: [{ code: '15000', name: 'Greens Escondido, LLC.' }, { code: 
 
 vi.mock('./DashContext', () => ({ useBooksDown: () => false, useDash: () => ({ tables, tablesLoading: false, act, ix }) }));
 
+vi.mock('../LinesPanel', () => ({ default: ({ title, caption, queries, figure }) => <div data-testid="lines-panel">{title}|{caption}|{queries[0].account}|{queries[0].location}|{queries[0].to}|{figure}</div> }));
+
 import DataTab from './DataTab';
 
 let alertSpy;
@@ -49,9 +51,13 @@ describe('DataTab', () => {
     render(<DataTab only={['intercompany']} />);
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Seed Defaults' })).toBeNull();
-    expect(screen.getByText(/Due-from and due-to pairs/).className).toBe('acct-tabs-lead');
+    expect(screen.getByText(/Due-from and due-to pairs/).closest('.acct-tabs-lead')).not.toBeNull();
     expect(screen.getByText('Nothing here yet. Start a row with New.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'New Intercompany Row' })).toBeTruthy();
+    // How it works is one link away, not a paragraph over the grid (step 3).
+    expect(screen.queryByText(/Edits save when you leave a field/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'How This Table Works' }));
+    expect(screen.getByText(/Matched when both sides agree.*Edits save when you leave a field/)).toBeTruthy();
   });
 
   it('says inline, not in an alert, when a schedule is not JSON', async () => {
@@ -111,5 +117,20 @@ describe('DataTab', () => {
   it('has no browser alert or confirm in its source', async () => {
     const src = (await import('./DataTab.jsx?raw')).default;
     expect(src).not.toMatch(/window\.(alert|confirm)\(/);
+  });
+});
+
+// 12/10/2026 (Neil: "It's critical we can drill down everything"): a loan's
+// balance read from the ledger opens the lines behind it.
+describe('DataTab - a ledger loan balance', () => {
+  it('opens its GL account in its entity through the date it was read', async () => {
+    const saved = tables.loans;
+    tables.loans = [{ ...saved[0], balance_source: 'ledger', ledger_balance: 1252000, ledger_asof: '2026-09-30' }];
+    render(<DataTab only={['loans']} />);
+    const btn = screen.getByRole('button', { name: '1,252,000.00' });
+    expect(btn.getAttribute('title')).toMatch(/From the ledger as of 09\/30\/2026/);
+    fireEvent.click(btn);
+    expect((await screen.findByTestId('lines-panel')).textContent).toBe('27100 F&M Bank|Balance through 09/30/2026|27100|15000|2026-09-30|-1252000');
+    tables.loans = saved;
   });
 });

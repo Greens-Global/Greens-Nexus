@@ -22,20 +22,25 @@ const RECON = {
   reconciled: 1, remaining: 1, isLoading: false,
 };
 vi.mock('./hooks', () => ({
+  // The figures' "how is this worked out" panel (CashExplain.jsx) reads these.
+  useLoans: () => ({ loans: [] }), useHoldings: () => ({ holdings: [], mv: 0 }), useCashPlan: () => null,
   useRecon: () => RECON,
   useActivity: () => ({ rows: [], isLoading: false }),
   useCloseState: () => ({ state: null, isLoading: true }),
   useDeadlines: () => ({ items: [], isLoading: false }),
-  useFlux: () => ({ rows: [], hasPrior: false }),
-  useIntercompany: () => ({ rows: [], isLoading: false }),
+  useFlux: () => FLUX,
+  useIntercompany: () => ({ rows: IC, isLoading: false }),
 }));
+let IC = [];
+let FLUX = { rows: [], hasPrior: false };
 vi.mock('./closeViews', () => ({ TaskViewSwitch: () => null, useCloseViews: () => ({}) }));
 vi.mock('../drill', () => ({ requestReportDrill: vi.fn() }));
 vi.mock('../../../contexts/RoleContext', () => ({ useRole: () => ({ canAccessModule: (_m, _role, lvl) => lvl === 'editor' }) }));
 // The panel has its own tests (ReconPanel.test.jsx); here, what it is opened with.
 vi.mock('./ReconPanel', () => ({ default: (p) => <div data-testid="recon-panel">{p.row.name}|{p.fullLink || 'no-link'}|{p.entityName}|{String(p.canEdit)}|{String(p.canManage)}</div> }));
 
-import { ActivityWidget, ReconWidget, activityLink } from './CloseWidgets';
+import { ActivityWidget, FluxWidget, IcWidget, ReconWidget, activityLink, reconColumns } from './CloseWidgets';
+import { requestReportDrill } from '../drill';
 
 describe('ReconWidget', () => {
   it('has no Mark Reconciled column or button', () => {
@@ -109,5 +114,136 @@ describe('ReconWidget', () => {
   it('activity empty state no longer mentions marking an account', () => {
     render(<ActivityWidget />);
     expect(screen.queryByText(/mark an account/i)).toBeNull();
+  });
+});
+
+// 12/08/2026 (Neil): every column sorts and filters like the other Accounting
+// tables, the entity is never cut off, a group folds, Export takes what is shown.
+describe('ReconWidget - sort, filter, entity, groups', () => {
+  const accountNames = (container) => [...container.querySelectorAll('tbody tr:not(.acct-recon-group) td:first-child button')].map((b) => b.textContent);
+
+  it('has a search box under every heading', () => {
+    const { container } = render(<ReconWidget />);
+    const boxes = container.querySelectorAll('thead tr.acct-filter-row td');
+    expect(boxes).toHaveLength(7);
+    // Text columns take words; amount columns an operator and a figure.
+    expect(screen.getByLabelText('Filter Account')).toBeTruthy();
+    expect(screen.getByLabelText('Filter Entity')).toBeTruthy();
+    expect(screen.getByLabelText('Filter Last Reconciled')).toBeTruthy();
+    expect(screen.getByLabelText('Filter Status')).toBeTruthy();
+    for (const td of [...boxes].slice(3, 6)) expect(td.querySelector('select')).toBeTruthy();
+  });
+
+  it('filters within a column, says how many show, and clears', () => {
+    const { container } = render(<ReconWidget />);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Filter Status' }), { target: { value: 'reconciled' } });
+    expect(accountNames(container)).toEqual(['Payroll Account']);
+    expect(container.textContent).toContain('showing 1 of 6');
+    // The GL number is searched too.
+    fireEvent.change(screen.getByRole('textbox', { name: 'Filter Status' }), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Filter Account'), { target: { value: '21500' } });
+    expect(accountNames(container)).toEqual(['Amex 1001']);
+    // Nothing matches: the words and a way back.
+    fireEvent.change(screen.getByLabelText('Filter Account'), { target: { value: 'zzz' } });
+    expect(screen.getByText(/No accounts match these filters/)).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: /Clear/ })[0]);
+    expect(accountNames(container)).toHaveLength(6);
+  });
+
+  it('hides a group the filters leave empty', () => {
+    const { container } = render(<ReconWidget />);
+    fireEvent.change(screen.getByLabelText('Filter Account'), { target: { value: 'amex' } });
+    const groups = [...container.querySelectorAll('tr.acct-recon-group')].map((tr) => tr.textContent);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]).toMatch(/Credit Card Accounts/);
+  });
+
+  it('sorts Status by how urgent it is, not by its letters', () => {
+    const cols = reconColumns(() => '');
+    const status = cols.find((c) => c.key === 'status');
+    const order = ['Reconciled', 'In progress', 'Behind', 'Difference'].sort((a, b) => status.sortBy({ status: a }) - status.sortBy({ status: b }));
+    expect(order).toEqual(['Difference', 'Behind', 'In progress', 'Reconciled']);
+  });
+
+  it('every heading opens the column menu (sort and filter)', () => {
+    const { container } = render(<ReconWidget />);
+    const menus = container.querySelectorAll('thead th button.acct-vh-label');
+    expect(menus).toHaveLength(7);
+    expect(container.querySelectorAll('thead th button.acct-vh-funnel')).toHaveLength(7);
+  });
+
+  it('shows the state as words, never a pill', () => {
+    const { container } = render(<ReconWidget />);
+    expect(screen.getAllByText('Behind').length).toBeGreaterThan(0);
+    expect(container.querySelector('tbody .nx-chip, tbody [class*="chip"]')).toBeNull();
+  });
+
+  it('puts the entity under the account name when there is no Entity column', () => {
+    const { container } = render(<ReconWidget compact />);
+    const first = container.querySelector('tbody tr:not(.acct-recon-group) td:first-child');
+    expect(first.textContent).toContain('Greens Global, Inc.');
+    // The Account box finds the entity there.
+    fireEvent.change(screen.getByLabelText('Filter Account'), { target: { value: 'greens global inc' } });
+    expect(accountNames(container)).toHaveLength(6);
+  });
+
+  it('wraps the entity rather than cutting it off', () => {
+    const { container } = render(<ReconWidget />);
+    const td = container.querySelector('tbody tr:not(.acct-recon-group) td:nth-child(2)');
+    expect(td.textContent).toBe('Greens Global, Inc.');
+    expect(td.style.whiteSpace).toBe('normal');
+    expect(td.style.textOverflow).toBe('');
+    expect(td.style.overflow).toBe('');
+  });
+
+  it('folds a group away and back', () => {
+    const { container } = render(<ReconWidget />);
+    fireEvent.click(screen.getByRole('button', { name: /Bank Accounts/ }));
+    expect(accountNames(container)).not.toContain('Operating Checking');
+    fireEvent.click(screen.getByRole('button', { name: /Bank Accounts/ }));
+    expect(accountNames(container)).toContain('Operating Checking');
+  });
+
+  it('exports the type, account and GL as their own columns', () => {
+    const cols = reconColumns((r) => r.ref);
+    const acct = cols.find((c) => c.key === 'account');
+    expect(acct.exportAs.map((x) => x.label)).toEqual(['Type', 'Account', 'GL / Reference']);
+    expect(acct.exportAs.map((x) => x.get(RECON.rows[0]))).toEqual(['Bank', 'Operating Checking', '1010']);
+  });
+});
+
+// 12/10/2026 (Neil: "It's critical we can drill down everything and see how
+// these numbers are calculated").
+describe('Close tab drill-downs', () => {
+  it('a Current Balance opens Reports on the dashboard\'s book', () => {
+    dash.book = 'all';
+    render(<ReconWidget />);
+    fireEvent.click(screen.getByRole('button', { name: '$1200.00' }));
+    expect(requestReportDrill).toHaveBeenCalledWith(expect.objectContaining({ account: '1010', from: '', to: '2026-09-30', entity: '12000', book: 'both' }));
+    dash.book = 'accrual';
+  });
+
+  it('a Reconciled Balance opens where it came from', () => {
+    render(<ReconWidget />);
+    fireEvent.click(screen.getByRole('button', { name: /Payroll Account reconciled balance/ }));
+    expect(screen.getByTestId('cash-explain').textContent).toMatch(/marked reconciled in Nexus by Charmi Desai/);
+  });
+
+  it('an intercompany pair and its gap open both sides', () => {
+    IC = [{ id: 1, from_code: '12000', to_code: '99', description: 'Fees', due_from: 5000, due_to: 4200, matched: false, difference: 800 }];
+    render(<IcWidget />);
+    expect(screen.getByText(/^Off/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /difference: see how/ }));
+    expect(screen.getByTestId('cash-explain').textContent).toMatch(/Due from 99, on Greens Global, Inc\.'s books/);
+    expect(screen.getByTestId('cash-explain-result').textContent).toBe('$800.00');
+    IC = [];
+  });
+
+  it('a flux percent opens the change over the prior balance', () => {
+    FLUX = { hasPrior: true, rows: [{ id: 'a', gl: '1200', name: 'Receivables', section: 'asset', balance: 160000, prior: 100000, change: 60000, changePct: 0.6 }] };
+    render(<FluxWidget />);
+    fireEvent.click(screen.getByRole('button', { name: /1200 Receivables change/ }));
+    expect(screen.getByTestId('cash-explain-result').textContent).toBe('60%');
+    FLUX = { rows: [], hasPrior: false };
   });
 });

@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   focusBucket, focusCounts, tileCounts, upcomingGroups, dueLabel, dayTitle, twoLetterDay,
-  completedWeeks, versusLastWeek, projectsAtRisk, teamWorkload, addDays,
+  completedWeeks, versusLastWeek, projectsAtRisk, teamWorkload, addDays, leadParts, daysLate, lateWords,
 } from './homeRules';
 
 const TODAY = '2026-10-23';   // a Friday
@@ -138,5 +138,33 @@ describe('teamWorkload', () => {
       { email: 'b', open: 2, overdue: 0, week: 1 },
       { email: 'c', open: 0, overdue: 0, week: 0 },
     ]);
+  });
+});
+
+describe('leadParts - the sentence that leads Home (Round 3)', () => {
+  const words = (r) => `${r.head}: ${r.phrases.map((p) => (p.n ? `${p.n} ${p.text}` : p.text)).join(', ')}.${r.handed ? ` ${r.handed.n} ${r.handed.text} ${r.handed.late}.` : ''}`;
+  it('says today and overdue always, the rest of the week and in progress when there are some', () => {
+    expect(words(leadParts({ today: 2, overdue: 0, week: 5, inProgress: 0 }, 5, 3)))
+      .toBe('5 need you now: 2 due today, nothing overdue, 3 more this week. 3 things you handed off are late.');
+    expect(words(leadParts({ today: 0, overdue: 1, week: 0, inProgress: 2 }, 3, 1)))
+      .toBe('3 need you now: nothing due today, 1 overdue, 2 in progress. 1 thing you handed off is late.');
+    expect(words(leadParts({}, 0, 0))).toBe('Nothing needs you now: nothing due today, nothing overdue.');
+  });
+  it('marks only words that say something is late', () => {
+    const r = leadParts({ overdue: 2, today: 1 }, 3, 0);
+    expect(r.phrases.filter((p) => p.late).map((p) => p.pick)).toEqual(['overdue']);
+    expect(leadParts({ overdue: 0 }, 0, 0).phrases.some((p) => p.late)).toBe(false);
+    expect(r.handed).toBeNull();
+  });
+});
+
+describe('daysLate', () => {
+  it('counts whole days behind today, zero when not late', () => {
+    expect(daysLate('2026-10-20', TODAY)).toBe(3);
+    expect(daysLate('2026-10-22T17:00:00', TODAY)).toBe(1);
+    expect(daysLate(TODAY, TODAY)).toBe(0);
+    expect(daysLate('', TODAY)).toBe(0);
+    expect(lateWords(1)).toBe('1 day late');
+    expect(lateWords(3)).toBe('3 days late');
   });
 });

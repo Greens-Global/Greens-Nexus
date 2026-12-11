@@ -12,7 +12,11 @@ vi.mock('../api', () => ({ api: {
   ivTemplates: () => Promise.resolve([]),
   createCandidate: (...a) => createCandidate(...a),
   updateCandidate: (...a) => updateCandidate(...a),
+  ivSchedule: (...a) => ivSchedule(...a),
 } }));
+const ivSchedule = vi.fn(() => Promise.resolve({ inviteSent: false }));
+vi.mock('../lib/queries', () => ({ usePeopleDirectory: () => ({ data: [] }) }));
+vi.mock('./PersonSearchSelect', () => ({ default: () => null }));
 const updateCandidate = vi.fn((id, b) => Promise.resolve({ id, ...b }));
 const confirmMock = vi.fn();
 vi.mock('../ui/dialog', () => ({ dialog: { confirm: (...a) => confirmMock(...a), prompt: vi.fn(), alert: vi.fn() } }));
@@ -85,7 +89,50 @@ describe('Add Candidate', () => {
   });
 });
 
-describe('Edit Email (Interview through Offer)', () => {
+// 12/08/2026: "what happens if the interview is already scheduled or the
+// interview has already happened?"
+describe('Interview at intake', () => {
+  async function addWith(plan, extra = () => {}) {
+    createCandidate.mockReset();
+    createCandidate.mockImplementation((b) => Promise.resolve({ id: 'c-new', ...b }));
+    updateCandidate.mockClear(); ivSchedule.mockClear();
+    const onSaved = vi.fn();
+    render(<CandidateFormModal onClose={() => {}} onSaved={onSaved} toastOk={() => {}} toastErr={() => {}} />);
+    await waitFor(() => expect(screen.getByText('Greens')).toBeTruthy());
+    fireEvent.change(screen.getByLabelText('First Name *'), { target: { value: 'Elena' } });
+    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'co' } });
+    await waitFor(() => expect(screen.getByText('Analyst - Accounting')).toBeTruthy());
+    fireEvent.change(screen.getAllByRole('combobox')[1], { target: { value: 'r1' } });
+    fireEvent.change(screen.getByLabelText('Last Name *'), { target: { value: 'Vasquez' } });
+    fireEvent.change(screen.getByLabelText('Personal Email *'), { target: { value: 'elena@gmail.com' } });
+    fireEvent.change(screen.getByLabelText('Phone *'), { target: { value: '555-0101' } });
+    fireEvent.click(screen.getByLabelText(new RegExp(plan)));
+    extra();
+    fireEvent.click(screen.getByText('Add Candidate', { selector: 'button' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    return onSaved;
+  }
+
+  it('Already Scheduled records the round with no invite', async () => {
+    await addWith('Already Scheduled');
+    expect(ivSchedule.mock.calls[0][1]).toMatchObject({ send_invite: false, mode: 'virtual' });
+    expect(updateCandidate).not.toHaveBeenCalled();
+  });
+
+  it('Already Happened needs an outcome, then Make an Offer opens the offer', async () => {
+    const onSaved = await addWith('Already Happened', () => {
+      expect(screen.getByText('Add Candidate', { selector: 'button' }).disabled).toBe(true);   // no outcome yet
+      fireEvent.click(screen.getByLabelText(/Make an Offer/));
+      fireEvent.change(screen.getByLabelText('How It Went'), { target: { value: 'Strong on site ops' } });
+    });
+    expect(ivSchedule).not.toHaveBeenCalled();
+    expect(updateCandidate).toHaveBeenCalledWith('c-new', { stage: 'decision', skip_interview: true,
+      stage_note: 'The interview already happened - Strong on site ops' });
+    expect(onSaved.mock.calls[0][1]).toEqual({ makeOffer: true });
+  });
+});
+
+describe('Edit Email (from Offer on)', () => {
   it('only the email can change, and it is saved on its own', async () => {
     updateCandidate.mockClear();
     const onSaved = vi.fn();

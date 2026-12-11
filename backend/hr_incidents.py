@@ -355,6 +355,18 @@ def _tell_hr(db: Session, inc: models.HrIncident, title: str, line: str, skip: s
             _bell(db, to, inc, title, line)
 
 
+def _tell_line(db: Session, inc: models.HrIncident, n, title: str, line: str, skip: str = "") -> None:
+    """A signature or a refusal reaches the employee's manager, whoever wrote
+    the report and whoever delivered the notice - not only HR (12/09/2026
+    call: "HR and the manager" hear when it is signed; before this a manager
+    heard nothing when HR, or another manager, had filed or delivered it).
+    Never whoever just recorded it (`skip`), never the employee (_bell)."""
+    emp = _emp(db, inc.employee_id)
+    to = {_low(getattr(emp, "manager_email", "")), _low(inc.reported_by), _low(getattr(n, "issuer_email", ""))}
+    for em in sorted(to - {"", _low(skip)}):
+        _bell(db, em, inc, title, line)
+
+
 # ── Drafts ─────────────────────────────────────────────────────────────────
 
 def _clean_details(item: dict, details) -> dict:
@@ -559,45 +571,63 @@ def add_evidence(db: Session, user: dict, inc: models.HrIncident, raw: dict) -> 
 
 # ── Submit (R2, R3, R7, R16) ───────────────────────────────────────────────
 
+class Problem(str):
+    """One thing a report still needs, as words - and `field`, where on the
+    New Incident sheet it is fixed (12/09/2026: "highlight what is missing so
+    nobody hunts for it"). A plain string to everything that already reads it."""
+    field = ""
+
+
+def _p(field: str, text: str) -> Problem:
+    out = Problem(text)
+    out.field = field
+    return out
+
+
+def problem_fields(problems: list) -> list:
+    """[{field, message}] for the screen, in the order the sheet asks."""
+    return [{"field": getattr(p, "field", ""), "message": str(p)} for p in problems]
+
+
 def check_report(db: Session, inc: models.HrIncident) -> tuple:
     """(problems, warnings) - everything a report needs before HR sees it."""
     problems, warnings = [], []
     emp = _emp(db, inc.employee_id)
     why = ineligible(emp)
     if why:
-        problems.append(why)
+        problems.append(_p("employee", why))
     tday = today_for(db, inc.company_id)
     if not inc.incident_date:
-        problems.append("Pick the incident date.")
+        problems.append(_p("incidentDate", "Pick the incident date."))
     elif inc.incident_date > tday:
-        problems.append("The incident date cannot be in the future.")
+        problems.append(_p("incidentDate", "The incident date cannot be in the future."))
     if inc.discovered_date and inc.incident_date and inc.discovered_date < inc.incident_date:
-        problems.append("The date discovered cannot be before the incident date.")
+        problems.append(_p("discoveredDate", "The date discovered cannot be before the incident date."))
     items = items_of(db, inc.id)
     if not items:
-        problems.append("Pick what happened.")
-    for it_row in items:
+        problems.append(_p("item", "Pick what happened."))
+    for n_row, it_row in enumerate(items):
         it = cat.ITEM.get(it_row.item_code)
         missing = _missing_details(it or {}, it_row.details or {})
         if missing:
-            problems.append(f"{cat.item_label(it_row.item_code)}: fill in {', '.join(missing)}.")
+            problems.append(_p(f"details:{n_row}", f"{cat.item_label(it_row.item_code)}: fill in {', '.join(missing)}."))
     if len((inc.facts or "").strip()) < FACTS_MIN:
-        problems.append(f"Describe what you saw or verified - who, what, when, where (at least {FACTS_MIN} "
-                        "characters).")
+        problems.append(_p("facts", f"Describe what you saw or verified - who, what, when, where (at least {FACTS_MIN} "
+                                    "characters)."))
     found = cat.labels_in(inc.facts)
     if found:
         warnings.append("Words like " + ", ".join(f'"{w}"' for w in found[:3])
                         + " describe the person. Say what they did instead.")
     always_hold = any(cat.ITEM.get(i.item_code, {}).get("hold") for i in items)
     if not inc.employee_asked and not always_hold:
-        problems.append("Ask the employee for their side and record what they said.")
+        problems.append(_p("employeeAsked", "Ask the employee for their side and record what they said."))
     if inc.employee_asked:
         if not inc.discussed_date:
-            problems.append("Pick the date you talked with the employee.")
+            problems.append(_p("discussedDate", "Pick the date you talked with the employee."))
         if inc.screen_answer not in ("yes", "no"):
-            problems.append("Answer the screening question.")
+            problems.append(_p("screenAnswer", "Answer the screening question."))
     if cat.needs_evidence(inc.category) and not evidence_of(db, inc.id):
-        problems.append("Add at least one piece of evidence - what you saw, a witness, a reference or a file.")
+        problems.append(_p("evidence", "Add at least one piece of evidence - what you saw, a witness, a reference or a file."))
     return problems, warnings
 
 
@@ -638,15 +668,15 @@ def check_level(db: Session, inc: models.HrIncident, routed: bool) -> list:
         return []
     problems = []
     if not inc.level:
-        problems.append("Pick the level.")
+        problems.append(_p("level", "Pick the level."))
         return problems
     sug = suggest(priors_for(db, inc.employee_email, inc.category, inc.incident_date, inc.id))
     if inc.level != sug and len((inc.level_reason or "").strip()) < 5:
-        problems.append(f"Nexus suggests {cat.LEVEL[sug]}. Say in a line why you chose {cat.LEVEL[inc.level]}.")
+        problems.append(_p("levelReason", f"Nexus suggests {cat.LEVEL[sug]}. Say in a line why you chose {cat.LEVEL[inc.level]}."))
     if not (inc.expectations or "").strip():
-        problems.append("Write what is expected from here on.")
+        problems.append(_p("expectations", "Write what is expected from here on."))
     if inc.follow_up_date and inc.follow_up_date < today_for(db, inc.company_id):
-        problems.append("The follow-up date cannot be in the past.")
+        problems.append(_p("followUpDate", "The follow-up date cannot be in the past."))
     return problems
 
 
@@ -665,7 +695,8 @@ def submit(db: Session, user: dict, inc: models.HrIncident) -> dict:
     if not closes:
         problems += check_level(db, inc, routed=bool(holds))
     if problems:
-        raise HTTPException(422, {"message": problems[0], "problems": problems, "warnings": warnings})
+        raise HTTPException(422, {"message": problems[0], "problems": problems, "warnings": warnings,
+                                  "fields": problem_fields(problems)})
     tday = today_for(db, inc.company_id)
     inc.submitted_at = _now()
     inc.is_late = business_days_after(inc.discovered_date or inc.incident_date, tday) > 1
@@ -1211,9 +1242,9 @@ def record_result(db: Session, user: dict, inc: models.HrIncident, body: dict) -
         n.acknowledged_at, n.employee_statement = on, statement
         n.signed_copy_url, n.signed_copy_name = url, (body.get("fileName") or "").strip()[:200]
         log(db, inc, r.me, "signed", f"Signed on paper on {us_date(on)}", to_status="acknowledged")
-        _tell_hr(db, inc, "Corrective Action Signed",
-                 f"{inc.employee_name} signed their {cat.LEVEL.get(n.level, 'notice').lower()} ({inc.case_no}).",
-                 skip=r.me)
+        line = f"{inc.employee_name} signed their {cat.LEVEL.get(n.level, 'notice').lower()} ({inc.case_no})."
+        _tell_hr(db, inc, "Corrective Action Signed", line, skip=r.me)
+        _tell_line(db, inc, n, "Corrective Action Signed", line, skip=r.me)
     elif result == "refused":
         witness = (body.get("witness") or "").strip()[:200]
         if len(witness) < 3:
@@ -1224,9 +1255,10 @@ def record_result(db: Session, user: dict, inc: models.HrIncident, body: dict) -
         if url:
             n.signed_copy_url, n.signed_copy_name = url, (body.get("fileName") or "").strip()[:200]
         log(db, inc, r.me, "refused", f"Declined to sign on {us_date(on)} - witness: {witness}", to_status="refused")
-        _tell_hr(db, inc, "Corrective Action Not Signed",
-                 f"{inc.employee_name} declined to sign their {cat.LEVEL.get(n.level, 'notice').lower()} "
-                 f"({inc.case_no}). Witness: {witness}.", skip=r.me)
+        line = (f"{inc.employee_name} declined to sign their {cat.LEVEL.get(n.level, 'notice').lower()} "
+                f"({inc.case_no}). Witness: {witness}.")
+        _tell_hr(db, inc, "Corrective Action Not Signed", line, skip=r.me)
+        _tell_line(db, inc, n, "Corrective Action Not Signed", line, skip=r.me)
     else:
         raise HTTPException(422, "Record Signed or Refused to Sign.")
     n.updated_at = _now()
@@ -1344,10 +1376,9 @@ def on_completed(db: Session, req) -> None:
         to_status="acknowledged")
     _tell_hr(db, inc, "Corrective Action Signed",
              f"{inc.employee_name} signed their {cat.LEVEL.get(n.level, 'notice').lower()} ({inc.case_no}).")
-    if n.issuer_email:
-        _bell(db, n.issuer_email, inc, "Corrective Action Signed",
-              f"{inc.employee_name} signed their notice ({inc.case_no}). "
-              + (f"Follow-up on {us_date(n.follow_up_date)}." if n.follow_up_date else ""))
+    _tell_line(db, inc, n, "Corrective Action Signed",
+               f"{inc.employee_name} signed their notice ({inc.case_no}). "
+               + (f"Follow-up on {us_date(n.follow_up_date)}." if n.follow_up_date else ""))
 
 
 def on_progress(db: Session, req, *_a) -> None:
@@ -1371,9 +1402,8 @@ def on_declined(db: Session, req, party=None, reason: str = "") -> None:
     log(db, inc, who or "nexus", "declined_in_sign", (reason or "").strip()[:500])
     line = (f"{inc.employee_name} declined to sign the notice in Nexus Sign ({inc.case_no}). Record the refusal "
             "with a witness, or print it for signature.")
-    if n.issuer_email:
-        _bell(db, n.issuer_email, inc, "Notice Not Signed", line)
-    _tell_hr(db, inc, "Notice Not Signed", line, skip=n.issuer_email)
+    _tell_hr(db, inc, "Notice Not Signed", line)
+    _tell_line(db, inc, n, "Notice Not Signed", line)
 
 
 def on_voided(db: Session, req, actor: str = "") -> None:
@@ -1586,7 +1616,7 @@ def _item_out(i: models.HrIncidentItem) -> dict:
             continue
         if f["type"] == "money":
             try:
-                v = f"${float(v):,.2f}"
+                v = f"${float(v):z,.2f}"
             except (TypeError, ValueError):
                 pass
         elif f["type"] == "number":

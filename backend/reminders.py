@@ -3,7 +3,8 @@
 One background task, started from main.py, that scans every morning for:
   - right-to-work / visa documents nearing (or just past) expiry
   - contractor contract ends
-  - HR documents (uploads with expires_on) nearing expiry
+  - HR documents (uploads with expires_on) nearing expiry; a certification
+    (hr_certifications) also rings the person and their manager
   - upcoming new starters
   - candidate interviews happening today
   - pending e-sign requests nearing their expiry date
@@ -485,6 +486,13 @@ def run_daily_scan() -> int:
                     )
 
         # 4. HR document expiries (uploads with expires_on)
+        # A certification (12/10/2026, hr_certifications) is named in the
+        # bell, rings the person and their manager as well as HR, and only
+        # while the person works here and no later one replaced it.
+        import hr_certifications
+        replaced = (hr_certifications.replaced_ids(
+            db.query(HrDocument).filter(HrDocument.kind == hr_certifications.KIND).all())
+            if doc_cfg["enabled"] else set())
         for doc in (db.query(HrDocument).filter(HrDocument.expires_on != "").all()
                     if doc_cfg["enabled"] else []):
             d = _days_until(doc.expires_on)
@@ -499,6 +507,25 @@ def run_daily_scan() -> int:
                     if emp
                     else "an employee"
                 )
+                if doc.kind == hr_certifications.KIND:
+                    if doc.id in replaced or emp is None or emp.status not in ("active", "onboarding"):
+                        continue
+                    words = hr_certifications.reminder_words(doc, who, d, _us_day(doc.expires_on))
+                    # One bell each: the person (their own words) first, then
+                    # the manager and HR - someone who is both hears once.
+                    # Deduped here: the session does not autoflush, so the
+                    # per-day check in _notify cannot see this pass's bells.
+                    own = (emp.work_email or "").strip().lower()
+                    if own:
+                        sent += _notify(db, "hr_doc_expiry", own, words["title"], words["own"],
+                                        ref_id=doc.id, action={"view": "myhr", "sub": "ask-hr:new"})
+                    told = {own}
+                    for r in [(emp.manager_email or "").strip().lower(), *hr_team]:
+                        if r and r not in told:
+                            told.add(r)
+                            sent += _notify(db, "hr_doc_expiry", r, words["title"], words["others"],
+                                            ref_id=doc.id, action=act)
+                    continue
                 msg = f"{who}'s document \"{doc.file_name}\" expires in {d} day{'s' if d != 1 else ''} ({_us_day(doc.expires_on)})."
                 for r in hr_team:
                     sent += _notify(
@@ -745,6 +772,12 @@ async def reminders_loop():
             await asyncio.to_thread(hiring_stalled.run_daily)
         except Exception as e:
             print(f"[reminders] hiring steps waiting loop error: {e}")
+        # Open "Decide on" tasks follow whoever makes the final call now (hiring_decision.follow).
+        try:
+            import hiring_decision
+            await asyncio.to_thread(hiring_decision.run_daily)
+        except Exception as e:
+            print(f"[reminders] hiring decider loop error: {e}")
         # Recurring property maintenance: 15-day reminders, and a ticket for
         # any service that came due with none opened (maintenance_services.py).
         try:
@@ -761,6 +794,8 @@ async def reminders_loop():
             await asyncio.to_thread(credvault.run_daily_rotation_reminders)
             # ...and the daily Have I Been Pwned pass (vault_breach.py).
             await asyncio.to_thread(credvault.run_daily_breach_scan)
+            # ...and, on the first run of a month, last month's audit file (vault_monthly.py).
+            await asyncio.to_thread(credvault.run_monthly_audit)
         except Exception as e:
             print(f"[reminders] credential vault loop error: {e}")
         # Knowledge Base (Oct 2026): assignment rules, renewals, training and

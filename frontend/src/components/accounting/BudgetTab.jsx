@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Copy, Download, Save } from 'lucide-react';
+import { Copy, Save } from 'lucide-react';
 import { api, withFreshReads } from '../../api';
 import Amount, { Figure, formatAmount, parseAmountInput } from './Amount';
 import { setInlineDirty } from '../../lib/dialogGuard';
 import AsyncSection, { SkeletonBlocks } from '../AsyncState';
-import { BarMore, BarSummary, ColumnResizer, ControlBar, EntityPicker, SyncButton, control, entityOptions } from './reportControls';
+import { BarMore, BarSummary, ColumnResizer, ControlBar, EntityPicker, ExportMenu, SyncButton, ValueStepper, control, entityOptions } from './reportControls';
 import { useColumnWidths, useFitHeight } from './tableHooks';
 import { headStyle } from './columnStyles';
 import LinesPanel from './LinesPanel';
+import { ExplainFigure, useExplainPanel } from './ExplainPanel';
+import { bvaTotalExplain, budgetExplain, pctExplain, varianceExplain } from './budgetExplain';
 import { useTableSync } from './tableSync';
 import { useAccountingPrefs } from './prefs';
 import { downloadCsv, iso } from './reportModel';
@@ -37,9 +39,15 @@ import { intacctBudgetFile } from './budgetExport';
 // account with an Actual. Budget and Variance are the plan, not ledger
 // postings - they have no lines to open. The columns of both tables drag wider or narrower,
 // the widths kept per person.
+//
+// 12/10/2026 (Neil: "It's critical we can drill down everything and see how
+// these numbers are calculated"): on Budget vs Actual the Budget opens the
+// months entered behind it, Variance $ the Actual (its lines) less the
+// Budget, Variance % its division (budgetExplain.js). The Budget grid's own
+// cells stay plain - they ARE the entered figures, typed right there.
 
 const card = { backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, boxShadow: 'var(--shadow-sm)' };
-const th = { textAlign: 'right', padding: '6px 8px', fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', whiteSpace: 'nowrap', borderBottom: '1px solid var(--border-color)', position: 'sticky', top: 0, background: 'var(--bg-card)' };
+const th = { textAlign: 'right', padding: '6px 8px', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', whiteSpace: 'nowrap', borderBottom: '1px solid var(--border-color)', position: 'sticky', top: 0, background: 'var(--bg-card)' };
 const td = { padding: '2px 4px', borderBottom: '1px solid var(--border-color)', fontVariantNumeric: 'tabular-nums' };
 const cellInput = { ...control, width: 104, textAlign: 'right', padding: '3px 6px', height: 26, fontSize: 13 };
 // A cell reads 12,345.00 at rest and the plain number while it is being typed in.
@@ -145,7 +153,12 @@ export default function BudgetTab({ canEdit = false }) {
   const entityName = entities?.find((e) => e.code === location)?.name || location;
   // The lines behind an Actual: the year to the end of the month picked.
   const [lines, setLines] = useState(null);   // { key, title, caption, queries, report }
+  const [explainOpen, explainPanel, explainClose] = useExplainPanel({ widthsKey: 'budget' });
+  const explain = (ex) => { setLines(null); explainOpen(ex); };
+  const xctx = { year, through: bva?.through || through, location, entityName };
+  const budgetRowOf = (code) => rows.find((x) => x.accountNo === code);
   const drillActual = (accountNo, title) => {
+    explainClose();
     const m = bva?.through || through;
     const span = { from: `${year}-01-01`, to: `${year}-${String(m).padStart(2, '0')}-${String(new Date(year, m, 0).getDate()).padStart(2, '0')}`, book: 'accrual', location };
     const accounts = accountNo ? [accountNo] : (bva?.rows || []).filter((r) => r.actual).map((r) => r.accountNo);
@@ -241,14 +254,18 @@ export default function BudgetTab({ canEdit = false }) {
   return (
     <AsyncSection loading={entities === null} skeleton={<SkeletonBlocks count={2} />}>
       <div style={{ display: 'grid', gap: 10 }}>
-        <ControlBar style={{ ...card, padding: '8px 10px' }}>
+        {/* Step 2 of the 12/06 plan: one Export at the far right (it was a CSV button and a bare download icon). */}
+        <ControlBar style={{ ...card, padding: '8px 10px' }} trailing={(
+          <ExportMenu disabled={!rows.length} items={[
+            { key: 'csv', label: 'CSV', hint: 'The grid on screen, plain values', onPick: exportCsv },
+            ...(view === 'grid' ? [{ key: 'intacct', label: 'Intacct Import File', hint: 'A budget file to import in Intacct', onPick: () => setIntacct((v) => (v ? null : { problems: [] })) }] : []),
+          ]} />
+        )}>
           <EntityPicker entities={entities || []} value={location} onChange={(code) => { if (code !== location) unlessDirty(() => setLocation(code)); }} showHistorical={!!prefs.showHistoricalEntities}
-            placeholder={entities?.length ? 'Pick an Entity' : 'No Entities'} disabled={!entities?.length} active={false} />
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-            <button type="button" aria-label="Previous year" onClick={() => unlessDirty(() => setYear((y) => y - 1))} style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 5, display: 'inline-flex', color: 'var(--text-muted)' }}><ChevronLeft size={16} /></button>
-            <strong style={{ fontSize: 14, minWidth: 40, textAlign: 'center' }}>{year}</strong>
-            <button type="button" aria-label="Next year" onClick={() => unlessDirty(() => setYear((y) => y + 1))} style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 5, display: 'inline-flex', color: 'var(--text-muted)' }}><ChevronRight size={16} /></button>
-          </div>
+            placeholder={entities?.length ? 'Pick an Entity' : 'No Entities'} disabled={!entities?.length} active={false}
+            // The budget's entity is what the screen is about: room for its name (it read "Rajesh & Da...").
+            base="An Entity's Name in Full (00000)" />
+          <ValueStepper value={year} noun="year" onPrev={() => unlessDirty(() => setYear((y) => y - 1))} onNext={() => unlessDirty(() => setYear((y) => y + 1))} />
           <div className="scroll-tabs" style={{ display: 'flex', gap: 4 }}>
             {[['grid', 'Budget'], ['bva', 'Budget vs Actual']].map(([k, label]) => (
               <button key={k} type="button" onClick={() => setView(k)} aria-pressed={view === k}
@@ -264,8 +281,8 @@ export default function BudgetTab({ canEdit = false }) {
           )}
           {/* Item 02, round 3 (UI test 10/24: two lines at 1100): where the
               budget came from shortens with "..." (full text in the
-              tooltip); into More go the two Copy buttons, then the Intacct
-              file and CSV, then that note, then Sync. */}
+              tooltip); into More go the two Copy buttons, then that note,
+              then Refresh. Export is at the far right. */}
           <div className="acct-bar-end">
             {data && (
               <BarSummary level={3} style={{ fontSize: 12, color: 'var(--text-muted)' }}>
@@ -283,15 +300,8 @@ export default function BudgetTab({ canEdit = false }) {
             )}
             <BarMore level={4}>
             {dirty && view === 'grid'
-              ? <button type="button" className="secondary-btn" disabled title="Save your changes first - a Sync would read the saved budget over them" style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 5 }} aria-label="Sync">Sync</button>
+              ? <button type="button" className="secondary-btn" disabled title="Save your changes first - a Refresh would read the saved budget over them" style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 5 }} aria-label="Refresh">Refresh</button>
               : <SyncButton onSync={ts.sync} busy={view === 'bva' ? actualsBusy : state.loading && !!data} syncedAt={ts.syncedAt} />}
-            </BarMore>
-            <BarMore level={2}>
-            <button type="button" className="secondary-btn" disabled={!rows.length} onClick={exportCsv} style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Download size={13} /> CSV</button>
-            {view === 'grid' && (
-              <button type="button" className="secondary-btn" disabled={!rows.length} aria-expanded={!!intacct} onClick={() => setIntacct((v) => (v ? null : { problems: [] }))} title="Export Intacct Import File"
-                style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Download size={13} /> <span className="acct-bar-label">Export Intacct Import File</span></button>
-            )}
             </BarMore>
           </div>
         </ControlBar>
@@ -385,9 +395,15 @@ export default function BudgetTab({ canEdit = false }) {
                           <td style={{ ...td, textAlign: 'right', padding: '4px 8px' }}>
                             {r.actual ? <button type="button" className="acct-drill" title="See the lines behind this amount" onClick={() => drillActual(r.accountNo, r.title)}><Amount value={r.actual} /></button> : <Amount value={r.actual} zero="dash" />}
                           </td>
-                          <td style={{ ...td, textAlign: 'right', padding: '4px 8px' }}><Amount value={r.budget} zero="dash" /></td>
-                          <td style={{ ...td, textAlign: 'right', padding: '4px 8px' }}><Amount value={r.variance} zero="dash" /></td>
-                          <td style={{ ...td, textAlign: 'right', padding: '4px 8px' }}><Figure text={pctText(r.pct)} /></td>
+                          <td style={{ ...td, textAlign: 'right', padding: '4px 8px' }}>
+                            {r.budget ? <ExplainFigure label={`Budget of ${r.accountNo} ${r.title}`} onOpen={() => explain(budgetExplain(r, budgetRowOf(r.accountNo), xctx))}><Amount value={r.budget} /></ExplainFigure> : <Amount value={r.budget} zero="dash" />}
+                          </td>
+                          <td style={{ ...td, textAlign: 'right', padding: '4px 8px' }}>
+                            {r.variance ? <ExplainFigure label={`Variance of ${r.accountNo} ${r.title}`} onOpen={() => explain(varianceExplain(r, budgetRowOf(r.accountNo), xctx))}><Amount value={r.variance} /></ExplainFigure> : <Amount value={r.variance} zero="dash" />}
+                          </td>
+                          <td style={{ ...td, textAlign: 'right', padding: '4px 8px' }}>
+                            {r.pct != null ? <ExplainFigure label={`Variance percent of ${r.accountNo} ${r.title}`} onOpen={() => explain(pctExplain(r, budgetRowOf(r.accountNo) || null, xctx))}><Figure text={pctText(r.pct)} /></ExplainFigure> : <Figure text={pctText(r.pct)} />}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -397,9 +413,15 @@ export default function BudgetTab({ canEdit = false }) {
                         <td style={{ ...td, textAlign: 'right', fontWeight: 700, padding: '6px 8px' }}>
                           {bva.totals.actual ? <button type="button" className="acct-drill" title="See every line behind this total" onClick={() => drillActual('', 'Actual')}><Amount value={bva.totals.actual} /></button> : <Amount value={bva.totals.actual} zero="dash" />}
                         </td>
-                        <td style={{ ...td, textAlign: 'right', fontWeight: 700, padding: '6px 8px' }}><Amount value={bva.totals.budget} zero="dash" /></td>
-                        <td style={{ ...td, textAlign: 'right', fontWeight: 700, padding: '6px 8px' }}><Amount value={bva.totals.variance} zero="dash" /></td>
-                        <td style={{ ...td, textAlign: 'right', fontWeight: 700, padding: '6px 8px' }}><Figure text={pctText(bva.totals.pct)} /></td>
+                        <td style={{ ...td, textAlign: 'right', fontWeight: 700, padding: '6px 8px' }}>
+                          {bva.totals.budget ? <ExplainFigure label="Total budget" onOpen={() => explain(bvaTotalExplain(bva, rows, 'budget', xctx))}><Amount value={bva.totals.budget} /></ExplainFigure> : <Amount value={bva.totals.budget} zero="dash" />}
+                        </td>
+                        <td style={{ ...td, textAlign: 'right', fontWeight: 700, padding: '6px 8px' }}>
+                          {bva.totals.variance ? <ExplainFigure label="Total variance" onOpen={() => explain(bvaTotalExplain(bva, rows, 'variance', xctx))}><Amount value={bva.totals.variance} /></ExplainFigure> : <Amount value={bva.totals.variance} zero="dash" />}
+                        </td>
+                        <td style={{ ...td, textAlign: 'right', fontWeight: 700, padding: '6px 8px' }}>
+                          {bva.totals.pct != null ? <ExplainFigure label="Total variance percent" onOpen={() => explain(pctExplain({ accountNo: '', title: 'Total', ...bva.totals }, undefined, xctx))}><Figure text={pctText(bva.totals.pct)} /></ExplainFigure> : <Figure text={pctText(bva.totals.pct)} />}
+                        </td>
                       </tr>
                     </tfoot>
                   </table>
@@ -407,6 +429,7 @@ export default function BudgetTab({ canEdit = false }) {
               </div>
             </AsyncSection>
           )}
+          {explainPanel}
           {lines && <LinesPanel key={lines.key} title={lines.title} caption={lines.caption} queries={lines.queries} report={lines.report} widthsKey="budget" onClose={() => setLines(null)} />}
         </AsyncSection>
       </div>

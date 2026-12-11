@@ -252,7 +252,7 @@ describe('Back to the screen the lines came from (10/23)', () => {
 });
 
 describe('ReportsTab controls', () => {
-  it('is one row of dropdowns: report by name, no chips, no Refresh', async () => {
+  it('is one row of dropdowns: report by name, no chips, one Refresh', async () => {
     render(<ReportsTab />);
     await screen.findByText('Rental Income');
     const report = screen.getByLabelText('Report');
@@ -261,7 +261,9 @@ describe('ReportsTab controls', () => {
       // 11/19/2026 (Charmi): the rest of the tax forms.
       'Schedule E (Draft)', 'Form 1065 (Draft)', 'Form 1065 Schedule L (Draft)', 'Form 1120 (Draft)', 'Form 1120 Schedule L (Draft)', 'CA Form 568 (Draft)', 'Form 1040 (Draft)']);
     expect(screen.queryByText('Profit & Loss')).toBeNull();
-    expect(screen.queryByRole('button', { name: /refresh/i })).toBeNull();
+    // 09/25: the report reloads by itself on every change, so no Refresh button stood here. 10/23 gave each table its
+    // own re-read (Sync); step 2 of the 12/06/2026 plan names that one button Refresh on every screen.
+    expect(screen.getAllByRole('button', { name: /refresh/i })).toHaveLength(1);
     expect(screen.queryByText(/add filter/i)).toBeNull();
     expect(screen.getByRole('heading', { name: 'Income Statement (Accrual Book)' })).toBeTruthy();
   });
@@ -961,7 +963,7 @@ describe('ReportsTab after a reload (item 17)', () => {
 });
 
 // 10/23 Accounting meeting: the control bar is the shared one-line ControlBar
-// (item 02), and its Sync reads this statement again - fresh, past the
+// (item 02), and its Refresh (Sync until 12/2026) reads this statement again - fresh, past the
 // server's cache - and nothing else, with the figures left on screen (item 13).
 describe('ReportsTab control bar and Sync (10/23 items 02, 13)', () => {
   it('draws the controls in one ControlBar, the actions grouped at its end', async () => {
@@ -970,21 +972,25 @@ describe('ReportsTab control bar and Sync (10/23 items 02, 13)', () => {
     const bar = document.querySelector('.acct-controlbar');
     expect(bar).toBeTruthy();
     const end = bar.querySelector('.acct-bar-end');
-    expect(within(end).getByRole('button', { name: 'Sync' })).toBeTruthy();
+    expect(within(end).getByRole('button', { name: 'Refresh' })).toBeTruthy();
     expect(within(end).getByRole('button', { name: 'Customize' })).toBeTruthy();
-    expect(within(end).getByRole('button', { name: 'Export' })).toBeTruthy();
+    // Export is the bar's last control, after More (Neil, 12/02/2026; on Reports
+    // since the readability pass, 12/09/2026) - no longer one of the end group.
+    expect(within(end).queryByRole('button', { name: 'Export' })).toBeNull();
+    const exportBtn = within(bar).getByRole('button', { name: 'Export' });
+    expect(end.compareDocumentPosition(exportBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The period list is as wide as the period picked, not its longest option.
     expect(screen.getByLabelText('Period').style.width).toMatch(/^clamp\(/);
   });
 
-  it('Sync reads the statement again, fresh, and keeps it on screen while it does', async () => {
+  it('Refresh reads the statement again, fresh, and keeps it on screen while it does', async () => {
     render(<ReportsTab />);
     await screen.findByText('Rental Income');
     const before = api.getAccountingPnl.mock.calls.length;
     const locations = api.getAccountingLocations.mock.calls.length;
     let release;
     api.getAccountingPnl.mockImplementationOnce(() => new Promise((r) => { release = () => r(pnl); }));
-    fireEvent.click(screen.getByRole('button', { name: 'Sync' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => expect(api.getAccountingPnl.mock.calls.length).toBe(before + 1));
     expect(withFreshReads).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Rental Income')).toBeTruthy();

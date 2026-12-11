@@ -557,7 +557,7 @@ export function DocumentsPacketEditor({ packet, event, eventLabel, companyId: st
 
       {event === 'hire' && (
         <PacketIntakePanel docIds={p.docIds} extraDocs={p.extraDocs} detailsForm={p.detailsForm} companyId={companyId} roleIds={p.roleIds} companyName={companyName}
-          fieldSources={p.fieldSources} onFieldSources={v => set('fieldSources', v)}>
+          fieldSources={p.fieldSources} onFieldSources={v => set('fieldSources', v)} place={{ country: p.country, region: p.country === 'US' ? p.region : '' }}>
           {p.detailsForm.map((f, i) => f.type === 'heading' ? (
             <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12 }}>
               <Heading size={14} style={{ color: 'var(--muted)' }} />

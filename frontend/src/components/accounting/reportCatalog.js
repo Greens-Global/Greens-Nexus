@@ -34,7 +34,7 @@ export const STANDARD_ABOUT = {
   'manual-je': 'The journal entries keyed by hand in Intacct - who entered each one and when.',
   'rpt-budget-ytd': 'The income statement\'s Actual beside its Budget for the year to date, with Variance $ and Variance %.',
   'rpt-budget-mtd': 'The income statement\'s Actual beside its Budget for the month to date, with Variance $ and Variance %.',
-  'rpt-flux': 'Each account this period against the period before, flagged past the thresholds you set, with explanations kept per account.',
+  'rpt-flux': 'Each account this period against the period before (a year to date against last year to date), flagged past the thresholds you set, with explanations kept per account.',
   profitability: 'One row per entity: revenue, NOI, interest, depreciation, net income, debt service and cash flow after debt service, against the prior year.',
   compensation: 'Wages, employer costs and hours per employee for the period, each amount a click from its ledger lines.',
   'payroll-summary': 'The payroll journal summed by pay item and employee, laid out like QuickBooks\' Payroll Summary.',
@@ -60,8 +60,10 @@ export function standardEntries(groups) {
   const walk = (items, group, prefix) => items.forEach((t) => {
     if (t.items) { walk(t.items, group, [...prefix, t.label]); return; }
     if (t.key === 'reports') return;
-    // "Income Statement, Income Statement by Job" reads as the item's own name.
-    const label = prefix.length && t.label.startsWith(prefix[prefix.length - 1]) ? [...prefix.slice(0, -1), t.label].join(', ') : [...prefix, t.label].join(', ');
+    // "Income Statement, Income Statement by Job" reads as the item's own name;
+    // a short flyout name reads by its full one (`pageLabel`, 12/10/2026).
+    const own = t.pageLabel || t.label;
+    const label = prefix.length && own.startsWith(prefix[prefix.length - 1]) ? [...prefix.slice(0, -1), own].join(', ') : [...prefix, own].join(', ');
     out.push({ key: t.key, label, group: group.label, groupKey: group.key, ...(STANDARD_ABOUT[t.key] ? { about: STANDARD_ABOUT[t.key] } : {}) });
   });
   groups.forEach((g) => (g.items ? walk(g.items, g, []) : null));

@@ -193,7 +193,7 @@ MATRIX = {
     "operations": [
         route("GET", "/facility-ops/settings", 1, 2),
         route("PUT", "/facility-ops/rates/draft", 2, 3, {}),
-        route("PUT", "/facility-ops/settings", 3, 4, {}),
+        route("PUT", "/facility-ops/settings", None, 5, {}, note="Super Administrator only (Neil, 12/09/2026)"),
         route("POST", "/ops-budget/upload", 3, 4, {}),
     ],
     "workforce-scorecard": [
@@ -260,6 +260,11 @@ class AccessMatrixTests(unittest.TestCase):
                     db.add(models.NexusGroup(id=gid, name=gid, allowed_modules=f"{module}:{GRANTS[grant]}"))
                     for em in emails:
                         db.add(models.NexusGroupMember(group_id=gid, email=em))
+            # Below Full a person files a login under their own department only (Ankush, 12/08/2026):
+            # the Passwords probes sit in IT, the department CRED files under.
+            db.flush()
+            for e in db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email.like("mx.credvault.%")):
+                e.department = "IT"
             kit.person(db, CRED_OWNER)
             kit.person(db, PIN_OWNER)
             db.add(models.VaultCredential(id="c1", name="Bank", dept="IT", owner_email=CRED_OWNER, created_by=CRED_OWNER))

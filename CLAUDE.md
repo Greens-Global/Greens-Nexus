@@ -64,6 +64,29 @@ keep the diff minimal.
   `addNotification` for workflow events silently fails — never rely on it.
   Target notifications at a specific `recipient` email; empty recipient =
   broadcast to all managers (avoid unless intentional).
+- **A notice that asks someone to act is settled once its record moves on**
+  (Neil, 12/10/2026, plan https://claude.ai/artifact/9jMyb2Anwm4GsbekLNvpjt):
+  settled = `actioned` true, priority 0 and into the recipient's Closed list
+  (`bell_settle.close`; Neil, 12/11/2026 - Restore brings it back), never
+  deleted. Nothing is settled by AGE (Neil, 12/11/2026: "I don't think
+  anything should auto clear") - only when its record says nobody owes a
+  move. `bell_settle.settle(db, ref_id=...)` is the ONE
+  helper; its before_flush hook settles by any path for Nexus Sign (envelope
+  no longer out, a signer done), reimbursements (a status change), policies
+  (a KbSignature) and HR packets (voided / expired; completed = the signing
+  asks only - completion rings the next step under the same id). Behind it,
+  `bell_reconcile.py` (every 30 minutes, in a thread, Automations switch
+  `bell_reconcile`) asks each registered kind "does this person still owe a
+  move?" and settles only on a plain no - a check that cannot tell answers
+  None. A new action notice carries its record in `ref_id` and registers a
+  `@check` there - never a second cleanup loop.
+  A LEAVER's open asks go to their backup (Neil, 12/11/2026, `leaver_asks.py`,
+  run by Offboard after the reports move): the backup is
+  `task_projects.resolve_handover_target`, the person who gets their tasks;
+  where a module stores who may act (a reimbursement's approver, a workflow
+  approval's list, a Time Sheet's reviewer) the record moves with the notice;
+  a signature is never moved - the envelope's sender gets "Pick a New
+  Signer". A new kind with a stored approver gets its line there.
 - One notification per workflow/order, updated in place — never one per item.
   Multi-row updates that batch notifications need `with_for_update()` row locks
   (concurrent requests otherwise race the dedupe; this bit us hard).
@@ -286,7 +309,10 @@ keep the diff minimal.
   https://claude.ai/artifact/2ATVB5Ee6F7EA7tSvCbeuz).** A record is named
   `<kind>:<id>` everywhere, and the kinds are ONE list, the same on the
   server and in the browser (`test_record_kinds.py` keeps the two in step):
-  note, task, job, kb, ticket, property, facility, person, document, vendor.
+  note, task, job, kb, ticket, property, facility, person, document, vendor,
+  deal (an Underwriting deal, 12/09/2026: by the `underwriting` grant, never
+  a figure in its line), investment (an Investor Relations deal, 12/10/2026:
+  by Investor Relations' own read gate, never a figure in its line).
   That list feeds the [[ links, header search, Mentioned In and a From line.
   A new kind = one `_add` in `record_kinds.py` (its `get`, and a `find` when
   it has no search route of its own) and one row in `lib/recordKinds.js`
@@ -532,14 +558,23 @@ keep the diff minimal.
   on focus (`--hdr-search-w`). The Back line may widen the name column up
   to 220px (Neil, 11/12/2026: short names like Team cropped it), never
   more; a longer place ends in "...".
+- **One line under the tabs (Neil, 12/09/2026, plan
+  https://claude.ai/artifact/4edoMmqgS61F1VnfVrjcA5):** a module's buttons
+  never stand on a row by themselves. They end the page's first line - the
+  filters, the search, the sentence - either by putting that whole line in
+  `<ModuleActions>` (`marketing/shared/FilterRow.jsx` is the pattern: one
+  flex child, `order: 0`, filters left and buttons right) or by drawing the
+  buttons at the end of the line the page already has. A page never repeats
+  its module or tab name as a title, and counts are one sentence, never tiles.
+  Phones keep their own layout.
 - **"+ New" is the one create button (Neil, 11/13/2026: "let's stick with
   that instead of + Create ... consistent across Nexus"):** a module's main
   create button says "+ New" - never "+ Create", "Add <Thing>" or "New
   <Thing>" - through `components/NewButton.jsx`: one thing to start = it
   starts it (aria "New <Thing>"); several = its menu (icon, name, one short
   line). Tasks, Tickets, Notes, People (Person / From Hiring...), Hiring
-  (Candidate, Opening), Asset Management, Passwords (Login / Personal Login /
-  Import From a Spreadsheet...), Training (Course),
+  (Candidate, Opening), Asset Management, Passwords (Company Login / Personal
+  Login / Import From a Spreadsheet...), Training (Course),
   the Knowledge Base (Page), Forms, Construction (Job), Investor Relations
   (Deal, Investor), Workflows, Google Posts and Links use it. An empty state's
   button may name the thing ("New Job"); "Add Field" / "Add Condition" rows
@@ -620,6 +655,61 @@ keep the diff minimal.
   widths are kept. Only a figure that is worked out rather than posted
   (a variance, a percent, a budget, a projection, a computed cash-flow line)
   may stay plain - say which and why in the PR.
+- **Accounting reports read one way (Neil, 12/09/2026, the readability pass,
+  plan https://claude.ai/artifact/5mGedf6waD69zV1bdma289;
+  `components/accounting/ReportsTab.jsx`, `LedgerSearch.jsx`, the "readability
+  pass" block at the foot of style.css).** Looks and layout only - never a
+  figure. Column headings are Title Case words (never 11px capitals), the sort
+  arrow shows on hover or when sorted. The OPEN section row stays under the
+  headings and the bottom line (Net Income, a Total) stays at the foot of the
+  box; Gross Profit and Operating Income sit in statement order
+  (`reportModel.inStatementOrder`), in exports too. A zero is a pale dash that
+  still opens its lines. What a report has to say is a NOTE object
+  (`reportModel.reportNote`: `text`, an optional `why` opened from a link,
+  `warn` for a real warning in the warning color with its icon) drawn as a
+  quiet line - never a boxed strip - and a new consumer reads `note.text`, never
+  the note as a string. A comparison column is NAMED (`compareNames`: "Nov
+  2026, Full Month", "2025 Same Days", "Prior 8 Days"); the dates stay in the
+  line under the title. The toolbar is the shared `ControlBar keepWords` with
+  Export `trailing`: a button keeps its word and the least used controls move
+  into More. Flux has no wash and no pill: the review state is a colored word
+  and Review / Explanation are pinned right while the box has room for the
+  figures beside them (Review alone when it is tight - measured, `data-flux-pin`). The ledger lines
+  fold the columns with nothing in the loaded lines (and Account on one
+  account's lines) behind ONE line with Show All Columns
+  (`foldLineColumns`; never a column being filtered or sorted, never Date,
+  Entry or an amount; the export keeps every column) and pin the amounts right
+  when the lines are still wider than the box. Kept on purpose: the filter box
+  under every heading (10/22), the banding (12/02), Book where each screen has
+  it (12/06). Two calls Neil made after it (12/09/2026): "vs
+  Prior Period" is the last EQUIVALENT period - ONE rule,
+  `reportModel.priorRange`, read by the Income Statement, Flux Analysis and
+  Report Builder: the month, quarter or run of days just before, and for a
+  year to date (the Year-to-Date period, or typed dates from January 1) the
+  same days of the year before, never "the 342 days before". And the 811xx
+  accounts (interest, dividends, other income) are Other Income, never
+  Operating Expenses: an account's section is the accounting app's
+  (`intacct_accounts.section` / `chart_of_accounts.report_section`) and is
+  corrected THERE - never re-sectioned in a Nexus screen.
+- **Accounting reports can be read as a Flow (Neil, 12/10/2026,
+  `components/accounting/flowModel.js`, `FlowView.jsx`):** the Income
+  Statement, the Statement of Cash Flows and Spend by Vendor carry a Table /
+  Flow switch in the report's title line (kept in the config as `chart`, so a
+  memorized report opens the way it was saved; it never re-reads the ledger).
+  The Flow is a Sankey drawn from the report's OWN rows, one amount column at
+  a time (the Total unless another is picked) - never a second read or a
+  second calculation of a statement. Every node and band carries its row and
+  opens the same lines its figure opens in the table; the picture carries names and
+  short amounts only, and the account number, the exact figure and its share
+  show on hover or focus (Neil, 12/10/2026); a grouped node ("12
+  More Accounts") opens nothing and says to read the table. Amounts on the
+  other side of an account are Offsets so every band reads one way; an income
+  statement whose steps go below zero is drawn as what came in and what it
+  paid for, and says so. A report that is a list of balances (Balance Sheet,
+  Trial Balance, ledgers, tax forms) stays a table - a new Flow is one
+  builder in `flowModel.js` and one `FLOW_REPORTS` entry. Exports stay the
+  table. Colors are the `.acct-flow` tokens (the underwriting kit's checked
+  steps); no box, no tiles.
 - **Settings saves one way (Oct 23 2026):** a switch, a select, a chip list
   or a reorder saves on change, with a toast; a form with typed fields keeps
   a draft beside the saved value (`lib/useDraft.js`) and has ONE Save row at
@@ -682,7 +772,12 @@ keep the diff minimal.
   cannot use one of the four gets the next action they can); the button and
   menu are `components/QuickCreate.jsx`. A new action = one `ACTIONS` row
   whose `go` / `compose` / `run` opens the module's own form - never a form
-  in the header, never a third step, never a second quick menu. The Dashboard's
+  in the header, never a third step, never a second quick menu.
+  Scan a Tag (Neil, 12/11/2026: "a great addition to the quick actions",
+  never a tile in the phone's top bar) is the one row with no group, first
+  under the four icons, where a camera is (every phone; a computer with
+  one): it opens Item Management's ONE scanner in place - an item's tag
+  opens the item, a site or equipment tag its Report a Problem sheet. The Dashboard's
   Quick Actions widget is RETIRED (Neil, 11/13/2026): `quick-actions` stays in
   `widgets.jsx` (hidden, retired) so saved boards load - never bring it back. The bolt is
   green, never yellow or orange (Live accent): `icons/BoltIcon.jsx`, the
@@ -712,6 +807,36 @@ keep the diff minimal.
   `dialog.undo`). Keyboard holds work, and a click with no press behind it
   (assistive tech) falls back to the ordinary confirm - keep both. Never
   lengthen the holds or add a second confirm component.
+- **A button that does work carries its own answer (Neil, 12/08/2026, the
+  Roll, options https://claude.ai/artifact/TTiB8zyQjegYbUyrzeJnon):**
+  `ui/LoadingButton.jsx` - the label rolls up into a ring and the working
+  word, the ring becomes a check in the same spot while the word rolls on
+  ("Creating…" to "Created"), then the label comes back. Success always
+  rolls forward (up); only a refusal rolls back (down), and a save that
+  threw also nudges the button - the caller still says why. The timing is
+  the rule, in the component, never per screen: an answer inside 120 ms
+  shows no ring, a ring that shows stays 320 ms, the check holds 1.6 s, and
+  `onDone` (the check has been seen, 450 ms) is when a form closes. The
+  button never changes width. Drive it with a promise from `onClick`
+  (resolve `false` = nothing happened; reject = it failed; resolve a
+  FUNCTION = what to do once the check has been seen, such as closing the
+  form - the button takes no other press until then and runs it at once if
+  the form goes away first) or with `busy` / `done`; a reply box whose
+  parent owns ONE `busy` for several buttons reads them from `usePressed`
+  (the pressed button alone gets the ring, the box emptying is the check).
+  A form that also submits from the keyboard closes at once from the keys
+  and shows the check from the button. It is on Settings' Save (`SaveRow`),
+  New Task (both forms), what is sent to a person - a ticket's Send, Send
+  and Wait, Add Note and Resolve, Send for Approval, Kudos, a feedback
+  ask, a task's Comment and a comment's Reply, Ask My Accountant's Reply,
+  Nexus Sign's Send (one envelope; Send To Many keeps its count), Send
+  Field Ticket - and the requests from Workday: a purchase request, a
+  reimbursement, time off, a daily log, a draw, Report a Problem. A new
+  button that saves, creates, sends or submits uses it - never a
+  hand-written `busy ? 'Saving...' : 'Save'`, a second ring-in-a-button or
+  a Lottie file; older buttons move over one module at a time. Not for a
+  row's quiet actions, an icon-only button, a switch that saves on change,
+  or Hold to Confirm.
 - **Passwords is a Dashboard tab and ONE list (Neil, 11/18/2026, plan
   https://claude.ai/artifact/3vdxK7zcuFPeiKkVvKc1xu; `frontend/src/credvault/`):**
   the module that was Credentials (Credential Vault before 10/28/2026) left
@@ -756,6 +881,37 @@ keep the diff minimal.
   pushes); a guest from outside the company lists only the logins open to
   them; every copied secret goes through the screen's `clip()` (wiped after
   30 seconds, retried when Nexus gets the focus back).
+  **Ankush's feedback (12/08/2026, built inside the rules above - no filter
+  dropdown, no rail, no tiles):** search stays the one filter, and while you
+  type it offers the departments, companies, owners, locations, types and
+  tiers that match with their counts; a pick narrows to EXACTLY that value
+  and is named beside the sentence with Clear (`vaultModel.suggestFacets` /
+  `inFacet`; sorted by Department the list is one titled group per
+  department, and a heading does the same pick). The register names the
+  Company when more than one is in sight. A tick box on every row a person
+  may edit (hover or focus on a computer; "..." > Select Several on a touch
+  screen) brings a bar fixed to the bottom of the window - Edit and Move to
+  Trash. Edit is `BulkEdit.jsx` > `POST /credvault/credentials/bulk-update`:
+  every field starts as "Leave As It Is", Company / Department REPLACE each
+  login's company and department rows (people and Access Groups stay), and
+  every login goes through the single edit's own `_apply_update` - never a
+  second edit path. `+ New` says Company Login / Personal Login with
+  "password" in each line, and the add form asks for six things (Name,
+  Username, Password, Link, Company, Department) with the rest under More
+  Options. **Own department only** (`credvault._dept_reach`): an
+  Administrator, a Super Administrator and a Full grant file a login under
+  any department; everyone else only under their own or one they head - an
+  edit keeps what the login already has, and a company row is never a
+  restricted person's to add. The department head's code still applies on
+  top. **The audit export sends itself** (`vault_monthly.py`,
+  `credvault.monthly_audit`, switch `credvault_monthly`): on the first daily
+  run of a month, everyone who manages Passwords gets last month's file by
+  email and a bell with the counts (added, changed, moved to the trash,
+  deleted) - one file per company wall, never a Personal Vault row, never a
+  password; a month is the company's own Pacific month; the mark
+  (`vault_monthly_audit`) moves BEFORE anything is sent, so a crash loses a
+  month's mail rather than sending it twice. `GET /credvault/summary` is the
+  same counts for Activity and the manual export's Summary sheet.
   **The Personal Vault is encrypted in the browser** (Neil, 12/01/2026: "Yes,
   with a recovery key"; `credvault/personalCrypto.js`, WebCrypto only): a
   random AES-GCM vault key per person, wrapped by the Personal Vault password
@@ -817,7 +973,8 @@ keep the diff minimal.
   (`email_theme.Theme.band()` - a new email's band calls it, never a
   hand-typed color); midnight (`--wk-midnight`) is the weight - Home's summary
   card and the initials avatar. The phone header's buttons are DEEP TILES, all
-  44 x 44, 10px corners, 8px apart, the bolt the one white tile, NEXUS centered
+  44 x 44, 10px corners, 8px apart, the bolt on the same tile with a white
+  stroke round it (Neil, 12/11/2026 - the white tile is gone), NEXUS centered
   between the groups - a new header button takes the same tile, and the sizes
   are re-measured on the build before a change ships. Never a green header on
   a computer, a green or midnight left menu (Neil: "Don't do the left menu")
@@ -859,6 +1016,104 @@ keep the diff minimal.
   holds create actions only - never Set Budget, Edit Campaign or a "Quick
   Actions" list. The 11/17 look applies: sentences, not tiles; `.mktg-card`
   is a top hairline, never a box.
+
+- **The Nexus Map (Neil, 12/09/2026, plan
+  https://claude.ai/artifact/UzreP78WktssPAv7TMBEv3; `frontend/scripts/nexus-map/`,
+  `frontend/src/nexusMap/`).** What's New > Map is a picture of THIS copy of
+  Nexus that draws itself: every build reads the code (`read.mjs`: the screens
+  `App.jsx` routes to, who imports what, the addresses in `api.js`, the
+  server's routes, tables and Automations jobs - rules, NO AI) and writes
+  `/nexus-map.json` (`plugin.mjs`, in `vite.config.js`), so dev redraws on
+  every merge, production on every release and a pull request's preview shows
+  its own. The screen joins that file with the left menu (`Sidebar` NAV - the
+  map's names and headings are the menu's), What's New's place list
+  (`lib/changelogPlaces.js`) and the updates the page already holds (Changed
+  Lately) - never a second sitemap, never a hand-kept drawing, never a stored
+  coordinate (`layout.js` works every place out from the width). The file is
+  PUBLIC (it ships with the site): module keys, counts, plain names of outside
+  systems and Automations job labels only - never a table name, a server
+  address or a server file name (`reader.test.js` fails one). Kept by hand,
+  and only these: one plain sentence per module (`nexusMap/about.js` - a new
+  left-menu module with none fails the test, so it gets its sentence in the
+  PR that adds it) and the reader's small tables (`config.mjs`: which folder
+  or server file family is whose, which view folds into which module, the
+  outside systems and where the code reaches them, `JOB_HOMES`). A reader that
+  throws never fails a build (the tab says the map is not here). Not for an
+  outside guest (it names every module). Open <Module> shows only for someone
+  the left menu would let in. The 11/17 look: a circle, a name and one quiet
+  line; hairlines under headings; a dimmed node is dimmed by COLOR, never
+  opacity (it must still hide the lines behind it).
+  Three more, each Neil's call (12/09/2026: "Add open pull requests to the
+  map / Server side detail for IT / And a map note posted on each pull").
+  **Being Built** is a third view beside Connections and Changed Lately: the
+  modules with a pull request open on GitHub, in the live accent (work in
+  progress), each row a link to the pull request. `GET /nexus-map/pulls`
+  (`backend/nexus_map.py`) reads GitHub with the token What's New already
+  uses (`changelog_prs`) - never a second token or setting - one list call
+  every two minutes per worker and a pull request's files once per head
+  commit; no token = `enabled: false` and the view is simply not offered,
+  never an error. For everyone inside the company (titles, author names, the
+  link), never an outside guest, never an email address. **Under the Hood**
+  is the IT team's section on a picked module or outside system: its server
+  files and their routes, tables, jobs, screen folders and the evidence
+  behind each line. It is the reader's PRIVATE output
+  (`scripts/nexus-map/detail.mjs`), written into the server's own package
+  by both API deploy workflows (`backend/nexus_map_detail.json`, gitignored,
+  `continue-on-error` - a reader that throws never fails a deploy) and
+  handed out by `GET /nexus-map/detail` only to an Administrator and above
+  or a Build Mode grant holder (`nexus_map.may_see_detail`). The public file
+  still never carries any of it, and it is never committed. A server shipped
+  without the file shows no section. **The map note** is ONE comment on each
+  pull request into `dev` or `main` (`.github/workflows/nexus-map-note.yml`,
+  `scripts/nexus-map/note.mjs`): the modules the pull request touches and
+  what would change on the map (a module, a connection, an outside system,
+  routes, kinds of records, jobs), rewritten in place on every push and found
+  by its `<!-- nexus-map-note -->` mark. It is a note, never a required
+  check, and its token is given only to the posting step. Which module a
+  FILE belongs to is ONE rule in two languages - `scripts/nexus-map/homes.mjs`
+  `homeOf` and `nexus_map.home_of` - and both run
+  `backend/nexus_map_home_cases.json`: change the rule, add the case, change
+  both. The reader's tables stay in `config.mjs`; the server never keeps a
+  copy of them (it reads the `homes` table out of the detail file).
+  **Round 2 (Neil, 12/09/2026: "Build it", plan
+  https://claude.ai/artifact/8VAedKnexrTivHk6dUpdcZ, PR #1411) - for people
+  who are not engineers.** It supersedes the three views above: Changed
+  Lately and Being Built are ONE view, **Changes** (`show=changes`; the old
+  words still land on it) - being built (open pull requests, the live
+  accent), testing (merged to `dev`, not on `main`: `testing` on `GET
+  /nexus-map/pulls`, from GitHub's compare in the same two-minute read, a
+  merged pull request's files asked once; without it, the updates still on
+  the dev site) and live (updates in production, by `stageOf`), with one
+  strip of the three counts. Testing is a dashed ring in the brand color and
+  live a filled one - orange stays "being built" only, and copy never names
+  the brand color. The top sentence is words (modules, pages, one server and
+  one database, the outside systems most used); routes, records, lines and
+  tests live in Behind It and How to Read This Map's foot. A tie keeps its
+  DIRECTION: the reader writes `ab` / `ba` on each link (`HOW_ORDER`: what a
+  gets from b), the panel says **Gets From** / **Gives To** in the words of
+  what the giving module keeps (`about.js KEEPS`, one phrase per module,
+  enforced by `reader.test.js` like `ABOUT`), and a picked module draws its
+  six strongest flows each way with arrowheads (`LINES_EACH_WAY`). Nothing
+  is drawn at rest (Neil's decision) - one sentence says what most of Nexus
+  leans on (`leansOn`, flows weighed). An update made from a change is
+  stamped when What's New publishes it (`nexus_map.stamp` in
+  `generate_changelog_from_commits`): `mapModules` (its files through
+  `home_of`, no extra GitHub call) and `mapChanges` (the map note's own
+  lines, read back from the hidden `<!-- nexus-map-data {...} -->` line
+  `note.mjs` ends the comment with - keep the two in step);
+  `backfill_updates` stamps 10 older ones (last 90 days) a run, and a map
+  that cannot be read never stops a publish. Every update has **See on the
+  Map** (`?tab=map&update=<id>`: its modules lit, at most four that lean on
+  each outlined) and "On the Map: ..." lines; the panel lists **How the Map
+  Changed**. **Follow <Module>** saves `map:<key>` among What's New's
+  follows (`changelog_reach._matches` matches it against `mapModules`).
+  Every term is explained where it appears (`Term.jsx` over `about.js
+  GLOSSARY`, placed on the page so a panel cannot cut it off); the map has a
+  List view (`MapList.jsx`, `as=list`; a phone opens on it); a module's tabs
+  open from its Pages; and **Take the Tour** is a LOCAL tour
+  (`nexusMap/tour.js`, offered once a browser) run by What's New's
+  `TourHost`, which takes a whole tour in the event and records nothing for
+  one marked `local`.
 
 ## Domain rules
 
@@ -968,7 +1223,8 @@ keep the diff minimal.
   whichever was on screen); the toolbar is search and Filters on the left,
   then View (List / Board, the side pane, Group By, columns), ... (saved
   views, Export) and Create on the right - no List / Board / Reports
-  switch. On Reports only Filters and Create stand. Phones unchanged. The
+  switch. On Reports Filters, the range (This Week ... Custom), Export CSV
+  and Create stand on that one line (12/09/2026). Phones unchanged. The
   server's `needsReply` flag on every `GET /task-tickets` row (`_needs_reply`
   in routers/tickets.py) decides Needs Reply; the client copy in queues.js
   is only a fallback for a row that arrived without the flag and must stay
@@ -1649,6 +1905,34 @@ keep the diff minimal.
   on the same day wins, never both.
   A finalized month carries `indiaPolicy` in its snapshot and never
   re-prices; everyone else keeps the old fixed-pay rules exactly.
+- **India pays from Nexus starting December 2026 (Neil, 12/08/2026: "close
+  November. December will be the first invoiced month").** ONE date,
+  `timesheet_review.REVIEW_INDIA_FROM` (12/01/2026): an India pay period that
+  ENDS on or after it is reviewed and signed like anyone's
+  (`outside_review(db, email, emp, end)` - ask it per PERIOD; with no `end` it
+  answers for the person) and its signature drafts the contractor's invoice;
+  one that ended before it was paid outside Nexus, never asks an approver,
+  and is closed out by HR with "Paid outside Nexus"
+  (`close_out_outside_nexus`, `closeout_india_periods.py`: dry run first, run
+  by a person, never on its own). A closed-out period drafts NO invoice
+  (`contractor_invoices.no_draft`). Close a person's earlier months BEFORE
+  their Employment Type becomes Contractor - the India Contractor policy
+  applies by that field from 11/01/2026 and an open November would re-price.
+- **A contractor's invoice accounts for its amount (Neil, 12/08/2026:
+  "mention days off and paid leave etc as applicable and make it very clear
+  in the accounting of the amount"; `routers/contractor_invoices.py`).**
+  Every figure is a line with the days it is for and the rate
+  (`policy_lines` for an India Contractor month, `fee_lines` for any other
+  fixed fee, `hours_lines` by kind of hours with paid Sick / Vacation /
+  Personal and their days), and under the total "Days in <Month>"
+  (`policy_days`) says how the working days were spent - worked, paid leave
+  by kind, made up from extra hours, off without pay with the reason, days
+  paid, company holidays. All of it is frozen in the invoice snapshot from
+  the finalized card - never recalculated - and money is written only at
+  render (the rupee sign depends on the font). The lines ALWAYS add up to
+  the amount: lines that do not are never printed (the invoice keeps its one
+  line). HR's Approve & Send stays the only way one goes out. The PDF follows
+  the 11/17 look: hairlines and weight, no boxes, no uppercase labels.
 
 - **Workflows (Oct 28 2026, `backend/workflows/`, `frontend/src/workflows/`,
   guide `docs/Workflows.md`)** is the ONE cross-module automation engine.
@@ -1971,6 +2255,40 @@ keep the diff minimal.
   rent increases) goes to Cubby as an import file; only small single actions
   (a note, a task, a move-out notice) may go directly, each behind its own
   switch.
+- **Pushing rent increases and street rates to Cubby (Neil, 12/09/2026,
+  `ops_cubby_push.py`, `routers/ops_revenue.py`, `routers/ops_cma.py`).**
+  This reverses the 11/17 "bulk goes as an import file" line for rates and
+  rent increases: both go DIRECTLY through Cubby's API, and a rent increase
+  batch may ALSO go as Cubby's Tenant rates import file (Download Cubby
+  Import File: sheet "Tenant rates", "Lease ID 🔒" and "🖊 Edit rate" in
+  dollars). Who: a Manager and above BY TIER (`ops_cubby_push.may_push`,
+  never a grant); below that, Mark Entered in Cubby stays. The Push to
+  Cubby switch (default off) is flipped by Super Administrators only, every
+  flip audited - Administrators do not see it in Settings (Neil, 12/09/2026).
+  Street rates: an Operations Full grant counts as the Owner for a change that
+  needs the Owner, and a queued change whose approver left or fell below
+  Manager bells the Operations Full holders who reach the facility, else the
+  Super Administrators (`_who_can_act`) - both Neil's, 12/09/2026. Only the PRODUCTION API writes (`writes_allowed_here`) -
+  dev and a laptop read the same Cubby, so they refuse before any HTTP.
+  Every write is checked live first (a lease moved out, a rent that changed
+  or a change already scheduled HOLDS the row; a street rate Cubby changed
+  since approval holds it) and READ BACK after: Confirmed only when Cubby
+  holds what was sent; a call with no answer is Not Sure It Landed and is
+  read, never sent again. Cubby's rent change date is accepted unless it is
+  earlier than the batch's effective date or today plus the notice days -
+  then the row is held for a person. Cubby sends the tenant's notice;
+  Nexus's letters print Cubby's date, and once Cubby confirms it mails the
+  notice (`CUBBY_SENDS_NOTICE`) Nexus stops printing letters for rows in
+  Cubby - one notice, never two. The 15-minute sync confirms or flags every
+  sent or imported row (one bell per batch, in place). A batch is Applied
+  only when every row is confirmed or entered. Only the rates that change
+  are sent. Rate plans (Economy / Premium tiers) stay on hold and feed no
+  proposed rate. Never add a push path around `require_push`, never resend
+  an unknown row, never move a write to dev. Nothing is pushed under Act
+  As. A street rate change marked "push immediately" whose read of Cubby
+  before sending failed stays Approved, says nothing was sent and waits for
+  a person to press Push Now - the hourly queue never sends it (Neil,
+  12/09/2026: "Keep it that way and make sure it cannot fail").
 - **Knowledge Base filing and links (Neil, 11/02/2026):** a page APPLIES TO
   many departments (`kb_documents.departments`, the original comma column,
   read through `kb_core.departments_of`; default = its collection's
@@ -2162,6 +2480,30 @@ keep the diff minimal.
   Completeness, which keeps to how the line is set up. Never add a second
   note store, a state beyond the two, or a fix that applies by itself.
 
+- **Nexus Status (Neil, 12/10/2026, `routers/status.py`, `frontend/src/status/`,
+  `docs/Nexus-Status.md`, plan https://claude.ai/artifact/NxH8dvarVc2NXHxorNEj8L).**
+  What is broken or planned, told once by IT: What's New > Status (everyone
+  inside; never a guest), one quiet line on a module a live post names, the
+  Help panel and the ticket form with Me Too (one "Fixed" bell per person,
+  rows locked), a line on What's New > Latest. It REPLACED Known Issues (moved
+  in once; `PUT /help-center/known-issues` answers 410) - never a second
+  "known issues" list. The modules are the left menu's (`statusModel.COMPONENTS`
+  from `Sidebar` NAV). The `status` grant posts (Editor) and removes (Full);
+  an Administrator is Full by tier. A Down incident sends ONE Teams message and
+  ONE email to the grant holders - never a text message (Neil). The 90-day
+  marks come from the posts, never from measuring; nothing is resolved by
+  code. Neil, the same day: a post may be about LOCATIONS (work sites; Status
+  Editors - IT and Maintenance) or ONE CONSTRUCTION JOB (its managers and
+  superintendent; read only by those who may open the job), name the systems
+  out (internet, phones, a gate, power...) and TELL THE PEOPLE AFFECTED
+  (`routers/status.audience`: the site's people by allowed work sites and its
+  shift groups, or the job's people, plus Also Tell - never a guest or a
+  tenant): one bell a person rewritten in place, one "Fixed" word, Teams or
+  email when picked. Never a second announcement path for an outage. The copy outside Nexus (`functions/status-feed.js`, KV `NEXUS_STATUS`
+  + secret, the API's `NEXUS_STATUS_MIRROR_*`, the uptime probe) is headlines
+  only - never a person, an email or a count - and feeds the red reconnecting
+  bar; off until Visesh sets it up.
+
 ## Asana — removed (Sep 2026)
 
 The Asana workspace is gone and the two-way sync, import, OAuth, webhook and
@@ -2244,7 +2586,9 @@ utilities, AHJ, vendors, maintenance, permits, timeline) and an activity log.
   /property-assets/{id}/place` (`place_view.for_property`): Connected To under
   the name, then Operations (unit counts only - never a dollar figure or a
   tenant), On Site Today, the tasks in the facility's Tasks project and
-  Marketing on the rail (`asset/components/asset/PlaceLines.jsx`). Each
+  Marketing and Underwriting (the deals about the property or its facility -
+  name, kind and stage, never a figure; `place_view.underwriting`) on the
+  rail (`asset/components/asset/PlaceLines.jsx`). Each
   section is read by ITS OWN MODULE'S access rule and is null - not drawn,
   never "you may not see this" - for anyone that rule would not let in; a new
   section does the same and never widens what a person could already open.
@@ -2323,9 +2667,11 @@ utilities, AHJ, vendors, maintenance, permits, timeline) and an activity log.
   Maintenance, Dates, Activity (`lib/navigation.js` `PORTFOLIO_TABS`). Fleet
   and Development hide when empty, Maintenance until `useTabSignals` says the
   person may see it; a plain number after Maintenance / Dates (ModuleTabs'
-  opt-in `count`), never a pill. Every tab's first row is "+ New" (Property /
-  Vehicle / Heavy Equipment / Import) and "..." (Trash, Import, Export as CSV);
-  only Properties puts its view's name on the left. An open asset's Back line
+  opt-in `count`), never a pill. Every tab's first row ENDS in "+ New" (Property /
+  Vehicle / Heavy Equipment / Import) and "..." (Trash, Import, Export as CSV),
+  on the same line as the tab's own first line (Mine / Everyone, the tab's
+  sentence) - never a row of their own (Neil, 12/09/2026); only Properties
+  puts its view's name on the left. An open asset's Back line
   names where it came from (`useTrailCrumbs`), never a bare arrow; its tabs
   are Overview, Maintenance, Records (a dropdown of the collections with rows
   plus "Add ..." for the empty ones), Timeline (only with rows), Activity;
@@ -2470,6 +2816,199 @@ utilities, AHJ, vendors, maintenance, permits, timeline) and an activity log.
   nothing is deleted (Void). Lien waivers are the vendor's own signed form,
   attached as received (`waivers` on the row) - Nexus never writes waiver
   wording (several states mandate statutory forms).
+
+## Underwriting module
+
+`frontend/src/underwriting/` (mounted by `views/Underwriting.jsx`) and
+`backend/routers/underwriting.py`; guide `docs/Underwriting.md` (Neil,
+12/08/2026: "the first thing we plan in when we are thinking about
+acquisitions or modifications ... generate an entire package for us to
+review and tinker with"). Finance > Underwriting. Deal analysis for self
+storage, RV and boat storage and every other income a storage property can
+carry, with construction and phase planning.
+
+- **Access is the `underwriting` grant** (Viewer reads and tinkers on screen
+  with nothing saved, Editor saves, Full deletes from the Trash and keeps the
+  shared Library; an Administrator needs no grant; never an outside guest).
+  `lib/moduleCapabilities.js` has the level words.
+- **The engine is the browser's** (`underwriting/engine/`: `run.js` the
+  month-by-month model, `analyze.js` the verdict, `expr.js` the formula
+  parser - never `eval`, `waterfall.js`, `strategies.js`, `starters.js`,
+  `market.js`). The server stores a scenario's `model` and the headline
+  figures worked out at the last save, so Deals and Compare never run a
+  model; it computes nothing. Percents are stored as typed (6.5);
+  `result.metrics.*` percents are ratios. One figure = one row in
+  `defaults.js METRICS`; the rail, the rules, Compare, the package and the
+  formulas all read that list - never a figure worked out in a screen.
+- **Saves carry a rev** (a scenario's, the deal's, the market study's): an
+  older one is a 409 the person settles (Keep Mine / Use Theirs), never an
+  overwrite. A deal goes to the Trash; only Full deletes from there.
+- **The look is the 11/17 rule, hard**: the deal is READ in sentences
+  (`read.js` - the one place the words are written, for the screen and the
+  package), then titled sections over hairlines. No tiles, no pills, no
+  boxed sections, no colored bars. The verdict is a word in its color.
+- **The market study is the DEAL's, not a scenario's** (`uw_deals.market`,
+  its own `market_rev`, `PUT /underwriting/deals/{id}/market`, not on the
+  Undo trail). `engine/market.js marketFigures` is the ONE place its figures
+  are worked out - the tab, the read, the rules, the package and the Excel
+  file read it. It moves no dollar by itself: it adds six figures a rule or
+  formula can read (no study = no figure, and the rule says so) and warnings.
+  Surveys are kept, never overwritten. COMPARABLE SALES (12/09/2026) are in
+  the same study (`sales`, 60 at most): what each sold for, its size, cap
+  rate and day; `marketFigures().sales` holds our price a sq ft
+  (`ourPricePerSf`, the engine's own Price per Sq Ft) and our exit cap rate
+  against them. Averages count each sale once. Sales stay with the deal - a
+  saved Competitor Set leaves them out. Bringing competitors in
+  (`mergeCompetitors`) never doubles one up. From Operations reads
+  Operations' own competitor tables read-only under Operations' own rule
+  (`ops_access.reach`) - never a second competitor store there, never a
+  write back.
+- **AI is DORMANT here until Nexus AI is on** (Neil, 12/09/2026: "AI enabled
+  features that are dormant until we connect Claude or other token based AI
+  models"). Three helpers (`underwriting_ai.py`: draft the thesis and
+  questions, read competitors from pasted text, fill a new deal from an
+  offering memorandum) sit behind the ONE switch (`ai_switch.py`): off,
+  `/underwriting/me` says `ai: false`, the screen shows one quiet line
+  (`ai.jsx AiOff`) instead of a button, and each route answers 424. Never an
+  Underwriting switch, key or setting. Every model call goes through
+  `underwriting_ai._complete` - another token-based model is wired there
+  only, and only on Neil's word. A helper returns a DRAFT: the server saves
+  nothing, and nothing reaches the model or the study until a person ticks
+  it. `test_ai_switch.py` and `test_underwriting.py` pin it.
+- **The package is built in the browser** (`package/build.js` sections ->
+  `pdf.js` pdf-lib, `xlsx.js`); a new section is one builder and one
+  `PACKAGE_SECTIONS` row. The Excel file holds values, not formulas.
+- **One chart kit (Neil, 12/09/2026: "more visuals that are relevant and
+  clear ... very professional"; `underwriting/viz/`, guide "Graphics").** A
+  picture is a spec (`viz/specs.js`, plain data, nothing when there is
+  nothing to draw) -> `viz/layout.js layoutChart` -> two painters of the
+  same list: `viz/Chart.jsx` on screen and `package/pdfCharts.js` in the PDF
+  (vectors), so the picture reviewed is the picture sent. A new picture is a
+  spec builder; a new kind goes in `layout.js` only when none fits. Never a
+  second chart library here (no recharts under `src/underwriting`), never an
+  image of a chart in the PDF, never a stat tile. A picture sits beside its
+  table and never replaces the figures. One axis. Ours is green; the hues
+  (`--uw-s1`..`--uw-s5`, `uw.css`) go out in their fixed order, never cycled;
+  the neutral (`--uw-s0`: loans, what comes out, the lower side) only
+  touches green; red and orange are never a series. The palette passed the
+  color check in order, light and dark - re-run it before changing a step.
+  Words never wear a series color. `viz/viz.test.jsx` holds the rules.
+- **The Library** (`library.js LIBRARY_KINDS`, the server's `LIBRARY_KINDS`
+  - keep the two in step): pieces of a MODEL are extracted and applied by
+  `extract` / `applyItem`; a kind marked `market` (Competitor Sets) is the
+  study's and goes through `toCompSet` / `mergeCompetitors` instead.
+- **Packages received (Neil, 12/09/2026: "upload packages received and it
+  should strip the data ... I'd like to use my tokens on that and build that
+  into the mcp"; "Token route is good").** A package (`uw_packages`: the files
+  a broker or seller sent, in the private `task-files` bucket under
+  `underwriting/`) sits on a deal's Received tab or waits on no deal (Deals).
+  What is read out of one is a READING (`uw_readings`) in ONE format
+  (`underwriting_reading.py clean`, `engine/reading.js`), every figure with
+  its source (file and page, or sheet and cell), whoever read it: `rules` in
+  the browser (`intake/sheetReader.js`, `intake/pdfReader.js` - no AI, no
+  tokens, nothing uploaded to read), a person's own `assistant` through the
+  Nexus MCP (their tokens; Nexus calls nobody), or `nexus_ai` (dormant behind
+  the ONE switch, through `underwriting_ai`). **A reading is a DRAFT: filing
+  one changes no deal, model or market study** - a person goes through it
+  (`intake/ReadingReview.jsx`) and keeps what they tick, one undoable change.
+  The seller's figures go only where the model keeps what was PRESENTED
+  (`inPlace`, `tax.currentTax`); the seller's income and expense lines are
+  never put into our expenses; our own price and the deal's name and place
+  are never ticked to be replaced. `underwriting_file_reading` is the Nexus
+  MCP's ONE writing tool and all it writes is a draft (Editor; `docs/
+  Nexus-MCP.md`) - never widen it, never hand a file link out through the
+  MCP (text in parts, a scan's page as a picture), never add a reader that
+  saves without a person. A new fact = one row in `underwriting_reading.FACTS`
+  and one in `reading.js FACT_DEFS`.
+- **One of our own places (12/09/2026, `underwriting_own.py`,
+  `routers/underwriting_own.py`, `OurPlaceSheet.jsx`).** A deal may be tied to
+  a property (`uw_deals.property_asset_id`) and a facility
+  (`uw_deals.facility_id`) - ONE check, `routers.underwriting._check_places`:
+  only by someone who could open that place in its own module, the same
+  refusal whether it is missing or not theirs; the tie moves no number. A
+  facility's units come in as a reading with source `operations` (unit types,
+  counts and rents added up - NEVER a tenant, a unit number or a move-in
+  date; cents to dollars; the "as of" day on the facility's own clock) and it
+  is a DRAFT like any other. Nothing is ever written to Operations or Cubby,
+  and what Operations held is never printed as the seller's. Operations' own
+  rule decides the facilities (`_ops_reach`); someone outside it gets an
+  empty list, never a name. A deal is the record kind `deal` (search, [[
+  links, Mentioned In, Quick Actions > New > Deal) and the property's page
+  lists its deals (`place_view.underwriting`) - each only with the
+  `underwriting` grant and never with a figure. The words for a kind and a
+  stage live in `engine/defaults.js` AND `routers/underwriting.py`
+  (`KIND_LABELS`, `STATUS_LABELS`; `test_underwriting.py` keeps them equal).
+  Packages Received in the package, the PDF and the workbook read ONE view,
+  `package/received.js receivedView`.
+- **Twelve months from our own books (Neil, 12/09/2026: "Trailing twelve
+  months read is OK also"; `underwriting_books.py`,
+  `routers/underwriting_books.py`).** A deal tied to one of our properties
+  may bring in its Intacct entity's last twelve WHOLE months as a reading
+  with source `books` - a DRAFT like any other. PULLING it takes all of: the
+  Underwriting grant (Editor to file), a property the caller could open in
+  Asset Management, that property's entity (`place_links.entity_code`), the
+  Accounting grant AND the entity in the caller's entity access - anyone
+  short of one sees no button and gets one reason that names no entity. Once
+  filed it is kept on the deal for everyone with Underwriting (Neil's call),
+  so it says in its own notes that these are our books, and it is never
+  worded as the seller's (`engine/reading.js readerOf`). Operating expenses
+  leave out depreciation, amortization, interest, income tax and the "other
+  expense" section (named in a note); one line an account with its source;
+  nothing annualized or estimated; no NOI fact. Only the server files a
+  `books` reading - never the browser's packages route, never the Nexus MCP
+  (no books tool, and a reading leaves there as counts only). Nothing is
+  written to Intacct. `test_underwriting_books.py` pins it.
+- **The Nexus MCP and Underwriting**: the Underwriting tools ride the one
+  server and its sign-in (`routers/nexus_mcp_oauth.py`).
+  `underwriting_file_reading` is a change like any other there: listed and
+  run only on a connection that may make changes (`NEXUS_MCP_WRITE`, the
+  person on `NEXUS_MCP_WRITE_USERS`, Can Make Changes on the token or the
+  grant) - never by the Underwriting grant alone.
+- **Key dates, When to Sell, Make Tasks (12/09/2026, guide "Key dates,
+  tasks from open questions, when to sell").** A deal's key dates are the
+  DEAL's (`uw_deals.dates`, saved through the deal's PATCH with its rev,
+  cleaned by `_clean_dates`; the kinds' words live in `dealDates.js` AND
+  `routers/underwriting.py DATE_LABELS`, kept equal by `test_underwriting.py`).
+  `dealDates.js` is the one place their sentences are written; a date that
+  slipped is red WORDS on the row's own line. They move no number and send
+  NO reminder - no bell, email or task by itself; a reminder is Neil's call.
+  When to Sell (`engine/whenToSell.js`) is `runModel` with the hold set to
+  each year - never new math; a return that is simply highest for the
+  shortest hold is said as a trade against profit and no year is offered.
+  Open Questions become tasks ONLY through `tasks/AddSeveralModal.jsx` (the
+  import engine) - never a loop of task creates, never by themselves.
+- **Demo deals (Neil, 12/10/2026, `engine/demos.js`, `DemoSheet.jsx`).**
+  + New > Demo Deal adds a made-up example of each kind (model, market
+  study, key dates, a Downside) through the ordinary routes. A demo
+  (`uw_deals.demo`) is its ADDER'S ALONE - every deal read goes through
+  `visible_deals` / `_deal_or_404(db, id, user)`, so no list, search, chip,
+  MCP tool or route shows anyone else's - and is never tied to one of our
+  places. Remove Demo Deals moves the caller's own to the Trash. The kind
+  marks, verdict icons and stage ladder (`marks.jsx`) are the module's look -
+  icons in a line, never a tile or a pill.
+- **Start the Raise (Neil, 12/10/2026, plan
+  https://claude.ai/artifact/7iqqnPCdnAi6oDWDxL6FNn, `routers/ir_underwriting.py`,
+  `underwriting/raise.js`, `StartRaiseSheet.jsx`, `DealRaise.jsx`,
+  `investor/FromUnderwriting.jsx`).** An Underwriting deal Under Contract (or
+  Closed) becomes ONE Investor Relations deal (`ir_funds.uw_deal_id`, unique) -
+  never a demo, never twice - for someone with Investor Relations at Editor
+  AND the Underwriting grant. The person ticks the terms it starts with; the
+  figures are the SAVED scenario's (`raise.keptFrom`, the rev checked - a
+  scenario changed since is a 409), worked out by the engine, never twice.
+  The PLAN kept (`ir_funds.underwritten`: the headline as Underwriting saved
+  it and the years of income, debt service and cash to investors) is read
+  only by Investor Relations readers who ALSO hold the Underwriting grant
+  (`GET /investor-relations/funds/{id}/underwritten`) - never in the deal
+  list, never the investor portal. The waterfall is the DEAL's own editable
+  tiers (`ir_funds.waterfall`; Neil: operating agreements read differently),
+  copied from the scenario as a starting point. Update From Underwriting keeps
+  the plan again and leaves the deal's terms alone. Someone without Investor
+  Relations hears nothing on the Underwriting deal, not even whether a raise
+  started. Nothing is sent to anyone.
+- Six tables (`uw_deals`, `uw_scenarios`, `uw_library`, `uw_activity`,
+  `uw_packages`, `uw_readings`): made on dev and prod with RLS on
+  (12/09/2026, ahead of the first deploy). A NEW `uw_` table still needs RLS
+  on both at its release.
 
 ## Gotchas
 

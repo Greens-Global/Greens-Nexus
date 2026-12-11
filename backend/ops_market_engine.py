@@ -481,7 +481,7 @@ def miles_between(lat1, lng1, lat2, lng2) -> float:
 
 
 def overpass_query(lat: float, lng: float, radius_m: int) -> str:
-    around = f"(around:{radius_m},{lat:.6f},{lng:.6f})"
+    around = f"(around:{radius_m},{lat:z.6f},{lng:z.6f})"
     return (f'[out:json][timeout:20];(nwr["amenity"="storage_rental"]{around};'
             f'nwr["shop"="storage_rental"]{around};);out center tags;')
 

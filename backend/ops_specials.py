@@ -124,9 +124,9 @@ def describe(part: dict) -> str:
     if part.get("pct") == 100 and months == 1:
         what = "First month free" if start == 1 else f"Month {start} free"
     elif part.get("fixedCents") is not None:
-        what = f"${part['fixedCents'] / 100:,.2f} for {'the first month' if start == 1 else f'month {start}'}"
+        what = f"${part['fixedCents'] / 100:z,.2f} for {'the first month' if start == 1 else f'month {start}'}"
     else:
-        what = f"{part['pct']:g}% off" if part.get("pct") is not None else f"${part['amountCents'] / 100:,.2f} off"
+        what = f"{part['pct']:g}% off" if part.get("pct") is not None else f"${part['amountCents'] / 100:z,.2f} off"
         if not months:
             what += ", length not stated"
         else:

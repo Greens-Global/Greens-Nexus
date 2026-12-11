@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown, FileSpreadsheet, Printer } from 'lucid
 import { api } from '../api';
 import { formatCurrency, formatDate, formatMultiple, formatPercent } from './lib/format';
 import { EmptyState, ErrorState, LoadingState, Modal, useIrLoad } from './lib/ui';
+import { showsZero } from '../lib/numberText';
 
 // The investor capital-account report - every deal x investor position, with
 // the full dated cash-flow ledger behind each row. This is the statement an
@@ -24,7 +25,8 @@ const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').re
 
 function signedAmount(v) {
   const n = Number(v) || 0;
-  return `${n < 0 ? '−' : '+'}${formatCurrency(Math.abs(n))}`;
+  const t = formatCurrency(Math.abs(n));
+  return `${showsZero(t) ? '' : n < 0 ? '−' : '+'}${t}`;
 }
 
 // Standalone printable statement in a popup - keeps the app's modal DOM out of

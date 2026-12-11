@@ -477,8 +477,8 @@ def _kb(size) -> str:
     if n < 1024:
         return f"{n} B"
     if n < 1024 * 1024:
-        return f"{n / 1024:.0f} KB"
-    return f"{n / (1024 * 1024):.1f} MB"
+        return f"{n / 1024:z.0f} KB"
+    return f"{n / (1024 * 1024):z.1f} MB"
 
 
 def _hex(value: str, group: int = 32) -> str:

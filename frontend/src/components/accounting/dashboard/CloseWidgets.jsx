@@ -1,19 +1,29 @@
-import { useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { fmtMDY, mEnd, monthLong, MONTH_SHORT, mShort, mStart, shiftKey, whenTxt } from '../../../accounting/dashboard/model/months';
 import { pctTxt } from '../../../accounting/dashboard/model/money';
 import { RECON_TYPES } from '../../../accounting/dashboard/model/recon';
 import { TARGET_CLOSE_DAY } from '../../../accounting/dashboard/model/close';
-import { BAD, Chip, EmptyBox, Footnote, GroupRow, LoadingBox, Meter, RTh, mono, num, toneColor, useDashCols } from './Bits';
+import { BAD, Chip, EmptyBox, Footnote, LoadingBox, Meter, RTh, mono, num, toneColor, useDashCols } from './Bits';
 import { DrillFigure, useLineDrill } from './LineDrill';
 import { dialog } from '../../../ui/dialog';
 import { useDash } from './DashContext';
 import { useActivity, useCloseState, useDeadlines, useFlux, useIntercompany, useRecon } from './hooks';
 import { TaskViewSwitch, useCloseViews } from './closeViews';
 import { requestReportDrill } from '../drill';
-import { activityReportOf, activitySub } from '../reportModel';
+import { activityReportOf, activitySub, downloadBlob } from '../reportModel';
+import { ViewHead, useTableView, viewCells, viewTable } from '../tableView';
+import { ColumnFilterRow, ColumnFiltersEmpty, useColumnFilters } from '../columnFilters';
+import { ExportMenu } from '../reportControls';
+import { linesFile } from '../linesExport';
+import { headStyle } from '../columnStyles';
+import { useFitHeight } from '../tableHooks';
 import { formatDate, formatDateTime } from '../../../lib/datetime';
 import { useRole } from '../../../contexts/RoleContext';
 import ReconPanel from './ReconPanel';
+import { isReconBehind, peekReconFocus, remainingParts, takeReconFocus } from './reconFocus';
+import { ExplainFigure, useExplain } from './CashExplain';
+import { fluxPctExplain, icExplain, reconDiffExplain, reconStmtExplain } from './closeExplanations';
 
 // Close and controls widgets: the close card, reconciliations, activity,
 // intercompany, balance-sheet flux, and the filing calendar.
@@ -90,64 +100,263 @@ export function CloseWidget({ onOpenClose }) {
 // credit lines are reconciled there, in Nexus only (item 09). Item 10: every
 // date on the list reads MM/DD/YYYY, and a ledger cash account with no Intacct
 // bank record says so instead of "Never".
+// 12/08/2026 (Neil: "the last columns on the table are not able to be sorted
+// or filtered - add the same filter where we can search within the column like
+// we can in other places"): the list is the standard Accounting table now -
+// every heading sorts and filters (./tableView, kept per person under
+// `dash-recon`, the key its widths were already kept under), the box under
+// every heading searches within the column (../columnFilters), the headings pin
+// while the rows scroll in their own box, and Export takes the rows shown.
+// The groups stay (Bank, Credit Card, Mortgage...): a sort or a filter works
+// inside each, a group with nothing left is not drawn, and a group folds.
+// Status sorts by how urgent it is, worst first, never by its letters.
+// The entity is never cut off (Neil, same day): it wraps, and where the table
+// has no room for it (a half-width card, a phone, the column hidden) it moves
+// under the account's name instead of running off the side.
+const RECON_STATUS_RANK = { Difference: 0, Behind: 1, 'In progress': 2, Reconciled: 3 };
+const reconStatusRank = (s) => RECON_STATUS_RANK[s] ?? 1;
+const noIntacctRecord = (r) => r.key?.startsWith('gl:') && r.source !== 'intacct' && !r.mark && !r.thru;
+const hasDiff = (r) => Math.abs(Number(r.diff) || 0) >= 0.005;
+/** Below this width the Entity column folds under the account's name. */
+const RECON_FOLD_PX = 860;
+
+/** The columns of the reconciliation list (exported for its tests). `entityOf(r)`
+ *  names a row's entity; `entityUnder` says whether the entity is drawn
+ *  under the account's name (so the Account box finds it there). */
+export function reconColumns(entityOf, entityUnder = false) {
+  return [
+    {
+      key: 'account', label: 'Account', fixed: true,
+      text: (r) => [r.name, r.gl ? `GL ${r.gl}` : r.ref, r.nc ? 'Non-controllable' : '', entityUnder ? entityOf(r) : ''].filter(Boolean).join(' '),
+      sortBy: (r) => String(r.name || '').toLowerCase(),
+      exportAs: [
+        { label: 'Type', width: 90, get: (r) => r.type || '' },
+        { label: 'Account', width: 220, get: (r) => r.name || '' },
+        { label: 'GL / Reference', width: 110, get: (r) => (r.gl ? r.gl : r.ref || '') },
+      ],
+    },
+    { key: 'entity', label: 'Entity', text: (r) => entityOf(r) || '', width: 220 },
+    {
+      key: 'last', label: 'Last Reconciled', type: 'date',
+      value: (r) => r.thru || '',
+      text: (r) => (r.thru ? fmtMDY(r.thru) : noIntacctRecord(r) ? 'No Intacct bank record' : 'Never'),
+      placeholder: 'MM/DD/YYYY',
+      exportAs: [{ label: 'Last Reconciled', width: 110, get: (r) => (r.thru ? fmtMDY(r.thru) : noIntacctRecord(r) ? 'No Intacct bank record' : 'Never') }],
+    },
+    { key: 'stmt', label: 'Reconciled Balance', type: 'amount', num: true, value: (r) => (r.thru ? Number(r.stmt) : null), width: 150 },
+    { key: 'book', label: 'Current Balance', type: 'amount', num: true, value: (r) => Number(r.book), width: 140 },
+    { key: 'diff', label: 'Difference', type: 'amount', num: true, value: (r) => (hasDiff(r) ? Number(r.diff) : 0), width: 120, total: true },
+    { key: 'status', label: 'Status', text: (r) => r.status || '', sortBy: (r) => reconStatusRank(r.status), width: 150 },
+  ];
+}
+
+/** A status as plain words in its own color (11/17 rule: never a pill). */
+function ReconStatus({ status }) {
+  const color = status === 'Reconciled' ? 'var(--ok-fg, #15803d)'
+    : status === 'In progress' ? 'var(--wk-live-ink, #b45309)'
+      : BAD;
+  return <span style={{ fontWeight: 600, color }}>{status === 'In progress' ? 'In Progress' : status}</span>;
+}
+
+/** Watch an element's width: [setRef, width] (0 until measured). */
+function useWidthOf() {
+  const [el, setEl] = useState(null);
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    if (!el) return undefined;
+    const read = () => setW(el.getBoundingClientRect().width || 0);
+    read();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', read);
+      return () => window.removeEventListener('resize', read);
+    }
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el]);
+  return [setEl, w];
+}
+
 export function ReconWidget({ compact, onNavigate }) {
   const { period, fromKey, book, scope, reconAccounts, m, ix, invalidate } = useDash();
-  const { rows, reconciled, remaining, isLoading, failed } = useRecon();
+  const { rows: allRows, reconciled, isLoading, failed } = useRecon();
+  const rows = useMemo(() => allRows || [], [allRows]);
+  // 'behind': only the accounts the Overview's "N accounts behind" counts -
+  // that link lands here showing them (reconFocus.js); "N behind" in the line
+  // below shows them too, Show All brings every account back.
+  const [show, setShow] = useState(() => peekReconFocus() || 'all');
+  useEffect(() => { takeReconFocus(); }, []);
+  const parts = useMemo(() => remainingParts(rows), [rows]);
+  const behindOnly = show === 'behind';
+  const listRows = useMemo(() => (behindOnly ? rows.filter(isReconBehind) : rows), [rows, behindOnly]);
   const role = useRole();
   const can = (lvl) => !!role?.canAccessModule?.('accounting', 'administrator', lvl);
   const [openKey, setOpenKey] = useState(null);
-  const cw = useDashCols('recon');
+  const [folded, setFolded] = useState(() => new Set());
+  const [busy, setBusy] = useState('');
+  const [setOuter, outerW] = useWidthOf();
+  const [box, setBox] = useState(null);
+  const fit = useFitHeight(box);
+  const entityOf = useCallback((r) => (r.entityCode ? (ix?.byCode?.get(r.entityCode)?.name || r.entityCode) : r.ref || ''), [ix]);
+  const narrow = outerW > 0 && outerW < RECON_FOLD_PX;
+  // With no room for an Entity column the entity sits under the account's
+  // name, and the Account box searches it there.
+  const folds = !!compact || narrow;
+  const columns = useMemo(() => reconColumns(entityOf), [entityOf]);
+  const filterColumns = useMemo(() => reconColumns(entityOf, folds), [entityOf, folds]);
+  const boxes = useColumnFilters(listRows, filterColumns);
+  const tv = useTableView('dash-recon', columns, boxes.rows, { widthsKey: 'dash-recon' });
+  // A person who hid the Entity column still sees it under the name.
+  const entityUnder = folds || !tv.columns.some((c) => c.key === 'entity');
+  const shownCols = useMemo(() => (entityUnder ? tv.columns.filter((c) => c.key !== 'entity') : tv.columns), [entityUnder, tv.columns]);
+  const view = useMemo(() => ({ ...tv, columns: shownCols }), [tv, shownCols]);
   const linkOf = (r) => (onNavigate ? activityLink(r, { period, fromKey, book, scope, reconAccounts }) : null);
+  const [explain, explainPanel] = useExplain();
+
   if (isLoading) return <LoadingBox failed={failed} />;
   if (!rows.length) return <EmptyBox title="No accounts to reconcile" body="Bank and credit card accounts with activity in this scope appear here, plus loans and brokerage accounts from Financing > Loans and Financing > Investments." setUp={['loans', 'Financing > Loans']} />;
-  const byType = RECON_TYPES.map((t) => ({ t, rows: rows.filter((r) => r.type === t) })).filter((g) => g.rows.length);
-  const cols = compact ? 6 : 7;
-  const entityOf = (r) => (r.entityCode ? (ix.byCode.get(r.entityCode)?.name || r.entityCode) : r.ref || '');
+
+  const totalsByType = RECON_TYPES.map((t) => ({ t, rows: rows.filter((r) => r.type === t) })).filter((g) => g.rows.length);
+  // The view's rows in its order, in their groups (a group with nothing left is not drawn).
+  const groups = RECON_TYPES.map((t) => ({ t, rows: tv.rows.filter((r) => r.type === t) })).filter((g) => g.rows.length);
+  const cols = shownCols.length;
+  const shown = tv.rows.length;
+  const narrowed = shown !== listRows.length;
   const open = openKey ? rows.find((r) => r.key === openKey) ?? null : null;
+  const toggleGroup = (t) => setFolded((cur) => { const next = new Set(cur); if (next.has(t)) next.delete(t); else next.add(t); return next; });
+  const clearAll = () => { boxes.clear(); setShow('all'); if (tv.count) tv.setState({ picks: {}, rules: [] }); };
+  const quietLink = { border: 'none', background: 'none', padding: 0, font: 'inherit', color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer' };
+  // "100 remaining - 92 behind, 8 in progress": the split is said whenever
+  // both kinds are there, so this count and the Overview's agree on sight.
+  const behindWords = `${parts.behind} behind`;
+  const remainingLine = (
+    <>
+      {parts.remaining} remaining
+      {parts.behind && parts.inProgress ? (
+        <>{' - '}{behindOnly ? behindWords : <button type="button" onClick={() => setShow('behind')} title="Show only the accounts behind" style={quietLink}>{behindWords}</button>}, {parts.inProgress} in progress</>
+      ) : null}
+    </>
+  );
+
+  const exportAs = async (format) => {
+    if (busy) return;
+    setBusy(format);
+    try {
+      const table = viewTable(tv.rows, tv.columns, {
+        title: 'Account Reconciliations',
+        period: `Through ${fmtMDY(mEnd(period))}`,
+        subtitle: `${shown.toLocaleString('en-US')} of ${rows.length.toLocaleString('en-US')} accounts${behindOnly ? ' (behind only)' : ''} · ${reconciled} reconciled`,
+      });
+      const file = await linesFile(table, format);
+      downloadBlob(file.name, file);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const cells = (r) => ({
+    account: (
+      <td style={{ minWidth: 180 }}>
+        <div>
+          <button type="button" title={r.liability ? 'Open this account: reconcile the month and see its ledger lines' : 'Open this account: its status and ledger lines for the month'} onClick={() => setOpenKey(r.key)}
+            aria-pressed={r.key === openKey}
+            style={{ border: 'none', background: 'none', padding: 0, margin: 0, font: 'inherit', color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer', textAlign: 'left', whiteSpace: 'nowrap' }}>
+            {r.name}
+          </button>
+        </div>
+        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{r.gl ? `GL ${r.gl}` : r.ref}{r.nc ? ' · Non-controllable' : ''}</div>
+        {entityUnder && entityOf(r) ? <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>{entityOf(r)}</div> : null}
+      </td>
+    ),
+    entity: <td style={{ fontSize: 13, minWidth: 160, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{entityOf(r) || '-'}</td>,
+    last: <td style={{ fontSize: 13, whiteSpace: 'nowrap' }}><LastReconciled r={r} /></td>,
+    // Every figure opens how it is worked out (Neil, 12/10/2026).
+    stmt: <td style={num}>{r.thru ? <ExplainFigure label={`${r.name} reconciled balance`} onOpen={() => explain((c) => reconStmtExplain(c, r))}>{m(r.stmt, { report: true })}</ExplainFigure> : '-'}</td>,
+    book: (
+      <td style={num}>{r.gl ? (
+        <button type="button" title="See the ledger lines behind this balance (Reports tab)"
+          onClick={() => requestReportDrill({ account: r.gl, accountName: r.name, from: '', to: mEnd(period), entity: r.entityCode || '', book: book === 'all' ? 'both' : book })}
+          style={{ border: 'none', background: 'none', padding: 0, margin: 0, font: 'inherit', color: 'inherit', cursor: 'pointer', textDecoration: 'underline', textDecorationColor: 'var(--border-color)', textUnderlineOffset: 3 }}>
+          {m(r.book, { report: true })}
+        </button>
+      ) : m(r.book, { report: true })}</td>
+    ),
+    diff: <td style={{ ...num, color: hasDiff(r) ? (r.source === 'intacct' ? 'var(--text-muted)' : BAD) : undefined }} title={r.source === 'intacct' && hasDiff(r) ? 'Book balance less the statement balance Intacct reconciled to - outstanding items' : undefined}>{hasDiff(r) ? <ExplainFigure label={`${r.name} difference`} onOpen={() => explain((c) => reconDiffExplain(c, r))}>{m(r.diff, { report: true })}</ExplainFigure> : '-'}</td>,
+    status: (
+      <td>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <ReconStatus status={r.status} />
+          {/* Charmi, Teams 11/05/2026 ("Not able to see any option under close to reconcile the mortgage account"): said on the row, not only behind the name. */}
+          {r.liability ? <button type="button" className="secondary-btn" style={{ fontSize: 12, padding: '2px 10px' }} onClick={() => setOpenKey(r.key)}>Reconcile</button> : null}
+        </div>
+      </td>
+    ),
+  });
+
   return (
-    <div style={{ display: 'grid', gap: 12 }}>
+    <div ref={setOuter} style={{ display: 'grid', gap: 12, minWidth: 0 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
-        <div><span style={{ fontSize: 18, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{reconciled}/{rows.length} completed</span> <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>| {remaining} remaining · through {fmtMDY(mEnd(period))}{rows.some((r) => r.source === 'intacct') ? ' · bank and card status from Intacct' : ''}</span></div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, fontSize: 11, color: 'var(--text-muted)' }}>{byType.map((g) => <span key={g.t}>{g.t}: {g.rows.filter((r) => r.status === 'Reconciled').length}/{g.rows.length}</span>)}</div>
+        <div>
+          <span style={{ fontSize: 18, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{reconciled}/{rows.length} completed</span>{' '}
+          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>| {remainingLine} · through {fmtMDY(mEnd(period))}{rows.some((r) => r.source === 'intacct') ? ' · bank and card status from Intacct' : ''}</span>
+          {behindOnly ? (
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }} data-testid="recon-behind-only">{' · '}showing the {parts.behind} {parts.behind === 1 ? 'account' : 'accounts'} behind{' '}
+              <button type="button" onClick={() => setShow('all')} style={quietLink}>Show All</button>
+            </span>
+          ) : null}
+          {narrowed ? (
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{' · '}showing {shown} of {listRows.length}{' '}
+              <button type="button" onClick={clearAll} style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', color: 'var(--text-muted)', cursor: 'pointer', textDecoration: 'underline' }}>Clear Filters</button>
+            </span>
+          ) : null}
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+          <span style={{ display: 'flex', flexWrap: 'wrap', gap: 12, fontSize: 11, color: 'var(--text-muted)' }}>{totalsByType.map((g) => <span key={g.t}>{g.t}: {g.rows.filter((r) => r.status === 'Reconciled').length}/{g.rows.length}</span>)}</span>
+          <ExportMenu disabled={!shown} items={[
+            { key: 'excel', label: 'Excel', hint: 'The accounts shown, in this order', onPick: () => exportAs('excel'), busy: busy === 'excel' },
+            { key: 'csv', label: 'CSV', hint: 'Plain values, one row per account', onPick: () => exportAs('csv'), busy: busy === 'csv' },
+            { key: 'pdf', label: 'PDF', hint: 'Landscape, page numbers', onPick: () => exportAs('pdf'), busy: busy === 'pdf' },
+          ]} />
+        </div>
       </div>
       <Meter segments={[{ share: rows.length ? reconciled / rows.length : 0, color: 'var(--wk-brand-ink, #2b45e1)' }]} />
-      <div className="req-table-wrapper">
-        <table className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
-          <thead><tr><RTh cols={cw} id="account" label="Account" />{!compact ? <RTh cols={cw} id="entity" label="Entity" /> : null}<RTh cols={cw} id="last" label="Last Reconciled" /><RTh cols={cw} id="stmt" label="Reconciled Balance" style={num} /><RTh cols={cw} id="book" label="Current Balance" style={num} /><RTh cols={cw} id="diff" label="Difference" style={num} /><RTh cols={cw} id="status" label="Status" /></tr></thead>
+      <div className="req-table-wrapper acct-scroll-box" ref={setBox} style={fit} data-testid="recon-box">
+        <table className="req-table acct-recon acct-sticky-head" style={{ fontVariantNumeric: 'tabular-nums' }}>
+          <thead>
+            <tr>
+              {shownCols.map((c) => (
+                <ViewHead key={c.key} view={view} col={c} aria-label={c.label}
+                  style={headStyle(tv.manualWidth(c.key), c.type === 'amount' ? num : null)} />
+              ))}
+            </tr>
+            <ColumnFilterRow columns={shownCols} filterColumns={filterColumns} typed={boxes.typed} onChange={boxes.setFilter} />
+          </thead>
           <tbody>
-            {byType.map((g) => (
-              <GroupRows key={g.t} title={`${g.t} Accounts`} cols={cols}>
-                {g.rows.map((r) => (
-                  <tr key={r.key} style={{ ...(r.nc ? { color: 'var(--text-muted)' } : null), ...(r.key === openKey ? { background: 'var(--bg-hover, rgba(43, 69, 225, 0.06))' } : null) }}>
-                    <td><div>
-                      <button type="button" title={r.liability ? 'Open this account: reconcile the month and see its ledger lines' : 'Open this account: its status and ledger lines for the month'} onClick={() => setOpenKey(r.key)}
-                        aria-pressed={r.key === openKey}
-                        style={{ border: 'none', background: 'none', padding: 0, margin: 0, font: 'inherit', color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer', textAlign: 'left' }}>
-                        {r.name}
+            {!groups.length ? <ColumnFiltersEmpty colSpan={cols} onClear={clearAll} text="No accounts match these filters." /> : null}
+            {groups.map((g) => {
+              const isFolded = folded.has(g.t);
+              const done = g.rows.filter((r) => r.status === 'Reconciled').length;
+              return (
+                <Fragment key={g.t}>
+                  <tr className="acct-recon-group">
+                    <td colSpan={cols}>
+                      <button type="button" onClick={() => toggleGroup(g.t)} aria-expanded={!isFolded}
+                        title={isFolded ? `Show the ${g.t} accounts` : `Fold the ${g.t} accounts away`}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, border: 'none', background: 'none', padding: 0, font: 'inherit', cursor: 'pointer', color: 'var(--text-primary)' }}>
+                        {isFolded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+                        <span style={{ fontSize: 13, fontWeight: 600 }}>{g.t} Accounts</span>
+                        <span style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 400 }}>{done} of {g.rows.length} reconciled</span>
                       </button>
-                    </div><div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{r.gl ? `GL ${r.gl}` : r.ref}{r.nc ? ' · Non-controllable' : ''}</div></td>
-                    {!compact ? <td style={{ fontSize: 13 }}>{entityOf(r) || '-'}</td> : null}
-                    <td style={{ fontSize: 13, whiteSpace: 'nowrap' }}><LastReconciled r={r} /></td>
-                    <td style={num}>{r.thru ? m(r.stmt, { report: true }) : '-'}</td>
-                    <td style={num}>{r.gl ? (
-                      <button type="button" title="See the ledger lines behind this balance (Reports tab)"
-                        onClick={() => requestReportDrill({ account: r.gl, accountName: r.name, from: '', to: mEnd(period), entity: r.entityCode || '' })}
-                        style={{ border: 'none', background: 'none', padding: 0, margin: 0, font: 'inherit', color: 'inherit', cursor: 'pointer', textDecoration: 'underline', textDecorationColor: 'var(--border-color)', textUnderlineOffset: 3 }}>
-                        {m(r.book, { report: true })}
-                      </button>
-                    ) : m(r.book, { report: true })}</td>
-                    <td style={{ ...num, color: Math.abs(r.diff) >= 0.005 ? (r.source === 'intacct' ? 'var(--text-muted)' : BAD) : undefined }} title={r.source === 'intacct' && Math.abs(r.diff) >= 0.005 ? 'Book balance less the statement balance Intacct reconciled to - outstanding items' : undefined}>{Math.abs(r.diff) >= 0.005 ? m(r.diff, { report: true }) : '-'}</td>
-                    <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        {r.status === 'Reconciled' ? <Chip tone="ok">Reconciled</Chip> : <Chip tone={r.status === 'Difference' || r.status === 'Behind' ? 'bad' : 'wait'}>{r.status}</Chip>}
-                        {/* Charmi, Teams 11/05/2026 ("Not able to see any option under close to reconcile the mortgage account"): said on the row, not only behind the name. */}
-                        {r.liability ? <button type="button" className="secondary-btn" style={{ fontSize: 12, padding: '2px 10px' }} onClick={() => setOpenKey(r.key)}>Reconcile</button> : null}
-                      </div>
                     </td>
                   </tr>
-                ))}
-              </GroupRows>
-            ))}
+                  {isFolded ? null : g.rows.map((r) => (
+                    <tr key={r.key} className={r.key === openKey ? 'is-open' : undefined} style={r.nc ? { color: 'var(--text-muted)' } : undefined}>
+                      {viewCells(view, cells(r))}
+                    </tr>
+                  ))}
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -158,11 +367,14 @@ export function ReconWidget({ compact, onNavigate }) {
         <ReconPanel key={`${open.key}@${period}`} row={open} entityName={entityOf(open)} fullLink={linkOf(open)} onNavigate={onNavigate}
           canEdit={can('editor')} canManage={can('full')} onSaved={() => invalidate?.('liability-recons')} onClose={() => setOpenKey(null)} />
       ) : null}
+      {explainPanel}
     </div>
   );
 }
 
-const subLine = { fontSize: 11, color: 'var(--text-muted)' };
+// The quiet line under a date: one line, cut with an ellipsis past 220px (the
+// whole of it in the tooltip) so a long Intacct name never widens the column.
+const subLine = { fontSize: 11, color: 'var(--text-muted)', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis' };
 
 /** The Last Reconciled cell: the date (MM/DD/YYYY) and, under it, where it came from. */
 export function LastReconciled({ r }) {
@@ -179,7 +391,7 @@ export function LastReconciled({ r }) {
     <>
       {r.thru ? fmtMDY(r.thru) : 'Never'}
       {r.source === 'intacct' ? (
-        <div style={subLine} title={`${r.intacctAsOf ? `Read from Intacct ${formatDateTime(r.intacctAsOf)}` : 'Read from Intacct'}${r.intacctMatch === 'gl' ? ' - matched on the GL account; Intacct gave this account no entity' : ''}`}>Intacct{r.intacctRef ? ` · ${r.intacctRef}` : ''}</div>
+        <div style={subLine} title={`${r.intacctRef ? `Intacct · ${r.intacctRef}\n` : ''}${r.intacctAsOf ? `Read from Intacct ${formatDateTime(r.intacctAsOf)}` : 'Read from Intacct'}${r.intacctMatch === 'gl' ? ' - matched on the GL account; Intacct gave this account no entity' : ''}`}>Intacct{r.intacctRef ? ` · ${r.intacctRef}` : ''}</div>
       ) : r.source === 'nexus' && r.nexus ? (
         <div style={subLine} title="Reconciled in Nexus (never sent to Intacct)">Nexus · {r.nexus.reconciledBy || r.nexus.savedBy}</div>
       ) : r.mark ? <div style={subLine}>{r.mark.marked_by} · {formatDateTime(r.mark.marked_at)}</div> : null}
@@ -205,10 +417,6 @@ export function activityLink(r, { period, fromKey, book, scope, reconAccounts = 
   });
 }
 
-function GroupRows({ title, cols, children }) {
-  return (<><GroupRow title={title} cols={cols} />{children}</>);
-}
-
 export function ActivityWidget() {
   const { rows, isLoading, failed } = useActivity(10);
   if (isLoading) return <LoadingBox failed={failed} />;
@@ -228,10 +436,13 @@ export function ActivityWidget() {
 export function IcWidget() {
   const { m, ix } = useDash();
   const { rows, isLoading, failed } = useIntercompany();
+  const [explain, explainPanel] = useExplain();
   if (isLoading) return <LoadingBox failed={failed} />;
   if (!rows.length) return <EmptyBox title="No intercompany balances for this scope" body="Record due-to and due-from pairs under Financing > Intercompany." setUp={['intercompany', 'Financing > Intercompany']} />;
   const off = rows.filter((r) => !r.matched).length;
   const name = (c) => ix.byCode.get(c)?.name || c;
+  // Kept by hand (no ledger lines): each figure opens both sides of the pair (12/10/2026).
+  const open = (r) => explain((c) => icExplain(c, r, name));
   return (
     <div style={{ display: 'grid', gap: 8 }}>
       <div>{off ? <Chip tone="bad">{off} out of balance</Chip> : <Chip tone="ok">All matched</Chip>}</div>
@@ -239,10 +450,14 @@ export function IcWidget() {
         {rows.map((r, i) => (
           <div key={r.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '8px 0', borderTop: i ? '1px solid var(--border-color)' : 'none' }}>
             <div style={{ minWidth: 0 }}><div style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name(r.from_code)} → {name(r.to_code)}</div><div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{r.description}</div></div>
-            <div style={{ display: 'flex', flexShrink: 0, alignItems: 'center', gap: 8 }}><span style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>{m(r.due_from, { compact: true })}</span>{r.matched ? <Chip tone="ok">Matched</Chip> : <Chip tone="bad">Off {m(r.difference)}</Chip>}</div>
+            <div style={{ display: 'flex', flexShrink: 0, alignItems: 'center', gap: 8 }}>
+              <span style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums' }}><ExplainFigure label={`${name(r.from_code)} to ${name(r.to_code)}`} onOpen={() => open(r)}>{m(r.due_from, { compact: true })}</ExplainFigure></span>
+              {r.matched ? <Chip tone="ok">Matched</Chip> : <span style={{ fontSize: 13, fontWeight: 600, color: BAD, fontVariantNumeric: 'tabular-nums' }}>Off <ExplainFigure label={`${name(r.from_code)} to ${name(r.to_code)} difference`} onOpen={() => open(r)}>{m(r.difference)}</ExplainFigure></span>}
+            </div>
           </div>
         ))}
       </div>
+      {explainPanel}
     </div>
   );
 }
@@ -254,6 +469,7 @@ export function FluxWidget() {
   const { m, period, loading } = useDash();
   const { rows, hasPrior } = useFlux();
   const [drill, lines] = useLineDrill();
+  const [explain, explainPanel] = useExplain();
   const cw = useDashCols('flux');
   // Oct 6 (Neil: a loading animation everywhere): not "No prior month" while the ledger is still on its way.
   if (loading) return <LoadingBox />;
@@ -272,11 +488,12 @@ export function FluxWidget() {
               <td style={{ ...num, color: 'var(--text-muted)' }}><DrillFigure onOpen={() => drill(r, fluxSpan(pk, true))}>{m(r.prior, { report: true })}</DrillFigure></td>
               <td style={num}><DrillFigure onOpen={() => drill(r, fluxSpan(period, true))}>{m(r.balance, { report: true })}</DrillFigure></td>
               <td style={{ ...num, fontWeight: 600, color: toneColor(r.change >= 0) }}><DrillFigure onOpen={() => drill(r, fluxSpan(period))}>{m(r.change, { report: true })}</DrillFigure></td>
-              <td style={{ ...num, fontSize: 12, color: 'var(--text-muted)' }}>{r.prior ? pctTxt(r.changePct, 0) : 'new'}</td>
+              <td style={{ ...num, fontSize: 12, color: 'var(--text-muted)' }}><ExplainFigure label={`${r.gl} ${r.name} change`} onOpen={() => explain((c) => fluxPctExplain(c, r))}>{r.prior ? pctTxt(r.changePct, 0) : 'New'}</ExplainFigure></td>
             </tr>
           ))}
         </tbody>
       </table>
+      {explainPanel}
     </div>
   );
 }

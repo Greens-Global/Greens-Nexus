@@ -274,6 +274,19 @@ class BellTests(_Case):
         self.run_at("2026-11-16T13:00:00Z")
         self.assertEqual(self.bells(EMP), [])
 
+    def test_an_india_period_is_belled_only_from_the_date_india_is_reviewed(self):
+        # 11/01 - 11/14/2026 ended before 12/01/2026 (REVIEW_INDIA_FROM): paid outside Nexus, nobody is asked.
+        self.person()
+        self.db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == EMP).update({"country": "IN"})
+        self.db.commit()
+        self.today = "2026-11-16"
+        self.assertEqual(self.run_at("2026-11-16T13:00:00Z"), 0)
+        self.assertEqual(self.bells(), [])
+        # The same period once the date covers it: reviewed like anyone's, so its approver is belled.
+        with mock.patch.object(tsr, "REVIEW_INDIA_FROM", END):
+            self.assertEqual(self.run_at("2026-11-16T13:00:00Z"), 1)
+        self.assertEqual([b.type for b in self.bells()], [tad.DUE_TYPE])
+
 
 if __name__ == "__main__":
     unittest.main()

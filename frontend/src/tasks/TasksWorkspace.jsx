@@ -1,13 +1,13 @@
 // Task Module - the Tasks workspace: toolbar (search / group / view-kind) + the
 // List and Board views + bulk action bar. Owns the shared view state, mirroring
 // the export's viewContext. Calendar/Timeline/Dashboard live in ./views/extras.
-import { lazy, Suspense, useLayoutEffect, useMemo, useState } from 'react';
-import { List, Columns3, Calendar as CalIcon, GanttChart, LayoutDashboard, Paperclip, Gauge, Plus, Search, CheckCircle2, ArrowLeft, Copy, Pencil, LayoutTemplate, Star, Pin, Palette, Upload } from 'lucide-react';
+import { lazy, Suspense, useLayoutEffect, useMemo, useState, useRef } from 'react';
+import { MoreHorizontal, List, Columns3, Calendar as CalIcon, GanttChart, LayoutDashboard, Paperclip, Gauge, Plus, Search, CheckCircle2, ArrowLeft, Copy, Pencil, LayoutTemplate, Star, Pin, Palette, Upload } from 'lucide-react';
 import { useTasks } from './TasksContext';
 import { useRole } from '../contexts/RoleContext';
 import { EMPTY_FILTER, matchesFilter, personScoped, sortTasks, taskStats, taskIdFromUrl, clearTaskIdFromUrl, fieldsForProject, cfKey, projectToForm, taskAssignees, fmtDate, taskExportRows, projectTracksTime, taskTracksTime, effectiveProjectView, projectRoleOf, projectRoleWithTeams, roleAtLeast, withSubtasks, topLevel, taskInProject, importedSubtaskFilter } from './lib';
 import { NX, FONT, btn, CONTROL_H, CONTROL_FS, CONTROL_ICON, input as inputStyle, STATUS_ORDER, STATUS_META, PRIORITY_META, chip } from './theme';
-import { EmptyState, usePeople, useIsMobile, ProjectAccessButton, ExportMenu } from './components';
+import { EmptyState, usePeople, useIsMobile, ProjectAccessButton, ExportMenu, SelectMenu } from './components';
 import TaskCreate from './TaskCreate';
 import MobileTaskBar from './MobileTaskBar';
 import TaskDetailDrawer from './TaskDetailDrawer';
@@ -57,7 +57,7 @@ const VIEW_KINDS = [
 // (customSections.js). Labelled Custom below.
 const GROUPS = ['status', 'priority', 'assignee', 'project', 'section', 'none'];
 
-export default function TasksWorkspace({ lockedProjectId = null, mine = false, title = 'Tasks', onBack,
+export default function TasksWorkspace({ lockedProjectId = null, mine = false, title = 'Tasks', onBack, actions,
                                          initialFilters = null, initialSearch = '' }) {
   const store = useTasks();
   const { tasks, nameOf, projectName, teamName, projectById, portfolioById, toggleComplete, myEmail, teams, bookmarks, toggleBookmark } = store;
@@ -318,11 +318,42 @@ export default function TasksWorkspace({ lockedProjectId = null, mine = false, t
     .filter((f) => ['select', 'number', 'date', 'text', 'checkbox', 'formula'].includes(f.type))
     .map((f) => ({ key: cfKey(f.id), label: f.name }));
 
+  const exportMenu = (
+    <ExportMenu
+            title={lockedProject ? `Tasks - ${lockedProject.name}` : 'Tasks'}
+            subtitle={`${exportRows.length} task${exportRows.length === 1 ? '' : 's'} including subtasks, as filtered`}
+            filenameBase={lockedProject ? `tasks-${lockedProject.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : 'tasks'}
+            rows={exportRows} compact
+            columns={[
+              // Indented like the screen, AND with an explicit Parent Task
+              // column - a spreadsheet loses the indent the moment it is sorted.
+              { header: 'Task', width: 30, get: (r) => `${'    '.repeat(r.depth)}${r.task.title}` },
+              { header: 'Parent Task', width: 22, get: (r) => r.parent?.title || '' },
+              { header: 'Status', width: 12, get: (r) => store.statusMeta?.[r.task.status]?.label || r.task.status || '' },
+              { header: 'Priority', width: 10, get: (r) => PRIORITY_META[r.task.priority]?.label || r.task.priority || '' },
+              { header: 'Assignee', width: 20, get: (r) => taskAssignees(r.task).map((e) => nameOf(e)).join(', ') },
+              { header: 'Project', width: 20, get: (r) => (r.task.projectId ? (projectName(r.task.projectId) || '') : '') },
+              { header: 'Team', width: 14, get: (r) => (r.task.teamId ? (teamName(r.task.teamId) || '') : '') },
+              { header: 'Start', width: 11, get: (r) => (r.task.startOn ? fmtDate(r.task.startOn) : '') },
+              { header: 'Due', width: 11, get: (r) => (r.task.dueOn ? fmtDate(r.task.dueOn) : '') },
+              { header: 'Estimate (h)', width: 11, get: (r) => (r.task.estimateHours ?? '') },
+              { header: 'Actual (h)', width: 11, get: (r) => (r.task.actualHours ?? '') },
+              { header: 'Completed', width: 10, get: (r) => (r.task.completed ? 'Yes' : 'No') },
+              // The list's custom columns too, formulas as their computed
+              // values (Oct 22 2026).
+              // The ones showing in the list - a column hidden there stays out.
+              ...customFieldExportColumns(activeFields.filter((f) => !hiddenCols.has(f.id)), store),
+            ]}
+          />
+  );
+
   return (
     <div style={{ fontFamily: FONT, color: NX.ink, display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%', background: NX.canvas }}>
       {/* Row 1 - back to Projects + project name/team, New task on the right */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 20px 12px', flexWrap: 'wrap', background: NX.surface }}>
-        {onBack && (
+        {/* The header's "<- Projects" line is the way back (house rule: never a
+            bare arrow beside the name); the arrow stays only where no Back line is drawn. */}
+        {onBack && !actions && (
           <button onClick={onBack} title="Back" aria-label="Back" style={{ ...btn('ghost'), padding: 6, marginLeft: -6, color: NX.dim }}><ArrowLeft size={18} /></button>
         )}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 18, fontWeight: 700, minWidth: 0 }}>
@@ -358,30 +389,22 @@ export default function TasksWorkspace({ lockedProjectId = null, mine = false, t
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginLeft: 'auto' }}>
             {lockedProject && <ProjectFollowControl project={lockedProject} />}
             {lockedProject && <ProjectAccessButton project={lockedProject} teams={teams} people={people} />}
-            {lockedProject && (
-              <button onClick={() => setTemplating(true)} title="Save this project as a reusable template"
-                style={{ ...btn('outline'), padding: isMobile ? 7 : '6px 10px', fontSize: 12, color: NX.dim }}>
-                <LayoutTemplate size={14} />{!isMobile && 'Template'}
-              </button>
-            )}
-            {lockedProject && (
-              <button onClick={() => setDuplicating(true)} title="Duplicate This Project"
-                style={{ ...btn('outline'), padding: isMobile ? 7 : '6px 10px', fontSize: 12, color: NX.dim }}>
-                <Copy size={14} />{!isMobile && 'Duplicate'}
-              </button>
-            )}
-            {lockedProject && (
-              <button onClick={openProjectEdit} title="Edit Project"
-                style={{ ...btn('outline'), padding: isMobile ? 7 : '6px 10px', fontSize: 12, color: NX.dim }}>
-                <Pencil size={14} />{!isMobile && 'Edit'}
-              </button>
-            )}
+            {lockedProject && exportMenu}
             {canEditColors && (
               <button onClick={() => setColorsOpen(true)} title="Color rows by their data"
                 style={{ ...btn('outline'), padding: '6px 10px', fontSize: 12, color: NX.dim }}>
                 <Palette size={14} />Row Colors
               </button>
             )}
+            {lockedProject && <ProjectMoreMenu items={[
+              { label: 'Edit Project', icon: Pencil, run: openProjectEdit },
+              { label: 'Save as Template', icon: LayoutTemplate, run: () => setTemplating(true) },
+              { label: 'Duplicate', icon: Copy, run: () => setDuplicating(true) },
+              ...(canImport ? [{ label: 'Import Tasks...', icon: Upload, run: () => setImporting(true) }] : []),
+            ]} />}
+            {/* The module's Manage and + New, on this line - not a row of their
+                own (Neil, 12/08/2026, the same as My Tasks). */}
+            {actions?.(null)}
             {/* No "New Task" here (Neil, Sept 7). A project screen carried a
                 THIRD create control, on top of the module bar's "+ Create" and
                 the floating "+" in the corner - three buttons for one action,
@@ -394,7 +417,7 @@ export default function TasksWorkspace({ lockedProjectId = null, mine = false, t
 
       {/* Row 2 - view tabs + search & filters (desktop). Mobile: replaced by the floating MobileTaskBar. */}
       {!isMobile && (
-      <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 12, padding: '0 20px 12px', borderBottom: `1px solid ${NX.border}`, background: NX.surface, overflowX: 'visible' }}>
+      <div style={{ display: 'flex', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: '8px 12px', padding: '0 20px 12px', borderBottom: `1px solid ${NX.border}`, background: NX.surface }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 2, background: NX.border2, borderRadius: 9, padding: 2, flexShrink: 0, maxWidth: '100%', overflowX: 'visible' }}>
           {viewKinds.map((v) => (
             <button key={v.key} onClick={() => switchView(v.key)} title={v.label} style={{
@@ -433,41 +456,7 @@ export default function TasksWorkspace({ lockedProjectId = null, mine = false, t
               lockedProjectId={lockedProjectId} teams={store.teams} store={store} previewTasks={visible}
             />
           )}
-          {canImport && (
-            <button type="button" onClick={() => setImporting(true)} title="Import tasks from a CSV or Excel file"
-              style={{ ...btn('outline'), padding: '6px 10px', fontSize: 12, flexShrink: 0 }}>
-              <Upload size={14} />Import
-            </button>
-          )}
-          {/* `visible` is the list AFTER search, filters, sort and grouping -
-              exporting the raw store would hand back rows the person had
-              deliberately filtered away. */}
-          <ExportMenu
-            title={lockedProject ? `Tasks - ${lockedProject.name}` : 'Tasks'}
-            subtitle={`${exportRows.length} task${exportRows.length === 1 ? '' : 's'} including subtasks, as filtered`}
-            filenameBase={lockedProject ? `tasks-${lockedProject.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : 'tasks'}
-            rows={exportRows} compact
-            columns={[
-              // Indented like the screen, AND with an explicit Parent Task
-              // column - a spreadsheet loses the indent the moment it is sorted.
-              { header: 'Task', width: 30, get: (r) => `${'    '.repeat(r.depth)}${r.task.title}` },
-              { header: 'Parent Task', width: 22, get: (r) => r.parent?.title || '' },
-              { header: 'Status', width: 12, get: (r) => store.statusMeta?.[r.task.status]?.label || r.task.status || '' },
-              { header: 'Priority', width: 10, get: (r) => PRIORITY_META[r.task.priority]?.label || r.task.priority || '' },
-              { header: 'Assignee', width: 20, get: (r) => taskAssignees(r.task).map((e) => nameOf(e)).join(', ') },
-              { header: 'Project', width: 20, get: (r) => (r.task.projectId ? (projectName(r.task.projectId) || '') : '') },
-              { header: 'Team', width: 14, get: (r) => (r.task.teamId ? (teamName(r.task.teamId) || '') : '') },
-              { header: 'Start', width: 11, get: (r) => (r.task.startOn ? fmtDate(r.task.startOn) : '') },
-              { header: 'Due', width: 11, get: (r) => (r.task.dueOn ? fmtDate(r.task.dueOn) : '') },
-              { header: 'Estimate (h)', width: 11, get: (r) => (r.task.estimateHours ?? '') },
-              { header: 'Actual (h)', width: 11, get: (r) => (r.task.actualHours ?? '') },
-              { header: 'Completed', width: 10, get: (r) => (r.task.completed ? 'Yes' : 'No') },
-              // The list's custom columns too, formulas as their computed
-              // values (Oct 22 2026).
-              // The ones showing in the list - a column hidden there stays out.
-              ...customFieldExportColumns(activeFields.filter((f) => !hiddenCols.has(f.id)), store),
-            ]}
-          />
+          {!lockedProject && exportMenu}
         </div>
       </div>
       )}
@@ -594,5 +583,31 @@ export default function TasksWorkspace({ lockedProjectId = null, mine = false, t
         </Suspense>
       )}
     </div>
+  );
+}
+
+/** The project's less used actions, named, behind one "..." (12/10/2026). */
+function ProjectMoreMenu({ items }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  return (
+    <span ref={ref} style={{ display: 'inline-flex' }}>
+      <button type="button" aria-label="More Project Actions" title="More" aria-haspopup="menu" aria-expanded={open}
+        onClick={() => setOpen((v) => !v)} style={{ ...btn('outline'), padding: '6px 8px', color: NX.dim }}>
+        <MoreHorizontal size={15} />
+      </button>
+      {open && (
+        <SelectMenu anchorRef={ref} onClose={() => setOpen(false)} minWidth={200}>
+          <div role="menu" style={{ padding: 4 }}>
+            {items.map((it) => (
+              <button key={it.label} type="button" role="menuitem" className="nx-menu-row" onClick={() => { setOpen(false); it.run(); }}
+                style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', padding: '7px 9px', borderRadius: 7, border: 'none', cursor: 'pointer', fontSize: 13, fontFamily: FONT, color: NX.ink, background: 'transparent' }}>
+                <it.icon size={14} /> {it.label}
+              </button>
+            ))}
+          </div>
+        </SelectMenu>
+      )}
+    </span>
   );
 }

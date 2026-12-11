@@ -32,7 +32,10 @@ describe('MriTab', () => {
     expect(within(row).getByText('250.50')).toBeTruthy();
     expect(within(row).getByText('Interest')).toBeTruthy();
     expect(screen.queryByText('Rental Income')).toBeNull();      // rent is the leases'
-    expect(screen.queryByRole('tab')).toBeNull();
+    // 10/07 (Charmi, item 54): no Leasing / Interest and Loan Payments tabs - one list with a Type filter. The
+    // screen's three views (Income Roll, Outstanding, Payers) are its only tabs: buttons in the toolbar until
+    // step 2 of the 12/06/2026 plan drew them as underlined words above it, the way Loans draws its own.
+    expect(screen.getAllByRole('tab').map((t) => t.textContent.replace(/ \(\d+\)$/, ''))).toEqual(['Income Roll', 'Outstanding', 'Payers']);
     expect(screen.getByRole('button', { name: 'Type filter' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Export/ }));
     expect(screen.getByRole('menuitem', { name: /Excel/ })).toBeTruthy();

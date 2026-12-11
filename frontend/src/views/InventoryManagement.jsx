@@ -17,7 +17,7 @@
 // "no access" state for an item outside the person's companies.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SkeletonBlocks } from '../components/AsyncState';
-import ModuleTabs from '../components/ModuleTabs';
+import ModuleTabs, { useNarrow } from '../components/ModuleTabs';
 import { useInventory } from '../contexts/InventoryContext';
 import { useRole } from '../contexts/RoleContext';
 import { api } from '../api';
@@ -47,12 +47,15 @@ export { ManageTypesModal } from '../inventory/admin/ManageTypesModal';
 export { CustomFieldsAdminModal } from '../inventory/admin/CustomFieldsAdminModal';
 export { SendAlertModal } from '../inventory/admin/SendAlertModal';
 
+// The tab's name and one line on what it is for - a PHONE's (its bottom bar
+// names nothing); a computer's top header names the tab (12/09/2026).
 const TAB_COPY = {
   mystuff:   { title: 'My Stuff',  sub: 'What you have and what is waiting on you, most urgent first.' },
   borrow:    { title: 'Borrow',    sub: 'Pick what you need, choose a return date, and send one request.' },
   requests:  { title: 'Requests',  sub: 'Approve, hand over and take back.' },
   inventory: { title: 'Inventory', sub: 'Every item, who has it, and what happened to it.' },
 };
+const SR_ONLY = { position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0 };
 const MOBILE_IDS = { mystuff: 'items-mystuff', borrow: 'items-borrow', requests: 'items-requests', inventory: 'items-inventory' };
 const MOBILE_LABEL = { mystuff: 'My Stuff', borrow: 'Borrow', requests: 'Requests', inventory: 'Inventory' };
 
@@ -159,21 +162,34 @@ export default function InventoryManagement({ activeSub, onSubChange }) {
     if (details) api.getItemCustomFields().then(setCustomFields).catch(() => {});
   }, [editing, details]);
 
+  const narrow = useNarrow();
   if (roleLoading) return <SkeletonBlocks count={6} height={56} borderRadius={10} />;
 
   const recordItem = items.find(i => i.id === recordItemId);
   const copy = TAB_COPY[tab];
+  // A computer names the tab in the top header, so the page has no title or
+  // description line of its own (Neil, 12/09/2026): Scan rides the end of the
+  // tab's first row instead. A phone keeps the line (its bottom bar names nothing).
+  const scan = narrow ? null : <ItemScanButton />;
 
   return (
     <div className="it-page" data-tab={tab}>
-      <header className="it-head">
-        <div>
-          <h2 className="it-title">{copy.title}</h2>
-          <p className="it-sub">{copy.sub}</p>
-        </div>
-        {/* Scan a tag: always on a phone, on a computer only with a camera. */}
-        <ItemScanButton />
-      </header>
+      {narrow ? (
+        <header className="it-head">
+          <div>
+            <h2 className="it-title">{copy.title}</h2>
+            <p className="it-sub">{copy.sub}</p>
+          </div>
+          {/* Scan a tag: always on a phone, on a computer only with a camera. */}
+          <ItemScanButton />
+        </header>
+      ) : (
+        <>
+          {/* The tab's name stays a heading for screen readers. */}
+          <h2 style={SR_ONLY}>{copy.title}</h2>
+          {tab === 'mystuff' && <ItemScanButton style={{ alignSelf: 'flex-end' }} />}
+        </>
+      )}
       {/* The tabs ride the top header on a computer (Neil, 11/06/2026); a
           phone uses the bottom bar instead, so no in-page strip at any width. */}
       <ModuleTabs tabs={tabs} active={tab} onChange={k => go({ tab: k })} mobileInline={false} />
@@ -184,16 +200,16 @@ export default function InventoryManagement({ activeSub, onSubChange }) {
           refreshCheckouts={refreshCheckouts} onOpenItem={openItem} onBrowse={() => go({ tab: 'borrow' })} />
       )}
       {tab === 'borrow' && (
-        <BorrowTab items={items} checkouts={checkouts} itemsLoading={itemsLoading} itemsError={itemsError}
+        <BorrowTab items={items} checkouts={checkouts} itemsLoading={itemsLoading} itemsError={itemsError} toolbarEnd={scan}
           refreshItems={refreshItems} onOpenItem={openItem} onReviewCart={() => setCartOpen(true)} />
       )}
       {tab === 'requests' && (
-        <RequestsTab items={items} checkouts={checkouts} isManager={isManager} view={view}
+        <RequestsTab items={items} checkouts={checkouts} isManager={isManager} view={view} toolbarEnd={scan}
           onViewChange={v => go({ tab: 'requests', view: v })} onOpenItem={openItem}
           checkoutsLoading={checkoutsLoading} checkoutsError={checkoutsError} refreshCheckouts={refreshCheckouts} />
       )}
       {tab === 'inventory' && (
-        <InventoryTab view={view} onViewChange={v => go({ tab: 'inventory', view: v === 'table' ? '' : v })}
+        <InventoryTab view={view} onViewChange={v => go({ tab: 'inventory', view: v === 'table' ? '' : v })} toolbarEnd={scan}
           items={items} itemsLoading={itemsLoading} itemsError={itemsError} checkouts={checkouts}
           refreshItems={refreshItems} patchItemLocal={patchItemLocal} removeItemsLocal={removeItemsLocal} addItemLocal={addItemLocal}
           canDelete={canDelete} onOpenItem={openItem} />

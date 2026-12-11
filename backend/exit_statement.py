@@ -73,7 +73,7 @@ def us_date(iso: str) -> str:
 
 def money(amount, currency: str = "USD") -> str:
     from currency import money_prefix
-    return f"{money_prefix((currency or 'USD').upper())}{float(amount or 0):,.2f}"
+    return f"{money_prefix((currency or 'USD').upper())}{float(amount or 0):z,.2f}"
 
 
 def r2(v) -> float:
@@ -773,11 +773,11 @@ def content(st: dict, reviewed_by: str, reviewed_at: str, letterhead: bool) -> d
     nodes.append(_h("Leave Balances"))
     if lv["live"]:
         nodes.append(_table(["Leave", "Hours", "Days", "Payout"],
-                            [[b["label"], f"{b['hours']:,.2f}", f"{b['days']:,.2f}", b["payout"]] for b in lv["buckets"]]))
+                            [[b["label"], f"{b['hours']:z,.2f}", f"{b['days']:z,.2f}", b["payout"]] for b in lv["buckets"]]))
         for p in lv["payouts"]:
             if "amount" in p:
                 nodes.append(_p(_t(f"{p['label']} ({p['flag']}): ", True),
-                                f"{p['hours']:,.2f} h x {money(p['rate'], p['currency'])} per hour = "
+                                f"{p['hours']:z,.2f} h x {money(p['rate'], p['currency'])} per hour = "
                                 f"{money(p['amount'], p['currency'])} ({p['rateBasis']})"))
         nodes.append(_p("Greens' leave policy is use it or lose it: unused leave is not paid out unless the law "
                         "requires it."))
@@ -857,8 +857,9 @@ def file_to_egnyte(db: Session, row: ExitStatement, emp: NexusEmployee, blob: by
             folder = egnyte_wiring.provision_person_folder(emp, db)
             if not folder:
                 return False, "their Egnyte folder could not be found or made"
-            svc.create_folder(f"/{folder.strip('/')}/Confidential")
-            path = f"/{folder.strip('/')}/Confidential/{name}"
+            # Its Internal & Confidential, one of the six - never a
+            # "Confidential" twin beside it (Charmi, 12/01/2026).
+            path = f"{egnyte_wiring.person_subfolder(folder, 'Internal & Confidential')}/{name}"
         svc.upload_file(path, blob)
         row.egnyte_path = path
         return True, path

@@ -57,7 +57,7 @@ def _short(iso: str) -> str:
 
 def _money(amount: float, currency: str = "USD", cents: bool = False) -> str:
     sym = money_prefix(currency or "USD")
-    return f"{sym}{amount:,.2f}" if cents else f"{sym}{amount:,.0f}"
+    return f"{sym}{amount:z,.2f}" if cents else f"{sym}{amount:z,.0f}"
 
 
 def _pay_line(pay: dict) -> str:

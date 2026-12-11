@@ -15,8 +15,9 @@
 // wall applied server-side, with today's availability (time off, leave,
 // holiday, clocked in / on break / out, scheduled shift) recomputed on every
 // call. Availability is refreshed here every minute while the tab is visible.
+import FilterSelect from '../components/filters/FilterSelect';
+import FilterCount from '../components/filters/FilterCount';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
   Search, Users, Network, ListTree, Building2, MapPin, ChevronDown, ChevronRight, MessageSquare, Phone, Mail,
   Download, FileText, AlertTriangle, Star, X, Settings2,
@@ -55,7 +56,7 @@ function readLens() {
 
 // `embedded`: shown as Team's Contact tab, under Team's own title - the
 // page title row is dropped there, the tool buttons stay.
-export default function Directory({ embedded = false, toolsTarget = null }) {
+export default function Directory({ embedded = false }) {
   const { can, myGrantedModules, myEmail } = useRole();
   const mobile = useIsMobile('(max-width: 820px)');
   const [data, setData] = useState(null);
@@ -139,6 +140,9 @@ export default function Directory({ embedded = false, toolsTarget = null }) {
     return rows;
   }, [people, company, office, quick, me, pins]);
   const filtered = useMemo(() => searchPeople(base, query), [base, query]);
+  // A filter or search is on: the count says "12 of 40 people" (Neil, 12/10/2026).
+  const dirFiltered = !!company || !!office || quick !== 'all' || !!query.trim();
+  const clearDirFilters = () => { setCompany(''); setOffice(''); setQuick('all'); setQuery(''); setCursor(-1); };
 
   const chart = lens === 'chart';
   const searching = query.trim().length > 0;
@@ -223,11 +227,51 @@ export default function Directory({ embedded = false, toolsTarget = null }) {
   const showList = !mobile || !showing;
   const showProfile = !mobile || showing;
 
+  // Embedded (Team), the tool buttons end the search line (see the render below).
+  const tools = embedded ? (
+    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+      {gaps && (
+        <button type="button" onClick={() => { setManaging((v) => !v); setGapsOpen(!managing); }} aria-pressed={managing} className="dir-tool" style={{
+          display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 9, cursor: 'pointer', fontFamily: FONT,
+          border: `1px solid ${managing ? 'transparent' : NX.border}`, background: managing ? 'rgba(37,99,235,0.12)' : NX.surface,
+          color: managing ? NX.blueInk : NX.ink, fontSize: 13, fontWeight: 600,
+        }} title={managing ? 'Hide the directory completeness tools' : 'Directory completeness: who is missing a manager, title, photo or phone'}>
+          <Settings2 size={14} /> {managing ? 'Done' : 'Manage'}
+        </button>
+      )}
+      {managing && gaps && gapCount > 0 && (
+        <button type="button" onClick={() => setGapsOpen((v) => !v)} aria-expanded={gapsOpen} className="dir-tool" style={{
+          display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 9, cursor: 'pointer', fontFamily: FONT,
+          border: '1px solid rgba(217,119,6,0.35)', background: 'rgba(217,119,6,0.10)', color: 'var(--dk-amber-ink, #b45309)', fontSize: 13, fontWeight: 700,
+        }}>
+          <AlertTriangle size={14} /> {gapCount} to complete
+        </button>
+      )}
+      {data && filtered.length > 0 && (
+        <button type="button" onClick={exportPdf} disabled={pdfBusy} className="dir-tool" style={{
+          display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 9, cursor: 'pointer', fontFamily: FONT,
+          border: `1px solid ${NX.border}`, background: NX.surface, color: NX.ink, fontSize: 13, fontWeight: 600, opacity: pdfBusy ? 0.6 : 1,
+        }} title={`A printable contact sheet of the ${filtered.length} people shown, with the reporting line`}>
+          <FileText size={14} /> {pdfBusy ? 'Building PDF…' : 'Export PDF'}
+        </button>
+      )}
+      {canExportCsv && data && filtered.length > 0 && (
+        <button type="button" onClick={() => downloadText(`directory-${new Date().toISOString().slice(0, 10)}.csv`, csvOf(filtered), 'text/csv')} className="dir-tool" style={{
+          display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 9, cursor: 'pointer', fontFamily: FONT,
+          border: `1px solid ${NX.border}`, background: NX.surface, color: NX.ink, fontSize: 13, fontWeight: 600,
+        }} title={`Export the ${filtered.length} people shown as CSV`}>
+          <Download size={14} /> Export CSV
+        </button>
+      )}
+    </div>
+  ) : null;
+
   // The same search / lens / quick-filter block heads the list column and,
   // laid out in a row, the chart.
   const toolbar = (horizontal) => (
     <div style={{ padding: 12, borderBottom: `1px solid ${NX.border}`, display: 'flex', flexDirection: horizontal ? 'row' : 'column', flexWrap: horizontal ? 'wrap' : 'nowrap', alignItems: horizontal ? 'center' : 'stretch', gap: 9 }}>
-      <div style={{ position: 'relative', flex: horizontal ? '1 1 240px' : undefined, minWidth: horizontal ? 200 : undefined, maxWidth: horizontal ? 380 : undefined }}>
+      <div style={tools && !horizontal ? { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } : { display: 'contents' }}>
+      <div style={{ position: 'relative', flex: horizontal ? '1 1 240px' : (tools ? '1 1 200px' : undefined), minWidth: horizontal ? 200 : (tools ? 0 : undefined), maxWidth: horizontal ? 380 : undefined }}>
         <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--muted)', pointerEvents: 'none' }} />
         <input data-slash-search="" ref={searchRef} type="search" className="form-input" value={query} onChange={(e) => { setQuery(e.target.value); setCursor(-1); }}
           onKeyDown={onListKey} placeholder={chart ? 'Find someone on the chart…' : 'Search name, title, department, office…'} aria-label="Search people"
@@ -237,6 +281,8 @@ export default function Directory({ embedded = false, toolsTarget = null }) {
             <X size={14} />
           </button>
         )}
+      </div>
+      {tools && !horizontal && tools}
       </div>
       <div className="scroll-tabs" role="tablist" style={{ display: 'flex', gap: 2, background: NX.border2, borderRadius: 9, padding: 2, flex: horizontal ? '0 0 auto' : undefined }}>
         {LENSES.map(([k, lab, Icon]) => (
@@ -258,19 +304,23 @@ export default function Directory({ embedded = false, toolsTarget = null }) {
       {(companies.length > 1 || offices.length > 1) && (
         <div style={{ display: 'flex', gap: 6, flex: horizontal ? '0 0 auto' : undefined }}>
           {companies.length > 1 && (
-            <select className="form-input" value={company} onChange={(e) => setCompany(e.target.value)} aria-label="Company" style={{ flex: 1, minWidth: 0, width: horizontal ? 150 : undefined, fontSize: 13, padding: '5px 8px' }}>
+            <FilterSelect value={company} onChange={setCompany} label="Company" wrapStyle={{ flex: 1, minWidth: 0 }} style={{ width: horizontal ? 150 : '100%', fontSize: 13, padding: '5px 8px' }}>
               <option value="">All Companies</option>
               {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
+            </FilterSelect>
           )}
           {offices.length > 1 && (
-            <select className="form-input" value={office} onChange={(e) => setOffice(e.target.value)} aria-label="Office" style={{ flex: 1, minWidth: 0, width: horizontal ? 150 : undefined, fontSize: 13, padding: '5px 8px' }}>
+            <FilterSelect value={office} onChange={setOffice} label="Office" wrapStyle={{ flex: 1, minWidth: 0 }} style={{ width: horizontal ? 150 : '100%', fontSize: 13, padding: '5px 8px' }}>
               <option value="">All Offices</option>
               {offices.map((o) => <option key={o} value={o}>{o}</option>)}
-            </select>
+            </FilterSelect>
           )}
         </div>
       )}
+      {data && dirFiltered && (
+        <FilterCount shown={filtered.length} total={people.length} one="person" many="people" filtered onClear={clearDirFilters} />
+      )}
+      {tools && horizontal && <div style={{ marginLeft: 'auto' }}>{tools}</div>}
     </div>
   );
 
@@ -295,51 +345,15 @@ export default function Directory({ embedded = false, toolsTarget = null }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18, fontFamily: FONT }}>
-      {/* Embedded in Team (Oct 15 2026): the tool buttons sit on Team's tab
-          row (toolsTarget, a portal) and there is no header row of its own -
-          an empty band between the tabs and the list was wasted space. */}
-      {embedded ? (toolsTarget ? createPortal(
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            {gaps && (
-              <button type="button" onClick={() => { setManaging((v) => !v); setGapsOpen(!managing); }} aria-pressed={managing} className="dir-tool" style={{
-                display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 9, cursor: 'pointer', fontFamily: FONT,
-                border: `1px solid ${managing ? 'transparent' : NX.border}`, background: managing ? 'rgba(37,99,235,0.12)' : NX.surface,
-                color: managing ? NX.blueInk : NX.ink, fontSize: 13, fontWeight: 600,
-              }} title={managing ? 'Hide the directory completeness tools' : 'Directory completeness: who is missing a manager, title, photo or phone'}>
-                <Settings2 size={14} /> {managing ? 'Done' : 'Manage'}
-              </button>
-            )}
-            {managing && gaps && gapCount > 0 && (
-              <button type="button" onClick={() => setGapsOpen((v) => !v)} aria-expanded={gapsOpen} className="dir-tool" style={{
-                display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 9, cursor: 'pointer', fontFamily: FONT,
-                border: '1px solid rgba(217,119,6,0.35)', background: 'rgba(217,119,6,0.10)', color: 'var(--dk-amber-ink, #b45309)', fontSize: 13, fontWeight: 700,
-              }}>
-                <AlertTriangle size={14} /> {gapCount} to complete
-              </button>
-            )}
-            {data && filtered.length > 0 && (
-              <button type="button" onClick={exportPdf} disabled={pdfBusy} className="dir-tool" style={{
-                display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 9, cursor: 'pointer', fontFamily: FONT,
-                border: `1px solid ${NX.border}`, background: NX.surface, color: NX.ink, fontSize: 13, fontWeight: 600, opacity: pdfBusy ? 0.6 : 1,
-              }} title={`A printable contact sheet of the ${filtered.length} people shown, with the reporting line`}>
-                <FileText size={14} /> {pdfBusy ? 'Building PDF…' : 'Export PDF'}
-              </button>
-            )}
-            {canExportCsv && data && filtered.length > 0 && (
-              <button type="button" onClick={() => downloadText(`directory-${new Date().toISOString().slice(0, 10)}.csv`, csvOf(filtered), 'text/csv')} className="dir-tool" style={{
-                display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 9, cursor: 'pointer', fontFamily: FONT,
-                border: `1px solid ${NX.border}`, background: NX.surface, color: NX.ink, fontSize: 13, fontWeight: 600,
-              }} title={`Export the ${filtered.length} people shown as CSV`}>
-                <Download size={14} /> Export CSV
-              </button>
-            )}
-          </div>
-      , toolsTarget) : null) : (
+      {/* Embedded in Team: no header row of its own - the tool buttons (Manage, the exports) end
+          the directory's search line inside the list (Neil, 12/09/2026; before, they rode
+          Team's tab row through a portal and stood on a row by themselves). */}
+      {embedded ? null : (
       <div className="view-header" style={{ flexWrap: 'wrap', gap: 10 }}>
         <div className="view-title-group">
           <PageTrail title="Directory" />
           <h2>Directory</h2>
-          <p>{data ? `${people.length} ${people.length === 1 ? 'person' : 'people'}` : 'Find and reach anyone in the company'}</p>
+          <p>{data ? (dirFiltered ? `${filtered.length} of ${people.length} people` : `${people.length} ${people.length === 1 ? 'person' : 'people'}`) : 'Find and reach anyone in the company'}</p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           {gaps && (

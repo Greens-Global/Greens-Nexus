@@ -29,7 +29,12 @@ vi.mock('../components/accounting/dashboard/DataTab', () => ({ default: () => <d
 
 import Accounting from './Accounting';
 
-const tabNames = () => screen.getAllByRole('button').map((b) => b.textContent.trim()).filter((t) => t && !/Clear search/.test(t));
+// A tab's own name: the lit dropdown also names the page picked (12/09/2026), which is not part of it.
+const tabNames = () => screen.getAllByRole('button').map((b) => {
+  const c = b.cloneNode(true);
+  c.querySelector('.tab-group-current')?.remove();
+  return c.textContent.trim();
+}).filter((t) => t && !/Clear search/.test(t));
 
 beforeEach(() => { vi.clearAllMocks(); });
 
@@ -38,7 +43,7 @@ describe('Accounting view', () => {
   // 11/11/2026 (Neil approved picture 2): two levels with every name spelled
   // out, a Trackers menu for the working tools, and the catalogue keeps
   // listing what moved out of Reports. Keys never change.
-  it('draws Reports two levels deep, adds Trackers, and keeps the moved tools in All Reports', async () => {
+  it('draws Reports two levels deep (the Income Statement three), adds Trackers, and keeps the moved tools in All Reports', async () => {
     apiMock.getMyAccountingAccess.mockResolvedValue({ limited: false });
     render(<Accounting activeSub="reports" onSubChange={() => {}} />);
     expect(await screen.findByTestId('report-center')).toBeTruthy();
@@ -47,10 +52,15 @@ describe('Accounting view', () => {
     const byKey = Object.fromEntries(center.groups.map((g) => [g.key, g]));
     expect(center.groups.map((g) => g.key)).toEqual(['grp-center', 'grp-financial', 'grp-banking', 'grp-budget', 'grp-audit', 'grp-payroll', 'grp-tax', 'trackers']);
     expect(keys(byKey['grp-center'])).toEqual(['reports', 'report-builder', 'packages']);
-    // No flyout inside a flyout.
-    center.groups.forEach((g) => g.items.forEach((i) => expect(i.items).toBeUndefined()));
+    // One flyout inside a flyout, and only one: the Income Statement's views
+    // (Neil, 12/10/2026 - "it's all related to the income statement").
+    const nested = center.groups.flatMap((g) => g.items.filter((i) => i.items).map((i) => i.key));
+    expect(nested).toEqual(['grp-income']);
     expect(byKey['grp-financial'].label).toBe('Financial Statements');
-    expect(byKey['grp-financial'].items.find((i) => i.key === 'rpt-pnl-t12').label).toBe('Income Statement - Last 12 Months');
+    expect(keys(byKey['grp-financial']).slice(0, 3)).toEqual(['grp-income', 'rpt-balance-sheet', 'rpt-trial-balance']);
+    const income = byKey['grp-financial'].items.find((i) => i.key === 'grp-income');
+    expect(keys(income)).toEqual(['rpt-pnl', 'rpt-pnl-t12', 'rpt-pnl-ytd-py', 'rpt-pnl-mom', 'rpt-pnl-customer', 'rpt-pnl-job', 'rpt-pnl-department']);
+    expect(income.items.find((i) => i.key === 'rpt-pnl-t12')).toMatchObject({ label: 'Last 12 Months', pageLabel: 'Income Statement - Last 12 Months' });
     expect(keys(byKey['grp-banking'])).toEqual(['rpt-general-ledger', 'rpt-vendor-spend', 'rpt-bank-activity', 'rpt-card-activity', 'manual-je']);
     expect(keys(byKey['grp-audit'])).toEqual(['rpt-flux', 'profitability']);
     expect(byKey.trackers.items.map((i) => [i.key, i.label])).toEqual([
@@ -63,9 +73,9 @@ describe('Accounting view', () => {
     const onSubChange = vi.fn();
     render(<Accounting activeSub={undefined} onSubChange={onSubChange} />);
     expect(await screen.findByText('overview-tab')).toBeTruthy();
-    // The strip is grouped now (Oct 7): the Dashboard group leads, showing
-    // its own name only (Oct 22: the picked page never widens the bar), and
-    // the Reports group is there for everyone.
+    // The strip is grouped now (Oct 7): the Dashboard group leads (since
+    // 12/09/2026 it names the page picked beside its own name), and the
+    // Reports group is there for everyone.
     expect(tabNames()[0]).toBe('Dashboard');
     expect(tabNames()).toContain('Reports');
     await waitFor(() => expect(onSubChange).toHaveBeenCalledWith('overview'));
@@ -123,14 +133,15 @@ describe('Accounting view', () => {
   });
 
   // 12/06/2026 (Accounting UI pass, step 1 - One Page Frame): a screen with no
-  // toolbar of its own keeps the search at the right end of the page line,
-  // never on a row by itself above it (that row pushed the line 46px down).
-  it('keeps the ledger search on the page line when the screen has no toolbar', async () => {
+  // toolbar of its own keeps the search out of a row of its own (it sits in the
+  // page's top padding until a screen's first row offers a slot). 12/09/2026:
+  // no page line under the header - the lit tab names the page.
+  it('keeps the ledger search off a row of its own when the screen has no toolbar', async () => {
     apiMock.getMyAccountingAccess.mockResolvedValue({ limited: false });
     const { container } = render(<Accounting activeSub="cash" onSubChange={() => {}} />);
     await screen.findByText('cash-tab');
     expect(screen.getByRole('button', { name: 'Search the Ledger' }).closest('.acct-line-search')).toBeTruthy();
-    expect(container.querySelector('.acct-page-line').textContent).toBe('DashboardCash');
+    expect(container.querySelector('.acct-page-line')).toBeNull();
   });
 
   // Oct 24 (bundle budget): every screen is fetched the first time it is

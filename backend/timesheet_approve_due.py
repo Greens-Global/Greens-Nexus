@@ -37,7 +37,8 @@ Who: whoever approves that Time Sheet now - the person's manager
 plus the live stand-in of that manager (approver delegation); with nobody,
 the Super Administrators (the Global Admin fallback the review lists use).
 A Backup Manager is not belled as well. People whose time sheets are not
-reviewed in Nexus (timesheet_review.outside_review - India for now) and
+reviewed in Nexus (timesheet_review.outside_review - India's periods that
+ended before 12/01/2026) and
 time-tracking exempt people are never on it.
 """
 from __future__ import annotations
@@ -307,7 +308,7 @@ def run(db: Session, now: datetime | None = None) -> int:
                 sp.commit()
                 continue
             for row in timesheet_due.due(db, em, figures=False):
-                if row["state"] not in WAITING:
+                if row["state"] not in WAITING or tsr.outside_review(db, em, e, row["end"]):
                     continue
                 dl = deadline(db, em, row["end"], cache)
                 if not dl:

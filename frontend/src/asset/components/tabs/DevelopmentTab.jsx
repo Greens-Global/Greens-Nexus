@@ -10,7 +10,7 @@ import { permitValue, PERMIT_KEYS, parseStoredDate } from '../../lib/criticalIte
 import { isoOf, plural } from '../../lib/datesModel.js';
 import { formatDate, daysUntil } from '../../lib/format.js';
 import { PIPELINE, pipelineStepOf } from '../../lib/tabSignals.js';
-import { C, Sentence, Toolbar, SearchBox, Segmented, FilterMenu, passesFilters, Table, RowButton, GroupRow, NameCell, Quiet, Faint, td, toneColor, photoOf } from './tabParts.jsx';
+import { C, Sentence, FirstLine, Toolbar, SearchBox, Segmented, FilterMenu, passesFilters, Table, RowButton, GroupRow, NameCell, Quiet, Faint, td, toneColor, photoOf } from './tabParts.jsx';
 
 const CLOSED = /^(closed|approved|permitted|issued|finaled|n\/a|na)\b/i;
 const text = (v) => String(v ?? '').trim();
@@ -81,7 +81,7 @@ function JobCell({ job }) {
   );
 }
 
-export function DevelopmentTab({ assets, openAsset, metrics }) {
+export function DevelopmentTab({ actions, assets, openAsset, metrics }) {
   const [mode, setMode] = useState('stage');
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState({});
@@ -93,7 +93,7 @@ export function DevelopmentTab({ assets, openAsset, metrics }) {
     })
     .sort((x, y) => nameOf(x.a).localeCompare(nameOf(y.a))), [assets]);
 
-  if (!pipe.length) return <Quiet>No property is in development right now - nothing is in escrow, entitlement, drawings, construction or renovation.</Quiet>;
+  if (!pipe.length) return <FirstLine actions={actions}><Quiet>No property is in development right now - nothing is in escrow, entitlement, drawings, construction or renovation.</Quiet></FirstLine>;
 
   const q = query.trim().toLowerCase();
   const hit = (...vals) => !q || vals.map(text).join(' ').toLowerCase().includes(q);
@@ -184,7 +184,7 @@ export function DevelopmentTab({ assets, openAsset, metrics }) {
 
   return (
     <div data-tab="development">
-      <Sentence parts={sentence} />
+      <FirstLine actions={actions}><Sentence parts={sentence} /></FirstLine>
       <Toolbar right={<Segmented label="Show" value={mode} onChange={setMode} options={MODES} />}>
         <SearchBox value={query} onChange={setQuery} placeholder="Search properties, permits, agencies" />
         <FilterMenu groups={[{ key: 'stage', title: 'Stage', options: stageOptions }]} value={filters} onChange={setFilters} />

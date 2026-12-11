@@ -17,7 +17,7 @@
 //
 // The backend stores each entry as a free-form `payload` dict (task_changelog_entries),
 // so every field below lives inside that payload; the server owns only id/createdAt/updatedAt.
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useDialogFocus } from '../lib/useDialogFocus';
 import { ErrorBanner, LoadingState } from '../components/AsyncState';
 import {
@@ -26,7 +26,7 @@ import {
   Link2, Maximize2, Minimize2, Pencil, Send, Bug, Flame, ShieldAlert, TrendingUp,
   Wrench, ArrowUpCircle, Upload, Eye, GitPullRequest, Trash2, AlertTriangle,
   RefreshCw, MessageSquare, Pin, Copy, Lightbulb, Server,
-  SlidersHorizontal, MoreHorizontal, ChevronLeft, Bell, BellRing,
+  SlidersHorizontal, MoreHorizontal, ChevronLeft, Bell, BellRing, Waypoints, Activity,
 } from 'lucide-react';
 import { api } from '../api';
 import { useRole } from '../contexts/RoleContext';
@@ -38,6 +38,8 @@ import { useVisualViewport } from '../lib/useVisualViewport';
 import { BottomSheet } from './MobileTaskBar';
 import { canEditWhatsNew } from '../lib/whatsNewAccess';
 import { NX, FONT, chip, card, btn, input as inputStyle } from './theme';
+import FilterSelect from '../components/filters/FilterSelect';
+import FilterCount from '../components/filters/FilterCount';
 import { Avatar, ChipMultiSelect, Modal, usePeople, PersonSelect, useClickOutside, useIsMobile, DateField, TimeField, localTodayISO } from './components';
 import { MODULES } from '../contexts/RoleContext';
 import { placeOf, placeOptions, placeKeyFor, inPlace, placeLabel, allPlaceLabels } from '../lib/changelogPlaces';
@@ -49,10 +51,16 @@ import {
   MyRequestsDialog, IssueChip, IssueBanner, IssueDialog, issueOf, DeprecationChip, DeprecationNotice, StageChip, stageOf,
   AttentionStrip, MediaEditor, AttachmentList, TourEditor, TakeTourButton, uploadWhatsNewFile, readAsDataUrl as readFileAsDataUrl,
 } from './changelogLifecycle';
-import KnownIssuesBanner from '../support/KnownIssues';
+import { StatusSummary } from '../status/StatusNotice';
 import PageTrail, { useTrailCrumbs } from '../components/PageTrail';
 import { dialog } from '../ui/dialog';
 import { HOLD_MAJOR_MS, HOLD_RECORD_MS } from '../ui/HoldButton';
+import WidgetBoundary from '../components/WidgetBoundary';
+const StatusTab = lazy(() => import('../status/StatusTab'));
+
+// The Map (Neil, 12/09/2026) is its own lazy chunk: nobody pays for it until
+// they open the tab.
+const NexusMap = lazy(() => import('../nexusMap/NexusMap'));
 
 // ── Change-type / environment / status metadata (ported from changelogMeta.ts) ──
 const CHANGE_TYPE_META = {
@@ -169,7 +177,20 @@ const TABS = [
   // title (Pranshu, Oct 16 2026).
   { key: 'whats-new', label: 'Latest', icon: Sparkles },
   { key: 'timeline', label: 'Timeline', icon: Clock },
+  // A picture of this copy of Nexus, drawn from its own code at build (Neil,
+  // 12/09/2026, nexusMap/). Not for an outside guest: it names every module.
+  { key: 'map', label: 'Map', icon: Waypoints, inside: true },
+  // What IT is working on and what is planned (Neil, 12/10/2026, status/):
+  // it took over from Known Issues. Everyone inside reads it.
+  { key: 'status', label: 'Status', icon: Activity, inside: true },
 ];
+const TAB_KEYS = new Set(TABS.map((t) => t.key));
+// The Map's own address keys, dropped when another tab is opened.
+const MAP_QUERY = { at: '', show: '', span: '', update: '', as: '' };
+// A Status bell opens /whats-new/status (the "Fixed" bell, the Down message).
+const STATUS_SUB = 'status';
+const MAP_LINKS = { read: readQuery, write: writeQuery };
+const whenReleased = (entry) => instant(releasedKey(entry));
 
 // What's New is a normal Nexus view (Neil, Oct 12 2026): the sidebar and
 // header stay, and you navigate away like from any module. It used to cover
@@ -181,7 +202,7 @@ const TABS = [
 // filter change or comment keystroke would then read as unsaved work.
 export default function Changelog({ activeSub = null, onSubChange } = {}) {
   const role = useRole();
-  const { myEmail, can } = role;
+  const { myEmail, can, isExternal } = role;
   // Reading is everyone's; adding, editing, reviewing and commenting follow
   // the server's grant (lib/whatsNewAccess.js), so nobody is offered a
   // control that would only answer 403.
@@ -193,8 +214,11 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
   const isAdmin = canEdit && !!can?.('manager');
 
   const [entries, setEntries] = useState([]);
-  const [tab, setTabState] = useState(() => (readQuery().get('tab') === 'timeline' ? 'timeline' : 'whats-new'));
-  const setTab = (t) => { setTabState(t); writeQuery({ tab: t === 'timeline' ? 'timeline' : '' }); };
+  const tabs = useMemo(() => TABS.filter((t) => !t.inside || !isExternal), [isExternal]);
+  const [tabState, setTabState] = useState(() => { const t = readQuery().get('tab'); return activeSub === STATUS_SUB ? 'status' : TAB_KEYS.has(t) ? t : 'whats-new'; });
+  useEffect(() => { if (activeSub === STATUS_SUB) setTabState('status'); }, [activeSub]);
+  const tab = tabs.some((t) => t.key === tabState) ? tabState : 'whats-new';
+  const setTab = (t) => { setTabState(t); writeQuery({ tab: t === 'whats-new' ? '' : t, ...(t === 'map' ? null : MAP_QUERY) }); };
   // This reader: since when updates are new to them, and what they follow.
   const [me, setMe] = useState({ sinceAt: '', subscription: { modules: [], categories: [], digest: false } });
   useEffect(() => { api.getTaskChangelogMe?.()?.then?.((r) => r && setMe(r))?.catch?.(() => {}); }, []);
@@ -204,10 +228,37 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
   // One update open in full - from a shared link (?entry=), a related
   // update, the Most Reacted list, or a screen's "See What's Changed".
   // A bell notice opens /whats-new/<id> (the update is the view's sub).
-  const [openId, setOpenId] = useState(() => readQuery().get('entry') || activeSub || null);
-  useEffect(() => { if (activeSub) setOpenId(activeSub); }, [activeSub]);
+  const entrySub = activeSub === STATUS_SUB ? null : activeSub;
+  const [openId, setOpenId] = useState(() => readQuery().get('entry') || entrySub || null);
+  useEffect(() => { if (entrySub) setOpenId(entrySub); }, [entrySub]);
   const openEntry = (id) => { setOpenId(id); writeQuery({ entry: id }); };
   const closeEntry = () => { setOpenId(null); writeQuery({ entry: '' }); if (activeSub) onSubChange?.(null); };
+  // The Map's "See All in the Timeline": the Timeline reads its filter from
+  // the address when it opens, so the places go there first.
+  const seeAllInTimeline = (places) => { writeQuery({ module: (places || []).join(',') }); setTab('timeline'); };
+  // See on the Map (Round 2, Neil 12/09/2026): the Map with the modules an
+  // update touched lit. Not for an outside guest, who has no Map.
+  const [mapFocus, setMapFocus] = useState('');
+  const seeOnMap = isExternal ? undefined : (id) => {
+    setOpenId(null);
+    if (activeSub) onSubChange?.(null);
+    writeQuery({ entry: '', update: id, at: '' });
+    setTabState('map');
+    writeQuery({ tab: 'map' });
+    setMapFocus(`${id}|${Date.now()}`);
+  };
+  // Follow a module from the Map: "map:<key>" beside the module names the
+  // Follow dialog keeps - every update that touched that module rings the bell.
+  const followFromMap = async (key, on, label) => {
+    const cur = me.subscription || { modules: [], categories: [], digest: false };
+    const mods = new Set(cur.modules || []);
+    if (on) mods.add(key); else mods.delete(key);
+    try {
+      const r = await api.saveTaskChangelogSubscription({ ...cur, modules: [...mods] });
+      setMe((m) => ({ ...m, subscription: r || { ...cur, modules: [...mods] } }));
+      flash(on ? `Following ${label} - updates that touch it will come to your bell.` : `No longer following ${label}.`);
+    } catch { flash('Could not save that.', true); }
+  };
   // Manage is a button, not a tab (Pranshu, Oct 16 2026): it swaps the page
   // body for the admin screen; the page trail's WHAT'S NEW returns to the tabs.
   const [managing, setManaging] = useState(false);
@@ -368,9 +419,10 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
     onPin: isAdmin ? (e) => bulk([e.id], e.pinned ? 'unpin' : 'pin') : undefined,
     // An issue reported / resolved comes back as the saved entry (Oct 18 2026).
     onEntryChanged: replaceEntry,
+    seeOnMap,
   }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isAdmin, entries, me.sinceAt, myModules]);
+    [isAdmin, entries, me.sinceAt, myModules, isExternal]);
   const openOne = openId ? entries.find((x) => x.id === openId) : null;
 
   return (
@@ -412,7 +464,7 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
         // every update a row further down the screen.
         <div style={{ display: 'flex', alignItems: 'center', borderBottom: `1px solid ${NX.border}`, background: NX.surface }}>
         <div className="scroll-tabs" role="tablist" style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 0 : 2, overflowX: 'auto', whiteSpace: 'nowrap', flex: 1, minWidth: 0, padding: isMobile ? '0 4px' : '0 16px' }}>
-          {TABS.map((t) => {
+          {tabs.map((t) => {
             const active = tab === t.key;
             const Icon = t.icon;
             return (
@@ -455,8 +507,25 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
               <ErrorBanner message={loadError} onRetry={() => { setLoaded(false); reload(); }} />
             </div>
           )}
-          {!managing && tab === 'whats-new' && <WhatsNewTab entries={published} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin} onSetStatus={setStatus} onEdit={setEditing} loading={!loaded} />}
+          {!managing && tab === 'whats-new' && <WhatsNewTab entries={published} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin} onSetStatus={setStatus} onEdit={setEditing} loading={!loaded}
+            onOpenStatus={isExternal ? undefined : () => setTab('status')} />}
+          {!managing && tab === 'status' && (
+            <WidgetBoundary name="nexus-status" resetKey={tab} fallback={<ErrorBanner message="Status could not be drawn." onRetry={() => window.location.reload()} />}>
+              <Suspense fallback={<LoadingState label="Loading Status" minHeight={320} />}>
+                <StatusTab />
+              </Suspense>
+            </WidgetBoundary>
+          )}
           {!managing && tab === 'timeline' && <TimelineTab entries={published} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin} onSetStatus={setStatus} onEdit={setEditing} loading={!loaded} />}
+          {!managing && tab === 'map' && (
+            <WidgetBoundary name="nexus-map" resetKey={tab} fallback={<ErrorBanner message="The map could not be drawn." onRetry={() => window.location.reload()} />}>
+              <Suspense fallback={<LoadingState label="Loading the map" minHeight={320} />}>
+                <NexusMap entries={published} whenOf={whenReleased} stageOf={stageOf} onOpenEntry={openEntry} onSeeAll={seeAllInTimeline}
+                  query={MAP_LINKS} flash={flash} isMobile={isMobile} subscription={me.subscription} onFollow={followFromMap}
+                  focusUpdate={mapFocus} />
+              </Suspense>
+            </WidgetBoundary>
+          )}
           {managing && (
             <ManageTab entries={sorted} nameOf={nameOf} myEmail={myEmail} onSetStatus={setStatus} onEdit={setEditing} flash={flash}
               onGenerate={handleGenerate} onPublish={publishEntry} onPublishAll={publishAll} onBulk={bulk}
@@ -593,7 +662,7 @@ function WhatsNewSkeleton({ isMobile }) {
   );
 }
 
-function WhatsNewTab({ entries: allPublished, nameOf, myEmail, isAdmin, onSetStatus, onEdit, loading = false }) {
+function WhatsNewTab({ entries: allPublished, nameOf, myEmail, isAdmin, onSetStatus, onEdit, loading = false, onOpenStatus }) {
   const { sinceAt, forYou, openEntry } = useContext(ChangelogActions);
   // For You (the modules you use) and New Since Your Last Visit (Oct 16 2026).
   const [mineOnly, setMineOnly] = useState(() => readQuery().get('for') === 'me');
@@ -646,7 +715,7 @@ function WhatsNewTab({ entries: allPublished, nameOf, myEmail, isAdmin, onSetSta
       {/* What is broken right now (Neil, 11/04/2026: moved here from the
           Help Center), then open known issues and coming removals on
           updates, whatever their day (Oct 18 2026). */}
-      <KnownIssuesBanner />
+      <StatusSummary onOpen={onOpenStatus} />
       <AttentionStrip entries={allPublished} onOpen={openEntry} />
       <div role="group" aria-label="Show" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
         <button type="button" aria-pressed={mineOnly} onClick={() => { setMineOnly((v) => !v); writeQuery({ for: mineOnly ? '' : 'me' }); }} style={toggle(mineOnly)}>
@@ -752,7 +821,7 @@ function StatsPanel({ entries }) {
 
 // ── Feed card (ported from ChangelogEntryCard) ────────────────────────────────
 function EntryCard({ entry, nameOf, onViewDetails, onEdit }) {
-  const { sinceAt, flash, onPin, all, openEntry } = useContext(ChangelogActions);
+  const { sinceAt, flash, onPin, all, openEntry, seeOnMap } = useContext(ChangelogActions);
   const pinButton = (style) => onPin && (
     <button type="button" onClick={() => onPin(entry)} aria-pressed={!!entry.pinned}
       aria-label={`${entry.pinned ? 'Unpin' : 'Pin'} ${entry.title || 'update'}`} style={style}>
@@ -838,6 +907,11 @@ function EntryCard({ entry, nameOf, onViewDetails, onEdit }) {
                   </button>
                 )}
                 {entry.tour?.length > 0 && <TakeTourButton entry={entry} style={{ ...btn('ghost'), color: NX.blueInk, padding: 0, border: 'none' }} />}
+                {seeOnMap && (
+                  <button onClick={() => seeOnMap(entry.id)} style={{ ...btn('ghost'), color: NX.dim, padding: 0 }}>
+                    <Waypoints size={13} />See on the Map
+                  </button>
+                )}
                 {onViewDetails && (
                   <button onClick={onViewDetails} style={{ ...btn('ghost'), color: NX.blueInk, padding: 0 }}>
                     View Full Details <ArrowRight size={13} />
@@ -1232,22 +1306,22 @@ function TimelineTab({ entries, nameOf, myEmail, isAdmin, onSetStatus, onEdit, l
         {/* Phones: the three filters share one row that swipes sideways. */}
         <div className={isMobile ? 'scroll-tabs' : undefined} style={isMobile ? { display: 'flex', gap: 8, overflowX: 'auto', width: '100%' } : { display: 'contents' }}>
           <div role="group" aria-label="Module" style={{ minWidth: isMobile ? 180 : 200, flexShrink: 0 }}>
-            <ChipMultiSelect value={placeKeys} onChange={setPlaceKeys} options={moduleOptions}
+            <ChipMultiSelect value={placeKeys} onChange={setPlaceKeys} options={moduleOptions} filter label="Module"
               placeholder="All Modules" searchPlaceholder="Search modules…" emptyText="No modules yet." />
           </div>
-          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} style={selStyle} aria-label="Category">
+          <FilterSelect className="" value={typeFilter} allValue={ALL} onChange={setTypeFilter} style={selStyle} label="Category">
             <option value={ALL}>All Categories</option>
             {CHANGE_TYPES.map((t) => <option key={t} value={t}>{CHANGE_TYPE_META[t].label}</option>)}
-          </select>
-          <select value={envFilter} onChange={(e) => setEnvFilter(e.target.value)} style={selStyle} aria-label="Environment">
+          </FilterSelect>
+          <FilterSelect className="" value={envFilter} allValue={ALL} onChange={setEnvFilter} style={selStyle} label="Environment">
             <option value={ALL}>All Environments</option>
             {/* Live in Production (Oct 18 2026): a merge on the dev site counts as Staging until it reaches main. */}
             {ENVIRONMENTS.map((e2) => <option key={e2} value={e2}>{envLabel(e2)}</option>)}
-          </select>
-          <select value={versionFilter} onChange={(e) => setVersionFilter(e.target.value)} style={selStyle} aria-label="Version">
+          </FilterSelect>
+          <FilterSelect className="" value={versionFilter} allValue={ALL} onChange={setVersionFilter} style={selStyle} label="Version">
             <option value={ALL}>All Versions</option>
             {versions.map((v) => <option key={v} value={v}>{v}</option>)}
-          </select>
+          </FilterSelect>
         </div>
       </div>
       {/* Date range, version comparison, quick toggles, and the link to this view */}
@@ -1287,7 +1361,8 @@ function TimelineTab({ entries, nameOf, myEmail, isAdmin, onSetStatus, onEdit, l
           <input type="checkbox" checked={!!mineOnly} onChange={(e) => setMineOnly(e.target.checked ? 'me' : '')} />For You
         </label>
         <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 12 }}>
-          {anyFilter && <button type="button" onClick={clearAll} style={{ ...btn('ghost'), padding: 0, fontSize: 13, color: NX.dim }}><X size={13} />Clear Filters</button>}
+          {/* The count follows the filters (Neil, 12/10/2026): "8 of 120 updates". */}
+          <FilterCount shown={filtered.length} total={entries.length} one="update" many="updates" filtered={!!anyFilter} onClear={clearAll} />
           <button type="button" onClick={async () => {
             let ok = false;
             try { await navigator.clipboard.writeText(window.location.href); ok = true; } catch { ok = false; }
@@ -1540,7 +1615,7 @@ function TimelineFilterSheet({ f, count, anyFilter, onClearAll, onClose, flash }
       </div>
       <div style={field}>
         <span style={lab}>Module</span>
-        <ChipMultiSelect value={f.placeKeys} onChange={f.setPlaceKeys} options={f.moduleOptions}
+        <ChipMultiSelect value={f.placeKeys} onChange={f.setPlaceKeys} options={f.moduleOptions} filter label="Module"
           placeholder="All Modules" searchPlaceholder="Search modules…" emptyText="No modules yet." />
       </div>
       <div style={{ ...field, display: 'flex', gap: 8 }}>
@@ -1953,7 +2028,7 @@ function DetailCard({ entry, nameOf, myEmail, isAdmin, onClose, expanded, onTogg
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (statusOf(entry) === 'Released') recordViews([entry.id]); }, [entry.id]);
   const detailTabs = isAdmin ? [...DETAIL_TABS, 'Analytics', 'History'] : DETAIL_TABS;
-  const { all, openEntry, flash, onCommented, onPin, onEntryChanged } = useContext(ChangelogActions);
+  const { all, openEntry, flash, onCommented, onPin, onEntryChanged, seeOnMap } = useContext(ChangelogActions);
   const [issueOpen, setIssueOpen] = useState(false);
 
   const meta = typeMeta(entry.type);
@@ -2081,6 +2156,19 @@ function DetailCard({ entry, nameOf, myEmail, isAdmin, onClose, expanded, onTogg
         </div>
         {(issueOf(entry) || entry.deprecation?.removeOn) && (
           <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 6 }}><IssueChip entry={entry} /><DeprecationChip entry={entry} /></div>
+        )}
+        {/* Where it sits in Nexus (Round 2 of the Map, Neil 12/09/2026): what
+            it changed in how Nexus fits together, as the pull request's map
+            note said it, and the Map with its modules lit. */}
+        {seeOnMap && (
+          <div data-entry-map style={{ marginTop: 10, fontSize: 13, lineHeight: 1.55, color: NX.dim }}>
+            {Array.isArray(entry.mapChanges) && entry.mapChanges.length > 0 && (
+              <div style={{ color: NX.ink }}>On the Map: {entry.mapChanges.slice(0, 4).join(' ')}</div>
+            )}
+            <button type="button" onClick={() => seeOnMap(entry.id)} style={{ ...btn('ghost'), padding: 0, color: NX.blueInk }}>
+              <Waypoints size={13} />See on the Map
+            </button>
+          </div>
         )}
         {status === 'Released' && <div style={{ marginTop: 10, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
           <ReactionBar entry={entry} />

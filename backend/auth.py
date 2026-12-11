@@ -628,8 +628,83 @@ def _grants_for(email: str, db: Session) -> dict:
 def _module_level(email: str, module_id: str, db: Session) -> int:
     """Highest permission-level rank any Access Group grants this user for
     `module_id` (0 if none) - mirrors the frontend's myGrantedModules
-    (RoleContext.jsx), which stores the same per-module level per group."""
+    (RoleContext.jsx), which stores the same per-module level per group.
+    Always the person's OWN grant: a backup manager's borrowed People level
+    (stand_in) is never read here - confidential HR tickets, Time Sheets,
+    leave and the rest ask this and must not see it."""
     return _grants_for(email, db).get(module_id, 0)
+
+
+# ── A backup manager stands in for the manager (Pranshu, 12/09/2026) ─────────
+# "The backup manager should have the same People module access as the
+# managers have ... and can see only the people whom they are backup manager
+# of." (Neil the same day: "backup manager is the same as manager, right? ...
+# otherwise it all falls back on the HR.") Until now a backup needed the
+# Manager tier AND the People grant themselves; Amy, an Area Manager who backs
+# up Valinda's team, had neither and saw no People at all.
+#
+# So: a person below Administrator with NO People grant of their own, who is
+# the backup manager of people whose manager has People access, holds that
+# manager's People level over exactly those people - the manager's team view
+# (team_people_gate's allowlist) and Hiring inside those people's companies.
+# It is the manager's access, borrowed: nothing opens for a backup whose
+# manager has no People access, and someone who already holds the People grant
+# is not touched.
+#
+# It counts in ONE place: people_level(), for a caller team_people_gate marked
+# `hr_stand_in` - which it does only on People and Hiring paths. Everything
+# else that asks for the People grant (_module_level: confidential HR tickets,
+# Time Sheet edits, leave, letters...) sees the person's own grant, i.e. none.
+# Incidents and Exits already admit a backup by their own rules; Time for a
+# backup below the Manager tier is NOT opened here (require_team_read guards
+# ~50 routes that each scope people their own way).
+_NO_STAND_IN = {"rank": 0, "emails": frozenset(), "companies": frozenset()}
+_STAND_IN_TTL = 60           # seconds - team_people_gate asks on every People request
+_stand_in_cache: dict = {}
+
+
+def stand_in(email: str, db: Session) -> dict:
+    """{rank, emails, companies}: the People level `email` holds by standing
+    in as a backup manager, the people it covers and their companies.
+    rank 0 = none."""
+    me = (email or "").strip().lower()
+    hit = _stand_in_cache.get(me)
+    if hit and time.time() - hit[1] < _STAND_IN_TTL:
+        return hit[0]
+    out = _stand_in(me, db)
+    _stand_in_cache[me] = (out, time.time())
+    return out
+
+
+def people_level(user: dict, db: Session) -> int:
+    """The People level of a request: the caller's own grant, else - only for
+    a caller team_people_gate marked as standing in - the borrowed one."""
+    own = _module_level(user["email"], "hr", db)
+    if own or not user.get("hr_stand_in"):
+        return own
+    return stand_in(user["email"], db)["rank"]
+
+
+def _stand_in(me: str, db: Session) -> dict:
+    out = _NO_STAND_IN
+    if me and level_for(me, db) < _LEVELS["administrator"] and not _grants_for(me, db).get("hr", 0):
+        import backup_manager
+        people, _hr = backup_manager.roster(db)
+        rank, emails, companies = 0, set(), set()
+        for em in backup_manager.backed_up_by(db, me):
+            mgr, _bk, company = people.get(em, ("", "", ""))
+            if not mgr:
+                continue
+            r = _grants_for(mgr, db).get("hr", 0)
+            if not r and level_for(mgr, db) >= _LEVELS["administrator"]:
+                r = _MODULE_LEVEL_RANK["viewer"]       # an Administrator needs no grant; the stand-in reads
+            if r:
+                rank = max(rank, r)
+                emails.add(em)
+                companies.add(company)
+        if rank:
+            out = {"rank": rank, "emails": frozenset(emails), "companies": frozenset(c for c in companies if c)}
+    return out
 
 
 def require_level_or_module(min_level: int, module_id: str, min_module_level: str):
@@ -748,7 +823,8 @@ def require_module_grant(module_id: str, min_module_level: str = "viewer", bypas
     _note_owner_only((module_id,), min_module_level, bypass_level)
 
     def _check(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-        if user["level"] >= blevel or _module_level(user["email"], module_id, db) >= threshold:
+        held = people_level(user, db) if module_id == "hr" else _module_level(user["email"], module_id, db)
+        if user["level"] >= blevel or held >= threshold:
             return user
         raise HTTPException(status_code=403, detail="You don't have access to this screen")
     return _check
@@ -829,6 +905,11 @@ def hr_scope(user: dict, db: Session):
     held only for the single-org world). When the walls are ARMED the lower
     tiers defer to company_scope() too, so People obeys the same tenant
     boundary as every other module."""
+    # A backup manager standing in (stand_in): the people they back up - and,
+    # on a Hiring request, those people's companies.
+    covers = stand_in(user["email"], db) if user.get("hr_stand_in") else _NO_STAND_IN
+    if covers["rank"]:
+        return set(covers["companies"]) if user.get("hiring_reach") else TeamScope(covers["emails"])
     if hr_team_limited(user):
         return TeamScope(team_emails(db, user["email"]))
     if user.get("level", 0) >= _LEVELS["administrator"] or _company_walls_on(db) or acting_capped(user, db):
@@ -873,7 +954,8 @@ def hr_team_limited(user: dict) -> bool:
     """Manager tier: People covers their own team, and pay is never shown -
     except on a Hiring request (`hiring_reach`, set by team_people_gate),
     where they work like anyone holding the People grant."""
-    return user.get("level", 0) == _LEVELS["manager"] and not user.get("hiring_reach")
+    return ((user.get("level", 0) == _LEVELS["manager"] or bool(user.get("hr_stand_in")))
+            and not user.get("hiring_reach"))
 
 
 def team_emails(db: Session, manager_email: str) -> set:
@@ -986,9 +1068,22 @@ def team_people_gate(request: Request, user: dict) -> dict:
     aside, where they get the People grant's full reach (`hiring_reach`).
     Runs for every signed-in request (get_current_user), costs nothing off
     /hr and /hiring paths."""
-    if request is None or not hr_team_limited(user):
+    if request is None:
         return user
     path = request.url.path or ""
+    # A backup manager standing in is kept to the same routes as a manager
+    # (stand_in). Asked only on People and Hiring paths, never for an
+    # Administrator, and the mark is what people_level() and hr_scope() read.
+    if (user.get("level", 0) < _LEVELS["administrator"] and not user.get("hr_stand_in")
+            and (path == "/hr" or path.startswith(("/hr/", "/hr-", "/hiring/")))):
+        db = SessionLocal()
+        try:
+            if stand_in(user.get("email", ""), db)["rank"]:
+                user = {**user, "hr_stand_in": True}
+        finally:
+            db.close()
+    if not hr_team_limited(user):
+        return user
     route = request.scope.get("route")
     template = getattr(route, "path", path)
     if is_hiring_route(path, template):

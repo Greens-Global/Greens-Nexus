@@ -72,16 +72,31 @@ export function CartSheet({ onClose, onSubmitted, isManager = false }) {
   // A manager's own request is approved at once (server) - no approver to pick.
   const needApprover = !(isManager && forSelf);
 
-  const loadApprovers = useCallback(() => {
+  const eligibleKey = lines.map(c => c.item.id).sort().join(',');
+  const [pickerKey, setPickerKey] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let current = true;
     setApproverErr(false);
     // Only managers who can reach every item's company (the server narrows by
     // item; a cart across companies keeps the people common to all of them).
-    const ids = [...new Set(cart.map(c => c.item.id))].slice(0, 6);
-    (ids.length ? Promise.all(ids.map(id => api.getItemApproversFor(id))) : api.getItemApprovers().then(r => [r])).then(lists => {
-      const rows = (lists[0] || []).filter(a => lists.every(l => (l || []).some(x => x.email === a.email)));
+    const ids = eligibleKey ? eligibleKey.split(',') : [];
+    async function commonApprovers() {
+      let rows = null;
+      for (let i = 0; i < ids.length; i += 6) {
+        const lists = await Promise.all(ids.slice(i, i + 6).map(id => api.getItemApproversFor(id)));
+        if (!current) return [];
+        rows = (rows ?? lists[0] ?? []).filter(a => lists.every(list => list.some(x => x.email === a.email)));
+        if (!rows.length) break;
+      }
+      return rows || [];
+    }
+    commonApprovers().then(rows => {
+      if (!current) return;
+      setPickerKey(eligibleKey);
       setApprovers(rows);
       setApproverEmail(prev => {
-        if (prev) return prev;
+        if (rows.some(a => a.email === prev)) return prev;
         let remembered = '';
         try { remembered = localStorage.getItem('nexus-approver-email') || ''; } catch { /* storage blocked */ }
         if (remembered && rows.some(a => a.email === remembered)) return remembered;
@@ -89,13 +104,11 @@ export function CartSheet({ onClose, onSubmitted, isManager = false }) {
         const pick = suggestAllocator(pseudo, rows);
         return pick ? pick.email : '';
       });
-    }).catch(() => setApproverErr(true));
-  }, [cart, itemOf]);
-  // Again whenever the cart's items change (the narrowing is per item).
-  const cartKey = cart.map(c => c.item.id).sort().join(',');
-  useEffect(() => { if (cartKey) loadApprovers(); }, [cartKey]); // eslint-disable-line react-hooks/exhaustive-deps
+    }).catch(() => { if (current) setApproverErr(true); });
+    return () => { current = false; };
+  }, [eligibleKey, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const approver = approvers.find(a => a.email === approverEmail) || null;
+  const approver = pickerKey === eligibleKey && !approverErr ? approvers.find(a => a.email === approverEmail) : null;
   const datesOk = lines.length > 0 && lines.every(ci => ci.dueDate && ci.dueDate >= firstOf(ci) && ci.dueDate <= capOf(ci));
   const ready = datesOk && reason.trim() && (forSelf || !!forEmail) && (!needApprover || !!approver) && !busy;
 
@@ -213,7 +226,7 @@ export function CartSheet({ onClose, onSubmitted, isManager = false }) {
               {approverErr ? (
                 <div style={{ fontSize: 13, color: 'var(--bad-fg)', display: 'flex', alignItems: 'center', gap: 8 }}>
                   Could not load the approvers.
-                  <button className="secondary-btn" style={{ fontSize: 12, padding: '4px 12px' }} onClick={loadApprovers}>Retry</button>
+                  <button className="secondary-btn" style={{ fontSize: 12, padding: '4px 12px' }} onClick={() => setAttempt(n => n + 1)}>Retry</button>
                 </div>
               ) : (
                 <select id="cart-approver" className="form-input" style={{ width: '100%', maxWidth: 420 }} value={approverEmail} onChange={e => setApproverEmail(e.target.value)}>

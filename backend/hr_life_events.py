@@ -27,6 +27,7 @@ timesheets. Rules this module keeps:
     only, returned to hr_comp holders only, never written to a log line.
 """
 import asyncio
+import contextlib
 import json
 import re
 import uuid
@@ -59,14 +60,17 @@ ACTIVE = ("awaiting_sender", "sent")
 OPEN = ("intake", "review") + ACTIVE
 EVENT_TITLES = {"offer": "Offer Letter", "hire": "Hiring Packet", "promotion": "Promotion Letter",
                 "separation": "Separation Package"}
-DEFAULT_SUBFOLDERS = {"offer": "Hiring Documents", "hire": "Hiring Documents", "promotion": "Promotion Documents",
-                      "separation": "Separation Documents"}
+# Every signed letter and packet goes in the person's Employment Documents -
+# one of the six subfolders (egnyte_wiring.person_subfolder), never a seventh
+# (Pranshu, 12/09/2026).
+DEFAULT_SUBFOLDERS = {"offer": "Employment Documents", "hire": "Employment Documents",
+                      "promotion": "Employment Documents", "separation": "Employment Documents"}
 # Probation letters (Oct 27 2026, hr_probation.py): a confirmation or an
 # extension, the employee its only signer. Not a packet setting - no EVENTS
 # entry - but it rides this engine for the signature, the Documents tab copy
 # and the Egnyte filing.
 EVENT_TITLES["probation"] = "Probation Letter"
-DEFAULT_SUBFOLDERS["probation"] = "Probation Documents"
+DEFAULT_SUBFOLDERS["probation"] = "Employment Documents"
 
 
 def event_title(ev) -> str:
@@ -163,7 +167,7 @@ def pay_text(pay: dict) -> str:
         return ""
     sym = money_prefix(pay.get("currency") or "USD")
     try:
-        amount = f"{sym}{float(pay['base']):,.2f}"
+        amount = f"{sym}{float(pay['base']):z,.2f}"
     except (TypeError, ValueError):
         return ""
     if pay.get("payBasis") == "hourly":
@@ -545,7 +549,10 @@ def role_paperwork(role) -> dict:
     if role is None:
         return {"role_description": "", "role_docs": [], "role_jd_file": {}, "role_jd_template": "",
                 "role_offer_docs": []}
-    docs = [{"templateId": str(r.get("templateId") or ""), "replaces": str(r.get("replaces") or "")}
+    # country / region: the place a document is kept for ('' = every hire) -
+    # hr_packet_docs.role_doc_applies picks by where this person is hired.
+    docs = [{"templateId": str(r.get("templateId") or ""), "replaces": str(r.get("replaces") or ""),
+             "country": str(r.get("country") or ""), "region": str(r.get("region") or "")}
             for r in (getattr(role, "hiring_docs", None) or []) if isinstance(r, dict) and r.get("templateId")]
     f = getattr(role, "jd_file", None) or {}
     return {"role_description": (getattr(role, "job_description", "") or role.description or "").strip(),
@@ -1147,7 +1154,7 @@ def offer_details(db: Session, cand: HrCandidate, inputs: dict) -> dict:
     if not region and country == country_of(db, cand.company):
         region = region_of(db, cand.company)
     d.update({"worker_type": wt, "country": country, "region": region,
-              "work_location": re.sub(r"[\x00-\x1f\x7f]", "", str(inputs.get("work_location") or "")).strip()[:200]})
+              "work_location": re.sub(r"[\x00-\x1f\x7f]", "", str(inputs.get("work_location") or "")).strip()[:500]})
     frm = "department_head" if inputs.get("offer_from") == "department_head" else "hr"
     email = offer_from_people(db, cand.company, d["department"])[frm]
     if frm == "department_head" and not email:
@@ -1181,7 +1188,7 @@ def offer_from_people(db: Session, company: str, department: str) -> dict:
 
 
 def _describe(db: Session, s: Optional[HrPacketSetting], department: str = "", role_id: str = "",
-              kind: str = "offer", role_docs=None, offer_docs=None) -> Optional[dict]:
+              kind: str = "offer", role_docs=None, offer_docs=None, country: str = "", region: str = "") -> Optional[dict]:
     """What a letter or packet needs from HR, for the offer form - with the
     documents it adds for this person's team and role (a hiring packet with
     the role's own documents filled in)."""
@@ -1189,6 +1196,7 @@ def _describe(db: Session, s: Optional[HrPacketSetting], department: str = "", r
         return None
     import hr_packet_docs as hpd
     ids = hpd.template_ids_for(s, {"department": department, "role_id": role_id, "role_docs": role_docs or [],
+                                   "country": country, "region": region,
                                    "jd_in_offer": True, "role_offer_docs": offer_docs or []}, kind)
     snaps, problems = hpd.load_snaps(db, ids)
     snaps = hpd.with_sources(s, snaps)
@@ -1231,7 +1239,7 @@ def offer_options(db: Session, cand: HrCandidate, worker_type: str, country: str
     out["offerLetter"] = _describe(db, letter, department, role_id,
                                    offer_docs=role_paperwork(role)["role_offer_docs"])
     out["hiringPacket"] = _describe(db, packet, department, role_id, kind="hire",
-                                    role_docs=role_paperwork(role)["role_docs"])
+                                    role_docs=role_paperwork(role)["role_docs"], country=country, region=region)
     from hr_packet_docs import name_of
     out["offerFrom"] = {k: {"email": e, "name": name_of(db, e) if e else ""}
                         for k, e in offer_from_people(db, cand.company, department).items()}
@@ -1350,9 +1358,17 @@ def start_offer(db: Session, user: dict, cid: str, inputs: dict, pay: Optional[d
     HR's answers for the hiring packet that follows are kept with it, so
     nobody is asked twice. Commits."""
     ev, p = _build_offer(db, user, cid, inputs, pay, pay_values, details, scope, preview=False)
-    _stage_note(db, ev, f"Offer letter prepared - waiting for {p['verifier']['name'] or 'HR'} to verify",
-                by=user["email"])
-    _ask_verifier(db, ev, p)
+    # Whoever made the offer checks and sends it themselves, pay and all (Neil,
+    # 12/09/2026) - the verifier is asked only when the packet wants a second person.
+    import hr_packet_docs as hpd
+    setting = hpd.event_setting(db, ev)
+    by_maker = setting is not None and hpd.may_send(ev, setting, p["verifier"]["email"], user["email"])
+    if by_maker:
+        _stage_note(db, ev, "Offer letter created - to check and send", by=user["email"])
+    else:
+        _stage_note(db, ev, f"Offer letter created - waiting for {p['verifier']['name'] or 'HR'} to check and send it",
+                    by=user["email"])
+        _ask_verifier(db, ev, p)
     db.commit()
     return ev
 
@@ -1460,6 +1476,7 @@ def _build_offer(db: Session, user: dict, cid: str, inputs: dict, pay: Optional[
         cand.stage = "offer"
         import hiring_decision
         hiring_decision.close(db, cand)      # the decision is made - the offer is out
+        tell_hr_offer(db, cand, user["email"], f"with {setting.name or 'an offer letter'}")
     card_from_intake(db, ev)
     db.flush()
     p = hpd.event_plan(db, ev, setting, sender=user["email"], can_see_pay=True)
@@ -1711,8 +1728,12 @@ def _ask_verifier(db: Session, ev: HrLifeEvent, p: dict) -> None:
         _notify(db, v["email"], f"Ready to Verify - {EVENT_TITLES.get(ev.kind, 'Packet')} for {ev.subject_name}",
                 f"The documents are generated. Check them and click Verify And Send - nothing goes to "
                 f"{ev.subject_name} until you do.", ev, priority=1)
-    # Signs Once (Oct 14): a new HR contact / signatory has not signed this
-    # packet yet - ask them, once.
+    ask_sign_once(db, ev, p)
+
+
+def ask_sign_once(db: Session, ev: HrLifeEvent, p: dict) -> None:
+    """Signs Once (Oct 14): a new HR contact / signatory has not signed this
+    packet yet - ask them, once."""
     for s in p.get("signOnce") or []:
         if not s["signed"] and s.get("email"):
             _notify(db, s["email"], f"Sign Once - {EVENT_TITLES.get(ev.kind, 'Packet')} for {ev.subject_name}",
@@ -1857,9 +1878,113 @@ def _stage_note(db: Session, ev: HrLifeEvent, note: str, by: str = "") -> None:
                             created_at=_now()))
 
 
+def hr_contact(db: Session, entity_id: str) -> str:
+    """The company's HR contact, lower-cased ('' = none set)."""
+    e = db.query(HrEntity).filter(HrEntity.id == entity_id).first() if entity_id else None
+    return ((e.hr_contact_email if e else "") or "").strip().lower()
+
+
+def tell_hr_offer(db: Session, cand: HrCandidate, by: str, how: str = "") -> None:
+    """The company's HR contact hears when a candidate moves to Offer (Neil,
+    12/09/2026: "does HR get a notification when it moves from decision to
+    offer? If not, it should") - unless they made the move themselves. The
+    bell opens the candidate's card."""
+    from hr_packet_docs import name_of
+    from routers.hr import _hr_notify, hiring_bell_action
+    to = hr_contact(db, cand.company)
+    if not to or to == (by or "").strip().lower():
+        return
+    name = f"{cand.first_name} {cand.last_name}".strip()
+    role = cand.role_title or cand.department or "candidate"
+    _hr_notify(db, to, f"Moved To Offer - {name}",
+               f"{name_of(db, by) or 'Someone'} moved {name} ({role}) to Offer{f' {how}' if how else ''}.",
+               ref_id=cand.id, requested_by=by, action=hiring_bell_action(db, to, cand))
+
+
+def sealed_copy_to(db: Session, req) -> list:
+    """[(name, email)] who also get the signed copy by email, besides the
+    sender and the signers: a signed OFFER LETTER goes to the company's HR
+    contact (Neil, 12/09/2026: "HR should get a notification and a copy of
+    this offer letter")."""
+    from hr_packet_docs import name_of
+    ev = db.query(HrLifeEvent).filter(HrLifeEvent.sign_request_id == req.id).first()
+    to = hr_contact(db, ev.entity_id) if ev is not None and ev.kind == "offer" else ""
+    return [(name_of(db, to) or to, to)] if to else []
+
+
+# ── a document reworded for one candidate (Neil, 12/09/2026) ─────────────────
+# The job description that goes with an offer may differ for one person - a
+# line on their hours, one duty more. The wording is kept on the offer
+# (inputs["own_wording"] = {template id: content}); the template in Documents
+# and every other candidate's job description stay as they are.
+
+def _own_wording_row(db: Session, ev: HrLifeEvent, document_id: str) -> tuple:
+    import hr_packet_docs as hpd
+    entry = next((e for e in (ev.documents or []) if e.get("documentId") == document_id), None)
+    if entry is None:
+        raise PacketError("That document is not part of this offer.", 404)
+    if entry.get("templateId") != hpd.own_wording_template(ev):
+        raise PacketError("Only the job description can be changed for one candidate - the other documents "
+                          "follow their templates in Documents.", 409)
+    return entry, hpd
+
+
+def own_wording_read(db: Session, ev: HrLifeEvent, document_id: str) -> dict:
+    from models import Document
+    entry, _hpd = _own_wording_row(db, ev, document_id)
+    row = db.query(Document).filter(Document.id == document_id).first()
+    return {"title": entry.get("title", ""), "content": (row.content if row is not None else {}) or {},
+            "reworded": entry.get("templateId") in ((ev.inputs or {}).get("own_wording") or {}),
+            "editable": ev.status == "review"}
+
+
+def own_wording_save(db: Session, ev: HrLifeEvent, user: dict, document_id: str, content) -> None:
+    """Keep `content` as this candidate's job description (None = back to the
+    role's own wording). The documents regenerate. The caller holds the row
+    lock; this commits."""
+    import json
+    from routers.documents import as_pages, signature_roles
+    entry, hpd = _own_wording_row(db, ev, document_id)
+    if ev.status != "review":
+        raise PacketError(f"This offer is {ev.status.replace('_', ' ')} - its documents can no longer be changed.", 409)
+    setting = hpd.event_setting(db, ev)
+    if setting is None:
+        raise PacketError("This packet's settings were deleted - void it and start again.", 409)
+    tid = entry["templateId"]
+    own = dict((ev.inputs or {}).get("own_wording") or {})
+    if content is None:
+        own.pop(tid, None)
+    else:
+        if not isinstance(content, dict):
+            raise PacketError("That is not a document.")
+        clean = as_pages(content)
+        if len(json.dumps(clean)) > hpd.MAX_OWN_WORDING:
+            raise PacketError("That job description is too long to keep.", 413)
+        # Who signs it does not change with the wording: the same signature spots, no more, no fewer.
+        snaps, _ = hpd.load_snaps(db, [tid])
+        was = set(hpd.signed_snaps(setting, snaps)[0].signature_roles) if snaps else set()
+        if set(signature_roles(clean)) != was:
+            raise PacketError("Keep the signature spot as it is - who signs the job description is set on the template.")
+        own[tid] = clean
+    ev.inputs = {**(ev.inputs or {}), "own_wording": own}      # reassigned, never mutated in place (JSON column)
+    db.flush()
+    p = hpd.event_plan(db, ev, setting, sender=ev.created_by or user["email"], can_see_pay=True)
+    hpd.sync_documents(db, ev, setting, p, user["email"].lower())
+    ev.updated_at = _now()
+    _stage_note(db, ev, ("Job description changed for this candidate only" if content is not None
+                         else "Job description put back to the role's own wording"), by=user["email"])
+    db.commit()
+
+
 def _notify(db: Session, to: str, title: str, body: str, ev: HrLifeEvent, priority: int = 0) -> None:
     from routers.hr import _hr_notify
-    sub = "hr-hiring" if ev.kind in CANDIDATE_KINDS and not ev.employee_id else "hr-people"
+    # A hiring bell opens the candidate's own card - the next step is on it
+    # (Neil, 12/09/2026: "when we click on that, it should take us directly to
+    # the next steps") - never the Hiring list to search.
+    if ev.kind in CANDIDATE_KINDS and ev.candidate_id:
+        sub = f"hr-hiring-{ev.candidate_id}"
+    else:
+        sub = "hr-hiring" if ev.kind in CANDIDATE_KINDS and not ev.employee_id else "hr-people"
     _hr_notify(db, to, title, body, ref_id=ev.id, requested_by="nexus-sign",
                action={"view": "hr", "sub": sub}, priority=priority)
 
@@ -1991,7 +2116,10 @@ def _apply_hire(db: Session, ev: HrLifeEvent, req: HrSignRequest) -> None:
         title, body = (f"{ev.subject_name} Signed the Hiring Packet",
                        f"{ev.subject_name} signed every document and is now in People as onboarding"
                        + (f", starting {start}" if start else "") + ".")
-    for to in {ev.created_by, (cand.created_by or "").lower(), (emp.manager_email or "").lower()} - {""}:
+    # ...and the company's HR contact (Neil, 12/09/2026: "how does HR find out
+    # that this happened?" - the manager makes the offer, HR takes it from here).
+    for to in {ev.created_by, (cand.created_by or "").lower(), (emp.manager_email or "").lower(),
+               hr_contact(db, ev.entity_id)} - {""}:
         _notify(db, to, title, body, ev)
 
 
@@ -2356,12 +2484,30 @@ def _promotion_details(db: Session, user: dict, emp: NexusEmployee, inputs: dict
         "old_role_id": cur.id if cur else "", "old_role_name": cur.name if cur else "",
         "old_title": emp.job_title or (cur.name if cur else ""),
         "effective_date": eff,
-        "responsibilities": (inputs.get("responsibilities") or "").strip()[:4000],
+        # The form no longer asks (Neil, 12/10/2026: it comes from the new job
+        # description) - a template that still prints it gets the role's duties.
+        "responsibilities": ((inputs.get("responsibilities") or "").strip()
+                             or (getattr(jr, "job_description", "") or jr.description or "").strip())[:4000],
         "reason": reason,
         "salary_text": (inputs.get("salary_text") or "").strip(),
         "merge": {k: str(v).strip() for k, v in (inputs.get("merge") or {}).items()
                   if re.fullmatch(r"[a-z0-9_]+", str(k)) and str(v).strip()},
     }
+
+
+def _pay_words(old: dict, new: Optional[dict]) -> dict:
+    """{previous_salary, pay_increase} for the letter, worked out from the pay
+    before and the new pay - HR types only the new pay (Neil, 12/10/2026:
+    "Increase By" invited the raise typed in as the new pay)."""
+    from hr_life_email import _money, pay_change
+    change = pay_change(old or {}, new) if new else None
+    out = {}
+    if change and change["previous"]:
+        out["previous_salary"] = change["previous"]
+    if change and change["delta"]:
+        out["pay_increase"] = (f'{_money(change["delta"], change["currency"], cents=change["unit"] == "per hour")} '
+                               f'{change["unit"]}').strip()
+    return out
 
 
 def plan_promotion(db: Session, user: dict, eid: str, inputs: dict, pay: Optional[dict], scope,
@@ -2398,7 +2544,8 @@ def plan_promotion(db: Session, user: dict, eid: str, inputs: dict, pay: Optiona
                "sender": user["email"].lower(), "subject_email": emp.work_email.lower(),
                "subject_emails": [emp.work_email, emp.personal_email], "subject_name": name,
                "subject_kind": "internal", "manager_email": details["manager_email"]}
-        dp = hpd.plan(db, setting, ctx=ctx, overrides=hpd.event_values(db, "promotion", details), pay=clean,
+        dp = hpd.plan(db, setting, ctx=ctx, overrides={**hpd.event_values(db, "promotion", details),
+                                                        **_pay_words(emp.compensation, clean)}, pay=clean,
                       can_see_pay=bool(clean), employee_id=emp.id, entity_id=emp.company or "",
                       extra_template_ids=hpd.template_ids_for(setting, details, "promotion"))
         return {"employee": emp, "details": details, "pay": clean, "setting": setting, "template": None,
@@ -2430,6 +2577,7 @@ def plan_promotion(db: Session, user: dict, eid: str, inputs: dict, pay: Optiona
     salary = details["salary_text"] or pay_text(clean)
     if salary:
         merge["salary"] = salary
+    merge.update(_pay_words(emp.compensation, clean))
     merge.update(details["merge"])
     from routers.esign import resolve_template
     _snap, unresolved = resolve_template(db, tpl, employee_id=emp.id, entity_id=emp.company or "", overrides=merge)
@@ -2889,6 +3037,18 @@ def apply_separation_now(db: Session, ev: HrLifeEvent) -> dict:
     # that applies at once, or one scheduled before that, starts it here.
     start_exit_checklist(db, emp, ev)
     moved = reassign_reports(db, emp, ev)
+    # Their open asks go to their backup - after the reports moved, so a
+    # rule that works its approver out live names the new manager (Neil,
+    # 12/11/2026; leaver_asks.py).
+    handed = {}
+    try:
+        import leaver_asks
+        from routers.task_projects import resolve_handover_target
+        to = resolve_handover_target(db, emp.work_email or "",
+                                     (((ev.inputs or {}).get("offboarding") or {}).get("handoverTo") or ""))
+        handed = leaver_asks.hand_on(db, emp, to, ev.created_by)
+    except Exception as e:   # noqa: BLE001 - the offboarding goes on
+        print(f"[life-events] open asks not handed on for {emp.id}: {e}")
     ev.apply_status, ev.applied_at = "applied", _now()
     ho = (out or {}).get("handover") or {}
     it = (out or {}).get("items") or {}
@@ -2899,6 +3059,11 @@ def apply_separation_now(db: Session, ev: HrLifeEvent) -> dict:
         bits.append(f"{ho['reassigned']} task(s) handed over")
     if moved:
         bits.append(moved)
+    asks = handed.get("notices", 0)
+    if asks:
+        bits.append(f"{asks} open ask(s) sent to their backup")
+    if handed.get("signers"):
+        bits.append(f"{handed['signers']} envelope(s) need a new signer")
     m = (out or {}).get("m365") or {}
     import exit_statement
     if m.get("error"):
@@ -3412,14 +3577,18 @@ def file_one(db: Session, ev: HrLifeEvent, folder: str = "") -> tuple:
             return False, f"There is no folder {svc.norm(folder)} in Egnyte - check the path, or create it there first."
         folder = found
     else:
+        # A new hire's offer and packet go in a folder that is really theirs
+        # (provision_person_folder's new_hire), and a busy Egnyte is a retry,
+        # never "no folder".
+        new_hire = ev.kind in ("offer", "hire")
         try:
-            folder = egnyte_wiring.provision_person_folder(emp, db)
+            with svc.patient(60) if new_hire else contextlib.nullcontext():
+                folder = egnyte_wiring.provision_person_folder(emp, db, new_hire=new_hire)
         except ValueError as e:
             return False, str(e)
     setting = db.query(HrPacketSetting).filter(HrPacketSetting.id == ev.setting_id).first() if ev.setting_id else None
     sub = _safe_name((setting.egnyte_subfolder if setting else "") or DEFAULT_SUBFOLDERS.get(ev.kind, ""), 60)
-    target = svc.norm(f"{folder}/{sub}")
-    svc.create_folder(target)
+    target = egnyte_wiring.person_subfolder(folder, sub)
     blob = esign._storage_fetch(esign._DOC_BUCKET, paper or req.final_pdf_path)
     if not blob.is_success:
         return False, "Could not read the sealed packet from storage."
@@ -3492,9 +3661,16 @@ def run_filing(db: Session, ev: HrLifeEvent) -> None:
         ev.filing_error = msg[:500]
         if ev.filing_attempts >= len(FILING_BACKOFF_MIN):
             ev.filing_status, ev.filing_next_at = "failed", ""
-            _notify(db, ev.created_by, f"Not Filed in Egnyte - {ev.subject_name}",
-                    f"The signed {EVENT_TITLES.get(ev.kind, 'packet').lower()} is safe in Nexus, "
-                    f"but it could not be filed in Egnyte: {msg} Fix it, then use Retry on the person.", ev)
+            # Whoever sent it, and HR (Pranshu, 12/09/2026: HR files it by hand).
+            import hr_probation
+            from routers.hr import _hr_notify
+            emp = db.query(NexusEmployee).filter(NexusEmployee.id == ev.employee_id).first() if ev.employee_id else None
+            for to in sorted({(ev.created_by or "").strip().lower(), *(hr_probation.hr_recipients(db, emp) if emp else [])} - {""}):
+                _hr_notify(db, to, f"Not Filed in Egnyte - {ev.subject_name}",
+                           f"The signed {EVENT_TITLES.get(ev.kind, 'packet').lower()} is safe in Nexus, but it "
+                           f"could not be filed in Egnyte: {msg} Fix it and use Retry Filing, or File Manually, "
+                           f"on their Documents tab.", ref_id=ev.id, requested_by="nexus-sign",
+                           action=_documents_action(emp))
         else:
             wait = FILING_BACKOFF_MIN[ev.filing_attempts - 1]
             ev.filing_status = "pending"

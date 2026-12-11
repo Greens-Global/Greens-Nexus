@@ -44,7 +44,7 @@ vi.mock('../../../api', () => ({
     getLegalEntityStructure: vi.fn(async () => GRAPH),
     getLegalEntity: vi.fn(async () => ENTITY),
     getLegalEntityBooks: vi.fn(async () => ({ asOf: '2026-11-17', yearFrom: '2026-01-01', t12From: '2025-11-18', cash: 412380, cashAccounts: ['11101'], assets: 9840200, liabilities: 6118700, bookEquity: 3721500, revenueYtd: 1214900, netIncomeYtd: 386400, revenueT12: 1300000, netIncomeT12: 402000, partnerCapital: 3410000 })),
-    getLoansByEntity: vi.fn(async () => ({ loans: [{ id: 'l1', lender: 'Chase', balance: 5900000, ratePct: 5.4, maturity: '2029-06-01', dscr: 1.38, covenantMin: 1.25, belowCovenant: false }] })),
+    getLoansByEntity: vi.fn(async () => ({ asOf: '2026-11-17', loans: [{ id: 'l1', lender: 'Chase', glCode: '27100', entityCode: '67000', balance: 5900000, ratePct: 5.4, maturity: '2029-06-01', dscr: 1.38, covenantMin: 1.25, belowCovenant: false }] })),
     revealLegalEntityEin: vi.fn(async () => ({ ein: '12-3454821' })),
     getLegalEntityAgreements: vi.fn(async () => ({ fees: [], leases: [], recurring: [], jobs: [] })),
     getEntities: vi.fn(async () => []),
@@ -56,7 +56,11 @@ vi.mock('../../../api', () => ({
   },
 }));
 
+vi.mock('../drill', () => ({ requestStatement: vi.fn(), requestReportDrill: vi.fn() }));
+vi.mock('../LinesPanel', () => ({ default: (p) => <div role="dialog" aria-label={p.title}>{p.caption}|{p.queries.length}</div> }));
+
 import EntitiesTab from './EntitiesTab';
+import { requestStatement } from '../drill';
 import EntityPage from './EntityPage';
 import { api } from '../../../api';
 
@@ -105,5 +109,25 @@ describe('One entity', () => {
     await screen.findByRole('heading', { name: 'Greens Austin, LLC' });
     fireEvent.click(screen.getByRole('tab', { name: 'Structure' }));
     expect(screen.getByText(/kept on the deal in Investor Relations/)).toBeTruthy();
+  });
+});
+
+describe('Drill-downs (Neil, 12/10/2026)', () => {
+  it('a figure in the list opens that entity\'s Balance Sheet, not the entity', async () => {
+    const onOpen = vi.fn();
+    render(<EntitiesTab onOpen={onOpen} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Balance Sheet behind the book equity of Greens Austin, LLC' }));
+    expect(requestStatement).toHaveBeenCalledWith(expect.objectContaining({ entities: ['67000'], report: 'balance-sheet' }));
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it('book equity and partner capital open the Balance Sheet; debt and a loan open the loan account\'s lines', async () => {
+    render(<EntityPage code="67000" onSubChange={() => {}} />);
+    fireEvent.click(await screen.findByText('$3,721,500'));
+    expect(requestStatement).toHaveBeenLastCalledWith({ entities: ['67000'], from: '2026-01-01', to: '2026-11-17', report: 'balance-sheet' });
+    fireEvent.click(screen.getByText('$3,410,000'));
+    expect(requestStatement).toHaveBeenCalledTimes(2);
+    fireEvent.click(await screen.findByText('$5,900,000'));
+    expect(screen.getByRole('dialog', { name: 'Debt - Greens Austin, LLC' }).textContent).toBe('Loan accounts through 11/17/2026|1');
   });
 });

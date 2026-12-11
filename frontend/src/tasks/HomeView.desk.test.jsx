@@ -2,11 +2,14 @@ import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
 
-// Tasks Home at a desk after the Oct 23 2026 pass (Neil): four tiles that say
-// what they mean and switch the Tasks card, the dashboard's own "need you
-// now" line, a Tasks card grouped by day with a cap and a folded No Due Date,
-// charts that filter it, Projects at Risk, Team Workload, My Day, a
-// Customize that works without a mouse, and Notifications no longer offered.
+// Tasks Home at a desk after the Oct 23 2026 pass (Neil) and Round 3
+// (12/10/2026, "Home that tells you, not a wall of boxes"): one sentence
+// leads - the dashboard's own "need you now" number, then phrases that switch
+// the Tasks list, then the late work handed off - a Tasks list grouped by day
+// with a cap and a folded No Due Date, Waiting On Others under it, charts
+// that filter it, Projects at Risk, Team Workload, My Day, empty sections
+// folded to one quiet line, a Customize that works without a mouse, and
+// Notifications no longer offered.
 
 let store;
 let savedHome;
@@ -89,12 +92,24 @@ describe('Tasks Home tiles', () => {
     const tile = (title) => screen.getByTitle(title);
     expect(within(tile('Show overdue tasks')).getByText('1')).toBeTruthy();
     expect(within(tile('Show tasks due today')).getByText('1')).toBeTruthy();
-    expect(within(tile('Show tasks due in the next 7 days')).getByText('2')).toBeTruthy();
+    // "1 more this week": the week past today (today is its own phrase).
+    expect(within(tile('Show tasks due in the next 7 days')).getByText('1')).toBeTruthy();
     expect(within(tile('Show tasks in progress')).getByText('1')).toBeTruthy();
     // overdue + today + week + in progress = 4; one undated, one repeating ahead.
     expect(screen.getByText('4 need you now')).toBeTruthy();
     expect(screen.getByText(/\+1 with no due date, \+1 recurring/)).toBeTruthy();
     expect(screen.queryByText(/\/\d+ tasks/)).toBeNull();   // no "/N" fractions any more
+    // One sentence, no tiles: the overdue words are red, nothing handed off is late.
+    const lead = document.querySelector('[data-home-lead]');
+    expect(lead.textContent).toContain('4 need you now: 1 due today, 1 overdue, 1 more this week, 1 in progress.');
+    expect(lead.textContent).not.toContain('handed off');
+  });
+
+  it('says nothing overdue in words when nothing is', async () => {
+    store.tasks = [task({ dueOn: TODAY }), task({ dueOn: TODAY })];
+    render(<HomeView onNavigate={() => {}} />);
+    await flush();
+    expect(document.querySelector('[data-home-lead]').textContent).toMatch(/^2 need you now: 2 due today, nothing overdue\./);
   });
 
   it('carry the module buttons on their first line when Tasks hands them in (Neil, 11/10/2026)', async () => {
@@ -102,10 +117,10 @@ describe('Tasks Home tiles', () => {
     const actions = (pageControls) => <>{pageControls}<button type="button">Manage</button></>;
     render(<HomeView onNavigate={() => {}} actions={actions} />);
     await flush();
-    const line = screen.getByText('1 needs you now').closest('div').parentElement;
+    const line = screen.getByText('1 needs you now').closest('[data-home-lead]');
     expect(within(line).getByRole('button', { name: /Customize/ })).toBeTruthy();
     expect(within(line).getByRole('button', { name: 'Manage' })).toBeTruthy();
-    expect(screen.getAllByText(/needs? you now/)).toHaveLength(1);   // said once, above the tiles
+    expect(screen.getAllByText(/needs? you now/)).toHaveLength(1);   // said once, leading the page
   });
 
   it('switch the Tasks card', async () => {
@@ -206,7 +221,7 @@ describe('widgets', () => {
     await flush();
     fireEvent.click(screen.getByText('Rollout'));
     expect(onNavigate).toHaveBeenCalledWith({ projectId: 'p1' });
-    expect(screen.getByText('1 Overdue')).toBeTruthy();
+    expect(screen.getByText('1 overdue')).toBeTruthy();   // words on the row's line, never a pill
     expect(screen.queryByText('Elsewhere')).toBeNull();
   });
 
@@ -526,5 +541,91 @@ describe('the core at a desk', () => {
       expect(h2s()[0]).toBe('Updates');
       expect(screen.getByText(/Updates could not be loaded/)).toBeTruthy();
     } finally { rect.mockRestore(); }
+  });
+});
+
+// Round 3 (12/10/2026): the late work the person handed to someone else -
+// lib.waitingOnOthers, the one rule My Tasks' Waiting On Others view reads.
+describe('Waiting On Others', () => {
+  const handed = (o) => task({ createdBy: ME, assigneeIds: [SAGAR], ...o });
+
+  it('lists the late tasks I handed off, says it in the sentence, and opens one', async () => {
+    store.tasks = [
+      handed({ title: 'Send the bid', dueOn: addDays(TODAY, -3) }),
+      handed({ title: 'Not late yet', dueOn: addDays(TODAY, 2) }),
+      task({ title: 'My own late one', dueOn: addDays(TODAY, -1) }),
+    ];
+    render(<HomeView onNavigate={() => {}} />);
+    await flush();
+    const lead = document.querySelector('[data-home-lead]');
+    expect(lead.textContent).toContain('1 thing you handed off is late.');
+    const section = document.querySelector('[data-home-waiting]');
+    expect(within(section).getByRole('heading', { name: 'Waiting On Others' })).toBeTruthy();
+    const rows = section.querySelectorAll('[data-waiting-row]');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toContain('Send the bid');
+    expect(rows[0].textContent).toContain('Sagar P - 3 days late');
+    expect(within(section).queryByText('Not late yet')).toBeNull();
+    fireEvent.click(rows[0]);
+    expect(screen.getByTestId('drawer').textContent).toBe(store.tasks[0].id);
+  });
+
+  it('See All opens My Tasks on its Waiting On Others view', async () => {
+    store.tasks = [handed({ dueOn: addDays(TODAY, -1) }), handed({ dueOn: addDays(TODAY, -5) })];
+    const onNavigate = vi.fn();
+    render(<HomeView onNavigate={onNavigate} />);
+    await flush();
+    expect(document.querySelector('[data-home-lead]').textContent).toContain('2 things you handed off are late.');
+    try {
+      fireEvent.click(within(document.querySelector('[data-home-waiting]')).getByRole('button', { name: /See All/ }));
+      expect(localStorage.getItem('nx.tasks.mine.view')).toBe('waiting');
+      expect(onNavigate).toHaveBeenCalledWith('mine');
+    } finally { localStorage.removeItem('nx.tasks.mine.view'); }
+  });
+
+  it('is not there, and the sentence leaves the clause out, when nothing handed off is late', async () => {
+    store.tasks = [handed({ dueOn: TODAY }), handed({ dueOn: '' })];
+    render(<HomeView onNavigate={() => {}} />);
+    await flush();
+    expect(document.querySelector('[data-home-waiting]')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Waiting On Others' })).toBeNull();
+    expect(document.querySelector('[data-home-lead]').textContent).not.toContain('handed off');
+  });
+});
+
+// Round 3: no boxes, and an empty section is one quiet line.
+describe('sections', () => {
+  it('an empty section folds to one quiet line', async () => {
+    render(<HomeView onNavigate={() => {}} />);
+    await flush();
+    const quiet = [...document.querySelectorAll('[data-home-quiet]')].map((el) => el.textContent);
+    expect(quiet).toEqual(expect.arrayContaining([
+      'Nothing new on your tasks in the last 14 days.',
+      'Nothing due in the next 7 days.',
+      'None of your projects has overdue or due-soon work.',
+    ]));
+    // No day tiles: Week Ahead has no row while nothing is due.
+    expect(screen.queryByRole('button', { name: new RegExp(`${dayTitle(TODAY)}: 0 due`) })).toBeNull();
+  });
+
+  it('an empty feed does not hold the column open at a desk', async () => {
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ width: 1200, height: 400, top: 0, left: 0, right: 1200, bottom: 400, x: 0, y: 0 });
+    try {
+      render(<HomeView onNavigate={() => {}} />);
+      await flush();
+      const col = document.querySelector('[data-home-updates-column]');
+      expect(col.style.minHeight).toBe('');
+      expect(col.firstElementChild.style.position).toBe('');
+    } finally { rect.mockRestore(); }
+  });
+
+  it('Week Ahead is a line a day, each showing that day', async () => {
+    store.tasks = [task({ dueOn: TODAY })];
+    render(<HomeView onNavigate={() => {}} />);
+    await flush();
+    const today = screen.getByRole('button', { name: `${dayTitle(TODAY)}: 1 due` });
+    expect(today.textContent).toBe('Today1 due');
+    expect(screen.getByRole('button', { name: `${dayTitle(addDays(TODAY, 1))}: 0 due` }).textContent).toBe('TomorrowNothing due');
   });
 });

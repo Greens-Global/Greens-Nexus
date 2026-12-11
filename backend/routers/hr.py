@@ -841,6 +841,45 @@ _STAGE_HINTS = {
     "interview": "Schedule the interview - that moves them to Interview.",
     "hired": "Hire from Offer - send the hiring packet, or Mark Hired By Hand.",
 }
+# A candidate's details are editable up to Offer (Neil, 12/08/2026: "edit and
+# update at any stage of that process"; Pranshu: until the offer goes out).
+# From Offer on only the email changes - the offer letter printed the rest.
+OFFER_LOCKED = ("offer", "hired")
+# The details a Details Changed line names, in the words the card uses.
+_DETAIL_WORDS = {"first_name": "First name", "last_name": "Last name", "phone": "Phone",
+                 "role_title": "Role", "department": "Department", "expected_start": "Expected start",
+                 "source": "Source", "company": "Company", "email": "Email"}
+_LOCKED_DETAILS = ("first_name", "last_name", "phone", "role_title", "department",
+                   "expected_start", "source", "company", "role_id", "opening_id")
+
+
+def _details_changed(db: Session, changed: list) -> str:
+    """One line for the timeline: "Role changed from A to B. Phone changed." -
+    dates in US format, companies by name, nothing printed that was blank."""
+    def word(key, v):
+        if not v:
+            return ""
+        if key == "company":
+            from models import HrEntity
+            ent = db.query(HrEntity).filter(HrEntity.id == v).first()
+            return ent.name if ent else v
+        if key == "expected_start":
+            from hr_probation import us_date
+            return us_date(v)
+        return v
+    parts = []
+    for key, old, new in changed:
+        a, b = word(key, old), word(key, new)
+        label = _DETAIL_WORDS[key]
+        if key in ("phone", "email"):    # contact details are not repeated in the record
+            parts.append(f"{label} changed.")
+        elif a and b:
+            parts.append(f"{label} changed from {a} to {b}.")
+        elif b:
+            parts.append(f"{label} set to {b}.")
+        else:
+            parts.append(f"{label} cleared.")
+    return " ".join(parts)[:1000]
 
 
 def _hr_notify(db: Session, recipient: str, title: str, body: str, ref_id: str = "", requested_by: str = "",
@@ -972,6 +1011,14 @@ def _check_candidate_email(email: str) -> str:
     return email
 
 
+@router.get("/hiring/setup-check")
+def hiring_setup_check(user: dict = Depends(require_hr_read), db: Session = Depends(get_db)):
+    """What hiring needs and does not have yet (Neil, 12/08/2026), inside the
+    caller's People reach - hiring_readiness.check. Read only."""
+    import hiring_readiness
+    return {"items": hiring_readiness.check(db, hr_scope(user, db))}
+
+
 @router.get("/hiring/options")
 def hiring_options(company_id: str = "", all_roles: bool = False,
                    user: dict = Depends(require_hr_read), db: Session = Depends(get_db)):
@@ -1028,8 +1075,44 @@ def hiring_options(company_id: str = "", all_roles: bool = False,
                        "hasDuties": bool((r.job_description or r.description or "").strip())}
                       for r in roles],
             "departments": depts, "departmentLeads": leads, "sources": list(HIRING_SOURCES),
+            "addresses": _interview_addresses(db, company_id),
+            "locations": _work_locations(db, company_id),
             # Interview scoring, the Leaderboard and Final Round show only while AI is on (11/14/2026).
             "aiEnabled": _hiring_ai_on()}
+
+
+def _work_locations(db: Session, company_id: str) -> list:
+    """Where a new hire can be placed, for Make Offer's Work Location (Neil,
+    12/09/2026: "the location options should be remote, all of our offices,
+    and then multiple"): the locations the company picked from the library,
+    by name - or the whole library while the company has picked none."""
+    if not company_id:
+        return []
+    mine = (db.query(HrWorkSite).join(HrCompanyWorkSite, HrCompanyWorkSite.site_id == HrWorkSite.id)
+            .filter(HrCompanyWorkSite.company_id == company_id).order_by(HrWorkSite.name).all())
+    rows = mine or db.query(HrWorkSite).order_by(HrWorkSite.name).all()
+    return [{"id": s.id, "name": s.name or "", "address": " ".join((s.address or "").split())}
+            for s in rows if (s.name or "").strip()]
+
+
+def _interview_addresses(db: Session, company_id: str) -> list:
+    """Where an in-person interview can be (12/08/2026: "we should have an
+    option of select address"): the company's own address, then its work
+    sites. HR may still type another."""
+    if not company_id:
+        return []
+    out, seen = [], set()
+    ent = db.query(HrEntity).filter(HrEntity.id == company_id).first()
+    sites = (db.query(HrWorkSite).join(HrCompanyWorkSite, HrCompanyWorkSite.site_id == HrWorkSite.id)
+             .filter(HrCompanyWorkSite.company_id == company_id).order_by(HrWorkSite.name).all())
+    pairs = ([(ent.name, ent.physical_address or ent.registered_address)] if ent else []) \
+        + [(s.name, s.address) for s in sites]
+    for label, addr in pairs:
+        addr = " ".join((addr or "").split())
+        if addr and addr.lower() not in seen:
+            seen.add(addr.lower())
+            out.append({"label": label or "", "address": addr})
+    return out
 
 
 def _hiring_ai_on() -> bool:
@@ -1422,6 +1505,12 @@ def create_employee_from_candidate(db: Session, cand: HrCandidate, actor: str,
         attach_interview_files(db, cand)
     except Exception as e:   # noqa: BLE001 - never block the hire
         print(f"[hr] interview files not attached for {emp.id}: {type(e).__name__}: {e}")
+    # Their Egnyte folder - <Company>/Human Resources/<Employees or
+    # Contractors>/<Name> with its six subfolders - once the hire is saved
+    # (Pranshu, 12/09/2026). A hire by hand has no signed offer to file, so
+    # when the folder cannot be made HR is told here.
+    import egnyte_wiring
+    egnyte_wiring.folder_after_hire(db, emp, tell_hr=details is None)
     workflows.emit(db, "employee.hired", subject=emp, actor=actor,
                    extra={"how": "candidate", "candidateId": cand.id})
     # The pipeline sets the stage before coming here; a signed packet leaves it on Offer.
@@ -1442,6 +1531,11 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
     _cand_in_scope(row, scope)
     if scope is not None and body.company is not None and body.company.strip() not in scope:
         raise HTTPException(403, "You can't move a candidate to a company outside your People access")
+    if row.stage in OFFER_LOCKED and any(
+            getattr(body, k) is not None and getattr(body, k).strip() != (getattr(row, k) or "")
+            for k in _LOCKED_DETAILS):
+        raise HTTPException(409, "Once the offer is out only the email can change. Move them back to "
+                                 "Decision to change the rest.")
     now = datetime.now(timezone.utc).isoformat()
     created_employee = None
     decision_task = None
@@ -1524,6 +1618,13 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
                        + (f"\nNote: {body.stage_note.strip()}" if (body.stage_note or '').strip() else ''),
                        ref_id=row.id, requested_by=user["email"],
                        action=hiring_bell_action(db, row.created_by, row))
+        # The company's HR contact hears of every move to Offer (Neil, 12/09/2026) -
+        # once: not again when they are the owner just told above.
+        if body.stage == "offer":
+            import hr_life_events as hle
+            told = (row.created_by or "").lower() if (row.created_by or "").lower() != user["email"].lower() else ""
+            if hle.hr_contact(db, row.company) != told:
+                hle.tell_hr_offer(db, row, user["email"], "without an offer letter")
 
     # Interview scheduling: record + notify the candidate owner (the daily
     # reminder job pings again on the day itself).
@@ -1569,14 +1670,28 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
         row.opening_id = op.id if op is not None else ""
     elif body.company is not None and body.company.strip() != (row.company or "") and (row.opening_id or ""):
         row.opening_id = ""                          # another company: not that company's opening any more
+    changed = []
     for key in ("first_name", "last_name", "email", "phone", "role_title",
                 "department", "expected_start", "source", "company", "notes"):
         value = getattr(body, key)
         if value is not None:
-            setattr(row, key, value.strip().lower() if key == "email" else (value if key == "notes" else value.strip()))
+            value = value.strip().lower() if key == "email" else (value if key == "notes" else value.strip())
+            if key in _DETAIL_WORDS and value != (getattr(row, key) or ""):
+                changed.append((key, getattr(row, key) or "", value))
+            setattr(row, key, value)
+    if changed:
+        db.add(HrStageEvent(id=str(uuid.uuid4()), candidate_id=row.id, from_stage=row.stage, to_stage=row.stage,
+                            note=_details_changed(db, changed), by_email=user["email"], created_at=now, kind="edit"))
     row.updated_at = now
     db.commit()
     db.refresh(row)
+    # A role, department or company changed in Decision: the open "Decide on"
+    # task follows whoever makes the final call now (Neil, 12/08/2026).
+    if decision_task is None and any(getattr(body, k) is not None for k in ("role_id", "department", "company")):
+        import hiring_decision
+        if hiring_decision.follow(db, row, user["email"]):
+            db.commit()
+            db.refresh(row)
     if decision_task is not None and background is not None:
         from task_notify import notify_task_event
         background.add_task(notify_task_event, decision_task.id, "assigned", user["email"])
@@ -1770,7 +1885,7 @@ def _storage_headers():
 def _ser_doc(d: HrDocument) -> dict:
     return {"id": d.id, "employeeId": d.employee_id, "kind": d.kind, "fileName": d.file_name,
             "sizeBytes": d.size_bytes, "expiresOn": d.expires_on, "uploadedBy": d.uploaded_by,
-            "createdAt": d.created_at}
+            "createdAt": d.created_at, "title": d.title or ""}
 
 
 def _has_comp(user: dict, db: Session) -> bool:
@@ -1791,12 +1906,16 @@ def list_documents(eid: str, user: dict = Depends(require_hr_read), db: Session 
     # comp-restricted - hidden from plain hr viewers/editors.
     if not _has_comp(user, db):
         rows = [d for d in rows if d.kind not in ("paystub", "settlement")]
-    return [_ser_doc(d) for d in rows]
+    # Certifications (12/10/2026): one filed later under the same name
+    # replaced this one - kept on file, shown as Replaced (hr_certifications).
+    import hr_certifications
+    replaced = hr_certifications.replaced_ids(rows)
+    return [{**_ser_doc(d), "replaced": d.id in replaced} for d in rows]
 
 
 @router.post("/employees/{eid}/documents")
 def upload_document(eid: str, file: UploadFile = File(...), kind: str = Form("other"),
-                    expires_on: str = Form(""),
+                    expires_on: str = Form(""), title: str = Form(""),
                     user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
     # Plain `def` on purpose (as are the other uploads in this file): the
     # storage POST and the queries are blocking, and FastAPI runs a `def`
@@ -1808,6 +1927,12 @@ def upload_document(eid: str, file: UploadFile = File(...), kind: str = Form("ot
     _assert_scope(emp, hr_scope(user, db))
     if kind not in _DOC_KINDS:
         raise HTTPException(400, f"kind must be one of {_DOC_KINDS}")
+    import hr_certifications
+    title = hr_certifications.clean_title(title) if kind == hr_certifications.KIND else ""
+    if kind == hr_certifications.KIND and not title:
+        raise HTTPException(400, "Name the certification.")
+    if hr_certifications.clean_date(expires_on) is None:
+        raise HTTPException(400, "The expiry date is not a date.")
     data = file.file.read()
     if len(data) > _MAX_DOC_BYTES:
         raise HTTPException(400, "File too large (max 15 MB)")
@@ -1822,7 +1947,7 @@ def upload_document(eid: str, file: UploadFile = File(...), kind: str = Form("ot
         raise HTTPException(502, f"Storage upload failed: {resp.text[:200]}")
     row = HrDocument(id=str(uuid.uuid4()), employee_id=eid, kind=kind,
                      file_name=file.filename or safe_name, storage_path=path,
-                     size_bytes=len(data), expires_on=expires_on.strip(),
+                     size_bytes=len(data), expires_on=expires_on.strip(), title=title,
                      uploaded_by=user["email"], created_at=datetime.now(timezone.utc).isoformat())
     db.add(row)
     import hr_checklists
@@ -1880,6 +2005,39 @@ def document_url(did: str, user: dict = Depends(require_hr_read), db: Session = 
     if not resp.is_success:
         raise HTTPException(502, f"Could not sign URL: {resp.text[:200]}")
     return {"url": f"{_SUPABASE_URL}/storage/v1{resp.json()['signedURL']}", "expiresIn": 300}
+
+
+class CertificationUpdate(BaseModel):
+    title:      Optional[str] = None
+    expires_on: Optional[str] = None
+
+
+@router.patch("/documents/{did}")
+def update_certification(did: str, body: CertificationUpdate, user: dict = Depends(require_hr_write),
+                         db: Session = Depends(get_db)):
+    """Name or re-date a certification (12/10/2026, hr_certifications) - one
+    filed before names existed, an Ask HR attachment, or a typo. The file
+    stays; a renewed card is filed as a new certification under the same
+    name, which replaces this one."""
+    import hr_certifications
+    row = db.query(HrDocument).filter(HrDocument.id == did).first()
+    if not row:
+        raise HTTPException(404, "Document not found")
+    _assert_scope(db.query(NexusEmployee).filter(NexusEmployee.id == row.employee_id).first(), hr_scope(user, db))
+    if row.kind != hr_certifications.KIND:
+        raise HTTPException(400, "Only a certification is changed here.")
+    if body.title is not None:
+        title = hr_certifications.clean_title(body.title)
+        if not title:
+            raise HTTPException(400, "Name the certification.")
+        row.title = title
+    if body.expires_on is not None:
+        day = hr_certifications.clean_date(body.expires_on)
+        if day is None:
+            raise HTTPException(400, "The expiry date is not a date.")
+        row.expires_on = day
+    db.commit()
+    return _ser_doc(row)
 
 
 @router.delete("/documents/{did}")
@@ -1958,7 +2116,8 @@ def _storage_not_found(resp) -> bool:
 # the person signs first, HR second on the I-9; link_kind 'federal_form' with
 # link_id "<employee id>:<kind>" is how the signing hooks and the checklist
 # signals know which form it was. The signed PDF files under the person's
-# Egnyte folder: "Tax and Payroll Forms" (W-4, direct deposit) or "Form I-9".
+# Egnyte folder: Paystubs & Compensation (W-4, direct deposit) or Internal &
+# Confidential (I-9) - two of its six subfolders (12/09/2026).
 
 class FederalFormSendIn(BaseModel):
     kind: str
@@ -2060,7 +2219,8 @@ def send_federal_form(eid: str, body: FederalFormSendIn, request: Request,
         import egnyte_wiring
         import services.egnyte as svc
         if svc.configured():
-            folder = f"{egnyte_wiring.provision_person_folder(emp, db)}/{hpd.federal_subfolder(kind)}"
+            folder = egnyte_wiring.person_subfolder(egnyte_wiring.provision_person_folder(emp, db),
+                                                    hpd.federal_subfolder(kind))
     except Exception as e:   # noqa: BLE001 - filing is best effort, sending is not
         print(f"[federal-forms] person folder for {eid} not resolved: {e}")
     title = f"{spec['title']} - {name}"
@@ -4023,6 +4183,9 @@ def update_department(entity_id: str, dept_id: str, body: DepartmentUpdate,
         db.flush()
         import hr_checklists
         hr_checklists.resync_company(db, entity_id, user["email"].lower())
+        # Open hiring decisions follow the new head too (Neil, 12/08/2026).
+        import hiring_decision
+        hiring_decision.resync_company(db, entity_id, user["email"].lower())
     db.commit()
     rows = db.query(HrDepartment).filter(HrDepartment.company_id == entity_id).order_by(HrDepartment.sort_order, HrDepartment.name).all()
     return [_serialize_dept(d) for d in rows]
@@ -4050,6 +4213,8 @@ def delete_department(entity_id: str, dept_id: str, reassign_to: Optional[str] =
         db.flush()
         import hr_checklists                 # its open checklist steps go back to HR
         hr_checklists.resync_company(db, entity_id, user["email"].lower())
+        import hiring_decision               # and its open hiring decisions follow
+        hiring_decision.resync_company(db, entity_id, user["email"].lower())
         db.commit()
     rows = db.query(HrDepartment).filter(HrDepartment.company_id == entity_id).order_by(HrDepartment.sort_order, HrDepartment.name).all()
     return [_serialize_dept(d) for d in rows]

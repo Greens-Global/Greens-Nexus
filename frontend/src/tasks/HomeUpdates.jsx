@@ -24,9 +24,9 @@
 // Resolve) and steps on.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import NewItemsPill, { useHeldItems } from '../ui/NewItemsPill';
-import { Activity, Check, CornerDownRight, ThumbsUp } from 'lucide-react';
+import { Check, CornerDownRight, ThumbsUp } from 'lucide-react';
 import { Avatar } from './components';
-import { NX, FONT, btn, card, input } from './theme';
+import { NX, FONT, btn, input } from './theme';
 import { api } from '../api';
 import { StatusLabel } from '../components/StatusLabel';
 import { ago, updatePhrases, foldByTask, needsMe, isAnswered, actorsLabel } from './updatesText';
@@ -179,7 +179,8 @@ export default function UpdatesCard({ updates, failed, nameOf, statusMeta, taskB
       api.editTaskComment(u.comment.id, { resolved: true }).then(() => onChanged?.(), () => setKeyError('That did not save. Try again, or open the task.'));
     }
   };
-  const note = (text) => <p style={{ padding: '18px 0', margin: 0, textAlign: 'center', fontSize: 13, color: NX.faint }}>{text}</p>;
+  // An empty or failed feed is one quiet line under the title (Round 3), never a big empty area.
+  const note = (text) => <p data-home-quiet style={{ padding: '8px 0 2px', margin: 0, fontSize: 13, color: NX.faint }}>{text}</p>;
 
   let body;
   if (updates === null && failed) body = note('Updates could not be loaded. They will be tried again when something changes.');
@@ -216,10 +217,10 @@ export default function UpdatesCard({ updates, failed, nameOf, statusMeta, taskB
               const fresh = isNew(u);
               const project = projectOf(u.taskId);
               return (
+                // No rule down the row's edge for what still waits on me (Round 3,
+                // the 11/17 rule): the words that ask are blue, For You lists them.
                 <div key={u.id} style={{
                   borderTop: i === 0 ? 'none' : `1px solid ${NX.border2}`, margin: '0 -8px', padding: '0 8px',
-                  // Still waiting on me: a thin rule down the left edge of the whole row, buttons included.
-                  boxShadow: needsMe(u) ? `inset 3px 0 0 ${NX.blue}` : 'none',
                 }}>
                 <div data-update-row data-update-id={u.id} data-for-you={u.forYou ? '' : undefined}
                   data-answered={done ? '' : undefined} data-new={fresh ? '' : undefined}
@@ -253,7 +254,7 @@ export default function UpdatesCard({ updates, failed, nameOf, statusMeta, taskB
                       {u.relation === 'owner' && <span style={{ color: NX.faint }}> · You Own This</span>}
                     </div>
                     {u.preview && (
-                      <div style={{ marginTop: 5, paddingLeft: 9, borderLeft: `2px solid ${NX.border}`, fontSize: 13, color: NX.dim, lineHeight: 1.45, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>
+                      <div style={{ marginTop: 4, fontSize: 13, color: NX.dim, fontStyle: 'italic', lineHeight: 1.45, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>
                         {u.preview}
                       </div>
                     )}
@@ -280,16 +281,19 @@ export default function UpdatesCard({ updates, failed, nameOf, statusMeta, taskB
   }
 
   return (
-    <div ref={cardRef} onKeyDown={onCardKey} style={{
-      ...card, borderRadius: 16, padding: isMobile ? '14px 14px 12px' : 20,
+    // A section, not a card (Round 3, 12/10/2026): the title over a hairline -
+    // the All / For You strip's own line when there are rows.
+    <section ref={cardRef} onKeyDown={onCardKey} aria-label="Updates" data-home-updates={isMobile ? 'phone' : ''} style={{
+      minWidth: 0,
       ...(fill ? { height: '100%', display: 'flex', flexDirection: 'column', boxSizing: 'border-box' } : {}),
     }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-        {/* The Home cards' one header (homeWidgets.WidgetHeader): a soft chip, then the title. */}
-        <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span aria-hidden="true" style={{ width: 28, height: 28, borderRadius: 8, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: `${NX.blue}1f`, color: NX.blueInk }}><Activity size={15} /></span>
-          <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>Updates</h2>
-        </span>
+      <div style={{
+        display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap',
+        ...(rows.length > 0 ? {} : { paddingBottom: 8, marginBottom: 4, borderBottom: `1px solid ${NX.border}` }),
+      }}>
+        {/* The Home sections' one title (homeWidgets.WidgetHeader). */}
+        <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>Updates</h2>
+        {/* The subtitle in bold (11/28). */}
         <span style={{ fontSize: 13, color: NX.faint, fontWeight: 600 }}>
           {newCount > 0 && <span style={{ color: NX.blueInk, fontWeight: 600 }}>{newCount} New · </span>}
           On your tasks, last 14 days
@@ -305,6 +309,6 @@ export default function UpdatesCard({ updates, failed, nameOf, statusMeta, taskB
       )}
       {keyError && <div role="alert" style={{ fontSize: 12, color: NX.redInk, marginTop: 6 }}>{keyError}</div>}
       {body}
-    </div>
+    </section>
   );
 }

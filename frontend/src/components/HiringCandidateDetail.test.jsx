@@ -86,6 +86,20 @@ describe('CandidateDetailModal', () => {
     ctl.decision = { votes: [], decision: '', deciderName: 'Hedy Lead' };
   });
 
+  // Neil, 12/08/2026: "built properly, but not yet set up" - say why HR has the final call, and where to fix it.
+  it('Decision with no department head: says who decides instead and links to the setting', async () => {
+    ctl.decision = { deciderName: 'Charmi D', decision: '', noHead: true, department: 'Operations', companyId: 'ent-1',
+      votes: [{ email: 'charmi@x.com', name: 'Charmi D', vote: '', note: '', final: true }] };
+    const seen = vi.fn();
+    window.addEventListener('nexus:navigate', seen);
+    render(<CandidateDetailModal {...props} candidate={{ ...base, stage: 'decision' }} />);
+    expect(await screen.findByText(/Operations has no department head, so Charmi D makes the final call/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Set One' }));
+    expect(seen.mock.calls[0][0].detail).toEqual({ view: 'admin-console', sub: 'companies:company-profile@ent-1' });
+    window.removeEventListener('nexus:navigate', seen);
+    ctl.decision = { votes: [], decision: '', deciderName: 'Hedy Lead' };
+  });
+
   it('Offer: the hiring packet is the next step; another interview still possible', async () => {
     render(<CandidateDetailModal {...props} candidate={{ ...base, stage: 'offer' }} />);
     await waitFor(() => expect(screen.getByText('Send Hiring Packet').closest('button')).not.toBeDisabled());
@@ -158,7 +172,8 @@ describe('Make Offer and the offer progress', () => {
         { id: 'p2', name: 'Jane Doe', isSubject: true, signedAt: '', order: 2 }] }] });
     render(<CandidateDetailModal {...props} onMakeOffer={vi.fn()} candidate={{ ...base, stage: 'offer' }} />);
     const list = await screen.findByRole('list', { name: 'Hiring progress' });
-    expect(list.querySelector('[data-step="verified"]').hasAttribute('data-done')).toBe(true);
+    expect(list.querySelector('[data-step="verified"]')).toBeNull();                  // no "Checked by HR" line (12/09/2026)
+    expect(list.querySelector('[data-step="prepared"]').textContent).toContain('Offer letter created and sent');
     expect(list.querySelector('[data-step="company"]').textContent).toContain('Signed by Charmi Desai');
     expect(list.querySelector('[data-step="candidate"]').textContent).toContain('Waiting for Jane to sign');
     expect(list.querySelector('[data-step="packet"]').hasAttribute('data-done')).toBe(false);
@@ -185,8 +200,18 @@ describe('offerSteps', () => {
     const st = offerSteps([{ kind: 'offer', status: 'sent', createdAt: 'x', verifiedAt: 'y', flags: [],
       parties: [{ isSubject: true, signedAt: '', name: 'Jane', order: 1, partyRole: 'signer' },
         { isSubject: false, signedAt: '', name: 'Max', order: 2, partyRole: 'cc' }] }], 'Jane');
-    expect(st.steps.map(s => s.key)).toEqual(['prepared', 'verified', 'candidate', 'packet', 'details', 'packetSigned', 'complete']);
-    expect(st.steps.filter(s => s.done).map(s => s.key)).toEqual(['prepared', 'verified']);
+    // No "Checked by HR" line, and the packet is two lines (Neil, 12/09/2026).
+    expect(st.steps.map(s => s.key)).toEqual(['prepared', 'candidate', 'packet', 'packetDone', 'complete']);
+    expect(st.steps.filter(s => s.done).map(s => s.key)).toEqual(['prepared']);
+    expect(st.steps.map(s => s.label).join(' | ')).not.toMatch(/HR/);
+    expect(st.steps.slice(-2).map(s => s.label)).toEqual(['Waiting for Jane to complete the hiring packet', 'Hiring complete']);
+  });
+
+  it('an offer not sent yet says so, and never claims a check that did not happen', async () => {
+    const { offerSteps } = await import('./HiringCandidateDetail');
+    const st = offerSteps([{ kind: 'offer', status: 'review', createdAt: 'x', verifiedAt: '', flags: [],
+      parties: [{ isSubject: true, signedAt: '', name: 'Jane', order: 1, partyRole: 'signer' }] }], 'Jane');
+    expect(st.steps.slice(0, 2).map(s => [s.label, s.done])).toEqual([['Offer letter created', true], ['Not sent yet - check it and click Verify And Send', false]]);
   });
 
   it('the offer steps are done once both signed and the packet went out; the packet steps wait', async () => {
@@ -196,8 +221,8 @@ describe('offerSteps', () => {
         parties: [{ isSubject: false, signedAt: 'a', name: 'HR' }, { isSubject: true, signedAt: 'b', name: 'Jane' }] },
       { kind: 'hire', status: 'intake', createdAt: 'z' },
     ], 'Jane');
-    expect(st.steps.filter(s => s.done).map(s => s.key)).toEqual(['prepared', 'verified', 'candidate', 'company', 'packet']);
-    expect(st.steps.find(s => s.key === 'details').label).toBe('Waiting for Jane to fill in their details');
+    expect(st.steps.filter(s => s.done).map(s => s.key)).toEqual(['prepared', 'candidate', 'company', 'packet']);
+    expect(st.steps.find(s => s.key === 'packetDone').label).toBe('Waiting for Jane to complete the hiring packet');
   });
 
   it('a finished hiring packet turns every step green, the countersign included', async () => {
@@ -207,8 +232,8 @@ describe('offerSteps', () => {
       { kind: 'hire', status: 'completed', createdAt: 'z', completedAt: 'w',
         parties: [{ isSubject: true, signedAt: 'c', name: 'Jane' }, { isSubject: false, signedAt: 'd', name: 'HR', partyRole: 'countersigner' }] },
     ], 'Jane');
-    expect(st.steps.map(s => s.key)).toContain('countersigned');
     expect(st.steps.every(s => s.done)).toBe(true);
+    expect(st.steps.slice(-2).map(s => s.label)).toEqual(['Hiring packet completed by Jane', 'Hiring complete']);
   });
 
   it('a hiring packet signed on paper turns every step green and says so', async () => {
@@ -218,7 +243,7 @@ describe('offerSteps', () => {
       { kind: 'hire', status: 'completed', createdAt: 'z', completedAt: 'w', parties: [], inputs: { paper_path: 'paper/e1/scan.pdf' } },
     ], 'Jane');
     expect(st.steps.every(s => s.done)).toBe(true);
-    expect(st.steps.find(s => s.key === 'packetSigned').label).toBe('Hiring packet signed on paper by Jane');
+    expect(st.steps.find(s => s.key === 'packetDone').label).toBe('Hiring packet completed on paper by Jane');
   });
 
   it('a packet that could not start is shown as a problem, with why', async () => {
@@ -269,10 +294,27 @@ describe('Hiring fixes', () => {
     expect(screen.queryByText('Reschedule')).toBeNull();
   });
 
-  it('from Interview on, Edit opens the email alone', () => {
+  // Neil, 12/08/2026: editable "at any stage" - up to Offer (Pranshu).
+  it('through Decision, Edit opens the whole record', () => {
     reset();
     const onEdit = vi.fn();
     render(<CandidateDetailModal {...props} onEdit={onEdit} candidate={{ ...base, stage: 'decision' }} />);
+    fireEvent.click(screen.getByText('Edit'));
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: 'c1' }), { emailOnly: false });
+  });
+
+  it('in Decision, Another Round stands in the footer, not under More', () => {
+    reset();
+    const onSchedule = vi.fn();
+    render(<CandidateDetailModal {...props} onSchedule={onSchedule} candidate={{ ...base, stage: 'decision' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Another Round/ }));
+    expect(onSchedule).toHaveBeenCalled();
+  });
+
+  it('from Offer on, Edit opens the email alone', () => {
+    reset();
+    const onEdit = vi.fn();
+    render(<CandidateDetailModal {...props} onEdit={onEdit} candidate={{ ...base, stage: 'offer' }} />);
     fireEvent.click(screen.getByText('Edit Email'));
     expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: 'c1' }), { emailOnly: true });
   });

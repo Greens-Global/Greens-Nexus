@@ -62,6 +62,7 @@ export default function UploadReview({ doc, blanks, setBlanks, purpose, context 
     role_description: purpose === 'promotion' ? "[The new role's duties]" : "[The role's duties, filled in for each hire]",
     effective_date: '11/02/2026', old_title: 'Accountant', new_title: 'Senior Accountant', old_role: 'Accountant', new_role: 'Senior Accountant',
     change_type: 'promotion', responsibilities: "[The new role's duties]", last_day: '11/15/2026', separation_type: 'Voluntary Resignation',
+    previous_salary: '$80,000 per year', pay_increase: '$5,000 per year',
   };
   const company = sigs.filter(s => s.fill === 'sign' && s.who !== 'employee');
   // no line of the person's: Nexus adds one at the end (applyBlanks), so Use This never stops on it

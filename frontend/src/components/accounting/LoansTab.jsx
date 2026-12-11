@@ -589,6 +589,34 @@ export default function LoansTab({ canEdit = false }) {
     setLines({ title, caption, queries: accounts.map((a) => ({ account: a.account, location: a.location, from: range ? from : undefined, to, ...(a.party ? { party_kind: a.party.kind, party: a.party.code } : null) })) });
   };
   const interestOf = (r) => { const p = interestVendor(r); return (r.interestAccounts || []).map((a) => ({ account: a.code, location: r.entityCode, ...(p ? { party: p } : null) })); };
+  // 12/10/2026 (Neil: "drill down everything"): a total or a lender / entity
+  // subtotal opens the lines of every loan in it that is read from the ledger -
+  // each account once - and says how many are kept by hand instead.
+  const accountsOf = (r, key) => {
+    if (r.wiring !== 'ok' || !r.glAccount) return [];
+    const principal = { account: r.glAccount, location: r.entityCode, party: key === 'balance' ? null : loanVendor(r) };
+    if (key === 'balance') return r.debitBalance ? [] : [principal];
+    if (key === 'interest') return interestOf(r);
+    if (key === 'ds') return [principal, ...interestOf(r)];
+    return [principal];   // principal paid, draws
+  };
+  const LABEL = { balance: 'Balance', principal: 'Principal Paid', interest: 'Interest Paid', ds: 'Debt Service', draws: 'Draws' };
+  const drillTotal = (e, name, list, key) => {
+    const seen = new Set();
+    const accounts = list.flatMap((r) => accountsOf(r, key)).filter((a) => {
+      const k = `${a.account}|${a.location}|${a.party ? `${a.party.kind}:${a.party.code}` : ''}`;
+      if (seen.has(k)) return false; seen.add(k); return true;
+    });
+    const fromLedger = list.filter((r) => accountsOf(r, key).length).length;
+    const byHand = list.length - fromLedger;
+    const range = key !== 'balance';
+    drillMany(e, `${name} - ${LABEL[key]}`,
+      `${fromLedger} ${fromLedger === 1 ? 'loan' : 'loans'} read from the ledger${byHand ? `; ${byHand} kept by hand or not wired, not in these lines` : ''} · ${range ? `${formatDate(from)} - ${formatDate(to)}` : `balance through ${formatDate(to)}`}`,
+      accounts, range);
+  };
+  const totalCell = (name, list, key, value, zero = 'dash') => (list.some((r) => accountsOf(r, key).length) && Math.abs(Number(value) || 0) > 0.005
+    ? <button type="button" className="acct-drill" aria-label={`Ledger lines behind ${name} ${LABEL[key].toLowerCase()}`} onClick={(e) => drillTotal(e, name, list, key)}><Amount value={value} zero={zero} /></button>
+    : <Amount value={value} zero={zero} />);
   // Audit 11/19/2026: the loan's posted figures, drawn ONE way for the table
   // and the loan sheet, so a figure in the sheet opens its ledger lines too
   // (CLAUDE.md: every posted amount drills to its lines).
@@ -729,7 +757,7 @@ export default function LoansTab({ canEdit = false }) {
           interestAccount: <td style={cell('interestAccount', false)}>{r.interestAccount || dash}</td>,
           loanType: <td style={cell('loanType', false)}>{loanTypeLabel(r.loanType) || dash}</td>,
           vendor: <td style={cell('vendor', false)}>{r.vendorId ? `${r.vendorName || r.vendorId} (${r.vendorId})` : dash}</td>,
-          draws: <td style={cell('draws', true)}>{r.lineOfCredit && r.draws != null ? <Amount value={r.draws} zero="dash" /> : dash}</td>,
+          draws: <td style={cell('draws', true)}>{r.lineOfCredit && r.draws != null ? totalCell(r.lender || r.loanNo, [r], 'draws', r.draws) : dash}</td>,
           docs: <td style={cell('docs', false)}>{r.docsPath || dash}</td>,
           statements: <td style={cell('statements', false)}>{r.statementsPath || dash}</td>,
           actions: <td onClick={stop} style={{ whiteSpace: 'nowrap' }}><RowMenu loan={r} onEdit={() => setDialog({ edit: r })} onPlan={(kind) => setDialog({ plan: kind, loan: r })} onRemove={removeLoan} /></td>,
@@ -760,7 +788,10 @@ export default function LoansTab({ canEdit = false }) {
         .acct-loans .loan-group-toggle svg { flex-shrink: 0; margin-top: 2px; }
         .acct-loans .acct-term { border: none; background: none; padding: 0; margin: 0; font: inherit; color: inherit; line-height: inherit; cursor: pointer; display: inline; text-align: inherit; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-color); }
         .acct-loans .acct-term { text-decoration-style: dotted; }
-        .acct-loans .acct-term-add { color: var(--wk-brand-ink, #2b45e1); text-decoration: none; font-weight: 600; }
+        /* 12/10/2026 (UI/UX pass, step 5): "Add" is quiet until its row is pointed at or it
+           has the focus. A loan with no terms drew three or four bold links, 13 rows deep. */
+        .acct-loans .acct-term-add { color: var(--text-secondary); text-decoration: none; }
+        .acct-loans tr:hover .acct-term-add, .acct-loans .acct-term-add:focus-visible { color: var(--wk-brand-ink, #2b45e1); text-decoration: underline; text-decoration-style: solid; }
         .acct-loans .acct-term:hover { color: var(--wk-brand-ink, #2b45e1); text-decoration-color: var(--wk-brand, #2b45e1); }
         .acct-loans .loan-name { white-space: normal; overflow-wrap: anywhere; }
         .acct-loan-menu-item:hover, .acct-loan-menu-item:focus-visible { background: var(--bg-secondary) !important; }
@@ -780,36 +811,41 @@ export default function LoansTab({ canEdit = false }) {
       {/* 12/02/2026 (Neil, plan https://claude.ai/artifact/7CTQ5HBXXc8YfPwGZFenUZ): the period, the
           search, the view and Group By on the first line; Export, Customize, Sync and + New at its end;
           every filter on the second; the summary sentence under them. */}
-      <ControlBar style={{ padding: '2px 0 4px' }}>
-        {view !== 'loans' && <EntitiesPicker entities={entities} value={picked} onChange={setPicked} limited={limited} showHistorical={showHistorical} fold={false} />}
-        <PeriodStepper config={period} period="range" onChange={onPeriod} />
-        {view === 'loans' && <>
-        <BarSearch value={text} onChange={setText} label="Search loans" placeholder="Search loans" width={220} />
-        <TableViewBar view={tv} />
-        <button type="button" aria-label="Column Filters" aria-pressed={showBoxes || boxes.filtering} onClick={() => setShowBoxes((v) => !v)}
-          title="A box under each heading to filter that column"
-          style={{ ...control, width: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', color: showBoxes || boxes.filtering ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-primary)' }}>
-          <ListFilter size={14} style={{ flexShrink: 0, color: showBoxes || boxes.filtering ? 'inherit' : 'var(--text-muted)' }} /> <span className="acct-bar-label">Column Filters</span>
-        </button>
-        <select value={groupBy} onChange={(e) => { setGroupBy(e.target.value); setFolded(new Set()); }} aria-label="Group By"
-          style={{ ...control, ...fitSelect(GROUPS.find(([k]) => k === groupBy)?.[1], { base: widest(GROUPS.map(([, l]) => l)) }), color: groupBy === 'none' ? 'var(--text-primary)' : 'var(--wk-brand-ink, #2b45e1)' }}>
-          {GROUPS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-        </select>
-        <div className="acct-bar-end">
-          <BarMore level={4}>
-          <SyncButton onSync={ts.sync} busy={loading && !!review} syncedAt={ts.syncedAt} />
-          </BarMore>
-          <BarMore level={1}>
-          <CustomizeButton {...custom} />
-          </BarMore>
-          <BarMore level={5}>
-          <ExportMenu disabled={!rows.length} items={[
+      <ControlBar style={{ padding: '2px 0 4px' }} trailing={view === 'loans' ? (
+        <ExportMenu disabled={!rows.length} items={[
             { key: 'excel', label: 'Excel', hint: 'The loans shown, totals in bold', onPick: () => exportAs('excel'), busy: busy === 'excel' },
             { key: 'csv', label: 'CSV', hint: 'Plain values, one row per loan', onPick: () => exportAs('csv'), busy: busy === 'csv' },
             { key: 'pdf', label: 'PDF', hint: 'Landscape, banded, page numbers', onPick: () => exportAs('pdf'), busy: busy === 'pdf' },
             { key: 'email', group: 'send', label: 'Email...', hint: 'From your own mailbox, the loans attached', Icon: Mail, onPick: () => setSending('email') },
             { key: 'egnyte', group: 'send', label: 'Save to Files...', hint: 'Into a folder in Files, named as you like', Icon: FolderUp, onPick: () => setSending('egnyte') },
           ]} />
+      ) : null}>
+        {/* One order on every toolbar (step 2 of the 12/06 plan): the period, then the entities. */}
+        <PeriodStepper config={period} period="range" onChange={onPeriod} />
+        {view !== 'loans' && <EntitiesPicker entities={entities} value={picked} onChange={setPicked} limited={limited} showHistorical={showHistorical} fold={false} />}
+        {view === 'loans' && <>
+        <BarSearch value={text} onChange={setText} label="Search loans" placeholder="Search loans" width={220} />
+        <TableViewBar view={tv} />
+        {/* Step 2 of the 12/06 plan: every button keeps its word, so on a tight row Group By, then Column Filters, move into More. */}
+        <BarMore level={3} active={showBoxes || boxes.filtering ? 1 : 0}>
+        <button type="button" aria-label="Column Filters" aria-pressed={showBoxes || boxes.filtering} onClick={() => setShowBoxes((v) => !v)}
+          title="A box under each heading to filter that column"
+          style={{ ...control, width: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', color: showBoxes || boxes.filtering ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-primary)' }}>
+          <ListFilter size={14} style={{ flexShrink: 0, color: showBoxes || boxes.filtering ? 'inherit' : 'var(--text-muted)' }} /> <span className="acct-bar-label">Column Filters</span>
+        </button>
+        </BarMore>
+        <BarMore level={2} active={groupBy !== 'none' ? 1 : 0}>
+        <select value={groupBy} onChange={(e) => { setGroupBy(e.target.value); setFolded(new Set()); }} aria-label="Group By"
+          style={{ ...control, ...fitSelect(GROUPS.find(([k]) => k === groupBy)?.[1], { base: widest(GROUPS.map(([, l]) => l)) }), color: groupBy === 'none' ? 'var(--text-primary)' : 'var(--wk-brand-ink, #2b45e1)' }}>
+          {GROUPS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select>
+        </BarMore>
+        <div className="acct-bar-end">
+          <BarMore level={4}>
+          <SyncButton onSync={ts.sync} busy={loading && !!review} syncedAt={ts.syncedAt} />
+          </BarMore>
+          <BarMore level={1}>
+          <CustomizeButton {...custom} />
           </BarMore>
           {canEdit && !unavailable && (
             <NewButton menuLabel="New Loan" onPick={(k) => setDialog(k)} items={[
@@ -932,9 +968,9 @@ export default function LoansTab({ canEdit = false }) {
                           </button>
                           <span style={{ marginLeft: 8, fontWeight: 400, fontSize: 12, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{g.rows.length} {g.rows.length === 1 ? 'loan' : 'loans'}</span>
                         </td>,
-                        balance: <td style={num}><Amount value={g.owed} /></td>,
+                        balance: <td style={num}>{totalCell(g.label, g.rows, 'balance', g.owed, '0.00')}</td>,
                         monthly: <td style={num}><Amount value={g.monthly} zero="dash" /></td>,
-                        ds: <td style={num}><Amount value={g.paid} zero="dash" /></td>,
+                        ds: <td style={num}>{totalCell(g.label, g.rows.filter((r) => r.kind !== 'given'), 'ds', g.paid)}</td>,
                       })}
                     </tr>
                   </tbody>,
@@ -953,11 +989,11 @@ export default function LoansTab({ canEdit = false }) {
                       ),
                       monthly: <td style={num}><Amount value={totals.monthly} zero="dash" /></td>,
                       original: <td style={num}><Amount value={totals.original} zero="dash" /></td>,
-                      balance: <td style={num}><Amount value={totals.balance} /></td>,
-                      principal: <td style={num}><Amount value={totals.principal} zero="dash" /></td>,
-                      interest: <td style={num}><Amount value={totals.interest} zero="dash" /></td>,
-                      ds: <td style={num}><Amount value={totals.ds} zero="dash" /></td>,
-                      draws: <td style={num}><Amount value={sumOf(rows.filter((r) => r.lineOfCredit), 'draws')} zero="dash" /></td>,
+                      balance: <td style={num}>{totalCell('All Loans', rows, 'balance', totals.balance, '0.00')}</td>,
+                      principal: <td style={num}>{totalCell('All Loans', rows, 'principal', totals.principal)}</td>,
+                      interest: <td style={num}>{totalCell('All Loans', rows, 'interest', totals.interest)}</td>,
+                      ds: <td style={num}>{totalCell('All Loans', rows, 'ds', totals.ds)}</td>,
+                      draws: <td style={num}>{totalCell('All Loans', rows.filter((r) => r.lineOfCredit), 'draws', sumOf(rows.filter((r) => r.lineOfCredit), 'draws'))}</td>,
                     })}
                   </tr>
                 </tfoot>

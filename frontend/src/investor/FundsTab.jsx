@@ -10,6 +10,7 @@ import { Spinner } from '../components/AsyncState';
 import HoldButton from '../ui/HoldButton';
 import { DealBooks, ImportFromBooks } from './Books';
 import { DealLegal } from './EntityLegal';
+import FromUnderwriting from './FromUnderwriting';
 import { openPlace } from '../lib/placeIndex';
 
 const BLANK = {
@@ -152,7 +153,7 @@ function DealPortalAccess({ fundId }) {
   );
 }
 
-export default function FundsTab() {
+export default function FundsTab({ openId = '' }) {
   const nameOf = useNameResolver();
   const { data: funds, loading, error, reload } = useIrLoad(() => api.getIrFunds(), []);
   // Live partner capital per linked deal, from Intacct. Anyone without
@@ -191,8 +192,17 @@ export default function FundsTab() {
       description: s(f.description), thesis: s(f.thesis),
       propertyAssetId: s(f.propertyAssetId),
     };
-    setModal({ id: f.id, form, initialForm: form });
+    setModal({ id: f.id, form, initialForm: form, fund: f });
   };
+  // A deal opened from a link elsewhere (the record kind "investment", an
+  // Underwriting deal's raise line): /investor-relations/investor-funds~<id>.
+  // Opened once per address, as soon as the deals are in hand.
+  const [opened, setOpened] = useState('');
+  if (openId && opened !== openId && Array.isArray(funds)) {
+    setOpened(openId);
+    const f = funds.find((x) => x.id === openId);
+    if (f) openEdit(f);
+  }
 
   const setF = patch => setModal(m => ({ ...m, form: { ...m.form, ...patch } }));
   const dirty = modal ? JSON.stringify(modal.form) !== JSON.stringify(modal.initialForm) : false;
@@ -239,11 +249,10 @@ export default function FundsTab() {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 18 }}>
-        <div>
-          <h3 style={{ fontSize: 15, fontWeight: 700, letterSpacing: '-0.01em', color: 'var(--ink)', margin: 0 }}>Deals</h3>
-          <p style={{ fontSize: 13, color: 'var(--muted)', margin: '3px 0 0' }}>Every deal - raise progress, terms, and lifecycle status</p>
-        </div>
+      {/* No title: the header's lit tab names the page (12/09/2026). The line
+          says what the page holds, quietly, on the same row as its buttons. */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 18 }}>
+        <p style={{ flex: '1 1 260px', minWidth: 0, fontSize: 13, color: 'var(--muted)', margin: 0 }}>Every deal - raise progress, terms, and lifecycle status</p>
         <div style={{ display: 'flex', gap: 8 }}>
           <button className="secondary-btn" onClick={() => setImporting(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <Download size={14} /> Import From Intacct
@@ -408,6 +417,7 @@ export default function FundsTab() {
                 <textarea className="form-input" value={modal.form.thesis} placeholder="Why this deal - market, business plan, exit…"
                   onChange={e => setF({ thesis: e.target.value })} style={{ minHeight: 64, resize: 'vertical' }} />
               </FG>
+              {modal.id && modal.fund?.uwDealId && <FromUnderwriting fund={modal.fund} />}
               {modal.id && <DealLegal fundId={modal.id} />}
               {modal.id && <DealBooks fundId={modal.id} onChanged={refresh} />}
               {modal.id && <DealPortalAccess fundId={modal.id} />}

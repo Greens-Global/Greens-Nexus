@@ -8,6 +8,7 @@
 //                    this sheet is for an outside guest, who has no Dashboard.
 import { useEffect, useRef, useState } from "react";
 import { X, Search, CheckCircle2, XCircle, ChevronRight } from "lucide-react";
+import { api } from "../api";
 import { useDialogFocus, trapTab } from "../lib/useDialogFocus";
 import { formatDateTime } from "../lib/datetime";
 import { DateField, useEscapeLayer } from "../tasks/components";
@@ -40,11 +41,24 @@ export function ActivitySheet({ logs, canOpen, onOpen, onClose }) {
   const [filter, setFilter] = useState({ query: "", action: "All", from: "", to: "" });
   const [page, setPage] = useState(1);
   useEffect(() => { setPage(1); }, [filter]);
+  // What happened this month and last, as a sentence each (Ankush, 12/08/2026);
+  // the same counts go out with the monthly audit file. A failed load shows no line.
+  const [months, setMonths] = useState([]);
+  useEffect(() => {
+    let on = true;
+    api.cvSummary().then((s) => { if (on) setMonths(s?.months || []); }).catch(() => {});
+    return () => { on = false; };
+  }, []);
   const visible = logs.filter((e) => logMatches(e, filter));
   const pages = Math.max(1, Math.ceil(visible.length / LOG_PAGE));
   const paged = visible.slice((page - 1) * LOG_PAGE, page * LOG_PAGE);
   return (
     <Sheet title="Activity" meta={`${visible.length} ${visible.length === 1 ? "entry" : "entries"}`} onClose={onClose}>
+      {months.length > 0 && (
+        <div className="cv-act-months" data-months="">
+          {months.map((m, i) => <span key={m.month}><strong>{m.label}{i === 0 ? " so far" : ""}:</strong> {m.words}</span>)}
+        </div>
+      )}
       <div className="cv-act-filters">
         <label className="search-bar cv-dir-search">
           <Search size={13} style={{ flexShrink: 0 }} />

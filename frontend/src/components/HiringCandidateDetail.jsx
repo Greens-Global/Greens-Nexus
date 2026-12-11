@@ -82,9 +82,12 @@ export function offerSteps(events, firstName = '') {
     key: 'company', label: companySigned ? `Signed by ${company.map(p => p.name).filter(Boolean).join(', ') || 'the company'}` : 'Waiting for the company (HR) to sign',
     done: companySigned, at: when(company.map(p => p.signedAt).filter(Boolean).sort().pop()) };
   const companyFirst = !!companyStep && !!cand && company.some(p => p.order < cand.order);
+  // No "Checked by HR" line (Neil, 12/09/2026: "this is giving a false illusion
+  // that HR has reviewed it when HR hasn't"): the letter is created, then sent.
+  // While it has not gone out yet, one line says so - it is never hidden.
   const steps = [
-    { key: 'prepared', label: 'Offer letter prepared', done: true, at: when(ev.createdAt) },
-    { key: 'verified', label: verified ? 'Checked by HR' : 'Waiting for HR to check the letter', done: verified, at: when(ev.verifiedAt) },
+    { key: 'prepared', label: verified ? 'Offer letter created and sent' : 'Offer letter created', done: true, at: when(ev.verifiedAt || ev.createdAt) },
+    !verified && { key: 'unsent', label: 'Not sent yet - check it and click Verify And Send', done: false },
     companyFirst && companyStep,
     { key: 'candidate', label: candSigned ? `Signed by ${who}` : `Waiting for ${who} to sign (no login)`, done: candSigned, at: when(cand?.signedAt) },
     !companyFirst && companyStep,
@@ -102,18 +105,19 @@ function packetSteps(hire, who) {
   const cand = parties.find(p => p.isSubject);
   const company = parties.filter(p => !p.isSubject && ['signer', 'countersigner', 'witness'].includes(p.partyRole || 'signer'));
   const finished = hire?.status === 'completed';
-  const filled = !!hire && hire.status !== 'intake';
   const signed = finished || !!cand?.signedAt;
   const countersigned = finished || (company.length > 0 && company.every(p => p.signedAt));
   const when = (iso) => (iso ? formatDateTime(iso) : '');
   const paper = !!hire?.inputs?.paper_path;    // Signed On Paper: HR uploaded the scan (11/05/2026)
+  // Two lines, not four (Neil, 12/09/2026: "I don't think you need a separate
+  // step for waiting for them to sign versus fill in details"): the person
+  // completes the packet - their details and their signature - then hiring is
+  // complete. A company signature still to come is said on the last line.
+  const companyWaits = signed && !finished && company.length > 0 && !countersigned;
   return [
-    { key: 'details', label: paper ? `Details filled in on paper by ${who}` : filled ? `Details filled in by ${who}` : `Waiting for ${who} to fill in their details`, done: filled },
-    { key: 'packetSigned', label: paper ? `Hiring packet signed on paper by ${who}` : signed ? `Hiring packet signed by ${who}` : `Waiting for ${who} to sign the hiring packet`,
+    { key: 'packetDone', label: paper ? `Hiring packet completed on paper by ${who}` : signed ? `Hiring packet completed by ${who}` : `Waiting for ${who} to complete the hiring packet`,
       done: signed, at: when(paper ? hire.completedAt : cand?.signedAt) },
-    company.length > 0 && { key: 'countersigned', label: countersigned ? 'Countersigned by the company' : 'Waiting for the company to countersign',
-      done: countersigned, at: when(company.map(p => p.signedAt).filter(Boolean).sort().pop()) },
-    { key: 'complete', label: finished ? 'Hiring complete' : 'Hiring complete - once every document is signed', done: finished, at: when(hire?.completedAt) },
+    { key: 'complete', label: companyWaits ? 'Hiring complete - once the company has signed too' : 'Hiring complete', done: finished, at: when(hire?.completedAt) },
   ];
 }
 
@@ -182,6 +186,17 @@ function DecisionPanel({ candidateId, refreshKey, onReload }) {
           ? <><b style={{ color: `hsl(var(--color-${final[1]}))` }}>Final Call: {final[0]}</b><span style={{ color: 'var(--muted)' }}> - {d.decisionByName}, {formatDateTime(d.decisionAt)}</span></>
           : <span style={{ color: 'var(--muted)' }}>Waiting on {d.deciderName || 'the department head'} for the final call.</span>}
       </div>
+      {/* Not set up (Neil, 12/08/2026): say why the final call is not a department head, and where to fix it. */}
+      {d.noHead && !final && d.votes.length > 0 && (
+        <div style={{ marginTop: 6, fontSize: 13, color: 'var(--warn-fg)' }}>
+          {d.department ? `${d.department} has` : 'This role\'s department has'} no department head, so {d.deciderName || 'HR'} makes the final call.{' '}
+          <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('nexus:navigate', {
+            detail: { view: 'admin-console', sub: d.companyId ? `companies:company-profile@${d.companyId}` : 'companies' } }))}
+            style={{ background: 'none', border: 'none', padding: 0, color: 'var(--pine)', fontWeight: 600, cursor: 'pointer', fontSize: 13, fontFamily: 'inherit' }}>
+            Set One
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -328,12 +343,13 @@ export default function CandidateDetailModal({
   const noOfferLetter = !!onMakeOffer && Array.isArray(offerChoices) && offerChoices.length === 0;
   const offerSigned = (packetEvents || []).some(e => e.kind === 'offer' && e.status === 'completed');
   const goHiringSettings = () => { onClose?.(); window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'admin-console', sub: 'hiring' } })); };
-  // Once an interview is on the books the record is settled - no more editing
-  // of who they are or which company. The email alone stays editable through
-  // Offer (11/14/2026): a typo there would send the offer letter nowhere, and
-  // the letter already out follows the corrected address.
-  const canEdit = ['applied', 'screening'].includes(c.stage);
-  const canEditEmail = canEdit || ['interview', 'decision', 'offer'].includes(c.stage);
+  // Everything is editable until the offer goes out (Neil, 12/08/2026: "edit
+  // and update at any stage of that process"; Pranshu: up to Offer). At Offer
+  // the email alone stays editable (11/14/2026): a typo there would send the
+  // offer letter nowhere, and the letter already out follows the corrected
+  // address. The server holds the same line (routers/hr.py OFFER_LOCKED).
+  const canEdit = ['applied', 'screening', 'interview', 'decision'].includes(c.stage);
+  const canEditEmail = canEdit || c.stage === 'offer';
   const { data: entities } = useEntities();
   const companyName = (entities || []).find(e => e.id === c.company)?.name || '';
   // A move takes the note being written with it, then the box is clear.
@@ -454,8 +470,16 @@ export default function CandidateDetailModal({
   }[c.stage] || null;
 
   // Everything else is under More: { key, label, icon, run, disabled, title }.
+  // In Decision, Another Round stands in the footer instead (Neil, 12/08/2026:
+  // "how do I go from a decision backwards to interview?").
+  const roundBtn = c.stage === 'decision' && (
+    <button type="button" className="secondary-btn" onClick={scheduleOrSay} disabled={busy}
+      style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+      <CalendarDays size={14} /> Another Round
+    </button>
+  );
   const more = [
-    ['interview', 'decision'].includes(c.stage) && { key: 'round', label: 'Another Round', icon: CalendarDays, run: scheduleOrSay },
+    c.stage === 'interview' && { key: 'round', label: 'Another Round', icon: CalendarDays, run: scheduleOrSay },
     c.stage === 'offer' && { key: 'round', label: 'Another Interview', icon: Undo2, run: scheduleOrSay, disabled: !!voidFirst, title: voidFirst },
     roomAllowed && { key: 'room', label: 'Interview Room', icon: ClipboardList, run: () => onOpenRoom(c) },
     c.stage === 'offer' && { key: 'hand', label: 'Mark Hired By Hand', icon: UserCheck, run: markHiredByHand, disabled: !!voidFirst, title: voidFirst },
@@ -589,7 +613,7 @@ export default function CandidateDetailModal({
           </div>
         </div>
         {onEdit && canEditEmail && <button className="secondary-btn" onClick={() => onEdit(c, { emailOnly: !canEdit })}
-          title={canEdit ? undefined : 'Only the email can change once the interview is booked'}
+          title={canEdit ? undefined : 'Only the email can change once the offer is out'}
           style={{ fontSize: 13, padding: '5px 12px', flexShrink: 0 }}>{canEdit ? 'Edit' : 'Edit Email'}</button>}
         <button onClick={requestClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
       </div>
@@ -612,11 +636,12 @@ export default function CandidateDetailModal({
       </div>
     </div>
   );
-  const footer = (reject || voidBtn || more.length > 0) ? (
+  const footer = (reject || voidBtn || roundBtn || more.length > 0) ? (
     <>
       {reject}
       <span style={{ flex: 1 }} />
       {voidBtn}
+      {roundBtn}
       {more.length > 0 && <MoreMenu items={more} busy={busy} />}
     </>
   ) : null;

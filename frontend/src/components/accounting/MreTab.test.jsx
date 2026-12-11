@@ -96,7 +96,6 @@ describe('MreTab', () => {
   it('filters by vendor and category', async () => {
     render(<MreTab />);
     await screen.findByText('San Diego Gas & Electric');
-    fireEvent.click(screen.getByRole('button', { name: 'Search a vendor' }));   // item 02: an icon until used
     fireEvent.change(screen.getByRole('textbox', { name: 'Search a vendor' }), { target: { value: 'micro' } });
     expect(screen.queryByText('San Diego Gas & Electric')).toBeNull();
     expect(screen.getByText('Microsoft')).toBeTruthy();
@@ -413,7 +412,6 @@ describe('MreTab column filters', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Operator for Expected' }), { target: { value: '>' } });
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter Expected' }), { target: { value: '100' } });
     expect(screen.queryByText('Microsoft')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Search a vendor' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Search a vendor' }), { target: { value: 'micro' } });
     expect(screen.getByText(/Nothing matches these column filters\./)).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Search a vendor'), { target: { value: '' } });
@@ -509,19 +507,21 @@ describe('MreTab call of 10/27', () => {
     const entityCell = name.closest('tr').cells[1];
     expect(entityCell.querySelector('.mre-main').textContent).toBe('Greens Escondido, LLC.');
     expect(within(entityCell).getByTestId('entity-code').textContent).toBe('15000');
-    // Narrower by default: 176 and 128 px (with Category 84, Expected 76 and
-    // nine 74 px months: 1,130 px, inside the 1,136 px grid at 1440 with the
+    // Narrower by default: 166 and 128 px (with Category 92, Expected 82 and
+    // nine 74 px months: 1,134 px, inside the 1,136 px grid at 1440 with the
     // side menu open). A long vendor name wraps onto a second line instead of
     // "..."; the entity stays on one line with its full name on hover.
-    expect(vendorCell.style.width).toBe('176px');
+    // Step 3 of the 12/06/2026 plan moved 14 px from Vendor to Category and
+    // Expected so their headings read in full.
+    expect(vendorCell.style.width).toBe('166px');
     expect(vendorCell.style.whiteSpace).toBe('normal');
     expect(name.closest('.mre-name')).toBeTruthy();
     expect(css).toMatch(/\.acct-report\.mre-grid \.mre-name \{[^}]*-webkit-line-clamp: 2/);
     expect(entityCell.style.width).toBe('128px');
     expect(entityCell.style.whiteSpace).toBe('nowrap');
     expect(entityCell.title).toBe('Greens Escondido, LLC. (15000)');
-    expect(name.closest('tr').cells[2].style.width).toBe('84px');
-    expect(name.closest('tr').cells[3].style.width).toBe('76px');
+    expect(name.closest('tr').cells[2].style.width).toBe('92px');
+    expect(name.closest('tr').cells[3].style.width).toBe('82px');
     expect(name.closest('tr').cells[3].classList.contains('mre-x')).toBe(true);
     // The filter boxes still find a line by its code or its name.
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter Vendor' }), { target: { value: 'V-MSFT' } });
@@ -599,5 +599,37 @@ describe('MreTab call of 10/27', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New Recurring Expense' }));
     expect(screen.getByRole('dialog', { name: 'Add recurring expense' })).toBeTruthy();
     expect(screen.getByLabelText('Expected Amount').style.textAlign).toBe('left');
+  });
+});
+
+// Neil, 12/10/2026: "It's critical we can drill down everything and see how these numbers are calculated."
+describe('MreTab explanations (12/10)', () => {
+  it('the strip and a line\'s Balance open how they are worked out', async () => {
+    render(<MreTab canEdit />);
+    await screen.findByText('San Diego Gas & Electric');
+    fireEvent.click(screen.getByRole('button', { name: /^Balance: see how this is worked out/ }));
+    let ex = await screen.findByTestId('acct-explain');
+    expect(within(ex).getByText('San Diego Gas & Electric')).toBeTruthy();
+    fireEvent.click(within(ex).getByRole('button', { name: /^San Diego Gas & Electric:/ }));
+    ex = await screen.findByTestId('acct-explain');
+    expect(within(ex).getAllByText('Expected to Date').length).toBeGreaterThan(0);
+    expect(within(ex).getByTestId('acct-explain-result').textContent).toContain('410.00');
+    const row = screen.getByText('San Diego Gas & Electric', { selector: 'tr *' }).closest('tr');
+    fireEvent.click(within(row).getByRole('button', { name: /^San Diego Gas & Electric balance/ }));
+    expect(await screen.findByTestId('acct-explain')).toBeTruthy();
+  });
+
+  it('every explanation adds up to its figure', async () => {
+    const { rowBalanceExplain, summaryExplain, monthPaidExplain, totalPaidExplain, rowExpectedExplain } = await import('./mreExplain');
+    const { addsUp } = await import('./explainModel');
+    const span = [0, 8];
+    const rows = grid.rows.slice(0, 2);
+    const b = rowBalanceExplain(rows[0], span, 2026);
+    b.sections.forEach((s) => expect(addsUp(s)).toBe(true));
+    expect(b.result.amount).toBe(430);   // 3,690 expected less 3,260 paid, Jan - Sep
+    for (const which of ['expected', 'paid', 'balance']) expect(addsUp(summaryExplain(rows, span, 2026, which).sections[0])).toBe(true);
+    for (let i = 0; i < 12; i += 1) expect(addsUp(monthPaidExplain(rows, i, 2026).sections[0])).toBe(true);
+    expect(addsUp(totalPaidExplain(rows, [0, 11], 2026, (r) => r.months.reduce((s, c) => s + c.paid, 0)).sections[0])).toBe(true);
+    expect(addsUp(rowExpectedExplain(rows[0], span, 2026, 410).sections[1])).toBe(true);
   });
 });

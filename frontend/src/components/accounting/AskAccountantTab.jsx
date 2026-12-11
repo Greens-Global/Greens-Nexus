@@ -23,6 +23,7 @@ import { AMA_PUSH_BATCH_LIMIT_DEFAULT, AMA_RECLASS_MODE_DEFAULT, AMA_SHOW_ACCOUN
 import { Avatar, DateField } from '../../tasks/components';
 import FullScreenButton, { useFullScreen } from '../FullScreenButton';
 import { dialog } from '../../ui/dialog';
+import LoadingButton from '../../ui/LoadingButton';
 import { isBypassing } from '../../lib/dialogGuard';
 
 // Accounting -> Reporting -> AMA, Ask My Accountant (Neil, 10/15: "AMA means
@@ -283,11 +284,13 @@ export function ThreadPanel({ row, me, canEdit, onClose, onChanged, onAsk, onRec
       .catch((e) => { setError(e?.message || 'Could not save.'); })
       .finally(() => setBusy(''));
   };
-  const send = (e) => {
-    e.preventDefault();
-    if (!reply.trim()) return;
+  // For the Reply button: resolves once the reply went, rejects when it did
+  // not (`act` has already said why).
+  const send = () => {
+    if (!reply.trim()) return false;
     // Crisis support (11/02/2026): resources card first; the message still goes out.
-    act('reply', () => crisisCheck(reply).then(() => api.replyAskThread(t.id, reply.trim()))).then((next) => { if (next) setReply(''); });
+    return act('reply', () => crisisCheck(reply).then(() => api.replyAskThread(t.id, reply.trim())))
+      .then((next) => { if (!next) throw new Error('The reply was not sent.'); setReply(''); });
   };
   const resolve = (movedTo = moved) => act('resolve', () => api.resolveAskThread(t.id, { movedToAccount: movedTo.trim() })).then((next) => { if (next) setResolving(false); });
 
@@ -374,14 +377,13 @@ export function ThreadPanel({ row, me, canEdit, onClose, onChanged, onAsk, onRec
         </div>
         {isThread && thread && (
           <div style={{ borderTop: '1px solid var(--border-color)', padding: '10px 16px', display: 'grid', gap: 8 }}>
-            <form onSubmit={send} style={{ display: 'grid', gap: 6 }}>
+            <form onSubmit={(e) => e.preventDefault()} style={{ display: 'grid', gap: 6 }}>
               <textarea value={reply} onChange={(e) => setReply(e.target.value)} rows={3} maxLength={4000} aria-label="Reply"
                 placeholder={me === thread.accountant ? 'Answer the question...' : 'Write a reply...'}
                 style={{ ...control, width: '100%', height: 'auto', resize: 'vertical', fontFamily: 'inherit' }} />
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                <button type="submit" className="primary-btn" disabled={!reply.trim() || !!busy} style={{ fontSize: 13, height: 30, padding: '0 12px' }}>
-                  {busy === 'reply' ? 'Sending...' : 'Reply'}
-                </button>
+                <LoadingButton onClick={send} disabled={!reply.trim() || !!busy} busyLabel="Sending…" doneLabel="Sent"
+                  style={{ fontSize: 13, height: 30, padding: '0 12px' }}>Reply</LoadingButton>
                 {canClose && thread.status !== 'Resolved' && !resolving && (
                   <button type="button" className="secondary-btn" onClick={() => setResolving(true)} style={{ fontSize: 13, height: 30, padding: '0 12px' }}>Resolve</button>
                 )}

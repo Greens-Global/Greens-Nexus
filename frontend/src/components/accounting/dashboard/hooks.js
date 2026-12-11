@@ -8,6 +8,7 @@ import { fluxRows } from '../../../accounting/dashboard/model/flux';
 import { perfTiles, variances, ytdVariance } from '../../../accounting/dashboard/model/perf';
 import { attentionItems } from '../../../accounting/dashboard/model/attention';
 import { inScope } from '../../../accounting/dashboard/model/scope';
+import { monthsBetween } from '../../../accounting/dashboard/model/months';
 import { useDash } from './DashContext';
 import { applyLiabilityRecons } from './liabilityRecon';
 
@@ -177,10 +178,15 @@ export function useCashPlan() {
 }
 
 export function useRunway() {
-  const { lines, cashSplit } = useDash();
+  const { lines, cashSplit, fromKey, period } = useDash();
   const { loans } = useLoans();
   const { mv } = useHoldings();
-  const fixed = useMemo(() => fixedMonthly(lines, loans), [lines, loans]);
+  // A MONTH of fixed obligations (12/10/2026): with a range picked, `lines` is
+  // the whole window, so its ledger part is averaged over the window's months -
+  // before, Jan - Nov read as eleven months of payroll "a month". The loans'
+  // principal share is already monthly.
+  const n = Math.max(1, monthsBetween(fromKey, period).length);
+  const fixed = useMemo(() => fixedMonthly(lines, []) / n + fixedMonthly([], loans), [lines, loans, n]);
   // The scope's own cash: controllable, or the partner entities' under NC (Oct 7).
   const liquid = cashSplit.onHand + mv;
   return { fixed, liquid, months: runwayMonths(liquid, fixed) };

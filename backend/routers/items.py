@@ -131,11 +131,21 @@ _LIVE_CHECKOUT = ["pending", "approved", "pending_receipt", "allocated"]
 # cancel_assignment and force_return_person all follow it.
 
 
+def _reserve_sqlite_write(db: Session):
+    # SQLite ignores FOR UPDATE. Reserve its writer before reading eligibility,
+    # so a competing delete/checkout cannot commit between the read and write.
+    if db.get_bind().dialect.name == "sqlite":
+        conn = db.connection()
+        if not conn.connection.driver_connection.in_transaction:
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+
+
 def _lock_items(db: Session, item_ids) -> dict:
     """Step 1 of the lock order: {item id: Item}, locked in id order."""
     ids = sorted({i for i in item_ids if i})
     if not ids:
         return {}
+    _reserve_sqlite_write(db)
     return {it.id: it for it in db.query(Item).filter(Item.id.in_(ids)).order_by(Item.id).with_for_update().all()}
 
 
@@ -253,12 +263,22 @@ def _tag_item(response, item_id: str) -> None:
         response.headers["X-Item-Id"] = item_id
 
 
-def _refuse_lost(item) -> None:
-    """A lost item stays out of circulation until an items manager marks it
-    found (changes its status in Item Management)."""
-    if item is not None and (item.op_status or "") == "lost":
-        raise HTTPException(400, f'"{item.name}" is marked Lost. An items manager must mark it found '
-                                 "(change its status) before it can be checked out or assigned again.")
+def _unavailable_reason(item, *, loan=False) -> str:
+    if item is None:
+        return "Item no longer exists"
+    if item.op_status == "lost":
+        return f'"{item.name}" is marked Lost. An items manager must mark it found first.'
+    if item.status == "retired" or item.op_status == "retired":
+        return f'"{item.name}" is retired. Return it to service first.'
+    if loan and item.op_status == "in_repair":
+        return f'"{item.name}" is in repair. Return it to service first.'
+    return ""
+
+
+def _require_in_service(item, *, loan=False):
+    reason = _unavailable_reason(item, loan=loan)
+    if reason:
+        raise HTTPException(400, reason)
 
 
 def _inventory_desk_for(db: Session, company_id: str, exclude=()) -> list:
@@ -1131,7 +1151,7 @@ def add_to_cart(body: CartAddBody, user: dict = Depends(get_current_user), db: S
     auth.assert_company(getattr(item, "company_id", "") or "", user, db)
     if item.ownership_type != "transient":
         raise HTTPException(400, "Only transient items can be added to cart")
-    _refuse_lost(item)
+    _require_in_service(item, loan=True)
     if item.status != "available":
         raise HTTPException(409, f'"{item.name}" is not currently available')
     existing = db.query(ItemCartEntry).filter(ItemCartEntry.user_email == email, ItemCartEntry.item_id == body.item_id).first()
@@ -1272,7 +1292,7 @@ def _soft_delete(item: Item, user_email: str) -> None:
 
 @router.delete("/{item_id}")
 def delete_item(item_id: str, user: dict = Depends(require_items_delete), db: Session = Depends(get_db)):
-    item = db.query(Item).filter(Item.id == item_id).first()
+    item = _lock_items(db, [item_id]).get(item_id)
     if not item or item.deleted_at:
         raise HTTPException(404, "Item not found")
     _wall_item(item, user, db)
@@ -1306,6 +1326,9 @@ def bulk_delete_items(body: BulkDeleteRequest, user: dict = Depends(require_item
     if not ids:
         return {"deleted": 0, "blocked": [], "notFound": []}
 
+    scope = _scope(user, db)
+    items = [it for it in _lock_items(db, ids).values() if not it.deleted_at and _item_ok(it, scope)]
+
     # One query each: which of these items still have a live checkout, and which
     # actually exist - instead of N round-trips.
     active_item_ids = {
@@ -1322,9 +1345,6 @@ def bulk_delete_items(body: BulkDeleteRequest, user: dict = Depends(require_item
             ItemAssignment.status.in_(["pending_acceptance", "active", "return_initiated"]),
         ).all()
     }
-    scope = _scope(user, db)
-    items = [it for it in db.query(Item).filter(Item.id.in_(ids), or_(Item.deleted_at.is_(None), Item.deleted_at == "")).all()
-             if _item_ok(it, scope)]   # another company's item reads as not found
     found_ids = {it.id for it in items}
 
     blocked, deleted = [], 0
@@ -1824,7 +1844,8 @@ def list_checkouts(history_limit: int = _HISTORY_CAP, user: dict = Depends(get_c
 
 @router.post("/checkouts", status_code=201)
 def create_checkout(body: CheckoutIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db), response: Response = None):
-    body.validate_days()
+    if not (body.due_date or "").strip():
+        body.validate_days()
     body.validate_lengths()
     if not body.reason.strip():
         raise HTTPException(400, "Reason for checkout is required")
@@ -1836,13 +1857,13 @@ def create_checkout(body: CheckoutIn, user: dict = Depends(get_current_user), db
     # P1-1: lock the item row so two concurrent checkout requests can't both pass the
     # availability / active-checkout check and double-book the same unit. FOR UPDATE
     # serializes them; the loser then sees the winner's committed state below.
-    item = db.query(Item).filter(Item.id == body.item_id).with_for_update().first()
+    item = _lock_items(db, [body.item_id]).get(body.item_id)
     if not item or item.deleted_at:
         raise HTTPException(404, "Item not found")
     _wall_item(item, user, db)   # company wall: never another company's item (404)
     if item.ownership_type != "transient":
         raise HTTPException(400, "Only transient items can be checked out")
-    _refuse_lost(item)
+    _require_in_service(item, loan=True)
     type_row = _type_row(db, item.item_type)
     if type_row is not None and type_row.borrowable is False and not _is_items_manager(user, db):
         # Borrowable is what Borrow lists; an items manager may still check
@@ -1962,7 +1983,7 @@ def create_checkout(body: CheckoutIn, user: dict = Depends(get_current_user), db
         total_value = sum(float(i.asset_value or 0) for i in val_rows)
         notif_body = (f"{body.requested_by} has submitted a Checkout Request - "
                       f"{order_count} item{'s' if order_count != 1 else ''}"
-                      + (f", total value **${total_value:,.0f}**" if total_value > 0 else "")
+                      + (f", total value **${total_value:z,.0f}**" if total_value > 0 else "")
                       + ".\nPlease review, approve or reject.")
         if not already_notified:
             # Targeted: only the manager the employee picked gets the notification.
@@ -2139,7 +2160,7 @@ def update_checkout(checkout_id: str, body: CheckoutStatusUpdate, user: dict = D
     prev_status = row.status
     actor_name = _display_name(db, me)   # who acted comes from the session, never the client
     if body.status in ("approved", "pending_receipt", "allocated"):
-        _refuse_lost(item)   # a lost item is not approved, handed over or received until found
+        _require_in_service(item, loan=True)
 
     # Photos are evidence: the handover, the receipt and the return each need one,
     # unless the item is flagged photo-optional (picture_required False, e.g. keys).
@@ -2659,7 +2680,7 @@ def borrow_window(item_ids: str = "", for_email: str = "", user: dict = Depends(
         cap = _loan_cap(db, it.item_type)
         out[it.id] = {"first": (today + timedelta(days=1)).isoformat(),
                       "last": (today + timedelta(days=cap)).isoformat(), "capDays": cap,
-                      "available": it.status == "available" and (it.op_status or "") != "lost"}
+                      "available": it.status == "available" and not _unavailable_reason(it, loan=True)}
     return {"today": today.isoformat(), "zone": tz, "for": who, "items": out}
 
 
@@ -3106,24 +3127,6 @@ def _lock_assignment(db: Session, assignment_id: str):
     return db.query(ItemAssignment).filter(ItemAssignment.id == assignment_id).with_for_update().first()
 
 
-def _clear_batch_assign_notif(db: Session, assignee_email: str):
-    """P1-4: retire a lingering bulk-assign summary bell for this assignee. The batch
-    "N items assigned to you" perm_assign carries the first assignment's id as ref_id;
-    _action_notif only clears the single-assign notif that matches the exact assignment
-    just handled, so the summary would otherwise stick around until (if ever) the FIRST
-    listed item is acted on. Its title starts with the item count (a digit), whereas
-    single-assign / reassign notifs start with text ("Item assigned…", "Please return…"),
-    so we can safely clear the summary once the assignee acts on ANY item in the batch."""
-    email = (assignee_email or "").lower()
-    for n in db.query(NexusNotification).filter(
-        NexusNotification.type == "perm_assign",
-        NexusNotification.recipient == email,
-        NexusNotification.actioned == False,
-    ).all():
-        if n.title[:1].isdigit():
-            n.actioned = True
-
-
 @router.get("/assignments")
 def list_assignments(history_limit: int = 1000, user: dict = Depends(get_current_user),
                      db: Session = Depends(get_db)):
@@ -3153,11 +3156,11 @@ def list_assignments(history_limit: int = 1000, user: dict = Depends(get_current
 def assign_item(item_id: str, body: AssignmentCreate, user: dict = Depends(require_items_admin), db: Session = Depends(get_db)):
     # P1-1: lock the item row so two concurrent assigns can't both pass the
     # live-assignment / active-checkout checks below and double-assign the same unit.
-    item = db.query(Item).filter(Item.id == item_id).with_for_update().first()
+    item = _lock_items(db, [item_id]).get(item_id)
     if not item or item.deleted_at:
         raise HTTPException(404, "Item not found")
     _wall_item(item, user, db)
-    _refuse_lost(item)
+    _require_in_service(item)
     _require_person(db, body.assignee_email, user, "person to assign it to")
     if item.ownership_type != "permanent":
         # Accepting an assignment force-flips ownership to permanent - a silent
@@ -3205,7 +3208,7 @@ def reassign_item(item_id: str, body: AssignmentCreate, user: dict = Depends(req
     if not item or item.deleted_at:
         raise HTTPException(404, "Item not found")
     _wall_item(item, user, db)
-    _refuse_lost(item)
+    _require_in_service(item)
     _require_person(db, body.assignee_email, user, "person to reassign it to")
     cur = db.query(ItemAssignment).filter(
         ItemAssignment.item_id == item_id, ItemAssignment.status == "active").with_for_update().first()
@@ -3312,14 +3315,12 @@ def bulk_assign_to_person(body: BulkAssignPersonIn, user: dict = Depends(require
     # slip a claim in after the scan. Scanning before the locks (as before
     # Nov 2026) left exactly that window open.
     scope = _scope(user, db)
-    locked = [it for it in db.query(Item).filter(
-        Item.id.in_(ids), or_(Item.deleted_at.is_(None), Item.deleted_at == ""))
-        .order_by(Item.id).with_for_update().all() if _item_ok(it, scope)]
+    locked = [it for it in _lock_items(db, ids).values() if not it.deleted_at and _item_ok(it, scope)]
     blocked = _bulk_assign_blocked(db, [it.id for it in locked]) if locked else set()
     assigned, names = 0, []
     first_asg_id = ""
     for it in locked:
-        if it.ownership_type != "permanent" or (it.op_status or "") == "lost":
+        if it.ownership_type != "permanent" or _unavailable_reason(it):
             blocked.add(it.id)   # temporary items are checked out, never person-assigned; lost ones wait to be found
             continue
         if it.id in blocked:
@@ -3328,7 +3329,7 @@ def bulk_assign_to_person(body: BulkAssignPersonIn, user: dict = Depends(require
         if not first_asg_id:
             first_asg_id = asg_id
         asg = ItemAssignment(
-            id=asg_id, item_id=it.id, item_name=it.name,
+            id=asg_id, batch_ref_id=first_asg_id, item_id=it.id, item_name=it.name,
             assignee_email=email, assignee_name=name,
             assigned_by=_title_case_email(user["email"]), assigned_by_email=user["email"],
             status="pending_acceptance", created_at=_now_iso(),
@@ -3343,7 +3344,7 @@ def bulk_assign_to_person(body: BulkAssignPersonIn, user: dict = Depends(require
         # P1-4: give the batch bell a stable ref_id (the first assignment id) so it can
         # be deep-linked AND auto-cleared - with ref_id="" it could never be actioned
         # and lingered forever. Accepting/declining ANY item from the batch clears it
-        # (see _clear_batch_assign_notif in accept/decline).
+        # (each row carries the same batch_ref_id).
         tail = ("They're already active in My Items - nothing to accept."
                 if body.skip_acceptance else "Accept each with a photo in My Items.")
         _notify(db, type="perm_assign", recipient=email,
@@ -3364,7 +3365,7 @@ def accept_assignment(assignment_id: str, body: AssignmentAccept, user: dict = D
         raise HTTPException(403, "Only the assignee can accept this assignment")
     if a.status != "pending_acceptance":
         raise HTTPException(409, "Assignment is not awaiting acceptance")
-    _refuse_lost(db.query(Item).filter(Item.id == a.item_id).first())
+    _require_in_service(db.query(Item).filter(Item.id == a.item_id).first())
     # Photo is OPTIONAL on permanent-assignment acceptance (Neil, Jul 17) -
     # checkout handover/receipt/return photos remain mandatory elsewhere.
     a.status = "active"
@@ -3381,8 +3382,7 @@ def accept_assignment(assignment_id: str, body: AssignmentAccept, user: dict = D
             title=f"Assignment accepted: {a.item_name}",
             body=f"{a.assignee_name or a.assignee_email} accepted {a.item_name}.{note_part}",
             ref_id=a.id, item_name=a.item_name, requested_by=a.assignee_name)
-    _action_notif(db, "perm_assign", a.id)
-    _clear_batch_assign_notif(db, a.assignee_email)   # P1-4: clear the bulk-assign summary
+    _action_notif(db, "perm_assign", a.batch_ref_id or a.id)
     db.commit()
     _tag_item(response, a.item_id)
     return _assignment_to_dict(a)
@@ -3403,8 +3403,7 @@ def decline_assignment(assignment_id: str, body: AssignmentReturnInit, user: dic
             title=f"Assignment declined: {a.item_name}",
             body=f"{a.assignee_name or a.assignee_email} declined {a.item_name}." + (f' Reason: "{a.return_note}"' if a.return_note else ""),
             ref_id=a.id, item_name=a.item_name, requested_by=a.assignee_name)
-    _action_notif(db, "perm_assign", a.id)
-    _clear_batch_assign_notif(db, a.assignee_email)   # P1-4: clear the bulk-assign summary
+    _action_notif(db, "perm_assign", a.batch_ref_id or a.id)
     db.commit()
     _tag_item(response, a.item_id)
     return _assignment_to_dict(a)
@@ -3530,7 +3529,7 @@ def accept_assignment_return(assignment_id: str, body: AssignmentReturnAccept, u
         if lost:
             # M1 (Nov 2026): a lost return is recorded as LOST - before, it went
             # straight back to stock as if it were on the shelf. It stays out of
-            # circulation (_refuse_lost) until an items manager marks it found.
+            # circulation (_require_in_service) until an items manager marks it found.
             item.op_status = "lost"
             item.op_status_person_email = (a.assignee_email or "").lower()
             item.op_status_person_name = a.assignee_name or ""
@@ -3546,7 +3545,7 @@ def accept_assignment_return(assignment_id: str, body: AssignmentReturnAccept, u
     # item actually ends up back in stock and in service. P1-6: retired, lost or
     # dead on return, the promised next assignee is told it is not coming.
     if a.next_assignee_email:
-        if item and item.status == "available" and not lost and a.return_reason == "reassign":
+        if item and item.status == "available" and not _unavailable_reason(item) and a.return_reason == "reassign":
             nxt = ItemAssignment(
                 id=f"ASG-{uuid.uuid4().hex[:10].upper()}", item_id=a.item_id, item_name=a.item_name,
                 assignee_email=a.next_assignee_email, assignee_name=a.next_assignee_name,
@@ -3730,7 +3729,7 @@ def settle_return_pending(db: Session, kind: str, row_id: str, *, outcome: str, 
     Pending, Neil 11/14/2026) - from the exit or from Item Management. The
     ordinary return rules apply: Received needs a return photo (a checkout
     of an item flagged photo-optional excepted), Lost needs none and marks
-    the item Lost (_refuse_lost keeps it out of circulation until found).
+    the item Lost (_require_in_service keeps it out of circulation until found).
     `holder`: when given, the row must be theirs (the exit's own person).
     Raises HTTPException; the caller commits."""
     if outcome not in ("received", "lost"):

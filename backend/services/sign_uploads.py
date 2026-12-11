@@ -92,7 +92,7 @@ def check(name: str, blob: bytes) -> tuple:
         raise HTTPException(400, "That file was empty - please choose it again.")
     if len(blob) > MAX_BYTES:
         mb = len(blob) / (1024 * 1024)
-        raise HTTPException(413, f"That file is {mb:.1f} MB. Please upload something under "
+        raise HTTPException(413, f"That file is {mb:z.1f} MB. Please upload something under "
                                  f"{MAX_BYTES // (1024 * 1024)} MB.")
     clean = safe_name(name)
     ext = ext_of(clean)

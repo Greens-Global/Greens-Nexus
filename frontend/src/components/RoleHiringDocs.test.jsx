@@ -121,6 +121,47 @@ describe('RoleHiringDocs - the hiring packet', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add Confidentiality Agreement - Construction' }));
     fireEvent.change(screen.getByLabelText("The packet's document it takes the place of"), { target: { value: 't-nda' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-    await waitFor(() => expect(lastBody()).toEqual({ hiring_docs: [{ templateId: 't-nda-con', replaces: 't-nda' }] }));
+    await waitFor(() => expect(lastBody()).toEqual({ hiring_docs: [{ templateId: 't-nda-con', replaces: 't-nda', country: '', region: '' }] }));
+  });
+
+  // 12/08/2026: "that NDA only to be applicable for US based employees ... the India should go to them".
+  it('keeps a document for one country or state, and the row says who it is for', async () => {
+    render(<Host start={base} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a Document to the Hiring Packet' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Confidentiality Agreement - Construction' }));
+    expect(screen.queryByLabelText('State')).toBeNull();                      // no state until a country with states is picked
+    fireEvent.change(screen.getByLabelText('Country'), { target: { value: 'US' } });
+    fireEvent.change(screen.getByLabelText('State'), { target: { value: 'CA' } });
+    fireEvent.change(screen.getByLabelText('Country'), { target: { value: 'IN' } });   // another country drops the state
+    expect(screen.queryByLabelText('State')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(lastBody()).toEqual({ hiring_docs: [{ templateId: 't-nda-con', replaces: '', country: 'IN', region: '' }] }));
+    expect(await screen.findByText(/for hires in India/)).toBeTruthy();
+  });
+});
+
+// Neil, 12/10/2026: "please add a duplicate from the role option, so that we
+// don't have to start from scratch each time" - only the job description differs.
+describe('RoleHiringDocs - Duplicate From Role', () => {
+  const clerk = { id: 'jr-clerk', name: 'Clerk', department: 'Operations', job_description: 'Files things.',
+    offer_docs: [{ kind: 'jd' }, { kind: 'doc', templateId: 't-nda' }], hiring_docs: [{ templateId: 't-nda-con', replaces: '', country: 'US', region: 'CA' }] };
+  const empty = { id: 'jr-empty', name: 'Driver', offer_docs: [{ kind: 'jd' }], hiring_docs: [] };
+
+  it('copies the offer and packet documents in one save and never the job description', async () => {
+    render(<RoleHiringDocs role={base} roles={[base, clerk, empty]} onSaved={() => {}} toastOk={() => {}} toastErr={() => {}} />);
+    const pick = await screen.findByLabelText('Duplicate From Role');
+    expect(within(pick).queryByRole('option', { name: /Driver/ })).toBeNull();      // nothing to copy
+    expect(within(pick).queryByRole('option', { name: /Site Manager I/ })).toBeNull(); // never itself
+    fireEvent.change(pick, { target: { value: 'jr-clerk' } });
+    await waitFor(() => expect(lastBody()).toEqual({
+      offer_docs: [{ kind: 'jd' }, { kind: 'doc', templateId: 't-nda' }],
+      hiring_docs: [{ templateId: 't-nda-con', replaces: '', country: 'US', region: 'CA' }],
+    }));
+    expect(lastBody().job_description).toBeUndefined();
+  });
+
+  it('is not offered when no other role has documents', () => {
+    render(<RoleHiringDocs role={base} roles={[base, empty]} onSaved={() => {}} toastOk={() => {}} toastErr={() => {}} />);
+    expect(screen.queryByLabelText('Duplicate From Role')).toBeNull();
   });
 });

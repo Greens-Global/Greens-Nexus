@@ -30,6 +30,11 @@ describe('Report Center catalogue', () => {
     expect(keys).not.toContain('reports');
     expect(keys).toEqual(expect.arrayContaining(['report-builder', 'packages', 'rpt-balance-sheet', 'rpt-pnl-t12', 'budget', 'mri', 'rpt-pnl', 'rpt-general-ledger', 'rpt-card-activity']));
     expect(rows.find((r) => r.key === 'rpt-pnl-t12').label).toBe('Income Statement, T12');
+    // A short flyout name reads by its full one in the catalogue (12/10/2026).
+    const full = standardEntries([{ key: 'grp-financial', label: 'Financial Statements', items: [
+      { key: 'grp-income', label: 'Income Statement', items: [{ key: 'rpt-pnl-mom', label: 'This Month vs. Last Month', pageLabel: 'Income Statement - This Month vs. Last Month' }] },
+    ] }]);
+    expect(full.find((r) => r.key === 'rpt-pnl-mom')).toMatchObject({ label: 'Income Statement - This Month vs. Last Month', groupKey: 'grp-financial' });
     expect(rows.find((r) => r.key === 'rpt-pnl')).toMatchObject({ label: 'Income Statement', groupKey: 'grp-financial' });
     // The plain Budget vs. Actual is the menu's Year to Date / Month to Date - never a second row.
     expect(keys).not.toContain('rpt-budget');

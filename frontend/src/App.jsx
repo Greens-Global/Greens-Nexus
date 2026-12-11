@@ -17,6 +17,8 @@ import { PageTrailProvider, ShellTrail } from "./components/PageTrail";
 import NotificationToasts from "./components/NotificationToasts";
 import PriorityBar from "./components/PriorityBar";
 import LocationNoticeBar from "./components/LocationNoticeBar";
+import { StatusLine } from "./status/StatusNotice";
+import OutsideStatus from "./status/OutsideStatus";
 import KudosMoment from "./performance/KudosMoment";
 import { RoleChangeDeepLinkFallback } from "./components/RoleChangeRequests";
 import TimeclockWidget from "./components/TimeclockWidget";
@@ -73,6 +75,7 @@ const BusinessIntelligence = lazy(() => import("./views/BusinessIntelligence"));
 const HR                  = lazy(() => import("./views/HR"));
 const Documents           = lazy(() => import("./views/Documents"));
 const InvestorRelations   = lazy(() => import("./views/InvestorRelations"));
+const Underwriting        = lazy(() => import("./views/Underwriting"));
 const Marketing           = lazy(() => import("./views/Marketing"));
 const AdminConsole         = lazy(() => import("./views/AdminConsole"));
 // External Links folded into Dashboard as a tab (Sep 3) - Dashboard.jsx lazy-
@@ -87,6 +90,7 @@ const PublicVerify        = lazy(() => import("./views/PublicVerify"));
 const PublicUnitFinder    = lazy(() => import("./views/PublicUnitFinder"));
 const PublicFindUnit      = lazy(() => import("./views/PublicFindUnit"));   // /find/<token>: one customer's unit + route (Oct 20)
 const PublicOutside       = lazy(() => import("./views/PublicOutside"));    // /outside/<token>: a construction outside link (11/11/2026)
+const ConnectAi           = lazy(() => import("./views/ConnectAi"));        // /connect-ai: Allow an AI app (Claude) to sign in to Nexus (12/07/2026)
 const ExternalActivate    = lazy(() => import("./views/ExternalActivate"));
 const PrivacyPolicy       = lazy(() => import("./views/PrivacyPolicy"));
 const TermsConditions     = lazy(() => import("./views/TermsConditions"));
@@ -148,6 +152,7 @@ const VIEW_MIN_ROLES = {
   'bi':                 'supervisor',
   'accounting':         'supervisor',
   'investor-relations': 'supervisor',
+  'underwriting':       'supervisor',
   'hr':                 'supervisor',
   'documents':          'supervisor',
   'marketing':          'supervisor',
@@ -413,6 +418,7 @@ function ProtectedView({ activeView, activeSub, onSubChange, onNavigate, onBounc
     case "bi":                 return <BusinessIntelligence />;
     case "accounting":         return <Accounting activeSub={activeSub} onSubChange={onSubChange} />;
     case "investor-relations": return <InvestorRelations activeSub={activeSub} onSubChange={onSubChange} />;
+    case "underwriting": return <Underwriting activeSub={activeSub} onSubChange={onSubChange} />;
     case "hr":                 return <HR activeSub={activeSub} onSubChange={onSubChange} />;
     case "documents":          return <Documents activeSub={activeSub} onSubChange={onSubChange} />;
     case "marketing":          return <Marketing activeSub={activeSub} onSubChange={onSubChange} />;
@@ -538,6 +544,7 @@ const DEFAULT_SUBS = {
   hr:                "hr-ms",
   documents:         "documents-files",   // Files opens on Browse Files (Neil, 11/10/2026); a documents-only grant gets its first tab
   "investor-relations": "investor-dashboard",
+  underwriting:      "uw-deals",
   marketing:         "marketing-ads",
   accounting:        "overview",
   shifts:            "shifts",    // Team opens on the group's Shifts; Contact is last (Oct 15 2026)
@@ -673,6 +680,24 @@ export default function App() {
       <Suspense fallback={<ViewLoading minHeight="100dvh" />}>
         <TermsConditions />
       </Suspense>
+    );
+  }
+  // Allow an AI app to sign in to Nexus (/connect-ai?req=..., 12/07/2026,
+  // routers/nexus_mcp_oauth.py). Signed in, but on its own - not the app
+  // shell: the person came from Claude's Connect button and goes back there.
+  if (parsePath().view === 'connect-ai') {
+    return (
+      <>
+        <AuthedGate>
+          <Suspense fallback={<ViewLoading minHeight="100dvh" />}>
+            <ConnectAi />
+          </Suspense>
+        </AuthedGate>
+        <UnauthedGate>
+          <LoginPage />
+        </UnauthedGate>
+        {!_SKIP_MSAL_GATE && <AuthBusyFallback />}
+      </>
     );
   }
   return <MainApp />;
@@ -995,7 +1020,9 @@ function MainApp() {
             boxShadow: '0 2px 8px rgba(0,0,0,.25)',
           }}>
             <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#fca5a5', display: 'inline-block', animation: 'pulse 1.4s ease-in-out infinite' }} />
-            Service is reconnecting - data may be delayed. Retrying automatically…
+            <span>Service is reconnecting - data may be delayed. Retrying automatically…</span>
+            {/* Nexus Status's copy outside Nexus (Neil, 12/10/2026): what IT already knows. */}
+            <OutsideStatus active={serverDown} />
           </div>
         )}
         {/* Keyboard users skip the left menu and the header (navigation review, 11/12/2026). */}
@@ -1070,6 +1097,8 @@ function MainApp() {
             {!pdfHasDoc && <WidgetBoundary name="priority-bar" resetKey={widgetKey}><PriorityBar onNavigate={navigate} /></WidgetBoundary>}
             {/* A clock-in with no location (Neil, Oct 21 2026): the red Turn On / Skip bar. */}
             {!pdfHasDoc && <WidgetBoundary name="location-bar" resetKey={widgetKey}><LocationNoticeBar /></WidgetBoundary>}
+            {/* Nexus Status (Neil, 12/10/2026): one quiet line on a module a live post names. */}
+            {!pdfHasDoc && <WidgetBoundary name="status-line" resetKey={widgetKey}><StatusLine view={activeView} onOpen={() => navigate('whats-new', 'status')} /></WidgetBoundary>}
             {/* A kudos not seen yet (Neil, 11/08/2026): the small card, once. */}
             <WidgetBoundary name="kudos-moment" resetKey={widgetKey}><KudosMoment /></WidgetBoundary>
             {/* viewport-desk: the Work OS canvas (soft gray --wk-bg) for the

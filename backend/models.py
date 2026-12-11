@@ -706,6 +706,7 @@ class ItemAssignment(Base):
     next_assignee_email = Column(String, default="")   # reassignment chain target
     next_assignee_name  = Column(String, default="")
     created_at          = Column(String, default="")
+    batch_ref_id        = Column(String, default="")  # first assignment in the notification batch
 
 
 class NexusRole(Base):
@@ -1199,6 +1200,9 @@ class HrDocument(Base):
     expires_on   = Column(String, default="")                 # visa/cert expiry reminders
     uploaded_by  = Column(String, default="")
     created_at   = Column(String, default="")
+    # A certification's name ("Forklift Operator"; 12/10/2026, hr_certifications.py).
+    # Blank on every other kind, and on a certificate filed before it had one.
+    title        = Column(String, default="")
 
 
 class HrProvisionRun(Base):
@@ -3177,6 +3181,8 @@ class HrInterview(Base):
     recording_path     = Column(String, default="")      # hr-docs object (mp4)
     recording_size     = Column(Integer, default=0)
     transcript_path    = Column(String, default="")      # hr-docs object (vtt) - the transcript as a file
+    mode               = Column(String, default="")      # '' / virtual (Teams) | in_person (12/08/2026)
+    location           = Column(String, default="")      # the address of an in-person interview
 
 
 class HrSelfRequest(Base):
@@ -4744,6 +4750,15 @@ class IrFund(Base):
     created_by            = Column(String, default="")
     created_at            = Column(String, default="")
     updated_at            = Column(String, default="")
+    # Start the Raise (12/10/2026, routers/ir_underwriting.py): the Underwriting
+    # deal this one was raised from - one IR deal per Underwriting deal - the
+    # scenario kept, the plan as Underwriting worked it out (read only by
+    # Underwriting grant holders, Neil) and the deal's own waterfall terms,
+    # kept as editable tiers (Neil: operating agreements read differently).
+    uw_deal_id            = Column(String, default="")
+    uw_scenario_id        = Column(String, default="")
+    underwritten          = Column(JSON, nullable=True)
+    waterfall             = Column(JSON, nullable=True)
 
 
 class IrInvestor(Base):
@@ -7918,6 +7933,10 @@ class OpsRevenueBatch(Base):
     canceled_by    = Column(String, default="")
     canceled_at    = Column(String, default="")
     note           = Column(Text, default="")
+    # The first time the notice letters were printed (12/09/2026): from then
+    # on Cubby must hold the letters' date (ops_revenue_reconcile.letters_date).
+    letters_printed_at = Column(String, default="")
+    letters_printed_by = Column(String, default="")
 
 
 class OpsRevenueChange(Base):
@@ -7938,12 +7957,23 @@ class OpsRevenueChange(Base):
     current_cents      = Column(Integer, default=0)
     street_cents       = Column(Integer, default=0)
     new_cents          = Column(Integer, default=0)
-    status             = Column(String, default="pending")    # pending | pushed | entered | failed | removed
+    # pending | held (nothing sent: the live check or the date floor stopped it)
+    # | pushed (sent, read-back not done yet; legacy API rows) | confirmed (Cubby
+    # holds what was sent) | mismatch | unknown (no answer: it may have landed)
+    # | in_file (in a Tenant rates import file) | entered (typed in Cubby by
+    # hand) | failed (Cubby refused) | removed | withdrawn (an import-file row
+    # left out: the old file is watched for 60 days). ops_revenue_reconcile.py.
+    status             = Column(String, default="pending")
     cubby_change_date  = Column(String, default="")           # the dates Cubby scheduled it for
     cubby_notice_date  = Column(String, default="")
     pushed_by          = Column(String, default="")
     pushed_at          = Column(String, default="")
     push_detail        = Column(String, default="")
+    checked_at         = Column(String, default="")           # UTC iso: Nexus last read this change back from Cubby
+    # What Cubby itself shows (12/09/2026): the change date read back from
+    # Cubby's lease. cubby_change_date stays the date Nexus SENT - a read-back
+    # never overwrites it. ops_revenue_reconcile.read_back / record.
+    cubby_seen_date    = Column(String, default="")
 
 
 class OpsRevenueAudit(Base):
@@ -10876,6 +10906,28 @@ class NexusMcpToken(Base):
     expires_at   = Column(String, default="")
     last_used_at = Column(String, default="")
     revoked_at   = Column(String, default="")
+    # 12/07/2026: True = made with "Can Make Changes" ticked, so it may also
+    # call the write tools (nexus_mcp_write.py). Old tokens stay read only.
+    can_write    = Column(Boolean, default=False)
+
+
+class NexusMcpGrant(Base):
+    """One app a person connected to the Nexus MCP server by signing in
+    (12/07/2026, nexus_mcp_oauth.py) - Claude's own connector list, or any
+    MCP client that does OAuth. Holds the refresh token's sha256 only; the
+    hour-long access tokens are signed, not stored, and die with the grant.
+    New table - create_all builds it; RLS by the startup sweep."""
+    __tablename__ = "nexus_mcp_grants"
+    id           = Column(String, primary_key=True)
+    email        = Column(String, nullable=False, index=True)
+    client_name  = Column(String, default="")
+    redirect_uri = Column(String, default="")
+    can_write    = Column(Boolean, default=False)
+    refresh_hash = Column(String, nullable=False, unique=True, index=True)
+    created_at   = Column(String, default="")
+    expires_at   = Column(String, default="")
+    last_used_at = Column(String, default="")
+    revoked_at   = Column(String, default="")
 
 
 class ReviewBonusMention(Base):
@@ -11226,6 +11278,208 @@ class AppRatingCompany(Base):
     rating     = Column(String, default="neutral")        # productive | neutral | unproductive
     updated_by = Column(String, default="")
     updated_at = Column(String, default="")
+
+
+class UwDeal(Base):
+    """Underwriting (Neil, 12/08/2026, routers/underwriting.py,
+    docs/Underwriting.md): one deal - an acquisition, a ground-up build, an
+    expansion or a change to a property we own. The numbers live on its
+    scenarios; the row here is what the deals list reads. `status`:
+    screening | underwriting | loi | contract | closed | passed. A deal is
+    moved to the Trash (`deleted_at`), never deleted by a click. New table -
+    main._enable_rls_everywhere turns RLS on at startup; the Postgres
+    migration list carries the explicit line too."""
+    __tablename__ = "uw_deals"
+    id                = Column(String, primary_key=True)             # uuid
+    name              = Column(String, default="")
+    kind              = Column(String, default="acquisition")        # acquisition | development | expansion | conversion | refinance
+    status            = Column(String, default="screening", index=True)
+    address           = Column(String, default="")
+    city              = Column(String, default="")
+    state             = Column(String, default="")                   # two letters
+    property_asset_id = Column(String, default="")                   # an Asset Management property, when it is one of ours
+    source            = Column(String, default="")                   # broker, listing, off market - as typed
+    base_scenario_id  = Column(String, default="")
+    rev               = Column(Integer, default=1)
+    created_by        = Column(String, default="", index=True)
+    created_at        = Column(String, default="")
+    updated_by        = Column(String, default="")
+    updated_at        = Column(String, default="", index=True)
+    deleted_at        = Column(String, default="", index=True)       # '' = live
+    deleted_by        = Column(String, default="")
+    # The market study (12/09/2026): the people who live nearby, the competitors
+    # and every rate survey of them, and what is being built. It belongs to the
+    # deal, not to a scenario - a competitor's rate is a fact, not an assumption -
+    # and is saved by itself with its own rev (PUT /underwriting/deals/{id}/market).
+    market            = Column(JSON, default=dict)
+    market_rev        = Column(Integer, default=0)
+    # One of OUR facilities, when the deal is about a place we already run
+    # (12/09/2026, routers/underwriting_own.py): a Cubby facility id. Set only by
+    # someone who has that facility in Operations.
+    facility_id       = Column(String, default="")
+    # The deal's key dates (12/09/2026): offers due, the LOI, the contract, the end
+    # of due diligence, the day the deposit goes hard, financing, closing - a list of
+    # {id, kind, label, on (yyyy-mm-dd), note, done}. The deal's, saved with the deal's
+    # own rev (PATCH /underwriting/deals/{id}); never a scenario's and never a reminder.
+    dates             = Column(JSON, default=list)
+    # A demo deal (12/10/2026, Underwriting > New > Demo Deal): a filled-in example
+    # to explore, seen only by the person who added it (routers.underwriting
+    # visible_deals / _mine_or_real) and never tied to one of our places.
+    demo              = Column(Boolean, default=False)
+
+
+class UwScenario(Base):
+    """One version of a deal's numbers. `model` is the whole input model the
+    browser's engine runs (frontend/src/underwriting/engine); `results` is
+    the handful of headline figures that engine worked out at the last save,
+    kept so the deals list and Compare never have to run a model. The server
+    stores both and computes neither. A save carries the `rev` it was read
+    with; a mismatch is a conflict, never an overwrite."""
+    __tablename__ = "uw_scenarios"
+    id         = Column(String, primary_key=True)
+    deal_id    = Column(String, default="", index=True)
+    name       = Column(String, default="Base Case")
+    note       = Column(Text, default="")
+    model      = Column(JSON, default=dict)
+    results    = Column(JSON, default=dict)
+    sort       = Column(Integer, default=0)
+    rev        = Column(Integer, default=1)
+    created_by = Column(String, default="")
+    created_at = Column(String, default="")
+    updated_by = Column(String, default="")
+    updated_at = Column(String, default="")
+
+
+class UwLibraryItem(Base):
+    """Something worth keeping for the next deal: a whole playbook, a unit
+    mix, an expense load, a build budget, a capital stack, a set of rules or
+    custom logic. `shared` = everyone with Underwriting sees and may apply
+    it; otherwise it is its owner's alone. `is_default` marks the playbook a
+    new deal of `default_for` (a deal kind, '' = any) starts from."""
+    __tablename__ = "uw_library"
+    id          = Column(String, primary_key=True)
+    kind        = Column(String, default="playbook", index=True)
+    name        = Column(String, default="")
+    description = Column(Text, default="")
+    data        = Column(JSON, default=dict)
+    shared      = Column(Boolean, default=False)
+    is_default  = Column(Boolean, default=False)
+    default_for = Column(String, default="")
+    owner       = Column(String, default="", index=True)
+    created_at  = Column(String, default="")
+    updated_by  = Column(String, default="")
+    updated_at  = Column(String, default="")
+
+
+class UwActivity(Base):
+    """A deal's trail, append-only: created, status moved, a scenario added
+    or removed or made the base, trashed, restored. Model edits are not
+    logged row by row - the scenario carries who saved it last and when."""
+    __tablename__ = "uw_activity"
+    id      = Column(String, primary_key=True)
+    deal_id = Column(String, default="", index=True)
+    at      = Column(String, default="")
+    by      = Column(String, default="")
+    action  = Column(String, default="")
+    detail  = Column(String, default="")
+
+
+class UwPackage(Base):
+    """Underwriting: a package RECEIVED from a seller or broker (Neil,
+    12/09/2026, routers/underwriting_packages.py) - an offering memorandum, a
+    rent roll, a trailing twelve months. `deal_id` '' = received and not on a
+    deal yet. `files` is a list of {id, name, url, size, type, addedBy,
+    addedAt}; the bytes are in the private `task-files` bucket under
+    `underwriting/`. Removed = `removed_at`, never a deleted row. New table:
+    RLS on dev and prod (the Postgres migration list carries the line)."""
+    __tablename__ = "uw_packages"
+    id         = Column(String, primary_key=True)
+    deal_id    = Column(String, default="", index=True)
+    name       = Column(String, default="")
+    sender     = Column(String, default="")              # who sent it, as typed
+    note       = Column(Text, default="")
+    files      = Column(JSON, default=list)
+    created_by = Column(String, default="", index=True)
+    created_at = Column(String, default="")
+    updated_by = Column(String, default="")
+    updated_at = Column(String, default="")
+    removed_at = Column(String, default="", index=True)  # '' = live
+    removed_by = Column(String, default="")
+
+
+class UwReading(Base):
+    """What was read out of a package, in the one reading format
+    (underwriting_reading.clean). `source`: rules | assistant | nexus_ai.
+    `status`: draft | kept | set_aside - a reading is a DRAFT until a person
+    goes through it; `kept` records what they ticked. It never changes a
+    model by itself. `digest` makes the same reading filed twice one row."""
+    __tablename__ = "uw_readings"
+    id         = Column(String, primary_key=True)
+    package_id = Column(String, default="", index=True)
+    source     = Column(String, default="rules")
+    reader     = Column(String, default="")              # the person whose browser or assistant read it
+    data       = Column(JSON, default=dict)
+    digest     = Column(String, default="", index=True)
+    status     = Column(String, default="draft", index=True)
+    kept       = Column(JSON, default=dict)
+    decided_by = Column(String, default="")
+    decided_at = Column(String, default="")
+    created_at = Column(String, default="")
+
+
+# ── Nexus Status (Neil, 12/10/2026, plan https://claude.ai/artifact/NxH8dvarVc2NXHxorNEj8L) ──
+class StatusIncident(Base):
+    """One posted incident or planned window (routers/status.py). It names the
+    modules it affects (the left menu's module ids; "*" = all of Nexus, none =
+    no screen in particular) and carries its updates on the row, newest last.
+    A planned window starts and ends by its own times, worked out when read -
+    no job runs. Nothing is deleted: a post made in error is `removed_at`."""
+    __tablename__ = "status_incidents"
+    id             = Column(String, primary_key=True)
+    kind           = Column(String, default="incident")       # incident | planned
+    title          = Column(String, default="")
+    impact         = Column(String, default="slow")           # info | slow | down | maintenance (planned)
+    modules        = Column(JSON, default=list)
+    stage          = Column(String, default="investigating")  # investigating | identified | monitoring | resolved
+    updates        = Column(JSON, default=list)               # [{id, at, by, stage, body}]
+    next_update_at = Column(String, default="")               # UTC iso; '' = none promised
+    starts_at      = Column(String, default="", index=True)   # incident: when it began; planned: window start
+    ends_at        = Column(String, default="")               # planned: window end
+    resolved_at    = Column(String, default="", index=True)
+    alerted_at     = Column(String, default="")               # the Down alert (Teams + email) went out
+    rev            = Column(Integer, default=1)
+    created_by     = Column(String, default="")
+    created_at     = Column(String, default="")
+    updated_by     = Column(String, default="")
+    updated_at     = Column(String, default="")
+    removed_at     = Column(String, default="", index=True)
+    removed_by     = Column(String, default="")
+    # Places, systems and jobs (Neil, 12/10/2026: "if location has a known
+    # issue ... communicate to all parties affected. Not just as it relates to
+    # nexus but anything in maintenance or IT"; "a construction manager can
+    # post a known issue to the affected people"). scope: nexus (the modules
+    # above, everyone inside) | place (work sites from the Location Library) |
+    # job (one construction job, read only by those who may open it).
+    scope          = Column(String, default="nexus")
+    site_ids       = Column(JSON, default=list)
+    job_id         = Column(String, default="", index=True)
+    systems        = Column(JSON, default=list)               # routers/status.SYSTEMS keys
+    notify         = Column(String, default="none")           # none | bell | teams | email
+    also_tell      = Column(JSON, default=list)               # people the poster added by hand
+    told           = Column(JSON, default=list)               # everyone belled about it, so Fixed reaches them
+    fixed_told_at  = Column(String, default="")               # the Fixed word went to `told`
+
+
+class StatusMeToo(Base):
+    """A person counted in on an incident instead of filing a ticket. They get
+    ONE bell when it is resolved (`notified_at`)."""
+    __tablename__ = "status_me_too"
+    id          = Column(String, primary_key=True)
+    incident_id = Column(String, nullable=False, index=True)
+    email       = Column(String, nullable=False, index=True)
+    created_at  = Column(String, default="")
+    notified_at = Column(String, default="")
+    __table_args__ = (UniqueConstraint("incident_id", "email", name="ux_status_me_too"),)
 
 
 class MarketingAdsChange(Base):

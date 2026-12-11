@@ -11,6 +11,7 @@ import { api } from '../api';
 import { dialog } from '../ui/dialog';
 import DayTimeline from './DayTimeline';
 import PayrollTimecard from './PayrollTimecard';
+import FilterSelect from './filters/FilterSelect';
 import RetroPayReport from './RetroPayReport';
 import TimeHistoryLoad from './TimeHistoryLoad';
 import AddTimeModal from './AddTimeModal';
@@ -619,12 +620,8 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
           decided yet (Sep 29) - shown on Payroll only, but kept mounted so
           the tab badge stays current from any tab. */}
       <div style={view === 'payroll' ? undefined : { display: 'none' }}>
-        <div className="tob-head" style={{ marginBottom: 14 }}>
-            <h2>Payroll</h2>
-            <p>{reviewCount > 0
-              ? `${reviewCount} time sheet${reviewCount === 1 ? ' is' : 's are'} waiting on you.`
-              : 'Time sheets, pay periods and the payroll export.'}</p>
-        </div>
+        {/* No "Payroll" title or line under it: the tab already says it and
+            its badge carries the count (12/09/2026) - the period line leads. */}
         <TimesheetsToReview toastOk={toastOk} toastErr={toastErr} onCount={(n) => setReviewCount(n || 0)}
           onOpen={(r) => openTimecard(r.employeeEmail, r.periodStart, r.payType)} />
 
@@ -938,12 +935,12 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
                 <input value={reqSearch} onChange={e => setReqSearch(e.target.value)} placeholder="Search by name or reason" aria-label="Search the Action Log"
                   style={{ width: '100%', padding: '7px 10px 7px 30px', borderRadius: 10, border: '1px solid var(--line)', fontSize: 13, background: 'var(--card)', color: 'var(--ink)', fontFamily: 'inherit' }} />
               </div>
-              <select className="form-input" value={actDept} onChange={e => setActDept(e.target.value)} aria-label="Department"
+              <FilterSelect value={actDept} onChange={setActDept} label="Department"
                 style={{ fontSize: 13, width: 'auto', minWidth: 170, padding: '6px 10px' }}>
                 <option value="">All Departments</option>
                 {depts.map(d => <option key={d} value={d}>{d}</option>)}
                 {all.some(g => !g.dept) && <option value="__none">No Department</option>}
-              </select>
+              </FilterSelect>
               {filtered && (
                 <button type="button" className="secondary-btn" onClick={() => { setActDept(''); setReqSearch(''); setActKind('all'); }}
                   style={{ fontSize: 12, padding: '5px 10px' }}>Clear Filters</button>

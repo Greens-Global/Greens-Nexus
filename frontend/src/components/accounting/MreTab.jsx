@@ -11,6 +11,8 @@ import { TableViewBar, ViewHead, useTableView, viewCells, viewTable } from './ta
 import { useTableSync } from './tableSync';
 import { cellStyle, headStyle } from './columnStyles';
 import LinesPanel from './LinesPanel';
+import { ExplainFigure, useExplainPanel } from './ExplainPanel';
+import { monthPaidExplain, rowBalanceExplain, rowExpectedExplain, summaryExplain, totalPaidExplain } from './mreExplain';
 import UntrackedRecurring from './UntrackedRecurring';
 import { downloadBlob, iso } from './reportModel';
 import { ColumnFilterRow, ColumnFiltersEmpty, columnFiltersActive, filterRowsByColumns, useColumnFilters } from './columnFilters';
@@ -324,7 +326,12 @@ export function rowInStates(row, picked = [], [from, to] = [0, 11]) {
 // fits the code and the Possibly Ended chip under it (156 px). Entity and
 // Category stay on one line with the full text on hover, so rows keep their
 // height. A width the person drags wins.
-export const MRE_WIDTHS = { vendor: 176, entity: 128, category: 84, expected: 76 };
+// Step 3 of the 12/06/2026 plan: the headings read "Category" and "Expected"
+// in full (they were "CATE..." and "EXPE..."). They need 92 and 82 px as
+// Title Case words; the Vendor column gives the 14 px (a long name already
+// wraps, and it keeps the 156 px its chip needs): 166 + 128 + 92 + 82 +
+// 9 x 74 = 1,134, still nine months in the 1,136 px box.
+export const MRE_WIDTHS = { vendor: 166, entity: 128, category: 92, expected: 82 };
 export const MONTH_WIDTH = 74;
 const nameWrap = { whiteSpace: 'normal', overflowWrap: 'anywhere' };
 export const defaultWidth = (key) => MRE_WIDTHS[key] || (/^m\d+$/.test(key) ? MONTH_WIDTH : undefined);
@@ -524,6 +531,12 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
   const [busy, setBusy] = useState('');
   const [lines, setLines] = useState(null);           // { line, from, to, title, month?, back? } - the ledger lines behind a figure; `month` = one month, with its note
   const closeLines = useCallback(() => setLines(null), []);
+  // 12/10/2026 (Neil: "It's critical we can drill down everything and see how
+  // these numbers are calculated"): the worked-out figures open how they are
+  // worked out (mreExplain.js), the posted ones their ledger lines.
+  const [explainOpen, explainPanel, explainClose] = useExplainPanel({ widthsKey: 'mre' });
+  const explain = useCallback((ex) => { setLines(null); explainOpen(ex); }, [explainOpen]);
+  const openLines = useCallback((v) => { explainClose(); setLines(v); }, [explainClose]);
   const seq = useRef(0);
   const showEnded = !!prefs.mreShowEnded;
   const showInactive = !!prefs.mreShowInactive;
@@ -581,6 +594,9 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
   // as it always was - until the view or the legend filters, then they follow
   // it (item 01; 10/27 call, item 07: "totals follow").
   const sum = view.count || states.length || endedOnly ? mreSummary(rows, [spanFrom, spanTo]) : fullYear ? data?.summary || {} : mreSummary(data?.rows || [], [spanFrom, spanTo]);
+  // The lines the strip's figures add up (the same choice as `sum`).
+  const sumRows = view.count || states.length || endedOnly ? rows : data?.rows || [];
+  const stripOpen = (which) => () => explain(summaryExplain(sumRows, [spanFrom, spanTo], year, which, (r) => amountIn(r.line, thisMonthKey()).amount));
   const periodLabel = periodText(period, year, span);
   // Oct 22 (Urmi: "adding a manual expense is very slow"): a save updates its
   // own row - the line from the save at once, then its months from one ledger
@@ -724,12 +740,21 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
         {/* Item 02, round 3 (UI test 10/24: two lines at 1366 / 1440 once View
             and Filters joined): the search is an icon until used, Category
             as wide as its choice; into More first Customize, Columns and
-            Settings, then Category, then Entities and Sync, then Export. */}
-        <ControlBar style={{ ...card, padding: '8px 10px' }}>
-          <BarMore level={4} active={picked.length ? 1 : 0}>
+            Settings, then Category, then Refresh, then Entities. Export sits at the far right. */}
+        <ControlBar style={{ ...card, padding: '8px 10px' }} trailing={(
+          <ExportMenu disabled={!rows.length} items={[
+              { key: 'excel', label: 'Excel', hint: 'Every line, months as columns, live totals', onPick: () => exportAs('excel'), busy: busy === 'excel' },
+              { key: 'csv', label: 'CSV', hint: 'Plain values, one row per line', onPick: () => exportAs('csv'), busy: busy === 'csv' },
+              { key: 'pdf', label: 'PDF', hint: 'Landscape, banded, page numbers', onPick: () => exportAs('pdf'), busy: busy === 'pdf' },
+              { key: 'email', group: 'send', label: 'Email...', hint: 'From your own mailbox, the grid attached', Icon: Mail, onPick: () => setSending('email') },
+              { key: 'egnyte', group: 'send', label: 'Save to Files...', hint: 'Into a folder in Files, named as you like', Icon: FolderUp, onPick: () => setSending('egnyte') },
+            ]} />
+        )}>
+          {/* One order on every toolbar (step 2 of the 12/06 plan): the period, then the entities. */}
+          <PeriodPicker year={year} onYear={setYear} period={period} onPeriod={setPeriod} custom={custom} onCustom={setCustom2} />
+          <BarMore level={5} active={picked.length ? 1 : 0}>
           <EntitiesPicker entities={entities} value={picked} onChange={setPicked} limited={limited} showHistorical={customize.showHistorical} />
           </BarMore>
-          <PeriodPicker year={year} onYear={setYear} period={period} onPeriod={setPeriod} custom={custom} onCustom={setCustom2} />
           <BarSearch value={q} onChange={setQ} label="Search a vendor" placeholder="Search a vendor" width={220} />
           <BarMore level={2} active={category ? 1 : 0}>
           <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category" title={CATEGORIES.find((c) => c.key === category)?.label || 'All Categories'}
@@ -762,15 +787,6 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
               ))}
             </CustomizeButton>
             </BarMore>
-            <BarMore level={5}>
-            <ExportMenu disabled={!rows.length} items={[
-              { key: 'excel', label: 'Excel', hint: 'Every line, months as columns, live totals', onPick: () => exportAs('excel'), busy: busy === 'excel' },
-              { key: 'csv', label: 'CSV', hint: 'Plain values, one row per line', onPick: () => exportAs('csv'), busy: busy === 'csv' },
-              { key: 'pdf', label: 'PDF', hint: 'Landscape, banded, page numbers', onPick: () => exportAs('pdf'), busy: busy === 'pdf' },
-              { key: 'email', group: 'send', label: 'Email...', hint: 'From your own mailbox, the grid attached', Icon: Mail, onPick: () => setSending('email') },
-              { key: 'egnyte', group: 'send', label: 'Save to Files...', hint: 'Into a folder in Files, named as you like', Icon: FolderUp, onPick: () => setSending('egnyte') },
-            ]} />
-            </BarMore>
             {canDelete && <BarMore level={1}><RecurringSettingsButton onChecked={load} recheck={recheck} /></BarMore>}
             {canEdit && (
               <AddMenu ariaLabel="New Recurring Expense" items={[
@@ -782,9 +798,9 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', fontSize: 13, fontVariantNumeric: 'tabular-nums', padding: '0 4px' }}>
           <span style={{ color: 'var(--text-muted)' }}>{periodLabel}</span>
-          <span>Expected to Date <strong><Amount value={sum.expectedToDate} /></strong></span>
-          <span>Paid to Date <strong><Amount value={sum.paidToDate} /></strong></span>
-          <span>Balance <strong style={{ color: sum.balance > 0.5 ? 'var(--bad-fg, #dc2626)' : undefined }}><Amount value={sum.balance} /></strong></span>
+          <span>Expected to Date <strong><ExplainFigure label="Expected to Date" onOpen={stripOpen('expected')}><Amount value={sum.expectedToDate} /></ExplainFigure></strong></span>
+          <span>Paid to Date <strong><ExplainFigure label="Paid to Date" onOpen={stripOpen('paid')}><Amount value={sum.paidToDate} /></ExplainFigure></strong></span>
+          <span>Balance <strong style={{ color: sum.balance > 0.5 ? 'var(--bad-fg, #dc2626)' : undefined }}><ExplainFigure label="Balance" onOpen={stripOpen('balance')}><Amount value={sum.balance} /></ExplainFigure></strong></span>
           <CountFilters over={overLines} missed={missedLines} ended={possiblyEnded} states={states} endedOnly={endedOnly}
             onStates={setStates} onEnded={setEndedOnly} />
           <RecheckStatus recheck={recheck} />
@@ -819,7 +835,7 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
         ) : (
           <Grid view={view} filterColumns={filterColumns} typed={typed} onTyped={setTyped} onClearTyped={filtering ? clearTyped : null}
             rows={rows} totals={data?.totals || []} year={year} density={density} loading={loading} canEdit={canEdit} span={span}
-            pageSize={customize.pageSize} pageKey={[year, picked, q, category, showEnded, showInactive, showZero, statesKey, period, spanFrom, spanTo, JSON.stringify(view.state), JSON.stringify(typed)]} onLines={setLines}
+            pageSize={customize.pageSize} pageKey={[year, picked, q, category, showEnded, showInactive, showZero, statesKey, period, spanFrom, spanTo, JSON.stringify(view.state), JSON.stringify(typed)]} onLines={openLines} onExplain={explain}
             focus={focus} onMissing={() => setCompleteNote("That line is hidden by the table view's filters. Clear them in the bar to see it.")}
             onEdit={(l) => setEditing(l)} onNotes={(id, notes) => api.setMreNotes(id, notes).then((line) => setData((d) => ({ ...d, rows: d.rows.map((r) => (r.line.id === id ? { ...r, line } : r)) })))} />
         )}
@@ -829,6 +845,7 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
         <LineEditor line={editing} entities={entities} canDelete={canDelete} onClose={() => setEditing(null)}
           onSaved={savedLine} />
       )}
+      {explainPanel}
       {lines && (
         <MreLines key={`${lines.line.id}|${lines.from}|${lines.to}`} {...lines} onClose={closeLines}>
           {monthOpen && (
@@ -934,7 +951,7 @@ function Legend({ value = [], onChange }) {
 // menu (sort, filter, width, move, hide), the funnel a value list - and the
 // columns, the filter boxes under them and the Total Paid line follow the
 // view's order; the Vendor column stays pinned first.
-function Grid({ view, filterColumns = [], typed = {}, onTyped = null, onClearTyped = null, rows, totals, year, density, loading, canEdit, onEdit, onNotes, pageSize = 0, pageKey = '', onLines = null, span = [0, 11], focus = null, onMissing = null }) {
+function Grid({ view, filterColumns = [], typed = {}, onTyped = null, onClearTyped = null, rows, totals, year, density, loading, canEdit, onEdit, onNotes, pageSize = 0, pageKey = '', onLines = null, onExplain = null, span = [0, 11], focus = null, onMissing = null }) {
   const [box, setBox] = useState(null);
   const fit = useFitHeight(box);
   const [from, to] = span;
@@ -1022,7 +1039,9 @@ function Grid({ view, filterColumns = [], typed = {}, onTyped = null, onClearTyp
                   ...optional,
                   expected: (
                     <td className="acct-num mre-x" style={cellStyle(w('expected'))} title={`${frequencyLabel(r.line)} from ${formatDate(r.line.startDate) || 'the start'}${r.line.endDate ? ` to ${formatDate(r.line.endDate)}` : ''}${r.line.variancePct ? `; paid within ${r.line.variancePct}% counts as Paid` : ''}`}>
-                      <Amount value={amountIn(r.line, thisMonthKey()).amount} />
+                      {onExplain
+                        ? <ExplainFigure label={`${r.line.vendorName} expected`} onOpen={() => onExplain(rowExpectedExplain(r, span, year, amountIn(r.line, thisMonthKey()).amount))}><Amount value={amountIn(r.line, thisMonthKey()).amount} /></ExplainFigure>
+                        : <Amount value={amountIn(r.line, thisMonthKey()).amount} />}
                       <span style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)' }}>{amountIn(r.line, thisMonthKey()).tenantPays ? 'Tenant Pays' : frequencyLabel(r.line)}</span>
                     </td>
                   ),
@@ -1034,7 +1053,11 @@ function Grid({ view, filterColumns = [], typed = {}, onTyped = null, onClearTyp
                         : <Amount value={f.paid} zero="dash" />}
                     </td>
                   ),
-                  balance: <td className="acct-num" style={cellStyle(w('balance'), { color: f.balance > 0.5 ? 'var(--bad-fg, #dc2626)' : undefined })} title="Expected less paid, to date"><Amount value={f.balance} zero="dash" /></td>,
+                  balance: <td className="acct-num" style={cellStyle(w('balance'), { color: f.balance > 0.5 ? 'var(--bad-fg, #dc2626)' : undefined })} title="Expected less paid, to date">
+                    {onExplain
+                      ? <ExplainFigure label={`${r.line.vendorName} balance`} onOpen={() => onExplain(rowBalanceExplain(r, span, year))}><Amount value={f.balance} zero="dash" /></ExplainFigure>
+                      : <Amount value={f.balance} zero="dash" />}
+                  </td>,
                   notes: <td style={w('notes') ? cellStyle(w('notes'), { whiteSpace: 'normal' }) : { whiteSpace: 'normal', minWidth: 180 }}><NotesCell line={r.line} canEdit={canEdit} onSave={onNotes} /></td>,
                 })}
               </tr>
@@ -1043,9 +1066,11 @@ function Grid({ view, filterColumns = [], typed = {}, onTyped = null, onClearTyp
           <tr className="acct-grand">
             {viewCells(view, {
               vendor: <td className="acct-label">Total Paid</td>,
-              ...Object.fromEntries(idx.map((i) => [`m${i}`, <td className="acct-num mre-m" style={cellStyle(w(`m${i}`))} title={`Paid ${formatAmount(monthPaid[i] || 0)}, expected ${formatAmount(totals[i]?.expected || 0)}`}><Amount value={monthPaid[i]} zero="dash" /></td>])),
-              total: <td className="acct-num"><Amount value={totalPaid} zero="dash" /></td>,
-              balance: <td className="acct-num"><Amount value={totalBalance} zero="dash" /></td>,
+              ...Object.fromEntries(idx.map((i) => [`m${i}`, <td className="acct-num mre-m" style={cellStyle(w(`m${i}`))} title={`Paid ${formatAmount(monthPaid[i] || 0)}, expected ${formatAmount(totals[i]?.expected || 0)}`}>
+                {onExplain ? <ExplainFigure label={`Total paid ${MONTHS[i]}`} lines onOpen={() => onExplain(monthPaidExplain(rows, i, year))}><Amount value={monthPaid[i]} zero="dash" /></ExplainFigure> : <Amount value={monthPaid[i]} zero="dash" />}
+              </td>])),
+              total: <td className="acct-num">{onExplain ? <ExplainFigure label="Total paid" lines onOpen={() => onExplain(totalPaidExplain(rows, span, year, (r) => spanFigures(r, span).paid))}><Amount value={totalPaid} zero="dash" /></ExplainFigure> : <Amount value={totalPaid} zero="dash" />}</td>,
+              balance: <td className="acct-num">{onExplain ? <ExplainFigure label="Total balance" onOpen={() => onExplain(summaryExplain(rows, span, year, 'balance'))}><Amount value={totalBalance} zero="dash" /></ExplainFigure> : <Amount value={totalBalance} zero="dash" />}</td>,
             })}
           </tr>
         </tbody>

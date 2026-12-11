@@ -9,6 +9,7 @@ import { formatDate } from '../../lib/datetime';
 import { formatAmount } from './Amount';
 import { moneyPrefix } from '../../asset/lib/currency';
 import { parseCsv } from './statementImport';
+import { showsZero } from '../../lib/numberText';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -364,7 +365,11 @@ export const payMoney = (v, currency = 'USD') => `${moneyPrefix(currency)}${form
 export const payUnit = (payType) => (payType === 'salary' ? 'per month' : payType === 'hourly' ? 'per hour' : '');
 const signed = (n) => (Number(n) < 0 ? '-' : '+');
 /** "+7.69%" / "-9.09%" ('' when there is no percent to give). */
-export const pctText = (n) => (n == null || Number.isNaN(Number(n)) ? '' : `${signed(n)}${Math.abs(Number(n)).toLocaleString('en-US', { maximumFractionDigits: 2 })}%`);
+export const pctText = (n) => {
+  if (n == null || Number.isNaN(Number(n))) return '';
+  const t = Math.abs(Number(n)).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  return `${showsZero(t) ? '' : signed(n)}${t}%`;
+};
 /** What one history entry changed: "+$1.50 (+7.69%)", "Pay Type Changed", or '' for the first on record. */
 export function changeText(e, currency = e?.currency) {
   if (!e) return '';

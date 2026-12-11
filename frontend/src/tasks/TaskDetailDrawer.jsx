@@ -1,14 +1,20 @@
-// Task Module - the Task Detail drawer: a right-side, resizable, tabbed panel
-// (Overview / Comments / Activity / Attachments / Subtasks / Dependencies /
-// Properties). Ported from the export's features/task-detail/* (24 files) into a
-// single consolidated file matching this module's inline-style idiom, wired to
-// the real TasksContext store + api.js instead of the export's mocked Zustand store.
+// Task Module - the Task Detail drawer: a right-side, resizable sheet.
+// On a computer a task is ONE conversation (Tasks Round 2, Neil approved - the
+// ticket sheet's shape): no tabs; the page (title, one plain sentence, the
+// description, checklist, subtasks, files, then comments and changes in one
+// time order, the comment box always in view) beside a column of fields -
+// taskSheet/TaskSheetDesk.jsx and its neighbours, which reuse the pieces
+// exported from here. A phone keeps its stacked Overview + Comments | All
+// Activity layout below. Ported originally from the export's
+// features/task-detail/* into this module's inline-style idiom, wired to the
+// real TasksContext store + api.js.
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import TaskSheetDesk from './taskSheet/TaskSheetDesk';
 import {
   ArrowLeft, ArrowRightToLine, CornerDownRight, GripVertical, Copy, CheckCircle2, Circle, XCircle, ChevronDown, ChevronRight,
   Diamond, Repeat, ThumbsUp, Trash2, Link2, X, Clock, ShieldCheck,
-  Paperclip, Download, Pin, Pencil, Plus, Maximize2, Minimize2,
+  Paperclip, Download, Pin, Pencil, Plus,
   RotateCcw, ThumbsDown, Share2, MoreHorizontal, UserPlus, Globe, Lock, Check, Ban, Ticket, LayoutTemplate, Sigma, MoveRight,
   History, Upload, HardDrive, Image as ImageIcon, AudioLines, Warehouse, ExternalLink, HardHat,
   MessagesSquare,
@@ -20,14 +26,13 @@ import { useTasks } from './TasksContext';
 import { formulaEngineFor } from './formula';
 import { FormulaValue } from './FormulaColumn';
 import { isAudioAttachment } from './lib';
-import { fmtDate as fmtDateRaw, fmtDateTime, filesFromPaste, fmtHours, teamInProject, fieldOption, uploadTaskAttachment, uploadTaskAttachmentVersion, taskAssignees, fieldsForTask, requiredByProjectsOf, isBlankValue, orderSubtasks, reorderedPositions, taskTracksTime, duplicateTaskData, threadComments, taskRoleFor, roleAtLeast, richBodyHtml, sameDoc } from './lib';
+import { fmtDate as fmtDateRaw, fmtDateTime, filesFromPaste, teamInProject, fieldOption, uploadTaskAttachment, uploadTaskAttachmentVersion, taskAssignees, fieldsForTask, requiredByProjectsOf, isBlankValue, orderSubtasks, reorderedPositions, taskTracksTime, duplicateTaskData, threadComments, taskRoleFor, roleAtLeast, richBodyHtml, sameDoc } from './lib';
 
 // Drawer shows an em-dash for an unset date rather than an empty cell.
 const fmtDate = (iso) => (iso ? fmtDateRaw(iso) : '-');
 import { NX, FONT, btn, input as inputStyle, STATUS_META, STATUS_ORDER, PRIORITY_META, PRIORITY_ORDER, isMissed, MISSED_TITLE } from './theme';
 import { Avatar, Modal, PersonMultiSelect, ChipMultiSelect, usePeople, useIsMobile, DateField, AttachmentViewer, ExternalTag, MenuCaption, PersonDot, useEscapeLayer } from './components';
 import PersonActions from '../components/PersonActions';
-import DiscussInTeams from '../components/DiscussInTeams';
 import { discussInTeams } from '../lib/teamsLinks';
 import { matchPeople } from '../lib/peopleSearch';
 import { useListNav } from '../lib/listNav';
@@ -51,6 +56,7 @@ import { toDownloadUrl } from '../lib/storageView';
 import { openNotificationTarget } from '../lib/openTarget';
 import { useRole } from '../contexts/RoleContext';
 import { dialog } from '../ui/dialog';
+import LoadingButton, { usePressed } from '../ui/LoadingButton';
 import { VersionChip, VersionsModal, EgnyteLinkRow, EgnyteLinkPicker, WebLinkRow, WebLinkModal } from './attachmentParts';
 import { currentVersionsOf, isEgnyteLink, canVersion } from './egnyteLinks';
 import { isWebLink } from './webLinks';
@@ -60,16 +66,13 @@ import MentionedIn from '../components/MentionedIn';
 import FromRecord from '../components/FromRecord';
 import AnchoredMenu from '../components/AnchoredMenu';
 import { Spinner, LoadingState } from '../components/AsyncState';
-import { recurrenceLabel } from './recurrence';
 import { useCustomSections } from './customSections';
 import { RecurrenceMenu, RecurrenceEnds, repeatOption, repeatSummary } from './RecurrenceMenu';
 // Moved to RecurrenceMenu.jsx with the rest of the Repeat controls; still
 // importable from here.
 export { CommitNumberInput } from './RecurrenceMenu';
-import { StatusLabel, PrioritySignal, PriorityMark } from '../components/StatusLabel';
+import { PriorityMark } from '../components/StatusLabel';
 import { FieldHistoryButton, HistoryChange } from './FieldHistoryPopover';
-import LabelsEditor from './LabelsEditor';
-import { labelsInUse } from './labels';
 import { FieldHistoryContext, useHistoryCtx } from './fieldHistoryContext';
 import { groupFieldChanges, historyFieldName } from './fieldHistory';
 import { STOP_VOICE_FIRST } from '../lib/voice';
@@ -78,11 +81,11 @@ import AwayHint from '../components/AwayHint';
 
 // A box someone types in - what Escape is looked at against (the drawer below).
 const TYPING_BOX = 'input:not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable]:not([contenteditable="false"])';
-const DEP_TYPES = { FS: 'Finish → Start', SS: 'Start → Start', FF: 'Finish → Finish', SF: 'Start → Finish' };
-const VIEW_ONLY_TITLE = 'You can view this task but not change it';
+export const DEP_TYPES = { FS: 'Finish → Start', SS: 'Start → Start', FF: 'Finish → Finish', SF: 'Start → Finish' };
+export const VIEW_ONLY_TITLE = 'You can view this task but not change it';
 // An approval state as a Title Case chip ("changes_requested" -> "Changes Requested").
 const APPROVAL_LABELS = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected', changes_requested: 'Changes Requested' };
-const approvalLabel = (s) => APPROVAL_LABELS[s]
+export const approvalLabel = (s) => APPROVAL_LABELS[s]
   || String(s || '').split('_').filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 
 /** The task's fields, read-only for someone below editor on its project: a
@@ -90,7 +93,7 @@ const approvalLabel = (s) => APPROVAL_LABELS[s]
  *  once (they still read as the values they show), with no layout of its own.
  *  Rich text is not a form control, so the description renders as text
  *  separately (OverviewTab). */
-function FieldsLock({ readOnly, children, style }) {
+export function FieldsLock({ readOnly, children, style }) {
   if (!readOnly) return children;
   // The chips' remove "x" is a <span role="button"> inside the trigger
   // button, not a form control, so `disabled` does not reach it (and React
@@ -116,7 +119,7 @@ function FieldsLock({ readOnly, children, style }) {
 // It now folds for real, and the rarely-used sections (Subtasks, Time Tracking,
 // Approval) start CLOSED so the Overview opens on description and comments
 // instead of three empty widgets.
-function Section({ title, children, defaultOpen = true }) {
+export function Section({ title, children, defaultOpen = true }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
     <div style={{ marginTop: 18, borderTop: `1px solid ${NX.border}`, paddingTop: 15 }}>
@@ -135,10 +138,11 @@ function Section({ title, children, defaultOpen = true }) {
 }
 // `history`: the field key(s) whose changes the clock beside the label lists
 // (FieldHistoryPopover.jsx); `historyLabel` names it there when `label` is not text.
-function Row({ label, children, history, historyLabel }) {
+// `labelWidth`: the computer's fields column uses a narrower label.
+export function Row({ label, children, history, historyLabel, labelWidth = 96 }) {
   return (
     <div className={history ? 'nx-hist-row' : undefined} style={{ display: 'flex', gap: 12, alignItems: 'flex-start', minHeight: 32 }}>
-      <span style={{ width: 96, flexShrink: 0, color: NX.faint, fontSize: 13, paddingTop: 5, display: 'flex', alignItems: 'flex-start', gap: 2 }}>
+      <span style={{ width: labelWidth, flexShrink: 0, color: NX.faint, fontSize: 13, paddingTop: 5, display: 'flex', alignItems: 'flex-start', gap: 2 }}>
         <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{label}</span>
         {history && <span style={{ marginTop: -1 }}><FieldHistoryButton field={history} label={historyLabel || label} /></span>}
       </span>
@@ -146,7 +150,7 @@ function Row({ label, children, history, historyLabel }) {
     </div>
   );
 }
-function Chip({ color, tint, children }) {
+export function Chip({ color, tint, children }) {
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 10px', borderRadius: 999, fontSize: 12, fontWeight: 600, color, background: tint, whiteSpace: 'nowrap' }}>
       {children}
@@ -158,7 +162,7 @@ function Chip({ color, tint, children }) {
 // kept inside the viewport - a trigger near the edge (the header's "more
 // actions") used to push the panel off-screen, unreachable on a phone.
 // `style`: the wrapper's own (the field boxes size themselves through it).
-function Pop({ trigger, children, width = 200, style = null }) {
+export function Pop({ trigger, children, width = 200, style = null }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   return (
@@ -173,7 +177,7 @@ function Pop({ trigger, children, width = 200, style = null }) {
 }
 // Searchable list inside the "Add Dependency" popover - filters by title/code
 // as you type, same shape as PersonSelect's search-then-list.
-function DependencyPickerBody({ candidates, onPick }) {
+export function DependencyPickerBody({ candidates, onPick }) {
   const [q, setQ] = useState('');
   const query = q.trim().toLowerCase();
   const filtered = query
@@ -199,7 +203,7 @@ function DependencyPickerBody({ candidates, onPick }) {
 }
 // A lag in working days (automatic scheduling): typed, saved on Enter or blur,
 // a non-number puts the saved value back.
-function LagBox({ value, onCommit, label }) {
+export function LagBox({ value, onCommit, label }) {
   const [text, setText] = useState(String(value));
   useEffect(() => { setText(String(value)); }, [value]);
   const commit = () => {
@@ -214,7 +218,7 @@ function LagBox({ value, onCommit, label }) {
       style={{ ...inputStyle, width: 54, padding: '3px 6px', fontSize: 12, textAlign: 'right' }} />
   );
 }
-function MenuItem({ icon, onClick, danger, children }) {
+export function MenuItem({ icon, onClick, danger, children }) {
   // Highlight comes from .nx-menu-row (style.css), not a useState mirror of the
   // pointer: this rendered the whole drawer on every mouse move across a menu,
   // and it was the only menu in the module that highlighted at all.
@@ -245,7 +249,7 @@ const CreateTicketModal = lazy(() => import('../tickets/TicketsView').then((m) =
 // mention or a comment handed to me there, not at the top of the task.
 export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab = 'overview', zIndex = 3500, onBackToTicket = null, focusComment = null }) {
   const store = useTasks();
-  const { taskById, tasks, teams, projects, projectName, teamName, nameOf, myEmail, customFields = [], updateTask, deleteTask, createTask, getComments, addComment, offerUndo } = store;
+  const { taskById, tasks, teams, projects, projectName, teamName, nameOf, myEmail, updateTask, deleteTask, createTask, getComments, addComment, offerUndo } = store;
   // Externals included: Assignee and Collaborators are who does the work, and
   // an external partner on a task has to be nameable there (Sagar, Sept 2 2026).
   const people = usePeople(true);
@@ -264,8 +268,6 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
   useEffect(() => { setActiveId(taskId); setTrail([]); }, [taskId]);
   const openSub = (id) => { setTrail((t) => [...t, activeId]); setActiveId(id); };
   const startTab = focusComment ? 'comments' : initialTab;
-  const [tab, setTab] = useState(startTab);
-  useEffect(() => setTab(startTab), [activeId, startTab]);
   // Only on the task it was opened for, not a subtask stepped into from it.
   const focusHere = activeId === taskId ? focusComment : null;
   const [shareOpen, setShareOpen] = useState(false);
@@ -325,14 +327,17 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
     if (unsent.length) { setAsking(true); return; }
     exitNow();
   };
-  // Keep Editing lands on the tab that holds the first unsent box.
+  // Keep Editing lands on the first unsent box. On a computer the page has
+  // no tabs (Tasks Round 2): a comment, a reply or an edit sends the page to
+  // the comment box at its foot; a checklist line or a subtask is already on
+  // the page (its section opens by itself when it holds a draft).
+  const [composerFocus, setComposerFocus] = useState(0);
   const keepEditing = () => {
     setAsking(false);
     const d = unsent.find((x) => x.taskId === activeId) || unsent[0];
     if (!d) return;
     if (d.taskId !== activeId) { setActiveId(d.taskId); return; }
-    const where = DRAFT_TAB[d.kind];
-    if (where && !isMobile) setTab(where === 'checklist' ? 'overview' : where);
+    if (!isMobile && DRAFT_TAB[d.kind] === 'comments') setComposerFocus((n) => n + 1);
   };
   const goBack = (fromId = activeId) => {
     const to = backTarget(fromId);
@@ -537,13 +542,6 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
     }
   };
 
-  const counts = {
-    comments: (task.commentIds || []).length,
-    attachments: (task.attachmentIds || []).length,
-    subtasks: subtasks.length,
-    dependencies: blockedBy.length + blocking.length,
-  };
-
   const addDependency = (dep) => {
     patch({ blockedByIds: [...(task.blockedByIds || []), dep.id], dependencyTypes: { ...(task.dependencyTypes || {}), [dep.id]: 'FS' } });
     updateTask(dep.id, { blockingIds: [...(dep.blockingIds || []), activeId] });
@@ -581,43 +579,38 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
     patch({ scheduleMode: mode });
   };
 
-  const TABS = [
-    ['overview', 'Overview'], ['comments', 'Comments'], ['activity', 'Activity'],
-    ['attachments', 'Attachments'], ['subtasks', 'Subtasks'], ['dependencies', 'Dependencies'], ['properties', 'Properties'],
-  ];
-  // Phones stack Overview (which already contains its own Attachments block)
-  // and then the Comments|All-activity block. Attachments is NOT repeated here,
-  // and Subtasks/Dependencies/Properties are left off the phone layout.
-  const MOBILE_SECTIONS = ['overview'];
-
-  const paneFor = (key) => {
-    switch (key) {
-      case 'overview': return (
-        <OverviewTab
-          task={task} patch={patch} readOnly={!canEdit} canComment={canComment} canEditProject={canEditProject} canEditTask={canEditTask} people={people} projectName={projectName} teamName={teamName} teams={teams} projects={projects}
-          blockedBy={blockedBy} depCandidates={depCandidates} addDependency={addDependency} removeDependency={removeDependency} setLag={setLag} setScheduleMode={setScheduleMode}
-          setDependencyType={setDependencyType}
-          subtasks={subtasks} createTask={createTask} updateTask={updateTask} onOpenSub={openSub} onMoveSub={setMoving}
-          nameOf={nameOf} myEmail={myEmail} getComments={getComments} addComment={addComment} refresh={store.refresh}
-          onViewAllComments={() => setTab('comments')}
-          onOpenTicket={() => (onBackToTicket ? onBackToTicket() : openSourceTicket(task.sourceTicketId, onClose, ticketView))}
-          onLeaveForJob={onClose}
-        />
-      );
-      case 'comments':     return <CommentsTab task={task} nameOf={nameOf} myEmail={myEmail} getComments={getComments} addComment={addComment} focusComment={focusHere} canComment={canComment} canPin={canEditProject} />;
-      case 'activity':     return <ActivityTab taskId={activeId} nameOf={nameOf} />;
-      case 'attachments':  return <AttachmentsTab task={task} refresh={store.refresh} canAttach={canComment} canRemoveAny={canEditProject} onShowOnCard={canEdit ? (v) => patch({ cardPreviewMode: v }) : null} />;
-      case 'subtasks':     return <SubtasksTab task={task} subtasks={subtasks} createTask={createTask} updateTask={updateTask} people={people} onOpenSub={openSub} onMoveSub={setMoving}
-        canAdd={canEditProject} canEditParent={canEdit} canEditTask={canEditTask} />;
-      case 'dependencies': return <DependenciesTab blockedBy={blockedBy} blocking={blocking} task={task} removeDependency={removeDependency} readOnly={!canEdit} />;
-      case 'properties':   return <PropertiesTab task={task} nameOf={nameOf} projectName={projectName} teamName={teamName} customFields={customFields} patch={patch} readOnly={!canEdit} />;
-      default:             return null;
-    }
+  const openTicket = () => (onBackToTicket ? onBackToTicket() : openSourceTicket(task.sourceTicketId, onClose, ticketView));
+  // Delete asks first, the task's subtasks named; a refused delete says so.
+  const deleteHere = async () => {
+    const sub = !!task.parentTaskId;
+    if (!(await dialog.confirm(sub ? `Delete subtask "${task.title}"?` : `Delete "${task.title}" and its subtasks?`, { title: sub ? 'Delete Subtask' : 'Delete Task', confirmText: 'Delete', danger: true }))) return;
+    const gone = activeId;
+    const name = task.title;
+    clearDraftsFor([gone]);
+    setDeletedHere(gone);
+    // A refused delete puts the task back in the list
+    // (TasksContext) - said here, it used to come back with no word.
+    Promise.resolve(deleteTask(gone)).catch((e) => {
+      dialog.alert(`"${name}" was not deleted.${e?.message ? ` ${e.message}` : ''}`, { title: sub ? 'Subtask Not Deleted' : 'Task Not Deleted' });
+    });
+    goBack(gone);
   };
 
-  // A tab holding an unsent box shows a dot, so a draft left on another tab
-  // is not out of sight and out of mind.
-  const draftTabs = new Set(unsent.filter((d) => d.taskId === activeId).map((d) => (DRAFT_TAB[d.kind] === 'checklist' ? 'overview' : DRAFT_TAB[d.kind])));
+  // A phone stacks the Overview (which holds its own Attachments block) and
+  // then the Comments | All Activity block. A computer reads the task as one
+  // page beside its fields (taskSheet/TaskSheetDesk.jsx, Tasks Round 2).
+  const overview = (
+    <OverviewTab
+      task={task} patch={patch} readOnly={!canEdit} canComment={canComment} canEditProject={canEditProject} canEditTask={canEditTask} people={people} projectName={projectName} teamName={teamName} teams={teams} projects={projects}
+      blockedBy={blockedBy} depCandidates={depCandidates} addDependency={addDependency} removeDependency={removeDependency} setLag={setLag} setScheduleMode={setScheduleMode}
+      setDependencyType={setDependencyType}
+      subtasks={subtasks} createTask={createTask} updateTask={updateTask} onOpenSub={openSub} onMoveSub={setMoving}
+      nameOf={nameOf} myEmail={myEmail} getComments={getComments} addComment={addComment} refresh={store.refresh}
+      onViewAllComments={() => {}}
+      onOpenTicket={openTicket}
+      onLeaveForJob={onClose}
+    />
+  );
 
   return createPortal(
     <div data-nx-task-drawer="" className={`nx-tasks-portal${closing ? ' is-closing' : ''}`} onMouseDown={(e) => { if (e.target === e.currentTarget) requestClose(); }} style={{ position: 'fixed', inset: 0, zIndex, fontFamily: FONT }}>
@@ -627,16 +620,39 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
           <div onMouseDown={() => { dragging.current = true; document.body.style.userSelect = 'none'; }} title="Drag to resize" style={{ position: 'absolute', left: 0, top: 0, height: '100%', width: 6, cursor: 'ew-resize', zIndex: 5 }} />
         )}
 
-        {/* header */}
+        {/* A computer: the task as one conversation, its fields beside it,
+            four things in the header (Tasks Round 2). */}
+        {!isMobile && (
+          <FieldHistoryContext.Provider value={historyScope}>
+            <TaskSheetDesk
+              task={task} parent={parent} activeId={activeId} trail={trail} taskById={taskById}
+              canEdit={canEdit} canComment={canComment} canEditProject={canEditProject} canEditTask={canEditTask}
+              people={people} nameOf={nameOf} myEmail={myEmail} projectName={projectName} teamName={teamName} teams={teams} projects={projects}
+              subtasks={subtasks} createTask={createTask} updateTask={updateTask} getComments={getComments} addComment={addComment} refresh={store.refresh} patch={patch}
+              blockedBy={blockedBy} blocking={blocking} depCandidates={depCandidates} addDependency={addDependency} removeDependency={removeDependency}
+              setDependencyType={setDependencyType} setLag={setLag} setScheduleMode={setScheduleMode}
+              shared={shared} teamsChatOf={teamsChatOf} focusComment={focusHere} initialTab={startTab} composerFocus={composerFocus}
+              onMarkComplete={markComplete} onShare={() => setShareOpen(true)}
+              onBack={() => (trail.length ? goBack() : requestClose())} onOpenParent={() => goBack()} onClose={onClose} onEdit={onEdit}
+              onDuplicate={() => setDuplicating(true)} onMove={() => setMoving(activeId)} onConvert={() => setConverting(true)}
+              onSaveTemplate={() => setSavingTemplate(true)} onDelete={deleteHere}
+              onOpenSub={openSub} onMoveSub={setMoving} onOpenTicket={openTicket} onLeave={onClose}
+              expanded={expanded} onToggleExpand={toggleExpand}
+            />
+          </FieldHistoryContext.Provider>
+        )}
+
+        {/* A phone: the header, the title and the stacked sections, as before. */}
+        {isMobile && (<>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderBottom: `1px solid ${NX.border}`, flexShrink: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             {/* On a phone this collapses to its circle-check icon - the label is
                 the widest thing in the header and crowds out the actions. */}
             <button onClick={markComplete} disabled={!canEdit}
               title={!canEdit ? VIEW_ONLY_TITLE : isMissed(task) ? MISSED_TITLE : task.completed ? 'Completed' : 'Mark Complete'}
-              style={{ ...btn('outline'), padding: isMobile ? 7 : '6px 10px', fontSize: 12, color: isMissed(task) ? NX.dim : task.completed ? NX.green : NX.dim, ...(!canEdit ? { cursor: 'default', opacity: 0.6 } : null) }}>
+              aria-label={isMissed(task) ? 'Missed' : task.completed ? 'Completed' : 'Mark Complete'}
+              style={{ ...btn('outline'), padding: 7, fontSize: 12, color: isMissed(task) ? NX.dim : task.completed ? NX.green : NX.dim, ...(!canEdit ? { cursor: 'default', opacity: 0.6 } : null) }}>
               {isMissed(task) ? <XCircle size={15} /> : task.completed ? <CheckCircle2 size={15} style={{ color: NX.green }} /> : <Circle size={15} />}
-              {!isMobile && (isMissed(task) ? 'Missed' : task.completed ? 'Completed' : 'Mark Complete')}
             </button>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -646,10 +662,8 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
                 link already typed. Anyone who can open the task may use it;
                 it is not drawn when there is nobody else on the task. A
                 phone's header has no room for it, so there it is the first
-                row of More Actions. */}
-            {!isMobile && (
-              <DiscussInTeams {...teamsChatOf} style={{ ...btn('outline'), padding: '6px 10px', fontSize: 12, color: NX.dim, textDecoration: 'none', whiteSpace: 'nowrap' }} />
-            )}
+                row of More Actions (a computer's header has it beside Share,
+                taskSheet/TaskSheetDesk.jsx). */}
             {canEdit && <button onClick={() => setShareOpen(true)} title="Share" style={{ ...btn('outline'), padding: '6px 10px', fontSize: 12, color: NX.dim }}><Share2 size={14} /> Share</button>}
             {/* Who can see this task, in the slot the Like button used to hold.
                 An INDICATOR, not a control: visibility here is derived (a task
@@ -665,15 +679,10 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
             {/* My Day (Oct 22 2026): the person's own list - any task they can see. */}
             <MyDayToggle task={task} />
             <button onClick={() => { navigator.clipboard?.writeText(`${window.location.origin}${window.location.pathname}?task=${task.id}`); }} title="Copy Task Link" style={{ ...btn('ghost'), padding: 7, color: NX.faint }}><Link2 size={16} /></button>
-            {!isMobile && (
-              <button onClick={toggleExpand} title={expanded ? 'Collapse' : 'Expand'} style={{ ...btn('ghost'), padding: 7, color: NX.faint }}>
-                {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-              </button>
-            )}
             <Pop width={210} trigger={(t) => <button onClick={t} title="More Actions" style={{ ...btn('ghost'), padding: 7, color: NX.faint }}><MoreHorizontal size={16} /></button>}>
               {(close) => (
                 <>
-                  {isMobile && teamsChat && <MenuItem icon={<MessagesSquare size={14} />} onClick={() => { close(); window.open(teamsChat.url, '_blank', 'noopener,noreferrer'); }}>Discuss in Teams</MenuItem>}
+                  {teamsChat && <MenuItem icon={<MessagesSquare size={14} />} onClick={() => { close(); window.open(teamsChat.url, '_blank', 'noopener,noreferrer'); }}>Discuss in Teams</MenuItem>}
                   {onEdit && canEdit && <MenuItem icon={<Pencil size={14} />} onClick={() => { onEdit(activeId); close(); }}>Edit Task</MenuItem>}
                   {/* Filed as a task when it is really a request for a team
                       (Neil, 10/05: "employees ... may still do it as a task"). */}
@@ -684,21 +693,7 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
                   {canEdit && <MenuItem icon={<Diamond size={14} style={{ color: task.isMilestone ? NX.purpleInk : undefined }} />} onClick={() => { patch({ isMilestone: !task.isMilestone }); close(); }}>
                     {task.isMilestone ? 'Unmark Milestone' : 'Mark as Milestone'}
                   </MenuItem>}
-                  {canEdit && <MenuItem danger icon={<Trash2 size={14} />} onClick={async () => {
-                    close();
-                    const sub = !!task.parentTaskId;
-                    if (!(await dialog.confirm(sub ? `Delete subtask "${task.title}"?` : `Delete "${task.title}" and its subtasks?`, { title: sub ? 'Delete Subtask' : 'Delete Task', confirmText: 'Delete', danger: true }))) return;
-                    const gone = activeId;
-                    const name = task.title;
-                    clearDraftsFor([gone]);
-                    setDeletedHere(gone);
-                    // A refused delete puts the task back in the list
-                    // (TasksContext) - said here, it used to come back with no word.
-                    Promise.resolve(deleteTask(gone)).catch((e) => {
-                      dialog.alert(`"${name}" was not deleted.${e?.message ? ` ${e.message}` : ''}`, { title: sub ? 'Subtask Not Deleted' : 'Task Not Deleted' });
-                    });
-                    goBack(gone);
-                  }}>
+                  {canEdit && <MenuItem danger icon={<Trash2 size={14} />} onClick={() => { close(); deleteHere(); }}>
                     {task.parentTaskId ? 'Delete Subtask' : 'Delete Task'}
                   </MenuItem>}
                 </>
@@ -744,54 +739,20 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
               ) : <span style={{ fontWeight: 600 }}>Private Task</span>}
             </div>
           )}
-          {/* Tabs are desktop-only. A phone has no room for seven of them, so
-              the body stacks every section instead (see below). */}
-          {!isMobile && (
-            <div className="scroll-tabs" style={{ display: 'flex', gap: 2, borderBottom: `1px solid ${NX.border}`, overflowX: 'auto' }}>
-              {TABS.map(([key, label]) => {
-                const on = key === tab;
-                return (
-                  <button key={key} onClick={() => setTab(key)} style={{
-                    display: 'flex', alignItems: 'center', gap: 6, padding: '9px 12px', whiteSpace: 'nowrap',
-                    border: 'none', borderBottom: `2px solid ${on ? NX.primary : 'transparent'}`, background: 'transparent',
-                    cursor: 'pointer', fontSize: 13, fontWeight: 600, fontFamily: FONT, color: on ? NX.ink : NX.dim,
-                  }}>
-                    {label}
-                    {counts[key] > 0 && <span style={{ background: NX.hover, borderRadius: 999, padding: '1px 6px', fontSize: 11, color: NX.dim }}>{counts[key]}</span>}
-                    {draftTabs.has(key) && key !== tab && <span title="Unsent draft" aria-label="Unsent draft" style={{ width: 6, height: 6, borderRadius: '50%', background: NX.amber, flexShrink: 0 }} />}
-                  </button>
-                );
-              })}
-            </div>
-          )}
         </div>
 
-        {/* body - one tab on desktop; on mobile the sections stack in a single
-            scroll: Overview, Attachments, then Comments/Activity as one block
-            with its own sub-tabs. Subtasks, Dependencies and Properties are
-            desktop-only. */}
+        {/* body - on a phone the sections stack in a single scroll: the
+            Overview (with its Attachments), then Comments / All Activity as
+            one block with its own sub-tabs. */}
         <div className="scroll-tabs" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '4px 18px 24px' }}>
-          {isMobile ? (
-            <>
-              {MOBILE_SECTIONS.map((key) => (
-                <section key={key} style={{ marginBottom: 18 }}>
-                  {key !== 'overview' && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '16px 0 10px', fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.3, color: NX.faint }}>
-                      {Object.fromEntries(TABS)[key]}
-                      {counts[key] > 0 && <span style={{ background: NX.hover, borderRadius: 999, padding: '1px 6px', fontSize: 11, color: NX.dim }}>{counts[key]}</span>}
-                    </div>
-                  )}
-                  {paneFor(key)}
-                </section>
-              ))}
-              <DiscussionPane
-                task={task} taskId={activeId} nameOf={nameOf} myEmail={myEmail}
-                getComments={getComments} addComment={addComment} focusComment={focusHere} canComment={canComment} canPin={canEditProject}
-              />
-            </>
-          ) : paneFor(tab)}
+          <section style={{ marginBottom: 18 }}>{overview}</section>
+          <DiscussionPane
+            task={task} taskId={activeId} nameOf={nameOf} myEmail={myEmail}
+            getComments={getComments} addComment={addComment} focusComment={focusHere} canComment={canComment} canPin={canEditProject}
+          />
         </div>
         </FieldHistoryContext.Provider>
+        </>)}
         {asking && unsent.length > 0 && (
           <UnsentPrompt drafts={unsent} taskById={taskById} activeId={activeId}
             onKeep={keepEditing} onDiscard={() => { clearDraftsFor(visitedIds); setAsking(false); exitNow(); }}
@@ -997,7 +958,7 @@ function duplicateWith(t, { parts, values }, overrides = {}) {
 // `onChange(nextEmails, adding)` gets the whole list: a Teams row (teamPicks)
 // adds or removes several people in one click, so a per-email toggle no
 // longer fits. `adding` is what the phone callers close the menu on.
-function CollaboratorMenuBody({ people, selected, onChange }) {
+export function CollaboratorMenuBody({ people, selected, onChange }) {
   const [q, setQ] = useState('');
   const queryRef = useRef(null);
   const frequent = useFrequentCollaborators();
@@ -1261,7 +1222,7 @@ export function ShareModal({ task, people, nameOf, patch, onClose, canKeepPrivat
 }
 
 // ── title (uncontrolled-ish, commits on blur/Enter) ─────────────────────────
-function TitleInput({ value, completed, onCommit, readOnly = false }) {
+export function TitleInput({ value, completed, onCommit, readOnly = false }) {
   const [v, setV] = useState(value);
   useEffect(() => setV(value), [value]);
   return (
@@ -1280,7 +1241,7 @@ function TitleInput({ value, completed, onCommit, readOnly = false }) {
 /** Leave the task for the ticket it came from: the Tickets screen for
  *  whoever works the desk, Support (their own requests) for everyone else,
  *  with that ticket's drawer opened (lib/openTarget). */
-function openSourceTicket(ticketId, closeDrawer, view = 'tickets') {
+export function openSourceTicket(ticketId, closeDrawer, view = 'tickets') {
   if (!ticketId) return;
   closeDrawer?.();
   window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view } }));
@@ -1290,7 +1251,7 @@ function openSourceTicket(ticketId, closeDrawer, view = 'tickets') {
 /** "Ticket #123 · Printer jammed" - the store's copy when the Tickets screen
  *  has loaded it, else a summary read. Someone who cannot see the ticket gets
  *  its number-less name and no link. */
-function SourceTicketLink({ ticketId, onOpen }) {
+export function SourceTicketLink({ ticketId, onOpen }) {
   const { tickets = [] } = useTasks();
   const known = tickets.find((x) => x.id === ticketId);
   const [fetched, setFetched] = useState(null);   // summary | 'denied'
@@ -1319,7 +1280,7 @@ function SourceTicketLink({ ticketId, onOpen }) {
  *  construction job's task project links back to the job. Nothing shows for
  *  any other project, or for a job the reader may not open (the server
  *  answers { job: null }). One cached read per project. */
-function JobRow({ projectId, onLeave }) {
+export function JobRow({ projectId, onLeave, labelWidth }) {
   const [job, setJob] = useState(null);
   useEffect(() => {
     let alive = true;
@@ -1329,7 +1290,7 @@ function JobRow({ projectId, onLeave }) {
   }, [projectId]);
   if (!job) return null;
   return (
-    <Row label="Job">
+    <Row label="Job" labelWidth={labelWidth}>
       <button type="button" data-testid="task-job-link" title="Open the job"
         onClick={() => { onLeave?.(); window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'ops', sub: `project:${job.id}` } })); }}
         style={{ ...btn('ghost'), padding: '5px 8px', fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -1340,7 +1301,7 @@ function JobRow({ projectId, onLeave }) {
   );
 }
 
-function CubbyLink({ taskId }) {
+export function CubbyLink({ taskId }) {
   const [info, setInfo] = useState(null);   // the link | 'denied'
   useEffect(() => {
     let alive = true;
@@ -1390,7 +1351,7 @@ function CubbyLink({ taskId }) {
  *  naming the rule, with Ends beside it once the task has a schedule of its
  *  own. A subtask may also repeat with its main task, or stay behind. Keyed
  *  by task, so the Ends mode is read again for each one. */
-function RecurrencePicker({ value, seedDate, onChange, subtask = false, mainRule = null }) {
+export function RecurrencePicker({ value, seedDate, onChange, subtask = false, mainRule = null }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' }}>
       <Pop width={300} trigger={(t) => (
@@ -1411,19 +1372,21 @@ const FIELD_W = 300;
 // The box around Assignee / Collaborators / Projects: FIELD_W wide where the
 // row has the room, never wider than the row - on a phone the row is about
 // 246px, and a fixed 300 ran the box and its arrow off the screen.
-const FIELD_BOX = { minWidth: `min(${FIELD_W}px, 100%)`, maxWidth: '100%' };
-const sameValue = (x, y) => JSON.stringify(x ?? null) === JSON.stringify(y ?? null);
+export const FIELD_BOX = { minWidth: `min(${FIELD_W}px, 100%)`, maxWidth: '100%' };
+export const sameValue = (x, y) => JSON.stringify(x ?? null) === JSON.stringify(y ?? null);
 
 /** A real dropdown for Status / Priority / Team: an outlined box, the value's
  *  color on a dot, a chevron (Neil, Oct 14 2026 - a bare chip did not read as
  *  something that could be changed). */
 // `mark(key)` draws an option's own mark (the priority chevrons) instead of a dot.
-function MenuSelect({ label, color, options, current, onPick, ariaLabel, width = 200, mark }) {
+// `fill`: the button takes its row's width instead of `width` (the computer's
+// fields column is narrower than 200 beside its labels).
+export function MenuSelect({ label, color, options, current, onPick, ariaLabel, width = 200, mark, fill = false }) {
   const dot = (c) => <span style={{ width: 9, height: 9, borderRadius: '50%', background: c || NX.faint, flexShrink: 0 }} />;
   return (
-    <Pop width={width} trigger={(t) => (
+    <Pop width={width} style={fill ? { flex: 1, minWidth: 0 } : null} trigger={(t) => (
       <button type="button" onClick={t} aria-label={ariaLabel} aria-haspopup="menu"
-        style={{ ...btn('outline'), minWidth: width, justifyContent: 'space-between', padding: '6px 10px', fontSize: 13, color: NX.ink }}>
+        style={{ ...btn('outline'), ...(fill ? { flex: 1, minWidth: 0 } : { minWidth: width }), justifyContent: 'space-between', padding: '6px 10px', fontSize: 13, color: NX.ink }}>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>{mark ? mark(current) : dot(color)}{label}</span>
         <ChevronDown size={15} style={{ color: NX.faint, flexShrink: 0 }} />
       </button>
@@ -1439,9 +1402,13 @@ function MenuSelect({ label, color, options, current, onPick, ariaLabel, width =
 }
 
 /** "Also do this on the subtasks?" under the row that changed. */
-function CascadeAsk({ ask, onClose }) {
+// `plain` (the computer's fields column, the 11/17 look): the question as a
+// quiet line with its two buttons - no tinted box around it.
+export function CascadeAsk({ ask, onClose, plain = false }) {
   return (
-    <div role="status" style={{
+    <div role="status" style={plain ? {
+      display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '4px 0 6px', fontSize: 13, color: NX.ink,
+    } : {
       marginLeft: 108, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '7px 10px',
       borderRadius: 10, background: `${NX.blue}12`, border: `1px solid ${NX.blue}40`, fontSize: 13, color: NX.ink,
     }}>
@@ -1457,7 +1424,7 @@ function CascadeAsk({ ask, onClose }) {
  *  multi-select (Neil, Oct 14 2026: they were two rows). The first is its
  *  home project, whose statuses, sections and teams it uses; taking that one
  *  off makes the next one home. */
-function ProjectsField({ task, projects, teams, myEmail, projectName, patch }) {
+export function ProjectsField({ task, projects, teams, myEmail, projectName, patch }) {
   const ids = [...new Set([task.projectId, ...(task.projectIds || [])].filter(Boolean))];
   const set = (next) => {
     const home = next[0] || '';
@@ -1488,29 +1455,10 @@ function ProjectsField({ task, projects, teams, myEmail, projectName, patch }) {
   );
 }
 
-// ── Overview ────────────────────────────────────────────────────────────────
-function OverviewTab({ task, patch, readOnly = false, canComment = true, canEditProject = true, canEditTask = null, people, projectName, teamName, teams, projects, blockedBy, depCandidates, addDependency, removeDependency, setDependencyType, setLag = null, setScheduleMode = null, subtasks, createTask, updateTask, onOpenSub, onMoveSub = null, nameOf, myEmail, getComments, addComment, refresh, onViewAllComments, onOpenTicket, onLeaveForJob }) {
-  const isMobile = useIsMobile();
-  // Whether the folding sections below have anything in them.
-  const hasApproval = !!task.approvalStatus && task.approvalStatus !== 'none';
-  const hasComments = (task.commentIds || []).length > 0;
-  const { statusMeta, statusOrder, statusOrderFor, customFields = [], tasks: allTasks = [], taskById = {} } = useTasks();
-  // The task's own project, not the view's: this drawer opens from My Tasks and
-  // from search, where no project is locked.
-  const taskStatusOrder = statusOrderFor ? statusOrderFor(task.projectId) : statusOrder;
-  const parent = task.parentTaskId ? taskById[task.parentTaskId] : null;
-  // Setting any recurrence flips the task to "Recurring"; clearing it reverts a
-  // still-recurring status back to Not Started.
-  const setRecurrence = (rec) => patch({
-    recurrence: rec,
-    status: rec?.freq ? 'recurring' : (task.status === 'recurring' ? 'not_started' : task.status),
-  });
-  const repeatCtx = { subtask: !!task.parentTaskId, mainRule: parent?.recurrence || null };
-  const sm = statusMeta[task.status] || {};
-  const pm = PRIORITY_META[task.priority] || {};
-  const projectTeams = (teams || []).filter((tm) => teamInProject(tm, task.projectId));
+/** The cascade under a field (Neil, Oct 14 2026), shared by the phone's
+ *  Overview and the computer's fields column (taskSheet/TaskFields.jsx). */
+export function useSubtaskCascade({ task, subtasks, patch, updateTask, nameOf, customFields = [] }) {
   const followers = task.followerIds || [];
-
   // Changes on a main task offered to its subtasks (Neil, Oct 14 2026: "the
   // subtask is the child of the parent" - change the entity on the main task
   // and it should ask whether its subtasks change too). Asked, not done
@@ -1553,7 +1501,34 @@ function OverviewTab({ task, patch, readOnly = false, canComment = true, canEdit
     });
     return result;
   };
-  const askBar = (at) => ask?.at === at && <CascadeAsk ask={ask} onClose={() => setAsk(null)} />;
+  const askBar = (at, plain = false) => ask?.at === at && <CascadeAsk ask={ask} plain={plain} onClose={() => setAsk(null)} />;
+  return { setFollowers, patchFields, askBar };
+}
+
+// ── Overview ────────────────────────────────────────────────────────────────
+function OverviewTab({ task, patch, readOnly = false, canComment = true, canEditProject = true, canEditTask = null, people, projectName, teamName, teams, projects, blockedBy, depCandidates, addDependency, removeDependency, setDependencyType, setLag = null, setScheduleMode = null, subtasks, createTask, updateTask, onOpenSub, onMoveSub = null, nameOf, myEmail, getComments, addComment, refresh, onViewAllComments, onOpenTicket, onLeaveForJob }) {
+  const isMobile = useIsMobile();
+  // Whether the folding sections below have anything in them.
+  const hasApproval = !!task.approvalStatus && task.approvalStatus !== 'none';
+  const hasComments = (task.commentIds || []).length > 0;
+  const { statusMeta, statusOrder, statusOrderFor, customFields = [], tasks: allTasks = [], taskById = {} } = useTasks();
+  // The task's own project, not the view's: this drawer opens from My Tasks and
+  // from search, where no project is locked.
+  const taskStatusOrder = statusOrderFor ? statusOrderFor(task.projectId) : statusOrder;
+  const parent = task.parentTaskId ? taskById[task.parentTaskId] : null;
+  // Setting any recurrence flips the task to "Recurring"; clearing it reverts a
+  // still-recurring status back to Not Started.
+  const setRecurrence = (rec) => patch({
+    recurrence: rec,
+    status: rec?.freq ? 'recurring' : (task.status === 'recurring' ? 'not_started' : task.status),
+  });
+  const repeatCtx = { subtask: !!task.parentTaskId, mainRule: parent?.recurrence || null };
+  const sm = statusMeta[task.status] || {};
+  const pm = PRIORITY_META[task.priority] || {};
+  const projectTeams = (teams || []).filter((tm) => teamInProject(tm, task.projectId));
+  const followers = task.followerIds || [];
+
+  const { setFollowers, patchFields, askBar } = useSubtaskCascade({ task, subtasks, patch, updateTask, nameOf, customFields });
 
   return (
     <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
@@ -1653,7 +1628,7 @@ function OverviewTab({ task, patch, readOnly = false, canComment = true, canEdit
           Section and the custom fields in pairs. One column on a phone. */}
       <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'repeat(2, minmax(0, 1fr))', columnGap: 20, rowGap: 8, alignItems: 'start' }}>
       <Row label="Due Date" history="dueOn">
-        <DateField value={task.dueOn || ''} onChange={(v) => patch({ dueOn: v || '' })} compact noPast
+        <DateField value={task.dueOn || ''} onChange={(v) => patch({ dueOn: v || '' })} compact noPast quick relative
           repeat={repeatOption({ value: task.recurrence, seedDate: task.dueOn, onChange: setRecurrence, ...repeatCtx })}
           style={task.dueOn ? { ...inputStyle, width: 'auto', padding: '6px 9px', fontSize: 12 } : undefined} />
         <DueBadge task={task} nameOf={nameOf} />
@@ -1868,7 +1843,7 @@ const RECENT_COMMENTS = 3;
 // link - grouping by commentId naturally leaves every Asana-origin and
 // pre-existing attachment exactly where it already was: task-level only,
 // nothing guessed at.
-function useCommentAttachments(taskId) {
+export function useCommentAttachments(taskId) {
   const [byComment, setByComment] = useState(new Map());
   const reload = useCallback(() => {
     api.getTaskAttachments(taskId).then((rows) => {
@@ -1890,7 +1865,7 @@ function useCommentAttachments(taskId) {
 // uploaded here - a comment_id is required to link them (see
 // uploadPendingAttachments), and the comment doesn't exist yet while its
 // composer is still open.
-function PendingAttachments({ files, setFiles }) {
+export function PendingAttachments({ files, setFiles }) {
   const remove = (i) => setFiles((p) => p.filter((_, j) => j !== i));
   if (!files.length) return null;
   return (
@@ -1921,7 +1896,7 @@ async function uploadPendingAttachments(taskId, commentId, files) {
 
 // A comment composer's files that did not attach: kept on screen with what
 // went wrong, a Retry that sends them to the same comment, and a Dismiss.
-function useCommentUploads(taskId, reloadAttachments) {
+export function useCommentUploads(taskId, reloadAttachments) {
   // { taskId, commentId, items: [{ file, error }] } - kept with its task, so
   // stepping to another task in the drawer does not carry the notice over.
   const [state, setState] = useState(null);
@@ -1935,7 +1910,7 @@ function useCommentUploads(taskId, reloadAttachments) {
   return { failed, upload, retry, dismiss: () => setState(null) };
 }
 
-function FailedUploads({ failed, onRetry, onDismiss }) {
+export function FailedUploads({ failed, onRetry, onDismiss }) {
   if (!failed?.items?.length) return null;
   const n = failed.items.length;
   return (
@@ -1969,7 +1944,7 @@ export function onPasteStage(e, setFiles) {
 // The new-comment box's words, staged files and "Assign to", kept per task
 // in the draft store (taskDrafts.js) - Overview's box and the Comments
 // tab's are the same draft, so switching tabs carries it over.
-function useCommentDraft(taskId) {
+export function useCommentDraft(taskId) {
   const [d, set, clear] = useTaskDraft(draftKey(taskId, 'comment'), { taskId, kind: 'comment' });
   const pending = d.files || [];
   return {
@@ -2092,11 +2067,11 @@ function UnsentPrompt({ drafts, taskById, activeId, onKeep, onDiscard, onSent })
 }
 
 // What the line under a comment box says when the comment did not post.
-const commentFailure = (e) => `Your comment did not post. ${e?.message || 'Try again.'}`;
+export const commentFailure = (e) => `Your comment did not post. ${e?.message || 'Try again.'}`;
 // A "did not post" / "was not added" line under a box. It belongs to the task
 // it was said on: stepping to another task (a subtask, its main task) shows
 // that task's box without it.
-function useFailureLine(taskId) {
+export function useFailureLine(taskId) {
   const [failed, setFailed] = useState(null);   // { taskId, text }
   const set = useCallback((text) => setFailed(text ? { taskId, text } : null), [taskId]);
   return [failed?.taskId === taskId ? failed.text : '', set];
@@ -2120,8 +2095,11 @@ function QuickComment({ task, addComment, getComments, nameOf, myEmail, onViewAl
   }, [getComments, task.id]);
   useEffect(() => { load(); }, [load]);
 
+  // The button's ring and check: the box emptying is what says it posted.
+  const pressed = usePressed(busy, isEmptyDoc(body));
   const submit = async () => {
     if (isEmptyDoc(body) || busy) return;
+    pressed.press('post');
     setBusy(true);
     setPostError('');
     let c;
@@ -2203,17 +2181,18 @@ function QuickComment({ task, addComment, getComments, nameOf, myEmail, onViewAl
             Type <b>@</b> to mention someone - they'll get an email. ⌘/Ctrl+Enter to post.
           </span>
           <AssignToggle value={assignTo} onChange={setAssignTo} people={people} nameOf={nameOf} />
-          <button onClick={submit} disabled={isEmptyDoc(body) || busy || voiceRec} title={voiceRec ? STOP_VOICE_FIRST : undefined}
+          <LoadingButton className="" {...pressed.of('post')} onClick={submit} disabled={isEmptyDoc(body) || busy || voiceRec} title={voiceRec ? STOP_VOICE_FIRST : undefined}
+            busyLabel="Posting…" doneLabel="Posted"
             style={{ ...btn('primary'), opacity: (isEmptyDoc(body) || busy || voiceRec) ? 0.5 : 1, flexShrink: 0 }}>
-            {busy ? 'Posting…' : assignTo ? 'Assign Comment' : 'Comment'}
-          </button>
+            {assignTo ? 'Assign Comment' : 'Comment'}
+          </LoadingButton>
         </div>
       )}
     </div>
   );
 }
 
-function DescriptionInput({ task, value, onCommit, refresh }) {
+export function DescriptionInput({ task, value, onCommit, refresh }) {
   const [v, setV] = useState(value);
   useEffect(() => setV(value), [value]);
 
@@ -2242,7 +2221,7 @@ function DescriptionInput({ task, value, onCommit, refresh }) {
   );
 }
 
-function Approval({ task, patch }) {
+export function Approval({ task, patch }) {
   const s = task.approvalStatus || 'none';
   if (s === 'none') {
     return <button onClick={() => patch({ approvalStatus: 'pending' })} style={{ ...btn('outline'), borderStyle: 'dashed', fontSize: 12 }}><ShieldCheck size={13} /> Request Approval</button>;
@@ -2375,7 +2354,7 @@ function CommentsTab({ task, nameOf, myEmail, getComments, addComment, focusComm
 // A reply or an edit that fails REJECTS: the thread (CommentThread) keeps the
 // box open with the words in it and says so there - it used to show an alert
 // and then clear the draft and close the box all the same.
-function useCommentHandlers(task, addComment, reload, { canComment = true, canPin = true } = {}) {
+export function useCommentHandlers(task, addComment, reload, { canComment = true, canPin = true } = {}) {
   const quiet = (p) => p.catch((e) => { if (e?.message) dialog.alert(e.message); });
   const all = {
     onPin: async (c) => { await quiet(api.editTaskComment(c.id, { pinned: !c.pinned })); reload(); },
@@ -2394,7 +2373,7 @@ function useCommentHandlers(task, addComment, reload, { canComment = true, canPi
 // "Assign to" beside the Send button: pick a person and the comment posts as
 // an action item for them (a bell and an email of their own; closed by
 // resolving it). Reads as a dot until someone is chosen.
-function AssignToggle({ value, onChange, people, nameOf }) {
+export function AssignToggle({ value, onChange, people, nameOf }) {
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: value ? NX.ink : NX.faint, whiteSpace: 'nowrap' }}>
       <PersonDot value={value} people={people} nameOf={nameOf} onChange={onChange} size={18}
@@ -2477,7 +2456,7 @@ export function ActivityTab({ taskId, nameOf }) {
 // Web links (Oct 22 2026): Add Web Link attaches any web page as a link (a new
 // tab, never the in-app viewer, never versioned); the person who added it
 // or an editor edits or removes it.
-function AttachmentsTab({ task, refresh, canAttach = true, canRemoveAny = true, onShowOnCard = null }) {
+export function AttachmentsTab({ task, refresh, canAttach = true, canRemoveAny = true, onShowOnCard = null }) {
   const { myEmail, nameOf } = useTasks();
   const [rows, setRows] = useState(null);
   const [versionsOf, setVersionsOf] = useState(null);     // the file whose Versions panel is open
@@ -2772,7 +2751,7 @@ function FacePicker({ value, people, onChange, label, disabled = false }) {
 // rule). canEditParent: may change the main task (its subtask order).
 // canEditTask(s): may change that subtask (its own role; its assignees count).
 // Opening a subtask is always allowed. Unknown roles keep every control.
-function SubtasksTab({ task, subtasks, createTask, updateTask, people, onOpenSub, onMoveSub = null, hideHeading, canAdd = true, canEditParent = true, canEditTask = null }) {
+export function SubtasksTab({ task, subtasks, createTask, updateTask, people, onOpenSub, onMoveSub = null, hideHeading, canAdd = true, canEditParent = true, canEditTask = null }) {
   const rowEditable = (s) => (canEditTask ? canEditTask(s) : true);
   // Reordering writes every sibling's position and the main task's order.
   const canReorder = canEditParent && canAdd;
@@ -2947,7 +2926,7 @@ function SubtasksTab({ task, subtasks, createTask, updateTask, people, onOpenSub
             it places itself on screen, flipping above when there is no room
             below. */}
         <span style={{ width: SUB_DATE_W, display: 'flex', justifyContent: 'flex-end', fontSize: 12, color: NX.faint, flexShrink: 0 }}>
-          <DateField value={dueOn} onChange={(v) => setDueOn(v || '')} compact noPast title="Due Date"
+          <DateField value={dueOn} onChange={(v) => setDueOn(v || '')} compact noPast quick title="Due Date"
             repeat={subRepeat(rec, (r) => setRec(r || {}), dueOn)} />
         </span>
         <button onClick={add} disabled={addBusy} style={{ ...btn('primary'), padding: '6px 10px', fontSize: 12, opacity: addBusy ? 0.6 : 1 }}>{addBusy ? 'Adding…' : 'Add'}</button>
@@ -2958,42 +2937,17 @@ function SubtasksTab({ task, subtasks, createTask, updateTask, people, onOpenSub
   );
 }
 
-// ── Dependencies ────────────────────────────────────────────────────────────
-function DependenciesTab({ blockedBy, blocking, task, removeDependency, readOnly = false }) {
-  if (!blockedBy.length && !blocking.length) return <div style={{ color: NX.faint, fontSize: 13, textAlign: 'center', padding: 24 }}>No dependencies yet. Add one from the Overview tab.</div>;
-  const line = (b, color, canRemove) => (
-    <div key={b.id} style={{ display: 'flex', alignItems: 'center', gap: 8, background: NX.surface2, border: `1px solid ${NX.border}`, borderRadius: 8, padding: '7px 10px', fontSize: 12, marginBottom: 6 }}>
-      <Link2 size={13} style={{ color }} />
-      <span style={{ flex: 1, color: NX.ink }}>{b.title}</span>
-      {b.dependencyType && DEP_TYPES[b.dependencyType] && <span style={{ color: NX.faint }}>{b.dependencyType}</span>}
-      {canRemove && <button onClick={() => removeDependency(b.id)} aria-label={`Remove dependency on ${b.title}`} title="Remove Dependency" style={{ ...btn('ghost'), padding: 2, color: NX.faint }}><X size={13} /></button>}
-    </div>
-  );
-  return (
-    <div style={{ marginTop: 14 }}>
-      {blockedBy.length > 0 && <div style={{ marginBottom: 12 }}>
-        <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: NX.faint, marginBottom: 6 }}>Blocked by</div>
-        {blockedBy.map((b) => line({ ...b, dependencyType: (task.dependencyTypes || {})[b.id] }, NX.red, !readOnly))}
-      </div>}
-      {blocking.length > 0 && <div>
-        <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: NX.faint, marginBottom: 6 }}>Blocking</div>
-        {blocking.map((b) => line(b, NX.amber, false))}
-      </div>}
-    </div>
-  );
-}
-
 // ── Properties ──────────────────────────────────────────────────────────────
 /** "Section" - file the task under one of its project's Custom sections
  *  from the task itself (Oct 13 2026), the per-task way to do what the batch
  *  bar's Move to Section does for many. Shown only when the project has
  *  sections; a section the project no longer offers reads as No Section. */
-function TaskSectionRow({ task, patch }) {
+export function TaskSectionRow({ task, patch, labelWidth }) {
   const sec = useCustomSections(task.projectId || '__none__');
   if (!task.projectId || !sec.sections.length) return null;
   const current = sec.sections.some((x) => x.id === task.sectionId) ? task.sectionId : '';
   return (
-    <Row label="Section" history="sectionId">
+    <Row label="Section" history="sectionId" labelWidth={labelWidth}>
       <select value={current} aria-label="Section" onChange={(e) => patch({ sectionId: e.target.value })}
         style={{ ...inputStyle, width: 'auto', minWidth: 180, padding: '5px 8px', fontSize: 13, cursor: 'pointer' }}>
         <option value="">No Section</option>
@@ -3009,11 +2963,11 @@ function TaskSectionRow({ task, patch }) {
  *  worked out from the projects the task is in NOW, so moving it out of
  *  the project drops the requirement (Oct 13 2026). */
 // A formula column on the task (Oct 22 2026): its computed value, read-only.
-function FormulaFieldRow({ task, field, customFields }) {
+function FormulaFieldRow({ task, field, customFields, labelWidth }) {
   const store = useTasks();
   const engine = formulaEngineFor({ customFields, taskById: store?.taskById, nameOf: store?.nameOf });
   return (
-    <Row label={field.name}>
+    <Row label={field.name} labelWidth={labelWidth}>
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
         <FormulaValue task={task} field={field} engine={engine} align="left" size={13} />
         <Sigma size={11} style={{ color: NX.faint }} aria-label="Calculated by a formula" />
@@ -3022,17 +2976,17 @@ function FormulaFieldRow({ task, field, customFields }) {
   );
 }
 
-export function TaskCustomFieldRows({ task, customFields, projectName, patch }) {
-  const fields = fieldsForTask(customFields, task);
+export function TaskCustomFieldRows({ task, customFields, projectName, patch, labelWidth, only = null }) {
+  const fields = fieldsForTask(customFields, task).filter((f) => !only || only(f));
   if (!fields.length) return null;
   const values = task.customFieldValues || {};
   return fields.map((f) => {
-    if (f.type === 'formula') return <FormulaFieldRow key={f.id} task={task} field={f} customFields={customFields} />;
+    if (f.type === 'formula') return <FormulaFieldRow key={f.id} task={task} field={f} customFields={customFields} labelWidth={labelWidth} />;
     const by = requiredByProjectsOf(f, task);
     const missing = by.length > 0 && isBlankValue(values[f.id]);
     const where = by.filter(Boolean).map((pid) => projectName(pid)).filter(Boolean).join(', ');
     return (
-      <Row key={f.id} label={<>{f.name}{by.length > 0 && <span style={{ color: NX.redInk }}> *</span>}</>}
+      <Row key={f.id} labelWidth={labelWidth} label={<>{f.name}{by.length > 0 && <span style={{ color: NX.redInk }}> *</span>}</>}
         history={f.readOnly ? undefined : f.id} historyLabel={f.name}>
         <CustomFieldInput field={f} value={values[f.id]}
           onChange={(v) => patch({ customFieldValues: { ...values, [f.id]: v } })} />
@@ -3044,82 +2998,6 @@ export function TaskCustomFieldRows({ task, customFields, projectName, patch }) 
       </Row>
     );
   });
-}
-
-// Properties rows whose changes are recorded (task_history.py) -> the field key(s).
-const PROPERTY_HISTORY = {
-  Status: 'status', Priority: 'priority', Assignee: 'assigneeIds', Projects: 'projectId,projectIds',
-  'Start Date': 'startOn', 'Due Date': 'dueOn', Estimate: 'estimateHours', Milestone: 'isMilestone',
-  Approval: 'approvalStatus',
-};
-
-function PropertiesTab({ task, nameOf, projectName, teamName, customFields, patch, readOnly = false }) {
-  // The same fields the Overview shows (fieldsForTask) - not every field
-  // defined anywhere in the workspace.
-  const activeFields = fieldsForTask(customFields, task);
-  const { statusMeta, projects = [], tasks: allTasks = [] } = useTasks();
-  const tracksTime = taskTracksTime(task, projects, allTasks);
-  // Labels on the tasks already loaded (all ones this person can open), so a
-  // label made since the page loaded is offered too.
-  const knownLabels = useMemo(() => labelsInUse(allTasks), [allTasks]);
-  const sm = statusMeta[task.status] || {};
-  const pm = PRIORITY_META[task.priority] || {};
-  const rows = [
-    ['Status', <StatusLabel label={sm.label} color={sm.color} />],
-    ['Priority', <PrioritySignal priority={task.priority} />],
-    ['Assignee', taskAssignees(task).length
-      ? <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-          {taskAssignees(task).map((e) => (
-            <span key={e} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              <Avatar email={e} name={nameOf(e)} size={18} /> {nameOf(e)}
-            </span>
-          ))}
-        </span>
-      : 'Unassigned'],
-    ['Projects', [task.projectId, ...(task.projectIds || [])].filter(Boolean).map((id) => projectName(id) || id).join(', ') || '-'],
-    ['Team', task.teamId ? teamName(task.teamId) : '-'],
-    ['Start Date', fmtDate(task.startOn)],
-    ['Due Date', fmtDate(task.dueOn)],
-    ...(tracksTime ? [
-      ['Estimate', task.estimateHours != null ? fmtHours(task.estimateHours) : '-'],
-      ['Actual', task.actualHours != null ? fmtHours(task.actualHours) : '-'],
-    ] : []),
-    ['Milestone', task.isMilestone ? 'Yes' : 'No'],
-    ['Approval', !task.approvalStatus || task.approvalStatus === 'none' ? '-' : approvalLabel(task.approvalStatus)],
-    ['Recurrence', recurrenceLabel(task.recurrence)],
-    ['Created', fmtDate(task.createdAt)],
-    ['Modified', fmtDate(task.modifiedAt)],
-  ];
-  return (
-    <div style={{ marginTop: 14 }}>
-      <div style={{ border: `1px solid ${NX.border}`, borderRadius: 12, overflow: 'hidden' }}>
-        {rows.map(([label, value], i) => (
-          <div key={label} className={PROPERTY_HISTORY[label] ? 'nx-hist-row' : undefined} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '9px 12px', fontSize: 13, borderTop: i ? `1px solid ${NX.border}` : 'none' }}>
-            <span style={{ width: 112, flexShrink: 0, color: NX.faint, display: 'flex', alignItems: 'center', gap: 2 }}>
-              {label}
-              {PROPERTY_HISTORY[label] && <FieldHistoryButton field={PROPERTY_HISTORY[label]} label={label} />}
-            </span>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 8, color: NX.ink }}>{value}</span>
-          </div>
-        ))}
-        <div className="nx-hist-row" style={{ display: 'flex', gap: 12, padding: '9px 12px', fontSize: 13, borderTop: `1px solid ${NX.border}` }}>
-          <span style={{ width: 112, flexShrink: 0, color: NX.faint, paddingTop: 2, display: 'flex', alignItems: 'flex-start', gap: 2 }}>
-            Labels <FieldHistoryButton field="tags" label="Labels" />
-          </span>
-          <FieldsLock readOnly={readOnly}><LabelsEditor tags={task.tags || []} onChange={(tags) => patch({ tags })} readOnly={readOnly} known={knownLabels} /></FieldsLock>
-        </div>
-      </div>
-
-      {activeFields.length > 0 && (
-        <div style={{ marginTop: 16 }}>
-          <div style={{ fontSize: 13, fontWeight: 700, color: NX.ink, marginBottom: 8 }}>Custom Fields</div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <FieldsLock readOnly={readOnly}><TaskCustomFieldRows task={task} customFields={customFields} projectName={projectName} patch={patch} /></FieldsLock>
-          </div>
-        </div>
-      )}
-    </div>
-  );
 }
 
 export function CustomFieldInput({ field, value, onChange }) {

@@ -20,7 +20,7 @@ import { FileSignature, AlertTriangle, CheckCircle, ArrowRight, ArrowLeft, Check
 import { api } from '../api';
 import { jdTemplates } from '../lib/templateCategories';
 import { currencyOptions } from '../asset/lib/currency';
-import { useEntities, usePeopleDirectory } from '../lib/queries';
+import { usePeopleDirectory } from '../lib/queries';
 import { Spinner } from './AsyncState';
 import PersonSearchSelect from './PersonSearchSelect';
 import { DateField, TimeField, Modal } from '../tasks/components';
@@ -61,7 +61,7 @@ function Warn({ children }) {
   );
 }
 
-const WORK_LOCATIONS = { remote: { text: 'Remote' }, hybrid: { text: 'Hybrid' } };   // company and other are resolved in the form
+const WORK_LOCATIONS = { remote: { text: 'Remote' }, hybrid: { text: 'Hybrid' } };   // 'location' is the places ticked in the form
 
 function Choice({ on, onClick, title, sub, label }) {
   return (
@@ -81,12 +81,14 @@ function Choice({ on, onClick, title, sub, label }) {
 
 export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted, onMoveWithout, toastErr }) {
   const { data: people = [] } = usePeopleDirectory();
-  // Work Location (Pranshu, 11/05/2026): the company's location, Remote, Hybrid or typed -
-  // printed in the letter and shown in the candidate's emails instead of the company address.
-  const { data: entities } = useEntities();
-  const companyAddr = ((entities || []).find(e => e.id === c.company)?.physicalAddress || '').trim();
-  const [loc, setLoc] = useState({ kind: 'company', other: '' });
-  const workLocation = WORK_LOCATIONS[loc.kind]?.text ?? (loc.kind === 'other' ? loc.other.trim() : companyAddr);
+  // Work Location (Neil, 12/09/2026: "the location options should be remote, all
+  // of our offices, and then multiple"): Remote, Hybrid, or one or more of the
+  // company's locations from its location library - by name, as the letter and
+  // the candidate's emails print it. A company with one location has it ticked.
+  const [places, setPlaces] = useState([]);                  // [{id, name, address}] the company may place a hire at
+  const [loc, setLoc] = useState({ kind: 'location', at: [] });
+  const picked = places.filter(p => loc.at.includes(p.id));
+  const workLocation = WORK_LOCATIONS[loc.kind]?.text ?? picked.map(p => p.name).join(', ');
   const first = c.firstName || 'They';
   const [step, setStep] = useState('who');
   const [tried, setTried] = useState(false);
@@ -120,6 +122,9 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
     if (!c.company) return;
     api.hiringOptions(c.company).then(o => {
       setRoles({ roles: o.roles || [], departments: o.departments || [], leads: o.departmentLeads || {} });
+      const list = o.locations || [];
+      setPlaces(list);
+      if (list.length === 1) setLoc(l => (l.at.length ? l : { ...l, at: [list[0].id] }));
       const r = (o.roles || []).find(x => x.id === c.roleId);
       const d = r ? r.defaultManagerEmail : leadsFor(o.departmentLeads, c.roleId ? '' : c.department)[0];
       autoMgr.current = d || '';
@@ -203,8 +208,9 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
       (!person.first_name.trim() || !person.last_name.trim()) && 'Enter their legal first and last name.',
       !f.start_date && 'Pick the start date.',
       !f.offer_expires && 'Pick when the offer expires.',
-      loc.kind === 'other' && !loc.other.trim() && 'Type the work location.',
-      loc.kind === 'company' && !companyAddr && entities && 'The company has no address on file - pick Remote, Hybrid or Other, or add it under Settings > Companies.',
+      loc.kind === 'location' && !picked.length && (places.length
+        ? 'Tick where they will work - one location or several - or pick Remote or Hybrid.'
+        : 'This company has no locations yet - pick Remote or Hybrid, or add its locations under Settings > Locations.'),
       f.offer_expires && f.start_date && f.offer_expires > f.start_date && 'The offer has to expire on or before the start date.',
       !jdOff && !jdFile && !jdId && 'Pick the Job Description document.',
       !jdOff && !jdFile && noDuties && (isOther ? 'Type the new role\'s duties.' : `${pickedRole?.name || 'This role'} has no job description yet - add it under Settings > People & Access > Roles.`),
@@ -376,17 +382,25 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
         <div style={{ gridColumn: '1 / -1' }}><label style={lbl} htmlFor="of-loc">Work Location</label>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <select id="of-loc" className="form-input" style={{ flex: '0 1 220px' }} value={loc.kind} onChange={e => setLoc(l => ({ ...l, kind: e.target.value }))}>
-              <option value="company">Company Location</option>
+              <option value="location">At A Location</option>
               <option value="remote">Remote</option>
               <option value="hybrid">Hybrid</option>
-              <option value="other">Other</option>
             </select>
-            {loc.kind === 'other' && (
-              <input aria-label="Work location" className="form-input" style={{ flex: '1 1 220px' }} value={loc.other} autoFocus
-                onChange={e => setLoc(l => ({ ...l, other: e.target.value }))} placeholder="e.g. Fresno, CA job site" />
-            )}
           </div>
-          <div style={hint}>{loc.kind === 'company' ? (companyAddr || 'No address on file for this company.') : 'Printed in the letter and shown in their emails.'}</div></div>
+          {loc.kind === 'location' && places.length > 0 && (
+            <div role="group" aria-label="Locations" style={{ marginTop: 8, maxHeight: 220, overflowY: 'auto', borderTop: '1px solid var(--line)', borderBottom: '1px solid var(--line)' }}>
+              {places.map((p, i) => (
+                <label key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 4px', fontSize: 13, cursor: 'pointer', borderTop: i ? '1px solid var(--line)' : 'none' }}>
+                  <input type="checkbox" checked={loc.at.includes(p.id)} style={{ accentColor: 'hsl(var(--color-green))', flex: 'none' }}
+                    onChange={e => setLoc(l => ({ ...l, at: e.target.checked ? [...l.at, p.id] : l.at.filter(x => x !== p.id) }))} />
+                  <span style={{ flex: 1, minWidth: 0 }}>{p.name}{p.address ? <span style={{ color: 'var(--muted)' }}> - {p.address}</span> : null}</span>
+                </label>
+              ))}
+            </div>
+          )}
+          <div style={hint}>{loc.kind !== 'location' ? 'Printed in the letter and shown in their emails.'
+            : !places.length ? 'This company has no locations in the location library yet.'
+              : picked.length ? `Printed as: ${workLocation}` : 'Tick one location, or several.'}</div></div>
         <div style={{ gridColumn: '1 / -1' }}>
           <label style={{ ...lbl, display: 'flex', alignItems: 'center', gap: 6 }} title={REPORTS_TO}>
             Supervisor <Info size={13} aria-label={REPORTS_TO} style={{ color: 'var(--muted)', cursor: 'help' }} />

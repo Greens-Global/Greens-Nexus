@@ -1371,7 +1371,7 @@ export const api = {
   // Rate Management (Oct 20 2026): the CMA table, proposed-rate drafts, Mark Entered in Cubby, rate history. Nexus never writes to Cubby.
   getOpsRates: (facilityId) => req(`/facility-ops/rates?facility_id=${encodeURIComponent(facilityId)}`),
   saveOpsRateDraft: (data) => req("/facility-ops/rates/draft", { method: "PUT", body: JSON.stringify(data) }),
-  // Push to Cubby (Oct 21 2026): only when Settings > Global Settings > Operations > Push to Cubby is on; the server refuses otherwise.
+  // Push to Cubby: Managers and above, production only, with Settings > Operations > Push to Cubby on (Super Administrators flip it); the server refuses otherwise.
   // Rate Management as a CMA (Miranda, Oct 21 2026): comp set, surveys, overrides, import, history, review & push.
   getOpsCmaCompset: (facilityId) => req(`/facility-ops/cma/compset?facility_id=${encodeURIComponent(facilityId)}`),
   addOpsCmaCompetitor: (data) => req("/facility-ops/cma/competitors", { method: "POST", body: JSON.stringify(data) }),
@@ -1389,6 +1389,8 @@ export const api = {
   markOpsCmaEntered: (id) => req(`/facility-ops/cma/changes/${encodeURIComponent(id)}/entered`, { method: "POST" }),
   retryOpsCmaChange: (id) => req(`/facility-ops/cma/changes/${encodeURIComponent(id)}/retry`, { method: "POST", timeoutMs: 120_000 }),
   revertOpsCmaChange: (id) => req(`/facility-ops/cma/changes/${encodeURIComponent(id)}/revert`, { method: "POST", timeoutMs: 120_000 }),
+  opsCmaCheck: (id) => req(`/facility-ops/cma/changes/${encodeURIComponent(id)}/check`, { method: "POST", timeoutMs: 120_000 }),
+  opsCmaWithdraw: (id) => req(`/facility-ops/cma/changes/${encodeURIComponent(id)}/withdraw`, { method: "POST" }),
   getOpsSettings: () => req("/facility-ops/settings"),
   saveOpsSettings: (data) => req("/facility-ops/settings", { method: "PUT", body: JSON.stringify(data) }),
   // Cubby tasks <-> Nexus Tasks (Neil, Oct 30 2026): Settings > Operations > Cubby Tasks, and the drawer's From Cubby row.
@@ -1522,6 +1524,7 @@ export const api = {
   candidateDecision:   (id)       => req(`/hr/candidates/${id}/decision`),   // Decision step votes (Oct 19)
   hiringOptions:       (companyId = '') => req(`/hr/hiring/options?company_id=${encodeURIComponent(companyId || '')}`),
   hiringAllRoles:      ()         => req('/hr/hiring/options?all_roles=true'),
+  hiringSetupCheck:    ()         => req('/hr/hiring/setup-check'),   // Settings > Hiring Setup (12/08/2026)
 
   // HR - life events through Nexus Sign (hiring packet, Oct 2026)
   getPackets:          ()         => req('/hr/packets'),
@@ -1583,6 +1586,8 @@ export const api = {
   getDocUrl:         (docId)        => req(`/hr/documents/${docId}/url`),
   uploadEmployeePhoto: (empId, form) => req(`/hr/employees/${empId}/photo`, { method: 'POST', body: form }),
   deleteEmployeeDoc: (docId)        => req(`/hr/documents/${docId}`, { method: 'DELETE' }),
+  // Name or re-date a certification (12/10/2026, people/Certifications.jsx).
+  updateEmployeeDoc: (docId, body)  => req(`/hr/documents/${docId}`, { method: 'PATCH', body: JSON.stringify(body) }),
 
   // HR - provisioning
   getProvisionSkus:  ()             => req('/hr/provision/skus'),
@@ -1962,6 +1967,9 @@ export const api = {
   cvEndExternal:     (id)        => req(`/credvault/external-shares/${id}/end`, { method: 'POST' }),
   // The yearly "who can open it - still right?" check (12/01/2026, vault_review.py).
   cvAccessReviewed:  (id)        => req(`/credvault/credentials/${id}/access-reviewed`, { method: 'POST' }),
+  // Edit several at once, and what happened this month and last (12/08/2026, vault_monthly.py).
+  cvBulkUpdate:      (body)      => req('/credvault/credentials/bulk-update', { method: 'POST', body: JSON.stringify(body) }),
+  cvSummary:         ()          => req('/credvault/summary'),
 
   // ── Documents (DMS) - Phase 1: folders + drafts/library, next to E-Sign ──
   getDocFolders:      ()             => req('/documents/folders'),
@@ -2725,6 +2733,9 @@ export const api = {
   startHiringPacket:   (cid, data) => req(`/hr/candidates/${cid}/hiring-packet/start`, { method: 'POST', body: JSON.stringify(data) }),
   getPacketReview:     (eid) => req(`/hr/life-events/${eid}/review`),
   patchPacketValues:   (eid, data) => req(`/hr/life-events/${eid}/values`, { method: 'PATCH', body: JSON.stringify(data) }),
+  // The job description of one offer, reworded for that candidate only (12/09/2026). content null = the role's own again.
+  getOwnWording:       (eid, did) => req(`/hr/life-events/${eid}/documents/${did}/wording`),
+  saveOwnWording:      (eid, did, content) => req(`/hr/life-events/${eid}/documents/${did}/wording`, { method: 'PUT', body: JSON.stringify({ content }) }),
   regeneratePacket:    (eid) => req(`/hr/life-events/${eid}/regenerate`, { method: 'POST' }),
   packetDocumentPdf:   (eid, did) => reqBlob(`/hr/life-events/${eid}/documents/${did}/pdf`),
   // Print And Send (11/04/2026): signed in person - print it, then upload the signed copy.
@@ -2856,6 +2867,8 @@ export const api = {
   timesheetReviewSign:          (id) => req(`/timesheet-review/${id}/sign`, { method: 'POST' }),
   // HR: Finalize Without Employee Signature (Oct 17) - left, or never signed.
   timesheetReviewFinalizeUnsigned: (email, start, reason) => req('/timesheet-review/finalize-unsigned', { method: 'POST', body: JSON.stringify({ email, start: start || '', reason }) }),
+  // HR: the employee signed on paper - HR confirms it and closes the request off (Neil, 12/10/2026).
+  timesheetReviewSignedOnPaper: (email, start, note) => req('/timesheet-review/signed-on-paper', { method: 'POST', body: JSON.stringify({ email, start: start || '', confirmed: true, note: note || '' }) }),
   // HR's correction of a finalized period (Neil, Oct 22): send the corrected card to sign, or re-lock it unchanged.
   timesheetReviewSendCorrection: (id) => req(`/timesheet-review/${id}/send-correction`, { method: 'POST' }),
   timesheetReviewRelock:         (id) => req(`/timesheet-review/${id}/relock`, { method: 'POST' }),
@@ -2942,9 +2955,23 @@ export const api = {
   opsRevenueSetStatus:  (id, status, note = '') => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/status`, { method: 'POST', body: JSON.stringify({ status, note }) }),
   opsRevenueRemoveChange: (id, cid) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/changes/${encodeURIComponent(cid)}`, { method: 'DELETE' }),
   opsRevenueEntered:    (id, cid) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/changes/${encodeURIComponent(cid)}/entered`, { method: 'POST' }),
-  opsRevenuePush:       (id, cid, useCubbyDate = false) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/changes/${encodeURIComponent(cid)}/push`, { method: 'POST', body: JSON.stringify({ use_cubby_date: useCubbyDate }), timeoutMs: 60_000 }),
+  opsRevenuePush:       (id, cid) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/changes/${encodeURIComponent(cid)}/push`, { method: 'POST', body: JSON.stringify({}), timeoutMs: 60_000 }),
   opsRevenueExport:     (id) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/export`),
   opsRevenueLetters:    (id) => reqBlob(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/letters.pdf`),
+  // Push the Whole Batch (12/09/2026): up to 25 change ids a call - the screen sends a bigger batch in groups.
+  opsRevenuePushMany:   (id, changeIds) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/push`, { method: 'POST', body: JSON.stringify({ change_ids: changeIds }), timeoutMs: 180_000 }),
+  // Check Again: re-read Cubby for one row without sending anything.
+  opsRevenueCheck:      (id, cid) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/changes/${encodeURIComponent(cid)}/check`, { method: 'POST', body: JSON.stringify({}), timeoutMs: 60_000 }),
+  // Cubby's "Tenant rates" import file: the xlsx plus the counts in X-Nexus-In-File /
+  // X-Nexus-Held / X-Nexus-Kept-In-File (null when the server did not send or expose them). reqBlob drops
+  // the headers, so this one call reads them itself.
+  opsRevenueImportFile: (id, changeIds) => _opsRevenueImportFile(id, changeIds),
+  // Mark Not Sent: a Not Sure It Landed row, 30+ minutes after it was sent. The server
+  // reads Cubby again and only then puts it back to Pending. -> { result, batch }
+  opsRevenueNotSent:    (id, cid) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/changes/${encodeURIComponent(cid)}/not-sent`, { method: 'POST', body: JSON.stringify({}), timeoutMs: 60_000 }),
+  // Leave Out: a Pending / Held / Failed / In Import File row leaves the batch (Removed). An
+  // In Import File row is read in Cubby first and may come back Confirmed or Doesn't Match. -> { result, batch }
+  opsRevenueLeaveOut:   (id, cid, reason = '') => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/changes/${encodeURIComponent(cid)}/leave-out`, { method: 'POST', body: JSON.stringify(reason ? { reason } : {}), timeoutMs: 60_000 }),
   // A tenant's rate history, Cubby's notes and the comments log (Oct 28 2026 call, B16).
   opsTenantHistory:     (facilityId, key) => req(`/facility-ops/revenue/tenant-history?${new URLSearchParams({ facility_id: facilityId, key })}`),
   addOpsTenantComment:  (data) => req('/facility-ops/revenue/tenant-comments', { method: 'POST', body: JSON.stringify(data) }),
@@ -3481,8 +3508,6 @@ export const api = {
   helpSearchLog: (q, results, source) => req("/help-center/search-log", { method: "POST", body: JSON.stringify({ q, results, source }) }),
   helpFeedback: (data) => req("/help-center/feedback", { method: "POST", body: JSON.stringify(data) }),
   helpSignals: () => req("/help-center/signals"),
-  helpKnownIssues: () => req("/help-center/known-issues"),
-  helpSaveKnownIssues: (issues) => req("/help-center/known-issues", { method: "PUT", body: JSON.stringify({ issues }) }),
   // Training Reminders switches - see backend/kb_reminder_config.py
   getKbReminderSettings:    ()     => req("/kb-reminder-settings"),
   updateKbReminderSettings: (data) => req("/kb-reminder-settings", { method: "PUT", body: JSON.stringify(data) }),
@@ -3694,6 +3719,47 @@ export async function fetchPublicUnitMapTemplate(params) {
 // { facilityId } (one, or '' for all) is the old form; { facilityIds } is a
 // list ([] = all) and also sends facility_id when it holds one, so a server
 // without facility_ids still gets it right. Options go as their own params.
+// Operations > ECRI: Cubby's import file with the two counts the server puts in
+// its headers (see opsRevenueImportFile). A POST, so never re-sent, as in reqBlob.
+async function _opsRevenueImportFile(id, changeIds, tokenRefreshed = false) {
+  const controller = new AbortController();
+  const tid = setTimeout(() => controller.abort(), 120_000);
+  let res;
+  try {
+    res = await fetch(`${BASE}/facility-ops/revenue/batches/${encodeURIComponent(id)}/import-file`, {
+      method: 'POST', signal: controller.signal,
+      body: JSON.stringify(changeIds?.length ? { change_ids: changeIds } : {}),
+      ...(BFF_MODE ? { credentials: 'include' } : {}),
+      headers: { 'Content-Type': 'application/json', ...(await getAuthHeader(tokenRefreshed)), ..._actAsHeader(),
+        ...(BFF_MODE ? { 'X-CSRF-Token': csrfToken() } : {}) },
+    });
+  } catch (err) {
+    throw _networkError(err);
+  } finally {
+    clearTimeout(tid);
+  }
+  if (await sessionDead401(res)) {
+    if (!tokenRefreshed) return _opsRevenueImportFile(id, changeIds, true);
+    if (BFF_MODE) bffLogin(); else _maybeReauth();
+  }
+  if (!res.ok) {
+    let detail;
+    try { detail = (await res.json())?.detail; } catch { /* not JSON */ }
+    const err = new Error(_detailToMessage(detail, res.status));
+    err.status = res.status;
+    err.detail = detail;
+    throw err;
+  }
+  const disposition = res.headers.get('content-disposition') || '';
+  const ext = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+  const plain = disposition.match(/filename="?([^";]+)"?/);
+  let filename = 'Cubby Tenant Rates.xlsx';
+  if (ext) { try { filename = decodeURIComponent(ext[1]); } catch { filename = ext[1]; } }
+  else if (plain) filename = plain[1];
+  const count = (name) => { const v = res.headers.get(name); return v == null || v === '' || Number.isNaN(Number(v)) ? null : Number(v); };
+  return { blob: await res.blob(), filename, inFile: count('X-Nexus-In-File'), held: count('X-Nexus-Held'), keptInFile: count('X-Nexus-Kept-In-File') };
+}
+
 function _opsReportQuery({ facilityId = '', facilityIds, start = '', end = '', options } = {}, extra = {}) {
   const ids = Array.isArray(facilityIds) ? facilityIds.filter(Boolean) : null;
   const q = new URLSearchParams({ ...extra, facility_id: ids ? (ids.length === 1 ? ids[0] : '') : facilityId, start, end });
@@ -4086,8 +4152,12 @@ api.getIrFundLegal = (fundId) => req(`/investor-relations/funds/${encodeURICompo
 api.linkIrInvestorEntity = (investorId, code) => req(`/investor-relations/investors/${encodeURIComponent(investorId)}/entity`, { method: 'PUT', body: JSON.stringify({ code }) });
 // Nexus MCP: the person's own tokens (Profile > Security, docs/Nexus-MCP.md).
 api.nexusMcpTokens = () => req('/nexus-mcp/tokens');
-api.nexusMcpTokenCreate = (label) => req('/nexus-mcp/tokens', { method: 'POST', body: JSON.stringify({ label }) });
+api.nexusMcpTokenCreate = (label, canWrite = false) => req('/nexus-mcp/tokens', { method: 'POST', body: JSON.stringify({ label, can_write: canWrite }) });
 api.nexusMcpTokenRevoke = (id) => req(`/nexus-mcp/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' });
+// Nexus MCP sign-in (12/07/2026): the Allow page (/connect-ai) and the apps a person connected.
+api.nexusMcpOauthRequest = (reqToken) => req(`/nexus-mcp/oauth/request?req=${encodeURIComponent(reqToken)}`);
+api.nexusMcpOauthApprove = (reqToken, allow, canWrite = false) => req('/nexus-mcp/oauth/approve', { method: 'POST', body: JSON.stringify({ req: reqToken, allow, can_write: canWrite }) });
+api.nexusMcpGrantRevoke = (id) => req(`/nexus-mcp/grants/${encodeURIComponent(id)}`, { method: 'DELETE' });
 // Settings > Hiring & Onboarding > Employee Handbook (Neil, 12/02/2026): the link California employees open from My Documents.
 api.employeeHandbook = () => req('/hr/employee-handbook');
 api.employeeHandbookSave = (url) => req('/hr/employee-handbook', { method: 'PUT', body: JSON.stringify({ url }) });
@@ -4226,3 +4296,78 @@ api.incidentVoid = (id, reason) => _incPost(`${_inc(id)}/void`, { reason });
 api.incidentSuggest = (employeeId, category, incidentDate, exclude = '') => req(`/hr-incidents/suggest?employeeId=${encodeURIComponent(employeeId)}&category=${encodeURIComponent(category)}&incidentDate=${encodeURIComponent(incidentDate || '')}&exclude=${encodeURIComponent(exclude)}`);
 api.incidentReopen = (id) => _incPost(`${_inc(id)}/reopen`);
 api.incidentPersonSummary = (eid) => req(`/hr-incidents/person/${encodeURIComponent(eid)}/summary`);
+
+// The Nexus Map (What's New > Map; Neil, 12/09/2026): the pull requests open
+// on GitHub with the modules each touches, and Under the Hood for IT.
+api.nexusMapPulls = () => req('/nexus-map/pulls');
+api.nexusMapDetail = () => req('/nexus-map/detail');
+
+// Underwriting (Neil, 12/08/2026 - backend/routers/underwriting.py): deals,
+// their scenarios and the Library. The engine runs in the browser; a scenario
+// save carries the model, the headline it worked out and the rev it was read
+// with (a 409 hands back the server's copy in err.detail.current).
+const _uw = (path = '') => `/underwriting${path}`;
+const _uwSend = (method, path, body) => req(_uw(path), { method, body: JSON.stringify(body || {}) });
+api.uwMe = () => req(_uw('/me'));
+api.uwDeals = () => req(_uw('/deals'));
+api.uwTrash = () => req(_uw('/trash'));
+api.uwDeal = (id) => req(_uw(`/deals/${encodeURIComponent(id)}`));
+api.uwCreateDeal = (data) => _uwSend('POST', '/deals', data);
+api.uwPatchDeal = (id, data) => _uwSend('PATCH', `/deals/${encodeURIComponent(id)}`, data);
+api.uwTrashDeal = (id) => _uwSend('POST', `/deals/${encodeURIComponent(id)}/trash`);
+api.uwRestoreDeal = (id) => _uwSend('POST', `/deals/${encodeURIComponent(id)}/restore`);
+api.uwDeleteDeal = (id) => req(_uw(`/deals/${encodeURIComponent(id)}`), { method: 'DELETE' });
+api.uwAddScenario = (dealId, data) => _uwSend('POST', `/deals/${encodeURIComponent(dealId)}/scenarios`, data);
+api.uwSaveScenario = (sid, data) => _uwSend('PUT', `/scenarios/${encodeURIComponent(sid)}`, data);
+api.uwMakeBase = (sid) => _uwSend('POST', `/scenarios/${encodeURIComponent(sid)}/base`);
+api.uwDeleteScenario = (sid) => req(_uw(`/scenarios/${encodeURIComponent(sid)}`), { method: 'DELETE' });
+api.uwLibrary = (kind = '') => req(_uw(`/library${kind ? `?kind=${encodeURIComponent(kind)}` : ''}`));
+api.uwAddLibraryItem = (data) => _uwSend('POST', '/library', data);
+api.uwSaveLibraryItem = (id, data) => _uwSend('PUT', `/library/${encodeURIComponent(id)}`, data);
+api.uwDeleteLibraryItem = (id) => req(_uw(`/library/${encodeURIComponent(id)}`), { method: 'DELETE' });
+// The market study (its own rev), competitors Operations already tracks, and the AI helpers (424 until Nexus AI is on).
+api.uwSaveMarket = (dealId, data) => _uwSend('PUT', `/deals/${encodeURIComponent(dealId)}/market`, data);
+api.uwOpsFacilities = () => req(_uw('/ops/facilities'));
+api.uwOpsCompetitors = (facilityId) => req(_uw(`/ops/competitors?facility_id=${encodeURIComponent(facilityId)}`));
+const _uwAi = (path, body) => req(_uw(`/ai/${path}`), { method: 'POST', body: JSON.stringify(body), timeoutMs: 120_000 });
+api.uwAiMemo = (facts) => _uwAi('memo', { facts });
+api.uwAiCompetitors = (text) => _uwAi('competitors', { text });
+api.uwAiOffering = (text) => _uwAi('offering', { text });
+// Packages received and what was read out of them (12/09/2026, routers/underwriting_packages.py).
+// A reading is a draft: filing one changes nothing in a deal.
+api.uwPackages = (dealId = '') => req(_uw(`/packages${dealId ? `?deal_id=${encodeURIComponent(dealId)}` : ''}`));
+api.uwAddPackage = (data) => _uwSend('POST', '/packages', data);
+api.uwPatchPackage = (id, data) => _uwSend('PATCH', `/packages/${encodeURIComponent(id)}`, data);
+api.uwAddPackageFiles = (id, files) => _uwSend('POST', `/packages/${encodeURIComponent(id)}/files`, { files });
+api.uwRemovePackage = (id) => _uwSend('POST', `/packages/${encodeURIComponent(id)}/remove`);
+api.uwRestorePackage = (id) => _uwSend('POST', `/packages/${encodeURIComponent(id)}/restore`);
+api.uwAddReading = (packageId, source, data) => _uwSend('POST', `/packages/${encodeURIComponent(packageId)}/readings`, { source, data });
+api.uwDecideReading = (id, status, kept = {}) => _uwSend('POST', `/readings/${encodeURIComponent(id)}/decide`, { status, kept });
+api.uwAiReading = (text, files) => _uwAi('reading', { text, files });
+// One of our own facilities (12/09/2026, routers/underwriting_own.py): Operations' unit mix and rents as a draft reading.
+api.uwOwnFacilities = () => req(_uw('/ops/own'));
+api.uwOwnFacility = (facilityId) => req(_uw(`/ops/own/${encodeURIComponent(facilityId)}`));
+api.uwOwnReading = (facilityId, dealId) => _uwSend('POST', `/ops/own/${encodeURIComponent(facilityId)}/reading`, { dealId });
+// Twelve months from our own books (12/09/2026, routers/underwriting_books.py): Accounting grant and entity access; a draft reading.
+api.uwDealBooks = (dealId) => req(_uw(`/deals/${encodeURIComponent(dealId)}/books`));
+api.uwBooksReading = (dealId) => _uwSend('POST', `/deals/${encodeURIComponent(dealId)}/books/reading`);
+// Demo deals (12/10/2026): Remove Demo Deals moves the caller's own demos to the Trash.
+api.uwTrashDemos = () => _uwSend('POST', '/demos/trash');
+// Nexus Status (Neil, 12/10/2026, routers/status.py): incidents and planned
+// windows, What's New > Status. Everyone inside reads; the `status` grant posts.
+api.status = () => req('/status');
+api.statusPost = (data) => req('/status', { method: 'POST', body: JSON.stringify(data) });
+api.statusEdit = (id, data) => req(`/status/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) });
+api.statusAddUpdate = (id, data) => req(`/status/${encodeURIComponent(id)}/updates`, { method: 'POST', body: JSON.stringify(data) });
+api.statusRemove = (id) => req(`/status/${encodeURIComponent(id)}`, { method: 'DELETE' });
+api.statusMeToo = (id, on = true) => req(`/status/${encodeURIComponent(id)}/me-too`, { method: on ? 'POST' : 'DELETE' });
+// Places and jobs (12/10/2026): what the post sheet offers, and how many a post would tell.
+api.statusPlaces = () => req('/status/places');
+api.statusAudience = (data) => req('/status/audience', { method: 'POST', body: JSON.stringify(data) });
+// Start the Raise (Neil, 12/10/2026, routers/ir_underwriting.py): an Underwriting deal under
+// contract becomes an Investor Relations deal. The plan kept with it is read only by people who
+// also have Underwriting.
+api.irRaiseForDeal = (dealId) => req(`/investor-relations/underwriting/${encodeURIComponent(dealId)}`);
+api.irStartRaise = (dealId, data) => req(`/investor-relations/underwriting/${encodeURIComponent(dealId)}/raise`, { method: 'POST', body: JSON.stringify(data) });
+api.irUnderwritten = (fundId) => req(`/investor-relations/funds/${encodeURIComponent(fundId)}/underwritten`);
+api.irUpdateUnderwritten = (fundId, data) => req(`/investor-relations/funds/${encodeURIComponent(fundId)}/underwritten`, { method: 'POST', body: JSON.stringify(data) });

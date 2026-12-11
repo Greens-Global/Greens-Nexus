@@ -6,6 +6,7 @@ import { formatDate } from '../../../lib/datetime';
 import Amount from '../Amount';
 import { BarSearchSlot, ColumnResizer } from '../reportControls';
 import { useColumnWidths } from '../tableHooks';
+import { requestStatement } from '../drill';
 import StructureChart from './StructureChart';
 import { wholeGraph } from './structureModel';
 
@@ -14,9 +15,12 @@ import { wholeGraph } from './structureModel';
 // the legal record (type, where and when formed, status), who owns it, its
 // deal in Investor Relations and its live cash, liabilities and book equity.
 // Structure draws the same entities as one legal structure chart, from the
-// top owners down. A row or a shape opens the entity (`entity-<code>`).
+// top owners down. A row or a shape opens the entity (`entity-<code>`); a
+// figure opens that entity's Balance Sheet on the same day, where every line
+// drills on to its ledger lines (Neil, 12/10/2026).
 
 export const ENTITY_SUB = 'entity-';
+const NARROW = { type: 84, formed: 84, owned: 96, deal: 76 };
 const STATUS_WORDS = { active: 'Active', inactive: 'Inactive', dissolved: 'Dissolved', sold: 'Sold' };
 const COLS = [
   { key: 'code', label: 'Entity', width: 100 },
@@ -41,6 +45,7 @@ export default function EntitiesTab({ onOpen }) {
   const [error, setError] = useState('');
   const [graph, setGraph] = useState(null);
   const [figures, setFigures] = useState({});
+  const [figuresDay, setFiguresDay] = useState('');
   const [q, setQ] = useState('');
   const [view, setView] = useState('list');
   const [showLocations, setShowLocations] = useState(false);
@@ -62,6 +67,15 @@ export default function EntitiesTab({ onOpen }) {
 
   const rows = useMemo(() => data?.entities || [], [data]);
   const legal = useMemo(() => rows.filter((r) => r.kind === 'entity'), [rows]);
+  // 12/10/2026 (UI/UX pass, step 5): a column with nothing in it yet starts at
+  // its heading's width. Type, Formed, Owned By and Deal were empty on all 257
+  // entities and pushed Cash, Liabilities and Book Equity off the right edge.
+  // A width the person dragged wins, and so does the first value typed.
+  const blank = useMemo(() => ({
+    type: !legal.some((r) => r.typeLine), formed: !legal.some((r) => r.formedState || r.formedOn),
+    owned: !legal.some((r) => r.ownedBy), deal: !legal.some((r) => r.deal),
+  }), [legal]);
+  const widthOf = (c) => { const w = cols.width(c.key); return blank[c.key] && w === c.width ? NARROW[c.key] : w; };
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const shown = useMemo(() => {
     const ended = (r) => ['dissolved', 'sold'].includes(r.status);
@@ -84,7 +98,7 @@ export default function EntitiesTab({ onOpen }) {
     const t = setTimeout(() => {
       setFigures((f) => ({ ...f, ...Object.fromEntries(wanted.map((c) => [c, f[c] || null])) }));
       api.getLegalEntityFigures(wanted)
-        .then((d) => { if (alive) setFigures((f) => ({ ...f, ...(d?.figures || {}) })); })
+        .then((d) => { if (!alive) return; setFigures((f) => ({ ...f, ...(d?.figures || {}) })); if (d?.asOf) setFiguresDay(d.asOf); })
         .catch(() => { if (alive) setFigures((f) => ({ ...f, ...Object.fromEntries(wanted.map((c) => [c, { error: 'Not read' }])) })); });
     }, 150);
     return () => { alive = false; clearTimeout(t); };
@@ -95,7 +109,8 @@ export default function EntitiesTab({ onOpen }) {
     return wholeGraph(graph, { tops: top ? [`e:${top}`] : null, properties: true });
   }, [graph, top]);
 
-  if (error) return <p role="alert" style={{ color: 'var(--danger, #dc2626)', fontSize: FS.body }}>{error}</p>;
+  // The ledger search keeps its place at the right end of the line (12/09/2026), even when the list could not be read.
+  if (error) return <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}><p role="alert" style={{ flex: 1, minWidth: 0, margin: 0, color: 'var(--danger, #dc2626)', fontSize: FS.body }}>{error}</p><BarSearchSlot /></div>;
   if (!data) return <SkeletonBlocks count={4} />;
 
   const ended = legal.filter((r) => ['dissolved', 'sold'].includes(r.status)).length;
@@ -103,6 +118,12 @@ export default function EntitiesTab({ onOpen }) {
   const notRecorded = legal.filter((r) => !r.recorded).length;
   const locCount = rows.length - legal.length;
   const open = (code) => onOpen?.(code);
+  const balanceSheet = (ev, code) => {
+    ev.stopPropagation();
+    const to = figuresDay || new Date().toISOString().slice(0, 10);
+    requestStatement({ entities: [code], from: `${to.slice(0, 4)}-01-01`, to, report: 'balance-sheet' });
+  };
+  const FIG_WORDS = { cash: 'cash', liabilities: 'liabilities', bookEquity: 'book equity' };
 
   return (
     <div className="ent-page">
@@ -139,11 +160,11 @@ export default function EntitiesTab({ onOpen }) {
 
       {view === 'list' ? (
         <div className="ent-table-wrap">
-          <table className="ent-table" style={{ minWidth: COLS.reduce((s, c) => s + cols.width(c.key), 0) }}>
+          <table className="ent-table" style={{ minWidth: COLS.reduce((s, c) => s + widthOf(c), 0) }}>
             <thead>
               <tr>
                 {COLS.map((c) => (
-                  <th key={c.key} scope="col" className={c.num ? 'acct-num' : undefined} style={{ width: cols.width(c.key) }}>
+                  <th key={c.key} scope="col" className={c.num ? 'acct-num' : undefined} style={{ width: widthOf(c) }}>
                     {c.label}<ColumnResizer {...cols.resizer(c.key, c.label)} />
                   </th>
                 ))}
@@ -163,13 +184,16 @@ export default function EntitiesTab({ onOpen }) {
                       {loc && r.name && <span className="ent-muted"> - {r.name}</span>}
                       {endedRow && <span style={{ color: 'var(--text-secondary)' }}> - {STATUS_WORDS[r.status]}</span>}
                     </td>
-                    <td className="ent-muted">{loc ? '' : r.typeLine || 'Not set yet'}</td>
+                    {/* The sentence over the table counts the entities with no legal record; a row says it with a dash. */}
+                    <td className="ent-muted">{loc ? '' : r.typeLine || <span title="Not set yet">-</span>}</td>
                     <td>{[r.formedState, r.formedOn ? formatDate(r.formedOn) : ''].filter(Boolean).join(' ')}</td>
                     <td>{r.ownedBy}</td>
                     <td>{r.deal ? <span className="ent-green">{r.deal.name}</span> : ''}</td>
                     {['cash', 'liabilities', 'bookEquity'].map((k) => (
                       <td key={k} className="acct-num">
-                        {loc ? '' : f === undefined ? '' : f === null ? <span className="ent-muted">...</span> : f.error ? <span className="ent-muted" title={f.error}>Not read</span> : <Amount value={f[k]} zero="dash" />}
+                        {loc ? '' : f === undefined ? '' : f === null ? <span className="ent-muted">...</span> : f.error ? <span className="ent-muted" title={f.error}>Not read</span> : Math.abs(Number(f[k]) || 0) < 0.005 ? <Amount value={f[k]} zero="dash" />
+                          : <button type="button" className="acct-drill" aria-label={`Balance Sheet behind the ${FIG_WORDS[k]} of ${r.name}`} title="Open the Balance Sheet"
+                            onClick={(ev) => balanceSheet(ev, r.code)} onKeyDown={(ev) => ev.stopPropagation()}><Amount value={f[k]} zero="dash" /></button>}
                       </td>
                     ))}
                   </tr>

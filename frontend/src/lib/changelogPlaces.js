@@ -98,6 +98,7 @@ export const SITE = [
     P('access', 'Access', ['accounting access']),
   ]),
   S('investor-relations', 'Investor Relations', ['investor relations', 'investors', 'capital calls', 'distributions']),
+  S('underwriting', 'Underwriting', ['underwriting', 'deal analysis', 'deal package', 'playbook']),
   S('pfs', 'Personal Financial Statements', ['pfs', 'personal financial statements']),
   S('leasing', 'Leasing', ['leasing', 'tenants', 'lease']),
   S('hr', 'People', ['people', 'hr', 'benefits', 'benefits phase 1a 1d'], [

@@ -1,6 +1,6 @@
 import { formatDate } from '../../lib/datetime';
 import {
-  BOOKS, DIM_KINDS, EMPTY_DIMS, bucketDrill, bucketLabel, fetchBuckets, isUserBook, iso, monthKeys, pct, presetLabel, priorMonthEnd, priorPeriod, resolveConfig, sortKeys,
+  BOOKS, DIM_KINDS, EMPTY_DIMS, bucketDrill, bucketLabel, fetchBuckets, isUserBook, iso, monthKeys, pct, presetLabel, priorMonthEnd, priorRange, resolveConfig, sortKeys,
   trialBalanceLines, yearBack,
 } from './reportModel';
 import { BUILDER_COMPARE_OPTIONS, BUILDER_DEFAULT_COMPARE, BUILDER_VARIANCE_COLUMNS } from './assumptions';
@@ -113,7 +113,7 @@ export function compareRanges(c) {
       const asof = key === 'prior_year' ? yearBack(c.asof) : priorMonthEnd(c.asof);
       return { key, short: o.short, asof, label: `As of ${formatDate(asof)}` };
     }
-    const [from, to] = key === 'prior_year' ? [yearBack(c.from), yearBack(c.to)] : priorPeriod(c.from, c.to);
+    const { from, to } = priorRange(c, key);
     return { key, short: o.short, from, to, label: `${formatDate(from)} - ${formatDate(to)}` };
   });
 }
@@ -310,7 +310,10 @@ export async function runBuilder(api, config, { name = '', entities = [], chart 
   accounts.forEach((a) => { if (!a.title && titles[a.code]) a.title = titles[a.code]; });
   const laid = layoutBuilder(c, cols, accounts, titles, ranges);
   const { rows } = laid;
-  const drillOf = { total: c.period === 'asof' ? null : { from: c.from, to: c.to, book } };
+  // The Total column adds the data columns: it opens their whole window (an
+  // as-of report has one data column and no Total, but should one ever show,
+  // it opens what that column opens - 12/10/2026).
+  const drillOf = { total: c.period === 'asof' ? { from: '', to: c.asof, book, asof: true } : { from: c.from, to: c.to, book } };
   cols.forEach((col, i) => { drillOf[col.key] = windows[i] || null; });
   ranges.forEach((r) => { drillOf[`cmp-${r.key}`] = r.asof ? { from: '', to: r.asof, book, asof: true } : { from: r.from, to: r.to, book }; });
   // A variance or a percent is worked out here, not posted: it has no lines.

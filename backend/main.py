@@ -1735,6 +1735,36 @@ def _run_migrations():
             "ALTER TABLE monitoring_policy ADD COLUMN unusual_alert_min INTEGER DEFAULT 30",
             "ALTER TABLE agent_activity ADD COLUMN task_id VARCHAR DEFAULT ''",
             "ALTER TABLE task_projects ADD COLUMN billed_to VARCHAR DEFAULT ''",
+            # Virtual or in-person interviews (12/08/2026). models.HrInterview.
+            "ALTER TABLE hr_interviews ADD COLUMN mode VARCHAR DEFAULT ''",
+            "ALTER TABLE hr_interviews ADD COLUMN location VARCHAR DEFAULT ''",
+            # ECRI push read-back (12/09/2026, ops_revenue_reconcile.py). models.OpsRevenueChange.
+            "ALTER TABLE ops_revenue_changes ADD COLUMN checked_at VARCHAR DEFAULT ''",
+            # What Cubby shows, kept apart from the date Nexus sent (12/09/2026). models.OpsRevenueChange.
+            "ALTER TABLE ops_revenue_changes ADD COLUMN cubby_seen_date VARCHAR DEFAULT ''",
+            # Letters printed before Notified bind Cubby's date too (12/09/2026). models.OpsRevenueBatch.
+            "ALTER TABLE ops_revenue_batches ADD COLUMN letters_printed_at VARCHAR DEFAULT ''",
+            "ALTER TABLE ops_revenue_batches ADD COLUMN letters_printed_by VARCHAR DEFAULT ''",
+            # Underwriting's market study (12/09/2026). models.UwDeal.
+            "ALTER TABLE uw_deals ADD COLUMN market JSON",
+            "ALTER TABLE uw_deals ADD COLUMN market_rev INTEGER DEFAULT 0",
+            # A deal about one of our own facilities (12/09/2026). models.UwDeal.
+            "ALTER TABLE uw_deals ADD COLUMN facility_id VARCHAR DEFAULT ''",
+            # Nexus MCP write tokens (12/07/2026, nexus_mcp_write.py).
+            "ALTER TABLE nexus_mcp_tokens ADD COLUMN can_write BOOLEAN DEFAULT 0",
+            # A deal's key dates (12/09/2026). models.UwDeal.
+            "ALTER TABLE uw_deals ADD COLUMN dates JSON",
+            # A certification's name (12/10/2026, hr_certifications.py). models.HrDocument.
+            "ALTER TABLE hr_documents ADD COLUMN title VARCHAR DEFAULT ''",
+            # A demo deal, its adder's alone (12/10/2026). models.UwDeal.
+            "ALTER TABLE uw_deals ADD COLUMN demo BOOLEAN DEFAULT 0",
+            "ALTER TABLE item_assignments ADD COLUMN batch_ref_id VARCHAR DEFAULT ''",
+            # Start the Raise (12/10/2026, routers/ir_underwriting.py). models.IrFund.
+            "ALTER TABLE ir_funds ADD COLUMN uw_deal_id VARCHAR DEFAULT ''",
+            "ALTER TABLE ir_funds ADD COLUMN uw_scenario_id VARCHAR DEFAULT ''",
+            "ALTER TABLE ir_funds ADD COLUMN underwritten JSON",
+            "ALTER TABLE ir_funds ADD COLUMN waterfall JSON",
+            "CREATE UNIQUE INDEX IF NOT EXISTS ux_ir_funds_uw_deal ON ir_funds (uw_deal_id) WHERE uw_deal_id <> ''",
             "ALTER TABLE review_bonus_mentions ADD COLUMN bonus_id VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
@@ -4193,6 +4223,43 @@ def _run_migrations():
         "ALTER TABLE agent_activity ADD COLUMN IF NOT EXISTS task_id VARCHAR DEFAULT ''",
         "ALTER TABLE task_projects ADD COLUMN IF NOT EXISTS billed_to VARCHAR DEFAULT ''",
         "ALTER TABLE app_rating_companies ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE hr_interviews ADD COLUMN IF NOT EXISTS mode VARCHAR DEFAULT ''",
+        "ALTER TABLE hr_interviews ADD COLUMN IF NOT EXISTS location VARCHAR DEFAULT ''",
+        # ECRI push read-back (12/09/2026, ops_revenue_reconcile.py). models.OpsRevenueChange.
+        "ALTER TABLE ops_revenue_changes ADD COLUMN IF NOT EXISTS checked_at VARCHAR DEFAULT ''",
+        # What Cubby shows, kept apart from the date Nexus sent (12/09/2026). models.OpsRevenueChange.
+        "ALTER TABLE ops_revenue_changes ADD COLUMN IF NOT EXISTS cubby_seen_date VARCHAR DEFAULT ''",
+        # Letters printed before Notified bind Cubby's date too (12/09/2026). models.OpsRevenueBatch.
+        "ALTER TABLE ops_revenue_batches ADD COLUMN IF NOT EXISTS letters_printed_at VARCHAR DEFAULT ''",
+        "ALTER TABLE ops_revenue_batches ADD COLUMN IF NOT EXISTS letters_printed_by VARCHAR DEFAULT ''",
+        # Underwriting (Neil, 12/08/2026, routers/underwriting.py): four new tables.
+        "ALTER TABLE uw_deals ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE uw_scenarios ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE uw_library ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE uw_activity ENABLE ROW LEVEL SECURITY",
+        # Underwriting's market study (12/09/2026). models.UwDeal.
+        "ALTER TABLE uw_deals ADD COLUMN IF NOT EXISTS market JSON",
+        "ALTER TABLE uw_deals ADD COLUMN IF NOT EXISTS market_rev INTEGER DEFAULT 0",
+        # Underwriting: packages received and their readings (12/09/2026). Two new tables.
+        "ALTER TABLE uw_packages ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE uw_readings ENABLE ROW LEVEL SECURITY",
+        # A deal about one of our own facilities (12/09/2026). models.UwDeal.
+        "ALTER TABLE uw_deals ADD COLUMN IF NOT EXISTS facility_id VARCHAR DEFAULT ''",
+        # Nexus MCP write tokens (12/07/2026, nexus_mcp_write.py).
+        "ALTER TABLE nexus_mcp_tokens ADD COLUMN IF NOT EXISTS can_write BOOLEAN DEFAULT FALSE",
+        # A deal's key dates (12/09/2026). models.UwDeal.
+        "ALTER TABLE uw_deals ADD COLUMN IF NOT EXISTS dates JSON",
+        # A certification's name (12/10/2026, hr_certifications.py). models.HrDocument.
+        "ALTER TABLE hr_documents ADD COLUMN IF NOT EXISTS title VARCHAR DEFAULT ''",
+        # A demo deal, its adder's alone (12/10/2026). models.UwDeal.
+        "ALTER TABLE uw_deals ADD COLUMN IF NOT EXISTS demo BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE item_assignments ADD COLUMN IF NOT EXISTS batch_ref_id VARCHAR DEFAULT ''",
+        # Start the Raise (12/10/2026, routers/ir_underwriting.py). models.IrFund.
+        "ALTER TABLE ir_funds ADD COLUMN IF NOT EXISTS uw_deal_id VARCHAR DEFAULT ''",
+        "ALTER TABLE ir_funds ADD COLUMN IF NOT EXISTS uw_scenario_id VARCHAR DEFAULT ''",
+        "ALTER TABLE ir_funds ADD COLUMN IF NOT EXISTS underwritten JSON",
+        "ALTER TABLE ir_funds ADD COLUMN IF NOT EXISTS waterfall JSON",
+        "CREATE UNIQUE INDEX IF NOT EXISTS ux_ir_funds_uw_deal ON ir_funds (uw_deal_id) WHERE uw_deal_id <> ''",
         "ALTER TABLE review_bonus_mentions ADD COLUMN IF NOT EXISTS bonus_id VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
@@ -5422,6 +5489,14 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             print(f"[startup] period close alerts loop skipped: {e}")
         try:
+            # Stale notices (Neil, 12/10/2026): every half hour, in a thread -
+            # an action notice whose person no longer owes a move is settled
+            # (off the bar, kept in the bell). See bell_reconcile.py.
+            from bell_reconcile import bell_reconcile_loop
+            _tasks.append(_a.create_task(bell_reconcile_loop()))
+        except Exception as e:
+            print(f"[startup] stale notice check skipped: {e}")
+        try:
             # Tickets to Assign (Oct 26 2026): every minute, in a thread - a
             # priority notice for each desk member while open tickets wait
             # for an assignee, cleared once they all have one. See
@@ -5668,6 +5743,10 @@ async def lifespan(app: FastAPI):
                 # up once, server-side, paced; the browser no longer calls Nominatim.
                 from asset_geocode import geocode_loop
                 _tasks.append(_a.create_task(geocode_loop()))
+                # One-shot (12/09/2026): each unpinned property connected to its
+                # folder under the Asset Management Egnyte root, when unambiguous.
+                from asset_egnyte_autopin import autopin_loop
+                _tasks.append(_a.create_task(autopin_loop()))
                 # Construction jobsites' weather points (Neil, 10/30/2026): the
                 # projects that predate project-based weather get their address
                 # placed once, through the same one-a-second pacer.
@@ -5951,7 +6030,7 @@ app.add_middleware(
     # construction PDFs, timeclock CSV) read a null Content-Disposition and
     # saved as "download.xlsx" / "download" with the server's real filename
     # thrown away.
-    expose_headers=["Content-Disposition"],
+    expose_headers=["Content-Disposition", "X-Nexus-In-File", "X-Nexus-Held", "X-Nexus-Kept-In-File", "X-Nexus-Left-Out"],
 )
 # Oct 24 (Neil, item 13): a table's own Sync (fresh=1) reads past the accounting cache.
 app.add_middleware(accounting.AccountingFreshReads)
@@ -6449,6 +6528,8 @@ app.include_router(accounting_entities_router.router)  # Accounting > Entities: 
 app.include_router(accounting_entities_router.ir_router)  # Investor Relations: a deal's Legal line and an investor that is one of our entities (11/17/2026)
 from routers import nexus_mcp as nexus_mcp_router  # noqa: E402 - new table nexus_mcp_tokens: create_all + _enable_rls_everywhere
 app.include_router(nexus_mcp_router.router)  # Nexus MCP: a person's own AI assistant reads Nexus as them; read only, off until NEXUS_MCP=true (11/30/2026)
+from routers import nexus_mcp_oauth as nexus_mcp_oauth_router  # noqa: E402 - new table nexus_mcp_grants: create_all + _enable_rls_everywhere
+app.include_router(nexus_mcp_oauth_router.router)  # Nexus MCP sign-in: Claude's connector list connects by OAuth, no token to copy (12/07/2026)
 from routers import hr_handbook as hr_handbook_router  # noqa: E402 - no new table: one nexus_settings row
 app.include_router(hr_handbook_router.router)  # Settings > Hiring & Onboarding > Employee Handbook: the link California employees open from My Documents (Neil, 12/02/2026)
 from routers import place_connections as place_connections_router  # noqa: E402 - no new table: connections live on the property's own row
@@ -6465,3 +6546,18 @@ from routers import hr_handover as hr_handover_router  # noqa: E402 - no new tab
 app.include_router(hr_handover_router.router)  # Settings > Hiring & Onboarding > Offboarding Handover: the backstop for a leaver's work is a setting, not an address in the code (12/05/2026)
 from routers import hr_incidents as hr_incidents_router  # noqa: E402
 app.include_router(hr_incidents_router.router)  # /hr-incidents: Corrective Action - incident reports, HR review, the notice (Neil, 12/07/2026)
+
+from routers import nexus_map as nexus_map_router  # noqa: E402 - no table: GitHub and a file the deploy wrote
+app.include_router(nexus_map_router.router)  # GET /nexus-map/pulls, /detail: open pull requests on the map, Under the Hood for IT (Neil, 12/09/2026)
+from routers import underwriting as underwriting_router  # noqa: E402
+app.include_router(underwriting_router.router)  # /underwriting: deal analysis, phase planning, the Library (Neil, 12/08/2026)
+from routers import underwriting_packages as underwriting_packages_router  # noqa: E402
+app.include_router(underwriting_packages_router.router)  # /underwriting/packages: packages received and what was read out of them (Neil, 12/09/2026)
+from routers import underwriting_own as underwriting_own_router  # noqa: E402
+app.include_router(underwriting_own_router.router)  # /underwriting/ops/own: start a deal from one of our own facilities - Operations' unit mix as a draft reading (12/09/2026)
+from routers import underwriting_books as underwriting_books_router  # noqa: E402
+app.include_router(underwriting_books_router.router)  # /underwriting/deals/{id}/books: twelve months from our own books as a draft reading - Accounting grant and entity access (Neil, 12/09/2026)
+from routers import status as status_router  # noqa: E402 - new tables status_incidents, status_me_too: create_all + the RLS sweep
+app.include_router(status_router.router)  # /status: Nexus Status - incidents, planned windows, Me Too (Neil, 12/10/2026)
+from routers import ir_underwriting as ir_underwriting_router  # noqa: E402 - no new table (columns on ir_funds)
+app.include_router(ir_underwriting_router.router)  # /investor-relations/underwriting: Start the Raise from an Underwriting deal under contract (Neil, 12/10/2026)

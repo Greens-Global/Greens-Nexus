@@ -51,7 +51,7 @@ REVIEW_STATUSES = [
 ROUND_ACTIONS = ("submitted", "resubmitted", "sent_back", "agreed", "employee_approved", "reopened", "hr_edited",
                  "finalized_unsigned", "unlocked", "relocked", "correction_sent", "auto_accepted", "completed",
                  "declined", "returned", "recalled", "cancelled", "retired", "totals_changed", "break_attested",
-                 "break_not_collected", "signed_employee")
+                 "break_not_collected", "signed_employee", "signed_on_paper")
 # Rounds after which the review goes out for the employee's signature (the
 # caller sets `signing` right after the round is logged).
 _SIGNING_NEXT = ("agreed", "employee_approved", "correction_sent")

@@ -116,6 +116,9 @@ BUILTIN_VARIABLES = [
     ("new_role", "New role", "HR Packet"),
     ("change_type", "Change type", "HR Packet"),
     ("responsibilities", "Responsibilities", "HR Packet"),
+    # Worked out from the pay before and the new pay (Neil, 12/10/2026).
+    ("previous_salary", "Previous pay (promotion)", "HR Packet"),
+    ("pay_increase", "Pay increase (promotion)", "HR Packet"),
     # The role's duties, written once on the role (Neil, Oct 22) - one Job
     # Description document serves every role.
     ("role_description", "Role description (duties, from the role)", "HR Packet"),

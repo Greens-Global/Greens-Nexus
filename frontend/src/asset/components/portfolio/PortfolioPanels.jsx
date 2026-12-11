@@ -1,3 +1,4 @@
+import FilterSelect from '../../../components/filters/FilterSelect';
 import { useState } from 'react';
 import { ArrowRight, Trash2, RotateCcw, Search, X, Check } from 'lucide-react';
 import { assetCompleteness, assetTypeOf, assetRegionOf, categoryOf, cityRegion, searchHaystack, ASSET_CATEGORIES } from '../../lib/assetMetrics.js';
@@ -51,20 +52,25 @@ export function DataGapsPanel({ assets, onOpen, onDelete, serverOk, onClose }) {
   const clear = () => { setCategory(''); setStage(''); setType(''); setRegion(''); setQuery(''); };
   const selects = [[category, setCategory, 'All Categories', ASSET_CATEGORIES], [stage, setStage, 'All Stages', stages], [type, setType, 'All Types', types], [region, setRegion, 'All Regions', regions]];
   const need = scored.filter((x) => x.c.pct < 100).length;
+  // With a filter on, the line counts what the filters leave (Neil, 12/10/2026).
+  const needShown = rows.filter((x) => x.c.pct < 100).length;
+  const subtitle = filtered
+    ? `${needShown} of the ${rows.length} assets shown have fields to fill (${assets.length} in all) - least complete first.`
+    : need ? `${need} of ${assets.length} assets have fields to fill - least complete first.` : 'Every asset has its key fields.';
 
   return (
     <div style={CARD}>
-      <PanelHead title="Data Gaps" subtitle={need ? `${need} of ${assets.length} assets have fields to fill - least complete first.` : 'Every asset has its key fields.'} onClose={onClose} />
+      <PanelHead title="Data Gaps" subtitle={subtitle} onClose={onClose} />
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
         <div style={{ position: 'relative', flex: '1 1 220px', maxWidth: 300 }}>
           <Search size={15} style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)' }} />
           <input className="form-input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search assets…" aria-label="Search assets" style={{ width: '100%', padding: '8px 12px 8px 33px', fontSize: 13 }} />
         </div>
         {selects.map(([value, set, allLabel, options]) => (
-          <select key={allLabel} className="form-input" value={value} onChange={(e) => set(e.target.value)} aria-label={allLabel} style={{ padding: '8px 10px', fontSize: 13, maxWidth: 175, cursor: 'pointer' }}>
+          <FilterSelect key={allLabel} value={value} onChange={set} label={allLabel.replace(/^All /, '')} aria-label={allLabel} style={{ padding: '8px 10px', fontSize: 13, maxWidth: 175, cursor: 'pointer' }}>
             <option value="">{allLabel}</option>
             {options.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
+          </FilterSelect>
         ))}
         {filtered && <button type="button" onClick={clear} className="pt-link">Clear Filters</button>}
       </div>

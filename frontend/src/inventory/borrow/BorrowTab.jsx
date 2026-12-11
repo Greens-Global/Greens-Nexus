@@ -18,6 +18,8 @@ import { addToCart, removeFromCart, useItemCart } from '../cart/useItemCart';
 import { NoPhoto } from '../ui/photos';
 import { itemsToast } from '../ui/Toast';
 import { CartBar } from './CartBar';
+import FilterSelect from '../../components/filters/FilterSelect';
+import FilterCount from '../../components/filters/FilterCount';
 
 const CAP = 120;   // tiles drawn at once; search and the filters reach the rest
 
@@ -61,7 +63,7 @@ const Tile = memo(function Tile({ item, free, inCart, liveCo, onOpen }) {
   );
 });
 
-export function BorrowTab({ items = [], checkouts = [], itemsLoading, itemsError, refreshItems, onOpenItem, onReviewCart }) {
+export function BorrowTab({ items = [], checkouts = [], itemsLoading, itemsError, refreshItems, onOpenItem, onReviewCart, toolbarEnd = null }) {
   const { byName, loaded } = useTypeSettings();
   const { inCart, count } = useItemCart();
   const [q, setQ] = useState('');
@@ -82,6 +84,7 @@ export function BorrowTab({ items = [], checkouts = [], itemsLoading, itemsError
   const list = useMemo(() => filterBorrow(pool, { q: dq, type, location, liveItemIds: liveIds }), [pool, dq, type, location, liveIds]);
   const freeCount = useMemo(() => list.filter(i => isFreeToBorrow(i, liveIds)).length, [list, liveIds]);
   const filtered = !!(q || type !== 'All' || location !== 'All');
+  const clearFilters = () => { setQ(''); setType('All'); setLocation('All'); setShown(CAP); };
 
   const body = itemsError ? <ErrorBanner message="Could not load the items right now." onRetry={refreshItems} />
     : (itemsLoading || !loaded) && !pool.length ? (
@@ -90,7 +93,7 @@ export function BorrowTab({ items = [], checkouts = [], itemsLoading, itemsError
       <div className="it-empty">
         <div className="it-empty-title">{filtered ? 'Nothing matches' : 'Nothing to borrow yet'}</div>
         <div className="it-empty-sub">{filtered ? 'Try another word, or clear the filters.' : 'When an items admin adds items people can borrow, they show here.'}</div>
-        {filtered && <button className="secondary-btn" style={{ marginTop: 12 }} onClick={() => { setQ(''); setType('All'); setLocation('All'); }}>Clear Filters</button>}
+        {filtered && <button className="secondary-btn" style={{ marginTop: 12 }} onClick={clearFilters}>Clear Filters</button>}
       </div>
     ) : (
       <>
@@ -114,20 +117,24 @@ export function BorrowTab({ items = [], checkouts = [], itemsLoading, itemsError
           <input placeholder="Search by name, make, model or serial…" value={q} onChange={e => { setQ(e.target.value); setShown(CAP); }} aria-label="Search items to borrow" />
           {q && <button className="search-clear" onClick={() => setQ('')} aria-label="Clear search"><X size={13} /></button>}
         </div>
-        <select className="form-input it-select" value={type} onChange={e => { setType(e.target.value); setShown(CAP); }} aria-label="Type">
+        <FilterSelect className="form-input it-select" value={type} allValue="All" label="Type" onChange={v => { setType(v); setShown(CAP); }}>
           <option value="All">All Types ({pool.length})</option>
           {types.map(t => <option key={t.type} value={t.type}>{t.type} ({t.count})</option>)}
-        </select>
+        </FilterSelect>
         {locations.length > 1 && (
           <label className="it-select-wrap">
             <MapPin size={13} aria-hidden="true" />
-            <select className="form-input it-select" value={location} onChange={e => { setLocation(e.target.value); setShown(CAP); }} aria-label="Location">
+            <FilterSelect className="form-input it-select" value={location} allValue="All" label="Location" onChange={v => { setLocation(v); setShown(CAP); }}>
               <option value="All">All Locations</option>
               {locations.map(l => <option key={l} value={l}>{l}</option>)}
-            </select>
+            </FilterSelect>
           </label>
         )}
-        <span className="it-toolbar-meta">{freeCount} free now · {list.length} shown</span>
+        {/* The count follows the filters (Neil, 12/10/2026): "12 of 40 items". */}
+        <span className="it-toolbar-meta">
+          {freeCount} free now - <FilterCount shown={list.length} total={pool.length} one="item" many="items" filtered={filtered} onClear={clearFilters} />
+        </span>
+        {toolbarEnd}
       </div>
       {body}
       <CartBar onReview={onReviewCart} />

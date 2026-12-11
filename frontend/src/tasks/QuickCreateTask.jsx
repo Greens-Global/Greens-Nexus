@@ -36,6 +36,7 @@ import AnchoredMenu from '../components/AnchoredMenu';
 import VoiceNoteButton from '../components/VoiceNoteButton';
 import { STOP_VOICE_FIRST } from '../lib/voice';
 import SayIt from './SayIt';
+import LoadingButton from '../ui/LoadingButton';
 import AddSeveralModal from './AddSeveralModal';
 import { pastedTaskList } from './batchPaste';
 import { useTypedTask, chipSpoken, understoodText } from './useTypedTask';
@@ -102,6 +103,11 @@ export default function QuickCreateTask({ defaults = {}, onClose, onFullDetails,
     defaults.assigneeIds || (defaults.assigneeId ? [defaults.assigneeId] : (myEmail ? [myEmail] : [])));
   const [priority, setPriority] = useState(defaults.priority || 'medium');
   const [busy, setBusy] = useState(false);
+  // The task is saved: Create shows its check, then `finish` moves on
+  // (12/08/2026). Closing the sheet in that moment finishes it too.
+  const [landed, setLanded] = useState(false);
+  const finish = useRef(null);
+  const close = () => { const f = finish.current; finish.current = null; if (f) f(); else onClose(); };
   const [files, setFiles] = useState(() => (defaults.files || []).map((f) => ({ file: f, image: f.type?.startsWith('image/'), url: f.type?.startsWith('image/') && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(f) : null })));
   const [view, setView] = useState('compose');   // compose | due | people | project | priority
   const [tried, setTried] = useState(false);      // Create was pressed: an empty required chip turns red
@@ -201,8 +207,9 @@ export default function QuickCreateTask({ defaults = {}, onClose, onFullDetails,
       });
       const notAttached = await uploadFilesToTask(t.id, files.map((it) => it.file));
       if (notAttached.length) dialog.alert(notAttachedText(notAttached), { title: 'Some Files Did Not Attach' });
-      onCreated?.(t, { dueOn: taskDue, assigneeIds: taskWho, projectId, priority: taskPriority, teamId: defaults.teamId || '', status: defaults.status || '' });
-      onClose();
+      const kept = { dueOn: taskDue, assigneeIds: taskWho, projectId, priority: taskPriority, teamId: defaults.teamId || '', status: defaults.status || '' };
+      finish.current = () => { onCreated?.(t, kept); onClose(); };
+      setLanded(true);
     } catch (e) { dialog.alert(`Could not create the task: ${e.message || e}`, { title: 'Not Created' }); setBusy(false); }
   };
 
@@ -264,8 +271,9 @@ export default function QuickCreateTask({ defaults = {}, onClose, onFullDetails,
       <button type="button" aria-label="Full Details" title="Open the full form: start date, repeat, labels, subtasks and more"
         onClick={() => onFullDetails(draft(), dirty)} disabled={voiceRec}
         style={{ ...btn('ghost'), minHeight: 44, padding: '0 10px', color: NX.primaryInk, fontWeight: 600, opacity: voiceRec ? 0.5 : 1 }}>Details</button>
-      <button type="button" aria-label="Create Task" onClick={submit} disabled={!canPress} title={voiceRec ? STOP_VOICE_FIRST : undefined}
-        style={{ ...btn('primary'), minHeight: 44, padding: '0 18px', opacity: canPress ? 1 : 0.5 }}>{busy ? 'Creating...' : 'Create'}</button>
+      <LoadingButton aria-label="Create Task" onClick={submit} disabled={!canPress || landed} title={voiceRec ? STOP_VOICE_FIRST : undefined}
+        busy={busy && !landed} done={landed} onDone={close} busyLabel="Creating…" doneLabel="Created"
+        className="" style={{ ...btn('primary'), minHeight: 44, padding: '0 18px', opacity: canPress || busy ? 1 : 0.5 }}>Create</LoadingButton>
       {voiceRec && <span role="status" style={{ flexBasis: '100%', fontSize: 12, color: NX.redInk, textAlign: 'right' }}>{STOP_VOICE_FIRST}</span>}
       <AnchoredMenu anchorRef={addBtnRef} open={addMenu} onClose={() => setAddMenu(false)} minWidth={210}
         style={{ background: NX.surface, border: `1px solid ${NX.border}`, borderRadius: 12, boxShadow: '0 10px 28px rgba(0,0,0,0.18)', padding: 4 }}>
@@ -288,7 +296,7 @@ export default function QuickCreateTask({ defaults = {}, onClose, onFullDetails,
   const textBox = { width: '100%', border: 'none', resize: 'none', padding: '2px 4px', margin: '0 -4px', fontFamily: FONT, color: NX.ink, display: 'block' };
 
   return (
-    <BottomSheet title="New Task" onClose={onClose} dirty={dirty} footer={footer} bodyStyle={{ padding: '14px 18px 16px' }}
+    <BottomSheet title="New Task" onClose={close} dirty={dirty && !landed} footer={footer} bodyStyle={{ padding: '14px 18px 16px' }}
       layered={addMenu ? () => { setAddMenu(false); addBtnRef.current?.focus(); } : null}>
       {several && (
         <AddSeveralModal defaults={{ text: title.trim() ? `${title.trim()}\n${several}` : several, dueOn: taskDue, assigneeIds: taskWho, priority: taskPriority, customFieldValues: cfValues, source: 'paste',

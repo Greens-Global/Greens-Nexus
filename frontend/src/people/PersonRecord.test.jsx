@@ -46,6 +46,7 @@ vi.mock('../api', () => {
     get: (_, key) => {
       if (key === 'updateEmployee') return updateEmployee;
       if (key === 'setOnSchedule') return setOnSchedule;
+      if (key === 'perfMe') return () => Promise.reject(new Error('403'));
       return () => Promise.resolve(key in data ? data[key] : []);
     },
   });
@@ -68,12 +69,25 @@ const tab = (name) => fireEvent.click(screen.getByRole('button', { name }));
 describe('Person record - HR', () => {
   it('shows the tabs in the new order, with no More Details or Work Mode tab', async () => {
     await openLeo();
-    // Seven tabs (Neil, 11/08/2026): Checklist rides on Job, Work Logs on Time, Reimbursements on Pay, Compliance on Documents.
-    expect(tabNames()).toEqual(['Overview', 'Job', 'Time & Scheduling', 'Pay', 'Documents', 'Access', 'Assets']);
+    // Neil, 12/10/2026: Pay before Time, Performance out of Overview into its own tab, Documents last.
+    expect(tabNames()).toEqual(['Overview', 'Job', 'Pay', 'Time & Scheduling', 'Access', 'Performance', 'Assets', 'Documents']);
     // More Details is Overview's last section now; the header has no Edit popup.
     expect(screen.getByText('More Details')).toBeTruthy();
     expect(screen.queryByText('Office & contact')).toBeNull();
     expect(screen.getByText('Office & Contact')).toBeTruthy();
+  }, 30000);
+
+  it('opens Performance as its own tab, a refusal reading as one plain line (Neil, 12/10/2026)', async () => {
+    await openLeo();
+    tab('Performance');
+    expect(await screen.findByText('Their performance is open to their reporting line and HR.')).toBeTruthy();
+  }, 30000);
+
+  it("the module's top bar reads People, Time, Hiring, Incidents, Exits, Checklists, Analytics, Reports (Neil, 12/10/2026)", async () => {
+    await openLeo();
+    const order = ['People', 'Time', 'Hiring', 'Incidents', 'Exits', 'Checklists', 'Analytics', 'Reports'];
+    const seen = screen.getAllByRole('button').map(b => b.textContent.trim()).filter(x => order.includes(x));
+    expect([...new Set(seen)]).toEqual(order);
   }, 30000);
 
   it('Job: Edit, change a field, Save calls the update once with only that field', async () => {
@@ -174,7 +188,7 @@ describe('Person record - a manager on their team', () => {
   it('sees the same read-only strip, Job read only, the switch off limits', async () => {
     role.team = true;
     await openLeo();
-    expect(tabNames()).toEqual(['Overview', 'Job', 'Time & Scheduling', 'Access', 'Assets']);
+    expect(tabNames()).toEqual(['Overview', 'Job', 'Time & Scheduling', 'Access', 'Performance', 'Assets']);
     expect(screen.queryByRole('button', { name: /^Edit$/ })).toBeNull();
     tab('Job');
     expect(screen.getAllByText('Tech').length).toBeGreaterThan(0);

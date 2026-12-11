@@ -39,7 +39,7 @@ import { useIsMobile } from "../lib/useIsMobile";
 import { usePeople } from "../tasks/components";
 import { VaultOtpModal, DEFAULT_DEPTS } from "./vaultShared";
 import {
-  parseSub, verifiedLabel, readFavorites, writeFavorites, live, readRecents, noteRecent, siteOf, secondOwners, LIST_VIEWS, SORTS,
+  parseSub, verifiedLabel, readFavorites, writeFavorites, live, readRecents, noteRecent, siteOf, secondOwners, companyNamesOf, LIST_VIEWS, SORTS,
 } from "./vaultModel";
 import LoginList from "./LoginList";
 import MoreMenu from "./MoreMenu";
@@ -49,6 +49,7 @@ import CredentialSheet from "./CredentialDrawer";
 import HeadCodeModal from "./HeadCode";
 import { CredentialForm, ImportWizard, ShareModal, RequestModal } from "./CredentialForm";
 import PersonalVault from "./PersonalVault";
+import BulkEditModal from "./BulkEdit";
 import "./credvault.css";
 
 const CLIP_SECONDS = 30;       // a copied password is wiped from the clipboard after this
@@ -121,6 +122,8 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
   const [importOpen, setImportOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [requestsOpen, setRequestsOpen] = useState(false);
+  const [facet, setFacet] = useState(null);                // one value picked under the search box: { kind, value, label }
+  const [bulkOpen, setBulkOpen] = useState(false);         // Edit on the ticked logins
   const [personalAdd, setPersonalAdd] = useState(0);       // bumped by "+ New > Personal Login"
   const [personalOpen, setPersonalOpen] = useState(0);     // bumped by a deep link to Personal
   const [shareFor, setShareFor] = useState(null);
@@ -151,7 +154,7 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
     if (t === "activity") setActivityOpen(true);
     if (t === "personal") { setView("personal"); setPersonalOpen((n) => n + 1); }
     if (t === "approvals" && standalone) setRequestsOpen(true);
-    if (col) { setQuery(""); setView(LIST_VIEWS.includes(col) ? col : "all"); }
+    if (col) { setQuery(""); setFacet(null); setView(LIST_VIEWS.includes(col) ? col : "all"); }
     if (credId) setSelectedId(credId);
     if (create && canWrite) setForm({ cred: null });
   }, [canWrite, standalone]);
@@ -171,7 +174,7 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
   const creds = useMemo(() => {
     const sites = Object.fromEntries(orgOpts.sites.map((x) => [x.id, x.name]));
     const cos = Object.fromEntries(orgOpts.companies.map((x) => [x.id, x.name]));
-    return rawCreds.map((c) => ({ ...c, siteName: c.siteId ? sites[c.siteId] || "" : "", companyName: c.companyId ? cos[c.companyId] || "" : "" }));
+    return rawCreds.map((c) => ({ ...c, siteName: c.siteId ? sites[c.siteId] || "" : "", companyName: c.companyId ? cos[c.companyId] || "" : "", companyNames: companyNamesOf(c, cos) }));
   }, [rawCreds, orgOpts.sites, orgOpts.companies]);
   const depts = useMemo(() => {
     const set = new Set(hrDepts.length ? hrDepts : DEFAULT_DEPTS);
@@ -334,6 +337,13 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
     if (!ok) return;
     try { await withHead(() => api.cvBulkDelete(checkedEditable.map((c) => c.id)), `move ${n} logins to the trash`); setChecked(new Set()); setSelecting(false); reload(); flash(`${n} moved to the trash.`); } catch (e) { flash(e?.message || "Could not remove.", "info"); }
   }
+  // Edit on the ticked logins (BulkEdit): a refusal throws, so the sheet stays open and says why.
+  async function saveBulk(patch) {
+    const n = checkedEditable.length;
+    const res = await withHead(() => api.cvBulkUpdate({ ids: checkedEditable.map((c) => c.id), ...patch }), `change ${n} login${n === 1 ? "" : "s"}`);
+    setBulkOpen(false); setChecked(new Set()); setSelecting(false); reload();
+    flash(res?.updated === n ? `${n} login${n === 1 ? "" : "s"} updated.` : `${res?.updated || 0} of ${n} updated - the rest already matched.`);
+  }
   async function restore(c) {
     try { await withHead(() => api.cvRestore(c.id), `recover ${c.name}`); reload(); flash(`${c.name} recovered.`); } catch (e) { flash(e?.message || "Could not recover.", "info"); }
   }
@@ -378,6 +388,7 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
   function toggleFavorite(id) { setFavorites((f) => { const n = new Set(f); if (n.has(id)) n.delete(id); else n.add(id); return n; }); }
 
   function toggleChecked(id) { setChecked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; }); }
+  function checkAll(ids, on) { setChecked((s) => { const n = new Set(s); ids.forEach((id) => (on ? n.add(id) : n.delete(id))); return n; }); }
   function openWaiting() {
     if (standalone) { setRequestsOpen(true); return; }
     window.dispatchEvent(new CustomEvent("nexus:navigate", { detail: { view: "dashboard", sub: "approvals:access" } }));
@@ -389,8 +400,9 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
   }
   function pickMore(key) {
     if (key === "activity") setActivityOpen(true);
-    else if (key === "trash") { setSelecting(false); setQuery(""); setView("trash"); }
-    else if (key === "export") exportAudit(auditScope, nameOf);
+    else if (key === "trash") { setSelecting(false); setQuery(""); setFacet(null); setView("trash"); }
+    // The file opens with what happened this month and last; a summary that fails to load never holds the file back.
+    else if (key === "export") api.cvSummary().catch(() => null).then((s) => exportAudit(auditScope, nameOf, s?.months || []));
     else if (key === "select") { if (view === "trash" || view === "personal") setView("all"); setSelecting(true); }
     else if (key.startsWith("sort:")) setSort(key.slice(5));
   }
@@ -399,15 +411,16 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
 
   const hasTrash = isAdmin || creds.some((c) => c.canEdit || c.deletedAt);
   const newItems = [
-    ...(canWrite ? [{ key: "cred", label: "Login", hint: "A login, key or code for the company", Icon: KeyRound }] : []),
-    { key: "personal", label: "Personal Login", hint: "Private to you", Icon: Lock },
-    ...(canWrite ? [{ key: "import", label: "Import From a Spreadsheet...", hint: "Many at once, from a CSV or Excel file", Icon: Upload }] : []),
+    // Each row says "password" in its line (Ankush, 12/08/2026: a bare "Login" read as signing in, not as adding one).
+    ...(canWrite ? [{ key: "cred", label: "Company Login", hint: "Add a password your team shares - a site, key or code", Icon: KeyRound }] : []),
+    { key: "personal", label: "Personal Login", hint: "Add a password only you can open", Icon: Lock },
+    ...(canWrite ? [{ key: "import", label: "Import From a Spreadsheet...", hint: "Add many passwords at once from Excel or CSV", Icon: Upload }] : []),
   ];
   const moreItems = [
     { key: "activity", label: "Activity", hint: "Who opened, copied, shared or changed what", Icon: History },
     ...(hasTrash ? [{ key: "trash", label: "Trash", hint: "Recover a login, or delete it for good", Icon: Trash2 }] : []),
-    ...(canManage ? [{ key: "export", label: "Export for an Audit", hint: "Who can open what, health by department, what rotates next - no passwords", Icon: Download }] : []),
-    ...(creds.some((c) => c.canEdit && !c.deletedAt) ? [{ key: "select", label: "Select Several", hint: "Move many to the trash at once", Icon: ListChecks }] : []),
+    ...(canManage ? [{ key: "export", label: "Export for an Audit", hint: "Who can open what, health by department, what rotates next, the month's summary - no passwords", Icon: Download }] : []),
+    ...(creds.some((c) => c.canEdit && !c.deletedAt) ? [{ key: "select", label: "Select Several", hint: "Edit many at once, or move them to the trash", Icon: ListChecks }] : []),
     ...SORTS.map(([k, label], i) => ({ key: `sort:${k}`, label: `Sort by ${label}`, checked: sort === k, sep: i === 0 })),
   ];
   const detailProps = selected && {
@@ -415,7 +428,7 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
     favorite: favorites.has(selected.id), onToggleFavorite: () => toggleFavorite(selected.id),
     revealed: revealed?.id === selected.id ? revealed : null,
     onReveal: () => gated(() => reveal(selected), selected.homeDept), onHide: () => setRevealed(null), onCopiedSecret: () => copiedSecret(selected), onClip: clip,
-    onCopyPassword: () => copyPassword(selected), onCopyCode: () => copyCode(selected),
+    onCopyPassword: () => copyPassword(selected), onCopyCode: () => copyCode(selected), onOpenSite: () => openSite(selected),
     onEdit: () => setForm({ cred: selected }), onTrash: () => trash(selected), onRestore: () => restore(selected), onPurge: () => purge(selected),
     onShare: () => setShareFor(selected), onRequest: () => setRequestFor(selected), onChanged: () => refresh().catch(() => {}),
     onClose: closeDetail,
@@ -432,7 +445,9 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
         // The Personal Vault phrase opens the vault too: one click to the unlock (a passkey, if set up).
         view={view} onView={(v) => { setView(v); if (v === "personal") setPersonalOpen((n) => n + 1); }} sort={sort} onSort={setSort} selectedId={selectedId} now={now} nameOf={nameOf} myEmail={myEmail} done={done} clipLeft={clipLeft}
         verified={verified ? verifiedLabel(otp.until, now) : ""} everyone={isAdmin} waiting={waiting} onWaiting={openWaiting} autoFocus={!isMobile}
-        selecting={selecting} checked={checked} onCheck={toggleChecked} onTrashChecked={trashChecked} onDoneSelecting={() => setSelecting(false)}
+        facet={facet} onFacet={setFacet} onNew={canWrite ? () => setForm({ cred: null }) : null}
+        selecting={selecting} checked={checked} onCheck={toggleChecked} onCheckAll={checkAll} onEditChecked={() => setBulkOpen(true)} onTrashChecked={trashChecked}
+        onDoneSelecting={() => { setChecked(new Set()); setSelecting(false); }}
         onOpen={open} onCopyUser={copyUser} onCopyPassword={copyPassword} onOpenSite={openSite} onCopyCode={copyCode} onRequest={setRequestFor}
         // No page title (Neil, 11/06/2026): the module bar names the place. "+ New"
         // and "..." close the search row - one first row, nothing floating above it.
@@ -445,6 +460,7 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
       {requestsOpen && <RequestsSheet requests={requests} depts={deptsInUse} nameOf={nameOf} onApprove={approve} onDeny={deny} onClose={() => setRequestsOpen(false)} />}
       {selected && <CredentialSheet key={selected.id} {...detailProps} />}
       {form && <CredentialForm cred={form.cred} people={people} myEmail={myEmail} nameOf={nameOf} companies={orgOpts.companies} sites={orgOpts.sites} myCompanyId={orgOpts.companies.length === 1 ? orgOpts.companies[0].id : ""} onClose={() => setForm(null)} onSave={saveCredential} />}
+      {bulkOpen && checkedEditable.length > 0 && <BulkEditModal creds={checkedEditable} people={people} sites={orgOpts.sites} onClose={() => setBulkOpen(false)} onSave={saveBulk} />}
       {importOpen && <ImportWizard depts={depts} sites={orgOpts.sites} departments={orgOpts.departments} people={people} myEmail={myEmail} existing={creds} nameOf={nameOf} onClose={() => setImportOpen(false)} onImport={importRows} />}
       {headGate && <HeadCodeModal scopes={headGate.scopes} action={headGate.action} onDone={headGate.done} onCancel={headGate.cancel} />}
       {shareFor && <ShareModal cred={shareFor} people={people.filter((p) => p.email !== myEmail)} nameOf={nameOf} onClose={() => setShareFor(null)} onSubmit={(body) => share(shareFor, body)} />}

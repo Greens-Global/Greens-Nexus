@@ -1016,7 +1016,7 @@ def _kept_write(year: int, sig: str, receipts: dict) -> float:
 
 def _stamp(t: float) -> str:
     """A time as fixed-width text, so the claim compares as text in SQL."""
-    return f"{t:020.3f}"
+    return f"{t:z020.3f}"
 
 
 def _claim_refresh(year: int) -> bool:

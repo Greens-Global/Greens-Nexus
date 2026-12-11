@@ -40,12 +40,13 @@ afterEach(() => { delete Element.prototype.scrollIntoView; });
 describe('opening a task at a comment', () => {
   it('lands on that comment', async () => {
     render(<TaskDetailDrawer taskId="t" onClose={() => {}} focusComment={{ id: 'c2', threadId: 'c2' }} />);
-    await waitFor(() => expect(scrolled).toEqual(['c2']));
+    // The sheet also brings the conversation into view (Tasks Round 2) - no comment id.
+    await waitFor(() => expect(scrolled.filter(Boolean)).toEqual(['c2']));
   });
 
   it('falls back to the thread when the comment itself is not shown', async () => {
     render(<TaskDetailDrawer taskId="t" onClose={() => {}} focusComment={{ id: 'gone', threadId: 'c1' }} />);
-    await waitFor(() => expect(scrolled).toEqual(['c1']));
+    await waitFor(() => expect(scrolled.filter(Boolean)).toEqual(['c1']));
   });
 
   it('does nothing without one', async () => {

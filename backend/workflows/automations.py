@@ -124,6 +124,9 @@ def jobs() -> list[dict]:
         _job("credvault_rotation", "Credential Rotation Reminders",
              "Rotation due, overdue and hard expiry, to the owner and backup owner, and the yearly check of "
              "who can open each login, to its owner.", "Daily"),
+        _job("credvault_monthly", "Passwords Monthly Audit",
+             "On the first day of a month, emails last month's audit file - who can open what, and how many logins "
+             "were added, changed and deleted - to everyone who manages Passwords. No passwords are in it.", "Monthly"),
         _job("links_health", "Link Health Check",
              "Once a week, opens every company link and marks in Manage the ones that have been down two weeks "
              "in a row. Off: nothing is checked or marked.", "Weekly"),
@@ -184,6 +187,9 @@ def jobs() -> list[dict]:
         _job("recurring_stale", "Possibly Ended Lines", "Flags active lines with nothing posted for N months.", "Daily"),
         _job("period_close", "Pay Period Close Alerts", "One notice per approver per closed period. Off stops the notices only: unsigned corrections are still accepted, stale reviews retired and the Extra Time reminder sent.",
              "Every 30 minutes", "pay"),
+        _job("bell_reconcile", "Stale Notice Cleanup",
+             "Takes a notice off the bar once nothing is owed on it any more - a signature done, a request decided, a packet voided.",
+             "Every 30 minutes"),
         _job("employee_code_sync", "Intacct Employee Codes", "Employee codes from Intacct, nightly.", "Daily",
              "pay:intacct-nightly"),
         _job("performance", "Performance Reminders", "1:1 agendas and overdue goal check-ins.", "Every 30 minutes",

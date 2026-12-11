@@ -462,14 +462,13 @@ export default function BiInsights() {
 
   return (
     <div className="bi-root">
-      <div className="bi-head">
-        <div>
-          <h2 className="bi-title">Insights</h2>
-          <p className="bi-sub">
-            Company-wide numbers from every module, as each module counts them.
-            {state.at && formatTime(state.at) && <> Updated {formatTime(state.at)}, refreshes every 30 seconds.</>}
-          </p>
-        </div>
+      {/* No title: the top header names the module (12/09/2026). Modules,
+          Export and Refresh stand at the end of the sentence's line. */}
+      <div className="bi-head" style={{ alignItems: 'center' }}>
+        <p className="bi-sub" style={{ margin: 0, flex: '1 1 320px', minWidth: 0 }}>
+          Company-wide numbers from every module, as each module counts them.
+          {state.at && formatTime(state.at) && <> Updated {formatTime(state.at)}, refreshes every 30 seconds.</>}
+        </p>
         <div className="bi-actions">
           <ModulesMenu modules={state.modules} hidden={hidden} onToggle={(id) => setHidden(hidden.includes(id) ? hidden.filter((x) => x !== id) : [...hidden, id])} onShowAll={() => setHidden([])} />
           <button type="button" className="secondary-btn" title="Download the counts on screen as CSV" onClick={() => downloadCsv('business-intelligence.csv', boardCsvRows(shownModules, tone, query))}><Download size={14} /> Export</button>

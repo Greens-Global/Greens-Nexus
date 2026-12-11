@@ -14,6 +14,17 @@ vi.mock('../bffAuth', () => ({ BFF_MODE: false, bffLogout: vi.fn() }));
 vi.mock('./NotificationBell', () => ({ default: () => null }));
 vi.mock('../support/HelpMenu', () => ({ default: () => <button aria-label="Help">?</button> }));
 vi.mock('./MyProfileModal', () => ({ default: () => null }));
+// Scan a Tag opens Item Management's own scanner; here a stand-in that can
+// report an item tag or a site tag the way the real one does.
+vi.mock('../inventory/scan/ScannerSheet', () => ({
+  default: ({ title, onFound, onPlace, onClose }) => (
+    <div role="dialog" aria-label={title}>
+      <button onClick={() => onFound({ id: 'it-7' })}>Found Item</button>
+      <button onClick={() => onPlace({ propertyId: 'p-3', assetId: '' })}>Found Place</button>
+      <button onClick={onClose}>Close Scanner</button>
+    </div>
+  ),
+}));
 vi.mock('../dashboard/QuickActionModals.jsx', () => ({ default: ({ kind }) => <div role="dialog" aria-label={`Composer ${kind}`} /> }));
 const perfMe = vi.fn(() => Promise.resolve({ hasTeam: true }));
 // The Construction jobs the person is on (Daily Log's rule) - none by default.
@@ -141,6 +152,7 @@ describe('Header Quick Actions menu', () => {
     await step('New');
     expect(rows()).toContain('Sheet');
     expect(rows()).not.toContain('Daily Log');
+    expect(rows()).not.toContain('Deal');        // an Underwriting deal is for an Editor of Underwriting (12/09/2026)
     await step('Back to Quick Actions');
     await step('Request');
     expect(rows()).not.toContain('Report a Problem');
@@ -156,7 +168,7 @@ describe('Header Quick Actions menu', () => {
     header();
     await open();
     await step('New');
-    expect(rows().slice(-2)).toEqual(['Sheet', 'Daily Log']);
+    expect(rows().slice(-3)).toEqual(['Sheet', 'Daily Log', 'Deal']);
     await step('Back to Quick Actions');
     await step('Request');
     expect(rows()).toContain('Report a Problem');
@@ -301,6 +313,40 @@ describe('Header Quick Actions menu', () => {
       window.matchMedia = mm;
       window.removeEventListener('nexus:quick-note', opened);
     }
+  });
+
+  it('Scan a Tag (Neil, 12/11/2026): its own row under the tiles on a phone, opens the scanner in place, and a tag opens the item or the place', async () => {
+    ROLE = employee();
+    const mm = window.matchMedia;
+    window.matchMedia = (q) => ({ matches: /max-width: (900|640)px/.test(q), media: q, addEventListener() {}, removeEventListener() {} });
+    const went = vi.fn();
+    const onNav = (e) => went(e.detail);
+    window.addEventListener('nexus:navigate', onNav);
+    try {
+      header();
+      await open();
+      expect(rows()[4]).toBe('Scan a Tag');
+      await step('Scan a Tag');
+      expect(screen.queryByRole('menu')).toBeNull();
+      await act(async () => { fireEvent.click(await screen.findByText('Found Item')); });
+      expect(screen.queryByRole('dialog', { name: 'Scan a Tag' })).toBeNull();
+      expect(went).toHaveBeenLastCalledWith({ view: 'inventory', sub: 'item/it-7' });
+      await open();
+      await step('Scan a Tag');
+      await act(async () => { fireEvent.click(await screen.findByText('Found Place')); });
+      expect(screen.queryByRole('dialog', { name: 'Scan a Tag' })).toBeNull();
+      expect(went.mock.lastCall[0].view).toBe('tickets');
+    } finally {
+      window.matchMedia = mm;
+      window.removeEventListener('nexus:navigate', onNav);
+    }
+  });
+
+  it('Scan a Tag is not offered on a computer with no camera', async () => {
+    ROLE = employee();
+    header();
+    await open();
+    expect(rows()).not.toContain('Scan a Tag');
   });
 
   it('Performance reads "performance:1on1:new" as Set Up a 1:1, not a 1:1 called "new"', async () => {

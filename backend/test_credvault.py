@@ -341,9 +341,11 @@ class VaultHardeningTests(unittest.TestCase):
         # 12/01/2026: never left ownerless.
         SUPER = "sam.super" + D
         acct = self._create(name="Bank")                               # Accounting: Pia heads it
-        ops = self._create(name="Fleet", dept="Operations")            # no head: a Super Administrator
-        it = self._create(name="Domain", dept="IT")                    # the leaver heads IT: past them
+        ops = self._create(who=ADMIN, name="Fleet", dept="Operations")  # no head: a Super Administrator
+        it = self._create(who=ADMIN, name="Domain", dept="IT")          # the leaver heads IT: past them
         db = database.SessionLocal()
+        # 12/08/2026: only an administrator files outside their own department; these two came to the leaver later.
+        db.query(models.VaultCredential).filter(models.VaultCredential.id.in_([ops, it])).update({"owner_email": OWNER}, synchronize_session=False)
         db.query(models.HrDepartment).delete()
         db.add(models.HrDepartment(id="dA", company_id=CO_A, name="Accounting", lead_email=PEER, backup_email=""))
         db.add(models.HrDepartment(id="dI", company_id=CO_A, name="IT", lead_email=OWNER, backup_email=""))
@@ -543,7 +545,7 @@ class VaultHardeningTests(unittest.TestCase):
 
     def test_import_takes_url_and_notes(self):
         r = self._as(OWNER).post("/credvault/import", json={"rows": [
-            {"name": "Jira", "department": "IT", "type": "Password", "username": "u", "secret": "s3cret-Long-1!", "tier": "High",
+            {"name": "Jira", "department": "Accounting", "type": "Password", "username": "u", "secret": "s3cret-Long-1!", "tier": "High",
              "url": "https://jira.example.com", "note": "Shared team login"}]})
         self.assertEqual(r.json()["imported"], 1)         # Oct 29 2026: the import also reports what it skipped
         row = [c for c in self._as(OWNER).get("/credvault/credentials").json() if c["name"] == "Jira"][0]
@@ -811,13 +813,13 @@ class VaultHardeningTests(unittest.TestCase):
 
     # ── review fixes (Oct 14 2026) ─────────────────────────────────────────
     def test_links_must_be_http(self):
-        r = self._as(OWNER).post("/credvault/credentials", json={"name": "Evil", "dept": "IT", "secret": "x-Long-Secret-1!", "url": "javascript:alert(1)"})
+        r = self._as(OWNER).post("/credvault/credentials", json={"name": "Evil", "dept": "Accounting", "secret": "x-Long-Secret-1!", "url": "javascript:alert(1)"})
         self.assertEqual(r.status_code, 400)
         cid = self._create(url="https://ok.example.com")
         body = {"name": "Stripe", "dept": "Accounting", "type": "Password", "username": "pay@x.com", "secret": "", "tier": "Standard",
                 "backupOwner": BACKUP, "url": "data:text/html,hi"}
         self.assertEqual(self._as(OWNER).patch(f"/credvault/credentials/{cid}", json=body).status_code, 400)
-        self._as(OWNER).post("/credvault/import", json={"rows": [{"name": "Imp", "department": "IT", "secret": "s3cret-Long-1!", "url": "javascript:void(0)"}]})
+        self._as(OWNER).post("/credvault/import", json={"rows": [{"name": "Imp", "department": "Accounting", "secret": "s3cret-Long-1!", "url": "javascript:void(0)"}]})
         row = [c for c in self._as(OWNER).get("/credvault/credentials").json() if c["name"] == "Imp"][0]
         self.assertEqual(row["url"], "")
 
@@ -851,7 +853,7 @@ class VaultHardeningTests(unittest.TestCase):
         self.assertEqual(r.status_code, 400)
 
     def test_a_department_named_personal_is_not_mistaken_for_the_personal_vault(self):
-        self._create(name="Shared Thing", dept="Personal")
+        self._create(who=ADMIN, name="Shared Thing", dept="Personal")   # 12/08/2026: not the filer's own department, so an administrator files it
         # Oct 29 2026: the log is scoped (own actions + what you manage), so an
         # admin is the seat that sees every company row - the point here is only
         # that a department called Personal is not treated as the Personal Vault.
@@ -979,7 +981,9 @@ class VaultHardeningTests(unittest.TestCase):
         db.add(models.HrDepartment(id="dB", company_id=CO_B, name="Accounting", lead_email=FAR, backup_email=PEER))
         db.commit()
         db.close()
-        cid = self._create(companyId=CO_B, backupOwner="")
+        # Filed by an administrator (12/08/2026: OWNER may file only under company A's Accounting);
+        # ADMIN works at company A too, so the heads still must not come from the owner's company.
+        cid = self._create(who=ADMIN, companyId=CO_B, backupOwner="")
         acc = self._as(OWNER).get(f"/credvault/credentials/{cid}/access").json()
         self.assertEqual(acc["heads"], sorted([FAR, PEER]))
         self.assertEqual(acc["headRoles"], {FAR: "Department Head", PEER: "Backup Head"})

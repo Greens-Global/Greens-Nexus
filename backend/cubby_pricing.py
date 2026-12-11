@@ -20,10 +20,18 @@ What is read, per facility, in ONE call:
   (discounts/search scoped to the organization answers 403 for our key, and
   the expansion carries the same rows, so it is not called.)
 
-READ ONLY. Nexus never writes to Cubby (Visesh, Oct 20 2026: "we don't want
-anything to push to cubby"). Every call goes through ops_rate_mgmt._call,
-which refuses any path that is not a `*/search`. Never add pricing-groups/
-change-rates, leases/change-rents or any other Cubby write here.
+READ ONLY here. This module never writes to Cubby: every call goes through
+ops_rate_mgmt._call, which refuses any path that is not a `*/search`. Never
+add pricing-groups/change-rates, leases/change-rents or any other Cubby write
+here. Nexus does push rate changes and existing-tenant rent changes (ECRI)
+now (12/09/2026), but ONLY through ops_cubby_push.py: behind the Push to
+Cubby switch, Managers and above, the production API only.
+
+After each facility's rows are saved, the ECRI rows Nexus sent or put in an
+import file are read back against the leases this sync just stored
+(ops_revenue_reconcile.after_sync - no extra Cubby call): confirmed when
+Cubby holds what was asked, mismatch (one bell per batch) when it does not.
+Its own try: it can never sink the sync.
 
 No tenant data: pricing groups and discounts carry none; rent changes keep
 lease / unit ids and money only.
@@ -268,6 +276,18 @@ def track_rent_changes(db, facility_id: str, today_s: str, stamp: str) -> dict:
     return {"added": len(adds), "updated": len(updates)}
 
 
+def reconcile_ecri(facility_id: str, today_s: str) -> dict | None:
+    """Read this facility's sent / in-file ECRI rows back against the leases
+    the sync stored (ops_revenue_reconcile). A failure is logged, never
+    raised: it must never sink the sync."""
+    try:
+        import ops_revenue_reconcile
+        return ops_revenue_reconcile.after_sync(facility_id, today_s)
+    except Exception as e:  # noqa: BLE001
+        print(f"[cubby-pricing] ECRI read-back skipped for {facility_id}: {type(e).__name__}: {str(e)[:200]}")
+        return None
+
+
 # ── The run (called from cubby_sync.run_claimed, already in a thread) ────────
 
 def sync(facilities: list[dict]) -> dict[str, str]:
@@ -312,6 +332,7 @@ def sync(facilities: list[dict]) -> dict[str, str]:
             continue
         finally:
             db.close()
+        reconcile_ecri(fid, today_s)
         for d in data.get("discounts") or []:
             did = str(d.get("discountId") or "")
             if did:

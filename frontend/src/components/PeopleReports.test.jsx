@@ -58,6 +58,7 @@ describe('People Reports', () => {
     expect(screen.queryByText('Pat Partner')).toBeNull();          // externals belong to no entity
     fireEvent.change(screen.getByLabelText('Search the report'), { target: { value: 'nobody-matches' } });
     expect(screen.getByText('No one matches these filters.')).toBeTruthy();
-    expect(screen.getByText('0 people')).toBeTruthy();
+    expect(screen.getByText((_, el) => el?.classList?.contains('nx-filt-count') && /^0 of \d+ people/.test(el.textContent))).toBeTruthy();   // the count follows the filters (Neil, 12/10/2026)
+    expect(screen.getByRole('button', { name: 'Clear Filters' })).toBeTruthy();
   });
 });

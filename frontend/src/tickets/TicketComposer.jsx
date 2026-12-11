@@ -31,6 +31,7 @@ import { usePeople } from '../tasks/components';
 import AnchoredMenu from '../components/AnchoredMenu';
 import { Spinner } from '../components/AsyncState';
 import { dialog as appDialog } from '../ui/dialog';
+import LoadingButton, { usePressed } from '../ui/LoadingButton';
 import { startScreenRecording, primeReturnCue } from '../lib/screenRecorder';
 import { canDictate, canRecord, clock, useVoiceRecorder, useReportRecording, STOP_VOICE_FIRST } from '../lib/voice';
 import { NO_RECORDING_TYPES, TICKET_RESOLUTION, richToPlain } from './ticketMeta';
@@ -120,10 +121,15 @@ export function TicketComposer({
 
   const noteText = richToPlain(body).trim();
   const waiting = busy || voiceRec || attaching;
+  // The save is the drawer's and its one `busy` serves every button here: the
+  // button that was pressed carries the ring and the check (a box that
+  // emptied = the words went), and no other one does.
+  const pressed = usePressed(busy, empty);
   const primary = () => {
     if (waiting) return;
     if (mode === 'resolve') {
       if (!noteText || !costOk(cost)) return;
+      pressed.press('resolve');
       onResolve?.({
         status: resolveTarget, resolution, resolutionNote: noteText.slice(0, 2000),
         ...(onProperty && (vendor.trim() || ticket.maintenanceVendor) ? { maintenanceVendor: vendor.trim() } : {}),
@@ -132,9 +138,15 @@ export function TicketComposer({
       return;
     }
     if (empty) return;
+    pressed.press(mode === 'note' ? 'note' : 'send');
     if (mode === 'note') onAddNote?.(); else onSend?.();
   };
-  const wait = () => { if (!waiting && !empty && mode === 'reply' && onSendAndWait) onSendAndWait(); };
+  const wait = () => { if (!waiting && !empty && mode === 'reply' && onSendAndWait) { pressed.press('wait'); onSendAndWait(); } };
+  // One main button for the three modes, so a resolve's check is still seen
+  // once the box has gone back to Reply. Its working words are the pressed
+  // button's, not the mode's.
+  const main = pressed.of(pressed.name === 'wait' ? '' : pressed.name);
+  const words = pressed.name === 'resolve' ? ['Saving…', 'Resolved'] : pressed.name === 'note' ? ['Saving…', 'Added'] : ['Sending…', 'Sent'];
   // Before the editor sees the key: Ctrl+Shift+Enter must not read as Ctrl+Enter.
   const onKeyDownCapture = (e) => {
     if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey)) return;
@@ -242,24 +254,23 @@ export function TicketComposer({
                   style={{ width: 'auto', minWidth: 150, height: 34, padding: '0 10px', fontSize: 13, fontWeight: 600 }} />
               </span>
             </span>
-            <button type="button" className="tks-btn is-primary" disabled={waiting || !noteText || !costOk(cost)} onClick={primary}
-              title="Saves the resolution and resolves the ticket (Ctrl+Enter)">
-              <Check size={15} aria-hidden="true" /> {busy ? 'Saving…' : resolveTarget === 'closed' ? 'Resolve and Close' : 'Resolve'}
-            </button>
-          </>) : mode === 'note' ? (
-            <button type="button" className="tks-btn is-primary" disabled={waiting || empty} onClick={primary} title="Add the note (Ctrl+Enter)">
-              {busy ? 'Saving…' : 'Add Note'}
-            </button>
-          ) : (<>
+          </>) : mode === 'note' ? null : (<>
             {extraActions}
             {onSendAndWait && (
-              <button type="button" className="tks-btn" disabled={waiting || empty} onClick={wait}
-                title="Send the reply and wait for an answer (Ctrl+Shift+Enter)">Send and Wait</button>
+              <LoadingButton className="tks-btn" {...pressed.of('wait')} disabled={waiting || empty} onClick={wait}
+                busyLabel="Sending…" doneLabel="Sent"
+                title="Send the reply and wait for an answer (Ctrl+Shift+Enter)">Send and Wait</LoadingButton>
             )}
-            <button type="button" className="tks-btn is-primary" disabled={waiting || empty} onClick={primary} title="Send the reply - the ticket stays open (Ctrl+Enter)">
-              {busy ? 'Sending…' : 'Send'}<span className="tks-hint" aria-hidden="true">Ctrl ↵</span>
-            </button>
           </>)}
+          <LoadingButton className="tks-btn is-primary" {...main} onClick={primary} busyLabel={words[0]} doneLabel={words[1]}
+            disabled={waiting || (mode === 'resolve' ? !noteText || !costOk(cost) : empty)}
+            icon={mode === 'resolve' ? <Check size={15} aria-hidden="true" /> : null}
+            title={mode === 'resolve' ? 'Saves the resolution and resolves the ticket (Ctrl+Enter)'
+              : mode === 'note' ? 'Add the note (Ctrl+Enter)' : 'Send the reply - the ticket stays open (Ctrl+Enter)'}>
+            {mode === 'resolve' ? (resolveTarget === 'closed' ? 'Resolve and Close' : 'Resolve')
+              : mode === 'note' ? 'Add Note'
+              : <>Send<span className="tks-hint" aria-hidden="true">Ctrl ↵</span></>}
+          </LoadingButton>
         </div>
       </div>
       {pickingReply && (

@@ -154,7 +154,7 @@ def _require_enum(value: str, allowed: tuple, field: str) -> str:
 
 
 def _fmt_money(x: float) -> str:
-    return f"${(x or 0):,.2f}"
+    return f"${(x or 0):z,.2f}"
 
 
 def _notify(db: Session, *, type: str, recipient: str, title: str, body: str,
@@ -232,6 +232,12 @@ def _serialize_fund(f: IrFund, *, committed=0.0, called=0.0, distributed=0.0,
         "totalCalled":        round(called, 2),
         "totalDistributed":   round(distributed, 2),
         "investorCount":      investor_count,
+        # Start the Raise (12/10/2026, routers/ir_underwriting.py): where it came
+        # from and the deal's own waterfall terms. The PLAN kept from Underwriting
+        # is never here - GET /funds/{id}/underwritten, Underwriting grant holders only.
+        "uwDealId":           f.uw_deal_id or "",
+        "uwKeptAt":           (f.underwritten or {}).get("keptAt", "") if f.uw_deal_id else "",
+        "waterfall":          f.waterfall or None,
     }
 
 

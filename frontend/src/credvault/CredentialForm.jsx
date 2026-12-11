@@ -3,7 +3,7 @@
 // Tasks module's Modal (phone sheet, focus, unsaved-changes prompt) and its
 // PersonSelect (the curated Nexus People list).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Upload, Download, CheckCircle2, AlertCircle, Share2, Send, Users, Building2, X, Eye, EyeOff, Check, RefreshCw } from "lucide-react";
+import { Upload, Download, CheckCircle2, AlertCircle, Share2, Send, Users, Building2, X, Eye, EyeOff, Check, RefreshCw, ChevronDown, ChevronRight } from "lucide-react";
 import { api, saveBlob } from "../api";
 import { Modal, PersonSelect, PersonMultiSelect, DateField, ChipMultiSelect } from "../tasks/components";
 import { Field, PasswordField, TYPES, TIERS, typeLabel } from "./vaultShared";
@@ -18,7 +18,7 @@ const EMPTY = { name: "", dept: "", type: "Password", tier: "Standard", username
 // company ("co-1:Operations"), the same key the picker's chips use - a plain
 // "Operations" beside it listed the department twice (11/13/2026).
 const deptAudience = (dept, companyId = "") => (dept ? [{ kind: "department", value: companyId ? `${companyId}:${dept}` : dept, level: "open", label: `Everyone in ${dept}` }] : []);
-const splitDept = (v) => { const s = String(v || ""); const i = s.indexOf(":"); return i < 0 ? ["", s] : [s.slice(0, i), s.slice(i + 1)]; };
+export const splitDept = (v) => { const s = String(v || ""); const i = s.indexOf(":"); return i < 0 ? ["", s] : [s.slice(0, i), s.slice(i + 1)]; };
 const deptName = (a) => splitDept(a.value)[1];
 const DAY = 86400000;
 const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -71,9 +71,21 @@ const Chip = ({ on, children, onClick, title, disabled = false }) => (
 // who may open the login. `cos` (the companies picked) is the caller's, since
 // a company can be picked before any department.
 const ALL = "*";
-export function ScopePicker({ value, onChange, cos, onCos, homeCo = "", errors = {}, optsState }) {
+// `show`: "scope" = Company and Department, "groups" = Access Groups, "all" = both
+// (the add form puts the groups under More Options).
+// Whose department (Ankush, 12/08/2026; routers/credvault._dept_reach): an
+// administrator files a login under any department; everyone else only under
+// their own and the ones they head (`opts.me.depts`) - other departments are
+// not offered. What a login already has stays listed, so an edit keeps it.
+// `blank` (Edit Several): the words an untouched picker shows ("Leave As It Is").
+// With it neither field is required, and Department stands in its place - saying
+// it waits for a company - before one is picked, so both are in sight at once.
+export function ScopePicker({ value, onChange, cos, onCos, homeCo = "", errors = {}, optsState, show = "all", blank = "" }) {
   const { opts, error, retry, loaded } = optsState;
   const multi = opts.companies.length > 1;
+  const any = opts.me?.anyDept !== false;
+  const mine = opts.me?.depts || [];
+  const mayFile = (d) => any || mine.some((m) => m.name === d.name && (!m.companyId || !d.companyId || m.companyId === d.companyId));
   const keyOf = audienceKey;
   const has = (a) => value.some((x) => keyOf(x) === keyOf(a));
   const coName = (id) => opts.companies.find((c) => c.id === id)?.name || "";
@@ -84,11 +96,12 @@ export function ScopePicker({ value, onChange, cos, onCos, homeCo = "", errors =
   const coOfRow = (a) => (a.kind === "company" ? a.value : (splitDept(a.value)[0] || homeCo));
   const scopeRow = (a) => a.kind === "company" || a.kind === "department";
   const everyone = value.some((a) => a.kind === "company" && !a.value);
-  const allIds = opts.companies.map((c) => c.id);
-  const allCos = allIds.length > 1 && allIds.every((id) => cos.includes(id));
-  const depts = opts.departments.filter((d) => !multi || cos.includes(d.companyId));
-  const allDepts = cos.length > 0 && (everyone || cos.every((id) => has(coAud(id))));
   const deptOn = (d) => has(deptAud(d)) || (multi && d.companyId === homeCo && has({ kind: "department", value: d.name }));
+  const companies = opts.companies.filter((c) => any || cos.includes(c.id) || mine.some((m) => !m.companyId || m.companyId === c.id));
+  const allIds = companies.map((c) => c.id);
+  const allCos = allIds.length > 1 && allIds.every((id) => cos.includes(id));
+  const depts = opts.departments.filter((d) => (!multi || cos.includes(d.companyId)) && (mayFile(d) || deptOn(d)));
+  const allDepts = cos.length > 0 && (everyone || cos.every((id) => has(coAud(id))));
 
   function pickCompanies(next) {
     let ids = next;
@@ -117,27 +130,39 @@ export function ScopePicker({ value, onChange, cos, onCos, homeCo = "", errors =
     const rows = ids.map((id) => ({ kind: "only_group", value: id, level: "open", label: `Only ${opts.groups.find((g) => g.id === id)?.name || "an Access Group"}` }));
     onChange([...value.filter((a) => a.kind !== "only_group"), ...rows]);
   }
-  if (error) return <LoadFailed onRetry={retry} />;
+  if (error) return show === "groups" ? null : <LoadFailed onRetry={retry} />;
+  const scope = show !== "groups";
+  const groups = show !== "scope";
   return (
     <>
-      <Field label="Company" required as="div" error={errors.cos}>
+      {scope && (
+      <Field label="Company" required={!blank} as="div" error={errors.cos}>
         <div className={`cv-pick-box${errors.cos ? " is-error" : ""}`} data-scope="companies">
-          {!loaded ? <LoadingState compact label="Loading companies" style={{ padding: "4px 0", minHeight: 0 }} /> : opts.companies.length === 0
-            ? <span className="cv-hint">No companies set up under Settings &gt; Companies.</span>
-            : <ChipMultiSelect value={allCos ? [ALL] : cos} onChange={pickCompanies} placeholder="Pick a company" searchPlaceholder="Search companies…"
-                options={[...(allIds.length > 1 ? [{ id: ALL, label: "All Companies" }] : []), ...opts.companies.map((c) => ({ id: c.id, label: c.name }))]} />}
+          {!loaded ? <LoadingState compact label="Loading companies" style={{ padding: "4px 0", minHeight: 0 }} /> : companies.length === 0
+            ? <span className="cv-hint">{any ? "No companies set up under Settings > Companies." : "Your profile has no department yet - ask an administrator to set it in People, then add the login."}</span>
+            : <ChipMultiSelect value={allCos ? [ALL] : cos} onChange={pickCompanies} placeholder={blank || "Pick a company"} placeholderInk={!!blank} searchPlaceholder="Search companies…"
+                options={[...(any && allIds.length > 1 ? [{ id: ALL, label: "All Companies" }] : []), ...companies.map((c) => ({ id: c.id, label: c.name }))]} />}
         </div>
       </Field>
+      )}
+      {scope && blank && cos.length === 0 && loaded && companies.length > 0 && (
+        <Field label="Department" as="div">
+          <div className="cv-pick-box" data-scope="departments-waiting"><span className="cv-ipt cv-ipt-off">{blank} - pick a company first</span></div>
+        </Field>
+      )}
       {cos.length > 0 && (<>
-        <Field label="Department" required as="div" error={errors.depts}>
+        {scope && (
+        <Field label="Department" required={!blank} as="div" error={errors.depts}>
           <div className={`cv-pick-box${errors.depts ? " is-error" : ""}`} data-scope="departments">
             {depts.length === 0
-              ? <span className="cv-hint">No departments set up for {cos.length === 1 ? coName(cos[0]) : "these companies"} under Settings &gt; Companies.</span>
+              ? <span className="cv-hint">{any ? <>No departments set up for {cos.length === 1 ? coName(cos[0]) : "these companies"} under Settings &gt; Companies.</> : `Your department is not at ${cos.length === 1 ? coName(cos[0]) : "these companies"}.`}</span>
               : <ChipMultiSelect value={allDepts ? [ALL] : depts.filter(deptOn).map(dKey)} onChange={pickDepartments} placeholder="Pick a department" searchPlaceholder="Search departments…"
-                  options={[{ id: ALL, label: "All Departments" }, ...depts.map((d) => ({ id: dKey(d), label: `${d.name}${multi && cos.length > 1 && d.companyId ? ` · ${coName(d.companyId)}` : ""}` }))]} />}
+                  options={[...(any || allDepts ? [{ id: ALL, label: "All Departments" }] : []), ...depts.map((d) => ({ id: dKey(d), label: `${d.name}${multi && cos.length > 1 && d.companyId ? ` · ${coName(d.companyId)}` : ""}` }))]} />}
+            {!any && <span className="cv-hint" style={{ display: "block", marginTop: 4 }} data-own-dept="">You file a login under your own department. An administrator can file it under another one.</span>}
           </div>
         </Field>
-        {opts.groups.length > 0 && (
+        )}
+        {groups && opts.groups.length > 0 && (
           <Field label="Access Groups" as="div">
             <div data-scope="groups">
               <ChipMultiSelect value={onlyIds} onChange={pickGroups} options={groupOpts.map((g) => ({ id: g.id, label: g.name }))}
@@ -307,7 +332,8 @@ export function CredentialForm({ cred, people, myEmail, nameOf, onClose, onSave,
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [showErrors, setShowErrors] = useState(false);
-  const [serverErrors, setServerErrors] = useState({});   // a weak / leaked password, from the server
+  const [more, setMore] = useState(editing);              // More Options: open on an edit, folded on a new login
+  const [serverErrors, setServerErrors] = useState({});   // a weak / leaked password or a department that is not theirs, from the server
   const set = (k, v) => { setForm((f) => ({ ...f, [k]: v })); if (serverErrors[k]) setServerErrors((e) => ({ ...e, [k]: "" })); };
   const setAudiences = (v) => set("audiences", v);
   const scopeRows = form.audiences.filter((a) => a.kind === "department" || a.kind === "company");
@@ -354,9 +380,28 @@ export function CredentialForm({ cred, people, myEmail, nameOf, onClose, onSave,
       </>}>
       <div className="cv-root" style={{ gap: 0, animation: "none" }}>
         <div className="cv-form-stack">
+          {/* What a login needs, in the order you have it in hand (Ankush, 12/08/2026:
+              "adding a password is not clear"): what it is, the username and
+              password, where it signs in, whose it is. Everything else has a
+              sensible start and waits under More Options. */}
+          <div className="cv-form-grid">
           <Field label="Name" required error={shown.name}><input value={form.name} onChange={(e) => set("name", e.target.value)} className={`cv-ipt${shown.name ? " cv-ipt-error" : ""}`} aria-invalid={shown.name ? true : undefined} placeholder="e.g. Stripe Dashboard" autoFocus /></Field>
-          <ScopePicker value={form.audiences} onChange={setAudiences} cos={cos} onCos={(next) => { setCos(next); if (!sitesFor(sites, next).some((x) => x.id === form.siteId)) set("siteId", ""); }}
+          <Field label="Username"><input value={form.username} onChange={(e) => set("username", e.target.value)} className="cv-ipt" placeholder="account@…" autoComplete="off" /></Field>
+          </div>
+          <PasswordField value={form.secret} onChange={(v) => set("secret", v)} required={!editing} error={shown.secret}
+            label={editing ? "New Password" : "Password"} placeholder={editing ? "Unchanged if left blank" : "Enter or generate a password"} />
+          {editing && form.secret && <p className="cv-hint">Saving a new password counts as a rotation. The current one is kept as the previous password until the next rotation.</p>}
+          <Field label="Link" error={shown.url}><input value={form.url} onChange={(e) => set("url", e.target.value)} className={`cv-ipt${shown.url ? " cv-ipt-error" : ""}`} aria-invalid={shown.url ? true : undefined} placeholder="https://…" /></Field>
+          <div className="cv-form-grid">
+          <ScopePicker show="scope" value={form.audiences} onChange={setAudiences} cos={cos} onCos={(next) => { setCos(next); if (!sitesFor(sites, next).some((x) => x.id === form.siteId)) set("siteId", ""); }}
             homeCo={homeCo} errors={shown} optsState={optsState} />
+          </div>
+          <button type="button" className="cv-more-opts" aria-expanded={more} onClick={() => setMore((v) => !v)} data-more-options="">
+            {more ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />} More Options
+            {!more && <span className="cv-more-sum">{typeLabel(form.type)} - {form.tier} - rotates every {form.rotationMax} days - {form.owner && form.owner !== myEmail ? `${nameOf(form.owner)} owns it` : "you own it"}</span>}
+          </button>
+          {more && (<>
+          <ScopePicker show="groups" value={form.audiences} onChange={setAudiences} cos={cos} onCos={setCos} homeCo={homeCo} optsState={optsState} />
           <div className="cv-form-grid">
             <Field label="Type"><select value={form.type} onChange={(e) => set("type", e.target.value)} className="cv-ipt">{TYPES.map((t) => <option key={t} value={t}>{typeLabel(t)}</option>)}</select></Field>
             <Field label="Tier">
@@ -371,11 +416,6 @@ export function CredentialForm({ cred, people, myEmail, nameOf, onClose, onSave,
               </select>
             </Field>
           )}
-          <Field label="Username"><input value={form.username} onChange={(e) => set("username", e.target.value)} className="cv-ipt" placeholder="account@…" autoComplete="off" /></Field>
-          <PasswordField value={form.secret} onChange={(v) => set("secret", v)} required={!editing} error={shown.secret}
-            label={editing ? "New Password" : "Password"} placeholder={editing ? "Unchanged if left blank" : "Enter or generate a password"} />
-          {editing && form.secret && <p className="cv-hint">Saving a new password counts as a rotation. The current one is kept as the previous password until the next rotation.</p>}
-          <Field label="Link" error={shown.url}><input value={form.url} onChange={(e) => set("url", e.target.value)} className={`cv-ipt${shown.url ? " cv-ipt-error" : ""}`} aria-invalid={shown.url ? true : undefined} placeholder="https://…" /></Field>
           <Field label={cred?.hasTotp && !form.clearTotp ? "Authenticator Key (set)" : "Authenticator Key"}>
             {cred?.hasTotp && !form.clearTotp ? (
               <div className="cv-form-grid" style={{ alignItems: "center" }}>
@@ -421,6 +461,7 @@ export function CredentialForm({ cred, people, myEmail, nameOf, onClose, onSave,
               ? "Critical: only the owners, the department head, admins and the people named above open it. Everyone else asks, and the owner (or the head, or an admin) approves timed access."
               : "Everyone else with Passwords can see that this login exists and ask for timed access. The department's head and backup head manage it along with the owners."}
           </p>
+          </>)}
         </div>
       </div>
     </Modal>
