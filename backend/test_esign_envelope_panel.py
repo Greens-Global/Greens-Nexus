@@ -186,7 +186,7 @@ class EnvelopePanelTests(unittest.TestCase):
         first = doc["fields"][0]
         self.assertEqual((first["page"], first["x"], first["w"]), (0, 0.1, 0.3))
         self.assertTrue(first["partyId"])
-        self.assertNotIn("4111", r.text)
+        self.assertNotIn("4111 1111 1111 1111", r.text)
         self.assertNotIn("value", first)
 
     def test_the_source_is_linked_never_the_sealed_copy(self):

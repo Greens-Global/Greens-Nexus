@@ -38,12 +38,12 @@ describe('ACTIONS', () => {
     expect([has(role('')), has(role('viewer')), has(role('editor')), has(role('full')), has(role('', true))]).toEqual([false, false, true, true, true]);
   });
 
-  it('keeps three groups, and every action sits in one of them with a way to start', () => {
+  it('keeps three groups, and every action sits in one of them (Scan a Tag alone stands on its own) with a way to start', () => {
     expect(GROUPS.map((g) => g.label)).toEqual(['New', 'Request', 'Send']);
     const groups = new Set(GROUPS.map((g) => g.key));
     ACTIONS.forEach((it) => {
-      expect(groups.has(it.group), it.key).toBe(true);
-      expect(!!(it.compose || it.run || it.go), it.key).toBe(true);
+      expect(it.key === 'scan' ? it.group === '' : groups.has(it.group), it.key).toBe(true);
+      expect(!!(it.compose || it.run || it.go || it.sheet), it.key).toBe(true);
       expect(it.label && it.short, it.key).toBeTruthy();
     });
     expect(new Set(ACTIONS.map((it) => it.key)).size).toBe(ACTIONS.length);
@@ -51,12 +51,21 @@ describe('ACTIONS', () => {
   });
 
   it('the top row is New Task, New Ticket, New Note, New Board (Neil, 11/12/2026)', () => {
-    const { tiles, rows } = layoutActions(ACTIONS);
+    const { tiles, rows } = layoutActions(ACTIONS.filter((it) => it.key !== 'scan'));
     expect(tiles.map((t) => t.label)).toEqual(['New Task', 'New Ticket', 'New Note', 'New Board']);
     expect(rows.map((r) => r.label)).toEqual(['New', 'Request', 'Send']);
     expect(rows[1].hint).toBe('Time Off, Reimbursement, Purchase Request, Item, Fill a Form, Time Sheet Fix, Report a Problem');
     expect(rows[0].hint).toBe('Task, Ticket, Note, Board, Document, Sheet, Daily Log, Deal');
     expect(rows[2].hint).toBe('Email, Event, Kudos, Announcement');
+  });
+
+  it('offers Scan a Tag only where there is a camera, never to a guest, as its own row first under the tiles (Neil, 12/11/2026)', () => {
+    expect(ACTIONS.find((it) => it.key === 'scan')).toMatchObject({ group: '', label: 'Scan a Tag', module: 'inventory', internal: true, camera: true, sheet: 'scan' });
+    const base = { can: (t) => t === 'employee', myGrantedModules: new Map([['inventory', 'viewer']]), canAccessModule: () => true };
+    const has = (r) => visibleActions(r).some((it) => it.key === 'scan');
+    expect([has(base), has({ ...base, canScan: true }), has({ ...base, canScan: true, isExternal: true })]).toEqual([false, true, false]);
+    const { rows } = layoutActions(visibleActions({ ...base, can: () => true, canScan: true }));
+    expect(rows.map((r) => (r.kind === 'group' ? r.label : r.item.label))).toEqual(['Scan a Tag', 'New', 'Request', 'Send']);
   });
 
   it('lays out what a person has: the row fills, a group of one is its action, a covered group is left out', () => {

@@ -1320,6 +1320,17 @@ def _parent_text(cl: HrChecklist, emp: NexusEmployee, open_rows: list) -> tuple:
 
 def sync_tasks(db, cl: HrChecklist, emp: NexusEmployee = None, by: str = "nexus", first: bool = False,
                exclude_ids=()) -> list:
+    """_sync_tasks, then the reminder bells: every place a step is ticked,
+    reassigned, re-dated or the checklist closed or canceled syncs the
+    tasks, so the bells nobody owes a move on any more settle there too
+    (settle_reminders)."""
+    created = _sync_tasks(db, cl, emp, by=by, first=first, exclude_ids=exclude_ids)
+    settle_reminders(db, cl)
+    return created
+
+
+def _sync_tasks(db, cl: HrChecklist, emp: NexusEmployee = None, by: str = "nexus", first: bool = False,
+                exclude_ids=()) -> list:
     """Bring the checklist's task in line with it: ONE parent (made in the
     company's checklist place, assigned to the head of HR), a subtask per step
     assigned to the step's owners (moved when a step is reassigned), each
@@ -1654,29 +1665,99 @@ def _upsert_notification(db, *, recipient: str, ref_id: str, title: str, body: s
             action=json.dumps(action), actioned=False, read_by="", company=company,
             created_at=_now()))
         return
-    if row.title == title and row.body == body and (row.created_at or "")[:10] == _today().isoformat():
+    if row.actioned:
+        # Settled (settle_reminders) and owed again: back in the bell - out of
+        # the Closed list the settling put it in. One the person only closed
+        # themselves (not actioned) stays closed, as before.
+        row.closed_by = ",".join(x for x in (row.closed_by or "").split(",") if x and x != recipient)
+    elif row.title == title and row.body == body and (row.created_at or "")[:10] == _today().isoformat():
         return
     row.title, row.body, row.read_by, row.actioned = title, body, "", False
     row.created_at = _now()
+
+
+def due_by_owner(db, cl: HrChecklist, hr_team) -> dict:
+    """{recipient: [open steps due tomorrow or earlier]} - who a checklist's
+    reminder is for today. Rows nobody owns go to the company's HR contact,
+    else the HR team (`hr_team`: the list, or a callable that reads it - only
+    called when such a row needs it). The ONE answer remind() rings by and
+    settle_reminders() settles by."""
+    if cl.status != "open":
+        return {}
+    soon = (_today() + timedelta(days=1)).isoformat()
+    items = (db.query(HrChecklistItem)
+             .filter(HrChecklistItem.checklist_id == cl.id, HrChecklistItem.status == "open",
+                     HrChecklistItem.due_date != "", HrChecklistItem.due_date <= soon)
+             .all())
+    if not items:
+        return {}
+    fallback = None
+    by_owner = {}
+    for it in items:
+        people = owners_of(it)
+        if not people:
+            if fallback is None:
+                entity = db.query(HrEntity).filter(HrEntity.id == cl.company).first() if cl.company else None
+                fallback = ([entity.hr_contact_email.lower()] if entity and entity.hr_contact_email
+                            else list(hr_team() if callable(hr_team) else hr_team))
+            people = fallback
+        for r in people:
+            by_owner.setdefault(r, []).append(it)
+    return by_owner
+
+
+def _hr_team(db):
+    from reminders import _hr_team_emails
+    return lambda: _hr_team_emails(db)
+
+
+def reminder_owed(db, row) -> bool | None:
+    """Does a checklist reminder bell (type hr_checklist, ref = the
+    checklist) still ask its person? True while they own a step due by
+    tomorrow on the open checklist; False once every such step is ticked,
+    moved on, handed to someone else, or the checklist is done or canceled
+    (Neil, 12/10/2026: settled once its record moves on, never by age).
+    bell_checks/hr_papers.py asks it every half hour."""
+    if not row.ref_id:
+        return None
+    cl = db.query(HrChecklist).filter(HrChecklist.id == row.ref_id).first()
+    if cl is None:
+        return False
+    return (row.recipient or "").strip().lower() in due_by_owner(db, cl, _hr_team(db))
+
+
+def settle_reminders(db, cl: HrChecklist) -> int:
+    """Settle this checklist's open reminder bells whose person no longer
+    owes a step (bell_settle.close: actioned, off the bar, into Closed). A
+    bell added in this same save is not in the database yet, so the next
+    reminder is never settled by the save that rang it."""
+    import bell_settle
+    try:
+        rows = (db.query(NexusNotification)
+                .filter(NexusNotification.type == "hr_checklist", NexusNotification.ref_id == cl.id,
+                        (NexusNotification.actioned == False) | NexusNotification.actioned.is_(None))   # noqa: E712
+                .all())
+        if not rows:
+            return 0
+        owed = due_by_owner(db, cl, _hr_team(db))
+        n = 0
+        for row in rows:
+            if (row.recipient or "").strip().lower() not in owed:
+                bell_settle.close(row)
+                n += 1
+        return n
+    except Exception as e:   # noqa: BLE001 - a notice must never cost the save it rides on
+        print(f"[checklists] settle {cl.id}: {type(e).__name__}: {str(e)[:160]}")
+        return 0
 
 
 def remind(db, cl: HrChecklist, emp: NexusEmployee, hr_team: list) -> int:
     """Tell each owner what they have due tomorrow or earlier on this checklist.
     Rows nobody owns go to the company's HR contact, else the HR team."""
     today = _today()
-    soon = (today + timedelta(days=1)).isoformat()
-    items = (db.query(HrChecklistItem)
-             .filter(HrChecklistItem.checklist_id == cl.id, HrChecklistItem.status == "open",
-                     HrChecklistItem.due_date != "", HrChecklistItem.due_date <= soon)
-             .all())
-    if not items:
+    by_owner = due_by_owner(db, cl, hr_team)
+    if not by_owner:
         return 0
-    entity = db.query(HrEntity).filter(HrEntity.id == cl.company).first() if cl.company else None
-    fallback = [entity.hr_contact_email.lower()] if entity and entity.hr_contact_email else hr_team
-    by_owner = {}
-    for it in items:
-        for r in (owners_of(it) or fallback):
-            by_owner.setdefault(r, []).append(it)
     who = full_name(emp)
     label = KIND_LABELS.get(cl.kind, cl.kind)
     # Each step is a subtask on its owner's My Tasks (sync_tasks) - the place an

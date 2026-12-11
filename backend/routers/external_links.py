@@ -574,6 +574,8 @@ def decline_link_request(request_id: int, user: dict = Depends(require_links_adm
     from routers.items import _notify
     req = _open_request(request_id, db)
     req.status, req.decided_by, req.decided_at = "declined", user["email"], _now()
+    from bell_checks import accounting as bell_accounting
+    bell_accounting.settle_link_request(db, req.id)       # every admin's ask; the requester's news below stays
     _notify(db, type="link_request_decided", recipient=req.requested_by, title="Link Request Declined",
             body=f'Your request for "{req.name}" was declined by {user.get("name") or user["email"]}.',
             ref_id=str(req.id), item_name=req.name, about_email=req.requested_by)
@@ -590,6 +592,8 @@ def mark_link_request_added(request_id: int, body: LinkRequestAdded, user: dict 
     if not link:
         raise HTTPException(status_code=404, detail="Link not found")
     req.status, req.decided_by, req.decided_at, req.link_id = "added", user["email"], _now(), body.link_id
+    from bell_checks import accounting as bell_accounting
+    bell_accounting.settle_link_request(db, req.id)
     _notify(db, type="link_request_decided", recipient=req.requested_by, title="Link Added",
             body=f'"{link.name}" is now in Links - you asked for it on {_us_date(req.created_at)}.',
             ref_id=str(req.id), item_name=link.name, about_email=req.requested_by)

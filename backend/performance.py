@@ -53,7 +53,7 @@ from typing import Optional
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 import models
@@ -496,6 +496,47 @@ def can_approve_goal(db: Session, user: dict, g: models.PerfGoal) -> bool:
     if me == _low(g.owner_email):
         return False
     return is_direct_manager(db, me, g.owner_email) or hr_for(db, user, g.company_id or "")
+
+
+# The manager's "Goals to Approve" bell (routers/performance), one rollup a
+# day: ref_id GOALS_PROPOSED + the day. Settled once nothing waits on them
+# (settle_goal_bells, bell_checks/performance.py).
+GOALS_PROPOSED = "perf-goal-proposed:"
+
+
+def goals_waiting_on(db: Session, manager: str) -> list:
+    """The personal goals a direct report proposed and `manager` has not
+    approved - the Approvals source's rule (approvals_inbox._perf_goals:
+    their reports, can_approve_goal as their direct manager). Filtered on
+    the session's own copy of each goal, so one approved or archived earlier
+    in the same request (not flushed yet) no longer waits."""
+    m = _low(manager)
+    reports = sorted({_low(e.work_email) for e in direct_reports(db, m)})
+    if not reports:
+        return []
+    rows = (db.query(models.PerfGoal).filter(models.PerfGoal.owner_email.in_(reports),
+                                             models.PerfGoal.level == "personal", models.PerfGoal.archived_at == "",
+                                             models.PerfGoal.approved_at == "").all())
+    return [g for g in rows if not g.archived_at and not g.approved_at and g.level == "personal"
+            and is_direct_manager(db, m, g.owner_email)]
+
+
+def settle_goal_bells(db: Session, owner: str) -> int:
+    """A goal of `owner` was approved or archived: once nothing else waits on
+    their manager, the manager's open "Goals to Approve" bells close in place
+    (notify_rollup.resolve_rollup). The caller commits."""
+    import notify_rollup
+    emp = employee(db, owner)
+    mgr = _low(emp.manager_email) if emp is not None else ""
+    if not mgr or goals_waiting_on(db, mgr):
+        return 0
+    keys = {k for (k,) in db.query(models.NexusNotification.ref_id).filter(
+        models.NexusNotification.recipient == mgr, models.NexusNotification.type == "custom_alert",
+        models.NexusNotification.ref_id.like(f"{GOALS_PROPOSED}%"),
+        or_(models.NexusNotification.actioned == False, models.NexusNotification.actioned.is_(None))).all()}   # noqa: E712
+    return sum(1 for k in sorted(keys) if notify_rollup.resolve_rollup(
+        db, recipient=mgr, key=k, title="No Goals Waiting",
+        line="Every goal your team proposed is approved or archived."))
 
 
 def can_see_goal(db: Session, user: dict, g: models.PerfGoal, me_emp=None) -> bool:

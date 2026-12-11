@@ -123,7 +123,9 @@ def resolve_rollup(db, *, recipient: str, key: str, title: str, line: str, ntype
     row = _find(db, recipient, key, ntype, True)
     if row is None:
         return False
-    row.title, row.body, row.actioned, row.priority = title, line, True, 0
+    row.title, row.body = title, line
+    import bell_settle
+    bell_settle.close(row)   # into the Closed list, as this always said
     return True
 
 

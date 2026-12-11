@@ -201,6 +201,16 @@ _KIND_LABEL = {"open": "open shift", "swap": "swap", "offer": "offer", "release"
 FILLED_NOTE = "Another request filled this shift"
 CHANGED_NOTE = "Shift changed before a decision"
 RELEASED_NOTE = "Shift released to the open pool"
+# The two asks a request rings (CLAUDE.md, "A notice that asks someone to act
+# is settled once its record moves on"): the deciders' "Shift Request to
+# Approve" while it is pending_manager, and the teammate's "Shift Swap
+# Request" / "Shift Offer Request" while it is pending_peer. Every other bell
+# about a request is news. Both carry REF_PREFIX + the request id; each is
+# settled where the request leaves its step (_settle_asks) and by the
+# half-hourly check (bell_checks/shifts.py).
+REF_PREFIX = "shift-request:"
+APPROVE_ASK = "Shift Request to Approve"
+PEER_ASKS = ("Shift Swap Request", "Shift Offer Request")
 
 
 def _now() -> str:
@@ -579,7 +589,7 @@ def _bell(db: Session, recipient: str, title: str, body: str, ref: str, actor: s
         return
     db.add(models.NexusNotification(
         id=str(uuid.uuid4()), type="custom_alert", recipient=recipient.lower(), title=title, body=body,
-        ref_id=f"shift-request:{ref}", item_name="", requested_by=actor, action=json.dumps(action),
+        ref_id=f"{REF_PREFIX}{ref}", item_name="", requested_by=actor, action=json.dumps(action),
         actioned=False, read_by="", company=notification_company(db, actor, recipient),
         created_at=datetime.now(timezone.utc).isoformat()))
 
@@ -710,7 +720,16 @@ def _approver_emails(db: Session, r: models.ShiftRequest, actor: str) -> list:
 
 def _notify_approvers(db: Session, r: models.ShiftRequest, names: dict, actor: str) -> None:
     for rec in _approver_emails(db, r, actor):
-        _bell(db, rec, "Shift Request to Approve", _describe(r, names) + ".", r.id, actor, _APPROVER_ACTION)
+        _bell(db, rec, APPROVE_ASK, _describe(r, names) + ".", r.id, actor, _APPROVER_ACTION)
+
+
+def _settle_asks(db: Session, r: models.ShiftRequest, titles: tuple) -> int:
+    """The request left the step these asks were for: settle them
+    (bell_settle - actioned, off the bar, kept in the bell). Only the asks
+    already saved are touched, so a bell rung for the NEXT step in the same
+    save stays live - and the titles keep it to the step that moved on."""
+    import bell_settle
+    return bell_settle.settle(db, ref_id=f"{REF_PREFIX}{r.id}", title_prefixes=titles)
 
 
 def _open_visible(row, my_groups, cfg: dict = None, groups: dict = None, company: str = "") -> bool:
@@ -904,6 +923,7 @@ def cancel_request(req_id: str, user: dict = Depends(get_current_user), db: Sess
     if r.status not in PENDING:
         raise HTTPException(409, "This request has already been decided.")
     r.status, r.decided_at, r.decided_by = "cancelled", _now(), me
+    _settle_asks(db, r, (APPROVE_ASK, *PEER_ASKS))
     db.commit()
     return _dicts(db, [r], _names(db))[0]
 
@@ -924,6 +944,9 @@ def respond(req_id: str, body: RespondIn, user: dict = Depends(get_current_user)
     if r.status != "pending_peer":
         raise HTTPException(409, "This request is no longer waiting on you.")
     r.peer_note, r.peer_decided_at = (body.note or "").strip()[:300], _now()
+    # The teammate answered: their ask is done either way (before the
+    # deciders' asks below are rung).
+    _settle_asks(db, r, PEER_ASKS)
     names = _names(db)
     if body.accept:
         r.status = "pending_manager"
@@ -1155,6 +1178,7 @@ def _end_others(db: Session, ids: list, except_id: str, actor: str, status: str,
               .with_for_update().all()):
         o.status, o.decided_at, o.decided_by = status, _now(), actor
         o.decision_note = note
+        _settle_asks(db, o, (APPROVE_ASK, *PEER_ASKS))
         _bell(db, o.requester_email, title, body, o.id, actor, _EMPLOYEE_ACTION)
         n += 1
     return n
@@ -1198,6 +1222,8 @@ def decide(req_id: str, body: DecideIn, user: dict = Depends(require_schedule_wr
         r.decision_note, r.decided_by, r.decided_at = note, actor, now
         r.status = "declined"
         title, verb = "Shift Request Declined", "declined"
+    # Decided: every decider's ask is done, whoever pressed it.
+    _settle_asks(db, r, (APPROVE_ASK,))
     for p in people:
         body_text = f"Your manager {verb}: {_describe(r, names)}" + (f". Note: {r.decision_note}" if r.decision_note else ".")
         _bell(db, p, title, body_text, r.id, actor, _EMPLOYEE_ACTION)

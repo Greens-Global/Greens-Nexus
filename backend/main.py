@@ -5489,6 +5489,14 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             print(f"[startup] period close alerts loop skipped: {e}")
         try:
+            # Stale notices (Neil, 12/10/2026): every half hour, in a thread -
+            # an action notice whose person no longer owes a move is settled
+            # (off the bar, kept in the bell). See bell_reconcile.py.
+            from bell_reconcile import bell_reconcile_loop
+            _tasks.append(_a.create_task(bell_reconcile_loop()))
+        except Exception as e:
+            print(f"[startup] stale notice check skipped: {e}")
+        try:
             # Tickets to Assign (Oct 26 2026): every minute, in a thread - a
             # priority notice for each desk member while open tickets wait
             # for an assignee, cleared once they all have one. See
