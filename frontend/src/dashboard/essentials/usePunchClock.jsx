@@ -251,7 +251,8 @@ export function usePunchClock() {
         posRef.current = null;
         const [early, pairNonce] = await Promise.all([
           posP,
-          kind === 'in' ? pairLocalAgent() : Promise.resolve(''),
+          // A break's end pairs too: back at another store PC moves you there.
+          (kind === 'in' || kind === 'break_end') ? pairLocalAgent() : Promise.resolve(''),
         ]);
         // No fix from the early start (its permission bubble can sit behind the
         // share picker on a first use): ask once more now, as before - a denied

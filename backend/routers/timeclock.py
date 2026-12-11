@@ -1518,8 +1518,10 @@ def punch(body: PunchIn, request: Request,
     # person behind a 409 - hand the PC over: close the previous person's
     # forgotten shift with a pay-safe, flagged auto clock-out and free the
     # binding, so this employee can start their shift (Visesh, Aug 26).
+    # A break's end pairs too (12/11/2026): someone coming back from a break at
+    # another store PC moves to that PC; back at the same PC nothing changes.
     pending_bind = None
-    if body.kind == "in" and (body.pair_nonce or "").strip():
+    if body.kind in ("in", "break_end") and (body.pair_nonce or "").strip():
         pending_bind = _resolve_pairing(db, body.pair_nonce.strip(), email)
         if pending_bind:
             _pairing, _dev = pending_bind
@@ -1565,6 +1567,8 @@ def punch(body: PunchIn, request: Request,
                     note=(body.note or "").strip()[:300],
                     ip=ip, user_agent=ua, source="web",
                     created_by=email, created_at=now, **geo)
+    if pending_bind:
+        row.device_id = pending_bind[1].id   # the PC this shift (or its part) ran on
     if body.kind == "in" and (body.cost_code or "").strip():
         import construction_labor
         construction_labor.offer_cost_code(row, body.cost_code, body.cost_code_job)
@@ -1612,10 +1616,22 @@ def punch(body: PunchIn, request: Request,
     # Shared-PC binding: claim the device on clock-IN (it now belongs to this
     # employee's session; screenshots + heartbeat attribute to them), and release
     # it on clock-OUT (freed for the next person to clock in on the same machine).
-    if body.kind == "in" and pending_bind:
+    if pending_bind:
         _pairing, _dev = pending_bind
+        # One PC at a time: a break that ends at another PC frees the old one.
+        for _d in db.query(AgentDevice).filter(AgentDevice.active_email == email,
+                                               AgentDevice.id != _dev.id).all():
+            _d.active_email = ""
+            _d.active_session_id = ""
+        session_id = row.id
+        if body.kind == "break_end":   # the clock session stays the shift's clock-in
+            _open_in = (db.query(TimePunch)
+                        .filter(TimePunch.employee_email == email, TimePunch.kind == "in",
+                                TimePunch.voided == 0)
+                        .order_by(TimePunch.at.desc()).first())
+            session_id = _open_in.id if _open_in else row.id
         _dev.active_email = email
-        _dev.active_session_id = row.id
+        _dev.active_session_id = session_id
         _pairing.used = 1
     elif body.kind == "out":
         for _d in db.query(AgentDevice).filter(AgentDevice.active_email == email).all():
@@ -3983,7 +3999,8 @@ def _has_monitoring_consent(db: Session, email: str, local_date: str) -> bool:
     ).first() is not None
 
 
-def _store_shot(db: Session, email: str, blob: bytes, idle_sec: int, active_view: str, tz_offset_min: int, session_id: str = ""):
+def _store_shot(db: Session, email: str, blob: bytes, idle_sec: int, active_view: str, tz_offset_min: int,
+                session_id: str = "", device_id: str = ""):
     if not blob or len(blob) > 2_000_000:
         raise HTTPException(400, "Screenshot missing or larger than 2 MB")
     now = _now_iso()
@@ -3995,7 +4012,7 @@ def _store_shot(db: Session, email: str, blob: bytes, idle_sec: int, active_view
         raise HTTPException(502, f"Storage upload failed: {up.text[:200]}")
     row = TimeScreenshot(id=str(uuid.uuid4()), employee_email=email, at=now,
                          local_date=_local_date(now, tz_offset_min), storage_path=path,
-                         bucket=_SHOT_BUCKET, session_id=session_id or "",
+                         bucket=_SHOT_BUCKET, session_id=session_id or "", device_id=device_id or "",
                          idle_sec=max(0, int(idle_sec or 0)),
                          active_view=(active_view or "")[:120], created_at=now)
     db.add(row)
@@ -5701,6 +5718,8 @@ def agent_devices(user: dict = Depends(require_tracking), db: Session = Depends(
     pol_cache = {}
     now = datetime.now(timezone.utc)
     online_cutoff = (now - timedelta(seconds=150)).strftime("%Y-%m-%dT%H:%M:%S")
+    import computer_usage
+    unpaired = computer_usage.unpaired_ips(db, _is_monitoring_exempt)
     out = []
     for d in rows:
         _ts = _parse_iso(d.last_seen_at) if d.last_seen_at else None
@@ -5741,9 +5760,24 @@ def agent_devices(user: dict = Depends(require_tracking), db: Session = Depends(
             pairing = "owner_fallback"
         else:
             pairing = "idle"
+        # Since when the person now on it has been on it (the punch that paired).
+        since = ""
+        if d.active_email:
+            _b = (db.query(TimePunch.at)
+                  .filter(TimePunch.device_id == d.id, TimePunch.employee_email == d.active_email,
+                          TimePunch.voided == 0)
+                  .order_by(TimePunch.at.desc()).first())
+            since = _b[0] if _b else ""
         out.append({
             "pairingStatus": pairing,
             "id": d.id,
+            # Shared = no owner: capture only whoever clocked in on THIS PC.
+            "shared": not (d.employee_email or "").strip(),
+            "activeSince": since,
+            # Someone clocked in from this PC's network without pairing any PC
+            # (shared PCs only) - most likely the browser cannot reach the agent.
+            "unpairedNearby": bool(online and not d.employee_email and not d.active_email
+                                   and d.last_ip and d.last_ip in unpaired),
             # Assigned owner: which Nexus person this PC belongs to (admin-set).
             "email": d.employee_email, "name": _nm(d.employee_email),
             # Who is clocked in on this PC right now (pairing binding).
@@ -5756,6 +5790,20 @@ def agent_devices(user: dict = Depends(require_tracking), db: Session = Depends(
             "online": online, "capturing": capturing, "secondsSinceSeen": secs,
         })
     return {"devices": out}
+
+
+@router.get("/agent/devices/{device_id}/usage")
+def agent_device_usage(device_id: str, date: str, user: dict = Depends(require_tracking),
+                       db: Session = Depends(get_db)):
+    """Used By: who was on this computer on `date` (MM/DD on screen, YYYY-MM-DD
+    here), clock-in to clock-out, one row per person while nobody else came
+    between. computer_usage.py has the rules."""
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date or ""):
+        raise HTTPException(400, "date must be YYYY-MM-DD")
+    if not db.query(AgentDevice).filter(AgentDevice.id == device_id).first():
+        raise HTTPException(404, "Device not found")
+    import computer_usage
+    return {"date": date, "sessions": computer_usage.sessions(db, device_id, date, _is_monitoring_exempt)}
 
 
 class AssignDeviceIn(BaseModel):
@@ -5840,11 +5888,12 @@ class AgentCheckinIn(BaseModel):
 
 
 @router.post("/agent/checkin")
-def agent_checkin(body: AgentCheckinIn, dev: AgentDevice = Depends(get_agent_device),
+def agent_checkin(body: AgentCheckinIn, request: Request, dev: AgentDevice = Depends(get_agent_device),
                   db: Session = Depends(get_db)):
     """Heartbeat. Records the machine and tells the agent whether to capture/track
     right now - true only while clocked in, not on break, and policy-enabled."""
     dev.last_seen_at = _now_iso()
+    dev.last_ip = (_client_meta(request)[0] or "")[:64]   # the "didn't pair" hint on Computers
     if body.device_name: dev.device_name = body.device_name[:120]
     if body.device_user: dev.device_user = body.device_user[:120]
     if body.mac:         dev.mac = body.mac[:40]
@@ -5960,7 +6009,7 @@ def agent_screenshot(request: Request, file: UploadFile = File(...),
     if not (pol.enabled and pol.track_screens):
         raise HTTPException(409, "Screen capture is disabled by policy.")
     row = _store_shot(db, email, file.file.read(), idle_sec, active_view, tz_offset_min,
-                      session_id=dev.active_session_id or "")
+                      session_id=dev.active_session_id or "", device_id=dev.id)
     return {"ok": True, "id": row.id}
 
 
