@@ -2089,6 +2089,12 @@ def _apply_hire(db: Session, ev: HrLifeEvent, req: HrSignRequest) -> None:
         db.add(HrStageEvent(id=str(uuid.uuid4()), candidate_id=cand.id, from_stage=cand.stage,
                             to_stage="hired", note=note, by_email=ev.created_by, created_at=_now()))
         cand.stage = "hired"
+        # Hired: nothing left to screen or interview (as Mark Hired By Hand does).
+        import bell_settle
+        import hiring_screening
+        from routers.hr_interviews import INTERVIEW_ASK
+        hiring_screening.close(db, cand)
+        bell_settle.settle(db, ref_id=cand.id, types=("custom_alert",), title_prefixes=(INTERVIEW_ASK,))
     cand.updated_at = _now()
     if ev.pay and not (emp.compensation or {}).get("base"):
         emp.compensation = compensation_from_pay(ev.pay, ev.effective_date or "")
