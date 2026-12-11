@@ -4,11 +4,11 @@
 // Dashboard/Files tabs, and a List grouped into the four due-date buckets with
 // inline "Add task" rows, a "Task visibility" column, and "Add section".
 import { Fragment, Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Plus, List as ListIcon, Columns3, Calendar as CalIcon, LayoutDashboard, Paperclip, Circle, CheckCircle2, XCircle, CornerDownRight, Check, Minus, Clock, Palette, Sun, Hourglass } from 'lucide-react';
+import { ChevronDown, Plus, List as ListIcon, Columns3, Calendar as CalIcon, LayoutDashboard, Paperclip, Circle, CheckCircle2, XCircle, CornerDownRight, Check, Minus, Clock, Palette, Sun, Hourglass, FolderOpen, Send } from 'lucide-react';
 import { useTasks } from './TasksContext';
 import { EMPTY_FILTER, matchesFilter, sortTasks, groupTasks, taskIdFromUrl, clearTaskIdFromUrl, personScoped, rootParent, effectiveProjectId, taskExportRows, taskAssignees, fmtDate, todayISO, fieldsForProject, waitingOnOthers } from './lib';
 import { NX, FONT, btn, CONTROL_H, CONTROL_FS, PRIORITY_META, input as inputStyle, isMissed, MISSED_TITLE } from './theme';
-import { Avatar, EmptyState, useIsMobile, DateField, TaskCountBadges, SearchSelect, ExportMenu, usePeople } from './components';
+import { Avatar, EmptyState, useIsMobile, DateField, TaskCountBadges, SearchSelect, ExportMenu, usePeople, EmptyMark } from './components';
 import { ProductivityBar, MobileFilters } from './productivity';
 import MobileTaskBar from './MobileTaskBar';
 import TaskCreate from './TaskCreate';
@@ -36,6 +36,7 @@ import ColorRulesEditor from './ColorRulesEditor';
 import { LabelStrip } from './labels';
 import { LoadingState } from '../components/AsyncState';
 import WaitingView from './WaitingView';
+import RecentlyAssignedView from './RecentlyAssignedView';
 import CleanUpSheet from './CleanUpSheet';
 import { isTypingTarget } from '../lib/keys';
 // My Day is a tab of its own, opened by choice - its screen loads with it
@@ -50,6 +51,9 @@ const VIEW_TABS = [
   { key: 'list', label: 'List', icon: ListIcon },
   // Waiting On Others (12/10/2026): what I handed to someone else - WaitingView.jsx.
   { key: 'waiting', label: 'Waiting On Others', icon: Hourglass },
+  // Recently Assigned (Neil, 12/11/2026): what I handed out in the last three
+  // working days and whether it has moved - RecentlyAssignedView.jsx.
+  { key: 'recent', label: 'Recently Assigned', icon: Send },
   { key: 'board', label: 'Board', icon: Columns3 },
   { key: 'calendar', label: 'Calendar', icon: CalIcon },
   { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -259,7 +263,10 @@ function TaskRow({ t, people, projects, store, onOpen, band = false, cols = LIST
       <button onClick={(e) => { e.stopPropagation(); onOpen(parent.id); }} title={`Subtask of "${parent.title}"${projectId ? ` in ${store.projectName(projectId)}` : ''} - open the parent task`}
         style={{ ...btn('ghost'), padding: '2px 4px', fontSize: 13, color: NX.dim, minWidth: 0, maxWidth: '100%', justifyContent: 'flex-start', textAlign: 'left' }}>
         <span style={{ display: 'grid', minWidth: 0, lineHeight: 1.3 }}>
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: projectId ? NX.ink : NX.faint }}>{projectId ? store.projectName(projectId) : 'No Project'}</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+            {!projectId && <EmptyMark icon={FolderOpen} size={20} />}
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: projectId ? NX.ink : NX.faint }}>{projectId ? store.projectName(projectId) : 'No Project'}</span>
+          </span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, minWidth: 0, fontSize: 12, color: NX.faint }}>
             <CornerDownRight size={11} style={{ flexShrink: 0 }} />
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Subtask of: {parent.title}</span>
@@ -278,7 +285,8 @@ function TaskRow({ t, people, projects, store, onOpen, band = false, cols = LIST
       <div onClick={(e) => e.stopPropagation()} style={{ minWidth: 0, maxWidth: '100%' }}>
         <SearchSelect value={t.projectId || ''} placeholder="No project" searchPlaceholder="Search projects…"
           emptyText="No projects yet." options={projectOptions(projects)}
-          buttonStyle={{ border: '1px solid transparent', borderRadius: 6, padding: '2px 4px', fontSize: 13, color: NX.dim, background: 'transparent', fontFamily: FONT, width: '100%', maxWidth: '100%', cursor: 'pointer', height: 'auto', fontWeight: 400 }}
+          lead={t.projectId ? null : <EmptyMark icon={FolderOpen} size={20} />}
+          buttonStyle={{ border: '1px solid transparent', borderRadius: 6, padding: '2px 4px', fontSize: 13, color: t.projectId ? NX.dim : NX.faint, background: 'transparent', fontFamily: FONT, width: '100%', maxWidth: '100%', cursor: 'pointer', height: 'auto', fontWeight: 400 }}
           onPick={(id) => store.updateTask(t.id, { projectId: id || null })} />
       </div>
     ),
@@ -513,8 +521,8 @@ export default function MyTasksView({ onNavigate, actions }) {
             the completed-hidden default rather than reporting a total the view
             never shows. Board sorts the same rows through its own list, hence
             the two sources. */}
-        {/* My Day counts its own rows (its progress), so no count here. */}
-        {view === 'myday' ? <span style={{ marginLeft: 'auto' }} /> : <span title={`${shownCount} ${shownCount === 1 ? 'task' : 'tasks'} in this view`}
+        {/* My Day and Recently Assigned count their own rows, so no count here. */}
+        {view === 'myday' || view === 'recent' ? <span style={{ marginLeft: 'auto' }} /> : <span title={`${shownCount} ${shownCount === 1 ? 'task' : 'tasks'} in this view`}
           style={{ marginLeft: 'auto', fontSize: 13, color: NX.dim, whiteSpace: 'nowrap' }}>
           {shownCount} {shownCount === 1 ? 'Task' : 'Tasks'}
         </span>}
@@ -522,14 +530,14 @@ export default function MyTasksView({ onNavigate, actions }) {
             being exported are the same whichever view is on screen, and the
             project workspace's Export is not gated to List either - so looking
             for it on Board and not finding it would be the odd one out. */}
-        {!isMobile && view !== 'myday' && view !== 'waiting' && (
+        {!isMobile && view !== 'myday' && view !== 'waiting' && view !== 'recent' && (
           <ExportMenu
             title="Tasks" subtitle={`${exportRows.length} task${exportRows.length === 1 ? '' : 's'} including subtasks, as filtered`}
             filenameBase="my-tasks" rows={exportRows} compact
             columns={MY_TASK_EXPORT_COLS(store, nameOf)}
           />
         )}
-        {!isMobile && view !== 'myday' && view !== 'waiting' && (
+        {!isMobile && view !== 'myday' && view !== 'waiting' && view !== 'recent' && (
           <button type="button" onClick={() => setColorsOpen(true)} title="Color your rows by their data - only you see these"
             style={{ ...btn('outline'), padding: '0 10px', height: CONTROL_H, fontSize: CONTROL_FS, color: NX.dim, gap: 5 }}>
             <Palette size={13} />Row Colors
@@ -643,6 +651,8 @@ export default function MyTasksView({ onNavigate, actions }) {
           </div>
         ) : view === 'waiting' ? (
           <WaitingView tasks={tasks} myEmail={myEmail} nameOf={nameOf} projectName={store.projectName} onOpen={setOpenId} isMobile={isMobile} />
+        ) : view === 'recent' ? (
+          <RecentlyAssignedView tasks={tasks} nameOf={nameOf} statusMeta={store.statusMeta} onOpen={setOpenId} isMobile={isMobile} />
         ) : view === 'calendar' ? (
           <CalendarView tasks={mine} store={store} dueFiltered={dueFilterHidesUndated(filter)} onOpen={setOpenId} onCreate={(iso) => openCreate({ assigneeId: myEmail, dueOn: iso })} />
         ) : view === 'files' ? (
@@ -686,7 +696,7 @@ export default function MyTasksView({ onNavigate, actions }) {
           views={VIEW_TABS} view={view} setView={switchView}
           onCreate={() => openCreate({ assigneeId: myEmail })}
           // My Day has nothing to filter: no filter button there.
-          filterSheet={view === 'myday' ? null : (onClose) => (
+          filterSheet={view === 'myday' || view === 'recent' ? null : (onClose) => (
             <MobileFilters
               filters={filters} setFilters={setFilters} sort={sort} setSort={setSort}
               group={group} setGroup={setGroup} groupOptions={MY_GROUP_OPTIONS} hideAssignee

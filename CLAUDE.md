@@ -635,6 +635,12 @@ keep the diff minimal.
   `min(720px, 100vw - 40px)` - a reading width, not the 60% rule - with a
   Shrink / Expand button; short answers keep the small card
   (`support/HelpWidget.jsx`).
+  **Exception - a task and a ticket open at the standard record width**
+  (Neil, 12/11/2026: "standardize it so it feels professional and
+  familiar"): 72% of the window, never under 960px or over 1320px, never
+  wider than the window less 40px - ONE rule, `RECORD_SHEET_WIDTH` /
+  `recordSheetPx` in `tasks/components.jsx`. The task sheet's edge still
+  drags and Expand still fills the window.
 - **Type (Neil, 11/12/2026, DESIGN.md "Type"):** the font is Inter, bundled
   with the app (`src/fonts.css` - never Google Fonts or a second family), and every
   text size is on the scale - `FS` in `lib/typeScale.js` (meta 11, label 12,
@@ -3028,6 +3034,14 @@ carry, with construction and phase planning.
 - The shared dev database (Supabase `greens-nexus-dev`) backs the live
   dev.nexus site — if your local backend points at it via `DATABASE_URL`,
   SELECT freely but only mutate rows/tables you created.
+- **Check against REAL data (Neil, 12/11/2026: "Always use production if
+  you can't see the real data").** When a screenshot, mockup or check needs
+  real records and the local or dev data cannot show them, read PRODUCTION
+  (Supabase `greens-nexus`, SELECT only) and copy what is needed into a
+  throwaway local database for the screenshot - never invent sample rows
+  when the real ones can be read. Reading only: never write to production
+  for a check, and never point a local backend at the production database
+  (its background loops send email, ring bells and push to Cubby).
 - DevTools "Disable cache" makes image caching look broken — uncheck it before
   judging load behavior.
 - The root README describes an old static site — ignore it; this file and

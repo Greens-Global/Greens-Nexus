@@ -17,7 +17,7 @@ import {
   Paperclip, Download, Pin, Pencil, Plus,
   RotateCcw, ThumbsDown, Share2, MoreHorizontal, UserPlus, Globe, Lock, Check, Ban, Ticket, LayoutTemplate, Sigma, MoveRight,
   History, Upload, HardDrive, Image as ImageIcon, AudioLines, Warehouse, ExternalLink, HardHat,
-  MessagesSquare,
+  MessagesSquare, FolderOpen, Rows3,
 } from 'lucide-react';
 import MoveTaskModal from './MoveTaskModal';
 import MyDayToggle from './MyDayToggle';
@@ -31,7 +31,7 @@ import { fmtDate as fmtDateRaw, fmtDateTime, filesFromPaste, teamInProject, fiel
 // Drawer shows an em-dash for an unset date rather than an empty cell.
 const fmtDate = (iso) => (iso ? fmtDateRaw(iso) : '-');
 import { NX, FONT, btn, input as inputStyle, STATUS_META, STATUS_ORDER, PRIORITY_META, PRIORITY_ORDER, isMissed, MISSED_TITLE } from './theme';
-import { Avatar, Modal, PersonMultiSelect, ChipMultiSelect, usePeople, useIsMobile, DateField, AttachmentViewer, ExternalTag, MenuCaption, PersonDot, useEscapeLayer } from './components';
+import { Avatar, Modal, PersonMultiSelect, ChipMultiSelect, usePeople, useIsMobile, DateField, AttachmentViewer, ExternalTag, MenuCaption, PersonDot, useEscapeLayer, recordSheetPx } from './components';
 import PersonActions from '../components/PersonActions';
 import { discussInTeams } from '../lib/teamsLinks';
 import { matchPeople } from '../lib/peopleSearch';
@@ -119,10 +119,12 @@ export function FieldsLock({ readOnly, children, style }) {
 // It now folds for real, and the rarely-used sections (Subtasks, Time Tracking,
 // Approval) start CLOSED so the Overview opens on description and comments
 // instead of three empty widgets.
-export function Section({ title, children, defaultOpen = true }) {
+// `plain` (the computer's task sheet, 12/11/2026): white space above it, no
+// hairline - the sheet keeps one hairline, above Comments and Activity.
+export function Section({ title, children, defaultOpen = true, plain = false }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div style={{ marginTop: 18, borderTop: `1px solid ${NX.border}`, paddingTop: 15 }}>
+    <div style={plain ? { marginTop: 28 } : { marginTop: 18, borderTop: `1px solid ${NX.border}`, paddingTop: 15 }}>
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
         style={{
           display: 'flex', alignItems: 'center', gap: 6, marginBottom: open ? 9 : 0,
@@ -419,13 +421,17 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
     }, 650));
   };
 
-  // resizable width (persisted); default 60% of viewport, expand → full width.
+  // resizable width (persisted); default the standard record sheet, expand → full width.
   const maxW = typeof window !== 'undefined' ? window.innerWidth : 1200;
+  // The standard record sheet (Neil, 12/11/2026 - components.jsx
+  // RECORD_SHEET_WIDTH): everyone starts there once (a new key), then the
+  // edge they drag is kept as before.
+  const standardW = recordSheetPx(maxW);
   const [width, setWidth] = useState(() => {
-    const saved = Number(localStorage.getItem('nexus.taskDrawerWidth'));
-    return saved >= 420 ? Math.min(saved, maxW) : Math.round(maxW * 0.6);
+    const saved = Number(localStorage.getItem('nexus.taskDrawerWidth.v2'));
+    return saved >= 420 ? Math.min(saved, maxW) : standardW;
   });
-  useEffect(() => { localStorage.setItem('nexus.taskDrawerWidth', String(width)); }, [width]);
+  useEffect(() => { localStorage.setItem('nexus.taskDrawerWidth.v2', String(width)); }, [width]);
   const dragging = useRef(false);
   useEffect(() => {
     const move = (e) => { if (dragging.current) setWidth(Math.max(420, Math.min(maxW, maxW - e.clientX))); };
@@ -435,7 +441,7 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
     return () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); };
   }, [maxW]);
   const expanded = width >= maxW - 2;
-  const toggleExpand = () => setWidth(expanded ? Math.round(maxW * 0.6) : maxW);
+  const toggleExpand = () => setWidth(expanded ? standardW : maxW);
 
   // A sheet over this one (Create Ticket, a picker) recedes it a little.
   // Only the real drawer joins: the loading placeholder below is no sheet,
@@ -958,7 +964,9 @@ function duplicateWith(t, { parts, values }, overrides = {}) {
 // `onChange(nextEmails, adding)` gets the whole list: a Teams row (teamPicks)
 // adds or removes several people in one click, so a per-email toggle no
 // longer fits. `adding` is what the phone callers close the menu on.
-export function CollaboratorMenuBody({ people, selected, onChange }) {
+// `heading` names the field it serves (the task sheet's Assignee shares this
+// menu, 12/11/2026); `onAdded` hears each person ticked on.
+export function CollaboratorMenuBody({ people, selected, onChange, heading = 'Collaborators', onAdded = null }) {
   const [q, setQ] = useState('');
   const queryRef = useRef(null);
   const frequent = useFrequentCollaborators();
@@ -974,9 +982,13 @@ export function CollaboratorMenuBody({ people, selected, onChange }) {
   // Same as the assignee picker: once a name is checked, the query that found
   // it has done its job - reset it and put the cursor back so the next name
   // can be typed straight away.
-  const pickTeam = (next, adding) => { onChange(next, adding); if (adding) { setQ(''); queryRef.current?.focus(); } };
+  const pickTeam = (next, adding) => {
+    if (onAdded) next.filter((e) => !selected.includes(e)).forEach(onAdded);
+    onChange(next, adding); if (adding) { setQ(''); queryRef.current?.focus(); }
+  };
   const pick = (email) => {
     const adding = !selected.includes(email);
+    if (adding && onAdded) onAdded(email);
     onChange(adding ? [...selected, email] : selected.filter((e) => e !== email), adding);
     if (adding) { setQ(''); queryRef.current?.focus(); }
   };
@@ -993,7 +1005,7 @@ export function CollaboratorMenuBody({ people, selected, onChange }) {
   );
   return (
     <div>
-      <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: NX.faint, padding: '4px 6px' }}>Collaborators</div>
+      <div style={{ fontSize: 12, fontWeight: 600, color: NX.dim, padding: '4px 6px' }}>{heading}</div>
       <input className="nx-inline-edit" ref={queryRef} autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search people…"
         {...nav.inputProps}
         onKeyDown={(e) => {
@@ -1352,10 +1364,15 @@ export function CubbyLink({ taskId }) {
  *  naming the rule, with Ends beside it once the task has a schedule of its
  *  own. A subtask may also repeat with its main task, or stay behind. Keyed
  *  by task, so the Ends mode is read again for each one. */
-export function RecurrencePicker({ value, seedDate, onChange, subtask = false, mainRule = null }) {
+export function RecurrencePicker({ value, seedDate, onChange, subtask = false, mainRule = null, cell = false }) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' }}>
-      <Pop width={300} trigger={(t) => (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: cell ? 'stretch' : 'flex-start', flex: cell ? 1 : undefined, minWidth: 0 }}>
+      <Pop width={300} style={cell ? { display: 'flex', minWidth: 0 } : null} trigger={(t) => cell ? (
+        <button type="button" onClick={t} aria-label="Recurrence" className="nx-cell">
+          <span className="nx-cell-ic"><Repeat size={15} strokeWidth={1.8} /></span>
+          <span className={`nx-cell-tx${value?.freq || (subtask && mainRule?.freq) ? '' : ' is-empty'}`}>{repeatSummary(value, { subtask, mainRule })}</span>
+        </button>
+      ) : (
         <button type="button" onClick={t} aria-label="Recurrence" style={{ ...btn('ghost'), padding: '5px 8px', fontSize: 12, textAlign: 'left' }}>
           <Repeat size={13} style={{ flexShrink: 0 }} /> {repeatSummary(value, { subtask, mainRule })}
         </button>
@@ -1382,10 +1399,16 @@ export const sameValue = (x, y) => JSON.stringify(x ?? null) === JSON.stringify(
 // `mark(key)` draws an option's own mark (the priority chevrons) instead of a dot.
 // `fill`: the button takes its row's width instead of `width` (the computer's
 // fields column is narrower than 200 beside its labels).
-export function MenuSelect({ label, color, options, current, onPick, ariaLabel, width = 200, mark, fill = false }) {
+export function MenuSelect({ label, color, options, current, onPick, ariaLabel, width = 200, mark, fill = false, cell = false }) {
   const dot = (c) => <span style={{ width: 9, height: 9, borderRadius: '50%', background: c || NX.faint, flexShrink: 0 }} />;
   return (
-    <Pop width={width} style={fill ? { flex: 1, minWidth: 0 } : null} trigger={(t) => (
+    <Pop width={width} style={fill || cell ? { flex: 1, minWidth: 0 } : null} trigger={(t) => cell ? (
+      <button type="button" onClick={t} aria-label={ariaLabel} aria-haspopup="menu" className="nx-cell">
+        <span className="nx-cell-ic">{mark ? mark(current) : dot(color)}</span>
+        <span className="nx-cell-tx">{label}</span>
+        <ChevronDown size={14} className="nx-cell-chev" aria-hidden="true" />
+      </button>
+    ) : (
       <button type="button" onClick={t} aria-label={ariaLabel} aria-haspopup="menu"
         style={{ ...btn('outline'), ...(fill ? { flex: 1, minWidth: 0 } : { minWidth: width }), justifyContent: 'space-between', padding: '6px 10px', fontSize: 13, color: NX.ink }}>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>{mark ? mark(current) : dot(color)}{label}</span>
@@ -1425,7 +1448,7 @@ export function CascadeAsk({ ask, onClose, plain = false }) {
  *  multi-select (Neil, Oct 14 2026: they were two rows). The first is its
  *  home project, whose statuses, sections and teams it uses; taking that one
  *  off makes the next one home. */
-export function ProjectsField({ task, projects, teams, myEmail, projectName, patch }) {
+export function ProjectsField({ task, projects, teams, myEmail, projectName, patch, cell = false }) {
   const ids = [...new Set([task.projectId, ...(task.projectIds || [])].filter(Boolean))];
   const set = (next) => {
     const home = next[0] || '';
@@ -1433,7 +1456,22 @@ export function ProjectsField({ task, projects, teams, myEmail, projectName, pat
   };
   const toggle = (id) => set(ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
   return (
-    <Pop width={320} style={FIELD_BOX} trigger={(t) => (
+    <Pop width={320} style={cell ? { flex: 1, minWidth: 0 } : FIELD_BOX} trigger={(t) => cell ? (
+      <div className="nx-cell-list">
+        {ids.length === 0 && (
+          <button type="button" onClick={t} aria-label="Projects" className="nx-cell">
+            <span className="nx-cell-ic"><FolderOpen size={15} strokeWidth={1.8} /></span><span className="nx-cell-tx is-empty">No project</span>
+          </button>
+        )}
+        {ids.map((id, i) => (
+          <button key={id} type="button" onClick={t} aria-label="Projects" className="nx-cell"
+            title={i === 0 ? 'Home project - its statuses and sections apply' : 'Also in this project'}>
+            <span className="nx-cell-ic"><FolderOpen size={15} strokeWidth={1.8} /></span>
+            <span className="nx-cell-tx">{projectName(id) || id}</span>
+          </button>
+        ))}
+      </div>
+    ) : (
       <button type="button" onClick={t} aria-label="Projects"
         style={{ ...btn('outline'), flex: 1, minWidth: 0, justifyContent: 'space-between', height: 'auto', minHeight: 36, padding: '5px 10px' }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', minWidth: 0 }}>
@@ -2193,7 +2231,7 @@ function QuickComment({ task, addComment, getComments, nameOf, myEmail, onViewAl
   );
 }
 
-export function DescriptionInput({ task, value, onCommit, refresh }) {
+export function DescriptionInput({ task, value, onCommit, refresh, ...rest }) {
   const [v, setV] = useState(value);
   useEffect(() => setV(value), [value]);
 
@@ -2218,6 +2256,7 @@ export function DescriptionInput({ task, value, onCommit, refresh }) {
       onCommit={(html) => onCommit(html)}
       onAttachFile={attach}
       minHeight={90}
+      {...rest}
     />
   );
 }
@@ -2457,7 +2496,9 @@ export function ActivityTab({ taskId, nameOf }) {
 // Web links (Oct 22 2026): Add Web Link attaches any web page as a link (a new
 // tab, never the in-app viewer, never versioned); the person who added it
 // or an editor edits or removes it.
-export function AttachmentsTab({ task, refresh, canAttach = true, canRemoveAny = true, onShowOnCard = null }) {
+// `desk` (the computer's task sheet, 12/11/2026): the ways in are one line of
+// words, and nothing is said when there are no files yet.
+export function AttachmentsTab({ task, refresh, canAttach = true, canRemoveAny = true, onShowOnCard = null, desk = false }) {
   const { myEmail, nameOf } = useTasks();
   const [rows, setRows] = useState(null);
   const [versionsOf, setVersionsOf] = useState(null);     // the file whose Versions panel is open
@@ -2563,16 +2604,27 @@ export function AttachmentsTab({ task, refresh, canAttach = true, canRemoveAny =
     <>
     <div onPaste={onPaste} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}
       tabIndex={0} style={{
-        marginTop: 14, borderRadius: 10, transition: 'background-color .12s ease',
+        marginTop: desk ? 0 : 14, borderRadius: 10, transition: 'background-color .12s ease',
         ...(dragOver ? { background: NX.hover || NX.border2, boxShadow: `0 0 0 2px ${NX.primary} inset` } : {}),
       }}>
       {canAttach && (
         <>
           <input ref={fileRef} type="file" multiple style={{ display: 'none' }} onChange={onFile} />
-          <button onClick={() => fileRef.current?.click()} style={{ ...btn('outline'), borderStyle: 'dashed', fontSize: 12, marginBottom: 12 }}><Paperclip size={13} /> Attach File</button>
-          <button type="button" onClick={() => setEgnyteOpen(true)} style={{ ...btn('outline'), fontSize: 12, marginBottom: 12, marginLeft: 8 }}><HardDrive size={13} /> Add From Egnyte</button>
-          <button type="button" onClick={() => setLinkEdit({})} style={{ ...btn('outline'), fontSize: 12, marginBottom: 12, marginLeft: 8 }}><Link2 size={13} /> Add Web Link</button>
-          <span style={{ fontSize: 11, color: NX.faint, marginLeft: 8 }}>or drag a file in, or press Ctrl+V to paste a screenshot. Drop a file onto a file to upload a new version.</span>
+          {desk ? (
+            <div className="tsk-files-line">
+              <button type="button" onClick={() => fileRef.current?.click()}><Paperclip size={14} /> Attach File</button>
+              <button type="button" onClick={() => setEgnyteOpen(true)}><HardDrive size={14} /> Add From Egnyte</button>
+              <button type="button" onClick={() => setLinkEdit({})}><Link2 size={14} /> Add Web Link</button>
+              <span>or drop a file here, or press Ctrl+V to paste a screenshot</span>
+            </div>
+          ) : (
+            <>
+              <button onClick={() => fileRef.current?.click()} style={{ ...btn('outline'), borderStyle: 'dashed', fontSize: 12, marginBottom: 12 }}><Paperclip size={13} /> Attach File</button>
+              <button type="button" onClick={() => setEgnyteOpen(true)} style={{ ...btn('outline'), fontSize: 12, marginBottom: 12, marginLeft: 8 }}><HardDrive size={13} /> Add From Egnyte</button>
+              <button type="button" onClick={() => setLinkEdit({})} style={{ ...btn('outline'), fontSize: 12, marginBottom: 12, marginLeft: 8 }}><Link2 size={13} /> Add Web Link</button>
+              <span style={{ fontSize: 11, color: NX.faint, marginLeft: 8 }}>or drag a file in, or press Ctrl+V to paste a screenshot. Drop a file onto a file to upload a new version.</span>
+            </>
+          )}
           <input ref={versionRef} type="file" data-testid="version-input" style={{ display: 'none' }} onChange={onVersionFile} />
         </>
       )}
@@ -2586,7 +2638,7 @@ export function AttachmentsTab({ task, refresh, canAttach = true, canRemoveAny =
       )}
       {(rows?.length || 0) === 0 && uploads.length === 0 ? (
         rows === null ? <LoadingState />
-          : <div style={{ color: NX.faint, fontSize: 13, textAlign: 'center', padding: 20 }}>No attachments yet.</div>
+          : desk ? null : <div style={{ color: NX.faint, fontSize: 13, textAlign: 'center', padding: 20 }}>No attachments yet.</div>
       )
           : (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -2752,7 +2804,10 @@ function FacePicker({ value, people, onChange, label, disabled = false }) {
 // rule). canEditParent: may change the main task (its subtask order).
 // canEditTask(s): may change that subtask (its own role; its assignees count).
 // Opening a subtask is always allowed. Unknown roles keep every control.
-export function SubtasksTab({ task, subtasks, createTask, updateTask, people, onOpenSub, onMoveSub = null, hideHeading, canAdd = true, canEditParent = true, canEditTask = null }) {
+// `desk` (the computer's task sheet, 12/11/2026): a title shows in full (two
+// lines at most), the row's move and open marks show on hover, and the add
+// row is a plus and words.
+export function SubtasksTab({ task, subtasks, createTask, updateTask, people, onOpenSub, onMoveSub = null, hideHeading, canAdd = true, canEditParent = true, canEditTask = null, desk = false }) {
   const rowEditable = (s) => (canEditTask ? canEditTask(s) : true);
   // Reordering writes every sibling's position and the main task's order.
   const canReorder = canEditParent && canAdd;
@@ -2845,7 +2900,7 @@ export function SubtasksTab({ task, subtasks, createTask, updateTask, people, on
       <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginBottom: 10 }} onDrop={drop}
         onDragOver={(e) => { if (dragId) e.preventDefault(); }}>
         {subtasks.map((s, i) => (
-          <div key={s.id} data-subtask-row={s.id} onClick={() => onOpenSub(s.id)} className="nx-row-hover"
+          <div key={s.id} data-subtask-row={s.id} onClick={() => onOpenSub(s.id)} className={desk ? 'nx-row-hover tsk-sub-row' : 'nx-row-hover'}
             draggable={subtasks.length > 1 && canReorder}
             onDragStart={(e) => {
               // Only from the handle - the rest of the row is for clicking.
@@ -2870,6 +2925,7 @@ export function SubtasksTab({ task, subtasks, createTask, updateTask, people, on
                   e.preventDefault(); e.stopPropagation();
                   moveTo(s.id, i + (e.key === 'ArrowUp' ? -1 : 1));
                 }}
+                className={desk ? 'tsk-hov' : undefined}
                 style={{ border: 'none', background: 'transparent', padding: 0, display: 'flex', color: NX.faint, cursor: 'grab', flexShrink: 0 }}>
                 <GripVertical size={14} />
               </button>
@@ -2877,7 +2933,7 @@ export function SubtasksTab({ task, subtasks, createTask, updateTask, people, on
             <button onClick={(e) => { e.stopPropagation(); updateTask(s.id, { completed: !s.completed }); }} disabled={!rowEditable(s)} aria-label={s.completed ? 'Mark Incomplete' : 'Mark Complete'} title={s.completed ? 'Mark Incomplete' : 'Mark Complete'} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: NX.faint, display: 'flex', padding: 0 }}>
               {s.completed ? <CheckCircle2 size={15} style={{ color: NX.green }} /> : <Circle size={15} />}
             </button>
-            <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13, color: s.completed ? NX.faint : NX.ink, textDecoration: s.completed ? 'line-through' : 'none' }}>{s.title}</span>
+            <span className={desk ? 'tsk-sub-title' : undefined} style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13, color: s.completed ? NX.faint : NX.ink, textDecoration: s.completed ? 'line-through' : 'none' }}>{s.title}</span>
             {/* People, then the date, each in a fixed-width slot so every
                 row lines up (Neil, Oct 14 2026: "people on the left, the
                 date on the right"). */}
@@ -2892,18 +2948,21 @@ export function SubtasksTab({ task, subtasks, createTask, updateTask, people, on
             {/* Move To... (Oct 22 2026): under another task, or up to the top. */}
             {onMoveSub && rowEditable(s) && !s.hrChecklist && (
               <button type="button" onClick={(e) => { e.stopPropagation(); onMoveSub(s.id); }}
-                title="Move To..." aria-label={`Move ${s.title} to another task`}
+                title="Move To..." aria-label={`Move ${s.title} to another task`} className={desk ? 'tsk-hov' : undefined}
                 style={{ border: 'none', background: 'transparent', padding: 0, display: 'flex', color: NX.faint, cursor: 'pointer', flexShrink: 0 }}>
                 <MoveRight size={14} />
               </button>
             )}
-            <ChevronRight size={14} style={{ color: NX.faint, flexShrink: 0 }} />
+            <ChevronRight size={14} className={desk ? 'tsk-hov' : undefined} style={{ color: NX.faint, flexShrink: 0 }} />
           </div>
         ))}
       </div>
-      {canAdd && <div data-testid="subtask-add" style={{ display: 'flex', alignItems: 'center', gap: 8, border: `1px dashed ${NX.border}`, borderRadius: 8, padding: '6px 10px' }}>
+      {canAdd && <div data-testid="subtask-add"
+        // The desk hides the row's tools only while nothing is typed or picked:
+        // a date picked in the calendar (a portal) or a restored draft stays seen.
+        className={desk ? `tsk-add${!title.trim() && !dueOn && assignees === null && !priority && !rec.freq ? ' is-idle' : ''}` : undefined} style={{ display: 'flex', alignItems: 'center', gap: 8, border: `1px dashed ${NX.border}`, borderRadius: 8, padding: '6px 10px' }}>
         <Plus size={14} style={{ color: NX.faint, flexShrink: 0 }} />
-        <input className="nx-inline-edit" value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} placeholder="Add subtask"
+        <input className="nx-inline-edit" value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} placeholder={desk ? 'Add a subtask' : 'Add subtask'}
           style={{ flex: 1, minWidth: 0, border: 'none', fontFamily: FONT, fontSize: 13 }} />
         {/* A repeating main task brings its subtasks to every occurrence;
             the calendar's Repeat changes that for this one. */}
@@ -2943,17 +3002,22 @@ export function SubtasksTab({ task, subtasks, createTask, updateTask, people, on
  *  from the task itself (Oct 13 2026), the per-task way to do what the batch
  *  bar's Move to Section does for many. Shown only when the project has
  *  sections; a section the project no longer offers reads as No Section. */
-export function TaskSectionRow({ task, patch, labelWidth }) {
+// `cell` (the computer's task sheet, 12/11/2026): the select as a plain line
+// on the fields grid - a mark, the words, no box.
+export function TaskSectionRow({ task, patch, labelWidth, cell = false }) {
   const sec = useCustomSections(task.projectId || '__none__');
   if (!task.projectId || !sec.sections.length) return null;
   const current = sec.sections.some((x) => x.id === task.sectionId) ? task.sectionId : '';
+  const select = (
+    <select value={current} aria-label="Section" onChange={(e) => patch({ sectionId: e.target.value })}
+      style={cell ? undefined : { ...inputStyle, width: 'auto', minWidth: 180, padding: '5px 8px', fontSize: 13, cursor: 'pointer' }}>
+      <option value="">No Section</option>
+      {sec.sections.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+    </select>
+  );
   return (
     <Row label="Section" history="sectionId" labelWidth={labelWidth}>
-      <select value={current} aria-label="Section" onChange={(e) => patch({ sectionId: e.target.value })}
-        style={{ ...inputStyle, width: 'auto', minWidth: 180, padding: '5px 8px', fontSize: 13, cursor: 'pointer' }}>
-        <option value="">No Section</option>
-        {sec.sections.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-      </select>
+      {cell ? <span className="nx-cell nx-cell-sel"><span className="nx-cell-ic"><Rows3 size={15} strokeWidth={1.8} /></span>{select}</span> : select}
     </Row>
   );
 }

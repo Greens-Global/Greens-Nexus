@@ -6264,6 +6264,8 @@ from routers import task_prefs             # noqa: E402
 app.include_router(task_prefs.router)     # Per-user column arrangement for the Task module's lists
 from routers import task_my_day            # noqa: E402
 app.include_router(task_my_day.router)    # Tasks > My Day: the person's own list for today (Oct 22 2026)
+from routers import task_handoffs          # noqa: E402
+app.include_router(task_handoffs.router)  # Tasks > Recently Assigned: what I handed to someone lately (12/11/2026)
 
 from routers import user_tours             # noqa: E402
 app.include_router(user_tours.router)     # Per-user guided-tour "seen" state (server-side, follows the person not the browser)

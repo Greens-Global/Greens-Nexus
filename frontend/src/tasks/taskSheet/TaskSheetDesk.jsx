@@ -6,19 +6,20 @@
 // box always in view at the foot. The everyday fields stand in a column
 // beside it (TaskFields.jsx), the rest under its More Details.
 //
-// The header carries four things: Mark Complete, Share, Discuss in Teams
-// (Neil, 12/05/2026 - its own rules, components/DiscussInTeams.jsx) and "...",
-// which names every other action: My Day, Copy Task Link, Expand, Edit,
-// Duplicate, Move To..., Convert to Ticket, Save as Template, Milestone and
-// Delete (asked first, as before).
+// The header is the ticket's (12/11/2026): the task's number and project on a
+// quiet line, Mark Complete the one button with words, then Discuss in Teams
+// (Neil, 12/05/2026 - its own rules, components/DiscussInTeams.jsx, still
+// left of Share), Share, "..." and close as plain icons. "..." names every
+// other action: My Day, Copy Task Link, Expand, Edit, Duplicate, Move To...,
+// Convert to Ticket, Save as Template, Milestone and Delete (asked first).
 //
 // Phones are untouched: under 641px TaskDetailDrawer.jsx keeps its own stack.
 // The 11/17 look: hairlines between sections, titles by size and weight, no
 // boxes around sections, no pills, no uppercase, no colored bars.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft, ArrowRightToLine, CheckCircle2, Circle, Copy, CornerDownRight, Diamond, Link2, Lock,
-  Maximize2, Minimize2, MoreHorizontal, MoveRight, Pencil, LayoutTemplate, Share2, Sun, Ticket, Trash2, XCircle,
+  ArrowLeft, CheckCircle2, Circle, Copy, CornerDownRight, Diamond, Link2, Lock,
+  Maximize2, Minimize2, MoreHorizontal, MoveRight, Pencil, LayoutTemplate, Share2, Sun, Ticket, Trash2, X, XCircle,
 } from 'lucide-react';
 import { NX, FONT, btn, isMissed, MISSED_TITLE } from '../theme';
 import { useTasks } from '../TasksContext';
@@ -83,6 +84,25 @@ function MyDayRow({ task, close }) {
   );
 }
 
+/** The description's frame and toolbar, only while it is being edited. */
+// The toolbar stays MOUNTED and is only hidden while the box is at rest
+// (`.tsk-desc:not(.is-editing) .rd-toolbar`): its Attach menu is a portal and
+// its file pickers live inside it, so unmounting it on blur took the menu and
+// the picker away mid-click. React's focus events bubble through portals, so
+// focus moving into that menu cancels the pending "done editing".
+function EditOnFocus({ children }) {
+  const [editing, setEditing] = useState(false);
+  const off = useRef(0);
+  useEffect(() => () => clearTimeout(off.current), []);
+  return (
+    <div className={`tsk-desc${editing ? ' is-editing' : ''}`}
+      onFocus={() => { clearTimeout(off.current); setEditing(true); }}
+      onBlur={() => { clearTimeout(off.current); off.current = setTimeout(() => setEditing(false), 120); }}>
+      {children(editing)}
+    </div>
+  );
+}
+
 const Sep = () => <div role="separator" style={{ height: 1, background: NX.border2, margin: '4px 6px' }} />;
 
 export default function TaskSheetDesk(props) {
@@ -129,95 +149,102 @@ export default function TaskSheetDesk(props) {
   return (
     <div className="tsk" data-testid="task-sheet-desk">
       <div className="tsk-head">
-        <button type="button" onClick={onMarkComplete} disabled={!canEdit}
-          title={!canEdit ? VIEW_ONLY_TITLE : missed ? MISSED_TITLE : task.completed ? 'Completed' : 'Mark Complete'}
-          style={{ ...outline, color: missed ? NX.dim : task.completed ? NX.green : NX.dim, ...(!canEdit ? { cursor: 'default', opacity: 0.6 } : null) }}>
-          {missed ? <XCircle size={15} /> : task.completed ? <CheckCircle2 size={15} style={{ color: NX.green }} /> : <Circle size={15} />}
-          {missed ? 'Missed' : task.completed ? 'Completed' : 'Mark Complete'}
-        </button>
-        <span style={{ flex: 1 }} />
-        {canEdit && <button type="button" onClick={onShare} title="Share" style={outline}><Share2 size={14} /> Share</button>}
-        {/* Discuss in Teams (Neil, 12/05/2026): one Teams chat with the
-            task's assignees and collaborators, named after the task, its
-            link already typed; not drawn when there is nobody else on it. */}
-        <DiscussInTeams {...teamsChatOf} style={outline} />
-        <Pop width={230} trigger={(t) => (
-          <button type="button" onClick={t} title="More Actions" aria-label="More Actions" style={{ ...btn('ghost'), padding: 7, color: NX.faint }}><MoreHorizontal size={16} /></button>
-        )}>
-          {(close) => (
-            <>
-              <MyDayRow task={task} close={close} />
-              <MenuItem icon={<Link2 size={14} />} onClick={() => { close(); copyLink(); }}>Copy Task Link</MenuItem>
-              <MenuItem icon={expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />} onClick={() => { close(); onToggleExpand(); }}>
-                {expanded ? 'Collapse' : 'Expand'}
-              </MenuItem>
-              {canEdit && <Sep />}
-              {onEdit && canEdit && <MenuItem icon={<Pencil size={14} />} onClick={() => { close(); onEdit(activeId); }}>Edit Task</MenuItem>}
-              {canEdit && <MenuItem icon={<Copy size={14} />} onClick={() => { close(); onDuplicate(); }}>Duplicate Task</MenuItem>}
-              {canEdit && !task.hrChecklist && <MenuItem icon={<MoveRight size={14} />} onClick={() => { close(); onMove(); }}>Move To...</MenuItem>}
-              {/* Filed as a task when it is really a request for a team
-                  (Neil, 10/05: "employees ... may still do it as a task"). */}
-              <MenuItem icon={<Ticket size={14} />} onClick={() => { close(); onConvert(); }}>Convert to Ticket</MenuItem>
-              {canEdit && <MenuItem icon={<LayoutTemplate size={14} />} onClick={() => { close(); onSaveTemplate(); }}>Save as Template</MenuItem>}
-              {canEdit && (
-                <MenuItem icon={<Diamond size={14} style={{ color: task.isMilestone ? NX.purpleInk : undefined }} />} onClick={() => { close(); patch({ isMilestone: !task.isMilestone }); }}>
-                  {task.isMilestone ? 'Unmark Milestone' : 'Mark as Milestone'}
+        <div className="tsk-meta">
+          <span className="tsk-meta-words">{[task.code, task.projectId ? projectName(task.projectId) : ''].filter(Boolean).join(' · ')}</span>
+          <button type="button" onClick={onMarkComplete} disabled={!canEdit}
+            title={!canEdit ? VIEW_ONLY_TITLE : missed ? MISSED_TITLE : task.completed ? 'Completed' : 'Mark Complete'}
+            style={{ ...outline, color: missed ? NX.dim : task.completed ? NX.green : NX.dim, ...(!canEdit ? { cursor: 'default', opacity: 0.6 } : null) }}>
+            {missed ? <XCircle size={15} /> : task.completed ? <CheckCircle2 size={15} style={{ color: NX.green }} /> : <Circle size={15} />}
+            {missed ? 'Missed' : task.completed ? 'Completed' : 'Mark Complete'}
+          </button>
+          {/* Discuss in Teams (Neil, 12/05/2026), left of Share: one Teams
+              chat with the task's people. Both are icons, as on the ticket. */}
+          <DiscussInTeams {...teamsChatOf} iconOnly iconSize={17} className="tsk-ico" />
+          {canEdit && <button type="button" onClick={onShare} title="Share" aria-label="Share" className="tsk-ico"><Share2 size={17} /></button>}
+          <Pop width={230} trigger={(t) => (
+            <button type="button" onClick={t} title="More Actions" aria-label="More Actions" className="tsk-ico"><MoreHorizontal size={18} /></button>
+          )}>
+            {(close) => (
+              <>
+                <MyDayRow task={task} close={close} />
+                <MenuItem icon={<Link2 size={14} />} onClick={() => { close(); copyLink(); }}>Copy Task Link</MenuItem>
+                <MenuItem icon={expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />} onClick={() => { close(); onToggleExpand(); }}>
+                  {expanded ? 'Collapse' : 'Expand'}
                 </MenuItem>
-              )}
-              {canEdit && <Sep />}
-              {canEdit && (
-                <MenuItem danger icon={<Trash2 size={14} />} onClick={() => { close(); onDelete(); }}>
-                  {task.parentTaskId ? 'Delete Subtask' : 'Delete Task'}
-                </MenuItem>
-              )}
-            </>
+                {canEdit && <Sep />}
+                {onEdit && canEdit && <MenuItem icon={<Pencil size={14} />} onClick={() => { close(); onEdit(activeId); }}>Edit Task</MenuItem>}
+                {canEdit && <MenuItem icon={<Copy size={14} />} onClick={() => { close(); onDuplicate(); }}>Duplicate Task</MenuItem>}
+                {canEdit && !task.hrChecklist && <MenuItem icon={<MoveRight size={14} />} onClick={() => { close(); onMove(); }}>Move To...</MenuItem>}
+                {/* Filed as a task when it is really a request for a team
+                    (Neil, 10/05: "employees ... may still do it as a task"). */}
+                <MenuItem icon={<Ticket size={14} />} onClick={() => { close(); onConvert(); }}>Convert to Ticket</MenuItem>
+                {canEdit && <MenuItem icon={<LayoutTemplate size={14} />} onClick={() => { close(); onSaveTemplate(); }}>Save as Template</MenuItem>}
+                {canEdit && (
+                  <MenuItem icon={<Diamond size={14} style={{ color: task.isMilestone ? NX.purpleInk : undefined }} />} onClick={() => { close(); patch({ isMilestone: !task.isMilestone }); }}>
+                    {task.isMilestone ? 'Unmark Milestone' : 'Mark as Milestone'}
+                  </MenuItem>
+                )}
+                {canEdit && <Sep />}
+                {canEdit && (
+                  <MenuItem danger icon={<Trash2 size={14} />} onClick={() => { close(); onDelete(); }}>
+                    {task.parentTaskId ? 'Delete Subtask' : 'Delete Task'}
+                  </MenuItem>
+                )}
+              </>
+            )}
+          </Pop>
+          <button type="button" onClick={onBack} title={backTitle} aria-label={backTitle} className="tsk-ico"><X size={19} /></button>
+        </div>
+        <div className="tsk-titlerow nx-hist-row">
+          {parent && (
+            <button type="button" onClick={onOpenParent} title={`Back to ${parent.title}`} aria-label="Back to main task" style={{ ...btn('ghost'), padding: 4, color: NX.faint, marginTop: 4 }}><ArrowLeft size={18} /></button>
           )}
-        </Pop>
-        <button type="button" onClick={onBack} title={backTitle} aria-label={backTitle} style={{ ...btn('ghost'), padding: 7, color: NX.faint }}><ArrowRightToLine size={18} /></button>
+          <TitleBox key={activeId} value={task.title} completed={task.completed} readOnly={readOnly}
+            onCommit={(v) => v.trim() && v !== task.title && patch({ title: v.trim() })} />
+          <span style={{ display: 'inline-flex', flexShrink: 0, marginTop: 8 }}><FieldHistoryButton field="title" label="Title" /></span>
+        </div>
+        {/* Whose subtask this is, under the title (Sagar, Oct 13 2026) -
+            and the way back to it. */}
+        {task.parentTaskId && (
+          <div data-testid="subtask-of" className="tsk-quiet">
+            <CornerDownRight size={14} style={{ color: NX.faint, flexShrink: 0 }} />
+            <span>Subtask of</span>
+            {parent ? (
+              <button type="button" onClick={onOpenParent} title="Open the main task"
+                style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', fontFamily: FONT, fontSize: 13, fontWeight: 600, color: NX.blueInk, textAlign: 'left', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {parent.title}
+              </button>
+            ) : <span style={{ fontWeight: 600 }}>Private Task</span>}
+          </div>
+        )}
+        <div className="tsk-line">
+          <p className="tsk-sentence" data-testid="task-sentence" aria-label={sentence.text}>
+            {sentence.parts.map((p, i) => (
+              <span key={i}>
+                <span style={TONE[p.tone] || undefined}>{i === 0 ? p.text.charAt(0).toUpperCase() + p.text.slice(1) : p.text}</span>
+                {i < sentence.parts.length - 1 ? ', ' : '.'}
+              </span>
+            ))}
+          </p>
+          {/* Answering an extension or a proposed date takes no project role -
+              the server checks who may answer - so it is never locked. A
+              plain "waiting for" line ends the sentence's line; a panel with
+              buttons takes the next one. */}
+          <div className="tsk-neg"><DueNegotiation task={task} inline /></div>
+        </div>
+        {readOnly && (
+          <div data-testid="view-only-note" className="tsk-quiet">
+            <Lock size={13} style={{ color: NX.faint, flexShrink: 0 }} />
+            {canComment
+              ? 'You can comment on this task, attach files and log time. Ask the project owner for edit access to change it.'
+              : 'You can view this task. Ask the project owner for access to change it or comment.'}
+          </div>
+        )}
       </div>
 
       <div className="tsk-body">
         <div className="tsk-conv">
           <div className="tsk-scroll nx-scroll" ref={scrollRef}>
-            <div className="tsk-titlerow nx-hist-row">
-              {parent && (
-                <button type="button" onClick={onOpenParent} title={`Back to ${parent.title}`} aria-label="Back to main task" style={{ ...btn('ghost'), padding: 4, color: NX.faint, marginTop: 4 }}><ArrowLeft size={18} /></button>
-              )}
-              <TitleBox key={activeId} value={task.title} completed={task.completed} readOnly={readOnly}
-                onCommit={(v) => v.trim() && v !== task.title && patch({ title: v.trim() })} />
-              <span style={{ display: 'inline-flex', flexShrink: 0, marginTop: 8 }}><FieldHistoryButton field="title" label="Title" /></span>
-            </div>
-            {/* Whose subtask this is, under the title (Sagar, Oct 13 2026) -
-                and the way back to it. */}
-            {task.parentTaskId && (
-              <div data-testid="subtask-of" className="tsk-quiet">
-                <CornerDownRight size={14} style={{ color: NX.faint, flexShrink: 0 }} />
-                <span>Subtask of</span>
-                {parent ? (
-                  <button type="button" onClick={onOpenParent} title="Open the main task"
-                    style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', fontFamily: FONT, fontSize: 13, fontWeight: 600, color: NX.blueInk, textAlign: 'left', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {parent.title}
-                  </button>
-                ) : <span style={{ fontWeight: 600 }}>Private Task</span>}
-              </div>
-            )}
-            <p className="tsk-sentence" data-testid="task-sentence" aria-label={sentence.text}>
-              {sentence.parts.map((p, i) => (
-                <span key={i}>
-                  <span style={TONE[p.tone] || undefined}>{i === 0 ? p.text.charAt(0).toUpperCase() + p.text.slice(1) : p.text}</span>
-                  {i < sentence.parts.length - 1 ? ', ' : '.'}
-                </span>
-              ))}
-            </p>
-            {readOnly && (
-              <div data-testid="view-only-note" className="tsk-quiet">
-                <Lock size={13} style={{ color: NX.faint, flexShrink: 0 }} />
-                {canComment
-                  ? 'You can comment on this task, attach files and log time. Ask the project owner for edit access to change it.'
-                  : 'You can view this task. Ask the project owner for access to change it or comment.'}
-              </div>
-            )}
-
             {/* Where it came from - the ticket (Oct 14 2026), the Cubby task
                 it mirrors (Neil, Oct 30 2026), the record it was made from
                 (12/05/2026) and the construction Job (Neil, 11/03/2026). */}
@@ -230,39 +257,38 @@ export default function TaskSheetDesk(props) {
               </div>
             )}
 
-            {/* Answering an extension or a proposed date takes no project role
-                - the server checks who may answer - so it is never locked. */}
-            <div className="tsk-neg"><DueNegotiation task={task} /></div>
-
             <div className="tsk-sec">
-              <h3 className="tsk-h">Description</h3>
+              <h3 className="tsk-h tsk-sr">Description</h3>
               {readOnly ? (
                 task.description
                   ? <div className="nx-rich-view" data-testid="description-read-only" style={{ color: NX.ink }} dangerouslySetInnerHTML={{ __html: richBodyHtml(task.description, nameOf) }} />
                   : <div style={{ fontSize: 13, color: NX.faint }}>No description.</div>
               ) : (
-                <DescriptionInput task={task} value={task.description || ''} refresh={refresh}
-                  onCommit={(v) => !sameDoc(v, task.description) && patch({ description: v })} />
+                <EditOnFocus>{() => (
+                  <DescriptionInput task={task} value={task.description || ''} refresh={refresh} bare
+                    placeholder="Add a description - what needs doing and why"
+                    onCommit={(v) => !sameDoc(v, task.description) && patch({ description: v })} />
+                )}</EditOnFocus>
               )}
             </div>
 
             {/* Checklist (Oct 2026) - open when it has lines (or a line half
-                typed), folded when empty; the hint rides on the heading. */}
-            <Section key={`checklist:${task.id}`} defaultOpen={(task.checklistTotal || 0) > 0 || hasWords(getDraft(draftKey(task.id, 'checklist')))} title={<>
-              {task.checklistTotal ? `Checklist ${task.checklistDone || 0}/${task.checklistTotal}` : 'Checklist'}
-              <span style={{ fontWeight: 400, fontSize: 12, color: NX.faint, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                Quick steps for this task. Use Subtasks for work that needs its own date or owner.
-              </span>
+                typed), folded when empty. Its heading says how far along it
+                is, or - empty - what it is for (Neil, 12/11/2026: keep both,
+                and say which is which). */}
+            <Section plain key={`checklist:${task.id}`} defaultOpen={(task.checklistTotal || 0) > 0 || hasWords(getDraft(draftKey(task.id, 'checklist')))} title={<>
+              Checklist
+              <span className="tsk-count">{task.checklistTotal ? `${task.checklistDone || 0} of ${task.checklistTotal} done` : 'Small steps to tick off'}</span>
             </>}>
-              <Checklist task={task} people={people} canEdit={!readOnly}
+              <Checklist desk task={task} people={people} canEdit={!readOnly}
                 canConvert={canEditProject && !task.hrChecklist} onOpenTask={onOpenSub} />
             </Section>
 
             {/* Open whenever the task has subtasks (Oct 13 2026). The add row
                 keeps its rules (Neil, Oct 14 2026). */}
-            <Section key={`subtasks:${task.id}:${subtasks.length > 0}`} defaultOpen={subtasks.length > 0 || hasWords(getDraft(draftKey(task.id, 'subtask')))}
-              title={subtasks.length ? `Subtasks ${subtasks.filter((s) => s.completed).length}/${subtasks.length}` : 'Subtasks'}>
-              <SubtasksTab task={task} subtasks={subtasks} createTask={createTask} updateTask={updateTask} people={people} onOpenSub={onOpenSub} onMoveSub={onMoveSub} hideHeading
+            <Section plain key={`subtasks:${task.id}:${subtasks.length > 0}`} defaultOpen={subtasks.length > 0 || hasWords(getDraft(draftKey(task.id, 'subtask')))}
+              title={<>Subtasks<span className="tsk-count">{subtasks.length ? `${subtasks.filter((s) => s.completed).length} of ${subtasks.length} done` : 'Work with its own owner or date'}</span></>}>
+              <SubtasksTab desk task={task} subtasks={subtasks} createTask={createTask} updateTask={updateTask} people={people} onOpenSub={onOpenSub} onMoveSub={onMoveSub} hideHeading
                 canAdd={canEditProject} canEditParent={!readOnly} canEditTask={canEditTask} />
             </Section>
 
@@ -274,11 +300,11 @@ export default function TaskSheetDesk(props) {
             )}
 
             <div className="tsk-sec" data-testid="task-files">
-              <h3 className="tsk-h">
+              <h3 className={`tsk-h${(task.attachmentIds || []).length ? '' : ' tsk-sr'}`}>
                 Attachments
                 {(task.attachmentIds || []).length > 0 && <span className="tsk-count">{(task.attachmentIds || []).length}</span>}
               </h3>
-              <AttachmentsTab task={task} refresh={() => { refresh?.(); reloadAttachments(); }} canAttach={canComment} canRemoveAny={canEditProject}
+              <AttachmentsTab desk task={task} refresh={() => { refresh?.(); reloadAttachments(); }} canAttach={canComment} canRemoveAny={canEditProject}
                 onShowOnCard={readOnly ? null : (v) => patch({ cardPreviewMode: v })} />
             </div>
 
@@ -286,7 +312,7 @@ export default function TaskSheetDesk(props) {
             <MentionedIn refKey={`task:${task.id}`} nameOf={nameOf}
               frame={(title, body) => <div className="tsk-sec"><h3 className="tsk-h">{title}</h3>{body}</div>} />
 
-            <div className="tsk-sec" ref={threadHead}>
+            <div className="tsk-sec is-thread" ref={threadHead}>
               <div className="tsk-thead">
                 <h3 className="tsk-h" style={{ margin: 0 }}>Comments and Activity</h3>
                 <span style={{ flex: 1 }} />
