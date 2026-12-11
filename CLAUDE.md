@@ -64,6 +64,22 @@ keep the diff minimal.
   `addNotification` for workflow events silently fails — never rely on it.
   Target notifications at a specific `recipient` email; empty recipient =
   broadcast to all managers (avoid unless intentional).
+- **A notice that asks someone to act is settled once its record moves on**
+  (Neil, 12/10/2026, plan https://claude.ai/artifact/9jMyb2Anwm4GsbekLNvpjt):
+  settled = `actioned` true, priority 0 and into the recipient's Closed list
+  (`bell_settle.close`; Neil, 12/11/2026 - Restore brings it back), never
+  deleted. Nothing is settled by AGE (Neil, 12/11/2026: "I don't think
+  anything should auto clear") - only when its record says nobody owes a
+  move. `bell_settle.settle(db, ref_id=...)` is the ONE
+  helper; its before_flush hook settles by any path for Nexus Sign (envelope
+  no longer out, a signer done), reimbursements (a status change), policies
+  (a KbSignature) and HR packets (voided / expired; completed = the signing
+  asks only - completion rings the next step under the same id). Behind it,
+  `bell_reconcile.py` (every 30 minutes, in a thread, Automations switch
+  `bell_reconcile`) asks each registered kind "does this person still owe a
+  move?" and settles only on a plain no - a check that cannot tell answers
+  None. A new action notice carries its record in `ref_id` and registers a
+  `@check` there - never a second cleanup loop.
 - One notification per workflow/order, updated in place — never one per item.
   Multi-row updates that batch notifications need `with_for_update()` row locks
   (concurrent requests otherwise race the dedupe; this bit us hard).
