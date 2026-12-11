@@ -38,7 +38,7 @@ const STRIP = [
 // and a dot that follows the clock; anyone else keeps the scheduled dot.
 // `late`: the emails the server says are late right now (no clock-in past
 // their expected start + grace); the strip counts and filters on it.
-export default function TeamShiftGrid({ teams, team, allTeam = null, onPickTeam, days, rows: allRows, onNow = [], openShifts = [], onRequestOpen, busyOpenId = '', thisWeek, timeZoneLabel = '', teamZone = '', live = null, late = [], body = null }) {
+export default function TeamShiftGrid({ teams, team, allTeam = null, onPickTeam, days, rows: allRows, onNow = [], openShifts = [], onRequestOpen, busyOpenId = '', thisWeek, timeZoneLabel = '', teamZone = '', live = null, late = [], body = null, trailing = null }) {
   const phone = useIsMobile();
   const [day, setDay] = useState(() => firstDay(days.map((d) => d.date), teamZone));
   useEffect(() => { setDay((k) => (days.some((d) => d.key === k) ? k : firstDay(days.map((d) => d.date), teamZone))); }, [days, teamZone]);
@@ -133,7 +133,7 @@ export default function TeamShiftGrid({ teams, team, allTeam = null, onPickTeam,
       {strip ? (
         // From the clock: In / On Break / Late / Not In over the people in the grid.
         // A chip filters the rows to its people; the same chip again clears.
-        <span data-live-summary role="group" aria-label="Who is on the clock" style={{ marginLeft: phone ? 0 : 'auto', display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        <span data-live-summary role="group" aria-label="Who is on the clock" style={{ marginLeft: phone ? 0 : 'auto', display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', ...(phone && trailing ? { order: 2, flexBasis: '100%' } : {}) }}>
           {STRIP.map((g) => {
             const on = activeFilter === g.key;
             return (
@@ -146,10 +146,13 @@ export default function TeamShiftGrid({ teams, team, allTeam = null, onPickTeam,
           })}
         </span>
       ) : thisWeek && (
-        <span style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--muted)' }}>
+        <span style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--muted)', ...(phone && trailing ? { order: 2, flexBasis: '100%', marginLeft: 0 } : {}) }}>
           {onNow.length === 0 ? 'Nobody on shift right now' : `On shift now: ${onNow.map(firstName).join(', ')}`}
         </span>
       )}
+      {/* The caller's view switch (Team > Shifts' Week | Month) ends this line - never a row of its own.
+          A phone keeps it beside the group, the clock words wrap under them. */}
+      {trailing && <span style={{ display: 'inline-flex', marginLeft: !phone && (strip || thisWeek) ? 0 : 'auto', order: phone ? 1 : 0 }}>{trailing}</span>}
     </div>
   );
   const zoneLine = timeZoneLabel ? <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 8 }}>Times in {timeZoneLabel}</div> : null;
