@@ -23,7 +23,6 @@ import { INTEREST_SOURCE } from './LoanDetail';
 import LoanSheet, { Flags } from './LoanSheet';
 import LoanSetupDialog, { DEBIT_NOTE } from './LoanSetupDialog';
 import { EditLoanDialog, ManualLoanDialog, folderName, loanTypeLabel } from './LoanDialogs';
-import LoanGuarantees from './LoanGuarantees';
 import { POLL_MS } from './LedgerScan';
 import { LoanAmortizationDialog } from './LoanAmortization';
 import { LoanStressDialog, LoanStressPortfolio } from './LoanStress';
@@ -1005,8 +1004,8 @@ export default function LoansTab({ canEdit = false }) {
         </div>
       )}
 
-      {/* 11/21/2026 (Neil): who stands behind the loans shown - nothing until one has a guarantee record. */}
-      {view === 'loans' && !loading && rows.length > 0 && <LoanGuarantees rows={rows} />}
+      {/* Neil, 12/11/2026: no Guarantees list under the loans - it repeated the
+          Guarantee section each loan's sheet already shows (LoanSheet.jsx). */}
 
       {openLoan && (
         <LoanSheet loan={openLoan} from={from} to={to} canEdit={canEdit} rateText={rateText} dscrText={dscrCovenantText}
