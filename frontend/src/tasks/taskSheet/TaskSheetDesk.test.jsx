@@ -131,10 +131,19 @@ describe('the task sheet on a computer', () => {
     const fields = screen.getByTestId('task-fields');
     expect(within(fields).getByRole('button', { name: 'Assignee: Me Person' }).className).toContain('nx-cell');
     expect(within(fields).getByRole('button', { name: 'Status' }).getAttribute('aria-haspopup')).toBe('menu');
-    expect(within(fields).getByText('Add people')).toBeTruthy();
+    expect(within(fields).getByText('Add People')).toBeTruthy();
     expect(within(fields).getByText('Does not repeat')).toBeTruthy();
     // No dashed box, no browser select drawn as a box, no "x" on a chip.
     expect(fields.querySelector('[style*="dashed"]')).toBeNull();
+  });
+
+  it('the Assignee line opens a menu headed Assignee, in plain words (code review, 12/11/2026)', () => {
+    state = makeStore();
+    render(<TaskDetailDrawer taskId="t1" onClose={() => {}} />);
+    fireEvent.click(within(screen.getByTestId('task-fields')).getByRole('button', { name: 'Assignee: Me Person' }));
+    const head = screen.getByText('Assignee', { selector: 'div' });
+    expect(head.style.textTransform).not.toBe('uppercase');
+    expect(screen.queryByText('Collaborators', { selector: 'div' })).toBeNull();
   });
 
   it('an empty Checklist and empty Subtasks each say what they are for; files have no "No attachments yet"', () => {

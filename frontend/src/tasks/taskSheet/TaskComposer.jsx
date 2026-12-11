@@ -46,7 +46,9 @@ const TaskComposer = forwardRef(function TaskComposer({ task, nameOf, addComment
   // The button's ring and check: the box emptying is what says it posted.
   const pressed = usePressed(busy, isEmptyDoc(body));
   const submit = async () => {
-    if (isEmptyDoc(body) || busy) return;
+    // Ctrl+Enter mid-recording waits too, or the note would ride on the next
+    // comment once Stop is pressed.
+    if (isEmptyDoc(body) || busy || voiceRec) return;
     pressed.press('post');
     setBusy(true);
     setPostError('');

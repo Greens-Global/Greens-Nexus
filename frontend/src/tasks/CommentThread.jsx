@@ -269,6 +269,12 @@ function ReplyComposer({ taskId = '', rootId, people, onPost, onCancel, recordLi
  * thread: { root, replies } from lib.threadComments. Handlers all receive
  * the comment they act on. A resolved thread opens folded to one line.
  */
+function sameLocalDay(a, b) {
+  const x = new Date(a); const y = new Date(b);
+  if (Number.isNaN(x.getTime()) || Number.isNaN(y.getTime())) return false;
+  return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate();
+}
+
 export default function CommentThread({ thread, taskId = '', nameOf, myEmail, people = [], attachments, recordLinks = false, timeOnly = false, onPin, onEdit, onDelete, onReply, onReact, onResolve, onAssign }) {
   const { root, replies } = thread;
   // A reply left half-written (another tab, the drawer closed) reopens.
@@ -299,7 +305,10 @@ export default function CommentThread({ thread, taskId = '', nameOf, myEmail, pe
         onReact={onReact} onReply={onReply && (() => setReplying(true))}
         onResolve={onResolve && ((v) => onResolve(root, v))} onAssign={onAssign && ((email) => onAssign(root, email))} />
       {replies.map((r) => (
-        <CommentRow key={r.id} c={r} taskId={taskId} isReply nameOf={nameOf} myEmail={myEmail} people={people} attachments={att(r)} recordLinks={recordLinks} timeOnly={timeOnly}
+        <CommentRow key={r.id} c={r} taskId={taskId} isReply nameOf={nameOf} myEmail={myEmail} people={people} attachments={att(r)} recordLinks={recordLinks}
+          // The thread sits under its ROOT's day line: a reply from another
+          // day keeps its date, or it would read as written that day.
+          timeOnly={timeOnly && sameLocalDay(r.createdAt, root.createdAt)}
           onEdit={(t) => onEdit(r, t)} onDelete={() => onDelete(r)} onReact={onReact} />
       ))}
       {replying && onReply && <ReplyComposer taskId={taskId} rootId={root.id} people={people} recordLinks={recordLinks} onPost={(html) => onReply(root, html)} onCancel={() => setReplying(false)} />}

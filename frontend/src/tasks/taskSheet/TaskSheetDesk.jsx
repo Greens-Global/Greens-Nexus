@@ -85,12 +85,19 @@ function MyDayRow({ task, close }) {
 }
 
 /** The description's frame and toolbar, only while it is being edited. */
+// The toolbar stays MOUNTED and is only hidden while the box is at rest
+// (`.tsk-desc:not(.is-editing) .rd-toolbar`): its Attach menu is a portal and
+// its file pickers live inside it, so unmounting it on blur took the menu and
+// the picker away mid-click. React's focus events bubble through portals, so
+// focus moving into that menu cancels the pending "done editing".
 function EditOnFocus({ children }) {
   const [editing, setEditing] = useState(false);
+  const off = useRef(0);
+  useEffect(() => () => clearTimeout(off.current), []);
   return (
     <div className={`tsk-desc${editing ? ' is-editing' : ''}`}
-      onFocus={() => setEditing(true)}
-      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setEditing(false); }}>
+      onFocus={() => { clearTimeout(off.current); setEditing(true); }}
+      onBlur={() => { clearTimeout(off.current); off.current = setTimeout(() => setEditing(false), 120); }}>
       {children(editing)}
     </div>
   );
@@ -257,8 +264,8 @@ export default function TaskSheetDesk(props) {
                   ? <div className="nx-rich-view" data-testid="description-read-only" style={{ color: NX.ink }} dangerouslySetInnerHTML={{ __html: richBodyHtml(task.description, nameOf) }} />
                   : <div style={{ fontSize: 13, color: NX.faint }}>No description.</div>
               ) : (
-                <EditOnFocus>{(editing) => (
-                  <DescriptionInput task={task} value={task.description || ''} refresh={refresh} bare toolbar={editing}
+                <EditOnFocus>{() => (
+                  <DescriptionInput task={task} value={task.description || ''} refresh={refresh} bare
                     placeholder="Add a description - what needs doing and why"
                     onCommit={(v) => !sameDoc(v, task.description) && patch({ description: v })} />
                 )}</EditOnFocus>

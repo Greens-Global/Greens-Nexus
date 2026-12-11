@@ -964,7 +964,9 @@ function duplicateWith(t, { parts, values }, overrides = {}) {
 // `onChange(nextEmails, adding)` gets the whole list: a Teams row (teamPicks)
 // adds or removes several people in one click, so a per-email toggle no
 // longer fits. `adding` is what the phone callers close the menu on.
-export function CollaboratorMenuBody({ people, selected, onChange }) {
+// `heading` names the field it serves (the task sheet's Assignee shares this
+// menu, 12/11/2026); `onAdded` hears each person ticked on.
+export function CollaboratorMenuBody({ people, selected, onChange, heading = 'Collaborators', onAdded = null }) {
   const [q, setQ] = useState('');
   const queryRef = useRef(null);
   const frequent = useFrequentCollaborators();
@@ -980,9 +982,13 @@ export function CollaboratorMenuBody({ people, selected, onChange }) {
   // Same as the assignee picker: once a name is checked, the query that found
   // it has done its job - reset it and put the cursor back so the next name
   // can be typed straight away.
-  const pickTeam = (next, adding) => { onChange(next, adding); if (adding) { setQ(''); queryRef.current?.focus(); } };
+  const pickTeam = (next, adding) => {
+    if (onAdded) next.filter((e) => !selected.includes(e)).forEach(onAdded);
+    onChange(next, adding); if (adding) { setQ(''); queryRef.current?.focus(); }
+  };
   const pick = (email) => {
     const adding = !selected.includes(email);
+    if (adding && onAdded) onAdded(email);
     onChange(adding ? [...selected, email] : selected.filter((e) => e !== email), adding);
     if (adding) { setQ(''); queryRef.current?.focus(); }
   };
@@ -999,7 +1005,7 @@ export function CollaboratorMenuBody({ people, selected, onChange }) {
   );
   return (
     <div>
-      <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: NX.faint, padding: '4px 6px' }}>Collaborators</div>
+      <div style={{ fontSize: 12, fontWeight: 600, color: NX.dim, padding: '4px 6px' }}>{heading}</div>
       <input className="nx-inline-edit" ref={queryRef} autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search people…"
         {...nav.inputProps}
         onKeyDown={(e) => {
@@ -2951,7 +2957,10 @@ export function SubtasksTab({ task, subtasks, createTask, updateTask, people, on
           </div>
         ))}
       </div>
-      {canAdd && <div data-testid="subtask-add" className={desk ? 'tsk-add' : undefined} style={{ display: 'flex', alignItems: 'center', gap: 8, border: `1px dashed ${NX.border}`, borderRadius: 8, padding: '6px 10px' }}>
+      {canAdd && <div data-testid="subtask-add"
+        // The desk hides the row's tools only while nothing is typed or picked:
+        // a date picked in the calendar (a portal) or a restored draft stays seen.
+        className={desk ? `tsk-add${!title.trim() && !dueOn && assignees === null && !priority && !rec.freq ? ' is-idle' : ''}` : undefined} style={{ display: 'flex', alignItems: 'center', gap: 8, border: `1px dashed ${NX.border}`, borderRadius: 8, padding: '6px 10px' }}>
         <Plus size={14} style={{ color: NX.faint, flexShrink: 0 }} />
         <input className="nx-inline-edit" value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} placeholder={desk ? 'Add a subtask' : 'Add subtask'}
           style={{ flex: 1, minWidth: 0, border: 'none', fontFamily: FONT, fontSize: 13 }} />

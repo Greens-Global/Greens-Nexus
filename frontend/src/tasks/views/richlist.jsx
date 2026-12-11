@@ -11,7 +11,7 @@ import {
   // The subtask/comment/attachment icons moved with their badges into
   // components.TaskCountBadges, which My Tasks renders too.
   Hash, List, Calendar, CheckSquare, ListOrdered, CircleDot, BarChart3, TrendingUp, Star, CalendarPlus, CalendarClock, Timer, ArrowLeft, EyeOff,
-  Lock, Users, ListChecks, CornerDownRight, ArrowUp, ArrowDown, ChevronRight, Search, Sigma, MoreHorizontal, MoveRight, Maximize2,
+  Lock, Users, ListChecks, CornerDownRight, ArrowUp, ArrowDown, ChevronRight, Search, Sigma, MoreHorizontal, MoveRight, Maximize2, FolderOpen,
 } from 'lucide-react';
 import AnchoredMenu from '../../components/AnchoredMenu';
 import DictateButton from '../../components/DictateButton';
@@ -23,7 +23,7 @@ import { NX, FONT, btn, input as inputStyle, PRIORITY_META, PRIORITY_ORDER, STAT
 import { useTableColumns, useTableSetting, ColResizer, nextSort, ResetColumnsButton } from '../tableCols';
 import { selectionAfterClick, selectionAfterArrow } from '../rowSelection';
 import { LabelPill, LabelStrip, labelKey, mergeLabels, useLabelColors } from '../labels';
-import { Avatar, useClickOutside, DateField, TaskCountBadges, SearchSelect, UnassignedAvatar, localTodayISO, useIsMobile } from '../components';
+import { Avatar, useClickOutside, DateField, TaskCountBadges, SearchSelect, UnassignedAvatar, localTodayISO, useIsMobile, EmptyMark } from '../components';
 import { FormulaValue, FormulaFieldModal } from '../FormulaColumn';
 import { formulaEngineFor, fieldNameProblem } from '../formula';
 import { totalKind, aggsFor, aggLabel, totalFor, formatTotal, useColumnTotals } from '../totals';
@@ -460,13 +460,15 @@ function TaskRow({ t, cols, customFields = [], store, people, selected, toggleSe
               ROW - rows x projects DOM nodes before a single click, which is
               what pinned the main thread on a full task list. */}
           {parent ? (
-            <span title="A subtask lives in its parent's project" style={{ fontSize: 13, color: parentProjectId ? NX.dim : NX.faint, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {parentProjectId ? store.projectName(parentProjectId) : 'No project'}
+            <span title="A subtask lives in its parent's project" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0, fontSize: 13, color: parentProjectId ? NX.dim : NX.faint }}>
+              {!parentProjectId && <EmptyMark icon={FolderOpen} size={20} />}
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{parentProjectId ? store.projectName(parentProjectId) : 'No project'}</span>
             </span>
           ) : (
           <SearchSelect value={t.projectId || ''} placeholder="No project" searchPlaceholder="Search projects…"
             emptyText="No projects yet." menuMinWidth={240}
             options={projOptsFor(projectOptions, t.projectId, store)}
+            lead={t.projectId ? null : <EmptyMark icon={FolderOpen} size={20} />}
             buttonStyle={{ border: 'none', borderRadius: 6, padding: 0, fontSize: 13, color: t.projectId ? NX.dim : NX.faint, background: 'transparent', fontFamily: FONT, width: '100%', height: 'auto', minHeight: 0, cursor: 'pointer', fontWeight: 400 }}
             onPick={(id) => store.updateTask(t.id, { projectId: id || null })} />
           )}
