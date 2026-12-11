@@ -79,7 +79,7 @@ keep the diff minimal.
   `bell_reconcile`) asks each registered kind "does this person still owe a
   move?" and settles only on a plain no - a check that cannot tell answers
   None. A new action notice carries its record in `ref_id` and registers a
-  `@check` there - never a second cleanup loop.
+  `@check` in `bell_checks/<module>.py` - never a second cleanup loop.
   A LEAVER's open asks go to their backup (Neil, 12/11/2026, `leaver_asks.py`,
   run by Offboard after the reports move): the backup is
   `task_projects.resolve_handover_target`, the person who gets their tasks;

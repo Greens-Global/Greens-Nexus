@@ -2619,6 +2619,9 @@ def revoke_approval(approval_id: str, user: dict = Depends(require_team_write),
         raise HTTPException(404, "Approval not found")
     row.revoked = 1
     row.revoked_by = user["email"]
+    if (row.kind or "") == "final":
+        # The period is not ready to export any more (bell_settle).
+        settle_payroll_ready(db, row.employee_email, row.period_start, row.period_end)
     db.commit()
     return {"ok": True}
 
@@ -2839,26 +2842,22 @@ def finalize_timecard(body: FinalizeIn, user: dict = Depends(require_administrat
     return {"finalized": {"by": row.approved_by, "at": row.approved_at, "workedMin": worked}}
 
 
-def _notify_period_ready(db: Session, email: str, start: str, end: str, is_fixed: bool) -> None:
-    """When the time sheet just finalized is the last open one of its
-    company's pay period, one bell to that company's HR contact: the period
-    is ready for the QuickBooks export, with the sick / vacation hours in it
-    so QuickBooks knows what leave was used (Neil, Oct 19: "Charmi should get
-    some sort of a notification on her exported time card file"). "Everyone"
-    = the company's people with punches in the period on the same pay basis
-    (hourly by period, salaried by month). Once per company and period."""
-    import timesheet_review
-    from models import HrEntity
-    em = (email or "").strip().lower()
-    emp = db.query(NexusEmployee).filter(func.lower(NexusEmployee.work_email) == em).first()
-    company = (emp.company if emp else "") or ""
-    hr = timesheet_review.hr_of(db, em)
-    if not company or not hr:
-        return
-    ref = f"payroll-ready:{company}:{start}:{end}"
-    if db.query(NexusNotification).filter(NexusNotification.ref_id == ref,
-                                          NexusNotification.recipient == hr).first():
-        return
+PAYROLL_READY_TITLE = "Payroll Ready to Export"
+PAYROLL_READY_REF = "payroll-ready:"
+
+
+def payroll_ready_ref(company: str, start: str, end: str) -> str:
+    """The record a "Payroll Ready to Export" notice is about: one company's
+    pay period."""
+    return f"{PAYROLL_READY_REF}{company}:{start}:{end}"
+
+
+def _period_people(db: Session, company: str, start: str, end: str, is_fixed: bool) -> set:
+    """Who must be finalized before the company's period is ready to export:
+    the company's people with punches in it on the same pay basis (hourly by
+    period, salaried by month), never the time-tracking exempt. ONE rule -
+    the bell rings on it (_notify_period_ready) and the half-hourly check
+    settles on it (bell_checks/payroll.py)."""
     _end_nx = (date.fromisoformat(end) + timedelta(days=1)).isoformat()
     punched = {(e or "").lower() for (e,) in db.query(TimePunch.employee_email)
                .filter(TimePunch.voided == 0, TimePunch.at >= start, TimePunch.at < _end_nx).distinct().all()}
@@ -2868,12 +2867,45 @@ def _notify_period_ready(db: Session, email: str, start: str, end: str, is_fixed
     # Hourly people by period, salaried people whose own period is this one -
     # a bi-weekly salary shares the hourly period (11/06/2026).
     monthly = bool(is_fixed) and (start, end) == _month_bounds(start)
-    people = {p for p in (punched & staff) - set(exempt)
-              if (_fixed_bounds(db, p, start) == (start, end) if _pay_type(db, p) == "fixed" else not monthly)}
-    people.add(em)
-    done = {(e or "").lower() for (e,) in db.query(TimeApproval.employee_email)
+    return {p for p in (punched & staff) - set(exempt)
+            if (_fixed_bounds(db, p, start) == (start, end) if _pay_type(db, p) == "fixed" else not monthly)}
+
+
+def _period_finalized(db: Session, start: str, end: str) -> set:
+    """Who has a live HR finalization of exactly this period."""
+    return {(e or "").lower() for (e,) in db.query(TimeApproval.employee_email)
             .filter(TimeApproval.kind == "final", TimeApproval.revoked == 0,
                     TimeApproval.period_start == start, TimeApproval.period_end == end).all()}
+
+
+def _notify_period_ready(db: Session, email: str, start: str, end: str, is_fixed: bool) -> None:
+    """When the time sheet just finalized is the last open one of its
+    company's pay period, one bell to that company's HR contact: the period
+    is ready for the QuickBooks export, with the sick / vacation hours in it
+    so QuickBooks knows what leave was used (Neil, Oct 19: "Charmi should get
+    some sort of a notification on her exported time card file"). "Everyone"
+    = the company's people with punches in the period on the same pay basis
+    (hourly by period, salaried by month). Once per company and period: a
+    notice settled since (the export was downloaded, or an Unlock made the
+    period not ready - bell_settle) is rewritten in place and shown again,
+    because the period changed and is ready again."""
+    import timesheet_review
+    from models import HrEntity
+    em = (email or "").strip().lower()
+    emp = db.query(NexusEmployee).filter(func.lower(NexusEmployee.work_email) == em).first()
+    company = (emp.company if emp else "") or ""
+    hr = timesheet_review.hr_of(db, em)
+    if not company or not hr:
+        return
+    ref = payroll_ready_ref(company, start, end)
+    existing = (db.query(NexusNotification)
+                .filter(NexusNotification.ref_id == ref, NexusNotification.recipient == hr)
+                .order_by(NexusNotification.created_at.desc()).first())
+    if existing is not None and not existing.actioned:
+        return
+    people = _period_people(db, company, start, end, is_fixed)
+    people.add(em)
+    done = _period_finalized(db, start, end)
     done.add(em)           # the row just added is not flushed yet
     if people - done:
         return
@@ -2889,11 +2921,37 @@ def _notify_period_ready(db: Session, email: str, start: str, end: str, is_fixed
     name = (ent.name if ent else "") or "Your company"
     leave = (f" Leave in it: {sick / 60:g} h sick, {vac / 60:g} h vacation - enter it against each person's "
              f"balance in QuickBooks." if (sick or vac) else " No sick or vacation hours in it.")
-    _hr_notify(db, hr, "Payroll Ready to Export",
-               f"All {len(people)} time sheet{'s' if len(people) != 1 else ''} for {name}, {_us_span(start, end)}, "
-               f"are finalized. Download the QuickBooks IIF from People > Time > Payroll.{leave}",
-               ref_id=ref, priority=1,
-               action={"view": "hr", "sub": "hr-time", "start": start, "payType": "fixed" if is_fixed else "hourly"})
+    body = (f"All {len(people)} time sheet{'s' if len(people) != 1 else ''} for {name}, {_us_span(start, end)}, "
+            f"are finalized. Download the QuickBooks IIF from People > Time > Payroll.{leave}")
+    action = {"view": "hr", "sub": "hr-time", "start": start, "payType": "fixed" if is_fixed else "hourly"}
+    if existing is None:
+        _hr_notify(db, hr, PAYROLL_READY_TITLE, body, ref_id=ref, priority=1, action=action)
+        return
+    # Ready again after it was settled: the same row, asking again.
+    existing.title, existing.body, existing.action = PAYROLL_READY_TITLE, body, json.dumps(action)
+    existing.actioned, existing.priority, existing.read_by = False, 1, ""
+    existing.closed_by = ",".join(x for x in (existing.closed_by or "").split(",") if x and x != hr)
+    existing.created_at = datetime.now(timezone.utc).isoformat()
+    try:
+        import push
+        push.queue_push(db, [hr], PAYROLL_READY_TITLE, body, push._url_for(existing), push._tag_for(existing))
+    except Exception as e:  # noqa: BLE001 - never let push break the bell
+        print(f"[payroll-ready] push skipped: {e}")
+
+
+def settle_payroll_ready(db: Session, email: str, start: str, end: str) -> int:
+    """An Unlock (or any revoked finalization) makes the employee's company's
+    period not ready: its "Payroll Ready to Export" notice is settled
+    (bell_settle - kept in the bell's Closed list, never deleted). Finalizing
+    the last card again rings it again (_notify_period_ready)."""
+    import bell_settle
+    em = (email or "").strip().lower()
+    emp = db.query(NexusEmployee).filter(func.lower(NexusEmployee.work_email) == em).first()
+    company = (emp.company if emp else "") or ""
+    if not company or not start or not end:
+        return 0
+    return bell_settle.settle(db, ref_id=payroll_ready_ref(company, start, end),
+                              title_prefixes=(PAYROLL_READY_TITLE,))
 
 
 @router.post("/unfinalize")
@@ -2922,6 +2980,9 @@ def unfinalize_timecard(body: FinalizeIn, user: dict = Depends(get_current_user)
         raise HTTPException(404, "No finalization found for this period")
     row.revoked = 1
     row.revoked_by = user["email"]
+    # The period is not ready to export any more: its "Payroll Ready to
+    # Export" notice is settled; finalizing again rings it again.
+    settle_payroll_ready(db, email, body.start, body.end)
     # Its leave rows go with it; finalizing again writes them afresh.
     import leave_balances
     leave_balances.remove_period(db, row.id)
@@ -3572,11 +3633,42 @@ def export_iif(start: str = "", end: str = "", company: str = "", email: str = "
                 # exact, the same as typing the hours into the paycheck.
                 lines.append(f"TIMEACT\t{_mdy(d['date'])}\t{job_c}\t{name}\t\t{pitem}\t{_iif_hm(mins)}\t\t\tY\t{bill_c}")
     body = "\r\n".join(lines) + "\r\n"
+    if finalized_only and not email_q and rows:
+        _settle_exported(db, user, (company or "").strip(), start, end)
     # Time not yet finalized is a preview - named so nobody imports it by mistake.
     who = f"-{re.sub(r'[^A-Za-z0-9._-]', '', email_q.split('@')[0])}" if email_q else ""
     fname = f"timeclock-{start or 'all'}-to-{end or 'now'}{who}{'' if finalized_only else '-DRAFT'}.iif"
     return PlainTextResponse(body, media_type="application/octet-stream",
                              headers={"Content-Disposition": f"attachment; filename={fname}"})
+
+
+def _settle_exported(db: Session, user: dict, company: str, start: str, end: str) -> None:
+    """The company's whole finalized batch was downloaded as the QuickBooks
+    IIF: its "Payroll Ready to Export" notice is settled (bell_settle). Only
+    one company's file, of the exact period, from someone who sees every one
+    of the company's people in it - a team-scoped or one-person file is not
+    the export. Never fails the download."""
+    if not company or not start or not end:
+        return
+    try:
+        visible = _visible_emails(db, user)
+        if visible is not None:
+            people = (_period_people(db, company, start, end, False)
+                      | _period_people(db, company, start, end, True)
+                      | {(e or "").lower() for (e,) in db.query(TimeApproval.employee_email)
+                         .join(NexusEmployee, func.lower(NexusEmployee.work_email) == func.lower(TimeApproval.employee_email))
+                         .filter(NexusEmployee.company == company, TimeApproval.kind == "final",
+                                 TimeApproval.revoked == 0, TimeApproval.period_start == start,
+                                 TimeApproval.period_end == end).all()})
+            if not people <= set(visible):
+                return
+        import bell_settle
+        if bell_settle.settle(db, ref_id=payroll_ready_ref(company, start, end),
+                              title_prefixes=(PAYROLL_READY_TITLE,)):
+            db.commit()
+    except Exception as e:  # noqa: BLE001 - the file still goes out
+        db.rollback()
+        print(f"[payroll-ready] export settle {company} {start}: {type(e).__name__}: {str(e)[:120]}")
 
 
 def _iif_emp(name: str, code: str) -> str:

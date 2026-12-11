@@ -52,6 +52,7 @@ from auth import company_of, require_module_grant
 from database import SessionLocal
 from routers import accounting
 from routers.accounting import _limit
+from bell_checks import accounting as bell_accounting
 from routers.accounting_ask import (_GL, _ISO, NOTIFY_TYPE, _accounts, _chart, _load_settings, _names, _reach,
                                     _r2, _short, _text, caller)
 
@@ -229,6 +230,7 @@ def _resolve_threads(db: Session, r: models.AccountingAmaLineReview, by: str, te
         if not r.line_id and _r2((t.debit or 0) - (t.credit or 0)) != _r2(r.amount):
             continue
         t.status, t.moved_to_account, t.resolved_by, t.resolved_at, t.updated_at = "Resolved", r.to_account, by, now, now
+        bell_accounting.settle_question(db, t.id)
         db.add(models.AccountingAmaMessage(id=str(uuid.uuid4()), thread_id=t.id, author_email=by, kind="event", body=text, created_at=now))
 
 
@@ -353,6 +355,7 @@ async def propose(body: ReclassBody, who: dict = Depends(caller)):
                 ama_review.log(r, me, f"Changed to {what}", now)
             else:
                 r.reclass_status, r.proposed_by, r.proposed_at, r.review_note = ama_review.AWAITING, me, now, ""
+                bell_accounting.settle_sent_back(db, r.id)    # a new pick answers "Sent Back" - before the rewrite below
                 r.approved_by, r.approved_at, r.push_mode, r.intacct_ref = "", "", "", ""
                 ama_review.log(r, me, f"Proposed {what}", now)
                 pick = f"GL {to}{(' ' + title) if title else ''}{party_txt}" if to else ""
@@ -387,6 +390,7 @@ async def send_back(review_id: str, body: SendBackBody, who: dict = Depends(call
                 raise HTTPException(status_code=409, detail="Only a reclass awaiting the bookkeeper can be sent back.")
             now = _now()
             r.reclass_status, r.review_note, r.updated_at = ama_review.SENT_BACK, note, now
+            bell_accounting.settle_reclass(db, r.id)          # every bookkeeper's ask - before the proposer's row is rewritten
             ama_review.log(r, me, "Sent back" + (f": {note}" if note else ""), now)
             name = _names(db, [me]).get(me) or me
             _notify(db, r, r.proposed_by, f"AMA Reclass Sent Back: {_label(r)}", f"{name} sent it back" + (f": {_short(note)}" if note else "."), me)
@@ -475,6 +479,7 @@ async def _push_new_entry(review_id: str, who: dict):
                 db.commit()
                 return None
             r.reclass_status, r.approved_by, r.approved_at, r.updated_at = ama_review.PUSHED, me, now, now
+            bell_accounting.settle_reclass(db, r.id)
             r.push_mode, r.intacct_ref, r.push_error = ("intacct" if live else "import"), record, ""
             what = (f"Pushed to Intacct as a new reclass entry{(' ' + record) if record else ''}" if live
                     else "Approved and recorded for the Intacct import file")
@@ -795,6 +800,7 @@ async def push_batch(body: PushBody, who: dict = Depends(caller)):
                     r.updated_at, r.push_started_at = now, ""
                     if res["outcome"] in ("edited", "already_done"):
                         r.reclass_status, r.approved_by, r.approved_at = ama_review.PUSHED, me, now
+                        bell_accounting.settle_reclass(db, r.id)
                         r.push_mode, r.intacct_ref, r.push_error = "edit", entry["key"], ""
                         event = (f"Edited the original entry in Intacct - {what}" if res["outcome"] == "edited"
                                  else f"Already so in Intacct - {what}; marked pushed")

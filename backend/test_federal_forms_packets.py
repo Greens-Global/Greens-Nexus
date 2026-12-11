@@ -336,6 +336,10 @@ class PacketTests(FederalPacketCase):
         self.assertEqual(r.status_code, 200, r.text)
         # The first day HR never retyped was stored from its prefill.
         self.assertEqual(self._parties(req.id)[1].field_values.get("i9-first_day"), "11/04/2030")
+        # Section 2 signed: the ask is settled - off the bar, into HR's Closed list (bell_settle).
+        self.db.expire_all()
+        s2 = self._bells(HR, "I-9 Section 2 Due")
+        self.assertEqual([(n.actioned, n.priority, n.closed_by) for n in s2], [(True, 0, HR)])
 
         # Everyone signed: hired, the bank account on Pay & Benefits, the SSN nowhere.
         self.db.expire_all()
@@ -494,10 +498,10 @@ class WatchTests(FederalPacketCase):
         refs = self._refs()
         self.assertEqual(n, 4)
         self.assertEqual(refs, sorted([
-            (ADMIN, "fedform:i9:expiring", "Form I-9 Edition Expires 05/31/2027"),
-            (ADMIN, "fedform:w4:expired", "Form W-4 Edition Expired - Sending Is Paused"),
-            (HR, "fedform:i9:expiring", "Form I-9 Edition Expires 05/31/2027"),
-            (HR, "fedform:w4:expired", "Form W-4 Edition Expired - Sending Is Paused")]))
+            (ADMIN, "fedform:i9:expiring:2025-01-20", "Form I-9 Edition Expires 05/31/2027"),
+            (ADMIN, "fedform:w4:expired:2026", "Form W-4 Edition Expired - Sending Is Paused"),
+            (HR, "fedform:i9:expiring:2025-01-20", "Form I-9 Edition Expires 05/31/2027"),
+            (HR, "fedform:w4:expired:2026", "Form W-4 Edition Expired - Sending Is Paused")]))
         self.assertEqual(watch.run_daily(), 0)                 # the same state the next day: nothing new
         self.assertEqual(self._refs(), refs)
         # Switched off in Workflows > Automations: nothing, even on a new state.
@@ -510,15 +514,15 @@ class WatchTests(FederalPacketCase):
         self.db.commit()
         job_switch.invalidate()
         self.assertEqual(watch.run_daily(), 2)                 # the I-9 moved to expired: one more per person
-        self.assertIn((HR, "fedform:i9:expired", "Form I-9 Edition Expired - Sending Is Paused"), self._refs())
+        self.assertIn((HR, "fedform:i9:expired:2025-01-20", "Form I-9 Edition Expired - Sending Is Paused"), self._refs())
         self.assertIn("federal_forms", [j["key"] for j in __import__("workflows.automations").automations.jobs()])
 
     def test_w4_warning_wording_from_december(self):
         _Frozen.value = date(2026, 12, 1)
         watch.run_daily()
-        self.assertIn((HR, "fedform:w4:expiring", "2027 Form W-4 Due In January"), self._refs())
+        self.assertIn((HR, "fedform:w4:expiring:2026", "2027 Form W-4 Due In January"), self._refs())
         # The bell opens the Federal Forms group itself, not the subject's top.
-        bell = next(n for n in self.db.query(models.NexusNotification).all() if n.ref_id == "fedform:w4:expiring")
+        bell = next(n for n in self.db.query(models.NexusNotification).all() if n.ref_id == "fedform:w4:expiring:2026")
         self.assertEqual(json.loads(bell.action), {"view": "admin", "sub": "hiring:federal-forms", "label": "Open Settings"})
 
 

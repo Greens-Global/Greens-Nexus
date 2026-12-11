@@ -317,13 +317,10 @@ def run_manager_digests(db) -> int:
     return sent
 
 
-def run_owner_digests(db) -> int:
-    if datetime.now(timezone.utc).weekday() != 0:
-        return 0
-    cfg = kb_reminder_config.get_config(db)["owners"]
-    if not cfg["enabled"]:
-        return 0
-    sent = 0
+def owner_asks(db) -> dict[str, list[str]]:
+    """What the Pages That Need You digest asks each owner for, by email:
+    pages due for review, open reader reports and open page requests. The
+    digest and its bell check (bell_checks/kb.py) read this one rule."""
     owners: dict[str, list[str]] = {}
     for d in db.query(models.KbDocument).filter(models.KbDocument.status == "approved").all():
         st = kb_core.review_state(db, d)
@@ -340,6 +337,17 @@ def run_owner_digests(db) -> int:
         who = (r.assigned_to or "").lower() or (kb_access.collection_owner(db, r.collection_id) if r.collection_id else "")
         for m in ([who] if who else kb_access.kb_managers(db)):
             owners.setdefault(m, []).append(f"Page requested: \"{r.query}\"")
+    return owners
+
+
+def run_owner_digests(db) -> int:
+    if datetime.now(timezone.utc).weekday() != 0:
+        return 0
+    cfg = kb_reminder_config.get_config(db)["owners"]
+    if not cfg["enabled"]:
+        return 0
+    sent = 0
+    owners = owner_asks(db)
     # The first Monday of the month: the searches that found nothing good, to
     # each collection owner (else Manage), only their own company's (WP 4.4).
     if datetime.now(timezone.utc).day <= 7:

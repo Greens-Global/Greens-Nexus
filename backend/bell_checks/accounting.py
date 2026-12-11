@@ -1,0 +1,144 @@
+"""Accounting's asks (and Links' link requests), settled once the record
+moves on (Neil, 12/10/2026, plan https://claude.ai/artifact/9jMyb2Anwm4GsbekLNvpjt).
+
+Each kind answers from the record it names - never from age:
+
+  <Vendor|Customer> Change to Approve
+                      acct_partner_change, ref_id = the AccountingPartnerChange
+                      id (routers/accounting_partners.py). Belled to every
+                      decider; owed while the request is pending. Anyone
+                      approving or declining it settles it for EVERY decider;
+                      the requester's own "... Change Approved / Declined"
+                      (acct_partner_decision, same ref_id) is news and stays.
+  AMA Question        acct_ama, ref_id = the AccountingAmaThread id
+                      (routers/accounting_ask.py), the assigned accountant's.
+                      Owed while the question is Open and they are still its
+                      accountant: their answer, a resolve (by anyone, or by a
+                      pushed reclass) or a hand-over to another accountant
+                      settles it.
+  AMA Change Awaiting Bookkeeper
+                      acct_ama, ref_id = the AccountingAmaLineReview id
+                      (routers/accounting_ask_review.py). Belled to every
+                      bookkeeper; owed while it awaits a bookkeeper. Sent
+                      back or pushed by any one settles it for all. Pushing
+                      (in flight) and Check In Intacct are left alone.
+  AMA Reclass Sent Back
+                      acct_ama, ref_id = the review, the proposer's. Owed while
+                      it stays sent back; a new pick settles it.
+  Link Requested      link_request, ref_id = str(ExternalLinkRequest id)
+                      (routers/external_links.py, the Links module). Belled to
+                      every Links admin; owed while the request is open.
+                      Added or declined by any one settles it for all; the
+                      requester's "Link Added / Link Request Declined"
+                      (link_request_decided) stays.
+
+The AMA bells are one row per record per person, REWRITTEN in place by the
+module's _notify (which reopens a closed row): a module settles BEFORE it
+rings the next step on the same record, so the rewrite is what stands.
+"""
+from __future__ import annotations
+
+import bell_settle
+from bell_reconcile import _memo, check
+
+PARTNER_ASK = "acct_partner_change"
+AMA = "acct_ama"
+AMA_QUESTION = "AMA Question:"
+AMA_AWAITING = "AMA Change Awaiting Bookkeeper:"
+AMA_SENT_BACK = "AMA Reclass Sent Back:"
+LINK_ASK = "link_request"
+
+
+# ── Vendor and customer changes ──────────────────────────────────────────────
+
+def settle_partner_change(db, change_id: str) -> int:
+    return bell_settle.settle(db, ref_id=change_id, types=(PARTNER_ASK,))
+
+
+@check("accounting_partner_change", lambda N: N.type == PARTNER_ASK)
+def _partner_change(db, row, memo):
+    import models
+    from routers.accounting_partners import _deciders
+    if not row.ref_id:
+        return None
+    ch = db.get(models.AccountingPartnerChange, row.ref_id)
+    if ch is None or (ch.status or "") != "pending":
+        return False
+    if row.recipient == (ch.requested_by or "").lower():
+        return None
+    deciders = _memo(memo, "partner_deciders", lambda: set(_deciders(db)))
+    return True if row.recipient in deciders else None
+
+
+# ── Ask My Accountant: the question ──────────────────────────────────────────
+
+def settle_question(db, thread_id: str, recipients=None) -> int:
+    """The accountant's "AMA Question" - call it BEFORE _notify rewrites the
+    same row for the next step."""
+    return bell_settle.settle(db, ref_id=thread_id, recipients=recipients, types=(AMA,), title_prefixes=(AMA_QUESTION,))
+
+
+@check("accounting_ama_question", lambda N: (N.type == AMA) & N.title.like(f"{AMA_QUESTION}%"))
+def _ama_question(db, row, memo):
+    import models
+    if not row.ref_id:
+        return None
+    t = db.get(models.AccountingAmaThread, row.ref_id)
+    if t is None or (t.status or "") != "Open":
+        return False                       # answered, resolved or gone
+    return row.recipient == (t.accountant_email or "").lower()
+
+
+# ── Ask My Accountant: a reclass for the bookkeepers ─────────────────────────
+
+def settle_reclass(db, review_id: str) -> int:
+    """Every bookkeeper's "Awaiting Bookkeeper" for one reclass - call it
+    BEFORE _notify rewrites the proposer's row."""
+    return bell_settle.settle(db, ref_id=review_id, types=(AMA,), title_prefixes=(AMA_AWAITING,))
+
+
+def settle_sent_back(db, review_id: str) -> int:
+    return bell_settle.settle(db, ref_id=review_id, types=(AMA,), title_prefixes=(AMA_SENT_BACK,))
+
+
+@check("accounting_ama_reclass", lambda N: (N.type == AMA) & (N.title.like(f"{AMA_AWAITING}%") | N.title.like(f"{AMA_SENT_BACK}%")))
+def _ama_reclass(db, row, memo):
+    import ama_review
+    import models
+    if not row.ref_id:
+        return None
+    r = db.get(models.AccountingAmaLineReview, row.ref_id)
+    if r is None:
+        return False
+    status = r.reclass_status or ""
+    if (row.title or "").startswith(AMA_SENT_BACK):
+        if status != ama_review.SENT_BACK:
+            return False                   # picked again, or pushed
+        return True if row.recipient == (r.proposed_by or "").lower() else None
+    if status == ama_review.AWAITING:
+        keepers = _memo(memo, "bookkeepers", lambda: {e.lower() for e in ama_review.bookkeepers(db)})
+        return True if row.recipient in keepers else None
+    if status in (ama_review.PUSHING, ama_review.CHECK):
+        return None                        # in flight, or a bookkeeper still has to look in Intacct
+    return False                           # sent back, pushed, or cleared
+
+
+# ── Links: a link someone asked for ──────────────────────────────────────────
+
+def settle_link_request(db, request_id) -> int:
+    return bell_settle.settle(db, ref_id=str(request_id), types=(LINK_ASK,))
+
+
+@check("links_request", lambda N: N.type == LINK_ASK)
+def _link_request(db, row, memo):
+    import models
+    from routers.external_links import links_admins
+    try:
+        rid = int(row.ref_id or "")
+    except ValueError:
+        return None
+    req = db.get(models.ExternalLinkRequest, rid)
+    if req is None or (req.status or "") != "open":
+        return False
+    admins = _memo(memo, ("link_admins", req.requested_by), lambda: set(links_admins(db, req.requested_by or "")))
+    return True if row.recipient in admins else None

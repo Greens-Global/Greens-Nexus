@@ -195,6 +195,9 @@ def set_status(db, wf: models.Workflow, status: str, by: str, reason: str = "") 
     wf.status = status
     wf.updated_by, wf.updated_at = (by or "").lower(), stamp
     audit(db, by, f"workflow.{status}", wf, {"reason": reason or ""})
+    # Switched on, paused or archived: the asks its new status ends are settled.
+    from workflows import bells
+    bells.settle_moved_on(db, wf.id)
 
 
 def delete(db, wf: models.Workflow, by: str) -> dict:
@@ -222,6 +225,8 @@ def delete(db, wf: models.Workflow, by: str) -> dict:
     kept = db.query(R).filter(R.workflow_id == wf.id).count()
     out = {"cancelledRuns": len(open_runs), "cancelledApprovals": approvals, "versions": versions, "runsKept": kept}
     audit(db, by, "workflow.delete", wf, {"status": wf.status, "owner": wf.owner_email, **out})
+    from workflows import bells
+    bells.settle_all(db, wf.id)        # nothing left to act on (kept in the bell, never deleted)
     db.delete(wf)
     return out
 
@@ -232,6 +237,12 @@ def reown(db, wf: models.Workflow, new_owner: str, by: str) -> list:
     old = wf.owner_email
     wf.owner_email = (new_owner or "").lower()
     wf.updated_by, wf.updated_at = (by or "").lower(), now_iso()
+    if (old or "").lower() and (old or "").lower() != wf.owner_email:
+        # The old owner no longer owes the failed runs' look (workflows/bells.py).
+        import bell_settle
+        from workflows import bells
+        bell_settle.settle(db, ref_id=bells.FAILED_REF + wf.id, recipients=[old],
+                           title_prefixes=(bells.FAILED_TITLE,))
     problems = problems_for(db, wf)
     if problems and wf.status == "active":
         set_status(db, wf, "needs_attention", by, "Paused: the new owner cannot run every step")
