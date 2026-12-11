@@ -558,6 +558,12 @@ keep the diff minimal.
   on focus (`--hdr-search-w`). The Back line may widen the name column up
   to 220px (Neil, 11/12/2026: short names like Team cropped it), never
   more; a longer place ends in "...".
+  On a phone (900px and under) the module's name line is hidden when the
+  module's tabs stand on the page (Item Management's are its bottom bar) -
+  Neil, 12/11/2026: "hide the module name on phones"; the rule is
+  in style.css beside `.page-trail--bar`. A deep trail ("< Portfolios"), a
+  name sharing its row with the module's buttons and a module with no tabs
+  keep it; hidden for the eye only, screen readers still read it.
 - **One line under the tabs (Neil, 12/09/2026, plan
   https://claude.ai/artifact/4edoMmqgS61F1VnfVrjcA5):** a module's buttons
   never stand on a row by themselves. They end the page's first line - the
