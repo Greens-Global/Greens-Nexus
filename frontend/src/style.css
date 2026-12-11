@@ -11913,6 +11913,16 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
     box-shadow: none;
     gap: 8px;
   }
+  /* Pulling the page down (Neil, 12/11/2026): the phone's bounce dragged the
+     header down and showed a white gap between it and the browser's address
+     bar. The header carries its own green up into that gap, off screen
+     until the page is pulled. Horizontal stops (90deg), so a tall strip
+     keeps the colors the header's top edge has. */
+  .top-header::before {
+    content: ''; position: absolute; left: 0; right: 0; bottom: 100%;
+    height: 100vh; pointer-events: none;
+    background: linear-gradient(90deg, var(--wk-hero-dark) 0%, var(--wk-hero) 50%, var(--wk-hero-light) 100%);
+  }
   /* The wordmark centers in the room the two groups leave (it used to be
      absolutely centered on the screen and crowded the bolt). */
   .top-header .header-left { flex: 1 1 auto; min-width: 0; gap: 8px; }
