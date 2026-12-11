@@ -64,7 +64,8 @@ STATUS_LABEL = {
 }
 ACTION_WORD = {"submitted": "Submitted", "resubmitted": "Resubmitted", "approved": "Approved",
                "hr_approved": "Approved by HR", "sent_back": "Sent Back", "rejected": "Rejected",
-               "canceled": "Canceled", "receipt": "Receipt Added", "paid": "Paid"}
+               "canceled": "Canceled", "receipt": "Receipt Added", "paid": "Paid",
+               "approver_changed": "Approver Changed"}   # leaver_asks (12/11/2026)
 
 
 def _now() -> str:

@@ -44,6 +44,7 @@ SIGN_TITLE = "Signature Required:"          # routers/esign._notify_party
 # hr_life_events: the asks that belong to the signing stage of a packet.
 LIFE_SIGNING_ASKS = ("Ready to Verify -", "Sign Once -", "Needs Attention -", "Details Received -")
 LIFE_DEAD = ("voided", "expired")
+NEW_SIGNER = "new-signer:"                  # leaver_asks: "Pick a New Signer"
 
 
 def _open(q, N):
@@ -112,10 +113,17 @@ def settle_for_flush(session) -> int:
             ch = _changed(obj, "status")
             if ch and (obj.status or "") != "pending":
                 n += settle(session, ref_id=obj.id, title_prefixes=(SIGN_TITLE,))
+                n += settle(session, ref_id=NEW_SIGNER + obj.id)
         elif isinstance(obj, models.HrSignParty):
             ch = _changed(obj, "status")
             if ch and (obj.status or "") in PARTY_DONE and obj.email:
                 n += settle(session, ref_id=obj.request_id, recipients=[obj.email], title_prefixes=(SIGN_TITLE,))
+            moved = _changed(obj, "email")
+            if moved and moved[0]:
+                # Change Signer (esign.reroute_party): the old signer's ask
+                # goes, and so does the sender's "Pick a New Signer".
+                n += settle(session, ref_id=obj.request_id, recipients=[moved[0]], title_prefixes=(SIGN_TITLE,))
+                n += settle(session, ref_id=NEW_SIGNER + obj.request_id)
         elif isinstance(obj, models.ExpenseReimbursement):
             if _changed(obj, "status"):
                 from routers.reimbursements import NOTIFY_TYPE

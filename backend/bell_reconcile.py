@@ -178,6 +178,23 @@ def _timesheet_review(db, row, memo):
     return (r.status or "") in side
 
 
+# ── Pick a New Signer (leaver_asks) ──────────────────────────────────────────
+
+@check("new_signer", lambda N: N.ref_id.like(bell_settle.NEW_SIGNER + "%"))
+def _new_signer(db, row, memo):
+    import models
+    req = db.get(models.HrSignRequest, (row.ref_id or "")[len(bell_settle.NEW_SIGNER):])
+    if req is None or (req.status or "") != "pending":
+        return False
+    if "left" not in memo:
+        memo["left"] = {(e or "").strip().lower() for (e,) in db.query(models.NexusEmployee.work_email)
+                        .filter(models.NexusEmployee.status == "offboarded").all()}
+    left = memo["left"]
+    waiting = [p for p in db.query(models.HrSignParty).filter(models.HrSignParty.request_id == req.id).all()
+               if (p.status or "") not in bell_settle.PARTY_DONE]
+    return any((p.email or "").strip().lower() in left for p in waiting)
+
+
 # ── HR packets (life events) ─────────────────────────────────────────────────
 
 @check("life_event", lambda N: N.requested_by == "nexus-sign")

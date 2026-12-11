@@ -80,6 +80,13 @@ keep the diff minimal.
   move?" and settles only on a plain no - a check that cannot tell answers
   None. A new action notice carries its record in `ref_id` and registers a
   `@check` there - never a second cleanup loop.
+  A LEAVER's open asks go to their backup (Neil, 12/11/2026, `leaver_asks.py`,
+  run by Offboard after the reports move): the backup is
+  `task_projects.resolve_handover_target`, the person who gets their tasks;
+  where a module stores who may act (a reimbursement's approver, a workflow
+  approval's list, a Time Sheet's reviewer) the record moves with the notice;
+  a signature is never moved - the envelope's sender gets "Pick a New
+  Signer". A new kind with a stored approver gets its line there.
 - One notification per workflow/order, updated in place — never one per item.
   Multi-row updates that batch notifications need `with_for_update()` row locks
   (concurrent requests otherwise race the dedupe; this bit us hard).

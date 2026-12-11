@@ -3037,6 +3037,18 @@ def apply_separation_now(db: Session, ev: HrLifeEvent) -> dict:
     # that applies at once, or one scheduled before that, starts it here.
     start_exit_checklist(db, emp, ev)
     moved = reassign_reports(db, emp, ev)
+    # Their open asks go to their backup - after the reports moved, so a
+    # rule that works its approver out live names the new manager (Neil,
+    # 12/11/2026; leaver_asks.py).
+    handed = {}
+    try:
+        import leaver_asks
+        from routers.task_projects import resolve_handover_target
+        to = resolve_handover_target(db, emp.work_email or "",
+                                     (((ev.inputs or {}).get("offboarding") or {}).get("handoverTo") or ""))
+        handed = leaver_asks.hand_on(db, emp, to, ev.created_by)
+    except Exception as e:   # noqa: BLE001 - the offboarding goes on
+        print(f"[life-events] open asks not handed on for {emp.id}: {e}")
     ev.apply_status, ev.applied_at = "applied", _now()
     ho = (out or {}).get("handover") or {}
     it = (out or {}).get("items") or {}
@@ -3047,6 +3059,11 @@ def apply_separation_now(db: Session, ev: HrLifeEvent) -> dict:
         bits.append(f"{ho['reassigned']} task(s) handed over")
     if moved:
         bits.append(moved)
+    asks = handed.get("notices", 0)
+    if asks:
+        bits.append(f"{asks} open ask(s) sent to their backup")
+    if handed.get("signers"):
+        bits.append(f"{handed['signers']} envelope(s) need a new signer")
     m = (out or {}).get("m365") or {}
     import exit_statement
     if m.get("error"):
