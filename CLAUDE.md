@@ -3018,6 +3018,13 @@ carry, with construction and phase planning.
 
 ## Gotchas
 
+- **Review screenshots (Neil, 12/11/2026: "I like these screenshot styles
+  ... make them like this" - `docs/Review-Screenshots.md`).** A change shown
+  for checking is a BEFORE (`dev`) and AFTER (the branch) pair per surface,
+  real components in a real browser with sample data, 1440 px at 2x: RED
+  numbered outlines on what goes, GREEN on what replaced it, and a numbered
+  key on each picture (inside a sheet, never behind its dimmed page). Look
+  at every picture before sending it. Review pictures only - never a design.
 - The shared dev database (Supabase `greens-nexus-dev`) backs the live
   dev.nexus site — if your local backend points at it via `DATABASE_URL`,
   SELECT freely but only mutate rows/tables you created.
