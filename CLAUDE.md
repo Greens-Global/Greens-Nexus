@@ -3027,6 +3027,14 @@ carry, with construction and phase planning.
 - The shared dev database (Supabase `greens-nexus-dev`) backs the live
   dev.nexus site — if your local backend points at it via `DATABASE_URL`,
   SELECT freely but only mutate rows/tables you created.
+- **Check against REAL data (Neil, 12/11/2026: "Always use production if
+  you can't see the real data").** When a screenshot, mockup or check needs
+  real records and the local or dev data cannot show them, read PRODUCTION
+  (Supabase `greens-nexus`, SELECT only) and copy what is needed into a
+  throwaway local database for the screenshot - never invent sample rows
+  when the real ones can be read. Reading only: never write to production
+  for a check, and never point a local backend at the production database
+  (its background loops send email, ring bells and push to Cubby).
 - DevTools "Disable cache" makes image caching look broken — uncheck it before
   judging load behavior.
 - The root README describes an old static site — ignore it; this file and
