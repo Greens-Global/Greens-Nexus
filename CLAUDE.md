@@ -749,7 +749,12 @@ keep the diff minimal.
   cannot use one of the four gets the next action they can); the button and
   menu are `components/QuickCreate.jsx`. A new action = one `ACTIONS` row
   whose `go` / `compose` / `run` opens the module's own form - never a form
-  in the header, never a third step, never a second quick menu. The Dashboard's
+  in the header, never a third step, never a second quick menu.
+  Scan a Tag (Neil, 12/11/2026: "a great addition to the quick actions",
+  never a tile in the phone's top bar) is the one row with no group, first
+  under the four icons, where a camera is (every phone; a computer with
+  one): it opens Item Management's ONE scanner in place - an item's tag
+  opens the item, a site or equipment tag its Report a Problem sheet. The Dashboard's
   Quick Actions widget is RETIRED (Neil, 11/13/2026): `quick-actions` stays in
   `widgets.jsx` (hidden, retired) so saved boards load - never bring it back. The bolt is
   green, never yellow or orange (Live accent): `icons/BoltIcon.jsx`, the

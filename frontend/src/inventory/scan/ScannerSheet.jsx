@@ -25,10 +25,10 @@ const defaultPlace = (r) => openPlace(r.propertyId, r.assetId);
 /**
  * props: items (what the screen holds), onFound(item), onClose,
  * onPlace({ propertyId, assetId }) for a site / equipment tag (default: open
- * its sheet in Tickets), and for tests: deps { startCamera, createDecoder,
+ * its sheet in Tickets), title (Quick Actions' Scan a Tag names it so), and for tests: deps { startCamera, createDecoder,
  * fetchByCode, support }.
  */
-export default function ScannerSheet({ items = [], onFound, onPlace, onClose, deps = {} }) {
+export default function ScannerSheet({ items = [], onFound, onPlace, onClose, title = 'Scan an Item', deps = {} }) {
   const open = deps.startCamera || startCamera;
   const makeDecoder = deps.createDecoder || createDecoder;
   const fetchByCode = deps.fetchByCode || fetchByCodeDefault;
@@ -163,7 +163,7 @@ export default function ScannerSheet({ items = [], onFound, onPlace, onClose, de
   );
 
   return (
-    <Modal title="Scan an Item" onClose={close} footer={footer} width={520} minHeight="70vh" zIndex={4300}>
+    <Modal title={title} onClose={close} footer={footer} width={520} minHeight="70vh" zIndex={4300}>
       {/* The camera: a dark frame with the aiming square. The video stays
           mounted while it can be used so the stream has somewhere to play. */}
       <div className="nx-fill" style={{ position: 'relative', flex: 1, minHeight: 280, borderRadius: 14, overflow: 'hidden', background: '#0b0d12',

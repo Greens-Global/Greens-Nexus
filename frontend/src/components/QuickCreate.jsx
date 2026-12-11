@@ -13,15 +13,48 @@
 // the next row that starts with it; Escape closes back to the bolt; Tab or a
 // click elsewhere closes. C then T from anywhere opens New Task (Neil,
 // 11/07/2026, keyboard triage) - never while typing or over an open dialog.
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronRight, ArrowLeft } from 'lucide-react';
 import { useRole } from '../contexts/RoleContext';
 import { ModalLoading } from './AsyncState';
 import BoltIcon from './icons/BoltIcon';
 import { visibleActions, layoutActions, goTo, takeQuickAction, QUICK_ACTION_EVENT, useOnJobsite } from '../lib/quickCreate';
+import { useIsMobile } from '../inventory/ui/hooks';
+import { hasVideoInput } from '../inventory/scan/camera';
+import { openItemById } from '../inventory/scan/events';
+import { openPlace } from '../maintenance/placeLink';
+import { dialog } from '../ui/dialog';
 
 const QuickActionModal = lazy(() => import('../dashboard/QuickActionModals.jsx'));
+// Scan a Tag: Item Management's own scanner, loaded on first use.
+const ScannerSheet = lazy(() => import('../inventory/scan/ScannerSheet'));
+
+// Where a camera is (ItemScanButton's rule): every phone - with no camera the
+// scanner still offers Type a Serial - and a computer that has one, asked
+// only once the menu has first opened.
+function useCanScan(open) {
+  const isMobile = useIsMobile();
+  const [hasCamera, setHasCamera] = useState(false);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (isMobile || !open || asked.current) return undefined;
+    asked.current = true;
+    let live = true;
+    hasVideoInput().then((v) => { if (live) setHasCamera(v); else asked.current = false; });
+    return () => { live = false; };
+  }, [isMobile, open]);
+  return isMobile || hasCamera;
+}
+
+// The scanner's chunk failing to load (a deploy swapped the chunks) closes it
+// with a word, never the header with it.
+class ScanBoundary extends Component {
+  constructor(props) { super(props); this.state = { failed: false }; }
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch() { this.props.onFail?.(); }
+  render() { return this.state.failed ? null : this.props.children; }
+}
 
 const NAME = 'Quick Actions';
 // "C T" reads "C then T" in a tooltip.
@@ -41,6 +74,7 @@ export default function QuickCreate() {
   const [level, setLevel] = useState('');             // '' = the first tap, else the open group's key
   const [composing, setComposing] = useState(null);   // a QuickActionModal kind
   const [seed, setSeed] = useState(null);             // what that composer starts with (a shortcut, Share to Nexus)
+  const [scanning, setScanning] = useState(false);    // Scan a Tag's scanner is open
   const wrapRef = useRef(null);
   const btnRef = useRef(null);
   const menuRef = useRef(null);
@@ -48,7 +82,8 @@ export default function QuickCreate() {
 
   // Daily Log is for people on a jobsite: asked once, the first time the menu opens.
   const onJobsite = useOnJobsite(role, open);
-  const items = visibleActions({ ...role, onJobsite });
+  const canScan = useCanScan(open);
+  const items = visibleActions({ ...role, onJobsite, canScan });
   const { tiles, rows } = layoutActions(items);
   const group = rows.find((r) => r.kind === 'group' && r.key === level) || null;
 
@@ -124,7 +159,8 @@ export default function QuickCreate() {
 
   function pick(it, withSeed = null) {
     close(false);
-    if (it.compose) { setSeed(withSeed); setComposing(it.compose); }
+    if (it.sheet === 'scan') setScanning(true);
+    else if (it.compose) { setSeed(withSeed); setComposing(it.compose); }
     else if (it.run) it.run(withSeed);
     else if (it.go) goTo(it.go[0], it.go[1]);
   }
@@ -219,6 +255,19 @@ export default function QuickCreate() {
         <Suspense fallback={<ModalLoading />}>
           <QuickActionModal kind={composing} seed={seed} onClose={() => setComposing(null)} />
         </Suspense>,
+        document.body,
+      )}
+      {/* Scan a Tag: an item's tag opens the item in Item Management, a site
+          or equipment tag its Report a Problem sheet. Over the current
+          screen until it finds something. */}
+      {scanning && createPortal(
+        <ScanBoundary onFail={() => { setScanning(false); dialog.alert('The scanner could not open. Nexus may have just been updated - reload the page and try again.', { title: 'This Could Not Open' }); }}>
+          <Suspense fallback={<ModalLoading />}>
+            <ScannerSheet title="Scan a Tag" onClose={() => setScanning(false)}
+              onFound={(item) => { setScanning(false); if (item?.id) openItemById(item.id); }}
+              onPlace={(r) => { setScanning(false); openPlace(r.propertyId, r.assetId); }} />
+          </Suspense>
+        </ScanBoundary>,
         document.body,
       )}
     </div>
