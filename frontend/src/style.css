@@ -9213,6 +9213,8 @@ body:has(.notif-drawer:not([inert])) .nx-toasts { display: none !important; }
    inner shadow at the top, the tile a touch smaller and the bolt 1px down -
    a key held down. Closed, it is the plain tile again (11/13/2026). */
 .qc-bolt { transition: transform var(--dur-xs) var(--ease-standard); }
+/* The bolt's white stroke is the phone header's alone (the 900px block). */
+.bolt-halo { display: none; }
 .icon-btn.qc-btn[aria-expanded="true"] {
   background: #d3efdf; transform: scale(.96);
   box-shadow: inset 0 2px 4px rgba(21, 128, 61, .22), inset 0 0 0 1px rgba(21, 128, 61, .14);
@@ -11901,8 +11903,8 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
    wordmark in white centered between the two groups, and DEEP TILES - every
    button the same 44 x 44 square with 10px corners, 8px apart, darker than
    the header with a fine light edge and a white icon (Neil: "make sure the
-   tile size is accurate"). The bolt sits on the one solid white tile, the
-   avatar is white with midnight initials. Icon and bell sizes are inline in
+   tile size is accurate"). The bolt sits on the same tile with a white
+   stroke round it (12/11/2026), the avatar is white with midnight initials. Icon and bell sizes are inline in
    TopHeader.jsx / NotificationBell.jsx, hence the !important on them. */
 @media (max-width: 900px) {
   .top-header,
@@ -11971,14 +11973,19 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
   .top-header :is(.mobile-toggle, .header-back-mobile, .header-search-left, .qc-btn, .header-user-pill):focus-visible,
   .top-header .header-right button[aria-label="Notifications"]:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
-  /* The bolt: the one solid white tile - the action button. */
-  .top-header .qc-btn { background: #fff; box-shadow: 0 1px 3px rgba(0, 40, 20, .25); }
-  .top-header .qc-btn:hover { background: #f1faf4; }
-  .top-header .qc-btn[aria-expanded="true"] {
-    background: #e3f4ea; transform: scale(.96);
-    box-shadow: inset 0 2px 4px rgba(21, 128, 61, .22);
+  /* The bolt (Neil, 12/11/2026: "blend in better but still pop"): the same
+     dark tile as the buttons beside it, pressed and open the same way; the
+     green bolt with its white stroke (BoltIcon's halo, shown only here) is
+     what makes it the action button. It was the one white tile before. */
+  .top-header .icon-btn.qc-btn { background: rgba(0, 30, 12, .22); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14); transform: none; }
+  .top-header .icon-btn.qc-btn:hover { background: rgba(0, 30, 12, .32); }
+  .top-header .icon-btn.qc-btn:active,
+  .top-header .icon-btn.qc-btn[aria-expanded="true"] {
+    background: rgba(0, 30, 12, .4); transform: none;
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, .22), inset 0 0 0 1px rgba(255, 255, 255, .12);
   }
-  .top-header .qc-btn svg { width: 24px; height: 24px; }
+  .top-header .qc-btn svg { width: 24px; height: 24px; overflow: visible; }
+  .top-header .qc-btn .bolt-halo { display: inline; }
 
   /* The profile tile: the photo, or white with midnight initials. */
   .top-header .header-user-pill > :not(.header-avatar) { display: none; }

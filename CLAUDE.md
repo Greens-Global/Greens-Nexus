@@ -950,7 +950,8 @@ keep the diff minimal.
   (`email_theme.Theme.band()` - a new email's band calls it, never a
   hand-typed color); midnight (`--wk-midnight`) is the weight - Home's summary
   card and the initials avatar. The phone header's buttons are DEEP TILES, all
-  44 x 44, 10px corners, 8px apart, the bolt the one white tile, NEXUS centered
+  44 x 44, 10px corners, 8px apart, the bolt on the same tile with a white
+  stroke round it (Neil, 12/11/2026 - the white tile is gone), NEXUS centered
   between the groups - a new header button takes the same tile, and the sizes
   are re-measured on the build before a change ships. Never a green header on
   a computer, a green or midnight left menu (Neil: "Don't do the left menu")
