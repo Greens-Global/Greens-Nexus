@@ -11,7 +11,7 @@ import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 from types import SimpleNamespace
 
@@ -251,7 +251,9 @@ def notify(db: Session, *, recipient: str, ntype: str, title: str, body: str,
            ref_id: str = "", item_name: str = "", sub: str = "", requested_by: str = "",
            dedupe_today: bool = False, priority: int = 0) -> bool:
     """A bell that opens the page / course it is about. Never one per item
-    when `dedupe_today` is on: same type + ref + recipient once a day."""
+    when `dedupe_today` is on: same type + ref + recipient once a day - an
+    OPEN one: a notice settled because its record moved on
+    (bell_checks/kb.py) never swallows a new ask about the same record."""
     email = (recipient or "").lower().strip()
     if not email or email == (requested_by or "").lower():
         return False
@@ -259,7 +261,8 @@ def notify(db: Session, *, recipient: str, ntype: str, title: str, body: str,
         day = utc_day()   # created_at is a UTC timestamp
         dup = db.query(models.NexusNotification).filter(
             models.NexusNotification.type == ntype, models.NexusNotification.recipient == email,
-            models.NexusNotification.ref_id == ref_id, models.NexusNotification.created_at >= day).first()
+            models.NexusNotification.ref_id == ref_id, models.NexusNotification.created_at >= day,
+            or_(models.NexusNotification.actioned.is_(False), models.NexusNotification.actioned.is_(None))).first()
         if dup:
             return False
     action = json.dumps({"view": "sop", "sub": sub, "label": "Open"}) if sub else ""
