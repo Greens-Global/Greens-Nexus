@@ -425,6 +425,20 @@ describe('Excel-style selection and the conflicts list (Neil and Charmi, Oct 28 
     expect(document.querySelector('[data-selected]')).toBeNull();
   });
 
+  it('a pasted shift keeps its times, break, note, team and location (12/11/2026)', async () => {
+    api.timeSchedule.mockResolvedValue(data([shift({ start: '06:30', end: '17:00', breakMin: 30, note: 'Bring the harness',
+      groupId: 'g-crew', jobsite: 'project-j1', jobsiteName: 'Temecula Reno' })]));
+    api.timeSchedCreate.mockImplementation(async (p) => ({ id: `n-${p.work_date}` }));
+    render(<ShiftSchedule toastOk={vi.fn()} />);
+    await screen.findByText('Amy Adams');
+    fireEvent.click(document.querySelector('[data-shift="s1"]'));
+    fireEvent.keyDown(window, { key: 'c', ctrlKey: true });
+    fireEvent.click(cellOf(B, plusDays(monday, 1)));
+    fireEvent.keyDown(window, { key: 'v', ctrlKey: true });
+    await waitFor(() => expect(api.timeSchedCreate).toHaveBeenCalledWith(expect.objectContaining({ employee_email: B,
+      start_hhmm: '06:30', end_hhmm: '17:00', break_min: 30, note: 'Bring the harness', group_id: 'g-crew', jobsite: 'project-j1' })));
+  });
+
   it('Ctrl+click picks several days, and one Ctrl+V pastes the copied shift into each (Oct 29 2026)', async () => {
     api.timeSchedule.mockResolvedValue(data([shift()]));
     api.timeSchedCreate.mockImplementation(async (p) => ({ id: `n-${p.work_date}` }));

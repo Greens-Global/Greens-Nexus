@@ -746,7 +746,8 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
   };
   const pastePayload = (email, date, groupId = '') => ({ employee_email: email, work_date: date, shift_id: copied.shiftId,
     start_hhmm: copied.start, end_hhmm: copied.end, label: copied.label, note: copied.note, break_min: copied.breakMin ?? 0, color: copied.ownColor || '',
-    activities: copied.activities || [], group_id: email ? (copied.groupId || '') : (groupId || copied.groupId || ''), ...(email ? {} : { open_slots: 1 }) });
+    activities: copied.activities || [], group_id: email ? (copied.groupId || '') : (groupId || copied.groupId || ''),
+    jobsite: copied.jobsite || '', ...(email ? {} : { open_slots: 1 }) });   // the location travels with the times (12/11/2026)
   // Creates show at once (runLive): the guess is the shift the payload makes.
   const createLive = (payloads, opts = {}) => runLive({ adds: payloads.map((p) => draftFrom(p, presets)) },
     () => Promise.all(payloads.map((p) => api.timeSchedCreate(p))),
