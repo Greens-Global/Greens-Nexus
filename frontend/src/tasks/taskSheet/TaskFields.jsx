@@ -26,6 +26,7 @@ import LocalTimeHint from '../../components/LocalTimeHint';
 import AwayHint from '../../components/AwayHint';
 import { PriorityMark } from '../../components/StatusLabel';
 import DueBadge from '../DueBadge';
+import { noteRecentPerson } from '../../lib/recentPeople';
 import TimeTracking from '../TimeTracking';
 import LabelsEditor from '../LabelsEditor';
 import { labelsInUse } from '../labels';
@@ -65,7 +66,7 @@ function Prop({ label, history, historyLabel, tall = false, children }) {
 // People as plain lines - a face and a name each - opening the one people
 // menu (the Collaborators menu, which Assignee now shares: Neil, Oct 14 2026,
 // "Collaborators looks like Assignee").
-function PeopleCell({ list, nameOf, people, empty, label, onChange, extra = null }) {
+function PeopleCell({ list, nameOf, people, empty, label, onChange, extra = null, onAdded = null }) {
   const isMobile = useIsMobile();
   return (
     <Pop width={260} style={{ flex: 1, minWidth: 0 }} trigger={(t) => (
@@ -87,7 +88,7 @@ function PeopleCell({ list, nameOf, people, empty, label, onChange, extra = null
         ))}
       </div>
     )}>
-      {(close) => <CollaboratorMenuBody people={people} selected={list}
+      {(close) => <CollaboratorMenuBody people={people} selected={list} heading={label} onAdded={onAdded}
         onChange={(next, adding) => { onChange(next); if (isMobile && adding) close(); }} />}
     </Pop>
   );
@@ -141,7 +142,7 @@ export default function TaskFields({
             arrow, the status dot, a folder, the repeat arrows) and the words in
             one size and weight. No boxes, no pills; a value lights on hover. */}
         <Prop label="Assignee" history="assigneeIds" historyLabel="Assignees" tall={assignees.length > 1}>
-          <PeopleCell list={assignees} nameOf={nameOf} people={people} empty="Unassigned" label="Assignee"
+          <PeopleCell list={assignees} nameOf={nameOf} people={people} empty="Unassigned" label="Assignee" onAdded={noteRecentPerson}
             onChange={(list) => patch({ assigneeIds: list })}
             extra={(e) => actionRows.some((r) => r.e === e) ? <span className="nx-cell-act"><PersonActions email={e} name={nameOf(e)} myEmail={myEmail} size="sm" /></span> : null} />
           <LocalTimeHint emails={assignees} me={myEmail} />
@@ -176,7 +177,7 @@ export default function TaskFields({
         )}
 
         <Prop label="Collaborators" tall={followers.length > 1}>
-          <PeopleCell list={followers} nameOf={nameOf} people={people} empty="Add people" label="Collaborators"
+          <PeopleCell list={followers} nameOf={nameOf} people={people} empty="Add People" label="Collaborators"
             onChange={(next) => setFollowers(next)} />
         </Prop>
         {askBar('followers', true)}
@@ -269,7 +270,7 @@ export default function TaskFields({
                 <Pop width={280} style={{ display: 'flex', alignSelf: 'stretch' }} trigger={(t) => (
                   <button type="button" onClick={t} className="nx-cell">
                     <span className="nx-cell-ic"><Link2 size={15} strokeWidth={1.8} /></span>
-                    <span className="nx-cell-tx is-empty">{blockedBy.length ? 'Add another' : 'None - add one'}</span>
+                    <span className="nx-cell-tx is-empty">{blockedBy.length ? 'Add Another' : 'Add Dependency'}</span>
                   </button>
                 )}>
                   {(close) => <DependencyPickerBody candidates={depCandidates} onPick={(c) => { addDependency(c); close(); }} />}
@@ -316,7 +317,7 @@ export default function TaskFields({
               <Prop label="Approval" history="approvalStatus">
                 <button type="button" className="nx-cell" onClick={() => patch({ approvalStatus: 'pending' })}>
                   <span className="nx-cell-ic"><ShieldCheck size={15} strokeWidth={1.8} /></span>
-                  <span className="nx-cell-tx is-empty">None - ask for one</span>
+                  <span className="nx-cell-tx is-empty">Request Approval</span>
                 </button>
               </Prop>
             )}
@@ -339,7 +340,12 @@ export default function TaskFields({
               This task is a milestone.
               <FieldHistoryButton field="isMilestone" label="Milestone" />
             </div>}
-            <div>Created {fmtDate(task.createdAt) || '-'}, last changed {fmtDate(task.modifiedAt) || '-'}.</div>
+            {/* Not a milestone: no line of its own, but who unmarked one stays
+                one hover away on this line. */}
+            <div className={task.isMilestone ? undefined : 'nx-hist-row'} style={task.isMilestone ? undefined : { display: 'flex', alignItems: 'center', gap: 2 }}>
+              Created {fmtDate(task.createdAt) || '-'}, last changed {fmtDate(task.modifiedAt) || '-'}.
+              {!task.isMilestone && <FieldHistoryButton field="isMilestone" label="Milestone" />}
+            </div>
           </div>
         </div>
       )}

@@ -40,6 +40,8 @@ describe('taskSentence', () => {
   it('names the people and counts the days to a date this week', () => {
     expect(taskSentence({ ...base, assigneeIds: ['me@x.com', 'pri@x.com'], dueOn: '2026-12-12' }, opts).text).toBe('You and Priya have this, due in 2 days (12/12/2026).');
     expect(taskSentence({ ...base, assigneeIds: ['me@x.com', 'a@x.com', 'b@x.com'], dueOn: '2026-12-11' }, opts).text).toBe('You and 2 others have this, due tomorrow.');
+    // A date that does not read is never "due in 0 days" (code review, 12/11/2026).
+    expect(taskSentence({ ...base, dueOn: 'not-a-date' }, opts).text).not.toMatch(/due in 0 days/);
     expect(taskSentence({ ...base, assigneeIds: ['a@x.com', 'b@x.com'], dueOn: '2026-12-30' }, opts).text).toBe('2 people have this, due 12/30/2026.');
   });
   it('marks late words for red', () => {

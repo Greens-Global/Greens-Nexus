@@ -44,7 +44,7 @@ export function taskSentence(task, { myEmail = '', nameOf = (e) => e, statusMeta
     if (d > 0) push(`${d === 1 ? '1 day' : `${d} days`} late (due ${fmtDate(task.dueOn)})`, 'late');
     else if (task.dueOn === today) push('due today', 'now');
     else if (task.dueOn === addDays(today, 1)) push('due tomorrow');
-    else if (-d <= 6) push(`due in ${-d} days (${fmtDate(task.dueOn)})`);
+    else if (d < 0 && -d <= 6) push(`due in ${-d} days (${fmtDate(task.dueOn)})`);
     else push(`due ${fmtDate(task.dueOn)}`);
   } else push('no due date');
 

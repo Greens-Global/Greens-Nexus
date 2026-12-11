@@ -27,7 +27,10 @@
    "waiting for" line fits beside it, a panel with buttons takes its own. */
 .tsk-line { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 8px; margin-top: 8px; }
 .tsk-sentence { margin: 0; font-size: var(--fs-read); line-height: 1.5; color: var(--nx-dim); }
-.tsk-neg { min-width: 0; max-width: 100%; }
+/* Capped: an expanded Date History grew the header until the conversation
+   and the comment box were pushed off a laptop screen. Its date boxes open
+   their calendars in a portal, so the scroll clips nothing. */
+.tsk-neg { min-width: 0; max-width: 100%; max-height: 30vh; overflow-y: auto; }
 .tsk-neg:empty { display: none; }
 
 /* ── The two columns ────────────────────────────────────────────────────── */
@@ -49,12 +52,13 @@
 .tsk-desc { margin: 0 -10px; border-radius: 10px; border: 1px solid transparent; transition: border-color .12s, background-color .12s; }
 .tsk-desc:hover { background: var(--nx-hover); }
 .tsk-desc.is-editing { background: var(--nx-surface); border-color: var(--nx-border); }
+.tsk-desc:not(.is-editing) .rd-toolbar { display: none !important; }
 .tsk-desc .nx-rich { font-size: var(--fs-read); line-height: 1.6; }
 
 /* Checklist and Subtasks: a plus and words to add, tools on hover. */
 .tsk .tsk-add { border-color: transparent !important; padding-left: 4px !important; }
 .tsk .tsk-add:focus-within { border-color: transparent !important; border-bottom-color: var(--nx-border) !important; border-radius: 0 !important; }
-.tsk [data-testid="subtask-add"].tsk-add:not(:focus-within) > :not(:first-child):not(input) { visibility: hidden; }
+.tsk [data-testid="subtask-add"].tsk-add.is-idle:not(:focus-within) > :not(:first-child):not(input) { visibility: hidden; }
 .tsk .tsk-hov, .tsk .tsk-check-row .nx-reorder-grip { opacity: 0; transition: opacity .1s; }
 .tsk .tsk-check-row:hover .tsk-hov, .tsk .tsk-check-row:hover .nx-reorder-grip, .tsk .tsk-sub-row:hover .tsk-hov,
 .tsk .tsk-hov:focus-visible, .tsk .tsk-hov:focus-within, .tsk .nx-reorder-grip:focus-visible { opacity: 1; }

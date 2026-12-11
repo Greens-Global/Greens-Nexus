@@ -157,3 +157,19 @@ describe('a pinned comment (the 11/17 rule, Neil 12/11/2026)', () => {
     expect(rows[1].style.borderLeft).toBe('');
   });
 });
+
+describe('time only on the task sheet (code review, 12/11/2026)', () => {
+  it('keeps the date on a reply written on another day than its comment', () => {
+    const thread = {
+      root: { id: 'p', authorId: 'ann@greensglobal.com', body: 'First', createdAt: '2026-12-01T18:00:00Z' },
+      replies: [
+        { id: 'same', parentId: 'p', authorId: 'bob@greensglobal.com', body: 'Same day', createdAt: '2026-12-01T19:00:00Z' },
+        { id: 'later', parentId: 'p', authorId: 'bob@greensglobal.com', body: 'Days later', createdAt: '2026-12-09T19:00:00Z' },
+      ],
+    };
+    const { container } = render(<CommentThread thread={thread} nameOf={nameOf} myEmail={me} timeOnly onEdit={() => {}} onDelete={() => {}} />);
+    const row = (id) => container.querySelector(`[data-comment-id="${id}"]`).textContent;
+    expect(row('same')).not.toMatch(/12\/01\/2026/);
+    expect(row('later')).toMatch(/12\/09\/2026/);
+  });
+});

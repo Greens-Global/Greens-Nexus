@@ -304,7 +304,10 @@ export function Modal({ title, onClose, children, footer, width = '60vw', minHei
           // height, rounded only where it meets the page. No minHeight - the
           // height is the viewport's.
           : sheet
-          ? { width: `max(60vw, ${typeof width === 'number' ? `${width}px` : width})`, minWidth: 'min(420px, 100%)', maxWidth: '100%', height: '100%', maxHeight: '100%', borderRadius: '16px 0 0 16px', border: 'none', borderLeft: SHEET_EDGE }
+          // A task or ticket record takes the standard record width as it
+          // stands (Neil, 12/11/2026) - under the 60vw floor a ticket ran past
+          // its 1320px cap on a window wider than 2200px.
+          ? { width: width === RECORD_SHEET_WIDTH ? width : `max(60vw, ${typeof width === 'number' ? `${width}px` : width})`, minWidth: 'min(420px, 100%)', maxWidth: '100%', height: '100%', maxHeight: '100%', borderRadius: '16px 0 0 16px', border: 'none', borderLeft: SHEET_EDGE }
           // Never under 60vw (CLAUDE.md popup rule), whatever width a caller passes.
           // 100% of the overlay's padded box. On a desktop that is the same
           // 86vh as before; pinned to the visual viewport it is what fits.
@@ -1630,6 +1633,20 @@ function rankOptions(list, query) {
   return list.map((o, i) => ({ o, i, t: tier(o) })).sort((a, b) => a.t - b.t || a.i - b.i).map((x) => x.o);
 }
 
+// The dashed circle an EMPTY cell of the task table wears - the same mark
+// as an empty Due Date (DateField compact) and empty Collaborators, so a
+// missing value reads as missing at a glance. Neil, 12/11/2026: "No project"
+// alone "blends in too easily with the others". Decorative: the words beside
+// it say what is missing.
+export function EmptyMark({ icon: Icon, size = 24 }) {
+  return (
+    <span aria-hidden="true" data-testid="empty-mark" style={{
+      width: size, height: size, borderRadius: '50%', border: `1.5px dashed ${NX.border}`,
+      color: NX.faint, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+    }}><Icon size={size < 24 ? 11 : 13} strokeWidth={2} /></span>
+  );
+}
+
 // A one-shot searchable picker: the trigger always shows its placeholder and
 // picking fires `onPick` rather than storing a value. Built for the bulk-action
 // bar, whose "Assign..." and "Move To..." were native <select>s - fine at ten
@@ -1645,7 +1662,7 @@ function rankOptions(list, query) {
 export function SearchSelect({
   options, onPick, placeholder = 'Select...', searchPlaceholder = 'Search...',
   emptyText = 'Nothing to choose from.', buttonStyle, renderOption, menuMinWidth = 260,
-  value,
+  value, lead = null,
 }) {
   const [open, setOpen] = useState(false);
   const isMobile = useIsMobile();
@@ -1688,7 +1705,12 @@ export function SearchSelect({
         {/* minWidth:0 is what actually lets the label ellipsis: a flex child
             floors at its content width without it, so a long project name
             spilled out of a table cell and over the next column instead. */}
-        <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: muted ? NX.faint : undefined }}>{label}</span>
+        {/* `lead` sits in front of the words - the task table's empty Project
+            cell puts its dashed mark there (Neil, 12/11/2026). */}
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+          {lead}
+          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: muted ? NX.faint : undefined }}>{label}</span>
+        </span>
         <ChevronDown size={15} style={{ flexShrink: 0, opacity: 0.75 }} />
       </button>
       {open && (
