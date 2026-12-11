@@ -1588,6 +1588,10 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
         if body.stage in ("rejected", "hired"):
             import hiring_screening
             hiring_screening.close(db, row)          # nothing left to screen
+            # ...nor to interview: a round still live, or a bell missed, is done too.
+            import bell_settle
+            from routers.hr_interviews import INTERVIEW_ASK
+            bell_settle.settle(db, ref_id=row.id, types=("custom_alert",), title_prefixes=(INTERVIEW_ASK,))
         if body.stage == "rejected":
             row.rejected_at = now
         elif row.rejected_at or row.inactive_at:
@@ -1705,6 +1709,15 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
 @router.delete("/candidates/{cid}")
 def delete_candidate(cid: str, user: dict = Depends(require_hr_delete), db: Session = Depends(get_db)):
     _cand_in_scope(db.query(HrCandidate).filter(HrCandidate.id == cid).first(), hr_scope(user, db))
+    # Nobody owes a move on a candidate who is gone: the hiring team's asks
+    # about them are settled (kept in the bell, never deleted).
+    import bell_settle
+    import hiring_decision
+    import hiring_screening
+    from routers.hr_interviews import INTERVIEW_ASK
+    bell_settle.settle(db, ref_id=cid, types=("custom_alert",),
+                       title_prefixes=(hiring_screening.SCREEN_ASK, hiring_decision.DECIDE_ASK,
+                                       hiring_decision.FINAL_CALL, INTERVIEW_ASK))
     db.query(HrStageEvent).filter(HrStageEvent.candidate_id == cid).delete()
     db.query(HrCandidate).filter(HrCandidate.id == cid).delete()
     db.commit()
