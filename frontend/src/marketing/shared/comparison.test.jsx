@@ -8,6 +8,7 @@ import DateRangePicker from './DateRangePicker'
 import { MarketingLive } from './liveContext'
 
 vi.mock('../gbp/useGbp', () => ({ useGbpPermissions: () => ({ canReply: true }) }))
+vi.mock('../gbp/NewPostSheet', () => ({ default: () => <div role="dialog" aria-label="New Google Post" /> }))
 
 describe('comparison', () => {
   it('shows no arrow or color when nothing moved', () => {
@@ -70,9 +71,11 @@ describe('the tab bar (12/02/2026)', () => {
 
   it('"+ New" starts a Google Post, and never offers Set Budget', () => {
     const onNavigate = draw()
-    // Connected: one thing to start, so the button starts it.
+    // Connected: one thing to start, so the button starts it - over the
+    // screen you are on, never a trip to Business Profile (12/09/2026).
     fireEvent.click(screen.getByRole('button', { name: 'New Google Post' }))
-    expect(onNavigate).toHaveBeenCalledWith('listings', 'google-posts')
+    expect(screen.getByRole('dialog', { name: 'New Google Post' })).toBeTruthy()
+    expect(onNavigate).not.toHaveBeenCalled()
     expect(screen.queryByText('Set Budget')).toBeNull()
   })
 })

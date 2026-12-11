@@ -282,6 +282,39 @@ class PlaceNameTests(_Case):
         self.assertEqual({r["facility"] for r in gbp.review_feed(self.db)["reviews"]}, {"Greens Fairfield"})
 
 
+class OwnSiteTests(_Case):
+    """12/09/2026: picking Greens Valley Center found none of its reviews -
+    only a listing mapped by hand counted under a property."""
+    def setUp(self):
+        super().setUp()
+        self.db.query(models.CubbyFacility).delete()
+        for fid, name in (("f1", "Greens Storage Valley Center"), ("f2", "Greens Storage Temecula")):
+            self.db.add(models.CubbyFacility(facility_id=fid, name=name, enabled=True))
+        self.db.commit()
+
+    _add = PlaceNameTests._add
+
+    def tearDown(self):
+        self.db.query(models.CubbyFacility).delete()
+        self.db.commit()
+        super().tearDown()
+
+    def test_an_unmapped_listing_counts_under_the_site_its_name_spells(self):
+        import marketing_reach
+        from routers.marketing_gbp import Reach
+        self._add(1, "Valley Center")                                   # "Greens Storage" in Valley Center
+        self._add(2, "Temecula", title="Greens Storage Temecula")       # the city already in the title
+        self._add(3, "Fresno")                                          # no such site: keeps its own name
+        self._add(4, "Temecula", facility="Greens Fairfield")           # a hand mapping wins
+        where = gbp.places(self.db)
+        self.assertEqual([where[f"locations/{n}"] for n in (1, 2, 3, 4)],
+                         ["Greens Valley Center", "Greens Temecula", "Greens Storage - Fresno", "Greens Fairfield"])
+        only = Reach({"email": "x@greensglobal.com", "role": "owner", "level": 5}, self.db).only("Greens Valley Center")
+        self.assertEqual(only, ["locations/1"])
+        # A group holding the Cubby site's name now reaches the listing too.
+        self.assertNotIn("locations/1", marketing_reach.hidden_locations(self.db, {"Greens Valley Center"}))
+
+
 class ScopeTests(_Case):
     def test_a_grant_without_the_permission_never_replaces_a_working_one(self):
         self._connect()
@@ -369,6 +402,20 @@ class ReplyTests(_Case):
         self.reviews[0] = {**_review(1), "reviewReply": {"comment": "Edited in Google", "updateTime": "2026-10-06T09:00:00Z"}}
         gbp.sync(self.db, force=True)
         self.assertEqual((self._row(1).reply_text, self._row(1).replied_by), ("Edited in Google", ""))
+
+    def test_a_review_google_removed_stops_counting_but_is_kept(self):
+        gone = self._row(2)
+        self.reviews = [r for r in self.reviews if not r["name"].endswith("/r2")]
+        gbp.sync(self.db, force=True)
+        self.assertEqual(gbp.list_reviews(self.db)["counts"], {"all": 2, "unreplied": 1, "replied": 1})
+        self.assertNotIn(gone.id, {r["id"] for r in gbp.review_feed(self.db)["reviews"]})
+        self.assertEqual(gbp.summary(self.db)["reviewCount"], 2)
+        self.assertEqual(self.db.get(models.MarketingGbpLocation, LOC).review_count, 2)
+        self.assertIsNotNone(self.db.get(models.MarketingReview, gone.id))   # kept, with its history
+        # Back on Google: it counts again.
+        self.reviews.append(_review(2, "TWO"))
+        gbp.sync(self.db, force=True)
+        self.assertEqual(gbp.list_reviews(self.db)["counts"]["all"], 3)
 
     def test_replied_and_unreplied_split(self):
         out = gbp.list_reviews(self.db, replied="no")

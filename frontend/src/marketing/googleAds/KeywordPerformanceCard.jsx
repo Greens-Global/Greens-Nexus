@@ -119,7 +119,11 @@ export default function KeywordPerformanceCard({ rows }) {
 
   return (
     <div className="mktg-card" style={{ paddingTop: 16, height: '100%', display: 'flex', flexDirection: 'column' }}>
-      <h3 style={{ fontSize: FS.title, fontWeight: 600, color: C.gray900, margin: '0 0 12px' }}>Keyword Performance (Top 5)</h3>
+      <h3 style={{ fontSize: FS.title, fontWeight: 600, color: C.gray900, margin: '0 0 4px' }}>Keyword Performance (Top 5)</h3>
+      {/* keyword_view has no Performance Max or Display rows (12/09/2026). */}
+      <p style={{ fontSize: FS.label, color: C.gray500, margin: '0 0 12px' }}>
+        Search campaigns only - Performance Max and Display campaigns have no keywords, so these total less than the campaigns do.
+      </p>
       <div style={{ flex: 1 }}>
         <KeywordTable rows={top5} />
       </div>

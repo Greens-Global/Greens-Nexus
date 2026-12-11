@@ -6,15 +6,19 @@ export function hoursSince(dateISO) {
   return Math.max(0.2, Math.round(hours * 10) / 10)
 }
 
+// A review's day on the company's clock: the real feed carries `day`
+// (California, reviewFeed.js); a sample review is dated as written.
+export const dayOf = (r) => r.day || r.date.slice(0, 10)
+
 export function filterByRange(reviews, range) {
   return reviews.filter((r) => {
-    const day = r.date.slice(0, 10)
+    const day = dayOf(r)
     return day >= range.start && day <= range.end
   })
 }
 
 export function asOf(reviews, cutoffISODate) {
-  return reviews.filter((r) => r.date.slice(0, 10) <= cutoffISODate)
+  return reviews.filter((r) => dayOf(r) <= cutoffISODate)
 }
 
 export function computePeriodStats(reviewsInRange) {
@@ -49,9 +53,9 @@ export function computeSentimentBreakdown(reviewsAsOf) {
 export function ratingTrend(reviews, shown = null) {
   const sorted = [...reviews].sort((a, b) => (a.date < b.date ? -1 : 1))
   if (!sorted.length) return []
-  const first = sorted[0].date.slice(0, 7)
+  const first = dayOf(sorted[0]).slice(0, 7)
   const from = shown && shown.start.slice(0, 7) > first ? shown.start.slice(0, 7) : first
-  const to = shown ? shown.end.slice(0, 7) : sorted[sorted.length - 1].date.slice(0, 7)
+  const to = shown ? shown.end.slice(0, 7) : dayOf(sorted[sorted.length - 1]).slice(0, 7)
   const round = (n) => Math.round(n * 100) / 100
   const out = []
   let i = 0, sum = 0, total = 0
@@ -60,7 +64,7 @@ export function ratingTrend(reviews, shown = null) {
     const key = `${y}-${String(m).padStart(2, '0')}`
     if (key > to) return out
     let monthSum = 0, count = 0
-    while (i < sorted.length && sorted[i].date.slice(0, 7) <= key) { monthSum += sorted[i].rating; count += 1; i += 1 }
+    while (i < sorted.length && dayOf(sorted[i]).slice(0, 7) <= key) { monthSum += sorted[i].rating; count += 1; i += 1 }
     sum += monthSum
     total += count
     if (key >= from) out.push({ month: key, rating: round(sum / total), total, count, monthRating: count ? round(monthSum / count) : null })

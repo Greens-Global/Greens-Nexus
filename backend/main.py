@@ -1735,6 +1735,7 @@ def _run_migrations():
             "ALTER TABLE monitoring_policy ADD COLUMN unusual_alert_min INTEGER DEFAULT 30",
             "ALTER TABLE agent_activity ADD COLUMN task_id VARCHAR DEFAULT ''",
             "ALTER TABLE task_projects ADD COLUMN billed_to VARCHAR DEFAULT ''",
+            "ALTER TABLE review_bonus_mentions ADD COLUMN bonus_id VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4173,6 +4174,8 @@ def _run_migrations():
         "ALTER TABLE requisitions ADD COLUMN IF NOT EXISTS property_name VARCHAR DEFAULT ''",
         # Marketing location groups (Neil, 12/04/2026): new table.
         "ALTER TABLE marketing_location_groups ENABLE ROW LEVEL SECURITY",
+        # Google Ads changes made from Nexus (Neil, 12/10/2026): new table.
+        "ALTER TABLE marketing_ads_changes ENABLE ROW LEVEL SECURITY",
         # Corrective Action (Neil, 12/07/2026, hr_incidents.py): six new tables.
         "ALTER TABLE hr_incidents ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE hr_incident_items ENABLE ROW LEVEL SECURITY",
@@ -4190,6 +4193,7 @@ def _run_migrations():
         "ALTER TABLE agent_activity ADD COLUMN IF NOT EXISTS task_id VARCHAR DEFAULT ''",
         "ALTER TABLE task_projects ADD COLUMN IF NOT EXISTS billed_to VARCHAR DEFAULT ''",
         "ALTER TABLE app_rating_companies ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE review_bonus_mentions ADD COLUMN IF NOT EXISTS bonus_id VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't

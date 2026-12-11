@@ -22,7 +22,7 @@ import json
 import os
 import tempfile
 import unittest
-from datetime import date, timedelta
+from datetime import timedelta
 from unittest import mock
 
 _tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
@@ -43,7 +43,7 @@ from routers import marketing_ads  # noqa: E402
 
 ADMIN = "admin@greensglobal.com"
 MANAGER, ACCT, DIRECT = "900", "100", "300"
-TODAY = date.today()
+TODAY = google_ads._today()   # California, the day Google Ads files spend under
 MONTH0 = TODAY.replace(day=1)
 LAST_MONTH_DAY = MONTH0 - timedelta(days=3)
 
@@ -569,6 +569,20 @@ class MarketingFixesTests(_Case):
         self.connect()
         self.assertEqual(self._bells(), [])
         self.assertEqual(google_ads._money(18000), "$18,000")
+
+
+
+class ClockTests(unittest.TestCase):
+    def test_this_month_turns_over_on_california_s_clock(self):
+        from datetime import datetime as real, timezone as tz
+
+        class Fake(real):
+            @classmethod
+            def now(cls, zone=None):
+                at = real(2026, 12, 1, 3, 0, tzinfo=tz.utc)   # 7 PM 11/30 in California
+                return at.astimezone(zone) if zone else at
+        with mock.patch.object(google_ads, "datetime", Fake):
+            self.assertEqual(google_ads._today().isoformat(), "2026-11-30")
 
 
 if __name__ == "__main__":

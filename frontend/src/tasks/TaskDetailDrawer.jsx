@@ -1363,9 +1363,6 @@ function CubbyLink({ taskId }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <Warehouse size={14} style={{ flexShrink: 0, color: NX.faint }} />
         <span style={{ fontWeight: 600 }}>{where || 'Cubby'}</span>
-        {info.automated && <Chip color={NX.teal} tint="rgba(13,148,136,0.15)">Automated</Chip>}
-        <Chip color={info.status === 'OPEN' && !info.pushStatus ? NX.dim : NX.amber}
-          tint={info.status === 'OPEN' && !info.pushStatus ? 'rgba(128,128,128,0.14)' : 'rgba(217,119,6,0.14)'}>{cubbyState}</Chip>
         {/* Cubby's task page is keyed by an id its API never returns, so this is
             its task list, not the task (Sagar, 11/03/2026: the state chip read
             as a button and did nothing). */}
@@ -1376,11 +1373,13 @@ function CubbyLink({ taskId }) {
           </a>
         )}
       </div>
-      {(people || info.createdBy) && (
-        <span style={{ color: NX.faint }}>
-          {people}{people && info.createdBy ? ' · ' : ''}{info.createdBy ? `Created in Cubby by ${info.createdBy}` : ''}
-        </span>
-      )}
+      {/* The 11/17 look: Cubby's state is plain colored words on this line,
+          never a pill (Sagar, 12/11/2026). */}
+      <span style={{ color: NX.faint }} data-testid="task-cubby-state">
+        <span style={{ color: info.status === 'OPEN' && !info.pushStatus ? NX.dim : NX.amber, fontWeight: 600 }}>{cubbyState}</span>
+        {[info.automated ? 'Made by a Cubby automation' : (info.createdBy ? `Created in Cubby by ${info.createdBy}` : ''), people]
+          .filter(Boolean).map((w) => ` · ${w}`).join('')}
+      </span>
       {info.pushError && <span style={{ color: NX.redInk }}>Cubby refused the last try: {info.pushError}</span>}
     </div>
   );

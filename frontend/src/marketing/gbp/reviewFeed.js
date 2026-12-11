@@ -1,4 +1,6 @@
 import { addDays, monthRange, toISO } from '../shared/utils'
+import { zoneClock } from '../../lib/datetime'
+import { dayOf } from '../reputation/aggregate'
 
 // The real Google reviews (GET /marketing/gbp/reviews/feed), in the shape the
 // sample reviews have (reputation/data.js), so the same math in
@@ -27,6 +29,9 @@ export function toReputationReviews(rows) {
         text: r.text || '',
         facility: r.facility || '',
         date: r.createdAt,
+        // Google stamps UTC; the day is California's, so a review left at
+        // 6 PM on the 30th is the 30th's, not the 1st's (12/09/2026).
+        day: r.createdAt ? zoneClock('America/Los_Angeles', r.createdAt).date : '',
         sentiment: sentimentOf(r.rating),
         status: r.replied ? 'Posted' : 'Awaiting Reply',
         // A reply edited later in Google moves its time; never below zero.
@@ -62,7 +67,7 @@ const CLOUD_MIN_WORDS = 12
 export function cloudWords(reviews, todayISO, countWords) {
   let pick = null
   for (const [days, label] of [[90, 'in the last 90 days'], [365, 'in the last 12 months'], [0, 'in all their reviews']]) {
-    const inWindow = days ? reviews.filter((r) => r.date.slice(0, 10) >= lastDaysFrom(todayISO, days).start) : reviews
+    const inWindow = days ? reviews.filter((r) => dayOf(r) >= lastDaysFrom(todayISO, days).start) : reviews
     pick = { words: countWords(inWindow).filter((w) => w.reviews > 1), label }
     if (pick.words.length >= CLOUD_MIN_WORDS) break
   }

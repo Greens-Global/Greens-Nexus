@@ -187,6 +187,68 @@ class Decide(Case):
         self.assertEqual(rb.report_lines(self.db, "2026-11"), [])
 
 
+class Pay(Case):
+    """Neil, 12/10/2026: a confirmed 5-star review naming someone is $25 on
+    their Time Sheet for that pay period, wherever the review was left."""
+    def setUp(self):
+        super().setUp()
+        self.db.query(models.TimecardBonus).delete()
+        self.db.commit()
+
+    def live(self):
+        B = models.TimecardBonus
+        return self.db.query(B).filter(B.removed_at == "").all()
+
+    def test_confirming_puts_25_dollars_on_the_time_sheet_and_tells_them(self):
+        self.review("r1", "Maria was great", day="2026-11-10T20:00:00Z", loc="locations/2")
+        self.confirm("r1")
+        [b] = self.live()
+        self.assertEqual((b.employee_email, b.amount, b.date), ("maria@greensglobal.com", 25.0, "2026-11-10"))
+        self.assertIn("5-star Google review naming you", b.description)
+        self.assertIn("11/10/2026", b.description)
+        m = self.db.query(models.ReviewBonusMention).one()
+        self.assertEqual(m.bonus_id, b.id)
+        told = self.db.query(models.NexusNotification).filter(models.NexusNotification.title == "Bonus Added to Your Time Sheet").one()
+        self.assertEqual(told.recipient, "maria@greensglobal.com")
+
+    def test_a_review_at_any_location_pays(self):
+        self.review("r1", "Maria was great", loc="locations/1")
+        self.review("r2", "Maria again", loc="locations/2")
+        self.confirm("r1")
+        self.confirm("r2")
+        self.assertEqual(len(self.live()), 2)
+
+    def test_undo_or_reject_takes_it_back_off(self):
+        self.review("r1", "Maria was great")
+        self.confirm("r1")
+        self.confirm("r1", status="")
+        self.assertEqual(self.live(), [])
+        self.confirm("r1")
+        self.confirm("r1", status="rejected")
+        self.assertEqual(self.live(), [])
+        self.assertEqual(self.db.query(models.ReviewBonusMention).one().bonus_id, "")
+
+    def test_confirming_twice_pays_once(self):
+        self.review("r1", "Maria was great")
+        self.confirm("r1")
+        self.confirm("r1")
+        self.assertEqual(len(self.live()), 1)
+
+    def test_the_monthly_cap_still_holds(self):
+        rb.save_settings(self.db, {"monthlyCap": 1}, BOSS)
+        self.review("r1", "Maria was great", day="2026-11-10T20:00:00Z")
+        self.review("r2", "Maria again", day="2026-11-12T20:00:00Z")
+        self.confirm("r1")
+        self.confirm("r2")
+        self.assertEqual(len(self.live()), 1)
+
+    def test_an_amount_never_saved_is_neils_25(self):
+        row = self.db.get(models.NexusSetting, rb.SETTINGS_KEY)
+        row.value = '{"amountCents": 0}'
+        self.db.commit()
+        self.assertEqual(rb.get_settings(self.db)["amountCents"], 2500)
+
+
 class Yelp(Case):
     BODY = {"locationId": "locations/2", "date": "2026-11-03", "reviewer": "Y", "text": "Maria rocks", "url": "https://www.yelp.com/biz/x"}
 
@@ -309,7 +371,8 @@ class Scan(Case):
         self.confirm("r1")
         self.assertEqual(rb.scan_once(NOW), "sent")
         self.db.expire_all()
-        self.assertTrue(self.db.query(models.NexusNotification).one().actioned)
+        bell = models.NexusNotification
+        self.assertTrue(self.db.query(bell).filter(bell.title != "Bonus Added to Your Time Sheet").one().actioned)
 
     def test_waits_for_google(self):
         self.on()

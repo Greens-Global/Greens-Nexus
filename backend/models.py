@@ -10902,6 +10902,7 @@ class ReviewBonusMention(Base):
     decided_by     = Column(String, default="")
     decided_at     = Column(String, default="")
     report_month   = Column(String, default="", index=True)        # YYYY-MM; '' = not reported yet
+    bonus_id       = Column(String, default="")                   # the TimecardBonus a confirmation paid (12/10/2026)
     __table_args__ = (UniqueConstraint("review_id", "employee_id", name="ux_review_bonus_mention"),)
 
 
@@ -11225,3 +11226,23 @@ class AppRatingCompany(Base):
     rating     = Column(String, default="neutral")        # productive | neutral | unproductive
     updated_by = Column(String, default="")
     updated_at = Column(String, default="")
+
+
+class MarketingAdsChange(Base):
+    """One change made to Google Ads from Nexus (google_ads_edit.py, Neil,
+    12/10/2026): who, what, before / after and Google's answer - kept when
+    Google refused too. Append only. New table - create_all builds it; RLS
+    by main.py; enable it on dev and prod at release."""
+    __tablename__ = "marketing_ads_changes"
+    id            = Column(String, primary_key=True)    # uuid
+    customer_id   = Column(String, default="", index=True)
+    campaign_id   = Column(String, default="", index=True)
+    campaign_name = Column(String, default="")
+    kind          = Column(String, default="")          # campaign_status | campaign_budget | keyword_add | ...
+    summary       = Column(String, default="")
+    before        = Column(JSON, default=dict)
+    after         = Column(JSON, default=dict)
+    ok            = Column(Boolean, default=True)
+    error         = Column(String, default="")
+    actor         = Column(String, default="")
+    at            = Column(String, default="", index=True)
