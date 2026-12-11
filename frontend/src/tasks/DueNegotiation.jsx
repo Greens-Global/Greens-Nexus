@@ -29,7 +29,9 @@ function Panel({ color, icon: Icon, children }) {
   );
 }
 
-export default function DueNegotiation({ task }) {
+// `inline` (the computer's task sheet, 12/11/2026): no 108px indent - the
+// sheet sets it at the end of the line under the title.
+export default function DueNegotiation({ task, inline = false }) {
   const { myEmail, nameOf, applyServerTask } = useTasks();
   const [mode, setMode] = useState(null);     // null | 'propose' | 'counter'
   const [date, setDate] = useState('');
@@ -196,7 +198,7 @@ export default function DueNegotiation({ task }) {
 
   if (!panel && history.length <= 1 && !task.dueExtensionCount) return null;
   return (
-    <div style={{ display: 'grid', gap: 6, marginLeft: 108, fontFamily: FONT }}>
+    <div style={{ display: 'grid', gap: 6, marginLeft: inline ? 0 : 108, fontFamily: FONT }}>
       {panel}
       {err && <div style={{ fontSize: 12, color: NX.redInk }}>{err}</div>}
       {history.length > 1 && (

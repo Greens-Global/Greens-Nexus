@@ -30,12 +30,17 @@ describe('buildTaskThread', () => {
 describe('taskSentence', () => {
   const base = { id: 't', assigneeIds: ['me@x.com'], status: 'not_started', priority: 'medium', projectId: 'p', completed: false };
   const opts = { myEmail: 'me@x.com', nameOf: (e) => ({ 'pri@x.com': 'Priya Shah' }[e] || e), projectName: () => 'Rocklin Expansion', today: '2026-12-10' };
-  it('says whose, when, how urgent and where, in words', () => {
-    expect(taskSentence({ ...base, dueOn: '2026-12-10', priority: 'urgent' }, opts).text).toBe('Yours, due today, Urgent, in Rocklin Expansion.');
+  it('says who has it, when and how urgent, in words - the project is on the line above', () => {
+    expect(taskSentence({ ...base, dueOn: '2026-12-10', priority: 'urgent' }, opts).text).toBe('You have this, due today, Urgent.');
     expect(taskSentence({ ...base, assigneeIds: ['pri@x.com'], dueOn: '2026-12-07', status: 'in_progress' },
       { ...opts, statusMeta: { in_progress: { label: 'In Progress' } }, shared: false }).text)
-      .toBe("Priya Shah's, 3 days late (due 12/07/2026), In Progress, in Rocklin Expansion, only you can see it.");
-    expect(taskSentence({ ...base, assigneeIds: [], projectId: '' }, opts).text).toBe('Unassigned, no due date.');
+      .toBe('Priya Shah has this, 3 days late (due 12/07/2026), In Progress, only you can see it.');
+    expect(taskSentence({ ...base, assigneeIds: [], projectId: '' }, opts).text).toBe('Nobody has this yet, no due date.');
+  });
+  it('names the people and counts the days to a date this week', () => {
+    expect(taskSentence({ ...base, assigneeIds: ['me@x.com', 'pri@x.com'], dueOn: '2026-12-12' }, opts).text).toBe('You and Priya have this, due in 2 days (12/12/2026).');
+    expect(taskSentence({ ...base, assigneeIds: ['me@x.com', 'a@x.com', 'b@x.com'], dueOn: '2026-12-11' }, opts).text).toBe('You and 2 others have this, due tomorrow.');
+    expect(taskSentence({ ...base, assigneeIds: ['a@x.com', 'b@x.com'], dueOn: '2026-12-30' }, opts).text).toBe('2 people have this, due 12/30/2026.');
   });
   it('marks late words for red', () => {
     const { parts } = taskSentence({ ...base, dueOn: '2026-12-01' }, opts);

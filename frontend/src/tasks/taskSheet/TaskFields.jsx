@@ -8,7 +8,7 @@
 // is open is the person's own, kept in this browser.
 //
 // The controls are the ones the Overview used (MenuSelect, ProjectsField,
-// PersonMultiSelect, DateField, RecurrencePicker...), so every dated decision
+// the people menu, DateField, RecurrencePicker...) in their `cell` form, so every dated decision
 // they carry still holds: Status and Priority read as dropdowns - a mark, the
 // word and a chevron (Neil, Oct 14 2026); Projects is ONE field (Neil, Oct 14
 // 2026); Collaborators looks like Assignee (Neil, Oct 14 2026); a change on a
@@ -17,10 +17,10 @@
 // main task unless changed (Sagar, Oct 14 2026); automatic scheduling (Neil,
 // 11/08/2026).
 import { useMemo } from 'react';
-import { Ban, Check, CheckCircle2, ChevronDown, ChevronRight, Link2, UserPlus, X } from 'lucide-react';
+import { Ban, Check, CheckCircle2, ChevronDown, ChevronRight, Link2, UserPlus, X, PanelTop, CalendarClock, ShieldCheck } from 'lucide-react';
 import { useTasks } from '../TasksContext';
-import { NX, FONT, btn, input as inputStyle, PRIORITY_META, PRIORITY_ORDER } from '../theme';
-import { Avatar, PersonMultiSelect, DateField, useIsMobile } from '../components';
+import { NX, FONT, PRIORITY_META, PRIORITY_ORDER } from '../theme';
+import { Avatar, DateField, useIsMobile } from '../components';
 import PersonActions from '../../components/PersonActions';
 import LocalTimeHint from '../../components/LocalTimeHint';
 import AwayHint from '../../components/AwayHint';
@@ -33,24 +33,70 @@ import { ShowOnCardSelect } from '../CardPreview';
 import { repeatOption } from '../RecurrenceMenu';
 import { fmtDate, fmtHours, taskAssignees, teamInProject, taskTracksTime, fieldsForTask, requiredByProjectsOf, isBlankValue } from '../lib';
 import {
-  Row, Pop, MenuItem, MenuSelect, FieldsLock, ProjectsField, CollaboratorMenuBody, RecurrencePicker,
-  TaskSectionRow, TaskCustomFieldRows, Approval, LagBox, DependencyPickerBody, DEP_TYPES, FIELD_BOX,
+  Pop, MenuItem, MenuSelect, FieldsLock, ProjectsField, CollaboratorMenuBody, RecurrencePicker,
+  TaskSectionRow, TaskCustomFieldRows, LagBox, DependencyPickerBody, DEP_TYPES,
   useSubtaskCascade,
 } from '../TaskDetailDrawer';
 import { FieldHistoryButton } from '../FieldHistoryPopover';
 import { useMoreDetails } from './moreDetails';
 
-const LABEL_W = 100;
+// Rows still drawn by the shared Row (Section, custom fields): a 96px label
+// and Row's 12px gap put their values on the grid's value edge (104 + 4).
+const LABEL_W = 96;
 
 function SmallHead({ children }) {
   return <div style={{ margin: '14px 0 6px', fontSize: 13, fontWeight: 600, color: NX.ink }}>{children}</div>;
+}
+
+// One field on the grid: the label (with its history clock on hover) and the
+// value cell. `tall`: a list of people starts at the top, not the middle.
+function Prop({ label, history, historyLabel, tall = false, children }) {
+  return (
+    <div className={`tsk-prop${history ? ' nx-hist-row' : ''}${tall ? ' is-tall' : ''}`}>
+      <span className="tsk-prop-l">
+        <span>{label}</span>
+        {history && <FieldHistoryButton field={history} label={historyLabel || label} />}
+      </span>
+      <div className="tsk-prop-v">{children}</div>
+    </div>
+  );
+}
+
+// People as plain lines - a face and a name each - opening the one people
+// menu (the Collaborators menu, which Assignee now shares: Neil, Oct 14 2026,
+// "Collaborators looks like Assignee").
+function PeopleCell({ list, nameOf, people, empty, label, onChange, extra = null }) {
+  const isMobile = useIsMobile();
+  return (
+    <Pop width={260} style={{ flex: 1, minWidth: 0 }} trigger={(t) => (
+      <div className="nx-cell-list">
+        {list.length === 0 && (
+          <button type="button" className="nx-cell" onClick={t} aria-label={label}>
+            <span className="nx-cell-ic"><UserPlus size={15} strokeWidth={1.8} /></span>
+            <span className="nx-cell-tx is-empty">{empty}</span>
+          </button>
+        )}
+        {list.map((em) => (
+          <div key={em} className="nx-cell-line">
+            <button type="button" className="nx-cell" onClick={t} aria-label={`${label}: ${nameOf(em) || em}`}>
+              <span className="nx-cell-ic"><Avatar email={em} name={nameOf(em)} size={20} card={false} /></span>
+              <span className="nx-cell-tx">{nameOf(em) || em}</span>
+            </button>
+            {extra && extra(em)}
+          </div>
+        ))}
+      </div>
+    )}>
+      {(close) => <CollaboratorMenuBody people={people} selected={list}
+        onChange={(next, adding) => { onChange(next); if (isMobile && adding) close(); }} />}
+    </Pop>
+  );
 }
 
 export default function TaskFields({
   task, patch, readOnly = false, canComment = true, people, nameOf, myEmail, projectName, teamName, teams, projects,
   subtasks, updateTask, blockedBy, blocking, depCandidates, addDependency, removeDependency, setDependencyType, setLag, setScheduleMode,
 }) {
-  const isMobile = useIsMobile();
   const { statusMeta, statusOrder, statusOrderFor, customFields = [], tasks: allTasks = [], taskById = {} } = useTasks();
   const [more, toggleMore] = useMoreDetails(myEmail);
   const taskStatusOrder = statusOrderFor ? statusOrderFor(task.projectId) : statusOrder;
@@ -89,104 +135,62 @@ export default function TaskFields({
 
   return (
     <aside className="tsk-det" aria-label="Task Details" data-testid="task-fields">
-      <FieldsLock readOnly={readOnly} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <Row label="Assignee" history="assigneeIds" historyLabel="Assignees" {...row}>
-          <div style={{ ...FIELD_BOX, flex: 1, minWidth: 0 }}>
-            {/* Several people can hold one task; any of them completing it
-                completes it for all (one row, one flag). */}
-            <PersonMultiSelect value={assignees} people={people} addTitle="Add assignee"
-              onChange={(list) => patch({ assigneeIds: list })} placeholder="Unassigned" />
-            {/* "It is 9:40 PM for Priya" - only outside their hours (11/13/2026). */}
-            <LocalTimeHint emails={assignees} me={myEmail} />
-            <AwayHint emails={assignees} due={task.completed ? '' : task.dueOn} me={myEmail} />
-            {/* Message / Call each assignee on Teams (Frontline Reach, 11/02/2026). */}
-            {actionRows.length > 0 && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', marginTop: 6 }}>
-                {actionRows.map(({ e }) => (
-                  <span key={e} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--muted)' }}>
-                    <span>{(nameOf(e) || e).split(' ')[0]}</span>
-                    <PersonActions email={e} name={nameOf(e)} myEmail={myEmail} size="sm" />
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-        </Row>
+      <div className="tsk-props"><FieldsLock readOnly={readOnly}>
+        {/* One grid (12/11/2026): a label column, then every value starting at
+            the same edge - a 20px mark (a face, a calendar, the priority
+            arrow, the status dot, a folder, the repeat arrows) and the words in
+            one size and weight. No boxes, no pills; a value lights on hover. */}
+        <Prop label="Assignee" history="assigneeIds" historyLabel="Assignees" tall={assignees.length > 1}>
+          <PeopleCell list={assignees} nameOf={nameOf} people={people} empty="Unassigned" label="Assignee"
+            onChange={(list) => patch({ assigneeIds: list })}
+            extra={(e) => actionRows.some((r) => r.e === e) ? <span className="nx-cell-act"><PersonActions email={e} name={nameOf(e)} myEmail={myEmail} size="sm" /></span> : null} />
+          <LocalTimeHint emails={assignees} me={myEmail} />
+          <AwayHint emails={assignees} due={task.completed ? '' : task.dueOn} me={myEmail} />
+        </Prop>
 
-        <Row label="Due Date" history="dueOn" {...row}>
-          <DateField value={task.dueOn || ''} onChange={(v) => patch({ dueOn: v || '' })} compact noPast quick relative
-            repeat={repeatOption({ value: task.recurrence, seedDate: task.dueOn, onChange: setRecurrence, ...repeatCtx })}
-            style={task.dueOn ? { ...inputStyle, width: 'auto', padding: '6px 9px', fontSize: 12 } : undefined} />
+        <Prop label="Due Date" history="dueOn">
+          <DateField cell value={task.dueOn || ''} onChange={(v) => patch({ dueOn: v || '' })} noPast quick placeholder="No due date"
+            repeat={repeatOption({ value: task.recurrence, seedDate: task.dueOn, onChange: setRecurrence, ...repeatCtx })} />
           <DueBadge task={task} nameOf={nameOf} />
-        </Row>
+        </Prop>
 
-        {/* Status and Priority are dropdowns, not chips (Neil, Oct 14 2026: a
-            chip did not say it could be changed). */}
-        <Row label="Priority" history="priority" {...row}>
-          <MenuSelect ariaLabel="Priority" label={pm.label || task.priority} color={pm.color} current={task.priority} fill
+        {/* Status and Priority are still dropdowns (Neil, Oct 14 2026): the
+            chevron shows on hover, the row lights up, a click opens the menu. */}
+        <Prop label="Priority" history="priority">
+          <MenuSelect cell ariaLabel="Priority" label={pm.label || task.priority} color={pm.color} current={task.priority}
             options={PRIORITY_ORDER.map((x) => ({ key: x, label: PRIORITY_META[x].label, color: PRIORITY_META[x].color }))}
             mark={(k) => <PriorityMark priority={k} color={PRIORITY_META[k]?.color} />}
             onPick={(x) => patch({ priority: x })} />
-        </Row>
+        </Prop>
 
-        <Row label="Status" history="status" {...row}>
-          <MenuSelect ariaLabel="Status" label={sm.label || task.status} color={sm.color} current={task.status} fill
+        <Prop label="Status" history="status">
+          <MenuSelect cell ariaLabel="Status" label={sm.label || task.status} color={sm.color} current={task.status}
             options={taskStatusOrder.map((x) => ({ key: x, label: statusMeta[x]?.label || x, color: statusMeta[x]?.color }))}
             onPick={(x) => patch({ status: x })} />
-        </Row>
+        </Prop>
 
-        {/* Project and Also In are one field (Neil, Oct 14 2026). A subtask
-            lives in its main task's project. */}
         {!task.parentTaskId && (
-          <Row label="Projects" history="projectId,projectIds" {...row}>
-            <ProjectsField task={task} projects={projects} teams={teams} myEmail={myEmail} projectName={projectName} patch={patch} />
-          </Row>
+          <Prop label="Projects" history="projectId,projectIds">
+            <ProjectsField cell task={task} projects={projects} teams={teams} myEmail={myEmail} projectName={projectName} patch={patch} />
+          </Prop>
         )}
 
-        {/* The same box as Assignee (Neil, Oct 14 2026). */}
-        <Row label="Collaborators" {...row}>
-          <Pop width={240} style={{ ...FIELD_BOX, flex: 1, minWidth: 0 }} trigger={(t) => (
-            <button type="button" onClick={t} aria-label="Collaborators"
-              style={{ ...btn('outline'), flex: 1, minWidth: 0, justifyContent: 'space-between', height: 'auto', minHeight: 36, padding: '5px 10px' }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', minWidth: 0 }}>
-                {followers.length === 0 && <span style={{ color: NX.faint, fontWeight: 400 }}>No collaborators</span>}
-                {followers.map((em) => (
-                  <span key={em} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: NX.surface2, border: `1px solid ${NX.border}`, borderRadius: 20, padding: '2px 7px 2px 2px', fontSize: 12, color: NX.ink, fontWeight: 400, maxWidth: '100%' }}>
-                    <Avatar email={em} name={nameOf(em)} size={18} card={false} />
-                    <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{nameOf(em)}</span>
-                    {/* A span: it sits inside the trigger button. */}
-                    <span role="button" tabIndex={-1} title={`Remove ${nameOf(em)}`}
-                      onClick={(e) => { e.stopPropagation(); setFollowers(followers.filter((x) => x !== em)); }}
-                      style={{ display: 'inline-flex', cursor: 'pointer', color: NX.faint }}><X size={11} /></span>
-                  </span>
-                ))}
-                <span aria-hidden="true" style={{
-                  width: 22, height: 22, borderRadius: '50%', border: `1.5px dashed ${NX.border}`, color: NX.faint, flexShrink: 0,
-                  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                }}><UserPlus size={12} /></span>
-              </span>
-              <ChevronDown size={15} style={{ color: NX.faint, flexShrink: 0 }} />
-            </button>
-          )}>
-            {(close) => <CollaboratorMenuBody people={people} selected={followers}
-              onChange={(next, adding) => { setFollowers(next); if (isMobile && adding) close(); }} />}
-          </Pop>
-        </Row>
+        <Prop label="Collaborators" tall={followers.length > 1}>
+          <PeopleCell list={followers} nameOf={nameOf} people={people} empty="Add people" label="Collaborators"
+            onChange={(next) => setFollowers(next)} />
+        </Prop>
         {askBar('followers', true)}
 
-        {/* Beside the due date it repeats from. A subtask repeats with its
-            main task by default, and can stay behind or keep its own
-            schedule (Sagar, Oct 14 2026). */}
-        <Row label="Repeats" {...row}>
-          <RecurrencePicker key={task.id} value={task.recurrence} seedDate={task.dueOn} onChange={setRecurrence} {...repeatCtx} />
-        </Row>
+        <Prop label="Repeats">
+          <RecurrencePicker cell key={task.id} value={task.recurrence} seedDate={task.dueOn} onChange={setRecurrence} {...repeatCtx} />
+        </Prop>
 
         {required.size > 0 && (
           <TaskCustomFieldRows task={task} customFields={customFields} projectName={projectName} patch={patchFields}
             only={(f) => required.has(f.id)} {...row} />
         )}
         {!more && askBar('fields', true)}
-      </FieldsLock>
+      </FieldsLock></div>
 
       <button type="button" className="tsk-more" aria-expanded={more} aria-controls={`tsk-more-${task.id}`} onClick={toggleMore}>
         More Details <ChevronRight size={14} aria-hidden="true" />
@@ -194,41 +198,42 @@ export default function TaskFields({
 
       {more && (
         <div id={`tsk-more-${task.id}`} data-testid="task-more-details" className="tsk-morebody">
-          <FieldsLock readOnly={readOnly} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div className="tsk-props"><FieldsLock readOnly={readOnly}>
             {/* Empty is normal - it fills itself when the task leaves Not Started. */}
-            <Row label="Start Date" history="startOn" {...row}>
-              <DateField value={task.startOn || ''} onChange={(v) => patch({ startOn: v || '' })} compact
-                style={task.startOn ? { ...inputStyle, width: 'auto', padding: '6px 9px', fontSize: 12 } : undefined} />
-            </Row>
+            <Prop label="Start Date" history="startOn">
+              <DateField cell value={task.startOn || ''} onChange={(v) => patch({ startOn: v || '' })} placeholder="Not started" />
+            </Prop>
 
             {/* Team only where the project HAS teams (or the task is already
                 on one) (Neil, Oct 14 2026). */}
             {task.projectId && (projectTeams.length > 0 || task.teamId) && (
-              <Row label="Team" {...row}>
-                <MenuSelect ariaLabel="Team" label={teamName(task.teamId) || 'No Team'} color={task.teamId ? undefined : NX.border} current={task.teamId || ''} fill
+              <Prop label="Team">
+                <MenuSelect cell ariaLabel="Team" label={teamName(task.teamId) || 'No Team'} color={task.teamId ? undefined : NX.border} current={task.teamId || ''} fill
                   options={[{ key: '', label: 'No Team', color: NX.border }, ...projectTeams.map((tm) => ({ key: tm.id, label: tm.name, color: tm.color }))]}
                   onPick={(x) => patch({ teamId: x })} />
-              </Row>
+              </Prop>
             )}
 
-            <TaskSectionRow task={task} patch={patch} {...row} />
+            <TaskSectionRow cell task={task} patch={patch} {...row} />
 
             {/* Show On Card (Oct 22 2026): what the board card shows under its title. */}
-            <Row label="Show On Card" {...row}>
-              <ShowOnCardSelect task={task} disabled={readOnly} onChange={(v) => patch({ cardPreviewMode: v })}
-                style={{ ...inputStyle, width: '100%', minWidth: 0, padding: '5px 8px', fontSize: 13 }} />
-            </Row>
+            <Prop label="Show On Card">
+              <span className="nx-cell nx-cell-sel">
+                <span className="nx-cell-ic"><PanelTop size={15} strokeWidth={1.8} /></span>
+                <ShowOnCardSelect task={task} disabled={readOnly} onChange={(v) => patch({ cardPreviewMode: v })} style={{}} />
+              </span>
+            </Prop>
 
-            <Row label="Labels" history="tags" {...row}>
-              <LabelsEditor tags={task.tags || []} onChange={(tags) => patch({ tags })} readOnly={readOnly} known={knownLabels} />
-            </Row>
+            <Prop label="Labels" history="tags">
+              <div className="tsk-plain"><LabelsEditor tags={task.tags || []} onChange={(tags) => patch({ tags })} readOnly={readOnly} known={knownLabels} /></div>
+            </Prop>
 
             {/* The project's custom columns (Oct 13 2026). */}
             <TaskCustomFieldRows task={task} customFields={customFields} projectName={projectName} patch={patchFields}
               only={(f) => !required.has(f.id)} {...row} />
             {askBar('fields', true)}
 
-            <Row label="Blocked By" {...row}>
+            <Prop label="Blocked By" tall={blockedBy.length > 0}>
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 6, minWidth: 0 }}>
                 {blockedBy.map((b) => {
                   const dt = (task.dependencyTypes || {})[b.id] || 'FS';
@@ -261,15 +266,20 @@ export default function TaskFields({
                     </div>
                   );
                 })}
-                <Pop width={280} trigger={(t) => <button onClick={t} style={{ ...btn('outline'), padding: '5px 11px', fontSize: 12 }}>Add Dependency</button>}>
+                <Pop width={280} style={{ display: 'flex', alignSelf: 'stretch' }} trigger={(t) => (
+                  <button type="button" onClick={t} className="nx-cell">
+                    <span className="nx-cell-ic"><Link2 size={15} strokeWidth={1.8} /></span>
+                    <span className="nx-cell-tx is-empty">{blockedBy.length ? 'Add another' : 'None - add one'}</span>
+                  </button>
+                )}>
                   {(close) => <DependencyPickerBody candidates={depCandidates} onPick={(c) => { addDependency(c); close(); }} />}
                 </Pop>
               </div>
-            </Row>
+            </Prop>
 
             {/* What waits on this task - the old Dependencies tab's other half. */}
             {blocking.length > 0 && (
-              <Row label="Blocking" {...row}>
+              <Prop label="Blocking" tall>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingTop: 5, minWidth: 0 }}>
                   {blocking.map((b) => (
                     <span key={b.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: NX.ink }}>
@@ -278,34 +288,39 @@ export default function TaskFields({
                     </span>
                   ))}
                 </div>
-              </Row>
+              </Prop>
             )}
 
             {/* Automatic scheduling (Neil, 11/08/2026): Manual, or the dates
                 follow the predecessors above (and the subtasks). */}
             {setScheduleMode && (
-              <Row label="Scheduling" {...row}>
-                <select aria-label="Scheduling" value={task.scheduleMode || 'manual'} onChange={(e) => setScheduleMode(e.target.value)}
-                  style={{ ...inputStyle, width: '100%', minWidth: 0, padding: '5px 8px', fontSize: 13 }}>
-                  <option value="manual">Manual</option>
-                  <option value="auto" disabled={!blockedBy.length && !(task.subtaskIds || []).length}
-                    title={!blockedBy.length && !(task.subtaskIds || []).length ? 'Add a dependency or a subtask first - there is nothing to follow' : undefined}>
-                    Automatic (follows its predecessors)
-                  </option>
-                </select>
+              <Prop label="Scheduling">
+                <span className="nx-cell nx-cell-sel">
+                  <span className="nx-cell-ic"><CalendarClock size={15} strokeWidth={1.8} /></span>
+                  <select aria-label="Scheduling" value={task.scheduleMode || 'manual'} onChange={(e) => setScheduleMode(e.target.value)}>
+                    <option value="manual">Manual</option>
+                    <option value="auto" disabled={!blockedBy.length && !(task.subtaskIds || []).length}
+                      title={!blockedBy.length && !(task.subtaskIds || []).length ? 'Add a dependency or a subtask first - there is nothing to follow' : undefined}>
+                      Automatic (follows its predecessors)
+                    </option>
+                  </select>
+                </span>
                 {(task.scheduleMode || 'manual') === 'auto' && (
                   <span style={{ fontSize: 12, color: NX.faint }}>Its start follows its predecessors; drag the end of its bar to change its length.</span>
                 )}
-              </Row>
+              </Prop>
             )}
 
             {/* Asking for an approval; one under way stands on the page. */}
             {!hasApproval && (
-              <Row label="Approval" history="approvalStatus" {...row}>
-                <Approval task={task} patch={patch} />
-              </Row>
+              <Prop label="Approval" history="approvalStatus">
+                <button type="button" className="nx-cell" onClick={() => patch({ approvalStatus: 'pending' })}>
+                  <span className="nx-cell-ic"><ShieldCheck size={15} strokeWidth={1.8} /></span>
+                  <span className="nx-cell-tx is-empty">None - ask for one</span>
+                </button>
+              </Prop>
             )}
-          </FieldsLock>
+          </FieldsLock></div>
 
           {/* Time tracking - only where the task's project tracks time, or the
               task already has time on it (Oct 13 2026). */}
@@ -320,10 +335,10 @@ export default function TaskFields({
           </>)}
 
           <div className="tsk-dates">
-            <div className="nx-hist-row" style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-              {task.isMilestone ? 'This task is a milestone.' : 'Not a milestone.'}
+            {task.isMilestone && <div className="nx-hist-row" style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+              This task is a milestone.
               <FieldHistoryButton field="isMilestone" label="Milestone" />
-            </div>
+            </div>}
             <div>Created {fmtDate(task.createdAt) || '-'}, last changed {fmtDate(task.modifiedAt) || '-'}.</div>
           </div>
         </div>

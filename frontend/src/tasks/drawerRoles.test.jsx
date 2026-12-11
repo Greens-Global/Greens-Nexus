@@ -165,10 +165,14 @@ describe('read-only gaps (review, Oct 21 2026)', () => {
     expect(approve.closest('fieldset[disabled]')).toBeNull();
   });
 
-  it("a viewer cannot remove a collaborator through the chip's x", () => {
+  it('a viewer cannot change the collaborators', () => {
     state = makeStore({ role: 'viewer', t: { ...task, followerIds: ['pal@x.com'] } });
     render(<TaskDetailDrawer taskId="t1" onClose={() => {}} />);
-    fireEvent.click(screen.getByTitle('Remove pal@x.com'));
+    // The computer's fields are plain lines (12/11/2026): the person's line
+    // opens the people menu - for a viewer it is locked.
+    const line = screen.getByRole('button', { name: /^Collaborators: / });
+    expect(line.closest('fieldset[disabled]')).not.toBeNull();
+    fireEvent.click(line);
     expect(state.updateTask).not.toHaveBeenCalled();
   });
 
