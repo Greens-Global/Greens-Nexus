@@ -10336,6 +10336,19 @@ body:has(.apv-phone) { overflow-x: clip; }
 .page-trail--bar { flex-shrink: 0; margin: 0; padding-right: 12px; border-right: 1px solid var(--wk-line); }
 /* A phone hides the bar's module-only trail (the tab strip says enough) but keeps a deep one: "< Portfolios". */
 @media (max-width: 640px) { .page-trail--bar:not(.page-trail--deep) { display: none; } .page-trail--bar.page-trail--deep { border-right: 0; } }
+/* Phones (the green header, 900px and under) drop the module's name line when
+   the module's own tabs stand on the page (Neil, 12/11/2026: "hide the module
+   name on phones") - the tabs and the open menu item already say where you
+   are, the way phone apps do it. Kept: a deep trail ("< Portfolios" is the way
+   back), a name that shares its row with the module's buttons (it costs no
+   line), and a module with no tabs (nothing else names the screen). Item
+   Management's tabs are the phone's bottom bar, so it counts as tabbed. Hidden,
+   not removed: screen readers and Build Mode still read it. */
+@media (max-width: 900px) {
+  .viewport:is(:has(.scroll-tabs), :has(.it-page)) > .page-trail--standalone:not(.page-trail--deep):not(:has(+ .module-actions-row:not(:empty))) {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+}
 /* The bar keeps the module's name for screen readers and Build Mode only. */
 .breadcrumb-current.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
