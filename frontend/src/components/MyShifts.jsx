@@ -387,6 +387,21 @@ function MyShiftsBody({ part: partProp = 'mine', embedded = false, focusConfirm 
     </>
   );
 
+  // Week | Month on Team > Shifts, the planner's view switch. Phones too, as the planner offers Month there.
+  // It ends the team line (Neil, 12/11/2026: a line of its own wasted the space), so TeamShiftGrid draws it.
+  const rangeSwitch = !mine && !embedded && !noGroup ? (
+    <div role="group" aria-label="View" style={{ display: 'inline-flex', border: '1px solid var(--line)', borderRadius: 9, overflow: 'hidden', background: 'var(--card)' }}>
+      {[['week', 'Week'], ['month', 'Month']].map(([k, label]) => {
+        const on = (monthView ? 'month' : 'week') === k;
+        return (
+          <button key={k} type="button" onClick={() => setRange(k)} aria-pressed={on}
+            style={{ border: 'none', padding: '6px 12px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
+              background: on ? 'var(--wk-brand-tint)' : 'transparent', color: on ? 'var(--wk-brand-ink)' : 'var(--muted)' }}>{label}</button>
+        );
+      })}
+    </div>
+  ) : null;
+
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
@@ -403,19 +418,6 @@ function MyShiftsBody({ part: partProp = 'mine', embedded = false, focusConfirm 
         {/* The decorated date, same as the Schedule's: calendar tile, "Sep 28 - Oct 4",
             the year and week under it; a click picks a week from a month calendar. */}
         <DateBlock view={monthView ? 'month' : 'week'} first={start} last={end} weekStart={weekStart} compact={phone} onPick={(ds) => setCursor(parseIso(ds))} />
-        {/* Week | Month on Team > Shifts, the planner's view switch. Phones too, as the planner offers Month there. */}
-        {!mine && !embedded && !noGroup && (
-          <div role="group" aria-label="View" style={{ marginLeft: 'auto', display: 'inline-flex', border: '1px solid var(--line)', borderRadius: 9, overflow: 'hidden', background: 'var(--card)' }}>
-            {[['week', 'Week'], ['month', 'Month']].map(([k, label]) => {
-              const on = (monthView ? 'month' : 'week') === k;
-              return (
-                <button key={k} type="button" onClick={() => setRange(k)} aria-pressed={on}
-                  style={{ border: 'none', padding: '6px 12px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
-                    background: on ? 'var(--wk-brand-tint)' : 'transparent', color: on ? 'var(--wk-brand-ink)' : 'var(--muted)' }}>{label}</button>
-              );
-            })}
-          </div>
-        )}
         {embedded && (
           <div role="tablist" aria-label="Whose week" style={{ marginLeft: 'auto', display: 'inline-flex', gap: 2, background: 'var(--wk-line2)', borderRadius: 9, padding: 2 }}>
             {[['mine', 'My Week'], ['team', 'Team']].map(([k, label]) => (
@@ -565,7 +567,7 @@ function MyShiftsBody({ part: partProp = 'mine', embedded = false, focusConfirm 
       {mine ? null : data && team ? (
         <TeamShiftGrid teams={teams} team={team} allTeam={allTeam} onPickTeam={setTeamId} days={days} rows={teamRows} onNow={onNow}
           openShifts={openList} onRequestOpen={requestOpen} busyOpenId={busyOpen} thisWeek={thisWeek} live={thisWeek ? liveMap : null} late={thisWeek ? liveLate : []}
-          timeZoneLabel={teamZoneLabel} teamZone={teamZone}
+          timeZoneLabel={teamZoneLabel} teamZone={teamZone} trailing={rangeSwitch}
           body={monthView ? (
             // Read-only: a day opens its week, never an editor.
             <ScheduleMonth days={days.map((d) => d.date)} shifts={team.members.flatMap((m) => m.scheduled || [])} openShifts={openList}
