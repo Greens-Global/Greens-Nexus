@@ -210,11 +210,26 @@ def _life_event(db, row, memo):
     return None                                       # anything else is the packet's own business
 
 
+# ── Each module's own checks ─────────────────────────────────────────────────
+
+def _load_module_checks() -> None:
+    """Each module's checks live in bell_checks/<module>.py - one file a
+    module, so two modules never edit the same lines. Importing one
+    registers its @check here; Python imports each file once."""
+    import importlib
+    import pkgutil
+
+    import bell_checks
+    for m in pkgutil.iter_modules(bell_checks.__path__):
+        importlib.import_module(f"bell_checks.{m.name}")
+
+
 # ── The pass ─────────────────────────────────────────────────────────────────
 
 def reconcile(db) -> dict:
     """One pass over every registered kind. Commits per kind; a kind that
     fails is named in the result and the others still run."""
+    _load_module_checks()
     from models import NexusNotification as N
     out = {}
     for c in CHECKS:
