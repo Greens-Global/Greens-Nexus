@@ -1066,6 +1066,7 @@ def _apply(db: Session, r: models.ShiftRequest, actor: str, force: bool = False)
             note=shift.note, open_slots=0, break_min=int(shift.break_min or 0),
             activities_json=shift.activities_json or "", color=shift.color or "",
             group_id=getattr(shift, "group_id", "") or "", timezone=getattr(shift, "timezone", "") or "",
+            jobsite=getattr(shift, "jobsite", "") or "",   # the claimed shift is worked where the open one was (12/11/2026)
             published=1,   # the manager just approved it - it is shared as of now
             created_by=actor, created_at=_now())
         db.add(claimed)
