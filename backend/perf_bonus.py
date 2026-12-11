@@ -41,6 +41,13 @@ MIN_MEASURED = 50          # % of the scorecard weight a period must have measur
 HOURS_PER_MONTH = 173.33     # fallback only: a full-time month at 40 h/week when the Time Sheet has nothing for the period
 REVIEW_SCORES = {"exceeds": 100.0, "meets": 85.0, "partly": 55.0, "below": 0.0}   # the review's 4-word rating as a 0..100 score
 REMIND_FROM_DAY = 25         # from this day of the month managers are reminded of manual KPIs still unrated
+# The managers' asks, each a notify_rollup bell whose ref_id names its record
+# (bell_checks/performance.py): "Bonus Review Open" = BONUS_REVIEW + the run's
+# id, settled once the manager's people are reviewed or the run leaves review;
+# "Rate Your Team's Manual KPIs" = RATINGS_DUE + the month (YYYY-MM), settled
+# once their reports' manual KPIs for that month are rated.
+BONUS_REVIEW = "perf-bonus-review:"
+RATINGS_DUE = "perf-ratings-due:"
 
 
 def _now() -> str:
@@ -280,10 +287,37 @@ def _tell_managers(db, run) -> None:
     for mgr, ls in by.items():
         who = perf.name_of(db, ls[0].email) if len(ls) == 1 else f"{len(ls)} of your people"
         notify_rollup.upsert_rollup(
-            db, recipient=mgr, key=f"perf-bonus-review:{run.id}", title="Bonus Review Open",
+            db, recipient=mgr, key=f"{BONUS_REVIEW}{run.id}", title="Bonus Review Open",
             line=(f"The {_label(run.period)} bonus run is in review with {who} on it. Look over the scores and "
                   f"payouts in My Team - adjust within the plan's bound with a reason, or mark them Looks Right - before HR approves."),
             action={"view": "myhr", "sub": "performance:team"}, company=run.company_id or "", replace=True)
+
+
+def review_owed(db, run, manager: str) -> bool:
+    """Does `manager` still owe a look at this run - the run in review with a
+    line of theirs (not excluded) nobody has marked reviewed? The run's own
+    managersPending (run_out)."""
+    m = (manager or "").lower()
+    return run.status == "review" and any(ln.manager_email == m and not ln.excluded and not ln.reviewed_at
+                                          for ln in lines_of(db, run))
+
+
+def settle_review_bells(db, run, managers=None) -> int:
+    """Close in place (notify_rollup.resolve_rollup) the "Bonus Review Open"
+    bell of each manager given (every manager on the run when None) who no
+    longer owes a look. The caller commits."""
+    import notify_rollup
+    mgrs = {(m or "").lower() for m in managers} if managers is not None else \
+        {ln.manager_email for ln in lines_of(db, run)}
+    label = _label(run.period)
+    if run.status == "review":
+        title, line = "Bonus Review Done", f"Your people on the {label} bonus run are reviewed."
+    elif run.status == "cancelled":
+        title, line = "Bonus Run Canceled", f"HR canceled the {label} bonus run - nothing is left to review."
+    else:
+        title, line = "Bonus Run Approved", f"HR approved the {label} bonus run - nothing is left to review."
+    return sum(1 for m in sorted(mgrs - {""}) if not review_owed(db, run, m) and notify_rollup.resolve_rollup(
+        db, recipient=m, key=f"{BONUS_REVIEW}{run.id}", title=title, line=line))
 
 
 def lines_of(db, run) -> list:
@@ -352,6 +386,7 @@ def mark_reviewed(db, user: dict, run, emails=None) -> int:
     if not n:
         raise HTTPException(403, "None of these people report to you")
     db.flush()
+    settle_review_bells(db, run)
     return n
 
 
@@ -390,6 +425,7 @@ def adjust(db, user: dict, line, adjust_pct, reason: str, excluded=None):
         line.reviewed_by, line.reviewed_at = me, _now()                 # a manager's adjustment is their review
     _line_amounts(line)
     db.flush()
+    settle_review_bells(db, run, [line.manager_email])                  # reviewed, or excluded by HR
     if hr and before_by and before_by != me and (before_pct != a or excluded is not None):
         import notify_rollup
         what = "excluded them from the run" if line.excluded else f"set the adjustment to {a:+g}% (you had {before_pct:+g}%)"
@@ -404,12 +440,14 @@ def approve(db, user: dict, run) -> None:
     if run.status != "review":
         raise HTTPException(409, "Only a run in review is approved")
     run.status, run.approved_by, run.approved_at = "approved", (user.get("email") or "").lower(), _now()
+    settle_review_bells(db, run)
 
 
 def cancel(db, run) -> None:
     if run.status == "paid":
         raise HTTPException(409, "A paid run cannot be cancelled - remove the bonuses on the Time Sheets instead")
     run.status = "cancelled"
+    settle_review_bells(db, run)
 
 
 def pay(db, user: dict, run, today: date | None = None) -> int:
@@ -536,6 +574,27 @@ def rating_reminders(db, today: date | None = None) -> int:
     if today.day < REMIND_FROM_DAY:
         return 0
     period = today.strftime("%Y-%m")
+    sent = 0
+    for mgr, ems in _rated_by(db).items():
+        missing = missing_ratings(db, sorted(ems), [period])
+        if not missing:
+            continue
+        names = sorted({m["name"] for m in missing})
+        one = len(missing) == 1
+        line = (f"{len(missing)} manual KPI {'rating is' if one else 'ratings are'} still missing for {_month_label(period)}: "
+                f"{', '.join(names[:5])}{' and more' if len(names) > 5 else ''}. An unrated KPI is left out of the score, so rate them before the month ends.")
+        # open_only: a bell settled once everything was rated is history; a
+        # rating missing again later in the month is a new ask.
+        notify_rollup.upsert_rollup(db, recipient=mgr, key=f"{RATINGS_DUE}{period}", title="Rate Your Team's Manual KPIs",
+                                    line=line, action={"view": "myhr", "sub": "performance:team"}, replace=True, quiet=True,
+                                    open_only=True)
+        sent += 1
+    return sent
+
+
+def _rated_by(db) -> dict:
+    """{manager: {their direct reports on a role with an active bonus plan}} -
+    who the month-end reminder asks about whom."""
     by: dict = {}
     for plan in db.query(models.PerfBonusPlan).filter(models.PerfBonusPlan.active == 1).all():
         for mbr in db.query(models.NexusGroupMember).filter(models.NexusGroupMember.group_id == plan.role_id).all():
@@ -544,16 +603,25 @@ def rating_reminders(db, today: date | None = None) -> int:
             if emp is None or not perf._active(emp) or not (emp.manager_email or "").strip():
                 continue
             by.setdefault((emp.manager_email or "").lower(), set()).add(em)
-    sent = 0
-    for mgr, ems in by.items():
-        missing = missing_ratings(db, sorted(ems), [period])
-        if not missing:
-            continue
-        names = sorted({m["name"] for m in missing})
-        one = len(missing) == 1
-        line = (f"{len(missing)} manual KPI {'rating is' if one else 'ratings are'} still missing for {_month_label(period)}: "
-                f"{', '.join(names[:5])}{' and more' if len(names) > 5 else ''}. An unrated KPI is left out of the score, so rate them before the month ends.")
-        notify_rollup.upsert_rollup(db, recipient=mgr, key=f"perf-ratings-due:{period}", title="Rate Your Team's Manual KPIs",
-                                    line=line, action={"view": "myhr", "sub": "performance:team"}, replace=True, quiet=True)
-        sent += 1
-    return sent
+    return by
+
+
+def unrated_for(db, manager: str, period: str, by: dict | None = None) -> list:
+    """The manual KPIs still unrated for `period` (YYYY-MM) among the people
+    the reminder asks `manager` about - the reminder's own rule. `by` is
+    _rated_by's answer when the caller already has it."""
+    ems = (by if by is not None else _rated_by(db)).get((manager or "").lower())
+    return missing_ratings(db, sorted(ems), [period]) if ems else []
+
+
+def settle_rating_bell(db, email: str, period: str) -> bool:
+    """A manual KPI of `email` was rated for `period`: once nothing is left
+    unrated for their manager that month, the manager's reminder closes in
+    place (notify_rollup.resolve_rollup). The caller commits."""
+    import notify_rollup
+    emp = perf.employee(db, email)
+    mgr = (emp.manager_email or "").strip().lower() if emp is not None else ""
+    if not mgr or unrated_for(db, mgr, period):
+        return False
+    return notify_rollup.resolve_rollup(db, recipient=mgr, key=f"{RATINGS_DUE}{period}", title="Manual KPIs Rated",
+                                        line=f"Every manual KPI of your team is rated for {_month_label(period)}.")
