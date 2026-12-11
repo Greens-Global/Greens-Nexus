@@ -765,7 +765,12 @@ keep the diff minimal.
   cannot use one of the four gets the next action they can); the button and
   menu are `components/QuickCreate.jsx`. A new action = one `ACTIONS` row
   whose `go` / `compose` / `run` opens the module's own form - never a form
-  in the header, never a third step, never a second quick menu. The Dashboard's
+  in the header, never a third step, never a second quick menu.
+  Scan a Tag (Neil, 12/11/2026: "a great addition to the quick actions",
+  never a tile in the phone's top bar) is the one row with no group, first
+  under the four icons, where a camera is (every phone; a computer with
+  one): it opens Item Management's ONE scanner in place - an item's tag
+  opens the item, a site or equipment tag its Report a Problem sheet. The Dashboard's
   Quick Actions widget is RETIRED (Neil, 11/13/2026): `quick-actions` stays in
   `widgets.jsx` (hidden, retired) so saved boards load - never bring it back. The bolt is
   green, never yellow or orange (Live accent): `icons/BoltIcon.jsx`, the
@@ -961,7 +966,8 @@ keep the diff minimal.
   (`email_theme.Theme.band()` - a new email's band calls it, never a
   hand-typed color); midnight (`--wk-midnight`) is the weight - Home's summary
   card and the initials avatar. The phone header's buttons are DEEP TILES, all
-  44 x 44, 10px corners, 8px apart, the bolt the one white tile, NEXUS centered
+  44 x 44, 10px corners, 8px apart, the bolt on the same tile with a white
+  stroke round it (Neil, 12/11/2026 - the white tile is gone), NEXUS centered
   between the groups - a new header button takes the same tile, and the sizes
   are re-measured on the build before a change ships. Never a green header on
   a computer, a green or midnight left menu (Neil: "Don't do the left menu")

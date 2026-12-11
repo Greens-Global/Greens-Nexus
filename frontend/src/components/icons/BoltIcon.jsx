@@ -23,6 +23,12 @@
 // walls alone give it depth. Green only - never yellow or orange (Live
 // accent). It sits on the same plain tile as the bell and Help (.qc-btn in
 // style.css).
+//
+// HALO (Neil, 12/11/2026, "the heavier stroke version"): on the phone's green
+// header the bolt sits on the same dark tile as the buttons beside it, and a
+// white stroke around the WHOLE slab - side walls included - is what makes it
+// pop. `halo` draws it (behind the bolt, so it follows the shape exactly);
+// style.css shows it only in the phone header (.bolt-halo), nowhere else.
 
 // The fitted outline in a 24 x 24 box (each corner a curve of its own size,
 // half the fitted one).
@@ -36,7 +42,11 @@ const SIDE_BACK = [3, 104, 58];    // #03683a
 const SIDE_FRONT = [12, 150, 82];  // #0c9652 - a shade under the face, so they join
 const mix = (a, b, t) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(',')})`;
 
-export default function BoltIcon({ size = 24, style, ...rest }) {
+// The halo's stroke, in the 24 x 24 box: about 2px a side at the header's
+// 24px, the weight of the search and bell icons beside it.
+const HALO_WIDTH = 3.6;
+
+export default function BoltIcon({ size = 24, style, halo = false, ...rest }) {
   const layers = Array.from({ length: DEPTH.steps }, (_, k) => {
     const i = DEPTH.steps - k;                    // the back first
     const t = 1 - i / DEPTH.steps;                // 0 at the back, near 1 at the front
@@ -44,6 +54,12 @@ export default function BoltIcon({ size = 24, style, ...rest }) {
   });
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" style={style} aria-hidden="true" focusable="false" {...rest}>
+      {halo && (
+        <g className="bolt-halo" fill="#fff" stroke="#fff" strokeWidth={HALO_WIDTH} strokeLinejoin="round">
+          {layers.map((l) => <path key={`${l.x}`} d={BOLT} transform={`translate(${l.x.toFixed(3)} ${l.y.toFixed(3)})`} />)}
+          <path d={BOLT} />
+        </g>
+      )}
       <g strokeLinejoin="round">
         {/* the body: thin slices from the back to the front make solid side walls */}
         {layers.map((l) => (
