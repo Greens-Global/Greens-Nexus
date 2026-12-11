@@ -13,6 +13,7 @@ vi.mock('../api', () => ({ api: new Proxy({}, { get: (_, k) => () => Promise.res
 const parent = { id: 'p', title: 'Remove IT items duplicates', status: 'not_started', priority: 'medium', projectId: '', parentTaskId: '',
   subtaskIds: ['s'], commentIds: [], attachmentIds: [], followerIds: [], tags: [], customFieldValues: {}, completed: false };
 const sub = { ...parent, id: 's', title: 'Check the Nexus portal', parentTaskId: 'p', subtaskIds: [] };
+const ADD_SUB = /^Add (a )?subtask$/;
 
 let state;
 vi.mock('./TasksContext', () => ({ useTasks: () => state }));
@@ -71,7 +72,7 @@ describe('a subtask in the task drawer', () => {
     fireEvent.click(screen.getAllByText(sub.title)[0]);
     expect(title()).toBe(sub.title);
     // The header Close button (the title row has a back arrow saying the same).
-    fireEvent.click(screen.getAllByTitle(`Back to ${parent.title}`).find((b) => b.querySelector(".lucide-arrow-right-to-line")));
+    fireEvent.click(screen.getAllByTitle(`Back to ${parent.title}`).find((b) => b.querySelector(".lucide-x")));
     expect(title()).toBe(parent.title);
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -183,7 +184,7 @@ describe('subtasks of a main task', () => {
 
   it("a new subtask gets the main task's collaborators and team, and no due date", async () => {
     withKids();
-    const box = screen.getAllByPlaceholderText('Add subtask')[0];
+    const box = screen.getAllByPlaceholderText(ADD_SUB)[0];
     fireEvent.change(box, { target: { value: 'Label the switches' } });
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(state.createTask).toHaveBeenCalledWith(expect.objectContaining({
@@ -403,7 +404,7 @@ describe('the Add subtask row date', () => {
     expect(document.querySelector('input[type="date"]')).toBeNull();
     fireEvent.click(screen.getAllByTitle('Due Date').find((b) => b.tagName === 'BUTTON'));
     fireEvent.click(screen.getByText('Today'));
-    const box = screen.getAllByPlaceholderText('Add subtask')[0];
+    const box = screen.getAllByPlaceholderText(ADD_SUB)[0];
     fireEvent.change(box, { target: { value: 'File the W9s' } });
     fireEvent.keyDown(box, { key: 'Enter' });
     const p = (n) => String(n).padStart(2, '0');
@@ -427,7 +428,7 @@ describe('subtasks follow the main task', () => {
 
   it('a new subtask starts with the main task’s people, priority and field values', async () => {
     openMain();
-    fireEvent.change(screen.getByPlaceholderText('Add subtask'), { target: { value: 'Collect K-1s' } });
+    fireEvent.change(screen.getByPlaceholderText(ADD_SUB), { target: { value: 'Collect K-1s' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add' })); });
     expect(state.createTask).toHaveBeenCalledWith(expect.objectContaining({
       title: 'Collect K-1s', parentTaskId: 'p', assigneeIds: ['sai@x.com'], followerIds: ['neil@x.com'],
@@ -464,7 +465,7 @@ describe('subtasks follow the main task', () => {
 
   it("the add row's calendar has Repeat, and a new subtask can repeat on its own", async () => {
     openMain();
-    fireEvent.change(screen.getByPlaceholderText('Add subtask'), { target: { value: 'Reconcile bank' } });
+    fireEvent.change(screen.getByPlaceholderText(ADD_SUB), { target: { value: 'Reconcile bank' } });
     fireEvent.click(screen.getAllByTitle('Due Date').at(-1));
     fireEvent.click(screen.getByTitle('With Main Task'));
     fireEvent.click(screen.getByText('Daily'));
@@ -640,7 +641,7 @@ describe('Escape in the task drawer', () => {
   it('with words unsent asks first, as Close does', async () => {
     const onClose = vi.fn();
     render(<TaskDetailDrawer taskId="p" onClose={onClose} />);
-    fireEvent.change(screen.getByPlaceholderText('Add subtask'), { target: { value: 'Half typed' } });
+    fireEvent.change(screen.getByPlaceholderText(ADD_SUB), { target: { value: 'Half typed' } });
     esc();
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByText('Unsaved Subtask')).toBeTruthy();
@@ -648,7 +649,7 @@ describe('Escape in the task drawer', () => {
     esc();
     expect(screen.queryByText('Unsaved Subtask')).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByPlaceholderText('Add subtask'), { target: { value: '' } });
+    fireEvent.change(screen.getByPlaceholderText(ADD_SUB), { target: { value: '' } });
   });
 });
 
@@ -697,7 +698,7 @@ describe('a task that is not there', () => {
 });
 
 describe('Add Subtask', () => {
-  const box = () => screen.getByPlaceholderText('Add subtask');
+  const box = () => screen.getByPlaceholderText(ADD_SUB);
   const addRow = () => screen.getByTestId('subtask-add');
 
   it('adds once: Enter twice, or Enter then Add, while the first is on its way', async () => {

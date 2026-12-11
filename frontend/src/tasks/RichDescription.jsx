@@ -523,7 +523,7 @@ export default function RichDescription({
       )}
 
       {toolbar && !compact && (
-      <div style={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', padding: '5px 8px', borderTop: `1px solid ${NX.border2}` }}>
+      <div className="rd-toolbar" style={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', padding: '5px 8px', borderTop: `1px solid ${NX.border2}` }}>
         {/* First in the row, so on a phone (where the row wraps) the mic is
             the first thing under the thumb. */}
         {dictateOk && dictateButton && (

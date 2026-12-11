@@ -177,6 +177,13 @@ export function useEscapeLayer(onEscape, active = true, capture = false) {
 // `confirmText` / `saveText` (11/14/2026): a sheet whose unsaved work cannot
 // be saved from the close question (an offer half answered) passes
 // saveText={null} so the question offers Keep Editing and Discard only.
+// The standard width of a RECORD sheet - a task, a ticket (Neil, 12/11/2026:
+// "standardize it so it feels professional and familiar"): 72% of the window,
+// never under 960px or over 1320px, never wider than the window less 40px.
+// TaskDetailDrawer.jsx works the same out in pixels for its resizable edge.
+export const RECORD_SHEET_WIDTH = 'min(calc(100vw - 40px), max(960px, min(1320px, 72vw)))';
+export const recordSheetPx = (windowW) => Math.min(windowW - 40, Math.max(960, Math.min(1320, Math.round(windowW * 0.72))));
+
 export function Modal({ title, onClose, children, footer, width = '60vw', minHeight = '60vh', isDirty = false, onSave, placement = 'sheet', zIndex = 4000, backToClose = true, header = null, bodyStyle = null, footerStyle = null, confirmText = '', saveText = 'Save Changes' }) {
   // Phones get a full-screen sheet, the shape the task drawer already uses
   // there. A centered card sized in `vh` does not survive mobile Safari: `vh`
@@ -297,7 +304,10 @@ export function Modal({ title, onClose, children, footer, width = '60vw', minHei
           // height, rounded only where it meets the page. No minHeight - the
           // height is the viewport's.
           : sheet
-          ? { width: `max(60vw, ${typeof width === 'number' ? `${width}px` : width})`, minWidth: 'min(420px, 100%)', maxWidth: '100%', height: '100%', maxHeight: '100%', borderRadius: '16px 0 0 16px', border: 'none', borderLeft: SHEET_EDGE }
+          // A task or ticket record takes the standard record width as it
+          // stands (Neil, 12/11/2026) - under the 60vw floor a ticket ran past
+          // its 1320px cap on a window wider than 2200px.
+          ? { width: width === RECORD_SHEET_WIDTH ? width : `max(60vw, ${typeof width === 'number' ? `${width}px` : width})`, minWidth: 'min(420px, 100%)', maxWidth: '100%', height: '100%', maxHeight: '100%', borderRadius: '16px 0 0 16px', border: 'none', borderLeft: SHEET_EDGE }
           // Never under 60vw (CLAUDE.md popup rule), whatever width a caller passes.
           // 100% of the overlay's padded box. On a desktop that is the same
           // 86vh as before; pinned to the visual viewport it is what fits.
@@ -702,7 +712,7 @@ function CalendarPopover({ value, onChange, onClose, anchorRect, anchorRef, min 
 // displays as it is; it just cannot be moved to another past day.
 // `repeat`: { on, label, render({ back, close }) } adds a Repeat button to the
 // calendar's footer that opens the caller's repeat controls in its place.
-export function DateField({ value, onChange, placeholder = '-', color, style, title, disabled, compact = false, noPast = false, max = '', repeat = null, min: minDate = '', monthOnly = false, relative = false, quick = false }) {
+export function DateField({ value, onChange, placeholder = '-', color, style, title, disabled, compact = false, noPast = false, max = '', repeat = null, min: minDate = '', monthOnly = false, relative = false, quick = false, cell = false }) {
   // `min` (YYYY-MM-DD, Items return dates 11/02/2026): the earliest pickable day; noPast is today.
   const min = minDate && (!noPast || minDate > localTodayISO()) ? minDate : noPast ? localTodayISO() : '';
   const [open, setOpen] = useState(false);
@@ -727,6 +737,21 @@ export function DateField({ value, onChange, placeholder = '-', color, style, ti
   // a click outside or Escape, so a keyboard user left it hanging open.
   const onKeyDown = (e) => { if (e.key === 'Tab' && open) setOpen(false); byKey.current = e.key === 'Enter' || e.key === ' '; };
   const onPointerDown = () => { byKey.current = false; };
+
+  // `cell` (the computer's task fields, 12/11/2026): the value as one plain
+  // line - a calendar in the icon slot, the date in words - no box.
+  if (cell) {
+    return (
+      <span style={{ position: 'relative', display: 'flex', flex: 1, minWidth: 0 }}>
+        <button ref={btnRef} type="button" className="nx-cell" title={title || 'Set date'} disabled={disabled}
+          onClick={toggle} onKeyDown={onKeyDown} onPointerDown={onPointerDown}>
+          <span className="nx-cell-ic"><CalendarDays size={15} strokeWidth={1.8} /></span>
+          <span className={`nx-cell-tx${value ? '' : ' is-empty'}`} style={color ? { color } : undefined}>{value ? fmtDate(value) : placeholder}</span>
+        </button>
+        {open && rect && <CalendarPopover value={value} onChange={onChange} onClose={() => setOpen(false)} anchorRect={rect} anchorRef={btnRef} min={min} max={max} repeat={repeat} autoFocus={keyed} quick={quick} />}
+      </span>
+    );
+  }
 
   if (compact && !value) {
     return (
@@ -1608,6 +1633,20 @@ function rankOptions(list, query) {
   return list.map((o, i) => ({ o, i, t: tier(o) })).sort((a, b) => a.t - b.t || a.i - b.i).map((x) => x.o);
 }
 
+// The dashed circle an EMPTY cell of the task table wears - the same mark
+// as an empty Due Date (DateField compact) and empty Collaborators, so a
+// missing value reads as missing at a glance. Neil, 12/11/2026: "No project"
+// alone "blends in too easily with the others". Decorative: the words beside
+// it say what is missing.
+export function EmptyMark({ icon: Icon, size = 24 }) {
+  return (
+    <span aria-hidden="true" data-testid="empty-mark" style={{
+      width: size, height: size, borderRadius: '50%', border: `1.5px dashed ${NX.border}`,
+      color: NX.faint, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+    }}><Icon size={size < 24 ? 11 : 13} strokeWidth={2} /></span>
+  );
+}
+
 // A one-shot searchable picker: the trigger always shows its placeholder and
 // picking fires `onPick` rather than storing a value. Built for the bulk-action
 // bar, whose "Assign..." and "Move To..." were native <select>s - fine at ten
@@ -1623,7 +1662,7 @@ function rankOptions(list, query) {
 export function SearchSelect({
   options, onPick, placeholder = 'Select...', searchPlaceholder = 'Search...',
   emptyText = 'Nothing to choose from.', buttonStyle, renderOption, menuMinWidth = 260,
-  value,
+  value, lead = null,
 }) {
   const [open, setOpen] = useState(false);
   const isMobile = useIsMobile();
@@ -1666,7 +1705,12 @@ export function SearchSelect({
         {/* minWidth:0 is what actually lets the label ellipsis: a flex child
             floors at its content width without it, so a long project name
             spilled out of a table cell and over the next column instead. */}
-        <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: muted ? NX.faint : undefined }}>{label}</span>
+        {/* `lead` sits in front of the words - the task table's empty Project
+            cell puts its dashed mark there (Neil, 12/11/2026). */}
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+          {lead}
+          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: muted ? NX.faint : undefined }}>{label}</span>
+        </span>
         <ChevronDown size={15} style={{ flexShrink: 0, opacity: 0.75 }} />
       </button>
       {open && (
