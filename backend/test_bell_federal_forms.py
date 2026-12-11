@@ -129,14 +129,19 @@ class EditionTests(Base):
         self.assertEqual(self._open_edition_bells(), sorted([
             (ADMIN, "fedform:w4:expired:2026"), (HR, "fedform:w4:expired:2026")]))
 
-    def test_the_next_state_rings_and_is_not_settled_by_the_pass_that_rang_it(self):
+    def test_the_next_state_rings_and_takes_the_earlier_bells_place(self):
         _Frozen.value = date(2027, 4, 1)
         watch.run_daily(self.db)                                  # I-9 expiring
         _Frozen.value = date(2027, 6, 1)
         self.assertEqual(watch.run_daily(self.db), 2)             # I-9 expired: one more each
         open_ = self._open_edition_bells()
         self.assertIn((HR, "fedform:i9:expired:2025-01-20"), open_)
-        self.assertIn((HR, "fedform:i9:expiring:2025-01-20"), open_)  # the same ask: a new edition is still owed
+        # Neil, 12/11/2026: the Expired bell takes the Expiring one's place.
+        self.assertNotIn((HR, "fedform:i9:expiring:2025-01-20"), open_)
+        db = self.db
+        db.expire_all()
+        settled = db.query(N).filter(N.ref_id == "fedform:i9:expiring:2025-01-20", N.recipient == HR).one()
+        self.assertTrue(settled.actioned)                         # settled, never deleted
 
     def test_an_older_bell_is_read_by_the_edition_its_words_name(self):
         same = self.bell(HR, "Form I-9 Edition Expires 05/31/2027", "fedform:i9:expiring", by="federal-forms",
@@ -151,7 +156,7 @@ class EditionTests(Base):
                             body="")
         self.reconcile()
         self.assertTrue(self.is_open(same))
-        self.assertTrue(self.is_open(w4))            # the 2026 W-4 is still the one in Nexus (expired now)
+        self.assertTrue(self.is_open(w4))            # expired now, but HR has no Expired bell yet: kept
         self.assertFalse(self.is_open(older))        # an edition no longer in Nexus
         self.assertTrue(self.is_open(nowords))       # names no edition: left alone
         # The older bell about this edition already told HR - no second one for the same state.
@@ -160,6 +165,9 @@ class EditionTests(Base):
         self.assertEqual(self.db.query(N).filter(N.ref_id.like("fedform:i9:expiring%"), N.recipient == HR).count(), 2)
         self.assertEqual(self.db.query(N).filter(N.ref_id == "fedform:i9:expiring:2025-01-20",
                                                  N.recipient == ADMIN).count(), 1)
+        # The daily watch rang the W-4's Expired bell; the next pass settles the Expiring one.
+        self.reconcile()
+        self.assertFalse(self.is_open(w4))
 
     def test_owed_answers(self):
         n = N(ref_id="fedform:w4:expired:2026", body="", requested_by="federal-forms")

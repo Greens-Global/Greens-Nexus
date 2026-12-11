@@ -225,12 +225,12 @@ class TheModuleSettlesItsAsks(Base):
 
 
 class TheHalfHourlyCheck(Base):
-    def _request(self, status, *, kind="swap", target=B):
+    def _request(self, status, *, kind="swap", target=B, day=None):
         db = database.SessionLocal()
         try:
             rid = str(uuid.uuid4())
             db.add(models.ShiftRequest(id=rid, kind=kind, status=status, requester_email=A, shift_id="s1",
-                                       target_email=target, target_shift_id="", shift_date=DAY,
+                                       target_email=target, target_shift_id="", shift_date=day or DAY,
                                        shift_start="09:00", shift_end="17:00", note="", created_at="2026-12-01"))
             db.commit()
             return rid
@@ -287,6 +287,14 @@ class TheHalfHourlyCheck(Base):
         }
         for nid, want in cases.items():
             self.assertIs(self._owed(nid), want)
+
+    def test_a_shift_that_has_passed_owes_nothing(self):
+        # Neil, 12/11/2026: the shift is gone, so the request has moved on -
+        # the approvals badge leaves it out by the same rule.
+        past = self._request("pending_manager", day="2020-01-06")
+        peer = self._request("pending_peer", day="2020-01-06")
+        self.assertIs(self._owed(self._bell(ADMIN, sr.APPROVE_ASK, sr.REF_PREFIX + past)), False)
+        self.assertIs(self._owed(self._bell(B, "Shift Swap Request", sr.REF_PREFIX + peer)), False)
 
     def test_the_pass_settles_only_a_plain_no(self):
         live = self._request("pending_manager")

@@ -9,10 +9,13 @@ that changed the shift - shift_requests._settle_asks); this check catches
 what those paths missed. Any other bell about a request is news.
 
 A request still on the ask's step is owed (the Team > Requests inbox and
-the Workday card keep it too); one past it, or gone, owes nothing. The
-check never judges by age - a request whose shift has passed is still
-waiting on whoever it waits on until somebody decides or cancels it.
+the Workday card keep it too); one past it, or gone, owes nothing. A
+request whose shift day has passed owes nothing either (Neil, 12/11/2026):
+there is no shift left to trade, and the approvals badge already leaves
+it out (`approvals_inbox`, `shift_date >= today`) - the same rule here.
 """
+from datetime import date
+
 from bell_reconcile import _memo, check
 
 _STEP = {}   # ask title -> the status the request holds while the ask is live
@@ -46,6 +49,8 @@ def _shift_request(db, row, memo):
         return False                                  # the request is gone - nothing left to decide
     if (r.status or "") != step:
         return False                                  # decided, answered, canceled or ended by another
+    if r.shift_date and r.shift_date < date.today().isoformat():
+        return False                                  # the shift has passed - nothing left to trade
     if step == "pending_peer" and (r.target_email or "").lower() != (row.recipient or ""):
         return None                                   # not the teammate it waits on - not ours to judge
     return True

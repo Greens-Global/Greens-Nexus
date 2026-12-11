@@ -11,7 +11,9 @@ heads-up, not the gate.
 
 The bell asks for a new edition, so it is settled (bell_settle, Neil,
 12/10/2026) once the edition it names is no longer the one in Nexus - the
-renewed form shipped - or that edition reads current again. `owed` is the
+renewed form shipped - or that edition reads current again; an Expiring bell is settled once the
+edition has expired and its person has the Expired bell, which takes its
+place. `owed` is the
 one answer: the daily pass settles by it and bell_checks/federal_forms.py
 asks it every half hour. A bell from before the edition rode in the ref
 (`fedform:<kind>:<state>`) is read by the edition its own words name, and
@@ -72,7 +74,7 @@ def _label_in_words(body: str) -> str:
     return ""
 
 
-def owed(row, today=None):
+def owed(row, today=None, db=None):
     """Does the edition bell `row` still ask for a move? True while the
     edition it names is still the one in Nexus and still reads expiring or
     expired; False once that edition was replaced or reads current; None
@@ -90,7 +92,17 @@ def owed(row, today=None):
         current = label == FORMS[kind]["editionLabel"]
     if not current:
         return False                       # renewed: the edition it named is gone
-    return editions.status(kind, today)["state"] in ("expiring", "expired")
+    state = editions.status(kind, today)["state"]
+    if parts[2] == "expiring" and state == "expired" and db is not None:
+        # The Expired bell takes its place (Neil, 12/11/2026) - once that
+        # person has it, so the ask is never left with no notice at all.
+        from models import NexusNotification as N
+        told = (db.query(N.id).filter(N.recipient == row.recipient,
+                                      N.ref_id.in_((ref_for(kind, "expired"), _legacy_ref(kind, "expired"))))
+                .first())
+        if told is not None:
+            return False
+    return state in ("expiring", "expired")
 
 
 def settle_renewed(db) -> int:
@@ -102,7 +114,7 @@ def settle_renewed(db) -> int:
                                (N.actioned == False) | N.actioned.is_(None))   # noqa: E712
             .all())
     for row in rows:
-        if owed(row) is False:
+        if owed(row, db=db) is False:
             bell_settle.close(row)
             n += 1
     return n
@@ -159,6 +171,8 @@ def run_daily(db=None) -> int:
                     created_at=datetime.now(timezone.utc).isoformat(),
                     priority=1 if st["state"] == "expired" else 0))
                 written += 1
+        db.flush()
+        settle_renewed(db)          # an Expiring bell whose Expired one just rang
         db.commit()
         return written
     except Exception as e:   # noqa: BLE001 - one pass never stops the loop
