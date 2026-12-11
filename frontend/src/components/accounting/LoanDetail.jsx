@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronRight, FileText, FolderOpen } from 'lucide-react';
 import { api } from '../../api';
-import Amount, { formatAmount } from './Amount';
+import Amount from './Amount';
 import { SkeletonBlocks } from '../AsyncState';
 import { formatDate } from '../../lib/datetime';
 import { folderName } from './LoanDialogs';
@@ -141,10 +141,13 @@ function useHistory(loan, from, to, enabled) {
   return state.key === key ? state : { data: null, error: '' };
 }
 
-// `plain` (11/19/2026): inside the loan's sheet - no grey panel of its own.
-export default function LoanDetail({ loan, from, to, onOpenEntry, onDrill = null, extras = null, canEdit = false, onSaved = null, plain = false }) {
-  // Wire a folder right here (Charmi, 10/07: "Browse" by "No documents
-  // folder") - the same Files picker and the same save as Change Loan.
+/**
+ * The loan's two Egnyte folders, in plain sight at the top of its sheet (Neil,
+ * 12/11/2026: "I like the folder to be easily seen"). A folder not picked yet
+ * offers Browse to an editor (Charmi, 10/07) - the same Files picker and the
+ * same save as Change Loan.
+ */
+export function LoanFolders({ loan, canEdit = false, onSaved = null }) {
   const [picking, setPicking] = useState(null);       // 'docs' | 'statements'
   const [folderBusy, setFolderBusy] = useState(false);
   const [folderError, setFolderError] = useState('');
@@ -165,6 +168,40 @@ export default function LoanDetail({ loan, from, to, onOpenEntry, onDrill = null
       <FolderOpen size={12} /> Browse
     </button>
   ) : null);
+  const one = (which, label, Icon, path, url) => (url
+    ? <a href={url} target="_blank" rel="noreferrer" title={path} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}><Icon size={14} /> {label}: {folderName(path) || 'Folder'}</a>
+    : path ? <span title={path} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Icon size={14} /> {label}: {folderName(path)}</span>
+      : <span style={{ ...muted, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Icon size={14} /> No {label.toLowerCase()} folder {browse(which, `${label} Folder`)}</span>);
+  return (
+    <div aria-label="Egnyte Folders" role="group" style={{ display: 'grid', gap: 4 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 20px', fontSize: 13 }}>
+        {one('docs', 'Documents', FolderOpen, loan.docsPath, loan.docsUrl)}
+        {one('statements', 'Statements', FileText, loan.statementsPath, loan.statementsUrl)}
+      </div>
+      {folderBusy && <div style={{ fontSize: 12, ...muted }}>Saving the folder...</div>}
+      {folderError && <div role="alert" style={{ fontSize: 12, color: 'var(--bad-fg, #dc2626)' }}>{folderError}</div>}
+      {picking && createPortal(
+        <FolderPickModal startPath={(picking === 'docs' ? loan.docsPath : loan.statementsPath) || '/Shared'} showTree
+          title={`${picking === 'docs' ? 'Documents Folder' : 'Statements Folder'} - Pick a Folder`}
+          hint='Click through to the folder, then press "Use This Folder".'
+          onPick={(p) => saveFolder(picking, p)} onClose={() => setPicking(null)} />,
+        document.body,
+      )}
+    </div>
+  );
+}
+
+/** Does the way the loan is read from the ledger need a look? (Then its line is a warning.) */
+export const wiringNeedsLook = (loan) => loan.wiring === 'missing' || loan.wiring === 'unread' || !!loan.vendorUnread
+  || (loan.wiring === 'ok' && !loan.closed && (loan.interestSource === 'none' || loan.interestSource === 'shared'));
+
+// The loan's payments in the period and its whole history, then ONE line at the
+// foot that says how it is read from the ledger (Neil, 12/11/2026: the Wiring
+// and Folders grid is gone - the folders lead the sheet, the original
+// principal and the trailing-12 figures sit with the terms and the DSCR). The
+// line is quiet, and a warning only when the wiring needs a look.
+// `plain` (11/19/2026): inside the loan's sheet - no grey panel of its own.
+export default function LoanDetail({ loan, from, to, onOpenEntry, onDrill = null, extras = null, plain = false }) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const ledger = loan.wiring === 'ok' || !!loan.interestAccount;
   const given = loan.kind === 'given';
@@ -177,60 +214,30 @@ export default function LoanDetail({ loan, from, to, onOpenEntry, onDrill = null
   const vendorId = loan.interestSource === 'vendor' ? loan.vendorId || '' : '';
   const periodRows = useMemo(() => paymentRows(period.data, { given, interestShare: share, vendorId }), [period.data, given, share, vendorId]);
   const allRows = useMemo(() => paymentRows(all.data, { given, interestShare: share, vendorId, owedAtEnd: loan.wiring === 'ok' ? loan.owed : null }), [all.data, given, share, vendorId, loan.wiring, loan.owed]);
-  const interestText = loan.interestAccounts?.length
-    ? loan.interestAccounts.map((a) => `GL ${a.code}${a.title ? ` ${a.title}` : ''}`).join(', ')
-    : 'None';
 
-  const fact = (label, value, title) => (
-    <div title={title} style={{ minWidth: 150 }}>
-      <div style={{ fontSize: 11, ...muted }}>{label}</div>
-      <div style={{ fontSize: 13, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{value}</div>
-    </div>
-  );
   // An account named here opens its ledger lines in Reports (item 33), up to
   // the period's end - `onDrill({ account, accountName })`.
   const accountLink = (code, title, text) => (onDrill && code
-    ? <button type="button" className="acct-drill" onClick={() => onDrill({ account: code, accountName: title || '', from: '' })} title="Open the ledger lines on this account" style={{ fontWeight: 600, textAlign: 'left' }}>{text}</button>
+    ? <button type="button" className="acct-drill" onClick={() => onDrill({ account: code, accountName: title || '', from: '' })} title="Open the ledger lines on this account" style={{ textAlign: 'left' }}>{text}</button>
     : text);
-  const principalText = loan.glAccount ? `GL ${loan.glAccount}${loan.glTitle ? ` ${loan.glTitle}` : ''}` : 'None - kept by hand';
-  const interestValue = loan.interestAccounts?.length
-    ? loan.interestAccounts.map((a, i) => <span key={a.code}>{i ? ', ' : ''}{accountLink(a.code, a.title, `GL ${a.code}${a.title ? ` ${a.title}` : ''}`)}</span>)
-    : interestText;
+  const look = wiringNeedsLook(loan);
+  const principalPart = loan.glAccount
+    ? <>principal from {loan.wiring === 'ok' ? accountLink(loan.glAccount, loan.glTitle, `GL ${loan.glAccount}${loan.glTitle ? ` ${loan.glTitle}` : ''}`) : `GL ${loan.glAccount}`}{loan.wiring === 'missing' ? ' (no lines in this entity on the ledger)' : loan.wiring === 'unread' ? ' (not read this time)' : ''}</>
+    : <>principal kept by hand</>;
+  const interestPart = loan.interestAccounts?.length
+    ? <>interest from {loan.interestAccounts.map((a, i) => <span key={a.code}>{i ? ', ' : ''}{accountLink(a.code, a.title, `GL ${a.code}${a.title ? ` ${a.title}` : ''}`)}</span>)}{INTEREST_SOURCE[loan.interestSource] ? ` (${INTEREST_SOURCE[loan.interestSource]})` : ''}</>
+    : <>no interest account linked</>;
+  const vendorPart = loan.vendorId
+    ? `${loan.vendorUnread ? 'the vendor lines of' : 'only the lines of'} ${loan.vendorName || loan.vendorId}${loan.vendorName ? ` (${loan.vendorId})` : ''}${loan.vendorUnread ? ' could not be read, so every line counts' : ''}`
+    : '';
+  const wiring = (
+    <div aria-label="How It Is Read" style={{ fontSize: 12, color: look ? 'var(--warn-fg)' : 'var(--text-muted)', lineHeight: 1.5 }}>
+      {look && <WarnMark size={11} />}Read from the ledger: {principalPart}; {interestPart}{vendorPart ? `; ${vendorPart}` : ''}.
+      {look && ' Fix it under Change Loan.'}
+    </div>
+  );
   return (
     <div style={plain ? { display: 'grid', gap: 18 } : { display: 'grid', gap: 12, padding: '12px 14px 14px', background: 'var(--bg-secondary)', borderTop: '1px solid var(--border-color)' }} aria-label={`Details of ${loan.lender || loan.loanNo}`}>
-      {plain && <h4 style={{ ...head, margin: 0 }}>Wiring and Folders</h4>}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 24px' }}>
-        {fact('Principal Account', loan.wiring === 'ok' ? accountLink(loan.glAccount, loan.glTitle, principalText) : principalText, loan.wiring === 'missing' ? 'This account has no lines in this entity on the ledger - check the wiring under Change Loan.' : undefined)}
-        {fact('Interest Account', interestValue, INTEREST_SOURCE[loan.interestSource] ? `From ${INTEREST_SOURCE[loan.interestSource]}.` : undefined)}
-        {fact('Vendor', loan.vendorId ? `${loan.vendorName || loan.vendorId}${loan.vendorName ? ` (${loan.vendorId})` : ''}` : 'None - every line on the accounts',
-          loan.vendorId ? (loan.vendorUnread ? 'The vendor\'s lines could not be read this time - the figures are every line on the accounts.' : 'Principal and interest paid count only this vendor\'s lines.') : 'Wire the lender\'s vendor under Change Loan to count only its lines.')}
-
-        {fact('Original Principal', loan.originalPrincipal == null ? '-' : `${formatAmount(loan.originalPrincipal)}${loan.originalPrincipalEdited ? ' (edited)' : loan.originalPrincipalDate ? ` on ${formatDate(loan.originalPrincipalDate)}` : ''}`)}
-        {loc && fact('Draws in Period', loan.draws == null ? '-' : formatAmount(loan.draws), 'Credits to the principal account in the period: new money borrowed, not payments.')}
-        {fact('NOI (T12)', formatAmount(loan.noiT12), `Income ${formatAmount(loan.incomeT12)} less operating expenses ${formatAmount(loan.operatingExpensesT12)}; interest, depreciation and amortization left out.`)}
-        {fact('Debt Service (T12)', loan.debtServiceT12 == null ? '-' : formatAmount(loan.debtServiceT12), `This loan's principal and interest over the twelve months; the entity's whole debt service is ${formatAmount(loan.entityDebtServiceT12)}.`)}
-        <div style={{ minWidth: 150 }}>
-          <div style={{ fontSize: 11, ...muted }}>Egnyte</div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, fontSize: 13 }}>
-            {loan.docsUrl ? <a href={loan.docsUrl} target="_blank" rel="noreferrer" title={loan.docsPath} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><FolderOpen size={13} /> Documents: {folderName(loan.docsPath) || 'Folder'}</a>
-              : loan.docsPath ? <span title={loan.docsPath} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><FolderOpen size={13} /> Documents: {folderName(loan.docsPath)}</span>
-                : <span style={{ ...muted, display: 'inline-flex', alignItems: 'center', gap: 6 }}>No documents folder {browse('docs', 'Documents Folder')}</span>}
-            {loan.statementsUrl ? <a href={loan.statementsUrl} target="_blank" rel="noreferrer" title={loan.statementsPath} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><FileText size={13} /> Statements: {folderName(loan.statementsPath) || 'Folder'}</a>
-              : loan.statementsPath ? <span title={loan.statementsPath} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><FileText size={13} /> Statements: {folderName(loan.statementsPath)}</span>
-                : <span style={{ ...muted, display: 'inline-flex', alignItems: 'center', gap: 6 }}>No statements folder {browse('statements', 'Statements Folder')}</span>}
-          </div>
-          {folderBusy && <div style={{ fontSize: 12, ...muted }}>Saving the folder...</div>}
-          {folderError && <div role="alert" style={{ fontSize: 12, color: 'hsl(var(--color-red))' }}>{folderError}</div>}
-          {picking && createPortal(
-            <FolderPickModal startPath={(picking === 'docs' ? loan.docsPath : loan.statementsPath) || '/Shared'} showTree
-              title={`${picking === 'docs' ? 'Documents Folder' : 'Statements Folder'} - Pick a Folder`}
-              hint='Click through to the folder, then press "Use This Folder".'
-              onPick={(p) => saveFolder(picking, p)} onClose={() => setPicking(null)} />,
-            document.body,
-          )}
-        </div>
-      </div>
-
       {!ledger ? (
         <div style={{ fontSize: 13, ...muted }}>This loan is kept by hand (not in Intacct), so there are no ledger lines to show. Wire its principal and interest accounts under Change Loan to read them.</div>
       ) : (
@@ -258,6 +265,7 @@ export default function LoanDetail({ loan, from, to, onOpenEntry, onDrill = null
           </section>
         </>
       )}
+      {ledger && wiring}
       {/* Plug-in area: amortization schedule and stress test (LoanAmortization.jsx, LoanStress.jsx). */}
       {extras}
     </div>
