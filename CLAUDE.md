@@ -64,6 +64,29 @@ keep the diff minimal.
   `addNotification` for workflow events silently fails — never rely on it.
   Target notifications at a specific `recipient` email; empty recipient =
   broadcast to all managers (avoid unless intentional).
+- **A notice that asks someone to act is settled once its record moves on**
+  (Neil, 12/10/2026, plan https://claude.ai/artifact/9jMyb2Anwm4GsbekLNvpjt):
+  settled = `actioned` true, priority 0 and into the recipient's Closed list
+  (`bell_settle.close`; Neil, 12/11/2026 - Restore brings it back), never
+  deleted. Nothing is settled by AGE (Neil, 12/11/2026: "I don't think
+  anything should auto clear") - only when its record says nobody owes a
+  move. `bell_settle.settle(db, ref_id=...)` is the ONE
+  helper; its before_flush hook settles by any path for Nexus Sign (envelope
+  no longer out, a signer done), reimbursements (a status change), policies
+  (a KbSignature) and HR packets (voided / expired; completed = the signing
+  asks only - completion rings the next step under the same id). Behind it,
+  `bell_reconcile.py` (every 30 minutes, in a thread, Automations switch
+  `bell_reconcile`) asks each registered kind "does this person still owe a
+  move?" and settles only on a plain no - a check that cannot tell answers
+  None. A new action notice carries its record in `ref_id` and registers a
+  `@check` in `bell_checks/<module>.py` - never a second cleanup loop.
+  A LEAVER's open asks go to their backup (Neil, 12/11/2026, `leaver_asks.py`,
+  run by Offboard after the reports move): the backup is
+  `task_projects.resolve_handover_target`, the person who gets their tasks;
+  where a module stores who may act (a reimbursement's approver, a workflow
+  approval's list, a Time Sheet's reviewer) the record moves with the notice;
+  a signature is never moved - the envelope's sender gets "Pick a New
+  Signer". A new kind with a stored approver gets its line there.
 - One notification per workflow/order, updated in place — never one per item.
   Multi-row updates that batch notifications need `with_for_update()` row locks
   (concurrent requests otherwise race the dedupe; this bit us hard).
@@ -535,6 +558,12 @@ keep the diff minimal.
   on focus (`--hdr-search-w`). The Back line may widen the name column up
   to 220px (Neil, 11/12/2026: short names like Team cropped it), never
   more; a longer place ends in "...".
+  On a phone (900px and under) the module's name line is hidden when the
+  module's tabs stand on the page (Item Management's are its bottom bar) -
+  Neil, 12/11/2026: "hide the module name on phones"; the rule is
+  in style.css beside `.page-trail--bar`. A deep trail ("< Portfolios"), a
+  name sharing its row with the module's buttons and a module with no tabs
+  keep it; hidden for the eye only, screen readers still read it.
 - **One line under the tabs (Neil, 12/09/2026, plan
   https://claude.ai/artifact/4edoMmqgS61F1VnfVrjcA5):** a module's buttons
   never stand on a row by themselves. They end the page's first line - the
@@ -749,7 +778,12 @@ keep the diff minimal.
   cannot use one of the four gets the next action they can); the button and
   menu are `components/QuickCreate.jsx`. A new action = one `ACTIONS` row
   whose `go` / `compose` / `run` opens the module's own form - never a form
-  in the header, never a third step, never a second quick menu. The Dashboard's
+  in the header, never a third step, never a second quick menu.
+  Scan a Tag (Neil, 12/11/2026: "a great addition to the quick actions",
+  never a tile in the phone's top bar) is the one row with no group, first
+  under the four icons, where a camera is (every phone; a computer with
+  one): it opens Item Management's ONE scanner in place - an item's tag
+  opens the item, a site or equipment tag its Report a Problem sheet. The Dashboard's
   Quick Actions widget is RETIRED (Neil, 11/13/2026): `quick-actions` stays in
   `widgets.jsx` (hidden, retired) so saved boards load - never bring it back. The bolt is
   green, never yellow or orange (Live accent): `icons/BoltIcon.jsx`, the
@@ -945,7 +979,8 @@ keep the diff minimal.
   (`email_theme.Theme.band()` - a new email's band calls it, never a
   hand-typed color); midnight (`--wk-midnight`) is the weight - Home's summary
   card and the initials avatar. The phone header's buttons are DEEP TILES, all
-  44 x 44, 10px corners, 8px apart, the bolt the one white tile, NEXUS centered
+  44 x 44, 10px corners, 8px apart, the bolt on the same tile with a white
+  stroke round it (Neil, 12/11/2026 - the white tile is gone), NEXUS centered
   between the groups - a new header button takes the same tile, and the sizes
   are re-measured on the build before a change ships. Never a green header on
   a computer, a green or midnight left menu (Neil: "Don't do the left menu")
@@ -2983,6 +3018,13 @@ carry, with construction and phase planning.
 
 ## Gotchas
 
+- **Review screenshots (Neil, 12/11/2026: "I like these screenshot styles
+  ... make them like this" - `docs/Review-Screenshots.md`).** A change shown
+  for checking is a BEFORE (`dev`) and AFTER (the branch) pair per surface,
+  real components in a real browser with sample data, 1440 px at 2x: RED
+  numbered outlines on what goes, GREEN on what replaced it, and a numbered
+  key on each picture (inside a sheet, never behind its dimmed page). Look
+  at every picture before sending it. Review pictures only - never a design.
 - The shared dev database (Supabase `greens-nexus-dev`) backs the live
   dev.nexus site — if your local backend points at it via `DATABASE_URL`,
   SELECT freely but only mutate rows/tables you created.

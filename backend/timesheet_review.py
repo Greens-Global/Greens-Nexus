@@ -72,7 +72,7 @@ ACTIVE = ("with_manager", "with_employee", "approved", "signing", "correcting")
 # or it is accepted on its own after UNSIGNED_WAIT_DAYS. See start_correction.
 CORRECTING = "correcting"
 # The rounds that close a correction (the period is finalized again).
-_CORRECTION_ENDS = ("completed", "finalized_unsigned", "relocked", "auto_accepted")
+_CORRECTION_ENDS = ("completed", "finalized_unsigned", "relocked", "auto_accepted", "signed_on_paper")
 # The reviewer's decisions a stand-in may take (approver delegation, Oct 17) -
 # the rounds that record who they were taken for.
 _DELEGABLE = ("sent_back", "agreed", "approved")
@@ -1177,21 +1177,62 @@ def finalize_unsigned(db: Session, email: str, start: str, actor: str, reason: s
     if blocker:
         raise HTTPException(403 if blocker.startswith("Only HR") else 409, blocker)
     s, e, pay_type = period_for(db, email, start)
+    r = active_review(db, email, s)
+    # Every notice that still asks about this period is done (12/10/2026): the
+    # envelope's "Signature Required" bar stayed on the employee's screen after
+    # HR finalized it. FIRST, so the finalize's own commit carries it.
+    _settle_period_notices(db, email, s, (r.sign_request_id if r is not None else "") or "")
     return _finalize_without_signature(db, email, s, e, pay_type, actor, reason)
 
 
+# ── HR closes off a card signed on paper (Neil, 12/10/2026) ──────────────────
+#
+# "HR should be able to disregard and close off a time card signing request
+# after a certain period of time under the assumption that the time card was
+# signed physically but they should have to confirm that and then close it
+# off." The same wait and the same gate as Finalize Without Employee
+# Signature (finalize_unsigned_blocker); HR must CONFIRM the paper signature
+# (`confirmed`, refused without it), and the record says so in its own words:
+# the round is `signed_on_paper`, by HR, the approval row's note names who
+# confirmed it. No employee_sign row is written - Nexus holds no evidence of
+# the signature, only HR's word, and the history says exactly that. The
+# envelope is voided and every notice about the period is settled, like
+# finalize_unsigned. A scan in hand goes through Nexus Sign's own paper
+# return instead (the envelope then completes with the scan as evidence).
+
+PAPER_REASON = "Signed on paper - confirmed by HR"
+
+
+def close_signed_on_paper(db: Session, email: str, start: str, actor: str, confirmed: bool,
+                          note: str = "") -> TimesheetReview:
+    email, actor, note = (email or "").lower(), (actor or "").lower(), (note or "").strip()
+    if not confirmed:
+        raise HTTPException(422, f"Confirm that {display_name(db, email)} signed this time sheet on paper "
+                                 "before closing it off.")
+    blocker = finalize_unsigned_blocker(db, email, start, actor)
+    if blocker:
+        raise HTTPException(403 if blocker.startswith("Only HR") else 409, blocker)
+    s, e, pay_type = period_for(db, email, start)
+    r = active_review(db, email, s)
+    _settle_period_notices(db, email, s, (r.sign_request_id if r is not None else "") or "")
+    reason = f"{PAPER_REASON}: {note[:300]}" if note else PAPER_REASON
+    return _finalize_without_signature(db, email, s, e, pay_type, actor, reason, paper=True)
+
+
 def _finalize_without_signature(db: Session, email: str, s: str, e: str, pay_type: str, actor: str, reason: str,
-                                *, notify_manager: bool = True) -> TimesheetReview:
+                                *, notify_manager: bool = True, paper: bool = False) -> TimesheetReview:
     """The steps of HR's Finalize Without Employee Signature once it may go
-    through - shared by finalize_unsigned and close_out_outside_nexus so both
-    leave exactly the same record (Oct 28)."""
+    through - shared by finalize_unsigned, close_signed_on_paper and
+    close_out_outside_nexus so all leave the same record (Oct 28). `paper`:
+    HR confirmed the employee signed on paper - the words say so."""
     r = active_review(db, email, s)
     if r is None:
         r = TimesheetReview(id=str(uuid.uuid4()), employee_email=email, period_start=s, period_end=e,
                             pay_type=pay_type, manager_email=manager_of(db, email) or actor,
                             rounds=[], last_snapshot={}, status="with_manager", created_at=_now())
         db.add(r)
-    _void_envelope(db, r, actor, "Finalized by HR without the employee's signature")
+    _void_envelope(db, r, actor, "Signed on paper - confirmed by HR" if paper
+                   else "Finalized by HR without the employee's signature")
     tc = _tc()
     worked = int((card_for(db, email, s, e, r.pay_type).get("totals") or {}).get("workedMin") or 0)
     for old in (db.query(TimeApproval)
@@ -1204,14 +1245,24 @@ def _finalize_without_signature(db: Session, email: str, s: str, e: str, pay_typ
     db.add(TimeApproval(id=str(uuid.uuid4()), employee_email=email, period_start=s, period_end=e,
                         worked_min=worked, approved_by=approver,
                         approved_at=(r.agreed_at if approved else "") or _now(), kind="manager",
-                        note=f"Finalized by {display_name(db, actor)} (HR) without the employee's signature: "
-                             f"{reason[:400]}"))
+                        note=(f"Signed on paper - confirmed by {display_name(db, actor)} (HR)" if paper else
+                              f"Finalized by {display_name(db, actor)} (HR) without the employee's signature: "
+                              f"{reason[:400]}")))
     r.status = "completed"
-    _round(db, r, by=actor, action="finalized_unsigned", note=reason)
+    _round(db, r, by=actor, action="signed_on_paper" if paper else "finalized_unsigned", note=reason)
     if notify_manager and r.manager_email and r.manager_email not in (actor, email):
-        _notify(db, r.manager_email, "Time Sheet Finalized by HR",
-                f"{display_name(db, actor)} (HR) finalized {display_name(db, email)}'s time sheet for "
-                f"{_label(r)} without their signature: \"{reason[:200]}\"", r)
+        if paper:
+            _tc()._hr_notify(db, r.manager_email, "Time Sheet Signed on Paper",
+                             f"{display_name(db, actor)} (HR) confirmed {display_name(db, email)} signed their "
+                             f"time sheet for {_label(r)} on paper and closed it off for payroll.",
+                             action=_reviewer_action(r))
+        else:
+            # News, not a request: the bell, never the bar across the top (12/10/2026 -
+            # a priority notice nobody can act on is a stale one from the start).
+            _tc()._hr_notify(db, r.manager_email, "Time Sheet Finalized by HR",
+                             f"{display_name(db, actor)} (HR) finalized {display_name(db, email)}'s time sheet "
+                             f"for {_label(r)} without their signature: \"{reason[:200]}\"",
+                             action=_reviewer_action(r))
     db.flush()
     tc.finalize_timecard(tc.FinalizeIn(email=email, start=s, end=e, allow_exceptions=True),
                          user={"email": actor, "level": 4}, db=db)
@@ -1297,15 +1348,16 @@ def close_out_outside_nexus(db: Session, email: str, start: str, actor: str,
 
 
 def _settle_period_notices(db: Session, email: str, start: str, sign_request_id: str) -> int:
-    """Mark done the priority notices about one person's period: the old
-    envelope's "Signature Required" (ref_id) and the review / sign notices
-    whose action opens that card. Kept in the bell like any handled notice."""
+    """Mark done the open notices about one person's period: the old
+    envelope's "Signature Required" (ref_id - a bell, not always the bar) and
+    the review / sign notices whose action opens that card. Kept in the bell
+    like any handled notice."""
     from sqlalchemy import or_
     from models import NexusNotification
     n = 0
     near = [NexusNotification.action.ilike(f"%{email}%")] + ([NexusNotification.ref_id == sign_request_id] if sign_request_id else [])
-    for row in db.query(NexusNotification).filter(NexusNotification.priority == 1,
-                                                  NexusNotification.actioned == False,  # noqa: E712
+    for row in db.query(NexusNotification).filter(or_(NexusNotification.actioned == False,  # noqa: E712
+                                                      NexusNotification.actioned.is_(None)),
                                                   or_(*near)).all():
         hit = bool(sign_request_id) and row.ref_id == sign_request_id
         if not hit and row.action:
@@ -1317,7 +1369,8 @@ def _settle_period_notices(db: Session, email: str, start: str, sign_request_id:
                 who = (a.get("timecard") or a.get("email") or "").lower()
                 hit = who == email and a.get("start") == start
         if hit:
-            row.actioned = True
+            import bell_settle
+            bell_settle.close(row)
             n += 1
     return n
 
@@ -1730,6 +1783,7 @@ _HISTORY_STEPS = {
     "employee_approved": "Approved for signature by employee", "unlocked": "Unlocked by HR",
     "recalled": "Signing recalled for a change", "totals_changed": "Totals changed after approval",
     "finalized_unsigned": "Finalized by HR without the employee's signature",
+    "signed_on_paper": "Signed by employee on paper - confirmed by HR",
     "break_attested": "Meal and rest breaks confirmed by employee",
     "break_not_collected": "Signed on paper without the meal and rest break statement",
     "correction_sent": "Corrected time sheet sent to the employee to sign",
@@ -1765,6 +1819,7 @@ def approval_log(db: Session, r: TimesheetReview, offset: int = 0) -> list:
              "hr_edited": "Hours changed by {who} (HR) on {when}",
              "employee_approved": "Approved for signature by {who} (employee) on {when}",
              "finalized_unsigned": "Finalized without the employee's signature by {who} (HR) on {when}",
+             "signed_on_paper": "Signed by the employee on paper - confirmed by {who} (HR) on {when}",
              # CA-rule staff only (ca_breaks.py) - no other card has this round.
              "break_attested": "Meal and rest breaks: confirmed by {who} (employee) by signing on {when}",
              "break_not_collected": "Meal and rest breaks: signed on paper without the printed statement "
@@ -2052,6 +2107,8 @@ def on_completed(db: Session, req) -> None:
         db.add(TimeApproval(id=str(uuid.uuid4()), approved_by=approver, approved_at=r.agreed_at or _now(),
                             kind="manager", note=f"Agreed in review; Nexus Sign {req.id}", **base))
     corrected = in_correction(r)
+    # Signed: nothing about the period asks anyone for anything (12/10/2026).
+    _settle_period_notices(db, r.employee_email, r.period_start, req.id)
     r.status = "completed"
     _round(db, r, by=approver or r.hr_email, action="completed")
     if corrected:

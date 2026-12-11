@@ -65,6 +65,9 @@ REVIEW_STATUSES = ("reviewed", "follow_up", "closed")
 STATUSES = ("submitted",) + REVIEW_STATUSES
 NOTICE_TYPE = "form_review"
 NOTE_MAX = 2000
+# Workflows' Ask For A Form (workflows/packs/documents.py): one rollup per
+# person, keyed "wf-form:<workflow>:<form>:<subject>".
+ASK_PREFIX = "wf-form:"
 
 
 def _now_iso() -> str:
@@ -281,6 +284,7 @@ def submit_entry(tid: str, body: EntryIn, user: dict = Depends(get_current_user)
                        linked_project_id=_entry_job(db, user, body))
     db.add(row)
     workflows.emit(db, "form.submitted", subject=row, actor=me, extra={**answers, "form": tpl.name})
+    _settle_asks(db, tpl, me)
     try:
         db.commit()
     except IntegrityError:
@@ -292,6 +296,81 @@ def submit_entry(tid: str, body: EntryIn, user: dict = Depends(get_current_user)
             raise HTTPException(409, "Could not file the entry - try again")
     db.refresh(row)
     return _serialize_many(db, [row], form_audience.viewer_reach(db, user))[0]
+
+
+# ── Settling the asks (bell_settle, Neil, 12/10/2026) ──────────────────────
+# A notice that asks someone to act is settled once its record moves on -
+# never by age. Two ask here: "Form To Fill: <form>" (Ask For A Form) until
+# the person files an entry of that form, and the submitter's "<form> Needs
+# Follow-Up" until a reviewer moves the entry on (review_entry rewrites that
+# bell in place as the news of the next state). bell_checks/forms.py asks
+# the two functions below every half hour.
+
+def _ask_form_id(ref: str) -> str:
+    parts = (ref or "").split(":", 3)
+    return parts[2] if len(parts) == 4 and parts[0] + ":" == ASK_PREFIX else ""
+
+
+def _when(iso: str):
+    try:
+        d = datetime.fromisoformat(str(iso or ""))
+    except ValueError:
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def _settle_asks(db: Session, tpl: DocTemplate, me: str) -> int:
+    """`me` just filed `tpl`: every open "Form To Fill" ask for it is
+    answered - closed in place through the rollup's own resolve path."""
+    import notify_rollup
+    refs = {ref for (ref,) in db.query(NexusNotification.ref_id)
+            .filter(NexusNotification.recipient == me, NexusNotification.type == "custom_alert",
+                    NexusNotification.ref_id.like(f"{ASK_PREFIX}%"),
+                    (NexusNotification.actioned == False) | NexusNotification.actioned.is_(None))   # noqa: E712
+            .all() if _ask_form_id(ref) == tpl.id}
+    n = 0
+    for ref in sorted(refs):
+        n += notify_rollup.resolve_rollup(db, recipient=me, key=ref, title=f"Form To Fill: {tpl.name}",
+                                          line=f"You filled {tpl.name}.")
+    return n
+
+
+def ask_owed(db: Session, row) -> Optional[bool]:
+    """Does a "Form To Fill" ask still ask its person? False once they filed
+    an entry of the form after the ask, or the form is gone, no longer live
+    or no longer theirs to fill (form_audience, an Administrator's level
+    counted); True otherwise; None when the ref names no form."""
+    tid = _ask_form_id(row.ref_id)
+    who = _norm(row.recipient)
+    if not tid or not who:
+        return None
+    tpl = db.query(DocTemplate).filter(DocTemplate.id == tid).first()
+    if tpl is None or not form_audience._is_form(tpl):
+        return False
+    asked = _when(row.created_at)
+    if asked is None:
+        return None
+    for (at,) in (db.query(DocFormEntry.submitted_at)
+                  .filter(DocFormEntry.template_id == tid, func.lower(DocFormEntry.submitted_by) == who,
+                          DocFormEntry.deleted_at == "").all()):
+        w = _when(at)
+        if w is not None and w >= asked:
+            return False
+    if not form_audience.may_fill(db, tpl, who, level=auth.level_for(who, db)):
+        return False
+    return True
+
+
+def follow_up_owed(db: Session, row) -> Optional[bool]:
+    """Does a submitter's "Needs Follow-Up" bell (ref `form-entry:<id>`)
+    still stand? Only while the entry is there and still reads follow_up."""
+    ref = row.ref_id or ""
+    if not ref.startswith("form-entry:") or not ref[len("form-entry:"):]:
+        return None
+    entry = db.query(DocFormEntry).filter(DocFormEntry.id == ref[len("form-entry:"):]).first()
+    if entry is None or entry.deleted_at:
+        return False
+    return (entry.status or "") == "follow_up"
 
 
 # ── Entries ───────────────────────────────────────────────────────────────

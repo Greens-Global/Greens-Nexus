@@ -30,6 +30,13 @@ from hiring_screening import _person, department_head
 _YES = re.compile(r"^\s*(?:yes|yep|hire|approve|approved|thumbs up|\U0001F44D)(?![a-z])", re.I)
 _NO = re.compile(r"^\s*(?:no|nope|reject|rejected|pass|thumbs down|\U0001F44E)(?![a-z])", re.I)
 
+# The two asks this step rings, ref_id = the candidate (bell_checks/hiring.py):
+# "Decide on <name>" to the interviewers and the decider, settled once their
+# Yes / No is in or the decision is made; "Final Call On <name>" to HR, settled
+# once the candidate leaves Decision (the offer, the reject, another round).
+DECIDE_ASK = "Decide on "
+FINAL_CALL = "Final Call On "
+
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -125,7 +132,7 @@ def enter(db: Session, cand: models.HrCandidate, by: str, note: str = "") -> Opt
     from routers.hr import _hr_notify
     for email in who:
         final = email == head
-        _hr_notify(db, email, f"Decide on {name} - {role}",
+        _hr_notify(db, email, f"{DECIDE_ASK}{name} - {role}",
                    (f"You make the final call on {name}. Answer Yes or No and why on the task." if final
                     else f"Do you want to hire {name}? Answer Yes or No and why on the task."),
                    ref_id=cand.id, requested_by=by, action={"view": "tasks", "sub": "mine", "taskId": task.id})
@@ -170,6 +177,9 @@ def follow(db: Session, cand: models.HrCandidate, by: str) -> str:
     from routers.task_util import set_task_assignees
     set_task_assignees(t, wanted)
     t.description, t.modified_at = _describe(db, cand, head), _now()
+    gone = [e for e in now_on if e not in wanted]
+    if gone:
+        settle_asks(db, cand.id, recipients=gone)        # off the task: nothing left to decide
     added = head if head and head not in now_on else ""
     if added:
         # The bell (and its push) - not the task's "assigned" email, which
@@ -177,7 +187,7 @@ def follow(db: Session, cand: models.HrCandidate, by: str) -> str:
         from routers.hr import _hr_notify
         name = f"{cand.first_name} {cand.last_name}".strip()
         role = cand.role_title or cand.department or "the role"
-        _hr_notify(db, added, f"Decide on {name} - {role}",
+        _hr_notify(db, added, f"{DECIDE_ASK}{name} - {role}",
                    f"You make the final call on {name}. Answer Yes or No and why on the task.",
                    ref_id=cand.id, requested_by=by, action={"view": "tasks", "sub": "mine", "taskId": t.id})
     return added
@@ -235,12 +245,15 @@ def vote_from_comment(db: Session, task_id: str, author: str, body: str) -> bool
                                to_stage=cand.stage, note=text[:4000], by_email=who, created_at=now,
                                kind="vote" if vote else "note"))
     cand.updated_at = now
+    if vote and cand.stage == "decision" and not cand.decision:
+        settle_asks(db, cand.id, recipients=[who])       # their Yes / No is in
     if vote and cand.stage == "decision" and not cand.decision and who == decider(db, cand):
         cand.decision, cand.decision_by, cand.decision_at, cand.decision_note = \
             ("hire" if vote == "yes" else "reject"), who, now, text[:4000]
         t = _task(db, cand)
         if t is not None and not t.completed:
             t.completed, t.completed_at, t.status, t.modified_at = True, now, "completed", now
+        settle_asks(db, cand.id)                         # the final call is made
         _tell_hr(db, cand, who)
     return True
 
@@ -255,7 +268,7 @@ def _tell_hr(db: Session, cand: models.HrCandidate, by: str) -> None:
     if ent is not None:
         to.add((ent.hr_contact_email or "").lower())
     for email in to - {"", by}:
-        _hr_notify(db, email, f"Final Call On {name}: {verdict}",
+        _hr_notify(db, email, f"{FINAL_CALL}{name}: {verdict}",
                    f"{_name(db, by)} decided: {verdict}. Open {name} in Hiring and {nxt}.",
                    ref_id=cand.id, requested_by=by, action=hiring_bell_action(db, email, cand))
 
@@ -300,9 +313,19 @@ def summary(db: Session, cand: models.HrCandidate) -> dict:
             "taskId": t.id if t is not None else "", "taskCode": t.code if t is not None else ""}
 
 
+def settle_asks(db: Session, cand_id: str, recipients=None, titles=(DECIDE_ASK,)) -> int:
+    """This step's bells for the candidate are settled (bell_settle:
+    actioned, into the Closed list, never deleted). Only the titles given -
+    the next step's bell, rung in the same save, is never one of them."""
+    import bell_settle
+    return bell_settle.settle(db, ref_id=cand_id, recipients=recipients, types=("custom_alert",),
+                              title_prefixes=titles)
+
+
 def close(db: Session, cand: models.HrCandidate) -> None:
     """Left Decision (offer, rejected, another round...): nothing left to
     decide on the old task. The caller commits."""
+    settle_asks(db, cand.id, titles=(DECIDE_ASK, FINAL_CALL))
     t = _task(db, cand)
     if t is None or t.completed:
         return

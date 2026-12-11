@@ -472,10 +472,35 @@ def _graph_cancel_meeting(organizer: str, event_id: str) -> str:
         return f"Teams invite not withdrawn ({type(e).__name__})"
 
 
+# The interviewer's bell (schedule_interview); ref_id = the candidate, so it
+# reads with the rest of the candidate's bells. Settled once the round is
+# given, scored or canceled - for whoever is on no other round still to give -
+# and by the half-hourly check (bell_checks/hiring.py).
+INTERVIEW_ASK = "Interview - "
+OPEN_ROUND = ("scheduled", "live")
+
+
+def settle_round_asks(db: Session, iv: HrInterview) -> int:
+    """This round is over: its interviewers' "Interview - <name>" bells are
+    settled, except for anyone named on another round of the candidate still
+    to give. Reads the session's own copy of each round, so a round canceled
+    earlier in the same request (not flushed yet) counts as over."""
+    import bell_settle
+    others = (db.query(HrInterview).filter(HrInterview.candidate_id == iv.candidate_id, HrInterview.id != iv.id,
+                                           HrInterview.status.in_(OPEN_ROUND)).all())
+    still = {(e or "").strip().lower() for o in others if o.status in OPEN_ROUND for e in (o.interviewer_emails or [])}
+    who = {(e or "").strip().lower() for e in (iv.interviewer_emails or [])} - still - {""}
+    if not who:
+        return 0
+    return bell_settle.settle(db, ref_id=iv.candidate_id, recipients=who, types=("custom_alert",),
+                              title_prefixes=(INTERVIEW_ASK,))
+
+
 def _cancel_round(db: Session, iv: HrInterview, cand: HrCandidate, by: str, note: str) -> str:
     err = _graph_cancel_meeting(iv.organizer_email, iv.event_id)
     iv.status = "canceled"
     iv.updated_at = _now()
+    settle_round_asks(db, iv)
     db.add(HrStageEvent(id=str(uuid.uuid4()), candidate_id=cand.id, from_stage=cand.stage,
                         to_stage=cand.stage, note=note + (f" - {err}" if err else ""),
                         by_email=by, created_at=_now()))
@@ -602,7 +627,7 @@ def schedule_interview(cid: str, body: ScheduleIn, user: dict = Depends(require_
            else f"in person at {location}" if mode == "in_person" else "booked outside Nexus")
     for e in who:
         if e != me:
-            _hr_notify(db, e, f"Interview - {cand_name}",
+            _hr_notify(db, e, f"{INTERVIEW_ASK}{cand_name}",
                        f"You're interviewing {cand_name} ({cand.role_title or 'candidate'}) - {see}.",
                        ref_id=cand.id, requested_by=user["email"], action=hiring_bell_action(db, e, cand))
     db.add(iv)
@@ -939,6 +964,7 @@ def _calibrate(db: Session, iv: HrInterview, by: str) -> HrCandidate:
     iv.summary = str(data.get("summary", ""))[:2000]
     iv.status = "scored"
     iv.updated_at = _now()
+    settle_round_asks(db, iv)
     _advance_to_interview(db, cand, by, f"Interview scored - {round(iv.total_score)}/100")
     return cand
 
@@ -999,6 +1025,7 @@ def _complete_round(db: Session, iv: HrInterview, cand: Optional[HrCandidate], b
     iv.status = "completed"
     iv.started_at = iv.started_at or _now()
     iv.completed_at = _now()
+    settle_round_asks(db, iv)
     _advance_to_interview(db, cand, by, "Interview completed")
     if cand is None or cand.stage != "interview":
         return None

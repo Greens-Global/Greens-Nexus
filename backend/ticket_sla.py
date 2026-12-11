@@ -233,6 +233,8 @@ def set_status(t, status: str, now: datetime | None = None) -> None:
     _sync_pause(t, now)
     import ticket_followup
     ticket_followup.on_status(t)
+    from bell_checks import tickets as ticket_asks
+    ticket_asks.on_status(t)   # the asks this status ended (bell_settle)
 
 
 # ── First response ───────────────────────────────────────────────────────────

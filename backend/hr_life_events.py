@@ -2089,6 +2089,12 @@ def _apply_hire(db: Session, ev: HrLifeEvent, req: HrSignRequest) -> None:
         db.add(HrStageEvent(id=str(uuid.uuid4()), candidate_id=cand.id, from_stage=cand.stage,
                             to_stage="hired", note=note, by_email=ev.created_by, created_at=_now()))
         cand.stage = "hired"
+        # Hired: nothing left to screen or interview (as Mark Hired By Hand does).
+        import bell_settle
+        import hiring_screening
+        from routers.hr_interviews import INTERVIEW_ASK
+        hiring_screening.close(db, cand)
+        bell_settle.settle(db, ref_id=cand.id, types=("custom_alert",), title_prefixes=(INTERVIEW_ASK,))
     cand.updated_at = _now()
     if ev.pay and not (emp.compensation or {}).get("base"):
         emp.compensation = compensation_from_pay(ev.pay, ev.effective_date or "")
@@ -3037,6 +3043,18 @@ def apply_separation_now(db: Session, ev: HrLifeEvent) -> dict:
     # that applies at once, or one scheduled before that, starts it here.
     start_exit_checklist(db, emp, ev)
     moved = reassign_reports(db, emp, ev)
+    # Their open asks go to their backup - after the reports moved, so a
+    # rule that works its approver out live names the new manager (Neil,
+    # 12/11/2026; leaver_asks.py).
+    handed = {}
+    try:
+        import leaver_asks
+        from routers.task_projects import resolve_handover_target
+        to = resolve_handover_target(db, emp.work_email or "",
+                                     (((ev.inputs or {}).get("offboarding") or {}).get("handoverTo") or ""))
+        handed = leaver_asks.hand_on(db, emp, to, ev.created_by)
+    except Exception as e:   # noqa: BLE001 - the offboarding goes on
+        print(f"[life-events] open asks not handed on for {emp.id}: {e}")
     ev.apply_status, ev.applied_at = "applied", _now()
     ho = (out or {}).get("handover") or {}
     it = (out or {}).get("items") or {}
@@ -3047,6 +3065,11 @@ def apply_separation_now(db: Session, ev: HrLifeEvent) -> dict:
         bits.append(f"{ho['reassigned']} task(s) handed over")
     if moved:
         bits.append(moved)
+    asks = handed.get("notices", 0)
+    if asks:
+        bits.append(f"{asks} open ask(s) sent to their backup")
+    if handed.get("signers"):
+        bits.append(f"{handed['signers']} envelope(s) need a new signer")
     m = (out or {}).get("m365") or {}
     import exit_statement
     if m.get("error"):
@@ -3740,7 +3763,7 @@ async def life_events_loop():
 # sealed PDF is its only home.
 
 FEDERAL_LINK_KIND = "federal_form"
-_S2_REF = "fedform-s2:"          # one Section 2 bell per envelope
+_S2_REF = "fedform-s2:"          # one Section 2 bell per envelope (settled: bell_checks/federal_forms.py)
 _SIGNED_REF = "fedform-signed:"  # one payroll bell per envelope and form
 
 
@@ -3822,6 +3845,10 @@ def federal_progress(db: Session, req: HrSignRequest) -> None:
             continue
         hr_party = _form_party(db, req, fields, "hr")
         if hr_party is not None and hr_party.status == "signed":
+            # Section 2 is signed: the ask is answered (bell_settle), even
+            # while the packet still waits on someone else.
+            import bell_settle
+            bell_settle.settle(db, ref_id=f"{_S2_REF}{req.id}")
             continue
         day = start or _today()
         holidays = hc._holidays(db, req.entity_id or (emp.company if emp else "") or "")
@@ -3834,6 +3861,29 @@ def federal_progress(db: Session, req: HrSignRequest) -> None:
     if emp is not None:
         import hr_checklists
         hr_checklists.refresh_person(db, emp.id)
+
+
+def section2_owed(db: Session, row) -> Optional[bool]:
+    """Does an "I-9 Section 2 Due" bell (ref `fedform-s2:<envelope>`) still
+    ask HR for a move? False once Section 2 is signed or the envelope is no
+    longer out (everyone signed, voided, declined, expired) or gone; True
+    while its HR party has not signed; None when the envelope carries no I-9
+    HR party to judge by. bell_checks/federal_forms.py asks it."""
+    import bell_settle
+    rid = (row.ref_id or "")[len(_S2_REF):] if (row.ref_id or "").startswith(_S2_REF) else ""
+    if not rid:
+        return None
+    req = db.query(HrSignRequest).filter(HrSignRequest.id == rid).first()
+    if req is None or (req.status or "") != "pending":
+        return False
+    for kind, fields in _form_entries(req):
+        if kind != "i9":
+            continue
+        hr_party = _form_party(db, req, fields, "hr")
+        if hr_party is None:
+            return None
+        return (hr_party.status or "") not in bell_settle.PARTY_DONE
+    return None
 
 
 def _decrypted(values: dict, key: str) -> str:
@@ -3899,9 +3949,8 @@ def federal_completed(db: Session, req: HrSignRequest, emp: NexusEmployee) -> No
         if kind == "direct_deposit":
             _bank_from_direct_deposit(db, req, fields, emp)
         if kind == "i9":
-            (db.query(NexusNotification)
-             .filter(NexusNotification.ref_id == f"{_S2_REF}{req.id}", NexusNotification.actioned == False)  # noqa: E712
-             .update({"actioned": True}, synchronize_session=False))
+            import bell_settle
+            bell_settle.settle(db, ref_id=f"{_S2_REF}{req.id}")   # actioned, off the bar, into Closed
             continue
         label = {"w4": "Form W-4", "direct_deposit": "Direct Deposit Authorization"}.get(kind, kind)
         for to in recipients:

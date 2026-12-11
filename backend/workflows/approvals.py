@@ -159,6 +159,10 @@ def decide(db, ap: models.WorkflowApproval, user: dict, option: str, note: str =
             db.rollback()
             raise ValueError("This approval was already decided")
         db.commit()
+        # The one who answered owes nothing more (12/10/2026, bell_settle).
+        import bell_settle
+        if bell_settle.settle(db, ref_id=f"wf-approval:{ap.id}", recipients=[acting_for or me]):
+            db.commit()
         if ap.mode == "sequence":
             _bell(db, current_approvers(ap), ap)
             db.commit()
@@ -173,6 +177,10 @@ def decide(db, ap: models.WorkflowApproval, user: dict, option: str, note: str =
         raise ValueError("This approval was already decided")
     db.commit()
     db.refresh(ap)
+    # Decided: nobody owes it any more (12/10/2026, bell_settle).
+    import bell_settle
+    if bell_settle.settle(db, ref_id=f"wf-approval:{ap.id}"):
+        db.commit()
     wait = (db.query(models.WorkflowWait)
             .filter(models.WorkflowWait.run_id == ap.run_id, models.WorkflowWait.kind == "approval",
                     models.WorkflowWait.step_id.like(f"%{ap.step_id}")).first())
@@ -201,6 +209,9 @@ def sweep(db, now: Optional[datetime] = None) -> dict:
             db.commit()
             if n != 1:
                 continue                    # a decision landed first
+            import bell_settle              # expired: nobody owes it any more (12/10/2026)
+            if bell_settle.settle(db, ref_id=f"wf-approval:{ap.id}"):
+                db.commit()
             wait = (db.query(models.WorkflowWait)
                     .filter(models.WorkflowWait.run_id == ap.run_id, models.WorkflowWait.kind == "approval").first())
             if wait is not None and engine.claim_wait(db, wait.id, now=now):

@@ -385,7 +385,8 @@ class VaultHardeningTests(unittest.TestCase):
         by = {b.recipient: b for b in bells}
         self.assertIn("could open 2 logins", by[OTHER].body)                               # Stripe (now theirs) and Fleet
         self.assertIn("could open 1 login ", by[PEER].body)
-        self.assertEqual(json.loads(by[BACKUP].action), {"view": "credvault", "sub": "attention"})
+        # The logins ride in the action, so the ask settles once each has a new password.
+        self.assertEqual(json.loads(by[BACKUP].action), {"view": "credvault", "sub": "attention", "creds": [mine]})
         # The daily alerts take it from there, and a new password ends them.
         self.assertGreaterEqual(CV.rotation_reminders(db), 3)
         self.assertTrue(db.query(models.NexusNotification).filter(models.NexusNotification.type == "vault_expiry",

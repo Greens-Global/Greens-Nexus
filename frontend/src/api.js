@@ -2848,6 +2848,8 @@ export const api = {
   timesheetReviewSign:          (id) => req(`/timesheet-review/${id}/sign`, { method: 'POST' }),
   // HR: Finalize Without Employee Signature (Oct 17) - left, or never signed.
   timesheetReviewFinalizeUnsigned: (email, start, reason) => req('/timesheet-review/finalize-unsigned', { method: 'POST', body: JSON.stringify({ email, start: start || '', reason }) }),
+  // HR: the employee signed on paper - HR confirms it and closes the request off (Neil, 12/10/2026).
+  timesheetReviewSignedOnPaper: (email, start, note) => req('/timesheet-review/signed-on-paper', { method: 'POST', body: JSON.stringify({ email, start: start || '', confirmed: true, note: note || '' }) }),
   // HR's correction of a finalized period (Neil, Oct 22): send the corrected card to sign, or re-lock it unchanged.
   timesheetReviewSendCorrection: (id) => req(`/timesheet-review/${id}/send-correction`, { method: 'POST' }),
   timesheetReviewRelock:         (id) => req(`/timesheet-review/${id}/relock`, { method: 'POST' }),
