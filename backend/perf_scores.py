@@ -185,4 +185,6 @@ def rate(db, user: dict, email: str, kpi_key: str, month: str, value, reason: st
         db.add(row)
     row.value, row.reason, row.rated_by, row.rated_at = v, reason.strip(), me, _now()
     db.flush()
+    import perf_bonus
+    perf_bonus.settle_rating_bell(db, email, period)      # the manager's month-end reminder, once all are rated
     return row
