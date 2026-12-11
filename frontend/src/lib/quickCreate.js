@@ -55,7 +55,7 @@
 import {
   CheckSquare, NotebookPen, FilePlus2, Package, Mail, CalendarPlus, ClipboardList,
   CalendarClock, Receipt, ShoppingCart, Timer, Award, Plus, Hand, Send,
-  Sheet as SheetIcon, HardHat, Wrench, Megaphone, ChartNoAxesCombined,
+  Sheet as SheetIcon, HardHat, Wrench, Megaphone, ChartNoAxesCombined, ScanLine,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import TicketToken from '../components/icons/TicketToken';
@@ -64,6 +64,16 @@ import BoardIcon from '../components/icons/BoardIcon';
 import { NAV, isNavItemVisible } from '../components/Sidebar';
 
 export const goTo = (view, sub) => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view, sub } }));
+
+// Scan a Tag (Neil, 12/11/2026: "a great addition to the quick actions",
+// not a tile in the phone's top bar): the ONE Items scanner, opened in place
+// over the current screen - an item's tag opens the item, a site or
+// equipment tag opens Report a Problem for that place, and Type a Serial is
+// there when the camera cannot be used. It is its own row right under the
+// four tiles, one tap from the bolt, where a camera is: on every phone, and
+// on a computer only when it has one (ItemScanButton's rule) - `camera`.
+// The scanner is Item Management's, so the row follows that module's
+// visibility; never a guest (`internal`).
 
 // The second step's lists, in display order.
 export const GROUPS = [
@@ -107,6 +117,9 @@ export const ACTIONS = [
   // property first - ONE ticket through the desk's own intake.
   { key: 'report-problem', group: 'request', label: 'Report a Problem', short: 'Report a Problem', Icon: Wrench, module: 'tickets', go: ['tickets', 'report-problem'] },
 
+  // No group: a row of its own under the tiles (layoutActions), see above.
+  { key: 'scan', group: '', label: 'Scan a Tag', short: 'Scan a Tag', Icon: ScanLine, module: 'inventory', internal: true, camera: true, sheet: 'scan' },
+
   // The Dashboard's Quick Actions offer these to everyone who has a Dashboard.
   { key: 'email', group: 'send', label: 'New Email', short: 'Email', Icon: Mail, module: 'dashboard', compose: 'email' },
   { key: 'event', group: 'send', label: 'New Event', short: 'Event', Icon: CalendarPlus, module: 'dashboard', compose: 'event' },
@@ -132,6 +145,7 @@ export function visibleActions(role) {
     if (it.internal && role?.isExternal) return false;
     if (it.tier && !role?.can?.(it.tier)) return false;
     if (it.jobsite && !role?.onJobsite) return false;
+    if (it.camera && !role?.canScan) return false;
     return true;
   });
 }
@@ -178,7 +192,8 @@ export function layoutActions(items) {
   const by = (key) => items.find((it) => it.key === key);
   const tiles = [...TOP, ...TOP_FILL].map(by).filter(Boolean).slice(0, TOP_SIZE);
   const onTop = new Set(tiles.map((t) => t.key));
-  const rows = [];
+  // An action with no group stands as its own row, first under the tiles.
+  const rows = items.filter((it) => !it.group && !onTop.has(it.key)).map((item) => ({ kind: 'item', item }));
   GROUPS.forEach((g) => {
     const mine = items.filter((it) => it.group === g.key);
     if (!mine.some((it) => !onTop.has(it.key))) return;

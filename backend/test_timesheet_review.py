@@ -227,7 +227,10 @@ class ReviewLoopTests(ReviewCase):
         self.assertEqual(pay_type, "fixed")
         self.assertEqual((start[-2:], start[:7]), ("01", ANCHOR[:7]))
         self.assertEqual(end[:7], ANCHOR[:7])
-        if start != self.start:     # setUp already punched the pay period's first day
+        # setUp already punched the pay period's first day; when that day is also
+        # the 1st of the month (ANCHOR moves with the clock - 12/11/2026 was one)
+        # the same punches are there, so add them only on another day.
+        if start != self.start:
             self._punch(start, "in", "16:00:00")
             self._punch(start, "out", "23:00:00")
         self.db.commit()

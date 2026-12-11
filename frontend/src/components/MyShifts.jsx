@@ -387,35 +387,43 @@ function MyShiftsBody({ part: partProp = 'mine', embedded = false, focusConfirm 
     </>
   );
 
+  // Week | Month on Team > Shifts, the planner's view switch. Phones too, as the planner offers Month there.
+  // It ends the team line (Neil, 12/11/2026: a line of its own wasted the space), so TeamShiftGrid draws it.
+  const rangeSwitch = !mine && !embedded && !noGroup ? (
+    <div role="group" aria-label="View" style={{ display: 'inline-flex', border: '1px solid var(--line)', borderRadius: 9, overflow: 'hidden', background: 'var(--card)' }}>
+      {[['week', 'Week'], ['month', 'Month']].map(([k, label]) => {
+        const on = (monthView ? 'month' : 'week') === k;
+        return (
+          <button key={k} type="button" onClick={() => setRange(k)} aria-pressed={on}
+            style={{ border: 'none', padding: '6px 12px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
+              background: on ? 'var(--wk-brand-tint)' : 'transparent', color: on ? 'var(--wk-brand-ink)' : 'var(--muted)' }}>{label}</button>
+        );
+      })}
+    </div>
+  ) : null;
+
+  const oneLine = phone && !embedded;
+
   return (
     <div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
-        <div style={{ display: 'inline-flex', alignItems: 'center', border: '1px solid var(--wk-line2)', borderRadius: 10, overflow: 'hidden', background: 'var(--card)' }}>
+      {/* A phone keeps the date and the arrows on ONE line (Neil, 12/11/2026: two lines wasted the
+          room): the date leads, the arrows end the line, and the middle button says Today - the
+          industry's word for "back to now" - so the date's caption still fits on a 390px screen. */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: oneLine ? 'nowrap' : 'wrap', marginBottom: 10 }}>
+        <div style={{ display: 'inline-flex', alignItems: 'center', border: '1px solid var(--wk-line2)', borderRadius: 10, overflow: 'hidden', background: 'var(--card)',
+          ...(oneLine ? { order: 2, marginLeft: 'auto', flexShrink: 0 } : {}) }}>
           <button type="button" onClick={() => step(-1)} title={`Previous ${unit}`} aria-label={`Previous ${unit.toLowerCase()}`}
-            style={{ border: 'none', background: 'none', padding: '7px 9px', cursor: 'pointer', color: 'var(--muted)', display: 'flex' }}><ChevronLeft size={16} /></button>
+            style={{ border: 'none', background: 'none', padding: oneLine ? '7px 7px' : '7px 9px', cursor: 'pointer', color: 'var(--muted)', display: 'flex' }}><ChevronLeft size={16} /></button>
           <button type="button" onClick={() => setCursor(parseIso(todayKey))} disabled={atNow}
-            style={{ border: 'none', borderLeft: '1px solid var(--wk-line2)', borderRight: '1px solid var(--wk-line2)', background: 'none', padding: '7px 12px', cursor: atNow ? 'default' : 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>
-            This {unit}
+            style={{ border: 'none', borderLeft: '1px solid var(--wk-line2)', borderRight: '1px solid var(--wk-line2)', background: 'none', padding: oneLine ? '7px 10px' : '7px 12px', cursor: atNow ? 'default' : 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>
+            {oneLine ? 'Today' : `This ${unit}`}
           </button>
           <button type="button" onClick={() => step(1)} title={`Next ${unit}`} aria-label={`Next ${unit.toLowerCase()}`}
-            style={{ border: 'none', background: 'none', padding: '7px 9px', cursor: 'pointer', color: 'var(--muted)', display: 'flex' }}><ChevronRight size={16} /></button>
+            style={{ border: 'none', background: 'none', padding: oneLine ? '7px 7px' : '7px 9px', cursor: 'pointer', color: 'var(--muted)', display: 'flex' }}><ChevronRight size={16} /></button>
         </div>
         {/* The decorated date, same as the Schedule's: calendar tile, "Sep 28 - Oct 4",
             the year and week under it; a click picks a week from a month calendar. */}
         <DateBlock view={monthView ? 'month' : 'week'} first={start} last={end} weekStart={weekStart} compact={phone} onPick={(ds) => setCursor(parseIso(ds))} />
-        {/* Week | Month on Team > Shifts, the planner's view switch. Phones too, as the planner offers Month there. */}
-        {!mine && !embedded && !noGroup && (
-          <div role="group" aria-label="View" style={{ marginLeft: 'auto', display: 'inline-flex', border: '1px solid var(--line)', borderRadius: 9, overflow: 'hidden', background: 'var(--card)' }}>
-            {[['week', 'Week'], ['month', 'Month']].map(([k, label]) => {
-              const on = (monthView ? 'month' : 'week') === k;
-              return (
-                <button key={k} type="button" onClick={() => setRange(k)} aria-pressed={on}
-                  style={{ border: 'none', padding: '6px 12px', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
-                    background: on ? 'var(--wk-brand-tint)' : 'transparent', color: on ? 'var(--wk-brand-ink)' : 'var(--muted)' }}>{label}</button>
-              );
-            })}
-          </div>
-        )}
         {embedded && (
           <div role="tablist" aria-label="Whose week" style={{ marginLeft: 'auto', display: 'inline-flex', gap: 2, background: 'var(--wk-line2)', borderRadius: 9, padding: 2 }}>
             {[['mine', 'My Week'], ['team', 'Team']].map(([k, label]) => (
@@ -565,7 +573,7 @@ function MyShiftsBody({ part: partProp = 'mine', embedded = false, focusConfirm 
       {mine ? null : data && team ? (
         <TeamShiftGrid teams={teams} team={team} allTeam={allTeam} onPickTeam={setTeamId} days={days} rows={teamRows} onNow={onNow}
           openShifts={openList} onRequestOpen={requestOpen} busyOpenId={busyOpen} thisWeek={thisWeek} live={thisWeek ? liveMap : null} late={thisWeek ? liveLate : []}
-          timeZoneLabel={teamZoneLabel} teamZone={teamZone}
+          timeZoneLabel={teamZoneLabel} teamZone={teamZone} trailing={rangeSwitch}
           body={monthView ? (
             // Read-only: a day opens its week, never an editor.
             <ScheduleMonth days={days.map((d) => d.date)} shifts={team.members.flatMap((m) => m.scheduled || [])} openShifts={openList}
