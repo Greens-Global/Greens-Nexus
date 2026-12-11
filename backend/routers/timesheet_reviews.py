@@ -58,6 +58,13 @@ class FinalizeUnsignedIn(BaseModel):
     reason: str = ""
 
 
+class SignedOnPaperIn(BaseModel):
+    email: str
+    start: str = ""      # any date in the period
+    confirmed: bool = False   # HR ticked "They signed it on paper" - refused without it
+    note: str = ""       # optional: where the paper copy is kept
+
+
 def _review(db: Session, rid: str) -> TimesheetReview:
     # Row-locked: the manager and the Backup Manager clicking Approve at the
     # same moment must not send two envelopes (CLAUDE.md - with_for_update).
@@ -286,6 +293,20 @@ def finalize_unsigned(body: FinalizeUnsignedIn, user: dict = Depends(get_current
     if not tsr.is_hr(db, me, email):
         raise HTTPException(403, "Only HR can finalize a time sheet without the employee's signature.")
     r = tsr.finalize_unsigned(db, email, (body.start or "").strip(), me, body.reason)
+    return tsr.state_for(db, r.employee_email, r.period_start, me, True)
+
+
+@router.post("/signed-on-paper")
+def signed_on_paper(body: SignedOnPaperIn, user: dict = Depends(get_current_user),
+                    db: Session = Depends(get_db)):
+    """HR: close off a time sheet the employee signed on paper (Neil,
+    12/10/2026) - after the same wait as Finalize Without Employee Signature,
+    and only with HR's confirmation (checked in tsr.close_signed_on_paper)."""
+    email = (body.email or "").strip().lower()
+    me = (user.get("email") or "").lower()
+    if not tsr.is_hr(db, me, email):
+        raise HTTPException(403, "Only HR can close off a time sheet signed on paper.")
+    r = tsr.close_signed_on_paper(db, email, (body.start or "").strip(), me, body.confirmed, body.note)
     return tsr.state_for(db, r.employee_email, r.period_start, me, True)
 
 
