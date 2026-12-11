@@ -47,6 +47,7 @@ import vault_alerts
 import vault_external
 import vault_review
 import vault_monthly
+from bell_checks import passwords as bell_passwords
 import company_time
 
 # Where a request came from (Oct 29 2026): set once per request by the router
@@ -1214,6 +1215,9 @@ def _apply_update(db: Session, user: dict, c: models.VaultCredential, body: Cred
                     title="Passwords - Password Changed",
                     body=f"{_display_name(user['email'], db)} changed the password for {c.name} ({c.dept}). Open it to copy the new one.",
                     ref_id=c.id, actor=user["email"], action={"view": "credvault", "sub": f"cred-{c.id}"})
+    if changed:
+        # A new password, a later expiry: the asks its record no longer backs.
+        bell_passwords.settle_login(db, c)
     return changed
 
 
@@ -1227,6 +1231,7 @@ def delete_credential(cred_id: str, user: dict = Depends(get_current_user), db: 
     c.deleted_at = _now()
     c.deleted_by = user["email"]
     _log(db, user, "Removed", c.name, c.dept, c.id)
+    bell_passwords.settle_login(db, c)          # a login in the trash owes no alert
     _tell_trashed(db, user, c)
     db.commit()
     return {"ok": True}
@@ -1262,6 +1267,7 @@ def bulk_delete(body: BulkIds, user: dict = Depends(get_current_user), db: Sessi
     for c in rows:
         c.deleted_at = _now()
         c.deleted_by = user["email"]
+        bell_passwords.settle_login(db, c)
         _tell_trashed(db, user, c)
         # One row per login (12/01/2026), so each login's history shows it went.
         _log(db, user, "Removed", c.name, c.dept, c.id)
@@ -1378,6 +1384,7 @@ def restore_credential(cred_id: str, user: dict = Depends(get_current_user), db:
     _head(db, user, [_scope_of(db, c)])
     c.deleted_at = ""
     c.deleted_by = ""
+    bell_passwords.settle_login(db, c)          # the other owner's "Moved to the Trash"
     _log(db, user, "Recovered", c.name, c.dept, c.id)
     db.commit()
     return {"ok": True}
@@ -1399,6 +1406,7 @@ def purge_credential(cred_id: str, user: dict = Depends(get_current_user), db: S
     # What hung off it goes too (12/01/2026): a pending request on an erased
     # login used to sit in Approvals for good, answering 404.
     now = _now()
+    bell_passwords.settle_erased(db, c)         # its requests, alerts, the trash ask, a leaver's list
     db.query(models.VaultAccessGrant).filter(models.VaultAccessGrant.cred_id == c.id).delete(synchronize_session=False)
     db.query(models.VaultCredentialAudience).filter(models.VaultCredentialAudience.cred_id == c.id).delete(synchronize_session=False)
     db.query(models.VaultShareRequest).filter(models.VaultShareRequest.cred_id == c.id, models.VaultShareRequest.status == "pending") \
@@ -1543,8 +1551,9 @@ def request_access(cred_id: str, body: RequestIn,
     # The words the approver reads come from the length the grant will run,
     # never from the requester (12/01/2026: "1 Hour" over 180 days).
     label = duration_label(duration_ms)
+    req_id = str(uuid.uuid4())
     db.add(models.VaultShareRequest(
-        id=str(uuid.uuid4()), cred_id=c.id,
+        id=req_id, cred_id=c.id,
         requested_by_email=user["email"], shared_to_email=user["email"],
         owner_email=owner, duration_ms=duration_ms, duration_label=label,
         status="pending", created_at=_now(),
@@ -1555,7 +1564,7 @@ def request_access(cred_id: str, body: RequestIn,
                 title="Passwords - Access Request",
                 body=f"{_display_name(user['email'], db)} asked for {label} of access to "
                      f"{c.name} ({c.dept}). Approve or deny it on the Approvals tab.",
-                ref_id=c.id, actor=user["email"], action={"view": "credvault", "sub": "approvals"})
+                ref_id=bell_passwords.REQUEST + req_id, actor=user["email"], action={"view": "credvault", "sub": "approvals"})
     db.commit()
     return {"requested": True}
 
@@ -1777,6 +1786,7 @@ def handover_person(db: Session, email: str, to_email: str, actor: str = "") -> 
                       (models.VaultShareRequest.requested_by_email == leaver)
                       | (models.VaultShareRequest.shared_to_email == leaver)).all()):
         r.status, r.decided_at, r.decided_by = "denied", now, user["email"]
+        bell_passwords.settle_request(db, r)
         out["requests"] += 1
     today, gone = now[:10], _display_name(leaver, db)
     tell: dict = {}
@@ -1788,13 +1798,16 @@ def handover_person(db: Session, email: str, to_email: str, actor: str = "") -> 
             c.expires_at = today
         out["toChange"] += 1
         for who in {(c.owner_email or "").lower(), (c.backup_owner_email or "").lower(), *heads.get(c.id, set())} - {leaver, ""}:
-            tell[who] = tell.get(who, 0) + 1
-    for who, n in sorted(tell.items()):
+            tell.setdefault(who, []).append(c.id)
+    for who, ids in sorted(tell.items()):
+        n = len(ids)
+        # The logins ride in the action so the ask settles once each has a
+        # new password (bell_checks/passwords.offboard_owed).
         _notify(db, type="vault_offboard", recipient=who, title="Passwords - Change the Logins a Leaver Could Open",
                 body=(f"{gone} has left. They could open {n} login{'s' if n != 1 else ''} you look after, so "
                       f"{'it is' if n == 1 else 'they are'} due for a new password today. Change {'it' if n == 1 else 'them'} "
                       f"on the site and save the new password in Passwords."),
-                ref_id=leaver, actor=user["email"], action={"view": "credvault", "sub": "attention"})
+                ref_id=leaver, actor=user["email"], action={"view": "credvault", "sub": "attention", "creds": ids})
     if any(out[k] for k in OFFBOARD_KEYS):
         _log(db, user, "Offboarded", leaver, "-", detail=[
             {"field": k, "from": "", "to": str(out[k])} for k in OFFBOARD_KEYS if out[k]])
@@ -2069,6 +2082,7 @@ def approve_request(req_id: str, user: dict = Depends(get_current_user),
     r.status = "approved"
     r.decided_at = _now()
     r.decided_by = user["email"]
+    bell_passwords.settle_request(db, r)        # every approver's ask; the requester's news below stays
     _log(db, user, "Shared", c.name, c.dept, c.id, detail=[{"field": "With", "from": "", "to": recipient},
                                                             {"field": "For", "from": "", "to": duration_label(duration_ms)}])
     _notify(db, type="vault_access", recipient=recipient,
@@ -2086,6 +2100,7 @@ def deny_request(req_id: str, user: dict = Depends(get_current_user), db: Sessio
     r.status = "denied"
     r.decided_at = _now()
     r.decided_by = user["email"]
+    bell_passwords.settle_request(db, r)
     _log(db, user, "Denied", c.name if c else "(deleted)", c.dept if c else "-", r.cred_id)
     if c and r.requested_by_email:
         _notify(db, type="vault_access", recipient=r.requested_by_email,
@@ -2340,7 +2355,7 @@ def head_code_request(body: HeadCodeIn, user: dict = Depends(get_current_user), 
             f"It works for {OTP_CODE_TTL_SEC // 60} minutes. Ignore this if you do not.")
     for head in who:
         _notify(db, type="vault_head_code", recipient=head, title="Passwords - Code Requested", body=text,
-                actor=user["email"], action={"view": "credvault", "sub": "activity"})
+                ref_id=bell_passwords.HEAD_CODE + cid, actor=user["email"], action={"view": "credvault", "sub": "activity"})
     dev_code = ""
     if graph_mail.graph_configured():
         e_asker, e_what, e_where = _html.escape(asker), _html.escape(what), _html.escape(where)
@@ -2381,6 +2396,7 @@ class HeadVerifyIn(BaseModel):
 def head_code_verify(body: HeadVerifyIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     sc = VH.scope(body.companyId, body.dept)
     ch = _consume_otp_challenge(db, body.challengeId, user["email"], VH.purpose(sc), body.code)
+    bell_passwords.settle_head_code(db, ch.id)      # the code is used: every head's ask
     ttl = VH.open_window(db, user["email"], sc, str(uuid.uuid4()))
     _log(db, user, "Head Approved", f"Changes in {sc[1] or 'every department'}", sc[1], "",
          detail=[{"field": "Code From", "from": "", "to": ", ".join(_display_name(e, db) for e in (ch.target or "").split(",") if e)}])
