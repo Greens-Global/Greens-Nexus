@@ -56,7 +56,7 @@ describe('the task sheet on a computer', () => {
     expect(screen.getByTestId('task-sheet-desk')).toBeTruthy();
     expect(screen.getByLabelText('Task name').value).toBe('Review change order #14 - grading');
     const sentence = screen.getByTestId('task-sentence').textContent;
-    expect(sentence).toMatch(/^Yours, due today, Urgent, In Progress, in Rocklin Expansion\.$/i);
+    expect(sentence).toMatch(/^You have this, due today, Urgent, In Progress\.$/i);
     // No tab strip.
     expect(screen.queryByRole('button', { name: 'Overview' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Properties' })).toBeNull();
@@ -112,5 +112,58 @@ describe('the task sheet on a computer', () => {
     await waitFor(() => expect(ask).toHaveBeenCalled());
     expect(state.deleteTask).not.toHaveBeenCalled();
     ask.mockRestore();
+  });
+
+  // The 12/11/2026 cleanup (Neil approved the before and after).
+  it('the header is the ticket\'s: number and project on a quiet line, Mark Complete the one worded button, close an X', () => {
+    state = makeStore();
+    render(<TaskDetailDrawer taskId="t1" onClose={() => {}} />);
+    const head = screen.getByTestId('task-sheet-desk').querySelector('.tsk-meta');
+    expect(head.querySelector('.tsk-meta-words').textContent).toBe('Rocklin Expansion');
+    const worded = [...head.querySelectorAll('button')].filter((b) => b.textContent.trim());
+    expect(worded.map((b) => b.textContent.trim())).toEqual(['Mark Complete']);
+    expect(within(head).getByRole('button', { name: 'Close' }).querySelector('.lucide-x')).toBeTruthy();
+  });
+
+  it('the fields are plain lines: a person, a date, Status and Priority still open as menus', () => {
+    state = makeStore();
+    render(<TaskDetailDrawer taskId="t1" onClose={() => {}} />);
+    const fields = screen.getByTestId('task-fields');
+    expect(within(fields).getByRole('button', { name: 'Assignee: Me Person' }).className).toContain('nx-cell');
+    expect(within(fields).getByRole('button', { name: 'Status' }).getAttribute('aria-haspopup')).toBe('menu');
+    expect(within(fields).getByText('Add people')).toBeTruthy();
+    expect(within(fields).getByText('Does not repeat')).toBeTruthy();
+    // No dashed box, no browser select drawn as a box, no "x" on a chip.
+    expect(fields.querySelector('[style*="dashed"]')).toBeNull();
+  });
+
+  it('an empty Checklist and empty Subtasks each say what they are for; files have no "No attachments yet"', () => {
+    state = makeStore();
+    render(<TaskDetailDrawer taskId="t1" onClose={() => {}} />);
+    expect(screen.getByText('Small steps to tick off')).toBeTruthy();
+    expect(screen.getByText('Work with its own owner or date')).toBeTruthy();
+    expect(screen.queryByText('No attachments yet.')).toBeNull();
+    expect(screen.getByText('Add From Egnyte').closest('.tsk-files-line')).toBeTruthy();
+  });
+
+  it('the comment box is one row: attach (a file or a voice note), formatting, Assign To and Comment', () => {
+    state = makeStore();
+    render(<TaskDetailDrawer taskId="t1" onClose={() => {}} />);
+    const box = screen.getByTestId('task-composer');
+    const format = within(box).getByRole('button', { name: 'Formatting' });
+    expect(format.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(format);
+    expect(format.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(within(box).getByRole('button', { name: 'Attach' }));
+    expect(screen.getByRole('menuitem', { name: /Attach File/ })).toBeTruthy();
+    expect(within(box).getByRole('button', { name: 'Comment' })).toBeTruthy();
+  });
+
+  it('a comment under a day line shows its time only', async () => {
+    state = makeStore();
+    render(<TaskDetailDrawer taskId="t1" onClose={() => {}} />);
+    const row = await waitFor(() => screen.getByText('Numbers look high').closest('[data-comment-id]'));
+    expect(row.textContent).not.toMatch(/12\/01\/2026/);
+    expect(row.textContent).toMatch(/\d{1,2}:\d{2} (AM|PM)/);
   });
 });

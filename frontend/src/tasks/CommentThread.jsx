@@ -7,6 +7,7 @@ import { useRef, useState } from 'react';
 import { Check, CheckCircle2, CornerDownRight, Download, Paperclip, Pencil, Pin, RotateCcw, SmilePlus, Trash2 } from 'lucide-react';
 import { NX, FONT, btn } from './theme';
 import { Avatar, AttachmentViewer, PersonDot, useImageZoom } from './components';
+import { formatTime } from '../lib/datetime';
 import { fmtDateTime, parseImportedAuthor, richBodyHtml, COMMENT_REACTIONS, isAudioAttachment } from './lib';
 import RichDescription, { isEmptyDoc } from './RichDescription';
 import AnchoredMenu from '../components/AnchoredMenu';
@@ -148,7 +149,7 @@ function CommentBody({ c, nameOf, editing, text, setText, onSave, onCancel, atta
  * only), assign / resolve (root only), pin, and edit / delete for the author.
  * The server decides who may pin, assign and resolve; the row offers them.
  */
-function CommentRow({ c, taskId = '', isReply, nameOf, myEmail, people, attachments = [], recordLinks = false, onPin, onEdit, onDelete, onReact, onReply, onResolve, onAssign }) {
+function CommentRow({ c, taskId = '', isReply, nameOf, myEmail, people, attachments = [], recordLinks = false, timeOnly = false, onPin, onEdit, onDelete, onReact, onReply, onResolve, onAssign }) {
   const imported = parseImportedAuthor(c.body);
   const displayName = imported?.name || nameOf(c.authorId);
   const displayBody = imported ? imported.text : c.body;
@@ -182,15 +183,18 @@ function CommentRow({ c, taskId = '', isReply, nameOf, myEmail, people, attachme
   return (
     <div data-comment-id={c.id} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
       style={{ display: 'flex', gap: 10, padding: 8, borderRadius: 10,
-        background: c.pinned ? 'rgba(217,119,6,0.14)' : assignedToMe && !resolved ? `${NX.blue}0d` : 'transparent',
-        marginLeft: isReply ? 28 : 0, borderLeft: isReply ? `2px solid ${NX.border}` : 'none' }}>
+        // No tint for a pinned comment and no bar beside a reply (the 11/17
+        // rule, Neil 12/11/2026): "Pinned" is a word on the name line and a
+        // reply is set in under its comment.
+        background: assignedToMe && !resolved ? `${NX.blue}0d` : 'transparent',
+        marginLeft: isReply ? 36 : 0 }}>
       <Avatar email={c.authorId} name={displayName} size={isReply ? 22 : 26} />
       <div style={{ minWidth: 0, flex: 1 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <span style={{ fontSize: 13, fontWeight: 600, color: NX.ink }}>{displayName}</span>
-          <span style={{ fontSize: 11, color: NX.faint }}>{fmtDateTime(c.createdAt)}</span>
+          <span style={{ fontSize: 11, color: NX.faint }}>{timeOnly ? formatTime(new Date(c.createdAt)) : fmtDateTime(c.createdAt)}</span>
           {c.editedAt && <span style={{ fontSize: 11, fontStyle: 'italic', color: NX.faint }}>(edited)</span>}
-          {c.pinned && <span style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: NX.amber }}>Pinned</span>}
+          {c.pinned && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, fontWeight: 500, color: NX.dim }}><Pin size={11} aria-hidden="true" /> Pinned</span>}
           {!isReply && c.assigneeId && (
             <span title={resolved ? `Resolved by ${nameOf(c.resolvedBy)} on ${fmtDateTime(c.resolvedAt)}` : `Assigned to ${nameOf(c.assigneeId)}`}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 600, padding: '1px 7px', borderRadius: 999,
@@ -247,7 +251,7 @@ function ReplyComposer({ taskId = '', rootId, people, onPost, onCancel, recordLi
   // The keys close the box at once; the button shows its check first.
   const post = () => send().then((ok) => { if (ok) close(); }, () => {});
   return (
-    <div style={{ marginLeft: 28, marginTop: 4, paddingLeft: 10, borderLeft: `2px solid ${NX.border}` }} data-testid="reply-composer">
+    <div style={{ marginLeft: 36, marginTop: 4, paddingLeft: 8 }} data-testid="reply-composer">
       <RichDescription value={body} onChange={setBody} onSubmit={post} mentionPeople={people} minHeight={48} autoFocus recordLinks={recordLinks} />
       {error && <div role="alert" style={{ fontSize: 12, color: NX.redInk, marginTop: 4 }}>{error}</div>}
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 }}>
@@ -265,7 +269,7 @@ function ReplyComposer({ taskId = '', rootId, people, onPost, onCancel, recordLi
  * thread: { root, replies } from lib.threadComments. Handlers all receive
  * the comment they act on. A resolved thread opens folded to one line.
  */
-export default function CommentThread({ thread, taskId = '', nameOf, myEmail, people = [], attachments, recordLinks = false, onPin, onEdit, onDelete, onReply, onReact, onResolve, onAssign }) {
+export default function CommentThread({ thread, taskId = '', nameOf, myEmail, people = [], attachments, recordLinks = false, timeOnly = false, onPin, onEdit, onDelete, onReply, onReact, onResolve, onAssign }) {
   const { root, replies } = thread;
   // A reply left half-written (another tab, the drawer closed) reopens.
   const [replying, setReplying] = useState(() => hasWords(getDraft(draftKey(taskId, 'reply', root.id))));
@@ -290,12 +294,12 @@ export default function CommentThread({ thread, taskId = '', nameOf, myEmail, pe
   }
   return (
     <div style={{ opacity: resolved ? 0.75 : 1 }}>
-      <CommentRow c={root} taskId={taskId} nameOf={nameOf} myEmail={myEmail} people={people} attachments={att(root)} recordLinks={recordLinks}
+      <CommentRow c={root} taskId={taskId} nameOf={nameOf} myEmail={myEmail} people={people} attachments={att(root)} recordLinks={recordLinks} timeOnly={timeOnly}
         onPin={onPin && (() => onPin(root))} onEdit={(t) => onEdit(root, t)} onDelete={() => onDelete(root)}
         onReact={onReact} onReply={onReply && (() => setReplying(true))}
         onResolve={onResolve && ((v) => onResolve(root, v))} onAssign={onAssign && ((email) => onAssign(root, email))} />
       {replies.map((r) => (
-        <CommentRow key={r.id} c={r} taskId={taskId} isReply nameOf={nameOf} myEmail={myEmail} people={people} attachments={att(r)} recordLinks={recordLinks}
+        <CommentRow key={r.id} c={r} taskId={taskId} isReply nameOf={nameOf} myEmail={myEmail} people={people} attachments={att(r)} recordLinks={recordLinks} timeOnly={timeOnly}
           onEdit={(t) => onEdit(r, t)} onDelete={() => onDelete(r)} onReact={onReact} />
       ))}
       {replying && onReply && <ReplyComposer taskId={taskId} rootId={root.id} people={people} recordLinks={recordLinks} onPost={(html) => onReply(root, html)} onCancel={() => setReplying(false)} />}

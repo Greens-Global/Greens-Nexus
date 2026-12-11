@@ -177,6 +177,13 @@ export function useEscapeLayer(onEscape, active = true, capture = false) {
 // `confirmText` / `saveText` (11/14/2026): a sheet whose unsaved work cannot
 // be saved from the close question (an offer half answered) passes
 // saveText={null} so the question offers Keep Editing and Discard only.
+// The standard width of a RECORD sheet - a task, a ticket (Neil, 12/11/2026:
+// "standardize it so it feels professional and familiar"): 72% of the window,
+// never under 960px or over 1320px, never wider than the window less 40px.
+// TaskDetailDrawer.jsx works the same out in pixels for its resizable edge.
+export const RECORD_SHEET_WIDTH = 'min(calc(100vw - 40px), max(960px, min(1320px, 72vw)))';
+export const recordSheetPx = (windowW) => Math.min(windowW - 40, Math.max(960, Math.min(1320, Math.round(windowW * 0.72))));
+
 export function Modal({ title, onClose, children, footer, width = '60vw', minHeight = '60vh', isDirty = false, onSave, placement = 'sheet', zIndex = 4000, backToClose = true, header = null, bodyStyle = null, footerStyle = null, confirmText = '', saveText = 'Save Changes' }) {
   // Phones get a full-screen sheet, the shape the task drawer already uses
   // there. A centered card sized in `vh` does not survive mobile Safari: `vh`
@@ -702,7 +709,7 @@ function CalendarPopover({ value, onChange, onClose, anchorRect, anchorRef, min 
 // displays as it is; it just cannot be moved to another past day.
 // `repeat`: { on, label, render({ back, close }) } adds a Repeat button to the
 // calendar's footer that opens the caller's repeat controls in its place.
-export function DateField({ value, onChange, placeholder = '-', color, style, title, disabled, compact = false, noPast = false, max = '', repeat = null, min: minDate = '', monthOnly = false, relative = false, quick = false }) {
+export function DateField({ value, onChange, placeholder = '-', color, style, title, disabled, compact = false, noPast = false, max = '', repeat = null, min: minDate = '', monthOnly = false, relative = false, quick = false, cell = false }) {
   // `min` (YYYY-MM-DD, Items return dates 11/02/2026): the earliest pickable day; noPast is today.
   const min = minDate && (!noPast || minDate > localTodayISO()) ? minDate : noPast ? localTodayISO() : '';
   const [open, setOpen] = useState(false);
@@ -727,6 +734,21 @@ export function DateField({ value, onChange, placeholder = '-', color, style, ti
   // a click outside or Escape, so a keyboard user left it hanging open.
   const onKeyDown = (e) => { if (e.key === 'Tab' && open) setOpen(false); byKey.current = e.key === 'Enter' || e.key === ' '; };
   const onPointerDown = () => { byKey.current = false; };
+
+  // `cell` (the computer's task fields, 12/11/2026): the value as one plain
+  // line - a calendar in the icon slot, the date in words - no box.
+  if (cell) {
+    return (
+      <span style={{ position: 'relative', display: 'flex', flex: 1, minWidth: 0 }}>
+        <button ref={btnRef} type="button" className="nx-cell" title={title || 'Set date'} disabled={disabled}
+          onClick={toggle} onKeyDown={onKeyDown} onPointerDown={onPointerDown}>
+          <span className="nx-cell-ic"><CalendarDays size={15} strokeWidth={1.8} /></span>
+          <span className={`nx-cell-tx${value ? '' : ' is-empty'}`} style={color ? { color } : undefined}>{value ? fmtDate(value) : placeholder}</span>
+        </button>
+        {open && rect && <CalendarPopover value={value} onChange={onChange} onClose={() => setOpen(false)} anchorRect={rect} anchorRef={btnRef} min={min} max={max} repeat={repeat} autoFocus={keyed} quick={quick} />}
+      </span>
+    );
+  }
 
   if (compact && !value) {
     return (

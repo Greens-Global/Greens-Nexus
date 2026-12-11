@@ -635,6 +635,12 @@ keep the diff minimal.
   `min(720px, 100vw - 40px)` - a reading width, not the 60% rule - with a
   Shrink / Expand button; short answers keep the small card
   (`support/HelpWidget.jsx`).
+  **Exception - a task and a ticket open at the standard record width**
+  (Neil, 12/11/2026: "standardize it so it feels professional and
+  familiar"): 72% of the window, never under 960px or over 1320px, never
+  wider than the window less 40px - ONE rule, `RECORD_SHEET_WIDTH` /
+  `recordSheetPx` in `tasks/components.jsx`. The task sheet's edge still
+  drags and Expand still fills the window.
 - **Type (Neil, 11/12/2026, DESIGN.md "Type"):** the font is Inter, bundled
   with the app (`src/fonts.css` - never Google Fonts or a second family), and every
   text size is on the scale - `FS` in `lib/typeScale.js` (meta 11, label 12,
