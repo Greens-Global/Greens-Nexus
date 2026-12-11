@@ -51,6 +51,7 @@ from auth import _LEVELS, _MODULE_LEVEL_RANK, _module_level, company_of, level_f
 from database import SessionLocal, get_db
 from routers import accounting
 from routers.accounting import _limit, entity_scope
+from bell_checks import accounting as bell_accounting
 
 router = APIRouter(prefix="/accounting/ask", tags=["Accounting"], dependencies=[Depends(require_module_grant("accounting", "viewer"))])
 
@@ -771,6 +772,7 @@ async def reply(thread_id: str, body: ReplyBody, who: dict = Depends(caller)):
             name = _names(db, [me]).get(me) or me
             if me == (t.accountant_email or "").lower():
                 t.status = "Answered"
+                bell_accounting.settle_question(db, t.id, recipients=[me])     # answered: their ask is done
                 _notify(db, t, t.asked_by, f"AMA Answered: {_line_label(t)}", f"{name} answered: {_short(text)}", me)
             else:
                 t.status = "Open"
@@ -804,6 +806,7 @@ async def resolve(thread_id: str, body: ResolveBody, who: dict = Depends(caller)
                 raise HTTPException(status_code=403, detail="Only the person who asked, the accountant or an Accounting editor can resolve it.")
             now = _now()
             t.status, t.moved_to_account, t.resolved_by, t.resolved_at, t.updated_at = "Resolved", moved, me, now, now
+            bell_accounting.settle_question(db, t.id)       # before _notify rewrites the row as news
             event = "Resolved" + (f" - moved to account {moved}" if moved else "") + (" (reclassed in the ledger)" if t.reclassed_at else "")
             _add_msg(db, t, me, "event", event + (f". {note}" if note else ""), now)
             name = _names(db, [me]).get(me) or me
@@ -861,6 +864,7 @@ async def assign(thread_id: str, body: AssignBody, who: dict = Depends(caller)):
             if accountant == (t.accountant_email or "").lower():
                 return _detail(db, t)
             now = _now()
+            bell_accounting.settle_question(db, t.id, recipients=[t.accountant_email or ""])   # the accountant it leaves
             t.accountant_email, t.updated_at = accountant, now
             names = _names(db, [me, accountant])
             _add_msg(db, t, me, "event", f"Assigned to {names.get(accountant) or accountant}", now)
