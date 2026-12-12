@@ -1,4 +1,4 @@
-// Tasks > Recently Assigned (Neil, 12/11/2026): the tasks I handed to someone
+// Tasks > Handed Out (Neil, 12/11/2026): the tasks I handed to someone
 // else in the last three working days, by day, and whether each has moved -
 // Done, its status, "Updated by Ben" or "No word yet". The rule is the
 // server's (routers/task_handoffs.py: my own activity); the words are
@@ -37,7 +37,7 @@ export default function RecentlyAssignedView({ tasks, nameOf, statusMeta, onOpen
   if (failed) {
     return (
       <div style={{ padding: pad, fontFamily: FONT, fontSize: 14, color: NX.dim, display: 'flex', alignItems: 'center', gap: 12 }}>
-        Couldn't load Recently Assigned.
+        Couldn't load Handed Out.
         <button type="button" onClick={load} style={{ ...btn('outline'), padding: '5px 10px', fontSize: 12 }}>Try Again</button>
       </div>
     );
