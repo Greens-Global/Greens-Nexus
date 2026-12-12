@@ -611,7 +611,7 @@ button.cv-link { background: none; border: none; padding: 4px 0; font: inherit; 
 .cv-change li { display: flex; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .cv-change li > div { flex: 1; min-width: 0; }
 .cv-change strong { display: block; font-size: 14px; font-weight: 600; margin-bottom: 4px; }
-.cv-change-n { width: 24px; height: 24px; flex-shrink: 0; border-radius: 50%; border: 1.5px solid var(--wk-brand); color: var(--wk-brand);
+.cv-change-n { width: 24px; height: 24px; flex-shrink: 0; border-radius: 50%; border: 1.5px solid var(--wk-brand); color: var(--wk-brand-ink);
   display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; }
 .cv-change li.is-done .cv-change-n { background: var(--wk-brand); color: #fff; }
 .cv-change-pw { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
