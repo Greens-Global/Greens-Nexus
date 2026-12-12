@@ -155,7 +155,7 @@ TASKS_TABLE = "cubby-partner-data.analytics.tasks"
 MANAGERS_TABLE = "cubby-partner-data.analytics.managers"
 TASK_COLUMNS = ("task_id", "facility_id", "status", "title", "due_date", "schedule", "assignee",
                 "manager_created_by", "contact_id", "unit_id", "workflow_run_id",
-                "created_at", "completed_at", "archived_at")
+                "created_at", "completed_at", "archived_at", "workflow_name")
 TASK_STAMPS = ("created_at", "completed_at", "archived_at")
 TASK_MAX_ROWS = 20_000
 # Notes on a task (Sagar, 11/03/2026: "get the notes also"). Cubby's BigQuery
@@ -378,3 +378,46 @@ def manager_rows() -> list[dict]:
     if not configured():
         return []
     return [dict(r) for r in _run(managers_sql(_columns(MANAGERS_TABLE)), [])]
+
+
+# Who closed a task, and when (Sagar, 12/11/2026: a task Beth Takehana
+# completed in Cubby read "Rajesh completed this task" in Nexus, sixteen
+# minutes late). `tasks` has completed_at but no completer; Cubby's event log
+# has the completer (manager_id / manager_name on TASK_STATUS_CHANGED) but no
+# task id - the payload carries only the title and the new status - so
+# cubby_tasks matches an event to a task by facility, unit, title, status
+# and time, and names nobody when the match is not clear.
+EVENTS_TABLE = "cubby-partner-data.analytics.cubby_events"
+EVENT_COLUMNS = ("facility_id", "unit_id", "contact_id", "manager_id", "manager_name", "created_at", "data")
+EVENT_MAX_ROWS = 20_000
+
+
+def events_sql(cols: dict) -> str:
+    if not all(c in cols for c in ("type", "data", "created_at", "facility_id")):
+        raise WarehouseError("Cubby's event log has no type, data, created_at or facility_id column")
+    have = _pick(cols, EVENT_COLUMNS, EVENTS_TABLE)
+    return (f"SELECT {', '.join(have)} FROM `{EVENTS_TABLE}` WHERE type = 'TASK_STATUS_CHANGED' "
+            f"AND {_window('created_at', cols['created_at'])} ORDER BY created_at LIMIT {EVENT_MAX_ROWS}")
+
+
+def status_events(since) -> list[dict]:
+    """Task status changes since `since`: facility_id, unit_id, contact_id,
+    manager_id, manager_name, at (ISO, in whatever zone the log keeps -
+    cubby_tasks allows for that), title, status. [] when not configured.
+    Raises WarehouseError."""
+    if not configured():
+        return []
+    out = []
+    for r in _run(events_sql(_columns(EVENTS_TABLE)), _since_param(since)):
+        row = dict(r)
+        try:
+            data = json.loads(row.get("data") or "{}")
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        out.append({"facility_id": str(row.get("facility_id") or ""), "unit_id": str(row.get("unit_id") or ""),
+                    "contact_id": str(row.get("contact_id") or ""), "manager_id": str(row.get("manager_id") or ""),
+                    "manager_name": str(row.get("manager_name") or "").strip(), "at": _iso(row.get("created_at")),
+                    "title": str(data.get("title") or "").strip(), "status": str(data.get("status") or "").upper()})
+    return out

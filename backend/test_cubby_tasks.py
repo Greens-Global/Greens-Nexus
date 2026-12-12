@@ -78,17 +78,24 @@ class World:
         self.api_status = {}      # what tasks/search answers for a task no longer open
         self.wh = {}              # warehouse rows by tid
         self.notes = []           # warehouse manager_notes rows on tasks
+        self.events = []          # Cubby's event log: task status changes
+        self.events_asked = 0
         self.writes = []          # tasks/update bodies sent to Cubby
         self.write_ok = True
         monkeypatch.setattr(cubby_warehouse, "configured", lambda: True)
         monkeypatch.setattr(cubby_warehouse, "task_rows", lambda since: list(self.wh.values()))
         monkeypatch.setattr(cubby_warehouse, "manager_rows", lambda: list(STAFF))
         monkeypatch.setattr(cubby_warehouse, "note_rows", lambda since: list(self.notes))
+        monkeypatch.setattr(cubby_warehouse, "status_events", self._events)
         monkeypatch.setattr(cubby, "_post", self._post)
         monkeypatch.setattr(job_switch, "off", lambda key: False)
         monkeypatch.setattr(task_notify, "notify_task_event", lambda *a, **k: None)
         monkeypatch.setenv(ops_cubby_push.WRITE_KEY_ENV, "manager-key")
         monkeypatch.setattr(ops_cubby_push.httpx, "post", self._http_post)
+
+    def _events(self, since):
+        self.events_asked += 1
+        return list(self.events)
 
     def _post(self, path, where):
         assert path == "tasks/search" and "taskId" in where
@@ -883,3 +890,157 @@ def test_a_store_manager_must_be_a_current_person(world):
             cubby_tasks.save(db, {"managers": {FAC: "nobody@x.com"}}, ADMIN)
     finally:
         db.close()
+
+
+# ── Who closed it in Cubby, and when (Sagar, 12/11/2026) ─────────────────────
+
+def _event(title, who="Amy Bolanos", mid="m1", at="2026-11-16T16:23:40", status="COMPLETED", unit="u1"):
+    return {"facility_id": FAC, "unit_id": unit, "contact_id": "", "manager_id": mid, "manager_name": who,
+            "at": at, "title": title, "status": status}
+
+
+def _rows(task_id):
+    db = SessionLocal()
+    try:
+        return [(r.type, r.actor_email, r.at, r.detail) for r in db.query(models.TaskActivity)
+                .filter(models.TaskActivity.entity_id == task_id).order_by(models.TaskActivity.at).all()]
+    finally:
+        db.close()
+
+
+def _close_in_cubby(world, tid, title, completed_at="2026-11-17T00:23:40"):
+    world.api_open = {tid: _api_task(tid, title)}
+    world.wh = {tid: _wh_task(tid, title, groups=["Operations"], auto=True)}
+    world.sync()
+    world.api_open = {}
+    world.wh[tid]["status"] = "COMPLETED"
+    world.wh[tid]["completed_at"] = completed_at
+
+
+def test_a_task_completed_in_cubby_is_completed_by_that_person_at_cubbys_time(world):
+    _close_in_cubby(world, "task_c1", "10th - Call Past Due Mailbox Customer")
+    # The event log keeps Pacific time: 4:23 PM on 11/16 is 00:23 UTC on 11/17.
+    world.events = [_event("10th - Call Past Due Mailbox Customer", at="2026-11-16T16:23:41")]
+    s = world.sync()
+    assert s["completedFromCubby"] == 1 and s["closingsWarehouse"] == "ok"
+    t = _tasks()["task_c1"]
+    assert t.completed_at.startswith("2026-11-17T00:23:40")
+    done = [r for r in _rows(t.id) if r[0] == "completed"]
+    assert done == [("completed", AMY, done[0][2], "completed this task")] and done[0][2].startswith("2026-11-17T00:23:40")
+    assert any(r[3] == "Completed - completed in Cubby by Amy Bolanos" and r[2].startswith("2026-11-17T00:23:40")
+               for r in _rows(t.id))
+
+
+def test_someone_with_no_nexus_account_is_named_and_the_line_is_cubbys(world):
+    _close_in_cubby(world, "task_c2", "15th - Pre-Lien Notice")
+    world.events = [_event("15th - Pre-Lien Notice", who="Beth Takehana", mid="m9", at="2026-11-17T00:23:40")]
+    world.sync()
+    t = _tasks()["task_c2"]
+    assert [r[1] for r in _rows(t.id) if r[0] == "completed"] == [cubby_tasks.CUBBY_ACTOR]
+    assert any(r[3] == "Completed - completed in Cubby by Beth Takehana" for r in _rows(t.id))
+
+
+def test_an_unclear_match_names_nobody(world):
+    _close_in_cubby(world, "task_c3", "Remind Tenant of POI Obligation")
+    world.events = [
+        _event("Remind Tenant of POI Obligation", at="2026-11-16T10:00:00"),                       # hours off
+        _event("Remind Tenant of POI Obligation", who="Sagar Shoundik", mid="m2", unit="u9",
+               at="2026-11-17T00:23:40"),                                                          # another unit
+        _event("Something else", who="Sagar Shoundik", mid="m2", at="2026-11-17T00:23:40"),        # another title
+    ]
+    world.sync()
+    t = _tasks()["task_c3"]
+    assert [r[1] for r in _rows(t.id) if r[0] == "completed"] == [cubby_tasks.CUBBY_ACTOR]
+    assert any(r[3] == "Completed - completed in Cubby" for r in _rows(t.id))
+
+
+def test_the_event_log_is_read_only_when_something_closes(world):
+    world.api_open = {"task_c4": _api_task("task_c4", "No lock on unit yet")}
+    world.wh = {"task_c4": _wh_task("task_c4", "No lock on unit yet", people=["Amy Bolanos"])}
+    world.sync()
+    world.sync()
+    assert world.events_asked == 0
+
+
+def test_created_line_is_at_cubbys_time_and_names_the_automation(world):
+    world.api_open = {"task_c5": _api_task("task_c5", "10th - Call Past Due Mailbox Customer")}
+    world.wh = {"task_c5": {**_wh_task("task_c5", "10th - Call Past Due Mailbox Customer", auto=True),
+                            "workflow_name": "Mailbox"}}
+    world.sync()
+    t = _tasks()["task_c5"]
+    rows = _rows(t.id)
+    created = [r for r in rows if r[0] == "created"]
+    assert created[0][1] == cubby_tasks.CUBBY_ACTOR and created[0][2].startswith("2026-10-30T08:54:16")
+    assert any("raised by the Mailbox automation in Cubby" in r[3] for r in rows)
+
+
+def test_tasks_closed_before_are_put_right_once(world):
+    """The screenshot: made by an automation, completed by Beth in Cubby,
+    shown in Nexus as created and completed by the project's owner at the
+    sync's time."""
+    world.api_open = {"task_c6": _api_task("task_c6", "10th - Call Past Due Mailbox Customer")}
+    world.wh = {"task_c6": _wh_task("task_c6", "10th - Call Past Due Mailbox Customer", auto=True)}
+    world.sync()
+    world.api_open = {}
+    world.wh["task_c6"]["status"] = "COMPLETED"
+    world.sync()                                   # closed the old way: no event log yet
+    db = SessionLocal()
+    try:
+        t = db.query(models.Task).filter(models.Task.cubby_task_id == "task_c6").first()
+        t.created_by = OWNER                       # as before 12/09/2026
+        for r in db.query(models.TaskActivity).filter(models.TaskActivity.entity_id == t.id,
+                                                      models.TaskActivity.type.in_(["created", "completed"])):
+            r.actor_email = OWNER
+        db.query(models.NexusSetting).filter(models.NexusSetting.key == cubby_tasks.CLOSED_REPAIR_MARK).delete()
+        db.commit()
+        tid = t.id
+    finally:
+        db.close()
+    world.wh["task_c6"]["completed_at"] = "2026-11-17T00:23:40"
+    world.events = [_event("10th - Call Past Due Mailbox Customer", who="Beth Takehana", mid="m9",
+                           at="2026-11-16T16:23:40")]
+    s = world.sync()
+    assert s["closedRepaired"]["tasks"] == 1 and s["closedRepaired"]["named"] == 1
+    rows = _rows(tid)
+    assert [r[1] for r in rows if r[0] == "created"] == [cubby_tasks.CUBBY_ACTOR]
+    assert [r[1] for r in rows if r[0] == "completed"] == [cubby_tasks.CUBBY_ACTOR]
+    assert [r[2][:19] for r in rows if r[0] == "completed"] == ["2026-11-17T00:23:40"]
+    assert any(r[3] == "Completed - completed in Cubby by Beth Takehana" for r in rows)
+    assert _tasks()["task_c6"].completed_at.startswith("2026-11-17T00:23:40")
+    # Once: the next run leaves it.
+    assert "closedRepaired" not in world.sync()
+
+
+def test_the_repair_waits_when_the_warehouse_cannot_be_read(world, monkeypatch):
+    _close_in_cubby(world, "task_c7", "15th - Pre-Lien Notice")
+    world.sync()
+    db = SessionLocal()
+    try:
+        db.query(models.NexusSetting).filter(models.NexusSetting.key == cubby_tasks.CLOSED_REPAIR_MARK).delete()
+        db.commit()
+    finally:
+        db.close()
+
+    def boom(since):
+        raise cubby_warehouse.WarehouseError("down")
+    monkeypatch.setattr(cubby_warehouse, "status_events", boom)
+    assert "closedRepaired" not in world.sync()
+    db = SessionLocal()
+    try:
+        assert db.query(models.NexusSetting).filter(models.NexusSetting.key == cubby_tasks.CLOSED_REPAIR_MARK).first() is None
+    finally:
+        db.close()
+
+
+def test_events_are_read_from_the_log_with_their_title_and_status(monkeypatch):
+    asked = _warehouse_with(monkeypatch, {"cubby_events": {
+        "type": "STRING", "facility_id": "STRING", "unit_id": "STRING", "contact_id": "STRING", "manager_id": "STRING",
+        "manager_name": "STRING", "created_at": "DATETIME", "data": "STRING"}}, {"cubby_events": [
+        {"facility_id": FAC, "unit_id": "u1", "manager_id": "m9", "manager_name": "Beth Takehana",
+         "created_at": "2026-11-16T16:23:40", "data": '{"title":"15th - Pre-Lien Notice","status":"COMPLETED"}'},
+        {"facility_id": FAC, "data": "not json"}]})
+    rows = cubby_warehouse.status_events(None)
+    assert rows == [{"facility_id": FAC, "unit_id": "u1", "contact_id": "", "manager_id": "m9",
+                     "manager_name": "Beth Takehana", "at": "2026-11-16T16:23:40",
+                     "title": "15th - Pre-Lien Notice", "status": "COMPLETED"}]
+    assert "type = 'TASK_STATUS_CHANGED'" in asked[0] and "DATETIME(@since)" in asked[0]

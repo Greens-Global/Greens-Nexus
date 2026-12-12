@@ -392,6 +392,7 @@ export default function GoogleReviewsPanel({ canReply, reloadKey = 0, showStats 
               <div>
                 {search ? 'No review matches that search.'
                   : locations.length === 0 ? 'No locations have synced yet. Make sure the connected account is a Manager on the locations, then Sync Now.'
+                  : data.counts.all === 0 ? 'No reviews for this selection yet.'
                   : filter === 'no' ? 'Every review has a reply.'
                   : 'No reviews here yet.'}
               </div>

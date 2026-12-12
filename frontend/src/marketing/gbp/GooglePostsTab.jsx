@@ -36,7 +36,9 @@ const input = {
   color: C.gray800, background: C.white, fontFamily: 'inherit',
 }
 
-function PostForm({ location, post, onSaved, onCancel }) {
+// `onDirty(bool)`: whether something has been typed (a sheet asks before
+// closing over it).
+export function PostForm({ location, post, onSaved, onCancel, onDirty }) {
   const [summary, setSummary] = useState(post?.summary || '')
   const [ctaType, setCtaType] = useState(post?.ctaType || '')
   const [ctaUrl, setCtaUrl] = useState(post?.ctaUrl || location.website || '')
@@ -51,6 +53,9 @@ function PostForm({ location, post, onSaved, onCancel }) {
     if (post) return
     api.getGbpPhotos(location.key).then((p) => setPhotos(p || [])).catch(() => setPhotos([]))
   }, [location.key, post])
+
+  const typed = summary.trim() !== (post?.summary || '').trim()
+  useEffect(() => { onDirty?.(typed) }, [typed, onDirty])
 
   const problem = !summary.trim() ? ''
     : summary.trim().length > POST_MAX ? `Google allows up to ${POST_MAX} characters in a post.`

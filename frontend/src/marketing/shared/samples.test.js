@@ -43,6 +43,13 @@ describe('+ New', () => {
     expect(keys({ gbp: true, ads: true }, true)).toEqual(['google-posts'])
     expect(keys({ gbp: true, ads: false }, false)).toEqual(['google-posts'])
   })
+  it('offers a real Google Ads campaign to Managers and above once Google Ads is connected', () => {
+    const k = (live, samples, canChange) => newItems(live, samples, true, canChange).map((i) => i.key)
+    expect(k({ ads: true }, false, true)).toContain('ads-campaign')
+    expect(k({ ads: true }, false, false)).not.toContain('ads-campaign')
+    expect(k({ ads: false }, false, true)).not.toContain('ads-campaign')
+    expect(k({ ads: true }, true, true)).not.toContain('create-campaign')
+  })
   it('offers a Google Post only to those who may post, and only where Business Profile is connected or samples show', () => {
     expect(keys({ gbp: true, ads: true }, true, false)).toEqual([])
     expect(keys({ gbp: false, ads: true }, false)).toEqual([])

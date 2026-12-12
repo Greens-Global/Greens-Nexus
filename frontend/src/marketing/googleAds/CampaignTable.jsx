@@ -45,7 +45,8 @@ const statusColumn = { key: 'status', label: 'Status' }
 
 const td = { padding: '10px', color: C.gray700, whiteSpace: 'nowrap' }
 
-export default function CampaignTable({ campaigns, onToggleStatus, searchable, showStatus = true }) {
+// `onOpen(campaign)`: the name opens the campaign (live Google Ads, CampaignSheet).
+export default function CampaignTable({ campaigns, onToggleStatus, onOpen, searchable, showStatus = true }) {
   const money = useMoney()
   const [query, setQuery] = useState('')
   const { sorted, sortKey, sortDir, toggleSort } = useSortable(campaigns, getValue, 'spend')
@@ -100,7 +101,14 @@ export default function CampaignTable({ campaigns, onToggleStatus, searchable, s
                 onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(249,250,251,0.6)')}
                 onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
               >
-                <td style={{ ...td, paddingLeft: 0, fontWeight: 500, color: C.gray900 }}>{c.name}</td>
+                <td style={{ ...td, paddingLeft: 0, fontWeight: 500, color: C.gray900 }}>
+                  {onOpen ? (
+                    <button type="button" onClick={() => onOpen(c)} title="Open the campaign"
+                            style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', color: 'inherit', cursor: 'pointer', textAlign: 'left' }}>
+                      {c.name}
+                    </button>
+                  ) : c.name}
+                </td>
                 <td style={td}>{money(c.spend)}</td>
                 <td style={td}>{formatNumber(c.clicks)}</td>
                 <td style={{ ...td, color: C.emerald600, fontWeight: 500 }}>{formatNumber(c.conversions)}</td>

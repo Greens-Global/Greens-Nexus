@@ -34,7 +34,7 @@ class Report(unittest.TestCase):
             models.CubbyLead(id="f2:1", facility_id="f2", status="NEW", created_at="2026-11-30T23:00:00Z", data={}),
             models.CubbyLead(id="f2:2", facility_id="f2", status="NEW", created_at="2026-10-15T10:00:00Z", data={"source": "WEBSITE"}),
             models.CubbyLead(id="f3:1", facility_id="f3", status="NEW", created_at="2026-11-05T10:00:00Z", data={"source": "WEBSITE"}),
-            models.CubbyLead(id="f1:9", facility_id="f1", status="NEW", created_at="2026-12-01T00:00:00Z", data={}),
+            models.CubbyLead(id="f1:9", facility_id="f1", status="NEW", created_at="2026-12-01T09:00:00Z", data={}),   # 1 AM 12/01 in California
             models.CubbyRental(id="f1:l1", facility_id="f1", move_in_date="2026-11-21"),
             models.CubbyRental(id="f2:l1", facility_id="f2", move_in_date="2026-10-02"),
             models.CubbyRental(id="f2:l2", facility_id="f2", move_in_date="2026-09-30"),
@@ -71,6 +71,22 @@ class Report(unittest.TestCase):
         self.assertEqual((r["prevStart"], r["prevEnd"]), ("2026-10-01", "2026-10-31"))
         p = r["prevTotals"]
         self.assertEqual((p["leads"], p["moveIns"], p["spend"]), (1, 1, 10))
+
+    def test_a_lead_counts_on_its_facility_s_own_day(self):
+        # Cubby stamps UTC: 12:30 AM 11/04 UTC is 4:30 PM 11/03 in California.
+        import cubby
+        self.assertEqual(cubby.local_day("2026-11-04T00:30:00Z", "America/Los_Angeles"), "2026-11-03")
+        self.assertEqual(cubby.local_day("2026-11-04T00:30:00Z", ""), "2026-11-03")     # California when Cubby names no zone
+        self.assertEqual(cubby.local_day("2026-11-04T00:30:00", "America/Los_Angeles"), "2026-11-04")   # no zone: already local
+        self.assertEqual(cubby.local_day("2026-11-04", "Asia/Kolkata"), "2026-11-04")
+        self.db.add(models.CubbyLead(id="f1:evening", facility_id="f1", status="NEW", created_at="2026-12-01T00:30:00Z", data={}))
+        self.db.commit()
+        try:
+            days = {d["date"]: d["leads"] for d in self.run_report()["days"]}
+            self.assertEqual(days["2026-11-30"], 2)
+        finally:
+            self.db.query(models.CubbyLead).filter(models.CubbyLead.id == "f1:evening").delete()
+            self.db.commit()
 
     def test_any_other_range_compares_with_as_many_days_before(self):
         r = mi.report(self.db, "2026-11-03", "2026-11-12")
