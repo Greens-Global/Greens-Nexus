@@ -1202,7 +1202,9 @@ keep the diff minimal.
   reads the date and priority only; the Create Task form keeps its own fields.
   Tasks Home: on a wide window the Updates card leads (left column, first
   in the DOM) and Tasks + Bookmarks stack on the right; a feed that loaded
-  empty leaves Tasks on the left; phones stay Tasks, Updates, Bookmarks.
+  empty leaves Tasks on the left. A phone reads Updates, Waiting On Others,
+  Tasks, Bookmarks (Neil, 12/12/2026: "Updates should come first and waiting
+  on others should come second").
 - **New Task has ONE door (Neil, 11/15/2026, `tasks/TaskCreate.jsx`, plan
   https://claude.ai/artifact/EzwJbKJsvrGRWwtH1Ui4Ji):** every "new task"
   button (the module's +, My Tasks, a project, a person, a team, the bolt

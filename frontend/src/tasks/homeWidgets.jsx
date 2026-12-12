@@ -43,7 +43,7 @@ export function WidgetHeader({ title, count, sub, action, onTitle, rule = true, 
     }}>
       <h2 style={{ margin: 0, fontSize: SECTION_TITLE, fontWeight: 700, letterSpacing: '-0.01em', color: NX.ink, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>
         {onTitle ? (
-          <button type="button" onClick={onTitle} style={{ margin: 0, padding: 0, border: 'none', background: 'transparent', cursor: 'pointer', fontFamily: FONT, font: 'inherit', color: 'inherit' }}>{title}</button>
+          <button type="button" onClick={onTitle} className="nx-sec-title" style={{ margin: 0, padding: 0, border: 'none', background: 'transparent', cursor: 'pointer', fontFamily: FONT, font: 'inherit', color: 'inherit' }}>{title}</button>
         ) : title}
       </h2>
       {count != null && <span style={{ fontSize: FS.body, color: NX.faint, fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>{count}</span>}
@@ -164,7 +164,7 @@ export function WaitingOnOthersSection({ rows, nameOf, onOpen, onSeeAll, today =
     return people.length > 1 ? `${first} and ${people.length - 1} more` : first;
   };
   return (
-    <WidgetCard data-home-waiting aria-label="Waiting On Others" style={{ marginTop: 28 }}>
+    <WidgetCard data-home-waiting aria-label="Waiting On Others">
       <WidgetHeader title="Waiting On Others" count={rows.length}
         action={onSeeAll ? { label: 'See All', onClick: onSeeAll } : null} />
       {rows.slice(0, WAITING_SHOWN).map(({ task: t }, i) => (
