@@ -39,7 +39,7 @@ import { useIsMobile } from "../lib/useIsMobile";
 import { usePeople } from "../tasks/components";
 import { VaultOtpModal, DEFAULT_DEPTS } from "./vaultShared";
 import {
-  parseSub, verifiedLabel, readFavorites, writeFavorites, live, readRecents, noteRecent, siteOf, secondOwners, companyNamesOf, LIST_VIEWS, SORTS,
+  parseSub, verifiedLabel, readFavorites, writeFavorites, live, readRecents, noteRecent, secondOwners, companyNamesOf, LIST_VIEWS, SORTS,
 } from "./vaultModel";
 import LoginList from "./LoginList";
 import MoreMenu from "./MoreMenu";
@@ -50,6 +50,8 @@ import HeadCodeModal from "./HeadCode";
 import { CredentialForm, ImportWizard, ShareModal, RequestModal } from "./CredentialForm";
 import PersonalVault from "./PersonalVault";
 import BulkEditModal from "./BulkEdit";
+import SignInCard from "./SignInCard";
+import ChangePassword from "./ChangePassword";
 import "./credvault.css";
 
 const CLIP_SECONDS = 30;       // a copied password is wiped from the clipboard after this
@@ -79,6 +81,18 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
 
   // ── data ────────────────────────────────────────────────────────────────
   const [rawCreds, setCreds] = useState([]);
+  // A login opened from the header search (12/11/2026): it copied the username and opened the site;
+  // its sign-in card shows here once the list it is in has arrived.
+  const credsRef = useRef(null);
+  const pendingSignIn = useRef(null);
+  const [signIn, setSignIn] = useState(null);              // the sign-in card: { cred, step: "user" | "pass" | "both" }
+  const showSignIn = useCallback((list) => {
+    const id = pendingSignIn.current;
+    if (!id || !list) return;
+    pendingSignIn.current = null;
+    const c = list.find((x) => x.id === id && !x.deletedAt && x.canReveal);
+    if (c) setSignIn({ cred: c, step: "user" });
+  }, []);
   const [requests, setRequests] = useState([]);
   const [logs, setLogs] = useState([]);
   const [otp, setOtp] = useState({ verified: false, until: null });
@@ -91,8 +105,9 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
   const refresh = useCallback(async () => {
     const [c, r, l, o] = await Promise.all([api.cvCredentials(), api.cvRequests(), api.cvLogs(), api.cvOtpStatus().catch(() => ({ verified: false }))]);
     setCreds(c || []); setRequests(r || []); setLogs(l || []); setOtp(o || { verified: false });
+    credsRef.current = c || []; showSignIn(credsRef.current);
     setLoadError(false);
-  }, []);
+  }, [showSignIn]);
   // After an action that went through: a list that fails to come back shows
   // the Retry line, never "Could not save" for a save that worked.
   // A refusal with words of its own (Act As: "not available while acting as
@@ -127,9 +142,11 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
   const [personalAdd, setPersonalAdd] = useState(0);       // bumped by "+ New > Personal Login"
   const [personalOpen, setPersonalOpen] = useState(0);     // bumped by a deep link to Personal
   const [shareFor, setShareFor] = useState(null);
+  const [changeFor, setChangeFor] = useState(null);         // Change Password (12/11/2026) on this login
   const [requestFor, setRequestFor] = useState(null);
   const [otpGate, setOtpGate] = useState(null);            // { run }
   const [toast, setToast] = useState(null);
+
   const [now, setNow] = useState(() => Date.now());
   const toastTimer = useRef(null);
 
@@ -149,15 +166,16 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
   // sentence, Activity its sheet, Personal its section. "approvals" is
   // Dashboard > Approvals (App sends it there); a guest gets the Requests sheet.
   const applySub = useCallback((sub) => {
-    const { tab: t, credId, collection: col, create } = parseSub(sub);
+    const { tab: t, credId, collection: col, create, signInId } = parseSub(sub);
     if (!t) return;
+    if (signInId) { pendingSignIn.current = signInId; showSignIn(credsRef.current); }
     if (t === "activity") setActivityOpen(true);
     if (t === "personal") { setView("personal"); setPersonalOpen((n) => n + 1); }
     if (t === "approvals" && standalone) setRequestsOpen(true);
     if (col) { setQuery(""); setFacet(null); setView(LIST_VIEWS.includes(col) ? col : "all"); }
     if (credId) setSelectedId(credId);
     if (create && canWrite) setForm({ cred: null });
-  }, [canWrite, standalone]);
+  }, [canWrite, standalone, showSignIn]);
   useEffect(() => { applySub(activeSub); }, [activeSub, applySub]);
   useEffect(() => {
     const h = (e) => {
@@ -273,19 +291,42 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
       catch (e) { if (otpError(e)) throw e; flash(e?.message || "Could not get the code.", "info"); }
     }, c.homeDept);
   }
-  // Open: copy the password, then open the site - the username is in the
-  // toast, so signing in is paste, type, done. (The clipboard cannot be
-  // written once the new tab takes focus, so the copy comes first.)
+  // Open walks you through signing in (Neil, 12/11/2026, SignInCard): the
+  // USERNAME is copied first - sites ask for it first and it needs no code -
+  // the site opens, and the card stays on this tab with Copy Password (Enter
+  // when you come back). A login with no username copies its password at
+  // Open behind the code step, as before. (The clipboard cannot be written
+  // once the new tab takes focus, so each copy comes before the open.)
+
   function openSite(c) {
-    const site = siteOf(c.url);
+    const hasUser = !!c.username && c.username !== "-";
+    if (hasUser) {
+      clip(c.username, `${c.id}:u`); used(c.id);
+      window.open(c.url, "_blank", "noopener,noreferrer");
+      setSignIn({ cred: c, step: "user" });
+      return;
+    }
     gated(async () => {
       try {
         const res = await api.cvReveal(c.id);
         await clip(res.secret, `${c.id}:p`);
         used(c.id); api.cvCopied(c.id).then(() => api.cvLogs().then(setLogs)).catch(() => {});
         window.open(c.url, "_blank", "noopener,noreferrer");
-        flash(`Password copied - paste it on ${site}.${c.username && c.username !== "-" ? ` Username: ${c.username}` : ""}`);
+        setSignIn({ cred: c, step: "both" });
       } catch (e) { if (otpError(e)) throw e; flash(e?.message || "Could not open.", "info"); }
+    }, c.homeDept);
+  }
+  // The card's Copy Password: the row's own gated, logged copy; the card moves on once it went through.
+  function signInPassword() {
+    const c = signIn?.cred;
+    if (!c) return;
+    gated(async () => {
+      try {
+        const res = await api.cvReveal(c.id);
+        await clip(res.secret, `${c.id}:p`);
+        used(c.id); api.cvCopied(c.id).then(() => api.cvLogs().then(setLogs)).catch(() => {});
+        setSignIn((s) => (s && s.cred.id === c.id ? { ...s, step: "pass" } : s));
+      } catch (e) { if (otpError(e)) throw e; flash(e?.message || "Could not copy.", "info"); }
     }, c.homeDept);
   }
 
@@ -343,6 +384,14 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
     const res = await withHead(() => api.cvBulkUpdate({ ids: checkedEditable.map((c) => c.id), ...patch }), `change ${n} login${n === 1 ? "" : "s"}`);
     setBulkOpen(false); setChecked(new Set()); setSelecting(false); reload();
     flash(res?.updated === n ? `${n} login${n === 1 ? "" : "s"} updated.` : `${res?.updated || 0} of ${n} updated - the rest already matched.`);
+  }
+  // Change Password (12/11/2026): the new password only, through the head's code like any edit;
+  // a refusal throws, so the sheet stays open with the reason and the password it made.
+  async function changePassword(c, secret) {
+    await withHead(() => api.cvChangePassword(c.id, secret), `change the password for ${c.name}`);
+    setRevealed(null);
+    flash(`${c.name}: new password saved. The old one is kept as Previous.`);
+    reload();
   }
   async function restore(c) {
     try { await withHead(() => api.cvRestore(c.id), `recover ${c.name}`); reload(); flash(`${c.name} recovered.`); } catch (e) { flash(e?.message || "Could not recover.", "info"); }
@@ -431,6 +480,7 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
     onCopyPassword: () => copyPassword(selected), onCopyCode: () => copyCode(selected), onOpenSite: () => openSite(selected),
     onEdit: () => setForm({ cred: selected }), onTrash: () => trash(selected), onRestore: () => restore(selected), onPurge: () => purge(selected),
     onShare: () => setShareFor(selected), onRequest: () => setRequestFor(selected), onChanged: () => refresh().catch(() => {}),
+    onLargeType: () => gated(() => reveal(selected), selected.homeDept), onChangePassword: () => setChangeFor(selected),
     onClose: closeDetail,
   };
 
@@ -463,10 +513,13 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
       {bulkOpen && checkedEditable.length > 0 && <BulkEditModal creds={checkedEditable} people={people} sites={orgOpts.sites} onClose={() => setBulkOpen(false)} onSave={saveBulk} />}
       {importOpen && <ImportWizard depts={depts} sites={orgOpts.sites} departments={orgOpts.departments} people={people} myEmail={myEmail} existing={creds} nameOf={nameOf} onClose={() => setImportOpen(false)} onImport={importRows} />}
       {headGate && <HeadCodeModal scopes={headGate.scopes} action={headGate.action} onDone={headGate.done} onCancel={headGate.cancel} />}
+      {changeFor && <ChangePassword cred={changeFor} clip={clip} onSave={(secret) => changePassword(changeFor, secret)} onClose={() => setChangeFor(null)} />}
       {shareFor && <ShareModal cred={shareFor} people={people.filter((p) => p.email !== myEmail)} nameOf={nameOf} onClose={() => setShareFor(null)} onSubmit={(body) => share(shareFor, body)} />}
       {requestFor && <RequestModal cred={requestFor} nameOf={nameOf} onClose={() => setRequestFor(null)} onSubmit={(ms, label) => request(requestFor, ms, label)} />}
       {otpGate && <VaultOtpModal onClose={() => setOtpGate(null)} onVerified={afterOtp} />}
 
+      {signIn && <SignInCard key={signIn.cred.id} state={signIn} depts={deptsInUse} clipLeft={clipLeft} onCopyPassword={signInPassword}
+        onCopyUser={() => clip(signIn.cred.username, `${signIn.cred.id}:u`)} onClose={() => setSignIn(null)} />}
       {toast && <div className={`cv-toast${toast.kind === "info" ? " cv-toast-info" : ""}`} role="status"><ShieldCheck size={15} /> {toast.msg}</div>}
     </div>
   );

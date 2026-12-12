@@ -1,6 +1,10 @@
-// Passwords - one login in full (Oct 14 2026 rebuild): sign-in (username,
-// password behind the identity check, previous password for owners), details,
-// who has access, its history, and the owner's actions. It opens as a sheet
+// Passwords - one login in full (Oct 14 2026 rebuild; one column in Google's
+// order, Neil 12/11/2026, change 4 of https://claude.ai/artifact/3GVvLWvsR87pzy46Bzrz7s):
+// sign-in (username, password behind the identity check - with Large Type for
+// a keypad or a device - previous password for owners), what is wrong with it
+// and the one button that fixes it (Change Password), a few facts with the
+// rotation in one line, then Access and History folded under one line, and
+// the owner's actions. It opens as a sheet
 // from the right on a computer and full screen on a phone (CredentialSheet;
 // Neil, 11/18/2026 - the side pane beside the list is gone, so the list has
 // the whole width). Its state reads as words, never tags (Neil, 11/17/2026).
@@ -8,7 +12,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   X, Copy, Check, Eye, EyeOff, ExternalLink, Pencil, Trash2, RefreshCw, Share2, Star,
-  Clock, UserMinus, Send, Users,
+  Clock, UserMinus, Send, Users, Type, ChevronDown, ChevronRight, KeyRound,
 } from "lucide-react";
 import { api } from "../api";
 import { useDialogFocus, trapTab } from "../lib/useDialogFocus";
@@ -16,11 +20,11 @@ import { useEscapeLayer } from "../tasks/components";
 import { formatDate, formatDateTime } from "../lib/datetime";
 import { agoLabel, actionTone, Pager, typeLabel } from "./vaultShared";
 import PersonActions from "../components/PersonActions";
-import { ACCESS_LABEL, BREACH_HINT, flagWords, healthFlags, rotationDaysLeft, rotationDueDate, secondOwners, siteOf, timeLeft } from "./vaultModel";
+import { BREACH_HINT, flagWords, healthFlags, rotationDaysLeft, rotationDueDate, secondOwners, siteOf, timeLeft } from "./vaultModel";
 import { Face, SiteIcon } from "./vaultCards";
 import HoldButton from "../ui/HoldButton";
-import ProgressTrack from "../ui/ProgressTrack";
 import { useAutoHide } from "./useAutoHide";
+import LargeType from "./LargeType";
 
 // `clip` (the screen's): a secret copied here is wiped from the clipboard
 // after 30 seconds like one copied from the list (12/01/2026).
@@ -86,13 +90,18 @@ const DID = {
 export function CredentialDetail({
   cred, logs, myEmail, nameOf, depts = [], siteName = "", favorite, onToggleFavorite,
   revealed, onReveal, onHide, onCopiedSecret, onClip, onCopyPassword, onCopyCode, onOpenSite, done = "",
-  onEdit, onTrash, onRestore, onPurge, onShare, onRequest, onClose, onChanged,
+  onEdit, onTrash, onRestore, onPurge, onShare, onRequest, onClose, onChanged, onLargeType, onChangePassword,
 }) {
   const [access, setAccess] = useState(null);
   const [showPrev, setShowPrev] = useState(false);
+  // Large Type shows the revealed password; asking for it reveals first (the code step, logged).
+  const [large, setLarge] = useState(false);
+  const bigOpen = large && !!revealed?.secret;
+  // Access and History fold under one line; a yearly check that is due opens it.
+  const [unfolded, setUnfolded] = useState(!!cred.accessReviewDue);
   // A revealed password (and the previous one) hides itself after 30 seconds,
   // and at once when the tab is hidden (useAutoHide, 12/01/2026).
-  useAutoHide(revealed ? `${cred.id}:${showPrev}` : "", () => { setShowPrev(false); onHide?.(); });
+  useAutoHide(revealed ? `${cred.id}:${showPrev}` : "", () => { setShowPrev(false); setLarge(false); onHide?.(); });
   const [reviewing, setReviewing] = useState(false);
   const [reviewError, setReviewError] = useState("");
   // The yearly access check (vault_review): Still Right stamps it; Change is Edit.
@@ -153,12 +162,12 @@ export function CredentialDetail({
           <div style={{ flex: 1, minWidth: 0 }}>
             <h3>{cred.name}</h3>
             {cred.url && /^https?:\/\//i.test(cred.url) && <a className="cv-link cv-detail-domain" href={cred.url} target="_blank" rel="noopener noreferrer">{cred.url.replace(/^https?:\/\//, "").replace(/\/.*$/, "")}<ExternalLink size={11} /></a>}
-            <p className="cv-detail-words">
-              {[ACCESS_LABEL[cred.access] || cred.access, cred.tier && cred.tier !== "Standard" ? cred.tier : "", cred.dept, siteName, typeLabel(cred.type)].filter(Boolean).join(" - ")}
-              {inTrash && <span className="tone-bad"> - In Trash</span>}
-              {flags.map((f) => <span key={f.key} className={`tone-${f.tone}`} title={f.hint || f.label}> - {flagWords(f, cred)}</span>)}
-            </p>
-            {flags.some((f) => f.key === "breached") && <p className="cv-hint" style={{ marginTop: 6 }} data-breach-why="">{BREACH_HINT}</p>}
+            {(cred.tier !== "Standard" && cred.tier || inTrash) && (
+              <p className="cv-detail-words">
+                {cred.tier && cred.tier !== "Standard" ? `${cred.tier} login` : ""}
+                {inTrash && <span className="tone-bad">{cred.tier && cred.tier !== "Standard" ? " - " : ""}In Trash</span>}
+              </p>
+            )}
             {/* The one thing most people open a login for: the same Open as its row (copies the password, opens the site). */}
             {onOpenSite && !inTrash && cred.canReveal && siteOf(cred.url) && (
               <button type="button" className="cv-btn-dark cv-detail-go" onClick={onOpenSite} title={`Copy the password and open ${siteOf(cred.url)}`}><ExternalLink size={14} /> Open Site</button>
@@ -172,11 +181,9 @@ export function CredentialDetail({
           <button type="button" className="cv-iconbtn" aria-label="Close" onClick={onClose}><X size={16} /></button>
         </div>
 
-        <div className="cv-drawer-body">
-          <div className="cv-detail-col">
+        <div className="cv-drawer-body is-one">
           {/* Sign-in */}
           <section className="cv-section">
-            <div className="cv-section-title">Sign-In</div>
             {(cred.canReveal || cred.access === "view") && (
               <div className="cv-field">
                 <span className="cv-field-label">Username</span>
@@ -192,6 +199,10 @@ export function CredentialDetail({
                   {!inTrash && (revealed
                     ? <button type="button" className="cv-iconbtn" title="Hide" aria-label="Hide Password" onClick={onHide}><EyeOff size={14} /></button>
                     : <button type="button" className="cv-iconbtn" title="Reveal" aria-label="Reveal Password" onClick={onReveal}><Eye size={14} /></button>)}
+                  {!inTrash && onLargeType && (
+                    <button type="button" className="cv-iconbtn" title="Show in Large Type - for typing it into a keypad or a device" aria-label="Show in Large Type"
+                      onClick={() => { setLarge(true); if (!revealed) onLargeType(); }}><Type size={14} /></button>
+                  )}
                   {revealed || !onCopyPassword
                     ? <CopyButton text={revealed?.secret} title="Copy Password" disabled={!revealed} onCopied={onCopiedSecret} clip={onClip} />
                     : !inTrash && (
@@ -238,32 +249,37 @@ export function CredentialDetail({
             )}
           </section>
 
-          {/* Details */}
-          <section className="cv-section">
-            <div className="cv-section-title">Details</div>
-            {/* Where the password stands in its rotation, at a glance (12/09/2026): changed on the left, due on the right. */}
-            {cred.rotatedAt && !inTrash && (
-              <ProgressTrack className="cv-rotation" label="Password rotation" marker size="sm"
-                value={(cred.rotatedDays || 0) / (cred.rotationMax || 90)} state={left < 0 ? "overdue" : undefined}
-                start={`Changed ${formatDate(cred.rotatedAt)}`} end={`Due ${rotationDueDate(cred)}`}
-                note={left < 0 ? <><b>{-left} {left === -1 ? "day" : "days"} overdue</b> - change it on the site, then save the new one here</>
-                  : left === 0 ? <><b>Due today</b></> : <><b>{left} {left === 1 ? "day" : "days"} left</b> of {cred.rotationMax || 90}</>} />
-            )}
-            <dl className="cv-kv cv-facts">
-              <div><dt>Last Rotated</dt>
-                <dd>{cred.rotatedAt ? formatDate(cred.rotatedAt) : "-"} {cred.rotatedDays === 0 ? "(today)" : cred.rotatedAt ? `(${cred.rotatedDays}d ago)` : ""}</dd></div>
-              <div><dt>Rotate Every</dt>
-                <dd>{cred.rotationMax || 90} days · {left < 0 ? <span style={{ color: "var(--cv-bad)", fontWeight: 500 }}>overdue since {rotationDueDate(cred)}</span> : left <= 10 ? <span style={{ color: "var(--cv-warn)", fontWeight: 500 }}>due {rotationDueDate(cred)}</span> : `due ${rotationDueDate(cred)}`}</dd></div>
-              {cred.expiresAt && <div><dt>Expires</dt><dd>{formatDate(cred.expiresAt)}{cred.expiresInDays != null && cred.expiresInDays < 0 ? " (expired)" : ""}</dd></div>}
-              <div><dt>Added</dt><dd>{cred.createdAt ? formatDate(cred.createdAt) : "-"}</dd></div>
-              {cred.type && <div><dt>Type</dt><dd>{typeLabel(cred.type)}</dd></div>}
-              {(cred.dept || siteName) && <div><dt>Department</dt><dd>{[cred.dept, siteName].filter(Boolean).join(" - ")}</dd></div>}
-            </dl>
-            {cred.note && <div className="cv-note" style={{ marginTop: 10 }}>{cred.note}</div>}
-          </section>
+          {/* What is wrong with it, and the one button that fixes it (Google's Checkup has the same). */}
+          {cred.canReveal && !inTrash && flags.length > 0 && (
+            <div className="cv-problem" data-problem="">
+              <div className="cv-problem-words">
+                {flags.map((f, i) => <span key={f.key} className={`tone-${f.tone}`} title={f.hint || f.label}>{i > 0 ? " - " : ""}{i === 0 ? `${flagWords(f, cred)[0].toUpperCase()}${flagWords(f, cred).slice(1)}` : flagWords(f, cred)}</span>)}
+                {flags.some((f) => f.key === "breached") && <p className="cv-hint" data-breach-why="">{BREACH_HINT}</p>}
+                {!cred.canEdit && <p className="cv-hint">Ask {nameOf(cred.owner)} to change it.</p>}
+              </div>
+              {cred.canEdit && onChangePassword && <button type="button" className="cv-btn" onClick={onChangePassword}><KeyRound size={14} /> Change Password</button>}
+            </div>
+          )}
 
-          </div>
-          <div className="cv-detail-col">
+          {/* A few facts, the rotation in one line (it was a bar and two fields saying the same dates). */}
+          <dl className="cv-kv cv-one-facts">
+            <dt>Owner</dt><dd>{nameOf(cred.owner)}{cred.backupOwner ? <span className="cv-muted"> - backup {nameOf(cred.backupOwner)}</span> : null}</dd>
+            {(cred.dept || siteName) && <><dt>Department</dt><dd>{[cred.dept, siteName].filter(Boolean).join(" - ")}</dd></>}
+            {cred.rotatedAt && !inTrash && (<><dt>Rotation</dt>
+              <dd data-rotation="">Changed {formatDate(cred.rotatedAt)} - {left < 0
+                ? <span className="tone-bad">{-left} {left === -1 ? "day" : "days"} overdue since {rotationDueDate(cred)}</span>
+                : `next due ${rotationDueDate(cred)}`}</dd></>)}
+            {cred.expiresAt && <><dt>Expires</dt><dd>{formatDate(cred.expiresAt)}{cred.expiresInDays != null && cred.expiresInDays < 0 ? <span className="tone-bad"> (expired)</span> : ""}</dd></>}
+            {cred.type && cred.type !== "Password" && <><dt>Type</dt><dd>{typeLabel(cred.type)}</dd></>}
+            {cred.note && <><dt>Notes</dt><dd className="cv-note-text">{cred.note}</dd></>}
+          </dl>
+
+          <button type="button" className="cv-unfold" aria-expanded={unfolded} onClick={() => setUnfolded((v) => !v)} data-unfold="">
+            {unfolded ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
+            Access and History
+            {cred.accessReviewDue && <span className="cv-unfold-sum tone-warn">Yearly check due</span>}
+          </button>
+          {unfolded && (<>
           {/* Access */}
           <section className="cv-section">
             <div className="cv-section-title">
@@ -361,8 +377,9 @@ export function CredentialDetail({
             )}
             <Pager page={histPage} pages={histPages} total={allHistory.length} size={10} onPage={setHistPage} compact />
           </section>
-          </div>
+          </>)}
         </div>
+        {bigOpen && <LargeType text={revealed.secret} name={cred.name} onClose={() => setLarge(false)} />}
 
         {(cred.canEdit) && (
           <div className="cv-drawer-foot">

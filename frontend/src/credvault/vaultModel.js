@@ -97,6 +97,8 @@ export function parseSub(sub) {
   const s = (sub || "").trim();
   if (!s) return { tab: null, credId: null, collection: null };
   if (s.startsWith("cred-")) return { tab: "vault", credId: s.slice(5), collection: null };
+  // From the header search (12/11/2026): the login was opened there - show its sign-in card.
+  if (s.startsWith("signin-")) return { tab: "vault", credId: null, collection: null, signInId: s.slice(7) };
   // The header's Create menu (Oct 29 2026): the vault with New Credential open.
   if (s === "new") return { tab: "vault", credId: null, collection: null, create: true };
   if (["approvals", "personal", "activity"].includes(s)) return { tab: s, credId: null, collection: null };
@@ -271,9 +273,6 @@ export function suggestFacets(rows, query, nameOf, max = 6) {
 }
 
 export const LIST_VIEWS = ["all", "mine", "shared", "attention", "nobackup", "trash"];
-/** More logins than this to open, and the list reads as one folded line per
- *  department (Pranshu, 12/09/2026: hundreds of passwords must stay tidy). */
-export const FOLD_FROM = 20;
 export const SORTS = [["name", "Name"], ["dept", "Department"], ["owner", "Owner"], ["rotated", "Oldest Rotation"], ["health", "Needs Attention First"]];
 const sharedWithMe = (c) => c.access === "shared" || c.access === "person";
 const inView = (c, view, myEmail) => (view === "shared" ? !c.deletedAt && sharedWithMe(c) : inCollection(c, view, { myEmail }));
@@ -305,8 +304,10 @@ export function listLogins(rows, { view = "all", query = "", favorites = new Set
   const liveRows = live(rows).filter(hit);
   const locked = view === "all" ? by(liveRows.filter((c) => !c.canReveal), "name") : [];
   const open = liveRows.filter((c) => (view === "all" ? c.canReveal : inView(c, view, myEmail)));
-  // A long list folds (12/09/2026): one line per department, opened by a click.
-  const folds = open.length > FOLD_FROM;
+  // No folding (Neil, 12/11/2026, change 4 of https://claude.ai/artifact/3GVvLWvsR87pzy46Bzrz7s):
+  // the page opens on the logins themselves, A to Z, like Google's and Apple's password lists -
+  // the 12/09 one-line-per-department fold hid every login behind a click. A department is
+  // still one search or one heading away, and Sort by Department reads as titled groups.
   const byDept = () => {
     const depts = [...new Set(open.map((c) => c.dept || ""))].sort((a, b) => (a ? 0 : 1) - (b ? 0 : 1) || a.localeCompare(b));
     return depts.map((d) => {
@@ -314,7 +315,7 @@ export function listLogins(rows, { view = "all", query = "", favorites = new Set
       return { key: `dept:${d}`, title: d || "No Department", dept: d, rows: mine, attention: mine.filter((c) => inView(c, "attention", myEmail)).length };
     });
   };
-  if (sort === "dept") return { sections: byDept(), locked, flat: true, folds };
+  if (sort === "dept") return { sections: byDept(), locked, flat: true };
   if (view !== "all" || query.trim() || facet || sort !== "name") {
     return { sections: [{ key: "flat", title: "", rows: by(open, view === "attention" && sort === "name" ? "health" : sort) }], locked, flat: true };
   }
@@ -322,11 +323,6 @@ export function listLogins(rows, { view = "all", query = "", favorites = new Set
   const take = (c) => { seen.add(c.id); return c; };
   const favs = by(open.filter((c) => favorites.has(c.id)), "name").map(take);
   const recent = recents.map((id) => open.find((c) => c.id === id && !seen.has(c.id))).filter(Boolean).map(take);
-  // Folded, Favorites and Recently Used are shortcuts on top and every department still holds all of its logins.
-  if (folds) {
-    return { sections: [{ key: "favorites", title: "Favorites", rows: favs }, { key: "recent", title: "Recently Used", rows: recent }].filter((s) => s.rows.length).concat(byDept()),
-      locked, flat: false, folds };
-  }
   const rest = by(open.filter((c) => !seen.has(c.id)), "name");
   return {
     sections: [{ key: "favorites", title: "Favorites", rows: favs }, { key: "recent", title: "Recently Used", rows: recent },
@@ -346,4 +342,14 @@ export function rotationRows(rows, nameOf = (e) => e) {
       "Last Rotated": c.rotatedAt ? formatDate(c.rotatedAt) : "", "Rotate Every (days)": c.rotationMax || 90,
       "Due": rotationDueDate(c), "Days Left": left,
     }));
+}
+
+// The sign-in card (SignInCard, 12/11/2026): like Safari, a weak or leaked password says so as it is used.
+/** What the card says about a weak or leaked password, or nothing. */
+export function signInWarning(cred) {
+  if (!cred?.canReveal) return "";
+  const keys = healthFlags(cred).map((f) => f.key);
+  if (keys.includes("breached")) return "This password was found in a data breach. Change it once you are signed in.";
+  if (keys.includes("weak")) return "This password is weak. Change it once you are signed in.";
+  return "";
 }

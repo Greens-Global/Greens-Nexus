@@ -1106,6 +1106,38 @@ def update_credential(cred_id: str, body: CredentialIn,
     return {"ok": True}
 
 
+class NewPasswordIn(BaseModel):
+    secret: str = ""
+
+
+@router.post("/credentials/{cred_id}/password")
+def change_password(cred_id: str, body: NewPasswordIn,
+                    user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Change Password (Neil, 12/11/2026, change 4 of
+    https://claude.ai/artifact/3GVvLWvsR87pzy46Bzrz7s): the new password ONLY -
+    every other field stays exactly as it is (the edit route reads a missing
+    field as "clear it"). The same rights, strength and breach check, head's
+    code, log row, bells and Previous password as an edit."""
+    c = _get_cred(cred_id, db, user)
+    if c.deleted_at:
+        raise HTTPException(400, "Recover this login before changing its password.")
+    if not _can_modify(c, user, db):
+        raise HTTPException(403, "Only the owner, backup owner or an admin can change this password")
+    secret = body.secret or ""
+    if not secret.strip():
+        raise HTTPException(400, {"code": "empty", "field": "secret", "message": "Enter the new password."})
+    if _hash(secret) == c.secret_hash:
+        raise HTTPException(400, {"code": "same", "field": "secret", "message": "That is the password it has now."})
+    new_pw = _check_password(secret)
+    _head(db, user, [_scope_of(db, c)])
+    changed: list = []
+    _rotate_secret(c, secret, new_pw, changed)
+    _after_edit(db, user, c, changed)
+    _alert_now(db, c)
+    db.commit()
+    return {"ok": True}
+
+
 def _edit_scopes(db: Session, c: models.VaultCredential, body: CredentialIn) -> list:
     """The departments whose head must agree to an edit: the login's own, and the one it moves to."""
     scopes = [_scope_of(db, c)]
@@ -1171,22 +1203,8 @@ def _apply_update(db: Session, user: dict, c: models.VaultCredential, body: Cred
         changed.append({"field": "Custom Rotation", "from": "On" if c.custom_expiry else "Off", "to": "On" if body.customExpiry else "Off"})
         c.custom_expiry = bool(body.customExpiry)
     # Empty secret = keep current password (never echoed back to the client).
-    # A new one is a rotation: the old password is kept for one rotation so a
-    # change that did not take on the other system can still be read back.
     if body.secret and _hash(body.secret) != c.secret_hash:
-        changed.append({"field": "Password", "from": "••••••", "to": "••••••"})
-        c.prev_secret_enc = c.secret_enc
-        c.prev_rotated_at = _now()
-        c.secret_enc = _enc(body.secret)
-        c.secret_hash = _hash(body.secret)
-        c.strength, c.breached = new_pw
-        c.rotated_at = _now()
-        # A new password resets the clock: an Expires On that has passed (or
-        # falls before the next rotation) goes, so the expiry alerts stop.
-        due = _days_until(c.expires_at)
-        if due is not None and due < (c.rotation_max or 90):
-            changed.append({"field": "Expires", "from": _us_day(c.expires_at), "to": "-"})
-            c.expires_at = ""
+        _rotate_secret(c, body.secret, new_pw, changed)
     if body.clearTotp and c.totp_enc:
         changed.append({"field": "Authenticator", "from": "set", "to": "-"})
         c.totp_enc = ""
@@ -1203,6 +1221,31 @@ def _apply_update(db: Session, user: dict, c: models.VaultCredential, body: Cred
             after = VA.labels(db, [SimpleNamespace(**r) for r in new])
             changed.append({"field": "Who Can Open", "from": ", ".join(a["label"] for a in before) or "-",
                             "to": ", ".join(a["label"] for a in after) or "-"})
+    _after_edit(db, user, c, changed, quiet)
+    return changed
+
+
+def _rotate_secret(c: models.VaultCredential, secret: str, new_pw, changed: list) -> None:
+    """A new password is a rotation: the old one is kept for one rotation so a
+    change that did not take on the other system can still be read back. The
+    ONE place a login's password changes - the edit and Change Password."""
+    changed.append({"field": "Password", "from": "••••••", "to": "••••••"})
+    c.prev_secret_enc = c.secret_enc
+    c.prev_rotated_at = _now()
+    c.secret_enc = _enc(secret)
+    c.secret_hash = _hash(secret)
+    c.strength, c.breached = new_pw
+    c.rotated_at = _now()
+    # A new password resets the clock: an Expires On that has passed (or
+    # falls before the next rotation) goes, so the expiry alerts stop.
+    due = _days_until(c.expires_at)
+    if due is not None and due < (c.rotation_max or 90):
+        changed.append({"field": "Expires", "from": _us_day(c.expires_at), "to": "-"})
+        c.expires_at = ""
+
+
+def _after_edit(db: Session, user: dict, c: models.VaultCredential, changed: list, quiet: bool = False) -> None:
+    """What every edit leaves behind: the log row, the bells and the settled asks."""
     if changed or not quiet:
         _log(db, user, "Edited", c.name, c.dept, c.id, detail=changed or None)
     if any(d["field"] == "Password" for d in changed):
@@ -1218,7 +1261,6 @@ def _apply_update(db: Session, user: dict, c: models.VaultCredential, body: Cred
     if changed:
         # A new password, a later expiry: the asks its record no longer backs.
         bell_passwords.settle_login(db, c)
-    return changed
 
 
 @router.delete("/credentials/{cred_id}")
