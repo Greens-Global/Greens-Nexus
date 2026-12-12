@@ -1951,6 +1951,13 @@ export const api = {
   cvTotp:           (id)         => req(`/credvault/credentials/${id}/totp`),
   cvRevokeGrant:    (grantId)    => req(`/credvault/grants/${grantId}`, { method: 'DELETE' }),
   cvOtpStatus:      ()           => req('/credvault/otp/status'),
+  // A passkey in place of the code (12/11/2026, credvault/gatePasskey.js)
+  cvPasskeys:            ()                  => req('/credvault/passkey/list'),
+  cvPasskeyAddOptions:   (origin)            => req('/credvault/passkey/add/options', { method: 'POST', body: JSON.stringify({ origin }) }),
+  cvPasskeyAddVerify:    (challengeId, credential, label) => req('/credvault/passkey/add/verify', { method: 'POST', body: JSON.stringify({ challengeId, credential, label }) }),
+  cvPasskeyCheckOptions: (origin)            => req('/credvault/passkey/check/options', { method: 'POST', body: JSON.stringify({ origin }) }),
+  cvPasskeyCheckVerify:  (challengeId, credential) => req('/credvault/passkey/check/verify', { method: 'POST', body: JSON.stringify({ challengeId, credential }) }),
+  cvPasskeyRemove:       (id)                => req(`/credvault/passkey/${id}`, { method: 'DELETE' }),
   cvPersonalUpdate: (id, body)   => req(`/credvault/personal/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   // The Personal Vault encrypted in the browser (12/01/2026, credvault/personalCrypto.js).
   cvPersonalLockRecover:   (body) => req('/credvault/personal/lock/recover', { method: 'POST', body: JSON.stringify(body) }),

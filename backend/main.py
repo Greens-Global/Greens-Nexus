@@ -4261,6 +4261,8 @@ def _run_migrations():
         "ALTER TABLE ir_funds ADD COLUMN IF NOT EXISTS waterfall JSON",
         "CREATE UNIQUE INDEX IF NOT EXISTS ux_ir_funds_uw_deal ON ir_funds (uw_deal_id) WHERE uw_deal_id <> ''",
         "ALTER TABLE review_bonus_mentions ADD COLUMN IF NOT EXISTS bonus_id VARCHAR DEFAULT ''",
+        # Passwords: a passkey in place of the texted code (12/11/2026, vault_passkey.py). New table.
+        "ALTER TABLE vault_gate_passkeys ENABLE ROW LEVEL SECURITY",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't

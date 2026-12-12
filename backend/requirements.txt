@@ -27,6 +27,9 @@ qrcode==7.4.2
 # Must be a spec implementation, not json.dumps(sort_keys=True): key ordering
 # is by UTF-16 code unit and number/string escaping is prescribed.
 rfc8785==0.1.4
+# WebAuthn (passkeys) for the Passwords identity check (12/11/2026, vault_passkey.py):
+# verifies the signature a fingerprint / face / device PIN check returns. Duo's library.
+webauthn==2.5.2
 # PAdES sealing (Phase 2). Chosen because it does INCREMENTAL UPDATE signing:
 # each signature appends without rewriting prior bytes, so signature 1 still
 # validates after signature 3. Load-stamp-resave libraries silently destroy

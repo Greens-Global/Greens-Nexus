@@ -617,3 +617,8 @@ button.cv-link { background: none; border: none; padding: 4px 0; font: inherit; 
 .cv-change-pw { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .cv-change-pw .cv-field-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cv-change-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+/* Your Passkeys (12/11/2026): one row a passkey, hairlines between - no boxes. */
+.cv-pk-list { list-style: none; margin: 0; padding: 0; }
+.cv-pk-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+.cv-pk-row:first-child { border-top: 0; }
+.cv-pk-row strong { font-size: 13px; font-weight: 600; }

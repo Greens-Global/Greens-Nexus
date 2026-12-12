@@ -27,7 +27,7 @@
    open login only. Deep links arrive as `activeSub` (vaultModel.parseSub)
    from the bell and the header search. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { KeyRound, ShieldCheck, Upload, Trash2, History, Lock, Download, ListChecks } from "lucide-react";
+import { KeyRound, ShieldCheck, Upload, Trash2, History, Lock, Download, ListChecks, FingerprintPattern } from "lucide-react";
 import { api } from "../api";
 import { ensureStepUp, isStepUpRequired } from "../stepup/StepUp";
 import { dialog } from "../ui/dialog";
@@ -52,6 +52,8 @@ import PersonalVault from "./PersonalVault";
 import BulkEditModal from "./BulkEdit";
 import SignInCard from "./SignInCard";
 import ChangePassword from "./ChangePassword";
+import GatePasskeys from "./GatePasskeys";
+import { passkeysSupported } from "./gatePasskey";
 import "./credvault.css";
 
 const CLIP_SECONDS = 30;       // a copied password is wiped from the clipboard after this
@@ -126,6 +128,7 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
   const [sort, setSort] = useState("name");
   const [selectedId, setSelectedId] = useState(null);
   const [selecting, setSelecting] = useState(false);       // "..." > Select Several
+  const [passkeysOpen, setPasskeysOpen] = useState(false);  // "..." > Your Passkeys (12/11/2026)
   const [checked, setChecked] = useState(() => new Set());
   const [favorites, setFavorites] = useState(readFavorites);
   const [recents, setRecents] = useState(readRecents);
@@ -449,6 +452,7 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
   }
   function pickMore(key) {
     if (key === "activity") setActivityOpen(true);
+    else if (key === "passkeys") setPasskeysOpen(true);
     else if (key === "trash") { setSelecting(false); setQuery(""); setFacet(null); setView("trash"); }
     // The file opens with what happened this month and last; a summary that fails to load never holds the file back.
     else if (key === "export") api.cvSummary().catch(() => null).then((s) => exportAudit(auditScope, nameOf, s?.months || []));
@@ -469,6 +473,7 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
     { key: "activity", label: "Activity", hint: "Who opened, copied, shared or changed what", Icon: History },
     ...(hasTrash ? [{ key: "trash", label: "Trash", hint: "Recover a login, or delete it for good", Icon: Trash2 }] : []),
     ...(canManage ? [{ key: "export", label: "Export for an Audit", hint: "Who can open what, health by department, what rotates next, the month's summary - no passwords", Icon: Download }] : []),
+    ...(passkeysSupported() ? [{ key: "passkeys", label: "Your Passkeys", hint: "Confirm it's you with a fingerprint or face instead of a code", Icon: FingerprintPattern }] : []),
     ...(creds.some((c) => c.canEdit && !c.deletedAt) ? [{ key: "select", label: "Select Several", hint: "Edit many at once, or move them to the trash", Icon: ListChecks }] : []),
     ...SORTS.map(([k, label], i) => ({ key: `sort:${k}`, label: `Sort by ${label}`, checked: sort === k, sep: i === 0 })),
   ];
@@ -506,6 +511,7 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
         <PersonalVault myEmail={myEmail} flash={flash} clip={clip} query={query} addSignal={personalAdd} openSignal={personalOpen} />
       </LoginList>}
 
+      {passkeysOpen && <GatePasskeys gated={gated} flash={flash} onClose={() => setPasskeysOpen(false)} />}
       {activityOpen && <ActivitySheet logs={logs} canOpen={(id) => creds.some((c) => c.id === id)} onOpen={open} onClose={() => setActivityOpen(false)} />}
       {requestsOpen && <RequestsSheet requests={requests} depts={deptsInUse} nameOf={nameOf} onApprove={approve} onDeny={deny} onClose={() => setRequestsOpen(false)} />}
       {selected && <CredentialSheet key={selected.id} {...detailProps} />}
