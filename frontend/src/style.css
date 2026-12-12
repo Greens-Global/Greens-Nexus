@@ -12040,7 +12040,7 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 /* Reports reads on the page too (no cards), so it needs the same sides. */
 /* Room between Reports' sections (12/12/2026, lib/sectionLook): Tasks Home's
    56px read, less on a phone. */
-.tk-report { --tk-sec-gap: 44px; }
+.tk-report { --tk-sec-gap: 34px; }
 @media (max-width: 640px) { .tk-report { padding: 10px 16px 0; --tk-sec-gap: 28px; } }
 .tk-move-say { padding-bottom: 2px; }
 .tk-move-phrase {
@@ -12059,16 +12059,21 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .tk-move-head em { font-style: normal; font-weight: 400; color: var(--nx-faint); margin-left: auto; letter-spacing: 0; }
 /* Tasks Home's section look (lib/sectionLook, 12/12/2026): a group title a
    step up from its rows (set inline), the darker rule under it, and room
-   between groups - 44px over the title's own line height reads as the 56px
-   Home leaves between its sections. The last row drops its hairline: the room
-   and the next rule part the groups. The side pane and the phone (.is-small)
-   keep their tighter list. */
-.tk-move-sec:not(.is-small) .tk-move-head { padding: 28px 0 9px; letter-spacing: -0.01em; }
-.tk-move-sec:not(.is-small) + .tk-move-sec:not(.is-small) .tk-move-head { padding-top: 44px; }
+   between groups - a list's room, tighter than Home's cards (Neil,
+   12/12/2026: "tighten up ticketing"). The last row drops its hairline: the
+   room and the next rule part the groups. The side pane and the phone
+   (.is-small) keep their own list. */
+.tk-move-sec:not(.is-small) .tk-move-head { padding: 22px 0 8px; letter-spacing: -0.01em; }
+.tk-move-sec:not(.is-small) + .tk-move-sec:not(.is-small) .tk-move-head { padding-top: 24px; }
 .tk-move-sec:not(.is-small) .tk-move-row:last-child::before { background: transparent; }
+/* A reading measure for the who-said-what line, so a long reply stops well
+   short of the clock instead of running into it; the right side is one
+   column wide on every row, so the clocks line up. */
+.tk-move-row:not(.is-phone):not(.is-compact) .tk-move-why { max-width: 720px; }
+.tk-move-row:not(.is-phone):not(.is-compact) .tk-move-end > div:not(.tk-move-qa):not(.tk-move-trail) { min-width: 136px; }
 
 .tk-move-row {
-  position: relative; display: grid; grid-template-columns: 8px 34px minmax(0, 1fr) auto; column-gap: 12px; align-items: center;
+  position: relative; display: grid; grid-template-columns: 8px 30px minmax(0, 1fr) auto; column-gap: 12px; align-items: center;
   padding: 9px 12px 9px 8px; margin: 0 -12px 0 -8px; border-radius: 10px;
   transition: background-color .12s var(--ease-out, ease-out);
 }

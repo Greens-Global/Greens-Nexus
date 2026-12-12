@@ -26,7 +26,8 @@ import { TICKET_TYPE_META, ticketNoShort } from './ticketMeta';
 import { MOVES, MOVE_LABEL, MOVE_HINT, moveReason, moveClock, isUnread } from './move';
 
 const TONE = {
-  late: { color: NX.redInk, fontWeight: 600 },
+  // Red carries it; a heavy weight on every late row shouted (12/12/2026).
+  late: { color: NX.redInk, fontWeight: 550 },
   soon: { color: NX.ink, fontWeight: 600 },
   quiet: { color: NX.dim, fontWeight: 500 },
 };
@@ -56,7 +57,7 @@ export function MoveRow({ t, ctx, focused = false, open = false, compact = false
   const unread = isUnread(t, ctx);
   const who = r.who ? (nameOf(r.who) || r.who) : '';
   const requester = nameOf(t.requesterId) || t.requesterId || '';
-  const size = mobile ? 36 : compact ? 30 : 34;
+  const size = mobile ? 36 : 30;
   const reason = (
     <>
       {who && <b style={{ fontWeight: 600, color: NX.ink }}>{who}</b>}{who ? ' ' : ''}
@@ -76,7 +77,7 @@ export function MoveRow({ t, ctx, focused = false, open = false, compact = false
         {/* The row's one way in: the title is the button, stretched over the
             whole row (style.css), so the buttons at its end stay real buttons. */}
         <button type="button" className="tk-move-open" onClick={() => onOpen?.(t.id)} onFocus={() => onHighlight?.(t.id)}
-          style={{ fontFamily: FONT, fontSize: compact ? FS.read : FS.title, fontWeight: unread ? 650 : 550, color: NX.ink }}>
+          style={{ fontFamily: FONT, fontSize: mobile ? FS.title : FS.read, fontWeight: unread ? 650 : 550, color: NX.ink }}>
           {unread && <span className="nx-sr">New. </span>}{t.subject || 'Untitled Ticket'}
         </button>
         <div className="tk-move-why" style={{ fontSize: compact ? FS.label : FS.body, color: NX.faint }}>{reason}</div>

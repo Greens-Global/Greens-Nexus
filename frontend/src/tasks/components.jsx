@@ -34,7 +34,10 @@ import { formatHHMM } from '../lib/datetime';
 // `card={false}` opts a call site out of the hover card - for avatars that are
 // already inside an interactive row (menu items, pickers), where a second click
 // target and a floating card would fight the control they sit in.
-export function Avatar({ email, name, size = 26, card = true }) {
+// `ground` (12/12/2026): a caller's own initials color - the Tickets desk
+// passes its calm grounds (tickets/Face.jsx) so one person is one color on
+// the list and inside the ticket.
+export function Avatar({ email, name, size = 26, card = true, ground = '' }) {
   const photos = usePhotoMap();
   const label = name || email || '';
   const photo = email ? photos[email.toLowerCase()] : '';
@@ -45,7 +48,7 @@ export function Avatar({ email, name, size = 26, card = true }) {
   ) : (
     <div title={card ? undefined : label} data-avatar="" style={{
       width: size, height: size, borderRadius: '50%', flexShrink: 0,
-      background: colorForKey(email || label), color: '#fff',
+      background: ground || colorForKey(email || label), color: '#fff',
       display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
       fontSize: size * 0.4, fontWeight: 700,
     }}>{initialsOf(label)}</div>

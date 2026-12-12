@@ -20,6 +20,7 @@ import { SkeletonBlocks } from '../components/AsyncState';
 import { dialog as appDialog } from '../ui/dialog';
 import { formatDate, formatTime, formatWeekday } from '../lib/datetime';
 import { hasRichText } from './ticketViewShared';
+import { groundFor } from './faceGround';
 
 const lower = (s) => String(s || '').trim().toLowerCase();
 const asUtc = (iso) => (/Z$|[+-]\d{2}:\d{2}$/.test(iso) ? iso : `${iso}Z`);
@@ -190,7 +191,7 @@ export function TicketThread({
         const name = r.authorId ? (nameOf(r.authorId) || r.authorId) : 'Someone';
         return (
           <div key={r.id} className={`tks-msg${r.internal ? ' is-note' : ''}`} data-request={r.request ? '' : undefined}>
-            <Avatar email={r.authorId} name={name} size={32} />
+            <Avatar email={r.authorId} name={name} size={32} ground={groundFor(String(r.authorId || name || '').toLowerCase())} />
             <div style={{ minWidth: 0 }}>
               <div className="tks-msg-top">
                 <span className="tks-who">{name}</span>
