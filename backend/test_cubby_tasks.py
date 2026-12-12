@@ -1044,3 +1044,68 @@ def test_events_are_read_from_the_log_with_their_title_and_status(monkeypatch):
                      "manager_name": "Beth Takehana", "at": "2026-11-16T16:23:40",
                      "title": "15th - Pre-Lien Notice", "status": "COMPLETED"}]
     assert "type = 'TASK_STATUS_CHANGED'" in asked[0] and "DATETIME(@since)" in asked[0]
+
+
+# ── Made and completed in Cubby between two syncs (12/11/2026) ───────────────
+
+def _between_syncs_from(when="2026-11-01T00:00:00+00:00"):
+    """Step 3 has been on since `when` (its mark)."""
+    db = SessionLocal()
+    try:
+        db.query(models.NexusSetting).filter(models.NexusSetting.key == cubby_tasks.BETWEEN_SYNCS_MARK).delete()
+        db.add(models.NexusSetting(key=cubby_tasks.BETWEEN_SYNCS_MARK, value=json.dumps(when), updated_at=when))
+        db.commit()
+    finally:
+        db.close()
+
+
+def _done_between(tid, title, made="2026-11-16T23:58:00", done="2026-11-17T00:23:40", **kw):
+    row = _wh_task(tid, title, status="COMPLETED", **kw)
+    return {**row, "created_at": made, "updated_at": done, "completed_at": done}
+
+
+def test_a_task_made_and_completed_between_syncs_comes_in_completed_by_that_person(world):
+    _between_syncs_from()
+    world.wh = {"task_b1": _done_between("task_b1", "Lock check B12", people=["Amy Bolanos"])}
+    world.events = [_event("Lock check B12", at="2026-11-16T16:23:40")]     # Pacific
+    s = world.sync()
+    assert s["closedBetweenSyncs"] == 1 and s["created"] == 0
+    t = _tasks()["task_b1"]
+    assert t.completed and t.completed_at.startswith("2026-11-17T00:23:40")
+    assert task_assignees(t) == [AMY]
+    rows = _rows(t.id)
+    assert [r[1] for r in rows if r[0] == "completed"] == [AMY]
+    assert [r[2][:19] for r in rows if r[0] == "created"] == ["2026-11-16T23:58:00"]
+    assert any("made and completed in Cubby between two syncs" in r[3] for r in rows)
+    assert any(r[3] == "Completed - completed in Cubby by Amy Bolanos" for r in rows)
+    assert _link("task_b1").status == "COMPLETED"
+    assert _bells(AMY) == []                    # it arrives done: nobody is told
+    # Never sent back to Cubby, never made twice.
+    s = world.sync()
+    assert world.writes == [] and s.get("closedBetweenSyncs", 0) == 0 and len(_tasks()) == 1
+
+
+def test_old_and_archived_tasks_never_come_in_this_way(world):
+    s = world.sync()                            # the first run marks the start: nothing before it
+    world.wh = {"task_b2": _done_between("task_b2", "Made before the start", people=["Amy Bolanos"])}
+    s = world.sync()
+    assert s.get("closedBetweenSyncs", 0) == 0 and "task_b2" not in _tasks()
+    _between_syncs_from()
+    world.wh = {"task_b3": {**_done_between("task_b3", "Dismissed", people=["Amy Bolanos"]),
+                            "status": "ARCHIVED", "archived_at": "2026-11-17T00:23:40"}}
+    s = world.sync()
+    assert s.get("closedBetweenSyncs", 0) == 0 and _tasks() == {}
+
+
+def test_quiet_drops_only_the_task_notices():
+    ran = []
+
+    def notify_task_event(*a, **k):
+        ran.append("notify")
+
+    def other(*a, **k):
+        ran.append("other")
+    q = cubby_tasks._Now(cubby_tasks.CUBBY_ACTOR, quiet=True)
+    q.add_task(notify_task_event, "t1", "completed", "x@y")
+    q.add_task(other)
+    assert ran == ["other"]
