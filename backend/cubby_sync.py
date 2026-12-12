@@ -645,6 +645,11 @@ def run_claimed(run_id: str) -> dict:
                                 if results.get(f["facilityId"], {}).get("status") == "ok"])
     except Exception as e:  # noqa: BLE001
         print(f"[cubby] task sync skipped: {type(e).__name__}")
+    try:   # Marketing's facts from the warehouse (cubby_marketing_wh.py), at most hourly
+        import cubby_marketing_wh
+        cubby_marketing_wh.after_sync()
+    except Exception as e:  # noqa: BLE001
+        print(f"[cubby] marketing facts skipped: {type(e).__name__}")
 
     ok = [r for r in results.values() if r["status"] == "ok"]
     state = "ok" if len(ok) == len(results) else "partial" if ok else "failed"

@@ -239,6 +239,32 @@ select.cv-ipt { appearance: none; -webkit-appearance: none; padding-right: 34px;
 }
 .cv-toast.cv-toast-info { background: #334155; }
 
+/* The sign-in card (Neil, 12/11/2026): Open leaves it on the Nexus tab - the username copied, the
+   password one press away. A quiet floating card like the toast; words and one button, no bar. */
+.cv-signin {
+  position: fixed; right: 24px; bottom: 24px; z-index: 1400; width: 380px; max-width: calc(100vw - 32px);
+  background: var(--bg-primary, #fff); color: var(--ink); border: 1px solid var(--border-color, #e3e7ee); border-radius: 14px;
+  box-shadow: var(--shadow-lg); animation: cvFade .18s ease-out;
+}
+.cv-signin-head { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 16px; border-bottom: 1px solid var(--border-color, #eef0f4); }
+.cv-signin-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.cv-signin-title strong { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-signin-title span, .cv-signin-words small { font-size: 12px; color: var(--text-secondary); }
+.cv-signin-step { display: flex; align-items: center; gap: 10px; padding: 10px 16px 0; font-size: 13px; font-weight: 500; }
+.cv-signin-step:last-of-type { padding-bottom: 4px; }
+.cv-signin-mark { width: 22px; height: 22px; flex-shrink: 0; border-radius: 50%; border: 1.5px solid var(--wk-brand); color: var(--wk-brand-ink);
+  display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; }
+.cv-signin-step.is-done .cv-signin-mark { background: var(--wk-brand); color: #fff; }
+.cv-signin-words { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.cv-signin-words small { overflow-wrap: anywhere; }
+.cv-signin-btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.cv-signin-warn { margin: 8px 16px 0; font-size: 12px; }
+.cv-signin-hint { margin: 8px 16px 12px; font-size: 12px; color: var(--text-muted); }
+.cv-signin > :last-child:not(.cv-signin-hint) { margin-bottom: 12px; }
+.cv-signin ~ .cv-toast { bottom: 22px; }
+@media (max-width: 640px) { .cv-signin { right: 16px; left: 16px; width: auto; bottom: calc(16px + env(safe-area-inset-bottom)); } }
+@media (prefers-reduced-motion: reduce) { .cv-signin { animation: none; } }
+
 /* approvals + activity */
 .cv-log-row { display: flex; align-items: center; gap: 12px; padding: 10px 16px; font-size: 13px; cursor: default; }
 .cv-log-row.is-link { cursor: pointer; }
@@ -466,8 +492,9 @@ button.cv-link { background: none; border: none; padding: 4px 0; font: inherit; 
 .cv-head, .cv-c.cv-wide { display: none; }
 .cv-c-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 @media (min-width: 1320px) {
-  /* The tile, the login (its name over its username), then Department, Owner and Status - each wide enough to be read whole (12/09/2026). */
-  .cv-one { --cv-cols: 32px minmax(0, 2.5fr) minmax(0, 1.25fr) minmax(0, 1.45fr) minmax(0, 1.7fr); --cv-acts: 208px; }
+  /* The tile, the login (its name over its username), then Owner and Status (Neil, 12/11/2026: Company and
+     Department said the same thing on every row - they stay in the search and on the login). */
+  .cv-one { --cv-cols: 32px minmax(0, 3fr) minmax(0, 1.4fr) minmax(0, 1.6fr); --cv-acts: 208px; }
   .cv-head { display: flex; align-items: center; gap: 12px; padding: 6px 12px 9px; border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 500; color: var(--text-muted); }
   .cv-head-cols { flex: 1; min-width: 0; display: grid; grid-template-columns: var(--cv-cols); column-gap: 16px; align-items: center; }
   .cv-head-cols > :first-child { grid-column: 1 / span 2; }
@@ -484,18 +511,10 @@ button.cv-link { background: none; border: none; padding: 4px 0; font: inherit; 
   .cv-l-cells .cv-sep, .cv-narrow { display: none; }
   .cv-c, .cv-c.cv-wide { display: block; grid-row: 1 / span 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-secondary); }
   .cv-c.cv-c-user { grid-column: 2; grid-row: 2; align-self: start; font-size: 12px; line-height: 16px; color: var(--muted); }
-  .cv-c-dept { grid-column: 3; }
-  .cv-c.cv-c-owner { grid-column: 4; display: flex; align-items: center; }
+  .cv-c.cv-c-owner { grid-column: 3; display: flex; align-items: center; }
   .cv-l .cv-av { display: inline-flex; }
-  .cv-c-state { grid-column: 5; }
+  .cv-c-state { grid-column: 4; }
   .cv-c-state::first-letter { text-transform: uppercase; }
-  .cv-calm { color: var(--text-muted); }
-  /* More than one company in sight: its own column, before Department. */
-  .cv-one.has-co { --cv-cols: 32px minmax(0, 2.4fr) minmax(0, 1.2fr) minmax(0, 1.05fr) minmax(0, 1.35fr) minmax(0, 1.6fr); }
-  .has-co .cv-c-co { grid-column: 3; }
-  .has-co .cv-c-dept { grid-column: 4; }
-  .has-co .cv-c.cv-c-owner { grid-column: 5; }
-  .has-co .cv-c-state { grid-column: 6; }
   /* Personal rows have one line of words, not cells: it takes the columns after the name. */
   .cv-l-open.is-plain .cv-l-sub { grid-column: 3 / -1; grid-row: 1 / span 2; margin-top: 0; }
   .cv-l-secret { grid-column: 2 / -1; grid-row: 3; }
@@ -506,44 +525,7 @@ button.cv-link { background: none; border: none; padding: 4px 0; font: inherit; 
   .cv-l-btn.is-x { width: 30px; padding: 0; justify-content: center; }
 }
 
-/* ── Folding departments (Pranshu, 12/09/2026): a long list stays tidy ───────
-   Past vaultModel.FOLD_FROM logins the list is one line per department - its
-   name, how many logins, how many need attention, and the first few sites'
-   icons - and a click opens it in place. Still one list: no rail, no tabs. */
-/* A section's line carries a gentle wash of the brand's green (Pranshu, 12/09/2026: "sections should be
-   highlighted in green so nothing gets confused") - the same quiet wash Notes gives today's day - so a
-   department's line is never mistaken for a login's row. Deeper while the department is open. */
-.cv-group-row { --cv-sec-wash: color-mix(in srgb, var(--wk-green) 9%, transparent); display: flex; align-items: center; gap: 12px; min-height: 52px; margin-top: 6px; padding-right: 12px;
-  border-radius: 10px; background: var(--cv-sec-wash); transition: background var(--transition-fast); }
-.cv-group-row:hover { background: color-mix(in srgb, var(--wk-green) 15%, transparent); }
-/* The department's own tick box stands where its rows' boxes do. */
-.cv-group-row.has-check { padding-left: 12px; }
-.cv-group-row.has-check .cv-group { padding-left: 0; }
 .cv-bulk-mode { grid-template-columns: 1fr 1fr; }
-.cv-one.is-folding:not(:has(.cv-group-row.has-check)) .cv-sec { padding-left: 39px; }
-.cv-one.is-folding .cv-sec { display: flex; align-items: center; min-height: 44px; margin: 6px 0 0; padding: 0 12px 0 69px; border-radius: 10px; background: color-mix(in srgb, var(--wk-green) 9%, transparent); font-size: 15px; }
-.cv-one.is-folding .cv-head { padding-top: 12px; }
-.cv-group-h { flex: 1; min-width: 0; margin: 0; font: inherit; align-self: stretch; display: flex; }
-.cv-group { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 0 12px; border: none; background: none;
-  font: inherit; font-size: 13px; color: var(--muted); text-align: left; cursor: pointer; }
-.cv-group:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: 6px; }
-.cv-group > svg { flex-shrink: 0; color: var(--wk-green); }
-.cv-group-name { font-size: 15px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cv-group-n { white-space: nowrap; font-variant-numeric: tabular-nums; }
-/* The first few logins of a folded department, as their icons: each one opens its login. */
-.cv-group-icons { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
-.cv-group-icon { display: inline-flex; padding: 3px; border: none; border-radius: 9px; background: none; cursor: pointer; transition: background var(--transition-fast), transform var(--transition-fast); }
-.cv-group-icon:hover { background: var(--bg-card); box-shadow: 0 0 0 1px var(--border-hover); transform: translateY(-1px); }
-.cv-group-icon:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.cv-group-icons .cv-site, .cv-group-icons .cv-mono-tile { border-radius: 7px; }
-.cv-group-icons .cv-site-icon { padding: 3px; }
-.cv-group-more { margin-left: 2px; height: 26px; padding: 0 6px; border: none; border-radius: 7px; background: none; font: inherit; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; cursor: pointer; }
-.cv-group-more:hover { background: var(--bg-card); color: var(--ink); }
-/* An open department: its line stays put on a faint ground, and the list breathes before the next one. */
-.cv-group-row.is-open { background: color-mix(in srgb, var(--wk-green) 16%, transparent); }
-section:has(> .cv-group-row.is-open) { margin-bottom: 14px; }
-@media (max-width: 640px) { .cv-group-row { min-height: 52px; padding-right: 6px; } .cv-group { gap: 8px; padding: 0 6px; } .cv-group-icons { display: none; } }
-@media (prefers-reduced-motion: reduce) { .cv-group-icon:hover { transform: none; } }
 
 .cv-fold { display: flex; align-items: center; gap: 8px; width: 100%; padding: 13px 8px; border: none; border-bottom: 1px solid var(--line); background: none; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; text-align: left; }
 .cv-fold:hover { color: var(--ink); background: var(--wk-hover); }
@@ -593,3 +575,50 @@ section:has(> .cv-group-row.is-open) { margin-bottom: 14px; }
   .cv-sum-side { margin-left: 0; flex-basis: 100%; }
   .cv-act-filters > select.cv-dir-select { flex-basis: 100%; }
 }
+
+
+/* ── The login, simpler (Neil, 12/11/2026, change 4 of https://claude.ai/artifact/3GVvLWvsR87pzy46Bzrz7s) ──
+   One column in Google's order - sign-in, what is wrong with it and the one button that fixes it, a few
+   facts - and Access and History folded under one line. Hairlines and weight; no box, no bar, no pill. */
+.cv-detail .cv-drawer-body.is-one { display: block; max-width: 760px; }
+.cv-problem { display: flex; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.cv-problem-words { flex: 1; min-width: 0; }
+.cv-problem-words .cv-hint { margin-top: 4px; }
+.cv-problem .cv-btn { flex-shrink: 0; }
+.cv-one-facts { margin: 0; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.cv-unfold { display: flex; align-items: center; gap: 8px; width: 100%; padding: 14px 0; border: none; border-bottom: 1px solid var(--line); background: none;
+  font: inherit; font-size: 14px; font-weight: 600; color: var(--text-primary); cursor: pointer; text-align: left; }
+.cv-unfold:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
+.cv-unfold-sum { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--text-secondary); }
+
+/* Large Type: the revealed password, one numbered box a character. */
+.cv-lt-overlay { position: fixed; inset: 0; z-index: 1600; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(10, 14, 20, .55); }
+.cv-lt { position: relative; max-width: min(960px, 100%); padding: 28px 28px 18px; border-radius: 18px; background: #1c1f26; color: #fff; box-shadow: var(--shadow-lg); outline: none; }
+.cv-lt-close { position: absolute; top: 10px; right: 10px; display: inline-flex; padding: 6px; border: none; border-radius: 8px; background: none; color: #a8afbd; cursor: pointer; }
+.cv-lt-close:hover { color: #fff; }
+.cv-lt-chars { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+.cv-lt-c { width: 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0 5px; border-radius: 8px; background: #272b34; }
+.cv-lt-c b { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 32px; font-weight: 600; line-height: 1.1; }
+.cv-lt-c.is-num b { color: #6cb3ff; }
+.cv-lt-c.is-sym b { color: #ff8f7a; }
+.cv-lt-c.is-space b { color: #8b93a3; }
+.cv-lt-c i { font-size: 11px; font-style: normal; color: #8b93a3; }
+.cv-lt-note { margin: 14px 0 0; text-align: center; font-size: 12px; color: #a8afbd; }
+@media (max-width: 640px) { .cv-lt-c { width: 34px; } .cv-lt-c b { font-size: 24px; } }
+
+/* Change Password: three numbered steps and one Save. */
+.cv-change { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; }
+.cv-change li { display: flex; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.cv-change li > div { flex: 1; min-width: 0; }
+.cv-change strong { display: block; font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+.cv-change-n { width: 24px; height: 24px; flex-shrink: 0; border-radius: 50%; border: 1.5px solid var(--wk-brand); color: var(--wk-brand-ink);
+  display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; }
+.cv-change li.is-done .cv-change-n { background: var(--wk-brand); color: #fff; }
+.cv-change-pw { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.cv-change-pw .cv-field-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-change-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+/* Your Passkeys (12/11/2026): one row a passkey, hairlines between - no boxes. */
+.cv-pk-list { list-style: none; margin: 0; padding: 0; }
+.cv-pk-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+.cv-pk-row:first-child { border-top: 0; }
+.cv-pk-row strong { font-size: 13px; font-weight: 600; }

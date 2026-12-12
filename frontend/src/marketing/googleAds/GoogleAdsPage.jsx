@@ -14,11 +14,13 @@ import EditCampaignModal from './EditCampaignModal'
 import SetBudgetModal from './SetBudgetModal'
 import MetricDetailModal from './MetricDetailModal'
 import CampaignFacilitiesModal from './CampaignFacilitiesModal'
+import CampaignSheet from './CampaignSheet'
 import { filterRange, sumTotals, propertyBreakdownInRange } from './aggregate'
 import { geoRows, initialCampaigns, keywordRows, dailyMetrics } from './data'
 import { downloadCSV, formatDateLabel, formatNumber, formatPercent, getPreviousPeriod, thisMonth, todayISO } from '../shared/utils'
 import { AdsCurrency, formatMoney } from './format'
-import { useAdsReport, useAdsStatus, ADS_BAR, announceAdsChange } from './useAds'
+import { useAdsReport, useAdsStatus, ADS_BAR, ADS_CHANGED, announceAdsChange } from './useAds'
+import { useCubbyFacts } from '../shared/useCubbyFacts'
 import { ALL_PROPERTIES, FACILITIES } from '../shared/facilities'
 import { MarketingLive } from '../shared/liveContext'
 import { SHOW_SAMPLES } from '../shared/samples'
@@ -68,8 +70,10 @@ const linkBtn = {
 
 const quiet = { fontSize: FS.body, color: C.gray500, margin: '0 0 12px' }
 
-// Google Ads tab. Connected to Google Ads -> the real figures (read-only:
-// campaigns are created and changed in Google Ads). Not connected, no
+// Google Ads tab. Connected to Google Ads -> the real figures, and a
+// campaign's name opens it read live from Google, where Managers and above
+// change it (CampaignSheet; "+ New" > Campaign makes one - Neil, 12/10/2026).
+// Not connected, no
 // Marketing grant or a failed status call -> the sample page on dev and
 // local only (shared/samples.js, Neil 12/02/2026); everywhere else the
 // connection bar and one plain line, never a made-up figure.
@@ -204,11 +208,21 @@ function LiveGoogleAds(props) {
   // somebody saved - the sample page's frozen dates and budgets stay there.
   const { liveRange: range, onLiveRangeChange, property, reloadKey, status, onMapped, savedBudgets } = props
   const { data, error, loading, reload } = useAdsReport(range, property, reloadKey)
+  // Rentals a Google Ads click led to, from Cubby's own records (12/10/2026).
+  const cubby = useCubbyFacts(range.start, range.end, property)
   const { properties } = useContext(MarketingLive)
   const { canEditListing: canMap, canReply: canSync } = useGbpPermissions()
   const [mapping, setMapping] = useState(false)
   // Check Against Google (Neil, 12/04/2026): these dates' figures beside Google Ads' own.
   const [checking, setChecking] = useState(false)
+  // A campaign opened from the list (its "<customer>|<campaign>" key).
+  const [openKey, setOpenKey] = useState('')
+  // A change made in a campaign sheet (here or from "+ New") moves the figures.
+  useEffect(() => {
+    const again = () => reload()
+    window.addEventListener(ADS_CHANGED, again)
+    return () => window.removeEventListener(ADS_CHANGED, again)
+  }, [reload])
   // The server compares with the same number of days just before; name those days.
   const previousRange = useMemo(() => {
     const prev = data?.prevRows || []
@@ -231,6 +245,9 @@ function LiveGoogleAds(props) {
       {status.unmappedCount > 0 && (
         <> {status.unmappedCount} campaign{status.unmappedCount === 1 ? ' is' : 's are'} not mapped to a property yet and count as Unassigned.</>
       )}
+      {cubby?.adsKnown && (
+        <> In Cubby, {formatNumber(cubby.adRentals)} rental{cubby.adRentals === 1 ? '' : 's'} from {formatNumber(cubby.adLeads)} lead{cubby.adLeads === 1 ? '' : 's'} in these dates came from a Google ad click.</>
+      )}
     </>
   )
   const actions = <button onClick={() => setChecking(true)} style={linkBtn}><ListChecks size={13} />Check Against Google</button>
@@ -243,6 +260,7 @@ function LiveGoogleAds(props) {
       {data?.error && <Notice kind="warn">The last sync did not finish for every account: {data.error}</Notice>}
       {mapping && <CampaignFacilitiesModal onClose={() => setMapping(false)} onSaved={() => { setMapping(false); onMapped() }} />}
       {checking && <AdsCheckSheet range={range} canSync={canSync} onClose={() => setChecking(false)} onSynced={reload} />}
+      {openKey && <CampaignSheet campaignKey={openKey} onClose={() => setOpenKey('')} onChanged={announceAdsChange} />}
     </>
   )
 
@@ -278,6 +296,7 @@ function LiveGoogleAds(props) {
       comparisonRows={comparisonRows}
       budgets={savedBudgets || {}}
       currency={data?.currency}
+      onOpenCampaign={(c) => setOpenKey(c.id)}
     />
   )
 }
@@ -313,6 +332,7 @@ function AdsView({
   onCreateCampaign,
   onUpdateCampaign,
   currency = 'USD',
+  onOpenCampaign,
 }) {
   const [showNewCampaign, setShowNewCampaign] = useState(false)
   const [showEditCampaign, setShowEditCampaign] = useState(false)
@@ -417,7 +437,7 @@ function AdsView({
               <PerformanceChart rows={rows} prevRows={prevRows} />
             </div>
             <div className="mktg-span-5">
-              <TopCampaignsCard campaigns={campaigns} onToggleStatus={onToggleStatus} />
+              <TopCampaignsCard campaigns={campaigns} onToggleStatus={onToggleStatus} onOpen={onOpenCampaign} />
             </div>
             <div className="mktg-span-3">
               <DonutCard

@@ -29,7 +29,8 @@ import json
 import threading
 import time
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
@@ -315,7 +316,7 @@ def _sync_account(db: Session, token: str, cid: str, manager: str) -> int:
         if row.id not in returned:
             row.status, row.synced_at = "REMOVED", now
 
-    today = date.today()
+    today = _today()
     has_data = db.query(models.MarketingAdsDaily.id).filter(models.MarketingAdsDaily.customer_id == cid).first()
     start = (today - timedelta(days=REFRESH_DAYS if has_data else FIRST_DAYS)).isoformat()
     kw_start = max(start, (today - timedelta(days=KEYWORD_REFRESH_DAYS)).isoformat()) if has_data else start
@@ -414,7 +415,7 @@ def _bell_budget(db: Session) -> None:
         budget = sum(get_budgets(db).values())
         if budget <= 0 or len(_currencies(db)) > 1:   # one budget cannot be held against mixed spend
             return
-        today = date.today()
+        today = _today()
         spend = float(db.query(func.sum(models.MarketingAdsDaily.cost))
                       .filter(models.MarketingAdsDaily.date >= today.replace(day=1).isoformat()).scalar() or 0)
         pct = spend / budget * 100
@@ -521,7 +522,7 @@ def report(db: Session, start: str, end: str, facility: str = "", places=None) -
     def in_scope(key: str) -> bool:
         return seen(key) and (not facility or fac.get(key, UNASSIGNED) == facility)
 
-    today = date.today()
+    today = _today()
     month0 = today.replace(day=1).isoformat()
     lo = min(p0.isoformat(), month0)
     by_day, by_camp, by_fac, month_spend = {}, {}, {}, 0.0
@@ -715,7 +716,7 @@ def summary(db: Session, places=None) -> dict:
     conn = get_connection(db)
     if not (conn and conn.refresh_token_enc):
         return {"connected": False}
-    today = date.today()
+    today = _today()
     month0 = today.replace(day=1)
     prev0 = (month0 - timedelta(days=1)).replace(day=1)
     meta = _campaign_meta(db)
@@ -774,6 +775,17 @@ def map_campaigns(db: Session, changes: list, actor: str, places=None) -> list:
             c.facility_name, c.mapped_by, c.mapped_at = fac, (actor or "").lower(), now_iso()
     db.commit()
     return campaigns_for_mapping(db, places)
+
+
+ADS_ZONE = "America/Los_Angeles"
+
+
+def _today() -> date:
+    """Today on the clock Google Ads files its days by (`segments.date` is
+    the account's own zone - Pacific for Greens Storage, the company's clock).
+    The server runs on UTC, where "this month" used to turn over at 4 PM on
+    the month's last day in California (12/09/2026)."""
+    return datetime.now(ZoneInfo(ADS_ZONE)).date()
 
 
 def site_name(cubby_name: str) -> str:

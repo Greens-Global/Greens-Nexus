@@ -16,6 +16,7 @@ import {
   computeSentimentBreakdown,
   computeSourceSummary,
   computeWordFrequency,
+  dayOf,
   filterByRange,
   filterReviews,
   hoursSince,
@@ -173,7 +174,7 @@ function SampleReputationPage({ banner, range, onRangeChange, property, onProper
       ...sourceSummary.map((s) => [s.platform, s.reviews, s.avgRating.toFixed(1), s.trend.toFixed(1)]),
       [],
       ['Customer', 'Platform', 'Rating', 'Facility', 'Date', 'Sentiment', 'Status'],
-      ...reviewsInRange.map((r) => [r.customer, r.platform, r.rating, r.facility, formatDateLabel(r.date.slice(0, 10)), r.sentiment, r.status]),
+      ...reviewsInRange.map((r) => [r.customer, r.platform, r.rating, r.facility, formatDateLabel(dayOf(r)), r.sentiment, r.status]),
     ]
     downloadCSV(`reputation-report_${range.start}_${range.end}.csv`, rows)
   }

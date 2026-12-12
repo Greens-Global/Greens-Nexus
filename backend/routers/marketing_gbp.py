@@ -97,9 +97,9 @@ class Reach:
         if not (facility or group):
             return None
         want = marketing_reach.narrow(None, self.db, facility, group) or set()
-        names = gbp.place_names(self.db)
+        where_is = gbp.places(self.db)
         return [x.id for x in self.db.query(models.MarketingGbpLocation).all()
-                if marketing_reach.place_of_location(x, names) in want]
+                if marketing_reach.place_of_location(x, where_is) in want]
 
 
 def reach(user: dict = Depends(get_current_user), db: Session = Depends(get_db)) -> Reach:

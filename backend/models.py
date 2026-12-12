@@ -10954,6 +10954,7 @@ class ReviewBonusMention(Base):
     decided_by     = Column(String, default="")
     decided_at     = Column(String, default="")
     report_month   = Column(String, default="", index=True)        # YYYY-MM; '' = not reported yet
+    bonus_id       = Column(String, default="")                   # the TimecardBonus a confirmation paid (12/10/2026)
     __table_args__ = (UniqueConstraint("review_id", "employee_id", name="ux_review_bonus_mention"),)
 
 
@@ -11479,3 +11480,47 @@ class StatusMeToo(Base):
     created_at  = Column(String, default="")
     notified_at = Column(String, default="")
     __table_args__ = (UniqueConstraint("incident_id", "email", name="ux_status_me_too"),)
+
+
+class MarketingAdsChange(Base):
+    """One change made to Google Ads from Nexus (google_ads_edit.py, Neil,
+    12/10/2026): who, what, before / after and Google's answer - kept when
+    Google refused too. Append only. New table - create_all builds it; RLS
+    by main.py; enable it on dev and prod at release."""
+    __tablename__ = "marketing_ads_changes"
+    id            = Column(String, primary_key=True)    # uuid
+    customer_id   = Column(String, default="", index=True)
+    campaign_id   = Column(String, default="", index=True)
+    campaign_name = Column(String, default="")
+    kind          = Column(String, default="")          # campaign_status | campaign_budget | keyword_add | ...
+    summary       = Column(String, default="")
+    before        = Column(JSON, default=dict)
+    after         = Column(JSON, default=dict)
+    ok            = Column(Boolean, default=True)
+    error         = Column(String, default="")
+    actor         = Column(String, default="")
+    at            = Column(String, default="", index=True)
+
+
+class VaultGatePasskey(Base):
+    """A passkey (fingerprint, face or device PIN) that proves it is you before
+    a company login is revealed, copied or shared - in place of the texted or
+    emailed code (Neil, 12/11/2026, change 3 of
+    https://claude.ai/artifact/3GVvLWvsR87pzy46Bzrz7s). The server checks the
+    WebAuthn signature against `public_key` (vault_passkey.py); a check that
+    passes opens the same VaultOtpSession a code does (channel 'passkey').
+    Added only after a code was verified, so a stolen session alone cannot
+    plant one. Holds no secret: a public key, its id and a signature count.
+    Not the Personal Vault's passkeys (vault_personal_auth.passkeys): those
+    unwrap a key in the browser and never reach this table."""
+    __tablename__ = "vault_gate_passkeys"
+    id            = Column(String, primary_key=True)
+    email         = Column(String, default="", index=True)
+    credential_id = Column(String, default="", unique=True)   # base64url
+    public_key    = Column(String, default="")                # base64url COSE key
+    sign_count    = Column(Integer, default=0)
+    transports    = Column(String, default="")                # comma list, a hint for the browser
+    label         = Column(String, default="")                # "This Mac", "iPhone"
+    rp_id         = Column(String, default="")                # the site it was made on
+    created_at    = Column(String, default="")
+    last_used_at  = Column(String, default="")

@@ -10,9 +10,20 @@ month the confirmed mentions go to the Operations and Area Managers.
   - Only decisions are stored (review_bonus_mentions, one per review and
     person), with the review as it read that day. Suggestions are worked out
     on each read.
+  - Confirming a mention PAYS it (Neil, 12/10/2026: "automatically creates a
+    bonus for them for that pay period ... $25 per named review that is 5
+    star"): one TimecardBonus on the person's Time Sheet - the pay period the
+    review is in, or the one open now when that period is already finalized -
+    through Time Clock's own bonus path, and the person is told as for every
+    bonus. Un-confirming takes it off again while its period is open; once
+    finalized only HR removes it. The monthly cap still holds.
+  - The bonus is the PERSON's, wherever the review was left (Neil: "Our staff
+    rotates locations constantly") - a name is matched against every eligible
+    person, and Marketing's location groups never narrow it (they only filter
+    what a screen shows).
   - Closing a month takes every confirmed mention up to its last day that no
     report has carried yet, so a late confirmation lands in the next report
-    and a mention is never reported twice. Nothing here pays anyone.
+    and a mention is never reported twice. The report says what was paid.
   - The monthly email is OFF until someone with the full grant turns it on.
     It waits while a match is undecided or Google has not synced since the
     month ended.
@@ -48,7 +59,8 @@ RETRY_AFTER_SEC = 3600
 CLAIM_SEC = 900
 MAX_RECIPIENTS = 50
 MAX_ATTACH_BYTES = 3 * 1024 * 1024
-DEFAULTS = {"emailOn": False, "startMonth": "", "amountCents": 0, "monthlyCap": 0, "sendDay": 5, "sendHour": 7,
+BONUS_CENTS = 2500          # Neil, 12/10/2026: $25 per named 5-star review
+DEFAULTS = {"emailOn": False, "startMonth": "", "amountCents": BONUS_CENTS, "monthlyCap": 0, "sendDay": 5, "sendHour": 7,
             "departments": [], "included": [], "excluded": [], "nicknames": {}, "recipients": []}
 GONE = ("inactive", "offboarded")
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
@@ -115,7 +127,10 @@ def get_settings(db: Session) -> dict:
         saved = json.loads(row.value) if row and row.value else {}
     except ValueError:
         saved = {}
-    return {**DEFAULTS, **{k: v for k, v in saved.items() if k in DEFAULTS}}
+    s = {**DEFAULTS, **{k: v for k, v in saved.items() if k in DEFAULTS}}
+    if not s["amountCents"]:   # saved before there was an amount: Neil's $25
+        s["amountCents"] = BONUS_CENTS
+    return s
 
 
 def _whole(value, low: int, high: int, what: str) -> int:
@@ -133,7 +148,7 @@ def save_settings(db: Session, changes: dict, actor: str) -> dict:
     s["emailOn"] = bool(s["emailOn"])
     if s["startMonth"]:
         check_month(s["startMonth"])
-    _whole(s["amountCents"], 0, 100_000, "The bonus amount")
+    _whole(s["amountCents"], 100, 100_000, "The bonus amount")
     _whole(s["monthlyCap"], 0, 1000, "The monthly limit")
     _whole(s["sendDay"], 1, 28, "The day of the month")
     _whole(s["sendHour"], 0, 23, "The hour")
@@ -297,7 +312,9 @@ def _links(db: Session) -> dict:
 
 
 def reviews(db: Session) -> list:
-    places, links = gbp.place_names(db), _links(db)
+    # The property each listing counts under, as the rest of Marketing names
+    # it (gbp.places) - not the listing's own Google name (12/09/2026).
+    places, links = gbp.places(db), _links(db)
     out = _google(db, places) + _yelp(db, places)
     for r in out:
         r["url"] = r["url"] or links.get(r["locationId"], "")
@@ -385,6 +402,7 @@ def decide(db: Session, review_id: str, employee_id: str, status: str, actor: st
         raise BonusError("Someone else has to decide your own mention.", 403)
     if not status:
         if row:
+            _unpay(db, row, actor)
             db.delete(row)
             db.commit()
         return
@@ -401,13 +419,65 @@ def decide(db: Session, review_id: str, employee_id: str, status: str, actor: st
     row.reviewer_name, row.review_text, row.reviewed_on, row.url = review["reviewer"], review["text"], review["day"], review["url"]
     row.employee_name, row.employee_email = person["name"], person["email"]
     row.word, row.how = (found["word"], found["how"]) if found else ("", "Added by hand")
+    if status != "confirmed":
+        _unpay(db, row, actor)
     row.status, row.decided_by, row.decided_at = status, actor.lower(), now_iso()
     db.add(row)
+    if status == "confirmed" and not row.bonus_id:
+        db.flush()
+        _pay(db, row, s, actor)
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
         raise BonusError("Someone else just decided this one - refresh and look again.", 409)
+
+
+# ── Pay ───────────────────────────────────────────────────────────────────────
+
+def _pay(db: Session, row, s: dict, actor: str) -> None:
+    """A confirmed mention's bonus on the person's Time Sheet (Neil,
+    12/10/2026). Dated the review's day, so it lands in that pay period -
+    unless that period is finalized, then today (the period open now, as a
+    late bonus does). Nothing when the person is past the monthly cap or has
+    no work email to pay to."""
+    from routers.timeclock import _bonus_told, _finalized_row
+    if not row.employee_email:
+        return
+    M = models.ReviewBonusMention
+    if s["monthlyCap"]:
+        paid = (db.query(M).filter(M.employee_id == row.employee_id, M.bonus_id != "", M.id != row.id,
+                                   M.reviewed_on.like(row.reviewed_on[:7] + "%")).count())
+        if paid >= s["monthlyCap"]:
+            return
+    day = row.reviewed_on or local_now().date().isoformat()
+    if _finalized_row(db, row.employee_email, day):
+        day = local_now().date().isoformat()
+    where = f" at {row.location_name}" if row.location_name else ""
+    desc = f"Review bonus - 5-star {'Yelp' if row.source == 'yelp' else 'Google'} review naming you{where}, {export.us_date(row.reviewed_on)}"
+    bonus = models.TimecardBonus(id=str(uuid.uuid4()), employee_email=row.employee_email, date=day,
+                                 description=desc[:500], amount=round(s["amountCents"] / 100, 2),
+                                 created_by=actor.lower(), created_at=now_iso())
+    db.add(bonus)
+    row.bonus_id = bonus.id
+    db.info.pop("_bonus_emails", None)
+    _bonus_told(db, {"email": actor.lower()}, bonus, True)
+
+
+def _unpay(db: Session, row, actor: str) -> None:
+    """Take a mention's bonus back off the Time Sheet. A finalized period is
+    HR's to change, so the mention stays confirmed and says so."""
+    from routers.timeclock import _bonus_told, _finalized_row
+    if not row.bonus_id:
+        return
+    bonus = db.get(models.TimecardBonus, row.bonus_id)
+    if bonus and not bonus.removed_at:
+        if _finalized_row(db, bonus.employee_email, bonus.date):
+            raise BonusError("This bonus is already on a finalized Time Sheet - HR removes it in Time Clock first.", 409)
+        bonus.removed_by, bonus.removed_at = actor.lower(), now_iso()
+        db.info.pop("_bonus_emails", None)
+        _bonus_told(db, {"email": actor.lower()}, bonus, False)
+    row.bonus_id = ""
 
 
 def add_yelp(db: Session, body: dict, actor: str) -> dict:
@@ -516,6 +586,7 @@ def build_result(db: Session, month: str, locations: list | None = None) -> dict
               "period": {"from": f"{month}-01", "to": month_end(month), "label": ""}, "columns": cols, "rows": rows, "totals": {},
               "facilities": sorted({x["location"] for x in lines if x["location"]}), "summary": summary,
               "notes": ["5-star Google and Yelp reviews that name a team member, confirmed by a person. "
+                        "Each confirmed one was added to the person's Time Sheet as a bonus when it was confirmed. "
                         "A review confirmed after its own month was closed is in the next report."],
               "privacy": "The reviews are public. The bonus figures are internal."}
     if amount:

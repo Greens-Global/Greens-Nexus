@@ -1951,6 +1951,13 @@ export const api = {
   cvTotp:           (id)         => req(`/credvault/credentials/${id}/totp`),
   cvRevokeGrant:    (grantId)    => req(`/credvault/grants/${grantId}`, { method: 'DELETE' }),
   cvOtpStatus:      ()           => req('/credvault/otp/status'),
+  // A passkey in place of the code (12/11/2026, credvault/gatePasskey.js)
+  cvPasskeys:            ()                  => req('/credvault/passkey/list'),
+  cvPasskeyAddOptions:   (origin)            => req('/credvault/passkey/add/options', { method: 'POST', body: JSON.stringify({ origin }) }),
+  cvPasskeyAddVerify:    (challengeId, credential, label) => req('/credvault/passkey/add/verify', { method: 'POST', body: JSON.stringify({ challengeId, credential, label }) }),
+  cvPasskeyCheckOptions: (origin)            => req('/credvault/passkey/check/options', { method: 'POST', body: JSON.stringify({ origin }) }),
+  cvPasskeyCheckVerify:  (challengeId, credential) => req('/credvault/passkey/check/verify', { method: 'POST', body: JSON.stringify({ challengeId, credential }) }),
+  cvPasskeyRemove:       (id)                => req(`/credvault/passkey/${id}`, { method: 'DELETE' }),
   cvPersonalUpdate: (id, body)   => req(`/credvault/personal/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   // The Personal Vault encrypted in the browser (12/01/2026, credvault/personalCrypto.js).
   cvPersonalLockRecover:   (body) => req('/credvault/personal/lock/recover', { method: 'POST', body: JSON.stringify(body) }),
@@ -1969,6 +1976,8 @@ export const api = {
   cvAccessReviewed:  (id)        => req(`/credvault/credentials/${id}/access-reviewed`, { method: 'POST' }),
   // Edit several at once, and what happened this month and last (12/08/2026, vault_monthly.py).
   cvBulkUpdate:      (body)      => req('/credvault/credentials/bulk-update', { method: 'POST', body: JSON.stringify(body) }),
+  // Change Password (12/11/2026): the new password only - nothing else on the login changes.
+  cvChangePassword:  (id, secret) => req(`/credvault/credentials/${id}/password`, { method: 'POST', body: JSON.stringify({ secret }) }),
   cvSummary:         ()          => req('/credvault/summary'),
 
   // ── Documents (DMS) - Phase 1: folders + drafts/library, next to E-Sign ──
@@ -2542,9 +2551,28 @@ export const api = {
   getMarketingProperties: () => req('/marketing/ads/properties'),
   getMarketingInsights: (start, end, facility = '', group = '') => req(`/marketing/insights?${new URLSearchParams({ start, end, facility, group })}`),
   getMarketingLeadSummary: () => req('/marketing/insights/summary'),
-  getMarketingLeads: (view = 'open', facility = '', group = '') => req(`/marketing/leads?${new URLSearchParams({ view, facility, group })}`),
+  getMarketingLeads: (view = 'open', facility = '', group = '', source = '', came = '') => req(`/marketing/leads?${new URLSearchParams({ view, facility, group, source, came })}`),
+  // Calls, review-request texts and Google-ad rentals from Cubby's warehouse (12/10/2026).
+  getMarketingCubbyFacts: (start, end, facility = '', group = '') => req(`/marketing/leads/cubby-facts?${new URLSearchParams({ start, end, facility, group })}`),
   getAdBudgets: () => req('/marketing/ads/budgets'),
   setAdBudgets: (budgets) => req('/marketing/ads/budgets', { method: 'PUT', body: JSON.stringify({ budgets }) }),
+  // Changing Google Ads from Nexus (Neil, 12/10/2026; Manager and above,
+  // backend/google_ads_edit.py). Every change answers the campaign as Google now has it.
+  getAdsCampaign: (customer, campaign) => req(`/marketing/ads/manage/${customer}/${campaign}`),
+  changeAdsCampaign: (customer, campaign, body) => req(`/marketing/ads/manage/${customer}/${campaign}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  removeAdsCampaign: (customer, campaign) => req(`/marketing/ads/manage/${customer}/${campaign}`, { method: 'DELETE' }),
+  addAdsAdGroup: (customer, campaign, body) => req(`/marketing/ads/manage/${customer}/${campaign}/ad-groups`, { method: 'POST', body: JSON.stringify(body) }),
+  changeAdsAdGroup: (customer, campaign, adGroup, body) => req(`/marketing/ads/manage/${customer}/${campaign}/ad-groups/${adGroup}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  addAdsKeywords: (customer, campaign, body) => req(`/marketing/ads/manage/${customer}/${campaign}/keywords`, { method: 'POST', body: JSON.stringify(body) }),
+  changeAdsKeyword: (customer, campaign, adGroup, id, body) => req(`/marketing/ads/manage/${customer}/${campaign}/keywords/${adGroup}/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  removeAdsKeyword: (customer, campaign, adGroup, id, text = '') => req(`/marketing/ads/manage/${customer}/${campaign}/keywords/${adGroup}/${id}?text=${encodeURIComponent(text)}`, { method: 'DELETE' }),
+  addAdsNegatives: (customer, campaign, body) => req(`/marketing/ads/manage/${customer}/${campaign}/negatives`, { method: 'POST', body: JSON.stringify(body) }),
+  removeAdsNegative: (customer, campaign, id, text = '') => req(`/marketing/ads/manage/${customer}/${campaign}/negatives/${id}?text=${encodeURIComponent(text)}`, { method: 'DELETE' }),
+  addAdsAd: (customer, campaign, body) => req(`/marketing/ads/manage/${customer}/${campaign}/ads`, { method: 'POST', body: JSON.stringify(body) }),
+  changeAdsAd: (customer, campaign, adGroup, id, body) => req(`/marketing/ads/manage/${customer}/${campaign}/ads/${adGroup}/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  removeAdsAd: (customer, campaign, adGroup, id) => req(`/marketing/ads/manage/${customer}/${campaign}/ads/${adGroup}/${id}`, { method: 'DELETE' }),
+  getAdsNewCampaignChoices: () => req('/marketing/ads/manage/new-campaign'),
+  createAdsCampaign: (body) => req('/marketing/ads/manage/campaigns', { method: 'POST', body: JSON.stringify(body), timeoutMs: 90_000 }),
   // Marketing location groups (Neil, 12/04/2026): which places each department sees.
   getMyMarketingGroups: () => req('/marketing/groups/mine'),
   getMarketingGroups: () => req('/marketing/groups'),
