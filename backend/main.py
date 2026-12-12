@@ -1706,6 +1706,8 @@ def _run_migrations():
             "ALTER TABLE time_off_requests ADD COLUMN proof_received_at VARCHAR DEFAULT ''",
             "ALTER TABLE time_off_requests ADD COLUMN proof_received_by VARCHAR DEFAULT ''",
             "ALTER TABLE time_off_requests ADD COLUMN proof_kind VARCHAR DEFAULT ''",
+            # Nexus MCP write tokens (12/07/2026, nexus_mcp_write.py).
+            "ALTER TABLE nexus_mcp_tokens ADD COLUMN can_write BOOLEAN DEFAULT 0",
             # Warranty work on a ticket (Construction Round Two, 12/04/2026) - see the Postgres list.
             "ALTER TABLE task_tickets ADD COLUMN warranty_work JSON DEFAULT '{}'",
             # Tickets redesign (Neil, 12/05/2026): follow-up day and hand-off note - see the Postgres list.
@@ -4171,6 +4173,8 @@ def _run_migrations():
         "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS proof_received_at VARCHAR DEFAULT ''",
         "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS proof_received_by VARCHAR DEFAULT ''",
         "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS proof_kind VARCHAR DEFAULT ''",
+        # Nexus MCP write tokens (12/07/2026, nexus_mcp_write.py).
+        "ALTER TABLE nexus_mcp_tokens ADD COLUMN IF NOT EXISTS can_write BOOLEAN DEFAULT FALSE",
         # Warranty work on a ticket (Neil, 12/04/2026, construction plan Round
         # Two - Tickets): models.TaskTicket.warranty_work, ticket_warranties.py.
         "ALTER TABLE task_tickets ADD COLUMN IF NOT EXISTS warranty_work JSON DEFAULT '{}'",
