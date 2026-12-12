@@ -39,7 +39,7 @@ import { useIsMobile } from "../lib/useIsMobile";
 import { usePeople } from "../tasks/components";
 import { VaultOtpModal, DEFAULT_DEPTS } from "./vaultShared";
 import {
-  parseSub, verifiedLabel, readFavorites, writeFavorites, live, readRecents, noteRecent, siteOf, secondOwners, companyNamesOf, LIST_VIEWS, SORTS,
+  parseSub, verifiedLabel, readFavorites, writeFavorites, live, readRecents, noteRecent, secondOwners, companyNamesOf, LIST_VIEWS, SORTS,
 } from "./vaultModel";
 import LoginList from "./LoginList";
 import MoreMenu from "./MoreMenu";
@@ -50,6 +50,7 @@ import HeadCodeModal from "./HeadCode";
 import { CredentialForm, ImportWizard, ShareModal, RequestModal } from "./CredentialForm";
 import PersonalVault from "./PersonalVault";
 import BulkEditModal from "./BulkEdit";
+import SignInCard from "./SignInCard";
 import "./credvault.css";
 
 const CLIP_SECONDS = 30;       // a copied password is wiped from the clipboard after this
@@ -273,19 +274,42 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
       catch (e) { if (otpError(e)) throw e; flash(e?.message || "Could not get the code.", "info"); }
     }, c.homeDept);
   }
-  // Open: copy the password, then open the site - the username is in the
-  // toast, so signing in is paste, type, done. (The clipboard cannot be
-  // written once the new tab takes focus, so the copy comes first.)
+  // Open walks you through signing in (Neil, 12/11/2026, SignInCard): the
+  // USERNAME is copied first - sites ask for it first and it needs no code -
+  // the site opens, and the card stays on this tab with Copy Password (Enter
+  // when you come back). A login with no username copies its password at
+  // Open behind the code step, as before. (The clipboard cannot be written
+  // once the new tab takes focus, so each copy comes before the open.)
+  const [signIn, setSignIn] = useState(null);              // { cred, step: "user" | "pass" | "both" }
   function openSite(c) {
-    const site = siteOf(c.url);
+    const hasUser = !!c.username && c.username !== "-";
+    if (hasUser) {
+      clip(c.username, `${c.id}:u`); used(c.id);
+      window.open(c.url, "_blank", "noopener,noreferrer");
+      setSignIn({ cred: c, step: "user" });
+      return;
+    }
     gated(async () => {
       try {
         const res = await api.cvReveal(c.id);
         await clip(res.secret, `${c.id}:p`);
         used(c.id); api.cvCopied(c.id).then(() => api.cvLogs().then(setLogs)).catch(() => {});
         window.open(c.url, "_blank", "noopener,noreferrer");
-        flash(`Password copied - paste it on ${site}.${c.username && c.username !== "-" ? ` Username: ${c.username}` : ""}`);
+        setSignIn({ cred: c, step: "both" });
       } catch (e) { if (otpError(e)) throw e; flash(e?.message || "Could not open.", "info"); }
+    }, c.homeDept);
+  }
+  // The card's Copy Password: the row's own gated, logged copy; the card moves on once it went through.
+  function signInPassword() {
+    const c = signIn?.cred;
+    if (!c) return;
+    gated(async () => {
+      try {
+        const res = await api.cvReveal(c.id);
+        await clip(res.secret, `${c.id}:p`);
+        used(c.id); api.cvCopied(c.id).then(() => api.cvLogs().then(setLogs)).catch(() => {});
+        setSignIn((s) => (s && s.cred.id === c.id ? { ...s, step: "pass" } : s));
+      } catch (e) { if (otpError(e)) throw e; flash(e?.message || "Could not copy.", "info"); }
     }, c.homeDept);
   }
 
@@ -467,6 +491,8 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
       {requestFor && <RequestModal cred={requestFor} nameOf={nameOf} onClose={() => setRequestFor(null)} onSubmit={(ms, label) => request(requestFor, ms, label)} />}
       {otpGate && <VaultOtpModal onClose={() => setOtpGate(null)} onVerified={afterOtp} />}
 
+      {signIn && <SignInCard key={signIn.cred.id} state={signIn} depts={deptsInUse} clipLeft={clipLeft} onCopyPassword={signInPassword}
+        onCopyUser={() => clip(signIn.cred.username, `${signIn.cred.id}:u`)} onClose={() => setSignIn(null)} />}
       {toast && <div className={`cv-toast${toast.kind === "info" ? " cv-toast-info" : ""}`} role="status"><ShieldCheck size={15} /> {toast.msg}</div>}
     </div>
   );

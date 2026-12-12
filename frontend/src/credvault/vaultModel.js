@@ -347,3 +347,13 @@ export function rotationRows(rows, nameOf = (e) => e) {
       "Due": rotationDueDate(c), "Days Left": left,
     }));
 }
+
+// The sign-in card (SignInCard, 12/11/2026): like Safari, a weak or leaked password says so as it is used.
+/** What the card says about a weak or leaked password, or nothing. */
+export function signInWarning(cred) {
+  if (!cred?.canReveal) return "";
+  const keys = healthFlags(cred).map((f) => f.key);
+  if (keys.includes("breached")) return "This password was found in a data breach. Change it once you are signed in.";
+  if (keys.includes("weak")) return "This password is weak. Change it once you are signed in.";
+  return "";
+}
