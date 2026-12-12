@@ -593,3 +593,9 @@ section:has(> .cv-group-row.is-open) { margin-bottom: 14px; }
   .cv-sum-side { margin-left: 0; flex-basis: 100%; }
   .cv-act-filters > select.cv-dir-select { flex-basis: 100%; }
 }
+
+/* Your Passkeys (12/11/2026): one row a passkey, hairlines between - no boxes. */
+.cv-pk-list { list-style: none; margin: 0; padding: 0; }
+.cv-pk-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+.cv-pk-row:first-child { border-top: 0; }
+.cv-pk-row strong { font-size: 13px; font-weight: 600; }

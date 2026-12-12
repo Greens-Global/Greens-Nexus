@@ -2318,6 +2318,74 @@ def otp_verify(body: OtpVerifyIn, user: dict = Depends(get_current_user), db: Se
     return {"ok": True, "expiresInSec": ttl}
 
 
+# ── A passkey in place of the code (Neil, 12/11/2026, vault_passkey.py) ─────
+# The fingerprint / face / device PIN check answers "is it you?" in a second;
+# the server checks its signature and opens the same window a code does.
+# Adding one needs a verified code first; the code stays as the other way in.
+import vault_passkey as VP
+
+
+class PasskeySiteIn(BaseModel):
+    origin: str = ""          # the page's own address (window.location.origin)
+
+
+class PasskeyAddIn(BaseModel):
+    challengeId: str = ""
+    credential: dict = {}
+    label: str = ""
+
+
+class PasskeyCheckIn(BaseModel):
+    challengeId: str = ""
+    credential: dict = {}
+
+
+@router.get("/passkey/list")
+def passkey_list(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    return {"passkeys": [VP.to_dict(p) for p in VP.mine(db, user["email"])]}
+
+
+@router.post("/passkey/add/options")
+def passkey_add_options(body: PasskeySiteIn, user: dict = Depends(require_vault_otp), db: Session = Depends(get_db)):
+    return VP.add_options(db, user["email"], _display_name(user["email"], db), body.origin)
+
+
+@router.post("/passkey/add/verify")
+def passkey_add_verify(body: PasskeyAddIn, user: dict = Depends(require_vault_otp), db: Session = Depends(get_db)):
+    p = VP.add_verify(db, user["email"], body.challengeId, body.credential or {}, body.label)
+    _log(db, user, "passkey_added", p.label, detail={"site": p.rp_id})
+    db.commit()
+    return {"ok": True, "passkey": VP.to_dict(p)}
+
+
+@router.delete("/passkey/{passkey_id}")
+def passkey_remove(passkey_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    p = db.get(models.VaultGatePasskey, passkey_id)
+    if not p or p.email != user["email"]:
+        raise HTTPException(404, "Not found")
+    _log(db, user, "passkey_removed", p.label, detail={"site": p.rp_id})
+    db.delete(p)
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/passkey/check/options")
+def passkey_check_options(body: PasskeySiteIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    return VP.check_options(db, user["email"], body.origin)
+
+
+@router.post("/passkey/check/verify")
+def passkey_check_verify(body: PasskeyCheckIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    VP.check_verify(db, user["email"], body.challengeId, body.credential or {})
+    ttl = _otp_ttl(db)
+    db.add(models.VaultOtpSession(
+        id=str(uuid.uuid4()), email=user["email"], purpose="reveal_share", channel="passkey",
+        expires_at=(datetime.now(timezone.utc) + timedelta(seconds=ttl)).isoformat(),
+        created_at=_now()))
+    db.commit()
+    return {"ok": True, "expiresInSec": ttl}
+
+
 # ── The department head's code (vault_head, 11/13/2026) ──────────────────────
 class HeadCodeIn(BaseModel):
     companyId: str = ""
