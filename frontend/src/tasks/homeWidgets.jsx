@@ -18,7 +18,7 @@ import { PriorityMark } from '../components/StatusLabel';
 import ProgressTrack, { countTrackState } from '../ui/ProgressTrack';
 import { todayISO, taskAssignees } from './lib';
 import { FS } from '../lib/typeScale';
-import { SECTION_RULE, SECTION_TITLE } from './homeSection';
+import { SECTION_RULE, SECTION_TITLE } from '../lib/sectionLook';
 
 const tint = (hex, a = '1f') => `${hex}${a}`;
 const rowRule = (i) => (i === 0 ? 'none' : `1px solid ${NX.border2}`);

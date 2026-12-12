@@ -43,11 +43,7 @@ import {
   WidgetCard, WidgetHeader, ViewAll, LeadLine, TaskLine, WaitingOnOthersSection, ProjectsAtRiskWidget, CompletedWeekWidget,
   WeekAheadWidget, ByPriorityWidget, MyDayWidget, TeamWorkloadWidget, TeamsWidget, NotificationsWidget,
 } from './homeWidgets';
-import { SECTION_RULE } from './homeSection';
-
-// The space between two sections (12/12/2026): room, not a box, is what
-// parts them - with the darker rule under each title (homeWidgets).
-const SECTION_GAP = 56;
+import { SECTION_GAP, SECTION_RULE } from '../lib/sectionLook';
 
 // Keys are what saved layouts store, so a widget renamed in the Oct 23 2026
 // pass kept its key: 'urgent' is Projects at Risk (was "Urgent Tasks"),

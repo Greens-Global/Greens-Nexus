@@ -23,7 +23,7 @@
 // the rows, Enter opens one, E resolves a comment handed to me (the row's own
 // Resolve) and steps on.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { SECTION_RULE, SECTION_TITLE } from './homeSection';
+import { SECTION_RULE, SECTION_TITLE } from '../lib/sectionLook';
 import NewItemsPill, { useHeldItems } from '../ui/NewItemsPill';
 import { Check, CornerDownRight, ThumbsUp } from 'lucide-react';
 import { Avatar } from './components';

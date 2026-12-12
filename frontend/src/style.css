@@ -12038,7 +12038,10 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
    brings its own sides - the same 16px the phone's other lists read at. */
 .tk-move.is-phone { padding: 10px 16px 0; }
 /* Reports reads on the page too (no cards), so it needs the same sides. */
-@media (max-width: 640px) { .tk-report { padding: 10px 16px 0; } }
+/* Room between Reports' sections (12/12/2026, lib/sectionLook): Tasks Home's
+   56px read, less on a phone. */
+.tk-report { --tk-sec-gap: 44px; }
+@media (max-width: 640px) { .tk-report { padding: 10px 16px 0; --tk-sec-gap: 28px; } }
 .tk-move-say { padding-bottom: 2px; }
 .tk-move-phrase {
   border: 0; background: none; padding: 0; margin: 0; font: inherit; color: var(--nx-ink); font-weight: 500;
@@ -12054,6 +12057,15 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
   font-weight: 650; letter-spacing: -0.005em; color: var(--nx-ink); border-bottom: 1px solid var(--nx-border);
 }
 .tk-move-head em { font-style: normal; font-weight: 400; color: var(--nx-faint); margin-left: auto; letter-spacing: 0; }
+/* Tasks Home's section look (lib/sectionLook, 12/12/2026): a group title a
+   step up from its rows (set inline), the darker rule under it, and room
+   between groups - 44px over the title's own line height reads as the 56px
+   Home leaves between its sections. The last row drops its hairline: the room
+   and the next rule part the groups. The side pane and the phone (.is-small)
+   keep their tighter list. */
+.tk-move-sec:not(.is-small) .tk-move-head { padding: 28px 0 9px; letter-spacing: -0.01em; }
+.tk-move-sec:not(.is-small) + .tk-move-sec:not(.is-small) .tk-move-head { padding-top: 44px; }
+.tk-move-sec:not(.is-small) .tk-move-row:last-child::before { background: transparent; }
 
 .tk-move-row {
   position: relative; display: grid; grid-template-columns: 8px 34px minmax(0, 1fr) auto; column-gap: 12px; align-items: center;

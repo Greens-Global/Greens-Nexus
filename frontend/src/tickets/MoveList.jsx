@@ -20,6 +20,7 @@ import { useEffect, useRef } from 'react';
 import { Reply, Hourglass, Check, UserPlus } from 'lucide-react';
 import { NX, FONT, PRIORITY_META } from '../tasks/theme';
 import { FS } from '../lib/typeScale';
+import { SECTION_RULE, SECTION_TITLE } from '../lib/sectionLook';
 import Face from './Face';
 import { TICKET_TYPE_META, ticketNoShort } from './ticketMeta';
 import { MOVES, MOVE_LABEL, MOVE_HINT, moveReason, moveClock, isUnread } from './move';
@@ -122,11 +123,15 @@ export function RowButton({ children, primary = false, onClick, innerRef = null,
   );
 }
 
-/** A titled run of rows: "Your Move 4 ... most urgent first". */
-export function MoveSection({ label, count, hint = '', children }) {
+/** A titled run of rows: "Your Move 4 ... most urgent first". Tasks Home's
+ *  section look (lib/sectionLook, 12/12/2026): the title a step up from the
+ *  rows, the darker rule under it, room between groups. The side pane and the
+ *  phone keep the row size - their sentence over the list is already at
+ *  section size. */
+export function MoveSection({ label, count, hint = '', small = false, children }) {
   return (
-    <section aria-label={`${label}, ${count}`}>
-      <h3 className="tk-move-head" style={{ fontSize: FS.title }}>
+    <section aria-label={`${label}, ${count}`} className={`tk-move-sec${small ? ' is-small' : ''}`}>
+      <h3 className="tk-move-head" style={{ fontSize: small ? FS.title : SECTION_TITLE, fontWeight: small ? 650 : 700, borderBottom: SECTION_RULE }}>
         {label}
         <span style={{ fontWeight: 500, color: NX.faint, fontSize: FS.body, fontVariantNumeric: 'tabular-nums' }}>{count}</span>
         {hint && <em style={{ fontSize: FS.label }}>{hint}</em>}
@@ -245,7 +250,7 @@ export default function MoveList({
     <div ref={ref} className={`tk-move${mobile ? ' is-phone' : ''}`} data-testid="ticket-moves" style={{ fontFamily: FONT, color: NX.ink }}>
       <MineSay summary={summary} only={only} onOnly={onOnly} compact={compact || mobile} />
       {shown.map((m) => (
-        <MoveSection key={m} label={MOVE_LABEL[m]} count={groups[m].length} hint={mobile ? '' : MOVE_HINT[m]}>
+        <MoveSection key={m} label={MOVE_LABEL[m]} count={groups[m].length} hint={mobile ? '' : MOVE_HINT[m]} small={compact || mobile}>
           {groups[m].slice(0, 200).map((t) => {
             const act = canAct(t);
             const nudge = m === 'yours' && act && t.status === 'waiting_user' && onNudge;
@@ -287,7 +292,7 @@ export function OwnerlessList({
   return (
     <div ref={ref} className={`tk-move${mobile ? ' is-phone' : ''}`} data-testid="ticket-ownerless" style={{ fontFamily: FONT, color: NX.ink }}>
       <OwnerlessSay summary={summary} compact={compact || mobile} />
-      <MoveSection label="Unassigned" count={rows.length} hint={mobile ? '' : 'most urgent first'}>
+      <MoveSection label="Unassigned" count={rows.length} hint={mobile ? '' : 'most urgent first'} small={compact || mobile}>
         {rows.slice(0, 200).map((t) => (
           <MoveRow key={t.id} t={t} ctx={ctx} focused={focusedId === t.id} open={openId === t.id} compact={compact} mobile={mobile}
             onOpen={onOpen} onHighlight={onHighlight}
