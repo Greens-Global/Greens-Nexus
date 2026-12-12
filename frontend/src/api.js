@@ -1976,6 +1976,8 @@ export const api = {
   cvAccessReviewed:  (id)        => req(`/credvault/credentials/${id}/access-reviewed`, { method: 'POST' }),
   // Edit several at once, and what happened this month and last (12/08/2026, vault_monthly.py).
   cvBulkUpdate:      (body)      => req('/credvault/credentials/bulk-update', { method: 'POST', body: JSON.stringify(body) }),
+  // Change Password (12/11/2026): the new password only - nothing else on the login changes.
+  cvChangePassword:  (id, secret) => req(`/credvault/credentials/${id}/password`, { method: 'POST', body: JSON.stringify({ secret }) }),
   cvSummary:         ()          => req('/credvault/summary'),
 
   // ── Documents (DMS) - Phase 1: folders + drafts/library, next to E-Sign ──

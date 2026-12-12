@@ -1,5 +1,5 @@
 import { createElement, useEffect, useMemo, useState } from 'react';
-import { Check, LayoutDashboard, Archive, User, Package, ClipboardList, ShoppingCart, Briefcase, Users, BookOpen, HardHat, Link2, StickyNote, FileText } from 'lucide-react';
+import { Check, LayoutDashboard, Archive, User, Package, ClipboardList, ShoppingCart, Briefcase, Users, BookOpen, HardHat, Link2, StickyNote, FileText, KeyRound } from 'lucide-react';
 import BoardIcon from '../icons/BoardIcon';
 import { LinkIcon } from '../LinkIcon.jsx';
 import TicketToken from '../icons/TicketToken';
@@ -236,6 +236,59 @@ function useLinks(enabled) {
 // The Links page calls this after any link changes, so the next search
 // reads the directory again.
 export const resetLinksSearchCache = () => { linksKnown = null; linksAsk = null; };
+
+// Passwords (Neil, 12/11/2026, change 1 of https://claude.ai/artifact/3GVvLWvsR87pzy46Bzrz7s):
+// the logins this person can OPEN, from the list the Passwords tab itself reads
+// (`GET /credvault/credentials` - names, usernames and links, never a password),
+// asked once a minute at most while searching. Asked only of someone the left
+// menu gives Passwords to; under Act As the server refuses and the group is
+// simply not there. Enter on a login opens it the way its Open button does:
+// the username is copied, the site opens and Passwords shows the sign-in card
+// (`passwords:signin-<id>`), where the password is copied behind the code
+// step. A login with no site opens its details. Never kept in Favorites or
+// Recent: a login is opened, not saved.
+let loginsKnown = null;
+let loginsAt = 0;
+let loginsAsk = null;
+const LOGINS_TTL_MS = 60000;
+function useLogins(enabled) {
+  const [loaded, setLoaded] = useState(loginsKnown);
+  useEffect(() => {
+    if (!enabled || (loginsKnown && Date.now() - loginsAt < LOGINS_TTL_MS)) return undefined;
+    let live = true;
+    loginsAsk = loginsAsk || Promise.resolve().then(() => api.cvCredentials())
+      .then((r) => (Array.isArray(r) ? r : []))
+      .catch(() => [])
+      .then((list) => { loginsKnown = list; loginsAt = Date.now(); loginsAsk = null; return list; });
+    loginsAsk.then((v) => { if (live) setLoaded(v); });
+    return () => { live = false; };
+  }, [enabled]);
+  return (enabled && (loaded || loginsKnown)) || [];
+}
+export const resetLoginsSearchCache = () => { loginsKnown = null; loginsAt = 0; loginsAsk = null; };
+const LOGINS_MAX = 5;
+/** Logins the words find: open ones only, by name, username, site or department. */
+export function matchLogins(list, q, max = LOGINS_MAX) {
+  const out = [];
+  for (const c of list || []) {
+    if (out.length >= max) break;
+    if (!c || c.deletedAt || !c.canReveal) continue;
+    const host = hostOf(/^https?:\/\//i.test(c.url || '') ? c.url : '');
+    if ([c.name, c.username, host, c.dept].some((f) => (f || '').toLowerCase().includes(q))) out.push({ ...c, host });
+  }
+  return out;
+}
+/** Open from search = the row's Open: the username copied, the site opened, then the sign-in card. */
+export function openLoginFromSearch(c) {
+  const hasUser = !!c.username && c.username !== '-';
+  if (c.host && hasUser) {
+    try { navigator.clipboard?.writeText(c.username)?.catch?.(() => {}); } catch { /* blocked: the card has Copy Again */ }
+    window.open(c.url, '_blank', 'noopener,noreferrer');
+    window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'dashboard', sub: `passwords:signin-${c.id}` } }));
+    return;
+  }
+  window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'dashboard', sub: `passwords:cred-${c.id}` } }));
+}
 const openSite = (url, link) => {
   window.open(url, '_blank', 'noopener');
   const [kind, id] = (link || '').split(':');
@@ -264,6 +317,8 @@ export function useNexusSearch(query, { enabled = true } = {}) {
   const canTasks = !!(can?.('administrator') || myGrantedModules?.has?.('tasks'));
   const qaEnabled = useQaEnabled(live);
   const links = useLinks(live);
+  const passwordsOk = live && !isExternal && NAV.some((x) => x.view === 'credvault' && isNavItemVisible(x, { isExternal, can, myGrantedModules, qaEnabled }));
+  const logins = useLogins(passwordsOk);
 
   // Screens registry: the sidebar's NAV, visible exactly as the sidebar
   // shows it, plus each module's sections. Built only while a search is
@@ -362,6 +417,13 @@ export function useNexusSearch(query, { enabled = true } = {}) {
     // A group's `note` is information ("and 4 more projects"); a "See all"
     // line is a ROW (more: true) so the keyboard reaches it too.
     const add = (key, label, rows, note = '') => { if (rows.length) out.push({ key, label, rows, note }); };
+
+    // Passwords first (Neil, 12/11/2026): signing in to a site is what the header search is for most.
+    add('passwords', 'Passwords', matchLogins(logins, q).map((c) => ({
+      key: `login:${c.id}`, Icon: KeyRound, title: c.name || 'Untitled Login',
+      detail: [c.username && c.username !== '-' ? c.username : '', c.host].filter(Boolean).join(' · '),
+      run: () => openLoginFromSearch(c),
+    })));
 
     // Places and vendors first, one group per kind in the list's order.
     for (const kind of RECORD_GROUPS) {
@@ -541,7 +603,7 @@ export function useNexusSearch(query, { enabled = true } = {}) {
     if (tickets.rows[0]?.exact) lead('tickets');
     if (actions[0]?.starts) lead('actions');
     return out;
-  }, [live, q, query, term, screens, hits, kbRows, items, checkouts, requisitions, isManager, myEmail, canTasks, links, tickets.rows, notes.rows, docs.rows, directory.rows, records.rows, onDesk, myRole, isExternal, myGrantedModules]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [live, q, query, term, screens, hits, kbRows, items, checkouts, requisitions, isManager, myEmail, canTasks, links, tickets.rows, notes.rows, docs.rows, directory.rows, records.rows, onDesk, myRole, isExternal, myGrantedModules, logins]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Favorites and Recents ────────────────────────────────────────────────
   const [savedRaw, setSaved] = useTableValue('search', 'data', EMPTY_SAVED);
