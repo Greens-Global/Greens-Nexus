@@ -3077,3 +3077,8 @@ carry, with construction and phase planning.
   or "timesheet"; identifiers and route keys (`timecard`, `timesheet`) stay.
 - Never use em dashes in user-facing copy — plain hyphens ("-"). Em dashes
   read as AI-generated (Visesh, Jul 28).
+- **Talk to Neil in Pacific time (Neil, 12/12/2026: "I'm based out of Orange
+  County, you know this").** Every date and time a session reports to Neil -
+  in chat, a PR, a status update, "it should finish around ..." - is Pacific
+  (California), MM/DD/YYYY and 12-hour AM/PM, never UTC or a server's clock.
+  Convert CI and GitHub timestamps (they are UTC) before saying them.
