@@ -51,9 +51,11 @@ const VIEW_TABS = [
   { key: 'list', label: 'List', icon: ListIcon },
   // Waiting On Others (12/10/2026): what I handed to someone else - WaitingView.jsx.
   { key: 'waiting', label: 'Waiting On Others', icon: Hourglass },
-  // Recently Assigned (Neil, 12/11/2026): what I handed out in the last three
+  // Handed Out (Neil, 12/11/2026): what I handed out in the last three
   // working days and whether it has moved - RecentlyAssignedView.jsx.
-  { key: 'recent', label: 'Recently Assigned', icon: Send },
+  // Called Recently Assigned until 12/12/2026 - renamed so it is not
+  // confused with My Day's "Recently Assigned" group (tasks given to ME).
+  { key: 'recent', label: 'Handed Out', icon: Send },
   { key: 'board', label: 'Board', icon: Columns3 },
   { key: 'calendar', label: 'Calendar', icon: CalIcon },
   { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -521,7 +523,7 @@ export default function MyTasksView({ onNavigate, actions }) {
             the completed-hidden default rather than reporting a total the view
             never shows. Board sorts the same rows through its own list, hence
             the two sources. */}
-        {/* My Day and Recently Assigned count their own rows, so no count here. */}
+        {/* My Day and Handed Out count their own rows, so no count here. */}
         {view === 'myday' || view === 'recent' ? <span style={{ marginLeft: 'auto' }} /> : <span title={`${shownCount} ${shownCount === 1 ? 'task' : 'tasks'} in this view`}
           style={{ marginLeft: 'auto', fontSize: 13, color: NX.dim, whiteSpace: 'nowrap' }}>
           {shownCount} {shownCount === 1 ? 'Task' : 'Tasks'}
