@@ -80,6 +80,18 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
 
   // ── data ────────────────────────────────────────────────────────────────
   const [rawCreds, setCreds] = useState([]);
+  // A login opened from the header search (12/11/2026): it copied the username and opened the site;
+  // its sign-in card shows here once the list it is in has arrived.
+  const credsRef = useRef(null);
+  const pendingSignIn = useRef(null);
+  const [signIn, setSignIn] = useState(null);              // the sign-in card: { cred, step: "user" | "pass" | "both" }
+  const showSignIn = useCallback((list) => {
+    const id = pendingSignIn.current;
+    if (!id || !list) return;
+    pendingSignIn.current = null;
+    const c = list.find((x) => x.id === id && !x.deletedAt && x.canReveal);
+    if (c) setSignIn({ cred: c, step: "user" });
+  }, []);
   const [requests, setRequests] = useState([]);
   const [logs, setLogs] = useState([]);
   const [otp, setOtp] = useState({ verified: false, until: null });
@@ -92,8 +104,9 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
   const refresh = useCallback(async () => {
     const [c, r, l, o] = await Promise.all([api.cvCredentials(), api.cvRequests(), api.cvLogs(), api.cvOtpStatus().catch(() => ({ verified: false }))]);
     setCreds(c || []); setRequests(r || []); setLogs(l || []); setOtp(o || { verified: false });
+    credsRef.current = c || []; showSignIn(credsRef.current);
     setLoadError(false);
-  }, []);
+  }, [showSignIn]);
   // After an action that went through: a list that fails to come back shows
   // the Retry line, never "Could not save" for a save that worked.
   // A refusal with words of its own (Act As: "not available while acting as
@@ -131,6 +144,7 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
   const [requestFor, setRequestFor] = useState(null);
   const [otpGate, setOtpGate] = useState(null);            // { run }
   const [toast, setToast] = useState(null);
+
   const [now, setNow] = useState(() => Date.now());
   const toastTimer = useRef(null);
 
@@ -150,15 +164,16 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
   // sentence, Activity its sheet, Personal its section. "approvals" is
   // Dashboard > Approvals (App sends it there); a guest gets the Requests sheet.
   const applySub = useCallback((sub) => {
-    const { tab: t, credId, collection: col, create } = parseSub(sub);
+    const { tab: t, credId, collection: col, create, signInId } = parseSub(sub);
     if (!t) return;
+    if (signInId) { pendingSignIn.current = signInId; showSignIn(credsRef.current); }
     if (t === "activity") setActivityOpen(true);
     if (t === "personal") { setView("personal"); setPersonalOpen((n) => n + 1); }
     if (t === "approvals" && standalone) setRequestsOpen(true);
     if (col) { setQuery(""); setFacet(null); setView(LIST_VIEWS.includes(col) ? col : "all"); }
     if (credId) setSelectedId(credId);
     if (create && canWrite) setForm({ cred: null });
-  }, [canWrite, standalone]);
+  }, [canWrite, standalone, showSignIn]);
   useEffect(() => { applySub(activeSub); }, [activeSub, applySub]);
   useEffect(() => {
     const h = (e) => {
@@ -280,7 +295,7 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
   // when you come back). A login with no username copies its password at
   // Open behind the code step, as before. (The clipboard cannot be written
   // once the new tab takes focus, so each copy comes before the open.)
-  const [signIn, setSignIn] = useState(null);              // { cred, step: "user" | "pass" | "both" }
+
   function openSite(c) {
     const hasUser = !!c.username && c.username !== "-";
     if (hasUser) {

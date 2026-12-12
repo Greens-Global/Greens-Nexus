@@ -97,6 +97,8 @@ export function parseSub(sub) {
   const s = (sub || "").trim();
   if (!s) return { tab: null, credId: null, collection: null };
   if (s.startsWith("cred-")) return { tab: "vault", credId: s.slice(5), collection: null };
+  // From the header search (12/11/2026): the login was opened there - show its sign-in card.
+  if (s.startsWith("signin-")) return { tab: "vault", credId: null, collection: null, signInId: s.slice(7) };
   // The header's Create menu (Oct 29 2026): the vault with New Credential open.
   if (s === "new") return { tab: "vault", credId: null, collection: null, create: true };
   if (["approvals", "personal", "activity"].includes(s)) return { tab: s, credId: null, collection: null };
