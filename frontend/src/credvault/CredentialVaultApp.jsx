@@ -51,6 +51,7 @@ import { CredentialForm, ImportWizard, ShareModal, RequestModal } from "./Creden
 import PersonalVault from "./PersonalVault";
 import BulkEditModal from "./BulkEdit";
 import SignInCard from "./SignInCard";
+import ChangePassword from "./ChangePassword";
 import "./credvault.css";
 
 const CLIP_SECONDS = 30;       // a copied password is wiped from the clipboard after this
@@ -141,6 +142,7 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
   const [personalAdd, setPersonalAdd] = useState(0);       // bumped by "+ New > Personal Login"
   const [personalOpen, setPersonalOpen] = useState(0);     // bumped by a deep link to Personal
   const [shareFor, setShareFor] = useState(null);
+  const [changeFor, setChangeFor] = useState(null);         // Change Password (12/11/2026) on this login
   const [requestFor, setRequestFor] = useState(null);
   const [otpGate, setOtpGate] = useState(null);            // { run }
   const [toast, setToast] = useState(null);
@@ -383,6 +385,14 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
     setBulkOpen(false); setChecked(new Set()); setSelecting(false); reload();
     flash(res?.updated === n ? `${n} login${n === 1 ? "" : "s"} updated.` : `${res?.updated || 0} of ${n} updated - the rest already matched.`);
   }
+  // Change Password (12/11/2026): the new password only, through the head's code like any edit;
+  // a refusal throws, so the sheet stays open with the reason and the password it made.
+  async function changePassword(c, secret) {
+    await withHead(() => api.cvChangePassword(c.id, secret), `change the password for ${c.name}`);
+    setRevealed(null);
+    flash(`${c.name}: new password saved. The old one is kept as Previous.`);
+    reload();
+  }
   async function restore(c) {
     try { await withHead(() => api.cvRestore(c.id), `recover ${c.name}`); reload(); flash(`${c.name} recovered.`); } catch (e) { flash(e?.message || "Could not recover.", "info"); }
   }
@@ -470,6 +480,7 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
     onCopyPassword: () => copyPassword(selected), onCopyCode: () => copyCode(selected), onOpenSite: () => openSite(selected),
     onEdit: () => setForm({ cred: selected }), onTrash: () => trash(selected), onRestore: () => restore(selected), onPurge: () => purge(selected),
     onShare: () => setShareFor(selected), onRequest: () => setRequestFor(selected), onChanged: () => refresh().catch(() => {}),
+    onLargeType: () => gated(() => reveal(selected), selected.homeDept), onChangePassword: () => setChangeFor(selected),
     onClose: closeDetail,
   };
 
@@ -502,6 +513,7 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
       {bulkOpen && checkedEditable.length > 0 && <BulkEditModal creds={checkedEditable} people={people} sites={orgOpts.sites} onClose={() => setBulkOpen(false)} onSave={saveBulk} />}
       {importOpen && <ImportWizard depts={depts} sites={orgOpts.sites} departments={orgOpts.departments} people={people} myEmail={myEmail} existing={creds} nameOf={nameOf} onClose={() => setImportOpen(false)} onImport={importRows} />}
       {headGate && <HeadCodeModal scopes={headGate.scopes} action={headGate.action} onDone={headGate.done} onCancel={headGate.cancel} />}
+      {changeFor && <ChangePassword cred={changeFor} clip={clip} onSave={(secret) => changePassword(changeFor, secret)} onClose={() => setChangeFor(null)} />}
       {shareFor && <ShareModal cred={shareFor} people={people.filter((p) => p.email !== myEmail)} nameOf={nameOf} onClose={() => setShareFor(null)} onSubmit={(body) => share(shareFor, body)} />}
       {requestFor && <RequestModal cred={requestFor} nameOf={nameOf} onClose={() => setRequestFor(null)} onSubmit={(ms, label) => request(requestFor, ms, label)} />}
       {otpGate && <VaultOtpModal onClose={() => setOtpGate(null)} onVerified={afterOtp} />}
