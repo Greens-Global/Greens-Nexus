@@ -160,6 +160,27 @@ class VaultHardeningTests(unittest.TestCase):
         db.close()
         cache.settings_config.invalidate()
 
+    # ── Change Password (Neil, 12/11/2026): the new password only ─────────
+    def test_change_password_changes_only_the_password_and_keeps_the_old_one(self):
+        cid = self._create(url="https://stripe.com", note="Finance login", expiresAt="2030-01-01")
+        r = self._as(OWNER).post(f"/credvault/credentials/{cid}/password", json={"secret": "N3w-Stronger-Phrase-42!"})
+        self.assertEqual(r.status_code, 200, r.text)
+        c = self._cred(cid)
+        self.assertEqual(CV._dec(c.secret_enc), "N3w-Stronger-Phrase-42!")
+        self.assertEqual(CV._dec(c.prev_secret_enc), "Corr3ct-Horse-Battery!")      # Previous, to undo a change the site rejected
+        self.assertEqual((c.url, c.note, c.backup_owner_email, c.username, c.dept, c.expires_at),
+                         ("https://stripe.com", "Finance login", BACKUP, "pay@x.com", "Accounting", "2030-01-01"))
+        edits = [e for e in self._logs(OWNER) if e["action"] == "Edited" and e["credId"] == cid]
+        self.assertEqual([d["field"] for d in edits[0]["detail"]], ["Password"])
+        self.assertTrue(any(b.type == "vault_change" for b in self._bells(BACKUP)))  # the bell an edit rings
+
+    def test_change_password_is_the_editors_and_refuses_the_same_or_an_empty_one(self):
+        cid = self._create()
+        self.assertEqual(self._as(OTHER).post(f"/credvault/credentials/{cid}/password", json={"secret": "N3w-Stronger-Phrase-42!"}).status_code, 403)
+        self.assertEqual(self._as(OWNER).post(f"/credvault/credentials/{cid}/password", json={"secret": "Corr3ct-Horse-Battery!"}).status_code, 400)
+        self.assertEqual(self._as(OWNER).post(f"/credvault/credentials/{cid}/password", json={"secret": "  "}).status_code, 400)
+        self.assertEqual(self._as(BACKUP).post(f"/credvault/credentials/{cid}/password", json={"secret": "N3w-Stronger-Phrase-42!"}).status_code, 200)
+
     # ── keyed reuse hash ───────────────────────────────────────────────────
     def test_reuse_hash_is_keyed_not_a_bare_sha256(self):
         self.assertNotEqual(CV._hash("hunter2"), hashlib.sha256(b"hunter2").hexdigest())
