@@ -74,7 +74,8 @@ describe('leave balances', () => {
     const sick = screen.getByRole('group', { name: 'Sick' });
     expect(sick.textContent).toContain('16h 00m');
     expect(sick.textContent).toContain('4h 00m waiting for approval');
-    expect(sick.textContent).toContain('Use by 12/31/2026');
+    // No "Use by" under Sick (Neil, 12/12/2026) - sick time is not to be spent down.
+    expect(sick.textContent).not.toContain('Use by');
     // No earning-rate hint (Neil, 11/02/2026: remove the tooltips), no tiles.
     expect(screen.queryByText(/for every hour you work/)).toBeNull();
     expect(screen.queryByText('Sick / Personal')).toBeNull();

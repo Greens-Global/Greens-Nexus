@@ -2411,7 +2411,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
           )}
           {self && (
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginLeft: 'auto' }}>
-              <Pencil size={12} style={{ flexShrink: 0 }} /> {phone ? 'Tap' : 'Click'} a clock-in or clock-out time to request a change. Your pay stays the same until your approver approves it.
+              <Pencil size={12} style={{ flexShrink: 0 }} /> {phone ? 'Tap' : 'Click'} a time to request a change.
             </span>
           )}
         </div>
