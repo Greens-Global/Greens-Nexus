@@ -18,9 +18,11 @@ import { PriorityMark } from '../components/StatusLabel';
 import ProgressTrack, { countTrackState } from '../ui/ProgressTrack';
 import { todayISO, taskAssignees } from './lib';
 import { FS } from '../lib/typeScale';
+import { SECTION_RULE, SECTION_TITLE } from './homeSection';
 
 const tint = (hex, a = '1f') => `${hex}${a}`;
 const rowRule = (i) => (i === 0 ? 'none' : `1px solid ${NX.border2}`);
+
 
 /** Every Home section's frame: no box - the title's hairline parts it. */
 export function WidgetCard(props) {
@@ -36,10 +38,10 @@ export function WidgetHeader({ title, count, sub, action, onTitle, rule = true, 
   return (
     <div style={{
       display: 'flex', alignItems: 'center', gap: 10, minWidth: 0,
-      paddingBottom: rule ? 8 : 0, marginBottom: rule ? 4 : 8,
-      borderBottom: rule ? `1px solid ${NX.border}` : 'none', ...style,
+      minHeight: 32, paddingBottom: rule ? 8 : 0, marginBottom: rule ? 4 : 8,
+      borderBottom: rule ? SECTION_RULE : 'none', ...style,
     }}>
-      <h2 style={{ margin: 0, fontSize: FS.title, fontWeight: 700, color: NX.ink, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>
+      <h2 style={{ margin: 0, fontSize: SECTION_TITLE, fontWeight: 700, letterSpacing: '-0.01em', color: NX.ink, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>
         {onTitle ? (
           <button type="button" onClick={onTitle} style={{ margin: 0, padding: 0, border: 'none', background: 'transparent', cursor: 'pointer', fontFamily: FONT, font: 'inherit', color: 'inherit' }}>{title}</button>
         ) : title}
