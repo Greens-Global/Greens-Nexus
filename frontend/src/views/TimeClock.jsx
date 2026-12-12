@@ -1495,7 +1495,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
               {hoursView === 'today' ? (
                 clockNow.punches.length
                   ? <div className="wd-hp-viz"><DayTimeline punches={clockNow.punches} date={todayKey} /></div>
-                  : <div className="wd-hp-viz wd-empty">No punches yet today - punch in and your day draws here.</div>
+                  : <div className="wd-hp-viz wd-empty">No punches yet today.</div>
               ) : (
                 <div className="wd-hp-viz"><HoursBars series={hp.series} /></div>
               )}
@@ -1781,8 +1781,9 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
                   style={{ marginTop: 2 }} />
                 <span>
                   <span style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Lock size={12} /> Keep this confidential</span>
+                  {/* One line, not three (Neil, 12/12/2026: "save room") - what the box does. */}
                   <span style={{ display: 'block', fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
-                    Your team sees that you're out and the reason (for example Sick). Your note is visible only to you and your approver (your manager).
+                    Only you and your approver see your note.
                   </span>
                 </span>
               </label>
@@ -1828,8 +1829,6 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
               {(timeoff || []).filter(r => r.status === 'pending').length} pending
             </span>
           )}
-          <span style={{ flex: 1 }} />
-          <span style={{ fontSize: 12, color: 'var(--muted)' }}>Your manager decides - you get a bell notification</span>
         </div>
         {timeoff === null && !toLoadFailed && <div style={{ padding: 16 }}><SkeletonBlocks count={2} height={18} /></div>}
         {timeoff === null && toLoadFailed && (
