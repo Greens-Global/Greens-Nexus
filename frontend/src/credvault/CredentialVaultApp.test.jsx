@@ -344,4 +344,11 @@ describe('Passwords', () => {
       expect(within(card).queryByText('Username copied')).toBeNull();
     } finally { open.mockRestore(); }
   });
+
+  it('a login opened from the header search lands on Passwords with its sign-in card', async () => {
+    render(<CredentialVaultApp activeSub="signin-c1" />); await ready();
+    const card = await screen.findByRole('region', { name: 'Signing in to stripe.com' });
+    expect(within(card).getByText('Username copied')).toBeTruthy();
+    expect(calls.cvReveal).not.toHaveBeenCalled();
+  });
 });
