@@ -43,6 +43,7 @@ import {
   WidgetCard, WidgetHeader, ViewAll, LeadLine, TaskLine, WaitingOnOthersSection, ProjectsAtRiskWidget, CompletedWeekWidget,
   WeekAheadWidget, ByPriorityWidget, MyDayWidget, TeamWorkloadWidget, TeamsWidget, NotificationsWidget,
 } from './homeWidgets';
+import { SECTION_GAP, SECTION_RULE } from '../lib/sectionLook';
 
 // Keys are what saved layouts store, so a widget renamed in the Oct 23 2026
 // pass kept its key: 'urgent' is Projects at Risk (was "Urgent Tasks"),
@@ -114,7 +115,7 @@ function MasonryCell({ masonry, style, children, ...rest }) {
     const el = innerRef.current;
     if (!el) return;
     const measure = () => setSpan((s) => {
-      const next = Math.ceil((el.getBoundingClientRect().height + 36) / 8);
+      const next = Math.ceil((el.getBoundingClientRect().height + SECTION_GAP) / 8);
       return next === s ? s : next;
     });
     measure();
@@ -628,7 +629,7 @@ export default function HomeView({ onNavigate, actions, ownsBar = false, onManag
             setPick(null); setTab(next);
             setTimeout(() => e.currentTarget?.querySelector?.(`[data-tab="${next}"]`)?.focus(), 0);
           }}
-          style={{ display: 'flex', alignItems: 'center', gap: 16, borderBottom: `1px solid ${NX.border}`, marginBottom: 10, fontSize: 13, fontWeight: 600, flexWrap: 'wrap' }}>
+          style={{ display: 'flex', alignItems: 'center', gap: 16, borderBottom: SECTION_RULE, marginBottom: 10, fontSize: 13, fontWeight: 600, flexWrap: 'wrap' }}>
           {TABS.map((t) => {
             const on = tab === t && !pick;
             const n = t === 'Overdue' ? overdue.length : t === 'In Progress' ? inProgress.length : 0;
@@ -854,11 +855,11 @@ export default function HomeView({ onNavigate, actions, ownsBar = false, onManag
           row and today's work stay above the fold. */}
       <div ref={coreRef} data-home-core={coreWide ? 'wide' : 'stacked'} data-home-core-lead={updatesLead ? 'updates' : 'tasks'}
         style={coreWide ? {
-          display: 'grid', columnGap: 56, rowGap: 36, marginBottom: 40,
+          display: 'grid', columnGap: 56, rowGap: SECTION_GAP, marginBottom: SECTION_GAP,
           gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
           gridTemplateAreas: updatesLead ? '"updates tasks" "updates bookmarks"' : '"tasks updates" "bookmarks updates"',
           gridTemplateRows: 'auto 1fr',
-        } : { display: 'flex', flexDirection: 'column', gap: isMobile ? 28 : 36, marginBottom: isMobile ? 28 : 40 }}>
+        } : { display: 'flex', flexDirection: 'column', gap: isMobile ? 36 : SECTION_GAP, marginBottom: isMobile ? 36 : SECTION_GAP }}>
         {(() => {
           // Waiting On Others stands under the Tasks list, in the same cell,
           // so the core keeps its three places and order everywhere.
@@ -908,7 +909,7 @@ export default function HomeView({ onNavigate, actions, ownsBar = false, onManag
         style={{
           display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))',
           columnGap: 48,
-          ...(autofit && !isMobile ? { gridAutoRows: 8, rowGap: 0 } : { rowGap: isMobile ? 28 : 36, alignItems: 'start' }),
+          ...(autofit && !isMobile ? { gridAutoRows: 8, rowGap: 0 } : { rowGap: isMobile ? 36 : SECTION_GAP, alignItems: 'start' }),
         }}>
         {extraWidgets.map((key) => (
           <MasonryCell key={key} masonry={autofit && !isMobile}
