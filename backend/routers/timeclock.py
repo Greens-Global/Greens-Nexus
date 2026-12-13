@@ -4732,6 +4732,12 @@ def list_punch_requests(status: str = "pending", from_: str = Query("", alias="f
         if em not in zones:
             zones[em] = _employee_tz(db, em)
         r["timeZone"] = zones[em]
+    if status == "pending":
+        # Each fix read against the scheduled shift that day (Neil,
+        # 12/13/2026, timesheet_outcome.fix_reading) - words only, the
+        # approver still decides.
+        import timesheet_outcome
+        timesheet_outcome.fix_readings(db, rows)
     return _mark_for(db, user, rows, "employeeEmail")
 
 
