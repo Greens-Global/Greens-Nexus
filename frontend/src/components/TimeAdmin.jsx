@@ -23,6 +23,7 @@ import { formatDate, formatDateTime, zonedDateTime, zonedInputValue, zonedInputT
 import { takePendingOpen } from '../lib/pendingOpen';
 import TimesheetsToReview from './TimesheetsToReview';
 import TimeOffDesk from './TimeOffDesk';
+import MarkOutSheet from './MarkOutSheet';
 import { TOB_CSS } from './tobTheme';
 import RangePill from './RangePill';
 import { Avatar, AvatarName, DateField } from '../tasks/components';
@@ -405,31 +406,10 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
   }, [loadExceptions]);
   const exBlocking = (exceptions || []).reduce((a, r) => a + (r.blocking || 0), 0);
 
-  // Manager+ files a time-off request FOR an employee (Neil, Aug 11) - the
-  // sanctioned path, so nobody needs Act As (Super Administrator only) for this.
-  const [obo, setObo] = useState(null);   // {email, type, start, end, note} | null
-  // Admin-added time-off reasons (Sep 29), loaded when the form opens.
-  const [oboReasons, setOboReasons] = useState([]);
-  const oboOpen = !!obo;
-  useEffect(() => {
-    if (!oboOpen) return;
-    api.timeOffTypes().then(r => setOboReasons(r.custom || [])).catch(() => {});
-  }, [oboOpen]);
-  const [oboBusy, setOboBusy] = useState(false);
-  async function saveObo() {
-    if (oboBusy) return;
-    if (!obo.email) { toastErr('Pick the employee.'); return; }
-    if (!obo.start || !obo.end) { toastErr('Pick the start and end dates.'); return; }
-    setOboBusy(true);
-    try {
-      await api.timeOffOnBehalf({ employee_email: obo.email, type: obo.type,
-        start_date: obo.start, end_date: obo.end, note: obo.note, confidential: !!obo.confidential });
-      toastOk('Request filed - the employee has been notified.');
-      setObo(null);
-      loadTimeoff();
-    } catch (e) { toastErr(e?.message || 'Could not file the request.'); }
-    setOboBusy(false);
-  }
+  // Mark Someone Out (Neil, 12/13/2026): the one Mark Out sheet replaces the
+  // Request on Behalf form (Neil, Aug 11) - same route, approved in the same
+  // press, with hours as well as days.
+  const [obo, setObo] = useState(false);
 
   async function decideTimeoff(id, status) {
     let note = '';
@@ -531,11 +511,6 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
   useEffect(() => { editBaselineRef.current = edit || null; }, [!!edit]);
   const editDirty = !!edit && editBaselineRef.current !== null && JSON.stringify(edit) !== JSON.stringify(editBaselineRef.current);
   const editGuard = useUnsavedGuard(editDirty, () => setEdit(null), saveEdit);
-
-  const oboBaselineRef = useRef(null);
-  useEffect(() => { oboBaselineRef.current = obo || null; }, [!!obo]);
-  const oboDirty = !!obo && oboBaselineRef.current !== null && JSON.stringify(obo) !== JSON.stringify(oboBaselineRef.current);
-  const oboGuard = useUnsavedGuard(oboDirty, () => setObo(null), saveObo);
 
   const addBaselineRef = useRef(null);
   useEffect(() => { addBaselineRef.current = addFor ? addP : null; }, [!!addFor]);
@@ -1137,7 +1112,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
           rail sections, the decision queue, the ledger register. */}
       {view === 'timeoff' && (
         <TimeOffDesk rows={timeoff} err={timeoffErr} onRetry={loadTimeoff} onDecide={decideTimeoff}
-          onRequestOnBehalf={() => setObo({ email: '', type: 'vacation', start: '', end: '', note: '', confidential: false })}
+          onRequestOnBehalf={() => setObo(true)}
           hrPanels={hrPanels} hrTeam={hrTeam} toastOk={toastOk} toastErr={toastErr} myEmail={myEmail} />
       )}
       {/* Person time portal - everything time-related for one employee.
@@ -1264,65 +1239,9 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
         <UnsavedChangesPrompt onKeepEditing={editGuard.keepEditing} onDiscard={() => setEdit(null)} onSave={editGuard.saveAndClose} saving={editGuard.saving || busy} />
       )}
 
-      {/* Request-on-behalf modal (Neil, Aug 11): a normal pending request in the
-          employee's name, stamped with who filed it; the employee is notified. */}
-      {obo && createPortal(
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 1400, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
-          onClick={e => e.target === e.currentTarget && oboGuard.requestClose()}>
-          <div className="nx-popup" style={{ background: 'var(--card)', borderRadius: 16, boxShadow: 'var(--shadow-lg)', display: 'flex', flexDirection: 'column' }}>
-            <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--line)', display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span className="wkc-chip"><CalendarOff size={14} /></span>
-              <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, flex: 1 }}>Request Time Off on Behalf</h3>
-              <button onClick={oboGuard.requestClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex' }}><X size={16} /></button>
-            </div>
-            <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 10, flex: 1, minHeight: 0, overflowY: 'auto' }}>
-              <div><label style={FL}>Employee</label>
-                <select className="form-input" value={obo.email} onChange={e => setObo(p => ({ ...p, email: e.target.value }))} style={{ width: '100%' }}>
-                  <option value="">Choose…</option>
-                  {(rows || []).map(r => <option key={r.email} value={r.email}>{r.name || r.email}</option>)}
-                </select></div>
-              <div><label style={FL}>Type</label>
-                <select className="form-input" value={obo.type} onChange={e => setObo(p => ({ ...p, type: e.target.value }))} style={{ width: '100%' }}>
-                  {/* No Unpaid (Neil, Oct 12 2026): the server no longer accepts it - Personal is unpaid anyway. */}
-                  {['vacation', 'sick', 'personal', 'other'].map(t => <option key={t} value={t}>{t[0].toUpperCase() + t.slice(1)}</option>)}
-                  {oboReasons.map(t => <option key={t} value={t}>{t}</option>)}
-                </select></div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                {/* DateField, never a native date box (Neil, Oct 19). */}
-                <div><label style={FL}>First day</label>
-                  <DateField value={obo.start} onChange={(v) => setObo(p => ({ ...p, start: v || '', end: p.end && v && p.end < v ? v : p.end }))} title="First day"
-                    style={{ border: '1px solid var(--wk-line2)', borderRadius: 10, padding: '8px 10px', background: 'var(--card)', width: '100%' }} /></div>
-                <div><label style={FL}>Last day</label>
-                  <DateField value={obo.end} onChange={(v) => setObo(p => ({ ...p, end: v && p.start && v < p.start ? p.start : (v || '') }))} title="Last day"
-                    style={{ border: '1px solid var(--wk-line2)', borderRadius: 10, padding: '8px 10px', background: 'var(--card)', width: '100%' }} /></div>
-              </div>
-              <div className="nx-fill"><label style={FL}>Reason</label>
-                <textarea className="form-input" rows={3} aria-label="Reason" placeholder="Why they are off, e.g. called in sick this morning" value={obo.note}
-                  onChange={e => setObo(p => ({ ...p, note: e.target.value }))} style={{ width: '100%', fontFamily: 'inherit' }} /></div>
-              <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 13, cursor: 'pointer' }}>
-                <input type="checkbox" checked={!!obo.confidential} onChange={e => setObo(p => ({ ...p, confidential: e.target.checked }))} style={{ marginTop: 2 }} />
-                <span>
-                  <span style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Lock size={12} /> Keep this confidential</span>
-                  <span style={{ display: 'block', fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
-                    Others see the type of time off and the dates. The reason is visible only to them and their approver.
-                  </span>
-                </span>
-              </label>
-              <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                Filed as a normal pending request in their name - they get a notification, and it still needs an approval.
-              </div>
-            </div>
-            <div style={{ padding: '12px 20px', borderTop: '1px solid var(--line)', display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-              <button className="secondary-btn" onClick={() => setObo(null)}>Cancel</button>
-              <button className="primary-btn" onClick={saveObo} disabled={oboBusy} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                {oboBusy ? <Spinner size={13} /> : <CheckCircle size={13} />} File Request
-              </button>
-            </div>
-          </div>
-        </div>
-      , document.body)}
-      {oboGuard.confirming && (
-        <UnsavedChangesPrompt onKeepEditing={oboGuard.keepEditing} onDiscard={() => setObo(null)} onSave={oboGuard.saveAndClose} saving={oboGuard.saving || oboBusy} />
+      {obo && (
+        <MarkOutSheet people={(rows || []).map(r => ({ email: r.email, name: r.name }))} onClose={() => setObo(false)}
+          onDone={(r) => { setObo(false); toastOk(r.approved ? `${r.name} is marked out.` : `Filed for ${r.name} - it waits for HR's approval.`); loadTimeoff(); }} />
       )}
 
       {/* Add punch modal */}
