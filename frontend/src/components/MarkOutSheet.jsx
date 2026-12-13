@@ -4,10 +4,12 @@
 // ONE sheet for every place a manager or HR sees a person: My Team on the
 // Dashboard, the person's Time tab in People and the Time Off desk. Three
 // questions with the likely answer already picked - why (Sick), when (Today),
-// how long (All Day, or a few hours) - and one button. It goes through the
-// routes that already exist: the time off is filed in the person's name
-// (POST /timeclock/timeoff/on-behalf, so they are told) and approved in the
-// same press (PATCH /timeclock/timeoff/{id}). Nothing new is stored.
+// how long (All Day, or a few hours) - and one button. ONE call,
+// POST /timeclock/timeoff/on-behalf with mark_out: the time off is filed in
+// the person's name and is FINAL - approved at once, never sent on to HR's
+// second approval (HR gets a copy), only by a manager or HR, never yourself.
+// It never pays (Neil, 12/13/2026: "Time off should never pay itself out
+// without manually putting it in") - the sheet says so.
 //
 // The schedule, My Team's On Leave, the no-show scan and the Daily Briefing
 // already read approved time off, so a person marked out stops reading as
@@ -16,7 +18,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Lock } from 'lucide-react';
 
 import { api } from '../api';
-import { Modal, DateField } from '../tasks/components';
+import { Modal, DateField, TimeField } from '../tasks/components';
 import LoadingButton from '../ui/LoadingButton';
 import { formatDate, formatTime } from '../lib/datetime';
 import { timeOffLabel } from './shiftScheduleLib';
@@ -40,7 +42,7 @@ export function markOutSentence({ name, type, start, end, partial, from, to }) {
   const when = start === end
     ? (partial ? `${formatDate(start)} from ${formatTime(hhmmToIso(start, from))} to ${formatTime(hhmmToIso(start, to))}` : formatDate(start))
     : `${formatDate(start)} through ${formatDate(end)}`;
-  return `${who} is marked out ${why === 'sick' ? 'sick' : `for ${why}`} ${when}. ${who} gets a notification, and the schedule stops counting it as late or a no-show.`;
+  return `${who} is marked out ${why === 'sick' ? 'sick' : `for ${why}`} ${when}. ${who} gets a notification, and the schedule stops counting ${who} as late or a no-show. Nothing is paid - put the hours on ${who}'s Time Sheet if they should be paid.`;
 }
 
 const LBL = { fontSize: 12, fontWeight: 600, color: 'var(--muted)', marginBottom: 6 };
@@ -106,12 +108,9 @@ export default function MarkOutSheet({ person, people = [], initial = {}, onClos
     const r = await api.timeOffOnBehalf({
       employee_email: email, type: f.type, start_date: f.start, end_date: f.end,
       start_time: f.partial ? f.from : '', end_time: f.partial ? f.to : '',
-      note: f.note.trim(), confidential: f.confidential,
+      note: f.note.trim(), confidential: f.confidential, mark_out: true,
     });
-    let approved = true;
-    try { await api.timeOffDecide(r.id, { status: 'approved', note: '' }); }
-    catch { approved = false; }
-    return () => onDone?.({ ...r, approved, name });
+    return () => onDone?.({ ...r, name });
   }
 
   const footer = (
@@ -161,9 +160,9 @@ export default function MarkOutSheet({ person, people = [], initial = {}, onClos
             {f.partial && (
               <div style={{ display: 'flex', gap: 10, marginTop: 10, maxWidth: 420 }}>
                 <label style={{ flex: 1 }}><div style={LBL}>From</div>
-                  <input type="time" className="form-input" aria-label="From" value={f.from} onChange={(e) => set({ from: e.target.value })} style={{ width: '100%' }} /></label>
+                  <TimeField ariaLabel="From" value={f.from} onChange={(v) => set({ from: v })} style={{ width: '100%' }} /></label>
                 <label style={{ flex: 1 }}><div style={LBL}>To</div>
-                  <input type="time" className="form-input" aria-label="To" value={f.to} onChange={(e) => set({ to: e.target.value })} style={{ width: '100%' }} /></label>
+                  <TimeField ariaLabel="To" value={f.to} onChange={(v) => set({ to: v })} style={{ width: '100%' }} /></label>
               </div>
             )}
           </div>
@@ -173,8 +172,8 @@ export default function MarkOutSheet({ person, people = [], initial = {}, onClos
             onChange={(e) => set({ note: e.target.value })} style={{ width: '100%' }} /></label>
         <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 13, cursor: 'pointer' }}>
           <input type="checkbox" checked={f.confidential} onChange={(e) => set({ confidential: e.target.checked })} style={{ marginTop: 2 }} />
-          <span><span style={{ fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Lock size={12} /> Keep the reason private</span>
-            <span style={{ display: 'block', fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>The team sees "Time off" and the dates; only {firstName(name)}, their manager and HR see why.</span></span>
+          <span><span style={{ fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Lock size={12} /> Keep the note private</span>
+            <span style={{ display: 'block', fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>Others see {timeOffLabel(f.type) || 'the type'} and the dates; only {firstName(name)}, their manager and you read the note.</span></span>
         </label>
         <div style={{ fontSize: 13, color: problem ? 'hsl(var(--color-red))' : 'var(--muted)', lineHeight: 1.5 }}>
           {problem || markOutSentence({ name, type: f.type, start: f.start, end: f.end, partial: f.partial && oneDay, from: f.from, to: f.to })}

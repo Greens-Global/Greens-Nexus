@@ -216,9 +216,11 @@ export default function TimeOffDesk({ rows, err, onRetry, onDecide, onRequestOnB
                   {['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
                     .map((m, i) => <option key={m} value={String(i + 1).padStart(2, '0')}>{m}</option>)}
                 </FilterSelect>
-                <button type="button" className="tob-no" style={{ color: 'var(--tob-ink)' }} onClick={onRequestOnBehalf}>
-                  <Plus size={13} /> Mark Someone Out
-                </button>
+                {onRequestOnBehalf && (
+                  <button type="button" className="tob-no" style={{ color: 'var(--tob-ink)' }} onClick={onRequestOnBehalf}>
+                    <Plus size={13} /> Mark Someone Out
+                  </button>
+                )}
               </div>
 
               {waiting.length > 0 && (

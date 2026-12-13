@@ -166,7 +166,7 @@ function LeavePolicy({ email, name, toastOk }) {
       </button>
       {marking && (
         <MarkOutSheet person={{ email, name }} onClose={() => setMarking(false)}
-          onDone={(r) => { setMarking(false); toastOk?.(r.approved ? `${name} is marked out.` : `Filed for ${name} - it waits for HR's approval.`); }} />
+          onDone={(r) => { setMarking(false); toastOk?.(`${name} is marked out.`); }} />
       )}
     </div>
   );

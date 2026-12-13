@@ -145,7 +145,9 @@ const HD = { fontSize: 13, fontWeight: 600, color: 'var(--ink)' };
 // the People > Leave tab was retired (Oct 27 2026). The dashboard card does not.
 export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = false }) {
   // The manager tier sees its team's hours, never pay (Oct 6).
-  const { hrTeam, myEmail, myLevel } = useRole() || {};
+  const { hrTeam, myEmail, myLevel, canAccessModule } = useRole() || {};
+  // Mark Someone Out is a manager's or HR's (Neil, 12/13/2026) - the route's own gate.
+  const mayMarkOut = !!canAccessModule?.('hr', 'manager', 'editor');
   // Your own time is approved and fixed by your manager or HR, never here (Oct 20, _refuse_own_time).
   const isMe = (em) => !!em && !!myEmail && em.toLowerCase() === myEmail.toLowerCase();
   // payroll (the timecard) | actions (punch requests + missing punches) | timeoff | hours.
@@ -407,8 +409,8 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
   const exBlocking = (exceptions || []).reduce((a, r) => a + (r.blocking || 0), 0);
 
   // Mark Someone Out (Neil, 12/13/2026): the one Mark Out sheet replaces the
-  // Request on Behalf form (Neil, Aug 11) - same route, approved in the same
-  // press, with hours as well as days.
+  // Request on Behalf form (Neil, Aug 11) - same route, final in one press
+  // (mark_out), with hours as well as days.
   const [obo, setObo] = useState(false);
 
   async function decideTimeoff(id, status) {
@@ -1112,7 +1114,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
           rail sections, the decision queue, the ledger register. */}
       {view === 'timeoff' && (
         <TimeOffDesk rows={timeoff} err={timeoffErr} onRetry={loadTimeoff} onDecide={decideTimeoff}
-          onRequestOnBehalf={() => setObo(true)}
+          onRequestOnBehalf={mayMarkOut ? () => setObo(true) : undefined}
           hrPanels={hrPanels} hrTeam={hrTeam} toastOk={toastOk} toastErr={toastErr} myEmail={myEmail} />
       )}
       {/* Person time portal - everything time-related for one employee.
@@ -1240,8 +1242,8 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
       )}
 
       {obo && (
-        <MarkOutSheet people={(rows || []).map(r => ({ email: r.email, name: r.name }))} onClose={() => setObo(false)}
-          onDone={(r) => { setObo(false); toastOk(r.approved ? `${r.name} is marked out.` : `Filed for ${r.name} - it waits for HR's approval.`); loadTimeoff(); }} />
+        <MarkOutSheet people={(rows || []).filter(r => !isMe(r.email)).map(r => ({ email: r.email, name: r.name }))} onClose={() => setObo(false)}
+          onDone={(r) => { setObo(false); toastOk(`${r.name} is marked out.`); loadTimeoff(); }} />
       )}
 
       {/* Add punch modal */}
