@@ -4,6 +4,26 @@ Internal company portal for Greens Global. React 19 + Vite frontend (`frontend/`
 FastAPI + SQLAlchemy backend (`backend/`), Supabase Postgres/storage/realtime,
 Microsoft Entra ID (MSAL) auth.
 
+## How Neil wants every change made (Neil, 12/13/2026: "I want you to always plan and build like this ... where I never have to ask this again")
+
+For any change someone will SEE (a screen, an email, a PDF), without being asked:
+
+1. **Look first.** Read the code, and read PRODUCTION (SELECT only) for how
+   people really use the thing - no need to ask; `.claude/settings.json`
+   lets read-only queries through without a prompt and still asks for any
+   write. Never write to production for a check.
+2. **Plan, then show it.** A short plan in plain words, then BEFORE and AFTER
+   screenshots of the real screens with RED numbered outlines on what goes
+   and GREEN on what replaced it, and a numbered key on each picture
+   (`docs/Review-Screenshots.md`). Look at every picture before sending it.
+3. **Ask only what is Neil's to decide** - at most a few questions, each
+   with a recommendation, at the end.
+4. **Build after he says go.** Then the usual checks, a PR, and the pictures
+   again if anything changed.
+
+Keep the reply simple: what I found, what I propose, the pictures, the
+questions. No walls of text.
+
 ## Run locally
 
 ```

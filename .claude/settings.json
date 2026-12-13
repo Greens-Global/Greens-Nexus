@@ -1,0 +1,36 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__Supabase__list_projects",
+      "mcp__Supabase__get_project",
+      "mcp__Supabase__list_tables",
+      "mcp__Supabase__list_extensions",
+      "mcp__Supabase__list_migrations",
+      "mcp__Supabase__get_advisors",
+      "mcp__Supabase__query_logs",
+      "mcp__supabase-prod__list_tables",
+      "mcp__supabase-prod__list_extensions",
+      "mcp__supabase-prod__list_migrations",
+      "mcp__supabase-prod__get_advisors",
+      "mcp__supabase-dev__list_tables",
+      "mcp__supabase-dev__list_extensions",
+      "mcp__supabase-dev__list_migrations",
+      "mcp__supabase-dev__get_advisors"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__(Supabase|supabase-prod|supabase-dev)__execute_sql",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/allow-read-only-sql.mjs\"",
+            "timeout": 10,
+            "statusMessage": "Checking the query only reads"
+          }
+        ]
+      }
+    ]
+  }
+}
