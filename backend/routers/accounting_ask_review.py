@@ -773,6 +773,7 @@ async def push_batch(body: PushBody, who: dict = Depends(caller)):
                             res["after"] = after
                             changed = {int(i): set(v) for i, v in (f.get("changedFields") or {}).items()}
                             off = ama_review.verify_after(f["update"], after, set(f.get("memoLines") or []), changed)
+                            off += ama_review.records_moved(f["before"], after)
                             res["outcome"], res["error"] = ("unconfirmed", " ".join(off)) if off else ("edited", "")
                         except intacct_client.IntacctError as e:
                             res["outcome"], res["error"] = "unconfirmed", f"Intacct took the update, but reading the entry back failed: {e}"

@@ -288,6 +288,14 @@ AMA_EDIT_STATES = ("Posted", "Draft")
 # entry read from the Nexus ledger copy while the push is off).
 AMA_EDIT_MODULES = ("2.GL", "GL", "")
 
+# 12/15/2026 (entry 96704): an entry Intacct made from a BANK transaction
+# (TRANSACTIONSOURCE = BANK) is matched to that transaction. A GLBATCH update
+# sends the lines again, and it is not yet proven that Intacct keeps the
+# lines (and so the bank match) rather than making new ones. Held by default;
+# NEXUS_AMA_EDIT_BANK_SOURCE=true lets the push try, and a push whose lines
+# come back with new Intacct record numbers is flagged Check In Intacct.
+AMA_EDIT_BANK_SOURCE = _flag("NEXUS_AMA_EDIT_BANK_SOURCE", False)
+
 # CR-13 (confirmed by team, 23 Oct): whether Push really writes to Intacct.
 # OFF by default (NEXUS_AMA_INTACCT_PUSH=true turns it on, with the INTACCT_*
 # settings of intacct_client.py). While off, Push runs every check, records

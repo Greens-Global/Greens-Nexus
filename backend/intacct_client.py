@@ -344,9 +344,20 @@ _READ_ONLY = {
     "CREATEDBY", "MODIFIEDBY", "USERID", "CLEARED", "CLRDATE", "RECON_DATE", "RECONDATE", "TIMEPERIOD", "BOOKID", "ADJ",
     "STATISTICAL", "JOURNAL", "BATCH_DATE", "BATCH_TITLE", "ACCOUNTTYPE", "NORMALBALANCE", "TRX_DEBITAMOUNT", "TRX_CREDITAMOUNT",
     "DEBITAMOUNT", "CREDITAMOUNT", "PARENTENTRY", "TOTAL", "HISTORY_COMMENT", "BILLED", "ISBILLED", "STATUS", "DOCNUMBER",
+    # 12/15/2026 (entry 96704, read from Intacct): stamps of who and when, and
+    # where the entry came from - Intacct keeps them itself on an update.
+    # TRANSACTIONSOURCE is read into the entry (transactionSource) and checked
+    # by ama_review.entry_problems: an entry made from a bank transaction is
+    # held unless AMA_EDIT_BANK_SOURCE is on.
+    "MODIFIED", "LOGINID", "USERNO", "TRANSACTIONSOURCE",
 }
+# Fields read-only only while they hold these values (anything else is a
+# refusal): SELECTFORPBE is Intacct's per-line flag for project billing.
+_READ_ONLY_WHEN = {"SELECTFORPBE": {"", "false", "f"}}
 _READ_ONLY_ENDINGS = ("NAME", "TITLE", "KEY", "DIMKEY", "_URL", "_NO")
-_READ_ONLY_STARTS = ("MEGAENTITY", "WHEN", "CREATEDBY", "MODIFIEDBY", "BASE")
+# JOURNAL_*: the journal's own settings (JOURNAL_BILLABLE, ...), read along
+# with the entry; the JOURNAL itself is carried.
+_READ_ONLY_STARTS = ("MEGAENTITY", "WHEN", "CREATEDBY", "MODIFIEDBY", "BASE", "JOURNAL_")
 _NUM = re.compile(r"^\d{1,20}$")
 
 
@@ -357,6 +368,8 @@ def _uncarried(row: dict, carried: tuple) -> list:
     for k, v in row.items():
         name = k.split(".")[-1].upper()
         if not str(v or "").strip() or name in carried or name in _READ_ONLY:
+            continue
+        if name in _READ_ONLY_WHEN and str(v).strip().lower() in _READ_ONLY_WHEN[name]:
             continue
         if name.endswith(_READ_ONLY_ENDINGS) or name.startswith(_READ_ONLY_STARTS):
             continue
@@ -440,7 +453,7 @@ def _read_batch(conn, batch_key: str) -> dict:
         "recordNo": head.get("RECORDNO", "") or batch_key, "batchNo": head.get("BATCHNO", "") or head.get("BATCH_NUMBER", ""),
         "journal": head.get("JOURNAL", ""), "date": _iso_us(head.get("BATCH_DATE", "")), "title": head.get("BATCH_TITLE", ""),
         "state": head.get("STATE", ""), "module": head.get("MODULE", ""), "whenModified": head.get("WHENMODIFIED", ""),
-        "modifiedBy": head.get("MODIFIEDBY", ""), "carry": carry,
+        "modifiedBy": head.get("MODIFIEDBY", ""), "transactionSource": str(head.get("TRANSACTIONSOURCE") or "").strip(), "carry": carry,
         "uncarried": _uncarried(head, BATCH_CARRY), "lines": lines, "source": "intacct",
     }
 
