@@ -119,6 +119,35 @@ describe('a daily log with no signal', () => {
   });
 });
 
+describe('a job photo when photo storage is not set up', () => {
+  // 12/14/2026: the construction-media bucket did not exist; the photo sat on
+  // "Waiting to Send" and Sync Now changed nothing, the reason thrown away.
+  const NOT_SET_UP = 'Photo storage is not set up yet - ask an administrator.';
+  it('online: says so at once and keeps nothing waiting', async () => {
+    const { uploadConstructionMedia } = await import('./lib/upload');
+    uploadConstructionMedia.mockResolvedValueOnce({ payload: null, error: NOT_SET_UP });
+    await expect(co.addJobPhoto(project, photo('gate'))).rejects.toThrow(NOT_SET_UP);
+    expect(await ob.listEntries()).toHaveLength(0);
+    expect(api.addJobMedia).not.toHaveBeenCalled();
+  });
+
+  it('queued: becomes Not Sent with the reason, and Retry sends it once storage is fixed', async () => {
+    online = false;
+    const out = await co.addJobPhoto(project, photo('fence'));
+    const { uploadConstructionMedia } = await import('./lib/upload');
+    uploadConstructionMedia.mockResolvedValueOnce({ payload: null, error: NOT_SET_UP });
+    online = true;
+    await ob.flush({ manual: true });
+    const failed = await ob.getEntry(out.queued.id);
+    expect([failed.state, failed.error]).toEqual(['failed', NOT_SET_UP]);
+    expect(api.addJobMedia).not.toHaveBeenCalled();
+    api.addJobMedia.mockResolvedValue({ id: 'm1' });
+    await ob.retryEntry(out.queued.id);
+    await waitFor(async () => expect((await ob.getEntry(out.queued.id)).state).toBe('sent'));
+    expect(api.addJobMedia).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('punch Done with no signal', () => {
   it('holds the photo, then uploads it once and sends Done once with the entry id as the key', async () => {
     online = false;
