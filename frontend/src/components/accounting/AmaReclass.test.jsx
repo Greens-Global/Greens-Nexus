@@ -170,6 +170,28 @@ describe('AMA grid (CR-13)', () => {
     expect(await within(dlg).findByText(/Department:/)).toBeTruthy();
   });
 
+  // Neil, 12/14/2026: "In ask my accountant we don't get the option to change the location".
+  it('the location can be changed, picked from the entities the person can read', async () => {
+    api.getAccountingLocations.mockImplementation(async () => ({ entities: [{ code: '12001', name: 'Greens Escondido' }, { code: '56000', name: 'MCD Services' }] }));
+    api.proposeAskReclass.mockImplementation(async (b) => review({ toAccount: '', fields: b.fields }));
+    render(<ReclassDialog row={line({ entityName: 'Greens Escondido' })} side={null} isBookkeeper={false} pushToIntacct={false} canMoveGl={false} onClose={() => {}} />);
+    const dlg = await screen.findByRole('dialog', { name: 'Change This Line' });
+    expect(within(dlg).getByTitle('12001 Greens Escondido')).toBeTruthy();      // where it is now
+    expect(within(dlg).queryByText(/the entity never change/)).toBeNull();
+    fireEvent.change(within(dlg).getByLabelText('Location'), { target: { value: 'mcd' } });
+    fireEvent.click(await within(dlg).findByRole('option', { name: /56000/ }));
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Keep the location as it is' }));
+    fireEvent.focus(within(dlg).getByLabelText('Location'));
+    expect(await within(dlg).findByRole('option', { name: /56000/ })).toBeTruthy();
+    expect(within(dlg).queryByRole('option', { name: /12001/ })).toBeNull();       // where it already is: not offered
+    fireEvent.click(within(dlg).getByRole('option', { name: /56000/ }));
+    expect(api.getAccountingDimensionValues).not.toHaveBeenCalledWith('location');
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Send To Bookkeeper' }));
+    await waitFor(() => expect(api.proposeAskReclass).toHaveBeenCalledWith(expect.objectContaining({
+      fields: { location: { id: '56000', name: 'MCD Services' } } })));
+    expect(await within(dlg).findByText(/Location:/)).toBeTruthy();
+  });
+
   it('a list it may not read still takes a typed id', async () => {
     api.getAccountingDimensionValues.mockImplementationOnce(async () => { throw new Error('Your accounting access is limited to certain entities.'); });
     render(<ReclassDialog row={line()} side={null} isBookkeeper={false} pushToIntacct={false} onClose={() => {}} />);
