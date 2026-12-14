@@ -426,7 +426,7 @@ def reminder_digest_email(*, items: list[dict], base_url: str, logo_url: str,
       <a href="{escape((base_url or '#').rstrip('/') + '/tasks/mine')}" style="display:inline-block;background:{th.color('#1f7a40')};color:#ffffff;text-decoration:none;font-size:13.5px;font-weight:700;padding:11px 28px;border-radius:8px">Open Tasks</a>
     </td></tr>
     <tr><td style="background:#f9fafb;border-top:1px solid #e5e7eb;padding:14px 28px;font-size:11.5px;color:#6b7280;line-height:1.5">
-      You get one summary a day because of your email settings. Use the links under each task to act on it without opening Nexus.{th.footer_lines()}
+      Your reminders are gathered into one summary a day. Use the links under each task to act on it without opening Nexus.{th.footer_lines()}
       <!--NEXUS-MAIL-FOOTER-->
     </td></tr>
   </table>

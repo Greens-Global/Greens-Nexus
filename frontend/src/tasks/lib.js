@@ -869,6 +869,7 @@ export function sortTasks(list, sort = { key: 'manual', dir: 'asc' }, customFiel
  *  so "Do Today" dates it today, a status column sets that status, a project
  *  group scopes it to that project, etc. (Asana's add-from-anywhere flow). */
 export function groupAddDefaults(group, key, g = null) {
+  if (key === CUBBY_GROUP) return {};
   // Under a custom-field group, a new task inherits that group's value - the
   // same "add where you're looking" behavior status/priority groups have.
   const cfId = cfFieldId(group);
@@ -904,8 +905,37 @@ export function withTaskFields(task, patch) {
   return { ...patch, customFieldValues: { ...(task?.customFieldValues || {}), ...patch.customFieldValues } };
 }
 
-/** Group tasks by a GroupBy key. Returns [{ key, label, tasks }] ordered sensibly. */
+/** The key of the section Cubby's tasks stand in. Nothing is dropped into it
+ *  or added under it: a task is there because it came from Cubby. */
+export const CUBBY_GROUP = 'cubby';
+
+/** Group tasks by a GroupBy key. Returns [{ key, label, tasks }] ordered sensibly.
+ *
+ *  With `ctx.cubbySection` the open tasks that came in from Cubby are one
+ *  section of their own, after the rest of the open work, whatever the grouping - on My Tasks, in a
+ *  project and on a person's tasks (Sagar, 12/09/2026; Neil, 12/14/2026: "see
+ *  the non-Cubby items quickly" and not "get inundated by this wall of
+ *  items"). By itself, in any project Cubby's tasks land in: nothing to set
+ *  up for a new store. Completed ones stay with the completed work, and one
+ *  somebody filed in a Custom section stays where they put it. */
 export function groupTasks(list, group, ctx = {}) {
+  if (ctx.cubbySection && group && group !== 'none') {
+    const sections = new Set(group === 'section' ? (ctx.sections || []).map((x) => x.id) : []);
+    const filed = (t) => sections.has(ctx.sectionOf ? ctx.sectionOf(t) : t.sectionId);
+    const cubby = list.filter((t) => t.cubbyTaskId && !t.completed && !filed(t));
+    if (cubby.length) {
+      const inIt = new Set(cubby);
+      const rest = groupBy(list.filter((t) => !inIt.has(t)), group, ctx);
+      const own = { key: CUBBY_GROUP, label: 'From Cubby', tasks: cubby, cubby: true };
+      // By status, finished work stays at the very end.
+      const at = group === 'status' ? rest.findIndex((g) => g.key === 'completed') : -1;
+      return at < 0 ? [...rest, own] : [...rest.slice(0, at), own, ...rest.slice(at)];
+    }
+  }
+  return groupBy(list, group, ctx);
+}
+
+function groupBy(list, group, ctx) {
   if (!group || group === 'none') return [{ key: 'all', label: '', tasks: list }];
   // Date grouping → the export's four semantic buckets, always all shown.
   if (group === 'date') {
@@ -923,20 +953,13 @@ export function groupTasks(list, group, ctx = {}) {
       { key: 'week', label: 'Do in the Next 7 Days', tasks: [] },
       { key: 'later', label: 'Do Later', tasks: [] },
     ];
-    // From Cubby (Sagar, 12/09/2026): on My Tasks (`ctx.cubbySection`) the
-    // tasks that came in from Cubby are one section of their own, after the
-    // four, shown only when there are some - so a person sees their Cubby
-    // work apart from the rest, and both still count toward their load.
-    const cubby = { key: 'cubby', label: 'From Cubby', tasks: [] };
     const by = Object.fromEntries(out.map((b) => [b.key, b]));
     for (const t of list) {
-      if (ctx.cubbySection && t.cubbyTaskId) { cubby.tasks.push(t); continue; }
       const k = !t.dueOn ? 'recent' : (t.dueOn < today && !t.completed) ? 'overdue' : t.dueOn <= today ? 'today' : t.dueOn <= weekEnd ? 'week' : 'later';
       by[k].tasks.push(t);
     }
     // Overdue shows only when there is some - nothing can be dropped into it.
-    const shown = out.filter((b) => b.key !== 'overdue' || b.tasks.length);
-    return cubby.tasks.length ? [...shown, cubby] : shown;
+    return out.filter((b) => b.key !== 'overdue' || b.tasks.length);
   }
   // Custom: the person's own sections (Oct 13 2026 - "make my own categories
   // and name them", e.g. annual vs. general recurring tasks). ctx.sections is

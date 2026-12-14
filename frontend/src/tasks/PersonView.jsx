@@ -16,6 +16,7 @@ import TaskCreate from './TaskCreate';
 import TaskDetailDrawer from './TaskDetailDrawer';
 import { formatDate } from '../lib/datetime';
 import DueBadge from './DueBadge';
+import TaskTitle from './TaskTitle';
 import { todayISO } from './lib';
 
 // Two of these are relative to the VIEWER, not the person being looked at:
@@ -80,12 +81,19 @@ export default function PersonView({ email, name, onBack, onOpenProject, onViewA
   // (clicking the Completed stat) shows them as the main list instead, since
   // that is the whole of what was asked for.
   const showingCompletedOnly = statusFilter === 'completed';
-  const openRows = showingCompletedOnly ? rows : rows.filter((t) => !t.completed);
+  // Cubby's tasks stand in a section of their own (Neil, 12/14/2026), so what
+  // this person has besides them is seen first. Folded while there is other
+  // work to show.
+  const openRows = showingCompletedOnly ? rows : rows.filter((t) => !t.completed && !t.cubbyTaskId);
+  const cubbyRows = showingCompletedOnly ? [] : rows.filter((t) => !t.completed && t.cubbyTaskId);
+  const [cubbyPick, setCubbyPick] = useState(null);
+  const cubbyOpen = cubbyPick ?? openRows.length === 0;
+  const [cubbyShown, setCubbyShown] = useState(PAGE);
   const doneRows = showingCompletedOnly ? [] : rows.filter((t) => t.completed);
   const [doneOpen, setDoneOpen] = useState(false);
   const [shown, setShown] = useState(PAGE);
   // A new list starts from its first batch again.
-  useEffect(() => { setShown(PAGE); }, [tab, statusFilter, email]);
+  useEffect(() => { setShown(PAGE); setCubbyShown(PAGE); setCubbyPick(null); }, [tab, statusFilter, email]);
   const listed = [...openRows, ...(doneOpen ? doneRows : [])];
   const more = listed.length - shown;
   // The rollup counts the same rows the list shows - the ASSIGNED bucket,
@@ -103,6 +111,35 @@ export default function PersonView({ email, name, onBack, onOpenProject, onViewA
     setStatusFilter((f) => (f === key ? null : key));
   };
   const title = person?.displayName || person?.name || name || email;
+  const taskRow = (t, i) => {
+    const overdue = !t.completed && t.dueOn && t.dueOn < todayISO();
+    return (
+    <div key={t.id} onClick={() => setOpenId(t.id)} className="stack-table-row nx-row-hover"
+      style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px', borderBottom: `1px solid ${NX.border2}`, cursor: 'pointer',
+        // Banded like every task list (MyTasksView's NX.zebra) - Sagar, Oct 27.
+        background: i % 2 === 1 ? NX.zebra : 'transparent' }}>
+      {t.completed
+        ? <CheckCircle2 size={16} style={{ color: NX.green, flexShrink: 0 }} />
+        : <Circle size={16} style={{ color: NX.faint, flexShrink: 0 }} />}
+      <span style={{
+        flex: 1, minWidth: 0, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+        color: t.completed ? NX.faint : NX.ink, textDecoration: t.completed ? 'line-through' : 'none',
+      }}><TaskTitle task={t} /></span>
+      {t.projectName && !isMobile && (
+        // Room for a full project name (Sagar, Oct 27 - 160px cut them mid-word):
+        // block display so a really long one ends in a visible '...', the whole
+        // name on hover, and a gap before the date.
+        <span title={t.projectName} style={{ ...chip(NX.dim, NX.border2), display: 'inline-block', flexShrink: 0, maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginRight: 6 }}>{t.projectName}</span>
+      )}
+      {t.dueOn && (
+        <span style={{ fontSize: 12, color: overdue ? NX.redInk : NX.faint, flexShrink: 0, fontWeight: overdue ? 700 : 500 }}>
+          {formatDate(t.dueOn)}
+        </span>
+      )}
+      <DueBadge count={t.dueExtensionCount} compact />
+    </div>
+    );
+  };
 
   return (
     <div style={{ fontFamily: FONT, color: NX.ink, height: '100%', overflow: 'auto', background: NX.canvas }}>
@@ -209,35 +246,7 @@ export default function PersonView({ email, name, onBack, onOpenProject, onViewA
                 <div style={{ padding: '26px 16px', textAlign: 'center', fontSize: 13, color: NX.faint }}>
                   {statusFilter ? `No ${statusFilter} tasks here.` : 'Nothing here.'}
                 </div>
-              ) : listed.slice(0, shown).map((t, i) => {
-                const overdue = !t.completed && t.dueOn && t.dueOn < todayISO();
-                return (
-                  <div key={t.id} onClick={() => setOpenId(t.id)} className="stack-table-row nx-row-hover"
-                    style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px', borderBottom: `1px solid ${NX.border2}`, cursor: 'pointer',
-                      // Banded like every task list (MyTasksView's NX.zebra) - Sagar, Oct 27.
-                      background: i % 2 === 1 ? NX.zebra : 'transparent' }}>
-                    {t.completed
-                      ? <CheckCircle2 size={16} style={{ color: NX.green, flexShrink: 0 }} />
-                      : <Circle size={16} style={{ color: NX.faint, flexShrink: 0 }} />}
-                    <span style={{
-                      flex: 1, minWidth: 0, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                      color: t.completed ? NX.faint : NX.ink, textDecoration: t.completed ? 'line-through' : 'none',
-                    }}>{t.title}</span>
-                    {t.projectName && !isMobile && (
-                      // Room for a full project name (Sagar, Oct 27 - 160px cut them mid-word):
-                      // block display so a really long one ends in a visible '...', the whole
-                      // name on hover, and a gap before the date.
-                      <span title={t.projectName} style={{ ...chip(NX.dim, NX.border2), display: 'inline-block', flexShrink: 0, maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginRight: 6 }}>{t.projectName}</span>
-                    )}
-                    {t.dueOn && (
-                      <span style={{ fontSize: 12, color: overdue ? NX.redInk : NX.faint, flexShrink: 0, fontWeight: overdue ? 700 : 500 }}>
-                        {formatDate(t.dueOn)}
-                      </span>
-                    )}
-                    <DueBadge count={t.dueExtensionCount} compact />
-                  </div>
-                );
-              })}
+              ) : listed.slice(0, shown).map(taskRow)}
               {more > 0 && (
                 <button onClick={() => setShown((n) => n + PAGE)} className="nx-menu-row"
                   style={{
@@ -247,6 +256,27 @@ export default function PersonView({ email, name, onBack, onOpenProject, onViewA
                     borderTop: `1px solid ${NX.border2}`,
                   }}>
                   Show {Math.min(more, PAGE)} More <span style={{ fontWeight: 600, color: NX.faint }}>· {more} left</span>
+                </button>
+              )}
+              {cubbyRows.length > 0 && (
+                <button onClick={() => setCubbyPick(!cubbyOpen)} className="nx-menu-row" aria-expanded={cubbyOpen}
+                  style={{
+                    display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left',
+                    padding: '10px 16px', border: 'none', background: 'transparent', cursor: 'pointer',
+                    fontFamily: FONT, fontSize: 13, fontWeight: 700, color: NX.dim,
+                    borderTop: `1px solid ${NX.border2}`,
+                  }}>
+                  <ChevronRight size={14} style={{ color: NX.faint, transform: cubbyOpen ? 'rotate(90deg)' : 'none', transition: 'transform 0.12s' }} />
+                  From Cubby
+                  <span style={{ fontWeight: 600, color: NX.faint }}>{cubbyRows.length}</span>
+                </button>
+              )}
+              {cubbyOpen && cubbyRows.slice(0, cubbyShown).map(taskRow)}
+              {cubbyOpen && cubbyRows.length > cubbyShown && (
+                <button onClick={() => setCubbyShown((n) => n + PAGE)} className="nx-menu-row"
+                  style={{ width: '100%', padding: '10px 16px', border: 'none', background: 'transparent', cursor: 'pointer',
+                    fontFamily: FONT, fontSize: 13, fontWeight: 700, color: NX.primaryInk }}>
+                  Show {Math.min(cubbyRows.length - cubbyShown, PAGE)} More Cubby Tasks
                 </button>
               )}
               {doneRows.length > 0 && (

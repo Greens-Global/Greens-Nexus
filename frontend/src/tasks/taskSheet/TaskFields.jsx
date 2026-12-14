@@ -36,7 +36,7 @@ import { fmtDate, fmtHours, taskAssignees, teamInProject, taskTracksTime, fields
 import {
   Pop, MenuItem, MenuSelect, FieldsLock, ProjectsField, CollaboratorMenuBody, RecurrencePicker,
   TaskSectionRow, TaskCustomFieldRows, LagBox, DependencyPickerBody, DEP_TYPES,
-  useSubtaskCascade,
+  useSubtaskCascade, TakeCubbyTask,
 } from '../TaskDetailDrawer';
 import { FieldHistoryButton } from '../FieldHistoryPopover';
 import { useMoreDetails } from './moreDetails';
@@ -147,6 +147,7 @@ export default function TaskFields({
             extra={(e) => actionRows.some((r) => r.e === e) ? <span className="nx-cell-act"><PersonActions email={e} name={nameOf(e)} myEmail={myEmail} size="sm" /></span> : null} />
           <LocalTimeHint emails={assignees} me={myEmail} />
           <AwayHint emails={assignees} due={task.completed ? '' : task.dueOn} me={myEmail} />
+          <TakeCubbyTask task={task} me={myEmail} patch={patch} />
         </Prop>
 
         <Prop label="Due Date" history="dueOn">
