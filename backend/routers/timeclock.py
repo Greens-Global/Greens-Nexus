@@ -14317,6 +14317,9 @@ def _skip_level_manager(db: Session, email: str) -> list[str]:
 
 class TimeOffOnBehalfIn(TimeOffIn):
     employee_email: str
+    # Mark Out (Neil, 12/13/2026): a manager or HR marks someone sick or away
+    # and it is FINAL - approved at once, never pending.
+    mark_out: bool = False
 
 
 @router.post("/timeoff/on-behalf")
@@ -14328,6 +14331,9 @@ def request_timeoff_on_behalf(body: TimeOffOnBehalfIn, user: dict = Depends(requ
     filed it, the employee is told, and the approval flow is unchanged (the
     filing manager can approve it themselves right after, on the record)."""
     protected = _protected_kind(db, body, body.employee_email, on_behalf=True)
+    if protected and body.mark_out:
+        raise HTTPException(400, "Bereavement and Reproductive Loss leave is filed through Time Off - "
+                                 "it needs the relative and the date of the loss.")
     if not protected:
         _check_timeoff_type(db, body.type, body.employee_email)
     try:
@@ -14346,9 +14352,13 @@ def request_timeoff_on_behalf(body: TimeOffOnBehalfIn, user: dict = Depends(requ
     scope = _visible_emails(db, user)
     if scope is not None and target not in scope:
         raise HTTPException(403, "You can only file requests for your own team.")
+    if body.mark_out and target == (user.get("email") or "").strip().lower():
+        raise HTTPException(403, "You can't mark yourself out - your manager or HR does that.")
     st, et = _timeoff_times(body)
     _check_timeoff_overlap(db, target, body.start_date, body.end_date, st, et)
     now = _now_iso()
+    if body.mark_out:
+        return _mark_out(db, user, body, emp, target, st, et, now)
     row = TimeOffRequest(id=str(uuid.uuid4()), employee_email=target, type=body.type,
                          start_date=body.start_date, end_date=body.end_date,
                          start_time=st, end_time=et,
@@ -14374,6 +14384,51 @@ def request_timeoff_on_behalf(body: TimeOffOnBehalfIn, user: dict = Depends(requ
                        extra_recipients=_approver_stand_ins(db, target, user["email"]))
     db.commit()
     return _ser_timeoff(row, priv=_TimeoffPrivacy(db, user["email"]))
+
+
+def _mark_out(db: Session, user: dict, body, emp, target: str, st: str, et: str, now: str) -> dict:
+    """Mark Out (Neil, 12/13/2026): a manager or HR marks someone sick or
+    away for a day, some days or a few hours, and it is final - one approved
+    request, so Late, the no-show scan and My Team stop counting the person
+    at once. The caller is already checked: Manager and up or an HR Editor
+    (require_team_write), the person inside their reach, never themselves.
+    A company with Second Approval By HR does NOT send it on to HR - HR gets
+    a copy (Neil: "Yes"). It never pays: no leave punch is written, the hours
+    are paid only when someone puts them on the Time Sheet (Neil: "Time off
+    should never pay itself out without manually putting it in")."""
+    me = (user.get("email") or "").strip().lower()
+    row = TimeOffRequest(id=str(uuid.uuid4()), employee_email=target, type=body.type,
+                         start_date=body.start_date, end_date=body.end_date,
+                         start_time=st, end_time=et,
+                         note=(body.note or "").strip()[:400], created_at=now,
+                         requested_by=me, confidential=1 if body.confidential else 0,
+                         status="approved", approver=me, decided_at=now, decide_note="")
+    db.add(row)
+    workflows.emit(db, "time_off.requested", subject=row, actor=me, extra={"onBehalf": True, "markOut": True})
+    workflows.emit(db, "time_off.decided", subject=row, actor=me, changes={"status": ("pending", "approved")},
+                   extra={"decision": "approved", "note": "", "level": "manager", "markOut": True})
+    by, who = _display_name(db, me), f"{emp.first_name or ''} {emp.last_name or ''}".strip() or _display_name(db, target)
+    # The person's own copy may name the type - it is theirs.
+    _hr_notify(db, target, "You Were Marked Out",
+               f"{by} marked you out ({row.type}) {_when_of(row)}"
+               + (" - kept confidential" if row.confidential else "") + ".",
+               ref_id=row.id, requested_by=me, action={"view": "timeclock", "sub": ""})
+    told = set(_team_alert_recipients(db, target, me, owners_as_fallback=True))
+    _notify_team_alert(db, employee_email=target, actor_email=me, title="Marked Out",
+                       body=f"{by} marked {who} out ({_bell_kind(row)}) {_when_of(row)}.{_bell_reason(row)}",
+                       ref_id=row.id, action={"view": "hr", "sub": "hr-time-off"}, owners_as_fallback=True)
+    import hr_access
+    if _second_hr_on(db, target) and not hr_access.is_hr_for(db, me, target):
+        for rcp in _hr_level_recipients(db, target, me):
+            if rcp in told:
+                continue
+            _hr_notify(db, rcp, "Marked Out - Copy for HR",
+                       f"{by} marked {who} out ({_bell_kind(row)}) {_when_of(row)}. "
+                       f"No HR approval is needed - this is your copy.{_bell_reason(row)}",
+                       ref_id=row.id, requested_by=me, action={"view": "hr", "sub": "hr-time-off"})
+    _tell_reports_manager_off(db, row, "Your Manager Is Off", "is off")
+    db.commit()
+    return _ser_timeoff(row, priv=_TimeoffPrivacy(db, me))
 
 
 @router.get("/timeoff/mine")
