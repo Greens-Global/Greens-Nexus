@@ -944,6 +944,42 @@ class EditOriginalTests(_Base):
         self.assertIn("GLDIMFUND", " ".join(self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()["entries"][0]["problems"]))
         self.assertEqual(self.fake.updates(), [])
 
+    def test_intacct_system_fields_pass_and_a_bank_made_entry_is_held(self):
+        # 12/15/2026: entry 96704 as Intacct read it - journal settings, stamps
+        # and SELECTFORPBE=false are Intacct's own; TRANSACTIONSOURCE=BANK holds it.
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        assumptions.AMA_EDIT_BANK_SOURCE = False
+        head, lines = self.fake.batches["5001"]["head"], self.fake.batches["5001"]["lines"]
+        head.update({"JOURNAL_BILLABLE": "F", "JOURNAL_ENABLEREPORTING": "T", "MODIFIED": "12/09/2026 17:29:06",
+                     "USERINFO.LOGINID": "vinod.bhole"})
+        for ln in lines:
+            ln.update({"USERNO": "19", "SELECTFORPBE": "false"})
+        rv = self._propose()
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+        self.assertEqual(pv["entries"][0]["problems"], [])
+        self.assertTrue(pv["ok"])
+        lines[0]["SELECTFORPBE"] = "true"                                   # selected for project billing: not Nexus's to resend
+        self.assertIn("SELECTFORPBE", " ".join(self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()["entries"][0]["problems"]))
+        lines[0]["SELECTFORPBE"] = "false"
+        head["TRANSACTIONSOURCE"] = "BANK"
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+        self.assertFalse(pv["ok"])
+        self.assertIn("bank transaction", " ".join(pv["entries"][0]["problems"]))
+        self.assertEqual(self.fake.updates(), [])
+        # Switched on, the push may try; lines that come back with new record
+        # numbers (the fake makes new ones) are flagged, never marked Pushed.
+        assumptions.AMA_EDIT_BANK_SOURCE = True
+        try:
+            pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+            self.assertTrue(pv["ok"], pv)
+            r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": [rv["id"]]})
+            self.assertEqual(len(self.fake.updates()), 1)
+            self.assertEqual(r.status_code, 424, r.text)
+            self.assertIn("bank transaction is still matched", r.text)
+            self.assertEqual(self._review(rv["id"]).reclass_status, "Check In Intacct")
+        finally:
+            assumptions.AMA_EDIT_BANK_SOURCE = False
+
     def test_a_line_already_moved_in_intacct_is_marked_pushed_without_sending(self):
         assumptions.AMA_PUSH_TO_INTACCT = True
         rv = self._propose()

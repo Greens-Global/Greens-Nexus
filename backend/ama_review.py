@@ -220,6 +220,9 @@ def entry_problems(batch: dict, closed_through: str) -> list[str]:
         out.append(f"A line carries {', '.join(odd)}, which Nexus does not send back. Make this change in Intacct.")
     if batch.get("state") and batch["state"] not in assumptions.AMA_EDIT_STATES:
         out.append(f"The entry is {batch['state']} in Intacct; only {' or '.join(assumptions.AMA_EDIT_STATES)} entries are edited from Nexus.")
+    if str(batch.get("transactionSource") or "").upper() == "BANK" and not assumptions.AMA_EDIT_BANK_SOURCE:
+        out.append("Intacct made this entry from a bank transaction. Editing it from Nexus could undo its bank match, "
+                   "so it is held until that is tested. Make this change in Intacct.")
     if (batch.get("module") or "") not in assumptions.AMA_EDIT_MODULES:
         out.append(f"The entry was posted by Intacct's {batch['module']} module; change it there.")
     if any(ln.get("currency") and ln.get("baseCurrency") and ln["currency"] != ln["baseCurrency"] for ln in lines):
@@ -413,6 +416,19 @@ def verify_after(update: dict, after: dict, memo_lines: Optional[set] = None, ch
             if line_value(g, f) != str(s.get(f) or "").strip():
                 out.append(f"Line {n}: {f} {line_value(g, f) or '(none)'} in Intacct, {s.get(f) or '(none)'} sent.")
     return out
+
+
+def records_moved(before: dict, after: dict) -> list[str]:
+    """The entry's lines came back with Intacct record numbers they did not
+    have before the update ([] = every line kept its record). Only a bank-made
+    entry needs them kept (its bank match points at a line)."""
+    if str(before.get("transactionSource") or "").upper() != "BANK":
+        return []
+    was = sorted(str(ln.get("recordNo") or "") for ln in before.get("lines") or [])
+    now = sorted(str(ln.get("recordNo") or "") for ln in after.get("lines") or [])
+    if was == now:
+        return []
+    return ["The entry's lines have new record numbers in Intacct. Check that its bank transaction is still matched."]
 
 
 # ── Shapes ───────────────────────────────────────────────────────────────────
