@@ -98,7 +98,8 @@ export default function PriorityBar({ onNavigate }) {
   // The bar stands in the page, above the module: the full-height modules
   // (Tickets, Tasks - `.viewport-flush`) take its height off their own, or
   // their foot (a ticket's reply box in the side pane) falls under the
-  // window's edge. Measured, with the 8px under it; gone when the bar is.
+  // window's edge. Measured, with any margin under it (the phone's 8px);
+  // gone when the bar is.
   const shown = !!ctx && open.length > 0;
   useEffect(() => {
     const el = barRef.current;
