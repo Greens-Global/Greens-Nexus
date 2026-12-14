@@ -842,6 +842,11 @@ class EndpointTests(unittest.TestCase):
                          {"lender": "Rajesh Family Trust", "entity_code": "12000", "loan_no": "RFT-1", "gl_account": "", "balance_source": "manual", "balance": 250000.0, "monthly_pi": 3200, "kind": "intercompany"})
         row = next(x for x in self._review()["loans"] if x["id"] == lid)
         self.assertEqual((row["wiring"], row["balance"], row["originalPrincipal"], row["originalPrincipalEdited"], row["internal"], row["principalPaid"]), ("manual", 250000.0, 300000.0, True, True, None))
+        # 12/15/2026 ("Test 1234" showed Closed): no balance typed is not paid off.
+        self.loans.extend([{"id": "M0", "lender": "Test 1234", "entity_code": "12000", "gl_account": "", "balance_source": "manual", "balance": 0, "is_active": True},
+                           {"id": "M1", "lender": "Old Note", "entity_code": "12000", "gl_account": "", "balance_source": "manual", "balance": 0, "is_active": False}])
+        rows = {x["id"]: x for x in self._review()["loans"]}
+        self.assertEqual((rows["M0"]["closed"], rows["M1"]["closed"]), (False, True))   # closed only by unticking Active
         for b in ({"lender": "", "entityCode": "12000"}, {"lender": "X", "entityCode": ""}, {"lender": "X", "entityCode": "99999"}, {"lender": "X", "entityCode": "12000", "balance": -5}):
             self.assertEqual(self.client.post("/accounting/loans/manual", json=b).status_code, 400, b)
         _as(LIMITED)
