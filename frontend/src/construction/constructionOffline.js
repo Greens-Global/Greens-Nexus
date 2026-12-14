@@ -70,8 +70,11 @@ async function uploadPayload(ctx, blobId, projectId) {
   const raw = await ctx.uploadOnce(blobId, async (file) => {
     const { payload, error } = await uploadConstructionMedia(file, { projectId });
     // A file the rules refuse is an answer (Not Sent with the reason); a
-    // failed upload is not - the outbox tries again.
-    if (error) throw Object.assign(new Error(error), /not supported|limit is|empty|cannot be read/i.test(error) ? { status: 422 } : {});
+    // failed upload is not - the outbox tries again. Storage that is not set
+    // up, or that refuses the upload, is an answer too (12/14/2026: a missing
+    // bucket left a job photo "Waiting to Send" forever with its reason
+    // dropped); Retry sends it once storage is fixed.
+    if (error) throw Object.assign(new Error(error), /not supported|limit is|empty|cannot be read|not set up|row-level security|unauthorized/i.test(error) ? { status: 422 } : {});
     return JSON.stringify(payload);
   });
   try { return JSON.parse(raw); } catch { return { url: raw }; }
