@@ -4307,6 +4307,13 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [contentedita
   .nx-tasks-portal label {
     font-size: 13px !important;
   }
+  /* A section title that opens its page (Tasks Home's "Tasks") is a button,
+     but it is a heading: it keeps its heading's size (Neil, 12/12/2026: it
+     read smaller than Waiting On Others on a phone). */
+  .nx-tasks button.nx-sec-title,
+  .nx-tasks-portal button.nx-sec-title {
+    font-size: inherit !important;
+  }
 
   /* Inputs stay at 16px: anything smaller makes iOS zoom the page on focus
      (the same rule the rest of Nexus follows). A closed <select> zooms the
@@ -5196,6 +5203,11 @@ button.gs-more { padding: 8px 10px; font-weight: 600; color: hsl(var(--color-blu
 [data-theme="dark"] .dk-head-date { color: var(--muted); }
 .dk-head-sub { font-size: 15px; color: var(--wk-dim); line-height: 1.5; }   /* a touch larger, level with the controls across from it (Neil, Oct 30 2026) */
 .dk-head-sub b { color: var(--wk-brand-ink); font-weight: 700; }
+/* The parts of the count are ways in (Neil, 12/12/2026): words in the sentence,
+   underlined so they read as links - never a pill. */
+.dk-head-link { background: none; border: 0; padding: 0; font: inherit; color: var(--wk-brand-ink); font-weight: 600; cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
+.dk-head-link:hover, .dk-head-link:focus-visible { text-decoration-color: currentColor; }
+[data-theme="dark"] .dk-head-link { color: color-mix(in srgb, var(--wk-brand) 50%, #fff); }
 [data-theme="dark"] .dk-head-sub { color: var(--muted); }
 [data-theme="dark"] .dk-head-sub b { color: color-mix(in srgb, var(--wk-brand) 50%, #fff); }   /* the brand, lifted for dark (was a lavender left from the old blue brand; 11/16/2026) */
 
@@ -11938,6 +11950,14 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
     height: 100vh; pointer-events: none;
     background: linear-gradient(90deg, var(--wk-hero-dark) 0%, var(--wk-hero) 50%, var(--wk-hero-light) 100%);
   }
+  /* ...but the page itself never moves: it scrolls inside .nx-page, so a pull
+     bounces the whole web view and the gap is painted by the BROWSER, in the
+     page's background COLOR (Safari and Chrome on iPhone alike). The body's
+     background is a gradient with no color, so the browser fell back to
+     white (Neil, 12/12/2026: "doesn't look to be working"). The page's own
+     color is the header's green on a phone; the body still paints the page
+     over it, so only the pulled gap shows it. */
+  html { background-color: var(--wk-hero-dark); }
   /* The wordmark centers in the room the two groups leave (it used to be
      absolutely centered on the screen and crowded the bolt). */
   .top-header .header-left { flex: 1 1 auto; min-width: 0; gap: 8px; }
@@ -12038,7 +12058,10 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
    brings its own sides - the same 16px the phone's other lists read at. */
 .tk-move.is-phone { padding: 10px 16px 0; }
 /* Reports reads on the page too (no cards), so it needs the same sides. */
-@media (max-width: 640px) { .tk-report { padding: 10px 16px 0; } }
+/* Room between Reports' sections (12/12/2026, lib/sectionLook): Tasks Home's
+   56px read, less on a phone. */
+.tk-report { --tk-sec-gap: 34px; }
+@media (max-width: 640px) { .tk-report { padding: 10px 16px 0; --tk-sec-gap: 28px; } }
 .tk-move-say { padding-bottom: 2px; }
 .tk-move-phrase {
   border: 0; background: none; padding: 0; margin: 0; font: inherit; color: var(--nx-ink); font-weight: 500;
@@ -12054,9 +12077,23 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
   font-weight: 650; letter-spacing: -0.005em; color: var(--nx-ink); border-bottom: 1px solid var(--nx-border);
 }
 .tk-move-head em { font-style: normal; font-weight: 400; color: var(--nx-faint); margin-left: auto; letter-spacing: 0; }
+/* Tasks Home's section look (lib/sectionLook, 12/12/2026): a group title a
+   step up from its rows (set inline), the darker rule under it, and room
+   between groups - a list's room, tighter than Home's cards (Neil,
+   12/12/2026: "tighten up ticketing"). The last row drops its hairline: the
+   room and the next rule part the groups. The side pane and the phone
+   (.is-small) keep their own list. */
+.tk-move-sec:not(.is-small) .tk-move-head { padding: 22px 0 8px; letter-spacing: -0.01em; }
+.tk-move-sec:not(.is-small) + .tk-move-sec:not(.is-small) .tk-move-head { padding-top: 24px; }
+.tk-move-sec:not(.is-small) .tk-move-row:last-child::before { background: transparent; }
+/* A reading measure for the who-said-what line, so a long reply stops well
+   short of the clock instead of running into it; the right side is one
+   column wide on every row, so the clocks line up. */
+.tk-move-row:not(.is-phone):not(.is-compact) .tk-move-why { max-width: 720px; }
+.tk-move-row:not(.is-phone):not(.is-compact) .tk-move-end > div:not(.tk-move-qa):not(.tk-move-trail) { min-width: 136px; }
 
 .tk-move-row {
-  position: relative; display: grid; grid-template-columns: 8px 34px minmax(0, 1fr) auto; column-gap: 12px; align-items: center;
+  position: relative; display: grid; grid-template-columns: 8px 30px minmax(0, 1fr) auto; column-gap: 12px; align-items: center;
   padding: 9px 12px 9px 8px; margin: 0 -12px 0 -8px; border-radius: 10px;
   transition: background-color .12s var(--ease-out, ease-out);
 }

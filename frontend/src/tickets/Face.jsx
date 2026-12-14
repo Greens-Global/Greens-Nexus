@@ -7,14 +7,7 @@
 // stable hash so a person keeps one color everywhere on the desk.
 import { usePhotoMap } from '../lib/peoplePhotos';
 import { initialsOf } from '../tasks/theme';
-
-const GROUNDS = ['#16305c', '#2f7d6b', '#6b5fb5', '#3d6fb0', '#a2623c', '#3f7d3e', '#84692c', '#a8527c', '#93508f', '#a85432'];
-
-function groundFor(key = '') {
-  let h = 0;
-  for (let i = 0; i < key.length; i += 1) h = (h * 31 + key.charCodeAt(i)) >>> 0;
-  return GROUNDS[h % GROUNDS.length];
-}
+import { groundFor } from './faceGround';
 
 export default function Face({ email = '', name = '', size = 34 }) {
   const photos = usePhotoMap();

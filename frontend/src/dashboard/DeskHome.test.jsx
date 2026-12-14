@@ -134,7 +134,7 @@ describe('DeskHome greeting line', () => {
   it('the attention count still leads when something waits', async () => {
     apiMock.mySignatures.mockResolvedValue([]);
     render(<DeskHome notifications={[notif(1)]} kpis={{ my_open_tasks: 3 }} />);
-    await waitFor(() => expect(sub()).toBe('You have 1 item that need your attention today.'));
+    await waitFor(() => expect(sub()).toBe('You have 1 item that need your attention today: 1 notification.'));
   });
 });
 
@@ -179,6 +179,17 @@ describe('a saved view greeting', () => {
   it('says how many items need attention, like Home', async () => {
     apiMock.mySignatures.mockResolvedValue([]);
     render(<AttentionGreeting notifications={[notif(1), notif(2)]} kpis={{ my_open_tasks: 3 }} />);
-    await waitFor(() => expect(document.querySelector('.dk-head-sub').textContent).toBe('You have 2 items that need your attention today.'));
+    await waitFor(() => expect(document.querySelector('.dk-head-sub').textContent).toBe('You have 2 items that need your attention today: 2 notifications.'));
+  });
+
+  // 12/12/2026 (Neil): "it's not clickable ... I don't even know what the 7
+  // items are" - each part of the count is a way in, and a part at zero is
+  // not said.
+  it('names what the count is made of, each part a button', async () => {
+    apiMock.mySignatures.mockResolvedValue([{ id: 7, title: 'Offer Letter' }]);
+    render(<AttentionGreeting notifications={[notif(1), notif(2)]} kpis={{ my_open_tasks: 3 }} />);
+    const line = () => document.querySelector('.dk-head-sub');
+    await waitFor(() => expect(line().textContent).toBe('You have 3 items that need your attention today: 1 to sign and 2 notifications.'));
+    expect([...line().querySelectorAll('button.dk-head-link')].map(b => b.textContent)).toEqual(['1 to sign', '2 notifications']);
   });
 });

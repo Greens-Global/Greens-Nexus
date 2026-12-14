@@ -1,4 +1,4 @@
-// Tasks > Recently Assigned (Neil, 12/11/2026): what I handed to someone else
+// Tasks > Handed Out (Neil, 12/11/2026): what I handed to someone else
 // lately and whether they have moved on it. The server says WHAT I handed
 // out (routers/task_handoffs.py - my own activity); this file joins that with
 // the tasks the screen already holds and words each row. A task the person

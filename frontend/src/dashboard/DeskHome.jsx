@@ -290,8 +290,24 @@ function useAttention({ kpis = {}, kpisError = null, notifications = [] }) {
   // open tasks (the same number, kpis.my_open_tasks: in progress, overdue or
   // due in the next 30 days), and not when a count did not load.
   const openTasks = Number(kpis.my_open_tasks) || 0;
+  // The count says what it is made of, each part a way in (Neil, 12/12/2026:
+  // "it's not clickable ... I don't even know what the 7 items are"). A saved
+  // view has no Needs Your Attention list, so the sentence is the menu: the
+  // approvals open Approvals, the signatures Workday, the bells the bell.
+  const { openPanel } = useNotifications() || {};
+  const parts = [
+    approvalsWaiting > 0 && { key: 'approvals', text: `${approvalsWaiting} approval${approvalsWaiting === 1 ? '' : 's'}`, go: () => navTo('dashboard', 'approvals') },
+    pendingSigs > 0 && { key: 'sign', text: `${pendingSigs} to sign`, go: () => navTo('myhr') },
+    allActionable.length > 0 && { key: 'bells', text: `${allActionable.length} notification${allActionable.length === 1 ? '' : 's'}`, go: () => (openPanel ? openPanel() : navTo('dashboard')) },
+  ].filter(Boolean);
+  const partWords = parts.map((p, i) => (
+    <Fragment key={p.key}>
+      {i === 0 ? '' : i === parts.length - 1 ? ' and ' : ', '}
+      <button type="button" className="dk-head-link" onClick={p.go}>{p.text}</button>
+    </Fragment>
+  ));
   const summary = attentionTotal > 0
-    ? <>You have <b>{attentionTotal} item{attentionTotal === 1 ? '' : 's'}</b> that need your attention today.</>
+    ? <>You have <b>{attentionTotal} item{attentionTotal === 1 ? '' : 's'}</b> that need your attention today{parts.length ? <>: {partWords}</> : null}.</>
     : openTasks > 0
       ? <>You have <b>{openTasks} open task{openTasks === 1 ? '' : 's'}</b>.</>
       : (countsFailed || sigsFailed) ? null : <>You're all caught up.</>;

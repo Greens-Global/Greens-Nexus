@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
-import { ChevronLeft, ChevronRight, ChevronDown, ArrowRight, PanelLeftClose, Pencil, Plus, X, CheckCircle, Download, AlertTriangle, MapPin, MapPinOff, Info, SlidersHorizontal, Lock, Printer, ClipboardList, ClipboardCheck, FileText } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronDown, ArrowRight, PanelLeftClose, Pencil, Plus, X, CheckCircle, Download, AlertTriangle, MapPin, MapPinOff, Info, SlidersHorizontal, Lock, ClipboardList, ClipboardCheck, FileText } from 'lucide-react';
 import { api } from '../api';
 import { formatDate, formatDateTime, formatMonthDayNumeric } from '../lib/datetime';
 import { useDisplayTz, formatTimeTz, utcToInputTz, inputToUtcTz, tzOffsetForInput, useOwnZone, useEmployeeZone } from '../lib/displayTz';
@@ -38,6 +38,7 @@ import { Spinner, SkeletonBlocks } from './AsyncState';
 import { Modal, DateField, AvatarName } from '../tasks/components';
 import EmployeeCombobox from './EmployeeCombobox';
 import { downloadBlob } from './accounting/reportModel';
+import PrintTimeSheetButton from './timesheet/PrintTimeSheetButton';
 import { formatDistance } from '../lib/distance';
 import { usePhotoMap } from '../lib/peoplePhotos';
 import { moneyPrefix } from '../asset/lib/currency';
@@ -2411,7 +2412,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
           )}
           {self && (
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginLeft: 'auto' }}>
-              <Pencil size={12} style={{ flexShrink: 0 }} /> {phone ? 'Tap' : 'Click'} a clock-in or clock-out time to request a change. Your pay stays the same until your approver approves it.
+              <Pencil size={12} style={{ flexShrink: 0 }} /> {phone ? 'Tap' : 'Click'} a time to request a change.
             </span>
           )}
         </div>
@@ -2761,31 +2762,6 @@ function AddTimeFromRecordButton({ onClick }) {
 // does not treat it as a pop-up.
 const PRINT_STATUSES = new Set(['approved', 'signing', 'completed', 'correcting']);
 const mayPrint = (self, ownCard, fin, review) => !self && !ownCard && (!!fin || PRINT_STATUSES.has(review?.status));
-function PrintTimeSheetButton({ email, start, toastErr }) {
-  const [printing, setPrinting] = useState(false);
-  async function printSheet() {
-    const tab = window.open('', '_blank');
-    setPrinting(true);
-    try {
-      const res = await api.printTimeSheet(email, start);
-      const url = URL.createObjectURL(res.blob);
-      if (tab) tab.location.href = url;
-      else downloadBlob(res.filename || 'Time Sheet.pdf', res.blob);
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    } catch (e) {
-      tab?.close();
-      toastErr?.(e?.message || 'Could not print the time sheet.');
-    } finally { setPrinting(false); }
-  }
-  return (
-    <button type="button" disabled={printing} onClick={printSheet}
-      title="A PDF of this period to print and sign on paper, not through Nexus Sign. Managers and HR, once the manager has approved it."
-      style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: 'none', border: '1px solid var(--wk-line2)', borderRadius: 999, padding: '5px 12px', fontFamily: 'var(--wk-font)', fontSize: 12, fontWeight: 700, color: 'var(--ink)', cursor: printing ? 'default' : 'pointer' }}>
-      {printing ? <Spinner size={13} /> : <Printer size={13} />} Print Time Sheet
-    </button>
-  );
-}
-
 function TimeColorKey() {
   return (
     <div className="pt-time-key" aria-label="Time colors">

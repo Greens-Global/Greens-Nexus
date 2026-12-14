@@ -442,6 +442,9 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
   const initials = profile ? `${(profile.firstName || ' ')[0]}${(profile.lastName || ' ')[0]}`.trim().toUpperCase() : '';
   const input = { width: '100%' };
   const lbl = { fontSize: 12, fontWeight: 700, color: 'var(--muted)', display: 'block', margin: '10px 0 4px' };
+  // My Schedule's week picker stands on the title's line on a phone (Neil,
+  // 12/12/2026: "so it doesn't waste another line") - MyShifts draws it here.
+  const [weekSlot, setWeekSlot] = useState(null);
   const cardHead = (title, sub, action) => (
     <div className="dash-card-head">
       <div>
@@ -766,8 +769,8 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
                   week, swap/offer requests and availability. Beside (never
                   above) your details column, so the clock stays where it is. */}
               <div className="dash-card myhr-span2" id="myhr-schedule" style={{ scrollMarginTop: 80 }}>
-                {cardHead('My Schedule')}
-                <MyShifts embedded focusConfirm={focusConfirm} trail={timeOffTrail} />
+                {cardHead('My Schedule', null, <div ref={setWeekSlot} style={{ alignSelf: 'center', display: 'flex' }} />)}
+                <MyShifts embedded focusConfirm={focusConfirm} trail={timeOffTrail} pickerInto={weekSlot} />
               </div>
 
               {previewFile && (

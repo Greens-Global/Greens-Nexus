@@ -23,6 +23,7 @@
 // the rows, Enter opens one, E resolves a comment handed to me (the row's own
 // Resolve) and steps on.
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { SECTION_RULE, SECTION_TITLE } from '../lib/sectionLook';
 import NewItemsPill, { useHeldItems } from '../ui/NewItemsPill';
 import { Check, CornerDownRight, ThumbsUp } from 'lucide-react';
 import { Avatar } from './components';
@@ -288,11 +289,11 @@ export default function UpdatesCard({ updates, failed, nameOf, statusMeta, taskB
       ...(fill ? { height: '100%', display: 'flex', flexDirection: 'column', boxSizing: 'border-box' } : {}),
     }}>
       <div style={{
-        display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap',
-        ...(rows.length > 0 ? {} : { paddingBottom: 8, marginBottom: 4, borderBottom: `1px solid ${NX.border}` }),
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', minHeight: 32,
+        ...(rows.length > 0 ? {} : { paddingBottom: 8, marginBottom: 4, borderBottom: SECTION_RULE }),
       }}>
         {/* The Home sections' one title (homeWidgets.WidgetHeader). */}
-        <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>Updates</h2>
+        <h2 style={{ margin: 0, fontSize: SECTION_TITLE, fontWeight: 700, letterSpacing: '-0.01em' }}>Updates</h2>
         {/* The subtitle in bold (11/28). */}
         <span style={{ fontSize: 13, color: NX.faint, fontWeight: 600 }}>
           {newCount > 0 && <span style={{ color: NX.blueInk, fontWeight: 600 }}>{newCount} New · </span>}
@@ -300,7 +301,7 @@ export default function UpdatesCard({ updates, failed, nameOf, statusMeta, taskB
         </span>
       </div>
       {rows.length > 0 && (
-        <div role="tablist" aria-label="Which updates" style={{ display: 'flex', gap: 16, marginTop: 10, borderBottom: `1px solid ${NX.border}` }}>
+        <div role="tablist" aria-label="Which updates" style={{ display: 'flex', gap: 16, marginTop: 10, borderBottom: SECTION_RULE }}>
           <button role="tab" aria-selected={filter === 'all'} onClick={() => setFilter('all')} style={tabStyle(filter === 'all')}>All</button>
           <button role="tab" aria-selected={filter === 'you'} onClick={() => setFilter('you')} style={tabStyle(filter === 'you')}>
             For You{waiting.length > 0 ? ` (${waiting.length})` : ''}

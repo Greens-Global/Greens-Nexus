@@ -11,6 +11,7 @@ import { api } from '../api';
 import { dialog as appDialog } from '../ui/dialog';
 import { NX, FONT, btn, input as inputStyle, PRIORITY_META } from '../tasks/theme';
 import { FS } from '../lib/typeScale';
+import { SECTION_RULE, SECTION_TITLE } from '../lib/sectionLook';
 import AsyncSection, { SkeletonBlocks } from '../components/AsyncState';
 import { formatDate, formatMonthDay } from '../lib/datetime';
 import { presetRange, fmtHours, weeklyHint, reportWords } from './ticketReportRange';
@@ -48,11 +49,14 @@ function ScrollTable({ minWidth = 480, children }) {
   );
 }
 
-// The 11/17 look: a section is a title over a hairline, never a box.
+// The 11/17 look: a section is a title over a hairline, never a box - and
+// since 12/12/2026 Tasks Home's section look (lib/sectionLook): the title a
+// step up from what is under it, the darker rule under the title, room
+// between sections (--tk-sec-gap, tighter on a phone).
 function Section({ title, children }) {
   return (
-    <section style={{ borderTop: `1px solid ${NX.border2}`, paddingTop: 18, minWidth: 0 }}>
-      <h3 style={{ margin: '0 0 12px', fontSize: FS.title, fontWeight: 650, color: NX.ink, letterSpacing: '-0.005em' }}>{title}</h3>
+    <section style={{ minWidth: 0 }}>
+      <h3 style={{ margin: '0 0 14px', padding: '0 0 9px', fontSize: SECTION_TITLE, fontWeight: 700, color: NX.ink, letterSpacing: '-0.01em', borderBottom: SECTION_RULE }}>{title}</h3>
       {children}
     </section>
   );
@@ -411,14 +415,14 @@ export default function TicketReports({ listFilters = {}, filterLabels = [], com
           skeleton={<SkeletonBlocks count={6} height={28} />}>
           {/* Only a report with tickets is drawn: an empty one shows the line above, and nothing below is read from it. */}
           {data?.hasTickets && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 26, opacity: state.loading ? 0.6 : 1, transition: 'opacity 0.15s' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--tk-sec-gap)', opacity: state.loading ? 0.6 : 1, transition: 'opacity 0.15s' }}>
               <Summary k={k} />
 
               <Section title={data.range.granularity === 'week' ? 'Trend by Week' : 'Trend by Day'}>
                 <TrendChart trend={data.trend} granularity={data.range.granularity} />
               </Section>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 420px), 1fr))', gap: '26px 40px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 420px), 1fr))', gap: 'var(--tk-sec-gap) 40px' }}>
                 <Section title="Open Tickets by Age"><AgingTable aging={data.aging} /></Section>
                 <Section title="Recurring Subjects">
                   {data.recurring.length === 0
@@ -439,7 +443,7 @@ export default function TicketReports({ listFilters = {}, filterLabels = [], com
 
               <Section title="By Agent"><AgentTable agents={data.agents} /></Section>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: '26px 40px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: 'var(--tk-sec-gap) 40px' }}>
                 {BREAKDOWNS.map(([dim, title]) => (
                   <Section key={dim} title={title}><BreakdownTable rows={data.breakdowns[dim] || []} /></Section>
                 ))}

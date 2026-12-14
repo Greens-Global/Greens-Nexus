@@ -18,6 +18,8 @@ import { pollWhileVisible } from '../lib/pollWhileVisible';
 import PageTrail from '../components/PageTrail';
 import { dialog } from '../ui/dialog';
 import { HOLD_RECORD_MS } from '../ui/HoldButton';
+import { formatTime } from '../lib/datetime';
+import ComputerUsedBy from './workforce/ComputerUsedBy';
 
 // Human "last seen" from a seconds delta.
 function relSeen(secs) {
@@ -48,31 +50,34 @@ function StatusDot({ online, capturing, secs }) {
   return <Dot color={online ? 'hsl(var(--color-green))' : 'var(--muted)'} pulse={online} dim={!online} title={title} />;
 }
 
-// Shared-PC pairing health chip (Visesh, Aug 26). Surfaces whether the desktop
-// agent is capturing the person actually clocked in on this machine (a working
-// localhost pairing) or has silently fallen back to the enroll owner because the
-// browser couldn't reach the local agent to bind - the case where a different
-// person on a shared PC gets mis-attributed to the owner. Only the states worth
-// an admin's eye render a chip; bound/idle/offline are already told by the dot.
-function PairingChip({ d }) {
+// Who is on this PC now, and pairing health (Visesh, Aug 26; shared computers,
+// 12/11/2026). One quiet line under the computer's name - plain colored text,
+// never a chip. A warning is amber with its icon: the agent fell back to the
+// owner (pairing not binding), a binding outlived its shift, or - on a shared
+// PC - someone clocked in from its network without pairing any computer.
+const PAIR_FIX = 'Allow Chrome on this computer to reach the Nexus agent (127.0.0.1:47615, local network access).';
+export function PairingLine({ d }) {
   const ps = d.pairingStatus;
-  const chip = (bg, fg, text, title) => (
-    <span title={title} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 5,
-      fontSize: 11, fontWeight: 800, letterSpacing: '.02em', padding: '2px 9px', borderRadius: 20,
-      background: bg, color: fg }}>{text}</span>
+  const line = { display: 'flex', alignItems: 'center', gap: 5, marginTop: 4, fontSize: 12 };
+  const warn = (text, title) => (
+    <div title={title} style={{ ...line, color: 'var(--dk-amber-ink, #a16207)' }}>
+      <TriangleAlert size={12} style={{ color: 'hsl(var(--color-amber))', flexShrink: 0 }} />{text}
+    </div>
   );
+  if (ps === 'bound') {
+    const since = d.activeSince ? ` since ${formatTime(`${d.activeSince.slice(0, 19)}Z`)}` : '';
+    return <div style={{ ...line, color: 'hsl(var(--color-green))', fontWeight: 600 }}>Now: {d.activeName || d.activeEmail}{since}</div>;
+  }
   if (ps === 'owner_fallback')
-    return chip('hsla(var(--color-orange),0.13)', 'hsl(var(--color-orange))',
-      'Capturing owner - pairing not binding',
-      "The browser on this PC can't reach the local agent to bind whoever is clocked in, so the agent is capturing the assigned owner. Anyone else who uses this PC would be mis-attributed to the owner. Allow the browser to reach 127.0.0.1:47615 (localhost / private-network access) on this machine.");
+    return warn('Capturing the owner - this computer is not pairing',
+      `Whoever else clocks in here would be recorded as the owner. ${PAIR_FIX}`);
   if (ps === 'stale_binding')
-    return chip('hsla(var(--color-orange),0.13)', 'hsl(var(--color-orange))',
-      `Bound to ${d.activeName || 'someone'} - not clocked in`,
-      'This PC is still bound to a session that never clocked out. It frees on the next clock-out or the nightly auto clock-out.');
-  if (ps === 'bound')
-    return chip('hsla(var(--color-green),0.13)', 'hsl(var(--color-green))',
-      `Paired: ${d.activeName || d.activeEmail}`,
-      'The person clocked in on this PC is correctly bound - the agent is capturing them, not the enroll owner.');
+    return warn(`Still set to ${d.activeName || 'someone'}, who is not clocked in`,
+      'It frees on their next clock-out or the nightly auto clock-out.');
+  if (d.unpairedNearby)
+    return warn('Someone clocked in on this network but this computer did not pair', PAIR_FIX);
+  if (d.shared && d.online)
+    return <div style={{ ...line, color: 'var(--muted)' }}>Nobody clocked in here</div>;
   return null;
 }
 
@@ -116,8 +121,9 @@ function PolicySwitch({ on, onToggle }) {
 // The one reusable install command + the list of enrolled PCs. The agent is
 // disclosed (visible tray, named process); the command is identical on every PC
 // and each machine self-enrolls its own identity at install time.
-export function AgentInstall() {
+export function AgentInstall({ onOpenShots }) {
   const [info, setInfo] = useState(null);      // { configured, command, note } | null loading | false error
+  const [usedBy, setUsedBy] = useState(null);  // the computer whose Used By sheet is open
   const [devices, setDevices] = useState(null);
   const [people, setPeople] = useState([]);
   const [copied, setCopied] = useState(false);
@@ -283,25 +289,26 @@ export function AgentInstall() {
                   {d.capturing ? 'Capturing' : d.online ? 'Online' : `Offline · ${relSeen(d.secondsSinceSeen)}`}
                 </span>
                 {' · '}{[d.platform, d.deviceUser, d.agentVersion ? `Agent v${d.agentVersion}` : null].filter(Boolean).join(' · ') || 'company PC'}
-                {d.activeName && !d.capturing && <> · <span style={{ fontWeight: 700 }}>{d.activeName}</span></>}
               </div>
-              {/* Shared-PC pairing health (Visesh, Aug 26): is the agent capturing
-                  the person actually clocked in here, or silently the enroll owner
-                  because the browser couldn't reach the local agent to bind? */}
-              <PairingChip d={d} />
+              {/* Who is on it now, or why nobody is (pairing health). */}
+              <PairingLine d={d} />
             </div>
+            <button type="button" onClick={() => setUsedBy(d)} title="Who used this computer, day by day"
+              style={{ background: 'none', border: '1px solid var(--line)', borderRadius: 8, cursor: 'pointer', color: 'var(--ink)', padding: '3px 9px', fontSize: 12, flexShrink: 0 }}>
+              Used By
+            </button>
             {/* Assign this PC to a Nexus person (its owner). Owner picker + Revoke +
                 Remove need a full grant; a view-only grant sees the owner read-only. */}
             {viewOnly ? (
               <span style={{ fontSize: 12, color: 'var(--muted)', flexShrink: 0 }}>
-                {d.email ? <>Owner: <b style={{ color: 'var(--ink)' }}>{d.name || d.email}</b></> : 'Shared'}
+                {d.email ? <>Owner: <b style={{ color: 'var(--ink)' }}>{d.name || d.email}</b></> : 'Shared Computer'}
               </span>
             ) : (<>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
               <span style={{ fontSize: 11, color: 'var(--muted)' }}>Owner</span>
               <div style={{ width: 180 }}>
                 <PersonSelect value={d.email || null} onChange={v => { if ((v || '') !== (d.email || '')) assign(d.id, v || ''); }} people={people} ariaLabel="Owner"
-                  placeholder="Unassigned (Shared)" noneLabel="Unassigned (Shared)"
+                  placeholder="Shared Computer" noneLabel="Shared Computer"
                   style={{ fontSize: 12, height: 30, padding: '0 10px', borderRadius: 10, fontWeight: 400 }} />
               </div>
               {savedId === d.id && (
@@ -322,6 +329,10 @@ export function AgentInstall() {
           </div>
         ))}
       </div>
+      {usedBy && (
+        <ComputerUsedBy device={usedBy} onClose={() => setUsedBy(null)}
+          onOpenShots={onOpenShots && ((email, day) => { setUsedBy(null); onOpenShots(email, day); })} />
+      )}
     </div>
   );
 }
@@ -733,7 +744,7 @@ export default function TimeTrackingAdmin({ initialSub = 'coverage', module = fa
         <ScreenshotsAdmin embedded initialEmail={shotReq.email} initialDate={shotReq.date} onBack={() => { setShotReq({ email: '', date: '' }); setSub('coverage'); }} />
       )}
 
-      {sub === 'computers' && allowed('computers') && <AgentInstall />}
+      {sub === 'computers' && allowed('computers') && <AgentInstall onOpenShots={(email, date) => { setShotReq({ email, date }); setSub('screenshots'); }} />}
     </div>
     </WorkforceViewProvider>
   );

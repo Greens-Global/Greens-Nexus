@@ -64,7 +64,7 @@ describe('Passwords', () => {
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(document.querySelector('.cv-kpi, .cv-chip, .cv-health')).toBeNull();
     // Olive owns Stripe (no backup owner); Ben asks for it; Jira is not hers to open.
-    expect(sentence().textContent).toBe('1 you can open - 1 yours - 1 has no backup owner - 1 request waiting Personal Vault');
+    expect(sentence().textContent).toBe('1 you can open - 1 request waiting Personal Vault');
     expect(screen.getByText(/Verified until/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Personal Vault' })).toBeTruthy();       // the sentence's last phrase
   });
@@ -142,16 +142,13 @@ describe('Passwords', () => {
     calls.cvCredentials.mockResolvedValue([mine, { ...mine, id: 'c4', name: 'Bank', owner: 'ben@x.com', backupOwner: 'ben@x.com', access: 'department', canEdit: false, rotatedDays: 120 }, theirs]);
     render(<CredentialVaultApp />);
     await ready();
-    expect(sentence().textContent).toBe('2 you can open - 1 yours - 1 needs attention - 1 has no backup owner - 1 request waiting Personal Vault');
+    expect(sentence().textContent).toBe('2 you can open - 1 needs attention - 1 request waiting Personal Vault');
     expect(within(row('c4')).getByText('rotation 30 days overdue').className).toContain('tone-bad');   // a state is words on the row
     fireEvent.click(screen.getByRole('button', { name: '1 needs attention' }));
     expect(row('c1')).toBeNull();
     expect(row('c4')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Unlock' })).toBeNull();               // a filtered list is company logins only
     fireEvent.click(screen.getByRole('button', { name: '1 needs attention' }));
-    expect(row('c1')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '1 yours' }));
-    expect(row('c4')).toBeNull();
     expect(row('c1')).toBeTruthy();
     // Personal Vault shows the Personal section alone and asks to unlock at once.
     fireEvent.click(screen.getByRole('button', { name: 'Personal Vault' }));
@@ -265,7 +262,9 @@ describe('Passwords', () => {
     expect(await screen.findByRole('dialog', { name: 'Jira Admin' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     rerender(<CredentialVaultApp activeSub="nobackup" />);
-    expect(screen.getByRole('button', { name: '1 has no backup owner' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: '1 has no backup owner' }).getAttribute('aria-pressed')).toBe('true');   // an old view says itself while it is on
+    fireEvent.click(screen.getByRole('button', { name: '1 has no backup owner' }));
+    expect(screen.queryByRole('button', { name: '1 has no backup owner' })).toBeNull();                          // and goes once cleared
     rerender(<CredentialVaultApp activeSub="trash" />);
     expect(sentence().textContent).toMatch(/^Trash/);
     rerender(<CredentialVaultApp activeSub="activity" />);
@@ -289,5 +288,66 @@ describe('Passwords', () => {
       fireEvent.keyDown(window, { key: 'Escape' });
       await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Stripe' })).toBeNull());
     } finally { window.matchMedia = real; }
+  });
+
+  // The sign-in card (Neil, 12/11/2026): Open copies the username first, needs no code for it, opens the site,
+  // and the card's Copy Password is the row's own gated, logged copy. A weak or leaked password says so.
+  it('Open copies the username, opens the site and leaves the sign-in card with Copy Password', async () => {
+    const writeText = vi.fn().mockResolvedValue();
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    try {
+      render(<CredentialVaultApp />); await ready();
+      fireEvent.click(screen.getByRole('button', { name: 'Open Stripe' }));
+      expect(writeText).toHaveBeenCalledWith('pay@x.com');
+      expect(open).toHaveBeenCalledWith('https://stripe.com', '_blank', 'noopener,noreferrer');
+      expect(calls.cvReveal).not.toHaveBeenCalled();
+      const card = await screen.findByRole('region', { name: 'Signing in to stripe.com' });
+      expect(within(card).getByText('Username copied')).toBeTruthy();
+      fireEvent.click(within(card).getByRole('button', { name: /Copy Password/ }));
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith('Corr3ct-Horse!'));
+      expect(calls.cvCopied).toHaveBeenCalledWith('c1');
+      expect(await within(card).findByText(/Password copied/)).toBeTruthy();
+      fireEvent.click(within(card).getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('region', { name: /Signing in/ })).toBeNull();
+    } finally { open.mockRestore(); }
+  });
+
+  it('Enter back on Nexus copies the password; a leaked password says so on the card', async () => {
+    const writeText = vi.fn().mockResolvedValue();
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    calls.cvCredentials.mockResolvedValue([{ ...mine, breached: true }, theirs]);
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    try {
+      render(<CredentialVaultApp />); await ready();
+      fireEvent.click(screen.getByRole('button', { name: 'Open Stripe' }));
+      const card = await screen.findByRole('region', { name: 'Signing in to stripe.com' });
+      expect(card.querySelector('[data-signin-warn]').textContent).toMatch(/found in a data breach/);
+      fireEvent.keyDown(document.body, { key: 'Enter' });
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith('Corr3ct-Horse!'));
+    } finally { open.mockRestore(); }
+  });
+
+  it('a login with no username copies its password at Open, behind the code, as before', async () => {
+    const writeText = vi.fn().mockResolvedValue();
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    calls.cvCredentials.mockResolvedValue([{ ...mine, username: '' }, theirs]);
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    try {
+      render(<CredentialVaultApp />); await ready();
+      fireEvent.click(screen.getByRole('button', { name: 'Open Stripe' }));
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith('Corr3ct-Horse!'));
+      expect(open).toHaveBeenCalled();
+      const card = await screen.findByRole('region', { name: 'Signing in to stripe.com' });
+      expect(within(card).getByText('Password copied')).toBeTruthy();
+      expect(within(card).queryByText('Username copied')).toBeNull();
+    } finally { open.mockRestore(); }
+  });
+
+  it('a login opened from the header search lands on Passwords with its sign-in card', async () => {
+    render(<CredentialVaultApp activeSub="signin-c1" />); await ready();
+    const card = await screen.findByRole('region', { name: 'Signing in to stripe.com' });
+    expect(within(card).getByText('Username copied')).toBeTruthy();
+    expect(calls.cvReveal).not.toHaveBeenCalled();
   });
 });

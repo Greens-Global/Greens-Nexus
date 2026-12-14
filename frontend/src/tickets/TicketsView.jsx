@@ -623,6 +623,9 @@ export default function TicketsView() {
   }, [myEmail, setView]);
   const movesShown = movesOn && !firstLoad && visible.length > 0;
   const onPage = movesShown || view === 'reports';
+  // The toolbar's sides are the body's (12/12/2026, "tighten up ticketing"):
+  // search starts where the list starts and New ends where the list ends.
+  const toolbarSide = onPage ? (pane ? 24 : 32) : view === 'board' ? 12 : 16;
 
   // Compact controls for the floating bulk-action pill - smaller than the
   // standard form idiom so a handful of them fit in one tight row.
@@ -902,7 +905,7 @@ export default function TicketsView() {
           List / Board / Reports switch is gone: List / Board is the View
           menu and Reports is a tab in the header. */}
       {!isMobile && (
-        <div data-tour="ticket-toolbar" className="tk-toolbar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, borderBottom: `1px solid ${NX.border}`, padding: '8px 16px', flexWrap: 'wrap', background: NX.surface }}>
+        <div data-tour="ticket-toolbar" className="tk-toolbar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, borderBottom: `1px solid ${NX.border}`, paddingTop: 8, paddingBottom: 8, paddingLeft: toolbarSide, paddingRight: toolbarSide, flexWrap: 'wrap', background: NX.surface }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: '1 1 320px', minWidth: 0 }}>
             {/* Reports read the filters, never the search box - so it is not drawn there. */}
             {view !== 'reports' && (

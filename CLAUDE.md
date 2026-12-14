@@ -4,6 +4,28 @@ Internal company portal for Greens Global. React 19 + Vite frontend (`frontend/`
 FastAPI + SQLAlchemy backend (`backend/`), Supabase Postgres/storage/realtime,
 Microsoft Entra ID (MSAL) auth.
 
+## How Neil wants every change made (Neil, 12/13/2026: "I want you to always plan and build like this ... where I never have to ask this again")
+
+For any change someone will SEE (a screen, an email, a PDF), without being asked:
+
+1. **Look first.** Read the code, and read PRODUCTION (SELECT only) for how
+   people really use the thing. In NEIL'S sessions only (Neil, 12/13/2026:
+   "should only apply to me for now") that needs no prompt: the hook in
+   `.claude/settings.json` lets a read-only query through when the session's
+   Claude account is on its list, and still asks for any write; everyone
+   else is asked as before. Never write to production for a check.
+2. **Plan, then show it.** A short plan in plain words, then BEFORE and AFTER
+   screenshots of the real screens with RED numbered outlines on what goes
+   and GREEN on what replaced it, and a numbered key on each picture
+   (`docs/Review-Screenshots.md`). Look at every picture before sending it.
+3. **Ask only what is Neil's to decide** - at most a few questions, each
+   with a recommendation, at the end.
+4. **Build after he says go.** Then the usual checks, a PR, and the pictures
+   again if anything changed.
+
+Keep the reply simple: what I found, what I propose, the pictures, the
+questions. No walls of text.
+
 ## Run locally
 
 ```
@@ -1202,7 +1224,9 @@ keep the diff minimal.
   reads the date and priority only; the Create Task form keeps its own fields.
   Tasks Home: on a wide window the Updates card leads (left column, first
   in the DOM) and Tasks + Bookmarks stack on the right; a feed that loaded
-  empty leaves Tasks on the left; phones stay Tasks, Updates, Bookmarks.
+  empty leaves Tasks on the left. A phone reads Updates, Waiting On Others,
+  Tasks, Bookmarks (Neil, 12/12/2026: "Updates should come first and waiting
+  on others should come second").
 - **New Task has ONE door (Neil, 11/15/2026, `tasks/TaskCreate.jsx`, plan
   https://claude.ai/artifact/EzwJbKJsvrGRWwtH1Ui4Ji):** every "new task"
   button (the module's +, My Tasks, a project, a person, a team, the bolt
@@ -1628,6 +1652,25 @@ keep the diff minimal.
   the button to that Time Sheet. Nothing signs or finalizes by code: HR's
   Finalize Without Employee Signature stays the one way out. A card HR
   corrected is not on the list (it is accepted by itself after the wait).
+- **Time Sheets are an outcome (Neil, 12/13/2026, `timesheet_outcome.py`,
+  plan https://claude.ai/artifact/TnXMmzx2552d1NW9dHyQvy):** the result is a
+  Time Sheet FINAL ON TIME - final by the approval deadline
+  (`timesheet_approve_due`) plus the signature wait (`UNSIGNED_WAIT_DAYS`),
+  worked out from the review rounds when read, never a table of its own.
+  `GET /timesheet-review/outcome` (the caller's People > Time reach) and the
+  approver's / HR contact's Daily Briefing say it as ONE sentence a period
+  ("15 of 22 final. 7 waiting - 6 on a signature, 1 with HR") - never
+  tiles. Review All Clean's list reads Looks Normal / Needs a Look:
+  `review_flag` adds the rules in `needs_a_look` (worked over an hour past
+  the schedule from `shift_expect`; punches someone other than the reader
+  entered) - they never block Approve, and each sheet is still ticked by
+  hand (Neil, Oct 21). A pending punch fix carries `scheduleNote` (read
+  against the shift that day). Waiting on a Signature lists the reader's
+  people's approved, unsigned sheets and says when their time is entered
+  for them (the clock-in sign question never reaches them) with Print to
+  Sign. Once the deadline passes the backup manager gets the overdue bell
+  too, never the due one. Nothing here approves, signs or finalizes - a new
+  measure of the outcome reads these rules, never a second deadline.
 - HR signing order (Neil, Oct 22 2026): the company NEVER signs before the
   employee - no pre-signed or countersigned document is ever sent out. An
   offer letter is signed by the candidate only (no company signer, no Signs
@@ -3103,3 +3146,8 @@ carry, with construction and phase planning.
   or "timesheet"; identifiers and route keys (`timecard`, `timesheet`) stay.
 - Never use em dashes in user-facing copy — plain hyphens ("-"). Em dashes
   read as AI-generated (Visesh, Jul 28).
+- **Talk to Neil in Pacific time (Neil, 12/12/2026: "I'm based out of Orange
+  County, you know this").** Every date and time a session reports to Neil -
+  in chat, a PR, a status update, "it should finish around ..." - is Pacific
+  (California), MM/DD/YYYY and 12-hour AM/PM, never UTC or a server's clock.
+  Convert CI and GitHub timestamps (they are UTC) before saying them.

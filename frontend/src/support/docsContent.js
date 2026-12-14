@@ -619,6 +619,15 @@ export const DOCS = [
           'Run it on the computer. It appears in the list once the agent reports in.',
         ],
       },
+      {
+        title: 'Set Up a Shared Computer and See Who Used It',
+        steps: [
+          'Click the Computers tab. For a computer several people use (a store front desk), set Owner to Shared Computer. A shared computer records only the person who clocked in on it, never an owner.',
+          'Each person clocks in on Nexus at that computer. The row then says "Now:" with their name and since when. Coming back from a break at another computer moves them to that one.',
+          'Click Used By on the computer and pick a day: one row per person, from their clock-in to their clock-out. The same person back at the same computer stays one row; someone who took the computer over without the last person clocking out shows "Closed Automatically" on the row before. Click a row\'s screenshots to open them.',
+          'If a row says "Someone clocked in on this network but this computer did not pair", Chrome on that computer cannot reach the Nexus agent. Allow local network access for Nexus in Chrome on it.',
+        ],
+      },
     ],
     features: [
       { name: 'Coverage', desc: 'Live list of who is Working, On Break or Not Clocked In, with On Site and Out of Location tags.' },
@@ -626,7 +635,7 @@ export const DOCS = [
       { name: 'Scorecard', desc: 'Punched hours against expected hours for each hourly person, by week: On Track, Below Expected, Well Below, Absent, with the days that were excused and why. The same report goes to managers by email.' },
       { name: 'Locations', desc: 'A map of where each person last punched from.' },
       { name: 'Location Trail', desc: 'When a company turns on Location Trail While Clocked In (Settings > Workforce Analytics > Location Trail), the live position of each person on your team who is clocked in, and the trail of any one person for a chosen day with their punches on it. Workforce Analytics grant holders only: a manager without the grant, and every employee, never sees a trail (their own included).' },
-      { name: 'Computers', desc: 'Company computers with the desktop agent. Copy the install or uninstall command here.' },
+      { name: 'Computers', desc: 'Company computers with the desktop agent. Copy the install or uninstall command here, give a computer an owner or make it a Shared Computer, see who is on it now, and open Used By for who used it on any day, clock-in to clock-out. People exempt from monitoring are never recorded or listed.' },
       { name: 'Screenshots', desc: 'Screenshots captured under the policy, shown by day, with the capture interval.' },
     ],
     manager: {
@@ -834,7 +843,7 @@ export const DOCS = [
       'When someone is offboarded in People, their future shifts come off the schedule (shared ones at the next share); past shifts stay as the record.',
       'No Teams status in the Directory means the Teams status permission is not granted yet - it is not an error.',
       'Scheduled hours leave out the unpaid break, so a 9:00 AM to 5:00 PM shift with a 30-minute lunch counts as 7:30 Hrs.',
-      'The schedule works like Excel: click a shift or a day to select it (a box goes round it), move with the arrow keys, Ctrl+C or Ctrl+X the selected shift and Ctrl+V on the selected day to copy or move it. Ctrl+click more days first to paste a copy into all of them at once. Esc clears it.',
+      'The schedule works like Excel: click a shift or a day to select it (a box goes round it), move with the arrow keys, Ctrl+C or Ctrl+X the selected shift and Ctrl+V on the selected day to copy or move it. Ctrl+click more days first to paste a copy into all of them at once. A copy keeps the shift\'s start and end, break, note, team and location. Esc clears it.',
       'Conflicts To Review under the schedule lists every shift that may be a mistake, in plain words - outside someone\'s availability, overlapping another shift, on approved time off. Click one to see it.',
       'Days of approved full-day time off are grayed on the person row of the Shift Planner, so who is out reads at a glance. A request still waiting, part of a day off, or time off that was canceled leaves the day as it was.',
       'Limited Availability under a name means the person is off or only partly available on a day they usually work; days they never work (weekends off, say) do not count. Hover it for the days.',
@@ -1614,7 +1623,7 @@ export const DOCS = [
       { name: 'Field', desc: 'Daily logs (hours, crew size, subs on site, notes and photos; logs filed outside the jobsite geofence are flagged, advisory only), field tickets to sign, and labor by cost code - the crew picks the job\'s cost code when they punch in.' },
       { name: 'RFIs And Submittals', desc: 'Questions to the design team, with Ball In Court, response due date and the answer, and material and product approvals by spec section (Draft, Submitted, In Review, Approved). An outside party can answer one RFI through a link.' },
       { name: 'Drawings', desc: 'The current drawing set as a register. A new revision of a sheet marks the old one Superseded (kept) and tells the crew and managers once. Files go to the job\'s Drawings folder in Egnyte.' },
-      { name: 'Permits And Inspections', desc: 'Each permit and inspection with its dates. The superintendent gets a bell the day before an inspection, and a Failed result tells the managers.' },
+      { name: 'Permits And Inspections', desc: 'Each permit and inspection with its dates. Edit on a row changes it - a permit extended, an inspection moved - and each changed date is kept on the job\'s activity. The superintendent gets a bell the day before an inspection, and a Failed result tells the managers.' },
       { name: 'Subs', desc: 'Each subcontractor is one of the company\'s vendors from Intacct, with their trade and their papers - insurance, workers\' comp, license and W-9 - as Current, Expiring, Expired or Missing. Managers get a bell 30, 7 and 0 days before a paper expires.' },
       { name: 'Changes', desc: 'Change orders sent, approved, sent back or declined, signed in Nexus Sign and filed to the job\'s Change Orders folder. Their dollar figures follow the job\'s money rule.' },
       { name: 'Money', desc: 'The job\'s budget, line by line, and draws against those lines; commitments (a subcontract or purchase order per vendor) with Billed to Date read from the books and drilling to the lines; retainage and lien waivers (the vendor\'s own signed form, attached as received). A new amount needs a reason; nothing is deleted - it is voided. A signed change order is counted once.' },

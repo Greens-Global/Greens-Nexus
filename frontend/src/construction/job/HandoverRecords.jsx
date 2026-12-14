@@ -7,7 +7,7 @@
 // managers); a permit the day it expires. Close Out writes each record to the
 // property in Asset Management; one already there is that module's row.
 import { lazy, Suspense, useState } from 'react';
-import { Plus, Building2 } from 'lucide-react';
+import { Plus, Building2, Pencil } from 'lucide-react';
 import { api } from '../../api';
 import { StatusLabel } from '../../components/StatusLabel';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
@@ -135,17 +135,32 @@ function ScheduleOffer({ r, project, property, canSchedule, reload }) {
   );
 }
 
-function AddRecord({ project, kinds, onAdded }) {
-  const [kind, setKind] = useState(kinds[0]);
-  const [f, setF] = useState({});
+// The form's fields as a saved record holds them (camelCase from the GET).
+const FIELDS = { title: 'title', vendor: 'vendor', start_on: 'startOn', end_on: 'endOn', serial: 'serial', item_id: 'itemId',
+  number: 'number', ahj: 'ahj', date_on: 'dateOn', due_on: 'dueOn', result: 'result', category: 'category', notes: 'notes' };
+const fromRecord = (r) => Object.fromEntries(Object.entries(FIELDS).map(([k, rk]) => [k, r[rk] || '']));
+
+// Add a record, or Edit one (a permit extended, an inspection moved): the
+// same form, filled in; an edit sends only what changed.
+function RecordForm({ project, kinds, record = null, onSaved, onCancel }) {
+  const [kind, setKind] = useState(record?.kind || kinds[0]);
+  const [f, setF] = useState(() => (record ? fromRecord(record) : {}));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e?.target ? e.target.value : e }));
   const add = async (e) => {
     e.preventDefault();
     setBusy(true); setError('');
-    try { await api.addCloseoutRecord(project.id, { id: clientId('rec'), kind, ...f }); setF({}); onAdded(); }
-    catch (err) { setError(err.message || 'Could not add that.'); }
+    try {
+      if (record) {
+        const was = fromRecord(record);
+        await api.updateCloseoutRecord(record.id, Object.fromEntries(Object.entries(f).filter(([k, v]) => v !== was[k])));
+      } else {
+        await api.addCloseoutRecord(project.id, { id: clientId('rec'), kind, ...f });
+        setF({});
+      }
+      onSaved();
+    } catch (err) { setError(err.message || (record ? 'Could not save that.' : 'Could not add that.')); }
     setBusy(false);
   };
   const input = (k, label, ph = '') => (
@@ -155,8 +170,8 @@ function AddRecord({ project, kinds, onAdded }) {
     <div><span className="form-label" style={{ display: 'block' }}>{label}</span><DateField value={f[k] || ''} onChange={(v) => setF((x) => ({ ...x, [k]: v || '' }))} title={label} /></div>
   );
   return (
-    <form onSubmit={add} style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 6 }} aria-label="Add a Record">
-      {kinds.length > 1 && (
+    <form onSubmit={add} style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 6 }} aria-label={record ? `Edit ${KIND_LABEL[kind]}` : 'Add a Record'}>
+      {!record && kinds.length > 1 && (
         <div role="group" aria-label="Kind" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {kinds.map((k) => (
             <button key={k} type="button" aria-pressed={kind === k} onClick={() => { setKind(k); setF({}); }}
@@ -187,7 +202,12 @@ function AddRecord({ project, kinds, onAdded }) {
       </div>
       {input('notes', 'Notes')}
       {error && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{error}</div>}
-      <div><button type="submit" className="primary-btn" disabled={busy}><Plus size={14} />{busy ? 'Adding…' : `Add ${KIND_LABEL[kind]}`}</button></div>
+      {record ? (
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button type="submit" className="primary-btn" disabled={busy}>{busy ? 'Saving…' : 'Save Changes'}</button>
+          <button type="button" className="secondary-btn" onClick={onCancel} disabled={busy}>Cancel</button>
+        </div>
+      ) : <div><button type="submit" className="primary-btn" disabled={busy}><Plus size={14} />{busy ? 'Adding…' : `Add ${KIND_LABEL[kind]}`}</button></div>}
     </form>
   );
 }
@@ -202,6 +222,7 @@ export function describe(r) {
 export default function HandoverRecords({ project, data, reload, kinds = Object.keys(KIND_LABEL), title = 'Handed Over', blurb = null, icon: Icon = Building2 }) {
   const records = (data.records || []).filter((r) => kinds.includes(r.kind));
   const setResult = (r, result) => api.updateCloseoutRecord(r.id, { result }).then(reload).catch(() => {});
+  const [editing, setEditing] = useState('');
   return (
     <section style={{ ...CARD, marginBottom: 14 }} aria-label={title}>
       <h3 style={{ fontSize: 18, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 8 }}><Icon size={16} />{title}</h3>
@@ -213,6 +234,14 @@ export default function HandoverRecords({ project, data, reload, kinds = Object.
         : records.map((r) => {
           const res = RESULT[r.result];
           const mayDecide = data.canAdd && !r.written?.asset && (r.kind === 'permit' || r.kind === 'inspection');
+          if (editing === r.id) {
+            return (
+              <div key={r.id} data-closeout-record={r.id} style={{ padding: '9px 0', borderTop: '1px solid var(--border-color)' }}>
+                <RecordForm project={project} kinds={kinds} record={r} onCancel={() => setEditing('')}
+                  onSaved={() => { setEditing(''); reload(); }} />
+              </div>
+            );
+          }
           return (
             <div key={r.id} data-closeout-record={r.id} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '9px 0', borderTop: '1px solid var(--border-color)' }}>
               <div style={{ flex: '1 1 240px', minWidth: 0 }}>
@@ -234,13 +263,17 @@ export default function HandoverRecords({ project, data, reload, kinds = Object.
               ) : res && <StatusLabel size="sm" label={res[0]} color={res[1]} />}
               <StatusLabel size="sm" label={r.written?.asset ? 'In Asset Management' : 'Not Handed Over'} color={r.written?.asset ? TONE.green : TONE.slate} />
               {data.canAdd && !r.written?.asset && (
+                <button type="button" className="secondary-btn" onClick={() => setEditing(r.id)} aria-label={`Edit ${r.title || r.number}`}
+                  style={{ padding: '4px 10px', fontSize: 13 }}><Pencil size={13} /> Edit</button>
+              )}
+              {data.canAdd && !r.written?.asset && (
                 <HoldButton label="Remove" ariaLabel="Remove this record" doneLabel="Removed" holdMs={HOLD_RECORD_MS} size="sm"
                   onConfirm={() => api.removeCloseoutRecord(r.id).then(reload)} fallbackMessage="Take this record off the job?" />
               )}
             </div>
           );
         })}
-      {data.canAdd && <div style={{ borderTop: '1px solid var(--border-color)', marginTop: 8, paddingTop: 12 }}><AddRecord project={project} kinds={kinds} onAdded={reload} /></div>}
+      {data.canAdd && <div style={{ borderTop: '1px solid var(--border-color)', marginTop: 8, paddingTop: 12 }}><RecordForm project={project} kinds={kinds} onSaved={reload} /></div>}
     </section>
   );
 }

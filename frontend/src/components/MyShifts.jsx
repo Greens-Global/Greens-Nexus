@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useCallback, lazy, Suspense } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, ChevronDown, ChevronUp, CalendarDays, Info, StickyNote, ArrowLeftRight, CloudRain, Check, CalendarCheck, Copy, RefreshCw, ClipboardList } from 'lucide-react';
 import { api } from '../api';
 import { dialog } from '../ui/dialog';
@@ -65,12 +66,15 @@ const RANGE_KEY = 'nexus.shifts.teamRange';
 // /shifts/mine?confirm=<publish id>, read once on mount.
 // `trail` (Neil, 11/08/2026): what Workday appends to the week line - the
 // year's time off, since its tile went.
+// `pickerInto` (Neil, 12/12/2026): on a phone Workday hands in the card
+// title's line, and the week picker stands there, at the end of "My
+// Schedule", instead of taking a line of its own.
 export default function MyShifts(props) {
   // One read of the place index for the card: a shift's site opens its property (One Place, 12/05/2026).
   return <PlaceIndexProvider><MyShiftsBody {...props} /></PlaceIndexProvider>;
 }
 
-function MyShiftsBody({ part: partProp = 'mine', embedded = false, focusConfirm = '', trail = null }) {
+function MyShiftsBody({ part: partProp = 'mine', embedded = false, focusConfirm = '', trail = null, pickerInto = null }) {
   const [partState, setPart] = useState(partProp);
   const part = embedded ? partState : partProp;
   const mine = part !== 'team';
@@ -403,32 +407,39 @@ function MyShiftsBody({ part: partProp = 'mine', embedded = false, focusConfirm 
   ) : null;
 
   const oneLine = phone && !embedded;
+  const pickerAbove = embedded && phone && pickerInto ? pickerInto : null;
+  const weekPicker = (
+    <div style={{ display: 'inline-flex', alignItems: 'center', border: '1px solid var(--wk-line2)', borderRadius: 10, overflow: 'hidden', background: 'var(--card)',
+      ...(oneLine ? { order: 2, marginLeft: 'auto', flexShrink: 0 } : {}) }}>
+      <button type="button" onClick={() => step(-1)} title={`Previous ${unit}`} aria-label={`Previous ${unit.toLowerCase()}`}
+        style={{ border: 'none', background: 'none', padding: oneLine ? '7px 7px' : '7px 9px', cursor: 'pointer', color: 'var(--muted)', display: 'flex' }}><ChevronLeft size={16} /></button>
+      <button type="button" onClick={() => setCursor(parseIso(todayKey))} disabled={atNow}
+        style={{ border: 'none', borderLeft: '1px solid var(--wk-line2)', borderRight: '1px solid var(--wk-line2)', background: 'none', padding: oneLine ? '7px 10px' : '7px 12px', cursor: atNow ? 'default' : 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>
+        {oneLine ? 'Today' : `This ${unit}`}
+      </button>
+      <button type="button" onClick={() => step(1)} title={`Next ${unit}`} aria-label={`Next ${unit.toLowerCase()}`}
+        style={{ border: 'none', background: 'none', padding: oneLine ? '7px 7px' : '7px 9px', cursor: 'pointer', color: 'var(--muted)', display: 'flex' }}><ChevronRight size={16} /></button>
+    </div>
+  );
 
   return (
     <div>
+      {pickerAbove && createPortal(weekPicker, pickerAbove)}
       {/* A phone keeps the date and the arrows on ONE line (Neil, 12/11/2026: two lines wasted the
           room): the date leads, the arrows end the line, and the middle button says Today - the
           industry's word for "back to now" - so the date's caption still fits on a 390px screen. */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: oneLine ? 'nowrap' : 'wrap', marginBottom: 10 }}>
-        <div style={{ display: 'inline-flex', alignItems: 'center', border: '1px solid var(--wk-line2)', borderRadius: 10, overflow: 'hidden', background: 'var(--card)',
-          ...(oneLine ? { order: 2, marginLeft: 'auto', flexShrink: 0 } : {}) }}>
-          <button type="button" onClick={() => step(-1)} title={`Previous ${unit}`} aria-label={`Previous ${unit.toLowerCase()}`}
-            style={{ border: 'none', background: 'none', padding: oneLine ? '7px 7px' : '7px 9px', cursor: 'pointer', color: 'var(--muted)', display: 'flex' }}><ChevronLeft size={16} /></button>
-          <button type="button" onClick={() => setCursor(parseIso(todayKey))} disabled={atNow}
-            style={{ border: 'none', borderLeft: '1px solid var(--wk-line2)', borderRight: '1px solid var(--wk-line2)', background: 'none', padding: oneLine ? '7px 10px' : '7px 12px', cursor: atNow ? 'default' : 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>
-            {oneLine ? 'Today' : `This ${unit}`}
-          </button>
-          <button type="button" onClick={() => step(1)} title={`Next ${unit}`} aria-label={`Next ${unit.toLowerCase()}`}
-            style={{ border: 'none', background: 'none', padding: oneLine ? '7px 7px' : '7px 9px', cursor: 'pointer', color: 'var(--muted)', display: 'flex' }}><ChevronRight size={16} /></button>
-        </div>
+      {/* On Workday's phone card the date and My Week | Team keep one line too
+          (Neil, 12/12/2026): the date's caption ends in "..." before the switch wraps. */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: oneLine || (embedded && phone) ? 'nowrap' : 'wrap', marginBottom: 10 }}>
+        {!pickerAbove && weekPicker}
         {/* The decorated date, same as the Schedule's: calendar tile, "Sep 28 - Oct 4",
             the year and week under it; a click picks a week from a month calendar. */}
         <DateBlock view={monthView ? 'month' : 'week'} first={start} last={end} weekStart={weekStart} compact={phone} onPick={(ds) => setCursor(parseIso(ds))} />
         {embedded && (
-          <div role="tablist" aria-label="Whose week" style={{ marginLeft: 'auto', display: 'inline-flex', gap: 2, background: 'var(--wk-line2)', borderRadius: 9, padding: 2 }}>
+          <div role="tablist" aria-label="Whose week" style={{ marginLeft: 'auto', flexShrink: 0, display: 'inline-flex', gap: 2, background: 'var(--wk-line2)', borderRadius: 9, padding: 2 }}>
             {[['mine', 'My Week'], ['team', 'Team']].map(([k, label]) => (
               <button key={k} type="button" role="tab" aria-selected={part === k} onClick={() => setPart(k)}
-                style={{ border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 700, padding: '5px 12px', borderRadius: 7,
+                style={{ border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 700, padding: phone ? '5px 10px' : '5px 12px', borderRadius: 7, whiteSpace: 'nowrap',
                   background: part === k ? 'var(--card)' : 'transparent', color: part === k ? 'var(--ink)' : 'var(--muted)', boxShadow: part === k ? '0 1px 2px rgba(0,0,0,0.08)' : 'none' }}>
                 {label}
               </button>

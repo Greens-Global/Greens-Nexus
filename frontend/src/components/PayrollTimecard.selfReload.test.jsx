@@ -79,6 +79,6 @@ describe('my Time Sheet header (Neil, 11/10/2026)', () => {
     expect(head.textContent).toContain('Mia Example');
     expect(head.textContent).toContain('Pay Period:');
     expect(screen.queryByText('My Time Sheet')).toBeNull();
-    expect(screen.getByText(/Click a clock-in or clock-out time/)).toBeTruthy();
+    expect(screen.getByText(/Click a time to request a change/)).toBeTruthy();
   });
 });

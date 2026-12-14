@@ -290,6 +290,7 @@ def sync(db: Session, recipient: str, start: str, end: str, people: dict, pay_ty
 
 def run(db: Session, now: datetime | None = None) -> int:
     """The daily pass (reminders.run_daily_scan). The caller commits."""
+    import backup_manager
     import timesheet_due
     import timesheet_review as tsr
     now = now or datetime.now(timezone.utc)
@@ -314,8 +315,17 @@ def run(db: Session, now: datetime | None = None) -> int:
                 if not dl:
                     continue
                 pay_types[em] = row.get("payType") or ""
-                for a in approvers(db, em, row.get("reviewId") or "", cache):
+                lead = approvers(db, em, row.get("reviewId") or "", cache)
+                for a in lead:
                     groups.setdefault((a, row["start"], row["end"]), {})[em] = dl
+                # Once the deadline has passed, the employee's backup manager
+                # hears too (Neil, 12/13/2026) - they may already approve as a
+                # stand-in (backup_manager.managed_directly); the bell is
+                # the overdue one only, never the due one.
+                if now >= _at(dl["dueAt"]):
+                    backup = (backup_manager.backup_of(db, em)[0] or "").strip().lower()
+                    if backup and backup != em and backup not in lead:
+                        groups.setdefault((backup, row["start"], row["end"]), {})[em] = dl
             sp.commit()
         except Exception as ex:   # noqa: BLE001 - one person's time sheet never stops the pass
             sp.rollback()

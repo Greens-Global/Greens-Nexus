@@ -591,20 +591,28 @@ def agree_blocker(db: Session, r: TimesheetReview) -> str:
     return approve_blocker(db, r.employee_email, r.period_start, r.period_end)
 
 
-def review_flag(db: Session, email: str, start: str, end: str, blocker: str | None = None) -> str:
+def review_flag(db: Session, email: str, start: str, end: str, blocker: str | None = None, *,
+                worked_min: int | None = None, reader: str = "") -> str:
     """Why Approve All Clean (Oct 17) leaves this time sheet for one-by-one
     review, in plain words; '' when it is clean. Clean = Approve would go
     through (approve_blocker: the period is over, no missing punch, no punch
     fix or edit waiting on a decision) AND the card has no exception at all -
     an unusually long shift or break, or a shift Nexus auto-closed, does not
     block Approve but is worth a look before it is approved in bulk.
-    `blocker`: the approve_blocker the caller already worked out."""
+    `blocker`: the approve_blocker the caller already worked out.
+
+    Needs a Look (Neil, 12/13/2026, timesheet_outcome.needs_a_look): a card
+    with no exception is still left for one-by-one review when it ran well
+    past the schedule or someone other than the `reader` entered its
+    punches - rules, no AI; Approve itself is never blocked by it.
+    `worked_min`: the hours the caller already has, so no second card."""
     blocker = approve_blocker(db, email, start, end) if blocker is None else blocker
     if blocker:
         return blocker
     exc = _tc()._period_exceptions(db, email, start, end)
     if not exc:
-        return ""
+        import timesheet_outcome
+        return timesheet_outcome.needs_a_look(db, email, start, end, worked_min, reader)
     return (f"Look at {'this' if len(exc) == 1 else 'these'} before approving - "
             f"{_tc()._exception_summary(exc)}.")
 
@@ -803,9 +811,10 @@ def _approve_due(db: Session, email: str, end: str, cache: dict | None = None) -
     return timesheet_approve_due.deadline(db, email, end, cache)
 
 
-def queue_row(db: Session, r: TimesheetReview) -> dict:
+def queue_row(db: Session, r: TimesheetReview, reader: str = "") -> dict:
     """One line of the reviewer's list: who, which period, the hours as last
-    submitted, when, their note, and whether Agree would go through now."""
+    submitted, when, their note, and whether Agree would go through now.
+    `reader`: whose list it is (Needs a Look leaves out what they entered)."""
     last = next((e for e in reversed(r.rounds or []) if e.get("action") in ("submitted", "resubmitted")), {})
     blocker = agree_blocker(db, r)
     return {"id": r.id, "employeeEmail": r.employee_email, "name": display_name(db, r.employee_email),
@@ -814,7 +823,8 @@ def queue_row(db: Session, r: TimesheetReview) -> dict:
             "resubmitted": last.get("action") == "resubmitted", "note": last.get("note") or "",
             "agreeBlocker": blocker, "notSubmitted": False,
             # Approve All Clean skips it while this says why (Oct 17).
-            "reviewFlag": review_flag(db, r.employee_email, r.period_start, r.period_end, blocker),
+            "reviewFlag": review_flag(db, r.employee_email, r.period_start, r.period_end, blocker,
+                                      worked_min=int(last.get("workedMin") or 0) or None, reader=reader),
             # When it must be approved by (timesheet_approve_due, 12/02/2026).
             "approveDue": _approve_due(db, r.employee_email, r.period_end)}
 
@@ -946,7 +956,9 @@ def not_reviewed(db: Session, reviewer: str) -> list:
                         "workedMin": int((card.get("totals") or {}).get("workedMin") or 0),
                         "submittedAt": "", "resubmitted": False, "note": "",
                         "agreeBlocker": blocker, "notSubmitted": True,
-                        "reviewFlag": review_flag(db, em, start, end, blocker),
+                        "reviewFlag": review_flag(db, em, start, end, blocker,
+                                                  worked_min=int((card.get("totals") or {}).get("workedMin") or 0),
+                                                  reader=me),
                         "approveDue": _approve_due(db, em, end, due_cache)})
     return sorted(out, key=lambda x: (x["periodStart"], x["name"]))
 

@@ -1028,6 +1028,7 @@ def _unsigned_rows(db: Session, email: str) -> list:
     email = (email or "").lower()
     try:
         import timesheet_due
+        import timesheet_outcome
         import timesheet_review as tsr
         rows = []
         for u in timesheet_due.unsigned(db):
@@ -1045,6 +1046,12 @@ def _unsigned_rows(db: Session, email: str) -> list:
             if for_hr:
                 row["detail"] += ". You can finalize it without their signature so it is filed."
                 row["cta"], row["urgency"] = ("Open Time Sheet", url), "overdue"
+            # Someone else enters their time, so the sign question after a
+            # clock-in never reaches them (Neil, 12/13/2026).
+            own, others = timesheet_outcome._punch_makers(db, u["email"], u["start"], u["end"])
+            if others and not own:
+                row["detail"] += (". They do not clock in themselves, so the sign question never reaches them - "
+                                  "print it for them to sign on paper")
             rows.append(row)
         return rows
     except Exception as e:   # noqa: BLE001 - one section never costs the briefing
@@ -1084,6 +1091,20 @@ def _timecard_update_rows(db: Session, email: str) -> list:
                 if d["state"] in timesheet_due.UPDATE_STATES]
     except Exception as e:   # noqa: BLE001
         print(f"[daily-briefing] time sheet updates failed for {email}: {e}")
+        return []
+
+
+def _timesheet_outcome_rows(db: Session, email: str) -> list:
+    """Updates for You, for an approver or a company's HR contact: the newest
+    closed pay period's Time Sheets while any is not final - "15 of 22 Final,
+    7 waiting - 6 on a signature, 1 with HR" (Neil, 12/13/2026,
+    timesheet_outcome.briefing_row). Words only, nothing to press."""
+    try:
+        import timesheet_outcome
+        row = timesheet_outcome.briefing_row(db, email, app_url())
+        return [row] if row else []
+    except Exception as e:   # noqa: BLE001 - one section never costs the briefing
+        print(f"[daily-briefing] time sheet outcome skipped for {email}: {e}")
         return []
 
 
@@ -1674,6 +1695,7 @@ def build_sections(db: Session, email: str, since_iso: str, briefing_date: str) 
                                 keep=lambda r: bool(r.get("comments")))   # a person wrote: still shown
                             if r.get("task_id") not in today_ids]
                            + _timecard_update_rows(db, email)
+                           + _timesheet_outcome_rows(db, email)
                            + _blue_rows_manager(db, email, my_reports, briefing_date)
                            + _blue_rows_my_manager(db, email, briefing_date),
         "completed":       _cubby_done_together(db, email, _green_rows(db, email, since_iso)),

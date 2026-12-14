@@ -12,6 +12,7 @@ import { SwitchRow } from '../components/settings/SettingsUI';
 import { fmtLeave } from '../components/LeaveBalances';
 import { isoDate, shiftTimeText } from '../components/shifts/shiftLib';
 import { Row, SectionHead } from './shared';
+import MarkOutSheet from '../components/MarkOutSheet';
 import { fullName, goTo } from './lib';
 
 // Time & Scheduling (11/03/2026; it was the Work Mode tab - the old
@@ -54,7 +55,7 @@ export default function TimeTab({ e, onSchedule = true, onScheduleChange, canEdi
 
 
       <SectionHead icon={CalendarDays} title="Leave Policy" />
-      <LeavePolicy email={email} />
+      <LeavePolicy email={email} name={name} toastOk={toastOk} />
     </div>
   );
 }
@@ -140,7 +141,11 @@ function ClockExemptions({ employee, ex, canEdit, onSaved, toastOk, toastErr }) 
 }
 
 // The person's leave policy and what is left - People > Time > Time Off changes it.
-function LeavePolicy({ email }) {
+function LeavePolicy({ email, name, toastOk }) {
+  const { canAccessModule } = useRole();
+  // Mark Out (Neil, 12/13/2026): the same people the time-off route lets in.
+  const mayMarkOut = !!email && canAccessModule('hr', 'manager', 'editor');
+  const [marking, setMarking] = useState(false);
   const [loaded, setB] = useState(null);
   const b = email ? loaded : false;
   useEffect(() => {
@@ -150,9 +155,20 @@ function LeavePolicy({ email }) {
     return () => { live = false; };
   }, [email]);
   const open = (
-    <button type="button" className="secondary-btn" onClick={() => goTo('hr', 'hr-time-off')} style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 8 }}>
-      Open Time Off <ArrowUpRight size={12} />
-    </button>
+    <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+      {mayMarkOut && (
+        <button type="button" data-testid="mark-out-btn" className="primary-btn" onClick={() => setMarking(true)} style={{ fontSize: 12 }}>
+          Mark Out
+        </button>
+      )}
+      <button type="button" className="secondary-btn" onClick={() => goTo('hr', 'hr-time-off')} style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+        Open Time Off <ArrowUpRight size={12} />
+      </button>
+      {marking && (
+        <MarkOutSheet person={{ email, name }} onClose={() => setMarking(false)}
+          onDone={(r) => { setMarking(false); toastOk?.(`${name} is marked out.`); }} />
+      )}
+    </div>
   );
   if (b === null) return <SkeletonBlocks count={1} height={18} />;
   if (!b || b.live === false) return <><div style={{ fontSize: 13, color: 'var(--muted)', padding: '6px 0' }}>Leave balances are kept under People &gt; Time &gt; Time Off.</div>{open}</>;
