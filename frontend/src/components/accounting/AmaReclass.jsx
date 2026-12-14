@@ -7,7 +7,7 @@ import { formatAmount } from './Amount';
 import { control } from './reportControls';
 import { Chip } from './LoanSetupDialog';
 import { downloadBlob } from './reportModel';
-import { AvatarName } from '../../tasks/components';
+import { AvatarName, RECORD_SHEET_WIDTH } from '../../tasks/components';
 import { useBackdropClose } from './LoanDialogs';
 import { LineFacts } from './AskAccountantDialog';
 import { AMA_GL_PICKER_LIMIT, AMA_OFFSET_BATCH, AMA_OFFSET_DISPLAY, AMA_RECLASS_MODE_DEFAULT } from './assumptions';
@@ -513,6 +513,11 @@ function SearchPick({ id, source, label, value, onChange, placeholder, exclude =
   );
 }
 
+// Neil, 12/14/2026: Change This Line and a question open at the standard
+// record width (72%, like a task or a ticket), not the small 60% sheet.
+// A phone keeps its full-width sheet.
+export const amaSheetWidth = () => (typeof window !== 'undefined' && window.innerWidth <= 640 ? '100%' : RECORD_SHEET_WIDTH);
+
 const rowGrid = { display: 'grid', gridTemplateColumns: 'minmax(96px, 130px) minmax(0, 1fr) minmax(0, 1.3fr)', gap: 12, alignItems: 'center', padding: '8px 0', borderTop: '1px solid var(--border-color)' };
 
 export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassMode = AMA_RECLASS_MODE_DEFAULT, canMoveGl = true, onClose, onSaved }) {
@@ -604,7 +609,7 @@ export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassM
 
   const body = (
     <div className="modal-overlay" role="presentation" {...backdrop}>
-      <div className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label="Change This Line" style={{ width: 'max(60vw, 420px)', maxWidth: '100vw', display: 'flex', flexDirection: 'column' }}>
+      <div className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label="Change This Line" style={{ width: amaSheetWidth(), maxWidth: '100vw', display: 'flex', flexDirection: 'column' }}>
         <div className="modal-header">
           <div>
             <h3 style={{ margin: 0 }}>Change This Line</h3>
