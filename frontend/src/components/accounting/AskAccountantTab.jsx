@@ -601,6 +601,15 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
     window.addEventListener('nexus:open-ama-thread', onOpen);
     return () => window.removeEventListener('nexus:open-ama-thread', onOpen);
   }, []);
+  // A reclass named by its bell or by Dashboard > Approvals (12/15/2026): its
+  // line's Change This Line opens once the lines are read; a line outside the
+  // period on screen widens it to the line's date first.
+  const [wantReclass, setWantReclass] = useState(() => takePendingOpen('amaReclass'));
+  useEffect(() => {
+    const onOpen = (e) => { if (e.detail?.id) { takePendingOpen('amaReclass'); setWantReclass({ ...e.detail }); } };
+    window.addEventListener('nexus:open-ama-reclass', onOpen);
+    return () => window.removeEventListener('nexus:open-ama-reclass', onOpen);
+  }, []);
   // 10/23 meeting, item 13: Sync reads these lines and questions again
   // (ts.tick), nothing else; an open thread or dialog stays open.
   const ts = useTableSync();
@@ -662,6 +671,20 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
   // CR-13 rework: the push edits the original entry, a few lines at a time.
   const reclassMode = data?.reclassMode || AMA_RECLASS_MODE_DEFAULT;
   const awaiting = useMemo(() => all.filter((r) => r.reclass?.status === AWAITING), [all]);
+  useEffect(() => {
+    if (!wantReclass?.id || loading || !data) return;
+    const hit = all.find((r) => r.reclass?.id === wantReclass.id);
+    const day = (wantReclass.date || '').slice(0, 10);
+    if (!hit && day && (day < from || day > to)) {
+      setPeriod({ key: 'custom', from: day < from ? day : from, to: day > to ? day : to });
+      setWantReclass({ id: wantReclass.id, date: '' });
+      return;
+    }
+    setWantReclass(null);
+    if (hit) setReclassing(hit);
+    else dialog.alert('That change is not among the lines on screen. Check the entity and the filters.', { title: 'Change Not Found' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantReclass, loading, data, all]);
   const [pushing, setPushing] = useState(false);
   const exportAs = async (format) => {
     setBusy(format);

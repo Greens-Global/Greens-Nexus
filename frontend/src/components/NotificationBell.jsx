@@ -570,7 +570,20 @@ export default function NotificationBell({ onNavigate }) {
   // An AMA question opens itself on the AMA tab (Priyanka, 10/15: "Open AMA"
   // reached nothing). Older rows carry no amaThreadId; their refId is the
   // question's id (accounting_ask._notify).
+  // A reclass bell ("AMA Change Awaiting Bookkeeper", "AMA Reclass ...") names
+  // the reclass, never a question (12/15/2026: it opened "Question not
+  // found"). Bells stored before then carry only its refId.
+  function amaReclassOf(n) {
+    if (n.type !== 'acct_ama') return '';
+    if (n.action?.amaReclassId) return n.action.amaReclassId;
+    return !n.action?.amaThreadId && /^AMA (Reclass|Change)\b/.test(n.title || '') ? (n.refId || '') : '';
+  }
   function openTimecardFor(n) {
+    const reclass = amaReclassOf(n);
+    if (reclass) {
+      openNotificationTarget({ amaReclassId: reclass, amaReclassDate: n.action?.amaReclassDate || '' });
+      return;
+    }
     if (n.type === 'acct_ama' && (n.action?.amaThreadId || n.refId)) {
       openNotificationTarget({ amaThreadId: n.action?.amaThreadId || n.refId });
       return;
