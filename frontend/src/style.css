@@ -9050,6 +9050,15 @@ body:has(.nx-set-shell) { overflow-x: clip; }
   --pn-btn-line: #85681a; --pn-btn-bg: #382b09; --pn-panel: #211906; --pn-solid: #fbbf24; --pn-solid-ink: #1f1703;
   --pn-shadow: rgba(0, 0, 0, 0.35); --pn-shadow-lg: rgba(0, 0, 0, 0.5);
 }
+/* A computer's bar hangs from the header (Neil, 12/14/2026): its side padding
+   is the header's at every width (plus the title's 12px on the left), so its
+   icon sits under the module's name and its X under the profile button. */
+.nx-pn-bar.is-desk { --nx-pn-pad: 28px; }
+@media (min-width: 901px) and (max-width: 1180px) { .nx-pn-bar.is-desk { --nx-pn-pad: 16px; } }
+@media (max-width: 900px) { .nx-pn-bar.is-desk { --nx-pn-pad: 16px; } }
+@media (max-width: 640px) { .nx-pn-bar.is-desk { --nx-pn-pad: 10px; } }
+.nx-pn-quiet:hover { background: var(--pn-btn-bg); text-decoration: underline; text-underline-offset: 3px; }
+.nx-pn-quiet:focus-visible { outline: 2px solid var(--pn-icon); outline-offset: 1px; }
 @media (hover: none) {
   .nx-pn-btn { min-height: 36px; display: inline-flex; align-items: center; justify-content: center; }
 }
