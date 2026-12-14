@@ -7,7 +7,7 @@ import { formatAmount } from './Amount';
 import { control } from './reportControls';
 import { Chip } from './LoanSetupDialog';
 import { downloadBlob } from './reportModel';
-import { AvatarName } from '../../tasks/components';
+import { AvatarName, RECORD_SHEET_WIDTH } from '../../tasks/components';
 import { useBackdropClose } from './LoanDialogs';
 import { LineFacts } from './AskAccountantDialog';
 import { AMA_GL_PICKER_LIMIT, AMA_OFFSET_BATCH, AMA_OFFSET_DISPLAY, AMA_RECLASS_MODE_DEFAULT } from './assumptions';
@@ -396,14 +396,17 @@ export function PushBatchDialog({ rows, limit, live, onClose, onDone }) {
 // edited and a proposed change can be reviewed by the accountant and then
 // made." Every field of the line is one row - what it is now, and a box to
 // pick what it should be. Nothing typed changes Intacct: it is one proposal,
-// Awaiting Bookkeeper, previewed and pushed like a GL reclass. The amount, the
-// date and the entity are never on the list.
+// Awaiting Bookkeeper, previewed and pushed like a GL reclass. The amount and
+// the date are never on the list. The location (the entity) is (Neil,
+// 12/14/2026: "we don't get the option to change the location"), picked from
+// the entities the person can read.
 
 /** The line's fields a proposal can set besides the GL and the memo, as the
  *  server knows them (ama_review.LINE_FIELDS). */
 export const LINE_FIELDS = [
   { kind: 'vendor', label: 'Vendor' },
   { kind: 'customer', label: 'Customer' },
+  { kind: 'location', label: 'Location' },
   { kind: 'department', label: 'Department' },
   { kind: 'employee', label: 'Employee' },
   { kind: 'project', label: 'Project-Job' },
@@ -432,13 +435,17 @@ export function changeSummary(rv) {
 }
 
 const dimCache = {};
-/** A ledger dimension's values ({code, name}), read once. */
+/** A ledger dimension's values ({code, name}), read once. The locations are
+ *  the entity list, already narrowed to the entities the person can read. */
+const readDimension = (kind) => (kind === 'location'
+  ? api.getAccountingLocations().then((d) => ({ values: (d?.entities || []).map((e) => ({ code: e.code, name: e.name || '' })) }))
+  : api.getAccountingDimensionValues(kind));
 function useDimension(kind, on) {
   const [state, setState] = useState(null);
   useEffect(() => {
     if (!on || dimCache[kind]) return undefined;
     let alive = true;
-    api.getAccountingDimensionValues(kind)
+    readDimension(kind)
       .then((d) => { dimCache[kind] = { list: (d?.values || []).map((v) => ({ id: String(v.code), name: v.name || '' })), error: '' }; if (alive) setState(dimCache[kind]); })
       .catch((e) => { if (alive) setState({ list: [], error: e?.message || 'Could not read the list.' }); });
     return () => { alive = false; };
@@ -452,7 +459,7 @@ const matches = (o, q) => !q || q.split(/\s+/).filter(Boolean).every((w) => plai
 
 /** One field's new value: a search box with its list under it, or what was
  *  picked with a way back to "keep it as it is". */
-function SearchPick({ id, source, label, value, onChange, placeholder }) {
+function SearchPick({ id, source, label, value, onChange, placeholder, exclude = '' }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const partner = source === 'vendor' || source === 'customer';
@@ -465,7 +472,8 @@ function SearchPick({ id, source, label, value, onChange, placeholder }) {
     : partner
       ? { list: partners.list.map((p) => ({ id: p.id, name: p.displayName || p.name || '' })), error: partners.error, loading: partners.loading }
       : { list: dim?.list || [], error: dim?.error || '', loading: dim === null };
-  const shown = useMemo(() => (partner ? list : list.filter((o) => matches(o, needle))).slice(0, AMA_GL_PICKER_LIMIT), [list, needle, partner]);
+  // `exclude` = what the line already holds (the location it is in): not a change.
+  const shown = useMemo(() => (partner ? list : list.filter((o) => o.id !== exclude && matches(o, needle))).slice(0, AMA_GL_PICKER_LIMIT), [list, needle, partner, exclude]);
   const pick = (o) => { onChange(o); setQ(''); setOpen(false); };
   if (value) {
     return (
@@ -504,6 +512,11 @@ function SearchPick({ id, source, label, value, onChange, placeholder }) {
     </div>
   );
 }
+
+// Neil, 12/14/2026: Change This Line and a question open at the standard
+// record width (72%, like a task or a ticket), not the small 60% sheet.
+// A phone keeps its full-width sheet.
+export const amaSheetWidth = () => (typeof window !== 'undefined' && window.innerWidth <= 640 ? '100%' : RECORD_SHEET_WIDTH);
 
 const rowGrid = { display: 'grid', gridTemplateColumns: 'minmax(96px, 130px) minmax(0, 1fr) minmax(0, 1.3fr)', gap: 12, alignItems: 'center', padding: '8px 0', borderTop: '1px solid var(--border-color)' };
 
@@ -590,19 +603,19 @@ export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassM
       .catch((e) => setError(e?.message || 'Could not build the import file.')).finally(() => setBusy(''));
   };
 
-  const current = { vendor: row.vendor, customer: row.customer, department: row.department, employee: row.employee, project: row.project, item: row.item };
+  const current = { vendor: row.vendor, customer: row.customer, location: [row.entityCode, row.entityName].filter(Boolean).join(' '), department: row.department, employee: row.employee, project: row.project, item: row.item };
   const now = (v) => (v ? <span style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }} title={v}>{v}</span> : <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>None</span>);
   const shownPicks = picksOf(rv);
 
   const body = (
     <div className="modal-overlay" role="presentation" {...backdrop}>
-      <div className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label="Change This Line" style={{ width: 'max(60vw, 420px)', maxWidth: '100vw', display: 'flex', flexDirection: 'column' }}>
+      <div className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label="Change This Line" style={{ width: amaSheetWidth(), maxWidth: '100vw', display: 'flex', flexDirection: 'column' }}>
         <div className="modal-header">
           <div>
             <h3 style={{ margin: 0 }}>Change This Line</h3>
             <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>
               {editMode
-                ? 'Pick what this line should say in Intacct. A bookkeeper reviews it, previews the change and makes it on the original entry - the amount, the date and the entity never change. The Nexus Note stays in Nexus.'
+                ? 'Pick what this line should say in Intacct. A bookkeeper reviews it, previews the change and makes it on the original entry - the amount and the date never change. The Nexus Note stays in Nexus.'
                 : 'Pick where this line belongs. A bookkeeper reviews it and pushes a new reclass entry - the original entry is never changed.'}
               {status && !afresh && <span style={{ color: status === 'Sent Back' || status === CHECK ? 'var(--bad-fg, #dc2626)' : 'var(--text-primary)', fontWeight: 600 }}> {reclassLabel(rv)}.</span>}
             </div>
@@ -648,7 +661,7 @@ export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassM
                 <div key={f.kind} style={rowGrid}>
                   <label htmlFor={`ama-field-${f.kind}`} style={{ fontSize: 13, fontWeight: 600 }}>{f.label}</label>
                   {now(current[f.kind])}
-                  <SearchPick id={`ama-field-${f.kind}`} source={f.kind} label={f.label.toLowerCase()} value={picks[f.kind] || null} onChange={(v) => setPick(f.kind, v)} placeholder={`Search ${f.label === 'Project-Job' ? 'Project-Jobs' : `${f.label.toLowerCase()}s`}`} />
+                  <SearchPick id={`ama-field-${f.kind}`} source={f.kind} label={f.label.toLowerCase()} value={picks[f.kind] || null} exclude={f.kind === 'location' ? row.entityCode || '' : ''} onChange={(v) => setPick(f.kind, v)} placeholder={`Search ${f.label === 'Project-Job' ? 'Project-Jobs' : `${f.label.toLowerCase()}s`}`} />
                 </div>
               ))}
               {!editMode && (
