@@ -18,8 +18,9 @@ accounting_assumptions.py and are read from there at call time.
     stays open) - reviewed, previewed and pushed the same way. So is every
     other field of the line (Neil, 12/02/2026: "all fields can be edited and
     a proposed change can be reviewed by the accountant and then made"):
-    department, vendor, customer, employee, Project-Job and item, each from
-    LINE_FIELDS. Amounts, the date and the entity never change. Notes (the
+    location, department, vendor, customer, employee, Project-Job and item,
+    each from LINE_FIELDS (Neil, 12/14/2026: the location was missing). The
+    amounts and the date never change. Notes (the
     "Nexus Note") never leave Nexus. Only a bookkeeper edits it from
     then on, sends it back, or previews and pushes it. The push EDITS THE
     ORIGINAL Intacct entry (Neil, 23 Oct - AMA_RECLASS_MODE 'edit_original'):
@@ -250,9 +251,12 @@ def line_problem(batch: dict, idx: Optional[int], rv: dict) -> tuple[str, bool]:
 
 # The fields of a line a proposal may change besides the GL (ACCOUNTNO) and
 # the memo (DESCRIPTION): kind -> (Intacct GLENTRY field, label). The kinds
-# are the ledger dimensions (/accounting/reports/dimensions). The amount, the
-# side, the date and the entity (LOCATION) are never on this list.
+# are the ledger dimensions (/accounting/reports/dimensions) and the location
+# (Intacct's LOCATION, the entity - Neil, 12/14/2026: "we don't get the option
+# to change the location"; picked from the entities the caller may read). The
+# amount, the side and the date are never on this list.
 LINE_FIELDS = {
+    "location": ("LOCATION", "Location"),
     "department": ("DEPARTMENT", "Department"),
     "vendor": ("VENDORID", "Vendor"),
     "customer": ("CUSTOMERID", "Customer"),
@@ -260,7 +264,7 @@ LINE_FIELDS = {
     "project": ("PROJECTID", "Project-Job"),
     "item": ("ITEMID", "Item"),
 }
-_TOP = {"VENDORID": "vendorId", "CUSTOMERID": "customerId", "DEPARTMENT": "department"}
+_TOP = {"VENDORID": "vendorId", "CUSTOMERID": "customerId", "DEPARTMENT": "department", "LOCATION": "location"}
 
 
 def field_changes(rv: dict) -> dict:
@@ -350,7 +354,7 @@ def amounts_unchanged(batch: dict, update: dict, memo_lines: Optional[set] = Non
             free = set(changed.get(i) or ())
         else:
             free = {"ACCOUNTNO", "VENDORID", "CUSTOMERID", *(("DESCRIPTION",) if memo_lines and i in memo_lines else ())}
-        free -= {"TR_TYPE", "TRX_AMOUNT", "LOCATION"}
+        free -= {"TR_TYPE", "TRX_AMOUNT"}     # the side and the amount never; LOCATION only when the proposal names it
         for k in set(carry) | set(a):
             if k not in free and str(carry.get(k) or "") != str(a.get(k) or ""):
                 return False
