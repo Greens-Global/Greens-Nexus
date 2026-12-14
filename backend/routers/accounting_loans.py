@@ -40,8 +40,9 @@ Oct 6 (Charmi and Neil, 10/03-10/04 feedback):
     an entity's leftover interest accounts are shared, by balance, among
     the loans no account matched; the screen says which (wired / matched /
     shared).
-  - Pulled as of today by default; a loan whose balance is zero as of the
-    date (paid off) or that is marked inactive is "closed" and the screen
+  - Pulled as of today by default; a ledger loan whose balance is zero as of
+    the date (paid off) or any loan marked inactive is "closed" (a manual
+    loan only when marked inactive - its typed balance may just be blank) and the screen
     hides it unless Customize > Show Closed Loans. A loan whose account has
     never been used in its entity is NOT closed - it is shown with "Check
     the wiring" (hiding it would be the same "it does not show up" again).
@@ -1055,6 +1056,11 @@ class ManualBody(BaseModel):
     docsPath: Optional[str] = None
     statementsPath: Optional[str] = None
     loanType: Optional[str] = None
+    # 12/15/2026 (Charmi): the principal account (GL code) and the interest
+    # account can be picked on the way in, as under Change Loan. A principal
+    # account makes the balance the ledger's.
+    glAccount: Optional[str] = None
+    interestAccount: Optional[str] = None
 
 
 @router.post("/manual", status_code=201)
@@ -1077,17 +1083,23 @@ async def create_manual(body: ManualBody, user: dict = Depends(_edit), scope: di
     if body.loanType and body.loanType not in LOAN_TYPES:
         raise HTTPException(status_code=400, detail="Loan type is Term Loan or Line of Credit.")
     docs, statements = egnyte_folder(body.docsPath), egnyte_folder(body.statementsPath)
+    gl, ia = (body.glAccount or "").strip(), (body.interestAccount or "").strip()
+    if gl and not _GL.match(gl):
+        raise HTTPException(status_code=400, detail="The principal account is a GL number.")
+    if ia and not _GL.match(ia):
+        raise HTTPException(status_code=400, detail="The interest account is a GL number.")
     for v, what in ((body.balance, "balance"), (body.originalPrincipal, "original principal"), (body.ratePct, "rate"), (body.monthlyPayment, "monthly payment")):
         if v is not None and v < 0:
             raise HTTPException(status_code=400, detail=f"The {what} cannot be negative.")
     accounting_dashboard._require_configured()
     by = await asyncio.to_thread(accounting_dashboard._display_name, db, user["email"])
     row = {"id": str(uuid.uuid4()), "loan_no": body.loanNo.strip()[:40], "kind": "intercompany" if body.internal else "external", "lender": lender, "entity_code": entity,
-           "gl_account": "", "balance_source": "manual", "balance": _r2(body.balance), "rate_pct": body.ratePct or 0, "rate_type": body.rateType, "maturity": maturity,
+           "gl_account": gl, "balance_source": "ledger" if gl else "manual", "balance": 0 if gl else _r2(body.balance), "rate_pct": body.ratePct or 0, "rate_type": body.rateType, "maturity": maturity,
            "monthly_pi": body.monthlyPayment or 0, "dscr": None, "covenant_min": None, "is_active": True, "notes": body.notes.strip()[:200] or "Added by hand in Nexus (not in Intacct)"}
     await asyncio.to_thread(accounting_dashboard._post_sync, {"op": "row-save", "table": "fin_loans", "row": row, "by": by})
     await asyncio.to_thread(_save_settings_sync, row["id"], entity, {"original_principal": body.originalPrincipal, "internal": bool(body.internal),
                                                                      "docs_path": docs, "statements_path": statements, "loan_type": body.loanType or "",
+                                                                     **({"interest_account": ia} if ia else {}),
                                                                      "rate_zero": body.ratePct == 0, "payment_zero": body.monthlyPayment == 0}, user["email"])
     _clear_tables_cache()
     _forget(user["email"])
@@ -1197,7 +1209,10 @@ def review_rows(loans: list[dict], settings: dict, tbs: dict, names: dict, origi
             # A line of credit paid down to zero is still open while it moved in
             # the trailing twelve months (12/02/2026): it can be drawn again.
             moved12 = wiring == "ok" and bool(ay) and abs(ay.get("debit", 0.0)) + abs(ay.get("credit", 0.0)) > 0.005
-            at_zero = wiring in ("ok", "manual") and abs(owed_) < 0.005
+            # A manual loan's balance is what was typed, and a blank one saves as
+            # 0 (12/15/2026: "Test 1234", just added, showed Closed). It closes
+            # only when Active is unticked under Change Loan, never by a zero.
+            at_zero = wiring == "ok" and abs(owed_) < 0.005
             closed = (not active) or (at_zero and not (ltype == "line_of_credit" and moved12))
             figs.append({"loan": l, "s": s, "gl": gl, "glTitle": gl_title, "given": given, "owed": owed_, "wiring": wiring, "closed": closed,
                          "paid": paid, "drawn": drawn, "paid12": paid12, "ltype": ltype, "guessed": guessed})
