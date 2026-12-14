@@ -1766,6 +1766,10 @@ def _run_migrations():
             "ALTER TABLE ir_funds ADD COLUMN waterfall JSON",
             "CREATE UNIQUE INDEX IF NOT EXISTS ux_ir_funds_uw_deal ON ir_funds (uw_deal_id) WHERE uw_deal_id <> ''",
             "ALTER TABLE review_bonus_mentions ADD COLUMN bonus_id VARCHAR DEFAULT ''",
+            # Shared computers (12/11/2026) - see the Postgres list.
+            "ALTER TABLE time_punches ADD COLUMN device_id VARCHAR DEFAULT ''",
+            "ALTER TABLE time_screenshots ADD COLUMN device_id VARCHAR DEFAULT ''",
+            "ALTER TABLE agent_devices ADD COLUMN last_ip VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4263,6 +4267,12 @@ def _run_migrations():
         "ALTER TABLE review_bonus_mentions ADD COLUMN IF NOT EXISTS bonus_id VARCHAR DEFAULT ''",
         # Passwords: a passkey in place of the texted code (12/11/2026, vault_passkey.py). New table.
         "ALTER TABLE vault_gate_passkeys ENABLE ROW LEVEL SECURITY",
+        # Shared computers (12/11/2026): the PC a clock-in (or a break's end)
+        # paired with, the PC a screenshot came from, and the network a PC
+        # checks in from (the "didn't pair" hint). models.TimePunch / TimeScreenshot / AgentDevice.
+        "ALTER TABLE time_punches ADD COLUMN IF NOT EXISTS device_id VARCHAR DEFAULT ''",
+        "ALTER TABLE time_screenshots ADD COLUMN IF NOT EXISTS device_id VARCHAR DEFAULT ''",
+        "ALTER TABLE agent_devices ADD COLUMN IF NOT EXISTS last_ip VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't

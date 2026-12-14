@@ -1040,7 +1040,8 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
       // adds no latency over the geolocation wait.
       const [firstPos, pairNonce] = await Promise.all([
         kind === 'out' ? punchPosition('out') : getPosition(9000),   // out: a recent fix if a fresh one is slow
-        kind === 'in' ? pairLocalAgent() : Promise.resolve(''),
+        // A break's end pairs too: back at another store PC moves you there.
+        (kind === 'in' || kind === 'break_end') ? pairLocalAgent() : Promise.resolve(''),
       ]);
       // No fix: the punch goes without one, never asked or blocked; a clock-in
       // raises the red Turn On / Skip bar after it lands (Neil, Oct 21).

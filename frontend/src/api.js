@@ -1830,6 +1830,8 @@ export const api = {
   timeAgentAssignDevice: (id, email) => req(`/timeclock/agent/devices/${id}/assign`, { method: 'POST', body: JSON.stringify({ email }) }),
   // Hard-delete an enrolled PC record (cleanup after uninstall/decommission).
   timeAgentDeleteDevice: (id)    => req(`/timeclock/agent/devices/${id}`, { method: 'DELETE' }),
+  // Used By: who was on one computer on a day (YYYY-MM-DD), clock-in to clock-out.
+  timeAgentDeviceUsage: (id, date) => req(`/timeclock/agent/devices/${id}/usage?date=${encodeURIComponent(date)}`),
   // Live coverage roster: who's clocked in + how they're captured (agent/browser/gap).
   timeMonitoringCoverage: ()     => req('/timeclock/monitoring/coverage'),
   // Live screen view (on-demand WebRTC). request returns a session + TURN creds

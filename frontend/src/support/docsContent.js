@@ -619,6 +619,15 @@ export const DOCS = [
           'Run it on the computer. It appears in the list once the agent reports in.',
         ],
       },
+      {
+        title: 'Set Up a Shared Computer and See Who Used It',
+        steps: [
+          'Click the Computers tab. For a computer several people use (a store front desk), set Owner to Shared Computer. A shared computer records only the person who clocked in on it, never an owner.',
+          'Each person clocks in on Nexus at that computer. The row then says "Now:" with their name and since when. Coming back from a break at another computer moves them to that one.',
+          'Click Used By on the computer and pick a day: one row per person, from their clock-in to their clock-out. The same person back at the same computer stays one row; someone who took the computer over without the last person clocking out shows "Closed Automatically" on the row before. Click a row\'s screenshots to open them.',
+          'If a row says "Someone clocked in on this network but this computer did not pair", Chrome on that computer cannot reach the Nexus agent. Allow local network access for Nexus in Chrome on it.',
+        ],
+      },
     ],
     features: [
       { name: 'Coverage', desc: 'Live list of who is Working, On Break or Not Clocked In, with On Site and Out of Location tags.' },
@@ -626,7 +635,7 @@ export const DOCS = [
       { name: 'Scorecard', desc: 'Punched hours against expected hours for each hourly person, by week: On Track, Below Expected, Well Below, Absent, with the days that were excused and why. The same report goes to managers by email.' },
       { name: 'Locations', desc: 'A map of where each person last punched from.' },
       { name: 'Location Trail', desc: 'When a company turns on Location Trail While Clocked In (Settings > Workforce Analytics > Location Trail), the live position of each person on your team who is clocked in, and the trail of any one person for a chosen day with their punches on it. Workforce Analytics grant holders only: a manager without the grant, and every employee, never sees a trail (their own included).' },
-      { name: 'Computers', desc: 'Company computers with the desktop agent. Copy the install or uninstall command here.' },
+      { name: 'Computers', desc: 'Company computers with the desktop agent. Copy the install or uninstall command here, give a computer an owner or make it a Shared Computer, see who is on it now, and open Used By for who used it on any day, clock-in to clock-out. People exempt from monitoring are never recorded or listed.' },
       { name: 'Screenshots', desc: 'Screenshots captured under the policy, shown by day, with the capture interval.' },
     ],
     manager: {
