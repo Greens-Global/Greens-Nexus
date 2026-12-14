@@ -98,6 +98,42 @@ describe('"Open AMA" on an Ask My Accountant notification', () => {
     expect(opened).toEqual([THREAD]);
   });
 
+  // 12/15/2026 (Urmi): a reclass bell opened the question panel with
+  // "Question not found" - its refId is the reclass, never a question.
+  it('opens a reclass bell on its Change This Line, never as a question', () => {
+    const REVIEW = '68be3461-4309-4c2a-9410-4e76c613d6a7';
+    const reclassBell = (action) => amaNotification({
+      id: 'n-rc', refId: REVIEW, title: 'AMA Change Awaiting Bookkeeper: Entry IA-1310835 · $520.00',
+      body: 'Charmi Desai picked GL 63106 General (R&M). Review and push it to Intacct.', action });
+    const reclassOpened = [];
+    const onReclass = (e) => reclassOpened.push(e.detail);
+    window.addEventListener('nexus:open-ama-reclass', onReclass);
+    try {
+      notifications.push(reclassBell({ view: 'accounting', sub: 'ama', label: 'Open AMA', amaReclassId: REVIEW, amaReclassDate: '2026-11-23' }));
+      const { unmount } = render(<NotificationBell onNavigate={vi.fn()} />);
+      fireEvent.click(screen.getByLabelText('Notifications'));
+      fireEvent.click(screen.getByText('Open AMA'));
+      flush();
+      expect(opened).toEqual([]);                                    // no question panel
+      expect(reclassOpened).toEqual([{ id: REVIEW, date: '2026-11-23' }]);
+      unmount();
+      // A bell stored before 12/15 carries only its refId and title.
+      notifications.length = 0;
+      reclassOpened.length = 0;
+      __clearPendingOpen();
+      notifications.push(reclassBell({ view: 'accounting', sub: 'ama', label: 'Open AMA' }));
+      render(<NotificationBell onNavigate={vi.fn()} />);
+      fireEvent.click(screen.getByLabelText('Notifications'));
+      fireEvent.click(screen.getByText('Open AMA'));
+      flush();
+      expect(opened).toEqual([]);
+      expect(reclassOpened).toEqual([{ id: REVIEW, date: '' }]);
+      expect(takePendingOpen('amaReclass')).toEqual({ id: REVIEW, date: '' });
+    } finally {
+      window.removeEventListener('nexus:open-ama-reclass', onReclass);
+    }
+  });
+
   it('maps the type to the AMA tab', () => {
     expect(destinationFor(amaNotification())).toEqual(['accounting', 'ama']);
   });
