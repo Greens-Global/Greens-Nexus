@@ -315,9 +315,9 @@ def _new_goal(db: Session, user: dict, me: str, body: GoalIn, level: str, owner_
     elif proposed:
         mgr = (perf.employee(db, owner).manager_email or "").strip().lower()
         notify_rollup.upsert_rollup(
-            db, recipient=mgr, key=f"perf-goal-proposed:{today}", title="Goals to Approve",
+            db, recipient=mgr, key=f"{perf.GOALS_PROPOSED}{today}", title="Goals to Approve",
             line=f"{perf.name_of(db, owner)} proposed a goal: {g.title}.",
-            action={"view": "myhr", "sub": "performance:team"}, company=cid)
+            action={"view": "myhr", "sub": "performance:team"}, company=cid, open_only=True)
     return g
 
 
@@ -352,6 +352,7 @@ def approve_goal(gid: str, user: dict = Depends(get_current_user), db: Session =
     if not perf.can_approve_goal(db, user, g):
         raise HTTPException(403, "Only their manager or HR approves this goal.")
     g.approved_at, g.approved_by, g.updated_at = perf.now_iso(), me, perf.now_iso()
+    perf.settle_goal_bells(db, g.owner_email)
     import notify_rollup
     notify_rollup.upsert_rollup(
         db, recipient=g.owner_email, key=f"perf-goal-approved:{perf.local_today()}", title="Goal Approved",
@@ -422,9 +423,9 @@ def update_goal(gid: str, body: GoalPatch, user: dict = Depends(get_current_user
         import notify_rollup
         mgr = (perf.employee(db, g.owner_email).manager_email or "").strip().lower()
         notify_rollup.upsert_rollup(
-            db, recipient=mgr, key=f"perf-goal-proposed:{perf.local_today()}", title="Goals to Approve",
+            db, recipient=mgr, key=f"{perf.GOALS_PROPOSED}{perf.local_today()}", title="Goals to Approve",
             line=f"{perf.name_of(db, g.owner_email)} changed a goal: {g.title}.",
-            action={"view": "myhr", "sub": "performance:team"}, company=g.company_id or "")
+            action={"view": "myhr", "sub": "performance:team"}, company=g.company_id or "", open_only=True)
     db.commit()
     return perf.goal_out(db, user, g)
 
@@ -459,6 +460,7 @@ def archive_goal(gid: str, restore: bool = False, user: dict = Depends(get_curre
         if not perf.can_edit_goal(db, user, g):
             raise HTTPException(403, "You can't change this goal.")
         g.archived_at, g.archived_by = perf.now_iso(), me
+        perf.settle_goal_bells(db, g.owner_email)
     g.updated_at = perf.now_iso()
     db.commit()
     return perf.goal_out(db, user, g)

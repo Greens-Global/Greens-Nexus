@@ -13,10 +13,28 @@ import GoogleListingsPanel from './GoogleListingsPanel'
 import ReputationOverview from './ReputationOverview'
 import { useGbpStatus, useGbpPermissions, useGbpReviewFeed } from './useGbp'
 import { useOnMarketingRefresh } from '../shared/marketingSync'
+import { useCubbyFacts } from '../shared/useCubbyFacts'
+import { FS } from '../../lib/typeScale'
 
 const retryBtn = {
   marginLeft: 8, padding: '2px 8px', borderRadius: 6, border: '1px solid ' + C.gray200,
   background: C.white, color: C.gray700, fontSize: 12, cursor: 'pointer',
+}
+
+// Cubby's automated review-request texts over the same dates and Location
+// (cubby_marketing_wh, 12/10/2026): how many asked, beside the reviews that
+// came. Nothing drawn until the warehouse has been read.
+function ReviewRequestsLine({ range, property }) {
+  const facts = useCubbyFacts(range?.start, range?.end, property)
+  if (!facts?.configured || !facts.syncedAt) return null
+  const n = (v) => v.toLocaleString('en-US')
+  const t = facts.total.reviewTexts
+  const by = facts.places.length > 1 ? `: ${facts.places.map((x) => `${x.place} ${n(x.reviewTexts)}`).join(', ')}` : ''
+  return (
+    <p style={{ fontSize: FS.body, color: C.gray500, margin: '0 0 16px' }}>
+      Cubby texted {n(t)} review request{t === 1 ? '' : 's'} to tenants in these dates{by}.
+    </p>
+  )
 }
 
 // Connected Reputation: the charts over every real review, then the review
@@ -71,6 +89,7 @@ function ConnectedReputation({ canReply, reloadKey }) {
       {charts && (
         <ReputationOverview reviews={reviews} range={liveRange} locationNames={locationNames} activeWord={query.trim()} onSelectWord={pickWord} onPickReview={pickReview} />
       )}
+      <ReviewRequestsLine range={liveRange} property={property} />
       <div ref={listRef}>
         <GoogleReviewsPanel canReply={canReply} reloadKey={reloadKey} showStats={!charts && !feed.loading}
                             filter={filter} onFilterChange={setFilter} query={query} onQueryChange={setQuery} />

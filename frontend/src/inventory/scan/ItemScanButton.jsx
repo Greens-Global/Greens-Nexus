@@ -20,8 +20,10 @@ export function ItemScanButton({ style, className = 'secondary-btn', label = 'Sc
   if (!isMobile && !hasCamera) return null;
   return (
     <button type="button" className={className} onClick={openItemScanner} aria-label="Scan an item tag" title="Scan an item's QR tag"
-      style={{ display: 'inline-flex', alignItems: 'center', gap: 7, ...style }}>
-      <ScanLine size={15} /> {label}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 7, flexShrink: 0, whiteSpace: 'nowrap', ...style }}>
+      {/* Neither gives way: beside a phone's long description line the flex row
+          squeezed the icon to a 2px sliver (12/11/2026). */}
+      <ScanLine size={15} style={{ flexShrink: 0 }} aria-hidden="true" /> {label}
     </button>
   );
 }

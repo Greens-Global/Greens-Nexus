@@ -13,7 +13,7 @@ import { requestReportDrill } from './drill';
 import LinesPanel from './LinesPanel';
 import NewButton from '../NewButton';
 import AnchoredMenu from '../AnchoredMenu';
-import { GROUPS, NEEDS, STATUSES, groupLoans, maturityWords, missingTerms, needsOk, statusOk, summaryParts } from './loansView';
+import { GROUPS, NEEDS, STATUSES, expectedPaid, groupLoans, maturityWords, missingTerms, needsOk, periodMonths, statusOk, summaryParts } from './loansView';
 import { downloadBlob, iso, presetRange } from './reportModel';
 import { useAccountingPrefs } from './prefs';
 import { linesFile } from './linesExport';
@@ -23,7 +23,6 @@ import { INTEREST_SOURCE } from './LoanDetail';
 import LoanSheet, { Flags } from './LoanSheet';
 import LoanSetupDialog, { DEBIT_NOTE } from './LoanSetupDialog';
 import { EditLoanDialog, ManualLoanDialog, folderName, loanTypeLabel } from './LoanDialogs';
-import LoanGuarantees from './LoanGuarantees';
 import { POLL_MS } from './LedgerScan';
 import { LoanAmortizationDialog } from './LoanAmortization';
 import { LoanStressDialog, LoanStressPortfolio } from './LoanStress';
@@ -250,7 +249,9 @@ function loanColumns(canEdit) {
     { key: 'entity', label: 'Entity', text: (r) => r.entityName || '', exportAs: [{ label: 'Entity', width: 200, get: (r) => r.entityName }] },
     money('balance', 'Balance', 'balance'),
     { key: 'rate', label: 'Rate', type: 'number', value: (r) => (r.ratePct == null ? null : Number(r.ratePct)), text: rateText, exportAs: [{ label: 'Rate', width: 90, get: rateText }] },
-    money('monthly', 'Monthly Payment', 'monthlyPayment'),
+    // Neil, 12/11/2026: one payment column - Paid in Period, with "expected" under it
+    // when the typed Monthly Payment says otherwise. Monthly Payment is under Columns.
+    money('monthly', 'Monthly Payment', 'monthlyPayment', later),
     money('ds', 'Paid in Period', 'debtService', { title: 'Debt service: principal plus interest paid in the period' }),
     { key: 'maturity', label: 'Maturity', type: 'date', value: (r) => r.maturity || '', text: (r) => (r.maturity ? formatDate(r.maturity) : ''), exportAs: [{ label: 'Maturity', width: 90, get: (r) => (r.maturity ? formatDate(r.maturity) : '') }] },
     { key: 'dscr', label: 'DSCR', type: 'number', value: (r) => (r.dscr == null ? null : Number(r.dscr)), text: (r) => (r.dscr == null ? '' : dscrText(r.dscr)), exportAs: [{ label: 'DSCR', width: 70, get: (r) => dscrText(r.dscr) }] },
@@ -348,7 +349,7 @@ export function termBody(field, text, loan) {
 // 11/19/2026 (Charmi: Loans "very hard to work with"; Neil 11/12: 14 loans
 // missing their terms): a term not typed yet reads "Add" for an editor, so
 // the empty ones are found and filled where they are; a save says so.
-function TermCell({ loan, field, canEdit, onSaved, onError, onDone = null, children }) {
+function TermCell({ loan, field, canEdit, onSaved, onError, onDone = null, addLabel = 'Add', children }) {
   const [text, setText] = useState(null);   // null = not editing
   const [busy, setBusy] = useState(false);
   if (!canEdit) return children;
@@ -378,7 +379,7 @@ function TermCell({ loan, field, canEdit, onSaved, onError, onDone = null, child
   const empty = field === 'maturity' ? !loan.maturity : field === 'covenantMin' ? !loan.covenantTyped : loan[field] == null;
   return (
     <button type="button" className={`acct-term${empty ? ' acct-term-add' : ''}`} aria-label={`Change ${term.label} of ${name}`} title={`${term.label} is typed, not read from Intacct - click to ${empty ? 'add it' : 'change'}`}
-      onClick={(e) => { stop(e); setText(term.start(loan)); }}>{empty ? 'Add' : children}</button>
+      onClick={(e) => { stop(e); setText(term.start(loan)); }}>{empty ? addLabel : children}</button>
   );
 }
 
@@ -388,7 +389,7 @@ function FilterSelect({ label, value, onChange, options, title = undefined, plai
   const off = value === (plain ?? options[0][0]);
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} title={title}
-      style={{ ...control, ...fitSelect(at, { base: widest(options.map(([, l]) => l)) }), color: off ? 'var(--text-primary)' : 'var(--wk-brand-ink, #2b45e1)' }}>
+      style={{ ...control, ...fitSelect(at, { base: widest(options.map(([, l]) => l)), max: 176 }), color: off ? 'var(--text-primary)' : 'var(--wk-brand-ink, #2b45e1)' }}>
       {options.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
     </select>
   );
@@ -523,17 +524,23 @@ export default function LoansTab({ canEdit = false }) {
   const all = useMemo(() => review?.loans || [], [review]);
   const asOf = review?.to || period.to;
   const filtered = useMemo(() => visibleLoans(all, { type, text, status, needs, lenders, matures, asOf }), [all, type, text, status, needs, lenders, matures, asOf]);
-  // What each Needs and Matures pick would leave, with the other filters as they are.
-  const needCounts = useMemo(() => {
-    const base = visibleLoans(all, { type, text, status, lenders, matures, asOf });
-    return Object.fromEntries(NEEDS.map((n) => [n.key, base.filter(n.test).length]));
-  }, [all, type, text, status, lenders, matures, asOf]);
-  const matureCounts = useMemo(() => {
-    const base = visibleLoans(all, { type, text, status, needs, lenders, asOf });
-    return Object.fromEntries(MATURES.map(([k]) => [k, base.filter((r) => maturesIn(r, k, asOf)).length]));
-  }, [all, type, text, status, needs, lenders, asOf]);
-  const filtersOn = picked.length > 0 || lenders.length > 0 || type !== 'all' || matures !== 'any' || needs !== 'any' || status !== 'open';
-  const clearFilters = () => { setPicked([]); setLenders([]); setType('all'); setMatures('any'); setNeeds('any'); setStatus('open'); };
+  // Neil, 12/11/2026: Entities, Lenders and Internal or External are on the bar;
+  // Needs, Matures and Status are picked from the summary sentence, named after
+  // it ("Showing Below Covenant") with Show All.
+  const barFiltersOn = picked.length > 0 || lenders.length > 0 || type !== 'all';
+  const clearBarFilters = () => { setPicked([]); setLenders([]); setType('all'); };
+  const showing = [
+    needs !== 'any' && NEEDS.find((n) => n.key === needs)?.label,
+    matures !== 'any' && MATURES.find(([k]) => k === matures)?.[1],
+    status !== 'open' && STATUSES.find(([k]) => k === status)?.[1],
+  ].filter(Boolean);
+  const clearSentencePicks = () => { setNeeds('any'); setMatures('any'); setStatus('open'); };
+  const pickPart = (pick) => {
+    if (pick.needs) setNeeds(pick.needs);
+    if (pick.matures) setMatures(pick.matures);
+    if (pick.status) setStatus(pick.status);
+    if (pick.offers) setOffersOpen(true);
+  };
   // The lenders the Lender filter offers: those of the loans read (closed ones only while shown).
   const lenderNames = useMemo(() => [...new Set(all.filter((r) => showClosed || !r.closed).map((r) => r.lender || NO_LENDER))], [all, showClosed]);
   const offers = useMemo(() => (canEdit ? offersFor(suggested.list, all) : []), [canEdit, suggested, all]);
@@ -694,6 +701,27 @@ export default function LoansTab({ canEdit = false }) {
   // Group By (12/02/2026): every row shows, in its group - no pages; a group folds.
   const groups = groupLoans(rows, groupBy);
   const term = { canEdit, onSaved: load, onError: (t) => setSent({ text: t, bad: true }), onDone: (t) => setSent({ text: t }) };
+  // Neil, 12/11/2026: the second line under Paid in Period says the most useful
+  // thing it can - what the typed Monthly Payment says was due, when that is not
+  // what was paid (short in the warning color); else Add Monthly Payment for an
+  // editor when none is typed; else the principal part of what was paid.
+  const months = periodMonths(from, to);
+  const paidSub = (r) => {
+    const due = expectedPaid(r, months);
+    if (due != null) {
+      const short = Number(r.debtService) < due;
+      const words = <Amount value={due} />;
+      return (
+        <span className={`loan-sub${short ? ' soon' : ''}`} title={`Monthly Payment ${formatAmount(r.monthlyPayment)}${months > 1 ? ` x ${months} months` : ''}`}>
+          expected {months === 1 ? <TermCell loan={r} field="monthlyPayment" {...term}>{words}</TermCell> : words}
+        </span>
+      );
+    }
+    if (canEdit && r.monthlyPayment == null && !r.closed) {
+      return <span className="loan-sub"><TermCell loan={r} field="monthlyPayment" addLabel="Add Monthly Payment" {...term} /></span>;
+    }
+    return Math.abs(Number(r.principalPaid) || 0) > 0.005 ? <span className="loan-sub">{figureOf(r, 'principal')} principal</span> : null;
+  };
   const stop = (e) => e.stopPropagation();
   // One loan's row (12/02/2026): the loan # and GL and the flags under the lender, the rate type under the
   // rate, the principal under Paid in Period, "in 7 months" under Maturity, "Below 1.25x" under DSCR.
@@ -731,7 +759,7 @@ export default function LoansTab({ canEdit = false }) {
           </td>,
           ds: <td style={cell('ds', true)} title={r.wiring === 'ok' ? 'Principal paid plus interest paid - click for the lines of both accounts' : undefined}>
             {figureOf(r, 'ds')}
-            {Math.abs(Number(r.principalPaid) || 0) > 0.005 && <span className="loan-sub">{figureOf(r, 'principal')} principal</span>}
+            {paidSub(r)}
           </td>,
           rate: <td style={cell('rate', true)}>
             <TermCell loan={r} field="ratePct" {...term}>{r.ratePct == null ? dash : `${Number(r.ratePct).toFixed(2)}%`}</TermCell>
@@ -788,6 +816,12 @@ export default function LoansTab({ canEdit = false }) {
         .acct-loans .loan-group-toggle svg { flex-shrink: 0; margin-top: 2px; }
         .acct-loans .acct-term { border: none; background: none; padding: 0; margin: 0; font: inherit; color: inherit; line-height: inherit; cursor: pointer; display: inline; text-align: inherit; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-color); }
         .acct-loans .acct-term { text-decoration-style: dotted; }
+        /* Neil, 12/11/2026: in the list a typed term shows its underline only on its row's hover or focus. */
+        table.acct-loans .acct-term { text-decoration-color: transparent; }
+        table.acct-loans tr:hover .acct-term, table.acct-loans .acct-term:focus-visible { text-decoration-color: var(--border-color); }
+        .acct-loan-lead .acct-term-add { color: var(--wk-brand-ink, #2b45e1); }
+        .acct-loan-when.soon { color: var(--warn-fg); }
+        .acct-loan-when.past { color: var(--bad-fg, #dc2626); }
         /* 12/10/2026 (UI/UX pass, step 5): "Add" is quiet until its row is pointed at or it
            has the focus. A loan with no terms drew three or four bold links, 13 rows deep. */
         .acct-loans .acct-term-add { color: var(--text-secondary); text-decoration: none; }
@@ -795,12 +829,13 @@ export default function LoansTab({ canEdit = false }) {
         .acct-loans .acct-term:hover { color: var(--wk-brand-ink, #2b45e1); text-decoration-color: var(--wk-brand, #2b45e1); }
         .acct-loans .loan-name { white-space: normal; overflow-wrap: anywhere; }
         .acct-loan-menu-item:hover, .acct-loan-menu-item:focus-visible { background: var(--bg-secondary) !important; }
-        .acct-loan-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
         .acct-loan-summary { font-size: 13px; color: var(--text-secondary); line-height: 1.6; }
         .acct-loan-summary strong { color: var(--text-primary); }
         .acct-loan-summary .pick { border: none; background: none; padding: 0; font: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: currentColor; text-decoration-thickness: 1px; text-underline-offset: 3px; }
         .acct-loan-summary .pick.bad { color: var(--bad-fg, #dc2626); }
-        .acct-loan-summary .pick.warn { color: var(--warn-fg); }${FILTER_CSS}
+        .acct-loan-summary .pick.warn { color: var(--warn-fg); }
+        .acct-loan-summary .pick.muted, .acct-loan-summary .quiet { color: var(--text-muted); }
+        .acct-loan-summary .showing { color: var(--text-primary); }${FILTER_CSS}
       `}</style>
       {/* 12/02/2026 (Neil): plain tabs, the active one underlined - no filled pills. The look is `.acct-tabs` in style.css, shared since 12/06/2026. */}
       <div className="scroll-tabs acct-tabs acct-loan-tabs" role="tablist" aria-label="Loans & Financing" style={{ display: 'flex', borderBottom: '1px solid var(--border-color)' }}>
@@ -822,10 +857,26 @@ export default function LoansTab({ canEdit = false }) {
       ) : null}>
         {/* One order on every toolbar (step 2 of the 12/06 plan): the period, then the entities. */}
         <PeriodStepper config={period} period="range" onChange={onPeriod} />
-        {view !== 'loans' && <EntitiesPicker entities={entities} value={picked} onChange={setPicked} limited={limited} showHistorical={showHistorical} fold={false} />}
+        <EntitiesPicker entities={entities} value={picked} onChange={setPicked} limited={limited} showHistorical={showHistorical} fold={false} />
         {view === 'loans' && <>
+        {/* Neil, 12/11/2026: the three filters that are not in the summary sentence stand on
+            this line (Charmi, 11/05/2026: Internal or External stays in sight); Needs, Matures
+            and Status are the sentence's phrases, so there is no second row of filters. */}
+        {/* Only on a row too tight for everything else do they fold into More - Lenders first,
+            Internal or External last - and More then counts the one that is set. */}
+        <BarMore level={6} active={lenders.length ? 1 : 0}>
+        <ValuesPicker values={lenderNames} value={lenders} onChange={setLenders} allLabel="All Lenders" noun="lenders" ariaLabel="Lenders"
+          placeholder="Search lender" empty="No lenders on the loans read." Icon={Landmark} fold={false} />
+        </BarMore>
+        <BarMore level={7} active={type !== 'all' ? 1 : 0}>
+        <FilterSelect label="Internal or External" value={type} onChange={setType} options={TYPES} />
+        </BarMore>
+        {barFiltersOn && <button type="button" onClick={clearBarFilters} style={{ border: 'none', background: 'none', padding: '0 4px', font: 'inherit', fontSize: 13, color: 'var(--text-muted)', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 3 }}>Clear Filters</button>}
         <BarSearch value={text} onChange={setText} label="Search loans" placeholder="Search loans" width={220} />
+        {/* Neil, 12/11/2026: with the filters on this line, the saved views are the last to fold into More on a tight row. */}
+        <BarMore level={5}>
         <TableViewBar view={tv} />
+        </BarMore>
         {/* Step 2 of the 12/06 plan: every button keeps its word, so on a tight row Group By, then Column Filters, move into More. */}
         <BarMore level={3} active={showBoxes || boxes.filtering ? 1 : 0}>
         <button type="button" aria-label="Column Filters" aria-pressed={showBoxes || boxes.filtering} onClick={() => setShowBoxes((v) => !v)}
@@ -858,30 +909,22 @@ export default function LoansTab({ canEdit = false }) {
         {view === 'stress' && <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--text-secondary)' }}>NOI (T12) and balances as of {formatDate(to)} - the period picks them</span>}
         {view === 'planning' && <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--text-secondary)' }}>Entities filter the planned loans; NOI and existing debt as of {formatDate(to)}</span>}
       </ControlBar>
-      {view === 'loans' && (
-        <div className="acct-loan-filters" role="group" aria-label="Filters">
-          {/* 12/02/2026 (Neil): every filter on one row, each saying its pick; none folds into More. */}
-          <EntitiesPicker entities={entities} value={picked} onChange={setPicked} limited={limited} showHistorical={showHistorical} fold={false} />
-          <ValuesPicker values={lenderNames} value={lenders} onChange={setLenders} allLabel="All Lenders" noun="lenders" ariaLabel="Lenders"
-            placeholder="Search lender" empty="No lenders on the loans read." Icon={Landmark} fold={false} />
-          {/* Charmi, Teams 11/05/2026 ("I do not see the Internal, External Filter"): it stays on the bar. */}
-          <FilterSelect label="Internal or External" value={type} onChange={setType} options={TYPES} />
-          <FilterSelect label="Matures" value={matures} onChange={setMatures} title={`Counted from ${formatDate(asOf)}`}
-            options={MATURES.map(([k, l]) => [k, k === 'any' ? l : `${l} (${matureCounts[k] ?? 0})`])} />
-          <FilterSelect label="Needs" value={needs} onChange={setNeeds} options={NEEDS.map((n) => [n.key, n.key === 'any' ? n.label : `${n.label} (${needCounts[n.key] ?? 0})`])} />
-          <FilterSelect label="Status" value={status} onChange={setStatus} plain="open" options={STATUSES.map(([k, l]) => [k, k === 'closed' ? `${l} (${closedCount})` : l])} />
-          {filtersOn && <button type="button" onClick={clearFilters} style={{ border: 'none', background: 'none', padding: '0 4px', font: 'inherit', fontSize: 13, color: 'var(--text-muted)', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 3 }}>Clear Filters</button>}
-        </div>
-      )}
       {view === 'loans' && (review ? (
         <div className="acct-loan-summary" role="status">
-          {summaryParts(rows, { status, from, to, asOf, maturesIn }).map((p, i) => (
+          {summaryParts(rows, { status, from, to, asOf, maturesIn, closedHidden: hiddenClosed, offers: offersOpen ? 0 : offers.length }).map((p, i) => (
             <span key={p.key}>
               {i > 0 && ' - '}
-              {p.pick ? <button type="button" className={`pick ${p.tone || ''}`} onClick={() => { if (p.pick.needs) setNeeds(p.pick.needs); if (p.pick.matures) setMatures(p.pick.matures); }}>{p.text}</button>
-                : p.figure ? <><strong>{p.figure}</strong> {p.text}</> : p.key === 'loans' ? <strong>{p.text}</strong> : p.text}
+              {p.pick ? <button type="button" className={`pick ${p.tone || ''}`} onClick={() => pickPart(p.pick)}>{p.text}</button>
+                : p.figure ? <><strong>{p.figure}</strong> {p.text}</> : p.key === 'loans' ? <strong>{p.text}</strong> : <span className={p.tone === 'muted' ? 'quiet' : undefined}>{p.text}</span>}
             </span>
           ))}
+          {/* What the sentence picked, named, with the way back. */}
+          {showing.length > 0 && (
+            <span className="showing">
+              {` - Showing ${showing.join(', ')} `}
+              <button type="button" className="pick" onClick={clearSentencePicks}>Show All</button>
+            </span>
+          )}
         </div>
       ) : loading ? <span className="nx-skel" role="status" aria-label="Loading" style={{ display: 'block', width: 420, maxWidth: '100%', height: 12, borderRadius: 6 }} /> : null)}
 
@@ -892,12 +935,6 @@ export default function LoansTab({ canEdit = false }) {
         </div>
       )}
       {(review?.notes || []).length > 0 && <div style={{ fontSize: 13, color: 'var(--warn-fg)' }}><WarnMark />{review.notes.join(' · ')} - open again to retry.</div>}
-      {view === 'loans' && offers.length > 0 && !offersOpen && (
-        <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-          Asset Management has the rate or maturity typed for {offers.length} of these {offers.length === 1 ? 'loan' : 'loans'}.{' '}
-          <button type="button" onClick={() => setOffersOpen(true)} style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer' }}>Review</button>
-        </div>
-      )}
       {view === 'loans' && offersOpen && offers.length > 0 && <LoanTermOffers offers={offers} busy={filling} onApply={fillOffers} onClose={() => setOffersOpen(false)} />}
 
       {error && (unavailable ? (
@@ -927,11 +964,6 @@ export default function LoansTab({ canEdit = false }) {
       {view === 'loans' && !error && !loading && all.length > 0 && !rows.length && !boxes.filtering && (
         <div style={{ padding: '10px 0', fontSize: 13, color: 'var(--text-secondary)' }}>
           No loan matches the filters{hiddenClosed ? ` - ${hiddenClosed} closed ${hiddenClosed === 1 ? 'loan is' : 'loans are'} hidden (Status: Open and Closed shows them)` : ''}.
-        </div>
-      )}
-      {view === 'loans' && !error && !loading && nothingPosted(rows) && (
-        <div role="status" style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-          No payments posted {formatDate(from)} - {formatDate(to)} on the loans shown. Balances are as of {formatDate(to)}; pick another period with the arrows.
         </div>
       )}
 
@@ -1001,17 +1033,16 @@ export default function LoansTab({ canEdit = false }) {
             </table>
           </div>
           {!loading && !groups && <Pager {...paged} style={{ borderTop: '1px solid var(--border-color)' }} />}
-          {!loading && debitLine(rows) && <div role="note" style={{ fontSize: 13, color: 'var(--warn-fg)', padding: '6px 0' }}><WarnMark />{debitLine(rows)}</div>}
         </div>
       )}
 
-      {/* 11/21/2026 (Neil): who stands behind the loans shown - nothing until one has a guarantee record. */}
-      {view === 'loans' && !loading && rows.length > 0 && <LoanGuarantees rows={rows} />}
+      {/* Neil, 12/11/2026: no Guarantees list under the loans - it repeated the
+          Guarantee section each loan's sheet already shows (LoanSheet.jsx). */}
 
       {openLoan && (
         <LoanSheet loan={openLoan} from={from} to={to} canEdit={canEdit} rateText={rateText} dscrText={dscrCovenantText}
           blocked={!!(dialog || entry || lines || sending)}
-          term={(field, shown) => <TermCell loan={openLoan} field={field} canEdit={canEdit} onSaved={load} onError={(t) => setSent({ text: t, bad: true })} onDone={(t) => setSent({ text: t })}>{shown}</TermCell>}
+          term={(field, shown, addLabel) => <TermCell loan={openLoan} field={field} addLabel={addLabel} canEdit={canEdit} onSaved={load} onError={(t) => setSent({ text: t, bad: true })} onDone={(t) => setSent({ text: t })}>{shown}</TermCell>}
           onEdit={() => setDialog({ edit: openLoan })} onPlan={(kind) => setDialog({ plan: kind, loan: openLoan })}
           onOpenEntry={(l) => setEntry({ id: l.entryId, no: l.entryNo })} onDrill={(d) => requestReportDrill({ ...d, to, entity: openLoan.entityCode || '' })}
           figure={(key) => figureOf(openLoan, key)}

@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react';
 import { Avatar } from '../tasks/components';
 import { nextClock } from './ticketMeta';
 import { moveReason, ticketSentence } from './move';
+import { groundFor } from './faceGround';
 
 /** A clock that ticks once a minute, for words like "2h left". */
 export function useMinuteClock() {
@@ -40,7 +41,7 @@ export function TicketSentence({ ticket, me = '', nameOf, now: given, className 
   const restTone = s.tone === 'waiting' ? '' : clockTone(ticket, now);
   return (
     <div className={className} data-tone={s.tone} data-testid="ticket-sentence">
-      {who && <Avatar email={who} name={nameOf ? nameOf(who) : who} size={20} card={false} />}
+      {who && <Avatar email={who} name={nameOf ? nameOf(who) : who} size={20} card={false} ground={groundFor(String(who).toLowerCase())} />}
       <span>
         {s.tone === 'done' ? <span className="tks-ok">{s.strong}</span> : <b>{s.strong}</b>}
         {s.rest && <> <span className={restTone || undefined}>{s.rest}</span></>}

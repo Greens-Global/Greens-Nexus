@@ -13,6 +13,7 @@ import { ALL_PROPERTIES } from '../shared/facilities'
 import { useProperties } from '../shared/useProperties'
 import { useGbpReviewFeed } from '../gbp/useGbp'
 import { useMarketingScope } from '../shared/locationScope'
+import { useCubbyFacts } from '../shared/useCubbyFacts'
 import { realMonths } from '../gbp/reviewFeed'
 import { asOf, computeLifetimeStats } from '../reputation/aggregate'
 import { comparison, downloadCSV, formatCurrency, formatNumber, formatRangeLabel, lastNDays, todayISO } from '../shared/utils'
@@ -117,6 +118,7 @@ export default function InsightsPage({ liveRange, onLiveRangeChange, property, o
   const today = todayISO()
   const [ownRange, setOwnRange] = useState(() => lastNDays(30, today))
   const range = liveRange || ownRange
+  const wh = useCubbyFacts(range.start, range.end, property)   // Cubby's warehouse: ad rentals, calls
   const setRange = onLiveRangeChange || setOwnRange
   const properties = useProperties()
   const [data, setData] = useState(null)
@@ -233,7 +235,28 @@ export default function InsightsPage({ liveRange, onLiveRangeChange, property, o
               ? <>Business Profile: {plural(t.calls, 'call')}, {plural(t.directions, 'direction request')}, {plural(t.websiteClicks, 'website click')}.</>
               : <span style={{ color: C.gray500 }}>Google Business Profile is not connected.</span>}
           </p>
+          {wh?.adsKnown && (
+            <p style={{ fontSize: FS.read, color: C.gray800, margin: '4px 0 0' }}>
+              From Google ads in Cubby: {plural(wh.adRentals, 'rental')} from {plural(wh.adLeads, 'lead')} whose visit started with an ad click.
+            </p>
+          )}
           <p style={{ ...quiet, margin: '6px 0 0' }}>Website visits show here once Google Analytics is connected.</p>
+
+          {wh?.configured && wh.syncedAt && (
+            <>
+              <h2 style={h2}>Calls</h2>
+              <p style={{ fontSize: FS.read, color: C.gray800, margin: 0 }}>
+                {plural(wh.total.calls, 'call')} to the stores - {plural(wh.total.missed, 'missed call')}
+                {wh.total.missedOpen > 0 && <span style={{ color: C.red600 }}>, {formatNumber(wh.total.missedOpen)} never returned</span>}.
+              </p>
+              {wh.places.filter((x) => x.calls).length > 1 && (
+                <p style={{ ...quiet, margin: '4px 0 0' }}>
+                  {wh.places.filter((x) => x.calls).map((x) => `${x.place} ${formatNumber(x.calls)}`).join(', ')}
+                </p>
+              )}
+              <p style={{ fontSize: FS.label, color: C.gray500, margin: '6px 0 0' }}>From Cubby's call records, spam left out, read {formatPacificDateTime(wh.syncedAt)}.</p>
+            </>
+          )}
 
           <ReviewsLine property={property} />
 

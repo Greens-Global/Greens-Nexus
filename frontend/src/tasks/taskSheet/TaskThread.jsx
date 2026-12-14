@@ -63,16 +63,18 @@ export default function TaskThread({ task, comments, nameOf, myEmail, attachment
       { duration: still ? 1 : 2400 });
   }, [focusComment, comments]);
 
-  const thread = (th) => (
+  // Under a day line a comment shows its time alone (12/11/2026); a pinned
+  // one stands above the days and keeps its date.
+  const thread = (th, timeOnly = true) => (
     <CommentThread key={th.root.id} thread={th} taskId={task.id} nameOf={nameOf} myEmail={myEmail} people={people}
-      attachments={attachments} recordLinks {...handlers} />
+      attachments={attachments} recordLinks timeOnly={timeOnly} {...handlers} />
   );
   const loading = comments === null || activity === null;
   const empty = !loading && !pinned.length && !rows.length;
 
   return (
     <div ref={listRef} className="tsk-thread" data-testid="task-thread">
-      {pinned.length > 0 && <div className="tsk-pinned">{pinned.map(thread)}</div>}
+      {pinned.length > 0 && <div className="tsk-pinned">{pinned.map((th) => thread(th, false))}</div>}
       {rows.map((r) => {
         if (r.kind === 'day') return <div key={r.id} className="tsk-day" role="separator">{r.label}</div>;
         if (r.kind === 'thread') return <div key={r.id} className="tsk-item">{thread(r.thread)}</div>;

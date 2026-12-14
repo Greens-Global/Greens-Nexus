@@ -40,9 +40,9 @@ describe('LoginList', () => {
     const p = props();
     render(<LoginList {...p} rows={[...ROWS, row({ id: 'c6', name: 'Mine', owner: 'ME@x.com', siteName: 'Kyle', strength: 'weak' })]} />);
     const cell = (id, k) => document.querySelector(`[data-login="${id}"] .cv-c-${k}`);
-    expect(['user', 'dept', 'owner', 'state'].map((k) => cell('c2', k).textContent)).toEqual(['dns', 'IT', 'o@x.com', 'rotation 10 days overdue']);
+    expect(['user', 'owner', 'state'].map((k) => cell('c2', k).textContent)).toEqual(['dns', 'o@x.com', 'rotation 10 days overdue']);
     expect(cell('c6', 'owner').textContent).toBe('You');                         // your own login says so, whatever the email's case
-    expect(cell('c6', 'dept').textContent).toBe('IT - Kyle');
+    expect(cell('c6', 'dept')).toBeNull();                                        // no Department column (Neil, 12/11/2026) - search finds it
     expect(cell('c6', 'state').querySelector('.tone-bad').textContent).toBe('weak password');
     fireEvent.click(document.querySelector('.cv-fold'));                          // the rows I cannot open are folded
     expect(cell('c1', 'owner').className).toContain('cv-wide');                  // a narrow row does not repeat the owner...
@@ -52,52 +52,32 @@ describe('LoginList', () => {
     expect(document.querySelector('[data-login="c4"] .cv-l-tier').textContent).toBe('Critical');
     expect(cell('c4', 'state').textContent).toBe('Request Access');
     // a narrow row reads as one line: a separator only between facts that are there
-    expect(document.querySelector('[data-login="c4"] .cv-l-cells').textContent).toBe('Accounting - owned by o@x.com - Request Access');
-    // nothing wrong with a login: the register says when it next rotates, and a narrow row leaves that out
+    expect(document.querySelector('[data-login="c4"] .cv-l-cells').textContent).toBe('owned by o@x.com - Request Access');
+    // nothing wrong with a login: Status says nothing (Neil, 12/11/2026), so the ones that need a hand stand out
     render(<LoginList {...p} rows={[row({ id: 'c9', name: 'Calm', owner: 'o@x.com', rotatedDays: 10, rotationMax: 90 })]} />);
-    expect(cell('c9', 'state').textContent).toBe('rotates in 80 days');
-    expect(cell('c9', 'state').className).toContain('cv-wide');
+    expect(cell('c9', 'state').textContent).toBe('');
     const head = within(document.querySelector('[data-head]'));
-    expect(head.getAllByRole('button').map((b) => b.textContent)).toEqual(['Login', 'Department', 'Owner', 'Status']);
+    expect(head.getAllByRole('button').map((b) => b.textContent)).toEqual(['Login', 'Owner', 'Status']);
     fireEvent.click(head.getByRole('button', { name: 'Owner' }));
     expect(p.onSort).toHaveBeenCalledWith('owner');
     fireEvent.click(head.getByRole('button', { name: 'Login' }));                 // the sort in force, pressed again, stays by name
     expect(p.onSort).toHaveBeenLastCalledWith('name');
   });
 
-  // Folding departments (Pranshu, 12/09/2026): hundreds of logins must stay tidy.
-  it('a long list is one folded line per department; a click opens it, and a search shows matches from all', () => {
-    try { localStorage.removeItem('nexus:vault-open-depts'); } catch { /* none */ }
-    const many = Array.from({ length: 24 }, (_, i) => row({ id: `m${i}`, name: `Login ${i}`, dept: i % 2 ? 'IT' : 'Ops', canEdit: true, rotatedDays: i === 1 ? 200 : 1, homeDept: i % 2 === 0 }));
-    const g = listLogins(many, { favorites: new Set(['m1']) });
-    expect(g.folds).toBe(true);
-    expect(g.sections.map((s) => [s.key, s.rows.length, s.attention])).toEqual([['favorites', 1, undefined], ['dept:IT', 12, 1], ['dept:Ops', 12, 0]]);
-    expect(listLogins(many.slice(0, 20)).folds).toBeFalsy();                      // a short list reads as it always did
-    expect(listLogins(many.slice(0, 20)).sections.map((s) => s.key)).toEqual(['all']);
+  // One list, A to Z, however long (Neil, 12/11/2026 - replaces Pranshu's 12/09/2026 folded
+  // departments): search finds a login faster than opening a department did.
+  it('a long list is one list A to Z, never folded by department; search narrows it', () => {
+    const many = Array.from({ length: 24 }, (_, i) => row({ id: `m${i}`, name: `Login ${String(i).padStart(2, '0')}`, dept: i % 2 ? 'IT' : 'Ops', canEdit: true }));
+    const g = listLogins(many, {});
+    expect(g.folds).toBeFalsy();
+    expect(g.sections.map((x) => x.key)).toEqual(['all']);
     const p = { ...props(), rows: many, favorites: new Set(), recents: [], onCheck: vi.fn(), onCheckAll: vi.fn() };
     const { rerender } = render(<LoginList {...p} />);
-    const line = (name) => screen.getByRole('button', { name: new RegExp(`^${name}`) });
-    expect(line('IT').textContent).toContain('12 logins');
-    expect(line('IT').textContent).toContain('1 needs attention');
-    expect(line('IT').getAttribute('aria-expanded')).toBe('false');
-    expect(line('Ops').getAttribute('aria-expanded')).toBe('true');               // my own department starts open
-    expect(document.querySelectorAll('[data-login]')).toHaveLength(12);
-    expect(document.querySelectorAll('[data-head]')).toHaveLength(1);             // one heading row, over the first rows in sight
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select every login shown' }));
-    expect(p.onCheckAll.mock.calls[0][0]).toHaveLength(12);                       // the heading's box ticks only what is in sight
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all 12 in IT' })); // a department's own box ticks all of it, folded or not
-    expect(p.onCheckAll.mock.calls[1]).toEqual([many.filter((c) => c.dept === 'IT').map((c) => c.id).sort((a, b) => many.find((c) => c.id === a).name.localeCompare(many.find((c) => c.id === b).name)), true]);
-    fireEvent.click(screen.getByRole('button', { name: 'Login 1 details' }));     // a folded department's icon opens that login
-    expect(p.onOpen).toHaveBeenCalledWith('m1');
-    fireEvent.click(line('IT'));
-    expect(line('IT').getAttribute('aria-expanded')).toBe('true');
-    expect(document.querySelectorAll('[data-login]')).toHaveLength(24);
-    fireEvent.click(line('Ops'));
-    expect(document.querySelectorAll('[data-login]')).toHaveLength(12);
-    rerender(<LoginList {...p} query="Login 23" />);                              // typed words: one flat list, nothing folded
     expect(screen.queryByRole('button', { name: /^IT/ })).toBeNull();
+    expect(document.querySelectorAll('[data-login]')).toHaveLength(24);
+    expect([...document.querySelectorAll('[data-login]')].slice(0, 2).map((r) => r.dataset.login)).toEqual(['m0', 'm1']);
+    rerender(<LoginList {...p} query="Login 23" />);
     expect([...document.querySelectorAll('[data-login]')].map((r) => r.dataset.login)).toEqual(['m23']);
-    try { localStorage.removeItem('nexus:vault-open-depts'); } catch { /* none */ }
   });
 
   // Neil, 11/18/2026 (kept 12/01/2026): the sentence is the menu on every width; no
@@ -108,7 +88,7 @@ describe('LoginList', () => {
     const { rerender } = render(<LoginList {...p}><button type="button">Personal Section</button></LoginList>);
     expect(document.querySelector('[data-rail], .cv-rail, .cv-personal-btn')).toBeNull();
     const sentence = within(document.querySelector('[data-sentence]'));
-    expect(sentence.getAllByRole('button').map((b) => b.textContent.trim())).toEqual(['3 you can open', '1 shared with you', '1 needs attention', 'Personal Vault']);   // a phrase at zero is not shown
+    expect(sentence.getAllByRole('button').map((b) => b.textContent.trim())).toEqual(['3 you can open', '1 needs attention', 'Personal Vault']);   // the problems and the trash only (12/11/2026); a phrase at zero is not shown
     fireEvent.click(sentence.getByRole('button', { name: '1 needs attention' }));
     expect(p.onView).toHaveBeenCalledWith('attention');
     expect(screen.queryByRole('button', { name: 'Personal Section' })).toBeNull();    // company logins only
@@ -131,7 +111,7 @@ describe('LoginList', () => {
     const p = props();
     render(<LoginList {...p} />);
     expect([...document.querySelectorAll('.cv-sec')].map((h) => h.textContent)).toEqual(['Favorites', 'Recently Used', 'All']);
-    expect(document.querySelector('[data-sentence]').textContent).toBe('3 you can open - 1 shared with you - 1 needs attention');
+    expect(document.querySelector('[data-sentence]').textContent).toBe('3 you can open - 1 needs attention');
     // No site: the row's one button copies the password.
     const wifi = within(document.querySelector('[data-login="c1"]'));
     expect(wifi.getByRole('button', { name: 'Copy password for Wi-Fi' }).textContent).toMatch(/Copy$/);
@@ -231,15 +211,10 @@ describe('LoginList', () => {
     rerender(<LoginList {...p} query="canva" />);                                 // Wi-Fi is ticked but not shown
     expect(document.querySelector('[data-selecting] strong').textContent).toBe('2 selected - 1 not in view');
   });
-  it('names the company only when there is more than one in sight', () => {
-    const { rerender } = render(<LoginList {...props()} rows={[row({ companyNames: ['Greens'] }), row({ id: 'c8', name: 'Zoom', companyNames: ['Greens'] })]} />);
+  it('has no Company column, whatever companies are in sight (12/11/2026: search and the picks find them)', () => {
+    render(<LoginList {...props()} rows={[row({ companyNames: ['Greens', 'Oversite', 'GGCon'] }), row({ id: 'c8', name: 'Zoom', companyNames: ['Greens'] })]} />);
     expect(document.querySelector('.cv-c-co')).toBeNull();
-    expect(document.querySelector('[data-head]').textContent).not.toMatch(/Company/);
-    rerender(<LoginList {...props()} rows={[row({ companyNames: ['Greens', 'Oversite', 'GGCon'] }), row({ id: 'c8', name: 'Zoom', companyNames: ['Greens'] })]} />);
-    expect(document.querySelector('[data-head]').textContent).toMatch(/Company/);
-    const co = document.querySelector('[data-login="c1"] .cv-c-co');
-    expect(co.textContent).toBe('Greens +2');
-    expect(co.getAttribute('title')).toBe('Greens, Oversite, GGCon');
+    expect(document.querySelector('[data-head]').textContent).not.toMatch(/Company|Department/);
   });
   it('an empty list offers New Login to someone who may add one', () => {
     const onNew = vi.fn();

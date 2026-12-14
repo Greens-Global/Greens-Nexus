@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__(Supabase|supabase-prod|supabase-dev)__(execute_sql|list_projects|get_project|list_tables|list_extensions|list_migrations|get_advisors|query_logs)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/allow-read-only-sql.mjs\"",
+            "timeout": 10,
+            "statusMessage": "Checking the query only reads"
+          }
+        ]
+      }
+    ]
+  }
+}

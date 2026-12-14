@@ -81,6 +81,7 @@ def run(db) -> int:
     released = _released(db)
     if not released:
         return 0
+    from bell_checks import kb as kb_bells
     flagged = 0
     for c in db.query(models.KbCourse).filter(models.KbCourse.status == "published").all():
         if not (c.teaches or "").strip():
@@ -89,6 +90,7 @@ def run(db) -> int:
         if not changes:
             if c.review_flag:
                 c.review_flag = ""
+                kb_bells.course_reviewed(db, c.id)
             continue
         flag = {"since": c.reviewed_at or c.published_at or "", "changes": [{k: r[k] for k in ("id", "title", "module", "at")} for r in changes[-8:]]}
         had = json.loads(c.review_flag) if c.review_flag else {}

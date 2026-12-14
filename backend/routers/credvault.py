@@ -47,6 +47,7 @@ import vault_alerts
 import vault_external
 import vault_review
 import vault_monthly
+from bell_checks import passwords as bell_passwords
 import company_time
 
 # Where a request came from (Oct 29 2026): set once per request by the router
@@ -1105,6 +1106,38 @@ def update_credential(cred_id: str, body: CredentialIn,
     return {"ok": True}
 
 
+class NewPasswordIn(BaseModel):
+    secret: str = ""
+
+
+@router.post("/credentials/{cred_id}/password")
+def change_password(cred_id: str, body: NewPasswordIn,
+                    user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Change Password (Neil, 12/11/2026, change 4 of
+    https://claude.ai/artifact/3GVvLWvsR87pzy46Bzrz7s): the new password ONLY -
+    every other field stays exactly as it is (the edit route reads a missing
+    field as "clear it"). The same rights, strength and breach check, head's
+    code, log row, bells and Previous password as an edit."""
+    c = _get_cred(cred_id, db, user)
+    if c.deleted_at:
+        raise HTTPException(400, "Recover this login before changing its password.")
+    if not _can_modify(c, user, db):
+        raise HTTPException(403, "Only the owner, backup owner or an admin can change this password")
+    secret = body.secret or ""
+    if not secret.strip():
+        raise HTTPException(400, {"code": "empty", "field": "secret", "message": "Enter the new password."})
+    if _hash(secret) == c.secret_hash:
+        raise HTTPException(400, {"code": "same", "field": "secret", "message": "That is the password it has now."})
+    new_pw = _check_password(secret)
+    _head(db, user, [_scope_of(db, c)])
+    changed: list = []
+    _rotate_secret(c, secret, new_pw, changed)
+    _after_edit(db, user, c, changed)
+    _alert_now(db, c)
+    db.commit()
+    return {"ok": True}
+
+
 def _edit_scopes(db: Session, c: models.VaultCredential, body: CredentialIn) -> list:
     """The departments whose head must agree to an edit: the login's own, and the one it moves to."""
     scopes = [_scope_of(db, c)]
@@ -1170,22 +1203,8 @@ def _apply_update(db: Session, user: dict, c: models.VaultCredential, body: Cred
         changed.append({"field": "Custom Rotation", "from": "On" if c.custom_expiry else "Off", "to": "On" if body.customExpiry else "Off"})
         c.custom_expiry = bool(body.customExpiry)
     # Empty secret = keep current password (never echoed back to the client).
-    # A new one is a rotation: the old password is kept for one rotation so a
-    # change that did not take on the other system can still be read back.
     if body.secret and _hash(body.secret) != c.secret_hash:
-        changed.append({"field": "Password", "from": "••••••", "to": "••••••"})
-        c.prev_secret_enc = c.secret_enc
-        c.prev_rotated_at = _now()
-        c.secret_enc = _enc(body.secret)
-        c.secret_hash = _hash(body.secret)
-        c.strength, c.breached = new_pw
-        c.rotated_at = _now()
-        # A new password resets the clock: an Expires On that has passed (or
-        # falls before the next rotation) goes, so the expiry alerts stop.
-        due = _days_until(c.expires_at)
-        if due is not None and due < (c.rotation_max or 90):
-            changed.append({"field": "Expires", "from": _us_day(c.expires_at), "to": "-"})
-            c.expires_at = ""
+        _rotate_secret(c, body.secret, new_pw, changed)
     if body.clearTotp and c.totp_enc:
         changed.append({"field": "Authenticator", "from": "set", "to": "-"})
         c.totp_enc = ""
@@ -1202,6 +1221,31 @@ def _apply_update(db: Session, user: dict, c: models.VaultCredential, body: Cred
             after = VA.labels(db, [SimpleNamespace(**r) for r in new])
             changed.append({"field": "Who Can Open", "from": ", ".join(a["label"] for a in before) or "-",
                             "to": ", ".join(a["label"] for a in after) or "-"})
+    _after_edit(db, user, c, changed, quiet)
+    return changed
+
+
+def _rotate_secret(c: models.VaultCredential, secret: str, new_pw, changed: list) -> None:
+    """A new password is a rotation: the old one is kept for one rotation so a
+    change that did not take on the other system can still be read back. The
+    ONE place a login's password changes - the edit and Change Password."""
+    changed.append({"field": "Password", "from": "••••••", "to": "••••••"})
+    c.prev_secret_enc = c.secret_enc
+    c.prev_rotated_at = _now()
+    c.secret_enc = _enc(secret)
+    c.secret_hash = _hash(secret)
+    c.strength, c.breached = new_pw
+    c.rotated_at = _now()
+    # A new password resets the clock: an Expires On that has passed (or
+    # falls before the next rotation) goes, so the expiry alerts stop.
+    due = _days_until(c.expires_at)
+    if due is not None and due < (c.rotation_max or 90):
+        changed.append({"field": "Expires", "from": _us_day(c.expires_at), "to": "-"})
+        c.expires_at = ""
+
+
+def _after_edit(db: Session, user: dict, c: models.VaultCredential, changed: list, quiet: bool = False) -> None:
+    """What every edit leaves behind: the log row, the bells and the settled asks."""
     if changed or not quiet:
         _log(db, user, "Edited", c.name, c.dept, c.id, detail=changed or None)
     if any(d["field"] == "Password" for d in changed):
@@ -1214,7 +1258,9 @@ def _apply_update(db: Session, user: dict, c: models.VaultCredential, body: Cred
                     title="Passwords - Password Changed",
                     body=f"{_display_name(user['email'], db)} changed the password for {c.name} ({c.dept}). Open it to copy the new one.",
                     ref_id=c.id, actor=user["email"], action={"view": "credvault", "sub": f"cred-{c.id}"})
-    return changed
+    if changed:
+        # A new password, a later expiry: the asks its record no longer backs.
+        bell_passwords.settle_login(db, c)
 
 
 @router.delete("/credentials/{cred_id}")
@@ -1227,6 +1273,7 @@ def delete_credential(cred_id: str, user: dict = Depends(get_current_user), db: 
     c.deleted_at = _now()
     c.deleted_by = user["email"]
     _log(db, user, "Removed", c.name, c.dept, c.id)
+    bell_passwords.settle_login(db, c)          # a login in the trash owes no alert
     _tell_trashed(db, user, c)
     db.commit()
     return {"ok": True}
@@ -1262,6 +1309,7 @@ def bulk_delete(body: BulkIds, user: dict = Depends(get_current_user), db: Sessi
     for c in rows:
         c.deleted_at = _now()
         c.deleted_by = user["email"]
+        bell_passwords.settle_login(db, c)
         _tell_trashed(db, user, c)
         # One row per login (12/01/2026), so each login's history shows it went.
         _log(db, user, "Removed", c.name, c.dept, c.id)
@@ -1378,6 +1426,7 @@ def restore_credential(cred_id: str, user: dict = Depends(get_current_user), db:
     _head(db, user, [_scope_of(db, c)])
     c.deleted_at = ""
     c.deleted_by = ""
+    bell_passwords.settle_login(db, c)          # the other owner's "Moved to the Trash"
     _log(db, user, "Recovered", c.name, c.dept, c.id)
     db.commit()
     return {"ok": True}
@@ -1399,6 +1448,7 @@ def purge_credential(cred_id: str, user: dict = Depends(get_current_user), db: S
     # What hung off it goes too (12/01/2026): a pending request on an erased
     # login used to sit in Approvals for good, answering 404.
     now = _now()
+    bell_passwords.settle_erased(db, c)         # its requests, alerts, the trash ask, a leaver's list
     db.query(models.VaultAccessGrant).filter(models.VaultAccessGrant.cred_id == c.id).delete(synchronize_session=False)
     db.query(models.VaultCredentialAudience).filter(models.VaultCredentialAudience.cred_id == c.id).delete(synchronize_session=False)
     db.query(models.VaultShareRequest).filter(models.VaultShareRequest.cred_id == c.id, models.VaultShareRequest.status == "pending") \
@@ -1543,8 +1593,9 @@ def request_access(cred_id: str, body: RequestIn,
     # The words the approver reads come from the length the grant will run,
     # never from the requester (12/01/2026: "1 Hour" over 180 days).
     label = duration_label(duration_ms)
+    req_id = str(uuid.uuid4())
     db.add(models.VaultShareRequest(
-        id=str(uuid.uuid4()), cred_id=c.id,
+        id=req_id, cred_id=c.id,
         requested_by_email=user["email"], shared_to_email=user["email"],
         owner_email=owner, duration_ms=duration_ms, duration_label=label,
         status="pending", created_at=_now(),
@@ -1555,7 +1606,7 @@ def request_access(cred_id: str, body: RequestIn,
                 title="Passwords - Access Request",
                 body=f"{_display_name(user['email'], db)} asked for {label} of access to "
                      f"{c.name} ({c.dept}). Approve or deny it on the Approvals tab.",
-                ref_id=c.id, actor=user["email"], action={"view": "credvault", "sub": "approvals"})
+                ref_id=bell_passwords.REQUEST + req_id, actor=user["email"], action={"view": "credvault", "sub": "approvals"})
     db.commit()
     return {"requested": True}
 
@@ -1777,6 +1828,7 @@ def handover_person(db: Session, email: str, to_email: str, actor: str = "") -> 
                       (models.VaultShareRequest.requested_by_email == leaver)
                       | (models.VaultShareRequest.shared_to_email == leaver)).all()):
         r.status, r.decided_at, r.decided_by = "denied", now, user["email"]
+        bell_passwords.settle_request(db, r)
         out["requests"] += 1
     today, gone = now[:10], _display_name(leaver, db)
     tell: dict = {}
@@ -1788,13 +1840,16 @@ def handover_person(db: Session, email: str, to_email: str, actor: str = "") -> 
             c.expires_at = today
         out["toChange"] += 1
         for who in {(c.owner_email or "").lower(), (c.backup_owner_email or "").lower(), *heads.get(c.id, set())} - {leaver, ""}:
-            tell[who] = tell.get(who, 0) + 1
-    for who, n in sorted(tell.items()):
+            tell.setdefault(who, []).append(c.id)
+    for who, ids in sorted(tell.items()):
+        n = len(ids)
+        # The logins ride in the action so the ask settles once each has a
+        # new password (bell_checks/passwords.offboard_owed).
         _notify(db, type="vault_offboard", recipient=who, title="Passwords - Change the Logins a Leaver Could Open",
                 body=(f"{gone} has left. They could open {n} login{'s' if n != 1 else ''} you look after, so "
                       f"{'it is' if n == 1 else 'they are'} due for a new password today. Change {'it' if n == 1 else 'them'} "
                       f"on the site and save the new password in Passwords."),
-                ref_id=leaver, actor=user["email"], action={"view": "credvault", "sub": "attention"})
+                ref_id=leaver, actor=user["email"], action={"view": "credvault", "sub": "attention", "creds": ids})
     if any(out[k] for k in OFFBOARD_KEYS):
         _log(db, user, "Offboarded", leaver, "-", detail=[
             {"field": k, "from": "", "to": str(out[k])} for k in OFFBOARD_KEYS if out[k]])
@@ -2069,6 +2124,7 @@ def approve_request(req_id: str, user: dict = Depends(get_current_user),
     r.status = "approved"
     r.decided_at = _now()
     r.decided_by = user["email"]
+    bell_passwords.settle_request(db, r)        # every approver's ask; the requester's news below stays
     _log(db, user, "Shared", c.name, c.dept, c.id, detail=[{"field": "With", "from": "", "to": recipient},
                                                             {"field": "For", "from": "", "to": duration_label(duration_ms)}])
     _notify(db, type="vault_access", recipient=recipient,
@@ -2086,6 +2142,7 @@ def deny_request(req_id: str, user: dict = Depends(get_current_user), db: Sessio
     r.status = "denied"
     r.decided_at = _now()
     r.decided_by = user["email"]
+    bell_passwords.settle_request(db, r)
     _log(db, user, "Denied", c.name if c else "(deleted)", c.dept if c else "-", r.cred_id)
     if c and r.requested_by_email:
         _notify(db, type="vault_access", recipient=r.requested_by_email,
@@ -2303,6 +2360,74 @@ def otp_verify(body: OtpVerifyIn, user: dict = Depends(get_current_user), db: Se
     return {"ok": True, "expiresInSec": ttl}
 
 
+# ── A passkey in place of the code (Neil, 12/11/2026, vault_passkey.py) ─────
+# The fingerprint / face / device PIN check answers "is it you?" in a second;
+# the server checks its signature and opens the same window a code does.
+# Adding one needs a verified code first; the code stays as the other way in.
+import vault_passkey as VP
+
+
+class PasskeySiteIn(BaseModel):
+    origin: str = ""          # the page's own address (window.location.origin)
+
+
+class PasskeyAddIn(BaseModel):
+    challengeId: str = ""
+    credential: dict = {}
+    label: str = ""
+
+
+class PasskeyCheckIn(BaseModel):
+    challengeId: str = ""
+    credential: dict = {}
+
+
+@router.get("/passkey/list")
+def passkey_list(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    return {"passkeys": [VP.to_dict(p) for p in VP.mine(db, user["email"])]}
+
+
+@router.post("/passkey/add/options")
+def passkey_add_options(body: PasskeySiteIn, user: dict = Depends(require_vault_otp), db: Session = Depends(get_db)):
+    return VP.add_options(db, user["email"], _display_name(user["email"], db), body.origin)
+
+
+@router.post("/passkey/add/verify")
+def passkey_add_verify(body: PasskeyAddIn, user: dict = Depends(require_vault_otp), db: Session = Depends(get_db)):
+    p = VP.add_verify(db, user["email"], body.challengeId, body.credential or {}, body.label)
+    _log(db, user, "passkey_added", p.label, detail={"site": p.rp_id})
+    db.commit()
+    return {"ok": True, "passkey": VP.to_dict(p)}
+
+
+@router.delete("/passkey/{passkey_id}")
+def passkey_remove(passkey_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    p = db.get(models.VaultGatePasskey, passkey_id)
+    if not p or p.email != user["email"]:
+        raise HTTPException(404, "Not found")
+    _log(db, user, "passkey_removed", p.label, detail={"site": p.rp_id})
+    db.delete(p)
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/passkey/check/options")
+def passkey_check_options(body: PasskeySiteIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    return VP.check_options(db, user["email"], body.origin)
+
+
+@router.post("/passkey/check/verify")
+def passkey_check_verify(body: PasskeyCheckIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    VP.check_verify(db, user["email"], body.challengeId, body.credential or {})
+    ttl = _otp_ttl(db)
+    db.add(models.VaultOtpSession(
+        id=str(uuid.uuid4()), email=user["email"], purpose="reveal_share", channel="passkey",
+        expires_at=(datetime.now(timezone.utc) + timedelta(seconds=ttl)).isoformat(),
+        created_at=_now()))
+    db.commit()
+    return {"ok": True, "expiresInSec": ttl}
+
+
 # ── The department head's code (vault_head, 11/13/2026) ──────────────────────
 class HeadCodeIn(BaseModel):
     companyId: str = ""
@@ -2340,7 +2465,7 @@ def head_code_request(body: HeadCodeIn, user: dict = Depends(get_current_user), 
             f"It works for {OTP_CODE_TTL_SEC // 60} minutes. Ignore this if you do not.")
     for head in who:
         _notify(db, type="vault_head_code", recipient=head, title="Passwords - Code Requested", body=text,
-                actor=user["email"], action={"view": "credvault", "sub": "activity"})
+                ref_id=bell_passwords.HEAD_CODE + cid, actor=user["email"], action={"view": "credvault", "sub": "activity"})
     dev_code = ""
     if graph_mail.graph_configured():
         e_asker, e_what, e_where = _html.escape(asker), _html.escape(what), _html.escape(where)
@@ -2381,6 +2506,7 @@ class HeadVerifyIn(BaseModel):
 def head_code_verify(body: HeadVerifyIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     sc = VH.scope(body.companyId, body.dept)
     ch = _consume_otp_challenge(db, body.challengeId, user["email"], VH.purpose(sc), body.code)
+    bell_passwords.settle_head_code(db, ch.id)      # the code is used: every head's ask
     ttl = VH.open_window(db, user["email"], sc, str(uuid.uuid4()))
     _log(db, user, "Head Approved", f"Changes in {sc[1] or 'every department'}", sc[1], "",
          detail=[{"field": "Code From", "from": "", "to": ", ".join(_display_name(e, db) for e in (ch.target or "").split(",") if e)}])

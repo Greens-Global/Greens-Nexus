@@ -262,7 +262,8 @@ function TimesheetReviewPanel({ review, self, anchor, periodLabel, nameFor, onCh
     if (self) {
       body = (
         <>
-          <p style={{ fontSize: 13, margin: '0 0 8px' }}>Your manager reviews your hours after the period ends, then you sign them.{r.submitBlocker ? '' : ' Want them to look sooner? Send it now.'}</p>
+          {/* The steps above say review, then sign (Neil, 12/12/2026: "save room"). */}
+          {!r.submitBlocker && <p style={{ fontSize: 13, margin: '0 0 8px' }}>Want your manager to look sooner? Send it now.</p>}
           {/* The period has not ended (phone review, 11/13/2026): say when in
               one line - no empty note box and no button that cannot work
               yet. A punch to fix keeps its disabled button and reason (Oct 1). */}

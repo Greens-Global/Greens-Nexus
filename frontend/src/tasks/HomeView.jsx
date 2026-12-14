@@ -43,6 +43,7 @@ import {
   WidgetCard, WidgetHeader, ViewAll, LeadLine, TaskLine, WaitingOnOthersSection, ProjectsAtRiskWidget, CompletedWeekWidget,
   WeekAheadWidget, ByPriorityWidget, MyDayWidget, TeamWorkloadWidget, TeamsWidget, NotificationsWidget,
 } from './homeWidgets';
+import { SECTION_GAP, SECTION_RULE } from '../lib/sectionLook';
 
 // Keys are what saved layouts store, so a widget renamed in the Oct 23 2026
 // pass kept its key: 'urgent' is Projects at Risk (was "Urgent Tasks"),
@@ -114,7 +115,7 @@ function MasonryCell({ masonry, style, children, ...rest }) {
     const el = innerRef.current;
     if (!el) return;
     const measure = () => setSpan((s) => {
-      const next = Math.ceil((el.getBoundingClientRect().height + 36) / 8);
+      const next = Math.ceil((el.getBoundingClientRect().height + SECTION_GAP) / 8);
       return next === s ? s : next;
     });
     measure();
@@ -370,9 +371,8 @@ export default function HomeView({ onNavigate, actions, ownsBar = false, onManag
   // Waiting On Others: the LATE tasks I handed to someone else, by the one
   // rule My Tasks' Waiting On Others view reads (lib.waitingOnOthers).
   const handedLate = waitingOnOthers(tasks, myEmail, today).filter((w) => w.waitBucket === 'late');
-  const waitingRef = useRef(null);
   const toWaiting = () => {
-    const el = waitingRef.current?.querySelector?.('[data-home-waiting]');
+    const el = coreRef.current?.querySelector?.('[data-home-waiting]');
     el?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
     el?.querySelector?.('[data-waiting-row]')?.focus?.();
   };
@@ -628,7 +628,7 @@ export default function HomeView({ onNavigate, actions, ownsBar = false, onManag
             setPick(null); setTab(next);
             setTimeout(() => e.currentTarget?.querySelector?.(`[data-tab="${next}"]`)?.focus(), 0);
           }}
-          style={{ display: 'flex', alignItems: 'center', gap: 16, borderBottom: `1px solid ${NX.border}`, marginBottom: 10, fontSize: 13, fontWeight: 600, flexWrap: 'wrap' }}>
+          style={{ display: 'flex', alignItems: 'center', gap: 16, borderBottom: SECTION_RULE, marginBottom: 10, fontSize: 13, fontWeight: 600, flexWrap: 'wrap' }}>
           {TABS.map((t) => {
             const on = tab === t && !pick;
             const n = t === 'Overdue' ? overdue.length : t === 'In Progress' ? inProgress.length : 0;
@@ -849,26 +849,41 @@ export default function HomeView({ onNavigate, actions, ownsBar = false, onManag
           state in the primary slot, so that day Tasks keeps the left column
           as before; while the feed is still loading, and when it failed (the
           notice is worth seeing), Updates leads. The lead is fixed for the
-          visit by the feed's first answer (`lead`). Stacked - Tasks,
-          Updates, Bookmarks - on a phone or a narrow window: there the add
-          row and today's work stay above the fold. */}
+          visit by the feed's first answer (`lead`). Stacked on a narrow
+          window - Tasks, Updates, Bookmarks; on a phone Updates leads, then
+          Waiting On Others, Tasks and Bookmarks (Neil, 12/12/2026). */}
       <div ref={coreRef} data-home-core={coreWide ? 'wide' : 'stacked'} data-home-core-lead={updatesLead ? 'updates' : 'tasks'}
         style={coreWide ? {
-          display: 'grid', columnGap: 56, rowGap: 36, marginBottom: 40,
+          display: 'grid', columnGap: 56, rowGap: SECTION_GAP, marginBottom: SECTION_GAP,
           gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
           gridTemplateAreas: updatesLead ? '"updates tasks" "updates bookmarks"' : '"tasks updates" "bookmarks updates"',
           gridTemplateRows: 'auto 1fr',
-        } : { display: 'flex', flexDirection: 'column', gap: isMobile ? 28 : 36, marginBottom: isMobile ? 28 : 40 }}>
+        } : { display: 'flex', flexDirection: 'column', gap: isMobile ? 36 : SECTION_GAP, marginBottom: isMobile ? 36 : SECTION_GAP }}>
         {(() => {
-          // Waiting On Others stands under the Tasks list, in the same cell,
-          // so the core keeps its three places and order everywhere.
-          const tasksCell = (
-            <div key="tasks" ref={waitingRef} style={{ gridArea: 'tasks', minWidth: 0 }}>
-              {renderWidget('my_tasks')}
-              <WaitingOnOthersSection rows={handedLate} nameOf={nameOf} today={today} onOpen={setOpenId} onSeeAll={seeAllWaiting} isMobile={isMobile} />
-            </div>
+          const waiting = (
+            <WaitingOnOthersSection rows={handedLate} nameOf={nameOf} today={today} onOpen={setOpenId} onSeeAll={seeAllWaiting} isMobile={isMobile} />
           );
           const bookmarksCell = <div key="bookmarks" style={{ gridArea: 'bookmarks', minWidth: 0 }}>{renderWidget('projects')}</div>;
+          // A phone reads what changed first (Neil, 12/12/2026: "Updates
+          // should come first and waiting on others should come second"):
+          // Updates, Waiting On Others, Tasks, Bookmarks - one section each,
+          // the same gap between them.
+          if (isMobile) {
+            return [
+              <div key="updates" style={{ minWidth: 0 }}>{renderWidget('updates')}</div>,
+              handedLate.length > 0 && <div key="waiting" style={{ minWidth: 0 }}>{waiting}</div>,
+              <div key="tasks" style={{ minWidth: 0 }}>{renderWidget('my_tasks')}</div>,
+              bookmarksCell,
+            ].filter(Boolean);
+          }
+          // Elsewhere Waiting On Others stands under the Tasks list, in the
+          // same cell, so the core keeps its three places.
+          const tasksCell = (
+            <div key="tasks" style={{ gridArea: 'tasks', minWidth: 0 }}>
+              {renderWidget('my_tasks')}
+              {handedLate.length > 0 && <div style={{ marginTop: 28 }}>{waiting}</div>}
+            </div>
+          );
           if (!coreWide) return [tasksCell, <div key="updates" style={{ minWidth: 0 }}>{renderWidget('updates')}</div>, bookmarksCell];
           return updatesLead ? [updatesColumn(), tasksCell, bookmarksCell] : [tasksCell, updatesColumn(), bookmarksCell];
         })()}
@@ -908,7 +923,7 @@ export default function HomeView({ onNavigate, actions, ownsBar = false, onManag
         style={{
           display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))',
           columnGap: 48,
-          ...(autofit && !isMobile ? { gridAutoRows: 8, rowGap: 0 } : { rowGap: isMobile ? 28 : 36, alignItems: 'start' }),
+          ...(autofit && !isMobile ? { gridAutoRows: 8, rowGap: 0 } : { rowGap: isMobile ? 36 : SECTION_GAP, alignItems: 'start' }),
         }}>
         {extraWidgets.map((key) => (
           <MasonryCell key={key} masonry={autofit && !isMobile}

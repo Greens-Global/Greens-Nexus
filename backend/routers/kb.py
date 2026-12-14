@@ -30,6 +30,7 @@ import kb_media
 import kb_search
 import models
 from auth import get_current_user
+from bell_checks import kb as kb_bells
 from database import SessionLocal, get_db
 from kb_access import require_author, require_manage
 
@@ -880,6 +881,7 @@ def submit_page(doc_id: str, body: SubmitIn, user: dict = Depends(get_current_us
         raise HTTPException(422, "Pick a reviewer, or file the page in a collection that has an owner")
     d.status = "in_review"
     d.updated_at = kb_core.now()
+    kb_bells.page_changes_done(db, d.id)
     me_ = user["email"].lower()
     kb_core.event(db, kind="submitted", actor=me_, doc_id=d.id, version=d.version, note=body.change_note or "", actor_name=_name(db, me_))
     who = d.reviewer_email or kb_access.collection_owner(db, d.collection_id)
@@ -898,6 +900,7 @@ def withdraw_page(doc_id: str, user: dict = Depends(get_current_user), db: Sessi
         raise HTTPException(409, "Not in review")
     d.status = "draft"
     d.updated_at = kb_core.now()
+    kb_bells.page_left_review(db, d.id)
     kb_core.event(db, kind="withdrawn", actor=user["email"], doc_id=d.id, version=d.version)
     db.commit()
     return _page_full(db, d, user)
@@ -919,6 +922,8 @@ def publish_page(doc_id: str, body: SubmitIn, user: dict = Depends(require_autho
     me_ = user["email"].lower()
     kb_core.publish(db, d, blocks=blocks, title=d.title, summary=d.summary or "", change_kind="major",
                     change_note=body.change_note or "First version", author=me_, approved_by=me_)
+    kb_bells.page_left_review(db, d.id)
+    kb_bells.page_changes_done(db, d.id)
     kb_core.event(db, kind="published", actor=me_, doc_id=d.id, version=d.version, note=body.change_note or "", actor_name=_name(db, me_))
     db.commit()
     return _page_full(db, d, user)
@@ -933,6 +938,7 @@ def review_page(doc_id: str, body: ReviewIn, user: dict = Depends(get_current_us
     if not ok:
         raise HTTPException(403, why)
     me_ = user["email"].lower()
+    kb_bells.page_left_review(db, d.id)   # a refused decision commits nothing
     if body.decision == "approve":
         kb_core.publish(db, d, blocks=kb_blocks.loads(d.blocks), title=d.title, summary=d.summary or "", change_kind="major",
                         change_note=body.note or "First version", author=d.owner_email, approved_by=me_)
@@ -969,6 +975,7 @@ def archive_page(doc_id: str, user: dict = Depends(get_current_user), db: Sessio
     if rev:
         rev.status = "discarded"
         rev.updated_at = kb_core.now()
+    kb_bells.page_archived(db, d.id)
     kb_core.event(db, kind="archived", actor=user["email"], doc_id=d.id, version=d.version)
     db.commit()
     return _page_full(db, d, user)
@@ -1204,6 +1211,7 @@ def submit_revision(rid: str, body: SubmitIn, user: dict = Depends(get_current_u
     r.status = "in_review"
     r.submitted_at = kb_core.now()
     r.updated_at = kb_core.now()
+    kb_bells.revision_changes_done(db, d.id)
     kb_core.event(db, kind="revision_submitted", actor=me_, doc_id=d.id, version=d.version, note=r.change_note, actor_name=_name(db, me_))
     who = r.reviewer_email or kb_access.collection_owner(db, d.collection_id)
     kb_core.notify(db, recipient=who, ntype="kb_review_request", title="A Revision Is Waiting for Your Review",
@@ -1223,6 +1231,8 @@ def _merge_revision(db: Session, r: models.KbRevision, d: models.KbDocument, use
     r.decided_by = me_
     r.review_note = note or ""
     r.updated_at = kb_core.now()
+    kb_bells.revision_left_review(db, d.id)
+    kb_bells.revision_changes_done(db, d.id)
     kb_core.event(db, kind="published", actor=me_, doc_id=d.id, version=d.version, note=r.change_note or note or "", actor_name=_name(db, me_))
     if (r.author_email or "").lower() != me_:
         kb_core.notify(db, recipient=r.author_email, ntype="kb_approved", title="Your Revision Was Approved and Published",
@@ -1258,6 +1268,7 @@ def review_revision(rid: str, body: ReviewIn, user: dict = Depends(get_current_u
         r.decided_at = kb_core.now()
         r.decided_by = me_
         r.updated_at = kb_core.now()
+        kb_bells.revision_left_review(db, d.id)
         kb_core.event(db, kind="changes_requested", actor=me_, doc_id=d.id, version=d.version, note=body.note, actor_name=_name(db, me_))
         kb_core.notify(db, recipient=r.author_email, ntype="kb_changes_requested", title="Changes Requested on Your Revision",
                        body=f"{d.title}: {body.note[:200]}", ref_id=d.id, item_name=d.title, sub=f"editor:{d.id}", requested_by=me_)
@@ -1277,6 +1288,8 @@ def discard_revision(rid: str, user: dict = Depends(get_current_user), db: Sessi
         raise HTTPException(409, "Already published")
     r.status = "discarded"
     r.updated_at = kb_core.now()
+    kb_bells.revision_left_review(db, d.id)
+    kb_bells.revision_changes_done(db, d.id)
     kb_core.event(db, kind="revision_discarded", actor=me_, doc_id=d.id, version=d.version)
     db.commit()
     return {"ok": True}
@@ -1976,6 +1989,7 @@ def resolve_flag(fid: str, body: ResolveIn, user: dict = Depends(require_author)
     kb_access.assert_edit(d, user, db)
     me_ = user["email"].lower()
     f.status, f.resolved_at, f.resolved_by, f.resolution = "resolved", kb_core.now(), me_, (body.resolution or "")[:500]
+    kb_bells.flag_resolved(db, d.id)
     kb_core.event(db, kind="flag_resolved", actor=me_, doc_id=d.id, version=d.version, note=body.resolution or "", actor_name=_name(db, me_))
     if f.user_email and f.user_email != me_:
         kb_core.notify(db, recipient=f.user_email, ntype="kb_flag_resolved", title="Thanks, That Page Was Fixed",
@@ -1992,6 +2006,7 @@ def close_request(rid: str, body: ResolveIn, user: dict = Depends(require_author
     kb_access.assert_wall(r, user, db, owner_attr="user_email")   # the asker's company
     me_ = user["email"].lower()
     r.status, r.closed_at, r.closed_by = "done", kb_core.now(), me_
+    kb_bells.request_closed(db, r.id)
     note = (body.resolution or "").strip()
     if note.startswith("kb_"):
         r.doc_id = note
@@ -2056,6 +2071,7 @@ def assign_request(rid: str, body: AssignIn, user: dict = Depends(require_author
     if not kb_access.is_author({"email": who, "level": auth.level_for(who, db)}, db):
         raise HTTPException(422, "That person cannot write Knowledge Base pages")
     me_ = user["email"].lower()
+    kb_bells.request_assigned(db, r.id, writer=who, before=r.assigned_to or "")
     r.assigned_to = who
     if who != me_:
         kb_core.notify(db, recipient=who, ntype="kb_page_request", title="A Page Request For You",

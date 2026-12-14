@@ -20,13 +20,20 @@ import { C } from '../theme'
 // shows only where Operations' tenant-details rule allows it, and a named row
 // opens the same tenant sheet Operations uses (its own access check and audit
 // row). The look follows the house rule: one sentence of counts, hairline rows,
-// a state as plain words.
+// a state as plain words. Cubby converts a lead when the rental is BOOKED, so
+// a converted lead is Rented, Moved In or Moved Out by its rental's own dates
+// (the server decides). Source narrows every view to how the leads came, and
+// Came In to whether Cubby's website made the lead or staff entered it (a
+// "Website" source may be a caller staff typed in).
 
 const VIEWS = [
   { key: 'open', label: 'Open' },
-  { key: 'converted', label: 'Moved In' },
-  { key: 'lost', label: 'Lost' },
+  { key: 'rented', label: 'Rented' },
+  { key: 'moved_in', label: 'Moved In' },
+  { key: 'moved_out', label: 'Moved Out' },
+  { key: 'unqualified', label: 'Unqualified' },
 ]
+const CLOSED_WORDS = { rented: 'rented', moved_in: 'moved in', moved_out: 'moved out', unqualified: 'unqualified' }
 const n = (v, one, many = `${one}s`) => `${v.toLocaleString('en-US')} ${v === 1 ? one : many}`
 const days = (d) => (d === 0 ? 'today' : d === 1 ? '1 day ago' : `${d} days ago`)
 
@@ -39,12 +46,24 @@ function summary(d) {
     if (kinds.length) parts.push(kinds.join(', '))
     return parts.join(' - ')
   }
-  return `${n(d.view === 'converted' ? c.converted : c.lost, 'lead')} ${d.view === 'converted' ? 'moved in' : 'lost'} over the last ${d.closedDays} days`
+  return `${n(c[d.view] || 0, 'lead')} ${CLOSED_WORDS[d.view] || ''} - from the leads made in the last ${d.closedDays} days`
 }
 
-function LeadRow({ row, stale, onOpen }) {
-  const meta = [row.property, row.source || 'No source', `created ${formatDate(row.created)}`]
-  if (row.targetMoveIn) meta.push(`wants to move in ${formatDate(row.targetMoveIn)}`)
+// A converted lead's dates come from its rental; with no rental in Cubby yet
+// it keeps the date the lead asked for.
+function moveWords(row, today) {
+  if (row.moveOut) return `moved in ${formatDate(row.moveIn)} - moved out ${formatDate(row.moveOut)}`
+  if (row.moveIn) return `${today && row.moveIn > today ? 'moves in' : 'moved in'} ${formatDate(row.moveIn)}`
+  return row.targetMoveIn ? `wants to move in ${formatDate(row.targetMoveIn)}` : ''
+}
+
+function LeadRow({ row, stale, today, onOpen }) {
+  const meta = [row.property, row.source || 'No Source']
+  if (row.fromAd) meta.push('from a Google ad')
+  else if (row.came === 'website') meta.push('from the website')
+  meta.push(`created ${formatDate(row.created)}`)
+  const move = moveWords(row, today)
+  if (move) meta.push(move)
   const late = stale && row.ageDays >= stale
   return (
     <div style={{ display: 'flex', alignItems: 'baseline', gap: 16, borderTop: '1px solid ' + C.gray100, padding: '12px 0', flexWrap: 'wrap' }}>
@@ -78,6 +97,8 @@ export default function LeadsPage({ onNavigate }) {
   const properties = scope.shared ? scope.properties : ownProperties
   const group = scope.shared ? scope.group || '' : ''
   const [view, setView] = useState('open')
+  const [source, setSource] = useState('')
+  const [came, setCame] = useState('')
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
@@ -91,20 +112,20 @@ export default function LeadsPage({ onNavigate }) {
   const shown = useRef('')
   useEffect(() => {
     let live = true
-    const asked = `${view}|${facility}|${group}|${reload}`
+    const asked = `${view}|${facility}|${group}|${source}|${came}|${reload}`
     if (asked !== shown.current) setData(null)
     shown.current = asked
     setError('')
-    api.getMarketingLeads(view, facility, group)
+    api.getMarketingLeads(view, facility, group, source, came)
       .then((d) => { if (live) setData(d) })
       .catch((e) => { if (live) setError(e?.message || 'Leads could not be loaded.') })
     return () => { live = false }
-  }, [view, facility, group, reload, quiet])
+  }, [view, facility, group, source, came, reload, quiet])
 
   function download() {
     downloadCSV(`leads_${view}.csv`, [
-      ['Name', 'Property', 'Status', 'Source', 'Created', 'Target Move-In'],
-      ...data.rows.map((r) => [r.name, r.property, r.statusLabel, r.source, formatDate(r.created), r.targetMoveIn ? formatDate(r.targetMoveIn) : '']),
+      ['Name', 'Property', 'Status', 'Source', 'Came In', 'Created', 'Target Move-In', 'Move-In', 'Move-Out'],
+      ...data.rows.map((r) => [r.name, r.property, r.statusLabel, r.source, r.fromAd ? 'Google Ad' : r.came === 'website' ? 'Website' : 'Entered by Staff', formatDate(r.created), r.targetMoveIn ? formatDate(r.targetMoveIn) : '', r.moveIn ? formatDate(r.moveIn) : '', r.moveOut ? formatDate(r.moveOut) : '']),
     ])
   }
 
@@ -128,6 +149,21 @@ export default function LeadsPage({ onNavigate }) {
             <button key={v.key} type="button" role="tab" aria-selected={view === v.key} onClick={() => setView(v.key)} style={tab(v.key)}>{v.label}</button>
           ))}
         </div>
+        {(data?.sources?.length > 0 || source) && (
+          <select className="form-input" aria-label="Source" value={source} onChange={(e) => setSource(e.target.value)} style={{ width: 'auto', minWidth: 180 }}>
+            <option value="">Every Source</option>
+            {source && !(data?.sources || []).some((s) => s.name === source) && <option value={source}>{source}</option>}
+            {(data?.sources || []).map((s) => <option key={s.name} value={s.name}>{s.name} ({s.count.toLocaleString('en-US')})</option>)}
+          </select>
+        )}
+        {data?.cameCounts && (
+          <select className="form-input" aria-label="Came In" value={came} onChange={(e) => setCame(e.target.value)} style={{ width: 'auto', minWidth: 200 }}>
+            <option value="">Every Way In</option>
+            <option value="website">From the Website ({data.cameCounts.website.toLocaleString('en-US')})</option>
+            {data.adsKnown && <option value="ad">From a Google Ad ({(data.cameCounts.ad || 0).toLocaleString('en-US')})</option>}
+            <option value="staff">Entered by Staff ({data.cameCounts.staff.toLocaleString('en-US')})</option>
+          </select>
+        )}
       </div>
 
       {error && <ErrorBanner message={error} onRetry={() => setReload((x) => x + 1)} />}
@@ -147,10 +183,10 @@ export default function LeadsPage({ onNavigate }) {
                   {data.syncedAt && `From Cubby, synced ${formatPacificDateTime(data.syncedAt)}. `}
                   {!data.names && 'Names show for the facilities where Operations lets you see tenant details.'}
                 </p>
-                {data.rows.map((r) => <LeadRow key={r.id} row={r} stale={data.view === 'open' ? data.staleDays : 0} onOpen={setOpenId} />)}
+                {data.rows.map((r) => <LeadRow key={r.id} row={r} stale={data.view === 'open' ? data.staleDays : 0} today={data.today} onOpen={setOpenId} />)}
                 {data.rows.length === 0 && (
                   <p style={{ fontSize: FS.body, color: C.gray500, borderTop: '1px solid ' + C.gray100, padding: '20px 0' }}>
-                    {data.view === 'open' ? 'No open leads.' : `No leads ${data.view === 'converted' ? 'moved in' : 'were lost'} in the last ${data.closedDays} days.`}
+                    {data.view === 'open' ? `No open leads${source ? ` from ${source}` : ''}.` : `No leads ${source ? `from ${source} ` : ''}${CLOSED_WORDS[data.view] || ''} from the last ${data.closedDays} days.`}
                   </p>
                 )}
                 {data.more > 0 && <p style={{ fontSize: FS.body, color: C.gray500 }}>{n(data.more, 'more lead')} not shown - pick a property to narrow the list.</p>}

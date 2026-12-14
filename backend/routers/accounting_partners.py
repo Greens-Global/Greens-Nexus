@@ -633,6 +633,8 @@ def _decide_row(db: Session, change_id: str, status: str, note: str, user: dict)
     if row.status != "pending":
         raise HTTPException(status_code=409, detail=f"Already {row.status}.")
     row.status, row.decided_by, row.decided_at = status, user["email"], _now()
+    from bell_checks import accounting as bell_accounting
+    bell_accounting.settle_partner_change(db, row.id)       # every decider's ask; the requester's news below stays
     if note:
         row.note = ((row.note + "\n") if row.note else "") + f"Decision: {note[:_NOTE_MAX]}"
     who = _display_name(user["email"], db)

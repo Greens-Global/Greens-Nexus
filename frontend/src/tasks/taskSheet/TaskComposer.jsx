@@ -3,14 +3,20 @@
 // and the Comments tab had - the same draft (taskDrafts.js, so closing the
 // sheet with unsent words asks Keep Editing / Discard, Neil, Oct 29 2026),
 // @mentions, record links, voice notes, "Assign to", files staged from the
-// toolbar's paperclip or pasted with Ctrl+V, and the Comment button that
-// carries its own answer (ui/LoadingButton).
-import { forwardRef, useState } from 'react';
+// paperclip or pasted with Ctrl+V, and the Comment button that carries its
+// own answer (ui/LoadingButton).
+//
+// It is the ticket's reply box (12/11/2026, TicketComposer.jsx): the words
+// over ONE row - attach (a file or a voice note), formatting (the toolbar
+// only while it is on), dictation, Assign To and Comment.
+import { forwardRef, useRef, useState } from 'react';
+import { AudioLines, Mic, Paperclip, Square, Type, X } from 'lucide-react';
 import { NX, btn } from '../theme';
 import { usePeople } from '../components';
 import RichDescription, { isEmptyDoc } from '../RichDescription';
+import AnchoredMenu from '../../components/AnchoredMenu';
 import LoadingButton, { usePressed } from '../../ui/LoadingButton';
-import { STOP_VOICE_FIRST } from '../../lib/voice';
+import { canDictate, canRecord, clock, useVoiceRecorder, STOP_VOICE_FIRST } from '../../lib/voice';
 import {
   useCommentDraft, useCommentUploads, useFailureLine, commentFailure, onPasteStage,
   PendingAttachments, FailedUploads, AssignToggle,
@@ -22,14 +28,27 @@ const TaskComposer = forwardRef(function TaskComposer({ task, nameOf, addComment
   const [busy, setBusy] = useState(false);
   // Why the comment did not post - said under the box, the words stay in it.
   const [postError, setPostError] = useFailureLine(task.id);
-  // A voice note still recording in the box: Comment waits for Stop.
-  const [voiceRec, setVoiceRec] = useState(false);
+  // A voice note still recording - from the attach menu or the formatting
+  // toolbar's own button: Comment waits for Stop.
+  const [boxRec, setBoxRec] = useState(false);
   const uploads = useCommentUploads(task.id, reloadAttachments || (() => {}));
+  const [format, setFormat] = useState(false);
+  const [dictating, setDictating] = useState(false);
+  const [attachOpen, setAttachOpen] = useState(false);
+  const editorHandle = useRef(null);
+  const attachBtn = useRef(null);
+  const fileRef = useRef(null);
+  const stage = (fs) => setPending((p) => [...p, ...fs]);
+  // A voice note is a file like any other: it goes up with the comment.
+  const voice = useVoiceRecorder((f) => stage([f]));
+  const voiceRec = boxRec || voice.recording;
 
   // The button's ring and check: the box emptying is what says it posted.
   const pressed = usePressed(busy, isEmptyDoc(body));
   const submit = async () => {
-    if (isEmptyDoc(body) || busy) return;
+    // Ctrl+Enter mid-recording waits too, or the note would ride on the next
+    // comment once Stop is pressed.
+    if (isEmptyDoc(body) || busy || voiceRec) return;
     pressed.press('post');
     setBusy(true);
     setPostError('');
@@ -60,26 +79,66 @@ const TaskComposer = forwardRef(function TaskComposer({ task, nameOf, addComment
   const off = isEmptyDoc(body) || busy || voiceRec;
   return (
     <div className="tsk-compw" data-testid="task-composer" ref={ref}>
-      {/* data-nx-noguard: the draft store and the sheet's own prompt look
-          after this box, so the app-wide dialog guard does not ask too. */}
-      <div data-nx-noguard onPaste={(e) => onPasteStage(e, setPending)}>
-        <RichDescription value={body} onChange={setBody} onSubmit={submit}
-          mentionPeople={people} recordLinks minHeight={56} placeholder="Write a comment…"
-          onStageFiles={(fs) => setPending((p) => [...p, ...fs])} onRecordingChange={setVoiceRec} />
-      </div>
-      <PendingAttachments files={pending} setFiles={setPending} />
-      <FailedUploads failed={uploads.failed} onRetry={uploads.retry} onDismiss={uploads.dismiss} />
-      {postError && <div role="alert" style={{ fontSize: 12, color: NX.redInk, marginTop: 6 }}>{postError}</div>}
-      <div className="tsk-crow">
-        <span className="tsk-hint">
-          Type <b>@</b> to mention someone - they&apos;ll get an email. Attach with the paperclip, or press Ctrl+V to paste a screenshot. ⌘/Ctrl+Enter to post.
-        </span>
-        <AssignToggle value={assignTo} onChange={setAssignTo} people={people} nameOf={nameOf} />
-        <LoadingButton className="" {...pressed.of('post')} onClick={submit} disabled={off} title={voiceRec ? STOP_VOICE_FIRST : undefined}
-          busyLabel="Posting…" doneLabel="Posted"
-          style={{ ...btn('primary'), opacity: off ? 0.5 : 1, flexShrink: 0 }}>
-          {assignTo ? 'Assign Comment' : 'Comment'}
-        </LoadingButton>
+      <div className="tsk-comp">
+        {/* data-nx-noguard: the draft store and the sheet's own prompt look
+            after this box, so the app-wide dialog guard does not ask too. */}
+        <div data-nx-noguard onPaste={(e) => onPasteStage(e, setPending)} className="tsk-comp-box">
+          <RichDescription value={body} onChange={setBody} onSubmit={submit}
+            mentionPeople={people} recordLinks minHeight={44} placeholder="Write a comment - @ to mention someone"
+            toolbar={format} short bare dictateButton={false} handleRef={editorHandle} onDictationChange={setDictating}
+            onStageFiles={stage} onRecordingChange={setBoxRec} />
+        </div>
+        <div className="tsk-comp-under">
+          <PendingAttachments files={pending} setFiles={setPending} />
+          <FailedUploads failed={uploads.failed} onRetry={uploads.retry} onDismiss={uploads.dismiss} />
+          {postError && <div role="alert" style={{ fontSize: 12, color: NX.redInk, marginTop: 6 }}>{postError}</div>}
+        </div>
+        {(voice.recording || voice.error) && (
+          <div className={`tsk-status${voice.error ? ' is-bad' : ''}`} role={voice.error ? 'alert' : 'status'}>
+            {voice.error || (<>
+              <span aria-hidden="true" className="tsk-rec-dot" />
+              <span className="tsk-rec-clock">Recording a Voice Note {clock(voice.seconds)}</span>
+              <button type="button" className="tsk-tool" onClick={voice.stop}><Square size={11} aria-hidden="true" /> Stop</button>
+              <button type="button" className="tsk-tool" onClick={voice.cancel} aria-label="Cancel the Voice Note" title="Cancel"><X size={14} aria-hidden="true" /></button>
+            </>)}
+          </div>
+        )}
+        <div className="tsk-crow">
+          <button ref={attachBtn} type="button" className="tsk-tool" aria-label="Attach" title="Attach a file or a voice note"
+            aria-haspopup="menu" aria-expanded={attachOpen} onClick={() => setAttachOpen((o) => !o)}>
+            <Paperclip size={16} aria-hidden="true" />
+          </button>
+          <AnchoredMenu anchorRef={attachBtn} open={attachOpen} onClose={() => setAttachOpen(false)} className="tsk-menu">
+            <button type="button" role="menuitem" className="tsk-menu-row" onClick={() => { setAttachOpen(false); fileRef.current?.click(); }}>
+              <Paperclip size={15} aria-hidden="true" /> Attach File
+            </button>
+            {canRecord() && (
+              <button type="button" role="menuitem" className="tsk-menu-row" disabled={voiceRec} onClick={() => { setAttachOpen(false); voice.start(); }}>
+                <AudioLines size={15} aria-hidden="true" /> Record a Voice Note
+              </button>
+            )}
+            <div className="tsk-menu-hint">Saved to Attachments with your comment. Or press Ctrl+V to paste a screenshot.</div>
+          </AnchoredMenu>
+          <input ref={fileRef} type="file" multiple style={{ display: 'none' }}
+            onChange={(e) => { const fs = Array.from(e.target.files || []); e.target.value = ''; stage(fs); }} />
+          <button type="button" className="tsk-tool" aria-label="Formatting" title="Formatting" aria-pressed={format} onClick={() => setFormat((f) => !f)}>
+            <Type size={16} aria-hidden="true" />
+          </button>
+          {canDictate() && (
+            <button type="button" className={`tsk-tool${dictating ? ' is-on' : ''}`} aria-pressed={dictating}
+              aria-label={dictating ? 'Stop Dictating' : 'Dictate - type what you say'} title={dictating ? 'Stop Dictating' : 'Dictate - type what you say'}
+              onClick={() => editorHandle.current?.toggleDictation?.()}>
+              <Mic size={16} aria-hidden="true" />
+            </button>
+          )}
+          <span className="tsk-grow" />
+          <AssignToggle value={assignTo} onChange={setAssignTo} people={people} nameOf={nameOf} />
+          <LoadingButton className="" {...pressed.of('post')} onClick={submit} disabled={off} title={voiceRec ? STOP_VOICE_FIRST : '⌘/Ctrl+Enter to post'}
+            busyLabel="Posting…" doneLabel="Posted"
+            style={{ ...btn('primary'), opacity: off ? 0.5 : 1, flexShrink: 0 }}>
+            {assignTo ? 'Assign Comment' : 'Comment'}
+          </LoadingButton>
+        </div>
       </div>
     </div>
   );

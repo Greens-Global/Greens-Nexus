@@ -92,6 +92,21 @@ def _facility_today(fac: dict) -> date:
         return datetime.now(ZoneInfo(DEFAULT_TZ)).date()
 
 
+def local_day(iso: str, tz: str = "") -> str:
+    """The facility's own day (YYYY-MM-DD) of a Cubby timestamp. Cubby sends
+    UTC ("2026-10-30T08:54:16Z"), so the first ten characters put a lead made
+    after 4 PM in California on the next day (12/09/2026). A bare date, or a
+    timestamp with no zone, is already local and kept as it is."""
+    s = str(iso or "")
+    if len(s) <= 10 or not (s.endswith("Z") or "+" in s[10:] or "-" in s[10:]):
+        return s[:10]
+    try:
+        at = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        return at.astimezone(ZoneInfo(tz or DEFAULT_TZ)).date().isoformat()
+    except Exception:  # noqa: BLE001 - an odd stamp or zone name keeps its own date
+        return s[:10]
+
+
 def _facility_calls(fac: dict, today: date) -> dict:
     fid = fac["facilityId"]
     scope = {"facilityId": fid}

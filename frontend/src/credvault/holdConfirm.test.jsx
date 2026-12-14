@@ -30,6 +30,8 @@ const detail = (over = {}) => (
     onRequest={vi.fn()} onClose={vi.fn()} {...over.props} />
 );
 const press = (el) => fireEvent.pointerDown(el, { button: 0, pointerId: 1 });
+// Access and History fold under one line on the card (12/11/2026).
+const unfold = () => fireEvent.click(screen.getByRole('button', { name: /Access and History/ }));
 
 beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset());
@@ -43,6 +45,7 @@ describe('Credential drawer holds', () => {
     api.cvRevokeGrant.mockResolvedValue({ ok: true });
     const onChanged = vi.fn();
     render(detail({ props: { onChanged } }));
+    unfold();
     const btn = await screen.findByRole('button', { name: 'End access for Ben Builder, press and hold' });
     vi.useFakeTimers();
     press(btn);
@@ -57,6 +60,7 @@ describe('Credential drawer holds', () => {
   it('a refused End Access rewinds with the reason and keeps the row', async () => {
     api.cvRevokeGrant.mockRejectedValue(new Error('Only the owner, backup owner or an admin can end this access'));
     render(detail());
+    unfold();
     const btn = await screen.findByRole('button', { name: 'End access for Ben Builder, press and hold' });
     vi.useFakeTimers();
     press(btn);
@@ -88,14 +92,45 @@ describe('Credential drawer holds', () => {
     expect(await screen.findByRole('button', { name: 'Delete Permanently, press and hold' })).toBeTruthy();
   });
 
-  it('a breached password says why, and Critical is a calm word, not red (states are words, never tags - 11/17/2026)', async () => {
-    const { container } = render(detail({ breached: true, tier: 'Critical' }));
+  it('a breached password says why on the problem line, with Change Password; Critical is a calm word, not red (11/17/2026, 12/11/2026)', async () => {
+    const onChangePassword = vi.fn();
+    const { container } = render(detail({ breached: true, tier: 'Critical', props: { onChangePassword } }));
     expect(await screen.findByText(/This exact password is on public lists of leaked passwords/)).toBeTruthy();
-    const words = container.querySelector('.cv-detail-words');
-    expect(words.textContent).toMatch(/Owner - Critical - Accounting - Password - found in a breach/);
-    expect(within(words).getByText(/found in a breach/).className).toContain('tone-bad');
-    expect(words.querySelectorAll('.tone-bad')).toHaveLength(1);                     // the breach, not the tier
+    expect(container.querySelector('.cv-detail-words').textContent).toBe('Critical login');
+    expect(container.querySelector('.cv-detail-words .tone-bad')).toBeNull();           // the tier is not red
+    const problem = container.querySelector('[data-problem]');
+    expect(within(problem).getByText(/ound in a breach/).className).toContain('tone-bad');
+    fireEvent.click(within(problem).getByRole('button', { name: 'Change Password' }));
+    expect(onChangePassword).toHaveBeenCalled();
     expect(container.querySelector('.cv-chip')).toBeNull();
+  });
+
+  it('someone who cannot edit is told whom to ask, never offered Change Password', async () => {
+    const { container } = render(detail({ breached: true, canEdit: false, props: { onChangePassword: vi.fn() } }));
+    const problem = container.querySelector('[data-problem]');
+    expect(problem.textContent).toMatch(/Ask olive@x.com to change it\./);
+    expect(within(problem).queryByRole('button', { name: 'Change Password' })).toBeNull();
+  });
+
+  it('Access and History open by themselves when the yearly check is due', async () => {
+    render(detail({ accessReviewDue: true }));
+    expect(screen.getByRole('button', { name: /Access and History/ }).getAttribute('aria-expanded')).toBe('true');
+    expect(await screen.findByRole('button', { name: 'End access for Ben Builder, press and hold' })).toBeTruthy();
+  });
+
+  it('Large Type asks for the reveal first, then shows the password a character a box', async () => {
+    const onLargeType = vi.fn();
+    const { rerender } = render(detail({ props: { onLargeType } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show in Large Type' }));
+    expect(onLargeType).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog', { name: /large type/ })).toBeNull();          // nothing until the code step reveals it
+    rerender(<CredentialDetail cred={cred} logs={[]} myEmail="olive@x.com" nameOf={(e) => e} revealed={{ secret: 'Ab3$' }}
+      onReveal={vi.fn()} onHide={vi.fn()} onEdit={vi.fn()} onTrash={vi.fn()} onRestore={vi.fn()} onShare={vi.fn()}
+      onRequest={vi.fn()} onClose={vi.fn()} onLargeType={onLargeType} />);
+    const big = screen.getByRole('dialog', { name: 'Stripe password in large type' });
+    expect([...big.querySelectorAll('.cv-lt-c b')].map((c) => c.textContent)).toEqual(['A', 'b', '3', '$']);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: /large type/ })).toBeNull();
   });
 
   it('Copy Password works without a reveal, and a login with a code offers Copy Code (11/18/2026)', async () => {

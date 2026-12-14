@@ -1765,6 +1765,7 @@ def _run_migrations():
             "ALTER TABLE ir_funds ADD COLUMN underwritten JSON",
             "ALTER TABLE ir_funds ADD COLUMN waterfall JSON",
             "CREATE UNIQUE INDEX IF NOT EXISTS ux_ir_funds_uw_deal ON ir_funds (uw_deal_id) WHERE uw_deal_id <> ''",
+            "ALTER TABLE review_bonus_mentions ADD COLUMN bonus_id VARCHAR DEFAULT ''",
             # Shared computers (12/11/2026) - see the Postgres list.
             "ALTER TABLE time_punches ADD COLUMN device_id VARCHAR DEFAULT ''",
             "ALTER TABLE time_screenshots ADD COLUMN device_id VARCHAR DEFAULT ''",
@@ -4207,6 +4208,8 @@ def _run_migrations():
         "ALTER TABLE requisitions ADD COLUMN IF NOT EXISTS property_name VARCHAR DEFAULT ''",
         # Marketing location groups (Neil, 12/04/2026): new table.
         "ALTER TABLE marketing_location_groups ENABLE ROW LEVEL SECURITY",
+        # Google Ads changes made from Nexus (Neil, 12/10/2026): new table.
+        "ALTER TABLE marketing_ads_changes ENABLE ROW LEVEL SECURITY",
         # Corrective Action (Neil, 12/07/2026, hr_incidents.py): six new tables.
         "ALTER TABLE hr_incidents ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE hr_incident_items ENABLE ROW LEVEL SECURITY",
@@ -4261,6 +4264,9 @@ def _run_migrations():
         "ALTER TABLE ir_funds ADD COLUMN IF NOT EXISTS underwritten JSON",
         "ALTER TABLE ir_funds ADD COLUMN IF NOT EXISTS waterfall JSON",
         "CREATE UNIQUE INDEX IF NOT EXISTS ux_ir_funds_uw_deal ON ir_funds (uw_deal_id) WHERE uw_deal_id <> ''",
+        "ALTER TABLE review_bonus_mentions ADD COLUMN IF NOT EXISTS bonus_id VARCHAR DEFAULT ''",
+        # Passwords: a passkey in place of the texted code (12/11/2026, vault_passkey.py). New table.
+        "ALTER TABLE vault_gate_passkeys ENABLE ROW LEVEL SECURITY",
         # Shared computers (12/11/2026): the PC a clock-in (or a break's end)
         # paired with, the PC a screenshot came from, and the network a PC
         # checks in from (the "didn't pair" hint). models.TimePunch / TimeScreenshot / AgentDevice.
@@ -6270,6 +6276,8 @@ from routers import task_prefs             # noqa: E402
 app.include_router(task_prefs.router)     # Per-user column arrangement for the Task module's lists
 from routers import task_my_day            # noqa: E402
 app.include_router(task_my_day.router)    # Tasks > My Day: the person's own list for today (Oct 22 2026)
+from routers import task_handoffs          # noqa: E402
+app.include_router(task_handoffs.router)  # Tasks > Recently Assigned: what I handed to someone lately (12/11/2026)
 
 from routers import user_tours             # noqa: E402
 app.include_router(user_tours.router)     # Per-user guided-tour "seen" state (server-side, follows the person not the browser)

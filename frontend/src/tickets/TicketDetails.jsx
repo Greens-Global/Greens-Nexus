@@ -26,6 +26,7 @@ import {
   CLOSED_STATES, SLA_TARGET_HOURS, TICKET_STATUS_META, slaPaused, spanWords, ticketNoShort, richToPlain,
 } from './ticketMeta';
 import { FirstResponseIndicator } from './TicketAtoms';
+import { groundFor } from './faceGround';
 
 const lower = (s) => String(s || '').trim().toLowerCase();
 const asUtc = (iso) => (/Z$|[+-]\d{2}:\d{2}$/.test(iso) ? iso : `${iso}Z`);
@@ -170,7 +171,7 @@ export function RequesterBlock({ t, nameOf, personById, myEmail = '', context = 
   return (
     <div data-testid="ticket-requester">
       <div className="tks-who2">
-        <Avatar email={email} name={name} size={40} />
+        <Avatar email={email} name={name} size={40} ground={groundFor(String(email || name || '').toLowerCase())} />
         <div className="tks-who2-words">
           <div className="tks-who2-name" title={name}>{name}</div>
           {row?.title && <div className="tks-who2-role">{row.title}</div>}

@@ -12,7 +12,7 @@ describe('toReputationReviews', () => {
     const [r] = toReputationReviews([row({ replied: true, repliedAt: '2026-11-03T16:00:00Z' })])
     expect(r).toEqual({
       id: 'a', platform: 'Google', customer: 'Ana B', reviewer: 'Ana B', rating: 5, text: 'Clean and safe', facility: 'Greens Fresno',
-      date: '2026-11-02T10:00:00Z', sentiment: 'Positive', status: 'Posted', responseHours: 30,
+      date: '2026-11-02T10:00:00Z', day: '2026-11-02', sentiment: 'Positive', status: 'Posted', responseHours: 30,
     })
   })
 
@@ -67,5 +67,15 @@ describe('real calendar helpers', () => {
   it('trailing months and days', () => {
     expect(trailingMonths('2026-11-18', 12)).toEqual({ start: '2025-12-01', end: '2026-11-18' })
     expect(lastDaysFrom('2026-11-18', 90)).toEqual({ start: '2026-08-21', end: '2026-11-18' })
+  })
+})
+
+describe('a review is counted on California\'s day', () => {
+  it('a review at 6 PM on 11/30 in California is 11/30, not 12/01', async () => {
+    const { filterByRange } = await import('../reputation/aggregate')
+    const [r] = toReputationReviews([{ id: '1', rating: 5, createdAt: '2026-12-01T02:00:00Z', replied: false }])
+    expect(r.day).toBe('2026-11-30')
+    expect(filterByRange([r], { start: '2026-11-01', end: '2026-11-30' })).toHaveLength(1)
+    expect(filterByRange([r], { start: '2026-12-01', end: '2026-12-31' })).toHaveLength(0)
   })
 })

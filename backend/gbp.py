@@ -229,6 +229,35 @@ def place_names(db: Session) -> dict:
     return names
 
 
+def own_site(loc, sites: set) -> str:
+    """The Cubby site an UNMAPPED listing's own Google name spells, else ''.
+    "Greens Storage" in Valley Center -> "Greens Valley Center" when that is a
+    live site (12/09/2026: picking Greens Valley Center found none of its
+    reviews - only a listing mapped by hand counted under a property). Read
+    each time, never stored: a mapping made in Business Profile wins."""
+    a = (loc.listing or {}).get("storefrontAddress") or {}
+    city = a.get("locality") or ""
+    title = loc.title or ""
+    for spelled in (title, f"{title} {city}" if city else ""):
+        import google_ads
+        name = google_ads.site_name(spelled) if spelled else ""
+        if name and name in sites:
+            return name
+    return ""
+
+
+def places(db: Session) -> dict:
+    """{location id: the place it counts under} - its mapped property, else
+    the Cubby site its own name spells (own_site), else the name it shows.
+    The ONE answer the property filter, location groups, Insights and the
+    review bells read (marketing_reach.place_of_location)."""
+    import google_ads
+    sites = set(google_ads.properties(db))
+    shown = place_names(db)
+    return {x.id: (x.facility_name or own_site(x, sites) or shown.get(x.id) or x.title or "")
+            for x in db.query(models.MarketingGbpLocation).all()}
+
+
 def _upsert_location(db: Session, account: str, loc: dict) -> models.MarketingGbpLocation:
     row = db.get(models.MarketingGbpLocation, loc["name"]) or models.MarketingGbpLocation(id=loc["name"])
     row.account_name, row.title, row.address = account, loc.get("title") or "", _address(loc)
@@ -346,7 +375,8 @@ def _sync(db: Session, force: bool) -> dict:
                     low.append((new, row.id))
             db.flush()
             stats = (db.query(func.count(models.MarketingReview.id), func.avg(models.MarketingReview.rating))
-                     .filter(models.MarketingReview.location_id == row.id, models.MarketingReview.rating > 0).one())
+                     .filter(models.MarketingReview.location_id == row.id, models.MarketingReview.rating > 0,
+                             models.MarketingReview.synced_at >= row.synced_at).one())
             row.review_count, row.avg_rating = int(stats[0] or 0), round(float(stats[1] or 0), 2)
         _settle_low_bells(db)   # answered in Google directly
         conn.last_sync_at, conn.last_error = now_iso(), "; ".join(errors)[:500]
@@ -438,10 +468,13 @@ def list_reviews(db: Session, *, replied: str = "", location_id: str = "", searc
     `hide` = listings outside the caller's location groups (marketing_reach),
     `only` = the listings the filter bar picked (None = every one)."""
     skip = _excluded_ids(db) + list(hide or [])
-    base = _without(db.query(models.MarketingReview), models.MarketingReview.location_id, skip)
+    gone = _gone(db)
+    base = _without(_without(db.query(models.MarketingReview), models.MarketingReview.location_id, skip),
+                    models.MarketingReview.id, gone)
     if only is not None:
         base = base.filter(models.MarketingReview.location_id.in_(list(only)))
-    q = db.query(models.MarketingReview).filter(models.MarketingReview.location_id == location_id) if location_id else base
+    q = (_without(db.query(models.MarketingReview).filter(models.MarketingReview.location_id == location_id),
+                  models.MarketingReview.id, gone) if location_id else base)
     if rating in (1, 2, 3, 4, 5):
         base = base.filter(models.MarketingReview.rating == rating)
         q = q.filter(models.MarketingReview.rating == rating)
@@ -599,8 +632,12 @@ def location_dict(loc: models.MarketingGbpLocation, names: dict | None = None) -
 
 def list_locations(db: Session, hide: list | None = None) -> list:
     names = place_names(db)
+    where_is = places(db)
     hidden = set(hide or [])
-    rows = [location_dict(x, names) for x in db.query(models.MarketingGbpLocation).all() if x.id not in hidden]
+    # `place`: the property it counts under (places) - New Google Post opens
+    # on the listing of the property picked in the filter bar.
+    rows = [{**location_dict(x, names), "place": where_is.get(x.id, "")}
+            for x in db.query(models.MarketingGbpLocation).all() if x.id not in hidden]
     return sorted(rows, key=lambda x: x["name"].lower())
 
 
@@ -619,6 +656,18 @@ def _excluded_ids(db: Session) -> list:
 
 def _without(q, column, ids: list):
     return q.filter(column.notin_(ids)) if ids else q
+
+
+def _gone(db: Session) -> list:
+    """Reviews Google no longer returns (removed by Google or the reviewer):
+    every sync re-reads a location's whole list and stamps each review it
+    returns after stamping the location, so a review stamped before its
+    location's last sync was not in it. Kept (its reply history stays), never
+    counted - Reputation, its summary and Insights read without them, as
+    Review Bonus already did (12/09/2026)."""
+    R, L = models.MarketingReview, models.MarketingGbpLocation
+    return [i for (i,) in db.query(R.id).join(L, L.id == R.location_id)
+            .filter(L.synced_at != "", func.coalesce(R.synced_at, "") < L.synced_at)]
 
 
 def set_excluded(db: Session, location_id: str, excluded: bool, actor: str) -> dict:
@@ -738,14 +787,14 @@ def _notify_low_reviews(db: Session, low: list) -> None:
         import marketing_reach
         people = marketing_responders(db)
         companies = {email: company_of(email, db) for email in people}
-        names = place_names(db)
-        places = {loc.id: marketing_reach.place_of_location(loc, names) for loc in db.query(models.MarketingGbpLocation).all()}
+        where_is = places(db)
+        here = {loc.id: marketing_reach.place_of_location(loc, where_is) for loc in db.query(models.MarketingGbpLocation).all()}
         action = json.dumps({"view": "marketing", "sub": "marketing-reputation"})
         for r, where in low:
             snippet = (r.text or "").strip()
             snippet = (snippet[:140] + "...") if len(snippet) > 140 else snippet
             body = f'{r.reviewer_name or "A customer"}: "{snippet}"' if snippet else f"{r.reviewer_name or 'A customer'} left a rating with no text."
-            for email in marketing_reach.people_reaching(db, people, places.get(r.location_id, where)):
+            for email in marketing_reach.people_reaching(db, people, here.get(r.location_id, where)):
                 db.add(models.NexusNotification(
                     id=str(uuid.uuid4()), type="gbp_low_review", recipient=email,
                     title=f"{r.rating}-star Google Review for {where} - Awaiting a Reply",
@@ -951,12 +1000,18 @@ def summary(db: Session, hide: list | None = None) -> dict:
     if not (conn and conn.refresh_token_enc):
         return {"connected": False}
     now = datetime.now(timezone.utc)
-    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat()
+    # This month on the company's clock (California), as a UTC stamp like
+    # Google's: a review left on the evening of the 30th is last month's.
+    from zoneinfo import ZoneInfo
+    here = now.astimezone(ZoneInfo("America/Los_Angeles"))
+    month_start = (here.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+                   .astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
     overdue_before = (now - timedelta(hours=48)).isoformat()
     R, skip = models.MarketingReview, _excluded_ids(db) + list(hide or [])
     # Every review's stars and dates, but the words only of this month's.
-    rows = _without(db.query(R.rating, R.reviewed_at, (func.coalesce(R.reply_text, "") != "").label("replied")),
-                    R.location_id, skip).all()
+    gone = _gone(db)
+    rows = _without(_without(db.query(R.rating, R.reviewed_at, (func.coalesce(R.reply_text, "") != "").label("replied")),
+                             R.location_id, skip), R.id, gone).all()
 
     def stats(rs):
         rated = [r for r in rs if r.rating]
@@ -968,8 +1023,8 @@ def summary(db: Session, hide: list | None = None) -> dict:
     before = [r for r in rows if (r.reviewed_at or "") < month_start]
     cur, prev = stats(rows), stats(before)
     unreplied = [r for r in rows if not r.replied]
-    this_month = _without(db.query(R.rating, R.text).filter(R.reviewed_at >= month_start, R.text != ""),
-                          R.location_id, skip).order_by(R.reviewed_at.desc()).all()
+    this_month = _without(_without(db.query(R.rating, R.text).filter(R.reviewed_at >= month_start, R.text != ""),
+                                   R.location_id, skip), R.id, gone).order_by(R.reviewed_at.desc()).all()
     stale = []
     if conn.perf_synced_at:
         cutoff = (now - timedelta(days=STALE_PHOTO_DAYS)).isoformat()
@@ -1004,15 +1059,15 @@ def review_feed(db: Session, hide: list | None = None) -> dict:
     conn = get_connection(db)
     if not (conn and conn.refresh_token_enc):
         return {"connected": False, "reviews": []}
-    # A mapped location keeps the bare property name: the property filter matches it.
-    names = place_names(db)
-    places = {loc.id: (loc.facility_name or names[loc.id]) for loc in db.query(models.MarketingGbpLocation).all()}
+    # The place each listing counts under - the property filter matches it.
+    where_is = places(db)
     R = models.MarketingReview
-    rows = (_without(db.query(R.id, R.location_id, R.reviewer_name, R.rating, R.text, R.reviewed_at,
-                              R.reply_text, R.replied_at, R.reply_updated_at), R.location_id, _excluded_ids(db) + list(hide or []))
+    rows = (_without(_without(db.query(R.id, R.location_id, R.reviewer_name, R.rating, R.text, R.reviewed_at,
+                                       R.reply_text, R.replied_at, R.reply_updated_at), R.location_id, _excluded_ids(db) + list(hide or [])),
+                     R.id, _gone(db))
             .order_by(R.reviewed_at.desc()).limit(FEED_MAX).all())
     return {"connected": True, "reviews": [{
-        "id": r.id, "facility": places.get(r.location_id, ""), "reviewer": r.reviewer_name or "",
+        "id": r.id, "facility": where_is.get(r.location_id, ""), "reviewer": r.reviewer_name or "",
         "rating": r.rating or 0, "text": r.text or "", "createdAt": r.reviewed_at or "",
         "replied": bool(r.reply_text),
         "repliedAt": (r.replied_at or r.reply_updated_at or "") if r.reply_text else "",

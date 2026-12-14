@@ -95,7 +95,7 @@ describe('Stretch to copy', () => {
 
   it('copies the shift into every empty day it is pulled over, skipping a day that has one, instantly', async () => {
     const wed = plusDays(monday, 2), thu = plusDays(monday, 3);
-    api.timeSchedule.mockResolvedValue(data([shift({ id: 'm1' }), shift({ id: 'w1', date: wed, start: '12:00', end: '16:00' })]));
+    api.timeSchedule.mockResolvedValue(data([shift({ id: 'm1', jobsite: 'project-j1' }), shift({ id: 'w1', date: wed, start: '12:00', end: '16:00' })]));
     const saves = [];
     api.timeSchedCreate.mockImplementation((p) => { const d = pending(); saves.push({ p, d }); return d.p; });
     render(<ShiftSchedule toastOk={toastOk} toastErr={toastErr} />);
@@ -108,7 +108,7 @@ describe('Stretch to copy', () => {
     expect(document.querySelector(`[data-cell="${A}|${thu}"]`).style.outline).toContain('dashed');
     fireEvent.pointerUp(window, { clientX: 350, clientY: 60 });
     expect(saves.map((x) => x.p.work_date)).toEqual([plusDays(monday, 1), thu]);   // Wednesday already had one
-    expect(saves.every((x) => x.p.employee_email === A && x.p.shift_id === 'p1' && x.p.start_hhmm === '09:00')).toBe(true);
+    expect(saves.every((x) => x.p.employee_email === A && x.p.shift_id === 'p1' && x.p.start_hhmm === '09:00' && x.p.jobsite === 'project-j1')).toBe(true);
     // On screen before either save came back.
     expect(document.querySelectorAll(`[data-cell="${A}|${thu}"] [data-shift]`).length).toBe(1);
     await act(async () => { saves.forEach((x, i) => x.d.res({ ...shift({ id: `n${i}`, date: x.p.work_date }) })); });

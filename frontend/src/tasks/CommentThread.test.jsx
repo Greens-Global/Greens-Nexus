@@ -142,3 +142,34 @@ describe('CommentThread resolved state', () => {
     expect(screen.getByLabelText('Show resolved comment')).toBeInTheDocument();
   });
 });
+
+describe('a pinned comment (the 11/17 rule, Neil 12/11/2026)', () => {
+  it('says Pinned as a quiet word - no capitals, no tint, no bar beside its replies', () => {
+    const thread = {
+      root: { id: 'p', authorId: 'ann@greensglobal.com', body: 'Read this first', createdAt: '2026-12-01T10:00:00Z', pinned: true },
+      replies: [{ id: 'r', parentId: 'p', authorId: 'bob@greensglobal.com', body: 'Got it', createdAt: '2026-12-01T11:00:00Z' }],
+    };
+    const { container } = render(<CommentThread thread={thread} nameOf={nameOf} myEmail={me} onEdit={() => {}} onDelete={() => {}} />);
+    const word = screen.getByText('Pinned');
+    expect(word.style.textTransform).not.toBe('uppercase');
+    const rows = container.querySelectorAll('[data-comment-id]');
+    expect(rows[0].style.background).not.toMatch(/217/);
+    expect(rows[1].style.borderLeft).toBe('');
+  });
+});
+
+describe('time only on the task sheet (code review, 12/11/2026)', () => {
+  it('keeps the date on a reply written on another day than its comment', () => {
+    const thread = {
+      root: { id: 'p', authorId: 'ann@greensglobal.com', body: 'First', createdAt: '2026-12-01T18:00:00Z' },
+      replies: [
+        { id: 'same', parentId: 'p', authorId: 'bob@greensglobal.com', body: 'Same day', createdAt: '2026-12-01T19:00:00Z' },
+        { id: 'later', parentId: 'p', authorId: 'bob@greensglobal.com', body: 'Days later', createdAt: '2026-12-09T19:00:00Z' },
+      ],
+    };
+    const { container } = render(<CommentThread thread={thread} nameOf={nameOf} myEmail={me} timeOnly onEdit={() => {}} onDelete={() => {}} />);
+    const row = (id) => container.querySelector(`[data-comment-id="${id}"]`).textContent;
+    expect(row('same')).not.toMatch(/12\/01\/2026/);
+    expect(row('later')).toMatch(/12\/09\/2026/);
+  });
+});

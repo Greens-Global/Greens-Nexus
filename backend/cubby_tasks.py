@@ -44,6 +44,25 @@ Nexus task, linked by Cubby's task id (cubby_task_links; the task carries
     manager_created_by, matched to a Nexus person by work email), else Cubby
     itself (cubby@nexus) - never the person the module runs as. Tasks
     linked before this are re-stamped on the next sync.
+  * WHO CLOSED IT, AND WHEN (Sagar, 12/11/2026: a task Beth Takehana
+    completed in Cubby on 11/16 read "Rajesh completed this task" in Nexus,
+    at the sync's time). A task closed in Cubby is closed here in the name of
+    the Cubby staff member who closed it (matched to a Nexus person by work
+    email, else Cubby, with their name on the history line) and at Cubby's
+    own time (the warehouse's completed_at / archived_at) - read from Cubby's
+    event log, which names the person but not the task, so the match is by
+    facility, unit, title, status and time and names nobody when it is not
+    clear. A task's "created" line carries Cubby's own creation time, and an
+    automation's task names the automation ("raised by the Mailbox
+    automation"). Tasks closed before this were put right once
+    (`repair_closed_once`).
+  * MADE AND DONE BETWEEN TWO SYNCS (Neil, 12/10/2026: he needs each
+    person's workload). A task made and completed in Cubby inside one
+    15-minute window never reached the open list, so it never came here.
+    The warehouse lists it: it now comes in already completed, by whoever
+    completed it there, at Cubby's times, with no bell or email (step 3 of
+    `_sync`). Completed only - an archived task was dismissed, not done -
+    and only tasks Cubby made after this first ran (BETWEEN_SYNCS_MARK).
   * WHO. Cubby's API has no assignee. Cubby's reporting warehouse does
     (cubby_warehouse.task_rows: `assigned_managers` are staff NAMES, and the
     `managers` table maps a name to a work email) - read once per sync and
@@ -97,6 +116,13 @@ PUSH_FIRST_DELAY_SEC = 240
 FROM_CUBBY = "_from_cubby"             # set on a Task instance while THIS module changes it
 GONE = "GONE"                          # Cubby no longer returns the task at all
 
+HOUR_SEC = 3600
+CLOSE_MATCH_SEC = 120                  # an event this close to Cubby's completed_at (any whole-hour zone) is it
+CLOSED_REPAIR_MARK = "cubby_tasks.closed_repaired_2026_12_11"
+# When the sync first brought in tasks made and completed between two syncs
+# (12/11/2026): only tasks Cubby made from then on come in that way.
+BETWEEN_SYNCS_MARK = "cubby_tasks.closed_between_syncs_since"
+
 _lock = threading.Lock()
 
 
@@ -104,15 +130,39 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _utc(value) -> datetime | None:
+    """An ISO time as an aware UTC datetime; a naive one is UTC (the
+    warehouse's tasks stamps are). None for anything unreadable."""
+    s = str(value or "").strip()
+    if not s:
+        return None
+    try:
+        d = datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return d.replace(tzinfo=timezone.utc) if d.tzinfo is None else d.astimezone(timezone.utc)
+
+
+def _past_iso(value) -> str:
+    """`value` as the history's time format, only when it is a real time
+    already past; else ''."""
+    d = _utc(value)
+    return d.isoformat() if d is not None and d <= datetime.now(timezone.utc) else ""
+
+
 class _Now:
     """BackgroundTasks' add_task for code running on a worker thread: run it
     now, and never let a mail or bell failure stop the sync. With `actor`,
     the task emails name THAT actor (Cubby) rather than the person the module
-    runs as - "Rajesh Kadakia assigned you" was never true (12/09/2026)."""
-    def __init__(self, actor: str = ""):
+    runs as - "Rajesh Kadakia assigned you" was never true (12/09/2026).
+    `quiet` drops the task emails and bells (a task that arrives already done)."""
+    def __init__(self, actor: str = "", quiet: bool = False):
         self.actor = actor
+        self.quiet = quiet
 
     def add_task(self, fn, *args, **kwargs):
+        if self.quiet and getattr(fn, "__name__", "") == "notify_task_event":
+            return
         if self.actor and getattr(fn, "__name__", "") == "notify_task_event" and len(args) >= 3:
             args = (args[0], args[1], self.actor, *args[3:])
         try:
@@ -330,14 +380,14 @@ def _run_as(db, cfg: dict, project) -> dict | None:
 
 # ── Cubby's answers ──────────────────────────────────────────────────────────
 
-def _warehouse() -> tuple[dict, dict, str]:
+def _warehouse(since: datetime | None = None) -> tuple[dict, dict, str]:
     """(tasks by Cubby id, staff name -> email, note). The note says why
     there are no assignees when there are none: not configured, or the
     warehouse's error. Never raises."""
     import cubby_warehouse
     if not cubby_warehouse.configured():
         return {}, {}, "warehouse not connected"
-    since = datetime.now(timezone.utc) - timedelta(days=WAREHOUSE_LOOKBACK_DAYS)
+    since = since or datetime.now(timezone.utc) - timedelta(days=WAREHOUSE_LOOKBACK_DAYS)
     try:
         tasks = {str(r.get("task_id") or ""): r for r in cubby_warehouse.task_rows(since)}
         people = cubby_warehouse.manager_rows()
@@ -396,6 +446,76 @@ def _warehouse_notes() -> tuple[dict, str]:
     return out, ""
 
 
+def _closings(since: datetime) -> tuple[list[dict], str]:
+    """Cubby's task status changes since `since` (its event log), and a note
+    when they could not be read. Never raises."""
+    import cubby_warehouse
+    if not cubby_warehouse.configured():
+        return [], "warehouse not connected"
+    try:
+        return cubby_warehouse.status_events(since), ""
+    except cubby_warehouse.WarehouseError as e:
+        return [], str(e)[:300]
+    except Exception as e:  # noqa: BLE001
+        return [], f"warehouse: {type(e).__name__}"
+
+
+def closed_at(wh: dict | None, final: str) -> str:
+    """When Cubby closed the task, from the warehouse (UTC); '' when unknown."""
+    return _past_iso((wh or {}).get("archived_at" if final == "ARCHIVED" else "completed_at"))
+
+
+def closed_by(link, wh: dict | None, events: list[dict], final: str) -> dict:
+    """{"id", "name"} of the Cubby staff member who closed the task, or {}.
+    The event log names the person but not the task, so an event is this
+    task's only when facility, title and status agree, the unit and tenant do
+    not disagree, and - when the warehouse says when the task was closed - it
+    is within two minutes of that (in any whole-hour zone: the log's zone is
+    not said). Without that time, only a single candidate no older than the
+    last sync that saw the task open counts. Two people at the same
+    closeness = nobody named."""
+    title = (link.title or "").strip().lower()
+    when = _utc(closed_at(wh, final))
+    seen = _utc(link.last_seen_at)
+    cands = []
+    for e in events:
+        if (e.get("status") != final or e.get("facility_id") != link.facility_id
+                or (e.get("title") or "").strip().lower() != title):
+            continue
+        if link.unit_id and e.get("unit_id") and e["unit_id"] != link.unit_id:
+            continue
+        if link.customer_id and e.get("contact_id") and e["contact_id"] != link.customer_id:
+            continue
+        at = _utc(e.get("at"))
+        if at is None:
+            continue
+        if when is not None:
+            d = (at - when).total_seconds()
+            if abs(d) > 15 * HOUR_SEC:
+                continue
+            off = min(abs(d - k * HOUR_SEC) for k in range(-14, 15))
+            if off > CLOSE_MATCH_SEC:
+                continue
+            cands.append((off, e))
+        elif seen is None or at >= seen - timedelta(hours=15):
+            cands.append((0.0, e))
+    if not cands or (when is None and len(cands) != 1):
+        return {}
+    cands.sort(key=lambda c: c[0])
+    best = cands[0]
+    if any(c[0] == best[0] and c[1].get("manager_id") != best[1].get("manager_id") for c in cands[1:]):
+        return {}
+    e = best[1]
+    return {"id": e.get("manager_id") or "", "name": e.get("manager_name") or ""} if (
+        e.get("manager_name") or e.get("manager_id")) else {}
+
+
+def _why_closed(final: str, name: str) -> str:
+    by = f" by {name}" if name else ""
+    return {"COMPLETED": f"completed in Cubby{by}",
+            "ARCHIVED": f"archived in Cubby{by} (dismissed, not done)"}.get(final, f"removed in Cubby{by}")
+
+
 def cubby_status(task_id: str) -> str:
     """What Cubby says a task is now: OPEN / COMPLETED / ARCHIVED, or GONE.
     A search-only call (cubby._post); raises cubby.CubbyError."""
@@ -425,6 +545,13 @@ def after_sync(facility_ids: list[str] | None = None, trigger: str = "schedule")
             return {"status": "off"}
         summary = _sync(db, cfg, facility_ids)
         summary["trigger"] = trigger
+        try:
+            fixed = repair_closed_once(db)
+        except Exception as e:  # noqa: BLE001 - tried again on the next run
+            db.rollback()
+            fixed = {"error": f"{type(e).__name__}: {str(e)[:200]}"}
+        if fixed is not None:
+            summary["closedRepaired"] = fixed
         _record_run(db, summary)
         return summary
     except Exception as e:  # noqa: BLE001 - the run's own problem, never the Cubby sync's
@@ -439,6 +566,86 @@ def after_sync(facility_ids: list[str] | None = None, trigger: str = "schedule")
     finally:
         db.close()
         _lock.release()
+
+
+def repair_closed_once(db) -> dict | None:
+    """Once (CLOSED_REPAIR_MARK): every task Cubby closed before 12/11/2026
+    said the facility project's owner completed it, at the sync's time, and
+    named its creator as the owner too ("Rajesh created ... Rajesh completed
+    ..." on a task Cubby's Mailbox automation made and Beth Takehana
+    completed). Put each right from the warehouse, the way a close is written
+    now: the creator, the "created" line at Cubby's time, the "completed"
+    line as whoever closed it in Cubby (else Cubby) at Cubby's time, and
+    their name on the "Completed - ... in Cubby" line. Only a task the sync
+    closed from Cubby is touched (its "Completed - " line is the proof); one
+    closed in Nexus keeps its person. None = nothing done (already done, or
+    the warehouse could not be read - tried again next run)."""
+    import models
+    if db.query(models.NexusSetting).filter(models.NexusSetting.key == CLOSED_REPAIR_MARK).first():
+        return None
+
+    def mark(result: dict) -> dict:
+        db.add(models.NexusSetting(key=CLOSED_REPAIR_MARK, value=json.dumps(result), updated_at=_now()))
+        db.commit()
+        return result
+
+    links = [l for l in db.query(models.CubbyTaskLink).all()
+             if l.status in ("COMPLETED", "ARCHIVED") and l.nexus_task_id and l.push_status != "COMPLETED"]
+    if not links:
+        return mark({"tasks": 0})
+    starts = [d for d in (_utc(l.created_at) for l in links) if d is not None]
+    since = (min(starts) if starts else datetime.now(timezone.utc)) - timedelta(days=30)
+    wh_tasks, staff, wh_note = _warehouse(since)
+    if wh_note:
+        return None
+    events, ev_note = _closings(since)
+    if ev_note:
+        return None
+    cache: dict = {}
+    out = {"tasks": 0, "named": 0, "timed": 0, "creators": 0}
+    for link in links:
+        t = db.query(models.Task).filter(models.Task.id == link.nexus_task_id).first()
+        if t is None or not t.completed:
+            continue
+        note = (db.query(models.TaskActivity)
+                .filter(models.TaskActivity.entity_id == t.id, models.TaskActivity.type == "automation",
+                        models.TaskActivity.actor_email == CUBBY_ACTOR,
+                        models.TaskActivity.detail.like("Completed - %"))
+                .order_by(models.TaskActivity.at.desc()).first())
+        if note is None:
+            continue
+        wh = wh_tasks.get(link.task_id)
+        project = _project_of(db, t)
+        creator = creator_of(db, wh, staff, cache)
+        if creator and _restamp_creator(db, t, creator, project.owner_email if project is not None else ""):
+            out["creators"] += 1
+        _backdate_created(db, t.id, link.cubby_created_at)
+        who = closed_by(link, wh, events, link.status)
+        by = _nexus_person(db, staff.get((who.get("id") or "").lower(), ""), cache) if who else ""
+        at = closed_at(wh, link.status)
+        done = _utc(note.at)
+        line = None
+        if done is not None:
+            for r in (db.query(models.TaskActivity)
+                      .filter(models.TaskActivity.entity_id == t.id, models.TaskActivity.type == "completed")
+                      .all()):
+                d = _utc(r.at)
+                if d is not None and abs((d - done).total_seconds()) <= CLOSE_MATCH_SEC:
+                    line = r
+        if line is not None:
+            line.actor_email = by or CUBBY_ACTOR
+            if at:
+                line.at = at
+        if who.get("name"):
+            note.detail = "Completed - " + _why_closed(link.status, who["name"])
+            out["named"] += 1
+        if at:
+            note.at = at
+            t.completed_at = at
+            out["timed"] += 1
+        out["tasks"] += 1
+        db.commit()
+    return mark(out)
 
 
 def _open_rows(db, facility_ids) -> dict:
@@ -514,9 +721,10 @@ def _sync(db, cfg: dict, facility_ids) -> dict:
 
     # 1. Every open Cubby task: new -> create; known -> refresh, and reopen if
     #    Cubby reopened it.
-    for tid, (row, data) in sorted(open_rows.items()):
-        fid = row.facility_id
-        wh = wh_tasks.get(tid)
+    def task_fields(fid: str, wh: dict | None, data: dict):
+        """(fields, emails, missing, by_default, creator) for one Cubby task:
+        `data` is Cubby's API row (empty for a task already closed), `wh` the
+        warehouse's."""
         names = list(wh["assigned_managers"]) if wh else []
         groups = list(wh["assigned_manager_groups"]) if wh else []
         # Matched by manager ID where the warehouse gives one (shown by name).
@@ -547,6 +755,25 @@ def _sync(db, cfg: dict, facility_ids) -> dict:
             "workflow_generated": bool((wh or {}).get("is_workflow_generated")),
             "cubby_created_at": data.get("createdAt") or "", "cubby_updated_at": data.get("updatedAt") or "",
         }
+        return fields, emails, missing, by_default, creator
+
+    closings: list | None = None
+    closings_since: datetime | None = None
+
+    def events_since(since: datetime) -> list:
+        """Cubby's event log from `since` - read once a run, again only when
+        an earlier start is needed."""
+        nonlocal closings, closings_since
+        if closings is None or since < closings_since:
+            closings, note = _closings(since)
+            closings_since = since
+            s["closingsWarehouse"] = note or "ok"
+        return closings
+
+    for tid, (row, data) in sorted(open_rows.items()):
+        fid = row.facility_id
+        wh = wh_tasks.get(tid)
+        fields, emails, missing, by_default, creator = task_fields(fid, wh, data)
         link = links.get(tid)
         try:
             if link is None:
@@ -606,7 +833,8 @@ def _sync(db, cfg: dict, facility_ids) -> dict:
             fail(f"{fields['title']} ({fac_names.get(fid, fid)})", e)
 
     # 2. A linked task that left Cubby's open list: find out why, and close
-    #    it here when Cubby closed it.
+    #    it here when Cubby closed it - as whoever closed it there, when they
+    #    did (the event log is read only when there is something to close).
     for tid, link in list(links.items()):
         if link.status != "OPEN" or tid in open_rows or link.facility_id not in facility_ids:
             continue
@@ -635,19 +863,88 @@ def _sync(db, cfg: dict, facility_ids) -> dict:
                     if link.facility_id not in s["noCreator"]:
                         s["noCreator"].append(link.facility_id)
                     continue
-                why = {"COMPLETED": "completed in Cubby", "ARCHIVED": "archived in Cubby (dismissed, not done)"}.get(
-                    final, "removed in Cubby")
-                _set_completed(db, user, t, True, why)
+                since = min((_utc(l.last_seen_at) for l in links.values()
+                             if l.status == "OPEN" and _utc(l.last_seen_at)),
+                            default=datetime.now(timezone.utc)) - timedelta(days=1)
+                who = closed_by(link, wh, events_since(since), final)
+                by = _nexus_person(db, staff.get((who.get("id") or "").lower(), ""), people_cache) if who else ""
+                _set_completed(db, user, t, True, _why_closed(final, who.get("name", "")),
+                               by=by, at=closed_at(wh, final))
                 s["completedFromCubby"] += 1
             db.commit()
         except Exception as e:  # noqa: BLE001
             fail(f"{link.title}", e)
+
+    # 3. A task made AND completed in Cubby between two syncs was never on the
+    #    open list, so step 1 never saw it and its work was missing from the
+    #    person's workload (Neil, 12/10/2026: "I need to see who's closing what
+    #    task in Cubby"). The warehouse lists it: it comes in already
+    #    completed, by whoever completed it there, at Cubby's times, with no
+    #    bell or email. Completed only - an archived task was dismissed, not
+    #    done. Only tasks made since this step first ran: nothing from before
+    #    arrives in bulk.
+    start = _between_syncs_start(db) if wh_tasks else None
+    for tid, wh in sorted(wh_tasks.items()):
+        fid = str(wh.get("facility_id") or "")
+        if (start is None or tid in links or tid in open_rows or fid not in facility_ids
+                or str(wh.get("status") or "").upper() != "COMPLETED"):
+            continue
+        made = _utc(wh.get("created_at"))
+        if made is None or made < start or not closed_at(wh, "COMPLETED"):
+            continue
+        data = {"title": wh.get("task_title") or "", "dueDate": wh.get("due_date") or "",
+                "createdAt": wh.get("created_at") or "", "updatedAt": wh.get("updated_at") or ""}
+        fields, emails, missing, by_default, creator = task_fields(fid, wh, data)
+        try:
+            project = projects.get(cfg["projects"].get(fid, ""))
+            if project is None:
+                s["unmapped"][fid] = s["unmapped"].get(fid, 0) + 1
+                continue
+            if not emails:
+                s["noStoreManager"][fid] = s["noStoreManager"].get(fid, 0) + 1
+                continue
+            user = _run_as(db, cfg, project)
+            if user is None:
+                if fid not in s["noCreator"]:
+                    s["noCreator"].append(fid)
+                continue
+            link = _create(db, user, project, tid, data, fields, emails, missing, fac_names.get(fid, fid), wh,
+                           creator=creator or CUBBY_ACTOR, by_default=by_default, closed=True)
+            links[tid] = link
+            link.status = "COMPLETED"
+            link.updated_at = at
+            t = db.query(models.Task).filter(models.Task.id == link.nexus_task_id).first()
+            if t is not None:
+                who = closed_by(link, wh, events_since(made - timedelta(days=1)), "COMPLETED")
+                by = _nexus_person(db, staff.get((who.get("id") or "").lower(), ""), people_cache) if who else ""
+                _set_completed(db, user, t, True, _why_closed("COMPLETED", who.get("name", "")),
+                               by=by, at=closed_at(wh, "COMPLETED"), quiet=True)
+            db.commit()
+            s["closedBetweenSyncs"] = s.get("closedBetweenSyncs", 0) + 1
+        except Exception as e:  # noqa: BLE001
+            fail(f"{fields['title']} ({fac_names.get(fid, fid)})", e)
 
     if s["errors"]:
         s["status"] = "partial"
     print(f"[cubby-tasks] {s['status']}: {s['created']} created, {s['updated']} updated, {s['notes']} note(s), "
           f"{s['completedFromCubby']} completed from Cubby, {len(s['errors'])} error(s)")
     return s
+
+
+def _between_syncs_start(db) -> datetime | None:
+    """When step 3 first ran (BETWEEN_SYNCS_MARK), written now the first
+    time - so the first run brings in nothing from before it."""
+    import models
+    row = db.query(models.NexusSetting).filter(models.NexusSetting.key == BETWEEN_SYNCS_MARK).first()
+    if row is None:
+        now = _now()
+        db.add(models.NexusSetting(key=BETWEEN_SYNCS_MARK, value=json.dumps(now), updated_at=now))
+        db.commit()
+        return _utc(now)
+    try:
+        return _utc(json.loads(row.value or '""'))
+    except (TypeError, ValueError):
+        return None
 
 
 def _project_of(db, t):
@@ -710,12 +1007,26 @@ def _lines_as_cubby(db, t, before_ids: list, run_as: str) -> None:
          .update({models.TaskActivity.actor_email: CUBBY_ACTOR}, synchronize_session=False))
 
 
-def _cubby_note(db, t, detail: str) -> None:
-    """A history line for what Cubby did, in Cubby's name."""
+def _cubby_note(db, t, detail: str, at: str = "") -> None:
+    """A history line for what Cubby did, in Cubby's name (at Cubby's own
+    time when `at` is given)."""
     from routers.task_util import log_activity
     t.activity_ids = list(t.activity_ids or []) + [log_activity(
         db, type="automation", actor_email=CUBBY_ACTOR, entity_id=t.id, entity_code=t.code,
-        entity_title=t.title, detail=detail)]
+        entity_title=t.title, detail=detail, at=at or None)]
+
+
+def _backdate_created(db, task_id: str, cubby_created: str) -> None:
+    """The task's "created" line at the time Cubby made it, not the sync's
+    (the "Imported from Cubby" line keeps the import's own time)."""
+    import models
+    at = _past_iso(cubby_created)
+    if not at:
+        return
+    (db.query(models.TaskActivity)
+     .filter(models.TaskActivity.entity_id == task_id, models.TaskActivity.type == "created",
+             models.TaskActivity.at > at)
+     .update({models.TaskActivity.at: at}, synchronize_session=False))
 
 
 def _restamp_creator(db, t, creator: str, run_as: str) -> bool:
@@ -740,7 +1051,10 @@ def _restamp_creator(db, t, creator: str, run_as: str) -> bool:
 
 
 def _create(db, user: dict, project, tid: str, data: dict, fields: dict, emails: list[str],
-            missing: list[str], facility_name: str, wh, creator: str = CUBBY_ACTOR, by_default: str = ""):
+            missing: list[str], facility_name: str, wh, creator: str = CUBBY_ACTOR, by_default: str = "",
+            closed: bool = False):
+    """`closed` = made and completed in Cubby between two syncs: made with
+    no bell or email (it is done) and said so on the import line."""
     import models
     from routers import tasks as tasks_router
     tags = [TAG] + ([AUTO_TAG] if fields["workflow_generated"] else [])
@@ -750,7 +1064,9 @@ def _create(db, user: dict, project, tid: str, data: dict, fields: dict, emails:
     link = models.CubbyTaskLink(task_id=tid, status="OPEN", assignee_snapshot=list(emails),
                                 created_at=_now(), updated_at=_now(), last_seen_at=_now(), **fields)
     where = facility_name + (f", unit {fields['unit_name']}" if fields["unit_name"] else "")
-    who = ("raised by a Cubby automation" if fields["workflow_generated"]
+    wf = str((wh or {}).get("workflow_name") or "").strip()
+    who = (f"raised by the {wf} automation in Cubby" if fields["workflow_generated"] and wf
+           else "raised by a Cubby automation" if fields["workflow_generated"]
            else f"created in Cubby by {fields['created_by_name']}" if fields["created_by_name"] else "created in Cubby")
     extra = ""
     if fields["group_names"]:
@@ -761,6 +1077,8 @@ def _create(db, user: dict, project, tid: str, data: dict, fields: dict, emails:
         extra += "; assignees unknown (warehouse not read)"
     if by_default:
         extra += "; given to the facility's store manager"
+    if closed:
+        extra += "; made and completed in Cubby between two syncs"
 
     def before_commit(t):
         t.cubby_task_id = tid
@@ -772,7 +1090,10 @@ def _create(db, user: dict, project, tid: str, data: dict, fields: dict, emails:
         _cubby_note(db, t, f"Imported from Cubby ({where}) - {who}{extra}")
 
     tasks_router._create_task(body, _Now(), user, db, before_commit=before_commit, check_people=True,
-                              quiet=not emails, created_by=creator)
+                              quiet=closed or not emails, created_by=creator)
+    if link.nexus_task_id:
+        _backdate_created(db, link.nexus_task_id, fields["cubby_created_at"])
+        db.commit()
     return link
 
 
@@ -840,17 +1161,29 @@ def _reassign(db, user: dict, link, t, emails: list[str], missing: list[str], by
     return True
 
 
-def _set_completed(db, user: dict, t, done: bool, why: str) -> None:
+def _set_completed(db, user: dict, t, done: bool, why: str, by: str = "", at: str = "",
+                   quiet: bool = False) -> None:
     """Complete or reopen the Nexus task because Cubby did - through
     update_task, so history, bells and the recurring roll-forward happen as
-    for a person, but flagged so the push hook does not send it back."""
+    for a person, but flagged so the push hook does not send it back. `by` =
+    the Nexus person who closed it in Cubby (the "completed" line is theirs,
+    else Cubby's); `at` = when Cubby closed it."""
+    import models
     from routers import tasks as tasks_router
     setattr(t, FROM_CUBBY, True)
     try:
         lines_before = list(t.activity_ids or [])
-        tasks_router.update_task(t.id, tasks_router.TaskUpdate(completed=done), _Now(CUBBY_ACTOR), user, db)
+        tasks_router.update_task(t.id, tasks_router.TaskUpdate(completed=done), _Now(CUBBY_ACTOR, quiet), user, db)
         _lines_as_cubby(db, t, lines_before, user["email"])
-        _cubby_note(db, t, ("Completed" if done else "Reopened") + f" - {why}")
+        new = [i for i in (t.activity_ids or []) if i not in set(lines_before)]
+        if done and new and (by or at):
+            q = db.query(models.TaskActivity).filter(models.TaskActivity.id.in_(new),
+                                                     models.TaskActivity.type == "completed")
+            q.update({**({models.TaskActivity.actor_email: by} if by else {}),
+                      **({models.TaskActivity.at: at} if at else {})}, synchronize_session=False)
+        if done and at:
+            t.completed_at = at
+        _cubby_note(db, t, ("Completed" if done else "Reopened") + f" - {why}", at=at if done else "")
         db.commit()
     finally:
         setattr(t, FROM_CUBBY, False)

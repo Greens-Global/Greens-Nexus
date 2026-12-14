@@ -24,6 +24,7 @@ double-pings.
 import asyncio
 import os
 import json
+import re
 import uuid
 from datetime import datetime, timezone, timedelta
 
@@ -167,6 +168,108 @@ def _fires(entry: dict, d) -> bool:
     if d >= 0:
         return d in entry.get("daysBefore", ())
     return -d in entry.get("daysAfter", ())
+
+
+# ── Expiring papers: settled once renewed (Neil, 12/10/2026, bell_settle) ────
+# "Right-to-Work Expiry" (hr_expiry, ref = the person) and "Document
+# Expiring" / "Certification Expiring" / "Certification Expires Today"
+# (hr_doc_expiry, ref = the document) ask for renewed papers. They are
+# settled once the record says nobody owes that move any more - never by
+# age: the date moved later or was cleared, the document was deleted, a
+# certification was replaced by a later one under its name
+# (hr_certifications), or the person left. A bell carries the date it asks
+# about in its action ("expires"); an older one is read by the date in its
+# words, and left alone when it names none. bell_checks/hr_papers.py asks
+# papers_owed every half hour; the routes that renew settle at once
+# (settle_papers).
+
+PAPER_TYPES = ("hr_expiry", "hr_doc_expiry")
+_DAY_IN_WORDS = re.compile(r"\((\d{2})/(\d{2})/(\d{4})\)")
+_DAYS_AGO = re.compile(r"expired (\d+)d ago")
+
+
+def _asked_day(row) -> str:
+    """The expiry date (YYYY-MM-DD) a paper bell asks about, '' when it does not say."""
+    try:
+        a = json.loads(row.action or "")
+    except (TypeError, ValueError):
+        a = {}
+    day = str((a or {}).get("expires") or "")[:10] if isinstance(a, dict) else ""
+    if len(day) == 10:
+        return day
+    body = row.body or ""
+    m = _DAY_IN_WORDS.search(body)
+    if m:
+        return f"{m.group(3)}-{m.group(1)}-{m.group(2)}"
+    sent = (row.created_at or "")[:10]
+    try:
+        sent_day = datetime.strptime(sent, "%Y-%m-%d")
+    except ValueError:
+        return ""
+    if "expires today" in body:
+        return sent
+    m = _DAYS_AGO.search(body)
+    if m:
+        return (sent_day - timedelta(days=int(m.group(1)))).strftime("%Y-%m-%d")
+    return ""
+
+
+def papers_owed(db, row, memo=None):
+    """Does an expiring-papers bell still ask for renewed papers? True /
+    False / None (cannot tell - left alone)."""
+    import hr_certifications
+    memo = {} if memo is None else memo
+    if not row.ref_id or row.type not in PAPER_TYPES:
+        return None
+    if row.type == "hr_expiry":
+        emp = db.query(NexusEmployee).filter(NexusEmployee.id == row.ref_id).first()
+        if emp is None or (emp.status or "") == "offboarded":
+            return False                    # the person is gone or left
+        now = str((emp.compliance or {}).get("expiryDate") or "")[:10]
+    else:
+        doc = db.query(HrDocument).filter(HrDocument.id == row.ref_id).first()
+        if doc is None:
+            return False                    # deleted
+        emp = db.query(NexusEmployee).filter(NexusEmployee.id == doc.employee_id).first()
+        if emp is None or (emp.status or "") == "offboarded":
+            return False
+        if doc.kind == hr_certifications.KIND:
+            key = ("certs", doc.employee_id)
+            if key not in memo:
+                memo[key] = hr_certifications.replaced_ids(
+                    db.query(HrDocument).filter(HrDocument.employee_id == doc.employee_id,
+                                                HrDocument.kind == hr_certifications.KIND).all())
+            if doc.id in memo[key]:
+                return False                # renewed: a later one under its name replaced it
+        now = (doc.expires_on or "")[:10]
+    if not now:
+        return False                        # no expiry on file any more
+    asked = _asked_day(row)
+    if not asked:
+        return None
+    return now <= asked                     # a later date = renewed
+
+
+def settle_papers(db, ref_id: str) -> int:
+    """Settle the open paper bells about `ref_id` (a person or a document)
+    that papers_owed answers a plain no for. Never raises."""
+    import bell_settle
+    if not ref_id:
+        return 0
+    try:
+        rows = (db.query(NexusNotification)
+                .filter(NexusNotification.ref_id == ref_id, NexusNotification.type.in_(PAPER_TYPES),
+                        (NexusNotification.actioned == False) | NexusNotification.actioned.is_(None))   # noqa: E712
+                .all())
+        n, memo = 0, {}
+        for row in rows:
+            if papers_owed(db, row, memo) is False:
+                bell_settle.close(row)
+                n += 1
+        return n
+    except Exception as e:   # noqa: BLE001 - a notice must never cost the save it rides on
+        print(f"[reminders] settle papers {ref_id}: {type(e).__name__}: {str(e)[:160]}")
+        return 0
 
 
 def run_esign_chase(db) -> int:
@@ -444,7 +547,7 @@ def run_daily_scan() -> int:
                         "Right-to-Work Expiry",
                         msg,
                         ref_id=e.id,
-                        action=act,
+                        action={**act, "expires": exp[:10]},   # the date it asks about (papers_owed)
                     )
 
             # 2. Contractor contract end (contractor.contract_end)
@@ -518,13 +621,14 @@ def run_daily_scan() -> int:
                     own = (emp.work_email or "").strip().lower()
                     if own:
                         sent += _notify(db, "hr_doc_expiry", own, words["title"], words["own"],
-                                        ref_id=doc.id, action={"view": "myhr", "sub": "ask-hr:new"})
+                                        ref_id=doc.id, action={"view": "myhr", "sub": "ask-hr:new",
+                                                               "expires": doc.expires_on[:10]})
                     told = {own}
                     for r in [(emp.manager_email or "").strip().lower(), *hr_team]:
                         if r and r not in told:
                             told.add(r)
                             sent += _notify(db, "hr_doc_expiry", r, words["title"], words["others"],
-                                            ref_id=doc.id, action=act)
+                                            ref_id=doc.id, action={**act, "expires": doc.expires_on[:10]})
                     continue
                 msg = f"{who}'s document \"{doc.file_name}\" expires in {d} day{'s' if d != 1 else ''} ({_us_day(doc.expires_on)})."
                 for r in hr_team:
@@ -535,7 +639,7 @@ def run_daily_scan() -> int:
                         "Document Expiring",
                         msg,
                         ref_id=doc.id,
-                        action=act,
+                        action={**act, "expires": doc.expires_on[:10]},
                     )
 
         # 5. Interviews today (candidate owner)

@@ -187,15 +187,16 @@ describe('the Updates card', () => {
     expect(screen.getByText('Nothing new on your tasks in the last 14 days.')).toBeTruthy();
   });
 
-  it('is core: Tasks, Updates and Bookmarks lead Home whatever the saved layout', async () => {
+  it('is core: Updates, Tasks and Bookmarks lead Home on a phone whatever the saved layout', async () => {
     savedHome = { widgets: ['week'], introduced: ['updates'] };   // all three were taken off
     render(<HomeView onNavigate={() => {}} />);
     await flush();
     // Every card has a heading (the Tasks title is a link inside its h2).
-    expect([...document.querySelectorAll('h2')].map((h) => h.textContent)).toEqual(['Tasks', 'Updates', 'Bookmarks', 'Week Ahead']);
+    // A phone reads Updates first (Neil, 12/12/2026), then Tasks and Bookmarks.
+    expect([...document.querySelectorAll('h2')].map((h) => h.textContent)).toEqual(['Updates', 'Tasks', 'Bookmarks', 'Week Ahead']);
     expect(activity).toHaveBeenCalledTimes(1);
     const tasksCard = screen.getByText('Create Task');
-    expect(tasksCard.compareDocumentPosition(screen.getByText('Updates')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(tasksCard.compareDocumentPosition(screen.getByText('Updates')) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     expect(document.querySelector('[data-home-core]').dataset.homeCore).toBe('stacked');   // a phone
   });
 });

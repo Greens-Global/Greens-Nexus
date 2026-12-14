@@ -258,6 +258,20 @@ class Closeout(Base):
         self.as_(MGR_A)
         self.assertEqual(self.client.get("/construction/projects/pa/connected").json()["inspections"]["failed"], 1)
 
+    def test_a_permit_is_edited_and_a_moved_date_is_logged(self):
+        """Feedback 12/14/2026: a permit extended - Edit changes its dates and
+        number, the job's activity keeps before and after, and an edit that
+        leaves it nameless is refused."""
+        _w, p = self._records()
+        url = f"/construction/closeout/records/{p['id']}"
+        r = self.client.patch(url, json={"end_on": "2027-06-30", "number": "B-2026-114A", "notes": "Extended"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual((r.json()["endOn"], r.json()["number"], r.json()["dateOn"]), ("2027-06-30", "B-2026-114A", "2026-10-30"))
+        logs = [a.detail for a in self.db.query(models.ConstructionActivity).filter_by(entity_id=p["id"], type="edited").all()]
+        self.assertEqual(logs, ["changed the permit B-2026-114A: End / Expires blank to 06/30/2027"])
+        self.assertEqual(self.client.patch(url, json={"number": " ", "title": ""}).status_code, 422)
+        self.assertEqual(self.fresh(models.ConstructionCloseoutRecord, p["id"]).number, "B-2026-114A")
+
     def test_no_asset_grant_keeps_the_reason_and_writes_nothing(self):
         self._records()
         self.as_(MGR_A)

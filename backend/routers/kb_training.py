@@ -29,6 +29,7 @@ import kb_blocks
 import kb_core
 import models
 from auth import get_current_user
+from bell_checks import kb as kb_bells
 from database import SessionLocal, get_db
 from kb_access import require_author, require_manage
 
@@ -688,6 +689,7 @@ def publish_course(cid: str, body: PublishIn, user: dict = Depends(require_autho
     c.tags = ", ".join(_tags(draft.get("tags")))
     c.teaches = ", ".join(_tags(draft.get("teaches")))
     c.reviewed_at, c.review_flag = kb_core.now(), ""   # a publish is a review (Keeps Up, 11/07/2026)
+    kb_bells.course_reviewed(db, c.id)
     c.lessons, c.quiz = json.dumps(lessons), json.dumps(quiz)
     c.major = (c.major or 0) + 1
     c.status = "published"
@@ -706,6 +708,7 @@ def archive_course(cid: str, user: dict = Depends(require_manage), db: Session =
     c = kb_access.get_course(db, cid, user)
     c.status = "archived"
     c.updated_at = kb_core.now()
+    kb_bells.course_reviewed(db, c.id)
     kb_core.event(db, kind="course_archived", actor=user["email"], course_id=c.id)
     db.commit()
     return {"ok": True}
@@ -1969,6 +1972,7 @@ def decide_photo(rid: str, body: PhotoDecideIn, user: dict = Depends(get_current
     r.status = "approved" if body.decision == "approve" else "rejected"
     r.decided_by, r.decided_at, r.note = me, kb_core.now(), body.note.strip()[:500]
     db.flush()
+    kb_bells.photos_judged(db, c.id)
     rows = db.query(models.KbPhotoReview).filter(models.KbPhotoReview.attempt_id == r.attempt_id).all()
     if any(x.status == "pending" for x in rows):
         db.commit()
@@ -2002,6 +2006,7 @@ def mark_course_reviewed(cid: str, user: dict = Depends(require_author), db: Ses
     c = kb_access.get_course(db, cid, user)
     kb_access.assert_edit_course(c, user, db)
     c.reviewed_at, c.review_flag = kb_core.now(), ""
+    kb_bells.course_reviewed(db, c.id)
     db.commit()
     return {"ok": True, "reviewed_at": c.reviewed_at}
 

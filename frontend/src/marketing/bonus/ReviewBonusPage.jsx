@@ -182,6 +182,9 @@ export default function ReviewBonusPage({ onNavigate }) {
       {data && (
         <>
           <p style={{ fontSize: FS.body, color: C.gray700, margin: '0 0 4px' }}>{summaryLine(data)}</p>
+          <p style={{ fontSize: FS.body, color: C.gray500, margin: '0 0 4px' }}>
+            Confirming a mention adds {money(data.settings.amountCents)} to that person's Time Sheet for the pay period of the review, at whichever location it was left. Undoing it takes the bonus back off.
+          </p>
           {data.totals.length > 0 && (
             <p style={{ fontSize: FS.body, color: C.gray500, margin: '0 0 4px' }}>
               {data.totals.map((t) => `${t.name} ${t.mentions}${t.cents ? ` (${money(t.cents)})` : ''}`).join(', ')}

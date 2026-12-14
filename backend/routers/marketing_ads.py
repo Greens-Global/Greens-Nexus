@@ -1,10 +1,14 @@
-"""Google Ads endpoints (Marketing, plan Phase 3) - google_ads.py. Read-only
-against Google: nothing here changes a campaign.
+"""Google Ads endpoints (Marketing, plan Phase 3) - google_ads.py, and since
+12/10/2026 the changes made to Google Ads from Nexus - google_ads_edit.py.
 
 Who may do what:
-  - see the figures, Check Against Google:   Marketing grant (viewer)
+  - see the figures, Check Against Google, a campaign's live
+    keywords / ads / changes:                Marketing grant (viewer)
   - Sync Now, set the monthly budgets:       Marketing grant (editor)
   - map campaigns to facilities:             Marketing grant (full)
+  - change Google Ads (campaigns, budgets, keywords, ads, a new campaign):
+    Manager and above with the Marketing door (Neil, 12/10/2026), as
+    themselves (never under Act As), only on their location groups' places
   - connect / disconnect the Google account: administrators
 
 Two routers, as routers/marketing_gbp.py: `public_router` is the OAuth
@@ -21,6 +25,7 @@ from sqlalchemy.orm import Session
 import gbp_client
 import google_ads
 import google_ads_client
+import google_ads_edit
 import marketing_reach
 from app_url import app_url
 from auth import get_current_user, require_administrator, require_module_grant
@@ -169,3 +174,186 @@ def set_budgets(body: BudgetsIn, db: Session = Depends(get_db), user: dict = Dep
         return google_ads.set_budgets(db, body.budgets, user["email"], places)
     except GbpError as e:
         raise _http(e)
+
+
+# ── Changing Google Ads from Nexus (google_ads_edit.py, Neil, 12/10/2026) ─────
+
+def can_change(user: dict = Depends(get_current_user), _door=Depends(can_view)) -> dict:
+    """Manager and above (the Marketing door still applies), as themselves."""
+    if not google_ads_edit.may_change(user):
+        raise HTTPException(403, google_ads_edit.NOT_MANAGER)
+    if user.get("acting_as"):
+        raise HTTPException(403, "Google Ads changes are made as yourself - stop Acting As first.")
+    return user
+
+
+def _run(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except GbpError as e:
+        raise _http(e)
+
+
+def _fresh(db, customer, campaign, places, user):
+    """The campaign as Google now has it, after a change."""
+    return _run(google_ads_edit.detail, db, customer, campaign, places, google_ads_edit.may_change(user))
+
+
+@router.get("/manage/new-campaign", dependencies=[Depends(can_change)])
+def new_campaign_choices(db: Session = Depends(get_db), places=Depends(reach)):
+    return google_ads_edit.new_campaign_choices(db, places)
+
+
+class NewCampaignIn(BaseModel):
+    accountId: str = ""
+    facility: str = ""
+    name: str = ""
+    dailyBudget: float | str | None = None
+    bidding: str = "clicks"
+    bid: float | str | None = None
+    radiusMiles: float | str | None = None
+    keywords: list | str = []
+    matchType: str = "PHRASE"
+    adGroupName: str = ""
+    finalUrl: str = ""
+    headlines: list = []
+    descriptions: list = []
+    path1: str = ""
+    path2: str = ""
+    status: str = "PAUSED"
+
+
+@router.post("/manage/campaigns")
+def create_campaign(body: NewCampaignIn, db: Session = Depends(get_db), user: dict = Depends(can_change),
+                    places=Depends(reach)):
+    out = _run(google_ads_edit.create_campaign, db, body.model_dump(), user["email"], places)
+    return {**out, "detail": _fresh(db, out["customerId"], out["campaignId"], places, user)}
+
+
+@router.get("/manage/{customer}/{campaign}", dependencies=[Depends(can_view)])
+def campaign_detail(customer: str, campaign: str, db: Session = Depends(get_db),
+                    user: dict = Depends(get_current_user), places=Depends(reach)):
+    return _fresh(db, customer, campaign, places, user)
+
+
+class CampaignChangeIn(BaseModel):
+    status: str | None = None
+    dailyBudget: float | str | None = None
+
+
+@router.patch("/manage/{customer}/{campaign}")
+def change_campaign(customer: str, campaign: str, body: CampaignChangeIn, db: Session = Depends(get_db),
+                    user: dict = Depends(can_change), places=Depends(reach)):
+    _run(google_ads_edit.change_campaign, db, customer, campaign, body.model_dump(), user["email"], places)
+    return _fresh(db, customer, campaign, places, user)
+
+
+@router.delete("/manage/{customer}/{campaign}", status_code=204)
+def remove_campaign(customer: str, campaign: str, db: Session = Depends(get_db),
+                    user: dict = Depends(can_change), places=Depends(reach)):
+    _run(google_ads_edit.remove_campaign, db, customer, campaign, user["email"], places)
+
+
+class AdGroupIn(BaseModel):
+    name: str = ""
+    status: str | None = None
+    bid: float | str | None = None
+
+
+@router.post("/manage/{customer}/{campaign}/ad-groups")
+def add_ad_group(customer: str, campaign: str, body: AdGroupIn, db: Session = Depends(get_db),
+                 user: dict = Depends(can_change), places=Depends(reach)):
+    _run(google_ads_edit.add_ad_group, db, customer, campaign, body.model_dump(), user["email"], places)
+    return _fresh(db, customer, campaign, places, user)
+
+
+@router.patch("/manage/{customer}/{campaign}/ad-groups/{ad_group}")
+def change_ad_group(customer: str, campaign: str, ad_group: str, body: AdGroupIn, db: Session = Depends(get_db),
+                    user: dict = Depends(can_change), places=Depends(reach)):
+    _run(google_ads_edit.change_ad_group, db, customer, campaign, ad_group, body.model_dump(), user["email"], places)
+    return _fresh(db, customer, campaign, places, user)
+
+
+class KeywordsIn(BaseModel):
+    adGroupId: str = ""
+    keywords: list | str = []
+    matchType: str = "PHRASE"
+    bid: float | str | None = None
+
+
+@router.post("/manage/{customer}/{campaign}/keywords")
+def add_keywords(customer: str, campaign: str, body: KeywordsIn, db: Session = Depends(get_db),
+                 user: dict = Depends(can_change), places=Depends(reach)):
+    _run(google_ads_edit.add_keywords, db, customer, campaign, body.model_dump(), user["email"], places)
+    return _fresh(db, customer, campaign, places, user)
+
+
+class KeywordChangeIn(BaseModel):
+    status: str | None = None
+    bid: float | str | None = None
+    text: str = ""
+
+
+@router.patch("/manage/{customer}/{campaign}/keywords/{ad_group}/{criterion}")
+def change_keyword(customer: str, campaign: str, ad_group: str, criterion: str, body: KeywordChangeIn,
+                   db: Session = Depends(get_db), user: dict = Depends(can_change), places=Depends(reach)):
+    _run(google_ads_edit.change_keyword, db, customer, campaign, ad_group, criterion, body.model_dump(),
+         user["email"], places)
+    return _fresh(db, customer, campaign, places, user)
+
+
+@router.delete("/manage/{customer}/{campaign}/keywords/{ad_group}/{criterion}")
+def remove_keyword(customer: str, campaign: str, ad_group: str, criterion: str, text: str = "",
+                   db: Session = Depends(get_db), user: dict = Depends(can_change), places=Depends(reach)):
+    _run(google_ads_edit.remove_keyword, db, customer, campaign, ad_group, criterion, user["email"], places, text)
+    return _fresh(db, customer, campaign, places, user)
+
+
+class NegativesIn(BaseModel):
+    keywords: list | str = []
+    matchType: str = "PHRASE"
+
+
+@router.post("/manage/{customer}/{campaign}/negatives")
+def add_negatives(customer: str, campaign: str, body: NegativesIn, db: Session = Depends(get_db),
+                  user: dict = Depends(can_change), places=Depends(reach)):
+    _run(google_ads_edit.add_negatives, db, customer, campaign, body.model_dump(), user["email"], places)
+    return _fresh(db, customer, campaign, places, user)
+
+
+@router.delete("/manage/{customer}/{campaign}/negatives/{criterion}")
+def remove_negative(customer: str, campaign: str, criterion: str, text: str = "", db: Session = Depends(get_db),
+                    user: dict = Depends(can_change), places=Depends(reach)):
+    _run(google_ads_edit.remove_negative, db, customer, campaign, criterion, user["email"], places, text)
+    return _fresh(db, customer, campaign, places, user)
+
+
+class AdIn(BaseModel):
+    adGroupId: str = ""
+    finalUrl: str = ""
+    headlines: list | None = None
+    descriptions: list = []
+    path1: str = ""
+    path2: str = ""
+    status: str | None = None
+
+
+@router.post("/manage/{customer}/{campaign}/ads")
+def add_ad(customer: str, campaign: str, body: AdIn, db: Session = Depends(get_db),
+           user: dict = Depends(can_change), places=Depends(reach)):
+    _run(google_ads_edit.add_ad, db, customer, campaign, body.model_dump(), user["email"], places)
+    return _fresh(db, customer, campaign, places, user)
+
+
+@router.patch("/manage/{customer}/{campaign}/ads/{ad_group}/{ad_id}")
+def change_ad(customer: str, campaign: str, ad_group: str, ad_id: str, body: AdIn, db: Session = Depends(get_db),
+              user: dict = Depends(can_change), places=Depends(reach)):
+    _run(google_ads_edit.change_ad, db, customer, campaign, ad_group, ad_id, body.model_dump(), user["email"], places)
+    return _fresh(db, customer, campaign, places, user)
+
+
+@router.delete("/manage/{customer}/{campaign}/ads/{ad_group}/{ad_id}")
+def remove_ad(customer: str, campaign: str, ad_group: str, ad_id: str, db: Session = Depends(get_db),
+              user: dict = Depends(can_change), places=Depends(reach)):
+    _run(google_ads_edit.remove_ad, db, customer, campaign, ad_group, ad_id, user["email"], places)
+    return _fresh(db, customer, campaign, places, user)

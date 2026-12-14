@@ -45,6 +45,7 @@ import ticket_property_company
 import ticket_followup
 import ticket_bells
 from app_url import app_url
+from bell_checks import tickets as ticket_asks
 
 router = APIRouter(tags=["Tickets"], dependencies=[Depends(get_current_user)])
 
@@ -2427,6 +2428,8 @@ def update_ticket(ticket_id: str, body: TicketUpdate, background_tasks: Backgrou
     tk_action = {"view": "tickets", "label": "View Ticket"}
     status_changed = t.status != prev_status   # includes the assignment's auto In Progress
     assignee_changed = "assignee_email" in data and (t.assignee_email or "").strip().lower() != prev_assignee
+    if (t.assignee_email or "").strip().lower() != prev_assignee:
+        ticket_asks.handed_away(db, t, prev_assignee)   # their asks on it, theirs only
     # The requester hears about EVERY change someone else makes to their
     # ticket, in their bell (Oct 1) - one notice per save, built after the
     # audit lines below so it can say what changed.
@@ -2929,6 +2932,7 @@ def _record_ticket_comment(db: Session, t: models.TaskTicket, user: dict, text: 
                     body=f"{ticket_no(t.code)} · {t.subject}", ticket_id=t.id,
                     nexus_action={"view": "tickets", "label": "View Ticket"})
     if not internal:
+        ticket_asks.answered(db, t, actor, internal)
         _tell_assignee_of_reply(db, t, actor, text)
     return c, internal
 

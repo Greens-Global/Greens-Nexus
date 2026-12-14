@@ -22,7 +22,7 @@ import { setOpenTicketId, clearOpenTicketId } from './recordingDraft';
 import { useTicketReplyDraft, draftOwner, noteHeld, clearHeld, leaveQuestion, toLane, afterSent, hasParked } from './ticketDrafts';
 import { NX, FONT, chip, btn, input as inputStyle, PRIORITY_META } from '../tasks/theme';
 import TaskDetailDrawer from '../tasks/TaskDetailDrawer';
-import { Avatar, Modal, DateField, usePeople, useIsMobile } from '../tasks/components';
+import { Avatar, Modal, DateField, usePeople, useIsMobile, RECORD_SHEET_WIDTH } from '../tasks/components';
 import PersonActions from '../components/PersonActions';
 import AwayHint from '../components/AwayHint';
 import DiscussInTeams from '../components/DiscussInTeams';
@@ -120,7 +120,7 @@ function DrawerHelpTopic({ value, deptName, onCommit, subValue = '', onCommitSub
 function DeskShell({ inline, header, onClose, rootRef, className, children }) {
   if (!inline) {
     return (
-      <Modal title="Ticket" onClose={onClose} header={header} bodyStyle={{ padding: 0, overflow: 'hidden' }}>
+      <Modal title="Ticket" onClose={onClose} header={header} width={RECORD_SHEET_WIDTH} bodyStyle={{ padding: 0, overflow: 'hidden' }}>
         <div ref={rootRef} className={className} data-testid="ticket-screen">{children}</div>
       </Modal>
     );
@@ -1653,9 +1653,10 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
 
   return (
     <>
-    {/* No width override - the Modal default is the shared 60% sheet. While a
-        linked task is open on top, Escape (which Modal also listens for)
-        closes the task first rather than the ticket underneath it. */}
+    {/* The standard record sheet's width, the same as a task's (Neil,
+        12/11/2026). While a linked task is open on top, Escape (which Modal
+        also listens for) closes the task first rather than the ticket
+        underneath it. */}
     <DeskShell inline={inline} header={header} onClose={requestClose} rootRef={rootRef}
       className={`tks${inline ? ' is-pane' : ''}${narrow ? ' is-narrow' : ''}${narrow && showDetails ? ' show-details' : ''}`}>
       <ModeKeys target={modeKeyRef} run={(m) => { if (!setMode(m)) return false; focusComposer(); return true; }} />

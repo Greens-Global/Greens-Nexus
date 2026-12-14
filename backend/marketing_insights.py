@@ -22,6 +22,7 @@ from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
 
+import cubby
 import google_ads
 import models
 from gbp_client import GbpError
@@ -97,16 +98,23 @@ def report(db: Session, start: str, end: str, facility: str = "", places=None) -
             prev[key] += value
 
     # Cubby: leads and move-ins.
-    sites = {f.facility_id: google_ads.site_name(f.name) for f in db.query(models.CubbyFacility).all()}
+    facs = db.query(models.CubbyFacility).all()
+    sites = {f.facility_id: google_ads.site_name(f.name) for f in facs}
+    zones = {f.facility_id: f.time_zone or "" for f in facs}
     synced = [f.synced_at for f in db.query(models.CubbyFacility).filter(models.CubbyFacility.enabled.is_(True)) if f.synced_at]
     enabled = {f.facility_id for f in db.query(models.CubbyFacility.facility_id).filter(models.CubbyFacility.enabled.is_(True))}
     L = models.CubbyLead
     # The lead's two source fields only, never its whole record.
     q = db.query(L.facility_id, L.status, L.created_at, L.data["customSource"].as_string(), L.data["source"].as_string())
-    for fid, status, created, custom, source in q.filter(L.created_at >= lo).filter(L.created_at < (d1 + timedelta(days=1)).isoformat()):
+    # Read a day either side (Cubby stamps UTC), then keep the leads whose
+    # facility-local day is in range.
+    widen_lo = (date.fromisoformat(lo) - timedelta(days=1)).isoformat()
+    for fid, status, created, custom, source in q.filter(L.created_at >= widen_lo).filter(L.created_at < (d1 + timedelta(days=2)).isoformat()):
         if fid not in enabled or (status or "").upper() == "DUPLICATE":
             continue
-        day = str(created or "")[:10]
+        day = cubby.local_day(created, zones.get(fid, ""))
+        if not (lo <= day <= hi):
+            continue
         add(sites.get(fid, ""), day, "leads", 1)
         if cur0 <= day <= hi and (not facility or sites.get(fid, "") == facility) \
                 and (places is None or sites.get(fid, "") in places):
@@ -131,7 +139,7 @@ def report(db: Session, start: str, end: str, facility: str = "", places=None) -
     import gbp
     import marketing_reach
     locs = {x.id: x for x in db.query(models.MarketingGbpLocation).all()}
-    shown = gbp.place_names(db)
+    shown = gbp.places(db)
     gbp_rows = 0
     for r in db.query(models.MarketingGbpDaily).filter(models.MarketingGbpDaily.date >= lo, models.MarketingGbpDaily.date <= hi):
         loc = locs.get(r.location_id)

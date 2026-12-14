@@ -43,6 +43,11 @@ _PERIOD_WORD = {"year": "per year", "month": "per month", "hour": "per hour"}
 OPENING_STATUSES = ("draft", "open", "paused", "filled", "closed")
 STATUS_LABELS = {"draft": "Draft", "open": "Open", "paused": "Paused", "filled": "Filled", "closed": "Closed"}
 CAREERS_SOURCE = "Careers Page"
+# The owner's grouped "New Applicants - <opening>" bell (notify_new_applicant),
+# ref_id OPENING_REF + the opening's id. Settled once nobody waits in Applied
+# or the opening is filled or closed (settle_applicants, bell_checks/hiring.py).
+NEW_APPLICANTS = "New Applicant"
+OPENING_REF = "opening:"
 DEFAULT_VALID_DAYS = 60          # an opening opened with no end date runs this long
 
 
@@ -263,6 +268,7 @@ def seat_filled(db: Session, cand: models.HrCandidate, by: str) -> Optional[mode
         return None
     op.status, op.filled_at, op.updated_at = "filled", now_iso(), now_iso()
     history_add(op, by, "filled", f"{hired} of {op.seats or 1} hired")
+    settle_applicants(db, op.id)
     owner = (op.hiring_owner_email or "").strip().lower()
     if owner:
         from routers.hr import _hr_notify
@@ -297,6 +303,14 @@ def notify_once(db: Session, recipient: str, ref_id: str, title: str, body: str,
     _hr_notify(db, to, title, body, ref_id=ref_id, requested_by=by, action=action)
 
 
+def settle_applicants(db: Session, opening_id: str) -> int:
+    """The opening is filled or closed: its "New Applicants" bell is settled
+    (bell_settle: actioned, into the Closed list, never deleted)."""
+    import bell_settle
+    return bell_settle.settle(db, ref_id=f"{OPENING_REF}{opening_id}", types=("custom_alert",),
+                              title_prefixes=(NEW_APPLICANTS,))
+
+
 def applicant_owner(db: Session, op: models.HrJobOpening) -> str:
     """Who hears about new applicants: the hiring owner, else the company's
     HR contact, else nobody (the board still shows them)."""
@@ -325,8 +339,8 @@ def notify_new_applicant(db: Session, op: models.HrJobOpening) -> None:
     more = f" and {n - 5} more" if n > 5 else ""
     from auth import _module_level, level_for
     hr_reader = level_for(owner, db) >= 4 or _module_level(owner, "hr", db) >= 1
-    notify_once(db, owner, f"opening:{op.id}",
-                f"New Applicant{'s' if n != 1 else ''} - {op.title}",
+    notify_once(db, owner, f"{OPENING_REF}{op.id}",
+                f"{NEW_APPLICANTS}{'s' if n != 1 else ''} - {op.title}",
                 f"{n} applicant{'s' if n != 1 else ''} waiting in Applied from the careers page: "
                 f"{', '.join(names)}{more}.",
                 action={"view": "hr", "sub": "hr-hiring"} if hr_reader else {"view": "tasks", "sub": "mine"})

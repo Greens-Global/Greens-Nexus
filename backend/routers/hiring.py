@@ -899,6 +899,8 @@ def update_opening(oid: str, body: OpeningIn, user: dict = Depends(get_current_u
             op.filled_at = _now()
         ho.history_add(op, me, to, _clean(body.note, 500))
         op.status = to
+        if to in ("filled", "closed"):
+            ho.settle_applicants(db, op.id)
     op.updated_at = _now()
     if "status" not in fields:
         ho.history_add(op, me, "edited")

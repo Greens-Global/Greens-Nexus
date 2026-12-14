@@ -93,12 +93,15 @@ def today_in(zone: str, now_utc: Optional[datetime] = None) -> date:
 
 # ── bells ────────────────────────────────────────────────────────────────────
 def _bell(db, recipients_: list, key: str, title: str, line: str, *, company: str = "", action=None,
-          priority: Optional[int] = None) -> None:
+          priority: Optional[int] = None, open_only: bool = False) -> None:
+    """`open_only`: an ask that was settled (workflows/bells.py) is history -
+    the next one is a new notice, never the settled row rewritten."""
     import notify_rollup
     for who in dict.fromkeys(e for e in recipients_ if e):
         try:
             notify_rollup.upsert_rollup(db, recipient=who, key=key, title=title, line=line, action=action,
-                                        company=company, requested_by=NEXUS_ACTOR, replace=True, priority=priority)
+                                        company=company, requested_by=NEXUS_ACTOR, replace=True, priority=priority,
+                                        open_only=open_only)
         except Exception as e:   # noqa: BLE001 - a bell never breaks the engine
             print(f"[workflows] bell to {who} failed: {type(e).__name__}: {str(e)[:120]}")
 
@@ -119,7 +122,8 @@ def pause_needs_attention(db, wf: models.Workflow, reason: str) -> None:
         return
     store.set_status(db, wf, "needs_attention", NEXUS_ACTOR, reason)
     _bell(db, owner_and_admins(db, wf), f"wf-attention:{wf.id}", f"Workflow Needs Attention: {wf.name}", reason,
-          company=wf.company_id or "", action={"view": "workflows", "sub": f"wf:{wf.id}"}, priority=1)
+          company=wf.company_id or "", action={"view": "workflows", "sub": f"wf:{wf.id}"}, priority=1,
+          open_only=True)
 
 
 def check_health(db, wf: models.Workflow) -> str:
@@ -874,7 +878,7 @@ def execute(db, run: models.WorkflowRun, *, definition: Optional[dict] = None, c
         _run_fault_steps(db, run, wf, definition, ctx)
         _bell(db, [wf.owner_email or ""], f"wf-failed:{wf.id}", f"Workflow Failed: {wf.name}",
               f"{run.subject_label or 'A run'}: {walk.failed_detail}"[:400], company=run.company_id or "",
-              action={"view": "workflows", "sub": f"run:{run.id}"}, priority=1)
+              action={"view": "workflows", "sub": f"run:{run.id}"}, priority=1, open_only=True)
         db.commit()
         return run
     run.status = "succeeded"
@@ -885,6 +889,10 @@ def execute(db, run: models.WorkflowRun, *, definition: Optional[dict] = None, c
     wf.last_run_at = run.finished_at
     mark_subject(db, wf, run.entity or "", run.subject_id or "")
     db.commit()
+    # A run that worked for the record a failed run left: that Failed notice is settled.
+    from workflows import bells
+    if bells.settle_moved_on(db, wf.id):
+        db.commit()
     return run
 
 
@@ -926,7 +934,7 @@ def _crashed(db, run: models.WorkflowRun, wf: models.Workflow, error: str, *, pl
     print(f"[workflows] run {run.id} of {wf.id} crashed: {error[:200]}")
     _bell(db, [wf.owner_email or ""], f"wf-failed:{wf.id}", f"Workflow Failed: {wf.name}",
           f"{run.subject_label or 'A run'}: {error}"[:400], company=run.company_id or "",
-          action={"view": "workflows", "sub": f"run:{run.id}"}, priority=1)
+          action={"view": "workflows", "sub": f"run:{run.id}"}, priority=1, open_only=True)
     db.commit()
     return run
 
@@ -1061,6 +1069,11 @@ def replay(db, run: models.WorkflowRun, by: str) -> models.WorkflowRun:
                                           started_at=r.started_at, finished_at=r.finished_at, input=r.input,
                                           output=r.output, detail=r.detail, affected=r.affected, attempt=r.attempt))
     db.commit()
+    # Replayed: the failed run's notice is settled before the new run walks,
+    # so a new failure rings a new notice (workflows/bells.py).
+    from workflows import bells
+    if bells.settle_moved_on(db, wf.id):
+        db.commit()
     return execute(db, new)
 
 

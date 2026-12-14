@@ -4,7 +4,7 @@ import { useConnectionStatus } from '../gbp/useGbp'
 import { ALL_PROPERTIES } from '../shared/facilities'
 import { useMarketingScope } from '../shared/locationScope'
 
-// The Google Ads connection (backend/routers/marketing_ads.py), read-only.
+// The Google Ads connection (backend/routers/marketing_ads.py).
 // Connected -> the real spend per campaign, mapped to facilities in Nexus.
 // Not connected -> the sample page on dev / local, a plain line elsewhere.
 
@@ -29,7 +29,7 @@ export const ADS_BAR = {
   sync: () => api.syncAds(),
   disconnect: () => api.disconnectAds(),
   announce: announceAdsChange,
-  adminBlurb: 'Connect the Google account that has access to the Google Ads manager account. Nexus only reads the figures - campaigns are still managed in Google Ads.',
+  adminBlurb: 'Connect the Google account that has access to the Google Ads manager account. Nexus reads the figures, and Managers and above change campaigns, keywords and ads from Nexus.',
   forbidden: 'You are seeing sample data. Real Google Ads figures need the Marketing access grant - ask an administrator.',
   syncedText: (out) => out?.errors?.length
     ? `Synced, but ${out.errors.length} account${out.errors.length === 1 ? '' : 's'} could not be read: ${out.errors.join('; ')}`

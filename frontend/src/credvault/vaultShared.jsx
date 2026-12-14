@@ -20,6 +20,8 @@ import { newVault, passwordKeys, recoveryKeys, unwrapRaw, vaultKeyFrom, rewrapFo
   unlockWithPasskey, addPasskey, passkeySupported, passkeyError } from "./personalCrypto";
 import { RecoveryKeyStep, RecoverStep, StartOverNote } from "./PersonalKeySteps";
 import { PasskeyOfferStep, passkeyOffered, markPasskeyOffer } from "./PersonalPasskeys";
+import { passkeysSupported, deviceCanVerify, forThisSite, checkWithPasskey, addGatePasskey, deviceLabel, cancelled,
+  offeredHere, markOffered } from "./gatePasskey";
 
 // The Microsoft four-square mark - the Personal Vault is bound to the signed-in
 // Entra account, and the lock gate says so with it.
@@ -197,10 +199,33 @@ export function VaultOtpModal({ onClose, onVerified, title = "Verify Your Identi
   const [busy, setBusy] = useState(false);
   const [resendIn, setResendIn] = useState(0);
   const tried = useRef("");                  // the last code checked (see below)
+  // A passkey in place of the code (Neil, 12/11/2026, gatePasskey.js): asked first
+  // when this browser has one for this site; the code stays one tap away, and
+  // after a code the device's own check is offered once per browser.
+  const [pk, setPk] = useState(() => (passkeysSupported() ? null : { have: false, canOffer: false }));
+  const [useCode, setUseCode] = useState(false);
+  const [offer, setOffer] = useState(false);
 
   useEffect(() => {
     api.cvOtpTargets().then(setTargets).catch((e) => setLoadErr(e.message || "Could not load verification options."));
+    if (!passkeysSupported()) return;
+    Promise.all([api.cvPasskeys().then((r) => forThisSite(r?.passkeys).length > 0).catch(() => false), deviceCanVerify()])
+      .then(([have, canOffer]) => setPk({ have, canOffer }));
   }, []);
+
+  async function usePasskey() {
+    setBusy(true); setError("");
+    try { await checkWithPasskey(); setBusy(false); onVerified(); return; }
+    catch (e) { setError(cancelled(e) ? "The check was cancelled - try again, or send a code instead." : (e?.message || "That did not work - send a code instead.")); }
+    setBusy(false);
+  }
+
+  async function setUpPasskey() {
+    setBusy(true); setError("");
+    try { await addGatePasskey(deviceLabel()); markOffered(); setBusy(false); onVerified(); return; }
+    catch (e) { setError(cancelled(e) ? "Cancelled - you can set it up next time." : (e?.message || "Could not set it up.")); }
+    setBusy(false);
+  }
   useEffect(() => {
     if (resendIn <= 0) return;
     const t = setInterval(() => setResendIn((s) => Math.max(0, s - 1)), 1000);
@@ -229,6 +254,7 @@ export function VaultOtpModal({ onClose, onVerified, title = "Verify Your Identi
     setBusy(true); setError("");
     try {
       await api.cvOtpVerify(challenge.challengeId, code);
+      if (pk?.canOffer && !pk.have && !offeredHere()) { setBusy(false); setOffer(true); return; }
       onVerified();
     } catch (e) { setError(e.message || "Incorrect code."); }
     setBusy(false);
@@ -242,10 +268,34 @@ export function VaultOtpModal({ onClose, onVerified, title = "Verify Your Identi
     </Modal>
   );
 
+  if (offer) return (
+    <Modal center onClose={() => { markOffered(); onVerified(); }} label="Skip the Code Next Time">
+      <ModalHeader icon={<FingerprintPattern size={17} />} title="Skip the Code Next Time"
+        subtitle="Use this device's fingerprint, face or PIN instead of a code. Your fingerprint never leaves the device." />
+      {error && <div style={{ fontSize: 12, color: "var(--cv-rose)", marginBottom: 8 }} role="alert">{error}</div>}
+      <div style={rowBetween}>
+        <button type="button" className="cv-btn" onClick={() => { markOffered(); onVerified(); }} disabled={busy}>Not Now</button>
+        <button type="button" className="cv-btn-dark" onClick={setUpPasskey} disabled={busy}>{busy ? "Waiting…" : "Set It Up"}</button>
+      </div>
+    </Modal>
+  );
+
+  if (!channel && pk?.have && !useCode) return (
+    <Modal center onClose={onClose} label={title}>
+      <ModalHeader icon={<FingerprintPattern size={17} />} title="Confirm It's You" subtitle="Use your fingerprint, face or device PIN." />
+      {error && <div style={{ fontSize: 12, color: "var(--cv-rose)", marginBottom: 8 }} role="alert">{error}</div>}
+      <div style={rowSplit}>
+        <button type="button" className="cv-btn" onClick={onClose}>Cancel</button>
+        <button type="button" className="cv-btn" onClick={() => { setUseCode(true); setError(""); }} disabled={busy}>Send a Code Instead</button>
+        <button type="button" className="cv-btn-dark" onClick={usePasskey} disabled={busy} autoFocus>{busy ? "Waiting…" : "Use Passkey"}</button>
+      </div>
+    </Modal>
+  );
+
   if (!channel) return (
     <Modal center onClose={onClose} label={title}>
       <ModalHeader icon={<ShieldCheck size={17} />} title={title} subtitle={subtitle} />
-      {!targets ? <LoadingState compact /> : <ChannelPicker targets={targets} busy={busy} error={error} onGetCode={sendCode} />}
+      {!targets || !pk ? <LoadingState compact /> : <ChannelPicker targets={targets} busy={busy} error={error} onGetCode={sendCode} />}
       <div style={rowBetween}><button type="button" onClick={onClose} className="cv-btn">Cancel</button></div>
     </Modal>
   );

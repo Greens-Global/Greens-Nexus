@@ -4,6 +4,28 @@ Internal company portal for Greens Global. React 19 + Vite frontend (`frontend/`
 FastAPI + SQLAlchemy backend (`backend/`), Supabase Postgres/storage/realtime,
 Microsoft Entra ID (MSAL) auth.
 
+## How Neil wants every change made (Neil, 12/13/2026: "I want you to always plan and build like this ... where I never have to ask this again")
+
+For any change someone will SEE (a screen, an email, a PDF), without being asked:
+
+1. **Look first.** Read the code, and read PRODUCTION (SELECT only) for how
+   people really use the thing. In NEIL'S sessions only (Neil, 12/13/2026:
+   "should only apply to me for now") that needs no prompt: the hook in
+   `.claude/settings.json` lets a read-only query through when the session's
+   Claude account is on its list, and still asks for any write; everyone
+   else is asked as before. Never write to production for a check.
+2. **Plan, then show it.** A short plan in plain words, then BEFORE and AFTER
+   screenshots of the real screens with RED numbered outlines on what goes
+   and GREEN on what replaced it, and a numbered key on each picture
+   (`docs/Review-Screenshots.md`). Look at every picture before sending it.
+3. **Ask only what is Neil's to decide** - at most a few questions, each
+   with a recommendation, at the end.
+4. **Build after he says go.** Then the usual checks, a PR, and the pictures
+   again if anything changed.
+
+Keep the reply simple: what I found, what I propose, the pictures, the
+questions. No walls of text.
+
 ## Run locally
 
 ```
@@ -79,7 +101,7 @@ keep the diff minimal.
   `bell_reconcile`) asks each registered kind "does this person still owe a
   move?" and settles only on a plain no - a check that cannot tell answers
   None. A new action notice carries its record in `ref_id` and registers a
-  `@check` there - never a second cleanup loop.
+  `@check` in `bell_checks/<module>.py` - never a second cleanup loop.
   A LEAVER's open asks go to their backup (Neil, 12/11/2026, `leaver_asks.py`,
   run by Offboard after the reports move): the backup is
   `task_projects.resolve_handover_target`, the person who gets their tasks;
@@ -558,6 +580,12 @@ keep the diff minimal.
   on focus (`--hdr-search-w`). The Back line may widen the name column up
   to 220px (Neil, 11/12/2026: short names like Team cropped it), never
   more; a longer place ends in "...".
+  On a phone (900px and under) the module's name line is hidden when the
+  module's tabs stand on the page (Item Management's are its bottom bar) -
+  Neil, 12/11/2026: "hide the module name on phones"; the rule is
+  in style.css beside `.page-trail--bar`. A deep trail ("< Portfolios"), a
+  name sharing its row with the module's buttons and a module with no tabs
+  keep it; hidden for the eye only, screen readers still read it.
 - **One line under the tabs (Neil, 12/09/2026, plan
   https://claude.ai/artifact/4edoMmqgS61F1VnfVrjcA5):** a module's buttons
   never stand on a row by themselves. They end the page's first line - the
@@ -629,6 +657,12 @@ keep the diff minimal.
   `min(720px, 100vw - 40px)` - a reading width, not the 60% rule - with a
   Shrink / Expand button; short answers keep the small card
   (`support/HelpWidget.jsx`).
+  **Exception - a task and a ticket open at the standard record width**
+  (Neil, 12/11/2026: "standardize it so it feels professional and
+  familiar"): 72% of the window, never under 960px or over 1320px, never
+  wider than the window less 40px - ONE rule, `RECORD_SHEET_WIDTH` /
+  `recordSheetPx` in `tasks/components.jsx`. The task sheet's edge still
+  drags and Expand still fills the window.
 - **Type (Neil, 11/12/2026, DESIGN.md "Type"):** the font is Inter, bundled
   with the app (`src/fonts.css` - never Google Fonts or a second family), and every
   text size is on the scale - `FS` in `lib/typeScale.js` (meta 11, label 12,
@@ -1190,7 +1224,9 @@ keep the diff minimal.
   reads the date and priority only; the Create Task form keeps its own fields.
   Tasks Home: on a wide window the Updates card leads (left column, first
   in the DOM) and Tasks + Bookmarks stack on the right; a feed that loaded
-  empty leaves Tasks on the left; phones stay Tasks, Updates, Bookmarks.
+  empty leaves Tasks on the left. A phone reads Updates, Waiting On Others,
+  Tasks, Bookmarks (Neil, 12/12/2026: "Updates should come first and waiting
+  on others should come second").
 - **New Task has ONE door (Neil, 11/15/2026, `tasks/TaskCreate.jsx`, plan
   https://claude.ai/artifact/EzwJbKJsvrGRWwtH1Ui4Ji):** every "new task"
   button (the module's +, My Tasks, a project, a person, a team, the bolt
@@ -3012,9 +3048,24 @@ carry, with construction and phase planning.
 
 ## Gotchas
 
+- **Review screenshots (Neil, 12/11/2026: "I like these screenshot styles
+  ... make them like this" - `docs/Review-Screenshots.md`).** A change shown
+  for checking is a BEFORE (`dev`) and AFTER (the branch) pair per surface,
+  real components in a real browser with sample data, 1440 px at 2x: RED
+  numbered outlines on what goes, GREEN on what replaced it, and a numbered
+  key on each picture (inside a sheet, never behind its dimmed page). Look
+  at every picture before sending it. Review pictures only - never a design.
 - The shared dev database (Supabase `greens-nexus-dev`) backs the live
   dev.nexus site — if your local backend points at it via `DATABASE_URL`,
   SELECT freely but only mutate rows/tables you created.
+- **Check against REAL data (Neil, 12/11/2026: "Always use production if
+  you can't see the real data").** When a screenshot, mockup or check needs
+  real records and the local or dev data cannot show them, read PRODUCTION
+  (Supabase `greens-nexus`, SELECT only) and copy what is needed into a
+  throwaway local database for the screenshot - never invent sample rows
+  when the real ones can be read. Reading only: never write to production
+  for a check, and never point a local backend at the production database
+  (its background loops send email, ring bells and push to Cubby).
 - DevTools "Disable cache" makes image caching look broken — uncheck it before
   judging load behavior.
 - The root README describes an old static site — ignore it; this file and
@@ -3050,3 +3101,8 @@ carry, with construction and phase planning.
   or "timesheet"; identifiers and route keys (`timecard`, `timesheet`) stay.
 - Never use em dashes in user-facing copy — plain hyphens ("-"). Em dashes
   read as AI-generated (Visesh, Jul 28).
+- **Talk to Neil in Pacific time (Neil, 12/12/2026: "I'm based out of Orange
+  County, you know this").** Every date and time a session reports to Neil -
+  in chat, a PR, a status update, "it should finish around ..." - is Pacific
+  (California), MM/DD/YYYY and 12-hour AM/PM, never UTC or a server's clock.
+  Convert CI and GitHub timestamps (they are UTC) before saying them.

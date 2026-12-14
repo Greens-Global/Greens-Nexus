@@ -159,8 +159,11 @@ function bookedLine(hours, bucket, balance, requests, policy) {
   return `${fmtLeave(hours, policy)} already booked${when}`;
 }
 
-// "Use by 12/31/2026" - only when unused time expires at the year end.
+// "Use by 12/31/2026" - only when unused time expires at the year end, and
+// never under Sick (Neil, 12/12/2026: "We aren't encouraging people to use
+// sick pay"). The balance stays; HR's views keep the year-end words.
 function expiryLine(balance, bucket) {
+  if (bucket === 'sick') return '';
   const y = balance?.yearEnd?.[bucket];
   if (y) return !y.exempt && y.effectiveMode === 'reset' && y.nextClosing ? `Use by ${day(y.nextClosing)}` : '';
   return bucket === 'sick' && balance?.sick?.expiresOn ? `Use by ${day(balance.sick.expiresOn)}` : '';

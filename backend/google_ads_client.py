@@ -1,4 +1,7 @@
-"""Google Ads API HTTP client (Marketing, Oct 2026). Read-only.
+"""Google Ads API HTTP client (Marketing, Oct 2026). Reads, and since
+12/10/2026 the changes Marketing makes from Nexus (google_ads_edit.py - Neil:
+"everything possible what can be added, edited or posted from Nexus should be
+available in Nexus").
 
 Same shape as gbp_client.py, and it shares that module's Google OAuth
 plumbing (the same OAuth client, refresh-token handling and GbpError): only
@@ -19,6 +22,8 @@ On top of the OAuth token, a call through a manager account carries
 Endpoints, per Google's documentation (REST):
   Accounts   GET  googleads.googleapis.com/{v}/customers:listAccessibleCustomers
   Reports    POST googleads.googleapis.com/{v}/customers/{id}/googleAds:searchStream  (GAQL)
+  Changes    POST googleads.googleapis.com/{v}/customers/{id}/{service}:mutate
+             POST googleads.googleapis.com/{v}/customers/{id}/googleAds:mutate  (several kinds, all or nothing)
 
 The API version moves roughly every quarter and each lives about a year -
 GOOGLE_ADS_API_VERSION overrides the default when Google retires it.
@@ -227,3 +232,86 @@ def conversions_by_action(token: str, customer: str, start: str, end: str, login
                   "SELECT segments.conversion_action, segments.conversion_action_name, metrics.conversions, "
                   "metrics.all_conversions FROM customer "
                   f"WHERE segments.date BETWEEN '{start}' AND '{end}'", login_customer)
+
+
+# ── Changes (google_ads_edit.py) ────────────────────────────────────────────
+# A write is sent ONCE and never retried here: a timeout may still have
+# landed, and a second send would be a second keyword or a second campaign.
+# The caller reads Google back when the answer is unknown (`transport`).
+
+def mutate(token: str, customer: str, service: str, operations: list, login_customer: str = "") -> list:
+    """One service's mutate (campaigns, campaignBudgets, adGroups,
+    adGroupCriteria, campaignCriteria, adGroupAds, ads). All or nothing
+    (partialFailure off). Answers the results (resource names)."""
+    data = _send("POST", f"{_base()}/customers/{customer}/{service}:mutate",
+                 headers=_headers(token, login_customer), json={"operations": operations})
+    return data.get("results") or []
+
+
+def mutate_all(token: str, customer: str, operations: list, login_customer: str = "") -> list:
+    """GoogleAdsService.Mutate: several kinds in one all-or-nothing call, tied
+    together by temporary ids (-1, -2...). Answers mutateOperationResponses."""
+    data = _send("POST", f"{_base()}/customers/{customer}/googleAds:mutate",
+                 headers=_headers(token, login_customer), json={"mutateOperations": operations})
+    return data.get("mutateOperationResponses") or []
+
+
+def _num(v) -> str:
+    v = str(v or "")
+    if not v.isdigit():
+        raise GbpError("That is not a Google Ads id.", 422)
+    return v
+
+
+def campaign_detail(token: str, customer: str, campaign_id: str, login_customer: str = "") -> dict:
+    rows = search(token, customer,
+                  "SELECT campaign.id, campaign.name, campaign.status, campaign.serving_status, "
+                  "campaign.advertising_channel_type, campaign.bidding_strategy_type, campaign.resource_name, "
+                  "campaign_budget.resource_name, campaign_budget.amount_micros, campaign_budget.explicitly_shared, "
+                  "campaign_budget.reference_count FROM campaign "
+                  f"WHERE campaign.id = {_num(campaign_id)}", login_customer)
+    return rows[0] if rows else {}
+
+
+def ad_groups(token: str, customer: str, campaign_id: str, login_customer: str = "") -> list:
+    return search(token, customer,
+                  "SELECT ad_group.id, ad_group.name, ad_group.status, ad_group.type, ad_group.cpc_bid_micros "
+                  f"FROM ad_group WHERE campaign.id = {_num(campaign_id)} AND ad_group.status != 'REMOVED'",
+                  login_customer)
+
+
+def keywords(token: str, customer: str, campaign_id: str, login_customer: str = "") -> list:
+    return search(token, customer,
+                  "SELECT ad_group.id, ad_group_criterion.criterion_id, ad_group_criterion.keyword.text, "
+                  "ad_group_criterion.keyword.match_type, ad_group_criterion.status, "
+                  "ad_group_criterion.cpc_bid_micros, ad_group_criterion.negative "
+                  f"FROM ad_group_criterion WHERE campaign.id = {_num(campaign_id)} "
+                  "AND ad_group_criterion.type = 'KEYWORD' AND ad_group_criterion.status != 'REMOVED'",
+                  login_customer)
+
+
+def negative_keywords(token: str, customer: str, campaign_id: str, login_customer: str = "") -> list:
+    return search(token, customer,
+                  "SELECT campaign_criterion.criterion_id, campaign_criterion.keyword.text, "
+                  "campaign_criterion.keyword.match_type FROM campaign_criterion "
+                  f"WHERE campaign.id = {_num(campaign_id)} AND campaign_criterion.type = 'KEYWORD' "
+                  "AND campaign_criterion.negative = TRUE", login_customer)
+
+
+def ads(token: str, customer: str, campaign_id: str, login_customer: str = "") -> list:
+    return search(token, customer,
+                  "SELECT ad_group.id, ad_group_ad.ad.id, ad_group_ad.status, ad_group_ad.ad.type, "
+                  "ad_group_ad.ad.final_urls, ad_group_ad.ad.responsive_search_ad.headlines, "
+                  "ad_group_ad.ad.responsive_search_ad.descriptions, ad_group_ad.ad.responsive_search_ad.path1, "
+                  "ad_group_ad.ad.responsive_search_ad.path2, ad_group_ad.policy_summary.approval_status "
+                  f"FROM ad_group_ad WHERE campaign.id = {_num(campaign_id)} AND ad_group_ad.status != 'REMOVED'",
+                  login_customer)
+
+
+def campaign_by_name(token: str, customer: str, name: str, login_customer: str = "") -> list:
+    """A campaign's name is unique in its account: after a create whose answer
+    never came, this says whether it landed."""
+    quoted = (name or "").replace("\\", "\\\\").replace("'", "\\'")
+    return search(token, customer,
+                  f"SELECT campaign.id, campaign.name FROM campaign WHERE campaign.name = '{quoted}' "
+                  "AND campaign.status != 'REMOVED'", login_customer)

@@ -49,7 +49,10 @@ function ItemMenu({ item, onConvert }) {
  * subtask (editor of the task AND of its project - the Add Subtask rule -
  * and never on an HR checklist task); onOpenTask(id) opens the new subtask.
  */
-export default function Checklist({ task, people = [], canEdit = true, canConvert = false, onOpenTask = null, autoFocusAdd = false }) {
+// `desk` (the computer's task sheet, 12/11/2026): the heading carries the
+// count, so no progress bar here; a row's assign circle (when nobody has the
+// step) and its "..." show on hover; the add row is a plus and words.
+export default function Checklist({ task, people = [], canEdit = true, canConvert = false, onOpenTask = null, autoFocusAdd = false, desk = false }) {
   const { applyServerTask, nameOf, myEmail, convertChecklistItem, offerUndo } = useTasks();
   const [items, setItems] = useState(null);
   // The line being typed is kept per task (taskDrafts.js): another tab or
@@ -133,7 +136,7 @@ export default function Checklist({ task, people = [], canEdit = true, canConver
 
   return (
     <div data-testid="checklist">
-      {items.length > 0 && (
+      {!desk && items.length > 0 && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
           <div style={{ flex: 1, height: 5, borderRadius: 999, background: NX.border2 || NX.border, overflow: 'hidden' }}>
             <div style={{ width: `${Math.round((done / items.length) * 100)}%`, height: '100%', background: done === items.length ? NX.green : NX.blue, transition: 'width 0.2s' }} />
@@ -146,7 +149,7 @@ export default function Checklist({ task, people = [], canEdit = true, canConver
           const mine = item.assigneeId && item.assigneeId === myEmail;
           const canTick = canEdit || mine;
           return (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 4px', borderRadius: 7, background: 'transparent' }}
+            <div className={desk ? 'tsk-check-row' : undefined} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 4px', borderRadius: 7, background: 'transparent' }}
               onMouseEnter={(e) => { e.currentTarget.style.background = NX.hover; e.currentTarget.querySelector('[data-x]')?.style.setProperty('opacity', '1'); }}
               onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.querySelector('[data-x]')?.style.setProperty('opacity', '0'); }}>
               {handle}
@@ -165,8 +168,10 @@ export default function Checklist({ task, people = [], canEdit = true, canConver
                   {item.title}
                 </span>
               )}
-              <PersonDot value={item.assigneeId} people={people} nameOf={nameOf} disabled={!canEdit} onChange={(email) => update(item, { assignee_email: email })} emptyTitle="Hand this step to someone" />
-              {canEdit && canConvert && <ItemMenu item={item} onConvert={convert} />}
+              <span className={desk && !item.assigneeId ? 'tsk-hov' : undefined} style={{ display: 'inline-flex' }}>
+                <PersonDot value={item.assigneeId} people={people} nameOf={nameOf} disabled={!canEdit} onChange={(email) => update(item, { assignee_email: email })} emptyTitle="Hand this step to someone" />
+              </span>
+              {canEdit && canConvert && <span className={desk ? 'tsk-hov' : undefined} style={{ display: 'inline-flex' }}><ItemMenu item={item} onConvert={convert} /></span>}
               {canEdit && (
                 <button type="button" data-x aria-label="Remove item" onClick={() => remove(item)}
                   className="nx-touch-reveal" style={{ ...btn('ghost'), padding: 2, color: NX.faint, opacity: 0, transition: 'opacity 0.1s' }}><X size={13} /></button>
@@ -175,12 +180,12 @@ export default function Checklist({ task, people = [], canEdit = true, canConver
           );
         }} />
       {canEdit && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, border: `1px dashed ${NX.border}`, borderRadius: 8, padding: '6px 10px', marginTop: items.length ? 6 : 0 }}>
+        <div data-testid="checklist-add" className={desk ? 'tsk-add' : undefined} style={{ display: 'flex', alignItems: 'center', gap: 8, border: `1px dashed ${NX.border}`, borderRadius: 8, padding: '6px 10px', marginTop: items.length ? 6 : 0 }}>
           <Plus size={14} style={{ color: NX.faint, flexShrink: 0 }} />
           <input value={draft} autoFocus={autoFocusAdd} onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') add(); }}
             onPaste={(e) => { const many = itemsFromPaste(e.clipboardData?.getData('text')); if (many) { e.preventDefault(); add(many); } }}
-            placeholder={items.length ? 'Add an item' : 'Add an item, or paste a list'}
+            placeholder={desk ? (items.length ? 'Add a step' : 'Add a step, or paste a list') : items.length ? 'Add an item' : 'Add an item, or paste a list'}
             aria-label="Add checklist item"
             style={{ flex: 1, minWidth: 0, border: 'none', background: 'transparent', fontFamily: FONT, fontSize: 13 }} />
           {draft.trim() && <button type="button" onClick={() => add()} style={{ ...btn('primary'), padding: '5px 10px', fontSize: 12 }}>Add</button>}

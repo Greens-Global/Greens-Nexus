@@ -34,7 +34,7 @@ export default function ReviewBonusSettings({ onClose, onSaved }) {
 
   async function save() {
     const amountCents = toCents(form.amount)
-    if (amountCents === null) { setError('Enter the bonus as dollars, such as 25 or 25.50.'); return }
+    if (!amountCents || amountCents < 100) { setError('Enter the bonus as dollars, such as 25 or 25.50.'); return }
     const { amount: _a, nick, ...rest } = form
     setBusy(true)
     setError('')
@@ -69,7 +69,7 @@ export default function ReviewBonusSettings({ onClose, onSaved }) {
               <option value="">Not Started</option>
               {[...new Set([...months, ...(form.startMonth ? [form.startMonth] : [])])].map((m) => <option key={m} value={m}>{monthText(m)}</option>)}
             </select>)} />
-          <SettingRow title="Bonus per Mention" desc="In dollars. Leave empty to report mentions with no amount." control={(
+          <SettingRow title="Bonus per Mention" desc="In dollars. Each confirmed mention adds it to the person's Time Sheet as a bonus." control={(
             <input className="form-input" aria-label="Bonus per Mention" inputMode="decimal" value={form.amount} onChange={(e) => set('amount', e.target.value)} style={{ width: 96 }} />)} />
           <SettingRow title="Most Paid Mentions per Person" desc="In one report. 0 means no limit." control={(
             <NumberBox label="Most Paid Mentions per Person" value={form.monthlyCap} max={1000} onChange={(v) => set('monthlyCap', v)} />)} />

@@ -97,29 +97,69 @@ export function periodWords(from, to) {
   return f && t ? `${formatDate(f)} - ${formatDate(t)}` : 'in the period';
 }
 
+/** Whole calendar months the period covers (11/01 - 11/30 = 1, a quarter = 3);
+ *  null for a period that starts or ends mid-month, where a monthly payment
+ *  says nothing about what should have been paid. */
+export function periodMonths(from, to) {
+  const f = String(from || '').slice(0, 10);
+  const t = String(to || '').slice(0, 10);
+  if (!f || !t || f.slice(8, 10) !== '01' || t < f) return null;
+  const [y, m, d] = t.split('-').map(Number);
+  if (d !== new Date(y, m, 0).getDate()) return null;
+  return (y - Number(f.slice(0, 4))) * 12 + m - Number(f.slice(5, 7)) + 1;
+}
+
+/**
+ * What the typed Monthly Payment says should have been paid in the period, when
+ * that differs from what was (Neil, 12/11/2026: one payment column, "expected"
+ * under it only when the two part). null when they agree within a dollar, the
+ * period is not whole months, the loan is closed or given out, or nothing is typed.
+ */
+export function expectedPaid(r, months) {
+  if (!months || r.closed || r.kind === 'given' || r.monthlyPayment == null || r.debtService == null) return null;
+  const due = r2(Number(r.monthlyPayment) * months);
+  return Math.abs(due - Number(r.debtService)) >= 1 ? due : null;
+}
+
 /**
  * The summary sentence over the loans shown: plain parts, then the problems,
- * each with the filter it picks (`pick`: { needs } or { matures }) and its
- * tone. Parts at zero are left out.
+ * each with what it picks (`pick`: { needs }, { matures }, { status } or
+ * { offers }) and its tone. Parts at zero are left out.
+ *
+ * Neil, 12/11/2026: the sentence IS the Needs, Matures and Status filters (their
+ * dropdowns left the bar), and the notices that stood over the table are its
+ * phrases too - nothing posted in the period, the terms Asset Management can
+ * fill (`offers`), the closed loans not shown (`closedHidden`).
  */
-export function summaryParts(rows, { status = 'open', from, to, asOf, maturesIn }) {
+export function summaryParts(rows, { status = 'open', from, to, asOf, maturesIn, closedHidden = 0, offers = 0 }) {
   const n = rows.length;
   const word = status === 'closed' ? 'closed ' : status === 'all' ? '' : 'open ';
   const count = (test) => rows.filter(test).length;
+  const paid = paidTotal(rows);
+  const nothing = n > 0 && rows.every((r) => ['principalPaid', 'interestPaid', 'debtService'].every((k) => !(Math.abs(Number(r[k]) || 0) > 0.005)));
   const parts = [
     { key: 'loans', text: `${n} ${word}${n === 1 ? 'loan' : 'loans'}` },
-    { key: 'owed', figure: formatAmount(owedTotal(rows)), text: 'owed' },
-    { key: 'paid', text: `${formatAmount(paidTotal(rows))} paid ${periodWords(from, to)}` },
+    { key: 'owed', figure: formatAmount(owedTotal(rows)), text: asOf ? `owed as of ${formatDate(asOf)}` : 'owed' },
+    nothing ? { key: 'paid', text: `nothing posted ${periodWords(from, to)}`, tone: 'muted' } : { key: 'paid', text: `${formatAmount(paid)} paid ${periodWords(from, to)}` },
   ];
+  const at = String(asOf || '').slice(0, 10);
   const below = count((r) => r.belowCovenant);
+  const past = at ? count((r) => !r.closed && r.maturity && String(r.maturity).slice(0, 10) < at) : 0;
   const soon = maturesIn ? count((r) => !r.closed && maturesIn(r, '12', asOf)) : 0;
   const missing = count(missingTerms);
+  const interest = count((r) => r.wiring === 'ok' && !r.closed && r.interestSource === 'none');
+  const wiring = count((r) => r.wiring === 'missing');
   const debit = count((r) => r.debitBalance);
   const unread = count((r) => r.wiring === 'unread');
   if (unread) parts.push({ key: 'unread', text: `${unread} not read`, tone: 'bad', pick: { needs: 'unread' } });
   if (below) parts.push({ key: 'below', text: `${below} below covenant`, tone: 'bad', pick: { needs: 'below' } });
+  if (past) parts.push({ key: 'past', text: `${past} already matured`, tone: 'bad', pick: { matures: 'past' } });
   if (soon) parts.push({ key: 'soon', text: `${soon} mature within 12 months`, tone: 'warn', pick: { matures: '12' } });
   if (missing) parts.push({ key: 'missing', text: `${missing} missing terms`, tone: 'warn', pick: { needs: 'missing' } });
+  if (interest) parts.push({ key: 'interest', text: `${interest} with no interest account`, tone: 'warn', pick: { needs: 'interest' } });
+  if (wiring) parts.push({ key: 'wiring', text: `${wiring} to check the wiring`, tone: 'warn', pick: { needs: 'wiring' } });
   if (debit) parts.push({ key: 'debit', text: `${debit} debit ${debit === 1 ? 'balance' : 'balances'} not in the total`, tone: 'warn', pick: { needs: 'debit' } });
+  if (offers) parts.push({ key: 'offers', text: `terms for ${offers} in Asset Management`, pick: { offers: true } });
+  if (closedHidden) parts.push({ key: 'closed', text: `${closedHidden} closed not shown`, tone: 'muted', pick: { status: 'all' } });
   return parts;
 }

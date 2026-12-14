@@ -618,6 +618,10 @@ def apply_profile_update(db: Session, row: NexusEmployee, fields: dict, user: di
     if changes:   # work authorization, status, dates: the checklist's automatic steps tick now
         import hr_checklists
         hr_checklists.refresh_person(db, row.id, user["email"].lower())
+    if "compliance" in changes:   # a renewed right-to-work date settles its "Right-to-Work Expiry" bells
+        import reminders
+        db.flush()
+        reminders.settle_papers(db, row.id)
     db.commit()
     db.refresh(row)
     # Field-level audit (Sep 22, 2026). The request-level audit row only says
@@ -1588,6 +1592,10 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
         if body.stage in ("rejected", "hired"):
             import hiring_screening
             hiring_screening.close(db, row)          # nothing left to screen
+            # ...nor to interview: a round still live, or a bell missed, is done too.
+            import bell_settle
+            from routers.hr_interviews import INTERVIEW_ASK
+            bell_settle.settle(db, ref_id=row.id, types=("custom_alert",), title_prefixes=(INTERVIEW_ASK,))
         if body.stage == "rejected":
             row.rejected_at = now
         elif row.rejected_at or row.inactive_at:
@@ -1705,6 +1713,15 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
 @router.delete("/candidates/{cid}")
 def delete_candidate(cid: str, user: dict = Depends(require_hr_delete), db: Session = Depends(get_db)):
     _cand_in_scope(db.query(HrCandidate).filter(HrCandidate.id == cid).first(), hr_scope(user, db))
+    # Nobody owes a move on a candidate who is gone: the hiring team's asks
+    # about them are settled (kept in the bell, never deleted).
+    import bell_settle
+    import hiring_decision
+    import hiring_screening
+    from routers.hr_interviews import INTERVIEW_ASK
+    bell_settle.settle(db, ref_id=cid, types=("custom_alert",),
+                       title_prefixes=(hiring_screening.SCREEN_ASK, hiring_decision.DECIDE_ASK,
+                                       hiring_decision.FINAL_CALL, INTERVIEW_ASK))
     db.query(HrStageEvent).filter(HrStageEvent.candidate_id == cid).delete()
     db.query(HrCandidate).filter(HrCandidate.id == cid).delete()
     db.commit()
@@ -1952,6 +1969,8 @@ def upload_document(eid: str, file: UploadFile = File(...), kind: str = Form("ot
     db.add(row)
     import hr_checklists
     hr_checklists.refresh_person(db, row.employee_id, user["email"].lower())   # an ID on file ticks now
+    if kind == "certificate":
+        _settle_certificates(db, row.employee_id)   # a renewed card: the one it replaces stops asking
     db.commit()
     return _ser_doc(row)
 
@@ -1965,6 +1984,18 @@ def _contract_prints_pay(db: Session, row: HrDocument) -> bool:
         return True     # a scanned paper packet: nobody knows what it prints (pay, bank, SSN) - locked
     return bool(row.storage_path) and db.query(HrSignRequest.id).filter(
         HrSignRequest.final_pdf_path == row.storage_path, HrSignRequest.prints_pay == 1).first() is not None
+
+
+def _settle_certificates(db: Session, employee_id: str) -> None:
+    """A person's certifications changed (filed, renamed, re-dated): settle
+    the expiry bells nobody owes a move on any more (reminders.settle_papers
+    - replaced by a later one under its name, or a later date)."""
+    import hr_certifications
+    import reminders
+    db.flush()                       # autoflush is off: the answer must see this change
+    for (did,) in (db.query(HrDocument.id).filter(HrDocument.employee_id == employee_id,
+                                                  HrDocument.kind == hr_certifications.KIND).all()):
+        reminders.settle_papers(db, did)
 
 
 @router.get("/documents/{did}/url")
@@ -2036,6 +2067,7 @@ def update_certification(did: str, body: CertificationUpdate, user: dict = Depen
         if day is None:
             raise HTTPException(400, "The expiry date is not a date.")
         row.expires_on = day
+    _settle_certificates(db, row.employee_id)
     db.commit()
     return _ser_doc(row)
 
@@ -2062,6 +2094,9 @@ def delete_document(did: str, user: dict = Depends(require_hr_write), db: Sessio
         if not (resp.is_success or resp.status_code == 404 or _storage_not_found(resp)):
             raise HTTPException(503, "The file could not be deleted from storage right now. Try again in a moment.")
     db.delete(row)
+    db.flush()
+    import reminders
+    reminders.settle_papers(db, did)   # a deleted document asks for nothing (bell_settle)
     db.commit()
     return {"ok": True}
 
@@ -2391,6 +2426,8 @@ def attach_request_to_employee(rid: str, body: AttachToEmployeeIn,
     db.add(row)
     import hr_checklists
     hr_checklists.refresh_person(db, row.employee_id, user["email"].lower())   # an ID on file ticks now
+    if kind == "certificate":
+        _settle_certificates(db, row.employee_id)   # a renewed card: the one it replaces stops asking
     db.commit()
     return _ser_doc(row)
 

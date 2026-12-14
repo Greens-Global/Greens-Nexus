@@ -29,6 +29,9 @@ from sqlalchemy.orm import Session
 import models
 
 MAX_CHAIN = 8          # never walk a reporting line further (and never loop)
+# The screener's bell (start()); ref_id = the candidate. Settled by close() and
+# the half-hourly check (bell_checks/hiring.py) once nothing is left to screen.
+SCREEN_ASK = "Screen "
 
 
 def _now() -> str:
@@ -169,7 +172,7 @@ def start(db: Session, cand: models.HrCandidate, by: str, bells: bool = True) ->
     from routers.hr import _hr_notify
     from task_due import us_date
     for email in (who if bells else []):
-        _hr_notify(db, email, f"Screen {name} - {role}",
+        _hr_notify(db, email, f"{SCREEN_ASK}{name} - {role}",
                    f"A new candidate for {role}. Read the resume and add your notes before the interview"
                    + (f" - screening is due {us_date(task.due_on)}" if task.due_on else "") + ".",
                    ref_id=cand.id, requested_by=by, action={"view": "hr", "sub": "hr-hiring"})
@@ -247,8 +250,17 @@ def follow_interview(db: Session, cand: models.HrCandidate) -> None:
         t.due_on, t.modified_at = due, _now()
 
 
+def settle_asks(db: Session, cand_id: str, recipients=None) -> int:
+    """The screeners' "Screen <name>" bells for the candidate are settled
+    (bell_settle: actioned, into their Closed list, never deleted)."""
+    import bell_settle
+    return bell_settle.settle(db, ref_id=cand_id, recipients=recipients, types=("custom_alert",),
+                              title_prefixes=(SCREEN_ASK,))
+
+
 def close(db: Session, cand: models.HrCandidate) -> None:
     """Rejected or hired: nothing left to screen. The caller commits."""
+    settle_asks(db, cand.id)
     t = _task(db, cand)
     if t is None or t.completed:
         return

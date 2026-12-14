@@ -20,13 +20,16 @@
 //     all under the name (the 11/15/2026 phone pass). A click on the row opens
 //     the login as a sheet.
 //   - States are words on the row's own line ("rotation 12 days overdue").
-//   - On a computer the row's facts line up as a register - Login, Username,
-//     Company (only with more than one), Department, Owner, Status - under one
-//     quiet heading row whose names sort the list (the same sorts as "...");
-//     sorted by department it reads as one titled group per department. A
-//     narrow window and a phone run the same facts together as the row's
-//     second line (Pranshu, 11/25/2026). There User, Password and Code are
-//     their icons alone, named on hover, so the Status column keeps its room.
+//   - On a computer the row's facts line up as a register - Login (name over
+//     username), Owner, Status - under one quiet heading row whose names sort
+//     the list (the same sorts as "..."); sorted by department it reads as one
+//     titled group per department. Company and Department are not columns
+//     (Neil, 12/11/2026: they said the same thing on every row - the search
+//     still finds by them and the login says them). Status says only what is
+//     wrong; a healthy login is quiet. The list opens on the logins A to Z,
+//     never folded by department. A narrow window and a phone run the same
+//     facts together as the row's second line (Pranshu, 11/25/2026). There
+//     User, Password and Code are their icons alone, named on hover.
 //   - A box at the start of a row you may edit ticks it (Ankush, 12/08/2026:
 //     "need a bulk edit option"): it shows on hover or focus on a computer and
 //     through "..." > Select Several on a touch screen. With any ticked, a bar
@@ -37,7 +40,7 @@
 // file lays the list out.
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Search, X, Star, Copy, Check, KeyRound, ExternalLink, ChevronDown, ChevronRight, Send, ShieldCheck, Trash2, User, Lock, Pencil, Plus } from "lucide-react";
-import { ACCESS_LABEL, FACET_LABEL, flagWords, healthFlags, listLogins, rotationDaysLeft, sentenceCounts, siteOf, suggestFacets, timeLeft, SORTS } from "./vaultModel";
+import { ACCESS_LABEL, FACET_LABEL, flagWords, healthFlags, listLogins, sentenceCounts, siteOf, suggestFacets, timeLeft, SORTS } from "./vaultModel";
 import { Face, SiteIcon } from "./vaultCards";
 
 export { SiteIcon };
@@ -77,11 +80,9 @@ function RowActions({ cred, done, onCopyUser, onCopyPassword, onOpenSite, onCopy
   );
 }
 
-const companiesOn = (c) => (c.companyNames?.length ? c.companyNames : c.companyName ? [c.companyName] : []);
-
 /** The row's facts, a cell each: the register's columns on a computer, one
  *  running second line on a narrow window. `narrow` = said on that line too. */
-function Cells({ cred, now, nameOf, myEmail = "", locked = false, showCo = false }) {
+function Cells({ cred, now, nameOf, myEmail = "", locked = false }) {
   const user = cred.username && cred.username !== "-" ? cred.username : "";
   const owner = cred.owner ? nameOf(cred.owner) : "";
   const mine = !!myEmail && (cred.owner || "").toLowerCase() === myEmail.toLowerCase();
@@ -93,22 +94,15 @@ function Cells({ cred, now, nameOf, myEmail = "", locked = false, showCo = false
     if (cred.access === "person") state.push({ key: "p", text: `shared with you by ${owner}` });
     if (cred.canReveal) healthFlags(cred).slice(0, 2).forEach((f) => state.push({ key: f.key, text: flagWords(f, cred), tone: f.tone, hint: f.hint || f.label }));
   }
-  // Nothing wrong with it: the register's Status column says when it next rotates, quietly (computers only).
-  const left = rotationDaysLeft(cred);
-  const calm = !locked && !cred.deletedAt && cred.canReveal && !state.length && left > 0 ? `rotates in ${left} day${left === 1 ? "" : "s"}` : "";
-  const dept = [cred.dept, !locked && cred.siteName].filter(Boolean).join(" - ");
-  const cos = companiesOn(cred);
+  // Nothing wrong with it: Status says nothing (Neil, 12/11/2026 - "rotates in 87 days" on every row hid the ones that need a hand).
   const cells = [
     { key: "user", narrow: true, title: user, body: locked ? (cred.access === "view" ? user : "") : user || siteOf(cred.url) || "" },
-    // One company by name; several as the first and how many more (all of them on hover).
-    showCo && { key: "co", narrow: false, title: cos.join(", "), body: cos.length > 1 ? <>{cos[0]} <span className="cv-more-n">+{cos.length - 1}</span></> : cos[0] || "" },
-    { key: "dept", narrow: true, title: dept, body: dept },
     // The owner is its own column on a computer; a narrow row names the owner only where you have to ask them.
     { key: "owner", narrow: locked, title: owner, body: !owner ? "" : <><Face email={cred.owner} name={owner} />{locked && <span className="cv-narrow">owned by </span>}<span className="cv-c-words">{mine && !locked ? "You" : owner}</span></> },
-    { key: "state", narrow: state.length > 0, title: state.map((p) => p.text).join(" - ") || calm,
+    { key: "state", narrow: state.length > 0, title: state.map((p) => p.text).join(" - "),
       body: state.length ? state.map((p, i) => [i > 0 && <span key={`sep${i}`} aria-hidden="true"> - </span>,
-        <span key={p.key} className={p.tone ? `tone-${p.tone}` : undefined} title={p.hint}>{p.text}</span>]) : calm ? <span className="cv-calm">{calm}</span> : "" },
-  ].filter(Boolean);
+        <span key={p.key} className={p.tone ? `tone-${p.tone}` : undefined} title={p.hint}>{p.text}</span>]) : "" },
+  ];
   const firstSaid = cells.find((c) => c.narrow && c.body);
   return (
     <span className="cv-l-sub cv-l-cells">
@@ -121,7 +115,7 @@ function Cells({ cred, now, nameOf, myEmail = "", locked = false, showCo = false
 }
 
 /** The register's heading row (computers only): a name sorts by its column. */
-const COLUMNS = [["name", "Login"], ["co", "Company"], ["dept", "Department"], ["owner", "Owner"], ["health", "Status"]];
+const COLUMNS = [["name", "Login"], ["owner", "Owner"], ["health", "Status"]];
 
 /** The login's name, with its tier after it when it is guarded more closely than most. */
 const TIER_HINT = { Critical: "Critical: only named people open it", High: "High: closely guarded" };
@@ -134,21 +128,20 @@ function Name({ cred, favorite = false }) {
     </span>
   );
 }
-function Head({ sort, onSort, showCo, check }) {
+function Head({ sort, onSort, check }) {
   return (
     <div className="cv-head" data-head="">
       {check}
       <span className="cv-head-cols">
-        {COLUMNS.filter(([key]) => key !== "co" || showCo).map(([key, label]) => (key && key !== "co"
-          ? <button key={label} type="button" className="cv-head-btn" aria-pressed={sort === key} title={`Sort by ${label.toLowerCase()}`} onClick={() => onSort(sort === key ? "name" : key)}>{label}{sort === key && <ChevronDown size={12} aria-hidden="true" />}</button>
-          : <span key={label}>{label}</span>))}
+        {COLUMNS.map(([key, label]) => (
+          <button key={label} type="button" className="cv-head-btn" aria-pressed={sort === key} title={`Sort by ${label.toLowerCase()}`} onClick={() => onSort(sort === key ? "name" : key)}>{label}{sort === key && <ChevronDown size={12} aria-hidden="true" />}</button>))}
       </span>
       <span className="cv-head-acts" />
     </div>
   );
 }
 
-function Row({ cred, depts, active, favorite, now, nameOf, myEmail, done, onOpen, selectable, checked, onCheck, showCo, ...actions }) {
+function Row({ cred, depts, active, favorite, now, nameOf, myEmail, done, onOpen, selectable, checked, onCheck, ...actions }) {
   return (
     <div className={`cv-l${active ? " is-active" : ""}${checked ? " is-checked" : ""}`} data-login={cred.id}>
       {selectable && (
@@ -160,7 +153,7 @@ function Row({ cred, depts, active, favorite, now, nameOf, myEmail, done, onOpen
         <SiteIcon cred={cred} depts={depts} />
         <span className="cv-l-main">
           <Name cred={cred} favorite={favorite} />
-          <Cells cred={cred} now={now} nameOf={nameOf} myEmail={myEmail} showCo={showCo} />
+          <Cells cred={cred} now={now} nameOf={nameOf} myEmail={myEmail} />
         </span>
       </button>
       {!cred.deletedAt && <RowActions cred={cred} done={done} {...actions} />}
@@ -170,51 +163,19 @@ function Row({ cred, depts, active, favorite, now, nameOf, myEmail, done, onOpen
 
 const plural = (n, one, many) => (n === 1 ? one : many);
 
-// Which departments the person left open, in this browser.
-const OPEN_KEY = "nexus:vault-open-depts";
-function readOpenDepts() { try { return JSON.parse(localStorage.getItem(OPEN_KEY) || "{}") || {}; } catch { return {}; } }
-function writeOpenDepts(map) { try { localStorage.setItem(OPEN_KEY, JSON.stringify(map)); } catch { /* private mode: it lasts this visit */ } }
-
-/** A department's line in a long list (12/09/2026): its name, how many logins
- *  it holds and how many need attention, in words; folded, the first few
- *  sites' icons say what is inside. A click opens or folds it. */
-const ICONS_SHOWN = 6;
-function GroupLine({ s, open, onToggle, onOpen, depts, check = null }) {
-  return (
-    <div className={`cv-group-row${open ? " is-open" : ""}${check ? " has-check" : ""}`}>
-      {check}
-      <h3 className="cv-group-h">
-        <button type="button" className="cv-group" aria-expanded={open} onClick={onToggle} data-group={s.dept}>
-          {open ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
-          <span className="cv-group-name">{s.title}</span>
-          <span className="cv-group-n">{s.rows.length} {plural(s.rows.length, "login", "logins")}</span>
-          {s.attention > 0 && <span className="cv-group-n tone-bad">{s.attention} {plural(s.attention, "needs", "need")} attention</span>}
-        </button>
-      </h3>
-      {/* Each icon is its login: a click opens that login's details without unfolding the department. */}
-      {!open && (
-        <span className="cv-group-icons">
-          {s.rows.slice(0, ICONS_SHOWN).map((c) => (
-            <button key={c.id} type="button" className="cv-group-icon" title={c.name} aria-label={`${c.name} details`} onClick={() => onOpen(c.id)}>
-              <SiteIcon cred={c} depts={depts} size={26} />
-            </button>
-          ))}
-          {s.rows.length > ICONS_SHOWN && <button type="button" className="cv-group-more" title={`Show all ${s.rows.length}`} aria-label={`Show all ${s.rows.length} in ${s.title}`} onClick={onToggle}>+{s.rows.length - ICONS_SHOWN}</button>}
-        </span>
-      )}
-    </div>
-  );
-}
-
 /** The sentence: each phrase filters the list; the one in force is pressed. */
 function Sentence({ counts, view, onView, everyone, waiting, onWaiting, personal }) {
   // Each phrase is its number and its words; the number carries the weight (and the color, when it is a problem).
+  // Four ways in (Neil, 12/11/2026): all, what needs attention, what was deleted, and Personal Vault.
+  // Yours, Shared With You and No Backup Owner still land from their old addresses (LIST_VIEWS).
   const phrases = [
     ["all", counts.open, "you can open", ""],
-    counts.mine > 0 && ["mine", counts.mine, "yours", ""],
-    counts.shared > 0 && ["shared", counts.shared, "shared with you", ""],
     counts.attention > 0 && ["attention", counts.attention, `${plural(counts.attention, "needs", "need")} attention`, "tone-bad"],
-    counts.nobackup > 0 && ["nobackup", counts.nobackup, `${plural(counts.nobackup, "has", "have")} no backup owner`, "tone-warn"],
+    counts.trash > 0 && ["trash", counts.trash, "deleted", ""],
+    // An old address still lands on its list, and the sentence says so while it is on, so it can be cleared.
+    view === "mine" && ["mine", counts.mine, "yours", ""],
+    view === "shared" && ["shared", counts.shared, "shared with you", ""],
+    view === "nobackup" && ["nobackup", counts.nobackup, `${plural(counts.nobackup, "has", "have")} no backup owner`, ""],
   ].filter(Boolean);
   if (everyone) phrases[0][2] = plural(counts.open, "login", "logins");
   return (
@@ -262,18 +223,8 @@ export default function LoginList({
   const narrowed = searching || !!facet;
   const lockedOpen = showLocked || narrowed;
   const sortName = SORTS.find(([k]) => k === sort)?.[1] || "";
-  // More than one company in sight: the register says which (a one-company office never sees the column).
-  const showCo = useMemo(() => new Set(rows.flatMap(companiesOn)).size > 1, [rows]);
-  // A long list is one folded line per department (vaultModel FOLD_FROM). A department starts open when it is
-  // the person's own; after that it is as they left it (kept in this browser).
-  const [openDepts, setOpenDepts] = useState(readOpenDepts);
-  const folding = (s) => !!g.folds && s.dept !== undefined;
-  const isOpen = (s) => !folding(s) || (openDepts[s.dept] ?? s.rows.some((c) => c.homeDept));
-  const toggleDept = (s) => setOpenDepts((m) => { const next = { ...m, [s.dept]: !isOpen(s) }; writeOpenDepts(next); return next; });
-  // The register's heading stands over the first rows in sight (a folded list may start with closed departments).
-  const headAt = g.folds ? g.sections.find((s) => isOpen(s) && s.rows.length)?.key : undefined;
-  // Only what is in sight is ticked by the heading's box; a login in Favorites and in its department counts once.
-  const editable = [...new Map(g.sections.filter(isOpen).flatMap((s) => s.rows).filter((c) => c.canEdit && !c.deletedAt).map((c) => [c.id, c])).values()];
+  // The heading's box ticks what is in sight; a login in Favorites and in All counts once.
+  const editable = [...new Map(g.sections.flatMap((s) => s.rows).filter((c) => c.canEdit && !c.deletedAt).map((c) => [c.id, c])).values()];
   const selectable = !personal && view !== "trash" && (selecting || rows.some((c) => c.canEdit && !c.deletedAt));
   const selectMode = selecting || checked.size > 0;
   const allChecked = editable.length > 0 && editable.every((c) => checked.has(c.id));
@@ -282,7 +233,7 @@ export default function LoginList({
     .filter((f) => !(facet && f.kind === facet.kind && f.value === facet.value))), [rows, query, nameOf, facet, personal, view]);
   const suggesting = focused && suggestions.length > 0;
   const rowProps = (c) => ({ cred: c, depts, active: selectedId === c.id, favorite: favorites.has(c.id), now, nameOf, myEmail, done, onOpen,
-    selectable, checked: checked.has(c.id), onCheck, showCo, onCopyUser, onCopyPassword, onOpenSite, onCopyCode });
+    selectable, checked: checked.has(c.id), onCheck, onCopyUser, onCopyPassword, onOpenSite, onCopyCode });
   useEffect(() => { setAt(-1); }, [query]);
 
   // "/" from anywhere on the page puts the cursor in the search box, the
@@ -309,18 +260,6 @@ export default function LoginList({
       else if (first) { e.preventDefault(); onOpen(first.id); }
     } else if (e.key === "Escape" && query) { e.stopPropagation(); onQuery(""); }
   }
-  // A department's own box ticks every login in it you may edit - open or folded - so forty can be picked in one go.
-  const deptCheck = (s) => {
-    if (!selectable) return null;
-    const mine = s.rows.filter((c) => c.canEdit && !c.deletedAt);
-    const all = mine.length > 0 && mine.every((c) => checked.has(c.id));
-    return (
-      <span className="cv-l-check">
-        {mine.length > 0 && <input type="checkbox" className="cv-check" aria-label={all ? `Clear the selection in ${s.title}` : `Select all ${mine.length} in ${s.title}`} checked={all}
-          onChange={() => onCheckAll(mine.map((c) => c.id), !all)} />}
-      </span>
-    );
-  };
   const check = selectable && (
     <span className="cv-l-check">
       {editable.length > 0 && <input type="checkbox" className="cv-check" aria-label={allChecked ? "Clear the selection" : "Select every login shown"} checked={allChecked}
@@ -329,7 +268,7 @@ export default function LoginList({
   );
 
   return (
-    <div className={`cv-one${showCo ? " has-co" : ""}${selectMode ? " is-selecting" : ""}${g.folds ? " is-folding" : ""}`} data-login-list="">
+    <div className={`cv-one${selectMode ? " is-selecting" : ""}`} data-login-list="">
       {/* One first row: the search, then "+ New" and "..." at its end - not a row of their own above it. */}
       <div className="cv-top">
       <div className="cv-search-wrap">
@@ -391,19 +330,18 @@ export default function LoginList({
         </div>
       )}
 
-      {!g.folds && (shown > 0 || (g.locked.length > 0 && view === "all")) && <Head sort={sort} onSort={onSort} showCo={showCo} check={check} />}
+      {(shown > 0 || (g.locked.length > 0 && view === "all")) && <Head sort={sort} onSort={onSort} check={check} />}
 
       {g.sections.map((s) => (
         <section key={s.key} data-section={s.key}>
-          {folding(s) ? <GroupLine s={s} open={isOpen(s)} onToggle={() => toggleDept(s)} onOpen={onOpen} depts={depts} check={deptCheck(s)} /> : s.title && (
+          {s.title && (
             // A department's heading narrows the list to it - the same as picking it under the search box.
             <h3 className="cv-sec">
               {s.dept ? <button type="button" className="cv-sec-btn" title={`Show only ${s.dept}`} onClick={() => onFacet({ kind: "dept", value: s.dept, label: s.dept })}>{s.title}</button> : s.title}
               {s.key.startsWith("dept:") && <span className="cv-sec-n">{s.rows.length}</span>}
             </h3>
           )}
-          {s.key === headAt && <Head sort={sort} onSort={onSort} showCo={showCo} check={check} />}
-          {isOpen(s) && s.rows.map((c) => <Row key={c.id} {...rowProps(c)} />)}
+          {s.rows.map((c) => <Row key={c.id} {...rowProps(c)} />)}
         </section>
       ))}
 
@@ -423,7 +361,7 @@ export default function LoginList({
               <SiteIcon cred={c} depts={depts} />
               <span className="cv-l-main">
                 <Name cred={c} />
-                <Cells cred={c} now={now} nameOf={nameOf} locked showCo={showCo} />
+                <Cells cred={c} now={now} nameOf={nameOf} locked />
               </span>
             </button>
             <span className="cv-l-acts">

@@ -100,9 +100,11 @@ def narrow(places, db: Session, facility: str = "", group: str = ""):
     return want if places is None else (want & places)
 
 
-def place_of_location(loc, names: dict) -> str:
-    """The place a Google listing counts under: its property, else its name."""
-    return loc.facility_name or names.get(loc.id) or loc.title or ""
+def place_of_location(loc, places: dict) -> str:
+    """The place a Google listing counts under: its property, else the
+    Cubby site its own name spells, else its name. `places` is
+    gbp.places(db) - read it once per request."""
+    return loc.facility_name or places.get(loc.id) or loc.title or ""
 
 
 def hidden_locations(db: Session, places) -> list:
@@ -110,9 +112,9 @@ def hidden_locations(db: Session, places) -> list:
     if places is None:
         return []
     import gbp
-    names = gbp.place_names(db)
+    where_is = gbp.places(db)
     return [loc.id for loc in db.query(models.MarketingGbpLocation).all()
-            if place_of_location(loc, names) not in places]
+            if place_of_location(loc, where_is) not in places]
 
 
 def assert_location(db: Session, places, location_id: str) -> None:
@@ -139,9 +141,9 @@ def choices(db: Session) -> list:
     import google_ads
     out = list(google_ads.properties(db))
     seen = set(out)
-    names = gbp.place_names(db)
+    where_is = gbp.places(db)
     for loc in db.query(models.MarketingGbpLocation).all():
-        p = place_of_location(loc, names)
+        p = place_of_location(loc, where_is)
         if p and p not in seen:
             out.append(p)
             seen.add(p)
