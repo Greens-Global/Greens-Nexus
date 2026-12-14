@@ -214,6 +214,8 @@ def _action_counts(db: Session, user: dict) -> dict:
         "accounting": {
             # Vendor and customer changes: the Approvals source (Oct 28 2026).
             "partners": a("accounting_partner_change", 0),
+            # AMA changes waiting on a bookkeeper: the Approvals source (12/15/2026).
+            "ama": a("ama_reclass", 0),
         },
         "support": {
             "kb": s(lambda: _kb_signoffs(db, me)) + s(lambda: _training(db, me)),

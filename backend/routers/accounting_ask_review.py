@@ -64,6 +64,14 @@ _READS = 6            # entry reads in flight at once
 NOTIFY_ACTION = json.dumps({"view": "accounting", "sub": "ama", "label": "Open AMA"})
 
 
+def reclass_action(r: models.AccountingAmaLineReview) -> str:
+    """Where a reclass bell (and its Approvals row) goes: the AMA tab, opening
+    that line's Change This Line (12/15/2026 - without the id the bell read
+    its refId as a question's and showed "Question not found")."""
+    return json.dumps({"view": "accounting", "sub": "ama", "label": "Open AMA", "amaReclassId": r.id,
+                       "amaReclassDate": (r.entry_date or "")[:10]})
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -211,11 +219,11 @@ def _notify(db: Session, r: models.AccountingAmaLineReview, recipient: str, titl
     now = _now()
     if row:
         row.title, row.body, row.requested_by, row.created_at = title, body, by, now
-        row.read_by, row.closed_by, row.actioned = "", "", False
+        row.read_by, row.closed_by, row.actioned, row.action = "", "", False, reclass_action(r)
         return
     db.add(models.NexusNotification(
         id=str(uuid.uuid4()), type=NOTIFY_TYPE, recipient=recipient, title=title, body=body, ref_id=r.id,
-        item_name=_label(r), requested_by=by, action=NOTIFY_ACTION, actioned=False, read_by="",
+        item_name=_label(r), requested_by=by, action=reclass_action(r), actioned=False, read_by="",
         company=company_of(recipient, db), created_at=now,
     ))
 
