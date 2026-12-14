@@ -40,8 +40,9 @@ Oct 6 (Charmi and Neil, 10/03-10/04 feedback):
     an entity's leftover interest accounts are shared, by balance, among
     the loans no account matched; the screen says which (wired / matched /
     shared).
-  - Pulled as of today by default; a loan whose balance is zero as of the
-    date (paid off) or that is marked inactive is "closed" and the screen
+  - Pulled as of today by default; a ledger loan whose balance is zero as of
+    the date (paid off) or any loan marked inactive is "closed" (a manual
+    loan only when marked inactive - its typed balance may just be blank) and the screen
     hides it unless Customize > Show Closed Loans. A loan whose account has
     never been used in its entity is NOT closed - it is shown with "Check
     the wiring" (hiding it would be the same "it does not show up" again).
@@ -1197,7 +1198,10 @@ def review_rows(loans: list[dict], settings: dict, tbs: dict, names: dict, origi
             # A line of credit paid down to zero is still open while it moved in
             # the trailing twelve months (12/02/2026): it can be drawn again.
             moved12 = wiring == "ok" and bool(ay) and abs(ay.get("debit", 0.0)) + abs(ay.get("credit", 0.0)) > 0.005
-            at_zero = wiring in ("ok", "manual") and abs(owed_) < 0.005
+            # A manual loan's balance is what was typed, and a blank one saves as
+            # 0 (12/15/2026: "Test 1234", just added, showed Closed). It closes
+            # only when Active is unticked under Change Loan, never by a zero.
+            at_zero = wiring == "ok" and abs(owed_) < 0.005
             closed = (not active) or (at_zero and not (ltype == "line_of_credit" and moved12))
             figs.append({"loan": l, "s": s, "gl": gl, "glTitle": gl_title, "given": given, "owed": owed_, "wiring": wiring, "closed": closed,
                          "paid": paid, "drawn": drawn, "paid12": paid12, "ltype": ltype, "guessed": guessed})
