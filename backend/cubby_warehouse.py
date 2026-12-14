@@ -380,6 +380,48 @@ def manager_rows() -> list[dict]:
     return [dict(r) for r in _run(managers_sql(_columns(MANAGERS_TABLE)), [])]
 
 
+# Cubby's teams (Neil, 12/14/2026: a task assigned to the Operations team goes
+# to everybody on it, and the team is kept in Cubby only). `tasks` has no team
+# column, so the team is the one the automation's own step assigns
+# (workflow_steps.assigned_team_ids), and who is on it is Cubby's daily roster
+# (call_center_team_members: "the app's teams (manager groups)").
+WORKFLOWS_TABLE = "cubby-partner-data.analytics.workflows"
+WORKFLOW_STEPS_TABLE = "cubby-partner-data.analytics.workflow_steps"
+TEAM_MEMBERS_TABLE = "cubby-partner-data.analytics.call_center_team_members"
+
+
+def team_steps_sql() -> str:
+    return (f"SELECT w.workflow_name, COALESCE(s.task_title, s.call_reason) AS title, s.assigned_team_ids "
+            f"FROM `{WORKFLOW_STEPS_TABLE}` s JOIN `{WORKFLOWS_TABLE}` w ON w.workflow_id = s.workflow_id "
+            "WHERE ARRAY_LENGTH(s.assigned_team_ids) > 0")
+
+
+def team_members_sql() -> str:
+    # Each team's newest roster; two weeks back covers a snapshot that missed a day.
+    return (f"SELECT team_id, team_name, manager_id, manager_name FROM `{TEAM_MEMBERS_TABLE}` "
+            "WHERE roster_date >= DATE_SUB(CURRENT_DATE(), INTERVAL 14 DAY) "
+            "QUALIFY roster_date = MAX(roster_date) OVER (PARTITION BY team_id)")
+
+
+def team_steps() -> list[dict]:
+    """The automation steps that assign a team: workflow_name, title, team_ids
+    (strings). [] when not configured. Raises WarehouseError."""
+    if not configured():
+        return []
+    return [{"workflow_name": str(r.get("workflow_name") or "").strip(), "title": str(r.get("title") or "").strip(),
+             "team_ids": _names(r.get("assigned_team_ids"))} for r in _run(team_steps_sql(), [])]
+
+
+def team_member_rows() -> list[dict]:
+    """Who is on each Cubby team today: team_id, team_name, manager_id,
+    manager_name. [] when not configured. Raises WarehouseError."""
+    if not configured():
+        return []
+    return [{"team_id": str(r.get("team_id") or ""), "team_name": str(r.get("team_name") or "").strip(),
+             "manager_id": str(r.get("manager_id") or ""), "manager_name": str(r.get("manager_name") or "").strip()}
+            for r in _run(team_members_sql(), [])]
+
+
 # Who closed a task, and when (Sagar, 12/11/2026: a task Beth Takehana
 # completed in Cubby read "Rajesh completed this task" in Nexus, sixteen
 # minutes late). `tasks` has completed_at but no completer; Cubby's event log

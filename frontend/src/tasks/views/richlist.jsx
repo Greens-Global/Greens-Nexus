@@ -32,6 +32,7 @@ import { matchPeople } from '../../lib/peopleSearch';
 import { useListNav } from '../../lib/listNav';
 import { AddSectionButton, SectionMenu } from '../SectionControls';
 import DueBadge from '../DueBadge';
+import TaskTitle from '../TaskTitle';
 import { repeatOption } from '../RecurrenceMenu';
 import { useFlip } from '../../lib/motion';
 import ChangeFlash from '../../components/ChangeFlash';
@@ -378,7 +379,7 @@ function TaskRow({ t, cols, customFields = [], store, people, selected, toggleSe
             {isMissed(t) ? <XCircle size={15} /> : t.completed ? <CheckCircle2 size={15} /> : <Circle size={15} />}
           </button>
           {t.isMilestone && <Diamond size={12} style={{ color: NX.purpleInk, flexShrink: 0 }} />}
-          <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: t.completed ? NX.faint : NX.ink, textDecoration: t.completed ? 'line-through' : 'none', ...boldTitleStyle(rc, t.completed) }}>{t.title}</span>
+          <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: t.completed ? NX.faint : NX.ink, textDecoration: t.completed ? 'line-through' : 'none', ...boldTitleStyle(rc, t.completed) }}><TaskTitle task={t} /></span>
           {rc && <span style={srOnly}>, colored {rc.name}</span>}
           {t.checklistTotal > 0 && (
             <span title={`Checklist ${t.checklistDone || 0} of ${t.checklistTotal} done`} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, fontWeight: 600, flexShrink: 0, color: t.checklistDone === t.checklistTotal ? NX.green : NX.faint }}>
@@ -1294,6 +1295,7 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
   const [dragFrom, setDragFrom] = useState(null);   // the group the dragged row was picked up in
   const [dropKey, setDropKey] = useState(null);
   const dropPatch = (key, g = null) => {
+    if (g?.cubby) return null;   // only Cubby puts a task there
     // Creating inside an assignee group assigns to that one person.
     if (effGroup === 'assignee') return { assigneeIds: key === '-' ? [] : [key] };
     if (effGroup === 'section') return customSections ? { section: key } : null;
@@ -1399,7 +1401,7 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
   const scopedStatusOrder = store.statusOrderFor ? store.statusOrderFor(lockedProjectId) : store.statusOrder;
   const { map: labelMap } = useLabelColors();
   const groupCtx = { ...ctx, statusMeta: store.statusMeta, statusOrder: scopedStatusOrder, customFields: allCustomFields,
-    sections: customSections?.sections, sectionOf: customSections?.sectionOf, labelMap };
+    sections: customSections?.sections, sectionOf: customSections?.sectionOf, labelMap, cubbySection: true };
   // Empty groups are dropped - except a Custom section, which someone made on
   // purpose and has to stay on screen to have tasks dragged into it.
   const groups = useMemo(() => groupTasks(visible, effGroup, groupCtx).filter((g) => g.tasks.length > 0 || g.section),
@@ -1743,7 +1745,7 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
                       dropEdge={manualSort && dropRow?.taskId === t.id && dropRow.groupKey === g.key ? dropRow.edge : null} formula={formula} />
                   ))}
                   {showTotals && anyTotal && groups.length > 1 && totalsRow(g.tasks, false)}
-                  <AddTaskInline store={store} lockedProjectId={lockedProjectId} defaults={effGroup === 'section' && customSections?.personal ? {} : groupAddDefaults(effGroup, g.key, g)} onFullCreate={onFullCreate} />
+                  {!g.cubby && <AddTaskInline store={store} lockedProjectId={lockedProjectId} defaults={effGroup === 'section' && customSections?.personal ? {} : groupAddDefaults(effGroup, g.key, g)} onFullCreate={onFullCreate} />}
                 </div>
               )}
             </div>

@@ -6,12 +6,13 @@
 // written to Cubby unless a switch under Settings says so). Server side:
 // backend/cubby_tasks.py, routers/cubby_tasks.py.
 //
-// Settings saves one way (Oct 23 2026): the two switches and each facility's
+// Settings saves one way (Oct 23 2026): the switches and each facility's
 // project select save on change, with a toast. No Save row - there is no
 // typed field here.
 //
 // Store managers (Neil, 12/09/2026): a Cubby task with nobody in Nexus to
-// do it - assigned to a group, to nobody, or to staff with no Nexus account -
+// do it - assigned to nobody, or to staff with no Nexus account (a team's task
+// goes to everyone on the team, Neil, 12/14/2026) -
 // goes to the facility's store manager picked here; with none picked it waits
 // and is counted. Picked from the curated People list only.
 import { useCallback, useEffect, useState } from 'react';
@@ -68,6 +69,10 @@ export default function CubbyTasksSettings({ toastOk, toastErr }) {
     if (next && !(await dialog.confirm('Close tasks in Cubby from Nexus? When someone completes or reopens a Cubby task in Nexus, Nexus will do the same in Cubby.', { title: 'Close Tasks in Cubby?', confirmText: 'Turn On' }))) return;
     save('close', { closeInCubby: next }, next ? 'Close Tasks in Cubby is on' : 'Close Tasks in Cubby is off');
   };
+  const flipEdit = async (next) => {
+    if (next && !(await dialog.confirm('Send edits to Cubby from Nexus? When someone changes the description or due date of a Cubby task in Nexus, Nexus will make the same change in Cubby. Earlier edits are not sent.', { title: 'Send Edits to Cubby?', confirmText: 'Turn On' }))) return;
+    save('edit', { editInCubby: next }, next ? 'Send Edits to Cubby is on' : 'Send Edits to Cubby is off');
+  };
   const pickProject = (facilityId, projectId) => {
     const projects = { ...(s.projects || {}) };
     if (projectId) projects[facilityId] = projectId; else delete projects[facilityId];
@@ -106,7 +111,7 @@ export default function CubbyTasksSettings({ toastOk, toastErr }) {
       <SettingCard>
         <SwitchRow id="cubby-tasks-on" title="Bring Cubby Tasks Into Nexus" checked={!!s.on} onChange={flipOn}
           disabled={!canEdit || busy === 'on'}
-          desc="After each Cubby sync (every 15 minutes), every open Cubby task becomes a task in the facility's project below, linked to Cubby. A task assigned to people in Cubby goes to those people; one assigned to a group, to nobody, or to someone with no Nexus account goes to the facility's store manager. Each task names who made it in Cubby, or Cubby itself for a task Cubby raised. Notes typed on the task in Cubby arrive as comments. Tasks made in Nexus never go to Cubby.">
+          desc="After each Cubby sync (every 15 minutes), every open Cubby task becomes a task in the facility's project below, linked to Cubby. A task assigned to people in Cubby goes to those people; one assigned to a team goes to everyone on that team in Cubby, until somebody takes it; one assigned to nobody, or to someone with no Nexus account, goes to the facility's store manager. Each task names who made it in Cubby, or Cubby itself for a task Cubby raised. Notes typed on the task in Cubby arrive as comments. Tasks made in Nexus never go to Cubby.">
           {s.on && !s.warehouseConfigured && (
             <p className="ops-note" role="status" style={{ margin: 0, color: 'var(--warn-fg)' }}>
               This server is not connected to Cubby&apos;s reporting warehouse (CUBBY_BQ_CREDENTIALS_JSON), which is where Cubby says
@@ -117,10 +122,29 @@ export default function CubbyTasksSettings({ toastOk, toastErr }) {
         <SwitchRow id="cubby-tasks-close" title="Close Tasks in Cubby" checked={!!s.closeInCubby} onChange={flipClose}
           disabled={!canEdit || busy === 'close'}
           desc="Off (the default): completing a Cubby task in Nexus changes nothing in Cubby - a manager closes it there too. On: a Cubby task completed or reopened in Nexus is completed or reopened in Cubby within a minute. Needs the Manager-role Cubby key.">
-          {s.closeInCubby && !s.writeConfigured && (
+          {s.closeInCubby && s.writesHere === false && (
+            <p className="ops-note" role="status" style={{ margin: 0, color: 'var(--warn-fg)' }}>
+              This is a test copy of Nexus, so no task is closed in Cubby from here. Only the production site does that.
+            </p>
+          )}
+          {s.closeInCubby && s.writesHere !== false && !s.writeConfigured && (
             <p className="ops-note" role="status" style={{ margin: 0, color: 'var(--warn-fg)' }}>
               This server has no Cubby key ({s.writeKeyEnv} or CUBBY_API_KEY), so nothing is sent until an administrator adds it
               in the API&apos;s app settings. Completions wait in the queue meanwhile.
+            </p>
+          )}
+        </SwitchRow>
+        <SwitchRow id="cubby-tasks-edit" title="Send Edits to Cubby" checked={!!s.editInCubby} onChange={flipEdit}
+          disabled={!canEdit || busy === 'edit'}
+          desc="Off (the default): a description or due date changed in Nexus stays in Nexus. On: it is changed in Cubby within a minute, the description as plain text. Titles, comments and assignees are never sent. Cubby does not accept a due date in the past.">
+          {s.editInCubby && s.writesHere === false && (
+            <p className="ops-note" role="status" style={{ margin: 0, color: 'var(--warn-fg)' }}>
+              This is a test copy of Nexus, so no edits are sent from here. Only the production site sends them.
+            </p>
+          )}
+          {s.editInCubby && s.writesHere !== false && !s.writeConfigured && (
+            <p className="ops-note" role="status" style={{ margin: 0, color: 'var(--warn-fg)' }}>
+              This server has no Cubby key ({s.writeKeyEnv} or CUBBY_API_KEY), so edits wait until an administrator adds it.
             </p>
           )}
         </SwitchRow>
@@ -154,7 +178,9 @@ export default function CubbyTasksSettings({ toastOk, toastErr }) {
           ))}
         </SettingCard>
         <p style={{ ...note, margin: '8px 0 0' }}>
-          The store manager gets every task with nobody in Nexus to do it; once Cubby assigns someone, they take over.
+          The store manager gets every task with no team and nobody in Nexus to do it; once Cubby assigns someone, they take over.
+          Teams are kept in Cubby: whoever is added to or taken off a team there follows here at the next sync.
+          Team and store manager tasks send no email of their own - each person&apos;s Daily Briefing lists them together, one line per store.
           A facility set to Skip, or a task with no store manager to go to, waits and is counted in the run below, never guessed.
           The project&apos;s owner only decides which company&apos;s side the tasks land on - they are never named as the creator.
         </p>
@@ -188,6 +214,16 @@ export default function CubbyTasksSettings({ toastOk, toastErr }) {
                 )}
                 {run.warehouse && run.warehouse !== 'ok' && <div>Assignees not read: {run.warehouse}.</div>}
                 {run.notesWarehouse && run.notesWarehouse !== 'ok' && <div>Notes not read: {run.notesWarehouse}.</div>}
+                {run.teamsWarehouse && run.teamsWarehouse !== 'ok' && (
+                  <div>Teams not read: {run.teamsWarehouse}. New team tasks go to the store manager meanwhile.</div>
+                )}
+                {Object.entries(run.teams || {}).map(([team, t]) => (
+                  <div key={team}>
+                    {team} team in Cubby: {t.people} {t.people === 1 ? 'person' : 'people'} in Nexus
+                    {(t.noAccount || []).length > 0 && `, no Nexus account for ${t.noAccount.join(', ')}`}.
+                  </div>
+                ))}
+                {run.toTeam > 0 && <div>{run.toTeam} given to a whole team.</div>}
                 {run.warehouseGaps && <div>Read without: {run.warehouseGaps}.</div>}
                 {unmapped.length > 0 && (
                   <div>Skipped, no project picked: {unmapped.map(([fid, n]) => `${facName(facById[fid]) || fid} (${n})`).join(', ')}.</div>
@@ -217,6 +253,7 @@ export default function CubbyTasksSettings({ toastOk, toastErr }) {
             <div style={{ marginTop: 6 }}>
               {s.linked || 0} Cubby {s.linked === 1 ? 'task' : 'tasks'} linked, {s.linkedOpen || 0} open.
               {s.pending > 0 && ` ${s.pending} ${s.pending === 1 ? 'change' : 'changes'} waiting to go to Cubby${s.closeInCubby ? '' : ' (Close Tasks in Cubby is off)'}.`}
+              {s.pendingEdits > 0 && ` ${s.pendingEdits} ${s.pendingEdits === 1 ? 'task has edits' : 'tasks have edits'} not in Cubby yet${s.editInCubby ? '' : ' (Send Edits to Cubby is off)'}.`}
               {s.stuck > 0 && ` ${s.stuck} ${s.stuck === 1 ? 'has' : 'have'} stopped retrying - see the errors below.`}
             </div>
             {(s.pendingErrors || []).length > 0 && (

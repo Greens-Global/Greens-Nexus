@@ -2808,7 +2808,7 @@ def person_profile(email: str, user: dict = Depends(get_current_user), db: Sessi
                 "completed": bool(t.completed), "status": t.status,
                 "dueOn": _nz(t.due_on), "assigneeId": _nz(t.assignee_email),
                 "dueExtensionCount": int(t.due_extension_count or 0),
-                "projectId": _nz(t.project_id),
+                "projectId": _nz(t.project_id), "cubbyTaskId": _nz(t.cubby_task_id),
                 "projectName": project_names.get(t.project_id or "", "")}
 
     def newest(items):

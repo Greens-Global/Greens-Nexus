@@ -251,15 +251,18 @@ def overdue_rows(db: Session, email: str, today: date, my_reports: dict) -> tupl
     bundling the Daily Briefing uses for a report's completed tasks)."""
     email = email.lower()
     reports = set(my_reports) - {email}
+    import cubby_tasks
     mine, by_report = [], {}
-    for t in _open_dated_tasks(db):
+    dated = _open_dated_tasks(db)
+    shared = cubby_tasks.given_by_default(db)   # a whole Cubby team's is nobody's own backlog
+    for t in dated:
         due = _due(t)
         if not due or due >= today:
             continue
         people = set(task_assignees(t))
         if email in people:
             mine.append((due, t))
-        for rep in people & reports:
+        for rep in (people & reports) - shared.get(t.id, set()):
             by_report.setdefault(rep, []).append((due, t))
     mine.sort(key=lambda x: (x[0], x[1].title or ""))
     pids = {t.project_id for _, t in mine if t.project_id}
@@ -348,7 +351,11 @@ def build_sections(db: Session, email: str, today: date) -> dict:
     # Due This Week (Oct 2): today through six days on - where a recurring
     # task's next date shows, now that a series keeps one open occurrence.
     due = daily.due_task_rows(db, email, today.isoformat(), (today + timedelta(days=6)).isoformat())
+    # Cubby tasks the reader has only as the store manager: a line per store
+    # (12/14/2026), never a row each.
+    own, due = (daily.without_cubby_default(db, email, rows) for rows in (own, due))
     pending = pending_rows(db, email, my_reports, {r["task_id"] for r in own + due})
+    pending += daily.cubby_default_rows(db, email, (today - timedelta(days=7)).isoformat(), today.isoformat())
     daily.stamp_waiting(pending, today.isoformat())
     # Upcoming Time Off (Neil, 10/01): a manager sees which reports are off,
     # and everyone sees when their own manager is - two weeks ahead, so
@@ -504,8 +511,11 @@ def last_week_lines(db: Session, email: str, today: date) -> list:
     first, before = (this_monday - timedelta(days=7)).isoformat(), this_monday.isoformat()
     lines = []
     try:
+        import cubby_tasks
         done = _done_tasks(db, first, before)
-        mine = sum(1 for t in done if email in set(task_assignees(t)))
+        others = cubby_tasks.not_their_work(db, done)
+        holders = {t.id: set(task_assignees(t)) - others.get(t.id, set()) for t in done}
+        mine = sum(1 for t in done if email in holders[t.id])
         tickets = (db.query(func.count(models.TaskTicket.id))
                    .filter(func.lower(models.TaskTicket.assignee_email) == email,
                            models.TaskTicket.resolved_at >= first, models.TaskTicket.resolved_at < before).scalar() or 0)
@@ -518,16 +528,18 @@ def last_week_lines(db: Session, email: str, today: date) -> list:
         reports = {(e.work_email or "").lower() for e in db.query(models.NexusEmployee)
                    .filter(func.lower(models.NexusEmployee.manager_email) == email).all() if e.work_email} - {email}
         if reports:
-            team_done = sum(1 for t in done if set(task_assignees(t)) & reports)
+            team_done = sum(1 for t in done if holders[t.id] & reports)
             then = (today - timedelta(days=7)).isoformat()
             now_iso = today.isoformat()
             open_now = then_n = 0
-            for t in (db.query(models.Task)
-                      .filter(models.Task.due_on != "", models.Task.due_on < now_iso,
-                              or_(models.Task.completed == False, models.Task.completed_at >= then),  # noqa: E712
-                              models.Task.type != "section",
-                              (models.Task.deleted_at == "") | (models.Task.deleted_at.is_(None))).all()):
-                if not set(task_assignees(t)) & reports:
+            late = (db.query(models.Task)
+                    .filter(models.Task.due_on != "", models.Task.due_on < now_iso,
+                            or_(models.Task.completed == False, models.Task.completed_at >= then),  # noqa: E712
+                            models.Task.type != "section",
+                            (models.Task.deleted_at == "") | (models.Task.deleted_at.is_(None))).all())
+            shared = cubby_tasks.given_by_default(db, [t.id for t in late if t.cubby_task_id])
+            for t in late:
+                if not (set(task_assignees(t)) & reports) - shared.get(t.id, set()):
                     continue
                 due = (t.due_on or "")[:10]
                 if not t.completed:

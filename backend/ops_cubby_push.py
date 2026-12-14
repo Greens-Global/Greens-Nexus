@@ -348,3 +348,15 @@ def set_task_status(db, task_id: str, status: str, gate) -> dict:
     if status not in ("COMPLETED", "OPEN"):
         raise ValueError("status must be COMPLETED or OPEN")
     return _write(db, "tasks/update", {"taskId": task_id, "status": status}, gate=gate)
+
+
+TASK_EDITS = ("description", "dueDate")      # never "title": off for now (Sagar, 12/14/2026)
+
+
+def edit_task(db, task_id: str, field: str, value: str | None, gate) -> dict:
+    """Change ONE of a Cubby task's own fields (None clears it). One field a
+    call, so a date Cubby refuses never holds the description back. Cubby
+    leaves every field not sent as it is."""
+    if field not in TASK_EDITS:
+        raise ValueError(f"field must be one of {', '.join(TASK_EDITS)}")
+    return _write(db, "tasks/update", {"taskId": task_id, field: value}, gate=gate)

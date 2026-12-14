@@ -10168,6 +10168,15 @@ class CubbyTaskLink(Base):
     updated_at         = Column(String, default="")
     last_seen_at       = Column(String, default="")                   # last sync that listed it open
     note_ids           = Column(JSON, default=list)                    # warehouse note ids already posted as comments
+    # Edits made in Nexus on their way to Cubby (Neil, 11/12/2026; built 12/14/2026)
+    edit_fields        = Column(String, default="")                   # '' | comma list of "description", "due_on"
+    edit_attempts      = Column(Integer, default=0)
+    edit_error         = Column(String, default="")
+    # No PERSON in Cubby to do it: everyone on its Cubby team has it, or the
+    # store manager by default. They hear of it in the Daily Briefing, never in
+    # an email or a bell of its own (12/14/2026).
+    by_default         = Column(Boolean, default=False)
+    cubby_description  = Column(Text)                                 # Cubby's own last known text; NULL = not read yet
 # ── Web Push (Frontline Reach, Neil 11/02/2026) ──────────────────────────────
 # A phone or desktop that said yes to "Push to This Device" (My Profile >
 # Phone Notifications) registers its browser subscription here, one row per

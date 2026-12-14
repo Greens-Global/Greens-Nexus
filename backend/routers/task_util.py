@@ -85,6 +85,11 @@ MAIN_BELL_KINDS = frozenset({
 })
 
 
+# Set on a session's `info` while the Cubby sync hands a task to a whole team
+# (cubby_tasks.py, 12/14/2026): 50 tasks for 8 people must not be 400 bells.
+NO_TASK_BELLS = "no_task_bells"
+
+
 def task_notify(db: Session, *, kind: str, for_email: str, title: str, body: str = "",
                 task_id: str = "", ticket_id: str = "", department_id: str = "",
                 request_id: str = "", nexus_action: dict | None = None,
@@ -111,7 +116,7 @@ def task_notify(db: Session, *, kind: str, for_email: str, title: str, body: str
     named by its number. TicketsView.jsx opens its drawer on a ticketId.
     """
     target = for_email if for_email == "admins" else (for_email or "").lower()
-    if not target:
+    if not target or db.info.get(NO_TASK_BELLS):
         return
     db.add(TaskNotification(
         id=gen_id(), kind=kind, title=title, body=body, for_email=target,

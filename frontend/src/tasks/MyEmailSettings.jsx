@@ -201,7 +201,7 @@ export default function EmailSettingsPanel({ onUnavailable }) {
 
             <div style={section}>
               {head('delivery', 'Reminder Delivery')}
-              <p style={hint}>With many tasks due or overdue, one summary replaces a separate email for each.</p>
+              <p style={hint}>With many tasks due or overdue, one summary replaces a separate email for each. More than 5 in a day always come as one summary.</p>
               {[['each', 'One email per task'], ['digest', 'One daily summary of all my due and overdue tasks']].map(([v, l]) => (
                 <label key={v} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, padding: '4px 0', cursor: 'pointer' }}>
                   <input type="radio" name="reminderDelivery" checked={prefs.reminderDelivery === v} onChange={() => set('reminderDelivery', v)} /> {l}

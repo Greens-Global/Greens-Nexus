@@ -1473,6 +1473,12 @@ def _run_migrations():
             "ALTER TABLE tasks ADD COLUMN cubby_task_id VARCHAR DEFAULT ''",
             # Cubby task notes as comments (11/03/2026) - see the Postgres list. models.CubbyTaskLink.
             "ALTER TABLE cubby_task_links ADD COLUMN note_ids JSON",
+            # Nexus edits on their way to Cubby (12/14/2026) - see the Postgres list.
+            "ALTER TABLE cubby_task_links ADD COLUMN edit_fields VARCHAR DEFAULT ''",
+            "ALTER TABLE cubby_task_links ADD COLUMN edit_attempts INTEGER DEFAULT 0",
+            "ALTER TABLE cubby_task_links ADD COLUMN edit_error VARCHAR DEFAULT ''",
+            "ALTER TABLE cubby_task_links ADD COLUMN cubby_description TEXT",
+            "ALTER TABLE cubby_task_links ADD COLUMN by_default BOOLEAN DEFAULT 0",
             # Training due modes and escalation (11/03/2026) - see the Postgres list.
             "ALTER TABLE kb_assignment_rules ADD COLUMN due_date VARCHAR DEFAULT ''",
             "ALTER TABLE kb_assignment_rules ADD COLUMN new_hires_only BOOLEAN DEFAULT 0",
@@ -3771,6 +3777,13 @@ def _run_migrations():
         # Cubby task notes as comments (Sagar, 11/03/2026): which warehouse
         # notes a link has already posted. models.CubbyTaskLink.note_ids.
         "ALTER TABLE cubby_task_links ADD COLUMN IF NOT EXISTS note_ids JSON",
+        # Nexus edits (description, due date) on their way to Cubby
+        # (12/14/2026). models.CubbyTaskLink.
+        "ALTER TABLE cubby_task_links ADD COLUMN IF NOT EXISTS edit_fields VARCHAR DEFAULT ''",
+        "ALTER TABLE cubby_task_links ADD COLUMN IF NOT EXISTS edit_attempts INTEGER DEFAULT 0",
+        "ALTER TABLE cubby_task_links ADD COLUMN IF NOT EXISTS edit_error VARCHAR DEFAULT ''",
+        "ALTER TABLE cubby_task_links ADD COLUMN IF NOT EXISTS cubby_description TEXT",
+        "ALTER TABLE cubby_task_links ADD COLUMN IF NOT EXISTS by_default BOOLEAN DEFAULT FALSE",
         # Boards (Neil 11/02/2026): a whiteboard is a note - its drawing, a
         # thumbnail and where a Mark Up came from; versions keep the drawing.
         # Existing tables, no new RLS. models.NexusNote / NexusNoteVersion.
