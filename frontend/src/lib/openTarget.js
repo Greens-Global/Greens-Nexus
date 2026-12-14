@@ -27,6 +27,13 @@ export function openNotificationTarget(action) {
   // An Ask My Accountant question (Priyanka, 10/15): Accounting > AMA opens
   // with that question's panel (AskAccountantTab drains the note on mount).
   if (action.amaThreadId) { setPendingOpen('amaThread', action.amaThreadId); fire('nexus:open-ama-thread', { id: action.amaThreadId }); }
+  // An AMA reclass (12/15/2026: its bell opened "Question not found"): the AMA
+  // tab opens that line's Change This Line - from the bell or from Approvals.
+  if (action.amaReclassId) {
+    const t = { id: action.amaReclassId, date: action.amaReclassDate || '' };
+    setPendingOpen('amaReclass', t);
+    fire('nexus:open-ama-reclass', t);
+  }
   // A punch-fix request names its row: People > Time > Punch requests, with
   // that request highlighted (Neil, 10/02). It wins over the timecard keys
   // the same action carries for older clients.

@@ -1614,6 +1614,49 @@ def _partner_changes(db: Session, user: dict, ctx: dict) -> list:
     return out
 
 
+
+@source("ama_reclass", "Bookkeeper Approvals", "money")
+def _ama_reclasses(db: Session, user: dict, ctx: dict) -> list:
+    """Ask My Accountant changes waiting on a bookkeeper (Charmi, 12/15/2026:
+    "approvals should also be linked to this section as bookkeeper
+    approvals"): Awaiting Bookkeeper, and Check In Intacct (a push Intacct
+    took that read back differently). For a bookkeeper (ama_review.
+    is_bookkeeper) holding the Accounting grant with NO entity limit - a
+    limited bookkeeper decides on the AMA screen, as for vendor changes.
+    Review opens the line's Change This Line on Accounting > AMA, where the
+    preview and the held Push live; nothing is pushed from this list."""
+    import json
+    import ama_review
+    from auth import require_module_grant
+    from routers.accounting import entity_scope
+    from routers.accounting_ask_review import reclass_action
+    if not ama_review.is_bookkeeper(db, _me(user)):
+        return []
+    scope = entity_scope(user=require_module_grant("accounting", "viewer")(user={**user}, db=db), db=db)
+    if scope["allowed"] is not None:
+        return []
+    R = models.AccountingAmaLineReview
+    out = []
+    for r in (db.query(R).filter(R.reclass_status.in_((ama_review.AWAITING, ama_review.CHECK)))
+              .order_by(R.proposed_at).limit(500).all()):
+        rv = {"accountNo": r.account_no or "", "toAccount": r.to_account or "", "newMemo": r.new_memo or "",
+              "partyKind": r.party_kind or "", "partyId": r.party_id or "", "fields": dict(r.field_changes or {})}
+        what = ama_review.change_words(rv)
+        who = (r.proposed_by or "").lower()
+        check = r.reclass_status == ama_review.CHECK
+        amount = f"${abs(float(r.amount or 0)):,.2f}"
+        title = f"AMA Change - Entry {r.entry_no or '?'}" + (" - Check In Intacct" if check else "")
+        out.append(row("ama_reclass", r.id, person_email=who, person_name=_name(db, ctx, who) if who else "",
+                       title=title, detail=_short(f"{amount} - {what}"), created_at=r.proposed_at or r.updated_at,
+                       actions=(a_open("Review"),), link=json.loads(reclass_action(r)),
+                       priority="high" if check else "",
+                       facts=(("Entry", r.entry_no or ""), ("Entity", r.entity_code or ""),
+                              ("Date", _us_day(r.entry_date) if r.entry_date else ""), ("Amount", amount),
+                              ("Change", what), ("To Account", f"{r.to_account} {r.to_account_title or ''}".strip() if r.to_account else ""),
+                              ("Status", r.reclass_status or ""), ("Intacct Said", r.push_error or ""),
+                              ("Reference", r.reclass_ref or ""))))
+    return out
+
 # ── Access: requests for a login (Passwords, routers/credvault.py) ───────────
 
 @source("credvault_request", "Password Requests", "access")
