@@ -13,6 +13,9 @@ import { useIsMobile } from '../lib/useIsMobile';
 // The punch response says when to ask (`locationAsk`; never for people exempt
 // from screen monitoring) and lib/punchQueue.js raises `nexus:location-ask`.
 // It is remembered in this browser so a reload does not lose it.
+// On a computer it hangs from the header like the priority notice (Neil,
+// 12/14/2026): a flush strip lined up with the module's name, Turn On the one
+// solid button, Skip a quiet word. The phone keeps its card.
 
 const STORE_KEY = 'nexus:location-ask';
 const MAX_AGE_MS = 16 * 60 * 60 * 1000;   // the length of a shift; the server answers Skip that long
@@ -26,6 +29,11 @@ const BAR = {
 const BTN = { border: '1px solid #e07a7a', background: '#fff1f1', color: '#7f1d1d', borderRadius: 8, padding: '4px 10px', font: 'inherit', fontSize: 13, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 };
 const PRIMARY = { ...BTN, background: '#b91c1c', borderColor: '#b91c1c', color: '#fff' };
 const DONE = { ...BAR, background: '#DCFCE7', color: '#14532d', border: '1px solid #86efac', boxShadow: 'none' };
+// A computer's bar hangs from the header like the priority notice: a flush
+// strip, square corners, no shadow, one hairline under it, its icon under the
+// module's name (--nx-pn-pad, style.css `.nx-hdr-strip`). Phones keep the card.
+const DESK = { margin: 0, padding: '6px var(--nx-pn-pad, 28px) 6px calc(var(--nx-pn-pad, 28px) + 12px)', border: 'none', borderRadius: 0, boxShadow: 'none', minHeight: 44, boxSizing: 'border-box' };
+const QUIET = { ...BTN, border: 'none', background: 'none', padding: '4px 6px' };
 
 export const LOCATION_ASK_TEXT = 'It looks like you have turned off your location. Nexus uses location analytics for the team - please turn it on so Nexus can work properly.';
 
@@ -81,7 +89,7 @@ export default function LocationNoticeBar() {
 
   if (done) {
     return (
-      <div role="status" style={DONE}>
+      <div role="status" className={phone ? undefined : 'nx-hdr-strip'} style={phone ? DONE : { ...DONE, ...DESK, borderBottom: '1px solid #86efac' }}>
         <CheckCircle2 size={16} style={{ flexShrink: 0 }} />
         <span>{done}</span>
       </div>
@@ -90,12 +98,13 @@ export default function LocationNoticeBar() {
   if (!ask) return null;
   const buttons = (
     <span style={{ display: 'inline-flex', gap: 8, flexShrink: 0 }}>
-      <button type="button" style={BTN} onClick={skip} disabled={busy}>Skip</button>
+      <button type="button" style={phone ? BTN : QUIET} onClick={skip} disabled={busy}>Skip</button>
       <button type="button" style={PRIMARY} onClick={turnOn} disabled={busy}>{busy ? 'Working...' : 'Turn On'}</button>
     </span>
   );
   return (
-    <div role="alert" aria-label="Location is off" style={phone ? { ...BAR, display: 'block', padding: '8px 10px' } : BAR}>
+    <div role="alert" aria-label="Location is off" className={phone ? undefined : 'nx-hdr-strip'}
+      style={phone ? { ...BAR, display: 'block', padding: '8px 10px' } : { ...BAR, ...DESK, borderBottom: '1px solid #f19999' }}>
       <div style={{ display: 'flex', alignItems: phone ? 'flex-start' : 'center', gap: 10, flex: 1, minWidth: 0 }}>
         <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: phone ? 2 : 0 }} />
         <div style={{ flex: 1, minWidth: 0, lineHeight: 1.4 }}>

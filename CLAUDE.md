@@ -1005,6 +1005,10 @@ keep the diff minimal.
   name and its X under the profile button (`.nx-pn-bar.is-desk`); Open is
   its one solid button, Show All and Clear All quiet words - never a
   rounded card against the header's line again. The phone keeps its banner.
+  The red Location Is Off bar (`LocationNoticeBar.jsx`) hangs the same way
+  (Turn On solid, Skip a quiet word) and the Nexus Status line lines up under
+  them (`.nx-hdr-strip`, the same `--nx-pn-pad`) - the bars under the header
+  share one left edge (Neil, 12/14/2026). Phones keep their own.
 - **Nexus Green and Midnight (Neil, 12/04/2026, DESIGN.md, plan
   https://claude.ai/artifact/AhtRYm7GecH7p79qjg7GxJ):** green is the front
   door - the sign-in gradient (`--wk-hero-*`, `heroStops` in

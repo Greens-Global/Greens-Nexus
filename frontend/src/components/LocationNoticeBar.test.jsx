@@ -25,6 +25,21 @@ describe('LocationNoticeBar', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('hangs from the header on a computer like the priority notice (Neil, 12/14/2026)', () => {
+    render(<LocationNoticeBar />);
+    raise();
+    const bar = screen.getByRole('alert', { name: 'Location is off' });
+    expect(bar.className).toContain('nx-hdr-strip');
+    expect(['0', '0px']).toContain(bar.style.borderRadius);
+    expect(['0', '0px']).toContain(bar.style.margin);
+    expect(bar.style.boxShadow).toBe('none');
+    expect(bar.style.borderBottom).toContain('solid');
+    const turnOn = screen.getByRole('button', { name: 'Turn On' });
+    const skip = screen.getByRole('button', { name: 'Skip' });
+    expect(turnOn.style.background).not.toBe('none');
+    expect(skip.style.border).not.toContain('solid');
+  });
+
   it('Turn On sends the fix and clears the bar', async () => {
     turnOnLocation.mockResolvedValueOnce({ lat: '1', lng: '2', accuracy_m: 5 });
     render(<LocationNoticeBar />);
