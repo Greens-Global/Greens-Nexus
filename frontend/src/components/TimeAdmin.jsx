@@ -1060,6 +1060,8 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
                           </span>
                         )}
                         {r.reason && <span style={{ fontSize: 12, color: 'var(--muted)' }}>"{r.reason}"</span>}
+                        {/* Read against the scheduled shift (Neil, 12/13/2026) - words only, you decide. */}
+                        {r.scheduleNote && <span data-schedule-note style={{ fontSize: 12, color: 'var(--muted)' }}>{r.scheduleNote}</span>}
                       </div>
                       {r.action === 'add' && r.punchKind === 'in' && (
                         // The approver sets the Type here (Oct 21: "Please use sick time"

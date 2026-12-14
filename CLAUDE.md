@@ -1652,6 +1652,25 @@ keep the diff minimal.
   the button to that Time Sheet. Nothing signs or finalizes by code: HR's
   Finalize Without Employee Signature stays the one way out. A card HR
   corrected is not on the list (it is accepted by itself after the wait).
+- **Time Sheets are an outcome (Neil, 12/13/2026, `timesheet_outcome.py`,
+  plan https://claude.ai/artifact/TnXMmzx2552d1NW9dHyQvy):** the result is a
+  Time Sheet FINAL ON TIME - final by the approval deadline
+  (`timesheet_approve_due`) plus the signature wait (`UNSIGNED_WAIT_DAYS`),
+  worked out from the review rounds when read, never a table of its own.
+  `GET /timesheet-review/outcome` (the caller's People > Time reach) and the
+  approver's / HR contact's Daily Briefing say it as ONE sentence a period
+  ("15 of 22 final. 7 waiting - 6 on a signature, 1 with HR") - never
+  tiles. Review All Clean's list reads Looks Normal / Needs a Look:
+  `review_flag` adds the rules in `needs_a_look` (worked over an hour past
+  the schedule from `shift_expect`; punches someone other than the reader
+  entered) - they never block Approve, and each sheet is still ticked by
+  hand (Neil, Oct 21). A pending punch fix carries `scheduleNote` (read
+  against the shift that day). Waiting on a Signature lists the reader's
+  people's approved, unsigned sheets and says when their time is entered
+  for them (the clock-in sign question never reaches them) with Print to
+  Sign. Once the deadline passes the backup manager gets the overdue bell
+  too, never the due one. Nothing here approves, signs or finalizes - a new
+  measure of the outcome reads these rules, never a second deadline.
 - HR signing order (Neil, Oct 22 2026): the company NEVER signs before the
   employee - no pre-signed or countersigned document is ever sent out. An
   offer letter is signed by the candidate only (no company signer, no Signs

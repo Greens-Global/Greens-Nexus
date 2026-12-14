@@ -185,7 +185,8 @@ describe('TimesheetsToReview', () => {
     expect(detail.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(detail);
     expect(detail.getAttribute('aria-expanded')).toBe('true');
-    const list = document.querySelector('[data-review="erin@x.com"]').parentElement;
+    // The rows sit in their group (Looks Normal / Needs a Look, 12/13/2026); the groups scroll together.
+    const list = document.querySelector('[data-review="erin@x.com"]').closest('[data-group]').parentElement;
     expect(list.style.maxHeight).toBeTruthy();
     expect(list.style.overflowY).toBe('auto');
   });
