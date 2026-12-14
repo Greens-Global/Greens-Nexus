@@ -503,7 +503,7 @@ export function EditLoanDialog({ loan, to, onClose, onSaved }) {
   );
 }
 
-const MANUAL_BLANK = { lender: '', entityCode: '', loanNo: '', originalPrincipal: null, balance: null, ratePct: '', rateType: 'fixed', maturity: '', monthlyPayment: null, type: 'external', loanType: 'term', docsPath: '', statementsPath: '' };
+const MANUAL_BLANK = { lender: '', entityCode: '', loanNo: '', originalPrincipal: null, balance: null, ratePct: '', rateType: 'fixed', maturity: '', monthlyPayment: null, type: 'external', loanType: 'term', docsPath: '', statementsPath: '', glAccount: '', interestAccount: '' };
 const MANUAL_START = JSON.stringify(MANUAL_BLANK);
 
 // The error a check names for one field, right under it.
@@ -522,6 +522,20 @@ export function ManualLoanDialog({ entities, showHistorical = false, onClose, on
   const [error, setError] = useState('');
   const set = (patch) => setD((x) => ({ ...x, ...patch }));
   const [fieldErr, setFieldErr] = useState({});
+  // The entity's accounts, as Change Loan reads them (12/15/2026, Charmi: the
+  // principal account and GL code picked on the way in). null = reading.
+  const [accounts, setAccounts] = useState({ principal: [], interest: [] });
+  useEffect(() => {
+    let alive = true;
+    if (!d.entityCode) return undefined;
+    const read = api.getLoanAccountsSlow || api.getLoanAccounts;
+    Promise.resolve().then(() => { if (alive) setAccounts(null); });
+    read(d.entityCode, new Date().toISOString().slice(0, 10))
+      .then((a) => { if (alive) setAccounts(a || { principal: [], interest: [] }); })
+      .catch(() => { if (alive) setAccounts({ principal: [], interest: [], failed: true }); });
+    return () => { alive = false; };
+  }, [d.entityCode]);
+  const principalList = (accounts?.principal || []).filter((a) => a.section === 'liability');
   const save = (e) => {
     e.preventDefault();
     const errs = { ...(!d.lender.trim() && { lender: 'Give the loan a lender.' }), ...(!d.entityCode && { entity: 'Pick the entity that owes the loan.' }) };
@@ -534,11 +548,12 @@ export function ManualLoanDialog({ entities, showHistorical = false, onClose, on
       lender: d.lender.trim(), entityCode: d.entityCode, loanNo: d.loanNo.trim(), originalPrincipal: d.originalPrincipal, balance: d.balance ?? 0,
       ratePct: d.ratePct === '' ? null : Number(d.ratePct), rateType: d.rateType, maturity: d.maturity || null, monthlyPayment: d.monthlyPayment, internal: d.type === 'internal',
       loanType: d.loanType, docsPath: d.docsPath.trim() || null, statementsPath: d.statementsPath.trim() || null,
+      glAccount: d.glAccount || null, interestAccount: d.interestAccount || null,
     }).then(onSaved).catch((err) => { setError(err?.message || 'Could not add the loan.'); setBusy(false); });
   };
   return (
     <Dialog title="Add a Loan by Hand" onClose={onClose} onSubmit={save} busy={busy} submitLabel="Add Loan" error={error} width={680} dirty={JSON.stringify(d) !== MANUAL_START}
-      sub="A loan that is not in Intacct. Its balance is kept by hand here; wire a principal account later under Change Loan to read it from the ledger.">
+      sub="Pick its principal account to read the balance from the ledger, or leave it at None and keep the balance by hand here.">
       <div style={grid}>
         <div>
           <label style={label} htmlFor="manual-lender">Lender</label>
@@ -547,19 +562,43 @@ export function ManualLoanDialog({ entities, showHistorical = false, onClose, on
         </div>
         <div>
           <span style={label} id="manual-entity-label">Entity</span>
-          <EntityPicker entities={entities} value={d.entityCode} onChange={(code) => { set({ entityCode: code }); setFieldErr((f) => ({ ...f, entity: '' })); }} showHistorical={showHistorical}
+          <EntityPicker entities={entities} value={d.entityCode} onChange={(code) => { set({ entityCode: code, glAccount: '', interestAccount: '' }); setFieldErr((f) => ({ ...f, entity: '' })); }} showHistorical={showHistorical}
             placeholder="Pick an Entity" active={false} style={{ ...full, maxWidth: 'none' }} />
           <FieldError text={fieldErr.entity} />
         </div>
         <div><label style={label} htmlFor="manual-no">Loan #</label><input id="manual-no" type="text" value={d.loanNo} maxLength={40} onChange={(e) => set({ loanNo: e.target.value })} style={full} /></div>
         <div><label style={label} htmlFor="manual-original">Original Principal</label><AmountInput id="manual-original" value={d.originalPrincipal} onChange={(v) => set({ originalPrincipal: v })} style={full} /></div>
-        <div><label style={label} htmlFor="manual-balance">Balance</label><AmountInput id="manual-balance" value={d.balance} onChange={(v) => set({ balance: v })} style={full} /></div>
+        <div>
+          <label style={label} htmlFor="manual-balance">Balance</label>
+          {d.glAccount
+            ? <div style={{ ...hint, marginTop: 8 }}>Read from GL {d.glAccount}.</div>
+            : <AmountInput id="manual-balance" value={d.balance} onChange={(v) => set({ balance: v })} style={full} />}
+        </div>
         <div><label style={label} htmlFor="manual-rate">Rate %</label><input id="manual-rate" type="number" step="0.001" min="0" value={d.ratePct} onChange={(e) => set({ ratePct: e.target.value })} style={full} /><RateHint value={d.ratePct} /></div>
         <div><label style={label} htmlFor="manual-rate-type">Fixed or Variable</label><select id="manual-rate-type" value={d.rateType} onChange={(e) => set({ rateType: e.target.value })} style={full}><option value="fixed">Fixed</option><option value="variable">Variable</option></select></div>
         <div><label style={label} htmlFor="manual-maturity">Maturity</label><span id="manual-maturity" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField value={d.maturity} onChange={(picked) => { const v = picked || ''; return set({ maturity: v }); }} placeholder="MM/DD/YYYY" title="Maturity" style={{ width: '100%' }} /></span></div>
         <div><label style={label} htmlFor="manual-payment">Monthly Payment</label><AmountInput id="manual-payment" value={d.monthlyPayment} onChange={(v) => set({ monthlyPayment: v })} style={full} /></div>
         <div><label style={label} htmlFor="manual-type">Internal or External</label><select id="manual-type" value={d.type} onChange={(e) => set({ type: e.target.value })} style={full}>{typeOptions}</select></div>
         <div><label style={label} htmlFor="manual-kind">Loan Type</label><select id="manual-kind" value={d.loanType} onChange={(e) => set({ loanType: e.target.value })} style={full}>{LOAN_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
+      </div>
+      <div style={section}>Ledger Wiring</div>
+      <div style={grid}>
+        <div>
+          <label style={label} htmlFor="manual-gl">Principal Account (GL Code)</label>
+          <select id="manual-gl" value={d.glAccount} onChange={(e) => set({ glAccount: e.target.value })} style={full} disabled={!d.entityCode || accounts === null}>
+            <option value="">None - kept by hand</option>
+            {principalList.map((a) => <option key={a.code} value={a.code}>{a.code}{a.title ? ` ${a.title}` : ''}{a.balance != null ? ` (${formatAmount(a.balance)})` : ''}</option>)}
+          </select>
+          <div style={hint}>{!d.entityCode ? 'Pick the entity first.' : accounts === null ? 'Reading the entity\'s accounts...' : accounts.failed ? 'Could not read the accounts - add it now and wire it under Change Loan.' : 'The balance and the principal paid are read from it.'}</div>
+        </div>
+        <div>
+          <label style={label} htmlFor="manual-interest">Interest Account</label>
+          <select id="manual-interest" value={d.interestAccount} onChange={(e) => set({ interestAccount: e.target.value })} style={full} disabled={!d.entityCode || accounts === null}>
+            <option value="">Automatic</option>
+            {(accounts?.interest || []).map((a) => <option key={a.code} value={a.code}>{a.code}{a.title ? ` ${a.title}` : ''}{a.interest ? '' : ' (not titled Interest)'}</option>)}
+          </select>
+          <div style={hint}>Interest paid is the net debits to this account in the period.</div>
+        </div>
       </div>
       <div style={section}>Egnyte</div>
       <EgnyteField id="manual-docs" labelText="Documents Folder" value={d.docsPath} onChange={(v) => set({ docsPath: v })} />

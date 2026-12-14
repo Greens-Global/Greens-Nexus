@@ -847,6 +847,14 @@ class EndpointTests(unittest.TestCase):
                            {"id": "M1", "lender": "Old Note", "entity_code": "12000", "gl_account": "", "balance_source": "manual", "balance": 0, "is_active": False}])
         rows = {x["id"]: x for x in self._review()["loans"]}
         self.assertEqual((rows["M0"]["closed"], rows["M1"]["closed"]), (False, True))   # closed only by unticking Active
+        # 12/15/2026: the principal and interest accounts picked on the way in.
+        self.saves.clear()
+        r = self.client.post("/accounting/loans/manual", json={"lender": "SBA", "entityCode": "12000", "balance": 999, "glAccount": "27300", "interestAccount": "71100"})
+        self.assertEqual(r.status_code, 201, r.text)
+        [save] = self.saves
+        self.assertEqual((save["row"]["gl_account"], save["row"]["balance_source"], save["row"]["balance"]), ("27300", "ledger", 0))
+        for bad in ({"glAccount": "27-300; x"}, {"interestAccount": "abc def"}):
+            self.assertEqual(self.client.post("/accounting/loans/manual", json={"lender": "X", "entityCode": "12000", **bad}).status_code, 400, bad)
         for b in ({"lender": "", "entityCode": "12000"}, {"lender": "X", "entityCode": ""}, {"lender": "X", "entityCode": "99999"}, {"lender": "X", "entityCode": "12000", "balance": -5}):
             self.assertEqual(self.client.post("/accounting/loans/manual", json=b).status_code, 400, b)
         _as(LIMITED)
