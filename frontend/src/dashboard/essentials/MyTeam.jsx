@@ -28,6 +28,7 @@ import { DashCard, navigate } from '../widgets.jsx';
 import { Row, noteStyle } from '../workdayWidgets.jsx';
 import { WidgetError, WidgetSkeleton, MoreRow } from '../listParts.jsx';
 import { openTicket, ticketViewFor } from '../teamWidgets.jsx';
+import MarkOutSheet, { nextHalfHour } from '../../components/MarkOutSheet.jsx';
 
 export const REFRESH_MS = 60_000;
 export const PUSH_CAP = 7;
@@ -101,7 +102,11 @@ function Tile({ tile, count, open, onClick, mobile }) {
 }
 
 export default function MyTeam({ phone }) {
-  const { can, myGrantedModules } = useRole();
+  const { can, myGrantedModules, canAccessModule } = useRole();
+  // Mark Out (Neil, 12/13/2026): the time-off route takes a Manager and up
+  // or an HR editor - the same people get the button.
+  const mayMarkOut = can('manager') || canAccessModule('hr', 'manager', 'editor');
+  const [markOut, setMarkOut] = useState(null);   // { person, initial } | null
   const isMobileViewport = useIsMobile();
   // The grid says when the board is a phone stack; outside it, the viewport.
   const isMobile = phone ?? isMobileViewport;
@@ -207,7 +212,20 @@ export default function MyTeam({ phone }) {
                 <div style={{ ...noteStyle, padding: '12px 8px' }}>No one here right now.</div>
               )}
               {(bucketAll ? (data[openBucket] || []) : (data[openBucket] || []).slice(0, BUCKET_CAP)).map(p => (
-                <Row key={p.email} title={p.name || p.email} meta={bucketMeta(openBucket, p)} onClick={() => openPersonProfile(p.email)} />
+                <div key={p.email} className="nx-markout-row" style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <Row title={p.name || p.email} meta={bucketMeta(openBucket, p)} onClick={() => openPersonProfile(p.email)} />
+                  </div>
+                  {/* Someone already off needs no button; someone In who went
+                      home is marked out for the rest of today. */}
+                  {mayMarkOut && openBucket !== 'onLeave' && (
+                    <button type="button" data-testid="mark-out-btn" style={{ ...linkBtn, color: 'var(--muted)', fontWeight: 500, flexShrink: 0 }}
+                      aria-label={`Mark ${p.name || p.email} out`}
+                      onClick={() => setMarkOut({ person: { email: p.email, name: p.name }, initial: openBucket === 'in' ? { partial: true, from: nextHalfHour() } : {} })}>
+                      Mark Out
+                    </button>
+                  )}
+                </div>
               ))}
               {!bucketAll && (
                 <MoreRow count={(data[openBucket] || []).length - BUCKET_CAP} label={`Show All (${(data[openBucket] || []).length})`} onClick={() => setBucketAll(true)} />
@@ -223,6 +241,10 @@ export default function MyTeam({ phone }) {
             <button type="button" style={linkBtn} onClick={() => navigate('myhr', 'performance:team')}>Goals and 1:1s <ArrowRight size={13} /></button>
           )}
         </>
+      )}
+      {markOut && (
+        <MarkOutSheet person={markOut.person} initial={markOut.initial} onClose={() => setMarkOut(null)}
+          onDone={() => { setMarkOut(null); load(); }} />
       )}
     </DashCard>
   );

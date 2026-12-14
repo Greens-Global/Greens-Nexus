@@ -10,9 +10,15 @@ shown to Neil (or any reviewer) to check before it merges.
   AFTER (the branch), the same data, the same window size, side by side in
   the file names (`1-list-before.png`, `2-list-after.png`, `3-sheet-before.png`,
   `4-sheet-after.png`).
-- **Real app, sample data:** the real components in a real browser
-  (Playwright's Chromium), 1440 px wide, `deviceScaleFactor: 2`, with
-  made-up names and figures - never a mockup and never production data.
+- **Real app, real-looking data:** the real components in a real browser
+  (Playwright's Chromium), 1440 px wide, `deviceScaleFactor: 2` - never a
+  mockup. The data follows PRODUCTION's shape (Neil, 12/11/2026 and
+  12/13/2026: read production, SELECT only, whenever local or dev cannot
+  show the real case - counts, types, how a screen is really used) with
+  made-up names on people, never a real person's pay or private record.
+- **Proposals too (Neil, 12/13/2026):** before anything is built, the plan
+  goes out with this same pair - BEFORE the live screen, AFTER the proposed
+  one on the branch - so a decision is made on pictures, not words.
 - **Numbered marks:** each change gets a rounded outline with a faint tint
   and a numbered circle at its top-left corner. RED (`#dc2626`) on BEFORE
   marks what goes or changes; GREEN (`#16a34a`) on AFTER marks what took
