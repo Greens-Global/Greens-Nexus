@@ -128,11 +128,6 @@ const BASE_TABS = [
     { key: 'performance', label: 'Performance', Icon: TrendingUp },
     { key: 'close', label: 'Close', Icon: CheckSquare },
   ] },
-  // 11/17/2026 (Neil, plan https://claude.ai/artifact/JZmUfATX7NvH2Qq4kAkJb1):
-  // Entities left Records for a tab of its own - every legal entity's legal
-  // record, its structure chart (owners, what it owns, managers, lenders) and
-  // its live books; one entity is `entity-<code>`. The key did not change.
-  { key: 'entities', label: 'Entities', Icon: Building2 },
   // 11/11/2026 (Neil approved picture 2 of the Accounting pass): two levels,
   // every name spelled out. All Reports, Report Builder and Packages lead;
   // each group is one flyout with no flyout inside it. Keys never change, so
@@ -206,11 +201,12 @@ const BASE_TABS = [
   // 11/11/2026 (picture 2): the day-to-day working tools, not reports - full
   // names. Management Fees is placed here by REPORT_MENU_PLACEMENT.
   { key: 'trackers', label: 'Trackers', Icon: ListChecks, items: [
+    // 12/01/2026: MRI and MRE as one picture, with one list of what needs a
+    // person. 12/14/2026 (Neil): first in Trackers.
+    { key: 'recurring', label: 'Recurring Overview', Icon: ListChecks },
     // Oct 6: Monthly Recurring Expenses, beside MRI.
     { key: 'mri', label: 'Monthly Recurring Income', Icon: KeyRound },
     { key: 'mre', label: 'Monthly Recurring Expenses', Icon: Receipt },
-    // 12/01/2026: the two above as one picture, with one list of what needs a person.
-    { key: 'recurring', label: 'Recurring Overview', Icon: ListChecks },
     // Oct 15 (Neil: "AMA means Ask My Accountant"): questions on ledger lines
     // and the lines parked on the Ask My Accountant account.
     { key: 'ama', label: 'Ask My Accountant', Icon: MessageCircleQuestion },
@@ -236,10 +232,16 @@ const BASE_TABS = [
   // Oct 23 (Charmi's edited post, Neil, CR-12): General Ledger Accounts (the
   // chart), Entities, and a Journals flyout - one page per journal in
   // RECORDS_JOURNALS (assumptions.js), its lines with every filter.
+  // 12/14/2026 (Neil: "Move Entities under Records", reversing his 11/17/2026
+  // tab of its own; "Entities can sit first and then General Ledger
+  // Accounts"): every legal entity's legal record, its structure chart and its
+  // live books; one entity is `entity-<code>`. The key did not change, and
+  // Records now opens on Entities.
   { key: 'records', label: 'Records', Icon: Users, items: [
+    { key: 'entities', label: 'Entities', Icon: Building2 },
+    { key: 'gl-accounts', label: 'General Ledger Accounts', Icon: BookOpen },
     { key: 'partners', label: 'Vendors', Icon: Users },
     { key: 'customers', label: 'Customers', Icon: Users },
-    { key: 'gl-accounts', label: 'General Ledger Accounts', Icon: BookOpen },
     { key: 'grp-journals', label: 'Journals', Icon: Library, items: RECORDS_JOURNALS.map((s) => ({ key: `${JOURNAL_SUB}${s}`, label: JOURNAL_NAMES[s] || s, hint: JOURNAL_NAMES[s] ? s : undefined, Icon: BookOpen })) },
   ] },
   // Oct 6 (Neil: "create a Tools section in accounting"): the utility screens.
@@ -372,10 +374,7 @@ export default function Accounting({ activeSub, onSubChange }) {
   const pruned = prune(TABS)
     .map((t) => (t.items?.length === 1 && t.key === 'financing' ? { key: t.items[0].key, label: t.label, Icon: t.Icon } : t))
     .map((t) => (t.landing && !leafKeys(t.items || []).includes(t.landing) ? { ...t, landing: undefined } : t));
-  // With no Dashboard (a limited person) Reports still leads and Entities follows it.
-  const tabs = pruned[0]?.key === 'entities' && pruned.some((t) => t.key === 'reporting')
-    ? [...pruned.slice(1, pruned.findIndex((t) => t.key === 'reporting') + 1), pruned[0], ...pruned.slice(pruned.findIndex((t) => t.key === 'reporting') + 1)]
-    : pruned;
+  const tabs = pruned;
   const leaves = leafKeys(tabs);
   const group = tabs.find((t) => t.key === activeSub && t.items);
   // A group opens its landing item, else its first - Reports opens the Report

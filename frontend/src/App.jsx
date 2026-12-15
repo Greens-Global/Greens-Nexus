@@ -1110,6 +1110,7 @@ function MainApp() {
             <div key={`${activeView}/${viewEpoch}`} className={(activeView === 'tasks' || activeView === 'tickets' || activeView === 'pdf-editor' || pdfHasDoc || activeView === 'whats-new') ? 'viewport viewport-flush'
               : activeView === 'dashboard' ? 'viewport viewport-desk'
               : activeView === 'documents' ? 'viewport viewport-tight'
+              : activeView === 'accounting' ? 'viewport viewport-acct'
               : 'viewport'}>
               {/* A screen with no title row of its own gets the trail here; the
                   dashboard's home is the start of every trail, so it has none. */}

@@ -1109,6 +1109,16 @@ h1,h2,h3,h4,h5,h6,
 @media (min-width: 641px) {
   .viewport.viewport-tight { padding-top: 10px; }
 }
+/* Accounting (Neil, 12/14/2026: "too large of a gap between the top navigation
+   bar and the filters ... too much space wasted on the right side and left
+   side. Reduce margins evenly and show more"): 12px under the header and 16px
+   each side, the same on the left and the right. The page scrolls on html,
+   never inside this box, so its own reserved scrollbar gutter was 15 more
+   pixels on the right only (where scroll bars take room) - none here. Computers
+   only: phones keep their own padding. */
+@media (min-width: 901px) {
+  .viewport.viewport-acct { padding: 12px 16px 24px; scrollbar-gutter: auto; }
+}
 
 /* â”€â”€ Buttons â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .primary-btn, .btn-primary {
