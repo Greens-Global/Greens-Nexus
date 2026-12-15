@@ -33,7 +33,7 @@ Installing puts a Nexus icon on your home screen that opens full screen, like an
 {"kind": "screen", "title": "Profile, Phone Notifications", "device": "phone", "module": "Profile", "sub": "Dashboard", "parts": [{"kind": "card", "title": "Phone Notifications", "rows": [{"label": "Install Nexus", "value": "Installed", "tone": "ok", "n": 1}, {"label": "Push to This Device", "value": "On", "tone": "ok", "n": 2}]}], "callouts": [{"n": 1, "text": "Android: a button. iPhone: Safari, Share, Add to Home Screen."}, {"n": 2, "text": "If it will not turn on, the line under it says why."}]}
 ```
 
-Push sends the same notices as your bell to your phone. It never sends anything that is not in your bell, and company-wide broadcasts do not push.
+Push sends the same notices as your bell to your phone. It never sends anything that is not in your bell. A company announcement is a bell for each person it is for, so it reaches your phone too.
 
 1. Open Nexus from the home screen icon.
 2. Go to **Profile**, **Phone Notifications**, and turn on **Push to This Device**.
@@ -58,19 +58,19 @@ Everything in this course works on a phone too. A few things sit in different pl
 |---|---|
 | Left menu on the side | A menu button opens it as a drawer |
 | Search bar in the header | A search button opens a search sheet |
-| Clock at the foot of the menu | A small clock pill on the screen |
+| Clock at the foot of the menu | Clock at the top of the menu, and on Home |
 | Popups slide in from the right | Popups rise from the bottom, full screen |
 | Paste a screenshot with Ctrl+V | Take a photo with the camera |
 
 ## Appearance
 
-Under **Profile**, **Appearance** changes only what you see:
+Under **Profile**, **Appearance** changes only what you see, and your picks follow your account to every device you sign in on:
 
-- **Dark Mode**: dark backgrounds on this device.
+- **Dark Mode**: dark backgrounds across Nexus.
 - **Navigation Motion**: how the left menu moves. Pick Off if motion bothers you.
 - **Sidebar**: on a computer, **Collapse Automatically** or **Keep Open**.
 
-A pick saves the moment you make it.
+A pick saves the moment you make it. **Profile**, **Date & Time** holds your time zone and working hours, so a coworker sees when it is late for you.
 
 ## With No Signal
 
