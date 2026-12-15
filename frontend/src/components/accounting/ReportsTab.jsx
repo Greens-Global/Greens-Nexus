@@ -1,4 +1,5 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useAcctFullScreen } from './fullScreen';
 import { Check, FolderUp, Funnel, Loader2, Mail, Maximize2, Minimize2, Pencil, RotateCcw, Search, Share2, ChevronDown, ChevronRight, Trash2, X } from 'lucide-react';
 import { api } from '../../api';
 import { SkeletonBlocks } from '../AsyncState';
@@ -177,17 +178,22 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
   const [prefs, setPrefs] = useAccountingPrefs();
   const nameOf = useNameResolver();
   const density = DENSITIES.some((d) => d.key === prefs.density) ? prefs.density : 'compact';
-  // Full screen: the toolbar and the statement take the whole window.
-  const [full, setFull] = useState(false);
+  // Full screen: the toolbar and the statement take the whole window. Inside
+  // Accounting it is the module's Full Screen (fullScreen.jsx, 12/14/2026 - the
+  // header's button and the line with Exit Full Screen); alone, the report keeps its own.
+  const moduleFull = useAcctFullScreen();
+  const [ownFull, setOwnFull] = useState(false);
+  const full = moduleFull ? moduleFull.on : ownFull;
+  const setFull = moduleFull ? (fn) => { const next = typeof fn === 'function' ? fn(moduleFull.on) : fn; if (next !== moduleFull.on) moduleFull.toggle(); } : setOwnFull;
   useEffect(() => {
-    if (!full) return undefined;
+    if (!full || moduleFull) return undefined;
     const onKey = (e) => {
       // Escape closes whatever is open on top first (a dropdown, an entry).
       if (e.key === 'Escape' && !document.querySelector('.modal-overlay, [role="listbox"], [role="dialog"], [role="menu"]')) setFull(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [full]);
+  }, [full, moduleFull]);
   // Oct 7 (items 21 / 32 / 34): Rows per Page and Show Inactive Accounts in
   // Customize; every column drags wider or narrower, saved per report.
   const custom = useCustomizePrefs(['pageSize', 'inactiveAccounts']);
@@ -822,7 +828,7 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
 
   // minmax(0,1fr): an unsized grid track grows to its widest content, which
   // pushed the controls past a phone's edge (QA, Sep 23).
-  const shell = full
+  const shell = full && !moduleFull
     ? { position: 'fixed', inset: 0, zIndex: 400, overflow: 'auto', padding: 12, background: 'var(--bg-primary)', display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 10, alignContent: 'start' }
     : { display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 10 };
 
@@ -1008,12 +1014,12 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
             )}
           </CustomizeButton>
           </BarMore>
-          <BarMore level={1}>
-          <button type="button" onClick={() => setFull((v) => !v)} aria-pressed={full} aria-label={full ? 'Back to window size' : 'Fill the screen'} title={full ? 'Back to window size' : 'Fill the screen'}
+          {!moduleFull && <BarMore level={1}>
+          <button type="button" onClick={() => setFull((v) => !v)} aria-pressed={full} aria-label={full ? 'Exit Full Screen' : 'Full Screen'} title={full ? 'Exit Full Screen (Esc)' : 'Full Screen (Esc to come back)'}
             style={{ ...control, width: 30, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, cursor: 'pointer', color: 'var(--text-secondary)' }}>
-            {full ? <Minimize2 size={14} /> : <Maximize2 size={14} />}<span className="acct-more-only">{full ? 'Back to Window Size' : 'Fill the Screen'}</span>
+            {full ? <Minimize2 size={14} /> : <Maximize2 size={14} />}<span className="acct-more-only">{full ? 'Exit Full Screen' : 'Full Screen'}</span>
           </button>
-          </BarMore>
+          </BarMore>}
         </div>
         </div>)}
       </ControlBar>

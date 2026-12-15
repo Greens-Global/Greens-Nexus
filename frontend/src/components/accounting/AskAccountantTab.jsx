@@ -21,7 +21,6 @@ import AskAccountantDialog, { LineFacts, PersonSelect, amountText, usePeople } f
 import { AWAITING, FieldCell, amaSheetWidth, MemoCell, changeSummary, NoteCell, OtherSideCell, PushBatchDialog, ReclassCell, ReclassDialog, missingEntries, otherSideText, reclassLabel, sideFor, useOffsets } from './AmaReclass';
 import { AMA_PUSH_BATCH_LIMIT_DEFAULT, AMA_RECLASS_MODE_DEFAULT, AMA_SHOW_ACCOUNT_COLUMN } from './assumptions';
 import { Avatar, DateField } from '../../tasks/components';
-import FullScreenButton, { useFullScreen } from '../FullScreenButton';
 import { dialog } from '../../ui/dialog';
 import LoadingButton from '../../ui/LoadingButton';
 import { isBypassing } from '../../lib/dialogGuard';
@@ -91,8 +90,8 @@ export function periodRange(saved, today = new Date()) {
 
 // Item 05 (Urmi: "we have to go to other side to find amount, question,
 // asked by"): those three sit right after Date and Description. The side menu
-// goes away with the house Full Screen (useFullScreen('accounting')), which
-// replaced this tab's own "Full Width" (11/12/2026).
+// goes away with Accounting's Full Width (views/Accounting.jsx, on by default
+// since 12/14/2026), never a button of this tab's own.
 
 const person = (name, email) => name || email || '';
 const statusText = (r) => (r.reclassed && r.status !== 'Resolved' ? `${r.status} (Reclassed)` : r.status || '');
@@ -570,8 +569,6 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
   const { from, to } = period;
   const setPeriod = (next) => setPrefs({ amaPeriod: next });
   const pickPeriod = (key) => setPeriod(key === 'custom' ? { key, from, to } : { key });
-  // Full Screen is the house mode (components/FullScreenButton.jsx), never a second one.
-  const [fullScreen, toggleFullScreen] = useFullScreen('accounting');
   const [status, setStatus] = useState('Open');
   const [mine, setMine] = useState('all');
   const [text, setText] = useState('');
@@ -765,7 +762,6 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
         <div className="acct-bar-end">
           {/* Item 05 (chat triage 10/27): the side menu out of the way, kept per person. */}
           <BarMore level={4}>
-          <FullScreenButton on={fullScreen} onToggle={toggleFullScreen} labelClass="acct-bar-label" style={{ ...control, cursor: 'pointer', whiteSpace: 'nowrap', color: 'var(--text-primary)' }} />
           <SyncButton onSync={ts.sync} busy={loading && !!data} syncedAt={ts.syncedAt} />
           </BarMore>
           <BarMore level={1}>

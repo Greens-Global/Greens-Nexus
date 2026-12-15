@@ -54,7 +54,7 @@ describe('Preview in the Document Builder', () => {
   it('is one row: the way back first, Send for Signature last, one Export button', async () => {
     await preview();
     const names = headButtons();
-    expect(names).toEqual(['Close', 'Back to Edit', 'Share', 'Print', 'Export', 'Version History', 'Full Screen', 'Send for Signature']);
+    expect(names).toEqual(['Close', 'Back to Edit', 'Share', 'Print', 'Export', 'Version History', 'Full Width', 'Send for Signature']);
     for (const gone of ['Export PDF', 'Export DOCX', 'Open in Word', 'Save as Template']) {
       expect(within(head()).queryByRole('button', { name: gone })).toBeNull();
     }

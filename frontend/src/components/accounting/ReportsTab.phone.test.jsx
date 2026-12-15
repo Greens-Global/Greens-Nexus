@@ -50,12 +50,12 @@ describe('ReportsTab on a phone', () => {
     const filters = screen.getByRole('button', { name: /^Filters/ });
     expect(filters.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByLabelText('Book')).toBeNull();
-    expect(screen.queryByRole('button', { name: /Fill the screen/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Full Screen/ })).toBeNull();
 
     fireEvent.click(filters);
     expect(filters.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByLabelText('Book')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Fill the screen/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Full Screen/ })).toBeTruthy();
     // A filter in force is counted on the button.
     fireEvent.change(screen.getByLabelText('Book'), { target: { value: 'cash' } });
     expect(screen.getByRole('button', { name: 'Filters (1)' })).toBeTruthy();
