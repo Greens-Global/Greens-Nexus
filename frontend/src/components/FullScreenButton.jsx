@@ -15,9 +15,14 @@
 //     in over the page for a quick jump, and it slides away when the mouse
 //     leaves it (or Escape). Keyboard focus reaching the menu opens it too.
 //
-// Each module remembers its own choice for the person (this browser only); a
-// module may start ON (`defaultOn`, Accounting) - turning it off is then
-// remembered as off. Leaving the module puts the navigation back.
+// Each module remembers its own choice for the person - with their ACCOUNT
+// (Neil, 12/14/2026), in the profile prefs every table arrangement uses
+// (`tasks/tableCols.jsx`, table "view-size", one true / false per module), so
+// a laptop opens the way the desk was left. This browser keeps a copy for the
+// first paint and for a choice made before the account answered. A module may
+// start ON (`defaultOn`, Accounting) - turning it off is then remembered as
+// off. Nothing is saved to the account while acting as someone else (the prefs
+// on the wire are theirs). Leaving the module puts the navigation back.
 //
 //   const [full, toggleFull] = useFullScreen('workflows');
 //   const [full, toggleFull] = useFullScreen('accounting', { defaultOn: true });
@@ -25,9 +30,11 @@
 //
 // The CSS is the `html.nx-fullscreen` block in style.css. The class and the
 // storage keys keep their old names so every saved choice still holds.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { FoldHorizontal, UnfoldHorizontal } from 'lucide-react';
 import { useIsMobile } from '../lib/useIsMobile';
+import { useTableValue } from '../tasks/tableCols';
+import { getActAsSessionId } from '../api';
 
 const KEY = 'nexus.fullScreen.';
 const CLASS = 'nx-fullscreen';
@@ -89,8 +96,21 @@ function useRailPeek(active) {
   }, [active]);
 }
 
+// Guarded like lib/appearancePrefs.js: a screen test that mocks the api module
+// without this export must not throw.
+function actingAs() {
+  try { return !!getActAsSessionId(); } catch { return false; }
+}
+
+export const PREFS_TABLE = 'view-size';
+
 export function useFullScreen(module, { defaultOn = false } = {}) {
-  const [on, setOn] = useState(() => read(module, defaultOn));
+  const [local, setLocal] = useState(() => read(module, defaultOn));
+  const [account, setAccount] = useTableValue(PREFS_TABLE, module, undefined);
+  // While acting as someone, this browser's choice is the one that counts.
+  const on = !actingAs() && typeof account === 'boolean' ? account : local;
+  const onRef = useRef(on);
+  onRef.current = on;
   const isPhone = useIsMobile('(max-width: 900px)');
   const active = on && !isPhone;
   useEffect(() => {
@@ -100,11 +120,12 @@ export function useFullScreen(module, { defaultOn = false } = {}) {
     return () => root.classList.remove(CLASS);
   }, [active]);
   useRailPeek(active);
-  const set = useCallback((next) => setOn((v) => {
-    const want = typeof next === 'function' ? next(v) : next;
+  const set = useCallback((next) => {
+    const want = typeof next === 'function' ? next(onRef.current) : next;
     write(module, want, defaultOn);
-    return want;
-  }), [module, defaultOn]);
+    setLocal(want);
+    if (!actingAs()) setAccount(want);
+  }, [module, defaultOn, setAccount]);
   const toggle = useCallback(() => set((v) => !v), [set]);
   // The header's menu button (Full Width only) brings the navigation back.
   useEffect(() => {

@@ -2,6 +2,12 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import FullScreenButton, { useFullScreen, exitFullWidth } from './FullScreenButton';
+import { api } from '../api';
+
+vi.mock('../api', () => ({
+  api: { getTaskTablePrefs: vi.fn(() => Promise.resolve({ prefs: { 'view-size': { tickets: true } } })), saveTaskTablePrefs: vi.fn(() => Promise.resolve({})) },
+  getActAsSessionId: vi.fn(() => null),
+}));
 
 function Host({ module = 'workflows', defaultOn = false }) {
   const [on, toggle] = useFullScreen(module, { defaultOn });
@@ -66,7 +72,7 @@ describe('Full Width', () => {
 
   it('slides the navigation in at the left edge and away when the mouse leaves it, or on Escape', () => {
     vi.useFakeTimers();
-    render(<Host module="accounting" defaultOn />);
+    render(<Host module="peek" defaultOn />);     // its own module: the account copy of earlier tests stays theirs
     fireEvent.mouseMove(document, { clientX: 3, clientY: 300 });
     expect(root().contains('nx-rail-peek')).toBe(false);          // a pass on the way does not open it
     act(() => { vi.advanceTimersByTime(200); });
@@ -91,5 +97,17 @@ describe('Full Width', () => {
     render(<Host />);
     expect(screen.queryByRole('button')).toBeNull();
     expect(root().contains('nx-fullscreen')).toBe(false);
+  });
+});
+
+describe('Full Width follows the account (12/14/2026)', () => {
+  beforeEach(() => { localStorage.clear(); root().remove('nx-fullscreen'); desktop(); });
+
+  it("opens the way the person's account says, and saves a change there too", async () => {
+    render(<Host module="tickets" />);
+    expect(await screen.findByRole('button', { name: /Exit Full Width/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Exit Full Width/ }));
+    expect(root().contains('nx-fullscreen')).toBe(false);
+    expect(api.saveTaskTablePrefs).toHaveBeenCalledWith('view-size', { tickets: false });
   });
 });

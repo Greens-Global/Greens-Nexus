@@ -9991,6 +9991,10 @@ body:has(.apv-phone) { overflow-x: clip; }
     margin: 0 -16px 10px; padding: 8px 16px; background: var(--bg-primary, #f5f7fa);
     border-bottom: 1px solid var(--border-color);
   }
+  /* The same line on a flush screen (Tickets, Tasks): no page padding to undo,
+     and the page takes the header's height back. */
+  html.nx-acct-fullscreen .viewport-flush { height: calc(100vh - var(--nx-announce-h, 0px) - var(--nx-notice-h, 0px) - var(--nx-status-h, 0px)); }
+  html.nx-acct-fullscreen .viewport-flush .nx-fs-host .acct-fs-line { margin: 0; }
   .acct-fs-trail { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .acct-fs-exit {
     display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 8px; border: none; cursor: pointer;

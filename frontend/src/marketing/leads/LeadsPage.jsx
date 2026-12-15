@@ -8,6 +8,7 @@ import { FS } from '../../lib/typeScale'
 import TenantSheet from '../../operations/TenantSheet'
 import MarketingTabBar from '../shared/MarketingTabBar'
 import FilterRow from '../shared/FilterRow'
+import ViewSizeButtons from '../../components/ViewSizeButtons'
 import { useMarketingScope } from '../shared/locationScope'
 import { ALL_PROPERTIES } from '../shared/facilities'
 import { useProperties } from '../shared/useProperties'
@@ -139,6 +140,8 @@ export default function LeadsPage({ onNavigate }) {
         <MarketingTabBar active="leads" onNavigate={onNavigate} />
         <FilterRow property={property} properties={properties} onPropertyChange={setProperty}
           note={<p style={{ fontSize: FS.body, color: C.gray500, margin: '10px 0 0', maxWidth: 720 }}>The leads in Cubby. Add, update and convert them in Cubby - this list follows within 15 minutes.</p>}>
+          {/* Full Width and Full Screen, icons only (Neil, 12/14/2026). */}
+          <ViewSizeButtons module="marketing-leads" trail="Marketing · Leads" />
           {data?.rows.length > 0 && <button type="button" className="secondary-btn" onClick={download}>Download</button>}
         </FilterRow>
       </div>

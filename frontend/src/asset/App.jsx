@@ -70,6 +70,7 @@ import { AddItemModal } from '../views/InventoryManagement.jsx';
 import { useTrailCrumbs } from '../components/PageTrail';
 import ModuleTabs from '../components/ModuleTabs';
 import NewButton from '../components/NewButton';
+import ViewSizeButtons from '../components/ViewSizeButtons';
 
 // "+ New" on every portfolio tab (Neil, 11/13/2026: "+ New" is the one create button).
 const NEW_ITEMS = [
@@ -1063,6 +1064,8 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
   const ledgerCount = canEditAssets ? unlinkedProperties(visibleProperties).length : 0;
   const portfolioActions = (
     <>
+      {/* Full Width and Full Screen, icons only (Neil, 12/14/2026). */}
+      <ViewSizeButtons module="property-asset" trail="Asset Management · Properties" />
       <NewButton items={NEW_ITEMS} menuLabel="New asset" onPick={(key) => (key === 'import'
         ? setModal({ type: 'property', id: null, mode: 'import' })
         : setModal({ type: 'property', id: null, draft: key === 'property' ? undefined : { kind: key } }))} />
