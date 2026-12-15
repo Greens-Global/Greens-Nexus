@@ -45,7 +45,7 @@ export default function ViewSizeButtons({ module, trail, defaultOn = false, butt
   const host = useLineHost(on);
   if (narrow) return null;
   const base = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 32, height: 32, padding: 0, borderRadius: 8,
-    border: '1px solid var(--border, #e2e8f0)', background: 'var(--surface, #fff)', cursor: 'pointer', color: 'var(--text-secondary)', ...buttonStyle };
+    border: '1px solid var(--border-color)', background: 'var(--bg-card)', cursor: 'pointer', color: 'var(--text-secondary)', ...buttonStyle };
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
       {!on && <FullScreenButton iconOnly on={fullWidth} onToggle={toggleFullWidth} style={{ ...base, color: fullWidth ? 'var(--text-primary)' : base.color }} />}
