@@ -1377,7 +1377,7 @@ def preview_offer(db: Session, user: dict, cid: str, inputs: dict, pay: Optional
                   details: Optional[dict], scope, *, can_see_pay: bool) -> tuple:
     """Preview before Create (Neil, 11/04/2026: "preview should happen prior to
     create ... to make sure that no mistakes have been made"): the offer letter
-    with its job description and the read-it page, exactly as Create Offer
+    with its job description, exactly as Create Offer
     Letter would make them - built inside this request and rolled back, so
     nothing is kept and nobody is told. Returns (pdf, unfilled names)."""
     import io
@@ -1396,7 +1396,7 @@ def preview_offer(db: Session, user: dict, cid: str, inputs: dict, pay: Optional
             unfilled += [m for m in missing if m not in unfilled]
             rendered.append((row, e, pdf, []))
         if rendered and (ev.inputs or {}).get("jd_in_offer"):
-            rendered = hpd.offer_with_jd(ev, rendered, signer=hpd.SUBJECT_ROLE)
+            rendered = hpd.offer_with_jd(ev, rendered)
         out = PdfWriter()
         for _row, _e, pdf, _f in rendered:
             for page in PdfReader(io.BytesIO(pdf)).pages:
@@ -2452,7 +2452,7 @@ def _promotion_jd(db: Session, role) -> dict:
     """The new role's own job description, frozen into a promotion (Pranshu,
     12/07/2026: "whatever job description is set for that role"): its file,
     else its template in Documents, else its typed duties - printed after the
-    letter with the read-it page, as on an offer. A role with none, or whose
+    letter, as on an offer. A role with none, or whose
     template was archived, still promotes - the letter goes alone."""
     from models import DocTemplate
     jd = role_paperwork(role)
