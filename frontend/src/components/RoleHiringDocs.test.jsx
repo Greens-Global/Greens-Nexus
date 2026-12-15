@@ -60,15 +60,16 @@ describe('RoleHiringDocs - the offer', () => {
     render(<Host start={base} />);
     fireEvent.click(await screen.findByLabelText('Remove Job Description'));
     await waitFor(() => expect(lastBody()).toEqual({ offer_docs: [{ kind: 'no_jd' }] }));
-    expect(await screen.findByText(/No job description goes out with offers for Site Manager I/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Add It Back' }));
+    expect(screen.queryByText(/No job description goes out/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add a Document to the Offer' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Job Description' }));
     await waitFor(() => expect(lastBody()).toEqual({ offer_docs: [{ kind: 'jd' }] }));
   });
 
   it('says where the job description comes from on its row', async () => {
     render(<Host start={{ ...base, jd_template: { id: 't-jd-site', name: 'Site Manager Job description', publishedVersion: 1, active: true } }} />);
     const row = (await screen.findAllByRole('listitem')).find(li => li.dataset.offerRow === 'jd');
-    await waitFor(() => expect(row.textContent).toContain('HR - published 12/04/2026 - then a page they tick to say they read it'));
+    await waitFor(() => expect(row.textContent).toContain('HR - published 12/04/2026'));
     expect(within(row).getByRole('button', { name: 'Preview' })).toBeTruthy();
   });
 });

@@ -187,7 +187,7 @@ export default function JobDescriptionSheet({ role, templates, onSaved, toastOk,
         </div>
       )}>
       <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 16 }}>
-        {role.name} - goes out after the offer letter, then a page they tick to say they read it.
+        {role.name} - goes out after the offer letter.
       </div>
       <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>Where It Comes From</div>
       <div role="radiogroup" aria-label="Where the job description comes from" style={{ borderTop: '1px solid var(--line)' }}>

@@ -823,18 +823,21 @@ _STAGES = ("applied", "screening", "interview", "decision", "offer", "hired", "r
 # Moves HR makes by hand (Neil, Oct 8: each stage has its own action). Into
 # Interview only by SCHEDULING one (hr_interviews.schedule_interview) - "the
 # action should not be moved to interview. It should be schedule an interview"
-# - which is also how an Offer goes back for another round. Hired by hand only
-# from Offer (the hiring packet hires by itself when signed).
+# - which is also how an Offer goes back for another round. The signed hiring
+# packet hires by itself; Hired by hand is the exception (see 12/15/2026 below).
 # Neil, Oct 14: "you should be able to go backwards to different stages" -
 # any earlier stage, by hand or by dragging the card. Hired is final.
 # Neil, Oct 19: "it should be interview over and then you take a decision" -
 # Decision sits between Interview and Offer (hiring_decision.py); the offer
 # itself starts from the offer flow (hr_life_events.start_offer).
+# Neil, 12/15/2026: "certain people interview in different ways ... I need
+# freedom so I can close this off and say that she's hired" - Mark Hired By
+# Hand from ANY open stage, still with the reason (Pranshu: any open stage).
 _STAGE_MOVES = {
-    "applied":   {"screening", "rejected"},
-    "screening": {"applied", "rejected"},
-    "interview": {"decision", "screening", "applied", "rejected"},
-    "decision":  {"offer", "interview", "screening", "applied", "rejected"},
+    "applied":   {"screening", "rejected", "hired"},
+    "screening": {"applied", "rejected", "hired"},
+    "interview": {"decision", "screening", "applied", "rejected", "hired"},
+    "decision":  {"offer", "interview", "screening", "applied", "rejected", "hired"},
     "offer":     {"hired", "decision", "interview", "screening", "applied", "rejected"},
     "rejected":  {"applied", "screening"},     # reopen
     "hired":     set(),
@@ -843,7 +846,6 @@ _STAGE_MOVES = {
 INACTIVE_AFTER_DAYS = 90
 _STAGE_HINTS = {
     "interview": "Schedule the interview - that moves them to Interview.",
-    "hired": "Hire from Offer - send the hiring packet, or Mark Hired By Hand.",
 }
 # A candidate's details are editable up to Offer (Neil, 12/08/2026: "edit and
 # update at any stage of that process"; Pranshu: until the offer goes out).
@@ -1600,12 +1602,13 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
             row.rejected_at = now
         elif row.rejected_at or row.inactive_at:
             row.rejected_at, row.inactive_at = "", ""     # reopened: back on the board
-        if body.stage in ("rejected", "applied", "screening"):
-            # Rejected, or back before the interview: the rounds still booked are
-            # withdrawn (the Teams invite too) - nobody turns up to a dead interview.
+        if body.stage in ("rejected", "applied", "screening", "hired"):
+            # Rejected, hired by hand, or back before the interview: the rounds still
+            # booked are withdrawn (the Teams invite too) - nobody turns up to a dead interview.
             from models import HrInterview
             from routers.hr_interviews import _cancel_round
-            why = "Candidate rejected" if body.stage == "rejected" else f"Moved back to {_STAGE_WORDS[body.stage]}"
+            why = {"rejected": "Candidate rejected", "hired": "Marked hired"}.get(
+                body.stage, f"Moved back to {_STAGE_WORDS[body.stage]}")
             for iv in (db.query(HrInterview).filter(HrInterview.candidate_id == row.id,
                                                      HrInterview.status == "scheduled").all()):
                 _cancel_round(db, iv, row, user["email"], f"Interview canceled - {why}")

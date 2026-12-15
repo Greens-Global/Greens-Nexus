@@ -325,7 +325,7 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
                     {o.jdFile}
                   </button>
                 ) : o.jdName}
-                {o.jdInOffer && <div style={{ fontSize: 12, color: 'var(--muted)' }}>After the offer letter, with a box they tick to say they read it.</div>}
+                {o.jdInOffer && <div style={{ fontSize: 12, color: 'var(--muted)' }}>After the offer letter.</div>}
               </>} />}
               {o.employeeCode && <Row k="Employee Number" v={o.employeeCode} />}
             </div>

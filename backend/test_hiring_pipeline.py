@@ -247,8 +247,9 @@ class StageTests(PipelineCase):
         with self.assertRaises(HTTPException) as e:      # Screening -> schedule, never "move"
             self._move(cid, "interview")
         self.assertIn("Schedule the interview", e.exception.detail)
-        with self.assertRaises(HTTPException):          # no skipping to Hired
+        with self.assertRaises(HTTPException) as e:     # Hired by hand always says why
             self._move(cid, "hired")
+        self.assertIn("why", e.exception.detail)
         self.assertEqual(self._move(cid, "rejected")["stage"], "rejected")
         self.assertEqual(self._move(cid, "applied")["stage"], "applied")     # reopen
 
@@ -427,6 +428,29 @@ class BoardTests(PipelineCase):
         with self.assertRaises(HTTPException) as e:
             hr.update_candidate(cid, hr.CandidateUpdate(stage="hired"), user=HR_USER, db=self.db)
         self.assertIn("why", e.exception.detail)
+
+    def test_mark_hired_by_hand_from_any_open_stage(self):
+        # Neil, 12/15/2026: an offer made outside Nexus - Decision (step 4)
+        # straight to Hired (step 6), and every other open stage too.
+        for stage in ("applied", "screening", "interview", "decision", "offer"):
+            cid = self._cand(stage, email=f"jane.{stage}@gmail.com")
+            out = hr.update_candidate(cid, hr.CandidateUpdate(stage="hired", stage_note="Offer signed on paper"),
+                                      user=HR_USER, db=self.db)
+            self.assertEqual(out["stage"], "hired", stage)
+            self.assertTrue(out["employeeId"], stage)       # in People as Onboarding
+        with self.assertRaises(HTTPException):             # a rejected candidate is reopened first
+            hr.update_candidate(self._cand("rejected"), hr.CandidateUpdate(stage="hired", stage_note="x"),
+                                user=HR_USER, db=self.db)
+
+    def test_hired_by_hand_withdraws_the_interview_still_booked(self):
+        cid = self._cand("interview")
+        iv = models.HrInterview(id="iv-booked", candidate_id=cid, at="2030-01-05T17:00:00Z", status="scheduled")
+        self.db.add(iv)
+        self.db.commit()
+        hr.update_candidate(cid, hr.CandidateUpdate(stage="hired", stage_note="Hired at the job fair"),
+                            user=HR_USER, db=self.db)
+        self.db.expire_all()
+        self.assertEqual(self.db.query(models.HrInterview).filter_by(id="iv-booked").first().status, "canceled")
 
     def test_rejected_leave_the_board_by_hand_or_after_90_days_and_reopen_brings_them_back(self):
         cid = self._cand("screening")

@@ -199,12 +199,10 @@ class JourneyTests(OfferCase):
         self._send_and_sign(offer["id"])
         ev = self._ev(offer["id"])
         self.assertEqual(ev.status, "completed", ev.apply_note)
-        # ONE document: the letter, the job description after it, then the tick box the candidate ticked.
+        # ONE document: the letter, then the job description - no tick box (12/15/2026).
         req = self.db.query(models.HrSignRequest).filter_by(id=ev.sign_request_id).first()
         self.assertEqual(req.documents or [], [])
-        ack = [f for f in req.fields or [] if f["type"] == "check"]
-        self.assertEqual([(f["label"], f["role"], f["required"]) for f in ack],
-                         [("I have read the job description", "employee", True)])
+        self.assertEqual([f for f in req.fields or [] if f["type"] == "check"], [])
         self.db.expire_all()
         cand = self.db.query(models.HrCandidate).filter_by(id="cand-1").first()
         self.assertEqual(cand.stage, "hired")                  # the signed offer is the hire
@@ -477,7 +475,7 @@ class PreviewTests(OfferCase):
         text = "".join(pg.extract_text() or "" for pg in PdfReader(io.BytesIO(pdf)).pages)
         self.assertIn("Analyst", text)                            # the letter, filled in
         self.assertIn("Reconciles accounts", text)                # the job description follows the letter
-        self.assertIn("Job Description Acknowledgment", text)     # then its read-it page
+        self.assertNotIn("Job Description Acknowledgment", text)  # no tick page after it (12/15/2026)
         self.assertEqual(r.json()["unfilled"], [])
         db = database.SessionLocal()
         try:

@@ -456,17 +456,17 @@
       },
       {
         "type": "single",
-        "q": "Push to This Device is on, but a company-wide broadcast never reaches your phone. Why?",
+        "q": "Push to This Device is on. A company announcement goes out to everyone. Where do you see it?",
         "options": [
-          "Your phone is too old for push",
-          "Push is off for your site",
-          "You need to reinstall Nexus",
-          "Broadcasts never push"
+          "Only in the Announcements widget",
+          "In your bell, and as a push on your phone",
+          "Only in Teams",
+          "Nowhere until your manager forwards it"
         ],
         "answer": [
-          3
+          1
         ],
-        "explanation": "Push carries the notices in your own bell. Company-wide broadcasts never push, so nothing is wrong with your setup.",
+        "explanation": "An announcement rings a bell for each person it is for, and push sends your bell to your phone. One that asks you to confirm also waits in My Work.",
         "lesson": "03-nexus-on-your-phone.md"
       },
       {
@@ -484,7 +484,7 @@
       },
       {
         "type": "single",
-        "q": "Your Dashboard shows Signatures Needed: 1. What is waiting?",
+        "q": "Home shows To Sign: 1. What is waiting?",
         "options": [
           "A shift for you to confirm this week",
           "A document for you to sign",
@@ -494,22 +494,22 @@
         "answer": [
           1
         ],
-        "explanation": "Signatures Needed counts documents waiting for your signature, such as an HR form or a Time Sheet. Click the tile to open it.",
+        "explanation": "To Sign counts documents waiting for your signature, such as an HR form or a Time Sheet. Click it to open the list.",
         "lesson": "04-your-dashboard-and-the-bell.md"
       },
       {
         "type": "single",
-        "q": "A coworker read about the new holiday schedule in an announcement; you never saw it. Why might that be?",
+        "q": "An announcement about the new holiday schedule asks everyone to confirm they read it. Where does it wait for you until you do?",
         "options": [
-          "Your bell is set to Mark All Read",
-          "Announcements post only on Teams",
-          "You never added the Announcements widget",
-          "Announcements reach only managers"
+          "Only on the company website",
+          "In My Work and under Approvals, Yours To Do",
+          "In your Time Sheet",
+          "In Help Center"
         ],
         "answer": [
-          2
+          1
         ],
-        "explanation": "Announcements reach your Dashboard only through the Announcements widget, which is not on Home by default. Add it with Customize, Add Widget.",
+        "explanation": "An announcement rings your bell, and one that asks you to confirm waits in My Work and under Approvals, Yours To Do until you click Acknowledge.",
         "lesson": "04-your-dashboard-and-the-bell.md"
       },
       {
@@ -744,6 +744,34 @@
           0
         ],
         "explanation": "True. HR can correct a Time Sheet at any point, and you sign the updated one, or decline it with what is wrong.",
+        "lesson": "08-your-time-sheet.md"
+      },
+      {
+        "type": "single",
+        "q": "The pay period ended yesterday and a Submit Your Time Sheet bell is waiting. What do you do?",
+        "options": [
+          "Nothing, your manager handles it",
+          "Check every day, fix anything wrong, then click Send to Manager",
+          "Sign it in Nexus Sign right away",
+          "Punch in again to refresh it"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "The reminder opens the period with Send to Manager ready. Check it, fix what is wrong with a change request, then send it. Signing comes after your manager approves.",
+        "lesson": "08-your-time-sheet.md"
+      },
+      {
+        "type": "tf",
+        "q": "Right after you clock in, Nexus asks you to sign an approved Time Sheet. If you tap Later, your punch still counts.",
+        "options": [
+          "True",
+          "False"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "True. The question comes after the punch is in, never before it. Sign soon all the same: the Time Sheet is not final until you do.",
         "lesson": "08-your-time-sheet.md"
       },
       {
@@ -1044,15 +1072,15 @@
         "type": "single",
         "q": "It is your first week. Which of these is on the first-week list?",
         "options": [
-          "Build your own Dashboard view",
+          "Build a Board in Notes",
           "Turn on Dark Mode",
           "Set your Navigation Motion",
-          "Add the Announcements widget"
+          "Make a Dashboard view with My Work on it"
         ],
         "answer": [
           3
         ],
-        "explanation": "Announcements reach the Dashboard only through their widget, so add it on day one. The others are optional preferences.",
+        "explanation": "My Work lists everything that is yours to do in one place, so put it in view in your first week. The others are optional preferences.",
         "lesson": "14-on-one-page.md"
       },
       {

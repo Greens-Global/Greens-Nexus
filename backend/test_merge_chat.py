@@ -185,6 +185,46 @@ class MergeChatTests(unittest.TestCase):
             self.assertIn("not in a chat named Nexus Dev Team", row.send_error)
             db.close()
 
+    # ── A channel in a Team ────────────────────────────────────────────────
+    def test_team_and_channel_topic_posts_to_the_channel(self):
+        env = dict(ON, NEXUS_MERGE_CHAT_TOPIC="IT > IT Development Team")
+        with mock.patch.dict(os.environ, env):
+            self.assertEqual(merge_chat.channel_target(), ("IT", "IT Development Team"))
+            self._hook(_pr())
+            db = database.SessionLocal()
+            row = db.query(models.TicketTeamsMessage).filter(models.TicketTeamsMessage.kind == merge_chat.KIND).first()
+            with mock.patch("bff_session.graph_token_for_email", return_value="tok") as mint, \
+                 mock.patch.object(merge_chat, "find_channel", return_value="channel|team-1|19:abc@thread.tacv2") as find, \
+                 mock.patch("feature_requests.find_chat") as chat, \
+                 mock.patch("teams_post.send_channel_message") as send:
+                self.assertTrue(merge_chat.deliver(db, row))
+            self.assertEqual(mint.call_args[0][2], __import__("bff_session").GRAPH_CHANNEL_SCOPES)
+            find.assert_called_once_with("tok", "IT", "IT Development Team")
+            chat.assert_not_called()
+            self.assertEqual(send.call_args[0][1:3], ("team-1", "19:abc@thread.tacv2"))
+            self.assertEqual(row.sent, 1)
+            self.assertEqual(merge_chat._cached_chat_id(db), "channel|team-1|19:abc@thread.tacv2")
+            db.close()
+
+    def test_a_cached_chat_is_not_used_for_a_channel_topic(self):
+        with mock.patch.dict(os.environ, dict(ON, NEXUS_MERGE_CHAT_TOPIC="IT > Dev")):
+            self._hook(_pr())
+            db = database.SessionLocal()
+            row = db.query(models.TicketTeamsMessage).filter(models.TicketTeamsMessage.kind == merge_chat.KIND).first()
+            row.chat_id = "19:oldchat@thread.v2"
+            with mock.patch("bff_session.graph_token_for_email", return_value="tok"), \
+                 mock.patch.object(merge_chat, "find_channel", return_value="") as find, \
+                 mock.patch("teams_post.send_channel_message") as send:
+                self.assertFalse(merge_chat.deliver(db, row))
+            self.assertEqual(find.call_count, 2)     # each poster looks for the channel
+            send.assert_not_called()
+            self.assertIn("no channel Dev in a team named IT", row.send_error)
+            db.close()
+
+    def test_a_plain_name_stays_a_chat(self):
+        with mock.patch.dict(os.environ, ON):
+            self.assertEqual(merge_chat.channel_target(), ("", ""))
+
     def test_summary_takes_the_first_paragraph_only(self):
         self.assertEqual(merge_chat.summary("Fixes the clock.\nAnd the bell.\n\nMore later."),
                          "Fixes the clock. And the bell.")

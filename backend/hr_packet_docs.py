@@ -822,6 +822,7 @@ def event_values(db: Session, kind: str, d: dict) -> dict:
                     "new_role": d.get("role_name", ""), "department": d.get("department", ""),
                     "effective_date": d.get("effective_date", ""),
                     "responsibilities": d.get("responsibilities", ""),
+                    "change_line": hle.change_line(d),       # one letter for every kind of change (12/15/2026)
                     # A role's Job Description template may print its duties.
                     "role_description": d.get("role_description", "")})
         if d.get("manager_email"):
@@ -976,8 +977,21 @@ def event_ctx(db: Session, ev, setting: HrPacketSetting, sender: str) -> dict:
     ctx["verifier_role"] = d.get("verifier_role") or ""
     # Sensitive Details Form answers ride with pay: merged in at render, only
     # ever for Pay & Benefits, never written onto a document row.
-    ctx["pay_values"] = {**dict(ev.pay_values or {}), **answer_values(event_form(db, ev, setting), event_answers(ev))[1]}
+    ctx["pay_values"] = {**promotion_pay_words(ev), **dict(ev.pay_values or {}),
+                         **answer_values(event_form(db, ev, setting), event_answers(ev))[1]}
     return ctx
+
+
+def promotion_pay_words(ev) -> dict:
+    """A change letter's pay sentences - "Your pay changes from $20.00 per hour
+    to $22.00 per hour." (Neil, 12/15/2026) - with {{previous_salary}} and
+    {{pay_increase}}. Pay: merged only where pay may print (the generate pass
+    and event_pay), never onto a document row."""
+    if ev.kind != "promotion":
+        return {}
+    import hr_life_events as hle
+    d = ev.inputs or {}
+    return hle._pay_words(d.get("old_pay") or {}, ev.pay or None, d.get("salary_text", ""))
 
 
 def event_answers(ev) -> dict:
@@ -997,7 +1011,7 @@ def event_pay(db: Session, ev, setting: Optional[HrPacketSetting] = None) -> dic
     pay, and the Sensitive answers of the packet's Details Form."""
     setting = setting if setting is not None else event_setting(db, ev)
     restricted = answer_values(event_form(db, ev, setting), event_answers(ev))[1] if setting is not None else {}
-    return pay_merge(ev.pay or {}, {**dict(ev.pay_values or {}), **restricted})
+    return {**promotion_pay_words(ev), **pay_merge(ev.pay or {}, {**dict(ev.pay_values or {}), **restricted})}
 
 
 def event_plan(db: Session, ev, setting: HrPacketSetting, *, sender: str, can_see_pay: bool) -> dict:
@@ -1433,42 +1447,15 @@ def subject_sign_link(db: Session, ev) -> str:
 # One offer letter per kind of hire; the role brings its job description -
 # its typed duties printed by the Job Description document, or its own file
 # (a PDF, or a Word file Nexus converted). It is sent INSIDE the offer
-# letter's PDF, after the letter's pages, followed by one page where the
-# candidate ticks that they read it - a required checkbox, so the signed
-# copy proves they saw the duties before accepting.
-
-JD_ACK_LABEL = "I have read the job description"
-# Where the tick box sits on the acknowledgment page (fractions, top-left).
-JD_ACK_BOX = {"x": 0.12, "y": 0.34, "w": 0.04, "h": 0.03}
+# letter's PDF, after the letter's pages. No separate read-it page or tick
+# box (Pranshu with Neil's OK, 12/15/2026): the job description template
+# carries its own signature spot, so the tick box only repeated it.
 
 
-def jd_ack_page(job_title: str) -> bytes:
-    """The one-page acknowledgment that follows the job description."""
-    import io
-    from reportlab.lib.pagesizes import LETTER
-    from reportlab.pdfgen import canvas
-    buf = io.BytesIO()
-    c = canvas.Canvas(buf, pagesize=LETTER)
-    pw, ph = LETTER
-    what = f"the {job_title} position" if job_title else "this position"
-    c.setFont("Helvetica-Bold", 15)
-    c.drawString(0.12 * pw, ph - 0.14 * ph, "Job Description Acknowledgment")
-    c.setFont("Helvetica", 10.5)
-    c.drawString(0.12 * pw, ph - 0.20 * ph, f"The job description for {what} is on the pages before this one.")
-    c.drawString(0.12 * pw, ph - 0.23 * ph, "Tick the box to confirm you have read it.")
-    b = JD_ACK_BOX
-    # The label beside the box Nexus Sign draws the tick in.
-    c.drawString((b["x"] + b["w"] + 0.01) * pw, ph - (b["y"] + b["h"] * 0.7) * ph, f"{JD_ACK_LABEL} for {what}.")
-    c.save()
-    return buf.getvalue()
-
-
-def attach_jd(letter_pdf: bytes, letter_fields: list, jd_pdf: bytes, jd_fields: list, *,
-              signer: str, job_title: str) -> tuple:
-    """(pdf, fields): the letter's pages, the job description's, then the
-    acknowledgment page with the signer's required tick box. The job
+def attach_jd(letter_pdf: bytes, letter_fields: list, jd_pdf: bytes, jd_fields: list) -> tuple:
+    """(pdf, fields): the letter's pages, then the job description's. The job
     description's own boxes move with its pages."""
-    return fold_offer(letter_pdf, letter_fields, [(jd_pdf, jd_fields, True)], signer=signer, job_title=job_title)
+    return fold_offer(letter_pdf, letter_fields, [(jd_pdf, jd_fields, True)])
 
 
 def offer_order(d: dict) -> list:
@@ -1492,14 +1479,13 @@ def offer_order(d: dict) -> list:
 
 
 def offer_has_jd(d: dict) -> bool:
-    """Whether this offer carries the job description and its read-it page."""
+    """Whether this offer carries the job description."""
     return "jd" in offer_order(d)
 
 
-def fold_offer(letter_pdf: bytes, letter_fields: list, parts: list, *, signer: str, job_title: str) -> tuple:
+def fold_offer(letter_pdf: bytes, letter_fields: list, parts: list) -> tuple:
     """(pdf, fields): the letter, then each part [(pdf, fields, is_jd)] in
-    order - the job description followed by its read-it page with the
-    signer's required tick box. Every part's own boxes move with its pages."""
+    order. Every part's own boxes move with its pages."""
     import io
     from pypdf import PdfReader, PdfWriter
     letter = PdfReader(io.BytesIO(letter_pdf))
@@ -1514,12 +1500,6 @@ def fold_offer(letter_pdf: bytes, letter_fields: list, parts: list, *, signer: s
         tag = "jd" if is_jd else f"o{i + 1}"
         fields += [{**f, "id": f"{tag}-{f['id']}", "page": int(f.get("page") or 0) + n} for f in part_fields]
         n += len(reader.pages)
-        if is_jd:
-            for page in PdfReader(io.BytesIO(jd_ack_page(job_title))).pages:
-                out.add_page(page)
-            fields.append({"id": "jd-ack", "role": signer, "type": "check", "label": JD_ACK_LABEL, "required": True,
-                           "page": n, **JD_ACK_BOX})
-            n += 1
     buf = io.BytesIO()
     out.write(buf)
     return buf.getvalue(), fields
@@ -1539,7 +1519,7 @@ def offer_jd_pdf(ev) -> Optional[bytes]:
     return got.content
 
 
-def offer_with_jd(ev, rendered: list, *, signer: str) -> list:
+def offer_with_jd(ev, rendered: list) -> list:
     """The offer's rendered documents [(row, entry, pdf, fields)] folded into
     the first - the offer letter: then the role's documents and its job
     description in the role's order (11/04/2026), one document to sign."""
@@ -1568,7 +1548,7 @@ def offer_with_jd(ev, rendered: list, *, signer: str) -> list:
             if hit is not None:
                 parts.append((hit[2], hit[3], False))
     row, e, pdf, fields = rendered[0]
-    pdf, fields = fold_offer(pdf, fields, parts, signer=signer, job_title=d.get("job_title", ""))
+    pdf, fields = fold_offer(pdf, fields, parts)
     return [(row, e, pdf, fields)] + rest
 
 
@@ -1589,10 +1569,10 @@ def duties_pdf(job_title: str, duties: str) -> bytes:
     return buf.getvalue()
 
 
-def promotion_with_jd(ev, rendered: list, *, signer: str) -> list:
+def promotion_with_jd(ev, rendered: list) -> list:
     """A promotion letter (the first document) with the new role's job
-    description folded in after it, then the read-it page (Pranshu,
-    12/07/2026: "same like Offer letter"): the role's file, else its template's
+    description folded in after it (Pranshu, 12/07/2026: "same like Offer
+    letter"): the role's file, else its template's
     rendered pages, else its typed duties. No job description = unchanged."""
     import hr_life_events as hle
     d = ev.inputs or {}
@@ -1611,7 +1591,7 @@ def promotion_with_jd(ev, rendered: list, *, signer: str) -> list:
     else:
         jd_pdf = duties_pdf(d.get("job_title", ""), d["role_description"])
     row, e, pdf, fields = rendered[0]
-    pdf, fields = fold_offer(pdf, fields, [(jd_pdf, jd_fields, True)], signer=signer, job_title=d.get("job_title", ""))
+    pdf, fields = fold_offer(pdf, fields, [(jd_pdf, jd_fields, True)])
     return [(row, e, pdf, fields)] + rest
 
 
@@ -1656,9 +1636,9 @@ def build_envelope(db: Session, ev, setting: HrPacketSetting, user: dict, p: dic
                            "x": round(a["x"], 5), "y": round(a["y"], 5), "w": round(a["w"], 5), "h": round(a["h"], 5)})
         rendered.append((row, e, pdf, placed))
     if ev.kind == "offer" and (ev.inputs or {}).get("jd_in_offer"):
-        rendered = offer_with_jd(ev, rendered, signer=first["key"])
+        rendered = offer_with_jd(ev, rendered)
     elif ev.kind == "promotion" and rendered:
-        rendered = promotion_with_jd(ev, rendered, signer=first["key"])
+        rendered = promotion_with_jd(ev, rendered)
     docs = []
     for i, (row, e, pdf, placed) in enumerate(rendered):
         path = f"esign/{uuid.uuid4()}/{hle._safe_name(row.title, 90)}.pdf"

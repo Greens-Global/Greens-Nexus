@@ -21,14 +21,14 @@ If your job is salaried and exempt from time tracking, Workday shows no Time Clo
 ## The Overview, Top to Bottom
 
 ```figure
-{"kind": "screen", "title": "The Workday Overview", "device": "computer", "module": "Workday", "tabs": ["Overview", "Time Sheet", "Time Off", "Performance"], "tab": "Overview", "parts": [{"kind": "card", "title": "Documents to Sign", "rows": [{"label": "Handbook Acknowledgment", "value": "Review & Sign", "n": 1}]}, {"kind": "clock", "state": "in", "value": "3h 12m", "label": "Punched in at 8:02 AM", "tabs": ["Today", "This Week", "Pay Period"], "tab": "Today", "buttons": ["Start Break", {"label": "Punch Out", "primary": true}], "n": 2}, {"kind": "tiles", "items": [{"label": "Ask HR", "value": "›"}, {"label": "Reimbursements", "value": "›"}, {"label": "Purchase Request", "value": "›"}], "n": 3}, {"kind": "card", "title": "Contact & Emergency", "rows": [{"label": "Phone", "value": "(951) 555-0142"}, {"label": "Emergency", "value": "Add one"}], "buttons": ["Edit"], "n": 4}], "callouts": [{"n": 1, "text": "HR documents wait at the top."}, {"n": 2, "text": "The Time Clock and your hours."}, {"n": 3, "text": "The action row: each opens a panel."}, {"n": 4, "text": "Yours to keep current."}]}
+{"kind": "screen", "title": "The Workday Overview", "device": "computer", "module": "Workday", "tabs": ["Overview", "Time Sheet", "Time Off", "Performance"], "tab": "Overview", "parts": [{"kind": "card", "title": "Documents to Sign", "rows": [{"label": "Handbook Acknowledgment", "value": "Review & Sign", "n": 1}]}, {"kind": "tiles", "items": [{"label": "Ask HR", "value": "›"}, {"label": "Reimbursements", "value": "›"}, {"label": "Purchase Request", "value": "›"}], "n": 2}, {"kind": "clock", "state": "in", "value": "3h 12m", "label": "Punched in at 8:02 AM", "tabs": ["Today", "This Week", "Pay Period"], "tab": "Today", "buttons": ["Start Break", {"label": "Punch Out", "primary": true}], "n": 3}, {"kind": "card", "title": "Time Off", "rows": [{"label": "Vacation", "value": "24:00 available"}, {"label": "Sick", "value": "16:00 available"}], "n": 4}, {"kind": "card", "title": "Contact & Emergency", "rows": [{"label": "Phone", "value": "(951) 555-0142"}, {"label": "Emergency", "value": "Add one"}], "buttons": ["Edit"], "n": 5}], "callouts": [{"n": 1, "text": "HR documents wait at the top."}, {"n": 2, "text": "The action row: each opens a panel."}, {"n": 3, "text": "The Time Clock and your hours."}, {"n": 4, "text": "What you have left, where your company tracks it."}, {"n": 5, "text": "Yours to keep current."}]}
 ```
 
 **Documents to Sign** sits at the very top whenever a Nexus Sign document waits for you: an offer letter, hiring packet forms, a policy acknowledgment, an HR letter. Click **Review & Sign**, read it and sign it there. In every HR document **you sign first**; the company never signs before you. Time Sheets are the exception: you sign those on the Time Sheet tab.
 
-**The Time Clock** comes next if you are hourly, with only the buttons that make sense right now and your hours with a **Today / This Week / Pay Period** switch. Punching In, Breaks and Punching Out covers it.
+**The action row** comes next, then **the Time Clock** if you are hourly, with only the buttons that make sense right now and your hours with a **Today / This Week / Pay Period** switch. Punching In, Breaks and Punching Out covers it.
 
-**The action row** under the clock opens the Workday panels:
+**The action row** above the clock opens the Workday panels:
 
 | Row | What it opens |
 |---|---|
@@ -62,7 +62,7 @@ Those four affect payroll or your HR record, so open **Ask HR**, **New Request**
 
 ## The Performance Tab, Briefly
 
-**Performance** shows My Numbers (tiles Nexus works out from what it already records, such as on-time arrival; time off, sick days, pay and HR requests are never used), My Goals, My Reviews and My 1:1s, and how long you have been with the company. Only you, the people you report to and HR see it. Nothing to do here in your first week.
+**Performance** shows My Numbers (plain rows Nexus works out from what it already records, such as on-time arrival; time off, sick days, pay and HR requests are never used), My Goals, My Reviews, My 1:1s, the **Kudos** coworkers gave you, and how long you have been with the company. Only you, the people you report to and HR see it. Nothing to do here in your first week.
 
 ## At Greens
 

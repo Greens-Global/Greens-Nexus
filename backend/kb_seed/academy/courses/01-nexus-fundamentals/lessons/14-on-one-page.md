@@ -31,5 +31,6 @@ Print this page or keep it open on your phone for your first weeks. Every line i
 
 ## Your First Week
 
-- [ ] Add the Announcements widget, install Nexus on your phone with Push to This Device, and fill in Contact & Emergency.
+- [ ] Make a Dashboard view with My Work on it, install Nexus on your phone with Push to This Device, and fill in Contact & Emergency.
+- [ ] When a pay period ends, check your Time Sheet and click Send to Manager.
 - [ ] Open My Learning and note the due date of every course assigned to you.

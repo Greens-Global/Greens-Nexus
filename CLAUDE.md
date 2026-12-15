@@ -2419,7 +2419,10 @@ keep the diff minimal.
   source `self`, no due date; a rule or hand assignment still sets one).
   "Role path" = kind role with `audience.job_titles`; "department
   training" = kind department with `audience.departments` - the audience IS
-  the targeting, never a second field. A course carries `level`
+  the targeting, never a second field. A path's New Hires Only (Neil, 12/15/2026,
+  `kb_training_plans.new_hires_from`, `kb_daily._new_on_path`) narrows that
+  audience to people who start on or after the day it was ticked - nobody
+  already here; someone who just started is added by name. A course carries `level`
   (foundations | core | advanced) and `tags`, part of the draft until
   Publish, and shelves in the catalog by its first `departments` entry.
   `GET /kb/catalog` is the ONE list (published courses, active paths,

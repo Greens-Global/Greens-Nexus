@@ -773,6 +773,49 @@ class PromotionTests(LifeEventCase):
         ev = self._promote(inputs={"change_type": "role_change", "salary_text": "unchanged"}, pay=None)
         self.assertEqual(ev.flags, [])
 
+    # "Same role, change in pay" (Neil, 12/15/2026): someone going half time.
+    def _on_pay(self, base=40):
+        self.db.query(models.NexusEmployee).filter_by(id="id-erin").update(
+            {"compensation": {"base": base, "payBasis": "hourly", "currency": "USD", "effectiveDate": "2026-01-01"}})
+        self.db.commit()
+
+    def test_pay_change_keeps_the_role_and_says_a_cut_plainly(self):
+        self._on_pay(40)
+        inputs = {"change_type": "pay_change", "role_id": "jr-2", "effective_date": "2026-09-01",
+                  "reason": "Half time from September"}
+        half = {"base": 20, "payBasis": "hourly", "currency": "USD"}
+        plan = hle.plan_promotion(self.db, HR_ONLY, "id-erin", inputs, half, None)
+        self.assertEqual(plan["title"], "Pay Change Letter - Erin Lee")
+        self.assertEqual((plan["details"]["role_id"], plan["details"]["job_title"]), ("jr-1", "IT Dev Associate I"))
+        self.assertEqual(plan["merge"]["change_line"], "Your role as IT Dev Associate I stays the same.")
+        self.assertEqual(plan["merge"]["pay_change_line"],
+                         "Your pay changes from $40.00 per hour to $20.00 per hour.")
+        ev = self._promote(inputs=inputs, pay=half)
+        req = self.db.query(models.HrSignRequest).filter_by(id=ev.sign_request_id).first()
+        self._sign(self._party(req.id, ERIN))
+        self._sign(self._party(req.id, MGR))
+        ev = self._ev(ev.id)
+        self.assertEqual(ev.status, "completed")
+        self.assertEqual([m.group_id for m in self.db.query(models.NexusGroupMember).filter_by(email=ERIN)], ["jr-1"])
+        emp = self.db.query(models.NexusEmployee).filter_by(id="id-erin").first()
+        self.assertEqual((emp.job_title, emp.compensation["base"]), ("IT Dev Associate I", 20.0))
+        self.assertEqual(emp.compensation["history"][0]["base"], 40)          # the old pay is kept
+        self.assertEqual(ev.apply_note, "Pay Change: new pay from 09/01/2026")
+        bells = {(n.recipient, n.title) for n in self.db.query(models.NexusNotification).all()}
+        self.assertIn((ERIN, "Your Pay Change Is Official"), bells)
+        self.assertIn((MGR, "Pay Change Signed - Erin Lee"), bells)
+
+    def test_pay_change_needs_a_new_pay(self):
+        self._on_pay(40)
+        base = {"change_type": "pay_change", "effective_date": "2026-09-01", "reason": "Half time"}
+        with self.assertRaises(hle.PacketError) as e:
+            self._promote(inputs=base, pay=None)
+        self.assertIn("Enter the new pay", str(e.exception))
+        with self.assertRaises(hle.PacketError) as e:
+            self._promote(inputs=base, pay={"base": 40, "payBasis": "hourly", "currency": "USD"})
+        self.assertIn("their pay now", str(e.exception))
+        self.assertEqual(self.db.query(models.HrLifeEvent).filter_by(kind="promotion").count(), 0)
+
     # Change Role without a promotion (Neil, Oct 22): HR editors (not
     # team-limited), IT Admins and Global Admins change it directly, with a
     # required reason; managers cannot; no approval request any more.
