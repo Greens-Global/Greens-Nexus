@@ -2149,6 +2149,32 @@ _BANK_KEYS = {"number": ("bank_account_number", "account_number"),
 _PAN_KEYS = ("pan", "pan_number", "pan_card_number", "permanent_account_number", "pan_card")
 _PAN_RE = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]$")
 _GENDERS = ("Male", "Female", "Other", "Prefer not to say")
+# ...and city and ZIP / PIN - one thing, whatever the template calls it
+# (Pranshu, 12/16/2026) - which complete the home address (Current Address).
+_CITY_KEYS = ("city", "town")
+_ZIP_KEYS = ("zip", "zip_code", "zipcode", "postal_code", "postcode", "pin", "pin_code", "pincode")
+
+
+def _iso_day(v: str) -> str:
+    """A birthday as the profile keeps it (YYYY-MM-DD) from that or a US
+    MM/DD/YYYY - what a US hire types (12/16/2026: 04/12/1990 was dropped)."""
+    v = str(v or "").strip()
+    for fmt in ("%Y-%m-%d", "%m/%d/%Y"):
+        try:
+            return datetime.strptime(v, fmt).date().isoformat()
+        except ValueError:
+            continue
+    return ""
+
+
+def _add_to_address(personal: dict, parts: list) -> None:
+    """City and ZIP onto the end of Current Address, unless it already says
+    them. Never the profile's City / Postal Code: those are the WORK address
+    kept in step with Microsoft 365."""
+    line = str(personal.get("currentAddress") or "").strip()
+    new = " ".join(p for p in (str(x or "").strip() for x in parts) if p and p.lower() not in line.lower())
+    if new:
+        personal["currentAddress"] = (f"{line}, {new}" if line else new)[:500]
 
 
 def _slug(s) -> str:
@@ -2175,11 +2201,14 @@ def _profile_from_answers(fields: list, answers: dict, personal: dict, bank: lis
         v = next((named[k] for k in keys if named.get(k)), "")
         if not v:
             continue
-        if field == "dob" and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
-            continue                                       # the profile keeps a real date or nothing
+        if field == "dob":
+            v = _iso_day(v)
+            if not v:
+                continue                                   # the profile keeps a real date or nothing
         if field == "gender":
             v = next((g for g in _GENDERS if g.lower() == v.lower()), v)
         personal[field] = v[:120]
+    _add_to_address(personal, [next((named[k] for k in keys if named.get(k)), "") for keys in (_CITY_KEYS, _ZIP_KEYS)])
     named = _named(fields, answers, set())
     pan = next((named[k] for k in _PAN_KEYS if named.get(k)), "").upper().replace(" ", "")
     if compliance is not None and _PAN_RE.match(pan):
@@ -2192,6 +2221,38 @@ def _profile_from_answers(fields: list, answers: dict, personal: dict, bank: lis
     acc = {"holder": holder, "bankName": "", "routingOrIfsc": "", **acc}
     if not any(str(b.get("number") or "") == acc["number"] for b in bank if isinstance(b, dict)):
         bank.append(acc)
+
+
+_FILL_ID = re.compile(r"(?:^|-)fill\d+$")
+
+
+def _typed_while_signing(db: Session, ev: HrLifeEvent) -> tuple:
+    """(fields, answers) the person typed into the packet's own boxes while
+    signing - its "While Signing" variables - read like Details Form answers,
+    so the bank account, the birthday, the ZIP reach People too (Pranshu,
+    12/16/2026: a California packet's bank boxes never reached Pay & Benefits).
+    Keyed by the box's variable, else its label ("Bank Name" -> bank_name).
+    The federal forms' boxes are not here - they have their own readers."""
+    req = (db.query(HrSignRequest).filter(HrSignRequest.id == ev.sign_request_id).first()
+           if ev.sign_request_id else None)
+    if req is None:
+        return [], {}
+    boxes = [f for f in list(req.fields or []) + [g for d in (req.documents or []) if not d.get("formKind")
+                                                   for g in (d.get("fields") or [])]
+             if isinstance(f, dict) and f.get("type") == "text" and _FILL_ID.search(str(f.get("id") or ""))]
+    fields, answers, by_role = [], {}, {}
+    for f in boxes:
+        role = f.get("role") or ""
+        if role not in by_role:
+            p = (db.query(HrSignParty).filter(HrSignParty.request_id == req.id, HrSignParty.role_key == role)
+                 .order_by(HrSignParty.ordinal).first())
+            by_role[role] = (p.field_values or {}) if p else {}
+        value = _decrypted(by_role[role], str(f.get("id") or ""))
+        key = str(f.get("token") or "") or _slug(f.get("label"))
+        if value and key:
+            fields.append({"key": key, "label": f.get("label") or key, "sensitive": bool(f.get("sensitive"))})
+            answers[key] = value
+    return fields, answers
 
 
 def _apply_hire_details(db: Session, ev: HrLifeEvent, emp: NexusEmployee) -> None:
@@ -2212,14 +2273,17 @@ def _apply_hire_details(db: Session, ev: HrLifeEvent, emp: NexusEmployee) -> Non
                                  "name": str(i.get("emergency_name") or "").strip(),
                                  "relationship": str(i.get("emergency_relationship") or "").strip(),
                                  "phone": str(i.get("emergency_phone") or "").strip()}
-    # The packet's Details Form: date of birth, gender and national ID reach
-    # Personal Details, the bank account Pay & Benefits, PAN Compliance; every
+    # The packet's Details Form and what was typed while signing: date of
+    # birth, gender and national ID reach Personal Details, city and ZIP the
+    # Current Address, the bank account Pay & Benefits, PAN Compliance; every
     # other answer stays on the packet.
     import hr_packet_docs as hpd
     form = hpd.event_form(db, ev, hpd.event_setting(db, ev))
     bank = [dict(b) for b in (emp.bank or [])]
     compliance = dict(emp.compliance or {})
-    _profile_from_answers(hpd.form_fields(form), hpd.event_answers(ev), personal, bank, ev.subject_name or "", compliance)
+    typed_fields, typed = _typed_while_signing(db, ev)
+    _profile_from_answers(hpd.form_fields(form) + typed_fields, {**hpd.event_answers(ev), **typed}, personal, bank,
+                          ev.subject_name or "", compliance)
     emp.bank = bank
     emp.compliance = compliance
     personal.pop("packetDetails", None)                   # the old Hiring Details rows (Oct 14-16)
@@ -2452,13 +2516,23 @@ def _promotion_jd(db: Session, role) -> dict:
     """The new role's own job description, frozen into a promotion (Pranshu,
     12/07/2026: "whatever job description is set for that role"): its file,
     else its template in Documents, else its typed duties - printed after the
-    letter, as on an offer. A role with none, or whose
-    template was archived, still promotes - the letter goes alone."""
+    letter, as on an offer. A role with none of those carries the job
+    description it gives with an offer - the first document of Shared Roles >
+    Documents > The Offer (Pranshu, 12/16/2026: Area Manager II keeps its Job
+    Description there and a promotion went out without it). A role with
+    nothing, or whose template was archived, still promotes - the letter goes alone."""
+    import hr_packet_docs as hpd
     from models import DocTemplate
+
+    def live(t):
+        return bool(t) and db.query(DocTemplate.id).filter(DocTemplate.id == t, DocTemplate.status == "active").first()
+
     jd = role_paperwork(role)
-    tid = jd["role_jd_template"]
-    if tid and not db.query(DocTemplate.id).filter(DocTemplate.id == tid, DocTemplate.status == "active").first():
-        tid = ""
+    tid = jd["role_jd_template"] if live(jd["role_jd_template"]) else ""
+    if not (jd["role_jd_file"] or tid or jd["role_description"]):
+        # shortcut: only the FIRST offer document follows a promotion (the rest - an
+        # NDA... - are hiring paperwork); revisit if a role lists several to re-sign.
+        tid = next((t for t in hpd.offer_order(jd) if t != "jd" and live(t)), "")
     return {"role_jd_file": jd["role_jd_file"], "jd_template_id": tid, "role_description": jd["role_description"]}
 
 
