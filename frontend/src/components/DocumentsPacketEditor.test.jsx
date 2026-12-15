@@ -102,7 +102,8 @@ describe('DocumentsPacketEditor', () => {
       catalog={{ ...catalog, settings: [src], events: [{ key: 'hire', label: 'Hiring Packet' }] }} />);
     await waitFor(() => expect(screen.getByLabelText('Only for this role')).toBeTruthy());
     const pick = screen.getByLabelText('Copy From');
-    expect(screen.getByText('Greens California - Hiring Packet - CA Employee - Analyst - Employees - United States')).toBeTruthy();
+    expect(screen.getByText('CA Employee - Analyst - Employees - United States')).toBeTruthy();
+    expect(pick.querySelector('optgroup').label).toBe('Greens California');      // grouped by company (12/15/2026)
     fireEvent.change(pick, { target: { value: 's-ca' } });
     expect(screen.getByLabelText('Name').value).toBe('CA Employee (Copy)');
     expect(screen.getByLabelText('Only for this role').value).toBe('');        // Greens India has no Analyst role
