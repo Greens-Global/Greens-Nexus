@@ -169,7 +169,7 @@ describe('ReconWidget - sort, filter, entity, groups', () => {
     const { container } = render(<ReconWidget />);
     const menus = container.querySelectorAll('thead th button.acct-vh-label');
     expect(menus).toHaveLength(7);
-    expect(container.querySelectorAll('thead th button.acct-vh-funnel')).toHaveLength(7);
+    expect(container.querySelectorAll('thead th button.acct-vh-drop')).toHaveLength(7);
   });
 
   it('shows the state as words, never a pill', () => {

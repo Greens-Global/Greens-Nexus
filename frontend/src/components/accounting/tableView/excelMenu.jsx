@@ -252,13 +252,13 @@ export default function ExcelMenu({ view, col, anchor, ...menu }) {
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2, padding: '0 2px' }}>
         {!col.fixed && (
           <>
-            <button type="button" style={tool} disabled={!view.canMove(col.key, -1)} onClick={act(() => view.move(col.key, -1))} title="Move Left"><ArrowLeft size={14} /> Left</button>
-            <button type="button" style={tool} disabled={!view.canMove(col.key, 1)} onClick={act(() => view.move(col.key, 1))} title="Move Right"><ArrowRight size={14} /> Right</button>
+            <button type="button" style={tool} disabled={!view.canMove(col.key, -1)} onClick={act(() => view.move(col.key, -1))} title="Move Left" aria-label="Move Left"><ArrowLeft size={14} /> Left</button>
+            <button type="button" style={tool} disabled={!view.canMove(col.key, 1)} onClick={act(() => view.move(col.key, 1))} title="Move Right" aria-label="Move Right"><ArrowRight size={14} /> Right</button>
           </>
         )}
-        <button type="button" style={tool} aria-expanded={widthOpen} onClick={() => setWidthOpen((v) => !v)} title="Manual Width"><MoveHorizontal size={14} /> Width</button>
-        {!col.fixed && <button type="button" style={tool} onClick={act(() => view.show(col.key, false))} title="Hide Column"><EyeOff size={14} /> Hide</button>}
-        {hidden.length > 0 && <button type="button" style={tool} aria-expanded={hiddenOpen} onClick={() => setHiddenOpen((v) => !v)} title="Show a hidden column"><Eye size={14} /> Hidden ({hidden.length})</button>}
+        <button type="button" style={tool} aria-expanded={widthOpen} onClick={() => setWidthOpen((v) => !v)} title="Manual Width" aria-label="Manual Width"><MoveHorizontal size={14} /> Width</button>
+        {!col.fixed && <button type="button" style={tool} onClick={act(() => view.show(col.key, false))} title="Hide Column" aria-label="Hide Column"><EyeOff size={14} /> Hide</button>}
+        {hidden.length > 0 && <button type="button" style={tool} aria-expanded={hiddenOpen} onClick={() => setHiddenOpen((v) => !v)} title="Show a hidden column" aria-label={`Show Hidden Column (${hidden.length})`}><Eye size={14} /> Hidden ({hidden.length})</button>}
       </div>
       {widthOpen && (
         <form onSubmit={(e) => { e.preventDefault(); const n = Math.round(Number(w)); if (n > 0) { view.setWidth(col.key, n); close(); } }} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '2px 8px 6px' }}>

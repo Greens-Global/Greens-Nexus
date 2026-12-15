@@ -72,7 +72,7 @@ describe('Manual Journal Entries', () => {
     // Turn grouping off, then sort Posted / Changed ascending: 10/20 11:30 before 10/21 16:25.
     fireEvent.click(screen.getByLabelText('Group by user'));
     fireEvent.click(screen.getByRole('button', { name: /^Posted \/ Changed - column menu/ }));
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Posted / Changed column' })).getByRole('menuitemradio', { name: /Sort Ascending/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Posted / Changed column' })).getByRole('menuitemradio', { name: /Sort (Ascending|A to Z|Smallest to Largest|Oldest to Newest)/ }));
     const first = table.querySelector('tbody tr');
     expect(first.textContent).toContain('Bank feed draft, edited');
   });

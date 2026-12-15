@@ -153,7 +153,7 @@ describe('MRE, Oct 22', () => {
     const names = () => screen.getAllByRole('row').map((r) => r.textContent).filter((t) => /AT&T|San Diego/.test(t)).map((t) => (t.includes('AT&T') ? 'ATT' : 'SDGE'));
     expect(names()).toEqual(['SDGE', 'ATT']);
     fireEvent.click(screen.getByRole('button', { name: /^Vendor - column menu/ }));
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Vendor column' })).getByRole('menuitemradio', { name: /Sort Ascending/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Vendor column' })).getByRole('menuitemradio', { name: /Sort (Ascending|A to Z|Smallest to Largest|Oldest to Newest)/ }));
     expect(names()).toEqual(['ATT', 'SDGE']);                 // by name: AT&T before San Diego
     fireEvent.click(screen.getByRole('button', { name: 'Sort Vendor descending' }));
     expect(names()).toEqual(['SDGE', 'ATT']);
