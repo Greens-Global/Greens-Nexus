@@ -60,8 +60,9 @@ describe('RoleHiringDocs - the offer', () => {
     render(<Host start={base} />);
     fireEvent.click(await screen.findByLabelText('Remove Job Description'));
     await waitFor(() => expect(lastBody()).toEqual({ offer_docs: [{ kind: 'no_jd' }] }));
-    expect(await screen.findByText(/No job description goes out with offers for Site Manager I/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Add It Back' }));
+    expect(screen.queryByText(/No job description goes out/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add a Document to the Offer' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Job Description' }));
     await waitFor(() => expect(lastBody()).toEqual({ offer_docs: [{ kind: 'jd' }] }));
   });
 

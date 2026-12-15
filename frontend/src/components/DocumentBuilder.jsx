@@ -43,6 +43,7 @@ import { commentAnchorEl } from '../lib/docCommentMark';
 import { useRole } from '../contexts/RoleContext';
 import { canDictate, useDictation, spokenAfter } from '../lib/voice';
 import { listChanges } from '../lib/docTrackChanges';
+import { templateFromDocument } from '../lib/documentLibrary';
 import { dialog } from '../ui/dialog';
 import { isUntitled, suggestName, defaultName, UNTITLED_DOCUMENT, UNTITLED_TEMPLATE } from '../lib/untitled';
 import NameOnClose from './docRibbon/NameOnClose';
@@ -2372,8 +2373,8 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
     const name = ((await dialog.prompt('Template name', { defaultValue: title || UNTITLED_TEMPLATE })) || '').trim();
     if (!name) return;
     setSavingTemplate(true);
-    api.createDocTemplate({ name, category: 'general', requiresLetterhead, letterheadId, content: currentContent() })
-      .then(() => toastOk?.(`Saved as template "${name}"`))
+    api.createDocTemplate(templateFromDocument({ name, content: currentContent(), letterheadId, requiresLetterhead }))
+      .then(() => toastOk?.(`"${name}" is a draft under Templates - publish it there to use it.`))
       .catch(e => toastErr?.(e.message || 'Failed to save as template'))
       .finally(() => setSavingTemplate(false));
   };
@@ -2871,6 +2872,8 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
   // and shortcut - the ribbon's own actions, nothing new behind them.
   const ed = activeEditor;
   const isDoc = kind === 'document';
+  // A template is pages too: add, duplicate and delete them the same way (Pranshu, 12/15/2026).
+  const hasPages = isDoc || kind === 'template';
   const editing = !preview && !readOnly && !isLocked && !viewingOnly;
   const blockAttrs = ed ? ed.getAttributes(currentBlockType()) : {};
   const curStyle = currentStyle(ed);
@@ -3025,8 +3028,8 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
         '-', { label: 'Remove Page Numbers', onClick: () => updatePageSetup({ pageNumbers: 'none' }) },
       ] },
       { label: 'Page Break', icon: SeparatorHorizontal, shortcut: 'Mod+Enter', disabled: !editing || !ed, onClick: pageBreak },
-      isDoc && { label: 'Blank Page', icon: FilePlus, disabled: !editing, onClick: blankPage },
-      isDoc && { label: 'Delete Page', icon: Trash2, disabled: !editing || !canDeletePage, onClick: deleteCurrentPage },
+      hasPages && { label: 'Blank Page', icon: FilePlus, disabled: !editing, onClick: blankPage },
+      hasPages && { label: 'Delete Page', icon: Trash2, disabled: !editing || !canDeletePage, onClick: deleteCurrentPage },
       '-',
       { label: 'Special Characters...', icon: Smile, disabled: !editing, onClick: () => openOnRibbon('insert', () => setSymbolPopoverOpen(true)) },
       { label: 'Signature Block...', icon: PenLine, disabled: !editing, onClick: () => openOnRibbon('insert', () => { setSigPopoverOpen(true); setSigDraft((d) => ({ ...d, role: d.role || signerOptions[0]?.key || '' })); }) },
@@ -3705,14 +3708,14 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
           <>
           <Group label="Pages">
             <BigBtn icon={SeparatorHorizontal} label="Page Break" title="Start the next line on a new page" onClick={() => activeEditor.chain().focus().insertContent([{ type: 'pageBreak' }, { type: 'paragraph' }]).run()} />
-            {kind === 'document' && <BigBtn icon={FilePlus} label="Blank Page" title="Add a blank page after this one" onClick={blankPage} />}
-            {kind === 'document' && (
+            {hasPages && <BigBtn icon={FilePlus} label="Blank Page" title="Add a blank page after this one" onClick={blankPage} />}
+            {hasPages && (
               <Menu big icon={Copy} label="Duplicate Page" title="Duplicate this page" items={[
                 { label: 'With All Contents', onClick: () => duplicatePage(activeIdx(), true) },
                 { label: 'With Format Only (Layout, No Text)', onClick: () => duplicatePage(activeIdx(), false) },
               ]} />
             )}
-            {kind === 'document' && (
+            {hasPages && (
               <BigBtn icon={Trash2} label="Delete Page" disabled={!canDeletePage}
                 title={canDeletePage ? 'Delete the page the cursor is on' : 'A document keeps at least one page'} onClick={deleteCurrentPage} />
             )}

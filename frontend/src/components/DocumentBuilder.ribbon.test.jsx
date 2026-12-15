@@ -87,7 +87,9 @@ describe('DocumentBuilder ribbon', () => {
         'Bullets', 'Numbering', 'Decrease Indent', 'Increase Indent', 'Line and Paragraph Spacing', 'Shading', 'Borders',
         'Sort A to Z (list items)', 'Sort Z to A (list items)', 'Show/Hide ¶', 'Find & Replace', 'Replace (Ctrl+H)', 'Select All'],
       // Link moved from Home to Insert only, as in Word (11/11/2026).
-      insert: ['Link', 'Table', 'Picture', 'Shapes', 'Text Box', 'Signature Block - where a signer signs', 'Bookmarks', 'Table of Contents', 'Symbol / Emoji', 'Start the next line on a new page'],
+      insert: ['Link', 'Table', 'Picture', 'Shapes', 'Text Box', 'Signature Block - where a signer signs', 'Bookmarks', 'Table of Contents', 'Symbol / Emoji', 'Start the next line on a new page',
+        // A template's pages are added, duplicated and deleted like a document's (12/15/2026).
+        'Add a blank page after this one', 'Duplicate this page', 'A document keeps at least one page'],
       design: [/^Letterhead/, 'Page Color', 'Watermark'],
       layout: ['Margins', 'Orientation', 'Size', 'Columns', 'Breaks', 'Line Numbers', 'Page Setup', 'Space before paragraph, in points', 'Space after paragraph, in points'],
       variables: ['Select text, then click to convert it into a named merge field', /^Find \{\{variables\}\}/, /^Template Fields/, /^Variable Library/, /^Merge Data/, /^Variables Used/],
