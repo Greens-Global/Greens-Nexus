@@ -120,6 +120,26 @@ describe('DocumentsPacketEditor', () => {
       details_form: [{ key: 'bank', label: 'Bank Name', type: 'text' }] });
   });
 
+  // Pranshu, 12/15/2026: Set Up on a United States company's row, Copy From the
+  // California packet - the copy is that row's paperwork, not California again.
+  it('Copy From inside a Set Up keeps the row\'s place and kind of hire', async () => {
+    save.mockClear();
+    const src = { ...packet, id: 's-ca', event: 'hire', entityId: '', name: 'California Employee Hiring Packet', roleIds: [],
+      workerType: 'employee', country: 'US', region: 'CA', detailsForm: [{ key: 'bank', label: 'Bank Name', type: 'text' }] };
+    render(<DocumentsPacketEditor {...props} companyId="" packet={{ workerType: 'employee', country: 'US', region: '' }}
+      catalog={{ ...catalog, settings: [src], events: [{ key: 'hire', label: 'Hiring Packet' }] }} />);
+    fireEvent.change(await screen.findByLabelText('Copy From'), { target: { value: 's-ca' } });
+    expect(screen.getByText(/settings, for United States\./)).toBeTruthy();
+    expect(screen.getByLabelText('Name').value).toBe('United States Employee Hiring Packet');
+    fireEvent.click(screen.getByText('Continue'));
+    expect(screen.getByText('Contractor Agreement')).toBeTruthy();             // the documents came along
+    fireEvent.click(screen.getByText('Continue'));
+    fireEvent.click(screen.getByText('Save Packet'));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls[0][0]).toMatchObject({ id: '', entity_id: '', name: 'United States Employee Hiring Packet', worker_type: 'employee',
+      country: 'US', region: '', doc_template_ids: ['t1'], details_form: [{ key: 'bank', label: 'Bank Name', type: 'text' }] });
+  });
+
   it('packetCopy drops the id and the Sign Once signatures', () => {
     expect(packetCopy({ ...packet, signOnce: [{ signed: true }] })).toMatchObject({ id: '', engine: '', name: 'Admin Associate - India (Copy)', signOnce: [], docTemplateIds: ['t1'] });
   });

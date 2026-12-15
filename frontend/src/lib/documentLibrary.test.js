@@ -1,5 +1,16 @@
 import { describe, it, expect } from 'vitest';
-import { mergeRows, rowFor, rowStatus, rowsInView, searchRows, sortRows, startView, templateStatus, templateUsable } from './documentLibrary';
+import { mergeRows, rowFor, rowStatus, rowsInView, searchRows, sortRows, startView, templateFromDocument, templateStatus, templateUsable } from './documentLibrary';
+
+describe('A document copied into Templates', () => {
+  it('keeps its pages, header, footer and page setup, and starts as a draft', () => {
+    const content = { pages: [{ id: 'p1', json: { type: 'doc' } }], header: { type: 'doc' }, footer: null, pageSetup: { margins: 'wide' }, trackChanges: true };
+    expect(templateFromDocument({ name: 'Lease', content, letterheadId: 'lh1' })).toEqual({
+      name: 'Lease', category: 'general', status: 'draft', requiresLetterhead: true, letterheadId: 'lh1',
+      content: { ...content, trackChanges: false },
+    });
+    expect(templateFromDocument({ name: 'Memo', content: null })).toMatchObject({ requiresLetterhead: false, letterheadId: '', content: { trackChanges: false } });
+  });
+});
 
 describe('The one status word', () => {
   it.each([

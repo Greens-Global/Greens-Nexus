@@ -87,6 +87,30 @@ describe('PromoteModal', () => {
     expect(screen.getByLabelText('New Pay').value).toBe('30');
   });
 
+  // Pranshu, 12/15/2026: the raise shows beside New Pay, worked out, never typed.
+  it('works out Increased By from the existing and the new pay, by the letter\'s rule', async () => {
+    getCompensation.mockResolvedValueOnce({ compensation: { base: 200, payBasis: 'salary', frequency: 'monthly', currency: 'USD' } });
+    render(<PromoteModal employee={erin} canSeePay onClose={() => {}} onSent={() => {}} toastErr={() => {}} />);
+    await waitFor(() => expect(screen.getByLabelText('Existing Pay').value).toBe('USD 200 per month'));
+    expect(screen.queryByLabelText('Increased By')).toBeNull();              // nothing typed, nothing shown
+    fireEvent.change(screen.getByLabelText('New Pay'), { target: { value: '300' } });
+    expect(screen.getByLabelText('Increased By').value).toBe('USD 100 per month');
+    expect(screen.getByLabelText('Increased By')).toHaveAttribute('readonly');
+    fireEvent.change(screen.getByLabelText('New Pay'), { target: { value: '150' } });
+    expect(screen.getByLabelText('Increased By').value).toBe('No increase');
+    fireEvent.change(screen.getByLabelText('New Pay'), { target: { value: '300' } });
+    fireEvent.change(screen.getByLabelText('Pay Type'), { target: { value: 'hourly' } });
+    expect(screen.getByLabelText('Increased By').value).toBe('Not the same pay type');   // the letter prints no increase either
+  });
+
+  it('says Increased By needs their existing pay when none is on file', async () => {
+    getCompensation.mockResolvedValueOnce({ compensation: {} });
+    render(<PromoteModal employee={erin} canSeePay onClose={() => {}} onSent={() => {}} toastErr={() => {}} />);
+    await waitFor(() => expect(screen.getByLabelText('Existing Pay').value).toBe('Not on file'));
+    fireEvent.change(screen.getByLabelText('New Pay'), { target: { value: '300' } });
+    expect(screen.getByLabelText('Increased By').value).toBe('Needs their existing pay');
+  });
+
   it('starts the currency from their pay on file, never USD for someone paid in rupees', async () => {
     getCompensation.mockResolvedValueOnce({ compensation: {}, payroll: { country: 'IN' } });
     render(<PromoteModal employee={erin} canSeePay onClose={() => {}} onSent={() => {}} toastErr={() => {}} />);

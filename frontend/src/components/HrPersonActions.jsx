@@ -34,6 +34,24 @@ import PersonHolds from './PersonHolds';
 const lbl = { fontSize: 11, fontWeight: 700, color: 'var(--muted)', display: 'block', margin: '12px 0 4px', textTransform: 'uppercase', letterSpacing: '.04em' };
 const hint = { fontSize: 12, color: 'var(--muted)', marginTop: 4, lineHeight: 1.5 };
 const FREQUENCIES = [['annual', 'Per Year'], ['monthly', 'Per Month'], ['semimonthly', 'Twice A Month'], ['biweekly', 'Every Two Weeks'], ['weekly', 'Per Week']];
+const payUnit = (p) => (p.payBasis === 'hourly' ? 'hourly' : p.frequency || 'annual');
+const perWords = (p) => (p.payBasis === 'hourly' ? 'an hour' : ((FREQUENCIES.find(([v]) => v === payUnit(p)) || [])[1] || '').toLowerCase());
+const amount = (n) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+
+/** Increased By beside New Pay (Pranshu, 12/15/2026): the new pay less the
+ *  existing, by the letter's own rule (hr_life_email.pay_change) - only in the
+ *  same unit and currency, so the form never shows a figure {{pay_increase}}
+ *  would not print. HR still types only the new pay (Neil, 12/10/2026). */
+// `either`: Change Pay says a cut too ("Down USD 20.00 per hour", Neil 12/15/2026).
+function increaseText(cur, pay, either = false) {
+  if (!String(pay.base ?? '').trim()) return '';
+  if (!cur) return 'Needs their existing pay';
+  if (payUnit(cur) !== payUnit(pay) || (cur.currency || 'USD') !== (pay.currency || 'USD')) return 'Not the same pay type';
+  const delta = Number(pay.base) - Number(cur.base);
+  if (either && delta < 0) return `Down ${pay.currency || 'USD'} ${amount(-delta)} ${perWords(pay)}`.trim();
+  if (!(delta > 0)) return either ? 'No change' : 'No increase';
+  return `${pay.currency || 'USD'} ${amount(delta)} ${perWords(pay)}`.trim();
+}
 const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 function Warn({ children }) {
@@ -131,9 +149,9 @@ export function RoleChangeModal({ employee: e, roles: givenRoles, onClose, onPro
 
 // What follows a promotion letter (12/07/2026) - the new role's own job description.
 const JD_LINE = {
-  file: "The new role's job description file follows the letter, then a page to tick that they read it.",
-  template: "The new role's job description follows the letter, then a page to tick that they read it.",
-  duties: "The new role's duties follow the letter as its job description, then a page to tick that they read it.",
+  file: "The new role's job description file follows the letter.",
+  template: "The new role's job description follows the letter.",
+  duties: "The new role's duties follow the letter as its job description.",
   '': 'The new role has no job description yet - the letter goes alone.',
 };
 
@@ -169,10 +187,9 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, onClo
   }, [e.id, canSeePay]);
   const set = (k, v) => { setF(p => ({ ...p, [k]: v })); setPreview(null); };
   const setP = (k, v) => { setPay(p => ({ ...p, [k]: v })); setPreview(null); };
-  const curPer = !cur ? '' : cur.payBasis === 'hourly' ? 'an hour'
-    : ((FREQUENCIES.find(([v]) => v === (cur.frequency || 'annual')) || [])[1] || '').toLowerCase();
   const existingPay = cur === false ? 'Could not load their pay' : !cur ? 'Not on file'
-    : `${cur.currency || 'USD'} ${Number(cur.base).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${curPer}`.trim();
+    : `${cur.currency || 'USD'} ${amount(cur.base)} ${perWords(cur)}`.trim();
+  const increase = increaseText(cur, pay, payOnly);
   const name = [e.firstName, e.lastName].filter(Boolean).join(' ');
   const role = (roles || []).find(r => r.id === f.role_id);
   const past = f.effective_date && f.effective_date < todayIso();
@@ -262,6 +279,9 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, onClo
                   value={existingPay} aria-label="Existing Pay" /></div>
               <div><label style={lbl}>{payOnly ? 'New Pay *' : 'New Pay'}</label>
                 <input className="form-input" type="number" min="0" step="0.01" style={{ width: '100%' }} value={pay.base} onChange={ev => setP('base', ev.target.value)} placeholder={payOnly ? 'The pay from the effective date' : 'Leave blank if pay stays'} aria-label="New Pay" /></div>
+              {increase && <div><label style={lbl}>{payOnly ? 'Change' : 'Increased By'}</label>
+                <input className="form-input" readOnly tabIndex={-1} style={{ width: '100%', background: 'var(--mist)', color: 'var(--muted)' }}
+                  value={increase} aria-label={payOnly ? 'Change' : 'Increased By'} /></div>}
               <div><label style={lbl}>Pay Type</label>
                 <select className="form-input" style={{ width: '100%' }} value={pay.payBasis} onChange={ev => setP('payBasis', ev.target.value)} aria-label="Pay Type">
                   <option value="salary">Salary</option><option value="hourly">Hourly</option>

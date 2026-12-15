@@ -8,7 +8,7 @@ import { api } from '../api';
 import { formatDate, formatDateTime } from '../lib/datetime';
 import { setPendingOpen } from '../lib/pendingOpen';
 import { openRowInPdfTools, pdfLoadFor } from '../lib/pdfToolsHandoff';
-import { rowFor, rowStatus } from '../lib/documentLibrary';
+import { rowFor, rowStatus, templateFromDocument } from '../lib/documentLibrary';
 import { useIsMobile } from '../lib/useIsMobile';
 import HoldButton from '../ui/HoldButton';
 
@@ -220,6 +220,15 @@ function DocumentRowPanel({ row, folders = [], onClose, onEdit, onOrganize, onCh
   });
 
   const act = (key, fn, ok) => run(key, async () => { await fn(row.id); toastOk?.(ok); await onChanged?.(); });
+  // Duplicate as Template: the saved document, as it looks, becomes a draft
+  // template and opens under Templates, where Publish is.
+  const asTemplate = () => run('tpl', async () => {
+    const doc = await api.getDocument(row.id);
+    const t = await api.createDocTemplate(templateFromDocument({ name: doc.title || row.title, content: doc.content, letterheadId: doc.letterheadId }));
+    toastOk?.(`"${t.name}" is a draft under Templates - publish it there to use it.`);
+    setPendingOpen('doc-template', t.id);
+    go('documents-templates');
+  });
 
   const remove = async () => {
     try { await api.deleteDocument(row.id); }
@@ -300,6 +309,7 @@ function DocumentRowPanel({ row, folders = [], onClose, onEdit, onOrganize, onCh
           <div className="nx-dl-actions">
             {row.canManage && <button type="button" className="secondary-btn" onClick={() => onOrganize(row)}>Folder And Tags</button>}
             <button type="button" className="secondary-btn" disabled={busy === 'dup'} onClick={() => act('dup', api.duplicateDocument, 'Duplicated')}>Duplicate</button>
+            {!isSheet && <button type="button" className="secondary-btn" disabled={busy === 'tpl'} onClick={asTemplate}>Duplicate as Template</button>}
             {row.canManage && (row.status === 'archived'
               ? <button type="button" className="secondary-btn" disabled={busy === 'arc'} onClick={() => act('arc', api.restoreDocument, 'Restored')}>Restore</button>
               : <button type="button" className="secondary-btn" disabled={busy === 'arc'} onClick={() => act('arc', api.archiveDocument, 'Archived')}>Archive</button>)}
