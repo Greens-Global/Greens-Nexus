@@ -500,7 +500,7 @@ export default function Accounting({ activeSub, onSubChange }) {
     }
     return null;
   };
-  const fsTrail = ['Accounting', ...(trailOf(tabs, menuKey(sub)) || [])].join(' · ');
+  const fsTrail = ['Accounting', ...(trailOf(tabs, menuKey(sub)) || [])].filter((x, i, a) => x !== a[i - 1]).join(' · ');
 
   return (
     <AcctFullScreen.Provider value={fullScreenApi}>
