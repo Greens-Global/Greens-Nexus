@@ -834,6 +834,35 @@ class InboxCase(unittest.TestCase):
         self.assertEqual(self._rows(MGR, "accounting_partner_change"), [])
         self.assertEqual(self._rows(EMP, "accounting_partner_change"), [])
 
+    def test_ama_changes_wait_on_unlimited_bookkeepers(self):
+        # Charmi, 12/15/2026: AMA changes awaiting a bookkeeper are approvals too.
+        import ama_review
+        for rid, st in (("ar1", ama_review.AWAITING), ("ar2", ama_review.CHECK), ("ar3", ama_review.PUSHED), ("ar4", ama_review.SENT_BACK)):
+            self.db.add(models.AccountingAmaLineReview(
+                id=rid, line_ref=f"L-{rid}", entity_code="10001", entry_no=f"IA-{rid}", account_no="63501", amount=520.0,
+                entry_date="2026-11-23", to_account="63106", to_account_title="General (R&M)", reclass_status=st,
+                reclass_ref=f"R-{rid}", proposed_by=EMP, proposed_at="2026-12-14T20:14:00+00:00",
+                push_error="read back differently" if st == ama_review.CHECK else "", field_changes={}, history=[]))
+        self.db.add(models.AccountingAmaSetting(entity_code="", bookkeepers=[HRC]))
+        self.db.commit()
+        self._grant("g-ai-acct", HRC, "accounting:viewer")
+        rows = self._rows(HRC, "ama_reclass")
+        self.assertEqual(sorted(r["key"] for r in rows), ["ama_reclass:ar1", "ama_reclass:ar2"])
+        row = next(r for r in rows if r["id"] == "ar1")
+        self.assertEqual(row["title"], "AMA Change - Entry IA-ar1")
+        self.assertEqual(row["link"]["sub"], "ama")
+        self.assertEqual((row["link"]["amaReclassId"], row["link"]["amaReclassDate"]), ("ar1", "2026-11-23"))
+        self.assertEqual([a["key"] for a in row["actions"]], ["open"])     # pushed only from the AMA screen
+        self.assertIn("63501 to 63106", row["detail"])
+        self.assertIn("Check In Intacct", next(r for r in rows if r["id"] == "ar2")["title"])
+        self.assertEqual(self._counts(HRC)["accounting"]["ama"], 2)
+        # Not a bookkeeper, or a bookkeeper limited to certain entities: nothing here.
+        self._grant("g-ai-acct2", MGR, "accounting:full")
+        self.assertEqual(self._rows(MGR, "ama_reclass"), [])
+        self.db.add(models.NexusAccessScope(id="sc-ama", email=HRC, module_id="accounting", scope_id="15001"))
+        self.db.commit()
+        self.assertEqual(self._rows(HRC, "ama_reclass"), [])
+
     def test_credential_requests_wait_on_the_owner(self):
         self.db.add(models.VaultCredential(id="v1", name="AWS Root", dept="IT", owner_email=MGR,
                                            created_at="2026-10-01T08:00:00+00:00"))

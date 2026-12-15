@@ -723,7 +723,8 @@ class EditOriginalTests(_Base):
         _as(ANSWER)
         post = lambda **kw: self.client.post("/accounting/ask/lines/reclass", json={**body("L1"), **kw})  # noqa: E731
         self.assertEqual(post().status_code, 400)                                        # neither a GL nor a memo
-        self.assertEqual(post(fields={"location": {"id": "56000"}}).status_code, 400)      # the entity never changes here
+        self.assertEqual(post(fields={"location": {"id": "99999"}}).status_code, 400)      # not a location on the ledger
+        self.assertEqual(post(fields={"location": {"id": "15000"}}).status_code, 400)      # where the line already is
         self.assertEqual(post(fields={"vendor": {"id": "<bad>"}}).status_code, 400)
         assumptions.AMA_RECLASS_MODE = "new_entry"
         r = post(newMemo="x")
@@ -747,6 +748,41 @@ class EditOriginalTests(_Base):
         lines = self.fake.batches["5001"]["lines"]
         self.assertEqual([(x["ACCOUNTNO"], x.get("VENDORID", ""), x["TRX_AMOUNT"]) for x in lines], [("63501", "V01812", "3000.00"), ("11000", "", "3000.00")])
         self.assertEqual(self._row(self._items(), "L1")["status"], "Open")
+
+    # Neil, 12/14/2026: "In ask my accountant we don't get the option to change the location".
+    def test_a_location_alone_goes_to_the_line_and_nothing_else_moves(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        _as(ANSWER)
+        r = self.client.post("/accounting/ask/lines/reclass", json={**body("L1"), "fields": {"location": {"id": "56000", "name": "typed"}}})
+        self.assertEqual(r.status_code, 200, r.text)
+        rv = r.json()
+        self.assertEqual((rv["toAccount"], rv["fields"]["location"]), ("", {"id": "56000", "name": "MCD Services"}))   # the ledger's name
+        _as(BOOK)
+        entry, res = self._push_one(rv)
+        ch = entry["changes"][0]
+        self.assertEqual([(f["kind"], f["before"], f["after"]) for f in ch["fields"]], [("location", "15000", "56000")])
+        self.assertEqual(res["results"][0]["outcome"], "edited", res)
+        lines = self.fake.batches["5001"]["lines"]
+        self.assertEqual([(x["ACCOUNTNO"], x["LOCATION"], x["TRX_AMOUNT"]) for x in lines], [("63501", "56000", "3000.00"), ("11000", "15000", "3000.00")])
+
+    def test_a_location_is_only_one_the_person_can_read(self):
+        _as(LIMITED)                                                                      # 56000 only
+        r = self.client.post("/accounting/ask/lines/reclass", json={**body("L3", entity="56000", entry="IA-9"), "fields": {"location": {"id": "15000"}}})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("not a location you can move this line to", r.json()["detail"])
+
+    def test_a_location_may_change_only_when_asked(self):
+        batch = ama_review.ledger_entry({"entry": {"id": "E", "entry_no": "1"}, "lines": [
+            {"id": "a", "gl_code": "63501", "debit": 5, "location": "15000"}, {"id": "b", "gl_code": "11000", "credit": 5, "location": "15000"}]})
+        rv = {"id": "r", "reclassRef": "R-1", "accountNo": "63501", "toAccount": "", "amount": 5, "fields": {"location": {"id": "56000"}}}
+        upd = ama_review.edit_update(batch, [(0, rv)], "me")
+        self.assertEqual([x["LOCATION"] for x in upd["lines"]], ["56000", "15000"])
+        self.assertTrue(ama_review.amounts_unchanged(batch, upd, set(), ama_review.changed_fields_of([(0, rv)])))
+        plain = {**rv, "fields": {}, "toAccount": "61000"}
+        upd = ama_review.edit_update(batch, [(0, plain)], "me")
+        upd["lines"][0]["LOCATION"] = "56000"                                             # not asked for: refused
+        self.assertFalse(ama_review.amounts_unchanged(batch, upd, set(), ama_review.changed_fields_of([(0, plain)])))
+        self.assertFalse(ama_review.amounts_unchanged(batch, upd))
 
     def test_every_field_of_the_line_can_change_together(self):
         assumptions.AMA_PUSH_TO_INTACCT = True
@@ -943,6 +979,42 @@ class EditOriginalTests(_Base):
         self.fake.batches["5001"]["lines"][0]["GLDIMFUND"] = "F-1"        # a custom field Nexus does not send back
         self.assertIn("GLDIMFUND", " ".join(self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()["entries"][0]["problems"]))
         self.assertEqual(self.fake.updates(), [])
+
+    def test_intacct_system_fields_pass_and_a_bank_made_entry_is_held(self):
+        # 12/15/2026: entry 96704 as Intacct read it - journal settings, stamps
+        # and SELECTFORPBE=false are Intacct's own; TRANSACTIONSOURCE=BANK holds it.
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        assumptions.AMA_EDIT_BANK_SOURCE = False
+        head, lines = self.fake.batches["5001"]["head"], self.fake.batches["5001"]["lines"]
+        head.update({"JOURNAL_BILLABLE": "F", "JOURNAL_ENABLEREPORTING": "T", "MODIFIED": "12/09/2026 17:29:06",
+                     "USERINFO.LOGINID": "vinod.bhole"})
+        for ln in lines:
+            ln.update({"USERNO": "19", "SELECTFORPBE": "false"})
+        rv = self._propose()
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+        self.assertEqual(pv["entries"][0]["problems"], [])
+        self.assertTrue(pv["ok"])
+        lines[0]["SELECTFORPBE"] = "true"                                   # selected for project billing: not Nexus's to resend
+        self.assertIn("SELECTFORPBE", " ".join(self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()["entries"][0]["problems"]))
+        lines[0]["SELECTFORPBE"] = "false"
+        head["TRANSACTIONSOURCE"] = "BANK"
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+        self.assertFalse(pv["ok"])
+        self.assertIn("bank transaction", " ".join(pv["entries"][0]["problems"]))
+        self.assertEqual(self.fake.updates(), [])
+        # Switched on, the push may try; lines that come back with new record
+        # numbers (the fake makes new ones) are flagged, never marked Pushed.
+        assumptions.AMA_EDIT_BANK_SOURCE = True
+        try:
+            pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+            self.assertTrue(pv["ok"], pv)
+            r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": [rv["id"]]})
+            self.assertEqual(len(self.fake.updates()), 1)
+            self.assertEqual(r.status_code, 424, r.text)
+            self.assertIn("bank transaction is still matched", r.text)
+            self.assertEqual(self._review(rv["id"]).reclass_status, "Check In Intacct")
+        finally:
+            assumptions.AMA_EDIT_BANK_SOURCE = False
 
     def test_a_line_already_moved_in_intacct_is_marked_pushed_without_sending(self):
         assumptions.AMA_PUSH_TO_INTACCT = True

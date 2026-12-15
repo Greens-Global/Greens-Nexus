@@ -999,6 +999,18 @@ keep the diff minimal.
   and `.viewport-flush` takes that off too (12/05/2026: with a notice up,
   Tickets and Tasks ran 54px past the window and a ticket's reply box in
   the side pane was cut off).
+  On a computer it hangs from the header (Neil, 12/14/2026: "should feel
+  more integrated below the top navigation bar"): one flush strip, square
+  corners, no shadow, one hairline under it, its icon under the module's
+  name and its X under the profile button (`.nx-pn-bar.is-desk`); Open is
+  its one solid button, Show All and Clear All quiet words - never a
+  rounded card against the header's line again. The phone keeps its banner.
+  The red Location Is Off bar (`LocationNoticeBar.jsx`) hangs the same way
+  (Turn On solid, Skip a quiet word) and the Nexus Status line lines up under
+  them (`.nx-hdr-strip`, the same `--nx-pn-pad`) - the bars under the header
+  share one left edge (Neil, 12/14/2026). Phones keep their own. The red
+  bar's colors are the `--ln-*` tokens beside `--pn-*` (deep red in Dark
+  Mode, as the yellow turns deep amber) - never a fixed color in the bar.
 - **Nexus Green and Midnight (Neil, 12/04/2026, DESIGN.md, plan
   https://claude.ai/artifact/AhtRYm7GecH7p79qjg7GxJ):** green is the front
   door - the sign-in gradient (`--wk-hero-*`, `heroStops` in

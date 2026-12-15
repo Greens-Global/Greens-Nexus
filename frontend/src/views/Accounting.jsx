@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Activity, ArrowLeftRight, Banknote, BookOpen, Building2, Calculator, ChartColumn, CheckSquare, CreditCard, Database, FileStack, FileText,
@@ -10,7 +10,10 @@ import { useRole } from '../contexts/RoleContext';
 import { useNameResolver } from '../lib/useNameResolver';
 import ModuleTabs, { ModuleActions, useNarrow } from '../components/ModuleTabs';
 import ModuleSearch from '../components/accounting/ModuleSearch';
-import { BarSearchSlotContext } from '../components/accounting/reportControls';
+import { BarSearchSlotContext, control } from '../components/accounting/reportControls';
+import FullScreenButton, { useFullScreen } from '../components/FullScreenButton';
+import { AcctFullScreen, FullScreenLine, useFullScreenEffects } from '../components/accounting/fullScreen';
+import { Maximize2, Minimize2 } from 'lucide-react';
 import { dashDensityOf, useAccountingPrefs } from '../components/accounting/prefs';
 import { SkeletonBlocks } from '../components/AsyncState';
 import { DashProvider } from '../components/accounting/dashboard/DashContext';
@@ -128,11 +131,6 @@ const BASE_TABS = [
     { key: 'performance', label: 'Performance', Icon: TrendingUp },
     { key: 'close', label: 'Close', Icon: CheckSquare },
   ] },
-  // 11/17/2026 (Neil, plan https://claude.ai/artifact/JZmUfATX7NvH2Qq4kAkJb1):
-  // Entities left Records for a tab of its own - every legal entity's legal
-  // record, its structure chart (owners, what it owns, managers, lenders) and
-  // its live books; one entity is `entity-<code>`. The key did not change.
-  { key: 'entities', label: 'Entities', Icon: Building2 },
   // 11/11/2026 (Neil approved picture 2 of the Accounting pass): two levels,
   // every name spelled out. All Reports, Report Builder and Packages lead;
   // each group is one flyout with no flyout inside it. Keys never change, so
@@ -206,11 +204,12 @@ const BASE_TABS = [
   // 11/11/2026 (picture 2): the day-to-day working tools, not reports - full
   // names. Management Fees is placed here by REPORT_MENU_PLACEMENT.
   { key: 'trackers', label: 'Trackers', Icon: ListChecks, items: [
+    // 12/01/2026: MRI and MRE as one picture, with one list of what needs a
+    // person. 12/14/2026 (Neil): first in Trackers.
+    { key: 'recurring', label: 'Recurring Overview', Icon: ListChecks },
     // Oct 6: Monthly Recurring Expenses, beside MRI.
     { key: 'mri', label: 'Monthly Recurring Income', Icon: KeyRound },
     { key: 'mre', label: 'Monthly Recurring Expenses', Icon: Receipt },
-    // 12/01/2026: the two above as one picture, with one list of what needs a person.
-    { key: 'recurring', label: 'Recurring Overview', Icon: ListChecks },
     // Oct 15 (Neil: "AMA means Ask My Accountant"): questions on ledger lines
     // and the lines parked on the Ask My Accountant account.
     { key: 'ama', label: 'Ask My Accountant', Icon: MessageCircleQuestion },
@@ -236,10 +235,16 @@ const BASE_TABS = [
   // Oct 23 (Charmi's edited post, Neil, CR-12): General Ledger Accounts (the
   // chart), Entities, and a Journals flyout - one page per journal in
   // RECORDS_JOURNALS (assumptions.js), its lines with every filter.
+  // 12/14/2026 (Neil: "Move Entities under Records", reversing his 11/17/2026
+  // tab of its own; "Entities can sit first and then General Ledger
+  // Accounts"): every legal entity's legal record, its structure chart and its
+  // live books; one entity is `entity-<code>`. The key did not change, and
+  // Records now opens on Entities.
   { key: 'records', label: 'Records', Icon: Users, items: [
+    { key: 'entities', label: 'Entities', Icon: Building2 },
+    { key: 'gl-accounts', label: 'General Ledger Accounts', Icon: BookOpen },
     { key: 'partners', label: 'Vendors', Icon: Users },
     { key: 'customers', label: 'Customers', Icon: Users },
-    { key: 'gl-accounts', label: 'General Ledger Accounts', Icon: BookOpen },
     { key: 'grp-journals', label: 'Journals', Icon: Library, items: RECORDS_JOURNALS.map((s) => ({ key: `${JOURNAL_SUB}${s}`, label: JOURNAL_NAMES[s] || s, hint: JOURNAL_NAMES[s] ? s : undefined, Icon: BookOpen })) },
   ] },
   // Oct 6 (Neil: "create a Tools section in accounting"): the utility screens.
@@ -358,6 +363,16 @@ export default function Accounting({ activeSub, onSubChange }) {
   }, []);
   const limited = !!access?.limited;
   const narrow = useNarrow();
+  // Full Width on every Accounting screen unless the person turned it off
+  // (Neil, 12/14/2026: "it should auto full width ... to make sure we are
+  // really using our full width here"). Kept in this browser, as before.
+  const [fullWidth, toggleFullWidth] = useFullScreen('accounting', { defaultOn: true });
+  // Full Screen, the step past Full Width (Neil, 12/14/2026: keep Reports' "Fill
+  // the Screen", for every screen, with a clear way out): the header goes too.
+  const [fullScreen, setFullScreen] = useState(false);
+  const exitFullScreen = useCallback(() => setFullScreen(false), []);
+  const fullScreenApi = useMemo(() => ({ on: fullScreen && !narrow, toggle: () => setFullScreen((v) => !v), exit: exitFullScreen }), [fullScreen, narrow, exitFullScreen]);
+  useFullScreenEffects(fullScreen && !narrow, exitFullScreen);
   // Oct 6: the person's Dashboard density (Overview > Density), on every Dashboard tab.
   const [prefs] = useAccountingPrefs();
   const dashDensity = dashDensityOf(prefs);
@@ -372,10 +387,7 @@ export default function Accounting({ activeSub, onSubChange }) {
   const pruned = prune(TABS)
     .map((t) => (t.items?.length === 1 && t.key === 'financing' ? { key: t.items[0].key, label: t.label, Icon: t.Icon } : t))
     .map((t) => (t.landing && !leafKeys(t.items || []).includes(t.landing) ? { ...t, landing: undefined } : t));
-  // With no Dashboard (a limited person) Reports still leads and Entities follows it.
-  const tabs = pruned[0]?.key === 'entities' && pruned.some((t) => t.key === 'reporting')
-    ? [...pruned.slice(1, pruned.findIndex((t) => t.key === 'reporting') + 1), pruned[0], ...pruned.slice(pruned.findIndex((t) => t.key === 'reporting') + 1)]
-    : pruned;
+  const tabs = pruned;
   const leaves = leafKeys(tabs);
   const group = tabs.find((t) => t.key === activeSub && t.items);
   // A group opens its landing item, else its first - Reports opens the Report
@@ -480,8 +492,20 @@ export default function Accounting({ activeSub, onSubChange }) {
     </DashProvider>
   ) : body);
 
+  // Where the page is, for the Full Screen line (the header, which names it, is gone).
+  const trailOf = (items, key, up = []) => {
+    for (const t of items) {
+      if (t.key === key) return [...up, t.label];
+      if (t.items) { const hit = trailOf(t.items, key, [...up, t.label]); if (hit) return hit; }
+    }
+    return null;
+  };
+  const fsTrail = ['Accounting', ...(trailOf(tabs, menuKey(sub)) || [])].filter((x, i, a) => x !== a[i - 1]).join(' · ');
+
   return (
+    <AcctFullScreen.Provider value={fullScreenApi}>
     <BarSearchSlotContext.Provider value={searchSlotApi}>
+    {fullScreenApi.on && <FullScreenLine trail={fsTrail} onExit={exitFullScreen} />}
     <div className="acct-module" style={{ animation: 'fadeIn var(--transition-normal) ease-in-out' }}>
       {/* One header for every tab (Visesh, 10/02: the search "keeps jumping
           on every screen change"). Oct 6 (Neil): the search sits at the TOP
@@ -493,10 +517,25 @@ export default function Accounting({ activeSub, onSubChange }) {
           on a click or Ctrl+F (ModuleSearch). Oct 7 (Neil, screenshot 3): none
           on PFS. */}
       {access && sub !== 'pfs' && (() => {
+        // Full Width (Neil, 12/14/2026): its button stands beside the ledger
+        // search on every Accounting screen, the one place for the whole module.
         const search = (
           <div className="acct-header-search" onFocus={() => setSearchInUse(true)} onBlur={() => setSearchInUse(false)}>
-            <ModuleSearch value={searchText} onChange={setSearchText} waiting={searchWaiting && isReports(sub)} startOpen={searchInUse}
-              onSubmit={(text) => { clearTimeout(searchTimer.current); goSearch(text); }} />
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              {!fullScreenApi.on && (
+                <FullScreenButton iconOnly on={fullWidth} onToggle={toggleFullWidth}
+                  style={{ ...control, cursor: 'pointer', justifyContent: 'center', width: 32, padding: 0, color: fullWidth ? 'var(--text-primary)' : 'var(--text-secondary)' }} />
+              )}
+              {!narrow && (
+                <button type="button" onClick={fullScreenApi.toggle} aria-pressed={fullScreenApi.on}
+                  aria-label={fullScreenApi.on ? 'Exit Full Screen' : 'Full Screen'} title={fullScreenApi.on ? 'Exit Full Screen (Esc)' : 'Full Screen - the header goes too, the page takes the whole window (Esc to come back)'}
+                  style={{ ...control, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 32, padding: 0, color: 'var(--text-secondary)' }}>
+                  {fullScreenApi.on ? <Minimize2 size={14} aria-hidden="true" /> : <Maximize2 size={14} aria-hidden="true" />}
+                </button>
+              )}
+              <ModuleSearch value={searchText} onChange={setSearchText} waiting={searchWaiting && isReports(sub)} startOpen={searchInUse}
+                onSubmit={(text) => { clearTimeout(searchTimer.current); goSearch(text); }} />
+            </span>
           </div>
         );
         // 12/06/2026 (Accounting UI pass, step 1 - One Page Frame): a screen with no
@@ -571,5 +610,6 @@ export default function Accounting({ activeSub, onSubChange }) {
       )}
     </div>
     </BarSearchSlotContext.Provider>
+    </AcctFullScreen.Provider>
   );
 }

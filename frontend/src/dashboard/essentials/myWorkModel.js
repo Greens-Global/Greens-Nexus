@@ -18,20 +18,34 @@ export const rowKey = (it) => `${it.kind || 'task'}:${it.id}`;
 // or a ticket by its kind.
 export const sourceOf = (it) => it?.source || (it?.kind === 'ticket' ? 'tickets' : 'tasks');
 
+// Overdue keeps at least this many rows on the tile (12/15/2026).
+export const OVERDUE_MIN = 3;
+
 /** The first `cap` rows across the four groups, overdue first, as sections
  *  with their counts - so a section header always says how much is really
  *  there even when the tile shows a slice. `only` keeps one source's rows
- *  (a filter chip); its counts are then what that source has in the group. */
-export function pickRows(data, cap = ROW_CAP, only = 'all') {
+ *  (a filter chip); its counts are then what that source has in the group.
+ *
+ *  Overdue never pushes what is due Today and This Week off the tile
+ *  (12/15/2026, production: the median person has 13 overdue tasks and one
+ *  due this week - seven overdue rows hid it every time). With `fair` on,
+ *  overdue takes what Today and This Week leave, never fewer than
+ *  OVERDUE_MIN rows; the server already sends overdue newest first. */
+export function pickRows(data, cap = ROW_CAP, only = 'all', fair = false) {
   const counts = data?.counts || {};
+  const rowsOf = (key) => {
+    const all = Array.isArray(data?.[key]) ? data[key] : [];
+    return only === 'all' ? all : all.filter((it) => sourceOf(it) === only);
+  };
+  const soon = rowsOf('today').length + rowsOf('week').length;
   const out = [];
   let left = cap;
   for (const g of GROUPS) {
-    const all = Array.isArray(data?.[g.key]) ? data[g.key] : [];
-    const items = only === 'all' ? all : all.filter((it) => sourceOf(it) === only);
+    const items = rowsOf(g.key);
     const count = only === 'all' ? (counts[g.key] ?? items.length) : items.length;
     if (!count || left <= 0) continue;
-    const slice = items.slice(0, left);
+    const room = fair && g.key === 'overdue' ? Math.min(left, Math.max(cap - soon, OVERDUE_MIN)) : left;
+    const slice = items.slice(0, room);
     left -= slice.length;
     out.push({ ...g, count, items: slice });
   }

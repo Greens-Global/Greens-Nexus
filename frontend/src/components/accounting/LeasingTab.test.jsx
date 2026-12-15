@@ -208,13 +208,13 @@ describe('LeasingTab - the 10/04 feedback', () => {
     fireEvent.click(within(panel).getByRole('button', { name: 'Delete rule 1' }));
     // Total, largest first: Temecula (16,000) above San Clemente (8,955).
     fireEvent.click(screen.getByRole('button', { name: /^Total - column menu/ }));
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Total column' })).getByRole('menuitemradio', { name: /Sort Descending/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Total column' })).getByRole('menuitemradio', { name: /Sort (Descending|Z to A|Largest to Smallest|Newest to Oldest)/ }));
     const names = [...document.querySelectorAll('.acct-roll tbody tr')].map((tr) => tr.textContent).filter((t) => /Temecula|San Clemente/.test(t)).map((t) => (t.includes('Temecula') ? 'T' : 'S'));
     expect(names).toEqual(['T', 'S']);
     // The property stays pinned first: it neither moves nor hides.
     fireEvent.click(screen.getByRole('button', { name: /^Property or Source - column menu/ }));
-    const menu = await screen.findByRole('menu', { name: 'Property or Source column' });
-    expect(within(menu).queryByRole('menuitem', { name: /Move Right/ })).toBeNull();
+    const menu = await screen.findByRole('dialog', { name: 'Property or Source column' });
+    expect(within(menu).queryByRole('button', { name: /Move Right/ })).toBeNull();
   });
 
   it('Outstanding and Payers have their own views (10/23, item 01)', async () => {
@@ -222,15 +222,16 @@ describe('LeasingTab - the 10/04 feedback', () => {
     await screen.findByText('910 SECR - Ste 100, San Clemente');
     fireEvent.click(screen.getByRole('tab', { name: /Outstanding/ }));
     await screen.findByText(/Total Outstanding - 1 tenant/);
-    fireEvent.click(screen.getByRole('button', { name: 'Filter Payer by value' }));
-    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Payer values' })).getByRole('checkbox', { name: /Overstie Management/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Payer sort and filter' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Payer column' })).getByRole('checkbox', { name: /Overstie Management/ }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Payer column' })).getByRole('button', { name: 'OK' }));
     expect(screen.getByText('Nobody behind passes the filters.')).toBeTruthy();
     // Payers: its own view - the Outstanding filter is not on it.
     fireEvent.click(screen.getByRole('tab', { name: /^Payers/ }));
     expect(await screen.findByText('47385 RCR, Temecula')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Filters' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /^Landlord - column menu/ }));
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Landlord column' })).getByRole('menuitem', { name: /Hide Column/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Landlord column' })).getByRole('button', { name: /Hide Column/ }));
     expect(screen.queryByRole('columnheader', { name: 'Landlord' })).toBeNull();
     // Back on the Income Roll, its view is untouched.
     fireEvent.click(screen.getByRole('tab', { name: /^Income Roll/ }));

@@ -478,8 +478,8 @@ describe('ReportsTab controls', () => {
       'Email...From your own mailbox, statement attached', 'Save to Files...Into a folder in Files, named as you like', 'Share With a Teammate...Memorized for the team, with a bell notice',
     ]);
     fireEvent.keyDown(document, { key: 'Escape' });
-    fireEvent.click(screen.getByRole('button', { name: 'Fill the screen' }));
-    expect(screen.getByRole('button', { name: 'Back to window size' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Full Screen' }));
+    expect(screen.getByRole('button', { name: 'Exit Full Screen' }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('offers to save the changes to a memorized report, and manages them on their own screen', async () => {

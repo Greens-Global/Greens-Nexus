@@ -18,10 +18,9 @@ import { linesFile } from './linesExport';
 import EntryDetail from './EntryDetail';
 import { takePendingOpen } from '../../lib/pendingOpen';
 import AskAccountantDialog, { LineFacts, PersonSelect, amountText, usePeople } from './AskAccountantDialog';
-import { AWAITING, FieldCell, MemoCell, changeSummary, NoteCell, OtherSideCell, PushBatchDialog, ReclassCell, ReclassDialog, missingEntries, otherSideText, reclassLabel, sideFor, useOffsets } from './AmaReclass';
+import { AWAITING, FieldCell, amaSheetWidth, MemoCell, changeSummary, NoteCell, OtherSideCell, PushBatchDialog, ReclassCell, ReclassDialog, missingEntries, otherSideText, reclassLabel, sideFor, useOffsets } from './AmaReclass';
 import { AMA_PUSH_BATCH_LIMIT_DEFAULT, AMA_RECLASS_MODE_DEFAULT, AMA_SHOW_ACCOUNT_COLUMN } from './assumptions';
 import { Avatar, DateField } from '../../tasks/components';
-import FullScreenButton, { useFullScreen } from '../FullScreenButton';
 import { dialog } from '../../ui/dialog';
 import LoadingButton from '../../ui/LoadingButton';
 import { isBypassing } from '../../lib/dialogGuard';
@@ -91,8 +90,8 @@ export function periodRange(saved, today = new Date()) {
 
 // Item 05 (Urmi: "we have to go to other side to find amount, question,
 // asked by"): those three sit right after Date and Description. The side menu
-// goes away with the house Full Screen (useFullScreen('accounting')), which
-// replaced this tab's own "Full Width" (11/12/2026).
+// goes away with Accounting's Full Width (views/Accounting.jsx, on by default
+// since 12/14/2026), never a button of this tab's own.
 
 const person = (name, email) => name || email || '';
 const statusText = (r) => (r.reclassed && r.status !== 'Resolved' ? `${r.status} (Reclassed)` : r.status || '');
@@ -297,7 +296,7 @@ export function ThreadPanel({ row, me, canEdit, onClose, onChanged, onAsk, onRec
   return (
     <div className="modal-overlay" role="presentation" onClick={tryClose}>
       <aside className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label="Ask My Accountant Question" onClick={(e) => e.stopPropagation()}
-        style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        style={{ width: amaSheetWidth(), maxWidth: '100vw', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', borderBottom: '1px solid var(--border-color)' }}>
           <MessageCircleQuestion size={16} style={{ color: 'var(--wk-brand-ink, #2b45e1)' }} />
           <h3 style={{ margin: 0, fontSize: 15, flex: 1 }}>{isThread ? 'Question' : 'Ask My Accountant Line'}</h3>
@@ -570,8 +569,6 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
   const { from, to } = period;
   const setPeriod = (next) => setPrefs({ amaPeriod: next });
   const pickPeriod = (key) => setPeriod(key === 'custom' ? { key, from, to } : { key });
-  // Full Screen is the house mode (components/FullScreenButton.jsx), never a second one.
-  const [fullScreen, toggleFullScreen] = useFullScreen('accounting');
   const [status, setStatus] = useState('Open');
   const [mine, setMine] = useState('all');
   const [text, setText] = useState('');
@@ -600,6 +597,15 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
     const onOpen = (e) => { const id = e.detail?.id; if (id) { takePendingOpen('amaThread'); setOpen({ id, kind: 'thread', status: '' }); } };
     window.addEventListener('nexus:open-ama-thread', onOpen);
     return () => window.removeEventListener('nexus:open-ama-thread', onOpen);
+  }, []);
+  // A reclass named by its bell or by Dashboard > Approvals (12/15/2026): its
+  // line's Change This Line opens once the lines are read; a line outside the
+  // period on screen widens it to the line's date first.
+  const [wantReclass, setWantReclass] = useState(() => takePendingOpen('amaReclass'));
+  useEffect(() => {
+    const onOpen = (e) => { if (e.detail?.id) { takePendingOpen('amaReclass'); setWantReclass({ ...e.detail }); } };
+    window.addEventListener('nexus:open-ama-reclass', onOpen);
+    return () => window.removeEventListener('nexus:open-ama-reclass', onOpen);
   }, []);
   // 10/23 meeting, item 13: Sync reads these lines and questions again
   // (ts.tick), nothing else; an open thread or dialog stays open.
@@ -662,6 +668,20 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
   // CR-13 rework: the push edits the original entry, a few lines at a time.
   const reclassMode = data?.reclassMode || AMA_RECLASS_MODE_DEFAULT;
   const awaiting = useMemo(() => all.filter((r) => r.reclass?.status === AWAITING), [all]);
+  useEffect(() => {
+    if (!wantReclass?.id || loading || !data) return;
+    const hit = all.find((r) => r.reclass?.id === wantReclass.id);
+    const day = (wantReclass.date || '').slice(0, 10);
+    if (!hit && day && (day < from || day > to)) {
+      setPeriod({ key: 'custom', from: day < from ? day : from, to: day > to ? day : to });
+      setWantReclass({ id: wantReclass.id, date: '' });
+      return;
+    }
+    setWantReclass(null);
+    if (hit) setReclassing(hit);
+    else dialog.alert('That change is not among the lines on screen. Check the entity and the filters.', { title: 'Change Not Found' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantReclass, loading, data, all]);
   const [pushing, setPushing] = useState(false);
   const exportAs = async (format) => {
     setBusy(format);
@@ -742,7 +762,6 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
         <div className="acct-bar-end">
           {/* Item 05 (chat triage 10/27): the side menu out of the way, kept per person. */}
           <BarMore level={4}>
-          <FullScreenButton on={fullScreen} onToggle={toggleFullScreen} labelClass="acct-bar-label" style={{ ...control, cursor: 'pointer', whiteSpace: 'nowrap', color: 'var(--text-primary)' }} />
           <SyncButton onSync={ts.sync} busy={loading && !!data} syncedAt={ts.syncedAt} />
           </BarMore>
           <BarMore level={1}>

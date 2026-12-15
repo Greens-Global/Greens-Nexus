@@ -37,6 +37,15 @@ import { PersonSelect } from '../tasks/components';
 // looked clipped at both edges), its buttons are finger-sized, Back puts
 // its sheets away, and Clear All lives in the Show All sheet (the "1 of 3"
 // pill) so the summary line has room to say something.
+//
+// Computer pass (Neil, 12/14/2026: "should feel more integrated below the
+// top navigation bar"): on a computer the bar is no longer a rounded card
+// pressed against the header's line - it hangs from the header as one flush
+// strip (square corners, no shadow, one hairline under it), its icon under
+// the header's title and its X under the profile button (`.nx-pn-bar.is-desk`
+// in style.css takes the header's side padding at every width). Open is the
+// one solid button; Show All and Clear All are quiet words beside it. The
+// phone is unchanged.
 
 const BAR = {
   position: 'sticky', top: 0, zIndex: 60,
@@ -48,6 +57,10 @@ const BTN = { border: '1px solid var(--pn-btn-line)', background: 'var(--pn-btn-
 const ICON = { border: 'none', background: 'none', padding: 3, cursor: 'pointer', color: 'var(--pn-icon)', display: 'inline-flex', flexShrink: 0 };
 const ONE_LINE = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 };
 const TEXT_BTN = { border: 'none', background: 'none', padding: 0, margin: 0, font: 'inherit', color: 'inherit', textAlign: 'left', cursor: 'pointer', display: 'block', width: '100%' };
+// A computer's bar: the header's strip, not a card (--nx-pn-pad is the header's side padding, style.css).
+const DESK = { margin: 0, padding: '6px var(--nx-pn-pad, 28px) 6px calc(var(--nx-pn-pad, 28px) + 12px)', border: 'none', borderBottom: '1px solid var(--pn-line)', borderRadius: 0, boxShadow: 'none', minHeight: 44, boxSizing: 'border-box' };
+const SOLID = { background: 'var(--pn-solid)', color: 'var(--pn-solid-ink)', borderColor: 'var(--pn-solid)' };
+const QUIET = { border: 'none', background: 'none', color: 'var(--pn-ink)', padding: '4px 6px', font: 'inherit', fontSize: 13, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0, borderRadius: 6 };
 const PANEL = { background: 'var(--pn-panel)', color: 'var(--pn-ink)', border: '1px solid var(--pn-line)', boxShadow: '0 10px 30px var(--pn-shadow-lg)', fontSize: 14 };
 
 // The bar's one line: the body's first line, and within that its first
@@ -85,13 +98,14 @@ export default function PriorityBar({ onNavigate }) {
   // The bar stands in the page, above the module: the full-height modules
   // (Tickets, Tasks - `.viewport-flush`) take its height off their own, or
   // their foot (a ticket's reply box in the side pane) falls under the
-  // window's edge. Measured, with the 8px under it; gone when the bar is.
+  // window's edge. Measured, with any margin under it (the phone's 8px);
+  // gone when the bar is.
   const shown = !!ctx && open.length > 0;
   useEffect(() => {
     const el = barRef.current;
     const root = document.documentElement;
     if (!shown || !el) return undefined;
-    const set = () => root.style.setProperty('--nx-notice-h', `${Math.round(el.getBoundingClientRect().height) + 8}px`);
+    const set = () => root.style.setProperty('--nx-notice-h', `${Math.round(el.getBoundingClientRect().height + (parseFloat(getComputedStyle(el).marginBottom) || 0))}px`);
     set();
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(set) : null;
     ro?.observe(el);
@@ -117,7 +131,7 @@ export default function PriorityBar({ onNavigate }) {
   // Every open notice closed at once - each still restorable from the bell's Closed list.
   const clearAll = () => { open.forEach((item) => ctx.dismiss(item.id)); shut(); };
 
-  const openBtn = (item) => item.action?.view && <button type="button" className="nx-pn-btn" style={BTN} onClick={() => go(item)}>Open</button>;
+  const openBtn = (item, { solid = false } = {}) => item.action?.view && <button type="button" className="nx-pn-btn" style={solid ? { ...BTN, ...SOLID } : BTN} onClick={() => go(item)}>Open</button>;
   const closeBtn = (item) => (
     <button type="button" className="nx-touch-target" style={ICON} onClick={() => close(item)} title="Close this notice (it stays in the bell under Closed for 30 days)" aria-label="Close notice"><X size={16} /></button>
   );
@@ -157,11 +171,11 @@ export default function PriorityBar({ onNavigate }) {
       <button type="button" style={ICON} aria-label="Next notice" disabled={at >= open.length - 1} onClick={() => setAt((a) => Math.min(open.length - 1, a + 1))}><ChevronRight size={14} /></button>
     </span>
   );
-  const showAllBtn = open.length > 1 && <button type="button" className="nx-pn-btn" style={BTN} onClick={() => { setDetail(''); setShowAll(true); }}>Show All</button>;
+  const showAllBtn = open.length > 1 && <button type="button" className="nx-pn-btn nx-pn-quiet" style={QUIET} onClick={() => { setDetail(''); setShowAll(true); }}>Show All</button>;
   // Clear All on the bar itself, beside Show All (Charmi, 10/27 call item 10:
   // "You can show all and clear all") - closes THIS person's notices only,
   // each kept in the bell's Closed list for 30 days.
-  const clearAllBtn = open.length > 1 && <button type="button" className="nx-pn-btn" style={BTN} onClick={clearAll} title="Close every notice (they stay in the bell under Closed for 30 days)">Clear All</button>;
+  const clearAllBtn = open.length > 1 && <button type="button" className="nx-pn-btn nx-pn-quiet" style={QUIET} onClick={clearAll} title="Close every notice (they stay in the bell under Closed for 30 days)">Clear All</button>;
 
   // The layer above the bar: a bottom sheet on a phone, a dropdown under the
   // bar on a desktop (capped, scrolling) - never a taller bar.
@@ -175,7 +189,7 @@ export default function PriorityBar({ onNavigate }) {
     </div>, document.body)
     : (
       <div role="dialog" aria-label={label}
-        style={{ ...PANEL, position: 'absolute', top: 'calc(100% + 6px)', right: 0, width: 'min(560px, 100%)', maxHeight: 340, overflowY: 'auto', borderRadius: 10, padding: '12px 14px', zIndex: 61 }}>
+        style={{ ...PANEL, position: 'absolute', top: 'calc(100% + 6px)', right: 'var(--nx-pn-pad, 0px)', width: 'min(560px, 100%)', maxHeight: 340, overflowY: 'auto', borderRadius: 10, padding: '12px 14px', zIndex: 61 }}>
         {body}
       </div>
     ));
@@ -231,11 +245,11 @@ export default function PriorityBar({ onNavigate }) {
     );
   }
   return (
-    <div ref={barRef} role="alert" aria-label="Priority notice" style={BAR}>
+    <div ref={barRef} role="alert" aria-label="Priority notice" className="nx-pn-bar is-desk" style={{ ...BAR, ...DESK }}>
       <AlertTriangle size={16} style={{ flexShrink: 0 }} />
       {headline(n)}
       {pager}
-      {openBtn(n)}
+      {openBtn(n, { solid: true })}
       {!showAll && showAllBtn}
       {!showAll && clearAllBtn}
       {closeBtn(n)}

@@ -47,6 +47,7 @@ import WorkSiteAddressMap from '../components/WorkSiteAddressMap';
 import { googleMapsUrl } from '../lib/addressSearch';
 import { useTableValue } from '../tasks/tableCols';
 import ProgramTable from './ProgramTable';
+import ViewSizeButtons from '../components/ViewSizeButtons';
 
 function Stat({ label, value, helper }) {
   return (
@@ -396,6 +397,8 @@ export default function ConstructionDashboard({ projectId = '', jobTab = 'overvi
         </div>
         {/* New Job sits in the Jobs card's own header (Neil, 11/06/2026). */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          {/* Full Width and Full Screen, icons only (Neil, 12/14/2026). */}
+          {!isMobile && asTable && projects.length > 0 && <ViewSizeButtons module="construction" trail="Construction · Jobs" />}
           {!isMobile && projects.length > 0 && (
             <ChoicePills label="Jobs view" options={['Cards', 'Table']} value={jobsView === 'Table' ? 'Table' : 'Cards'} onChange={setJobsView} />
           )}

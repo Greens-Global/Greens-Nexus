@@ -273,18 +273,20 @@ describe('PartnersTab - the 10/23 call', () => {
     await screen.findByText('Acme Plumbing');
     expect(screen.getByRole('button', { name: 'View: Built-in Default' })).toBeTruthy();
     // Excel-style value list on City: Escondido only.
-    fireEvent.click(screen.getByRole('button', { name: 'Filter City by value' }));
-    const list = await screen.findByRole('dialog', { name: 'City values' });
+    fireEvent.click(screen.getByRole('button', { name: 'City sort and filter' }));
+    const list = await screen.findByRole('dialog', { name: 'City column' });
     fireEvent.click(within(list).getByRole('checkbox', { name: /\(Blanks\)/ }));
+    fireEvent.click(within(list).getByRole('button', { name: 'OK' }));
     expect(screen.queryByText('Bay Electric')).toBeNull();
     expect(screen.getByRole('button', { name: 'Filters (1 on)' })).toBeTruthy();
-    fireEvent.click(within(list).getByRole('button', { name: 'Clear Filter' }));
+    fireEvent.click(screen.getByRole('button', { name: 'City sort and filter (filtered)' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'City column' })).getByRole('button', { name: /Clear Filter From/ }));
     // Sort Name descending, hide Email; the export follows.
     fireEvent.click(screen.getByRole('button', { name: /^Name - column menu/ }));
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Name column' })).getByRole('menuitemradio', { name: /Sort Descending/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Name column' })).getByRole('menuitemradio', { name: /Sort (Descending|Z to A|Largest to Smallest|Newest to Oldest)/ }));
     expect(screen.getByTestId('partners-box').querySelector('tbody tr').textContent).toContain('Bay Electric');
     fireEvent.click(screen.getByRole('button', { name: /^Email - column menu/ }));
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Email column' })).getByRole('menuitem', { name: /Hide Column/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Email column' })).getByRole('button', { name: /Hide Column/ }));
     expect(screen.queryByRole('columnheader', { name: 'Email' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Export/ }));
     fireEvent.click(screen.getByRole('menuitem', { name: /CSV/ }));

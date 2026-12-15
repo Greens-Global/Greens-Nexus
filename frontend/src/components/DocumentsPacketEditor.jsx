@@ -333,7 +333,11 @@ export function DocumentsPacketEditor({ packet, event, eventLabel, companyId: st
     const c = packetCopy(src);
     // Its role only if this company has it (the roles' load re-checks) - else Every role.
     const roleIds = !companyRoles || (c.roleIds || []).every(r => companyRoles.some(x => x.id === r)) ? c.roleIds || [] : [];
-    setP(x => fromPacket({ ...c, roleIds, name: (x.nameTouched && x.name.trim()) || c.name }, event, eventLabel));
+    // Opened from What Each Hire Gets' Set Up (Pranshu, 12/15/2026): the copy
+    // takes the documents, signing order, details form and settings, but stays
+    // for THAT cell's place and kind of hire - and is named from them.
+    const cell = !packet?.id && packet?.country ? { country: packet.country, region: packet.region || '', workerType: packet.workerType || c.workerType } : null;
+    setP(x => fromPacket({ ...c, ...cell, roleIds, name: (x.nameTouched && x.name.trim()) || (cell ? '' : c.name) }, event, eventLabel));
     setServerProblems([]);
   };
 
@@ -369,7 +373,7 @@ export function DocumentsPacketEditor({ packet, event, eventLabel, companyId: st
             <option value="">Start From Scratch</option>
             {copyable.map(s => <option key={s.id} value={s.id}>{copyLabel(s)}</option>)}
           </select>
-          <div style={hint}>Starts with that packet's documents, signing order, details form and settings. Change the company, the place or who it is for below, then save.</div>
+          <div style={hint}>Starts with that packet's documents, signing order, details form and settings{packet?.country ? `, for ${placeName(packet.country, packet.region, COUNTRY_NAMES)}` : ''}. Change the company, the place or anything else in the steps, then save.</div>
         </>
       )}
       {!p.id && companies && (

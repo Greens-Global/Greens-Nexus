@@ -37,6 +37,7 @@ import CaReview from './CaReview';
 import LongShiftWarning from './LongShiftWarning';
 import { checkLongShift } from '../lib/longShift';
 import ContractorInvoices from './ContractorInvoices';
+import ViewSizeButtons from './ViewSizeButtons';
 // Extra Time (Oct 27 2026) loads with its tab - its own chunk. The Time Off
 // panels live in TimeOffDesk.jsx now.
 const ExtraTimeQueue = lazy(() => import('./ExtraTimeQueue'));
@@ -589,6 +590,8 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
               <Icon size={13} /> {key === 'ready' ? 'Payroll Readiness' : 'California Review'}
             </button>
           ))}
+          {/* Full Width and Full Screen, icons only (Neil, 12/14/2026). */}
+          <span style={{ alignSelf: 'center', marginLeft: 6 }}><ViewSizeButtons module="people-time" trail="People · Time Sheets" /></span>
         </>)}
       </div>
 

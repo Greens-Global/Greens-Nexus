@@ -121,7 +121,8 @@ export function StatusLine({ view, onOpen }) {
     setHidden(next);
   };
   return (
-    <div ref={ref} role="status" aria-label="Nexus Status" data-nx-status-line="" style={{ display: 'flex', flexDirection: 'column', margin: '0 0 8px', borderBottom: '1px solid var(--line)' }}>
+    <div ref={ref} role="status" aria-label="Nexus Status" data-nx-status-line="" className="nx-hdr-strip"
+      style={{ display: 'flex', flexDirection: 'column', margin: '0 0 8px', borderBottom: '1px solid var(--line)' }}>
       {posts.map((i, idx) => {
         const lv = levelOf(i);
         return (

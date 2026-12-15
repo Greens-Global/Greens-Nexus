@@ -1109,6 +1109,16 @@ h1,h2,h3,h4,h5,h6,
 @media (min-width: 641px) {
   .viewport.viewport-tight { padding-top: 10px; }
 }
+/* Accounting (Neil, 12/14/2026: "too large of a gap between the top navigation
+   bar and the filters ... too much space wasted on the right side and left
+   side. Reduce margins evenly and show more"): 12px under the header and 16px
+   each side, the same on the left and the right. The page scrolls on html,
+   never inside this box, so its own reserved scrollbar gutter was 15 more
+   pixels on the right only (where scroll bars take room) - none here. Computers
+   only: phones keep their own padding. */
+@media (min-width: 901px) {
+  .viewport.viewport-acct { padding: 12px 16px 24px; scrollbar-gutter: auto; }
+}
 
 /* â”€â”€ Buttons â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .primary-btn, .btn-primary {
@@ -8308,6 +8318,32 @@ tr:hover > * > .acct-col-resizer::after { opacity: 1; }
 .acct-sort-mark.desc::after { content: "\25BC"; }
 th:hover .acct-vh-funnel, td:hover .acct-vh-funnel, .acct-vh-funnel:focus-visible, .acct-vh-funnel[aria-expanded="true"] { opacity: 1; }
 .acct-vh-funnel.on { opacity: 1; color: var(--wk-brand, #2b45e1); background: var(--wk-brand-tint, #e8ecfd); }
+/* The filter button (Neil, 12/14/2026; tableView/excelMenu.jsx): the funnel
+   at the heading's right edge. At rest it is the heading's own muted color;
+   hovering the heading draws its square; a FILTERED column's is solid brand
+   blue with a white, filled funnel - the one strong mark in the heading row,
+   so a filter is never missed. The heading of a filtered column also takes
+   the brand color (words, not a box). */
+.acct-vh { width: 100%; }
+.acct-vh-drop {
+  margin-left: auto; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 20px; padding: 0; border: 1px solid transparent; border-radius: 5px;
+  background: none; color: var(--text-muted); cursor: pointer; opacity: .7;
+  transition: background-color 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out, opacity 120ms ease-out;
+}
+th:hover .acct-vh-drop, td:hover .acct-vh-drop, .acct-vh-drop:focus-visible, .acct-vh-drop[aria-expanded="true"] {
+  opacity: 1; color: var(--text-primary); border-color: var(--border-color); background: var(--bg-card);
+}
+.acct-vh-drop:focus-visible { outline: 2px solid var(--wk-brand, #2b45e1); outline-offset: 1px; }
+.acct-vh-drop.on, th:hover .acct-vh-drop.on, .acct-vh-drop.on[aria-expanded="true"] {
+  opacity: 1; color: #fff; border-color: var(--wk-brand, #2b45e1); background: var(--wk-brand, #2b45e1);
+}
+.acct-vh-drop.on:hover { background: var(--wk-brand-ink, #1f37c9); border-color: var(--wk-brand-ink, #1f37c9); }
+.acct-vh:has(.acct-vh-drop.on) .acct-vh-text { color: var(--wk-brand-ink, #2b45e1); }
+.acct-num .acct-vh-drop, th.acct-num .acct-vh-drop { margin-left: 0; margin-right: auto; }
+.xm-only { visibility: hidden; border: none; background: none; padding: 2px 6px; border-radius: 4px; font: inherit; font-size: 12px; color: var(--wk-brand, #2b45e1); cursor: pointer; flex-shrink: 0; }
+.xm-value:hover .xm-only, .xm-only:focus-visible { visibility: visible; }
+.xm-only:hover { background: var(--wk-brand-tint, #e8ecfd); }
 @media (hover: none) { .acct-vh-funnel { opacity: 0.7; } }
 .acct-vh-unsaved { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; color: #92400e; background: rgba(180, 83, 9, 0.12); }
 .acct-vh-unsaved::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
@@ -9050,6 +9086,32 @@ body:has(.nx-set-shell) { overflow-x: clip; }
   --pn-btn-line: #85681a; --pn-btn-bg: #382b09; --pn-panel: #211906; --pn-solid: #fbbf24; --pn-solid-ink: #1f1703;
   --pn-shadow: rgba(0, 0, 0, 0.35); --pn-shadow-lg: rgba(0, 0, 0, 0.5);
 }
+/* The red Location Is Off bar (LocationNoticeBar.jsx) and its green "thank
+   you" line, the same way: pastel on a light page, deep red / deep green
+   with light words in Dark Mode (Neil, 12/14/2026: "Make the red bar dark in
+   Dark Mode too"). */
+:root {
+  --ln-bg: #FDE2E2; --ln-ink: #7f1d1d; --ln-line: #f19999; --ln-btn-line: #e07a7a; --ln-btn-bg: #fff1f1;
+  --ln-solid: #b91c1c; --ln-solid-ink: #fff; --ln-shadow: rgba(127, 29, 29, 0.14);
+  --ln-ok-bg: #DCFCE7; --ln-ok-ink: #14532d; --ln-ok-line: #86efac;
+}
+[data-theme="dark"] {
+  --ln-bg: #2c1012; --ln-ink: #fecaca; --ln-line: #6b2226; --ln-btn-line: #8f3136; --ln-btn-bg: #3a1518;
+  --ln-solid: #dc2626; --ln-solid-ink: #fff; --ln-shadow: rgba(0, 0, 0, 0.35);
+  --ln-ok-bg: #0f2a18; --ln-ok-ink: #bbf7d0; --ln-ok-line: #1f5c33;
+}
+/* A computer's bar hangs from the header (Neil, 12/14/2026): its side padding
+   is the header's at every width (plus the title's 12px on the left), so its
+   icon sits under the module's name and its X under the profile button. */
+.nx-pn-bar.is-desk, .nx-hdr-strip { --nx-pn-pad: 28px; }
+@media (min-width: 901px) and (max-width: 1180px) { .nx-pn-bar.is-desk, .nx-hdr-strip { --nx-pn-pad: 16px; } }
+@media (max-width: 900px) { .nx-pn-bar.is-desk, .nx-hdr-strip { --nx-pn-pad: 16px; } }
+@media (max-width: 640px) { .nx-pn-bar.is-desk, .nx-hdr-strip { --nx-pn-pad: 10px; } }
+/* The Nexus Status line lines up with the bars above it on a computer
+   (Neil, 12/14/2026); a phone keeps it at the page's edge. */
+@media (min-width: 901px) { .nx-hdr-strip[data-nx-status-line] { padding: 0 var(--nx-pn-pad) 0 calc(var(--nx-pn-pad) + 10px); } }
+.nx-pn-quiet:hover { background: var(--pn-btn-bg); text-decoration: underline; text-underline-offset: 3px; }
+.nx-pn-quiet:focus-visible { outline: 2px solid var(--pn-icon); outline-offset: 1px; }
 @media (hover: none) {
   .nx-pn-btn { min-height: 36px; display: inline-flex; align-items: center; justify-content: center; }
 }
@@ -9914,15 +9976,59 @@ body:has(.apv-phone) { overflow-x: clip; }
 }
 .nx-undo button { background: none; border: none; padding: 0; color: inherit; font: 700 13px Inter, sans-serif; text-decoration: underline; cursor: pointer; }
 
-/* Full Screen (Neil, 10/31/2026; components/FullScreenButton.jsx): the
-   workflow builder and Operations fold the left navigation away and trim the
-   page margins. Computers only - phones are full width already. The header
-   stays: it carries the module's tabs. */
+/* Full Width (Neil, 10/31/2026 as Full Screen; renamed and reworked
+   12/14/2026; components/FullScreenButton.jsx): the left navigation folds
+   away and the page margins trim to Accounting's (12px under the header, 16px
+   each side). The navigation is not gone: the menu button at the header's
+   left (`.nx-fw-menu`, Full Width only) brings it back and leaves Full Width,
+   and the mouse at the window's left edge slides it in over the page
+   (`html.nx-rail-peek`). Computers only - phones are full width already. The
+   header stays: it carries the module's tabs. */
+.nx-fw-menu { display: none; }
 @media (min-width: 901px) {
-  html.nx-fullscreen .sidebar { display: none; }
+  html.nx-fullscreen .sidebar { transform: translateX(-100%); box-shadow: none; transition: transform 220ms var(--ease-out, ease-out), box-shadow 220ms var(--ease-out, ease-out); z-index: 130; }
+  html.nx-fullscreen.nx-rail-peek .sidebar { transform: none; box-shadow: 0 18px 48px rgba(15, 23, 42, .18); }
   html.nx-fullscreen .main-content, html.nx-fullscreen .main-content.main-collapsed { margin-left: 0; }
-  html.nx-fullscreen .viewport:not(.viewport-flush) { padding: 14px 18px; }
+  html.nx-fullscreen .viewport:not(.viewport-flush) { padding: 12px 16px 24px; scrollbar-gutter: auto; }
   html.nx-fullscreen .wfc { height: calc(100vh - 180px - var(--nx-announce-h, 0px)); }
+  html.nx-fullscreen .nx-fw-menu {
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    width: 34px; height: 34px; margin-left: -8px; border: none; border-radius: 9px; background: none;
+    color: var(--text-secondary); cursor: pointer;
+  }
+  html.nx-fullscreen .nx-fw-menu:hover { background: var(--bg-hover); color: var(--text-primary); }
+  html.nx-fullscreen .nx-fw-menu:focus-visible { outline: 2px solid var(--wk-brand, #2b45e1); outline-offset: 2px; }
+}
+@media (min-width: 901px) and (prefers-reduced-motion: reduce) {
+  html.nx-fullscreen .sidebar { transition: none; }
+}
+
+/* Accounting's Full Screen (Neil, 12/14/2026; components/accounting/fullScreen.jsx):
+   past Full Width - the header and the left menu go, the page takes the whole
+   window. One line across the top names the page and ends in a solid Exit Full
+   Screen button (with its Esc key), so the way back is never a guess. */
+.acct-fs-line { display: none; }
+@media (min-width: 901px) {
+  html.nx-acct-fullscreen .top-header, html.nx-acct-fullscreen .sidebar { display: none; }
+  html.nx-acct-fullscreen .main-content, html.nx-acct-fullscreen .main-content.main-collapsed { margin-left: 0; }
+  html.nx-acct-fullscreen .viewport:not(.viewport-flush) { padding: 0 16px 24px; scrollbar-gutter: auto; }
+  html.nx-acct-fullscreen .acct-fs-line {
+    display: flex; align-items: center; gap: 12px; position: sticky; top: 0; z-index: 120;
+    margin: 0 -16px 10px; padding: 8px 16px; background: var(--bg-primary, #f5f7fa);
+    border-bottom: 1px solid var(--border-color);
+  }
+  /* The same line on a flush screen (Tickets, Tasks): no page padding to undo,
+     and the page takes the header's height back. */
+  html.nx-acct-fullscreen .viewport-flush { height: calc(100vh - var(--nx-announce-h, 0px) - var(--nx-notice-h, 0px) - var(--nx-status-h, 0px)); }
+  html.nx-acct-fullscreen .viewport-flush .nx-fs-host .acct-fs-line { margin: 0; }
+  .acct-fs-trail { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acct-fs-exit {
+    display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 8px; border: none; cursor: pointer;
+    background: var(--ink, #17211c); color: var(--paper, #fff); font: 600 13px Inter, sans-serif; flex-shrink: 0;
+  }
+  .acct-fs-exit:hover { background: #000; }
+  .acct-fs-exit:focus-visible { outline: 2px solid var(--wk-brand, #2b45e1); outline-offset: 2px; }
+  .acct-fs-exit kbd { font: 600 11px Inter, sans-serif; padding: 1px 5px; border-radius: 4px; border: 1px solid rgba(255,255,255,.35); color: rgba(255,255,255,.85); }
 }
 
 /* ── Rail motion (Neil, 11/01/2026) ───────────────────────────────────────────

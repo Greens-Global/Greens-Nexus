@@ -64,6 +64,14 @@ _READS = 6            # entry reads in flight at once
 NOTIFY_ACTION = json.dumps({"view": "accounting", "sub": "ama", "label": "Open AMA"})
 
 
+def reclass_action(r: models.AccountingAmaLineReview) -> str:
+    """Where a reclass bell (and its Approvals row) goes: the AMA tab, opening
+    that line's Change This Line (12/15/2026 - without the id the bell read
+    its refId as a question's and showed "Question not found")."""
+    return json.dumps({"view": "accounting", "sub": "ama", "label": "Open AMA", "amaReclassId": r.id,
+                       "amaReclassDate": (r.entry_date or "")[:10]})
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -211,11 +219,11 @@ def _notify(db: Session, r: models.AccountingAmaLineReview, recipient: str, titl
     now = _now()
     if row:
         row.title, row.body, row.requested_by, row.created_at = title, body, by, now
-        row.read_by, row.closed_by, row.actioned = "", "", False
+        row.read_by, row.closed_by, row.actioned, row.action = "", "", False, reclass_action(r)
         return
     db.add(models.NexusNotification(
         id=str(uuid.uuid4()), type=NOTIFY_TYPE, recipient=recipient, title=title, body=body, ref_id=r.id,
-        item_name=_label(r), requested_by=by, action=NOTIFY_ACTION, actioned=False, read_by="",
+        item_name=_label(r), requested_by=by, action=reclass_action(r), actioned=False, read_by="",
         company=company_of(recipient, db), created_at=now,
     ))
 
@@ -259,6 +267,32 @@ async def save_note(body: NoteBody, who: dict = Depends(caller)):
 
 
 # ── The reclass ─────────────────────────────────────────────────────────────
+async def _check_location(who: dict, pick: dict, entity: str) -> None:
+    """A new location (Neil, 12/14/2026) is an entity on the ledger that the
+    caller may read - the same refusal whether it is missing or not theirs -
+    and not the one the line is already in. Its name is the ledger's."""
+    code = pick["id"]
+    if code == entity:
+        raise HTTPException(status_code=400, detail="The line is already in that location.")
+    reach = await _reach(who)
+    try:
+        data = await accounting._acct_get("/api/internal/reports/locations", {})
+        names = {str(e.get("code") or ""): str(e.get("name") or "") for e in data.get("entities") or []}
+    except HTTPException:
+        names = None       # the ledger is not answering: the caller's reach still decides, the bookkeeper checks the rest
+    if (reach is not None and code not in reach) or (names is not None and code not in names):
+        raise HTTPException(status_code=400, detail=f"{code} is not a location you can move this line to.")
+    if names:
+        pick["name"] = names[code] or pick.get("name") or ""
+
+
+def _must_reach_move(r: models.AccountingAmaLineReview, reach: Optional[set]) -> None:
+    """A bookkeeper pushes a location change only into an entity they may read."""
+    moved_to = str(((r.field_changes or {}).get("location") or {}).get("id") or "")
+    if moved_to and reach is not None and moved_to not in reach:
+        raise HTTPException(status_code=403, detail=f"{_label(r)} moves the line to location {moved_to}, which is outside your accounting access.")
+
+
 @router.post("/lines/reclass")
 async def propose(body: ReclassBody, who: dict = Depends(caller)):
     """Propose a change to a line: its GL (an AMA line only), its memo and any
@@ -287,6 +321,8 @@ async def propose(body: ReclassBody, who: dict = Depends(caller)):
         if not _PARTY.match(pid):
             raise HTTPException(status_code=400, detail=f"Pick the {ama_review.LINE_FIELDS[k][1].lower()}.")
         picks[k] = {"id": pid, "name": _text(v.get("name"), 200)}
+    if "location" in picks:
+        await _check_location(who, picks["location"], fields["entity_code"])
     kind = (body.partyKind or "").strip().lower()
     if kind not in ("", "vendor", "customer"):
         raise HTTPException(status_code=400, detail="The counterparty is a vendor or a customer.")
@@ -446,6 +482,7 @@ async def _push_new_entry(review_id: str, who: dict):
                 raise HTTPException(status_code=409, detail={
                     ama_review.PUSHED: "This reclass was already pushed.", ama_review.PUSHING: "This reclass is being pushed right now.",
                     ama_review.SENT_BACK: "This reclass was sent back. It needs a new GL pick first."}.get(r.reclass_status, "There is no reclass to push."))
+            _must_reach_move(r, reach)
             if not assumptions.AMA_BOOKKEEPER_MAY_APPROVE_OWN and (r.proposed_by or "").lower() == me:
                 raise HTTPException(status_code=403, detail="Another bookkeeper has to approve a reclass you proposed.")
             if not (r.to_account or "") or (r.new_memo or "") or (r.field_changes or {}):
@@ -557,6 +594,7 @@ def _load_for_push(ids: list[str], reach: Optional[set], me: str) -> tuple[list[
                 raise HTTPException(status_code=409, detail={
                     ama_review.PUSHED: f"{_label(r)} was already pushed.", ama_review.PUSHING: f"{_label(r)} is being pushed right now.",
                     ama_review.SENT_BACK: f"{_label(r)} was sent back. It needs a new GL pick first."}.get(r.reclass_status, f"{_label(r)} has no reclass to push."))
+            _must_reach_move(r, reach)
             if not assumptions.AMA_BOOKKEEPER_MAY_APPROVE_OWN and (r.proposed_by or "").lower() == me:
                 raise HTTPException(status_code=403, detail="Another bookkeeper has to approve a reclass you proposed.")
             out.append(_rv(r))
@@ -725,6 +763,7 @@ async def push_batch(body: PushBody, who: dict = Depends(caller)):
                          and r.push_started_at < (datetime.now(timezone.utc) - timedelta(minutes=assumptions.AMA_PUSH_STALE_MINUTES)).isoformat())
                 if r.reclass_status not in _EDITABLE and not stale:
                     raise HTTPException(status_code=409, detail=f"{_label(r)} is {r.reclass_status or 'not waiting'} - only a reclass awaiting the bookkeeper is pushed.")
+                _must_reach_move(r, reach)
                 if not assumptions.AMA_BOOKKEEPER_MAY_APPROVE_OWN and (r.proposed_by or "").lower() == me:
                     raise HTTPException(status_code=403, detail="Another bookkeeper has to approve a reclass you proposed.")
                 rows.append(_rv(r))
@@ -773,6 +812,7 @@ async def push_batch(body: PushBody, who: dict = Depends(caller)):
                             res["after"] = after
                             changed = {int(i): set(v) for i, v in (f.get("changedFields") or {}).items()}
                             off = ama_review.verify_after(f["update"], after, set(f.get("memoLines") or []), changed)
+                            off += ama_review.records_moved(f["before"], after)
                             res["outcome"], res["error"] = ("unconfirmed", " ".join(off)) if off else ("edited", "")
                         except intacct_client.IntacctError as e:
                             res["outcome"], res["error"] = "unconfirmed", f"Intacct took the update, but reading the entry back failed: {e}"

@@ -258,7 +258,10 @@ AMA_RECLASS_MODE = (os.getenv("NEXUS_AMA_RECLASS_MODE") or "edit_original").stri
 # - so 1 until the team has checked single pushes in Intacct, then
 # NEXUS_AMA_PUSH_BATCH_LIMIT=4, then 10. The server refuses a preview or a
 # push of more lines than this, whatever the screen sends.
-AMA_PUSH_BATCH_LIMIT = max(1, _env_int("NEXUS_AMA_PUSH_BATCH_LIMIT", 1))
+# Neil, 12/15/2026: "Let's do 1 then 5 then 10 ... Max it at 50" - the setting
+# moves 1 -> 5 -> 10 as pushes check out in Intacct, and never past 50.
+AMA_PUSH_BATCH_MAX = 50
+AMA_PUSH_BATCH_LIMIT = min(AMA_PUSH_BATCH_MAX, max(1, _env_int("NEXUS_AMA_PUSH_BATCH_LIMIT", 1)))
 
 # CR-13 (assumption, Charmi to confirm): how long a preview stays good for a
 # push. Chosen 15 minutes - long enough to read it, short enough to be fresh
@@ -287,6 +290,14 @@ AMA_EDIT_STATES = ("Posted", "Draft")
 # Management posted is changed at its source, never here. '' = not said (an
 # entry read from the Nexus ledger copy while the push is off).
 AMA_EDIT_MODULES = ("2.GL", "GL", "")
+
+# 12/15/2026 (entry 96704): an entry Intacct made from a BANK transaction
+# (TRANSACTIONSOURCE = BANK) is matched to that transaction. A GLBATCH update
+# sends the lines again, and it is not yet proven that Intacct keeps the
+# lines (and so the bank match) rather than making new ones. Held by default;
+# NEXUS_AMA_EDIT_BANK_SOURCE=true lets the push try, and a push whose lines
+# come back with new Intacct record numbers is flagged Check In Intacct.
+AMA_EDIT_BANK_SOURCE = _flag("NEXUS_AMA_EDIT_BANK_SOURCE", False)
 
 # CR-13 (confirmed by team, 23 Oct): whether Push really writes to Intacct.
 # OFF by default (NEXUS_AMA_INTACCT_PUSH=true turns it on, with the INTACCT_*
