@@ -130,7 +130,9 @@ reviews in Nexus, so there is nothing to preview and nothing to undo.
   their own Teams with their own delegated token (the Beginning of Day
   channel scopes, the ticket chat scopes) - Teams membership is the only
   rule, nothing is stored. `post_to_teams` takes an id or exact name from
-  that list (a channel name alone works when only one team has it), shows
+  that list (a channel name alone works when only one team has it; a
+  channel always wins over a chat of the same name), labels each place
+  "Channel in the <Team> team", "Group chat" or "One-on-one chat", shows
   the place and the words in the preview, and posts as the person with the
   "Sent by Nexus" line and "(via AI assistant)". No undo: delete it in
   Teams. No token = the person opens Nexus in the browser and signs in.

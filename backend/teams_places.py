@@ -57,8 +57,10 @@ def channels(token: str) -> list:
         except TeamsUnavailable:
             continue                       # one team failing never hides the rest
         for c in chans:
+            team = (t.get("displayName") or "Team").strip()
             out.append({"id": f"channel|{t['id']}|{c.get('id')}", "kind": "channel",
-                        "name": f"{(t.get('displayName') or 'Team').strip()} > {(c.get('displayName') or 'Channel').strip()}"})
+                        "name": f"{team} > {(c.get('displayName') or 'Channel').strip()}",
+                        "type": f"Channel in the {team} team"})
     return out
 
 
@@ -88,7 +90,8 @@ def chats(token: str, me: str) -> list:
                 continue
             name = _chat_name(c, me.lower())
             if name and c.get("id"):
-                out.append({"id": f"chat|{c['id']}", "kind": "chat", "name": name})
+                out.append({"id": f"chat|{c['id']}", "kind": "chat", "name": name,
+                            "type": "One-on-one chat" if c.get("chatType") == "oneOnOne" else "Group chat"})
         url = data.get("@odata.nextLink")
         if not url:
             break
@@ -123,22 +126,31 @@ def _norm(name: str) -> str:
 
 def resolve(found: list, to: str) -> tuple:
     """(place, '') for an id or an exact name (case and spacing blind), else a
-    channel name on its own when only one team has it; else (None, reason)."""
+    channel name on its own when only one team has it; else (None, reason).
+    CHANNELS COME FIRST (Visesh, 12/15/2026): a name that fits a channel and
+    a chat is the channel; only channels that tie are asked about."""
     to = (to or "").strip()
     for p in found:
         if p["id"] == to:
             return p, ""
     want = _norm(to)
-    hits = [p for p in found if _norm(p["name"]) == want]
-    if not hits and ">" not in want:
-        hits = [p for p in found if p["kind"] == "channel" and _norm(p["name"]).split(" > ", 1)[-1] == want]
+    exact = [p for p in found if _norm(p["name"]) == want]
+    bare = ([p for p in found if p["kind"] == "channel" and _norm(p["name"]).split(" > ", 1)[-1] == want]
+            if ">" not in want else [])
+    hits = ([p for p in exact if p["kind"] == "channel"] or bare or exact)
     if len(hits) == 1:
         return hits[0], ""
     if hits:
-        return None, "More than one place is called that: " + "; ".join(p["name"] for p in hits[:6])
-    close = [p["name"] for p in found if want and want in _norm(p["name"])][:8]
+        return None, "More than one place is called that: " + "; ".join(label(p) for p in hits[:6])
+    close = [label(p) for p in sorted(found, key=lambda p: p["kind"] != "channel")
+             if want and want in _norm(p["name"])][:8]
     return None, ("No Teams channel or chat of yours is called that."
                   + (" Did you mean: " + "; ".join(close) if close else " Call teams_places to see the list."))
+
+
+def label(p: dict) -> str:
+    """'IT > IT Development Team (Channel in the IT team)' / 'Neil K (One-on-one chat)'."""
+    return f"{p['name']} ({p.get('type') or ('Channel' if p['kind'] == 'channel' else 'Chat')})"
 
 
 def message_html(text: str, mark: str = "") -> str:

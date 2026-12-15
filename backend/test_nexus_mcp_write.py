@@ -294,10 +294,16 @@ def test_file_ticket_previews_then_files_one_plain_ticket():
 # ── Teams (12/15/2026) ───────────────────────────────────────────────────────
 import teams_places as TP  # noqa: E402
 
-PLACES = [{"id": "channel|team-ops|19:ops@thread.tacv2", "kind": "channel", "name": "Operations > General"},
-          {"id": "channel|team-it|19:dev@thread.tacv2", "kind": "channel", "name": "IT > IT Development Team"},
-          {"id": "channel|team-it|19:gen@thread.tacv2", "kind": "channel", "name": "IT > General"},
-          {"id": "chat|19:abc@thread.v2", "kind": "chat", "name": "Nexus - Feedback and Bugs"}]
+PLACES = [{"id": "chat|19:ops@thread.v2", "kind": "chat", "name": "Operations", "type": "Group chat"},
+          {"id": "channel|team-ops|19:ops@thread.tacv2", "kind": "channel", "name": "Operations > General",
+           "type": "Channel in the Operations team"},
+          {"id": "channel|team-ops|19:opsc@thread.tacv2", "kind": "channel", "name": "Operations > Operations",
+           "type": "Channel in the Operations team"},
+          {"id": "channel|team-it|19:dev@thread.tacv2", "kind": "channel", "name": "IT > IT Development Team",
+           "type": "Channel in the IT team"},
+          {"id": "channel|team-it|19:gen@thread.tacv2", "kind": "channel", "name": "IT > General",
+           "type": "Channel in the IT team"},
+          {"id": "chat|19:abc@thread.v2", "kind": "chat", "name": "Nexus - Feedback and Bugs", "type": "Group chat"}]
 
 
 def _teams(monkeypatch, posted):
@@ -314,6 +320,7 @@ def test_teams_places_lists_and_filters_and_counts_nothing(monkeypatch):
     hdr = _hdr()
     err, out = _tool(hdr, "teams_places", filter="it")
     assert not err and {p["name"] for p in out["places"]} == {"IT > IT Development Team", "IT > General"}
+    assert out["places"][0]["type"] == "Channel in the IT team"
     assert W.used_today(database.SessionLocal(), ANA) == 0
 
 
@@ -323,11 +330,12 @@ def test_post_to_teams_previews_then_posts_as_the_caller_once(monkeypatch):
     hdr = _hdr()
     text = "Release 12/15\n\n- Merge notices post to channels\n- **Ramp** next"
     err, pv = _tool(hdr, "post_to_teams", to="operations > general", text=text)
-    assert not err and pv["preview"] and "Operations > General" in pv["wouldDo"] and posted == []
+    assert not err and pv["preview"] and posted == []
+    assert "the Teams channel Operations > General (Channel in the Operations team)" in pv["wouldDo"]
     err, done = _tool(hdr, "post_to_teams", to="operations > general", text=text, confirm=pv["confirm"])
     assert not err and done["done"] and done["link"] == "https://teams.example/m1", done
     (email, pid, body), = posted
-    assert email == ANA and pid == PLACES[0]["id"]
+    assert email == ANA and pid == "channel|team-ops|19:ops@thread.tacv2"
     assert "<ul><li>Merge notices post to channels</li><li><strong>Ramp</strong> next</li></ul>" in body
     assert W.MARK in body
     again = _tool(hdr, "post_to_teams", to="operations > general", text=text, confirm=pv["confirm"])
@@ -346,7 +354,20 @@ def test_post_to_teams_refuses_a_place_that_is_not_theirs_or_is_ambiguous(monkey
     assert err and "More than one" in why
     err, pv = _tool(hdr, "post_to_teams", to="IT Development Team", text="hi")
     assert not err and "IT > IT Development Team" in pv["wouldDo"]     # a channel name alone, when only one team has it
+    err, pv = _tool(hdr, "post_to_teams", to="Operations", text="hi")
+    assert not err and "the Teams channel Operations > Operations" in pv["wouldDo"]   # a channel beats a chat
+    err, pv = _tool(hdr, "post_to_teams", to="chat|19:ops@thread.v2", text="hi")
+    assert not err and "the Teams chat Operations (Group chat)" in pv["wouldDo"]      # the chat by its id
     assert posted == []
+
+
+def test_teams_places_puts_channels_first_and_says_what_each_is(monkeypatch):
+    _teams(monkeypatch, [])
+    err, out = _tool(_hdr(), "teams_places", filter="operations")
+    assert not err
+    assert [(p["kind"], p["type"]) for p in out["places"]] == [
+        ("channel", "Channel in the Operations team"), ("channel", "Channel in the Operations team"),
+        ("chat", "Group chat")]
 
 
 def test_message_html_escapes_and_keeps_shape():
@@ -371,5 +392,6 @@ def test_channels_and_chats_are_read_from_the_persons_teams(monkeypatch):
     got = TP.places(None, ANA)
     assert got["missing"] == []
     assert got["places"] == [
-        {"id": "channel|t1|19:a@thread.tacv2", "kind": "channel", "name": "IT > IT Development Team"},
-        {"id": "chat|c1", "kind": "chat", "name": "Neil K"}]
+        {"id": "channel|t1|19:a@thread.tacv2", "kind": "channel", "name": "IT > IT Development Team",
+         "type": "Channel in the IT team"},
+        {"id": "chat|c1", "kind": "chat", "name": "Neil K", "type": "One-on-one chat"}]
