@@ -751,6 +751,10 @@ def _record(db, rid, user):
     return r, p
 
 
+_DATE_LABELS = {"start_on": "Start", "end_on": "End / Expires", "date_on": "Issued / Inspected",
+                "due_on": "Scheduled For"}
+
+
 @router.patch("/closeout/records/{record_id}")
 def update_closeout_record(record_id: str, body: RecordBody, user: dict = Depends(get_current_user),
                            db: Session = Depends(get_db)):
@@ -758,7 +762,17 @@ def update_closeout_record(record_id: str, body: RecordBody, user: dict = Depend
     if (r.written or {}).get("asset"):
         raise HTTPException(409, "This record is already in Asset Management - change it there.")
     was = r.result or ""
+    days = {k: getattr(r, k) or "" for k in _DATE_LABELS}
     _apply_record(db, user, p, r, body.model_dump(exclude_unset=True))
+    if not (r.title or "").strip() and not (r.number or "").strip():
+        raise HTTPException(422, "Say what it is.")
+    # Edit (a permit extended, an inspection moved): each changed date goes on
+    # the job's activity with before and after.
+    moved = [f"{_DATE_LABELS[k]} {cx._us(v) if v else 'blank'} to {cx._us(getattr(r, k)) if getattr(r, k) else 'blank'}"
+             for k, v in days.items() if (getattr(r, k) or "") != v]
+    if moved:
+        _log_activity(db, project_id=p.id, entity_kind="closeout", entity_id=r.id, type="edited",
+                      actor_email=_me(user), detail=f"changed the {r.kind} {r.title or r.number}: " + "; ".join(moved))
     r.modified_at = cx.now()
     if r.kind == "inspection" and (r.result or "") == "failed" and was != "failed":
         cx.failed_bell(db, p, r, _me(user))

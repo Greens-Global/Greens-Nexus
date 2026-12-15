@@ -63,6 +63,20 @@ describe('Cubby Tasks settings', () => {
     confirm.mockRestore();
   });
 
+  it('sending edits starts off, asks first, and says when this copy of Nexus sends nothing', async () => {
+    api.getCubbyTaskSettings.mockResolvedValue({ ...BASE, on: true });
+    api.saveCubbyTaskSettings.mockResolvedValue({ ...BASE, on: true, editInCubby: true, writesHere: false });
+    const confirm = vi.spyOn(dialog, 'confirm').mockResolvedValue(true);
+    render(<CubbyTasksSettings />);
+    const edit = await screen.findByRole('switch', { name: 'Send Edits to Cubby' });
+    expect(edit.checked).toBe(false);
+    fireEvent.click(edit);
+    await waitFor(() => expect(api.saveCubbyTaskSettings).toHaveBeenCalledWith({ editInCubby: true }));
+    expect(await screen.findByText(/no edits are sent from here/)).toBeTruthy();
+    expect(confirm).toHaveBeenCalled();
+    confirm.mockRestore();
+  });
+
   it('summarizes the last run, what was skipped, and the queue', async () => {
     api.getCubbyTaskSettings.mockResolvedValue({
       ...BASE, on: true, projects: { fac_a: 'p1' }, linked: 12, linkedOpen: 9, pending: 2,
@@ -111,6 +125,16 @@ describe('Cubby Tasks settings', () => {
     fireEvent.change(pick, { target: { value: 'miranda@x.com' } });
     await waitFor(() => expect(api.saveCubbyTaskSettings).toHaveBeenCalledWith({ managers: { fac_a: 'miranda@x.com' } }));
     await waitFor(() => expect(toastOk).toHaveBeenCalledWith('01 - GS Temecula store manager is Miranda Cole'));
+  });
+
+  it('says who is on each Cubby team, and when the teams could not be read (Neil, 12/14/2026)', async () => {
+    api.getCubbyTaskSettings.mockResolvedValue({ ...BASE, on: true,
+      lastRun: { at: '2026-12-15T10:00:00Z', status: 'ok', toTeam: 37, teamsWarehouse: 'BigQuery did not answer',
+        teams: { Operations: { people: 8, noAccount: ['Denise'] } } } });
+    render(<CubbyTasksSettings />);
+    expect(await screen.findByText(/Operations team in Cubby: 8 people in Nexus, no Nexus account for Denise\./)).toBeTruthy();
+    expect(screen.getByText(/37 given to a whole team/)).toBeTruthy();
+    expect(screen.getByText(/Teams not read: BigQuery did not answer/)).toBeTruthy();
   });
 
   it('says which facilities have tasks waiting for a store manager', async () => {

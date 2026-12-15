@@ -78,7 +78,7 @@ export function InvestorEntityLink({ investor, onSaved }) {
   return (
     <div style={box}>
       <h4 style={head}>One of Our Entities</h4>
-      <div style={{ ...muted, marginBottom: 6 }}>When this investor is one of our own entities, link it so Accounting &gt; Entities draws ownership through it.</div>
+      <div style={{ ...muted, marginBottom: 6 }}>When this investor is one of our own entities, link it so Accounting &gt; Records &gt; Entities draws ownership through it.</div>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
         <select className="form-input" value={value} disabled={busy} onChange={(e) => save(e.target.value)} style={{ maxWidth: 360 }} aria-label="Our entity">
           <option value="">Not one of our entities</option>

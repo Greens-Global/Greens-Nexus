@@ -16,18 +16,20 @@
 // DashCard / navigate come from widgets.jsx, Row / noteStyle from
 // workdayWidgets.jsx, so this tile reads like every other one.
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { LogIn, LogOut, Palmtree, AlarmClock, ListTodo, Ticket as TicketIcon, MessageSquare, ArrowRight } from 'lucide-react';
+import { ListTodo, Ticket as TicketIcon, MessageSquare, ArrowRight } from 'lucide-react';
 
 import { api } from '../../api';
 import { useRole } from '../../contexts/RoleContext';
 import { useIsMobile } from '../../lib/useIsMobile';
 import { formatDate, formatTime } from '../../lib/datetime';
+import { FS } from '../../lib/typeScale';
 import { openPersonProfile } from '../../lib/personNav';
 import { setPendingOpen } from '../../lib/pendingOpen';
 import { DashCard, navigate } from '../widgets.jsx';
 import { Row, noteStyle } from '../workdayWidgets.jsx';
 import { WidgetError, WidgetSkeleton, MoreRow } from '../listParts.jsx';
 import { openTicket, ticketViewFor } from '../teamWidgets.jsx';
+import MarkOutSheet, { nextHalfHour } from '../../components/MarkOutSheet.jsx';
 
 export const REFRESH_MS = 60_000;
 export const PUSH_CAP = 7;
@@ -35,10 +37,10 @@ export const PUSH_CAP = 7;
 export const BUCKET_CAP = 8;
 
 export const TILES = [
-  { key: 'in',      label: 'In',       color: 'green',  Icon: LogIn },
-  { key: 'out',     label: 'Out',      color: 'blue',   Icon: LogOut },
-  { key: 'onLeave', label: 'On Leave', color: 'purple', Icon: Palmtree },
-  { key: 'late',    label: 'Late',     color: 'red',    Icon: AlarmClock },
+  { key: 'in',      label: 'In' },
+  { key: 'out',     label: 'Out' },
+  { key: 'onLeave', label: 'On Leave' },
+  { key: 'late',    label: 'Late' },
 ];
 
 const EMPTY_TODAY = { in: [], out: [], onLeave: [], late: [], counts: { in: 0, out: 0, onLeave: 0, late: 0 }, scheduleAvailable: false };
@@ -63,13 +65,19 @@ export function bucketMeta(kind, p) {
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-// One line under a name in Needs a Push: the counts, then the worst item.
+// One line under a name in Needs a Push (12/15/2026): what slipped this week
+// leads - that is who is falling behind NOW - then the backlog in plain
+// counts. The item it names is the newest slip when there is one (the one
+// still worth saving), else the oldest.
 export function pushMeta(p) {
   const parts = [];
-  if (p.overdueTasks) parts.push(plural(p.overdueTasks, 'overdue task'));
-  if (p.breachedTickets) parts.push(plural(p.breachedTickets, 'breached ticket'));
-  const w = p.worst;
-  if (w) parts.push(`Worst: ${w.code ? `${w.code} ` : ''}${w.title || ''}${w.dueOn ? ` (due ${formatDate(w.dueOn)})` : ''}`.trim());
+  if (p.slipped) parts.push(`${p.slipped} slipped this week`);
+  const behind = [];
+  if (p.overdueTasks) behind.push(plural(p.overdueTasks, 'overdue task'));
+  if (p.breachedTickets) behind.push(plural(p.breachedTickets, 'breached ticket'));
+  if (behind.length) parts.push(p.slipped ? `${behind.join(', ')} in all` : behind.join(', '));
+  const w = p.latest || p.worst;
+  if (w) parts.push(`${p.latest ? 'Latest' : 'Oldest'}: ${w.code ? `${w.code} ` : ''}${w.title || ''}${w.dueOn ? ` (due ${formatDate(w.dueOn)})` : ''}`.trim());
   return parts.join(' - ');
 }
 
@@ -83,25 +91,39 @@ export function openTask(id) {
 const sectionHead = { fontSize: 12, fontWeight: 600, color: 'var(--muted)', letterSpacing: 0.2, padding: '10px 8px 4px' };
 const linkBtn = { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13, fontWeight: 600, color: 'hsl(var(--color-blue))', background: 'none', border: 'none', cursor: 'pointer', padding: '8px 8px', minHeight: 44, fontFamily: 'var(--wk-font)' };
 
-function Tile({ tile, count, open, onClick, mobile }) {
-  const { label, color, Icon } = tile;
+/** Who is where today, as ONE line of words (12/15/2026, the 11/17 rule:
+ *  never a grid of boxed numbers). Each part - "6 In" - is a button that
+ *  opens its names under the line; the open one is underlined. Late is red
+ *  only when someone is late. */
+function TeamLine({ tiles, counts, openKey, onToggle, mobile }) {
   return (
-    <button type="button" onClick={onClick} aria-pressed={open} aria-label={`${label}: ${count}`}
-      className="dash-link-row"
-      style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 6, padding: mobile ? '12px' : '10px 12px', minHeight: 44,
-        border: `1px solid ${open ? `hsl(var(--color-${color}))` : 'var(--line, #e5e7eb)'}`, borderRadius: 10, background: open ? 'var(--mist)' : 'none',
-        cursor: 'pointer', textAlign: 'left', fontFamily: 'var(--wk-font)', color: 'var(--ink)', width: '100%', boxSizing: 'border-box' }}>
-      <span style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%' }}>
-        <span className={`dk-chip dk-chip--${color}`} style={{ width: 22, height: 22, borderRadius: 6, flexShrink: 0 }}><Icon size={12} /></span>
-        <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--muted)', whiteSpace: 'nowrap' }}>{label}</span>
-      </span>
-      <span style={{ fontSize: 24, fontWeight: 700, fontVariantNumeric: 'tabular-nums', lineHeight: 1 }}>{count}</span>
-    </button>
+    <div data-testid="team-tiles" role="group" aria-label="Today" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', padding: '2px 8px 4px' }}>
+      {tiles.map((t, i) => {
+        const n = counts?.[t.key] || 0;
+        const on = openKey === t.key;
+        const alert = t.key === 'late' && n > 0;
+        return (
+          <span key={t.key} style={{ display: 'inline-flex', alignItems: 'baseline' }}>
+            {i > 0 && <span aria-hidden="true" style={{ color: 'var(--muted)', padding: '0 8px', fontSize: FS.read }}>·</span>}
+            <button type="button" onClick={() => onToggle(t.key)} aria-pressed={on} aria-label={`${t.label}: ${n}`}
+              style={{ display: 'inline-flex', alignItems: 'baseline', gap: 5, padding: mobile ? '10px 0' : '2px 0', minHeight: mobile ? 44 : 0, border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'var(--wk-font)',
+                color: alert ? 'hsl(var(--color-red))' : 'var(--ink)', textDecoration: on ? 'underline' : 'none', textUnderlineOffset: 4, textDecorationThickness: 2 }}>
+              <span style={{ fontSize: FS.section, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{n}</span>
+              <span style={{ fontSize: FS.read, fontWeight: on ? 700 : 500, color: alert ? 'inherit' : on ? 'var(--ink)' : 'var(--muted)' }}>{t.label}</span>
+            </button>
+          </span>
+        );
+      })}
+    </div>
   );
 }
 
 export default function MyTeam({ phone }) {
-  const { can, myGrantedModules } = useRole();
+  const { can, myGrantedModules, canAccessModule } = useRole();
+  // Mark Out (Neil, 12/13/2026): the time-off route takes a Manager and up
+  // or an HR editor - the same people get the button.
+  const mayMarkOut = can('manager') || canAccessModule('hr', 'manager', 'editor');
+  const [markOut, setMarkOut] = useState(null);   // { person, initial } | null
   const isMobileViewport = useIsMobile();
   // The grid says when the board is a phone stack; outside it, the viewport.
   const isMobile = phone ?? isMobileViewport;
@@ -148,7 +170,7 @@ export default function MyTeam({ phone }) {
   const anyTasks = people.some(p => p.overdueTasks > 0);
 
   function openWorst(p) {
-    const w = p.worst;
+    const w = p.latest || p.worst;
     if (!w) return openPersonProfile(p.email);
     if (w.kind === 'ticket') return openTicket(w.id, ticketViewFor(can, myGrantedModules));
     return openTask(w.id);
@@ -162,6 +184,8 @@ export default function MyTeam({ phone }) {
   // Shared by the full card and the today-failed card.
   const pushSection = (
     <>
+      {/* Every row here is behind - the heading says so once; a red
+          "Overdue" on each row only took the line's room (12/15/2026). */}
       <div style={sectionHead}>Needs a Push</div>
       {error && !overdue && <div style={{ ...noteStyle, padding: '8px' }}>Could not load overdue work. <button type="button" style={{ ...linkBtn, minHeight: 0, padding: 0 }} onClick={load}>Retry</button></div>}
       {overdue && people.length === 0 && <div style={{ ...noteStyle, padding: '12px 8px' }}>Everyone is on track.</div>}
@@ -169,7 +193,7 @@ export default function MyTeam({ phone }) {
         <div key={p.email} style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <Row Icon={p.worst?.kind === 'ticket' ? TicketIcon : ListTodo} title={p.name || p.email} meta={pushMeta(p)}
-              status="overdue" statusLabel={isMobile ? '' : 'Overdue'} metaLines={2} onClick={() => openWorst(p)} />
+              metaLines={2} onClick={() => openWorst(p)} />
           </div>
           <a href={teamsChatUrl(p.email)} target="_blank" rel="noreferrer" aria-label={`Message ${p.name || p.email} on Teams`} title="Message on Teams"
             style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 44, height: 44, borderRadius: 8, color: 'var(--muted)', flexShrink: 0 }}>
@@ -193,21 +217,28 @@ export default function MyTeam({ phone }) {
       {!data && people.length > 0 && pushSection}
       {data && (
         <>
-          {/* A phone: four tiles 2x2; three (no schedule, so no Late) one row
-              of three - a 2x2 left On Leave alone under a blank cell. */}
-          <div data-testid="team-tiles" style={{ display: 'grid', gridTemplateColumns: `repeat(${isMobile && tiles.length !== 3 ? 2 : tiles.length}, minmax(0, 1fr))`, gap: 8 }}>
-            {tiles.map(t => (
-              <Tile key={t.key} tile={t} count={data.counts?.[t.key] || 0} open={openBucket === t.key} mobile={isMobile}
-                onClick={() => { setOpenBucket(openBucket === t.key ? null : t.key); setBucketAll(false); }} />
-            ))}
-          </div>
+          <TeamLine tiles={tiles} counts={data.counts} openKey={openBucket} mobile={isMobile}
+            onToggle={(k) => { setOpenBucket(openBucket === k ? null : k); setBucketAll(false); }} />
           {openBucket && (
             <div data-testid={`bucket-${openBucket}`} style={{ marginTop: 6 }}>
               {(data[openBucket] || []).length === 0 && (
                 <div style={{ ...noteStyle, padding: '12px 8px' }}>No one here right now.</div>
               )}
               {(bucketAll ? (data[openBucket] || []) : (data[openBucket] || []).slice(0, BUCKET_CAP)).map(p => (
-                <Row key={p.email} title={p.name || p.email} meta={bucketMeta(openBucket, p)} onClick={() => openPersonProfile(p.email)} />
+                <div key={p.email} className="nx-markout-row" style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <Row title={p.name || p.email} meta={bucketMeta(openBucket, p)} onClick={() => openPersonProfile(p.email)} />
+                  </div>
+                  {/* Someone already off needs no button; someone In who went
+                      home is marked out for the rest of today. */}
+                  {mayMarkOut && openBucket !== 'onLeave' && (
+                    <button type="button" data-testid="mark-out-btn" style={{ ...linkBtn, color: 'var(--muted)', fontWeight: 500, flexShrink: 0 }}
+                      aria-label={`Mark ${p.name || p.email} out`}
+                      onClick={() => setMarkOut({ person: { email: p.email, name: p.name }, initial: openBucket === 'in' ? { partial: true, from: nextHalfHour() } : {} })}>
+                      Mark Out
+                    </button>
+                  )}
+                </div>
               ))}
               {!bucketAll && (
                 <MoreRow count={(data[openBucket] || []).length - BUCKET_CAP} label={`Show All (${(data[openBucket] || []).length})`} onClick={() => setBucketAll(true)} />
@@ -223,6 +254,10 @@ export default function MyTeam({ phone }) {
             <button type="button" style={linkBtn} onClick={() => navigate('myhr', 'performance:team')}>Goals and 1:1s <ArrowRight size={13} /></button>
           )}
         </>
+      )}
+      {markOut && (
+        <MarkOutSheet person={markOut.person} initial={markOut.initial} onClose={() => setMarkOut(null)}
+          onDone={() => { setMarkOut(null); load(); }} />
       )}
     </DashCard>
   );

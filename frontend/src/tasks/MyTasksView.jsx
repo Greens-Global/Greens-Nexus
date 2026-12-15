@@ -27,6 +27,7 @@ import { useCustomSections } from './customSections';
 import { AddSectionButton, SectionMenu } from './SectionControls';
 import TeamPicks, { pickableTeams, firstTeamPick, toggleRoster } from './teamPicks';
 import DueBadge from './DueBadge';
+import TaskTitle from './TaskTitle';
 import AnchoredMenu from '../components/AnchoredMenu';
 import ChangeFlash from '../components/ChangeFlash';
 import { changedRecently } from './recentChanges';
@@ -233,7 +234,7 @@ function TaskRow({ t, people, projects, store, onOpen, band = false, cols = LIST
             (Sagar, Sept 1 2026): a bare swatch named nothing on its own, and
             Status is already a column you can add. */}
         <button onClick={(e) => { e.stopPropagation(); store.toggleComplete(t); }} title={isMissed(t) ? MISSED_TITLE : t.completed ? 'Completed' : 'Mark Complete'} style={{ ...btn('ghost'), padding: 0, flexShrink: 0, color: isMissed(t) ? NX.faint : t.completed ? NX.green : NX.faint }}>{isMissed(t) ? <XCircle size={17} /> : t.completed ? <CheckCircle2 size={17} /> : <Circle size={17} />}</button>
-        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 500, color: t.completed ? NX.faint : NX.ink, textDecoration: t.completed ? 'line-through' : 'none', ...boldTitleStyle(rc, t.completed) }}>{t.title}</span>
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 500, color: t.completed ? NX.faint : NX.ink, textDecoration: t.completed ? 'line-through' : 'none', ...boldTitleStyle(rc, t.completed) }}><TaskTitle task={t} /></span>
         {rc && <span style={srOnly}>, colored {rc.name}</span>}
         {/* Same badges the Task List shows. Without them the same task looked
             emptier here than there, which is the kind of difference that reads
@@ -432,7 +433,7 @@ export default function MyTasksView({ onNavigate, actions }) {
   // Drag a task onto a section to file it there (Custom grouping only).
   const [dragTask, setDragTask] = useState(null);
   const [dropGroup, setDropGroup] = useState(null);
-  const sectionDrop = (g) => (group === 'section' ? {
+  const sectionDrop = (g) => (group === 'section' && !g.cubby ? {
     onDragOver: (e) => { if (dragTask) { e.preventDefault(); if (dropGroup !== g.key) setDropGroup(g.key); } },
     onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDropGroup((k) => (k === g.key ? null : k)); },
     onDrop: (e) => { e.preventDefault(); if (dragTask) sec.move([dragTask], g.key).catch(() => {}); setDragTask(null); setDropGroup(null); },

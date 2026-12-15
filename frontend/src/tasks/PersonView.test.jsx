@@ -86,6 +86,18 @@ describe('PersonView render-smoke', () => {
     expect(screen.getAllByText('Completed')).toHaveLength(2);
   });
 
+  it('keeps Cubby tasks in a section of their own, folded under the other work (Neil, 12/14/2026)', async () => {
+    const t = profile.tasks.assigned[0];
+    const cubby = { ...t, id: 'tc', title: '10th - Call Past Due Tenants - B123', cubbyTaskId: 'task_1' };
+    getPersonProfile.mockResolvedValueOnce({ ...profile, tasks: { ...profile.tasks, assigned: [cubby, ...profile.tasks.assigned] } });
+    render(<PersonView {...props} />);
+    const head = await screen.findByRole('button', { name: /From Cubby\s*1/ });
+    expect(screen.getByText('Rebrand the footer')).toBeInTheDocument();
+    expect(screen.queryByTitle(cubby.title)).toBeNull();
+    fireEvent.click(head);
+    expect(screen.getByTitle(cubby.title)).toBeInTheDocument();
+  });
+
   it('every task row carries the whole-row hover class (Neil, 10/10)', async () => {
     const { container } = render(<PersonView {...props} />);
     expect(await screen.findByText('Open')).toBeInTheDocument();

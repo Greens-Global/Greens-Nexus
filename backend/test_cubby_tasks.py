@@ -3,6 +3,7 @@ API, its warehouse and the Manager-key write are all faked - nothing here
 calls out. Runs on the throwaway SQLite conftest gives the run. Run alone:
 python -m pytest test_cubby_tasks.py"""
 import json
+from datetime import date, datetime, timezone
 
 import pytest
 from fastapi import BackgroundTasks
@@ -87,11 +88,19 @@ class World:
         monkeypatch.setattr(cubby_warehouse, "manager_rows", lambda: list(STAFF))
         monkeypatch.setattr(cubby_warehouse, "note_rows", lambda since: list(self.notes))
         monkeypatch.setattr(cubby_warehouse, "status_events", self._events)
+        self.team_steps, self.team_members = [], []      # Cubby's automations and team rosters
+        monkeypatch.setattr(cubby_warehouse, "team_steps", lambda: list(self.team_steps))
+        monkeypatch.setattr(cubby_warehouse, "team_member_rows", self._members)
         monkeypatch.setattr(cubby, "_post", self._post)
         monkeypatch.setattr(job_switch, "off", lambda key: False)
         monkeypatch.setattr(task_notify, "notify_task_event", lambda *a, **k: None)
         monkeypatch.setenv(ops_cubby_push.WRITE_KEY_ENV, "manager-key")
         monkeypatch.setattr(ops_cubby_push.httpx, "post", self._http_post)
+
+    def _members(self):
+        if isinstance(self.team_members, Exception):
+            raise self.team_members
+        return list(self.team_members)
 
     def _events(self, since):
         self.events_asked += 1
@@ -153,6 +162,7 @@ def world(monkeypatch):
         db.close()
     import auth
     auth.invalidate_role_cache()
+    monkeypatch.setattr(ops_cubby_push, "writes_allowed_here", lambda: True)   # as production
     return World(monkeypatch)
 
 
@@ -292,7 +302,7 @@ def test_cubbys_own_fields_follow_cubby_and_nexus_edits_stand(world):
     s = world.sync()
     assert s["updated"] == 1
     t = _tasks()["task_7"]
-    assert t.title == "Move TNT out TODAY" and t.due_on == "2026-11-01"
+    assert t.title == "Move TNT out TODAY - A014" and t.due_on == "2026-11-01"
     assert any("Updated from Cubby: title, due date" in h for h in _history(t.id))
 
 
@@ -1044,3 +1054,482 @@ def test_events_are_read_from_the_log_with_their_title_and_status(monkeypatch):
                      "manager_name": "Beth Takehana", "at": "2026-11-16T16:23:40",
                      "title": "15th - Pre-Lien Notice", "status": "COMPLETED"}]
     assert "type = 'TASK_STATUS_CHANGED'" in asked[0] and "DATETIME(@since)" in asked[0]
+
+
+# ── Made and completed in Cubby between two syncs (12/11/2026) ───────────────
+
+def _between_syncs_from(when="2026-11-01T00:00:00+00:00"):
+    """Step 3 has been on since `when` (its mark)."""
+    db = SessionLocal()
+    try:
+        db.query(models.NexusSetting).filter(models.NexusSetting.key == cubby_tasks.BETWEEN_SYNCS_MARK).delete()
+        db.add(models.NexusSetting(key=cubby_tasks.BETWEEN_SYNCS_MARK, value=json.dumps(when), updated_at=when))
+        db.commit()
+    finally:
+        db.close()
+
+
+def _done_between(tid, title, made="2026-11-16T23:58:00", done="2026-11-17T00:23:40", **kw):
+    row = _wh_task(tid, title, status="COMPLETED", **kw)
+    return {**row, "created_at": made, "updated_at": done, "completed_at": done}
+
+
+def test_a_task_made_and_completed_between_syncs_comes_in_completed_by_that_person(world):
+    _between_syncs_from()
+    world.wh = {"task_b1": _done_between("task_b1", "Lock check B12", people=["Amy Bolanos"])}
+    world.events = [_event("Lock check B12", at="2026-11-16T16:23:40")]     # Pacific
+    s = world.sync()
+    assert s["closedBetweenSyncs"] == 1 and s["created"] == 0
+    t = _tasks()["task_b1"]
+    assert t.completed and t.completed_at.startswith("2026-11-17T00:23:40")
+    assert task_assignees(t) == [AMY]
+    rows = _rows(t.id)
+    assert [r[1] for r in rows if r[0] == "completed"] == [AMY]
+    assert [r[2][:19] for r in rows if r[0] == "created"] == ["2026-11-16T23:58:00"]
+    assert any("made and completed in Cubby between two syncs" in r[3] for r in rows)
+    assert any(r[3] == "Completed - completed in Cubby by Amy Bolanos" for r in rows)
+    assert _link("task_b1").status == "COMPLETED"
+    assert _bells(AMY) == []                    # it arrives done: nobody is told
+    # Never sent back to Cubby, never made twice.
+    s = world.sync()
+    assert world.writes == [] and s.get("closedBetweenSyncs", 0) == 0 and len(_tasks()) == 1
+
+
+def test_old_and_archived_tasks_never_come_in_this_way(world):
+    s = world.sync()                            # the first run marks the start: nothing before it
+    world.wh = {"task_b2": _done_between("task_b2", "Made before the start", people=["Amy Bolanos"])}
+    s = world.sync()
+    assert s.get("closedBetweenSyncs", 0) == 0 and "task_b2" not in _tasks()
+    _between_syncs_from()
+    world.wh = {"task_b3": {**_done_between("task_b3", "Dismissed", people=["Amy Bolanos"]),
+                            "status": "ARCHIVED", "archived_at": "2026-11-17T00:23:40"}}
+    s = world.sync()
+    assert s.get("closedBetweenSyncs", 0) == 0 and _tasks() == {}
+
+
+def test_quiet_drops_only_the_task_notices():
+    ran = []
+
+    def notify_task_event(*a, **k):
+        ran.append("notify")
+
+    def other(*a, **k):
+        ran.append("other")
+    q = cubby_tasks._Now(cubby_tasks.CUBBY_ACTOR, quiet=True)
+    q.add_task(notify_task_event, "t1", "completed", "x@y")
+    q.add_task(other)
+    assert ran == ["other"]
+
+
+def test_every_task_email_from_the_sync_is_held_for_the_batch():
+    seen = []
+
+    def notify_task_event(*a, **k):
+        seen.append((a, k))
+    cubby_tasks._Now("cubby").add_task(notify_task_event, "t1", "assigned", "someone@greensglobal.com")
+    cubby_tasks._Now(quiet=True).add_task(notify_task_event, "t2", "created", "cubby")
+    assert seen == [(("t1", "assigned", "cubby"), {"hold": True})]
+
+
+# ── Edits made in Nexus go to Cubby (Neil, 11/12/2026; built 12/14/2026) ─────
+
+def _edit(task_id, **fields):
+    db = SessionLocal()
+    try:
+        update_task(task_id, TaskUpdate(**fields), BackgroundTasks(), OWNER_USER, db)
+    finally:
+        db.close()
+
+
+def _edits_on(monkeypatch, on=True):
+    monkeypatch.setattr(ops_cubby_push, "writes_allowed_here", lambda: True)
+    db = SessionLocal()
+    try:
+        cubby_tasks.save(db, {"editInCubby": on}, ADMIN)
+    finally:
+        db.close()
+
+
+def _one(world, tid="task_e", **kw):
+    world.api_open = {tid: _api_task(tid, "Check the gate", **kw)}
+    world.wh = {tid: _wh_task(tid, "Check the gate", people=["Amy Bolanos"])}
+    world.sync()
+    return _tasks()[tid]
+
+
+def test_edits_stay_in_nexus_until_the_switch_is_on_and_no_backlog_follows(world, monkeypatch):
+    t = _one(world)
+    monkeypatch.setattr(ops_cubby_push, "writes_allowed_here", lambda: True)
+    _edit(t.id, due_on="2027-01-05")
+    assert _link("task_e").edit_fields == "" and cubby_tasks.push_edits()["status"] == "waiting"
+    _edits_on(monkeypatch)
+    assert cubby_tasks.push_edits()["sent"] == 0 and world.writes == []
+
+
+def test_description_and_due_date_go_to_cubby_and_the_title_never(world, monkeypatch):
+    t = _one(world)
+    _edits_on(monkeypatch)
+    _edit(t.id, title="Nexus title", description="<p>Call first</p><p>Then R&amp;R</p>", due_on="2027-01-05")
+    assert _link("task_e").edit_fields == "description,due_on"
+    assert cubby_tasks.push_edits() == {"status": "ok", "sent": 1, "failed": 0}
+    assert world.writes == [{"taskId": "task_e", "description": "Call first\nThen R&R"},
+                            {"taskId": "task_e", "dueDate": "2027-01-05"}]
+    assert _link("task_e").edit_fields == ""
+    assert any("Sent to Cubby: description, due date" in h for h in _history(t.id))
+    # Cubby's updatedAt moved because of US: the Nexus title and formatting stand.
+    world.api_open["task_e"] = _api_task("task_e", "Check the gate", due="2027-01-05", desc="Call first\nThen R&R",
+                                         updated="2026-12-14T10:00:00Z")
+    world.sync()
+    t = _tasks()["task_e"]
+    assert t.title == "Nexus title" and t.description.startswith("<p>") and t.due_on == "2027-01-05"
+    assert cubby_tasks.push_edits()["sent"] == 0 and len(world.writes) == 2
+    # A change made in Cubby afterwards still comes in, and is not sent back.
+    world.api_open["task_e"] = _api_task("task_e", "Check the gate", due="2027-02-01", desc="Call first\nThen R&R",
+                                         updated="2026-12-15T10:00:00Z")
+    world.sync()
+    t = _tasks()["task_e"]
+    assert t.due_on == "2027-02-01" and t.title == "Nexus title" and _link("task_e").edit_fields == ""
+
+
+def test_clearing_a_date_clears_it_in_cubby(world, monkeypatch):
+    t = _one(world)
+    _edits_on(monkeypatch)
+    _edit(t.id, due_on="")
+    cubby_tasks.push_edits()
+    assert world.writes == [{"taskId": "task_e", "dueDate": None}]
+
+
+def test_formatting_alone_is_not_sent(world, monkeypatch):
+    t = _one(world, desc="Call first")
+    _edits_on(monkeypatch)
+    _edit(t.id, description="<p><strong>Call</strong> first</p>")
+    assert _link("task_e").edit_fields == ""
+
+
+def test_a_failed_edit_is_retried_and_stands_meanwhile(world, monkeypatch):
+    t = _one(world)
+    _edits_on(monkeypatch)
+    _edit(t.id, due_on="2027-01-05")
+    world.write_ok = False
+    assert cubby_tasks.push_edits()["failed"] == 1
+    link = _link("task_e")
+    assert link.edit_fields == "due_on" and link.edit_attempts == 1 and "boom" in link.edit_error
+    world.api_open["task_e"] = _api_task("task_e", "Check the gate", due="2027-03-03", updated="2026-12-15T10:00:00Z")
+    world.sync()
+    assert _tasks()["task_e"].due_on == "2027-01-05"
+    world.write_ok = True
+    assert cubby_tasks.push_edits()["sent"] == 1 and _link("task_e").edit_error == ""
+
+
+def test_a_date_cubby_refuses_stops_and_does_not_hold_the_description(world, monkeypatch):
+    import cubby as cubby_api
+    t = _one(world)
+    _edits_on(monkeypatch)
+    real = ops_cubby_push.edit_task
+
+    def refuse_dates(db, tid, field, value, gate):
+        if field == "dueDate":
+            raise cubby_api.CubbyError(400, "dueDate cannot be in the past")
+        return real(db, tid, field, value, gate)
+    monkeypatch.setattr(ops_cubby_push, "edit_task", refuse_dates)
+    _edit(t.id, description="Call first", due_on="2026-01-05")
+    cubby_tasks.push_edits()
+    link = _link("task_e")
+    assert world.writes == [{"taskId": "task_e", "description": "Call first"}]
+    assert link.edit_fields == "due_on" and link.edit_attempts == cubby_tasks.PUSH_MAX_ATTEMPTS
+    assert "past" in link.edit_error
+    assert cubby_tasks.push_edits() == {"status": "ok", "sent": 0, "failed": 0}
+    # Cubby moves the date itself: Cubby's wins and the refused edit is gone.
+    world.api_open["task_e"] = _api_task("task_e", "Check the gate", due="2027-03-03", desc="Call first",
+                                         updated="2026-12-15T10:00:00Z")
+    world.sync()
+    assert _tasks()["task_e"].due_on == "2027-03-03" and _link("task_e").edit_fields == ""
+
+
+def test_dev_never_closes_a_task_in_cubby(world, monkeypatch):
+    t = _one(world)
+    db = SessionLocal()
+    try:
+        cubby_tasks.save(db, {"closeInCubby": True}, ADMIN)
+    finally:
+        db.close()
+    monkeypatch.setattr(ops_cubby_push, "writes_allowed_here", lambda: False)
+    _edit(t.id, completed=True)
+    assert cubby_tasks.push_pending() == {"status": "waiting", "sent": 0} and world.writes == []
+
+
+def test_dev_never_sends_an_edit(world, monkeypatch):
+    t = _one(world)
+    _edits_on(monkeypatch)
+    monkeypatch.setattr(ops_cubby_push, "writes_allowed_here", lambda: False)
+    _edit(t.id, due_on="2027-01-05")
+    assert cubby_tasks.push_edits()["status"] == "waiting" and world.writes == []
+
+
+def test_an_edit_to_a_task_cubby_closed_is_dropped(world, monkeypatch):
+    t = _one(world)
+    _edits_on(monkeypatch)
+    _edit(t.id, due_on="2027-01-05")
+    world.api_open = {}
+    world.wh["task_e"]["status"] = "COMPLETED"
+    world.sync()
+    assert cubby_tasks.push_edits()["sent"] == 0 and world.writes == [] and _link("task_e").edit_fields == ""
+
+
+# ── A task Cubby gave to nobody never emails by itself (Sagar, 12/14/2026) ───
+
+REAL_NOTIFY = task_notify.notify_task_event
+
+
+class _Mail:
+    """The real notify path with the Outlook send recorded instead."""
+    def __init__(self, monkeypatch):
+        self.sent = []
+        db = SessionLocal()
+        for m in (models.TaskEmailLog, models.TaskEmailQueue, models.TaskNotifyPref):
+            db.query(m).delete()
+        db.commit()
+        db.close()
+        monkeypatch.setattr(task_notify, "_send_one", lambda db, **kw: self.sent.append((kw["recipient"], kw["event_type"])))
+
+    def event(self, *a, **k):
+        REAL_NOTIFY(*a, **k)
+
+    def queued(self):
+        db = SessionLocal()
+        try:
+            return [(q.recipient, q.event_type) for q in db.query(models.TaskEmailQueue).all()]
+        finally:
+            db.close()
+
+    def reminders(self):
+        db = SessionLocal()
+        try:
+            task_notify._due_reminders_once(db, datetime(2026, 12, 11, 20, 0, tzinfo=timezone.utc))
+        finally:
+            db.close()
+
+
+def _unassigned(world, n, due="2026-12-10", start=0):
+    db = SessionLocal()
+    try:
+        cubby_tasks.save(db, {"managers": {FAC: SM}}, ADMIN)
+    finally:
+        db.close()
+    for i in range(start, start + n):
+        tid = f"task_u{i}"
+        world.api_open[tid] = _api_task(tid, "10th - Call Past Due Tenants", due=due)
+        world.wh[tid] = _wh_task(tid, "10th - Call Past Due Tenants", groups=["Operations"], auto=True)
+    world.sync()
+
+
+def test_an_unassigned_cubby_task_sends_no_email_but_a_mention_does(world, monkeypatch):
+    mail = _Mail(monkeypatch)
+    _unassigned(world, 8)
+    t = _tasks()["task_u0"]
+    assert task_assignees(t) == [SM] and _link("task_u0").by_default is True
+    for ev in ("created", "assigned", "modified", "completed", "commented"):
+        mail.event(t.id, ev, "cubby@nexus", hold=True)
+    mail.reminders()
+    assert mail.sent == [] and mail.queued() == []
+    mail.event(t.id, "mentioned", OWNER, mentioned=[SM], comment_body="<p>please call</p>")
+    assert mail.sent == [(SM, "mentioned")]
+
+
+def test_a_person_given_the_task_is_emailed_as_usual(world, monkeypatch):
+    mail = _Mail(monkeypatch)
+    _unassigned(world, 1)
+    t = _tasks()["task_u0"]
+    _edit(t.id, assignee_emails=[AMY])                        # someone hands it over in Nexus
+    mail.event(t.id, "assigned", OWNER)
+    assert mail.sent == [(AMY, "assigned")]
+    mail.reminders()
+    assert (AMY, "overdue") in mail.sent and all(who == AMY for who, _ in mail.sent)
+    # Cubby names Sagar: no longer anyone's by default.
+    world.wh["task_u0"] = _wh_task("task_u0", "10th - Call Past Due Tenants", people=["Sagar Shoundik"])
+    world.sync()
+    assert _link("task_u0").by_default is False
+
+
+def test_a_run_without_the_warehouse_does_not_call_assigned_tasks_unassigned(world, monkeypatch):
+    _unassigned(world, 0)
+    _one(world)
+    monkeypatch.setattr(cubby_warehouse, "configured", lambda: False)
+    world.sync()
+    assert _link("task_e").by_default is False
+
+
+def test_the_daily_briefing_lists_them_as_one_line_a_store(world):
+    import daily_briefing
+    import weekly_digest
+    _unassigned(world, 30)
+    _unassigned(world, 2, due="2026-12-11", start=30)
+    _unassigned(world, 1, due="2027-08-08", start=32)         # a lien date months out
+    db = SessionLocal()
+    try:
+        # Nothing new since the last briefing: the far-off one waits.
+        got = daily_briefing.build_sections(db, SM, "2099-01-01T00:00:00", "2026-12-11")
+        rows = [r for r in got["action_required"] if r["module"] == "tasks"]
+        assert [(r["title"], r["detail"], r["overdue_count"]) for r in rows] == [
+            ("GS Temecula Operations: 32 Cubby Tasks to Handle",
+             "10th - Call Past Due Tenants - A014, 10th - Call Past Due Tenants - A014, "
+             "10th - Call Past Due Tenants - A014 and 29 more", 30)]
+        assert "needs_to_know" not in got
+        week = weekly_digest.build_sections(db, SM, date(2026, 12, 11))
+        assert weekly_digest.SECTION not in week and weekly_digest.DUE_SECTION not in week
+        assert [r["title"] for r in week[weekly_digest.PENDING_SECTION]] == [
+            "GS Temecula Operations: 33 Cubby Tasks to Handle"]
+        html = daily_briefing.render_email("Sam", "2026-12-11", got)[1]
+        assert "32 Cubby Tasks to Handle" in html and "30 overdue" in html
+        other = daily_briefing.build_sections(db, AMY, "2099-01-01T00:00:00", "2026-12-11")
+        assert other == {}
+    finally:
+        db.close()
+    world.api_open = {}
+    for w in world.wh.values():
+        w["status"] = "COMPLETED"
+    world.sync()
+    db = SessionLocal()
+    try:
+        # Finished in Cubby by somebody else: not this person's doing.
+        assert daily_briefing.build_sections(db, SM, "2020-01-01T00:00:00", "2026-12-12") == {}
+        db.query(models.TaskActivity).filter(models.TaskActivity.type == "completed").update(
+            {models.TaskActivity.actor_email: SM}, synchronize_session=False)
+        db.commit()
+        got = daily_briefing.build_sections(db, SM, "2020-01-01T00:00:00", "2026-12-12")
+        assert [r["title"] for r in got["completed"]] == ["GS Temecula Operations: 33 Cubby Tasks Completed"]
+        assert "action_required" not in got and "needs_to_know" not in got
+    finally:
+        db.close()
+
+
+# ── A Cubby team's task goes to everyone on the team (Neil, 12/14/2026) ──────
+
+CALL = "10th - Call Past Due Tenants"
+
+
+def _ops(world, *ids):
+    world.team_steps = [{"workflow_name": "Overdue", "title": CALL, "team_ids": ["7"]}]
+    world.team_members = [{"team_id": "7", "team_name": "[Calls] Operations", "manager_id": m,
+                           "manager_name": {"m9": "Denise"}.get(m, m)} for m in ids]
+
+
+def test_a_team_task_goes_to_everyone_on_the_team_and_follows_the_roster(world, monkeypatch):
+    mail = _Mail(monkeypatch)
+    _ops(world, "m1", "m2", "m9")
+    _unassigned(world, 3)
+    t = _tasks()["task_u0"]
+    assert sorted(task_assignees(t)) == [AMY, SAGAR] and t.title == f"{CALL} - A014"
+    assert _link("task_u0").group_names == ["Operations"] and _link("task_u0").title == CALL
+    assert _bells(AMY) == [] and _bells(SAGAR) == []
+    mail.event(t.id, "created", "cubby@nexus", hold=True)
+    mail.reminders()
+    assert mail.sent == [] and mail.queued() == []
+    db = SessionLocal()
+    run = cubby_tasks.last_run(db)
+    db.close()
+    assert run["toTeam"] == 3 and run["toStoreManager"] == 0
+    assert run["teams"] == {"Operations": {"people": 2, "noAccount": ["Denise"]}}
+    _ops(world, "m1")                                        # Sagar is taken off the team in Cubby
+    world.sync()
+    assert task_assignees(_tasks()["task_u0"]) == [AMY]
+    _ops(world, "m1", "m2")
+    world.sync()
+    assert sorted(task_assignees(_tasks()["task_u0"])) == [AMY, SAGAR] and _bells(SAGAR) == []
+
+
+def test_a_team_task_somebody_picked_up_stays_theirs(world, monkeypatch):
+    mail = _Mail(monkeypatch)
+    _ops(world, "m1", "m2")
+    _unassigned(world, 1)
+    t = _tasks()["task_u0"]
+    _edit(t.id, assignee_emails=[AMY])
+    _ops(world, "m1", "m2", "m3")                            # the roster changes
+    world.sync()
+    world.sync()
+    assert task_assignees(_tasks()["task_u0"]) == [AMY]
+    mail.reminders()                                         # hers now: reminded like any task
+    assert {who for who, _ in mail.sent} == {AMY}
+
+
+def test_the_store_managers_task_moves_to_the_team_once_it_is_known(world):
+    _unassigned(world, 1)
+    assert task_assignees(_tasks()["task_u0"]) == [SM]
+    _ops(world, "m1", "m2")
+    world.sync()
+    assert sorted(task_assignees(_tasks()["task_u0"])) == [AMY, SAGAR]
+
+
+def test_a_roster_that_cannot_be_read_moves_nothing(world):
+    _ops(world, "m1", "m2")
+    _unassigned(world, 1)
+    world.team_members = cubby_warehouse.WarehouseError("BigQuery did not answer")
+    world.sync()
+    assert sorted(task_assignees(_tasks()["task_u0"])) == [AMY, SAGAR]
+    assert _link("task_u0").by_default is True and _link("task_u0").group_names == ["Operations"]
+    _unassigned(world, 1, start=1)                           # a new one still has somebody
+    assert task_assignees(_tasks()["task_u1"]) == [SM]
+
+
+def test_a_task_with_no_team_still_goes_to_the_store_manager(world):
+    _ops(world, "m1", "m2")
+    _unassigned(world, 0)
+    world.api_open["task_m"] = _api_task("task_m", "Merch fulfillment needed for unit A014")
+    world.wh["task_m"] = _wh_task("task_m", "Merch fulfillment needed for unit A014")
+    world.sync()
+    t = _tasks()["task_m"]
+    assert task_assignees(t) == [SM] and t.title == "Merch fulfillment needed for unit A014"
+
+
+def test_steps_that_disagree_name_no_team():
+    two = [{"workflow_name": "A", "title": CALL, "team_ids": ["7"]}, {"workflow_name": "B", "title": CALL, "team_ids": ["8"]}]
+    teams = cubby_tasks._Teams(two, [])
+    assert teams.team_for(CALL.upper(), "A") == ["7"] and teams.team_for(CALL, "") == []
+    assert teams.team_for("Something else", "A") == []
+
+
+def test_the_unit_goes_on_the_name_once():
+    n = cubby_tasks.named
+    assert n("Call", "B123") == "Call - B123" and n("Call B123 back", "b123") == "Call B123 back"
+    assert n("Call", "") == "Call" and n("Call", "A1, A2, A3, A4, A5") == "Call - A1, A2, A3 and 2 more"
+
+
+def test_a_task_linked_before_gets_its_unit_and_one_renamed_here_keeps_its_name(world):
+    _unassigned(world, 2)
+    db = SessionLocal()
+    for tid, title in (("task_u0", CALL), ("task_u1", "Ask for Bob")):
+        db.query(models.Task).filter(models.Task.cubby_task_id == tid).update({models.Task.title: title})
+    db.commit()
+    db.close()
+    world.sync()
+    assert _tasks()["task_u0"].title == f"{CALL} - A014" and _tasks()["task_u1"].title == "Ask for Bob"
+
+
+def test_the_weekly_counts_a_team_task_for_its_finisher_only(world):
+    import weekly_digest
+    _ops(world, "m1", "m2")
+    _unassigned(world, 2)
+    _edit(_tasks()["task_u0"].id, completed=True)            # finished by OWNER, who is not on the team
+    db = SessionLocal()
+    try:
+        tasks = db.query(models.Task).all()
+        left = cubby_tasks.not_their_work(db, tasks)
+        assert all(v == {AMY, SAGAR} for v in left.values()) and len(left) == 2
+        boss = {AMY: None}
+        assert weekly_digest.overdue_rows(db, "boss@greensglobal.com", date(2026, 12, 20), boss)[1] == []
+    finally:
+        db.close()
+
+
+def test_the_team_queries_shape_rows(monkeypatch):
+    seen = []
+
+    def run(sql, params):
+        seen.append(sql)
+        return ([{"workflow_name": "Overdue", "title": CALL, "assigned_team_ids": [7]}] if "workflow_steps" in sql else
+                [{"team_id": 7, "team_name": "Operations", "manager_id": "m1", "manager_name": "Amy"}])
+    monkeypatch.setattr(cubby_warehouse, "configured", lambda: True)
+    monkeypatch.setattr(cubby_warehouse, "_run", run)
+    assert cubby_warehouse.team_steps() == [{"workflow_name": "Overdue", "title": CALL, "team_ids": ["7"]}]
+    assert cubby_warehouse.team_member_rows()[0]["team_id"] == "7"
+    assert "QUALIFY" in seen[1]

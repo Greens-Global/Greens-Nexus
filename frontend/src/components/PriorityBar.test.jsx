@@ -133,6 +133,28 @@ describe('PriorityBar', () => {
     expect(container.innerHTML).toBe('');
   });
 
+  it('hangs from the header on a computer: a flush strip, Open solid, the rest quiet words (Neil, 12/14/2026)', () => {
+    notifications = [
+      { id: 'a', priority: 1, read: false, actioned: false, title: 'Time Sheets to Approve', body: '', action: { view: 'hr', sub: 'hr-time' } },
+      { id: 'b', priority: 1, read: false, actioned: false, title: 'Sign Your Time Sheet', body: '', action: null },
+    ];
+    render(<PriorityBar />);
+    const bar = screen.getByRole('alert', { name: 'Priority notice' });
+    // Not a card: no rounded corners, no border box, no shadow - one hairline under it.
+    expect(bar.className).toContain('is-desk');
+    expect(['0', '0px']).toContain(bar.style.borderRadius);
+    expect(bar.style.boxShadow).toBe('none');
+    expect(bar.style.borderBottom).toContain('solid');
+    expect(['0', '0px']).toContain(bar.style.margin);
+    // Open is the one solid button; Show All and Clear All are words, not boxes.
+    expect(screen.getByRole('button', { name: 'Open' }).style.background).toBe('var(--pn-solid)');
+    for (const name of ['Show All', 'Clear All']) {
+      const b = screen.getByRole('button', { name });
+      expect(b.className).toContain('nx-pn-quiet');
+      expect(b.style.border || '').not.toContain('solid');
+    }
+  });
+
   it('lets a manager raise a notice for a person', async () => {
     expect(canRaiseNotice('manager')).toBe(true);
     expect(canRaiseNotice('employee')).toBe(false);

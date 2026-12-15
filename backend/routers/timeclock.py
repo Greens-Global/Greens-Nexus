@@ -1518,8 +1518,10 @@ def punch(body: PunchIn, request: Request,
     # person behind a 409 - hand the PC over: close the previous person's
     # forgotten shift with a pay-safe, flagged auto clock-out and free the
     # binding, so this employee can start their shift (Visesh, Aug 26).
+    # A break's end pairs too (12/11/2026): someone coming back from a break at
+    # another store PC moves to that PC; back at the same PC nothing changes.
     pending_bind = None
-    if body.kind == "in" and (body.pair_nonce or "").strip():
+    if body.kind in ("in", "break_end") and (body.pair_nonce or "").strip():
         pending_bind = _resolve_pairing(db, body.pair_nonce.strip(), email)
         if pending_bind:
             _pairing, _dev = pending_bind
@@ -1565,6 +1567,8 @@ def punch(body: PunchIn, request: Request,
                     note=(body.note or "").strip()[:300],
                     ip=ip, user_agent=ua, source="web",
                     created_by=email, created_at=now, **geo)
+    if pending_bind:
+        row.device_id = pending_bind[1].id   # the PC this shift (or its part) ran on
     if body.kind == "in" and (body.cost_code or "").strip():
         import construction_labor
         construction_labor.offer_cost_code(row, body.cost_code, body.cost_code_job)
@@ -1612,10 +1616,22 @@ def punch(body: PunchIn, request: Request,
     # Shared-PC binding: claim the device on clock-IN (it now belongs to this
     # employee's session; screenshots + heartbeat attribute to them), and release
     # it on clock-OUT (freed for the next person to clock in on the same machine).
-    if body.kind == "in" and pending_bind:
+    if pending_bind:
         _pairing, _dev = pending_bind
+        # One PC at a time: a break that ends at another PC frees the old one.
+        for _d in db.query(AgentDevice).filter(AgentDevice.active_email == email,
+                                               AgentDevice.id != _dev.id).all():
+            _d.active_email = ""
+            _d.active_session_id = ""
+        session_id = row.id
+        if body.kind == "break_end":   # the clock session stays the shift's clock-in
+            _open_in = (db.query(TimePunch)
+                        .filter(TimePunch.employee_email == email, TimePunch.kind == "in",
+                                TimePunch.voided == 0)
+                        .order_by(TimePunch.at.desc()).first())
+            session_id = _open_in.id if _open_in else row.id
         _dev.active_email = email
-        _dev.active_session_id = row.id
+        _dev.active_session_id = session_id
         _pairing.used = 1
     elif body.kind == "out":
         for _d in db.query(AgentDevice).filter(AgentDevice.active_email == email).all():
@@ -4075,7 +4091,8 @@ def _has_monitoring_consent(db: Session, email: str, local_date: str) -> bool:
     ).first() is not None
 
 
-def _store_shot(db: Session, email: str, blob: bytes, idle_sec: int, active_view: str, tz_offset_min: int, session_id: str = ""):
+def _store_shot(db: Session, email: str, blob: bytes, idle_sec: int, active_view: str, tz_offset_min: int,
+                session_id: str = "", device_id: str = ""):
     if not blob or len(blob) > 2_000_000:
         raise HTTPException(400, "Screenshot missing or larger than 2 MB")
     now = _now_iso()
@@ -4087,7 +4104,7 @@ def _store_shot(db: Session, email: str, blob: bytes, idle_sec: int, active_view
         raise HTTPException(502, f"Storage upload failed: {up.text[:200]}")
     row = TimeScreenshot(id=str(uuid.uuid4()), employee_email=email, at=now,
                          local_date=_local_date(now, tz_offset_min), storage_path=path,
-                         bucket=_SHOT_BUCKET, session_id=session_id or "",
+                         bucket=_SHOT_BUCKET, session_id=session_id or "", device_id=device_id or "",
                          idle_sec=max(0, int(idle_sec or 0)),
                          active_view=(active_view or "")[:120], created_at=now)
     db.add(row)
@@ -4732,6 +4749,12 @@ def list_punch_requests(status: str = "pending", from_: str = Query("", alias="f
         if em not in zones:
             zones[em] = _employee_tz(db, em)
         r["timeZone"] = zones[em]
+    if status == "pending":
+        # Each fix read against the scheduled shift that day (Neil,
+        # 12/13/2026, timesheet_outcome.fix_reading) - words only, the
+        # approver still decides.
+        import timesheet_outcome
+        timesheet_outcome.fix_readings(db, rows)
     return _mark_for(db, user, rows, "employeeEmail")
 
 
@@ -5793,6 +5816,8 @@ def agent_devices(user: dict = Depends(require_tracking), db: Session = Depends(
     pol_cache = {}
     now = datetime.now(timezone.utc)
     online_cutoff = (now - timedelta(seconds=150)).strftime("%Y-%m-%dT%H:%M:%S")
+    import computer_usage
+    unpaired = computer_usage.unpaired_ips(db, _is_monitoring_exempt)
     out = []
     for d in rows:
         _ts = _parse_iso(d.last_seen_at) if d.last_seen_at else None
@@ -5833,9 +5858,24 @@ def agent_devices(user: dict = Depends(require_tracking), db: Session = Depends(
             pairing = "owner_fallback"
         else:
             pairing = "idle"
+        # Since when the person now on it has been on it (the punch that paired).
+        since = ""
+        if d.active_email:
+            _b = (db.query(TimePunch.at)
+                  .filter(TimePunch.device_id == d.id, TimePunch.employee_email == d.active_email,
+                          TimePunch.voided == 0)
+                  .order_by(TimePunch.at.desc()).first())
+            since = _b[0] if _b else ""
         out.append({
             "pairingStatus": pairing,
             "id": d.id,
+            # Shared = no owner: capture only whoever clocked in on THIS PC.
+            "shared": not (d.employee_email or "").strip(),
+            "activeSince": since,
+            # Someone clocked in from this PC's network without pairing any PC
+            # (shared PCs only) - most likely the browser cannot reach the agent.
+            "unpairedNearby": bool(online and not d.employee_email and not d.active_email
+                                   and d.last_ip and d.last_ip in unpaired),
             # Assigned owner: which Nexus person this PC belongs to (admin-set).
             "email": d.employee_email, "name": _nm(d.employee_email),
             # Who is clocked in on this PC right now (pairing binding).
@@ -5848,6 +5888,20 @@ def agent_devices(user: dict = Depends(require_tracking), db: Session = Depends(
             "online": online, "capturing": capturing, "secondsSinceSeen": secs,
         })
     return {"devices": out}
+
+
+@router.get("/agent/devices/{device_id}/usage")
+def agent_device_usage(device_id: str, date: str, user: dict = Depends(require_tracking),
+                       db: Session = Depends(get_db)):
+    """Used By: who was on this computer on `date` (MM/DD on screen, YYYY-MM-DD
+    here), clock-in to clock-out, one row per person while nobody else came
+    between. computer_usage.py has the rules."""
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date or ""):
+        raise HTTPException(400, "date must be YYYY-MM-DD")
+    if not db.query(AgentDevice).filter(AgentDevice.id == device_id).first():
+        raise HTTPException(404, "Device not found")
+    import computer_usage
+    return {"date": date, "sessions": computer_usage.sessions(db, device_id, date, _is_monitoring_exempt)}
 
 
 class AssignDeviceIn(BaseModel):
@@ -5932,11 +5986,12 @@ class AgentCheckinIn(BaseModel):
 
 
 @router.post("/agent/checkin")
-def agent_checkin(body: AgentCheckinIn, dev: AgentDevice = Depends(get_agent_device),
+def agent_checkin(body: AgentCheckinIn, request: Request, dev: AgentDevice = Depends(get_agent_device),
                   db: Session = Depends(get_db)):
     """Heartbeat. Records the machine and tells the agent whether to capture/track
     right now - true only while clocked in, not on break, and policy-enabled."""
     dev.last_seen_at = _now_iso()
+    dev.last_ip = (_client_meta(request)[0] or "")[:64]   # the "didn't pair" hint on Computers
     if body.device_name: dev.device_name = body.device_name[:120]
     if body.device_user: dev.device_user = body.device_user[:120]
     if body.mac:         dev.mac = body.mac[:40]
@@ -6052,7 +6107,7 @@ def agent_screenshot(request: Request, file: UploadFile = File(...),
     if not (pol.enabled and pol.track_screens):
         raise HTTPException(409, "Screen capture is disabled by policy.")
     row = _store_shot(db, email, file.file.read(), idle_sec, active_view, tz_offset_min,
-                      session_id=dev.active_session_id or "")
+                      session_id=dev.active_session_id or "", device_id=dev.id)
     return {"ok": True, "id": row.id}
 
 
@@ -14317,6 +14372,9 @@ def _skip_level_manager(db: Session, email: str) -> list[str]:
 
 class TimeOffOnBehalfIn(TimeOffIn):
     employee_email: str
+    # Mark Out (Neil, 12/13/2026): a manager or HR marks someone sick or away
+    # and it is FINAL - approved at once, never pending.
+    mark_out: bool = False
 
 
 @router.post("/timeoff/on-behalf")
@@ -14328,6 +14386,9 @@ def request_timeoff_on_behalf(body: TimeOffOnBehalfIn, user: dict = Depends(requ
     filed it, the employee is told, and the approval flow is unchanged (the
     filing manager can approve it themselves right after, on the record)."""
     protected = _protected_kind(db, body, body.employee_email, on_behalf=True)
+    if protected and body.mark_out:
+        raise HTTPException(400, "Bereavement and Reproductive Loss leave is filed through Time Off - "
+                                 "it needs the relative and the date of the loss.")
     if not protected:
         _check_timeoff_type(db, body.type, body.employee_email)
     try:
@@ -14346,9 +14407,13 @@ def request_timeoff_on_behalf(body: TimeOffOnBehalfIn, user: dict = Depends(requ
     scope = _visible_emails(db, user)
     if scope is not None and target not in scope:
         raise HTTPException(403, "You can only file requests for your own team.")
+    if body.mark_out and target == (user.get("email") or "").strip().lower():
+        raise HTTPException(403, "You can't mark yourself out - your manager or HR does that.")
     st, et = _timeoff_times(body)
     _check_timeoff_overlap(db, target, body.start_date, body.end_date, st, et)
     now = _now_iso()
+    if body.mark_out:
+        return _mark_out(db, user, body, emp, target, st, et, now)
     row = TimeOffRequest(id=str(uuid.uuid4()), employee_email=target, type=body.type,
                          start_date=body.start_date, end_date=body.end_date,
                          start_time=st, end_time=et,
@@ -14374,6 +14439,51 @@ def request_timeoff_on_behalf(body: TimeOffOnBehalfIn, user: dict = Depends(requ
                        extra_recipients=_approver_stand_ins(db, target, user["email"]))
     db.commit()
     return _ser_timeoff(row, priv=_TimeoffPrivacy(db, user["email"]))
+
+
+def _mark_out(db: Session, user: dict, body, emp, target: str, st: str, et: str, now: str) -> dict:
+    """Mark Out (Neil, 12/13/2026): a manager or HR marks someone sick or
+    away for a day, some days or a few hours, and it is final - one approved
+    request, so Late, the no-show scan and My Team stop counting the person
+    at once. The caller is already checked: Manager and up or an HR Editor
+    (require_team_write), the person inside their reach, never themselves.
+    A company with Second Approval By HR does NOT send it on to HR - HR gets
+    a copy (Neil: "Yes"). It never pays: no leave punch is written, the hours
+    are paid only when someone puts them on the Time Sheet (Neil: "Time off
+    should never pay itself out without manually putting it in")."""
+    me = (user.get("email") or "").strip().lower()
+    row = TimeOffRequest(id=str(uuid.uuid4()), employee_email=target, type=body.type,
+                         start_date=body.start_date, end_date=body.end_date,
+                         start_time=st, end_time=et,
+                         note=(body.note or "").strip()[:400], created_at=now,
+                         requested_by=me, confidential=1 if body.confidential else 0,
+                         status="approved", approver=me, decided_at=now, decide_note="")
+    db.add(row)
+    workflows.emit(db, "time_off.requested", subject=row, actor=me, extra={"onBehalf": True, "markOut": True})
+    workflows.emit(db, "time_off.decided", subject=row, actor=me, changes={"status": ("pending", "approved")},
+                   extra={"decision": "approved", "note": "", "level": "manager", "markOut": True})
+    by, who = _display_name(db, me), f"{emp.first_name or ''} {emp.last_name or ''}".strip() or _display_name(db, target)
+    # The person's own copy may name the type - it is theirs.
+    _hr_notify(db, target, "You Were Marked Out",
+               f"{by} marked you out ({row.type}) {_when_of(row)}"
+               + (" - kept confidential" if row.confidential else "") + ".",
+               ref_id=row.id, requested_by=me, action={"view": "timeclock", "sub": ""})
+    told = set(_team_alert_recipients(db, target, me, owners_as_fallback=True))
+    _notify_team_alert(db, employee_email=target, actor_email=me, title="Marked Out",
+                       body=f"{by} marked {who} out ({_bell_kind(row)}) {_when_of(row)}.{_bell_reason(row)}",
+                       ref_id=row.id, action={"view": "hr", "sub": "hr-time-off"}, owners_as_fallback=True)
+    import hr_access
+    if _second_hr_on(db, target) and not hr_access.is_hr_for(db, me, target):
+        for rcp in _hr_level_recipients(db, target, me):
+            if rcp in told:
+                continue
+            _hr_notify(db, rcp, "Marked Out - Copy for HR",
+                       f"{by} marked {who} out ({_bell_kind(row)}) {_when_of(row)}. "
+                       f"No HR approval is needed - this is your copy.{_bell_reason(row)}",
+                       ref_id=row.id, requested_by=me, action={"view": "hr", "sub": "hr-time-off"})
+    _tell_reports_manager_off(db, row, "Your Manager Is Off", "is off")
+    db.commit()
+    return _ser_timeoff(row, priv=_TimeoffPrivacy(db, me))
 
 
 @router.get("/timeoff/mine")

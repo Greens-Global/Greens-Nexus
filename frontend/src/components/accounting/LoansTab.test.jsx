@@ -184,9 +184,10 @@ describe('LoansTab', () => {
     globalThis.URL.revokeObjectURL = vi.fn();
     render(<LoansTab canEdit />);
     await rowOf('F&M Bank');
-    fireEvent.click(screen.getByRole('button', { name: 'Filter Lender by value' }));
-    const list = await screen.findByRole('dialog', { name: 'Lender values' });
+    fireEvent.click(screen.getByRole('button', { name: 'Lender sort and filter' }));
+    const list = await screen.findByRole('dialog', { name: 'Lender column' });
     fireEvent.click(within(list).getByRole('checkbox', { name: /Golden 1 Credit Union/ }));
+    fireEvent.click(within(list).getByRole('button', { name: 'OK' }));
     expect(screen.queryAllByText('Golden 1 Credit Union').filter((el) => el.closest('tbody.loan')).length).toBe(0);
     const total = screen.getByText('Total').closest('tr');
     // F&M 1,252,000 + Chase 400,000 + intercompany 20,000.
@@ -216,10 +217,11 @@ describe('LoansTab', () => {
     render(<LoansTab canEdit />);
     await rowOf('F&M Bank');
     // Filter out Golden 1, sort by Balance (largest first), hide Rate.
-    fireEvent.click(screen.getByRole('button', { name: 'Filter Lender by value' }));
-    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Lender values' })).getByRole('checkbox', { name: /Golden 1 Credit Union/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lender sort and filter' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Lender column' })).getByRole('checkbox', { name: /Golden 1 Credit Union/ }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Lender column' })).getByRole('button', { name: 'OK' }));
     fireEvent.click(screen.getByRole('button', { name: /^Balance - column menu/ }));
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Balance column' })).getByRole('menuitemradio', { name: /Sort Descending/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Balance column' })).getByRole('menuitemradio', { name: /Sort (Descending|Z to A|Largest to Smallest|Newest to Oldest)/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Show or Hide Columns' }));
     fireEvent.click(within(await screen.findByRole('dialog', { name: 'Columns' })).getByLabelText('Rate'));
     expect(screen.queryByRole('columnheader', { name: 'Rate' })).toBeNull();

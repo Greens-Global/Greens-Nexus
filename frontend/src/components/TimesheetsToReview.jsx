@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ClipboardCheck, CheckCircle, CheckCheck, FileSignature, Undo2, ChevronRight, PenLine } from 'lucide-react';
+import { ClipboardCheck, CheckCircle, CheckCheck, FileSignature, Undo2, ChevronRight, PenLine, Hourglass } from 'lucide-react';
 import { api } from '../api';
 import { formatDate } from '../lib/datetime';
 import { Avatar, Modal } from '../tasks/components';
 import { SignModal } from './ESign';
 import { ForChip } from './DelegateApprovals';
 import { approveDueShort, DUE_INK } from '../lib/approveDue';
+import PrintTimeSheetButton from './timesheet/PrintTimeSheetButton';
 
 // Timesheets to Review (Sep 29): the list at the top of People > Time of every
 // timesheet submitted to YOU that you have not decided yet - who, which
@@ -38,6 +39,17 @@ import { approveDueShort, DUE_INK } from '../lib/approveDue';
 // again per item) - in one modal. A clean card still needs a review (Neil,
 // Oct 21): the manager ticks each one they looked at and only the ticked ones
 // are approved - no tick-all. Flagged rows stay for one-by-one review and say why.
+//
+// Time Sheets as an outcome (Neil, 12/13/2026, backend timesheet_outcome.py):
+// one sentence over the list says how many of your people's Time Sheets are
+// final for the newest closed period and where the rest wait (Earlier Periods
+// shows the ones before, with how many were final on time). The list reads in
+// two groups - Looks Normal and Needs a Look (reviewFlag now also carries the
+// rules for hours well past the schedule and punches someone else entered).
+// Waiting on a Signature lists your people's approved Time Sheets they have
+// not signed, and says when their time is entered for them (they never see
+// the sign question after a clock-in) - Print gives the paper copy to sign.
+// Nothing here approves or signs by itself.
 
 const rowKey = (r) => r.id || `${r.employeeEmail}|${r.periodStart}`;
 const BULK_MAX = 100;   // ticked per click; sent BULK_CHUNK per request (the server caps a call at 25)
@@ -55,6 +67,9 @@ const ROLE_WORD = { manager: 'as the manager', hr: 'for HR', employee: 'as the e
 export default function TimesheetsToReview({ onOpen, toastOk, toastErr, onCount, signOnly = false }) {
   const [rows, setRows] = useState([]);
   const [toSign, setToSign] = useState([]);
+  const [unsigned, setUnsigned] = useState([]);
+  const [periods, setPeriods] = useState([]);
+  const [earlier, setEarlier] = useState(false);
   const [busyId, setBusyId] = useState('');
   // Compact rows (11/02/2026): the note and the fix-first text share one
   // truncated line; clicking it opens the full text. Which row is open:
@@ -87,8 +102,15 @@ export default function TimesheetsToReview({ onOpen, toastOk, toastErr, onCount,
       const sign = Array.isArray(r?.toSign) ? r.toSign : [];
       setRows(list);
       setToSign(sign);
+      setUnsigned(!signOnly && Array.isArray(r?.unsigned) ? r.unsigned : []);
       onCountRef.current?.(list.length + sign.length);
     }).catch(() => onCountRef.current?.(null));
+    // The outcome is the approver's and HR's, never Workday's sign-only list;
+    // a refusal (no team) simply shows nothing.
+    if (!signOnly) {
+      Promise.resolve().then(() => api.timesheetReviewOutcome()).then(o => setPeriods(Array.isArray(o?.periods) ? o.periods : []))
+        .catch(() => setPeriods([]));
+    }
   }, [signOnly]);
   useEffect(() => {
     load();
@@ -156,9 +178,29 @@ export default function TimesheetsToReview({ onOpen, toastOk, toastErr, onCount,
         toastOk={toastOk || (() => {})} toastErr={toastErr || (() => {})} />
     </div>, document.body);
 
-  if (!rows.length && !toSign.length) return null;
+  const latest = periods[0];
+  const ink = { fontSize: 13, color: 'var(--ink)' };
+  const quiet = { fontSize: 12, color: 'var(--muted)' };
+  const linkBtn = { background: 'none', border: 'none', padding: 0, font: 'inherit', fontSize: 12, color: 'var(--wk-brand-ink)', cursor: 'pointer' };
+  // The outcome, in words (Neil, 12/13/2026): one sentence, never tiles.
+  const outcome = latest ? (
+    <div data-outcome style={{ margin: '0 0 12px' }}>
+      <div style={ink}><span style={{ fontWeight: 700 }}>Time Sheets {latest.sentence}</span></div>
+      {periods.length > 1 && (
+        <button type="button" style={linkBtn} aria-expanded={earlier} onClick={() => setEarlier(o => !o)}>
+          {earlier ? 'Hide Earlier Periods' : 'Earlier Periods'}
+        </button>
+      )}
+      {earlier && periods.slice(1).map(p => (
+        <div key={`${p.start}|${p.end}`} data-outcome-period={p.start} style={{ ...quiet, borderTop: '1px solid var(--line)', padding: '5px 0' }}>{p.sentence}</div>
+      ))}
+    </div>
+  ) : null;
+
+  if (!rows.length && !toSign.length && !unsigned.length) return outcome;
   return (
     <>
+      {outcome}
       {rows.length > 0 && (
         <div style={card}>
           {/* Collapsed by default (Visesh, 11/03/2026: the open list took half
@@ -194,7 +236,14 @@ export default function TimesheetsToReview({ onOpen, toastOk, toastErr, onCount,
               whatever the team size: past ~6 rows it scrolls inside the card,
               so the tabs below stay in reach. */}
           <div style={{ display: 'flex', flexDirection: 'column', maxHeight: 330, overflowY: 'auto', overscrollBehavior: 'contain' }}>
-            {rows.map(r => {
+            {[['Looks Normal', clean, 'Nothing flagged - still look each one over before you approve it.'],
+              ['Needs a Look', flagged, 'Each says why on its own line.']].filter(([, list]) => list.length).map(([title, list, hint]) => (
+            <div key={title} data-group={title}>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, padding: '10px 0 4px' }}>
+                <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink)' }}>{title}</span>
+                <span style={quiet}>{list.length} - {hint}</span>
+              </div>
+            {list.map(r => {
               const k = rowKey(r);
               const warn = r.agreeBlocker || r.reviewFlag;
               const open = openKey === k;
@@ -264,8 +313,43 @@ export default function TimesheetsToReview({ onOpen, toastOk, toastErr, onCount,
                 )}
               </div>
             );})}
+            </div>
+            ))}
           </div>
           </>)}
+        </div>
+      )}
+      {unsigned.length > 0 && (
+        <div style={card} data-unsigned>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+            <Hourglass size={15} style={{ color: 'var(--wk-brand-ink)' }} />
+            <span style={{ fontWeight: 800, fontSize: 13 }}>Waiting on a Signature</span>
+            <span style={quiet}>{plural(unsigned.length, 'approved time sheet is', 'approved time sheets are')} not final until the employee signs</span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column' }}>
+            {unsigned.map(u => (
+              <div key={u.reviewId} data-unsigned-row={u.employeeEmail} style={{ borderTop: '1px solid var(--line)', padding: '7px 0', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <div style={{ flex: 1, minWidth: 240, display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <Avatar email={u.employeeEmail} name={u.name} size={26} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: 13, fontWeight: 700 }}>{u.name}</span>
+                      <span style={quiet}>
+                        {formatDate(u.periodStart)} - {formatDate(u.periodEnd)} · approved {u.days === 1 ? '1 day' : `${u.days} days`} ago
+                        {u.pastWait && u.isHr && <> · <span style={{ color: 'var(--wk-red, #dc2626)', fontWeight: 600 }}>past the wait - you may finalize it</span></>}
+                      </span>
+                    </div>
+                    {u.why && <div style={{ fontSize: 12, lineHeight: 1.45, color: 'var(--dk-amber-ink, #b45309)' }}>{u.why}</div>}
+                  </div>
+                </div>
+                <PrintTimeSheetButton email={u.employeeEmail} start={u.periodStart} toastErr={toastErr} label="Print to Sign" />
+                {onOpen && (
+                  <button type="button" className="secondary-btn" onClick={() => onOpen({ employeeEmail: u.employeeEmail, periodStart: u.periodStart, payType: u.payType })}
+                    style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 4 }}>Open <ChevronRight size={13} /></button>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       )}
       {toSign.length > 0 && (

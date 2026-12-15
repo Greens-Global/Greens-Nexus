@@ -61,7 +61,7 @@ class BatchCase(unittest.TestCase):
     def _task(self, title="Review pump quote", assignee=SAGAR, **kw):
         kw.setdefault("due_on", LATER.isoformat())
         t = models.Task(id=gen_id(), title=title, code="TASK-1", assignee_email=assignee,
-                        assignee_emails=[assignee], follower_emails=[NEIL], created_by=NEIL,
+                        assignee_emails=[assignee], follower_emails=kw.pop("follower_emails", [NEIL]), created_by=NEIL,
                         priority=kw.pop("priority", "medium"), completed=False,
                         created_at=now_iso(), modified_at=now_iso(), **kw)
         self.db.add(t)
@@ -91,6 +91,17 @@ class WhatWaitsTests(BatchCase):
         self._event(self._task(), "mentioned", mentioned=[SAGAR], comment_body="<p>@Sagar look</p>")
         self.assertEqual([s["event_type"] for s in self.sent], ["mentioned"])
         self.assertEqual(self._pending(), [])
+
+    def test_held_events_wait_even_when_due_today_and_go_out_as_one(self):
+        """The Cubby sync: dozens of tasks due the day they are made."""
+        for i in range(12):
+            self._event(self._task(title=f"Call {i}", due_on=date.today().isoformat(), follower_emails=[]),
+                        "created", actor="cubby", hold=True)
+        self.assertEqual(self.sent, [])
+        self._flush(30)
+        self.assertEqual(self.sent, [])
+        self._flush()
+        self.assertEqual([(s["event_type"], s["recipient"]) for s in self.sent], [("batch", SAGAR)])
 
     def test_urgent_and_due_soon_never_wait(self):
         self._event(self._task(priority="urgent"), "assigned")

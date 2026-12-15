@@ -1473,6 +1473,12 @@ def _run_migrations():
             "ALTER TABLE tasks ADD COLUMN cubby_task_id VARCHAR DEFAULT ''",
             # Cubby task notes as comments (11/03/2026) - see the Postgres list. models.CubbyTaskLink.
             "ALTER TABLE cubby_task_links ADD COLUMN note_ids JSON",
+            # Nexus edits on their way to Cubby (12/14/2026) - see the Postgres list.
+            "ALTER TABLE cubby_task_links ADD COLUMN edit_fields VARCHAR DEFAULT ''",
+            "ALTER TABLE cubby_task_links ADD COLUMN edit_attempts INTEGER DEFAULT 0",
+            "ALTER TABLE cubby_task_links ADD COLUMN edit_error VARCHAR DEFAULT ''",
+            "ALTER TABLE cubby_task_links ADD COLUMN cubby_description TEXT",
+            "ALTER TABLE cubby_task_links ADD COLUMN by_default BOOLEAN DEFAULT 0",
             # Training due modes and escalation (11/03/2026) - see the Postgres list.
             "ALTER TABLE kb_assignment_rules ADD COLUMN due_date VARCHAR DEFAULT ''",
             "ALTER TABLE kb_assignment_rules ADD COLUMN new_hires_only BOOLEAN DEFAULT 0",
@@ -1768,6 +1774,10 @@ def _run_migrations():
             "ALTER TABLE ir_funds ADD COLUMN waterfall JSON",
             "CREATE UNIQUE INDEX IF NOT EXISTS ux_ir_funds_uw_deal ON ir_funds (uw_deal_id) WHERE uw_deal_id <> ''",
             "ALTER TABLE review_bonus_mentions ADD COLUMN bonus_id VARCHAR DEFAULT ''",
+            # Shared computers (12/11/2026) - see the Postgres list.
+            "ALTER TABLE time_punches ADD COLUMN device_id VARCHAR DEFAULT ''",
+            "ALTER TABLE time_screenshots ADD COLUMN device_id VARCHAR DEFAULT ''",
+            "ALTER TABLE agent_devices ADD COLUMN last_ip VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -3773,6 +3783,13 @@ def _run_migrations():
         # Cubby task notes as comments (Sagar, 11/03/2026): which warehouse
         # notes a link has already posted. models.CubbyTaskLink.note_ids.
         "ALTER TABLE cubby_task_links ADD COLUMN IF NOT EXISTS note_ids JSON",
+        # Nexus edits (description, due date) on their way to Cubby
+        # (12/14/2026). models.CubbyTaskLink.
+        "ALTER TABLE cubby_task_links ADD COLUMN IF NOT EXISTS edit_fields VARCHAR DEFAULT ''",
+        "ALTER TABLE cubby_task_links ADD COLUMN IF NOT EXISTS edit_attempts INTEGER DEFAULT 0",
+        "ALTER TABLE cubby_task_links ADD COLUMN IF NOT EXISTS edit_error VARCHAR DEFAULT ''",
+        "ALTER TABLE cubby_task_links ADD COLUMN IF NOT EXISTS cubby_description TEXT",
+        "ALTER TABLE cubby_task_links ADD COLUMN IF NOT EXISTS by_default BOOLEAN DEFAULT FALSE",
         # Boards (Neil 11/02/2026): a whiteboard is a note - its drawing, a
         # thumbnail and where a Mark Up came from; versions keep the drawing.
         # Existing tables, no new RLS. models.NexusNote / NexusNoteVersion.
@@ -4267,6 +4284,12 @@ def _run_migrations():
         "ALTER TABLE review_bonus_mentions ADD COLUMN IF NOT EXISTS bonus_id VARCHAR DEFAULT ''",
         # Passwords: a passkey in place of the texted code (12/11/2026, vault_passkey.py). New table.
         "ALTER TABLE vault_gate_passkeys ENABLE ROW LEVEL SECURITY",
+        # Shared computers (12/11/2026): the PC a clock-in (or a break's end)
+        # paired with, the PC a screenshot came from, and the network a PC
+        # checks in from (the "didn't pair" hint). models.TimePunch / TimeScreenshot / AgentDevice.
+        "ALTER TABLE time_punches ADD COLUMN IF NOT EXISTS device_id VARCHAR DEFAULT ''",
+        "ALTER TABLE time_screenshots ADD COLUMN IF NOT EXISTS device_id VARCHAR DEFAULT ''",
+        "ALTER TABLE agent_devices ADD COLUMN IF NOT EXISTS last_ip VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't

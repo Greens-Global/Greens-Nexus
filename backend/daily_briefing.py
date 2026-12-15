@@ -1028,6 +1028,7 @@ def _unsigned_rows(db: Session, email: str) -> list:
     email = (email or "").lower()
     try:
         import timesheet_due
+        import timesheet_outcome
         import timesheet_review as tsr
         rows = []
         for u in timesheet_due.unsigned(db):
@@ -1045,6 +1046,12 @@ def _unsigned_rows(db: Session, email: str) -> list:
             if for_hr:
                 row["detail"] += ". You can finalize it without their signature so it is filed."
                 row["cta"], row["urgency"] = ("Open Time Sheet", url), "overdue"
+            # Someone else enters their time, so the sign question after a
+            # clock-in never reaches them (Neil, 12/13/2026).
+            own, others = timesheet_outcome._punch_makers(db, u["email"], u["start"], u["end"])
+            if others and not own:
+                row["detail"] += (". They do not clock in themselves, so the sign question never reaches them - "
+                                  "print it for them to sign on paper")
             rows.append(row)
         return rows
     except Exception as e:   # noqa: BLE001 - one section never costs the briefing
@@ -1084,6 +1091,20 @@ def _timecard_update_rows(db: Session, email: str) -> list:
                 if d["state"] in timesheet_due.UPDATE_STATES]
     except Exception as e:   # noqa: BLE001
         print(f"[daily-briefing] time sheet updates failed for {email}: {e}")
+        return []
+
+
+def _timesheet_outcome_rows(db: Session, email: str) -> list:
+    """Updates for You, for an approver or a company's HR contact: the newest
+    closed pay period's Time Sheets while any is not final - "15 of 22 Final,
+    7 waiting - 6 on a signature, 1 with HR" (Neil, 12/13/2026,
+    timesheet_outcome.briefing_row). Words only, nothing to press."""
+    try:
+        import timesheet_outcome
+        row = timesheet_outcome.briefing_row(db, email, app_url())
+        return [row] if row else []
+    except Exception as e:   # noqa: BLE001 - one section never costs the briefing
+        print(f"[daily-briefing] time sheet outcome skipped for {email}: {e}")
         return []
 
 
@@ -1401,11 +1422,14 @@ def _manager_task_completion_rows(db: Session, email: str, since_iso: str, my_re
     if not my_reports:
         return []
     report_emails = set(my_reports)
+    import cubby_tasks
     by_report: dict = {}
-    for t in (db.query(models.Task)
-              .filter(models.Task.completed == True,  # noqa: E712
-                      models.Task.completed_at >= since_iso).all()):
-        for rep in set(task_assignees(t)) & report_emails:
+    done = (db.query(models.Task)
+            .filter(models.Task.completed == True,  # noqa: E712
+                    models.Task.completed_at >= since_iso).all())
+    others = cubby_tasks.not_their_work(db, done)   # a Cubby team's task is its finisher's
+    for t in done:
+        for rep in (set(task_assignees(t)) & report_emails) - others.get(t.id, set()):
             by_report.setdefault(rep, []).append(t)
     rows = []
     for rep_email, tasks in by_report.items():
@@ -1581,22 +1605,100 @@ def due_task_rows(db: Session, email: str, first: str, last: str, *, label_day: 
     return rows
 
 
+def _top_titles(tasks: list, most: int = 3) -> str:
+    """The first few to handle, the longest due first (Neil, 12/14/2026: "only
+    show the first two or three"): "10th - Call Past Due Tenants - B123, ...
+    and 149 more"."""
+    ranked = sorted(tasks, key=lambda t: ((t.due_on or "9999")[:10], t.title or ""))
+    rest = len(ranked) - most
+    return ", ".join(t.title or "Task" for t in ranked[:most]) + (f" and {rest} more" if rest > 0 else "")
+
+
+def _by_project(db: Session, tasks: list) -> list:
+    """[(project id, name, tasks)] - a store is its Tasks project - by name."""
+    groups: dict = {}
+    for t in tasks:
+        groups.setdefault(t.project_id or "", []).append(t)
+    names = ({p.id: p.name for p in db.query(models.TaskProject)
+              .filter(models.TaskProject.id.in_([g for g in groups if g])).all()} if groups else {})
+    return sorted(((pid, names.get(pid) or "Cubby", ts) for pid, ts in groups.items()), key=lambda g: g[1])
+
+
+def cubby_default_rows(db: Session, email: str, since_iso: str, today: str) -> list:
+    """Open Cubby tasks this person has with their whole Cubby team, or only
+    as the store manager (Sagar and Neil, 12/14/2026): ONE line per store,
+    instead of an email or a row each. Counted: overdue, due today, with no
+    date, or new since the last briefing - a lien date months out waits."""
+    import cubby_tasks
+    email = (email or "").lower()
+    L, T = models.CubbyTaskLink, models.Task
+    found = (db.query(T, L.created_at).join(L, L.nexus_task_id == T.id)
+             .filter(L.by_default.is_(True), T.completed == False,  # noqa: E712
+                     (T.deleted_at == "") | (T.deleted_at.is_(None))).all())
+    people = cubby_tasks.given_by_default(db, [t.id for t, _ in found])
+    mine = [(t, made) for t, made in found
+            if email in people.get(t.id, ()) and email in set(task_assignees(t))]
+    due = [t for t, made in mine if not t.due_on or t.due_on[:10] <= today or (made or "") >= since_iso]
+    from task_project_follow import project_url
+    rows = []
+    for pid, name, ts in _by_project(db, due):
+        rows.append({
+            "title": f"{name}: {len(ts)} Cubby Task{'' if len(ts) == 1 else 's'} to Handle",
+            "detail": _top_titles(ts),
+            "overdue_count": sum(1 for t in ts if t.due_on and t.due_on[:10] < today),
+            "url": project_url(app_url(), pid) if pid else f"{app_url()}/tasks/mine",
+            "module": "tasks",
+        })
+    return rows
+
+
+def _cubby_done_together(db: Session, email: str, rows: list) -> list:
+    """The same tasks once completed: one line per store under Completed, and
+    only the ones THIS person finished - the rest of the team's are theirs."""
+    import cubby_tasks
+    people = cubby_tasks.given_by_default(db, [r.get("task_id") for r in rows])
+    ids = {tid for tid, who in people.items() if (email or "").lower() in who}
+    if not ids:
+        return rows
+    did = {tid for tid, who in cubby_tasks.finished_by(db, ids).items() if who == (email or "").lower()}
+    from task_project_follow import project_url
+    tasks = db.query(models.Task).filter(models.Task.id.in_(did)).all()
+    return [r for r in rows if r.get("task_id") not in ids] + [{
+        "title": f"{name}: {len(ts)} Cubby Task{'' if len(ts) == 1 else 's'} Completed",
+        "detail": _top_titles(ts),
+        "url": project_url(app_url(), pid) if pid else f"{app_url()}/tasks/mine",
+        "module": "tasks",
+    } for pid, name, ts in _by_project(db, tasks)]
+
+
+def without_cubby_default(db: Session, email: str, rows: list, keep=lambda r: False) -> list:
+    """`rows` without the tasks `cubby_default_rows` already counts."""
+    import cubby_tasks
+    people = cubby_tasks.given_by_default(db, [r.get("task_id") for r in rows])
+    return [r for r in rows if (email or "").lower() not in people.get(r.get("task_id"), ()) or keep(r)]
+
+
 def build_sections(db: Session, email: str, since_iso: str, briefing_date: str) -> dict:
     my_reports = {(e.work_email or "").lower(): e for e in
                   db.query(models.NexusEmployee)
                   .filter(func.lower(models.NexusEmployee.manager_email) == email.lower()).all()}
     # Tasks due today are on the day's to-do (Oct 2) - and only there, not
     # again under Updates for You.
-    due_today = due_task_rows(db, email, briefing_date, briefing_date, label_day=False)
+    due_today = without_cubby_default(
+        db, email, due_task_rows(db, email, briefing_date, briefing_date, label_day=False))
     today_ids = {r["task_id"] for r in due_today}
     sections = {
-        "action_required": _red_rows(db, email, my_reports) + due_today,
-        "needs_to_know":   [r for r in _amber_rows(db, email, since_iso, my_reports)
+        "action_required": _red_rows(db, email, my_reports) + due_today
+                           + cubby_default_rows(db, email, since_iso, briefing_date),
+        "needs_to_know":   [r for r in without_cubby_default(
+                                db, email, _amber_rows(db, email, since_iso, my_reports),
+                                keep=lambda r: bool(r.get("comments")))   # a person wrote: still shown
                             if r.get("task_id") not in today_ids]
                            + _timecard_update_rows(db, email)
+                           + _timesheet_outcome_rows(db, email)
                            + _blue_rows_manager(db, email, my_reports, briefing_date)
                            + _blue_rows_my_manager(db, email, briefing_date),
-        "completed":       _green_rows(db, email, since_iso),
+        "completed":       _cubby_done_together(db, email, _green_rows(db, email, since_iso)),
     }
     stamp_waiting(sections["action_required"], briefing_date)
     return {k: v for k, v in sections.items() if v}

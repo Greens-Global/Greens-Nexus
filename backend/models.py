@@ -2532,6 +2532,10 @@ class TimePunch(Base):
     # when the punch's stamped jobsite is that job and the code is one of
     # its labor codes; '' = not coded. Hours only - never a rate.
     cost_code         = Column(String, default="")
+    # The company computer this IN (or break-end) punch paired with through the
+    # desktop agent (agent_devices.id; '' = no agent paired). It is what a
+    # computer's Used By list reads (12/11/2026).
+    device_id         = Column(String, default="")
 
 
 class TimeScreenshot(Base):
@@ -2549,6 +2553,7 @@ class TimeScreenshot(Base):
     # sign per-row against this so a migration in flight still resolves both.
     bucket         = Column(String, default="")
     session_id     = Column(String, default="")         # clock session (in-punch id) at capture
+    device_id      = Column(String, default="")         # agent_devices.id that took it ('' = browser capture)
     idle_sec       = Column(Integer, default=0)         # seconds since last input at capture
     active_view    = Column(String, default="")         # Nexus view/path when captured
     created_at     = Column(String, default="")
@@ -2663,6 +2668,7 @@ class AgentDevice(Base):
     # enroll-time `employee_email`, so two people can share one enrolled machine.
     active_email      = Column(String, default="")   # employee clocked in on this PC now
     active_session_id = Column(String, default="")   # their in-punch id = the clock session
+    last_ip           = Column(String, default="")   # network the agent last checked in from
 
 
 class AgentRelease(Base):
@@ -10168,6 +10174,15 @@ class CubbyTaskLink(Base):
     updated_at         = Column(String, default="")
     last_seen_at       = Column(String, default="")                   # last sync that listed it open
     note_ids           = Column(JSON, default=list)                    # warehouse note ids already posted as comments
+    # Edits made in Nexus on their way to Cubby (Neil, 11/12/2026; built 12/14/2026)
+    edit_fields        = Column(String, default="")                   # '' | comma list of "description", "due_on"
+    edit_attempts      = Column(Integer, default=0)
+    edit_error         = Column(String, default="")
+    # No PERSON in Cubby to do it: everyone on its Cubby team has it, or the
+    # store manager by default. They hear of it in the Daily Briefing, never in
+    # an email or a bell of its own (12/14/2026).
+    by_default         = Column(Boolean, default=False)
+    cubby_description  = Column(Text)                                 # Cubby's own last known text; NULL = not read yet
 # ── Web Push (Frontline Reach, Neil 11/02/2026) ──────────────────────────────
 # A phone or desktop that said yes to "Push to This Device" (My Profile >
 # Phone Notifications) registers its browser subscription here, one row per

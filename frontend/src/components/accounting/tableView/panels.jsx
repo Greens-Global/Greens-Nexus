@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, Eye, EyeOff, Funnel, GripVertical, MoveHorizontal, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import AnchoredMenu from '../../AnchoredMenu';
+import ExcelMenu from './excelMenu';
 import HoldButton, { HOLD_RECORD_MS } from '../../../ui/HoldButton';
 import { DateField } from '../../../tasks/components';
 import { MAX_RULES, MAX_WIDTH, MIN_WIDTH, kindOf, opOf, opsFor, ruleText } from './model';
@@ -38,6 +39,8 @@ const done = (onClick, text = 'Done') => <button type="button" className="primar
 
 export default function Panels({ kind, view, col = null, anchor, onClose, onKind }) {
   const common = { anchorRef: anchor, open: true, onClose };
+  // A heading's one menu, Excel's way (12/14/2026): sort, clear, conditions, values, column tools.
+  if (kind === 'excel' && col) return <ExcelMenu {...common} view={view} col={col} anchor={anchor} />;
   if (kind === 'menu' && col) return <ColumnMenu {...common} view={view} col={col} onKind={onKind} anchor={anchor} />;
   if (kind === 'values' && col) return <ValueList {...common} view={view} col={col} />;
   if (kind === 'filters' || (kind === 'filter' && col)) return <FilterPanel {...common} view={view} focusCol={kind === 'filter' ? col : null} />;

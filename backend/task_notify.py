@@ -77,6 +77,11 @@ _RETRY_LOOP_SEC = 5 * 60
 _STALE_PENDING_SEC = 5 * 60
 _DUE_SCAN_LOOP_SEC = 60 * 60   # due-date reminders only need an hourly resolution, not 5 min
 _BATCH_LOOP_SEC = 60           # how often held (batched) emails are checked
+# More reminders than this for one person on one day go out as the one daily
+# summary, whatever delivery they picked (12/14/2026: a Cubby automation made
+# 100+ "Call Past Due Tenants" tasks, and the next morning each open one sent
+# its own Overdue email).
+REMINDERS_EACH_MAX = 5
 _CLAIM_STALE_SEC = 10 * 60     # a batch claimed this long ago by a worker that died is re-queued
 
 
@@ -463,7 +468,10 @@ def notify_task_event(task_id: str, event_type: str, actor_email: str, **kw) -> 
     (only for "deleted" - the row is already gone by the time this runs, so
     the caller must pass {title, code, status, priority, assignee_email,
     follower_emails, created_by, project_id} captured before the delete).
-    Never raises."""
+    `hold` (the Cubby sync): always queue, even a task due today or with
+    batching off - a sync brings in dozens at once, and each one mailed
+    separately floods the store's inbox. Never raises."""
+    hold = bool(kw.pop("hold", False))
     db = SessionLocal()
     try:
         cfg = get_settings(db)
@@ -505,6 +513,8 @@ def notify_task_event(task_id: str, event_type: str, actor_email: str, **kw) -> 
 
         recipients = _recipients_for(db, t, event_type, actor_email, cfg,
                                      {**kw, "project_followers": list(project_followers)})
+        recipients = [(who, role) for who, role in recipients
+                      if not _briefing_only(db, t, event_type, who, role)]
         if not recipients:
             return
         ctx = _task_context(db, t, actor_email)
@@ -530,7 +540,8 @@ def notify_task_event(task_id: str, event_type: str, actor_email: str, **kw) -> 
             # A project follower's email is an FYI: it always waits for their
             # batch, even about an urgent task (the people ON it hear at once).
             follower_fyi = role == "project_follower" and batch_window_minutes(cfg) > 0
-            if event_type != "deleted" and (follower_fyi or not _sends_now(t, event_type, cfg)):
+            held = follower_fyi or (hold and event_type not in _WAIT_NEVER)
+            if event_type != "deleted" and (held or not _sends_now(t, event_type, cfg)):
                 _enqueue(db, recipient=recipient, role=role, task_id=task_id, event_type=event_type,
                          actor_email=actor_email, payload=kw)
                 continue
@@ -619,6 +630,15 @@ def _log_notify_error(db: Session, task_id: str, detail: str) -> None:
 
 # ── Due-date reminders (scheduled scan - no mutation triggers this) ────────
 
+def _briefing_only(db: Session, t, event_type: str, recipient: str, role: str) -> bool:
+    """A Cubby task no person was assigned to in Cubby: its team or store manager reads
+    of it in the Daily Briefing, never in an email of its own."""
+    if not getattr(t, "cubby_task_id", "") and event_type != "deleted":
+        return False
+    import cubby_tasks
+    return cubby_tasks.no_email_for(db, t.id, event_type, recipient, role)
+
+
 def _due_reminders_once(db: Session, now_utc: datetime | None = None) -> None:
     """Due-soon / overdue reminders, per PERSON (Sept 2026): each assignee's
     own preferences (task_notify_prefs) decide when their reminders arrive,
@@ -640,10 +660,14 @@ def _due_reminders_once(db: Session, now_utc: datetime | None = None) -> None:
 
     # person -> their open dated tasks. Grouped first so each person's
     # preferences are read once and a summary can cover all of their tasks.
+    import cubby_tasks
+    by_default = cubby_tasks.given_by_default(db)   # in the Daily Briefing instead
     by_person: dict[str, list] = {}
     sendable: dict[str, bool] = {}
     for t in tasks:
         for who in task_assignees(t):
+            if who in by_default.get(t.id, ()):
+                continue
             if who not in sendable:
                 sendable[who] = _is_sendable(db, who)
             if sendable[who]:
@@ -691,7 +715,13 @@ def _due_reminders_once(db: Session, now_utc: datetime | None = None) -> None:
         if not picked:
             continue
 
-        if p["reminderDelivery"] == "digest" and len(picked) > 1:
+        # Once today's summary exists, the rest of the day stays with it: tasks
+        # finished since must not drop the count under the limit and mail the
+        # others one by one on the next hourly scan.
+        summarized = db.query(models.TaskEmailLog.id).filter(
+            models.TaskEmailLog.idempotency_key == f":digest:{day_key}:{who}").first() is not None
+        if (summarized or len(picked) > REMINDERS_EACH_MAX
+                or (p["reminderDelivery"] == "digest" and len(picked) > 1)):
             rows = []
             for t, days_left, _ev in picked:
                 ctx = _task_context(db, t, who)
@@ -961,7 +991,8 @@ async def task_notify_loop() -> None:
 #
 # Never waits: mentions (someone asking you directly), deletions, and tasks
 # that are urgent or due today/tomorrow - an hour's delay would cost the time
-# the email exists to save. The in-app bell is never batched.
+# the email exists to save. The Cubby sync is the exception (`hold`): its
+# automations make dozens of tasks due the same day, so those always wait. The in-app bell is never batched.
 
 _WAIT_NEVER = ("mentioned", "deleted", "comment_assigned")   # comment_assigned: addressed AT you, like a mention
 
@@ -1079,6 +1110,8 @@ def _drop_reason(db: Session, q, t, p: dict, follow: dict | None = None) -> str:
         return "task already completed"
     if not prefs_mod.wants_event(p, q.event_type, t):
         return "turned off or muted"
+    if _briefing_only(db, t, q.event_type, who, q.role):
+        return "in the daily briefing"
     if q.event_type == "automation":
         # Sight is asked again at send time: a task made restricted (or a
         # person moved out of its company) in the batch window is not mailed.

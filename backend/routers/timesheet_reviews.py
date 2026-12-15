@@ -14,7 +14,7 @@ from auth import get_current_user
 from database import get_db
 from models import TimesheetReview
 from routers.esign import _client_meta
-from routers.timeclock import _visible_emails, require_approval_write
+from routers.timeclock import _visible_emails, require_approval_read, require_approval_write
 
 router = APIRouter(prefix="/timesheet-review", tags=["Timesheet review"],
                    dependencies=[Depends(get_current_user)])
@@ -125,7 +125,7 @@ def waiting_for(db: Session, me: str) -> dict:
 def _waiting(db: Session, me: str) -> dict:
     # Oct 16: plus the closed periods of the caller's people that nobody has
     # submitted - the manager reviews first.
-    rows = [tsr.queue_row(db, r) for r in tsr.waiting_on(db, me)] + tsr.not_reviewed(db, me)
+    rows = [tsr.queue_row(db, r, me) for r in tsr.waiting_on(db, me)] + tsr.not_reviewed(db, me)
     # A row the caller has only as a stand-in carries who it is for - the
     # "For <delegator>" chip (approver delegation, Oct 17).
     import approval_delegation
@@ -134,10 +134,36 @@ def _waiting(db: Session, me: str) -> dict:
         f = deleg.get((row.get("employeeEmail") or "").lower())
         if f:
             row["forEmail"], row["forName"] = f, tsr.display_name(db, f)
+    import timesheet_outcome
+    try:
+        unsigned = timesheet_outcome.waiting_signature(db, me)
+    except Exception as e:   # noqa: BLE001 - the signature list never costs the review list
+        print(f"[timesheet-review] waiting signature skipped for {me}: {e}")
+        unsigned = []
     return {"reviews": rows,
             # ...and the agreed timesheets waiting on the caller's SIGNATURE
             # (manager or HR turn), signed in place from the same card (Oct 16).
-            "toSign": tsr.to_sign(db, me)}
+            "toSign": tsr.to_sign(db, me),
+            # ...and the approved ones the caller's people have not signed,
+            # with why it may not be reaching them (Neil, 12/13/2026).
+            "unsigned": unsigned}
+
+
+@router.get("/outcome")
+def outcome(user: dict = Depends(require_approval_read), db: Session = Depends(get_db)):
+    """Time Sheets as an outcome (Neil, 12/13/2026, timesheet_outcome.py):
+    how many of the caller's people's Time Sheets are final, and final on
+    time, for the last closed pay periods - over the people the caller may
+    see on People > Time (_visible_emails: everyone for an unrestricted
+    caller). Reads only."""
+    import timesheet_outcome
+    me = (user.get("email") or "").lower()
+    scope = _visible_emails(db, user)
+    if scope is not None:
+        scope = {(e or "").lower() for e in scope} - {me}
+        if not scope:
+            return {"periods": []}
+    return {"periods": timesheet_outcome.summary(db, scope)}
 
 
 @router.post("/submit")
@@ -213,7 +239,7 @@ def _approve_one(db: Session, user: dict, item: BulkItemIn, note: str) -> dict:
         if r.status != "with_manager":
             db.rollback()                       # release the row lock
             return {"status": "skipped", "reason": _NOT_WAITING.get(r.status, "Not waiting on your review.")}
-        flag = tsr.review_flag(db, r.employee_email, r.period_start, r.period_end)
+        flag = tsr.review_flag(db, r.employee_email, r.period_start, r.period_end, reader=me)
         if flag:
             db.rollback()
             return {"status": "skipped", "reason": flag}
@@ -227,7 +253,7 @@ def _approve_one(db: Session, user: dict, item: BulkItemIn, note: str) -> dict:
     r = tsr.active_review(db, email, start)
     if r is not None and r.status != "with_manager":
         return {"status": "skipped", "reason": _NOT_WAITING.get(r.status, "Not waiting on your review.")}
-    flag = tsr.review_flag(db, email, start, end)
+    flag = tsr.review_flag(db, email, start, end, reader=me)
     if flag:
         return {"status": "skipped", "reason": flag}
     r = tsr.approve_period(db, email, start, me, note)

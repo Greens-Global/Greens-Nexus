@@ -39,6 +39,7 @@ import ColorRulesEditor from './ColorRulesEditor';
 const NO_RULES = [];
 import ProjectFollowControl from './ProjectFollow';
 import { ProjectStatusChip } from './projectStatus';
+import ViewSizeButtons from '../components/ViewSizeButtons';
 
 // Import from CSV / Excel (Oct 22 2026): its own chunk - opened rarely, and
 // it brings the file reader with it.
@@ -387,6 +388,8 @@ export default function TasksWorkspace({ lockedProjectId = null, mine = false, t
         </div>
         {!isMobile && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginLeft: 'auto' }}>
+            {/* Full Width and Full Screen, icons only (Neil, 12/14/2026). */}
+            <ViewSizeButtons module="tasks" trail={lockedProject ? `Tasks · ${lockedProject.name}` : 'Tasks'} />
             {lockedProject && <ProjectFollowControl project={lockedProject} />}
             {lockedProject && <ProjectAccessButton project={lockedProject} teams={teams} people={people} />}
             {lockedProject && exportMenu}

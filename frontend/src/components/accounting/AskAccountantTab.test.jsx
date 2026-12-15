@@ -137,7 +137,7 @@ describe('AskAccountantTab', () => {
     const dates = () => screen.getAllByRole('row').map((r) => r.querySelector('td')?.textContent).filter((t) => /\d{2}\/\d{2}\/\d{4}/.test(t || ''));
     expect(dates()).toEqual(['09/20/2026', '09/15/2026']);
     fireEvent.click(screen.getByRole('button', { name: /^Date, sorted descending - column menu/ }));
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Date column' })).getByRole('menuitemradio', { name: /Sort Ascending/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Date column' })).getByRole('menuitemradio', { name: /Sort (Ascending|A to Z|Smallest to Largest|Oldest to Newest)/ }));
     expect(dates()).toEqual(['09/15/2026', '09/20/2026']);
   });
 
@@ -328,25 +328,14 @@ describe('AskAccountantTab', () => {
   });
 
   // Item 05 (Urmi): Amount, Question and Asked By next to Date and
-  // Description; the house Full Screen hides the side menu (11/12/2026: it
-  // replaced the tab's own Full Width).
-  it('puts Amount, Question and Asked By first and has the house Full Screen', async () => {
-    localStorage.removeItem('nexus.fullScreen.accounting');
-    const { unmount } = render(<AskAccountantTab />);
+  // Description. Full Width is Accounting's, beside the ledger search
+  // (12/14/2026) - never a button of this tab's own.
+  it('puts Amount, Question and Asked By first and leaves Full Width to the module', async () => {
+    render(<AskAccountantTab />);
     await screen.findByText('Which property is this for?');
     const heads = screen.getAllByRole('columnheader').map((h) => h.getAttribute('aria-label') || h.textContent);
     expect(heads.slice(0, 6)).toEqual(['Date', 'Memo', 'Description', 'Amount', 'Question', 'Asked By']);
-    const btn = screen.getByRole('button', { name: /Full Screen/ });
-    expect(btn.getAttribute('aria-pressed')).toBe('false');
-    fireEvent.click(btn);
-    expect(document.documentElement.classList.contains('nx-fullscreen')).toBe(true);
-    expect(screen.getByRole('button', { name: /Exit Full Screen/ }).getAttribute('aria-pressed')).toBe('true');
-    unmount();
-    expect(document.documentElement.classList.contains('nx-fullscreen')).toBe(false);   // the side menu comes back off the screen
-    render(<AskAccountantTab />);
-    await screen.findByText('Which property is this for?');
-    expect(document.documentElement.classList.contains('nx-fullscreen')).toBe(true);    // remembered
-    localStorage.removeItem('nexus.fullScreen.accounting');
+    expect(screen.queryByRole('button', { name: /Full (Screen|Width)/ })).toBeNull();
   });
 
   // Item 06 (Urmi, Vinod): one line per card charge; a question asked on the

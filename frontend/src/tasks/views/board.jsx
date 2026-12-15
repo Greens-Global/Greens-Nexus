@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { useCanEditTask } from '../canEditTask';
 import { NX, FONT, btn, input as inputStyle, STATUS_META, STATUS_ORDER, PRIORITY_META } from '../theme';
-import { cfFieldId, taskFieldValue, fieldsForProject, taskAssignees, requiredFieldsFor, effectiveProjectId, withTaskFields, groupTasks } from '../lib';
+import { cfFieldId, taskFieldValue, fieldsForProject, taskAssignees, requiredFieldsFor, effectiveProjectId, withTaskFields, groupTasks, CUBBY_GROUP } from '../lib';
 import { useFlip } from '../../lib/motion';
 import ChangeFlash from '../../components/ChangeFlash';
 import DictateButton from '../../components/DictateButton';
@@ -189,6 +189,18 @@ export default function BoardView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [colKind, today, sectionList, sectionOf, statuses, store.customStatuses]);
 
+  // From Cubby (Neil, 12/14/2026), as on the List (lib.groupTasks): the open
+  // tasks that came in from Cubby stand apart from the rest - a row of their
+  // own under the board, with the same columns, so a card still moves by
+  // dragging. One filed in a Custom section stays where somebody put it.
+  const inCubby = useMemo(() => {
+    const filed = colKind === 'section' ? (t) => !cols[0].match(t) : () => false;
+    return new Set(visible.filter((t) => t.cubbyTaskId && !t.completed && !filed(t)));
+  }, [visible, colKind, cols]);
+  const own = useMemo(() => (inCubby.size ? visible.filter((t) => !inCubby.has(t)) : visible), [visible, inCubby]);
+  const [cubbyPick, setCubbyPick] = useState(null);
+  const cubbyOpen = cubbyPick ?? own.length === 0;   // folded while there is other work to show
+
   const toggleCollapse = (s) => setCollapsed((prev) => { const n = new Set(prev); n.has(s) ? n.delete(s) : n.add(s); return n; });
 
   // The draft is cleared only once the comment has posted - a refused or
@@ -227,12 +239,12 @@ export default function BoardView({
   });
 
   // Swimlane rows - derived from the visible tasks so no people directory needed.
-  const lanes = useMemo(() => {
+  const ownLaneRows = useMemo(() => {
     if (swimlane === 'none') return [{ key: 'all', label: '', match: () => true }];
     if (swimlane === 'priority') {
       return PRIORITY_LANE_ORDER
         .map((p) => ({ key: p, label: PRIORITY_META[p]?.label || p, match: (t) => t.priority === p }))
-        .filter((l) => visible.some(l.match));
+        .filter((l) => own.some(l.match));
     }
     const cfId = cfFieldId(swimlane);
     if (cfId) {
@@ -240,10 +252,10 @@ export default function BoardView({
       if (!field) return [{ key: 'all', label: '', match: () => true }];
       const opts = (field.options || []).map((o) => (typeof o === 'string' ? { id: o, label: o } : o));
       const out = opts.map((o) => ({ key: o.id, label: o.label, match: (t) => taskFieldValue(t, cfId) === o.id }));
-      if (visible.some((t) => !taskFieldValue(t, cfId))) {
+      if (own.some((t) => !taskFieldValue(t, cfId))) {
         out.push({ key: '__none', label: `No ${field.name}`, match: (t) => !taskFieldValue(t, cfId) });
       }
-      return out.filter((l) => visible.some(l.match));
+      return out.filter((l) => own.some(l.match));
     }
     if (swimlane === 'label') {
       // Like assignee lanes: a task with several labels is in each label's
@@ -255,7 +267,7 @@ export default function BoardView({
       // most common spelling, A-Z, No Label last. A lane's key is that name -
       // a card added in it takes the label so spelled (laneAddDefaults).
       const hasLabel = (t) => (t.tags || []).some((x) => labelKey(x));
-      return groupTasks(visible, 'label', { labelMap }).map((g) => {
+      return groupTasks(own, 'label', { labelMap }).map((g) => {
         if (!g.labelName) return { key: '__none', label: 'No Label', match: (t) => !hasLabel(t) };
         const k = g.key.slice('label:'.length);
         return { key: g.labelName, label: g.labelName, pill: true, match: (t) => (t.tags || []).some((x) => labelKey(x) === k) };
@@ -272,13 +284,13 @@ export default function BoardView({
       // task is counted for each person carrying it. That is the honest answer
       // to "what is on each person's plate", and matches both the list view's
       // grouping and the Workload view.
-      for (const t of visible) {
+      for (const t of own) {
         for (const a of taskAssignees(t)) if (!seen.has(a)) seen.set(a, ctx.nameOf?.(a) || a);
       }
       const out = [...seen.entries()].map(([id, label]) => ({
         key: id, label, match: (t) => taskAssignees(t).includes(id),
       }));
-      if (visible.some((t) => !taskAssignees(t).length)) {
+      if (own.some((t) => !taskAssignees(t).length)) {
         out.push({ key: '__none', label: 'Unassigned', match: (t) => !taskAssignees(t).length });
       }
       return out;
@@ -286,11 +298,15 @@ export default function BoardView({
     // project - a subtask's is its parent's (it may only reach it that way)
     const pid = (t) => effectiveProjectId(t, store.taskById);
     const seen = new Map();
-    for (const t of visible) if (pid(t) && !seen.has(pid(t))) seen.set(pid(t), store.projectName(pid(t)));
+    for (const t of own) if (pid(t) && !seen.has(pid(t))) seen.set(pid(t), store.projectName(pid(t)));
     const out = [...seen.entries()].map(([id, label]) => ({ key: id, label, match: (t) => pid(t) === id }));
-    if (visible.some((t) => !pid(t))) out.push({ key: '__none', label: 'No Project', match: (t) => !pid(t) });
+    if (own.some((t) => !pid(t))) out.push({ key: '__none', label: 'No Project', match: (t) => !pid(t) });
     return out;
-  }, [swimlane, visible, ctx, store, boardFields, labelMap]);
+  }, [swimlane, own, ctx, store, boardFields, labelMap]);
+  const lanes = useMemo(() => (inCubby.size ? [
+    ...ownLaneRows.map((l) => ({ ...l, match: (t) => !inCubby.has(t) && l.match(t) })),
+    { key: CUBBY_GROUP, label: 'From Cubby', cubby: true, match: (t) => inCubby.has(t) },
+  ] : ownLaneRows), [ownLaneRows, inCubby]);
 
   const taskOf = (id) => (store.tasks || []).find((x) => x.id === id) || visible.find((x) => x.id === id);
 
@@ -309,6 +325,8 @@ export default function BoardView({
   // What landing in `lane` changes, coming from lane `from`.
   const lanePatch = (t, from, lane) => {
     if (!lane || swimlane === 'none' || lane.key === 'all') return {};
+    // In or out of the Cubby row only the column changes.
+    if (lane.cubby || from === CUBBY_GROUP) return {};
     if (swimlane === 'assignee') {
       // Dragging a card between assignee lanes HANDS IT OVER: the person
       // whose lane it came from is swapped for the person whose lane it
@@ -514,8 +532,8 @@ export default function BoardView({
     );
   };
 
-  const ColumnHeader = ({ col, count }) => {
-    const isStatus = !!col.status;
+  const ColumnHeader = ({ col, count, cubby = false }) => {
+    const isStatus = !!col.status && !cubby;
     const limit = isStatus ? wip[col.key] : undefined;
     const over = limit != null && count > limit;
     return (
@@ -531,7 +549,7 @@ export default function BoardView({
             <button onClick={() => deleteSection(col.key)} title="Delete Column" style={{ ...btn('ghost'), padding: 4, color: NX.faint }}><Trash2 size={14} /></button>
           )}
           {/* With swimlanes each lane's cell has its own Add. */}
-          {!col.noDrop && swimlane === 'none' && (
+          {!col.noDrop && !cubby && swimlane === 'none' && (
             <button onClick={() => setAddIn(`all:${col.key}`)} title="Add Task" style={{ ...btn('ghost'), padding: 4, color: NX.faint }}><Plus size={15} /></button>
           )}
           {swimlane === 'none' && (
@@ -552,6 +570,37 @@ export default function BoardView({
     onDragLeave: () => setDragOver((d) => (d === zoneKey ? null : d)),
     onDrop: (e) => { e.preventDefault(); e.stopPropagation(); drop(col, lane); },
   });
+
+  // The columns of one row: the board's own work, or Cubby's under it.
+  const boardColumns = (list, cubby = false) => (
+    cols.map((col) => {
+      const tasks = list.filter(col.match);
+      const zoneKey = cubby ? `${CUBBY_GROUP}:${col.key}` : col.key;
+      const limit = col.status && !cubby ? wip[col.key] : undefined;
+      const over = limit != null && tasks.length > limit;
+      const isOver = dragOver === zoneKey;
+      return collapsed.has(col.key) ? (
+        <button key={col.key} onClick={() => toggleCollapse(col.key)} {...dropZone(zoneKey, col, null)}
+          style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, width: 40, flexShrink: 0, alignSelf: 'stretch', borderRadius: 16, border: `1px solid ${isOver ? NX.blue : NX.border}`, background: NX.surface2, padding: '12px 0', cursor: 'pointer' }} title="Expand Section">
+          <ChevronsRight size={14} style={{ color: NX.faint }} />
+          <span style={{ width: 10, height: 10, borderRadius: '50%', background: col.color }} />
+          <span style={{ fontSize: 11, fontWeight: 700, color: NX.faint }}>{tasks.length}</span>
+          <span style={{ marginTop: 4, fontSize: 12, fontWeight: 700, color: NX.ink, whiteSpace: 'nowrap', writingMode: 'vertical-rl' }}>{col.label}</span>
+        </button>
+      ) : (
+        <div key={col.key} data-board-column={col.key} {...dropZone(zoneKey, col, null)}
+          style={{ display: 'flex', flexDirection: 'column', width: 300, maxWidth: 'calc(100vw - 64px)', flexShrink: 0, alignSelf: 'stretch', minHeight: 0, borderRadius: 16, border: `1px solid ${over ? 'rgba(220,38,38,0.5)' : isOver ? NX.blue : NX.border}`, background: NX.surface2, padding: 10 }}>
+          <ColumnHeader col={col} count={tasks.length} cubby={cubby} />
+          {over && <div style={{ marginBottom: 8, borderRadius: 8, background: 'rgba(220,38,38,0.14)', color: NX.redInk, padding: '4px 8px', fontSize: 11, fontWeight: 700 }}>Over WIP limit ({tasks.length}/{limit})</div>}
+          <div className="nx-scroll" style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: 2 }}>
+            {!cubby && addIn === `all:${col.key}` && <AddCard onAdd={(title) => addTask(col, null, title)} onCancel={() => setAddIn(null)} />}
+            {tasks.slice(0, MAX_BOARD_CARDS).map((t) => renderCard(t))}
+            {tasks.length > MAX_BOARD_CARDS && <MoreCards n={tasks.length - MAX_BOARD_CARDS} />}
+          </div>
+        </div>
+      );
+    })
+  );
 
   const lanesLabel = setup.laneOpts.find((o) => o.key === swimlane)?.label || 'None';
   const columnsLabel = setup.columnOpts.find((o) => o.key === colKind)?.label || 'Status';
@@ -590,35 +639,26 @@ export default function BoardView({
 
       {swimlane === 'none' ? (
         /* Standard columns */
+        <>
         <div className="nx-scroll" data-testid="board-columns" style={{ display: 'flex', alignItems: 'flex-start', gap: 16, flex: 1, minHeight: 0, overflowX: 'auto', paddingBottom: 4 }}>
-          {cols.map((col) => {
-            const tasks = visible.filter(col.match);
-            const limit = col.status ? wip[col.key] : undefined;
-            const over = limit != null && tasks.length > limit;
-            const isOver = dragOver === col.key;
-            return collapsed.has(col.key) ? (
-              <button key={col.key} onClick={() => toggleCollapse(col.key)} {...dropZone(col.key, col, null)}
-                style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, width: 40, flexShrink: 0, alignSelf: 'stretch', borderRadius: 16, border: `1px solid ${isOver ? NX.blue : NX.border}`, background: NX.surface2, padding: '12px 0', cursor: 'pointer' }} title="Expand Section">
-                <ChevronsRight size={14} style={{ color: NX.faint }} />
-                <span style={{ width: 10, height: 10, borderRadius: '50%', background: col.color }} />
-                <span style={{ fontSize: 11, fontWeight: 700, color: NX.faint }}>{tasks.length}</span>
-                <span style={{ marginTop: 4, fontSize: 12, fontWeight: 700, color: NX.ink, whiteSpace: 'nowrap', writingMode: 'vertical-rl' }}>{col.label}</span>
-              </button>
-            ) : (
-              <div key={col.key} data-board-column={col.key} {...dropZone(col.key, col, null)}
-                style={{ display: 'flex', flexDirection: 'column', width: 300, maxWidth: 'calc(100vw - 64px)', flexShrink: 0, alignSelf: 'stretch', minHeight: 0, borderRadius: 16, border: `1px solid ${over ? 'rgba(220,38,38,0.5)' : isOver ? NX.blue : NX.border}`, background: NX.surface2, padding: 10 }}>
-                <ColumnHeader col={col} count={tasks.length} />
-                {over && <div style={{ marginBottom: 8, borderRadius: 8, background: 'rgba(220,38,38,0.14)', color: NX.redInk, padding: '4px 8px', fontSize: 11, fontWeight: 700 }}>Over WIP limit ({tasks.length}/{limit})</div>}
-                <div className="nx-scroll" style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: 2 }}>
-                  {addIn === `all:${col.key}` && <AddCard onAdd={(title) => addTask(col, null, title)} onCancel={() => setAddIn(null)} />}
-                  {tasks.slice(0, MAX_BOARD_CARDS).map((t) => renderCard(t))}
-                  {tasks.length > MAX_BOARD_CARDS && <MoreCards n={tasks.length - MAX_BOARD_CARDS} />}
-                </div>
-              </div>
-            );
-          })}
+          {boardColumns(own)}
           {colKind === 'status' && <AddSectionColumn {...{ addingSection, setAddingSection, sectionName, setSectionName, createSection }} />}
         </div>
+        {inCubby.size > 0 && (
+          <>
+            <button type="button" onClick={() => setCubbyPick(!cubbyOpen)} aria-expanded={cubbyOpen}
+              style={{ ...btn('ghost'), flexShrink: 0, justifyContent: 'flex-start', gap: 8, marginTop: 10, padding: '10px 2px', borderRadius: 0, borderTop: `1px solid ${NX.border}`, fontSize: 13, fontWeight: 700, color: NX.ink }}>
+              <ChevronDown size={15} style={{ color: NX.faint, transform: cubbyOpen ? 'none' : 'rotate(-90deg)', transition: 'transform 0.15s' }} />
+              From Cubby <span style={{ fontWeight: 600, color: NX.faint }}>{inCubby.size}</span>
+            </button>
+            {cubbyOpen && (
+              <div className="nx-scroll" data-testid="board-cubby" style={{ display: 'flex', alignItems: 'flex-start', gap: 16, flex: 1, minHeight: 0, overflowX: 'auto', paddingBottom: 4 }}>
+                {boardColumns([...inCubby], true)}
+              </div>
+            )}
+          </>
+        )}
+        </>
       ) : (
         /* Swimlanes */
         <div className="nx-scroll" data-testid="board-lanes" style={{ flex: 1, minHeight: 0, overflow: 'auto', paddingBottom: 4 }}>
@@ -646,7 +686,7 @@ export default function BoardView({
                         {tasks.slice(0, MAX_BOARD_CARDS).map((t) => renderCard(t, lane.key))}
                         {tasks.length > MAX_BOARD_CARDS && <MoreCards n={tasks.length - MAX_BOARD_CARDS} />}
                         {addIn === zoneKey && <AddCard onAdd={(title) => addTask(col, lane.key, title)} onCancel={() => setAddIn(null)} />}
-                        {!col.noDrop && addIn !== zoneKey && (
+                        {!col.noDrop && !lane.cubby && addIn !== zoneKey && (
                           <button onClick={() => setAddIn(zoneKey)} style={{ ...btn('ghost'), justifyContent: 'center', border: `1px dashed ${NX.border}`, fontSize: 11, color: NX.faint, padding: '6px 0' }}><Plus size={12} />Add</button>
                         )}
                       </div>

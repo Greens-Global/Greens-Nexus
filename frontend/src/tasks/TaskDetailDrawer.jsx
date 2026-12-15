@@ -1313,6 +1313,19 @@ export function JobRow({ projectId, onLeave, labelWidth }) {
   );
 }
 
+// A Cubby team's task is on everybody in the team until one of them picks it
+// up (Neil, 12/14/2026); this is that, in one press instead of taking every
+// other name off. The sync leaves it theirs (cubby_tasks._reassign).
+export function TakeCubbyTask({ task, me, patch }) {
+  const mine = (me || '').toLowerCase();
+  const on = taskAssignees(task).map((e) => (e || '').toLowerCase());
+  if (!task.cubbyTaskId || task.completed || on.length < 2 || !on.includes(mine)) return null;
+  return (
+    <button type="button" onClick={() => patch({ assigneeIds: [mine] })} title="Make yourself the only assignee"
+      style={{ ...btn('ghost'), padding: '4px 8px', marginTop: 4, color: NX.blueInk }}>Take This Task</button>
+  );
+}
+
 export function CubbyLink({ taskId }) {
   const [info, setInfo] = useState(null);   // the link | 'denied'
   useEffect(() => {
@@ -1328,7 +1341,7 @@ export function CubbyLink({ taskId }) {
   const unit = info.unitName ? `${info.unitName.includes(',') ? 'Units' : 'Unit'} ${info.unitName}` : '';
   const where = [info.facilityName, unit, info.tenantName].filter(Boolean).join(' · ');
   const people = (info.assignedNames || []).length ? `Assigned in Cubby to ${info.assignedNames.join(', ')}`
-    : (info.groupNames || []).length ? `Assigned in Cubby to the ${info.groupNames.join(', ')} group` : '';
+    : (info.groupNames || []).length ? `Assigned in Cubby to the ${info.groupNames.join(', ')} team` : '';
   const cubbyState = info.pushStatus ? `Waiting to be ${info.pushStatus === 'COMPLETED' ? 'completed' : 'reopened'} in Cubby`
     : info.status === 'COMPLETED' ? 'Completed in Cubby' : info.status === 'ARCHIVED' ? 'Archived in Cubby' : 'Open in Cubby';
   return (
@@ -1353,6 +1366,10 @@ export function CubbyLink({ taskId }) {
         {[info.automated ? 'Made by a Cubby automation' : (info.createdBy ? `Created in Cubby by ${info.createdBy}` : ''), people]
           .filter(Boolean).map((w) => ` · ${w}`).join('')}
       </span>
+      {(info.editsWaiting || []).length > 0 && (
+        <span style={{ color: NX.amber }}>Waiting to change in Cubby: {info.editsWaiting.join(', ')}</span>
+      )}
+      {info.editError && <span style={{ color: NX.redInk }}>Not changed in Cubby - {info.editError}</span>}
       {info.pushError && <span style={{ color: NX.redInk }}>Cubby refused the last try: {info.pushError}</span>}
     </div>
   );
@@ -1597,6 +1614,7 @@ function OverviewTab({ task, patch, readOnly = false, canComment = true, canEdit
           {/* "It is 9:40 PM for Priya" - only when it is outside their hours (11/13/2026). */}
           <LocalTimeHint emails={taskAssignees(task)} me={myEmail} />
           <AwayHint emails={taskAssignees(task)} due={task.completed ? '' : task.dueOn} me={myEmail} />
+          <TakeCubbyTask task={task} me={myEmail} patch={patch} />
           {/* Message / Call each assignee on Teams (Frontline Reach, 11/02/2026):
               the first name before each pair, so three assignees are not six
               identical icons; only people in Nexus People, never yourself. */}

@@ -279,14 +279,14 @@ describe('Building a week in clicks', () => {
   });
 
   it('puts a deleted draft back on Undo', async () => {
-    api.timeSchedule.mockResolvedValue(data([shift({ published: false, note: 'Keys', breakMin: 30 })]));
+    api.timeSchedule.mockResolvedValue(data([shift({ published: false, note: 'Keys', breakMin: 30, jobsite: 'project-j1' })]));
     render(<ShiftSchedule toastOk={vi.fn()} />);
     await screen.findByText('Amy Adams');
     fireEvent.doubleClick(document.querySelector('[data-shift="s1"]'));
     fireEvent.click(screen.getByRole('button', { name: /Delete/ }));
     await waitFor(() => expect(api.timeSchedDelete).toHaveBeenCalledWith('s1'));
     fireEvent.click(within(await screen.findByRole('status')).getByRole('button', { name: /Undo/ }));
-    await waitFor(() => expect(api.timeSchedCreate).toHaveBeenCalledWith(expect.objectContaining({ employee_email: A, work_date: monday, shift_id: 'p1', note: 'Keys', break_min: 30 })));
+    await waitFor(() => expect(api.timeSchedCreate).toHaveBeenCalledWith(expect.objectContaining({ employee_email: A, work_date: monday, shift_id: 'p1', note: 'Keys', break_min: 30, jobsite: 'project-j1' })));
   });
 
   it('greets a team with nothing this week with Fill Automatically and Copy Last Week', async () => {
@@ -425,8 +425,22 @@ describe('Excel-style selection and the conflicts list (Neil and Charmi, Oct 28 
     expect(document.querySelector('[data-selected]')).toBeNull();
   });
 
+  it('a pasted shift keeps its times, break, note, team and location (12/11/2026)', async () => {
+    api.timeSchedule.mockResolvedValue(data([shift({ start: '06:30', end: '17:00', breakMin: 30, note: 'Bring the harness',
+      groupId: 'g-crew', jobsite: 'project-j1', jobsiteName: 'Temecula Reno' })]));
+    api.timeSchedCreate.mockImplementation(async (p) => ({ id: `n-${p.work_date}` }));
+    render(<ShiftSchedule toastOk={vi.fn()} />);
+    await screen.findByText('Amy Adams');
+    fireEvent.click(document.querySelector('[data-shift="s1"]'));
+    fireEvent.keyDown(window, { key: 'c', ctrlKey: true });
+    fireEvent.click(cellOf(B, plusDays(monday, 1)));
+    fireEvent.keyDown(window, { key: 'v', ctrlKey: true });
+    await waitFor(() => expect(api.timeSchedCreate).toHaveBeenCalledWith(expect.objectContaining({ employee_email: B,
+      start_hhmm: '06:30', end_hhmm: '17:00', break_min: 30, note: 'Bring the harness', group_id: 'g-crew', jobsite: 'project-j1' })));
+  });
+
   it('Ctrl+click picks several days, and one Ctrl+V pastes the copied shift into each (Oct 29 2026)', async () => {
-    api.timeSchedule.mockResolvedValue(data([shift()]));
+    api.timeSchedule.mockResolvedValue(data([shift({ jobsite: 'project-j1' })]));
     api.timeSchedCreate.mockImplementation(async (p) => ({ id: `n-${p.work_date}` }));
     render(<ShiftSchedule toastOk={vi.fn()} />);
     await screen.findByText('Amy Adams');
@@ -443,7 +457,7 @@ describe('Excel-style selection and the conflicts list (Neil and Charmi, Oct 28 
     fireEvent.keyDown(window, { key: 'v', ctrlKey: true });
     await waitFor(() => expect(api.timeSchedCreate).toHaveBeenCalledTimes(3));
     expect(api.timeSchedCreate.mock.calls.map(([p]) => p.work_date).sort()).toEqual([1, 2, 3].map((n) => plusDays(monday, n)));
-    expect(api.timeSchedCreate.mock.calls.every(([p]) => p.employee_email === B && p.shift_id === 'p1')).toBe(true);
+    expect(api.timeSchedCreate.mock.calls.every(([p]) => p.employee_email === B && p.shift_id === 'p1' && p.jobsite === 'project-j1')).toBe(true);
     expect(await screen.findByText('Shift copied into 3 days.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(api.timeSchedDelete).toHaveBeenCalledTimes(3));

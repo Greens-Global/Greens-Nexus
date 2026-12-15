@@ -140,9 +140,13 @@ export function WorkRow({ it, overdue, mobile, busy, onOpen, onComplete }) {
   // A phone's second line leads with what matters: an overdue row says how
   // late it is ("312 days overdue", red - the date it was due would be cut
   // off at the line's end), anything else its state; then where it lives.
-  const late = mobile && overdue ? overdueWords(it) : '';
+  // A computer says it the same way at the row's end (12/15/2026): "13 days
+  // overdue" in red beats a red "Not Started" over a date cut to "Due
+  // 11/30/2..." - the state moves into the line under the title.
+  const late = overdue ? overdueWords(it) : '';
   const lead = mobile ? (late || label) : '';
-  const tail = mobile ? (late ? where : meta) : meta;
+  const tail = mobile ? (late ? where : meta) : (late ? [where, label].filter(Boolean).join(' · ') : meta);
+  const endWord = late || label;
   // 44px on a phone; 36px on a desktop - still a comfortable pointer target.
   const target = mobile ? 44 : 36;
   return (
@@ -168,9 +172,9 @@ export function WorkRow({ it, overdue, mobile, busy, onOpen, onComplete }) {
             </span>
           )}
         </span>
-        {!mobile && label && (
+        {!mobile && endWord && (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 600, color, flexShrink: 0 }}>
-            <span style={{ width: 6, height: 6, borderRadius: 99, background: color }} /> {label}
+            <span style={{ width: 6, height: 6, borderRadius: 99, background: color }} /> {endWord}
           </span>
         )}
       </button>
@@ -184,24 +188,36 @@ export function WorkRow({ it, overdue, mobile, busy, onOpen, onComplete }) {
   );
 }
 
-/** The kind chips: All, then one per kind of work with rows. Buttons that
- *  say which is on (aria-pressed), not tabs - they filter the same list.
- *  They wrap: a chip scrolled out of sight is a kind of work nobody finds
- *  (and .scroll-tabs is a sticky page bar on a phone, wrong inside a card). */
+/** What kind of work to show - ONE line of words, never a row of pills
+ *  (12/15/2026, the 11/17 rule: no box around a count). Each kind is a word
+ *  and its count; the one picked is ink and bold, and Show All comes back
+ *  beside it. Buttons that say which is on (aria-pressed), not tabs - they
+ *  filter the same list. The line wraps, so no kind is ever out of sight. */
 export function WorkChips({ chips, value, onChange, mobile }) {
   if (!chips.length) return null;
+  const kinds = chips.filter((c) => c.key !== 'all');
+  const word = { display: 'inline-flex', alignItems: 'baseline', gap: 4, padding: mobile ? '10px 2px' : '2px 2px', border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'var(--wk-font)', fontSize: FS.label, whiteSpace: 'nowrap' };
+  const dot = <span aria-hidden="true" style={{ color: 'var(--muted)', padding: '0 4px' }}>·</span>;
   return (
-    <div role="group" aria-label="Show" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '0 8px 2px', flexShrink: 0 }}>
-      {chips.map((c) => {
+    <div role="group" aria-label="Show" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', padding: '0 8px 2px', flexShrink: 0 }}>
+      {kinds.map((c, i) => {
         const on = value === c.key;
         return (
-          <button key={c.key} type="button" aria-pressed={on} onClick={() => onChange(c.key)}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0, padding: '0 10px', minHeight: mobile ? 36 : 26, borderRadius: 99, cursor: 'pointer', fontFamily: 'var(--wk-font)', fontSize: FS.label, fontWeight: 600, whiteSpace: 'nowrap',
-              border: `1px solid ${on ? 'var(--ink)' : 'var(--line)'}`, background: on ? 'var(--ink)' : 'none', color: on ? 'var(--card)' : 'var(--muted)' }}>
-            {c.label} <span style={{ fontWeight: 500, opacity: 0.8, fontVariantNumeric: 'tabular-nums' }}>{c.count}</span>
-          </button>
+          <span key={c.key} style={{ display: 'inline-flex', alignItems: 'baseline' }}>
+            {i > 0 && dot}
+            <button type="button" aria-pressed={on} onClick={() => onChange(on ? 'all' : c.key)}
+              style={{ ...word, fontWeight: on ? 700 : 500, color: on ? 'var(--ink)' : 'var(--muted)', textDecoration: on ? 'underline' : 'none', textUnderlineOffset: 3 }}>
+              {c.label} <span style={{ fontVariantNumeric: 'tabular-nums' }}>{c.count}</span>
+            </button>
+          </span>
         );
       })}
+      {value !== 'all' && (
+        <span style={{ display: 'inline-flex', alignItems: 'baseline' }}>
+          {dot}
+          <button type="button" onClick={() => onChange('all')} style={{ ...word, fontWeight: 600, color: 'hsl(var(--color-blue))' }}>Show All</button>
+        </span>
+      )}
     </div>
   );
 }
@@ -298,7 +314,7 @@ export default function MyWork({ phone }) {
   );
 
   const chips = chipsFor(data);
-  const sections = pickRows(data, ROW_CAP, only);
+  const sections = pickRows(data, ROW_CAP, only, true);
   const total = data?.counts?.total ?? sections.reduce((n, s) => n + s.count, 0);
   // A source that could not load is named - a list that failed never looks
   // like an empty one.
@@ -320,6 +336,14 @@ export default function MyWork({ phone }) {
             <WorkRow key={`${it.kind}-${it.id}`} it={it} overdue={s.key === 'overdue'} mobile={mobile}
               busy={busy.has(rowKey(it))} onOpen={openItem} onComplete={complete} />
           ))}
+          {/* The rows the tile left out are a quiet line, not lost: it
+              opens the whole list. */}
+          {s.count > s.items.length && (
+            <button type="button" onClick={() => setSheet(true)}
+              style={{ display: 'block', border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'var(--wk-font)', fontSize: FS.label, color: 'var(--muted)', padding: mobile ? '12px 8px' : '2px 8px 4px 46px', textAlign: 'left' }}>
+              {s.count - s.items.length} more {s.label === 'Overdue' ? 'overdue' : `due ${s.label === 'Later' ? 'later' : s.label.toLowerCase()}`}
+            </button>
+          )}
         </div>
       ))}
       <button type="button" className="secondary-btn" onClick={() => setSheet(true)}

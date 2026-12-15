@@ -3,15 +3,15 @@ Cubby Tasks, and the drawer's "From Cubby" row.
 
   GET  /cubby-tasks/settings        switches, the facility -> project map, facilities,
                                     projects, the last run and the push queue
-  PUT  /cubby-tasks/settings        {on?, closeInCubby?, projects?, managers?}
+  PUT  /cubby-tasks/settings        {on?, closeInCubby?, editInCubby?, projects?, managers?}
   POST /cubby-tasks/sync-now        run the task sync on the rows the last Cubby sync saved
   GET  /cubby-tasks/link/{task_id}  what Cubby knows about one Nexus task (anyone who can
                                     open the task)
 
 Gates, the Push to Cubby pattern (routers/ops_settings.py): anyone who can
 open Operations sees the settings; a Global Admin / IT Admin or an
-Operations grant at Full changes them. "Close Tasks in Cubby" writes to
-Cubby, so an ordinary manager cannot turn it on.
+Operations grant at Full changes them. "Close Tasks in Cubby" and
+"Send Edits to Cubby" write to Cubby, so an ordinary manager cannot turn them on.
 """
 from typing import Optional
 
@@ -51,6 +51,7 @@ def get_settings(user: dict = Depends(require_view), db: Session = Depends(get_d
 class SettingsBody(BaseModel):
     on: Optional[bool] = None
     closeInCubby: Optional[bool] = None
+    editInCubby: Optional[bool] = None       # description and due date edits go to Cubby (12/14/2026)
     projects: Optional[dict] = None
     managers: Optional[dict] = None          # facility id -> store manager email (12/09/2026)
 

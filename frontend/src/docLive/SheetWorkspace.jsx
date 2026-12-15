@@ -62,7 +62,7 @@ export default function SheetWorkspace({ docId, onClose, toastOk, toastErr, empl
   // On a phone (Neil, 12/01/2026) the sheet is ONE header row - Back, the name,
   // the save state, Share and the Menu - then the grid and the bar on the
   // keyboard (sheets/PhoneBar.jsx). Variables and Version History move into
-  // the Menu; Full Screen is a computer's.
+  // the Menu; Full Width is a computer's.
   const isPhone = useIsMobile();
   const [menuOpen, setMenuOpen] = useState(false);
   const vars = useSheetVariables(docId);

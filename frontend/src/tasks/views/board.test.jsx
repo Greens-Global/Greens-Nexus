@@ -124,3 +124,40 @@ describe('board keyboard path (Oct 21 2026)', () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 });
+
+describe('From Cubby on the Board (Neil, 12/14/2026)', () => {
+  const tasks = [...mockTasks,
+    { ...mockTasks[0], id: 'c1', title: 'Call Past Due Tenants - B123', cubbyTaskId: 'task_1' },
+    { ...mockTasks[0], id: 'c2', title: 'Finished in Cubby', cubbyTaskId: 'task_2', completed: true, status: 'completed' }];
+  const board = (over = {}) => <BoardView visible={tasks} ctx={ctx} store={store} onOpen={() => {}} lockedProjectId="p1" defaultAssigneeId="" {...over} />;
+
+  it('keeps open Cubby tasks in a folded row under the columns', () => {
+    render(board());
+    expect(screen.getByTestId('board-columns').textContent).toContain('Finished in Cubby');
+    expect(screen.queryByText('Call Past Due Tenants - B123')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /From Cubby\s*1/ }));
+    const row = screen.getByTestId('board-cubby');
+    expect(row.textContent).toContain('Call Past Due Tenants - B123');
+    expect(row.textContent).not.toContain('Board task A');
+    expect(row.querySelector('[title="Add Task"]')).toBeNull();
+  });
+
+  it('a card there still moves between statuses by dragging', () => {
+    const setStatus = vi.fn();
+    render(board({ store: { ...store, tasks, setStatus } }));
+    fireEvent.click(screen.getByRole('button', { name: /From Cubby/ }));
+    const row = screen.getByTestId('board-cubby');
+    fireEvent.dragStart(row.querySelector('[data-flip="c1"]'));
+    fireEvent.drop(row.querySelector('[data-board-column="in_progress"]'));
+    expect(setStatus).toHaveBeenCalledWith('c1', 'in_progress');
+  });
+
+  it('is the last lane when the board is grouped, and is not there with no Cubby tasks', () => {
+    const { container, rerender } = render(board({ group: 'priority', columns: 'status' }));
+    const keys = () => [...container.querySelectorAll('[data-board-lane]')].map((e) => e.dataset.boardLane);
+    expect(keys()).toEqual(['high', 'medium', 'cubby']);
+    expect(container.querySelector('[data-board-lane="medium"]').textContent).not.toContain('B123');
+    rerender(board({ visible: mockTasks, group: 'priority', columns: 'status' }));
+    expect(keys()).toEqual(['high', 'medium']);
+  });
+});

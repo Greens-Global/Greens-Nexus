@@ -156,6 +156,27 @@ class ReminderScanTests(_DB):
         task_notify._due_reminders_once(self.db, now_utc=NOON_PT)
         self.assertEqual(sorted(s["event_type"] for s in self.sent), ["due_soon", "overdue"])
 
+    def test_many_reminders_are_one_summary_whatever_the_delivery(self):
+        for i in range(task_notify.REMINDERS_EACH_MAX + 1):
+            self._task(due_offset=-1, title=f"Call Past Due Tenants {i}")
+        task_notify._due_reminders_once(self.db, NOON_PT)
+        self.assertEqual([m["event_type"] for m in self.sent], ["digest"])
+
+    def test_up_to_the_limit_each_task_keeps_its_own_email(self):
+        for i in range(task_notify.REMINDERS_EACH_MAX):
+            self._task(due_offset=-1, title=f"Late {i}")
+        task_notify._due_reminders_once(self.db, NOON_PT)
+        self.assertEqual([m["event_type"] for m in self.sent], ["overdue"] * task_notify.REMINDERS_EACH_MAX)
+
+    def test_tasks_finished_after_the_summary_do_not_bring_back_single_emails(self):
+        self._task(due_offset=-1)
+        self.db.add(models.TaskEmailLog(id=gen_id(), event_type="digest", status="sent", recipient=ME,
+                                        idempotency_key=f":digest:{TODAY.isoformat()}:{ME}"))
+        self.db.commit()
+        task_notify._due_reminders_once(self.db, NOON_PT)
+        # The same summary again, which _send_one's key refuses to resend.
+        self.assertEqual([(m["event_type"], m["idem_suffix"]) for m in self.sent], [("digest", TODAY.isoformat())])
+
     def test_due_soon_window_and_off(self):
         self._task(due_offset=4)
         self._prefs(dueSoonDays=5)

@@ -1830,6 +1830,8 @@ export const api = {
   timeAgentAssignDevice: (id, email) => req(`/timeclock/agent/devices/${id}/assign`, { method: 'POST', body: JSON.stringify({ email }) }),
   // Hard-delete an enrolled PC record (cleanup after uninstall/decommission).
   timeAgentDeleteDevice: (id)    => req(`/timeclock/agent/devices/${id}`, { method: 'DELETE' }),
+  // Used By: who was on one computer on a day (YYYY-MM-DD), clock-in to clock-out.
+  timeAgentDeviceUsage: (id, date) => req(`/timeclock/agent/devices/${id}/usage?date=${encodeURIComponent(date)}`),
   // Live coverage roster: who's clocked in + how they're captured (agent/browser/gap).
   timeMonitoringCoverage: ()     => req('/timeclock/monitoring/coverage'),
   // Live screen view (on-demand WebRTC). request returns a session + TURN creds
@@ -2887,6 +2889,8 @@ export const api = {
   // Approve All Clean (Oct 17): items are [{id}] or [{email, start}], at most
   // 25 per call (the screen sends 10); each builds its PDF and envelope.
   timesheetReviewApproveBulk: (items, note = '') => req('/timesheet-review/approve-bulk', { method: 'POST', body: JSON.stringify({ items, note }), timeoutMs: 120_000 }),
+  // Time Sheets as an outcome (Neil, 12/13/2026): final and final on time, per closed pay period.
+  timesheetReviewOutcome: () => req('/timesheet-review/outcome'),
   // Retro Pay (Oct 17): finalized periods a back-dated rate change re-prices -
   // who is owed what. Payroll guard + step-up, read only.
   timeRetroPay: (start, end, email = '') =>

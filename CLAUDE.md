@@ -4,6 +4,28 @@ Internal company portal for Greens Global. React 19 + Vite frontend (`frontend/`
 FastAPI + SQLAlchemy backend (`backend/`), Supabase Postgres/storage/realtime,
 Microsoft Entra ID (MSAL) auth.
 
+## How Neil wants every change made (Neil, 12/13/2026: "I want you to always plan and build like this ... where I never have to ask this again")
+
+For any change someone will SEE (a screen, an email, a PDF), without being asked:
+
+1. **Look first.** Read the code, and read PRODUCTION (SELECT only) for how
+   people really use the thing. In NEIL'S sessions only (Neil, 12/13/2026:
+   "should only apply to me for now") that needs no prompt: the hook in
+   `.claude/settings.json` lets a read-only query through when the session's
+   Claude account is on its list, and still asks for any write; everyone
+   else is asked as before. Never write to production for a check.
+2. **Plan, then show it.** A short plan in plain words, then BEFORE and AFTER
+   screenshots of the real screens with RED numbered outlines on what goes
+   and GREEN on what replaced it, and a numbered key on each picture
+   (`docs/Review-Screenshots.md`). Look at every picture before sending it.
+3. **Ask only what is Neil's to decide** - at most a few questions, each
+   with a recommendation, at the end.
+4. **Build after he says go.** Then the usual checks, a PR, and the pictures
+   again if anything changed.
+
+Keep the reply simple: what I found, what I propose, the pictures, the
+questions. No walls of text.
+
 ## Run locally
 
 ```
@@ -977,6 +999,18 @@ keep the diff minimal.
   and `.viewport-flush` takes that off too (12/05/2026: with a notice up,
   Tickets and Tasks ran 54px past the window and a ticket's reply box in
   the side pane was cut off).
+  On a computer it hangs from the header (Neil, 12/14/2026: "should feel
+  more integrated below the top navigation bar"): one flush strip, square
+  corners, no shadow, one hairline under it, its icon under the module's
+  name and its X under the profile button (`.nx-pn-bar.is-desk`); Open is
+  its one solid button, Show All and Clear All quiet words - never a
+  rounded card against the header's line again. The phone keeps its banner.
+  The red Location Is Off bar (`LocationNoticeBar.jsx`) hangs the same way
+  (Turn On solid, Skip a quiet word) and the Nexus Status line lines up under
+  them (`.nx-hdr-strip`, the same `--nx-pn-pad`) - the bars under the header
+  share one left edge (Neil, 12/14/2026). Phones keep their own. The red
+  bar's colors are the `--ln-*` tokens beside `--pn-*` (deep red in Dark
+  Mode, as the yellow turns deep amber) - never a fixed color in the bar.
 - **Nexus Green and Midnight (Neil, 12/04/2026, DESIGN.md, plan
   https://claude.ai/artifact/AhtRYm7GecH7p79qjg7GxJ):** green is the front
   door - the sign-in gradient (`--wk-hero-*`, `heroStops` in
@@ -1630,6 +1664,25 @@ keep the diff minimal.
   the button to that Time Sheet. Nothing signs or finalizes by code: HR's
   Finalize Without Employee Signature stays the one way out. A card HR
   corrected is not on the list (it is accepted by itself after the wait).
+- **Time Sheets are an outcome (Neil, 12/13/2026, `timesheet_outcome.py`,
+  plan https://claude.ai/artifact/TnXMmzx2552d1NW9dHyQvy):** the result is a
+  Time Sheet FINAL ON TIME - final by the approval deadline
+  (`timesheet_approve_due`) plus the signature wait (`UNSIGNED_WAIT_DAYS`),
+  worked out from the review rounds when read, never a table of its own.
+  `GET /timesheet-review/outcome` (the caller's People > Time reach) and the
+  approver's / HR contact's Daily Briefing say it as ONE sentence a period
+  ("15 of 22 final. 7 waiting - 6 on a signature, 1 with HR") - never
+  tiles. Review All Clean's list reads Looks Normal / Needs a Look:
+  `review_flag` adds the rules in `needs_a_look` (worked over an hour past
+  the schedule from `shift_expect`; punches someone other than the reader
+  entered) - they never block Approve, and each sheet is still ticked by
+  hand (Neil, Oct 21). A pending punch fix carries `scheduleNote` (read
+  against the shift that day). Waiting on a Signature lists the reader's
+  people's approved, unsigned sheets and says when their time is entered
+  for them (the clock-in sign question never reaches them) with Print to
+  Sign. Once the deadline passes the backup manager gets the overdue bell
+  too, never the due one. Nothing here approves, signs or finalizes - a new
+  measure of the outcome reads these rules, never a second deadline.
 - HR signing order (Neil, Oct 22 2026): the company NEVER signs before the
   employee - no pre-signed or countersigned document is ever sent out. An
   offer letter is signed by the candidate only (no company signer, no Signs
@@ -2231,15 +2284,41 @@ keep the diff minimal.
   (no project = skipped and counted, never guessed), assigned to the people
   Cubby has it assigned to - the assignee is NOT in Cubby's API, it comes from
   Cubby's reporting warehouse (`cubby_warehouse.task_rows` / `manager_rows`,
-  names matched to Nexus people by work email); a group-assigned or
-  unassigned task goes to the project alone. ONE WAY for content: a task
+  names matched to Nexus people by work email).
+  A task assigned to a Cubby TEAM goes to EVERYONE on it (Neil, 12/14/2026:
+  "everybody in ops can still pick it up"): the team comes from the
+  automation's step with that title and its people from Cubby's daily roster
+  (`cubby_warehouse.team_steps` / `team_member_rows`, `cubby_tasks._Teams`),
+  read every sync - never a team kept in Nexus. A roster that cannot be read
+  moves nobody. Whoever takes one in Nexus ("Take This Task", or any change
+  that takes the team's names off) keeps it: the sync never puts the team
+  back. A task with no person and no team goes to the facility's store
+  manager (Settings). The task's name ends with the unit ("10th - Call Past
+  Due Tenants - B123", `named`), and open Cubby tasks are their own "From
+  Cubby" section on My Tasks, every project list, the Board (a folded row
+  under the columns, the last lane when grouped) and a person's tasks
+  (`lib.js groupTasks`, `ctx.cubbySection`; `views/board.jsx`) - nothing to set up for a new
+  store. A team's task counts for whoever finished it, not for all of them
+  (`not_their_work`). A task
   made in Nexus never goes to Cubby; only Cubby's own fields (title,
-  description, due date) refresh, and only once Cubby's `updatedAt` moved.
+  description, due date) refresh, and only the ones Cubby itself changed.
+  A description or due date edited in Nexus goes to Cubby (Neil, 11/12/2026;
+  built 12/14/2026, `cubby_tasks.push_edits`) behind its own "Send Edits to
+  Cubby" switch (default OFF, production only, no backlog when turned on) -
+  never the title for now, never comments or assignees.
+  A team's task, or one the store manager has by default
+  (`cubby_task_links.by_default`), NEVER emails or rings the bell by itself
+  (Sagar, 12/14/2026): the Daily Briefing lists them, one line per store with
+  the first three to handle (`daily_briefing.cubby_default_rows`); only a mention, an assigned comment
+  or an automation rule still emails. Other Cubby task emails always wait for
+  the hourly batch (`hold`), and more than 5 reminders in a day are one
+  summary (`REMINDERS_EACH_MAX`).
   Done both ways for Cubby tasks only: closed in Cubby closes it here;
   closed or reopened in Nexus by ANY path is queued by the before_flush hook
   (`cubby_tasks.wire`, in `database.py`) and sent by `cubby_task_push_loop`
   through `ops_cubby_push.set_task_status` behind ITS OWN "Close Tasks in
-  Cubby" switch (default OFF; never the rate-and-rent Push to Cubby switch).
+  Cubby" switch (default OFF, production only - dev shares the real Cubby;
+  never the rate-and-rent Push to Cubby switch).
   Every Nexus write goes through `routers.tasks._create_task` / `update_task`
   as the facility project's owner - never a second write path.
 
