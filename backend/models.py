@@ -8740,6 +8740,10 @@ class KbTrainingPlan(Base):
     kind            = Column(String, default="custom")
     stages          = Column(Text, default="")
     open_enrollment = Column(Boolean, default=True)
+    # New hires only (Neil, 12/15/2026): the day the box was ticked; the
+    # path's own audience then covers only people who start on or after it,
+    # nobody already here. '' = everyone in the audience, as before.
+    new_hires_from  = Column(String, default="")
 
 
 class KbPlanAssignment(Base):

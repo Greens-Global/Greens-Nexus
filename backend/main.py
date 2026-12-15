@@ -1776,6 +1776,8 @@ def _run_migrations():
             "ALTER TABLE time_punches ADD COLUMN device_id VARCHAR DEFAULT ''",
             "ALTER TABLE time_screenshots ADD COLUMN device_id VARCHAR DEFAULT ''",
             "ALTER TABLE agent_devices ADD COLUMN last_ip VARCHAR DEFAULT ''",
+            # A path for new hires only (Neil, 12/15/2026) - see the Postgres list.
+            "ALTER TABLE kb_training_plans ADD COLUMN new_hires_from VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4286,6 +4288,10 @@ def _run_migrations():
         "ALTER TABLE time_punches ADD COLUMN IF NOT EXISTS device_id VARCHAR DEFAULT ''",
         "ALTER TABLE time_screenshots ADD COLUMN IF NOT EXISTS device_id VARCHAR DEFAULT ''",
         "ALTER TABLE agent_devices ADD COLUMN IF NOT EXISTS last_ip VARCHAR DEFAULT ''",
+        # A path for new hires only (Neil, 12/15/2026): the day New Hires Only
+        # was ticked; the path's audience then covers people who start on or
+        # after it. models.KbTrainingPlan.new_hires_from, kb_daily.run_rules.
+        "ALTER TABLE kb_training_plans ADD COLUMN IF NOT EXISTS new_hires_from VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't

@@ -90,6 +90,41 @@ class KbTrainingDueCase(unittest.TestCase):
         self.assertNotIn(OLD, got)                                          # already here: not onboarding
         self.assertNotIn(MGR, got)
 
+    def test_a_path_marked_new_hires_only_skips_everyone_already_here(self):
+        # Neil, 12/15/2026: "switch it on for new hires only in operations".
+        db = self.db
+        today = kb_core.today()
+        newer = "due.pathnew@example.com"
+        db.add(_emp(newer, "Pat", kb_core.add_days(today, 2)))
+        db.add(models.KbTrainingPlan(id="plan-onb", name="New Hire: Facility Team", items='[{"kind":"course","id":"crs-1"}]', due_days=30,
+                                     audience='{"departments":["Operations"]}', active=True, created_by=MGR, created_at=kb_core.now(),
+                                     updated_at=kb_core.now(), kind="onboarding", new_hires_from=today))
+        db.add(models.KbTrainingPlan(id="plan-all", name="Operations Training", items='[{"kind":"course","id":"crs-1"}]', due_days=30,
+                                     audience='{"departments":["Operations"]}', active=True, created_by=MGR, created_at=kb_core.now(),
+                                     updated_at=kb_core.now(), kind="department", new_hires_from=""))
+        db.commit()
+        kb_daily.run_rules(db)
+        onb = {a.user_email for a in db.query(models.KbPlanAssignment).filter(models.KbPlanAssignment.plan_id == "plan-onb").all()}
+        everyone = {a.user_email for a in db.query(models.KbPlanAssignment).filter(models.KbPlanAssignment.plan_id == "plan-all").all()}
+        self.assertIn(newer, onb)                  # starts after the box was ticked
+        self.assertNotIn(OLD, onb)                 # already here: not on the new-hire path
+        self.assertNotIn(MGR, onb)
+        self.assertTrue({OLD, MGR, newer} <= everyone)   # an unmarked path still covers its whole audience
+
+    def test_ticking_new_hires_only_keeps_the_first_day(self):
+        from routers import kb_training
+        plan = models.KbTrainingPlan(id="plan-tick", name="T", new_hires_from="")
+        kb_training._new_hires_from(plan, True, self.db, MGR)
+        first = plan.new_hires_from
+        self.assertTrue(first)
+        plan.new_hires_from = "2026-01-05"
+        kb_training._new_hires_from(plan, True, self.db, MGR)   # saved again: the day never moves
+        self.assertEqual(plan.new_hires_from, "2026-01-05")
+        kb_training._new_hires_from(plan, None, self.db, MGR)   # not sent: unchanged
+        self.assertEqual(plan.new_hires_from, "2026-01-05")
+        kb_training._new_hires_from(plan, False, self.db, MGR)  # unticked: the whole audience again
+        self.assertEqual(plan.new_hires_from, "")
+
     # ── escalation ───────────────────────────────────────────────────────────
     def test_overdue_past_the_limit_escalates_to_the_manager_once_then_weekly(self):
         db = self.db
