@@ -1431,8 +1431,8 @@ def _build_offer(db: Session, user: dict, cid: str, inputs: dict, pay: Optional[
             raise PacketError(f'{d["job_title"] or "This role"}\'s job description in Documents is archived or gone - '
                               f"pick another under Settings > People & Access > Roles > Job Description / Documents.") from None
     _check_jd(db, opts["jd_template_id"])
-    # The job description goes out WITH the offer, after the letter, and the
-    # candidate ticks that they read it (Neil, 11/03/2026) - so never without one.
+    # The job description goes out WITH the offer, after the letter (Neil,
+    # 11/03/2026) - so never without one.
     if hpd.offer_has_jd(d) and not d.get("role_jd_file") and not d.get("role_jd_template"):
         if not opts["jd_template_id"]:
             raise PacketError("Pick the Job Description document - it is printed after the offer letter.")

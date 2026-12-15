@@ -103,6 +103,16 @@ describe('PromoteModal', () => {
     expect(screen.getByLabelText('Increased By').value).toBe('Not the same pay type');   // the letter prints no increase either
   });
 
+  it('Change Pay shows a cut as plainly as a raise (Neil, 12/15/2026)', async () => {
+    getCompensation.mockResolvedValueOnce({ compensation: { base: 40, payBasis: 'hourly', currency: 'USD' } });
+    render(<PromoteModal employee={erin} mode="pay_change" canSeePay onClose={() => {}} onSent={() => {}} toastErr={() => {}} />);
+    await waitFor(() => expect(screen.getByLabelText('Existing Pay').value).toMatch(/^USD 40/));
+    fireEvent.change(screen.getByLabelText('New Pay'), { target: { value: '20' } });
+    expect(screen.getByLabelText('Change').value).toMatch(/^Down USD 20/);
+    fireEvent.change(screen.getByLabelText('New Pay'), { target: { value: '45' } });
+    expect(screen.getByLabelText('Change').value).toMatch(/^USD 5/);
+  });
+
   it('says Increased By needs their existing pay when none is on file', async () => {
     getCompensation.mockResolvedValueOnce({ compensation: {} });
     render(<PromoteModal employee={erin} canSeePay onClose={() => {}} onSent={() => {}} toastErr={() => {}} />);

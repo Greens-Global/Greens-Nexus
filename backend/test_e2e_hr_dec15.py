@@ -239,11 +239,10 @@ class ChangeLetterJourney(Dec15Case):
         self.assertIn("You have been promoted from ASM 1 to ASM 2.", text)
         self.assertIn("Your pay changes from $20.00 per hour to $24.00 per hour.", text)
         ev = self._send_and_sign(r.json()["id"], review, AMANDA)
-        # Folded in at send: the new role's job description, then the read-it page the employee ticks.
+        # Folded in at send: the new role's job description - no tick page (12/15/2026).
         req = self.db.query(models.HrSignRequest).filter_by(id=ev.sign_request_id).one()
         fields = list(req.fields or []) + [f for d in (req.documents or []) for f in d.get("fields") or []]
-        self.assertTrue(any(f.get("type") == "check" and f.get("role") == "employee" and f.get("required")
-                            for f in fields), fields)
+        self.assertFalse(any(f.get("type") == "check" for f in fields))
         emp = self._emp(AMANDA)
         self.assertEqual((emp.job_title, float(emp.compensation["base"])), ("ASM 2", 24.0))
         self.assertEqual(self._role_of(AMANDA), ["jr-asm2"])

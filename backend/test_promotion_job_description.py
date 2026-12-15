@@ -64,36 +64,34 @@ class FoldTests(unittest.TestCase):
     def tearDown(self):
         esign._storage_fetch = self._fetch
 
-    def test_role_file_follows_the_letter_then_the_read_it_page(self):
-        out = hpd.promotion_with_jd(ev(role_jd_file={"path": "esign/role-jd/r/1.pdf"}), letter(), signer="p1")
+    def test_role_file_follows_the_letter_with_no_tick_page(self):
+        out = hpd.promotion_with_jd(ev(role_jd_file={"path": "esign/role-jd/r/1.pdf"}), letter())
         pages = text_of(out[0][2])
-        self.assertEqual(len(pages), 4)
+        self.assertEqual(len(pages), 3)            # the letter, then the role's two pages - no tick page (12/15/2026)
         self.assertIn("promotion letter", pages[0])
         self.assertIn("file duties 1", pages[1])
-        self.assertIn("Site Manager", pages[3])
-        ack = out[0][3][-1]
-        self.assertEqual((ack["type"], ack["role"], ack["page"], ack["required"]), ("check", "p1", 3, True))
+        self.assertFalse(any(f["type"] == "check" for f in out[0][3]))
 
     def test_template_document_is_folded_in_and_leaves_the_list(self):
         rendered = letter() + [(None, {"templateId": "t-jd"}, pdf_of(1, "template duties"), [])]
-        out = hpd.promotion_with_jd(ev(jd_template_id="t-jd"), rendered, signer="p1")
+        out = hpd.promotion_with_jd(ev(jd_template_id="t-jd"), rendered)
         self.assertEqual(len(out), 1)
         self.assertIn("template duties", text_of(out[0][2])[1])
 
     def test_typed_duties_print_as_their_own_pages(self):
-        out = hpd.promotion_with_jd(ev(role_description="Runs the site.\nOpens the gate."), letter(), signer="p1")
+        out = hpd.promotion_with_jd(ev(role_description="Runs the site.\nOpens the gate."), letter())
         pages = text_of(out[0][2])
-        self.assertEqual(len(pages), 3)
+        self.assertEqual(len(pages), 2)            # letter + duties, no tick page (12/15/2026)
         self.assertIn("Runs the site.", pages[1])
         self.assertIn("Job Description - Site Manager", pages[1])
 
     def test_no_job_description_sends_the_letter_alone(self):
         rendered = letter()
-        self.assertIs(hpd.promotion_with_jd(ev(), rendered, signer="p1"), rendered)
+        self.assertIs(hpd.promotion_with_jd(ev(), rendered), rendered)
 
     def test_a_role_change_never_carries_one(self):
         e = ev(change_type="role_change", role_description="Runs the site.")
-        self.assertEqual(len(text_of(hpd.promotion_with_jd(e, letter(), signer="p1")[0][2])), 1)
+        self.assertEqual(len(text_of(hpd.promotion_with_jd(e, letter())[0][2])), 1)
 
 
 class RoleJobDescriptionTests(unittest.TestCase):
