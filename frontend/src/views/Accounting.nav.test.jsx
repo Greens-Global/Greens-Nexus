@@ -105,7 +105,7 @@ describe('Accounting navigation', () => {
   it('makes Records a menu of Vendors and Customers, each opening its list (Oct 22, item 12)', async () => {
     render(<Harness start="overview" />);
     fireEvent.click(await screen.findByRole('button', { name: /^Records/ }));
-    expect(menuLabels('Records')).toEqual(['Vendors', 'Customers', 'General Ledger Accounts', 'Entities', 'Journals']);
+    expect(menuLabels('Records')).toEqual(['Entities', 'General Ledger Accounts', 'Vendors', 'Customers', 'Journals']);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Customers' }));
     expect(screen.getByTestId('sub').textContent).toBe('customers');
     expect((await screen.findByTestId('tab-partners')).getAttribute('data-kind')).toBe('customer');
@@ -114,13 +114,13 @@ describe('Accounting navigation', () => {
     await waitFor(() => expect(screen.getByTestId('tab-partners').getAttribute('data-kind')).toBe('vendor'));
   });
 
-  it('lands the old partners link and the Records group key on Vendors', async () => {
+  it('lands the old partners link on Vendors and the Records group key on Entities (12/14/2026)', async () => {
     const { unmount } = render(<Harness start="partners" />);
     expect((await screen.findByTestId('tab-partners')).getAttribute('data-kind')).toBe('vendor');
     expect(screen.getByTestId('sub').textContent).toBe('partners');
     unmount();
     render(<Harness start="records" />);
-    await waitFor(() => expect(screen.getByTestId('sub').textContent).toBe('partners'));
+    await waitFor(() => expect(screen.getByTestId('sub').textContent).toBe('entities'));
   });
 
   it('gives a limited person Vendors and Customers, as before', async () => {
@@ -128,7 +128,7 @@ describe('Accounting navigation', () => {
     render(<Harness start="customers" />);
     expect((await screen.findByTestId('tab-partners')).getAttribute('data-kind')).toBe('customer');
     fireEvent.click(screen.getByRole('button', { name: /^Records/ }));
-    expect(menuLabels('Records')).toEqual(['Vendors', 'Customers', 'General Ledger Accounts', 'Entities', 'Journals']);
+    expect(menuLabels('Records')).toEqual(['Entities', 'General Ledger Accounts', 'Vendors', 'Customers', 'Journals']);
   });
 
   it('opens Manual Journal Entries from Ledger & Banking, for a limited person too (CR-10)', async () => {

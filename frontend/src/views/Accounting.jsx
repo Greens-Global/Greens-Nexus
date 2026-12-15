@@ -233,13 +233,15 @@ const BASE_TABS = [
   // chart), Entities, and a Journals flyout - one page per journal in
   // RECORDS_JOURNALS (assumptions.js), its lines with every filter.
   // 12/14/2026 (Neil: "Move Entities under Records", reversing his 11/17/2026
-  // tab of its own): every legal entity's legal record, its structure chart
-  // and its live books; one entity is `entity-<code>`. The key did not change.
+  // tab of its own; "Entities can sit first and then General Ledger
+  // Accounts"): every legal entity's legal record, its structure chart and its
+  // live books; one entity is `entity-<code>`. The key did not change, and
+  // Records now opens on Entities.
   { key: 'records', label: 'Records', Icon: Users, items: [
+    { key: 'entities', label: 'Entities', Icon: Building2 },
+    { key: 'gl-accounts', label: 'General Ledger Accounts', Icon: BookOpen },
     { key: 'partners', label: 'Vendors', Icon: Users },
     { key: 'customers', label: 'Customers', Icon: Users },
-    { key: 'gl-accounts', label: 'General Ledger Accounts', Icon: BookOpen },
-    { key: 'entities', label: 'Entities', Icon: Building2 },
     { key: 'grp-journals', label: 'Journals', Icon: Library, items: RECORDS_JOURNALS.map((s) => ({ key: `${JOURNAL_SUB}${s}`, label: JOURNAL_NAMES[s] || s, hint: JOURNAL_NAMES[s] ? s : undefined, Icon: BookOpen })) },
   ] },
   // Oct 6 (Neil: "create a Tools section in accounting"): the utility screens.
