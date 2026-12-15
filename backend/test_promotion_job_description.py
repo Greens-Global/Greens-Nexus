@@ -124,6 +124,30 @@ class RoleJobDescriptionTests(unittest.TestCase):
         got = hle._promotion_jd(self.db, self.role())
         self.assertEqual(hle.promotion_jd_kind({"change_type": "promotion", **got}), "")
 
+    def test_the_job_description_kept_with_the_offer_follows_a_promotion(self):
+        """12/16/2026: Area Manager II keeps its Job Description in The Offer list
+        only (the white-label one taken off) - a promotion carries that document."""
+        jd, nda, gone = (str(uuid.uuid4()) for _ in range(3))
+        self.db.add(models.DocTemplate(id=jd, name="Area Manager Job Description", status="active"))
+        self.db.add(models.DocTemplate(id=nda, name="NDA", status="active"))
+        self.db.add(models.DocTemplate(id=gone, name="Old JD", status="archived"))
+        self.db.flush()
+        role = self.role(offer_docs=[{"kind": "no_jd"}, {"kind": "doc", "templateId": gone},
+                                     {"kind": "doc", "templateId": jd}, {"kind": "doc", "templateId": nda}])
+        got = hle._promotion_jd(self.db, role)
+        self.assertEqual((got["jd_template_id"], hle.promotion_jd_kind({"change_type": "promotion", **got})),
+                         (jd, "template"))
+
+    def test_the_roles_own_job_description_wins_over_the_offer_list(self):
+        own, offer = str(uuid.uuid4()), str(uuid.uuid4())
+        for tid in (own, offer):
+            self.db.add(models.DocTemplate(id=tid, name="JD", status="active"))
+        self.db.flush()
+        docs = [{"kind": "doc", "templateId": offer}]
+        self.assertEqual(hle._promotion_jd(self.db, self.role(jd_template_id=own, offer_docs=docs))["jd_template_id"], own)
+        duties = hle._promotion_jd(self.db, self.role(job_description="Opens the store.", offer_docs=docs))
+        self.assertEqual((duties["jd_template_id"], duties["role_description"]), ("", "Opens the store."))
+
 
 if __name__ == "__main__":
     unittest.main()

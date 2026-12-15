@@ -1631,7 +1631,9 @@ def build_envelope(db: Session, ev, setting: HrPacketSetting, user: dict, p: dic
         for n, a in enumerate(a for a in anchors if a.get("fill") in blanks):
             box = blanks[a["fill"]].fill_box
             private_blank = private_blank or box["sensitive"]
+            # token: what was typed reaches People by its variable (hle._typed_while_signing).
             placed.append({"id": f"fill{n + 1}", "role": first["key"], "type": "text", "label": box["label"],
+                           "token": box["token"],
                            "required": box["required"], "sensitive": box["sensitive"], "page": a["page"],
                            "x": round(a["x"], 5), "y": round(a["y"], 5), "w": round(a["w"], 5), "h": round(a["h"], 5)})
         rendered.append((row, e, pdf, placed))
