@@ -159,8 +159,9 @@ TOOLS = [
     # Teams (12/15/2026): post as the caller where they already can, e.g. a release note to a team channel.
     _tool("teams_places", "My Teams Channels and Chats", 1,
           "The Teams channels (as 'Team > Channel') and chats the caller can post in, read live from their own "
-          "Teams. Use it to find where 'the operations team' or another group talks before post_to_teams. "
-          "Posts nothing.", _obj({"filter": {"type": "string", "maxLength": 100,
+          "Teams, channels first; each says whether it is a channel (and in which team) or a group or one-on-one "
+          "chat. Use it to find where 'the operations team' or another group talks before post_to_teams - prefer "
+          "a channel over a chat when both fit, and say which one it is. Posts nothing.", _obj({"filter": {"type": "string", "maxLength": 100,
                                              "description": "Only places whose name contains these words."}})),
     _tool("post_to_teams", "Post to Teams", 2,
           "Post a message as the caller into one of their Teams channels or chats (`to` = an id or the exact name "
@@ -560,8 +561,10 @@ def _teams_places(args, user, db, bg):
     got = tp.places(db, user["email"])
     want = (args.get("filter") or "").strip().lower()
     rows = [p for p in got["places"] if not want or all(w in p["name"].lower() for w in want.split())]
+    rows.sort(key=lambda p: p["kind"] != "channel")          # channels first (stable: Teams' own order within)
     return {"places": rows[:200], "count": len(rows), "missing": got["missing"],
-            "next": "Pick the place the person means (ask if more than one fits), then post_to_teams with its id."}
+            "next": "Pick the place the person means - a channel before a chat when both fit, and tell them which "
+                    "it is (ask if more than one fits) - then post_to_teams with its id."}
 
 
 def _post_to_teams(args, user, db, bg, go: bool):
@@ -570,7 +573,8 @@ def _post_to_teams(args, user, db, bg, go: bool):
     place, why = tp.resolve(found["places"], args["to"])
     if place is None:
         raise HTTPException(404, why + (" (" + "; ".join(found["missing"]) + ")" if found["missing"] else ""))
-    where = ("the channel " if place["kind"] == "channel" else "the chat ") + place["name"]
+    where = (f"the Teams channel {place['name']} ({place.get('type') or 'Channel'})" if place["kind"] == "channel"
+             else f"the Teams chat {place['name']} ({place.get('type') or 'Chat'})")
     if not go:
         return _preview(user, "post_to_teams", args,
                         f"Posts this in {where} as you, with a small \"Sent by Nexus\" line. Everyone there "
