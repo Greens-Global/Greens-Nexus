@@ -25,6 +25,9 @@ CONTENT_MARK = "kb.academy_content"   # value = the package digest
 FP_PREFIX = "kb.academy_fp:"          # + course id; value = _fp of the draft the importer last wrote
 PREV_LESSONS = Path(__file__).parent / "kb_seed" / "academy_prev_lessons.json"
 PREV_PREFIX = "kb.academy_prev:"      # + course id; the draft an unfingerprinted course had before the importer replaced it
+PREV_PAGES = Path(__file__).parent / "kb_seed" / "academy_prev_pages.json"
+PAGES_MARK = "kb.academy_pages_refreshed_2026_12_15"
+PAGES_NOTE = "Brought up to date with the Storage Academy package: no Pending notes"
 # The Academy plan as the onboarding path (Neil, 11/07/2026): four stages, the
 # six courses in order. Index = the course's position in kb_academy.ORDER.
 ACADEMY_STAGES = ["Week 1: Nexus and the Business", "Week 2: Storage and Cubby", "Weeks 3 and 4: Serving and Selling", "Sign-Off"]
@@ -476,3 +479,100 @@ def apply_content_once(db: Session) -> dict | None:
         mark.value, mark.updated_by, mark.updated_at = digest, "startup", now
     db.commit()
     return {"pages": pages_made, "courses": courses_made + courses_touched, "lessons": lessons_touched}
+
+
+def _prev_pages(path: str) -> dict:
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))["pages"]
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
+def _blocks_hash(raw: str) -> str:
+    return hashlib.sha256((raw or "").encode("utf-8")).hexdigest()
+
+
+def _repin(lessons: list, moved: dict) -> bool:
+    changed = False
+    for L in lessons or []:
+        if isinstance(L, dict) and L.get("type") == "page" and L.get("docId") in moved and L.get("docVersion") == moved[L["docId"]][0]:
+            L["docVersion"] = moved[L["docId"]][1]
+            changed = True
+    return changed
+
+
+def refresh_pages_once(db: Session) -> dict | None:
+    """The Academy PAGES brought up to the package, once (Neil, 12/15/2026:
+    "fill in the missing gaps and get it right"). The content pass above
+    never touches a page that exists, so production and dev kept the
+    11/05/2026 import - about a hundred "Pending" notes and DRAFT labels the
+    package replaced on 11/08/2026 with plain lines. A page is refreshed only
+    while its blocks are still exactly as that import wrote them
+    (kb_seed/academy_prev_pages.json): a page a person changed is left alone.
+    A published page gets the package's text as its next minor version
+    through kb_core.publish (a minor change asks nobody to sign again), and
+    every course lesson pinned to the version it replaced reads the new one -
+    the live lessons and the course's current version row alike - so a
+    learner never sees the old text with "a newer version exists". A draft
+    page just takes the text. Returns {published, drafts, courses}, or None
+    once done."""
+    from models import KbCollection, KbCourse, KbCourseVersion, KbDocument, NexusSetting
+    import kb_academy
+    import kb_access
+    import kb_blocks
+    import kb_core
+    import kb_media
+
+    if db.get(NexusSetting, PAGES_MARK) is not None:
+        return None
+    a = kb_academy.load(kb_academy.ROOT)
+    if kb_academy.problems(a):
+        return None
+    col = db.query(KbCollection).filter(KbCollection.name == COLLECTION).first()
+    if col is None:
+        return None
+    prev = _prev_pages(str(PREV_PAGES))
+    owner = owner_email(db)
+    owner_name = kb_access.display_name(db, owner)
+    moved, drafts = {}, 0
+    for p in a.pages.values():
+        d = db.query(KbDocument).filter(KbDocument.collection_id == col.id, KbDocument.title == p.title[:300]).first()
+        if d is None or _blocks_hash(d.blocks) not in (prev.get(d.title) or []):
+            continue
+        blocks = kb_blocks.sanitize(p.blocks, image_ok=kb_media.is_storage_url)
+        if kb_blocks.dumps(blocks) == d.blocks:
+            continue
+        summary = (p.summary or d.summary or "")[:300]
+        if d.status == "approved":
+            old = d.version
+            kb_core.publish(db, d, blocks=blocks, title=d.title, summary=summary, change_kind="minor",
+                            change_note=PAGES_NOTE, author=owner, approved_by=owner)
+            kb_core.event(db, kind="published", actor=owner, doc_id=d.id, version=d.version, note=PAGES_NOTE, actor_name=owner_name)
+            moved[d.id] = (old, d.version)
+        elif d.status == "draft":
+            kb_core.set_content(d, blocks)
+            d.summary = summary
+            d.updated_at = kb_core.now()
+            drafts += 1
+    courses = 0
+    if moved:
+        db.flush()
+        for c in db.query(KbCourse).all():
+            hit = False
+            lessons = json.loads(c.lessons or "[]")
+            if _repin(lessons, moved):
+                c.lessons, hit = json.dumps(lessons), True
+                v = db.query(KbCourseVersion).filter(KbCourseVersion.course_id == c.id, KbCourseVersion.major == (c.major or 0)).first()
+                if v is not None:
+                    vl = json.loads(v.lessons or "[]")
+                    if _repin(vl, moved):
+                        v.lessons = json.dumps(vl)
+            if c.draft:
+                draft = json.loads(c.draft)
+                if _repin(draft.get("lessons"), moved):
+                    c.draft, hit = json.dumps(draft), True
+            courses += hit
+    db.add(NexusSetting(key=PAGES_MARK, value=json.dumps({"published": len(moved), "drafts": drafts, "courses": courses}),
+                        updated_by="startup", updated_at=kb_core.now()))
+    db.commit()
+    return {"published": len(moved), "drafts": drafts, "courses": courses}
