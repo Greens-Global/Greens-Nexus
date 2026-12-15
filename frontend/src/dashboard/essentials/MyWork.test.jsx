@@ -67,6 +67,18 @@ describe('pickRows', () => {
   });
 });
 
+describe('pickRows fair (the tile)', () => {
+  it('never lets overdue push Today and This Week off, and keeps at least three overdue rows', () => {
+    const many = Array.from({ length: 15 }, (_, i) => task(`o${i}`, '2026-10-01'));
+    const one = shape({ overdue: many, week: [task('w1', '2026-10-10')] });
+    expect(pickRows(one, 7, 'all', true).map((s) => [s.key, s.items.length])).toEqual([['overdue', 6], ['week', 1]]);
+    const busy = shape({ overdue: many, today: Array.from({ length: 6 }, (_, i) => task(`t${i}`, '2026-10-08')) });
+    expect(pickRows(busy, 7, 'all', true).map((s) => [s.key, s.items.length])).toEqual([['overdue', 3], ['today', 4]]);
+    // Off (the sheet): overdue as many as fit.
+    expect(pickRows(busy, 7).map((s) => [s.key, s.items.length])).toEqual([['overdue', 7]]);
+  });
+});
+
 describe('workSub', () => {
   it('names both kinds the number counts', () => {
     expect(workSub(1)).toBe('1 Open Task or Ticket');
@@ -92,7 +104,9 @@ describe('My Work tile', () => {
     // My Open Tasks number (live tasks only).
     expect(screen.getByText('9 Open Tasks and Tickets')).toBeTruthy();
     expect(screen.getByText(/View All/).textContent).not.toMatch(/\d/);
-    expect(screen.getByText('Rollout · Due 10/01/2026')).toBeTruthy();   // US date
+    // An overdue row ends in how late it is; its state moves under the title.
+    expect(screen.getAllByText('Rollout · In Progress').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/^\d+ days? overdue$/).length).toBeGreaterThan(0);
     expect(screen.getByText('#27 · Due 10/08/2026')).toBeTruthy();       // ticket number, not project
     expect(screen.queryByRole('group', { name: 'Show' })).toBeNull();     // one kind of list: no chips
     // View All: the whole list beside the page - all nine rows, Later included.
@@ -260,7 +274,7 @@ describe('My Work is one list', () => {
     render(<MyWork />);
     expect(await screen.findByText('Submit Your Time Sheet')).toBeTruthy();
     expect(screen.getByText('5 Waiting on You')).toBeTruthy();
-    expect(screen.getByText('Time Sheet · Due 11/07/2026')).toBeTruthy();
+    expect(screen.getByText('Time Sheet · Not Submitted')).toBeTruthy();   // overdue: the state under the title
     expect(screen.getByText('Documents To Sign · Due 11/13/2026')).toBeTruthy();
     expect(screen.getAllByLabelText(/^Open /)).toHaveLength(5);
     expect(screen.getAllByLabelText(/^Complete /)).toHaveLength(1);
@@ -272,15 +286,20 @@ describe('My Work is one list', () => {
     render(<MyWork />);
     await screen.findByText('Submit Your Time Sheet');
     const chips = screen.getByRole('group', { name: 'Show' });
+    // One line of words, never pills: no All until a kind is picked.
     expect([...chips.querySelectorAll('button')].map((b) => b.textContent.replace(/\s+/g, ' ').trim()))
-      .toEqual(['All 5', 'Tasks 1', 'Tickets 1', 'Yours To Do 1', 'Time Sheet 1', 'Training 1']);
-    expect(screen.getByRole('button', { name: /^All/ }).getAttribute('aria-pressed')).toBe('true');
+      .toEqual(['Tasks 1', 'Tickets 1', 'Yours To Do 1', 'Time Sheet 1', 'Training 1']);
     fireEvent.click(screen.getByRole('button', { name: /^Training/ }));
     expect(screen.getByRole('button', { name: /^Training/ }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getAllByLabelText(/^Open /)).toHaveLength(1);
     expect(screen.getByLabelText('Open Course c1')).toBeTruthy();
     expect(screen.queryByText('Today')).toBeNull();          // no empty groups left behind
-    fireEvent.click(screen.getByRole('button', { name: /^All/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show All' }));
+    expect(screen.getAllByLabelText(/^Open /)).toHaveLength(5);
+    expect(screen.queryByRole('button', { name: 'Show All' })).toBeNull();
+    // Pressing the picked kind again also shows everything.
+    fireEvent.click(screen.getByRole('button', { name: /^Tasks/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Tasks/ }));
     expect(screen.getAllByLabelText(/^Open /)).toHaveLength(5);
   });
 

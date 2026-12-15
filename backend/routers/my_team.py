@@ -64,6 +64,8 @@ router = APIRouter(prefix="", tags=["My Team"])
 require_supervisor = require_level(2)
 
 OVERDUE_CAP = 20
+# "Slipped this week": overdue items due within the last 7 days.
+SLIPPED_DAYS = 7
 _MAX_SHIFT_MIN = 16 * 60   # timeclock's pairing guard: an older open punch is a missing clock-out, not "in"
 _DEFAULT_TEAM_TZ = "America/Los_Angeles"
 
@@ -324,6 +326,7 @@ def my_team_overdue(tz_offset_min: Optional[int] = None,
     if not people:
         return {"people": [], "date": today}
     emails = sorted(people)
+    week_ago = (datetime.strptime(today, "%Y-%m-%d").date() - timedelta(days=SLIPPED_DAYS)).isoformat()
     tasks = _overdue_tasks(db, set(emails), today)
     tickets = _breached_tickets(db, emails, today, tz_offset_min)
     rows = []
@@ -335,9 +338,19 @@ def my_team_overdue(tz_offset_min: Optional[int] = None,
                  + [(d, "ticket", t.id, t.code or "", t.subject or "") for d, t in tk])
         items.sort(key=lambda x: (x[0], x[4].lower()))
         d, kind, iid, code, title = items[0]
+        # Slipped this week (12/15/2026): due in the last SLIPPED_DAYS days.
+        # Nearly everyone carries an old backlog, so "how far behind" alone
+        # ranks the same people first every week; what slipped lately is who
+        # is falling behind NOW. The newest such item is the one to open.
+        recent = [x for x in items if x[0] >= week_ago]
+        latest = max(recent, key=lambda x: x[0]) if recent else None
         rows.append({"email": em, "name": _name(people[em]),
                      "overdueTasks": len(ts), "breachedTickets": len(tk),
-                     "worst": {"kind": kind, "id": iid, "code": code, "title": title, "dueOn": d}})
-    # Worst first: the most items behind, then the longest-overdue worst item.
-    rows.sort(key=lambda r: (-(r["overdueTasks"] + r["breachedTickets"]), r["worst"]["dueOn"], r["name"].lower()))
+                     "slipped": len(recent),
+                     "worst": {"kind": kind, "id": iid, "code": code, "title": title, "dueOn": d},
+                     "latest": ({"kind": latest[1], "id": latest[2], "code": latest[3], "title": latest[4], "dueOn": latest[0]}
+                                if latest else None)})
+    # Who slipped most this week first, then the most items behind, then the
+    # longest-overdue worst item.
+    rows.sort(key=lambda r: (-r["slipped"], -(r["overdueTasks"] + r["breachedTickets"]), r["worst"]["dueOn"], r["name"].lower()))
     return {"people": rows[:OVERDUE_CAP], "total": len(rows), "date": today}
