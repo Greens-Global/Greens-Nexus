@@ -1368,6 +1368,35 @@ def _experience_letter_content() -> dict:
     ]}
 
 
+def _sig(role: str, label: str) -> dict:
+    return {"type": "signatureBlock", "attrs": {"role": role, "label": label}}
+
+
+def _promotion_letter_content() -> dict:
+    """ONE letter for a promotion, a role change and a pay change (Neil,
+    12/15/2026: "on the first page ... promoted from this to this and your pay
+    is increasing from this to this effective from date"; the new role's job
+    description follows by itself). The person signs, then the company - the
+    packet's signing order needs steps keyed employee and company (HR). Not
+    the manager: whoever signs a letter that shows pay needs Pay & Benefits."""
+    return {"type": "doc", "content": [
+        _p(_mf("today")),
+        _p(_t("Dear "), _mf("full_name"), _t(",")),
+        _p(_t("Thank you for your work at "), _mf("company"), _t(". This letter confirms a change to your employment, effective "),
+           _mf("effective_date"), _t(".")),
+        _p(_mf("change_line"), _t(" "), _mf("pay_change_line")),
+        _ul(
+            _li(_t("Position: ", bold=True), _mf("new_title")),
+            _li(_t("Effective Date: ", bold=True), _mf("effective_date")),
+        ),
+        _p(_t("All other terms of your employment stay the same. Please sign below to confirm you have received this letter.")),
+        _p(_t("Sincerely,")),
+        _p(_mf("company")),
+        _sig("employee", "Employee"),
+        _sig("company", "For the Company"),
+    ]}
+
+
 # Unsecured Promissory Note (Neil, Sep 29) - a United States loan note between
 # a Lender and a Borrower with no collateral. Kept to the clauses a note needs
 # to be enforceable and clear (promise to pay, interest, installments, prepayment,
@@ -1546,6 +1575,11 @@ _PROMISSORY_NOTE_FIELDS = [
 # Who normally signs a document generated from a starter, in order - the
 # send step's default. Only the note has one today.
 _STARTER_EXTRAS = {
+    "Promotion Letter": {
+        "tags": ["promotion", "pay change", "hr letter"],
+        "signer_roles": [{"key": "employee", "label": "Employee", "order": 1},
+                         {"key": "company", "label": "For the Company", "order": 2}],
+    },
     "Unsecured Promissory Note": {
         "tags": ["loan", "promissory note", "united states"],
         "field_defs": _PROMISSORY_NOTE_FIELDS,
@@ -1589,6 +1623,7 @@ def seed_starter_templates(user: dict = Depends(get_current_user), db: Session =
         ("NDA (Non-Disclosure Agreement)", "legal", True, default_lh.id, _nda_content),
         ("Relieving Letter", "hr", True, default_lh.id, _relieving_letter_content),
         ("Experience Letter", "hr", True, default_lh.id, _experience_letter_content),
+        ("Promotion Letter", "hr", True, default_lh.id, _promotion_letter_content),
         ("Unsecured Promissory Note", "finance", False, "", _promissory_note_content),
     ]
     existing = {t.name for t in db.query(DocTemplate).all()}

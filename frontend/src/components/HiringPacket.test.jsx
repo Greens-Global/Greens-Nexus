@@ -97,6 +97,26 @@ describe('PacketsModal', () => {
   });
 });
 
+describe('Set Up from What Each Hire Gets (Pranshu, 12/15/2026)', () => {
+  it('is for the company of the row, and Copy From lists only hiring packets, by company', async () => {
+    packetSettings = [
+      { id: 's-hire', engine: 'documents', entityId: 'e1', event: 'hire', name: 'California Employee Hiring Packet', roleIds: [], roleNames: [],
+        workerType: 'employee', country: 'US', region: 'CA', docTemplateIds: [], documents: [], signers: [], flow: [], readiness: [], signOnce: [] },
+      { id: 's-promo', engine: 'documents', entityId: 'e1', event: 'promotion', name: 'Raise Letter', roleIds: [], roleNames: [],
+        workerType: 'any', country: '', docTemplateIds: [], documents: [], signers: [], flow: [], readiness: [], signOnce: [] }];
+    render(<PacketsModal onClose={noop} toastOk={noop} toastErr={noop} />);
+    await screen.findByText('California Employee Hiring Packet');
+    fireEvent.click(screen.getAllByText('Set Up')[4]);                 // Oversite - Contractors - Hiring Packet
+    await waitFor(() => expect(screen.getByLabelText('Copy From')).toBeTruthy());
+    expect(document.getElementById('pk-company').value).toBe('e1');    // not Every Company
+    expect(screen.getByLabelText('Hired As').value).toBe('contractor');
+    const pick = screen.getByLabelText('Copy From');
+    expect([...pick.querySelectorAll('optgroup')].map(g => g.label)).toEqual(['Greens Test Co']);
+    expect([...pick.options].map(o => o.value)).toEqual(['', 's-hire']);   // no promotion letter to copy into a hiring packet
+    packetSettings = [];
+  });
+});
+
 describe('PacketsModal inline', () => {
   it('is the page under Documents > Hiring Documents: the same setup, no Close, nothing fixed over the page', async () => {
     const onClose = vi.fn();

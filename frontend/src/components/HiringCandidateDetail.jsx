@@ -482,7 +482,8 @@ export default function CandidateDetailModal({
     c.stage === 'interview' && { key: 'round', label: 'Another Round', icon: CalendarDays, run: scheduleOrSay },
     c.stage === 'offer' && { key: 'round', label: 'Another Interview', icon: Undo2, run: scheduleOrSay, disabled: !!voidFirst, title: voidFirst },
     roomAllowed && { key: 'room', label: 'Interview Room', icon: ClipboardList, run: () => onOpenRoom(c) },
-    c.stage === 'offer' && { key: 'hand', label: 'Mark Hired By Hand', icon: UserCheck, run: markHiredByHand, disabled: !!voidFirst, title: voidFirst },
+    // From any open stage (Neil, 12/15/2026: an offer made outside Nexus).
+    !closed && { key: 'hand', label: 'Mark Hired By Hand', icon: UserCheck, run: markHiredByHand, disabled: !!voidFirst, title: voidFirst },
     // The hiring packet follows a signed offer (Pranshu, Oct 15): listed, but
     // not clickable, until the candidate has signed - it then goes out by itself.
     c.stage === 'offer' && packetWaiting && { key: 'packet', label: 'Send Hiring Packet', icon: FileText, disabled: true,

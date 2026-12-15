@@ -69,7 +69,7 @@ describe('RoleHiringDocs - the offer', () => {
   it('says where the job description comes from on its row', async () => {
     render(<Host start={{ ...base, jd_template: { id: 't-jd-site', name: 'Site Manager Job description', publishedVersion: 1, active: true } }} />);
     const row = (await screen.findAllByRole('listitem')).find(li => li.dataset.offerRow === 'jd');
-    await waitFor(() => expect(row.textContent).toContain('HR - published 12/04/2026 - then a page they tick to say they read it'));
+    await waitFor(() => expect(row.textContent).toContain('HR - published 12/04/2026'));
     expect(within(row).getByRole('button', { name: 'Preview' })).toBeTruthy();
   });
 });

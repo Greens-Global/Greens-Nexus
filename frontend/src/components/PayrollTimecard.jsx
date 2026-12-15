@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
-import { ChevronLeft, ChevronRight, ChevronDown, ArrowRight, PanelLeftClose, Pencil, Plus, X, CheckCircle, Download, AlertTriangle, MapPin, MapPinOff, Info, SlidersHorizontal, Lock, ClipboardList, ClipboardCheck, FileText } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronDown, ArrowRight, PanelLeftClose, Pencil, Plus, X, CheckCircle, Download, AlertTriangle, MapPin, MapPinOff, Info, SlidersHorizontal, Lock, ClipboardList, ClipboardCheck, FileText, UserRound } from 'lucide-react';
 import { api } from '../api';
 import { formatDate, formatDateTime, formatMonthDayNumeric } from '../lib/datetime';
 import { useDisplayTz, formatTimeTz, utcToInputTz, inputToUtcTz, tzOffsetForInput, useOwnZone, useEmployeeZone } from '../lib/displayTz';
@@ -8,6 +8,7 @@ import { useWorkSites } from '../lib/queries';
 import { ensureStepUp, isStepUpRequired, StepUpNeeded } from '../stepup/StepUp';
 import { takePendingOpen } from '../lib/pendingOpen';
 import { useRole } from '../contexts/RoleContext';
+import { openPersonProfile } from '../lib/personNav';
 import GuidedTour from './GuidedTour';
 import WorkLogDrawer, { WorkLogButton } from './WorkLogDrawer';
 import { useIsMobile } from '../lib/useIsMobile';
@@ -514,12 +515,23 @@ function SideAvatar({ name, email, photos, size = 24 }) {
 // Whose Time Sheet this is (Neil, Oct 29 2026): "a larger name, a larger
 // profile picture and a clear pay period below it" at the top of the card,
 // not a dropdown - picking someone else happens in the list on the left.
-function PersonHeader({ name, email, photos, period }) {
+// The people icon beside the name opens their profile in People (Neil,
+// 12/15/2026) - reviewing a sheet, one click to everything about the person.
+function PersonHeader({ name, email, photos, period, onOpenProfile }) {
   return (
     <div data-testid="timesheet-person" style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
       <SideAvatar name={name} email={email} photos={photos} size={48} />
       <div style={{ minWidth: 0 }}>
-        <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--ink)', lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+          <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--ink)', lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</div>
+          {onOpenProfile && (
+            <button type="button" className="icon-btn" onClick={onOpenProfile} aria-label={`Open ${name}'s profile in People`}
+              title="Open their profile in People"
+              style={{ width: 28, height: 28, borderRadius: 8, color: 'var(--muted)' }}>
+              <UserRound size={16} />
+            </button>
+          )}
+        </div>
         <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 3 }}>Pay Period: <strong style={{ color: 'var(--ink)', fontWeight: 600 }}>{period}</strong></div>
       </div>
     </div>
@@ -2331,7 +2343,8 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
         {self
           ? (data && <PersonHeader name={data.name || nameFor(myEmail)} email={myEmail} photos={photos} period={isMonthly ? `${periodLabel} (${label})` : label} />)
           : (employeeSidebar || payrollToolbar)
-            ? (email && <PersonHeader name={nameFor(email)} email={email} photos={photos} period={isMonthly ? `${periodLabel} (${label})` : label} />)
+            ? (email && <PersonHeader name={nameFor(email)} email={email} photos={photos} period={isMonthly ? `${periodLabel} (${label})` : label}
+                onOpenProfile={() => openPersonProfile(email)} />)
             : <EmployeeCombobox people={pickable} value={email} onChange={setEmail}
                 labelFor={pickLabel} />}
         {!payrollToolbar && missingOnly}

@@ -38,14 +38,15 @@ class OfferOrderTests(OfferCase):
     def test_nda_first_then_the_job_description(self):
         self._role([{"kind": "doc", "templateId": "t-role-nda"}, {"kind": "jd"}])
         text = self._preview_text()
-        at = [text.find(x) for x in ("we offer you", "NDA TERMS", "Reconciles accounts", "Job Description Acknowledgment")]
+        at = [text.find(x) for x in ("we offer you", "NDA TERMS", "Reconciles accounts")]
         self.assertTrue(all(i >= 0 for i in at), at)
-        self.assertEqual(at, sorted(at))                         # letter, NDA, job description, read-it page
+        self.assertEqual(at, sorted(at))                         # letter, NDA, job description
+        self.assertNotIn("Job Description Acknowledgment", text)  # no tick page (12/15/2026)
 
     def test_the_job_description_first_when_placed_first(self):
         self._role([{"kind": "jd"}, {"kind": "doc", "templateId": "t-role-nda"}])
         text = self._preview_text()
-        self.assertLess(text.find("Job Description Acknowledgment"), text.find("NDA TERMS"))
+        self.assertLess(text.find("Reconciles accounts"), text.find("NDA TERMS"))
 
     def test_the_role_saves_its_order_and_says_it_back(self):
         import auth
@@ -63,7 +64,7 @@ class OfferOrderTests(OfferCase):
         self.assertEqual(self.client.put("/jobroles/jr-ord", json={"offer_docs": [{"kind": "doc", "templateId": "gone"}]}).status_code, 400)
 
     # Pranshu with Neil's agreement, 12/06/2026: a role may send its offer with no job description.
-    def test_a_role_without_the_job_description_sends_none_and_no_read_it_page(self):
+    def test_a_role_without_the_job_description_sends_none(self):
         self._role([{"kind": "no_jd"}, {"kind": "doc", "templateId": "t-role-nda"}])
         text = self._preview_text()
         self.assertIn("NDA TERMS", text)

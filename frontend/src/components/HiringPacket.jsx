@@ -230,9 +230,11 @@ export function PacketsModal({ onClose, toastOk = () => {}, toastErr = () => {},
 
   const events = (data?.events || []).filter(e => ENABLED_EVENTS.includes(e.key));
   const ev = tab === 'overview' ? null : (events.find(e => e.key === tab) || events[0]);
-  const setUp = ({ event, workerType, country, region }) => {
+  // Set Up is for the company of the row clicked (Pranshu, 12/15/2026: set up the
+  // companies left out, copying another company's packet) - Company can still change.
+  const setUp = ({ event, workerType, country, region, companyId: forCompany = '' }) => {
     const e = events.find(x => x.key === event);
-    if (e) setEditing({ event: e, row: null, seed: { workerType, country, region }, companyId: '' });
+    if (e) setEditing({ event: e, row: null, seed: { workerType, country, region }, companyId: forCompany });
   };
   const openPacket = (s) => {
     const row = (data?.settings || []).find(x => x.id === s.id);

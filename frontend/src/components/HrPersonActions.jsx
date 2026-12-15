@@ -42,12 +42,14 @@ const amount = (n) => Number(n).toLocaleString('en-US', { maximumFractionDigits:
  *  existing, by the letter's own rule (hr_life_email.pay_change) - only in the
  *  same unit and currency, so the form never shows a figure {{pay_increase}}
  *  would not print. HR still types only the new pay (Neil, 12/10/2026). */
-function increaseText(cur, pay) {
+// `either`: Change Pay says a cut too ("Down USD 20.00 per hour", Neil 12/15/2026).
+function increaseText(cur, pay, either = false) {
   if (!String(pay.base ?? '').trim()) return '';
   if (!cur) return 'Needs their existing pay';
   if (payUnit(cur) !== payUnit(pay) || (cur.currency || 'USD') !== (pay.currency || 'USD')) return 'Not the same pay type';
   const delta = Number(pay.base) - Number(cur.base);
-  if (!(delta > 0)) return 'No increase';
+  if (either && delta < 0) return `Down ${pay.currency || 'USD'} ${amount(-delta)} ${perWords(pay)}`.trim();
+  if (!(delta > 0)) return either ? 'No change' : 'No increase';
   return `${pay.currency || 'USD'} ${amount(delta)} ${perWords(pay)}`.trim();
 }
 const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -147,14 +149,16 @@ export function RoleChangeModal({ employee: e, roles: givenRoles, onClose, onPro
 
 // What follows a promotion letter (12/07/2026) - the new role's own job description.
 const JD_LINE = {
-  file: "The new role's job description file follows the letter, then a page to tick that they read it.",
-  template: "The new role's job description follows the letter, then a page to tick that they read it.",
-  duties: "The new role's duties follow the letter as its job description, then a page to tick that they read it.",
+  file: "The new role's job description file follows the letter.",
+  template: "The new role's job description follows the letter.",
+  duties: "The new role's duties follow the letter as its job description.",
   '': 'The new role has no job description yet - the letter goes alone.',
 };
 
 export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, onClose, onSent, toastErr }) {
   const changeType = mode;
+  // Same role, new pay (Neil, 12/15/2026: "if there is no document, it doesn't happen").
+  const payOnly = mode === 'pay_change';
   const [roles, setRoles] = useState(null);
   const [f, setF] = useState({ role_id: '', effective_date: todayIso(), reason: '', salary_text: '' });
   const [pay, setPay] = useState({ base: '', payBasis: 'salary', frequency: 'annual', currency: 'USD' });
@@ -185,7 +189,7 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, onClo
   const setP = (k, v) => { setPay(p => ({ ...p, [k]: v })); setPreview(null); };
   const existingPay = cur === false ? 'Could not load their pay' : !cur ? 'Not on file'
     : `${cur.currency || 'USD'} ${amount(cur.base)} ${perWords(cur)}`.trim();
-  const increase = increaseText(cur, pay);
+  const increase = increaseText(cur, pay, payOnly);
   const name = [e.firstName, e.lastName].filter(Boolean).join(' ');
   const role = (roles || []).find(r => r.id === f.role_id);
   const past = f.effective_date && f.effective_date < todayIso();
@@ -227,12 +231,12 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, onClo
   );
 
   return (
-    <Modal title={`${changeType === 'promotion' ? 'Promote' : 'Change Role'} - ${name}`} onClose={onClose} zIndex={4100}
-      isDirty={!!(f.role_id || f.reason.trim()) && !busy}
+    <Modal title={`${{ promotion: 'Promote', pay_change: 'Change Pay' }[changeType] || 'Change Role'} - ${name}`} onClose={onClose} zIndex={4100}
+      isDirty={!!(f.role_id || f.reason.trim() || (payOnly && String(pay.base).trim())) && !busy}
       footer={<>
         <button className="secondary-btn" onClick={onClose} disabled={!!busy}>Cancel</button>
         {!preview ? (
-          <button className="primary-btn" onClick={review} disabled={!!busy || !f.role_id || !f.effective_date || !f.reason.trim()} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <button className="primary-btn" onClick={review} disabled={!!busy || (payOnly ? !String(pay.base).trim() : !f.role_id) || !f.effective_date || !f.reason.trim()} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             {busy === 'preview' ? <Spinner size={14} /> : <FileSignature size={14} />} Review Letter
           </button>
         ) : docsMode ? (
@@ -246,20 +250,24 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, onClo
         )}
       </>}>
         <div style={{ fontFamily: 'Inter,sans-serif' }}>
-          <div style={{ fontSize: 13, color: 'var(--muted)' }}>A letter through Nexus Sign: {name} signs, then their manager. It takes effect when both have signed.</div>
+          <div style={{ fontSize: 13, color: 'var(--muted)' }}>A letter through Nexus Sign: {name} signs first, then it is countersigned (the signing order shows by whom). It takes effect when everyone has signed.</div>
+          {payOnly ? (
+            <div style={{ marginTop: 14, fontSize: 13 }}>Their role stays <b>{e.jobTitle || 'as it is'}</b> - only the pay changes.</div>
+          ) : (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 14, fontSize: 13, flexWrap: 'wrap' }}>
             <span style={{ padding: '6px 12px', borderRadius: 10, background: 'var(--mist)' }}>{e.jobTitle || 'No title yet'}</span>
             <ArrowRight size={15} style={{ color: 'var(--muted)' }} />
             <span style={{ padding: '6px 12px', borderRadius: 10, background: 'hsla(var(--color-green),0.1)', fontWeight: 700 }}>{role?.name || 'pick the new role'}</span>
           </div>
+          )}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: '0 14px' }}>
-            <div><label style={lbl}>New Role *</label>
+            {!payOnly && <div><label style={lbl}>New Role *</label>
               <select className="form-input" style={{ width: '100%' }} value={f.role_id}
                 onChange={ev => set('role_id', ev.target.value)}>
                 <option value="">{roles === null ? 'Loading roles...' : '- pick a role -'}</option>
                 {(roles || []).map(r => <option key={r.id} value={r.id}>{r.name}{r.department ? ` - ${r.department}` : ''}</option>)}
               </select>
-              <div style={hint}>The role sets their access in Nexus - it changes when the letter is signed. Its job description follows the letter.</div></div>
+              <div style={hint}>The role sets their access in Nexus - it changes when the letter is signed. Its job description follows the letter.</div></div>}
             <div><label style={lbl}>Effective Date *</label>
               <DateField value={f.effective_date} onChange={v => set('effective_date', v || '')} placeholder="MM/DD/YYYY" title="Effective date" style={{ width: '100%' }} /></div>
           </div>
@@ -269,11 +277,11 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, onClo
               <div><label style={lbl}>Existing Pay</label>
                 <input className="form-input" readOnly tabIndex={-1} style={{ width: '100%', background: 'var(--mist)', color: 'var(--muted)' }}
                   value={existingPay} aria-label="Existing Pay" /></div>
-              <div><label style={lbl}>New Pay</label>
-                <input className="form-input" type="number" min="0" step="0.01" style={{ width: '100%' }} value={pay.base} onChange={ev => setP('base', ev.target.value)} placeholder="Leave blank if pay stays" aria-label="New Pay" /></div>
-              {increase && <div><label style={lbl}>Increased By</label>
+              <div><label style={lbl}>{payOnly ? 'New Pay *' : 'New Pay'}</label>
+                <input className="form-input" type="number" min="0" step="0.01" style={{ width: '100%' }} value={pay.base} onChange={ev => setP('base', ev.target.value)} placeholder={payOnly ? 'The pay from the effective date' : 'Leave blank if pay stays'} aria-label="New Pay" /></div>
+              {increase && <div><label style={lbl}>{payOnly ? 'Change' : 'Increased By'}</label>
                 <input className="form-input" readOnly tabIndex={-1} style={{ width: '100%', background: 'var(--mist)', color: 'var(--muted)' }}
-                  value={increase} aria-label="Increased By" /></div>}
+                  value={increase} aria-label={payOnly ? 'Change' : 'Increased By'} /></div>}
               <div><label style={lbl}>Pay Type</label>
                 <select className="form-input" style={{ width: '100%' }} value={pay.payBasis} onChange={ev => setP('payBasis', ev.target.value)} aria-label="Pay Type">
                   <option value="salary">Salary</option><option value="hourly">Hourly</option>
@@ -309,7 +317,7 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, onClo
                 </div>
                 <div>
                   <div style={{ ...lbl, marginTop: 0 }}>The Change</div>
-                  <div style={{ fontSize: 13 }}>{preview.fromTitle || '-'} to <b>{preview.toTitle}</b>, effective <b>{usDay(preview.effectiveDate)}</b></div>
+                  <div style={{ fontSize: 13 }}>{payOnly ? <>Same role ({preview.toTitle || '-'}), new pay</> : <>{preview.fromTitle || '-'} to <b>{preview.toTitle}</b></>}, effective <b>{usDay(preview.effectiveDate)}</b></div>
                 </div>
               </div>
               <div style={{ fontSize: 13, marginTop: 10, padding: '8px 11px', borderRadius: 10, background: 'var(--card)' }}>
@@ -329,7 +337,7 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, onClo
                 </div>
                 <div>
                   <div style={{ ...lbl, marginTop: 0 }}>The Change</div>
-                  <div style={{ fontSize: 13 }}>{preview.fromTitle || '-'} to <b>{preview.toTitle}</b>, effective <b>{usDay(preview.effectiveDate)}</b>{preview.salaryText ? <> at <b>{preview.salaryText}</b></> : null}</div>
+                  <div style={{ fontSize: 13 }}>{payOnly ? <>Same role ({preview.toTitle || '-'}), new pay</> : <>{preview.fromTitle || '-'} to <b>{preview.toTitle}</b></>}, effective <b>{usDay(preview.effectiveDate)}</b>{preview.salaryText ? <> at <b>{preview.salaryText}</b></> : null}</div>
                   {preview.salaryText && preview.payInLetter === false && <Problem>This letter does not show pay - {preview.salaryText} will be set as their pay when they sign, but they will not read it in the documents. Add {'{{salary}}'} to the template under Documents &gt; Nexus Sign &gt; Templates, or leave pay blank.</Problem>}
                 </div>
                 <div>

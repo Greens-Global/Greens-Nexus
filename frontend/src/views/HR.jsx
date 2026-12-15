@@ -24,7 +24,7 @@ import {
   Shield, AlertTriangle, Clock, RotateCcw,
   ChevronDown, ChevronUp, Link2, ExternalLink,
   ListChecks, RefreshCw, Hourglass, BarChart3,
-  Target, UserCheck, CalendarClock, Send, Ban,
+  Target, UserCheck, CalendarClock, Send, Ban, DollarSign,
 } from 'lucide-react';
 import { api } from '../api';
 import { formatDate, formatWeekday, formatMonthDayNumeric } from '../lib/datetime';
@@ -904,7 +904,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
   const [photoOpen, setPhotoOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
   // HR's actions on an employee (Neil, Oct 8): promote / change role / offboard
-  const [roleAction, setRoleAction] = useState(null);      // 'choose' (Change Role asks first) | 'promotion'
+  const [roleAction, setRoleAction] = useState(null);      // 'choose' (Change Role asks first) | 'promotion' | 'pay_change'
   const [offboardOpen, setOffboardOpen] = useState(false);
   // End Employment on probation opens Offboard with Termination and the reason (Oct 27 2026).
   const [offboardInitial, setOffboardInitial] = useState(null);
@@ -1015,6 +1015,8 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
   // the two that cannot be taken back sit last, in red.
   const actions = isRemoved || teamView ? [] : [
     canChangeRole && canAct && { label: 'Promote', Icon: TrendingUp, onClick: () => setRoleAction('promotion'), title: 'Promotion letter through Nexus Sign - new role, pay and date; the employee and their manager sign' },
+    // Same role, new pay - with a letter (Neil, 12/15/2026); entering pay needs Pay & Benefits.
+    canChangeRole && canAct && canSeeComp && { label: 'Change Pay', Icon: DollarSign, onClick: () => setRoleAction('pay_change'), title: 'Pay change letter through Nexus Sign - same role, new pay from a date; the employee and their manager sign' },
     canChangeRole && canAct && { label: 'Change Role', Icon: Shield, onClick: () => setRoleAction('choose'), title: 'Move them to a different role - as a promotion with a letter, or just the role' },
     { label: 'Change Status', Icon: Pencil, onClick: () => setStatusOpen(true), title: 'Change status (with reason)' },
     !!e.m365Id && { label: pushBusy ? 'Pushing to Microsoft 365…' : 'Push to Microsoft 365', Icon: Network, disabled: pushBusy, title: 'Push name, title, department, phone, office (and manager) from Nexus back to their Entra account',
@@ -1132,7 +1134,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
           setRoleAction(null); setRequestsKey(n => n + 1); onReload?.();
           toastOk(`${e.firstName} is now ${res.roleName}.${res.warning ? ` ${res.warning}` : ''}`);
         }} />}
-      {roleAction === 'promotion' && <PromoteModal employee={e} mode={roleAction} canSeePay={canSeeComp} toastErr={toastErr}
+      {(roleAction === 'promotion' || roleAction === 'pay_change') && <PromoteModal employee={e} mode={roleAction} canSeePay={canSeeComp} toastErr={toastErr}
         onClose={() => setRoleAction(null)}
         onSent={ev => {
           setRoleAction(null); setEventsKey(n => n + 1);
@@ -1475,8 +1477,7 @@ function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSendForSi
       }
       return;
     }
-    if (stage === 'hired') {
-      if (c.stage !== 'offer') { toastErr('Hire from Offer - make the offer first.'); return; }
+    if (stage === 'hired') {      // by hand from any open stage (Neil, 12/15/2026)
       markHiredByHand(c);
       return;
     }

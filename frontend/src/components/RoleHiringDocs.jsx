@@ -25,7 +25,6 @@ const num = { width: 18, fontSize: 13, fontWeight: 600, color: 'var(--muted)', f
 const name = { fontSize: 13, fontWeight: 600, color: 'var(--ink)', wordBreak: 'break-word' };
 const iconBtn = { width: 30, height: 30, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: 'none',
   borderRadius: 6, background: 'transparent', color: 'var(--ink)', cursor: 'pointer' };
-const READ_IT = 'then a page they tick to say they read it';
 
 // The role's offer documents as stored: [{kind: 'jd'} | {kind: 'doc', templateId}] - no jd row = taken off.
 const offerRows = (role) => (role.offer_docs || []).map((d) => (d.kind === 'jd' ? { kind: 'jd' } : { kind: 'doc', templateId: d.templateId || '' }));
@@ -111,9 +110,9 @@ export default function RoleHiringDocs({ role, roles = [], onSaved, toastOk, toa
   const src = jdSource(role);
   const jdTpl = role.jd_template?.id ? byId[role.jd_template.id] || { ...role.jd_template, state: role.jd_template.publishedVersion ? 'published' : 'draft' } : null;
   const jdLine = () => {
-    if (src === 'file') return <div style={muted}>Uploaded file, {role.jd_file.pages} {role.jd_file.pages === 1 ? 'page' : 'pages'} - {READ_IT}</div>;
-    if (src === 'template') return <TemplateMeta t={jdTpl} after={` - ${READ_IT}`} />;
-    if (src === 'typed') return <div style={muted}>Typed duties, printed by the Job Description document - {READ_IT}</div>;
+    if (src === 'file') return <div style={muted}>Uploaded file, {role.jd_file.pages} {role.jd_file.pages === 1 ? 'page' : 'pages'}</div>;
+    if (src === 'template') return <TemplateMeta t={jdTpl} />;
+    if (src === 'typed') return <div style={muted}>Typed duties, printed by the Job Description document</div>;
     return <div style={{ ...muted, color: '#a16207' }}>Not set yet - click Change to pick a template, upload a file or type the duties.</div>;
   };
   const jdTitle = src === 'file' ? role.jd_file.name : src === 'template' ? role.jd_template.name : '';
@@ -199,7 +198,7 @@ export default function RoleHiringDocs({ role, roles = [], onSaved, toastOk, toa
       {sheet === 'offer' && (
         <TemplatePicker title="Add a Document to the Offer" subtitle={`${role.name} - it goes out after the documents already in the offer.`}
           templates={templates} takenIds={offerIds} takenWhy="already in the offer"
-          extra={hasJd ? [] : [{ key: 'jd', label: 'Job Description', hint: 'The role\'s own, with the page they tick to say they read it', onAdd: addJd }]}
+          extra={hasJd ? [] : [{ key: 'jd', label: 'Job Description', hint: 'The role\'s own, right after the offer letter', onAdd: addJd }]}
           onClose={() => setSheet(null)}
           onAdd={(t) => { setSheet(null); saveOffer([...offer, { kind: 'doc', templateId: t.id }], `${t.name} added to the offer.`); }} />
       )}

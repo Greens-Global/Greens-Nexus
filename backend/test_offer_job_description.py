@@ -46,21 +46,20 @@ def pdf_of(pages: int, text: str = "page") -> bytes:
 
 
 class AttachTests(unittest.TestCase):
-    def test_letter_then_jd_then_ack_page_with_required_tick(self):
+    def test_letter_then_jd_and_no_tick_page(self):
+        # No read-it page or tick box (Pranshu with Neil's OK, 12/15/2026):
+        # the job description template carries its own signature spot.
         letter = [{"id": "sb1", "role": "p1", "type": "sign", "page": 1, "x": .1, "y": .8, "w": .3, "h": .05}]
         jd = [{"id": "sb1", "role": "p1", "type": "initials", "page": 0, "x": .1, "y": .9, "w": .1, "h": .04}]
-        pdf, fields = hpd.attach_jd(pdf_of(2, "letter"), letter, pdf_of(3, "duties"), jd,
-                                    signer="p1", job_title="Site Supervisor")
+        pdf, fields = hpd.attach_jd(pdf_of(2, "letter"), letter, pdf_of(3, "duties"), jd)
         pages = PdfReader(io.BytesIO(pdf)).pages
-        self.assertEqual(len(pages), 6)
+        self.assertEqual(len(pages), 5)
         self.assertIn("letter 1", pages[0].extract_text())
         self.assertIn("duties 1", pages[2].extract_text())
-        self.assertIn("Job Description Acknowledgment", pages[5].extract_text())
-        self.assertIn("Site Supervisor", pages[5].extract_text())
+        self.assertNotIn("Acknowledgment", " ".join(p.extract_text() for p in pages))
         self.assertEqual(fields[0], letter[0])                       # the letter's boxes stay put
         self.assertEqual((fields[1]["id"], fields[1]["page"]), ("jd-sb1", 2))   # the JD's move with its pages
-        ack = fields[-1]
-        self.assertEqual((ack["type"], ack["role"], ack["page"], ack["required"]), ("check", "p1", 5, True))
+        self.assertFalse(any(f["type"] == "check" for f in fields))
         # Nexus Sign accepts the boxes as they are.
         esign._clean_fields([dict(f) for f in fields])
 
@@ -101,27 +100,27 @@ class FoldTests(unittest.TestCase):
     def test_typed_jd_document_is_folded_into_the_letter(self):
         rendered = [(None, {"templateId": "t-letter"}, pdf_of(1), []), (None, {"templateId": "t-nda"}, pdf_of(1), []),
                     (None, {"templateId": "t-jd"}, pdf_of(1, "typed duties"), [])]
-        out = hpd.offer_with_jd(self.ev(), rendered, signer="p1")
+        out = hpd.offer_with_jd(self.ev(), rendered)
         self.assertEqual([e["templateId"] for _, e, _, _ in out], ["t-letter", "t-nda"])
         pages = PdfReader(io.BytesIO(out[0][2])).pages
-        self.assertEqual(len(pages), 3)
+        self.assertEqual(len(pages), 2)            # letter + job description, no tick page (12/15/2026)
         self.assertIn("typed duties", pages[1].extract_text())
 
     def test_role_file_is_folded_into_the_letter(self):
         rendered = [(None, {"templateId": "t-letter"}, pdf_of(1), [])]
         out = hpd.offer_with_jd(self.ev(role_jd_file={"path": "esign/role-jd/r/1.pdf", "name": "jd.pdf"}),
-                                rendered, signer="p1")
+                                rendered)
         pages = PdfReader(io.BytesIO(out[0][2])).pages
-        self.assertEqual(len(pages), 4)
+        self.assertEqual(len(pages), 3)            # letter + the file's two pages, no tick page (12/15/2026)
         self.assertIn("file duties 2", pages[2].extract_text())
-        self.assertEqual(out[0][3][-1]["page"], 3)
+        self.assertEqual(out[0][3], [])
 
     def test_missing_jd_refuses_rather_than_sending_without_one(self):
         with self.assertRaises(hle.PacketError):
-            hpd.offer_with_jd(self.ev(), [(None, {"templateId": "t-letter"}, pdf_of(1), [])], signer="p1")
+            hpd.offer_with_jd(self.ev(), [(None, {"templateId": "t-letter"}, pdf_of(1), [])])
         with self.assertRaises(hle.PacketError):
             hpd.offer_with_jd(self.ev(role_jd_file={"path": "esign/role-jd/r/gone.pdf"}),
-                              [(None, {"templateId": "t-letter"}, pdf_of(1), [])], signer="p1")
+                              [(None, {"templateId": "t-letter"}, pdf_of(1), [])])
 
 
 class RoleFileTests(unittest.TestCase):
