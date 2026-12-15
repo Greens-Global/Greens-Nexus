@@ -12679,6 +12679,7 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .acct-quiet-lines:empty { display: none; }
 
 /* Refresh is its icon alone on a row (Neil, 12/15/2026: "remove the word
-   Refresh and just show the icon"); the More menu lists words, so it keeps it. */
+   Refresh and just show the icon"); the More menu lists words, so it keeps it.
+   Sync Now on Monthly Recurring Income reads the same way ("icon-only too"). */
 .acct-refresh-word { display: none; }
 .acct-bar-more-panel .acct-refresh-word { display: inline; }
