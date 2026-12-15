@@ -112,6 +112,14 @@ describe('My Team tile', () => {
     expect(screen.getByText('Needs a Push')).toBeTruthy();
   });
 
+  it('a row with a slip this week opens the latest slip, not the oldest item', async () => {
+    apiMock.getMyTeamOverdue.mockResolvedValue({ total: 1, people: [person(0, { slipped: 1,
+      latest: { kind: 'task', id: 'task-new', code: 'T-9', title: 'New', dueOn: '2026-10-06' } })] });
+    render(<MyTeam />);
+    fireEvent.click(await screen.findByText('Person 0'));
+    expect(takePendingOpen('task')).toBe('task-new');
+  });
+
   it('lists Needs a Push in server order, caps at 7 with View All, and opens the worst item', async () => {
     const people = Array.from({ length: 9 }, (_, i) => person(i));
     people[1] = person(1, { overdueTasks: 0, breachedTickets: 3, worst: { kind: 'ticket', id: 'tk-1', code: 'TK-1', title: 'Printer', dueOn: '2026-10-05' } });
@@ -121,9 +129,9 @@ describe('My Team tile', () => {
     const names = screen.getAllByText(/^Person \d$/).map(n => n.textContent);
     expect(names).toEqual(['Person 0', 'Person 1', 'Person 2', 'Person 3', 'Person 4', 'Person 5', 'Person 6']);
     expect(names).toHaveLength(PUSH_CAP);
-    expect(screen.getByText('2 overdue tasks - Worst: T-0 Task 0 (due 10/01/2026)')).toBeTruthy();
-    expect(screen.getByText('3 breached tickets - Worst: TK-1 Printer (due 10/05/2026)')).toBeTruthy();
-    expect(screen.getAllByText('Overdue').length).toBe(PUSH_CAP);
+    expect(screen.getByText('2 overdue tasks - Oldest: T-0 Task 0 (due 10/01/2026)')).toBeTruthy();
+    expect(screen.getByText('3 breached tickets - Oldest: TK-1 Printer (due 10/05/2026)')).toBeTruthy();
+    expect(screen.queryByText('Overdue')).toBeNull();   // the heading says it once
     // A task row hands off to the Tasks module and leaves the id for a cold mount.
     fireEvent.click(screen.getByText('Person 0'));
     expect(navEvents.at(-1)).toEqual({ view: 'tasks', sub: 'mine' });
@@ -219,9 +227,12 @@ describe('meta lines', () => {
     expect(bucketMeta('out', { since: '', detail: '' })).toBe('Not clocked in');
   });
 
-  it('pushMeta counts and names the worst item', () => {
+  it('pushMeta leads with what slipped this week, then the backlog and one item', () => {
     expect(pushMeta({ overdueTasks: 1, breachedTickets: 2, worst: { code: 'T-1', title: 'Budget', dueOn: '2026-09-30' } }))
-      .toBe('1 overdue task - 2 breached tickets - Worst: T-1 Budget (due 09/30/2026)');
+      .toBe('1 overdue task, 2 breached tickets - Oldest: T-1 Budget (due 09/30/2026)');
+    expect(pushMeta({ overdueTasks: 22, breachedTickets: 0, slipped: 3,
+      worst: { code: 'T-1', title: 'Budget', dueOn: '2025-09-30' }, latest: { code: 'T-9', title: 'Rent roll', dueOn: '2026-10-06' } }))
+      .toBe('3 slipped this week - 22 overdue tasks in all - Latest: T-9 Rent roll (due 10/06/2026)');
     expect(pushMeta({ overdueTasks: 0, breachedTickets: 0, worst: null })).toBe('');
   });
 });

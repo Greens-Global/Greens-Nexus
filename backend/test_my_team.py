@@ -360,10 +360,28 @@ class OverdueTests(_Case):
         self.assertEqual(d["total"], 2)
 
     def test_ties_break_on_the_longest_overdue(self):
-        self._task(AMY, "2026-10-06")
+        self._task(AMY, "2026-09-20")
         self._task(BOB, "2026-09-01")
         d = self._overdue()
         self.assertEqual([p["email"] for p in d["people"]], [BOB, AMY])
+
+    def test_who_slipped_this_week_leads_and_their_latest_slip_is_named(self):
+        # 12/15/2026: a fresh slip outranks a bigger, older backlog.
+        self._task(BOB, "2026-08-01")
+        self._task(BOB, "2026-08-02")
+        self._task(AMY, "2026-08-01", title="Old")
+        new = self._task(AMY, "2026-10-06", title="New")     # two days late
+        d = self._overdue()
+        self.assertEqual([p["email"] for p in d["people"]], [AMY, BOB])
+        amy, bob = d["people"]
+        self.assertEqual(amy["slipped"], 1)
+        self.assertEqual(amy["latest"]["id"], new)
+        self.assertEqual(amy["worst"]["title"], "Old")          # the oldest stays for the record
+        self.assertEqual(bob["slipped"], 0)
+        self.assertIsNone(bob["latest"])
+        # A week ago to the day still counts; a day before that does not.
+        self._task(BOB, "2026-10-01")
+        self.assertEqual(self._overdue()["people"][1]["slipped"], 1)
 
     def test_multi_assignee_task_counts_for_each_report(self):
         tid = gen_id()

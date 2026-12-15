@@ -64,7 +64,7 @@ class PureRuleTests(unittest.TestCase):
         self.assertEqual(MW.bucket_of("not a date", TODAY), "later")
         self.assertEqual(MW.bucket_of("2026-10-08T15:00:00", TODAY), "today")   # a timestamp's date part
 
-    def test_group_items_sorts_by_due_then_priority_and_caps(self):
+    def test_group_items_sorts_overdue_newest_first_and_caps(self):
         items = [{"id": str(i), "dueOn": "2026-10-01", "priority": "low", "title": f"t{i}"} for i in range(55)]
         items += [{"id": "u", "dueOn": "2026-10-01", "priority": "urgent", "title": "urgent one"},
                   {"id": "e", "dueOn": "2026-09-30", "priority": "low", "title": "earlier"},
@@ -73,7 +73,10 @@ class PureRuleTests(unittest.TestCase):
         g = MW.group_items(items, TODAY)
         self.assertEqual(len(g["overdue"]), MW.GROUP_CAP)
         self.assertEqual(g["counts"], {"overdue": 57, "today": 0, "week": 0, "later": 2, "total": 59})
-        self.assertEqual([x["id"] for x in g["overdue"][:2]], ["e", "u"])
+        # Overdue is NEWEST first (12/15/2026): on the latest day, urgent
+        # first; the cap keeps the newest, so the oldest ("e") is the one cut.
+        self.assertEqual(g["overdue"][0]["id"], "u")
+        self.assertNotIn("e", [x["id"] for x in g["overdue"]])
         self.assertEqual([x["id"] for x in g["later"]], ["far", "nd"])    # undated last
         self.assertEqual(g["localDate"], TODAY)
 
@@ -223,7 +226,7 @@ class EndpointTests(unittest.TestCase):
         unread = {x["id"]: x["unread"] for x in self._call()["today"]}
         self.assertEqual(unread, {fresh.id: True, seen.id: False, never.id: True, quiet.id: False, mine_as_agent.id: False})
 
-    def test_sorted_by_due_then_priority_and_capped_at_fifty(self):
+    def test_overdue_newest_first_and_capped_at_fifty(self):
         for i in range(55):
             self._task("2026-10-01", priority="low", title=f"old {i}")
         urgent = self._task("2026-10-01", priority="urgent", title="urgent")
@@ -231,7 +234,8 @@ class EndpointTests(unittest.TestCase):
         out = self._call()
         self.assertEqual(len(out["overdue"]), 50)
         self.assertEqual(out["counts"]["overdue"], 57)
-        self.assertEqual(self._ids(out["overdue"])[:2], [earlier.id, urgent.id])
+        self.assertEqual(self._ids(out["overdue"])[0], urgent.id)      # newest day, urgent first
+        self.assertNotIn(earlier.id, self._ids(out["overdue"]))         # the oldest is past the cap
 
     def test_nothing_open_is_the_empty_shape(self):
         out = self._call()
