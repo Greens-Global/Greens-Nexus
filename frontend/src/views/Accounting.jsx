@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Activity, ArrowLeftRight, Banknote, BookOpen, Building2, Calculator, ChartColumn, CheckSquare, CreditCard, Database, FileStack, FileText,
@@ -12,6 +12,8 @@ import ModuleTabs, { ModuleActions, useNarrow } from '../components/ModuleTabs';
 import ModuleSearch from '../components/accounting/ModuleSearch';
 import { BarSearchSlotContext, control } from '../components/accounting/reportControls';
 import FullScreenButton, { useFullScreen } from '../components/FullScreenButton';
+import { AcctFullScreen, FullScreenLine, useFullScreenEffects } from '../components/accounting/fullScreen';
+import { Maximize2, Minimize2 } from 'lucide-react';
 import { dashDensityOf, useAccountingPrefs } from '../components/accounting/prefs';
 import { SkeletonBlocks } from '../components/AsyncState';
 import { DashProvider } from '../components/accounting/dashboard/DashContext';
@@ -365,6 +367,12 @@ export default function Accounting({ activeSub, onSubChange }) {
   // (Neil, 12/14/2026: "it should auto full width ... to make sure we are
   // really using our full width here"). Kept in this browser, as before.
   const [fullWidth, toggleFullWidth] = useFullScreen('accounting', { defaultOn: true });
+  // Full Screen, the step past Full Width (Neil, 12/14/2026: keep Reports' "Fill
+  // the Screen", for every screen, with a clear way out): the header goes too.
+  const [fullScreen, setFullScreen] = useState(false);
+  const exitFullScreen = useCallback(() => setFullScreen(false), []);
+  const fullScreenApi = useMemo(() => ({ on: fullScreen && !narrow, toggle: () => setFullScreen((v) => !v), exit: exitFullScreen }), [fullScreen, narrow, exitFullScreen]);
+  useFullScreenEffects(fullScreen && !narrow, exitFullScreen);
   // Oct 6: the person's Dashboard density (Overview > Density), on every Dashboard tab.
   const [prefs] = useAccountingPrefs();
   const dashDensity = dashDensityOf(prefs);
@@ -484,8 +492,20 @@ export default function Accounting({ activeSub, onSubChange }) {
     </DashProvider>
   ) : body);
 
+  // Where the page is, for the Full Screen line (the header, which names it, is gone).
+  const trailOf = (items, key, up = []) => {
+    for (const t of items) {
+      if (t.key === key) return [...up, t.label];
+      if (t.items) { const hit = trailOf(t.items, key, [...up, t.label]); if (hit) return hit; }
+    }
+    return null;
+  };
+  const fsTrail = ['Accounting', ...(trailOf(tabs, menuKey(sub)) || [])].join(' · ');
+
   return (
+    <AcctFullScreen.Provider value={fullScreenApi}>
     <BarSearchSlotContext.Provider value={searchSlotApi}>
+    {fullScreenApi.on && <FullScreenLine trail={fsTrail} onExit={exitFullScreen} />}
     <div className="acct-module" style={{ animation: 'fadeIn var(--transition-normal) ease-in-out' }}>
       {/* One header for every tab (Visesh, 10/02: the search "keeps jumping
           on every screen change"). Oct 6 (Neil): the search sits at the TOP
@@ -502,8 +522,17 @@ export default function Accounting({ activeSub, onSubChange }) {
         const search = (
           <div className="acct-header-search" onFocus={() => setSearchInUse(true)} onBlur={() => setSearchInUse(false)}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <FullScreenButton iconOnly on={fullWidth} onToggle={toggleFullWidth}
-                style={{ ...control, cursor: 'pointer', justifyContent: 'center', width: 32, padding: 0, color: fullWidth ? 'var(--text-primary)' : 'var(--text-secondary)' }} />
+              {!fullScreenApi.on && (
+                <FullScreenButton iconOnly on={fullWidth} onToggle={toggleFullWidth}
+                  style={{ ...control, cursor: 'pointer', justifyContent: 'center', width: 32, padding: 0, color: fullWidth ? 'var(--text-primary)' : 'var(--text-secondary)' }} />
+              )}
+              {!narrow && (
+                <button type="button" onClick={fullScreenApi.toggle} aria-pressed={fullScreenApi.on}
+                  aria-label={fullScreenApi.on ? 'Exit Full Screen' : 'Full Screen'} title={fullScreenApi.on ? 'Exit Full Screen (Esc)' : 'Full Screen - the header goes too, the page takes the whole window (Esc to come back)'}
+                  style={{ ...control, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 32, padding: 0, color: 'var(--text-secondary)' }}>
+                  {fullScreenApi.on ? <Minimize2 size={14} aria-hidden="true" /> : <Maximize2 size={14} aria-hidden="true" />}
+                </button>
+              )}
               <ModuleSearch value={searchText} onChange={setSearchText} waiting={searchWaiting && isReports(sub)} startOpen={searchInUse}
                 onSubmit={(text) => { clearTimeout(searchTimer.current); goSearch(text); }} />
             </span>
@@ -581,5 +610,6 @@ export default function Accounting({ activeSub, onSubChange }) {
       )}
     </div>
     </BarSearchSlotContext.Provider>
+    </AcctFullScreen.Provider>
   );
 }

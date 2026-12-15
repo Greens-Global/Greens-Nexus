@@ -9977,6 +9977,30 @@ body:has(.apv-phone) { overflow-x: clip; }
   html.nx-fullscreen .sidebar { transition: none; }
 }
 
+/* Accounting's Full Screen (Neil, 12/14/2026; components/accounting/fullScreen.jsx):
+   past Full Width - the header and the left menu go, the page takes the whole
+   window. One line across the top names the page and ends in a solid Exit Full
+   Screen button (with its Esc key), so the way back is never a guess. */
+.acct-fs-line { display: none; }
+@media (min-width: 901px) {
+  html.nx-acct-fullscreen .top-header, html.nx-acct-fullscreen .sidebar { display: none; }
+  html.nx-acct-fullscreen .main-content, html.nx-acct-fullscreen .main-content.main-collapsed { margin-left: 0; }
+  html.nx-acct-fullscreen .viewport:not(.viewport-flush) { padding: 0 16px 24px; scrollbar-gutter: auto; }
+  html.nx-acct-fullscreen .acct-fs-line {
+    display: flex; align-items: center; gap: 12px; position: sticky; top: 0; z-index: 120;
+    margin: 0 -16px 10px; padding: 8px 16px; background: var(--bg-primary, #f5f7fa);
+    border-bottom: 1px solid var(--border-color);
+  }
+  .acct-fs-trail { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acct-fs-exit {
+    display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 8px; border: none; cursor: pointer;
+    background: var(--ink, #17211c); color: var(--paper, #fff); font: 600 13px Inter, sans-serif; flex-shrink: 0;
+  }
+  .acct-fs-exit:hover { background: #000; }
+  .acct-fs-exit:focus-visible { outline: 2px solid var(--wk-brand, #2b45e1); outline-offset: 2px; }
+  .acct-fs-exit kbd { font: 600 11px Inter, sans-serif; padding: 1px 5px; border-radius: 4px; border: 1px solid rgba(255,255,255,.35); color: rgba(255,255,255,.85); }
+}
+
 /* ── Rail motion (Neil, 11/01/2026) ───────────────────────────────────────────
    The left navigation's motion, keyed on what lib/railMotion.js writes:
    <html data-rail-motion="off|subtle|lively|bold" style="--rail-lift"> for

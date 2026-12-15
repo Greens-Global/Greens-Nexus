@@ -152,7 +152,7 @@ describe('Accounting view', () => {
     const upFront = [...src.matchAll(/^import .* from '\.\.\/components\/accounting\/([^']+)';\r?$/gm)].map((m) => m[1]).sort();
     // ModuleSearch (the header search, chat 10/26 item 13) brings reportControls' `control` with it, as before;
     // the search's toolbar slot (BarSearchSlotContext, 11/06/2026) comes from the same module - nothing new loads.
-    expect(upFront).toEqual(['ModuleSearch', 'assumptions', 'dashboard/DashContext', 'dashboard/nav', 'drill', 'prefs', 'reportControls', 'reportModel']);
+    expect(upFront).toEqual(['ModuleSearch', 'assumptions', 'dashboard/DashContext', 'dashboard/nav', 'drill', 'fullScreen', 'prefs', 'reportControls', 'reportModel']);
     expect(src).toMatch(/const OverviewTab = screen\(/);
   });
 });
