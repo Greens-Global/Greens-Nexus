@@ -7,7 +7,7 @@ import Amount, { formatAmount } from './Amount';
 import { BarMore, BarSearch, ControlBar, CustomizeButton, DENSITIES, EntityPicker, ExportMenu, MenuPicker, Pager, SyncButton, control } from './reportControls';
 import { useCustomizePrefs, useFitHeight, usePaged } from './tableHooks';
 import { useTableSync } from './tableSync';
-import { useAccountingPrefs } from './prefs';
+import { accountingPrefsLoaded, useAccountingPrefs } from './prefs';
 import { TableViewBar, ViewHead, useTableView, viewCells, viewTable } from './tableView';
 import { Chip } from './LoanSetupDialog';
 import { Dialog } from './LoanDialogs';
@@ -129,7 +129,11 @@ export const GRID_COLUMNS = [
   // Intacct - is hidden here and shown once a line is opened to change it (Neil,
   // 12/14/2026: "Hide Memo by default but show it when we have clicked the line
   // and ready to edit"; the change dialog and the line's side panel carry it).
-  { key: 'description', label: 'Description', text: (r) => r.description || '', width: 320 },
+  // What the line says (lineText): the line's own words where it has them,
+  // else the entry's description - a card charge's Description is the batch
+  // title ("Credit card transactions(...): Batch Summary Entry"), and only its
+  // line memo names the merchant (Priyanka, 10/15).
+  { key: 'description', label: 'Description', text: lineText, width: 320 },
   { key: 'vendor', label: 'Vendor', text: (r) => r.vendor || '', width: 170 },
   { key: 'customer', label: 'Customer', text: (r) => r.customer || '', width: 170 },
   { key: 'amount', label: 'Amount', num: true, text: (r) => Number(r.amount) || 0 },
@@ -182,6 +186,7 @@ const AMA_VIEW_COLUMNS = GRID_COLUMNS.map((c) => {
   return { ...c, exportAs: [{ label: c.label, width: WIDE.has(c.key) ? 260 : 120, get: c.text }] };
 });
 const AMA_SORT = { col: 'date', dir: 'desc' };
+export const AMA_LAYOUT_RESET = '2026-12-14';
 
 const MINE = {
   assigned: (r, me) => r.accountant === me,
@@ -666,7 +671,9 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
   const shownLines = useMemo(() => visibleRows(all, { status: 'All', mine, me, text }), [all, mine, me, text]);
   // The column filters (Oct 22; columnFilters.jsx, shared with MRE).
   const { typed, setFilter, clear: clearTyped, filtering, rows: boxed } = useColumnFilters(shownLines, GRID_COLUMNS);
-  const view = useTableView('ama-questions', AMA_VIEW_COLUMNS, boxed, { sort: AMA_SORT });
+  // The 12/14/2026 order reaches everyone once (Neil: "Everyone's ask my
+  // accountant should reset to the new default once"); saved views are kept.
+  const view = useTableView('ama-questions', AMA_VIEW_COLUMNS, boxed, { sort: AMA_SORT, resetOnce: AMA_LAYOUT_RESET, ready: accountingPrefsLoaded() });
   const narrowed = view.rows;
   const rows = useMemo(() => narrowed.filter((r) => status === 'All' || r.status === status), [narrowed, status]);
   const paged = usePaged(rows, custom.pageSize, [status, mine, text, entity, from, to, typed, view.state]);
@@ -897,7 +904,7 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
                         account: <td style={w('account')} title={`${r.accountNo} ${r.accountTitle}`}><span className="acct-code">{r.accountNo}</span>{r.accountTitle}</td>,
                         otherSide: <td style={w('otherSide', { ...ellipsis, maxWidth: 220 })}><OtherSideCell side={r.otherSide} /></td>,
                         memo: <td style={w('memo', { ...ellipsis, maxWidth: 340 })} title={r.memo || undefined}><MemoCell row={r} onOpen={changeOf(r)} /></td>,
-                        description: <td style={w('description', { ...ellipsis, maxWidth: 340 })} title={r.description || undefined}>{r.description || dash}</td>,
+                        description: <td style={w('description', { ...ellipsis, maxWidth: 340 })} title={[lineText(r), r.description && r.description !== lineText(r) ? `Entry: ${r.description}` : ''].filter(Boolean).join('\n') || undefined}>{lineText(r) || dash}</td>,
                         docNo: <td style={w('docNo', nowrap)}>{r.docNo || dash}</td>,
                         customer: <td style={w('customer', { ...ellipsis, maxWidth: 200 })}><FieldCell row={r} kind="customer" text={r.customer || ''} onOpen={changeOf(r)} /></td>,
                         employee: <td style={w('employee', { ...ellipsis, maxWidth: 260 })}><FieldCell row={r} kind="employee" text={r.employee || ''} onOpen={changeOf(r)} /></td>,

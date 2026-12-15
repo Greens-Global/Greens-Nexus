@@ -29,7 +29,7 @@ const SAVE_MS = 400;
 
 // `store` is [prefs, setPrefs] of the person's Accounting layout (../prefs);
 // index.js hands it in, so this folder imports nothing of the screens.
-export function useTableViewWith(store, tableKey, baseColumns, rows, { sort = null, onOpen = null, widthsKey = tableKey } = {}) {
+export function useTableViewWith(store, tableKey, baseColumns, rows, { sort = null, onOpen = null, widthsKey = tableKey, resetOnce = '', ready = true } = {}) {
   const [prefs, setPrefs] = store;
   // Widths a person dragged before views existed (useColumnWidths under
   // `widthsKey`, the table key unless named) are their default widths, so
@@ -70,6 +70,16 @@ export function useTableViewWith(store, tableKey, baseColumns, rows, { sort = nu
     const v = (e.list || []).find((x) => x.id === e.active);
     return v ? normalizeState(v.state, base) : base;
   }, [base]);
+
+  // A one-time return to the built-in default for everyone (`resetOnce`, a
+  // stamp: Neil, 12/14/2026 - Ask My Accountant's new column order "should
+  // reset to the new default once"): the working arrangement and the view
+  // picked go back to the default, saved views stay in the list. Waits for the
+  // person's layout to be read (`ready`), so it never writes over a newer one.
+  useEffect(() => {
+    if (!resetOnce || !ready || entry.reset === resetOnce) return;
+    write((e) => { e.active = ''; delete e.draft; e.reset = resetOnce; });
+  }, [resetOnce, ready, entry.reset, write]);
 
   const timer = useRef(null);
   const pending = useRef(null);

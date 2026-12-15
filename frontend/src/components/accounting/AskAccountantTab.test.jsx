@@ -105,11 +105,14 @@ describe('AskAccountantTab', () => {
     counted('Open', 2);
     counted('Answered', 1);
     expect(screen.getByText(/AMA account: 99999 Ask My Accountant \(found by title\)/)).toBeTruthy();
-    // CR-13: Other Side in place of the always-AMA Account column, Notes and GL Reclass.
-    // 12/02/2026: every field of the line is a column; Notes is the Nexus Note.
-    for (const h of ['Date', 'Memo', 'Entity', 'Entry', 'Other Side', 'Description', 'Department', 'Vendor', 'Customer', 'Employee', 'Custom', 'Amount', 'Nexus Note', 'Proposed Change', 'Question', 'Asked By', 'Accountant', 'Status', 'Last Reply']) {
+    // CR-13: Source Account (Other Side until 12/14/2026) in place of the
+    // always-AMA Account column, Notes and Pick GL Account. 12/14/2026 (Neil):
+    // Memo, Entity and Entry start hidden; empty dimensions fold away.
+    for (const h of ['Date', 'Source Account', 'Description', 'Vendor', 'Amount', 'Pick GL Account', 'Nexus Note', 'Question', 'Asked By', 'Accountant', 'Status', 'Last Reply']) {
       expect(screen.getByRole('columnheader', { name: h })).toBeTruthy();
     }
+    for (const h of ['Memo', 'Entity', 'Entry', 'Employee', 'Custom', 'Other Side', 'Proposed Change']) expect(screen.queryByRole('columnheader', { name: h })).toBeNull();
+    expect(screen.getByTestId('ama-fold-line').textContent).toMatch(/Folded away: Department, Employee, Custom - nothing in these lines/);
     expect(screen.queryByRole('columnheader', { name: 'Account' })).toBeNull();
     pickStatus('Answered');
     expect(await screen.findByText('Capitalize?')).toBeTruthy();
@@ -190,15 +193,15 @@ describe('AskAccountantTab', () => {
     expect(visibleRows(rows, { status: 'All', mine: 'assigned', me: ACCT }).map((r) => r.id)).toEqual(['T1', 'T2', 'T3']);
     expect(visibleRows(rows, { status: 'All', text: 'deposit' }).map((r) => r.id)).toEqual(['line:L2']);
     const t = exportTable(rows, { from: '2025-10-15', to: '2026-10-15' });
-    // Item 05 (chat triage 10/27): Amount, Question and Asked By right after Date and Description.
-    // 12/02/2026: Memo (the line's, the one that may go back to Intacct) beside Description, every field of the line after.
-    expect(t.columns.map((c) => c.label)).toEqual(['Date', 'Memo', 'Description', 'Amount', 'Question', 'Asked By', 'Entity', 'Entry', 'Doc No', 'Other Side', 'Department', 'Vendor', 'Customer',
-      'Employee', 'Item', 'Project-Job', 'Custom', 'Journal', 'Debit', 'Credit', 'Nexus Note', 'Proposed Change', 'Accountant', 'Status', 'Last Reply']);
+    // 12/14/2026 (Neil): what the line is, then its Amount and Pick GL Account,
+    // the other dimensions, the note and the question; the hidden ones last.
+    expect(t.columns.map((c) => c.label)).toEqual(['Date', 'Source Account', 'Description', 'Vendor', 'Customer', 'Amount', 'Pick GL Account', 'Department', 'Employee', 'Custom',
+      'Item', 'Project-Job', 'Nexus Note', 'Question', 'Asked By', 'Accountant', 'Status', 'Last Reply', 'Memo', 'Entity', 'Entry', 'Doc No', 'Journal', 'Debit', 'Credit']);
     const col = (label) => t.columns.findIndex((c) => c.label === label);
     expect(['Date', 'Description', 'Amount', 'Question', 'Asked By', 'Entity', 'Entry'].map((l) => t.rows[0][col(l)])).toEqual(['09/15/2026', 'Home Depot card', 125, 'Which property is this for?', 'Val Viewer', '15000', 'GJ-100']);
     const withSide = { ...rows[0], note: 'Laborers', otherSide: { shown: [], all: [{ accountNo: '11000', accountTitle: 'Chase Checking', amount: -125 }] }, reclass: { toAccount: '61000', status: 'Awaiting Bookkeeper' } };
     const out = exportTable([withSide], { from: '2025-10-15', to: '2026-10-15' }).rows[0];
-    expect(['Other Side', 'Nexus Note', 'Proposed Change'].map((l) => out[col(l)])).toEqual(['11000 Chase Checking', 'Laborers', '61000 Awaiting Bookkeeper']);
+    expect(['Source Account', 'Nexus Note', 'Pick GL Account'].map((l) => out[col(l)])).toEqual(['11000 Chase Checking', 'Laborers', '61000 Awaiting Bookkeeper']);
     expect(visibleRows([withSide, rows[1]], { status: 'All', mine: 'awaiting' }).map((r) => r.id)).toEqual(['T1']);
     expect(visibleRows([withSide, rows[1]], { status: 'All', text: 'chase' }).map((r) => r.id)).toEqual(['T1']);
   });
@@ -213,8 +216,9 @@ describe('AskAccountantTab', () => {
     expect(lineText(r)).toMatch(/^Charge Card Transaction/);
     const t = exportTable([r], { from: '2026-09-01', to: '2026-09-30' });
     const col = (label) => t.columns.findIndex((c) => c.label === label);
+    // The Description column says what the line says (12/14/2026): a card charge's own words, never the batch title.
     expect(['Memo', 'Description', 'Department', 'Vendor', 'Custom', 'Amount'].map((l) => t.rows[0][col(l)])).toEqual(['Charge Card Transaction - GG - Amex - 1009: NEIL KADAKIA 1058 AMAZON MARKETPLACE',
-      'Credit card transactions(Bank-AMEX Amazon): Batch Summary Entry', '200 Operations', 'V00225 Amazon', 'P7 Escondido', 125]);
+      'Charge Card Transaction - GG - Amex - 1009: NEIL KADAKIA 1058 AMAZON MARKETPLACE', '200 Operations', 'V00225 Amazon', 'P7 Escondido', 125]);
     expect(lineText({ description: 'Only the entry', memo: '' })).toBe('Only the entry');
   });
 
@@ -335,7 +339,7 @@ describe('AskAccountantTab', () => {
     const { unmount } = render(<AskAccountantTab />);
     await screen.findByText('Which property is this for?');
     const heads = screen.getAllByRole('columnheader').map((h) => h.getAttribute('aria-label') || h.textContent);
-    expect(heads.slice(0, 6)).toEqual(['Date', 'Memo', 'Description', 'Amount', 'Question', 'Asked By']);
+    expect(heads.slice(0, 7)).toEqual(['Date', 'Source Account', 'Description', 'Vendor', 'Customer', 'Amount', 'Pick GL Account']);
     const btn = screen.getByRole('button', { name: /Full Screen/ });
     expect(btn.getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(btn);

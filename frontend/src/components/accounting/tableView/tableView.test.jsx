@@ -450,3 +450,29 @@ describe('export', () => {
     expect(lastExport.totals).toEqual(['Total - 3 rows', 10749.66]);
   });
 });
+
+// A one-time return to the built-in default (Neil, 12/14/2026: Ask My
+// Accountant's new order "should reset to the new default once").
+describe('resetOnce', () => {
+  it('drops the working arrangement and the view picked once, keeps saved views, and never again', async () => {
+    const { useTableViewWith } = await import('./useTableView');
+    const COLS = [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }];
+    let prefs = { tableViews: { t: { active: 'v1', list: [{ id: 'v1', name: 'Mine', state: { order: ['b', 'a'] } }], draft: { order: ['b', 'a'], vis: { a: false } } } } };
+    const setPrefs = (fn) => { prefs = { ...prefs, ...(typeof fn === 'function' ? fn(prefs) : fn) }; };
+    function Host({ ready }) {
+      const view = useTableViewWith([prefs, setPrefs], 't', COLS, [], { resetOnce: 'r1', ready });
+      return <div data-testid="cols">{view.columns.map((c) => c.key).join(',')}</div>;
+    }
+    const { rerender } = render(<Host ready={false} />);
+    expect(prefs.tableViews.t.draft).toBeTruthy();                       // waits for the layout to be read
+    rerender(<Host ready />);
+    await waitFor(() => expect(prefs.tableViews.t.reset).toBe('r1'));
+    expect(prefs.tableViews.t.active).toBeUndefined();
+    expect(prefs.tableViews.t.draft).toBeUndefined();
+    expect(prefs.tableViews.t.list.map((v) => v.name)).toEqual(['Mine']);
+    // A change made after the reset stays.
+    prefs = { tableViews: { t: { ...prefs.tableViews.t, draft: { order: ['b', 'a'] } } } };
+    rerender(<Host ready />);
+    expect(prefs.tableViews.t.draft).toEqual({ order: ['b', 'a'] });
+  });
+});

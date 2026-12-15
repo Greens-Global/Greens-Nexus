@@ -63,6 +63,8 @@ function replay(onto, from, keys) {
 
 let current = null;          // the shared copy
 let loaded = false;          // the server has answered once
+/** Whether the server's copy has been read (a one-time change waits for it, so it never overwrites a newer layout). */
+export const accountingPrefsLoaded = () => loaded;
 let loading = null;
 let saveTimer = null;
 const listeners = new Set();

@@ -125,7 +125,7 @@ describe('AMA grid (CR-13)', () => {
   it('the answerer picks the GL and a vendor; it waits for the bookkeeper, no push', async () => {
     api.proposeAskReclass.mockImplementation(async (b) => review({ toAccount: b.toAccount, fields: b.fields }));
     render(<AskAccountantTab />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Pick GL for IA-1294340' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pick GL Account for IA-1294340' }));
     const dlg = await screen.findByRole('dialog', { name: 'Change This Line' });
     expect(within(dlg).queryByRole('button', { name: /Approve/ })).toBeNull();
     fireEvent.change(within(dlg).getByLabelText('GL Account'), { target: { value: 'repa' } });
