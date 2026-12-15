@@ -104,8 +104,9 @@ const whenShort = (v) => { const d = new Date(v); return Number.isNaN(d.getTime(
 /** Refresh (Oct 7, Priyanka): fresh figures from the accounting app, the icon
  *  spins while any dashboard figure loads, then a quiet "Updated 2:41 PM" -
  *  and how fresh the ledger itself is when the accounting app says.
- *  Step 2 of the 12/06/2026 plan: it is the same Refresh button, with its
- *  word, that every Accounting table has; the freshness line shortens and
+ *  Step 2 of the 12/06/2026 plan: it is the same Refresh button that every
+ *  Accounting table has (its icon alone on the row - Neil, 12/15/2026); the
+ *  freshness line shortens and
  *  then moves into More before any control does. */
 export function RefreshButton() {
   const { refetchAll, fetching, updatedAt, ledgerSyncedAt } = useDash();

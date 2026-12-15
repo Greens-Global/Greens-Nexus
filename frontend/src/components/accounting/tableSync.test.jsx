@@ -59,6 +59,23 @@ describe('useTableSync', () => {
     expect(screen.getByRole('button', { name: 'Refresh' }).title).toMatch(/Last refreshed \d{1,2}:\d{2} (AM|PM)/);
   });
 
+  // Neil, 12/15/2026: "remove the word Refresh and just show the icon". The button is still named Refresh for a screen
+  // reader and its tooltip; the word is drawn only in the More menu, which lists words (.acct-refresh-word in style.css).
+  it('is its icon alone on a row: the word Refresh shows only in the More menu', async () => {
+    const read = vi.fn(async () => ['Row']);
+    render(<KeyTable read={read} />);
+    await screen.findByText('Row');
+    const button = screen.getByRole('button', { name: 'Refresh' });
+    expect(button.querySelector('svg')).toBeTruthy();
+    const word = button.querySelector('span');
+    expect([word.textContent, word.className]).toEqual(['Refresh', 'acct-refresh-word']);
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const css = fs.readFileSync(path.resolve(__dirname, '../../style.css'), 'utf8');
+    expect(css).toMatch(/\.acct-refresh-word \{ display: none; \}/);
+    expect(css).toMatch(/\.acct-bar-more-panel \.acct-refresh-word \{ display: inline; \}/);
+  });
+
   it('runs a load function with fresh reads', async () => {
     const load = vi.fn(async () => 'done');
     const got = {};
