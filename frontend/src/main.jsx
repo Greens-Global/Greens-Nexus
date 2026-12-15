@@ -39,11 +39,13 @@ import DialogGuard from './components/DialogGuard'
 import { DialogHost } from './ui/dialog'
 import CrisisSupportHost from './components/CrisisSupportCard'
 import { installErrorReporter } from './lib/errorReporter'
+import { installDomGuard } from './lib/domGuard'
 import { registerServiceWorker } from './lib/pwa'
 import { BFF_MODE, bffBootstrap } from './bffAuth'
 import { showPreviewMark, autoPreviewSignIn } from './lib/previewSignIn'
 import { warmStart } from './lib/warmStart'
 
+installDomGuard();        // a page translated by the browser must not crash a screen
 installErrorReporter();   // uncaught errors -> /client-errors -> audit trail
 // Let api.js drive the TanStack Query cache (invalidate after writes, clear on
 // Act As) without importing React state - keeps api.js framework-agnostic.

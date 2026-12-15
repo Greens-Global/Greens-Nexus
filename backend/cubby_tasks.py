@@ -36,7 +36,9 @@ Nexus task, linked by Cubby's task id (cubby_task_links; the task carries
     team, so it is the one the automation's step with that title assigns
     (`_teams`, `team_for`); a team that cannot be read changes nobody.
     Someone who picks a team task up - makes themselves or one person the
-    assignee in Nexus - keeps it: the sync never puts the team back.
+    assignee in Nexus - keeps it: the sync never puts the team back, and the
+    rest of the team stay on it as collaborators (`_team_follows`), with no
+    email for it.
     A task assigned to nobody, or to someone with no Nexus account, goes to
     the facility's STORE MANAGER (Neil, 12/09/2026:
     "It should be assigned to a person by default also or it cannot be in
@@ -262,6 +264,18 @@ def edits_to_cubby_on(db) -> bool:
         return ops_cubby_push.writes_allowed_here() and bool(_load(db)["editInCubby"])
     except Exception:  # noqa: BLE001
         return False
+
+
+def store_managers_of(db, project_id: str) -> list[str]:
+    """The store managers whose facility's Cubby tasks land in this project.
+    They may give a Cubby task there to one person even after somebody has
+    taken it (Sagar, 12/15/2026; task_util.require_task_role, lib.js
+    taskRoleFor)."""
+    import request_memo
+    if db is None or not project_id:
+        return []
+    cfg = request_memo.get(db, "cubby_tasks.settings", lambda: _load(db))
+    return sorted({cfg["managers"][f] for f, p in cfg["projects"].items() if p == project_id and cfg["managers"].get(f)})
 
 
 def save(db, patch: dict, user: dict) -> dict:
@@ -934,6 +948,7 @@ def _sync(db, cfg: dict, facility_ids) -> dict:
             if hold_team:
                 fields["group_names"] = list(link.group_names)
             bare = link.title or ""
+            was_team = bool(link.by_default and link.group_names)
             for k, v in fields.items():
                 setattr(link, k, v)
             link.cubby_description = (data.get("description") or "").strip()
@@ -961,7 +976,7 @@ def _sync(db, cfg: dict, facility_ids) -> dict:
                 t.modified_at = at
             if creator and _restamp_creator(db, t, creator, user["email"]):
                 s["creatorsFixed"] += 1
-            if wh is not None and not hold_team and _reassign(db, user, link, t, emails, missing, by_default):
+            if wh is not None and not hold_team and _reassign(db, user, link, t, emails, missing, by_default, was_team):
                 s["reassigned"] += 1
             s["notes"] += _post_notes(db, user, link, t, wh_notes.get(tid) or [])
             link.status = "OPEN"
@@ -1094,7 +1109,9 @@ def _project_of(db, t):
 
 def _date_is_cubbys(t) -> None:
     """The due_history entry the Tasks module just wrote in the owner's name
-    was Cubby's doing: say so (dueHistory.js reads `by` and `source`)."""
+    was Cubby's doing: say so (dueHistory.js reads `by` and `source`). It is
+    nobody's to confirm either (task_due.settle_agreement)."""
+    t.due_agreement = ""
     hist = list(t.due_history) if isinstance(t.due_history, list) else []
     if hist and isinstance(hist[-1], dict):
         hist[-1] = {**hist[-1], "by": CUBBY_ACTOR, "source": "cubby"}
@@ -1310,9 +1327,11 @@ def _refresh_fields(db, user: dict, t, data: dict, link, known: dict) -> bool:
     return True
 
 
-def _reassign(db, user: dict, link, t, emails: list[str], missing: list[str], by_default: str = "") -> bool:
+def _reassign(db, user: dict, link, t, emails: list[str], missing: list[str], by_default: str = "",
+              was_team: bool = False) -> bool:
     """Follow Cubby's assignment: people Cubby added join, people Cubby took
-    off leave - and people added in Nexus stay."""
+    off leave - and people added in Nexus stay. A team's task given to a
+    person in Cubby keeps the rest of the team as collaborators."""
     from routers import tasks as tasks_router
     from routers.task_util import task_assignees
     snapshot = set(link.assignee_snapshot or [])
@@ -1337,6 +1356,8 @@ def _reassign(db, user: dict, link, t, emails: list[str], missing: list[str], by
             tasks_router.update_task(t.id, tasks_router.TaskUpdate(assignee_emails=nxt), _Now(CUBBY_ACTOR), user, db)
         _lines_as_cubby(db, t, lines_before, user["email"])
         _not_a_collaborator(t, user["email"], followers_before)
+        if was_team and not by_default:
+            _team_follows(t, snapshot, current)
         note = f"Given to everyone on the {', '.join(link.group_names or [])} team in Cubby" if by_default == TEAM else \
             "Given to the facility's store manager" if by_default else "Assignment changed in Cubby"
         if missing:
@@ -1346,6 +1367,19 @@ def _reassign(db, user: dict, link, t, emails: list[str], missing: list[str], by
     finally:
         setattr(t, FROM_CUBBY, False)
     return True
+
+
+def _team_follows(t, team, before: list[str]) -> None:
+    """A team's task is one person's now: the rest of the team, who were on it
+    `before`, stay on as collaborators (Sagar, 12/15/2026). Someone put back
+    on it is an assignee again, not both."""
+    from routers.task_util import task_assignees
+    now = task_assignees(t)
+    had = [str(e).lower() for e in (t.follower_emails or [])]
+    off = [e for e in before if e in team and e not in now and e not in had]
+    back = {e for e in now if e in team and e not in before}
+    if off or back & set(had):
+        t.follower_emails = [e for e in (t.follower_emails or []) if str(e).lower() not in back] + off
 
 
 def _set_completed(db, user: dict, t, done: bool, why: str, by: str = "", at: str = "",
@@ -1428,9 +1462,18 @@ def not_their_work(db, tasks: list) -> dict:
 
 def no_email_for(db, task_id: str, event_type: str, recipient: str, role: str) -> bool:
     """True when this task email waits for the Daily Briefing instead: the
-    recipient has the task only by default, or only follows its project."""
+    recipient has the task only by default, or only follows it or its
+    project - the rest of a team stay on as collaborators once one of them
+    takes a task, and that must not mail them at every step. Someone added
+    by hand still hears that they were."""
     if event_type in MAILS_ANYWAY:
         return False
+    if role == "follower":
+        import models
+        if event_type != "follower_added":
+            return True
+        link = db.query(models.CubbyTaskLink).filter(models.CubbyTaskLink.nexus_task_id == task_id).first()
+        return link is not None and (recipient or "").lower() in {str(e).lower() for e in (link.assignee_snapshot or [])}
     people = given_by_default(db, [task_id]).get(task_id)
     return people is not None and ((recipient or "").lower() in people or role == "project_follower")
 
@@ -1466,6 +1509,20 @@ def _queue_edits(session, obj) -> None:
     link.updated_at = _now()
 
 
+def _keep_team(session, obj) -> None:
+    """Someone in Nexus changed who has a Cubby team's task."""
+    import models
+    hist = inspect(obj).attrs.assignee_emails.history
+    if not hist.has_changes() or not hist.deleted:
+        return
+    link = session.query(models.CubbyTaskLink).filter(
+        models.CubbyTaskLink.task_id == obj.cubby_task_id,
+        models.CubbyTaskLink.nexus_task_id == obj.id).first()
+    if link is not None and link.by_default and link.group_names:
+        _team_follows(obj, {str(e).lower() for e in (link.assignee_snapshot or [])},
+                      [str(e).lower() for e in (hist.deleted[0] or [])])
+
+
 def wire(session_factory) -> None:
     """A Cubby-linked task completed, reopened or edited by ANY path queues
     the change on its link (database.py wires this once)."""
@@ -1481,6 +1538,10 @@ def wire(session_factory) -> None:
                 _queue_edits(session, obj)
             except Exception as e:  # noqa: BLE001 - the queue must never fail the task save
                 print(f"[cubby-tasks] queue edit {obj.id}: {type(e).__name__}")
+            try:
+                _keep_team(session, obj)
+            except Exception as e:  # noqa: BLE001 - nor must this
+                print(f"[cubby-tasks] keep team {obj.id}: {type(e).__name__}")
             hist = inspect(obj).attrs.completed.history
             if not hist.has_changes():
                 continue

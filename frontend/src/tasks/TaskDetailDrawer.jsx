@@ -1321,7 +1321,7 @@ export function TakeCubbyTask({ task, me, patch }) {
   const on = taskAssignees(task).map((e) => (e || '').toLowerCase());
   if (!task.cubbyTaskId || task.completed || on.length < 2 || !on.includes(mine)) return null;
   return (
-    <button type="button" onClick={() => patch({ assigneeIds: [mine] })} title="Make yourself the only assignee"
+    <button type="button" onClick={() => patch({ assigneeIds: [mine] })} title="Make yourself the only assignee. The rest of the team stay on as collaborators."
       style={{ ...btn('ghost'), padding: '4px 8px', marginTop: 4, color: NX.blueInk }}>Take This Task</button>
   );
 }

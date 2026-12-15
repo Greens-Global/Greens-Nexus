@@ -104,7 +104,8 @@ export default function DueNegotiation({ task, inline = false }) {
         </Panel>
       );
     }
-  } else if (task.dueOn && !task.completed && agreement === 'pending') {
+  } else if (task.dueOn && !task.completed && agreement === 'pending' && !task.cubbyTaskId) {
+    // Never on a Cubby task: its date is Cubby's, with nobody to agree it with.
     if (isAssignee) {
       panel = (
         <Panel color={NX.amber} icon={CalendarClock}>
