@@ -13,7 +13,7 @@ from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 from pydantic import BaseModel
 from typing import Optional
 import models
@@ -92,6 +92,7 @@ PROJECT_STATUSES = ("not_started", "on_track", "at_risk", "off_track", "finished
 
 
 def project_to_dict(p: models.TaskProject) -> dict:
+    import cubby_tasks
     color_rules = _color_rules_of(p)
     return {
         "id": p.id, "name": p.name, "description": p.description or "", "color": _nz(p.color),
@@ -121,6 +122,8 @@ def project_to_dict(p: models.TaskProject) -> dict:
         "colorRulesRev": rules_rev(color_rules),
         # Who follows the project (Oct 22 2026) - see task_project_follow.py.
         "followerIds": project_follow.followers(p),
+        # Who hands out the Cubby tasks here (12/15/2026, lib.js taskRoleFor).
+        "cubbyManagerIds": cubby_tasks.store_managers_of(object_session(p), p.id),
     }
 
 

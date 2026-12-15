@@ -2292,7 +2292,13 @@ keep the diff minimal.
   read every sync - never a team kept in Nexus. A roster that cannot be read
   moves nobody. Whoever takes one in Nexus ("Take This Task", or any change
   that takes the team's names off) keeps it: the sync never puts the team
-  back. A task with no person and no team goes to the facility's store
+  back, and the rest of the team stay on as collaborators (Sagar, 12/15/2026)
+  who get no email for following a Cubby task. The
+  facility's store manager may give its Cubby tasks to one person at any
+  time, also after somebody took one (`store_managers_of`, read by
+  `require_task_role` and `taskRoleFor`). A Cubby due date is Cubby's:
+  nobody is asked to confirm it and moving it is never an extension
+  (`task_due.settle_agreement`). A task with no person and no team goes to the facility's store
   manager (Settings). The task's name ends with the unit ("10th - Call Past
   Due Tenants - B123", `named`), and open Cubby tasks are their own "From
   Cubby" section on My Tasks, every project list, the Board (a folded row
