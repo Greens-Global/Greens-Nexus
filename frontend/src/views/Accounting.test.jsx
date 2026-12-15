@@ -64,8 +64,8 @@ describe('Accounting view', () => {
     expect(keys(byKey['grp-banking'])).toEqual(['rpt-general-ledger', 'rpt-vendor-spend', 'rpt-bank-activity', 'rpt-card-activity', 'manual-je']);
     expect(keys(byKey['grp-audit'])).toEqual(['rpt-flux', 'profitability']);
     expect(byKey.trackers.items.map((i) => [i.key, i.label])).toEqual([
-      ['mri', 'Monthly Recurring Income'], ['mre', 'Monthly Recurring Expenses'], ['mgmt-fees', 'Management Fees'],
-      ['recurring', 'Recurring Overview'], ['ama', 'Ask My Accountant'], ['budget', 'Budgets'],
+      ['recurring', 'Recurring Overview'], ['mri', 'Monthly Recurring Income'], ['mre', 'Monthly Recurring Expenses'],
+      ['mgmt-fees', 'Management Fees'], ['ama', 'Ask My Accountant'], ['budget', 'Budgets'],
     ]);
   });
   it('lands on Overview with every tab when the reader is not limited', async () => {
