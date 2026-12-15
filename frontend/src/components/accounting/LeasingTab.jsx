@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Building2, Check, ChevronDown, ExternalLink, FolderOpen, FolderUp, Home, Landmark, Mail, Pencil, Plus, RefreshCw, Tags, Trash2, UserPlus, Users, X } from 'lucide-react';
+import { AlertTriangle, Building2, Check, ChevronDown, CircleHelp, ExternalLink, FolderOpen, FolderUp, Home, Landmark, Mail, Pencil, Plus, RefreshCw, Tags, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { api, withFreshReads } from '../../api';
 import Amount, { formatAmount } from './Amount';
 import AsyncSection, { SkeletonBlocks } from '../AsyncState';
@@ -29,6 +29,7 @@ import PlaceLink from '../PlaceLink';
 import { ExplainFigure, useExplainPanel } from './ExplainPanel';
 import { accountRowExplain, countsMonth, leaseBalanceExplain, leaseLinesOpen, leaseRowFigures, lateFeesExplain, outstandingTotalExplain, owedExplain, rollMonthExplain, rollSummaryExplain, spanDates, spanTitle } from './leasingExplain';
 import { PlaceIndexProvider, usePlaces } from '../../lib/placeIndex';
+import LeaseProperty from './LeaseProperty';
 
 // Accounting -> Leasing: leases and monthly recurring income (Neil and
 // Charmi, Sep 25). Rent was tracked in a workbook and chased by hand; this is
@@ -181,7 +182,7 @@ const monthName = (key) => `${MONTHS[Number(key.slice(5, 7)) - 1]} ${key.slice(0
 // with it - not today (a lease typed in on the 2nd expected 30/31 of a month
 // and nothing before it).
 const firstOfMonth = () => `${iso(new Date()).slice(0, 7)}-01`;
-const blank = (incomeType = 'lease') => ({ incomeType, frequency: 'monthly', frequencyMonths: 0, propertyName: '', region: '', tenancy: 'external', landlord: '', entityCode: '', incomeAccounts: leaseLike(incomeType) ? ['41101'] : [], customerId: '', tenantName: '', contactName: '', phone: '', email: '', mailingAddress: '', leaseStart: firstOfMonth(), leaseEnd: '', securityDeposit: 0, leaseTerms: '', termType: '', termMonths: null, lateFee: 0, dueDay: 1, graceDays: 5, status: 'active', notes: '', rates: [{ startDate: firstOfMonth(), rent: 0, cam: 0, other: 0, note: '' }] });
+const blank = (incomeType = 'lease') => ({ incomeType, frequency: 'monthly', frequencyMonths: 0, propertyName: '', space: '', region: '', tenancy: 'external', landlord: '', entityCode: '', incomeAccounts: leaseLike(incomeType) ? ['41101'] : [], customerId: '', tenantName: '', contactName: '', phone: '', email: '', mailingAddress: '', leaseStart: firstOfMonth(), leaseEnd: '', securityDeposit: 0, leaseTerms: '', termType: '', termMonths: null, lateFee: 0, dueDay: 1, graceDays: 5, status: 'active', notes: '', rates: [{ startDate: firstOfMonth(), rent: 0, cam: 0, other: 0, note: '' }] });
 /** A new income source for an Untracked Recurring row, as the editor opens
  *  it: the payer, entity and income accounts the ledger shows, the typical
  *  month as the amount, from the first month it posted. Rent accounts open as
@@ -401,6 +402,12 @@ export default function LeasingTab(props) {
 }
 
 function LeasingTabBody({ canEdit = false, canDelete = false }) {
+  // 12/15/2026: which property each lease not yet tied to one looks like - the server's rule (place_links), asked only
+  // by someone who has Asset Management. A suggestion is offered in the lease's form; nothing is tied by itself.
+  const places = usePlaces();
+  const [fits, setFits] = useState(null);
+  const [matching, setMatching] = useState(false);
+  const hasPlaces = places.properties.length > 0;
   const [prefs, setPrefs] = useAccountingPrefs();
   const [year, setYear] = useState(() => new Date().getFullYear());
   const [roll, setRoll] = useState(null);
@@ -458,6 +465,11 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
   useEffect(() => { load(year, entityKey ? entityKey.split(',') : []); }, [year, entityKey, load]);
   useEffect(() => { api.getAccountingLocations().then((d) => setLocations({ entities: d?.entities || [], limited: !!d?.limited })).catch(() => {}); }, []);
   const reload = () => load(year, entities);
+  const rowCount = (roll?.rows || []).length;
+  useEffect(() => {
+    if (!hasPlaces || !rowCount || !api.getLeasePropertyFits) return;
+    api.getLeasePropertyFits().then((d) => setFits(d || null)).catch(() => {});
+  }, [hasPlaces, rowCount]);
   // 10/27 (Urmi): a new Possibly Ended setting re-checks every source on the
   // server; when it is done the rent roll is read again (flags, counts, export).
   const recheck = useStaleRecheck(useCallback(() => withFreshReads(() => load(year, entityKey ? entityKey.split(',') : [])), [load, year, entityKey]));
@@ -610,12 +622,21 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 10 }}>
         {/* Step 2 of the 12/06 plan: the three sections are sub-tabs on the page's own line, underlined the way Loans
             draws its own (`.acct-tabs`), instead of three buttons taking a third of the toolbar. */}
-        <div className="scroll-tabs acct-tabs" role="tablist" aria-label="Monthly Recurring Income" style={{ display: 'flex', borderBottom: '1px solid var(--border-color)' }}>
-          {SECTIONS.map((s) => (
-            <button key={s.key} type="button" role="tab" aria-selected={section === s.key} onClick={() => setSection(s.key)}>
-              {s.label}{s.key === 'outstanding' && sum.behind ? ` (${sum.behind})` : ''}
-            </button>
-          ))}
+        {/* 12/15/2026 (Neil: "optimize the page a bit"): the three figures stand at the end of the tabs' own line instead
+            of a row to themselves, so the table gets the height. A narrow window wraps them under the tabs. */}
+        <div style={{ display: 'flex', alignItems: 'flex-end', flexWrap: 'wrap', columnGap: 20, rowGap: 4, borderBottom: '1px solid var(--border-color)' }}>
+          <div className="scroll-tabs acct-tabs" role="tablist" aria-label="Monthly Recurring Income" style={{ display: 'flex', marginBottom: -1 }}>
+            {SECTIONS.map((s) => (
+              <button key={s.key} type="button" role="tab" aria-selected={section === s.key} onClick={() => setSection(s.key)}>
+                {s.label}{s.key === 'outstanding' && sum.behind ? ` (${sum.behind})` : ''}
+              </button>
+            ))}
+          </div>
+          <div data-testid="mri-figures" style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap', fontSize: 13, fontVariantNumeric: 'tabular-nums', padding: '0 4px 8px' }}>
+            <span>Expected <strong><ExplainFigure label="Expected" onOpen={() => xp.summary('expected', rollRows)}><Amount value={figures.expected} /></ExplainFigure></strong></span>
+            <span>Received <strong><ExplainFigure label="Received" onOpen={() => xp.summary('received', rollRows)}><Amount value={figures.received} /></ExplainFigure></strong></span>
+            <span title="Expected less received. A credit (in parentheses) is a prepayment.">Balance <strong style={{ color: figures.balance > 0.005 ? 'var(--bad-fg, #dc2626)' : figures.balance < -0.005 ? 'var(--ok-fg, #15803d)' : undefined }}><ExplainFigure label="Balance" onOpen={() => xp.summary('balance', rollRows)} style={{ color: 'inherit' }}><Amount value={figures.balance} /></ExplainFigure></strong>{figures.balance < -0.005 ? <span style={{ color: 'var(--ok-fg, #15803d)' }}> Credit</span> : null}</span>
+          </div>
         </div>
         <ControlBar style={{ ...card, padding: '8px 10px' }} trailing={(
           <ExportMenu disabled={!roll} items={[
@@ -678,16 +699,15 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
           </div>
         </ControlBar>
 
-        {section === 'roll' && <StateFilter value={states} onChange={setStates} />}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', fontSize: 13, fontVariantNumeric: 'tabular-nums', padding: '0 4px' }}>
-          <span>Expected <strong><ExplainFigure label="Expected" onOpen={() => xp.summary('expected', rollRows)}><Amount value={figures.expected} /></ExplainFigure></strong></span>
-          <span>Received <strong><ExplainFigure label="Received" onOpen={() => xp.summary('received', rollRows)}><Amount value={figures.received} /></ExplainFigure></strong></span>
-          <span title="Expected less received. A credit (in parentheses) is a prepayment.">Balance <strong style={{ color: figures.balance > 0.005 ? 'var(--bad-fg, #dc2626)' : figures.balance < -0.005 ? 'var(--ok-fg, #15803d)' : undefined }}><ExplainFigure label="Balance" onOpen={() => xp.summary('balance', rollRows)} style={{ color: 'inherit' }}><Amount value={figures.balance} /></ExplainFigure></strong>{figures.balance < -0.005 ? <span style={{ color: 'var(--ok-fg, #15803d)' }}> Credit</span> : null}</span>
-          <span style={{ color: 'var(--text-muted)' }}>{periodLabel} · {noun(rollRows.length)}{rollView.count || rollFilters.filtering ? ` of ${rows.length} (filtered)` : ''}{hidden && !q.trim() ? ` · ${hidden} inactive ${hidden === 1 ? 'lease' : 'leases'} hidden (Customize)` : ''}{roll?.receiptsAt ? ` · Payments read ${formatDateTime(roll.receiptsAt)}` : ''}</span>
-          {possiblyEnded > 0 && <span data-testid="possibly-ended-count">{possiblyEnded} Possibly Ended</span>}
-          <RecheckStatus recheck={recheck} />
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 16, rowGap: 4, fontSize: 12, padding: '0 4px' }}>
+          {section === 'roll' && <StateFilter value={states} onChange={setStates} />}
+          <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 12, rowGap: 2 }}>
+            <span style={{ color: 'var(--text-muted)' }}>{noun(rollRows.length)}{rollView.count || rollFilters.filtering ? ` of ${rows.length} (filtered)` : ''}{hidden && !q.trim() ? ` · ${hidden} inactive ${hidden === 1 ? 'lease' : 'leases'} hidden (Customize)` : ''}{roll?.receiptsAt ? ` · Payments read ${formatDateTime(roll.receiptsAt)}` : ''}</span>
+            {possiblyEnded > 0 && <span data-testid="possibly-ended-count">{possiblyEnded} Possibly Ended</span>}
+            <RecheckStatus recheck={recheck} />
+            <HowToRead section={section} />
+          </span>
         </div>
-
         {error && <div style={bad}>{error}</div>}
         {roll?.warning && (
           <div style={{ ...card, padding: '8px 12px', borderColor: 'var(--warn-fg)', display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13, color: 'var(--warn-fg)' }}>
@@ -711,8 +731,17 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
           </div>
         )}
 
-        <UntrackedRecurring kind="mri" load={api.getLeasingCoverage} reloadKey={(roll?.rows || []).length} canEdit={canEdit}
-          onAdd={(r) => setEditing({ lease: untrackedSource(r) })} />
+        {/* What the list is still missing, as sentences on ONE line (it wraps on a narrow window; nothing = no line). */}
+        <div className="acct-quiet-lines">
+          {canEdit && fits?.untied > 0 && (
+            <div data-testid="mri-untied" style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+              {fits.untied} {fits.untied === 1 ? 'lease is' : 'leases are'} not tied to a property in Asset Management{fits.matched ? ` - ${fits.matched} already ${fits.matched === 1 ? 'matches' : 'match'} one there` : ''}.{' '}
+              <button type="button" onClick={() => setMatching(true)} style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer' }}>Match Them</button>
+            </div>
+          )}
+          <UntrackedRecurring kind="mri" load={api.getLeasingCoverage} reloadKey={(roll?.rows || []).length} canEdit={canEdit}
+            onAdd={(r) => setEditing({ lease: untrackedSource(r) })} />
+        </div>
 
         {loading ? <SkeletonBlocks count={4} /> : (
           <div>
@@ -731,6 +760,7 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
       {explainPanel}
       {cell && <MonthDetail cell={cell} canEdit={canEdit} onClose={() => setCell(null)} onSaved={() => { setCell(null); reload(); }} />}
       {editing && <LeaseEditor key={`${editing.lease.id || `new-${editing.lease.incomeType}`}|${editing.replacing?.id || ''}`} lease={editing.lease} replacing={editing.replacing} canDelete={canDelete}
+        fit={fits?.fits?.[editing.lease.id] || ''}
         onDirty={(d) => { editorDirty.current = d; }} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />}
       {sending && (() => {
         const t = buildTable();
@@ -743,6 +773,47 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
   );
 }
 
+// How the page is read (Neil, 12/15/2026: "The bottom paragraph explaining
+// everything in the page should be condensed ... it's taking away from the size
+// of the page"). The paragraph that stood under the table is a link beside the
+// legend; it opens these few lines and takes no height until it is asked for.
+export const HOW_TO_READ = {
+  roll: [
+    ['A month', 'A paid month shows what came in. A month not yet paid shows what is expected.'],
+    ['A dash', 'The lease is not in force that month, or nothing falls due in it.'],
+    ['Covered', 'A payment above what a month expects settles the oldest open month first. A small \u21A9 marks a month settled that way - hover it for the payment.'],
+    ['*', 'The month has a note.'],
+    ['Balance', 'Expected less received. A credit, in parentheses, is a prepayment.'],
+    ['Click', 'A month opens its detail and journal entries. Total opens the ledger lines. Balance and the three figures open how they are worked out.'],
+  ],
+  outstanding: [
+    ['Write to Tenant', 'Opens your own email with the months and amounts filled in. Nothing is sent until you press send.'],
+    ['Balance', 'Expected less received. A credit, in parentheses, is a prepayment.'],
+  ],
+};
+function HowToRead({ section }) {
+  const [open, setOpen, ref] = usePopover();
+  const lines = HOW_TO_READ[section];
+  if (!lines) return null;
+  return (
+    <span ref={ref} style={{ display: 'inline-flex' }}>
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-haspopup="dialog" aria-expanded={open}
+        style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+        <CircleHelp size={13} aria-hidden="true" /> How to Read This
+      </button>
+      <PopoverPanel anchor={ref} open={open} setOpen={setOpen} align="right" role="dialog" aria-label="How to read this page"
+        style={{ width: 400, background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 10, boxShadow: 'var(--shadow-md, 0 8px 24px rgba(0,0,0,0.12))', padding: '10px 14px' }}>
+        <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 2 }}>How to Read This</div>
+        {lines.map(([term, text], i) => (
+          <div key={term} style={{ display: 'grid', gridTemplateColumns: '92px minmax(0, 1fr)', gap: 10, fontSize: 13, lineHeight: 1.45, padding: '7px 0', borderTop: i ? '1px solid var(--border-color)' : 'none' }}>
+            <strong>{term}</strong><span style={{ color: 'var(--text-secondary)' }}>{text}</span>
+          </div>
+        ))}
+      </PopoverPanel>
+    </span>
+  );
+}
+
 // The color legend as a multi-select filter at the top of the Income Roll
 // (Oct 22 - Charmi: "make the legend clickable"; Neil: "should be a filter
 // option at the top"). Nothing picked = every row.
@@ -750,7 +821,7 @@ function StateFilter({ value, onChange }) {
   const on = new Set(value);
   const toggle = (k) => { const n = new Set(on); if (n.has(k)) n.delete(k); else n.add(k); onChange(STATE_FILTERS.map((f) => f.key).filter((x) => n.has(x))); };
   return (
-    <div role="group" aria-label="Show rows with a month that is" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 12, padding: '0 4px' }}>
+    <div role="group" aria-label="Show rows with a month that is" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 12 }}>
       <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>Show Rows With:</span>
       {STATE_FILTERS.map((f) => {
         const st = STATUS[f.key];
@@ -1123,9 +1194,6 @@ function RentRoll({ view, filters = null, rows, span, figures, year, thisMonth, 
         </table>
       </div>
       <Pager {...paged} />
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 8, fontSize: 12, color: 'var(--text-secondary)' }}>
-        <span>A paid month shows what came in; a month not yet paid shows what is expected. * has a note. Click a month for the detail and its journal entries. A dash is a month the lease is not in force (or, for a source that is not monthly, a month it does not fall due). A payment above what a month expects settles the oldest open month first: that month reads Covered, and a small &#8617; marks a month part or wholly settled that way (hover it for the payment that covered it). Balance is expected less received; a credit (in parentheses) is a prepayment. Total opens the ledger lines; Balance and the figures above open how they are worked out. The colors filter the rows above the table.</span>
-      </div>
     </div>
   );
 }
@@ -1192,7 +1260,6 @@ function Outstanding({ view, filters = null, rows, year, py, pageSize = 0, pageK
         </table>
       </div>
       <Pager {...paged} />
-      <div style={{ marginTop: 8, fontSize: 12, color: 'var(--text-muted)' }}>Write to Tenant opens your own email with the months and amounts filled in. Nothing is sent until you press send.</div>
     </div>
   );
 }
@@ -1403,7 +1470,7 @@ function MonthDetail({ cell, canEdit, onClose, onSaved }) {
   );
 }
 
-function LeaseEditor({ lease, replacing, canDelete, onClose, onSaved, onDirty }) {
+function LeaseEditor({ lease, replacing, canDelete, onClose, onSaved, onDirty, fit = '' }) {
   const places = usePlaces();
   const [l, setL] = useState(() => { const t = termOf(lease); return { incomeType: 'lease', ...lease, termType: t.termType, termMonths: t.termMonths, termLegacy: t.termLegacy, rates: (lease.rates || []).map((r) => ({ ...r })) }; });
   const [initial] = useState(() => JSON.stringify(l));
@@ -1485,6 +1552,13 @@ function LeaseEditor({ lease, replacing, canDelete, onClose, onSaved, onDirty })
     </div>
   );
   const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 };
+  const pickPlace = isLease && places.properties.length > 0;
+  const typedPlace = (
+    <>
+      {field('propertyName', isLease ? 'Property or Space' : 'Source', { maxLength: 200, placeholder: isLease ? '910 SECR - Ste 100, San Clemente' : 'Note receivable - Oversite Inv2' })}
+      {field('region', 'Region', { maxLength: 120, placeholder: 'Orange County' })}
+    </>
+  );
   const heading = replacing ? 'New Tenant in This Space' : isCam ? (l.id ? 'Change CAM Charge' : 'New CAM Charge') : !isLease ? (l.id ? 'Change Income Source' : 'New Interest or Loan Payment') : l.id ? 'Change Lease' : 'New Lease';
   const who = isLease ? 'Tenant' : 'Payer';
   // Item 04 (Neil, 10/23: "It should be like the tenant info, lease info, and
@@ -1546,14 +1620,18 @@ function LeaseEditor({ lease, replacing, canDelete, onClose, onSaved, onDirty })
       <PanelSection title={isLease ? 'Lease Info' : 'Income Info'} caption="The space, the dates, the rent and where the income posts.">
         <div style={{ display: 'grid', gap: 14 }}>
           <div style={grid}>
+            {/* 12/15/2026 (Neil): the property is picked from Asset Management - its address and Google Maps check come
+                with it - and only the suite is typed. Without Asset Management, or for a place not in it, the two typed boxes stay. */}
+            {pickPlace
+              ? <LeaseProperty l={l} set={set} places={places} typedAs={lease.propertyAssetId ? '' : lease.propertyName} suggest={fit}
+                  typed={<>{typedPlace}</>} />
+              : typedPlace}
             <div>
               <label style={label} htmlFor="lease-type">Type</label>
               <select id="lease-type" value={l.incomeType || 'lease'} onChange={(e) => set({ incomeType: e.target.value })} style={{ ...control, width: '100%' }}>
                 {TYPES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
               </select>
             </div>
-            {field('propertyName', isLease ? 'Property or Space' : 'Source', { maxLength: 200, placeholder: isLease ? '910 SECR - Ste 100, San Clemente' : 'Note receivable - Oversite Inv2' })}
-            {field('region', 'Region', { maxLength: 120, placeholder: 'Orange County' })}
             {field('landlord', 'Landlord (the tenant pays)', { maxLength: 200 })}
             <div>
               <label style={label} htmlFor="lease-status">Status</label>
@@ -1615,24 +1693,6 @@ function LeaseEditor({ lease, replacing, canDelete, onClose, onSaved, onDirty })
           <EgnyteField id="lease-egnyte" labelText={isLease ? 'Lease Documents Folder (Egnyte)' : 'Documents Folder (Egnyte)'}
             value={l.egnyteFolder || ''} url={l.egnyteFolder && l.egnyteFolder === lease.egnyteFolder ? lease.egnyteUrl : null}
             onChange={(v) => set({ egnyteFolder: v })} />
-
-          {/* One Place (12/05/2026): the property in Asset Management this space is at -
-              picked, never retyped. Shown to someone who may open Asset Management. */}
-          {isLease && places.properties.length > 0 && (
-            <div>
-              <label style={label} htmlFor="lease-property-asset">Property in Asset Management</label>
-              <select id="lease-property-asset" value={l.propertyAssetId || ''} onChange={(e) => set({ propertyAssetId: e.target.value })} style={{ ...control, width: '100%' }}>
-                <option value="">Not picked</option>
-                {l.propertyAssetId && !places.nameOf(l.propertyAssetId) && <option value={l.propertyAssetId}>A property you cannot open</option>}
-                {places.properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-              {!l.propertyAssetId && places.forEntity(l.entityCode) && (
-                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
-                  Until one is picked, this lease opens {places.nameOf(places.forEntity(l.entityCode))} - the one property on entity {l.entityCode}.
-                </div>
-              )}
-            </div>
-          )}
 
           <div>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>

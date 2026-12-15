@@ -421,6 +421,25 @@ def for_facilities(db, user: dict, facility_ids) -> list:
 
 # ── The place index: what turns a place's name into a link ───────────────────
 
+def _index_row(p, mine: dict) -> dict:
+    """One property as another module's picker shows it (a lease picks its
+    property, 12/15/2026): the name, where it is and whether Google Maps has
+    checked that - so nobody retypes an address Asset Management already has.
+    A parcel with no address of its own reads its lead property's, and names
+    it. Only for a property the caller may open (`mine`)."""
+    pl = p.payload or {}
+    up = mine.get(place_links.lead_id(p))
+    lead = (up.payload or {}) if up is not None else {}
+    src = pl if str(pl.get("address") or "").strip() or up is None else lead
+    geo = pl.get("geo") if isinstance(pl.get("geo"), dict) else {}
+    out = {k: str(src.get(k) or "").strip() for k in ("address", "city", "state", "zip", "county")}
+    out.update({"id": p.id, "name": property_links.display_name(p),
+                "owner": str(pl.get("entity") or lead.get("entity") or "").strip(),
+                "mapsChecked": geo.get("source") == "link",
+                "partOf": property_links.display_name(up) if up is not None else ""})
+    return out
+
+
 def index(db, user: dict) -> dict:
     """For the properties THIS caller may open: which Cubby facility, work
     site, Marketing site and ledger entity each one is, so a module that shows
@@ -464,6 +483,5 @@ def index(db, user: dict) -> dict:
         everyone = [p for p in place_links.properties_for_entity(db, code, props) if not place_links.lead_id(p)]
         if len(ids) == 1 and len(everyone) == 1:
             by_entity[code] = ids[0]
-    return {"properties": sorted(({"id": p.id, "name": property_links.display_name(p)} for p in mine.values()),
-                                 key=lambda x: x["name"].lower()),
+    return {"properties": sorted((_index_row(p, mine) for p in mine.values()), key=lambda x: x["name"].lower()),
             "byFacility": by_facility, "byWorkSite": by_site, "byMarketingSite": by_marketing, "byEntity": by_entity}
