@@ -8318,6 +8318,32 @@ tr:hover > * > .acct-col-resizer::after { opacity: 1; }
 .acct-sort-mark.desc::after { content: "\25BC"; }
 th:hover .acct-vh-funnel, td:hover .acct-vh-funnel, .acct-vh-funnel:focus-visible, .acct-vh-funnel[aria-expanded="true"] { opacity: 1; }
 .acct-vh-funnel.on { opacity: 1; color: var(--wk-brand, #2b45e1); background: var(--wk-brand-tint, #e8ecfd); }
+/* The filter button (Neil, 12/14/2026; tableView/excelMenu.jsx): the funnel
+   at the heading's right edge. At rest it is the heading's own muted color;
+   hovering the heading draws its square; a FILTERED column's is solid brand
+   blue with a white, filled funnel - the one strong mark in the heading row,
+   so a filter is never missed. The heading of a filtered column also takes
+   the brand color (words, not a box). */
+.acct-vh { width: 100%; }
+.acct-vh-drop {
+  margin-left: auto; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 20px; padding: 0; border: 1px solid transparent; border-radius: 5px;
+  background: none; color: var(--text-muted); cursor: pointer; opacity: .7;
+  transition: background-color 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out, opacity 120ms ease-out;
+}
+th:hover .acct-vh-drop, td:hover .acct-vh-drop, .acct-vh-drop:focus-visible, .acct-vh-drop[aria-expanded="true"] {
+  opacity: 1; color: var(--text-primary); border-color: var(--border-color); background: var(--bg-card);
+}
+.acct-vh-drop:focus-visible { outline: 2px solid var(--wk-brand, #2b45e1); outline-offset: 1px; }
+.acct-vh-drop.on, th:hover .acct-vh-drop.on, .acct-vh-drop.on[aria-expanded="true"] {
+  opacity: 1; color: #fff; border-color: var(--wk-brand, #2b45e1); background: var(--wk-brand, #2b45e1);
+}
+.acct-vh-drop.on:hover { background: var(--wk-brand-ink, #1f37c9); border-color: var(--wk-brand-ink, #1f37c9); }
+.acct-vh:has(.acct-vh-drop.on) .acct-vh-text { color: var(--wk-brand-ink, #2b45e1); }
+.acct-num .acct-vh-drop, th.acct-num .acct-vh-drop { margin-left: 0; margin-right: auto; }
+.xm-only { visibility: hidden; border: none; background: none; padding: 2px 6px; border-radius: 4px; font: inherit; font-size: 12px; color: var(--wk-brand, #2b45e1); cursor: pointer; flex-shrink: 0; }
+.xm-value:hover .xm-only, .xm-only:focus-visible { visibility: visible; }
+.xm-only:hover { background: var(--wk-brand-tint, #e8ecfd); }
 @media (hover: none) { .acct-vh-funnel { opacity: 0.7; } }
 .acct-vh-unsaved { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; color: #92400e; background: rgba(180, 83, 9, 0.12); }
 .acct-vh-unsaved::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }

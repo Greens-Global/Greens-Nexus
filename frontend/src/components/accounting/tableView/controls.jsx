@@ -115,9 +115,9 @@ export function ViewHead({ view, col, children = null, as: Tag = 'th', resize = 
   return (
     <Tag ref={ref} data-col={col.key} scope={Tag === 'th' ? 'col' : undefined} aria-sort={dir ? (dir === 'asc' ? 'ascending' : 'descending') : undefined} {...rest}>
       <span className="acct-vh" onPointerEnter={preloadPanels}>
-        <button type="button" className="acct-vh-label" onClick={() => toggle('menu')} aria-haspopup="menu" aria-expanded={open === 'menu'}
-          aria-label={`${col.label}${dir ? (dir === 'asc' ? ', sorted ascending' : ', sorted descending') : ''} - column menu`}
-          title={movable ? `${col.label}: click to sort, filter, size or move - drag to move` : `${col.label}: sort, filter, width and position`}
+        <button type="button" className="acct-vh-label" onClick={() => toggle('excel')} aria-haspopup="dialog" aria-expanded={open === 'excel'}
+          aria-label={`${col.label}${dir ? (dir === 'asc' ? ', sorted ascending' : ', sorted descending') : ''}${on ? ', filtered' : ''} - column menu`}
+          title={movable ? `${col.label}: click to sort and filter - drag to move` : `${col.label}: sort and filter`}
           onPointerDown={movable ? (e) => startHeadDrag(e, { view, key: col.key, label: col.label }) : undefined}>
           <span className="acct-vh-text">{children ?? col.label}</span>
         </button>
@@ -129,12 +129,15 @@ export function ViewHead({ view, col, children = null, as: Tag = 'th', resize = 
             {dir === 'asc' ? <ArrowUp size={11} /> : <ArrowDown size={11} />}
           </button>
         )}
-        {!col.noFilter && (
-          <button type="button" className={`acct-vh-funnel${on ? ' on' : ''}`} onClick={() => toggle('values')} aria-haspopup="dialog" aria-expanded={open === 'values'}
-            aria-label={`Filter ${col.label} by value${on ? ' (on)' : ''}`} title={on ? `${col.label} is filtered` : `Pick ${col.label} values to show`}>
-            <Funnel size={11} />
-          </button>
-        )}
+        {/* The filter button (Neil, 12/14/2026: "The old filter icon looked
+            better ... make sure you put it on the right of the cell"): the
+            funnel, at the heading's right edge, opening the column's menu.
+            Plain until hovered; a filtered column's is a solid blue square
+            with a white funnel, so a filter is seen from across the table. */}
+        <button type="button" className={`acct-vh-drop${on ? ' on' : ''}`} onClick={() => toggle('excel')} aria-haspopup="dialog" aria-expanded={open === 'excel'}
+          aria-label={`${col.label} sort and filter${on ? ' (filtered)' : ''}`} title={on ? `${col.label} is filtered - click to change or clear it` : `Sort and filter ${col.label}`}>
+          <Funnel size={12} strokeWidth={on ? 2.25 : 1.75} fill={on ? 'currentColor' : 'none'} />
+        </button>
       </span>
       {resize && <ColumnResizer {...view.resizer(col.key, col.label)} />}
       {open && (

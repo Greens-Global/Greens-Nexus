@@ -137,7 +137,7 @@ describe('AskAccountantTab', () => {
     const dates = () => screen.getAllByRole('row').map((r) => r.querySelector('td')?.textContent).filter((t) => /\d{2}\/\d{2}\/\d{4}/.test(t || ''));
     expect(dates()).toEqual(['09/20/2026', '09/15/2026']);
     fireEvent.click(screen.getByRole('button', { name: /^Date, sorted descending - column menu/ }));
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Date column' })).getByRole('menuitemradio', { name: /Sort Ascending/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Date column' })).getByRole('menuitemradio', { name: /Sort (Ascending|A to Z|Smallest to Largest|Oldest to Newest)/ }));
     expect(dates()).toEqual(['09/15/2026', '09/20/2026']);
   });
 
