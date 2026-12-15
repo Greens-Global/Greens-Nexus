@@ -13,6 +13,18 @@ const TONE_OF_HR = {
 // A record id as a record ref carries it (lib/recordKinds.js).
 const ID = /^[A-Za-z0-9_\-.]{1,80}$/;
 
+/** A document copied into Templates (Pranshu, 12/15/2026): the body of
+ *  POST /documents/templates. Its pages, header, footer and page setup go
+ *  across as they are, so the template looks exactly like the document; it
+ *  starts as a DRAFT (that endpoint publishes by default) and is usable only
+ *  once someone publishes it under Templates. Track Changes stays behind. */
+export function templateFromDocument({ name, content, letterheadId = '', requiresLetterhead = !!letterheadId }) {
+  return {
+    name, category: 'general', status: 'draft', requiresLetterhead: !!requiresLetterhead, letterheadId: letterheadId || '',
+    content: { ...(content || {}), trackChanges: false },
+  };
+}
+
 /** An HR Records row in the library's shape. */
 export function hrRow(r) {
   return {
