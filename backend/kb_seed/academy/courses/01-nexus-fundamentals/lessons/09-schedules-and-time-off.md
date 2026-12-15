@@ -44,7 +44,9 @@ Open **Workday**, then **Time Off**. Pick the **Reason** (Personal, Sick, Vacati
 
 Past dates are grayed out. Sick yesterday and could not ask in time? Click **Request for a Past Date**.
 
-Your requests are under **My Requests**: Pending, Approved, Rejected or Canceled. You get a bell when your manager decides. If your company requires HR's second approval, an approved request reads **Awaiting HR Approval** until HR decides. You can cancel a pending or approved request. The tab also shows **My Paid Time Off** (your balances, where set up) and the **Team Leave Calendar**.
+**In California**, the Reason list also has **Bereavement** and **Reproductive Loss**. Fill in the date of the loss and pick how the days are paid (Unpaid, or your own Vacation or Sick hours). When the law protects it, your manager acknowledges it and cannot decline it, and your team never sees the reason or your note.
+
+Your requests are under **My Requests**: Pending, Approved, Rejected or Canceled. You get a bell when your manager decides. If your company requires HR's second approval, an approved request reads **Awaiting HR Approval** until HR decides. You can cancel a pending or approved request. The tab also shows **Time Off** (your balances, where set up; the Overview shows them too) and the **Team Leave Calendar**.
 
 ## Time Off and Your Pay
 

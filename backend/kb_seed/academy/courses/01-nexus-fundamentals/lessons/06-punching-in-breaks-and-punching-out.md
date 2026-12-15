@@ -8,7 +8,7 @@ Sam is hourly on a construction crew. He reaches the job at 7:45 AM; his shift s
 
 ## The Buttons
 
-The Time Clock sits at the top of the **Workday** Overview, at the foot of the left menu on a computer, and in a small pill on a phone. It only shows the buttons that make sense right now:
+The Time Clock sits at the top of the **Workday** Overview, at the foot of the left menu on a computer, and on a phone at the top of the menu and on Home. It only shows the buttons that make sense right now:
 
 | You are | You see | What it does |
 |---|---|---|
@@ -67,7 +67,7 @@ The punch goes in at the time you pressed the button, not when it finally gets t
 
 ## The Meal and Rest Break Statement
 
-Signing your Time Sheet confirms the statement "I was provided every meal and rest break California law requires." Hourly staff on the California rule who missed a break click **Report a Missed Break** instead of signing, pick the days and Meal or Rest, and send it back; the manager adds the premium pay and it comes back to sign. Anyone else for whom it is not true tells their manager, or declines in Nexus Sign with a reason. Never sign a statement that is not true.
+Every Time Sheet you sign says its hours are accurate and correct. If you work in California, signing also confirms "I was provided every meal and rest break California law requires" and that you had no work-related injury or illness this pay period that you have not already reported to your supervisor. Hourly staff on the California rule who missed a break click **Report a Missed Break** instead of signing, pick the days and Meal or Rest, and send it back; the manager adds the premium pay and it comes back to sign. Anyone else for whom it is not true tells their manager, or declines in Nexus Sign with a reason. Never sign a statement that is not true.
 
 ## At Greens
 

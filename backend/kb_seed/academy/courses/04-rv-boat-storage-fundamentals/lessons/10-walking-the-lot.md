@@ -41,7 +41,7 @@ Every exception gets **a dated photo and a note**. A problem with no photo did n
 | You found | Where it goes |
 |---|---|
 | Something about a tenant's vehicle or account: a leak, a flat, expired tags, wrong space | A note on the lease in Cubby with the photo, and a call to the tenant |
-| Something broken at the site: the gate, a light, a post, a canopy panel | Nexus: scan the site's QR tag and tap **Report a Problem**, or file a ticket |
+| Something broken at the site: the gate, a light, a post, a canopy panel | Nexus: scan the site's QR tag (your phone's camera, or **Scan a Tag** under the bolt) and tap **Report a Problem**, or file a ticket |
 | The walk itself | Nexus: **Fill a Form** on Workday (also under the bolt in the header) |
 | Damage, injury or theft | The incident steps below, the same day |
 

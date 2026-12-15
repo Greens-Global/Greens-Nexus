@@ -1,34 +1,38 @@
 ---
 title: Your Dashboard and the Bell
-summary: Read your Dashboard Home, add the Announcements widget, and use the bell and the yellow priority bar so nothing that needs you slips by.
+summary: Read your Dashboard Home, keep My Work in view, and use the bell and the yellow priority bar so nothing that needs you slips by.
 ---
 
-Monday morning in the marketing office. Marco opens Nexus and sees a yellow bar across the top, a 1 on a tile, and a red number on the bell. Each one is asking him for something different. This lesson is how to read them in under a minute.
+Monday morning in the marketing office. Marco opens Nexus and sees a yellow bar across the top, a 1 beside To Sign, and a red number on the bell. Each one is asking him for something different. This lesson is how to read them in under a minute.
 
 ## Home
 
 ```figure
-{"kind": "screen", "title": "Home, Top to Bottom", "device": "computer", "module": "Dashboard", "tabs": ["Dashboard", "Approvals", "Notes", "Links"], "tab": "Dashboard", "actions": ["Customize"], "badge": 4, "parts": [{"kind": "banner", "tone": "warn", "text": "Your Time Sheet for 10/16 to 10/31 is waiting for your signature.", "buttons": ["Open"], "n": 1}, {"kind": "tiles", "items": [{"label": "Open Tasks", "value": "3"}, {"label": "Checked-Out Items", "value": "1"}, {"label": "My Equipment", "value": "4"}, {"label": "Signatures Needed", "value": "1", "n": 2}]}, {"kind": "card", "title": "Needs Your Attention", "rows": [{"label": "Confirm your schedule, 11/10 to 11/16", "value": "Open"}, {"label": "Ticket #4821: reply needed", "value": "Reply"}], "n": 3}, {"kind": "card", "title": "Quick Actions", "buttons": ["Request an Item", "New Ticket"], "n": 4}], "callouts": [{"n": 1, "text": "The yellow priority bar: never ignore it."}, {"n": 2, "text": "A tile above zero is a nudge. Click it."}, {"n": 3, "text": "Alerts that need action."}, {"n": 4, "text": "One-click shortcuts."}]}
+{"kind": "screen", "title": "Home, Top to Bottom", "device": "computer", "module": "Dashboard", "tabs": ["Home", "Approvals", "Notes", "Links"], "tab": "Home", "actions": ["Customize"], "badge": 4, "parts": [{"kind": "banner", "tone": "warn", "text": "Your Time Sheet for 10/16 to 10/31 is waiting for your signature.", "buttons": ["Open"], "n": 1}, {"kind": "card", "title": "Open Tasks: 3", "rows": [{"label": "Checked Out", "value": "1"}, {"label": "Equipment", "value": "4"}, {"label": "To Sign", "value": "1", "n": 2}]}, {"kind": "card", "title": "Needs Your Attention", "rows": [{"label": "Confirm your schedule, 11/10 to 11/16", "value": "Open"}, {"label": "Ticket #4821: reply needed", "value": "Reply"}], "n": 3}, {"kind": "card", "title": "My Hours", "rows": [{"label": "Last 7 days", "value": "38:15"}], "n": 4}], "callouts": [{"n": 1, "text": "The yellow priority bar: never ignore it."}, {"n": 2, "text": "A count above zero is a nudge. Click it."}, {"n": 3, "text": "Alerts that need action."}, {"n": 4, "text": "Your hours for the last 7 days."}]}
 ```
 
-Nexus opens on the **Dashboard**. The designed layout, **Home**, shows from top to bottom: a greeting with your clock status, **tiles** that count what is with you or waiting on you, **Needs Your Attention** (or **You're All Caught Up**), **My Hours** for the last 7 days, **Quick Actions** and your **Favorites** links.
+Nexus opens on the **Dashboard**, on its **Home** tab. From top to bottom Home shows a greeting with your clock status, **Open Tasks** with three counts under it, **Needs Your Attention** (or **You're All Caught Up**), **My Hours** for the last 7 days and your **Favorites** links.
 
-| Tile | What it counts |
+| Count | What it counts |
 |---|---|
 | **Open Tasks** | Tasks due soon or in progress (if you use Tasks). |
-| **Checked-Out Items** | Equipment with you right now. |
-| **My Equipment** | Items assigned to you to keep. |
-| **Signatures Needed** | Documents waiting for your signature. |
+| **Checked Out** | Equipment with you right now. |
+| **Equipment** | Items assigned to you to keep. |
+| **To Sign** | Documents waiting for your signature. |
 
-Click a tile to jump to its list. Signatures Needed matters most: an HR form or a Time Sheet waiting on you can hold up your pay or your onboarding.
+Click a count to jump to its list. **To Sign** matters most: an HR form or a Time Sheet waiting on you can hold up your pay or your onboarding.
 
 The Dashboard's other tabs are **Approvals** (decisions waiting on you; an Employee sees it when something waits, under **Yours To Do**), **Notes** and **Links** (company and personal web links).
 
-## Your Own View and the Announcements Widget
+## My Work and Your Own View
 
-Click **Customize**, then **Add Widget**, pick a widget, drag it where you want it, click **Save**, then **Done**. Your view joins the picker beside Home; the starred one opens first. **Make Home My Default** in the view menu brings the designed layout back.
+**My Work** is one list of everything that is yours to do: your tasks and tickets, a Time Sheet to submit or sign, a schedule to confirm, an announcement to acknowledge, training assigned to you and policies to sign. Each row opens the thing itself. If a part of it cannot load, the list says so ("Couldn't load Training") rather than looking empty.
 
-Company announcements reach your Dashboard **only through the Announcements widget**, and it is not on Home by default. Add it on day one: **Customize**, **Add Widget**, **Announcements** (under Live), **Save**, **Done**. When a post asks you to confirm you read it, read it and click **Acknowledge**. Administrators post announcements; you read and acknowledge them.
+My Work is a widget. To keep it in view, make your own view: click **Customize**, then **Edit Layout**. A new view starts with My Work already on it; to add more, click **Add Widget**, pick a widget, drag it where you want it, click **Save**, then **Done**. Your view joins the **Customize** menu beside Home; **Set as My Default** makes it the one Nexus opens on, and **Make Home My Default** brings the designed layout back.
+
+## Announcements
+
+Company announcements ring your **bell**, and your phone too once push is on. When a post asks you to confirm you read it, it also waits in **My Work** and under **Approvals**, **Yours To Do**: read it and click **Acknowledge**. The **Announcements** widget keeps recent posts on your own view if you want them there. Administrators post announcements; you read and acknowledge them.
 
 ## The Bell
 
@@ -56,18 +60,19 @@ The yellow bar is the one thing in Nexus you never ignore.
 
 ## At Greens
 
-Marco taps the yellow bar, clicks **Open** and signs his Time Sheet; the bar goes and Signatures Needed drops to 0. In the bell he reads three updates on his laptop ticket and clicks **Clear All**. Then he realizes he has never seen an announcement, adds the **Announcements** widget, and finds one asking him to acknowledge the new holiday schedule. He reads it and clicks **Acknowledge**.
+Marco taps the yellow bar, clicks **Open** and signs his Time Sheet; the bar goes and To Sign drops to 0. In the bell he reads three updates on his laptop ticket and clicks **Clear All**. One bell is an announcement about the new holiday schedule that asks him to confirm he read it; it is also in his **My Work**. He reads it and clicks **Acknowledge**.
 
 ## Common Mistakes
 
-- **Never adding the Announcements widget.** It is not on Home by default.
+- **Leaving an announcement unacknowledged.** It stays in My Work until you click **Acknowledge**.
 - **Ignoring the yellow bar.** It is always holding up pay, a request or a teammate.
 - **Using Clear All as a to-do list.** Clearing hides a notice; it does not do the work.
 - **Panicking after Clear All.** Everything is under Closed for 30 days.
 
 ## Key Points
 
-- Home shows tiles, Needs Your Attention, My Hours and Quick Actions. Click a tile to jump to it.
-- **Customize**, **Add Widget**, **Save**, **Done**. Add **Announcements** on day one and **Acknowledge** posts that ask.
+- Home shows Open Tasks with Checked Out, Equipment and To Sign, then Needs Your Attention and My Hours. Click a count to jump to it.
+- **My Work** is everything that is yours to do in one list. **Customize**, **Edit Layout** makes a view that has it.
+- Announcements ring your bell. **Acknowledge** the ones that ask.
 - The bell: click to open, **Mark All Read** clears the count, **Clear All** moves updates to Closed for 30 days.
 - The yellow bar means something needs you now. **Open** it and act.
