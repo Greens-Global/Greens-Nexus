@@ -1008,7 +1008,9 @@ keep the diff minimal.
   The red Location Is Off bar (`LocationNoticeBar.jsx`) hangs the same way
   (Turn On solid, Skip a quiet word) and the Nexus Status line lines up under
   them (`.nx-hdr-strip`, the same `--nx-pn-pad`) - the bars under the header
-  share one left edge (Neil, 12/14/2026). Phones keep their own.
+  share one left edge (Neil, 12/14/2026). Phones keep their own. The red
+  bar's colors are the `--ln-*` tokens beside `--pn-*` (deep red in Dark
+  Mode, as the yellow turns deep amber) - never a fixed color in the bar.
 - **Nexus Green and Midnight (Neil, 12/04/2026, DESIGN.md, plan
   https://claude.ai/artifact/AhtRYm7GecH7p79qjg7GxJ):** green is the front
   door - the sign-in gradient (`--wk-hero-*`, `heroStops` in

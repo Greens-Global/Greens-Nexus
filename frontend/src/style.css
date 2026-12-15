@@ -9050,6 +9050,20 @@ body:has(.nx-set-shell) { overflow-x: clip; }
   --pn-btn-line: #85681a; --pn-btn-bg: #382b09; --pn-panel: #211906; --pn-solid: #fbbf24; --pn-solid-ink: #1f1703;
   --pn-shadow: rgba(0, 0, 0, 0.35); --pn-shadow-lg: rgba(0, 0, 0, 0.5);
 }
+/* The red Location Is Off bar (LocationNoticeBar.jsx) and its green "thank
+   you" line, the same way: pastel on a light page, deep red / deep green
+   with light words in Dark Mode (Neil, 12/14/2026: "Make the red bar dark in
+   Dark Mode too"). */
+:root {
+  --ln-bg: #FDE2E2; --ln-ink: #7f1d1d; --ln-line: #f19999; --ln-btn-line: #e07a7a; --ln-btn-bg: #fff1f1;
+  --ln-solid: #b91c1c; --ln-solid-ink: #fff; --ln-shadow: rgba(127, 29, 29, 0.14);
+  --ln-ok-bg: #DCFCE7; --ln-ok-ink: #14532d; --ln-ok-line: #86efac;
+}
+[data-theme="dark"] {
+  --ln-bg: #2c1012; --ln-ink: #fecaca; --ln-line: #6b2226; --ln-btn-line: #8f3136; --ln-btn-bg: #3a1518;
+  --ln-solid: #dc2626; --ln-solid-ink: #fff; --ln-shadow: rgba(0, 0, 0, 0.35);
+  --ln-ok-bg: #0f2a18; --ln-ok-ink: #bbf7d0; --ln-ok-line: #1f5c33;
+}
 /* A computer's bar hangs from the header (Neil, 12/14/2026): its side padding
    is the header's at every width (plus the title's 12px on the left), so its
    icon sits under the module's name and its X under the profile button. */
