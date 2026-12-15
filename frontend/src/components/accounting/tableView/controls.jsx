@@ -129,11 +129,14 @@ export function ViewHead({ view, col, children = null, as: Tag = 'th', resize = 
             {dir === 'asc' ? <ArrowUp size={11} /> : <ArrowDown size={11} />}
           </button>
         )}
-        {/* Excel's filter button (Neil, 12/14/2026), at the heading's right:
-            a quiet arrow that shows the funnel once the column is filtered. */}
+        {/* The filter button (Neil, 12/14/2026: "The old filter icon looked
+            better ... make sure you put it on the right of the cell"): the
+            funnel, at the heading's right edge, opening the column's menu.
+            Plain until hovered; a filtered column's is a solid blue square
+            with a white funnel, so a filter is seen from across the table. */}
         <button type="button" className={`acct-vh-drop${on ? ' on' : ''}`} onClick={() => toggle('excel')} aria-haspopup="dialog" aria-expanded={open === 'excel'}
-          aria-label={`${col.label} sort and filter${on ? ' (filtered)' : ''}`} title={on ? `${col.label} is filtered - sort and filter` : `Sort and filter ${col.label}`}>
-          {on ? <Funnel size={11} /> : null}<ChevronDown size={12} />
+          aria-label={`${col.label} sort and filter${on ? ' (filtered)' : ''}`} title={on ? `${col.label} is filtered - click to change or clear it` : `Sort and filter ${col.label}`}>
+          <Funnel size={12} strokeWidth={on ? 2.25 : 1.75} fill={on ? 'currentColor' : 'none'} />
         </button>
       </span>
       {resize && <ColumnResizer {...view.resizer(col.key, col.label)} />}
