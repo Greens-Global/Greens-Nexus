@@ -13,7 +13,7 @@ import { Chip } from './LoanSetupDialog';
 import { Dialog } from './LoanDialogs';
 import { notAvailable } from './LoansTab';
 import { downloadBlob } from './reportModel';
-import { ColumnFilterRow, columnFiltersActive, filterRowsByColumns, useColumnFilters } from './columnFilters';
+import { ColumnFilterRow, columnFilterSet, columnFiltersActive, filterRowsByColumns, useColumnFilters } from './columnFilters';
 import { linesFile } from './linesExport';
 import EntryDetail from './EntryDetail';
 import { takePendingOpen } from '../../lib/pendingOpen';
@@ -113,39 +113,63 @@ export const lineText = (r) => r.memo || r.description || '';
 // hidden, one tick away under Columns). Memo is the LINE memo, the one field
 // that may go back to Intacct (a bookkeeper-approved change, AmaReclass.jsx);
 // Description is the entry's own; Nexus Note never leaves Nexus.
+// The default order (Neil, 12/14/2026: "It's a mess"): what the line is -
+// Date, the Source Account the money came from or went to, the Description,
+// Vendor and Customer - then its Amount and Pick GL Account, the decision, then
+// the rest of the dimensions, the Nexus Note and the question. The Memo repeats
+// the Description on these lines, and Entity and Entry are lookups, so the
+// three start hidden, one tick away under Columns. The keys never change, so a person's own
+// arrangement and saved views still hold.
 export const GRID_COLUMNS = [
   { key: 'date', label: 'Date', text: (r) => (r.date ? formatDate(r.date) : ''), placeholder: 'MM/DD/YYYY' },
-  { key: 'memo', label: 'Memo', text: (r) => r.memo || '', width: 280 },
-  { key: 'description', label: 'Description', text: (r) => r.description || '', width: 240 },
-  // Item 05 (chat triage 10/27): right after Date and Description.
-  { key: 'amount', label: 'Amount', num: true, text: (r) => Number(r.amount) || 0 },
-  { key: 'question', label: 'Question', text: (r) => r.question || '', width: 240 },
-  { key: 'askedBy', label: 'Asked By', text: (r) => person(r.askedByName, r.askedBy) },
-  { key: 'entity', label: 'Entity', text: (r) => r.entityCode || '' },
-  { key: 'entry', label: 'Entry', text: (r) => r.entryNo || '' },
-  { key: 'docNo', label: 'Doc No', text: (r) => r.docNo || '', off: true },
-  // CR-13: the Account column always read "Ask My Accountant"; Other Side is
-  // what the money came from or went to (Charmi, 31:36).
-  ...(AMA_SHOW_ACCOUNT_COLUMN ? [{ key: 'account', label: 'Account', text: (r) => `${r.accountNo || ''} ${r.accountTitle || ''}`.trim(), width: 200 }] : []),
-  { key: 'otherSide', label: 'Other Side', text: (r) => otherSideText(r.otherSide), width: 220 },
-  { key: 'department', label: 'Department', text: (r) => r.department || '', width: 150 },
+  // CR-13: the Account column always read "Ask My Accountant"; this is what
+  // the money came from or went to (Charmi, 31:36) - "Other Side" until 12/14/2026.
+  { key: 'otherSide', label: 'Source Account', text: (r) => otherSideText(r.otherSide), width: 220 },
+  // Description in the grid; the Memo - the one field that may go back to
+  // Intacct - is hidden here and shown once a line is opened to change it (Neil,
+  // 12/14/2026: "Hide Memo by default but show it when we have clicked the line
+  // and ready to edit"; the change dialog and the line's side panel carry it).
+  { key: 'description', label: 'Description', text: (r) => r.description || '', width: 320 },
   { key: 'vendor', label: 'Vendor', text: (r) => r.vendor || '', width: 170 },
   { key: 'customer', label: 'Customer', text: (r) => r.customer || '', width: 170 },
+  { key: 'amount', label: 'Amount', num: true, text: (r) => Number(r.amount) || 0 },
+  { key: 'reclass', label: 'Pick GL Account', text: (r) => (r.reclass ? `${changeSummary(r.reclass)} ${reclassLabel(r.reclass)}` : '') },
+  // The rest of the dimensions: shown when a line on screen has one (FOLDABLE).
+  { key: 'department', label: 'Department', text: (r) => r.department || '', width: 150 },
   { key: 'employee', label: 'Employee', text: (r) => r.employee || '', width: 160 },
+  { key: 'custom', label: 'Custom', text: (r) => r.custom || '', width: 150 },
   { key: 'item', label: 'Item', text: (r) => r.item || '', width: 140, off: true },
   { key: 'project', label: 'Project-Job', text: (r) => r.project || '', width: 170, off: true },
-  { key: 'custom', label: 'Custom', text: (r) => r.custom || '', width: 150 },
-  { key: 'journal', label: 'Journal', text: (r) => r.journal || '', off: true },
-  { key: 'debit', label: 'Debit', num: true, text: (r) => Number(r.debit) || 0, off: true },
-  { key: 'credit', label: 'Credit', num: true, text: (r) => Number(r.credit) || 0, off: true },
   // Kept in Nexus only - never sent to Intacct (Neil, 12/02/2026); the Memo is what goes back.
   { key: 'notes', label: 'Nexus Note', text: (r) => r.note || '', width: 180 },
-  { key: 'reclass', label: 'Proposed Change', text: (r) => (r.reclass ? `${changeSummary(r.reclass)} ${reclassLabel(r.reclass)}` : '') },
+  { key: 'question', label: 'Question', text: (r) => r.question || '', width: 240 },
+  { key: 'askedBy', label: 'Asked By', text: (r) => person(r.askedByName, r.askedBy) },
   { key: 'accountant', label: 'Accountant', text: (r) => person(r.accountantName, r.accountant) },
   { key: 'status', label: 'Status', text: statusText },
   { key: 'lastReply', label: 'Last Reply', text: (r) => (r.lastReplyAt ? formatDateTime(r.lastReplyAt) : '') },
+  // Hidden until ticked under Columns.
+  { key: 'memo', label: 'Memo', text: (r) => r.memo || '', width: 280, off: true },
+  { key: 'entity', label: 'Entity', text: (r) => r.entityCode || '', off: true },
+  { key: 'entry', label: 'Entry', text: (r) => r.entryNo || '', off: true },
+  { key: 'docNo', label: 'Doc No', text: (r) => r.docNo || '', off: true },
+  ...(AMA_SHOW_ACCOUNT_COLUMN ? [{ key: 'account', label: 'Account', text: (r) => `${r.accountNo || ''} ${r.accountTitle || ''}`.trim(), width: 200 }] : []),
+  { key: 'journal', label: 'Journal', text: (r) => r.journal || '', off: true },
+  { key: 'debit', label: 'Debit', num: true, text: (r) => Number(r.debit) || 0, off: true },
+  { key: 'credit', label: 'Credit', num: true, text: (r) => Number(r.credit) || 0, off: true },
 ];
 export const COLUMNS = GRID_COLUMNS.map((c) => c.label);
+
+// The dimensions that fold away while no line in view has one (Neil,
+// 12/14/2026: "the rest of the dimensions ... maybe go"), the way Ledger
+// Search folds its empty columns (12/09/2026): only what is drawn - Show All
+// Columns brings them back, the Columns menu still decides what the view
+// keeps, and an export carries every column of the view.
+export const FOLDABLE = ['department', 'employee', 'custom', 'item', 'project'];
+/** The view's columns with nothing in any of `rows` (and not being filtered or sorted by). */
+export function emptyDimensions(columns, rows, busy = () => false) {
+  if (!rows?.length) return [];
+  return columns.filter((c) => FOLDABLE.includes(c.key) && !busy(c) && rows.every((r) => !c.text(r)));
+}
 
 const WIDE = new Set(['question', 'memo', 'description']);
 
@@ -309,7 +333,7 @@ export function ThreadPanel({ row, me, canEdit, onClose, onChanged, onAsk, onRec
           <div style={{ border: '1px solid var(--border-color)', borderRadius: 8, padding: '8px 10px', background: 'var(--bg-secondary)' }}>
             <LineFacts line={{ ...t, entityName: t.entityName || '' }} />
             {row.otherSide?.all?.length > 0 && (
-              <div style={{ fontSize: 13, marginTop: 4 }}><strong>Other Side: </strong><OtherSideCell side={{ ...row.otherSide, shown: row.otherSide.all }} /></div>
+              <div style={{ fontSize: 13, marginTop: 4 }}><strong>Source Account: </strong><OtherSideCell side={{ ...row.otherSide, shown: row.otherSide.all }} /></div>
             )}
             {row.note && <div style={{ fontSize: 13, marginTop: 4 }}><strong>Nexus Note: </strong>{row.note}</div>}
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginTop: 6 }}>
@@ -646,6 +670,16 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
   const narrowed = view.rows;
   const rows = useMemo(() => narrowed.filter((r) => status === 'All' || r.status === status), [narrowed, status]);
   const paged = usePaged(rows, custom.pageSize, [status, mine, text, entity, from, to, typed, view.state]);
+  // The dimensions with nothing in the lines in view fold away until Show All
+  // Columns (12/14/2026, FOLDABLE); a column being filtered or sorted by stays.
+  const [allCols, setAllCols] = useState(false);
+  const folded = useMemo(() => (allCols ? [] : emptyDimensions(view.columns, rows,
+    (c) => columnFilterSet(c, typed[c.key]) || !!view.sortOf(c.key) || !!view.filtered(c.key))), [allCols, view.columns, rows, typed, view.state]); // eslint-disable-line react-hooks/exhaustive-deps
+  const foldable = useMemo(() => emptyDimensions(view.columns, rows), [view.columns, rows]);
+  const drawn = useMemo(() => {
+    const out = new Set(folded.map((c) => c.key));
+    return out.size ? { ...view, columns: view.columns.filter((c) => !out.has(c.key)) } : view;
+  }, [view, folded]);
   // The page on screen asks for its entries' other side (Charmi, 36:07: "on
   // the first page and not with two clicks").
   const pageKey = missingEntries(paged.rows, offsets.map).join(',');
@@ -718,10 +752,9 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
   return (
     <div style={{ display: 'grid', gap: 10 }}>
       <style>{GRID_CSS}</style>
-      {/* No heading of its own (11/11/2026, picture 1): the page line names the page. */}
-      <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
-        Lines parked on the Ask My Accountant account, and questions asked on any ledger line, until the accountant says where they belong.
-      </p>
+      {/* No heading and no sentence of its own (11/11/2026, picture 1; 12/14/2026 -
+          the line under the bar names the period and the account, the help
+          says what the screen is): the toolbar is the first line. */}
 
       {/* Export: the far right of the row, never in More (Neil, 12/02/2026), with PDF beside Excel and CSV. */}
       <ControlBar keepWords style={{ ...card, padding: '8px 10px' }} trailing={(
@@ -828,21 +861,28 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
         </div>
       )}
 
+      {!error && !loading && foldable.length > 0 && (
+        <div data-testid="ama-fold-line" className="acct-fold-line" style={{ margin: '0 2px' }}>
+          {allCols ? 'Every column is shown.' : `Folded away: ${folded.map((c) => c.label).join(', ')} - nothing in these lines.`}{' '}
+          <button type="button" className="acct-note-why" onClick={() => setAllCols((v) => !v)}>{allCols ? 'Fold the Empty Ones' : 'Show All Columns'}</button>
+        </div>
+      )}
+
       {!error && (loading || all.length > 0) && (
         <div style={{ ...card, padding: 0, overflow: 'hidden' }} aria-busy={loading}>
           {/* 10/23 meeting, item 05: the lines scroll inside this box; the headings and filter boxes stay pinned. */}
           <div className="req-table-wrapper acct-scroll-box" ref={setBox} data-testid="ama-box" style={fit}>
             <table className="req-table acct-ask acct-sticky-head" style={{ fontVariantNumeric: 'tabular-nums', '--ask-py': py }}>
               <thead>
-                <tr>{view.columns.map((c) => <ViewHead key={c.key} view={view} col={c} aria-label={c.label} style={{ position: 'relative', ...(c.num ? num : null), ...(view.manualWidth(c.key) ? { width: view.manualWidth(c.key), minWidth: view.manualWidth(c.key), maxWidth: view.manualWidth(c.key) } : null) }} />)}</tr>
-                <ColumnFilterRow columns={view.columns} typed={typed} onChange={setFilter}
+                <tr>{drawn.columns.map((c) => <ViewHead key={c.key} view={view} col={c} aria-label={c.label} style={{ position: 'relative', ...(c.num ? num : null), ...(view.manualWidth(c.key) ? { width: view.manualWidth(c.key), minWidth: view.manualWidth(c.key), maxWidth: view.manualWidth(c.key) } : null) }} />)}</tr>
+                <ColumnFilterRow columns={drawn.columns} typed={typed} onChange={setFilter}
                   cellProps={(c) => ({ style: c.width ? { minWidth: Math.min(c.width, 180) } : undefined })} />
               </thead>
               <tbody>
                 {loading && !data ? Array.from({ length: 5 }, (_x, i) => (
-                  <tr key={`sk${i}`} aria-hidden="true">{view.columns.map((c) => <td key={c.key}><div className="nx-skel" style={{ height: 12, borderRadius: 4, width: '70%' }} /></td>)}</tr>
+                  <tr key={`sk${i}`} aria-hidden="true">{drawn.columns.map((c) => <td key={c.key}><div className="nx-skel" style={{ height: 12, borderRadius: 4, width: '70%' }} /></td>)}</tr>
                 )) : !rows.length ? (
-                  <tr><td colSpan={view.columns.length} style={{ padding: 18, textAlign: 'center', color: 'var(--text-secondary)', cursor: 'default' }}>Nothing here matches - try another status or clear the filters.</td></tr>
+                  <tr><td colSpan={drawn.columns.length} style={{ padding: 18, textAlign: 'center', color: 'var(--text-secondary)', cursor: 'default' }}>Nothing here matches - try another status or clear the filters.</td></tr>
                 ) : paged.rows.map((r) => {
                   // A width set by hand clips the cell to it (item 01's Manual Width).
                   const w = (k, base = ellipsis) => { const px = view.manualWidth(k); return px ? { ...base, width: px, minWidth: px, maxWidth: px, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } : base; };
@@ -850,16 +890,16 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
                   return (
                     <tr key={r.id} onClick={() => setOpen(r)} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') setOpen(r); }} aria-label={`Open ${r.entryNo || r.accountNo} ${amountText(r)}`}
                       style={loading ? { opacity: 0.6 } : undefined}>
-                      {viewCells(view, {
+                      {viewCells(drawn, {
                         date: <td style={w('date', nowrap)}>{r.date ? formatDate(r.date) : dash}</td>,
                         entity: <td style={w('entity', nowrap)}>{r.entityCode || dash}</td>,
                         entry: <td style={w('entry', nowrap)}>{r.entryNo || dash}</td>,
                         account: <td style={w('account')} title={`${r.accountNo} ${r.accountTitle}`}><span className="acct-code">{r.accountNo}</span>{r.accountTitle}</td>,
-                        otherSide: <td style={w('otherSide', { ...ellipsis, maxWidth: 260 })}><OtherSideCell side={r.otherSide} /></td>,
-                        memo: <td style={w('memo', { ...ellipsis, maxWidth: 320 })} title={r.memo || undefined}><MemoCell row={r} onOpen={changeOf(r)} /></td>,
-                        description: <td style={w('description')} title={r.description || undefined}>{r.description || dash}</td>,
+                        otherSide: <td style={w('otherSide', { ...ellipsis, maxWidth: 220 })}><OtherSideCell side={r.otherSide} /></td>,
+                        memo: <td style={w('memo', { ...ellipsis, maxWidth: 340 })} title={r.memo || undefined}><MemoCell row={r} onOpen={changeOf(r)} /></td>,
+                        description: <td style={w('description', { ...ellipsis, maxWidth: 340 })} title={r.description || undefined}>{r.description || dash}</td>,
                         docNo: <td style={w('docNo', nowrap)}>{r.docNo || dash}</td>,
-                        customer: <td style={w('customer', { ...ellipsis, maxWidth: 260 })}><FieldCell row={r} kind="customer" text={r.customer || ''} onOpen={changeOf(r)} /></td>,
+                        customer: <td style={w('customer', { ...ellipsis, maxWidth: 200 })}><FieldCell row={r} kind="customer" text={r.customer || ''} onOpen={changeOf(r)} /></td>,
                         employee: <td style={w('employee', { ...ellipsis, maxWidth: 260 })}><FieldCell row={r} kind="employee" text={r.employee || ''} onOpen={changeOf(r)} /></td>,
                         item: <td style={w('item', { ...ellipsis, maxWidth: 260 })}><FieldCell row={r} kind="item" text={r.item || ''} onOpen={changeOf(r)} /></td>,
                         project: <td style={w('project', { ...ellipsis, maxWidth: 260 })}><FieldCell row={r} kind="project" text={r.project || ''} onOpen={changeOf(r)} /></td>,
@@ -867,7 +907,7 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
                         debit: <td style={w('debit', num)}>{Number(r.debit) ? <Amount value={r.debit} /> : dash}</td>,
                         credit: <td style={w('credit', num)}>{Number(r.credit) ? <Amount value={r.credit} /> : dash}</td>,
                         department: <td style={w('department', { ...ellipsis, maxWidth: 260 })}><FieldCell row={r} kind="department" text={r.department || ''} onOpen={changeOf(r)} /></td>,
-                        vendor: <td style={w('vendor', { ...ellipsis, maxWidth: 260 })}><FieldCell row={r} kind="vendor" text={r.vendor || ''} onOpen={changeOf(r)} /></td>,
+                        vendor: <td style={w('vendor', { ...ellipsis, maxWidth: 200 })}><FieldCell row={r} kind="vendor" text={r.vendor || ''} onOpen={changeOf(r)} /></td>,
                         custom: <td style={w('custom')} title={r.custom || undefined}>{r.custom || dash}</td>,
                         amount: <td style={w('amount', num)}><Amount value={r.amount} /></td>,
                         notes: <td style={w('notes', {})}><NoteCell key={`${r.id}:${r.note}`} row={r} onSaved={noteSaved} /></td>,
