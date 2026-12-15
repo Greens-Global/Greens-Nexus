@@ -335,7 +335,11 @@ describe('LeasingTab - the 10/04 feedback', () => {
     await screen.findByText('910 SECR - Ste 100, San Clemente');
     fireEvent.click(screen.getByRole('button', { name: /Export/ }));
     for (const name of [/Excel/, /CSV/, /PDF/, /Email/, /Save to Files/]) expect(screen.getByRole('menuitem', { name })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Sync Now/ }));
+    // Neil, 12/15/2026: "Make Sync Now icon-only too" - the word is hidden on the row (.acct-refresh-word), the name and tooltip still say it.
+    const sync = screen.getByRole('button', { name: /Sync Now/ });
+    expect(sync.querySelector('.acct-refresh-word').textContent).toBe('Sync Now');
+    expect(sync.title).toMatch(/^Sync Now - /);
+    fireEvent.click(sync);
     expect(await screen.findByText(/Linked 1 lease to the Intacct customer by name/)).toBeTruthy();
     expect(screen.getByText(/Added 1 new tenant from the ledger: New Tenant Inc. at Greens Escondido/)).toBeTruthy();
     // 10/23 meeting, item 13: the rent roll is read again past the server's cache, without an error.

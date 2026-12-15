@@ -684,8 +684,9 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
             <BarMore level={4}>
             {!canEdit && <SyncButton onSync={() => { setSyncing(true); withFreshReads(reload).finally(() => setSyncing(false)); }} busy={syncing} />}
             {canEdit && (
-              <button type="button" className="secondary-btn" onClick={syncNow} disabled={syncing} aria-label={syncing ? 'Syncing...' : 'Sync Now'} title="Link every lease to its Intacct customer and add the leases of new tenants" style={btn}>
-                <RefreshCw size={14} className={syncing ? 'spin' : undefined} /> <span className="acct-bar-label">{syncing ? 'Syncing...' : 'Sync Now'}</span>
+              // Neil, 12/15/2026: "Make Sync Now icon-only too" - its icon alone on the row, like Refresh; the tooltip leads with its name and the More menu still says it.
+              <button type="button" className="secondary-btn" onClick={syncNow} disabled={syncing} aria-label={syncing ? 'Syncing...' : 'Sync Now'} title={syncing ? 'Syncing...' : 'Sync Now - link every lease to its Intacct customer and add the leases of new tenants'} style={btn}>
+                <RefreshCw size={14} className={syncing ? 'spin' : undefined} /><span className="acct-refresh-word">{syncing ? 'Syncing...' : 'Sync Now'}</span>
               </button>
             )}
             </BarMore>

@@ -709,7 +709,9 @@ keep the diff minimal.
   into More. Refresh is the one exception (Neil, 12/15/2026: "remove the word
   Refresh and just show the icon"): on a row it is its icon alone, still
   named Refresh for the tooltip and a screen reader, and the More menu, which
-  lists words, still says it (`SyncButton`, `.acct-refresh-word`). Flux has no wash and no pill: the review state is a colored word
+  lists words, still says it (`SyncButton`, `.acct-refresh-word`). Sync Now on
+  Monthly Recurring Income reads the same way (Neil, 12/15/2026: "Make Sync
+  Now icon-only too"); both tooltips lead with the button's name. Flux has no wash and no pill: the review state is a colored word
   and Review / Explanation are pinned right while the box has room for the
   figures beside them (Review alone when it is tight - measured, `data-flux-pin`). The ledger lines
   fold the columns with nothing in the loaded lines (and Account on one

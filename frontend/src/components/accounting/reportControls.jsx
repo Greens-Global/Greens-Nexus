@@ -1565,7 +1565,7 @@ export function SyncButton({ onSync, busy = false, syncedAt = null, what = '', t
   // words, still says it (.acct-refresh-word in style.css).
   return (
     <button type="button" style={{ ...button(false), cursor: busy ? 'default' : 'pointer' }} onClick={() => { if (!busy) onSync(); }} aria-busy={busy || undefined}
-      aria-label={name} title={busy ? 'Refreshing...' : title || `Read ${what ? `the ${what.toLowerCase()}` : 'this table'} again from the ledger. Nothing else on the screen reloads.${when}`}>
+      aria-label={name} title={busy ? 'Refreshing...' : title || `${name} - read ${what ? `the ${what.toLowerCase()}` : 'this table'} again from the ledger. Nothing else on the screen reloads.${when}`}>
       <RefreshCw size={14} className={busy ? 'spin' : undefined} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
       <span className="acct-refresh-word">Refresh</span>
     </button>
