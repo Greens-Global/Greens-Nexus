@@ -28,6 +28,14 @@ describe('default layout', () => {
       expect(board.some(it => it.type === 'quick-actions')).toBe(false);
       expect(overlaps(board)).toBe(false);
     }
+    // My Work on every tier, My Team for the team tiers (Neil, 12/15/2026).
+    expect(defaultLayoutFor('employee').some(it => it.type === 'my-work')).toBe(true);
+    expect(defaultLayoutFor('employee').some(it => it.type === 'my-team')).toBe(false);
+    for (const tier of ['supervisor', 'manager']) {
+      const board = defaultLayoutFor(tier);
+      expect(board.some(it => it.type === 'my-team')).toBe(true);
+      expect(board.some(it => it.type === 'team-attendance')).toBe(false);
+    }
     // Retired: hidden from every board and the gallery, the key kept for saved boards.
     expect(WIDGETS['quick-actions'].retired).toBe(true);
     expect(widgetHidden(WIDGETS['quick-actions'], {})).toBe(true);

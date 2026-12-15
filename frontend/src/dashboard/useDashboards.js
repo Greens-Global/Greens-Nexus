@@ -28,6 +28,10 @@ const DEFAULT_PERSONAL = [
   // h5: six link rows + header need ~260px - at h4 the last row clipped.
   // y2: top of the right column, beside Notifications.
   { i: 'd8', type: 'links',         x: 8, y: 2, w: 4, h: 5 },
+  // My Work (Neil, 12/15/2026: "Go build"): the one list of what is mine,
+  // beside the Calendar under Quick Links. It was on no default board, and
+  // production had it on 2 of 11 saved ones - almost nobody saw it.
+  { i: 'd11', type: 'my-work',      x: 8, y: 7, w: 4, h: 5 },
 ];
 
 // Role-tiered starting extras (Sep 4, Pranshu: "give a few default widgets" so
@@ -38,15 +42,18 @@ const DEFAULT_PERSONAL = [
 // remove/rearrange them like any other widget once they hit Customize.
 // Manager's set is a superset of Supervisor's, matching canSeeWidget()'s tiering
 // (role OR the 'manager-dashboard' grant, which unlocks the fuller set too).
+// My Team leads them (Neil, 12/15/2026): who is in, out, on leave and late,
+// and who slipped this week - in place of the lone Team Clocked-In tile, a
+// stat box the 11/17 rule retired (it stays in the gallery).
 const ROLE_EXTRAS = {
   supervisor: [
-    { i: 'rs1', type: 'team-attendance', x: 0, y: 12, w: 3, h: 2 },
-    { i: 'rs2', type: 'who-has-what',    x: 0, y: 14, w: 8, h: 5 },
+    { i: 'rs1', type: 'my-team',         x: 0, y: 12, w: 8, h: 5 },
+    { i: 'rs2', type: 'who-has-what',    x: 0, y: 17, w: 8, h: 5 },
   ],
   manager: [
-    { i: 'rm1', type: 'team-attendance', x: 0, y: 12, w: 3, h: 2 },
-    { i: 'rm2', type: 'who-has-what',    x: 0, y: 14, w: 8, h: 5 },
-    { i: 'rm3', type: 'approvals',       x: 0, y: 19, w: 8, h: 5 },
+    { i: 'rm1', type: 'my-team',         x: 0, y: 12, w: 8, h: 5 },
+    { i: 'rm2', type: 'who-has-what',    x: 0, y: 17, w: 8, h: 5 },
+    { i: 'rm3', type: 'approvals',       x: 0, y: 22, w: 8, h: 5 },
   ],
 };
 
