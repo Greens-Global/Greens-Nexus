@@ -636,7 +636,7 @@ export const DOCS = [
       { name: 'Locations', desc: 'A map of where each person last punched from.' },
       { name: 'Location Trail', desc: 'When a company turns on Location Trail While Clocked In (Settings > Workforce Analytics > Location Trail), the live position of each person on your team who is clocked in, and the trail of any one person for a chosen day with their punches on it. Workforce Analytics grant holders only: a manager without the grant, and every employee, never sees a trail (their own included).' },
       { name: 'Computers', desc: 'Company computers with the desktop agent. Copy the install or uninstall command here, give a computer an owner or make it a Shared Computer, see who is on it now, and open Used By for who used it on any day, clock-in to clock-out. People exempt from monitoring are never recorded or listed.' },
-      { name: 'Screenshots', desc: 'Screenshots captured under the policy, shown by day, with the capture interval.' },
+      { name: 'Screenshots', desc: 'Screenshots captured under the policy, shown by day, with the capture interval. Shared computers are listed by their computer name; open one to see each person who used it that day and their frames.' },
     ],
     manager: {
       title: 'Who Can Do What',
