@@ -23,12 +23,12 @@ const MAX_AGE_MS = 16 * 60 * 60 * 1000;   // the length of a shift; the server a
 const BAR = {
   position: 'sticky', top: 0, zIndex: 60,
   display: 'flex', alignItems: 'center', gap: 10, padding: '7px 14px', margin: '0 0 8px',
-  background: '#FDE2E2', color: '#7f1d1d', border: '1px solid #f19999', borderRadius: 10, fontSize: 13,
-  boxShadow: '0 2px 8px rgba(127, 29, 29, 0.14)',
+  background: 'var(--ln-bg)', color: 'var(--ln-ink)', border: '1px solid var(--ln-line)', borderRadius: 10, fontSize: 13,
+  boxShadow: '0 2px 8px var(--ln-shadow)',
 };
-const BTN = { border: '1px solid #e07a7a', background: '#fff1f1', color: '#7f1d1d', borderRadius: 8, padding: '4px 10px', font: 'inherit', fontSize: 13, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 };
-const PRIMARY = { ...BTN, background: '#b91c1c', borderColor: '#b91c1c', color: '#fff' };
-const DONE = { ...BAR, background: '#DCFCE7', color: '#14532d', border: '1px solid #86efac', boxShadow: 'none' };
+const BTN = { border: '1px solid var(--ln-btn-line)', background: 'var(--ln-btn-bg)', color: 'var(--ln-ink)', borderRadius: 8, padding: '4px 10px', font: 'inherit', fontSize: 13, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 };
+const PRIMARY = { ...BTN, background: 'var(--ln-solid)', borderColor: 'var(--ln-solid)', color: 'var(--ln-solid-ink)' };
+const DONE = { ...BAR, background: 'var(--ln-ok-bg)', color: 'var(--ln-ok-ink)', border: '1px solid var(--ln-ok-line)', boxShadow: 'none' };
 // A computer's bar hangs from the header like the priority notice: a flush
 // strip, square corners, no shadow, one hairline under it, its icon under the
 // module's name (--nx-pn-pad, style.css `.nx-hdr-strip`). Phones keep the card.
@@ -89,7 +89,7 @@ export default function LocationNoticeBar() {
 
   if (done) {
     return (
-      <div role="status" className={phone ? undefined : 'nx-hdr-strip'} style={phone ? DONE : { ...DONE, ...DESK, borderBottom: '1px solid #86efac' }}>
+      <div role="status" className={phone ? undefined : 'nx-hdr-strip'} style={phone ? DONE : { ...DONE, ...DESK, borderBottom: '1px solid var(--ln-ok-line)' }}>
         <CheckCircle2 size={16} style={{ flexShrink: 0 }} />
         <span>{done}</span>
       </div>
@@ -104,7 +104,7 @@ export default function LocationNoticeBar() {
   );
   return (
     <div role="alert" aria-label="Location is off" className={phone ? undefined : 'nx-hdr-strip'}
-      style={phone ? { ...BAR, display: 'block', padding: '8px 10px' } : { ...BAR, ...DESK, borderBottom: '1px solid #f19999' }}>
+      style={phone ? { ...BAR, display: 'block', padding: '8px 10px' } : { ...BAR, ...DESK, borderBottom: '1px solid var(--ln-line)' }}>
       <div style={{ display: 'flex', alignItems: phone ? 'flex-start' : 'center', gap: 10, flex: 1, minWidth: 0 }}>
         <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: phone ? 2 : 0 }} />
         <div style={{ flex: 1, minWidth: 0, lineHeight: 1.4 }}>
