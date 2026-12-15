@@ -522,6 +522,7 @@ def test_the_owner_is_not_a_collaborator_and_the_date_is_cubbys(world):
     t = _tasks()["task_22"]
     assert OWNER not in [e.lower() for e in (t.follower_emails or [])]
     assert t.due_history[-1]["by"] == cubby_tasks.CUBBY_ACTOR and t.due_history[-1]["source"] == "cubby"
+    assert not t.due_agreement      # Cubby's date: nobody is asked to confirm it
     # Cubby moves the date: still Cubby's move, never the owner's.
     world.api_open["task_22"] = _api_task("task_22", "Test task from Cubby", due="2026-11-06", updated="2026-11-03T13:54:00Z")
     world.sync()
@@ -529,9 +530,15 @@ def test_the_owner_is_not_a_collaborator_and_the_date_is_cubbys(world):
     assert t.due_on == "2026-11-06" and len(t.due_history) == 2
     assert t.due_history[-1] == {**t.due_history[-1], "from": "2026-11-07", "to": "2026-11-06",
                                  "by": cubby_tasks.CUBBY_ACTOR, "source": "cubby"} and "undo" not in t.due_history[-1]
+    # Cubby moves it later: not an extension of anybody's.
+    world.api_open["task_22"] = _api_task("task_22", "Test task from Cubby", due="2026-11-20", updated="2026-11-04T13:54:00Z")
+    world.sync()
+    t = _tasks()["task_22"]
+    assert t.due_on == "2026-11-20" and not t.due_extension_count and not t.due_agreement
     # Cubby reassigns: the owner is still not subscribed by it...
     world.wh["task_22"]["assigned_managers"] = ["Sagar Shoundik"]
     world.sync()
+    assert not _tasks()["task_22"].due_agreement
     assert OWNER not in [e.lower() for e in (_tasks()["task_22"].follower_emails or [])]
     # ...but an owner who chose to follow in Nexus stays.
     db = SessionLocal()
@@ -1450,6 +1457,80 @@ def test_a_team_task_somebody_picked_up_stays_theirs(world, monkeypatch):
     assert task_assignees(_tasks()["task_u0"]) == [AMY]
     mail.reminders()                                         # hers now: reminded like any task
     assert {who for who, _ in mail.sent} == {AMY}
+
+
+def _followers(tid):
+    return sorted(_tasks()[tid].follower_emails or [])
+
+
+def test_the_rest_of_the_team_stay_as_collaborators_without_email(world, monkeypatch):
+    mail = _Mail(monkeypatch)
+    _ops(world, "m1", "m2")
+    _unassigned(world, 1)
+    t = _tasks()["task_u0"]
+    assert _followers("task_u0") == []
+    _edit(t.id, assignee_emails=[AMY])
+    assert task_assignees(_tasks()["task_u0"]) == [AMY] and SAGAR in _followers("task_u0")
+    world.sync()
+    assert task_assignees(_tasks()["task_u0"]) == [AMY] and SAGAR in _followers("task_u0")
+    for kind, kw in (("follower_added", {"new_follower": SAGAR}), ("modified", {"update_kind": "Priority changed"}), ("completed", {})):
+        mail.event(t.id, kind, AMY, **kw)
+    assert SAGAR not in {who for who, _ in mail.sent + mail.queued()}
+    mail.event(t.id, "follower_added", AMY, new_follower=SM)      # added by hand: told
+    assert SM in {who for who, _ in mail.sent + mail.queued()}
+    _edit(t.id, follower_emails=[])                               # taken off: stays off
+    world.sync()
+    assert _followers("task_u0") == []
+    _edit(t.id, assignee_emails=[SAGAR])                          # handed on inside the team
+    assert AMY in _followers("task_u0") and SAGAR not in _followers("task_u0")
+    _edit(t.id, assignee_emails=[AMY, SAGAR])                     # back to both
+    assert AMY not in _followers("task_u0")
+
+
+def test_the_store_manager_hands_out_a_team_task_even_once_it_is_taken(world):
+    """Sagar, 12/15/2026. In a project the person holds no role in: the rest
+    of a team see who took a task, only the store manager may move it."""
+    from fastapi import HTTPException
+    from routers.task_projects import project_to_dict
+    _ops(world, "m1", "m2")
+    _unassigned(world, 1)
+    tid = _tasks()["task_u0"].id
+    db = SessionLocal()
+
+    def sagar_gives(to):
+        update_task(tid, TaskUpdate(assignee_emails=to), BackgroundTasks(),
+                    {"email": SAGAR, "role": "employee", "level": 1, "name": "Sagar"}, db)
+        assert task_assignees(db.get(models.Task, tid)) == to
+
+    def refused(to):
+        with pytest.raises(HTTPException) as e:
+            sagar_gives(to)
+        assert e.value.status_code == 403
+        db.rollback()
+    p = db.get(models.TaskProject, db.get(models.Task, tid).project_id)
+    try:
+        p.access_level = "restricted"
+        db.commit()
+        sagar_gives([AMY])                                    # the whole team has it: any of them may
+        refused([SM])                                         # a collaborator now, not the store manager
+        cubby_tasks.save(db, {"managers": {FAC: SAGAR}}, ADMIN)
+        assert project_to_dict(p)["cubbyManagerIds"] == [SAGAR]
+        sagar_gives([SM])                                     # the store manager: after it is taken too
+        db.get(models.Task, tid).cubby_task_id = ""           # any other task there: no say
+        db.commit()
+        refused([AMY])
+    finally:
+        p.access_level = "org"
+        db.commit()
+        db.close()
+
+
+def test_a_team_task_given_to_one_person_in_cubby_keeps_the_team_on_it(world):
+    _ops(world, "m1", "m2")
+    _unassigned(world, 1)
+    world.wh["task_u0"]["assigned_managers"] = ["Amy Bolanos"]
+    world.sync()
+    assert task_assignees(_tasks()["task_u0"]) == [AMY] and _followers("task_u0") == [SAGAR]
 
 
 def test_the_store_managers_task_moves_to_the_team_once_it_is_known(world):

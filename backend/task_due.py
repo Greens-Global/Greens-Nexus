@@ -118,6 +118,8 @@ def is_extension(t: models.Task, old: str, new: str, source: str) -> bool:
     With no current date, the date replaced is the one it was cleared from -
     clearing first is not a way around the count (see last_cleared)."""
     new = (new or "")[:10]
+    if t.cubby_task_id:
+        return False      # never agreed here, so never an extension (settle_agreement)
     old, agreement = _replaced(t, old)
     return (bool(old) and bool(new) and new > old and source != "proposal"
             and agreement in (*AGREED, REQUESTED))
@@ -223,7 +225,9 @@ def settle_agreement(t: models.Task, actor: str) -> None:
     actor = (actor or "").strip().lower()
     assignees = task_assignees(t)
     t.due_proposal = None
-    if not t.due_on or not assignees:
+    if not t.due_on or not assignees or t.cubby_task_id:
+        # A Cubby task's date is Cubby's: nobody there to confirm it to, or to
+        # propose another one to (Sagar, 12/15/2026).
         t.due_agreement = ""
     elif actor in assignees:
         t.due_agreement = "accepted"    # their own deadline
