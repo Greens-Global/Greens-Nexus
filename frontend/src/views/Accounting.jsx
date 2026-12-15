@@ -10,7 +10,8 @@ import { useRole } from '../contexts/RoleContext';
 import { useNameResolver } from '../lib/useNameResolver';
 import ModuleTabs, { ModuleActions, useNarrow } from '../components/ModuleTabs';
 import ModuleSearch from '../components/accounting/ModuleSearch';
-import { BarSearchSlotContext } from '../components/accounting/reportControls';
+import { BarSearchSlotContext, control } from '../components/accounting/reportControls';
+import FullScreenButton, { useFullScreen } from '../components/FullScreenButton';
 import { dashDensityOf, useAccountingPrefs } from '../components/accounting/prefs';
 import { SkeletonBlocks } from '../components/AsyncState';
 import { DashProvider } from '../components/accounting/dashboard/DashContext';
@@ -360,6 +361,10 @@ export default function Accounting({ activeSub, onSubChange }) {
   }, []);
   const limited = !!access?.limited;
   const narrow = useNarrow();
+  // Full Width on every Accounting screen unless the person turned it off
+  // (Neil, 12/14/2026: "it should auto full width ... to make sure we are
+  // really using our full width here"). Kept in this browser, as before.
+  const [fullWidth, toggleFullWidth] = useFullScreen('accounting', { defaultOn: true });
   // Oct 6: the person's Dashboard density (Overview > Density), on every Dashboard tab.
   const [prefs] = useAccountingPrefs();
   const dashDensity = dashDensityOf(prefs);
@@ -492,10 +497,16 @@ export default function Accounting({ activeSub, onSubChange }) {
           on a click or Ctrl+F (ModuleSearch). Oct 7 (Neil, screenshot 3): none
           on PFS. */}
       {access && sub !== 'pfs' && (() => {
+        // Full Width (Neil, 12/14/2026): its button stands beside the ledger
+        // search on every Accounting screen, the one place for the whole module.
         const search = (
           <div className="acct-header-search" onFocus={() => setSearchInUse(true)} onBlur={() => setSearchInUse(false)}>
-            <ModuleSearch value={searchText} onChange={setSearchText} waiting={searchWaiting && isReports(sub)} startOpen={searchInUse}
-              onSubmit={(text) => { clearTimeout(searchTimer.current); goSearch(text); }} />
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <FullScreenButton iconOnly on={fullWidth} onToggle={toggleFullWidth}
+                style={{ ...control, cursor: 'pointer', justifyContent: 'center', width: 32, padding: 0, color: fullWidth ? 'var(--text-primary)' : 'var(--text-secondary)' }} />
+              <ModuleSearch value={searchText} onChange={setSearchText} waiting={searchWaiting && isReports(sub)} startOpen={searchInUse}
+                onSubmit={(text) => { clearTimeout(searchTimer.current); goSearch(text); }} />
+            </span>
           </div>
         );
         // 12/06/2026 (Accounting UI pass, step 1 - One Page Frame): a screen with no

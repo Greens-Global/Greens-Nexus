@@ -9950,15 +9950,31 @@ body:has(.apv-phone) { overflow-x: clip; }
 }
 .nx-undo button { background: none; border: none; padding: 0; color: inherit; font: 700 13px Inter, sans-serif; text-decoration: underline; cursor: pointer; }
 
-/* Full Screen (Neil, 10/31/2026; components/FullScreenButton.jsx): the
-   workflow builder and Operations fold the left navigation away and trim the
-   page margins. Computers only - phones are full width already. The header
-   stays: it carries the module's tabs. */
+/* Full Width (Neil, 10/31/2026 as Full Screen; renamed and reworked
+   12/14/2026; components/FullScreenButton.jsx): the left navigation folds
+   away and the page margins trim to Accounting's (12px under the header, 16px
+   each side). The navigation is not gone: the menu button at the header's
+   left (`.nx-fw-menu`, Full Width only) brings it back and leaves Full Width,
+   and the mouse at the window's left edge slides it in over the page
+   (`html.nx-rail-peek`). Computers only - phones are full width already. The
+   header stays: it carries the module's tabs. */
+.nx-fw-menu { display: none; }
 @media (min-width: 901px) {
-  html.nx-fullscreen .sidebar { display: none; }
+  html.nx-fullscreen .sidebar { transform: translateX(-100%); box-shadow: none; transition: transform 220ms var(--ease-out, ease-out), box-shadow 220ms var(--ease-out, ease-out); z-index: 130; }
+  html.nx-fullscreen.nx-rail-peek .sidebar { transform: none; box-shadow: 0 18px 48px rgba(15, 23, 42, .18); }
   html.nx-fullscreen .main-content, html.nx-fullscreen .main-content.main-collapsed { margin-left: 0; }
-  html.nx-fullscreen .viewport:not(.viewport-flush) { padding: 14px 18px; }
+  html.nx-fullscreen .viewport:not(.viewport-flush) { padding: 12px 16px 24px; scrollbar-gutter: auto; }
   html.nx-fullscreen .wfc { height: calc(100vh - 180px - var(--nx-announce-h, 0px)); }
+  html.nx-fullscreen .nx-fw-menu {
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    width: 34px; height: 34px; margin-left: -8px; border: none; border-radius: 9px; background: none;
+    color: var(--text-secondary); cursor: pointer;
+  }
+  html.nx-fullscreen .nx-fw-menu:hover { background: var(--hover, rgba(15, 23, 42, .06)); color: var(--text-primary); }
+  html.nx-fullscreen .nx-fw-menu:focus-visible { outline: 2px solid var(--wk-brand, #2b45e1); outline-offset: 2px; }
+}
+@media (min-width: 901px) and (prefers-reduced-motion: reduce) {
+  html.nx-fullscreen .sidebar { transition: none; }
 }
 
 /* ── Rail motion (Neil, 11/01/2026) ───────────────────────────────────────────

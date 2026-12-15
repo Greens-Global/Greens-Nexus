@@ -2996,7 +2996,7 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
       ] },
       '-',
       { label: 'Collapse Ribbon', shortcut: 'Mod+F1', checked: ribbonCollapsed, onClick: toggleRibbon },
-      { label: 'Full Screen', checked: !!full, onClick: toggleFull },
+      { label: 'Full Width', checked: !!full, onClick: toggleFull },
     ] },
     { label: 'Insert', items: [
       { label: 'Picture', icon: ImagePlus, disabled: !editing, items: [

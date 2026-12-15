@@ -4,6 +4,7 @@ import NotificationBell from "./NotificationBell";
 import HelpMenu from "../support/HelpMenu";
 import QuickNoteButton from "../notes/QuickNoteButton";
 import { useHeaderTabs, ModuleBar } from "./ModuleTabs";
+import { exitFullWidth } from './FullScreenButton';
 import MyProfileModal from "./MyProfileModal";
 import QuickCreate from "./QuickCreate";   // the Quick Actions bolt (11/12/2026; the "+" Create menu before it)
 import { readStopEmail, setPendingEmailStop } from "../lib/emailStop";
@@ -338,6 +339,13 @@ export default function TopHeader({ title, activeView, theme, onThemeToggle, sid
         {/* The phone has no rail: the menu button carries a dot when a module
             has something waiting on me (Oct 25 2026), so it is worth opening.
             A dot, not a number - some items count in two modules. */}
+        {/* Full Width only, on a computer (Neil, 12/14/2026: "bring back the
+            hamburger type icon ... on click would bring back the left
+            navigation and remove full width"): style.css shows it under
+            html.nx-fullscreen; components/FullScreenButton.jsx hears it. */}
+        <button type="button" className="nx-fw-menu" onClick={exitFullWidth} aria-label="Show the Menu" title="Show the Menu - leaves Full Width">
+          <Menu style={{ width: 18, height: 18 }} aria-hidden="true" />
+        </button>
         <button className="mobile-toggle" onClick={onMobileToggle} aria-label={waiting ? 'Menu, items waiting on you' : 'Menu'} title="Menu">
           <Menu style={{ width: 18, height: 18 }} />
           {waiting && <span className="mobile-toggle-dot" aria-hidden="true" />}
