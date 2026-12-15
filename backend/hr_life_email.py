@@ -602,7 +602,9 @@ def compose(kind: str, *, stage: str, role: str, first_name: str, company: str, 
                        party=party, req=req, sender=sender))
 
     if kind == "promotion":
-        is_change = d.get("change_type") == "role_change"
+        is_change = d.get("change_type") in ("role_change", "pay_change")
+        pay_only = d.get("change_type") == "pay_change"     # same role, new pay (Neil, 12/15/2026)
+        what = "pay change" if pay_only else "role change" if is_change else "promotion"
         new, old = d.get("job_title") or "your new role", d.get("old_title") or ""
         eff = _short(d.get("effective_date"))
         change = pay_change(d.get("old_pay") or {}, pay or {})
@@ -619,44 +621,51 @@ def compose(kind: str, *, stage: str, role: str, first_name: str, company: str, 
                   f'{escape(d["responsibilities"])}</div>') if d.get("responsibilities") else ""
         pay_card = _pay_card(change, green, "#ecfdf5")
         if role == "manager":
-            return (f"Approval needed: {subject_name}'s {'role change' if is_change else 'promotion'} to {new}",
+            return (f"Approval needed: {subject_name}'s {what}" + ("" if pay_only else f" to {new}"),
                     _shell(preheader=f"{subject_name} has signed - your signature makes it official.",
                            company=company, accent=green, hero_bg="#1e3a8a", hero_emoji="&#9997;&#65039;",
                            hero_title="Your approval is needed",
                            hero_sub=(f"<strong>{escape(subject_name)}</strong> has signed their "
-                                     f"{'role change' if is_change else 'promotion'} letter. "
+                                     f"{what} letter. "
                                      "As their manager, your signature makes it official."),
                            sections=[move, pay_card, resp, _docs(docs, green),
                                      _button("Review &amp; Approve", link, green),
                                      _contact(sender, green)],
                            party=party, req=req, sender=sender))
         if stage == "completed":
-            return ((f"It's official - your new role as {new}" if is_change else f"It's official - congratulations, {first_name}! 🎉"),
-                    _shell(preheader=f"Your letter is fully signed. {new} takes effect {eff}.",
+            return (("It's official - your new pay" if pay_only else f"It's official - your new role as {new}" if is_change
+                     else f"It's official - congratulations, {first_name}! 🎉"),
+                    _shell(preheader=f"Your letter is fully signed. {'Your new pay' if pay_only else new} takes effect {eff}.",
                            company=company, accent=green, hero_bg="#14532d", hero_emoji="" if is_change else "&#127881;",
-                           hero_title=("Your new role is official" if is_change else f"It's official, {first}!"),
-                           hero_sub=f"Everyone has signed. You are <strong>{escape(new)}</strong> from {escape(eff)}.",
+                           hero_title=("Your new pay is official" if pay_only else "Your new role is official" if is_change
+                                       else f"It's official, {first}!"),
+                           hero_sub=(f"Everyone has signed. Your new pay applies from {escape(eff)}." if pay_only else
+                                     f"Everyone has signed. You are <strong>{escape(new)}</strong> from {escape(eff)}."),
                            sections=[
                                move, pay_card,
                                _steps("What changes", [
-                                   ("Your title and access", "Your new title and access in Nexus are already in place."),
+                                   ("Your title and access", "Your title and access in Nexus stay as they are." if pay_only
+                                    else "Your new title and access in Nexus are already in place."),
                                    ("Your pay", (f"Your new pay applies from {eff} and appears on the payroll that "
                                                  "covers that date.") if change else "Your pay is unchanged."),
                                    ("Your letter", "The signed letter is attached and saved to My Documents in Nexus."),
                                ], green),
                                _contact(sender, green)],
                            party=party, req=req, sender=sender, security=False))
-        return ((f"Your new role: {new}" if is_change else f"Congratulations, {first_name}! You've been promoted to {new} 🎉"),
+        return (("A change to your pay - please review and sign" if pay_only else f"Your new role: {new}" if is_change
+                 else f"Congratulations, {first_name}! You've been promoted to {new} 🎉"),
                 _shell(preheader=(f"Effective {eff}" + (f" - base pay up {_money(change['delta'], change['currency'], cents=change['unit'] == 'per hour')} {change['unit']}"
                                                         if change and change.get("delta") else "")
                                   + ". Review and sign your letter."),
                        company=company, accent=green, hero_bg="#14532d", hero_emoji="" if is_change else "&#128640;",
-                       hero_title=("Your new role" if is_change else f"Congratulations, {first}!"),
-                       hero_sub=((f"Your role is changing to <strong>{escape(new)}</strong>." if is_change else
+                       hero_title=("A change to your pay" if pay_only else "Your new role" if is_change else f"Congratulations, {first}!"),
+                       hero_sub=(("Your pay is changing - your role stays the same." if pay_only else
+                                  f"Your role is changing to <strong>{escape(new)}</strong>." if is_change else
                                   f"Your hard work hasn't gone unnoticed. You've been promoted to "
                                   f"<strong>{escape(new)}</strong>.") + f" Effective {escape(eff)}."),
                        sections=[
-                           _p(f"Hi {first},<br><br>" + ("We're writing to confirm a change to your role. " if is_change else
+                           _p(f"Hi {first},<br><br>" + ("We're writing to confirm a change to your pay. " if pay_only else
+                              "We're writing to confirm a change to your role. " if is_change else
                               "Thank you for everything you bring to the team - your work has made a real difference, "
                               "and we're delighted to recognize it. ")
                               + "The details are below. Please review and sign your letter to make it official."),

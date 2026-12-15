@@ -49,6 +49,25 @@ describe('PromoteModal', () => {
     expect(send.mock.calls[0][1].inputs.change_type).toBe('promotion');
   });
 
+  it('Change Pay: no role to pick, the new pay required, sent as a pay change (Neil, 12/15/2026)', async () => {
+    send.mockClear();
+    const onSent = vi.fn();
+    render(<PromoteModal employee={erin} mode="pay_change" canSeePay onClose={() => {}} onSent={onSent} toastErr={() => {}} />);
+    expect(screen.getByText('Change Pay - Erin Lee')).toBeTruthy();
+    expect(screen.queryByDisplayValue('- pick a role -')).toBeNull();
+    expect(screen.getByText(/Their role stays/)).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText(/Annual review/), { target: { value: 'Half time from January' } });
+    expect(screen.getByText('Review Letter').closest('button')).toBeDisabled();   // no new pay yet
+    fireEvent.change(screen.getByLabelText('New Pay'), { target: { value: '20' } });
+    fireEvent.click(screen.getByText('Review Letter'));
+    await waitFor(() => expect(screen.getByText('Send For Signature')).toBeTruthy());
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByText('Send For Signature').closest('button'));
+    await waitFor(() => expect(onSent).toHaveBeenCalled());
+    const body = send.mock.calls[0][1];
+    expect([body.inputs.change_type, body.inputs.role_id, body.pay.base]).toEqual(['pay_change', '', 20]);
+  });
+
   it('without pay access asks for the pay as written', () => {
     render(<PromoteModal employee={erin} canSeePay={false} onClose={() => {}} onSent={() => {}} toastErr={() => {}} />);
     expect(screen.getByText('Promote - Erin Lee')).toBeTruthy();

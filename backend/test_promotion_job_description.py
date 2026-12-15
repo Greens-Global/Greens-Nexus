@@ -138,13 +138,65 @@ class PayWordsTests(unittest.TestCase):
     def test_increase_on_the_same_footing(self):
         out = hle._pay_words({"base": 20, "payBasis": "hourly", "currency": "USD"},
                              {"base": 30, "payBasis": "hourly", "currency": "USD"})
-        self.assertEqual(out, {"previous_salary": "$20.00 per hour", "pay_increase": "$10.00 per hour"})
+        self.assertEqual(out, {"previous_salary": "$20.00 per hour", "pay_increase": "$10.00 per hour",
+                               "pay_change_line": "Your pay changes from $20.00 per hour to $30.00 per hour."})
 
     def test_no_increase_across_pay_types_only_the_previous_pay(self):
         out = hle._pay_words({"base": 20, "payBasis": "hourly", "currency": "USD"},
                              {"base": 60000, "payBasis": "salary", "frequency": "annual", "currency": "USD"})
-        self.assertEqual(set(out), {"previous_salary"})
+        self.assertEqual(set(out), {"previous_salary", "pay_change_line"})
 
-    def test_nothing_without_a_new_pay_or_a_pay_on_file(self):
-        self.assertEqual(hle._pay_words({"base": 20, "payBasis": "hourly"}, None), {})
-        self.assertEqual(hle._pay_words({}, {"base": 30, "payBasis": "hourly"}), {})
+    def test_a_cut_is_said_as_plainly_as_a_raise(self):
+        # Neil, 12/15/2026: half time, half the pay - no "increase" for a cut.
+        out = hle._pay_words({"base": 40, "payBasis": "hourly", "currency": "USD"},
+                             {"base": 20, "payBasis": "hourly", "currency": "USD"})
+        self.assertNotIn("pay_increase", out)
+        self.assertEqual(out["pay_change_line"], "Your pay changes from $40.00 per hour to $20.00 per hour.")
+
+    def test_only_the_sentence_without_a_new_pay_or_a_pay_on_file(self):
+        self.assertEqual(hle._pay_words({"base": 20, "payBasis": "hourly"}, None),
+                         {"pay_change_line": "Your pay does not change."})
+        self.assertEqual(hle._pay_words({}, {"base": 30, "payBasis": "hourly"}),
+                         {"pay_change_line": "Your pay is $30.00 per hour."})
+        self.assertEqual(hle._pay_words({}, None, "$95,000 per year")["pay_change_line"], "Your pay is $95,000 per year.")
+
+
+class ChangeLineTests(unittest.TestCase):
+    """{{change_line}}: one letter for every kind of change (Neil, 12/15/2026)."""
+
+    def test_each_kind_reads_as_itself(self):
+        d = {"old_title": "ASM 1", "job_title": "ASM 2"}
+        self.assertEqual(hle.change_line({**d, "change_type": "promotion"}), "You have been promoted from ASM 1 to ASM 2.")
+        self.assertEqual(hle.change_line({**d, "change_type": "role_change"}), "Your role changes from ASM 1 to ASM 2.")
+        self.assertEqual(hle.change_line({"old_title": "ASM 1", "job_title": "ASM 1", "change_type": "pay_change"}),
+                         "Your role as ASM 1 stays the same.")
+        self.assertEqual(hle.change_line({"job_title": "ASM 2", "change_type": "promotion"}), "You have been promoted to ASM 2.")
+
+    def test_documents_letters_get_it_and_pay_prints_only_through_event_pay(self):
+        e = models.HrLifeEvent(id="e2", kind="promotion", pay={"base": 22, "payBasis": "hourly", "currency": "USD"},
+                               inputs={"change_type": "pay_change", "old_title": "ASM 1", "job_title": "ASM 1",
+                                       "old_pay": {"base": 20, "payBasis": "hourly", "currency": "USD"}})
+        self.assertEqual(hpd.event_values(None, "promotion", e.inputs)["change_line"], "Your role as ASM 1 stays the same.")
+        self.assertNotIn("pay_change_line", hpd.event_values(None, "promotion", e.inputs))
+        self.assertTrue(hpd.is_pay_token("pay_change_line") and hpd.is_pay_token("previous_salary"))
+        db = database.SessionLocal()
+        try:
+            pay = hpd.event_pay(db, e, setting=None)
+        finally:
+            db.close()
+        self.assertEqual(pay["pay_change_line"], "Your pay changes from $20.00 per hour to $22.00 per hour.")
+        self.assertEqual(pay["previous_salary"], "$20.00 per hour")
+
+
+class PromotionStarterTests(unittest.TestCase):
+    def test_the_starter_promotion_letter_is_countersigned_and_prints_the_change(self):
+        from routers import documents as docs
+        db = database.SessionLocal()
+        try:
+            docs.seed_starter_templates(user={"email": "admin@greensglobal.com", "level": 5}, db=db)
+            t = db.query(models.DocTemplate).filter_by(name="Promotion Letter").one()
+            self.assertEqual(docs.signature_roles(t.content), {"employee", "company"})
+            self.assertTrue({"change_line", "pay_change_line", "effective_date"} <= set(docs._template_tokens(t)))
+        finally:
+            db.rollback()
+            db.close()

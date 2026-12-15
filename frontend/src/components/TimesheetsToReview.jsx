@@ -8,6 +8,8 @@ import { SignModal } from './ESign';
 import { ForChip } from './DelegateApprovals';
 import { approveDueShort, DUE_INK } from '../lib/approveDue';
 import PrintTimeSheetButton from './timesheet/PrintTimeSheetButton';
+import { useRole } from '../contexts/RoleContext';
+import { openPersonProfile } from '../lib/personNav';
 
 // Timesheets to Review (Sep 29): the list at the top of People > Time of every
 // timesheet submitted to YOU that you have not decided yet - who, which
@@ -65,6 +67,15 @@ const ROLE_WORD = { manager: 'as the manager', hr: 'for HR', employee: 'as the e
 // count. `signOnly` (Workday, Oct 22): reviewing moved to People > Time only,
 // so Workday lists just the time sheets waiting on my signature.
 export default function TimesheetsToReview({ onOpen, toastOk, toastErr, onCount, signOnly = false }) {
+  // A name opens the person in People, on Pay - to fix a rate straight from
+  // here (Neil, 12/15/2026); HR only ("we don't want anyone else making the
+  // edits"), the same Pay & Benefits rule People's Pay tab uses.
+  const { hrTeam, canAccessModule } = useRole() || {};
+  const toPeople = !hrTeam && !!canAccessModule?.('hr_comp', 'owner', 'viewer');
+  const nameOf = (email, name) => (toPeople
+    ? <button type="button" onClick={() => openPersonProfile(email, 'pay')} title={`Open ${name} in People`}
+        style={{ fontSize: 13, fontWeight: 700, background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--wk-brand-ink)', fontFamily: 'inherit' }}>{name}</button>
+    : <span style={{ fontSize: 13, fontWeight: 700 }}>{name}</span>);
   const [rows, setRows] = useState([]);
   const [toSign, setToSign] = useState([]);
   const [unsigned, setUnsigned] = useState([]);
@@ -257,7 +268,7 @@ export default function TimesheetsToReview({ onOpen, toastOk, toastErr, onCount,
                     <Avatar email={r.employeeEmail} name={r.name} size={26} />
                     <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, whiteSpace: 'nowrap', overflow: 'hidden' }}>
-                      <span style={{ fontSize: 13, fontWeight: 700 }}>{r.name}</span>
+                      {nameOf(r.employeeEmail, r.name)}
                       {r.resubmitted && <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--dk-amber-ink, #b45309)' }}>Resubmitted</span>}
                       {r.forEmail && <ForChip name={r.forName} email={r.forEmail} />}
                       <span style={{ fontSize: 12, color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -333,7 +344,7 @@ export default function TimesheetsToReview({ onOpen, toastOk, toastErr, onCount,
                   <Avatar email={u.employeeEmail} name={u.name} size={26} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: 13, fontWeight: 700 }}>{u.name}</span>
+                      {nameOf(u.employeeEmail, u.name)}
                       <span style={quiet}>
                         {formatDate(u.periodStart)} - {formatDate(u.periodEnd)} · approved {u.days === 1 ? '1 day' : `${u.days} days`} ago
                         {u.pastWait && u.isHr && <> · <span style={{ color: 'var(--wk-red, #dc2626)', fontWeight: 600 }}>past the wait - you may finalize it</span></>}

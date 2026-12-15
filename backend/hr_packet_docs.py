@@ -822,6 +822,7 @@ def event_values(db: Session, kind: str, d: dict) -> dict:
                     "new_role": d.get("role_name", ""), "department": d.get("department", ""),
                     "effective_date": d.get("effective_date", ""),
                     "responsibilities": d.get("responsibilities", ""),
+                    "change_line": hle.change_line(d),       # one letter for every kind of change (12/15/2026)
                     # A role's Job Description template may print its duties.
                     "role_description": d.get("role_description", "")})
         if d.get("manager_email"):
@@ -976,8 +977,21 @@ def event_ctx(db: Session, ev, setting: HrPacketSetting, sender: str) -> dict:
     ctx["verifier_role"] = d.get("verifier_role") or ""
     # Sensitive Details Form answers ride with pay: merged in at render, only
     # ever for Pay & Benefits, never written onto a document row.
-    ctx["pay_values"] = {**dict(ev.pay_values or {}), **answer_values(event_form(db, ev, setting), event_answers(ev))[1]}
+    ctx["pay_values"] = {**promotion_pay_words(ev), **dict(ev.pay_values or {}),
+                         **answer_values(event_form(db, ev, setting), event_answers(ev))[1]}
     return ctx
+
+
+def promotion_pay_words(ev) -> dict:
+    """A change letter's pay sentences - "Your pay changes from $20.00 per hour
+    to $22.00 per hour." (Neil, 12/15/2026) - with {{previous_salary}} and
+    {{pay_increase}}. Pay: merged only where pay may print (the generate pass
+    and event_pay), never onto a document row."""
+    if ev.kind != "promotion":
+        return {}
+    import hr_life_events as hle
+    d = ev.inputs or {}
+    return hle._pay_words(d.get("old_pay") or {}, ev.pay or None, d.get("salary_text", ""))
 
 
 def event_answers(ev) -> dict:
@@ -997,7 +1011,7 @@ def event_pay(db: Session, ev, setting: Optional[HrPacketSetting] = None) -> dic
     pay, and the Sensitive answers of the packet's Details Form."""
     setting = setting if setting is not None else event_setting(db, ev)
     restricted = answer_values(event_form(db, ev, setting), event_answers(ev))[1] if setting is not None else {}
-    return pay_merge(ev.pay or {}, {**dict(ev.pay_values or {}), **restricted})
+    return {**promotion_pay_words(ev), **pay_merge(ev.pay or {}, {**dict(ev.pay_values or {}), **restricted})}
 
 
 def event_plan(db: Session, ev, setting: HrPacketSetting, *, sender: str, can_see_pay: bool) -> dict:
