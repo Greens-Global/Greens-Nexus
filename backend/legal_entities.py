@@ -67,8 +67,20 @@ def valid_code(code: str) -> bool:
     return bool(_CODE.match(code or ""))
 
 
+def is_historical(code: str) -> bool:
+    """An H code (H61001) is a historical one, kept in the books for history:
+    never on the Entities list or the chart (Neil, 12/14/2026)."""
+    return (code or "")[:1] in ("H", "h")
+
+
+def is_main_code(code: str) -> bool:
+    """A legal entity's code ends in 000 (71000); every other code (71001,
+    69002, 15001-1) is a location under one (Neil, 12/14/2026)."""
+    return (code or "").endswith("000") and not is_historical(code)
+
+
 def is_location_code(code: str) -> bool:
-    """Intacct's child-code convention: 15001-1 is a location of 15001."""
+    """A dash code: 15001-1 is a location of 15001."""
     return bool(_LOCATION.match(code or ""))
 
 
@@ -76,11 +88,26 @@ def parent_of_location(code: str) -> str:
     return code.split("-")[0] if is_location_code(code) else ""
 
 
+def main_of(code: str, parents: dict) -> str:
+    """The legal entity a location rolls up to: up the books' parents until a
+    code ending in 000, else the dash code's own parent, else ''."""
+    seen, at = set(), code
+    while at and at not in seen:
+        seen.add(at)
+        if at != code and is_main_code(at):
+            return at
+        at = parents.get(at) or parent_of_location(at)
+    return ""
+
+
 def kind_of(code: str, stored: str = "") -> str:
-    """'entity' or 'location': what the record says, else the code's shape."""
+    """'historical', 'entity' or 'location'. An H code is always historical;
+    otherwise what the record says, else the code: ending in 000 = entity."""
+    if is_historical(code):
+        return "historical"
     if stored in ("entity", "location"):
         return stored
-    return "location" if is_location_code(code) else "entity"
+    return "entity" if is_main_code(code) else "location"
 
 
 def tax_class_of(entity_type: str, tax_class: str = "") -> str:

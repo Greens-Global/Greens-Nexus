@@ -192,7 +192,8 @@ def _graph(db: Session, visible: list, reach, today: str, show_investors: bool, 
     codes = [e["code"] for e in entities]
     data = _load(db, codes)
     recs, deals = data["recs"], data["deals"]
-    # A record may say a "-1" code is an entity of its own, or a plain code a location.
+    # A code ending in 000 is an entity, any other a location, an H code history;
+    # a record may still say a location code is an entity of its own (legal_entities.kind_of).
     entities = [e for e in visible if L.kind_of(e["code"], getattr(recs.get(e["code"]), "kind", "")) == "entity"]
     codes = [e["code"] for e in entities]
     names = _Names(visible, recs, data["companies"])
@@ -397,13 +398,17 @@ def _row(e: dict, g: dict, kind: str) -> dict:
 
 def _list_sync(ctx: dict, visible: list, reach) -> dict:
     g = _graph_for(ctx, visible, reach)
+    parents = {e["code"]: e.get("parent_code") or "" for e in visible}
     rows = []
     for e in visible:
         r = g["recs"].get(e["code"])
         kind = L.kind_of(e["code"], getattr(r, "kind", ""))
+        if kind == "historical":        # H codes are history, never listed (Neil, 12/14/2026)
+            continue
         row = _row(e, g, kind)
         if kind == "location":
-            row["parentCode"] = L.parent_of_location(e["code"]) or row["parentCode"]
+            # Folded under the legal entity it rolls up to (71001 under 71000).
+            row["parentCode"] = L.main_of(e["code"], parents) or row["parentCode"]
         rows.append(row)
     rows.sort(key=lambda x: (x["code"]))
     return {"entities": rows, "canEdit": ctx["edit"], "canFull": ctx["full"], "seesInvestors": ctx["ir"],
