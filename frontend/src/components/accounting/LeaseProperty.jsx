@@ -14,6 +14,7 @@ import { Check, ChevronDown, MapPin } from 'lucide-react';
 import PlaceLink from '../PlaceLink';
 import WorkSiteLinkPanel from '../WorkSiteLinkPanel';
 import { api } from '../../api';
+import { useRole } from '../../contexts/RoleContext';
 import { control } from './reportControls';
 
 const label = { fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 4, display: 'block' };
@@ -26,21 +27,25 @@ export function addressLine(p) {
   const tail = [p.state, p.zip].filter(Boolean).join(' ');
   return [p.address, p.city, tail].map((x) => String(x || '').trim()).filter(Boolean).join(', ');
 }
-const countyText = (p) => { const c = String(p?.county || '').trim(); return !c ? '' : /county$/i.test(c) ? c : `${c} County`; };
+/** The county, said one way: "Orange" and "Orange County" are "Orange County"; "County of San Diego" stays. */
+export const countyText = (p) => { const c = String(p?.county || '').trim(); return !c ? '' : /\bcounty\b/i.test(c) ? c : `${c} County`; };
 
-/** What the list calls a lease at a picked property: the street, the space, the city - the property's name when it has no street. */
+/** What the list calls a lease at a picked property: the street, the space, the city - the property's name when it has no
+ *  street. The SERVER writes it on the save (place_links.lease_label); this is the same rule, shown before the save. */
 export function leaseLabel(p, space) {
   if (!p) return '';
-  const where = String(p.address || '').trim() || p.name;
-  return [where, String(space || '').trim(), p.address ? p.city : ''].filter(Boolean).join(', ');
+  const street = String(p.address || '').split(',')[0].trim();     // the street alone: the city has its own box
+  return [street || String(p.name || '').trim(), String(space || '').trim(), street ? String(p.city || '').trim() : ''].filter(Boolean).join(', ');
 }
 
-/** The suite or unit inside a label typed before ("910 SECR - Ste 201A, San Clemente" -> "Ste 201A"), to offer - never to apply by itself. */
+/** The suite or unit inside a label typed before ("910 SECR - Ste 201A, San Clemente" -> "Ste 201A"), to offer - never to
+ *  apply by itself. The word, then a short code: one with a digit in it, or a letter or two ("Ste A"). The server's
+ *  place_links.space_in is the same rule and both run backend/lease_place_cases.json. */
 export function spaceIn(text) {
-  const m = /\b(ste|suite|unit|bldg|building|space|#)\s*\.?\s*([a-z0-9][a-z0-9-]*)/i.exec(String(text || ''));
+  const m = /(?:\b(ste|suite|unit|bldg|building|space)\b\s*\.?|(#))\s*((?=[a-z-]*\d)[a-z0-9][a-z0-9-]*|[a-z]{1,2}\b)/i.exec(String(text || ''));
   if (!m) return '';
-  const word = { ste: 'Ste', suite: 'Ste', unit: 'Unit', bldg: 'Bldg', building: 'Bldg', space: 'Space', '#': '#' }[m[1].toLowerCase()];
-  return word === '#' ? `#${m[2].toUpperCase()}` : `${word} ${m[2].toUpperCase()}`;
+  const tail = m[3].toUpperCase();
+  return m[2] ? `#${tail}` : `${{ ste: 'Ste', suite: 'Ste', unit: 'Unit', bldg: 'Bldg', building: 'Bldg', space: 'Space' }[m[1].toLowerCase()]} ${tail}`;
 }
 
 const words = (s) => String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
@@ -101,16 +106,28 @@ export default function LeaseProperty({ l, set, places, typedAs = '', suggest = 
   const hidden = !!l.propertyAssetId && !picked;             // tied to a property this person cannot open
   const [typing, setTyping] = useState(false);
   const [checking, setChecking] = useState(false);
-  const [checked, setChecked] = useState(null);              // what Google Maps answered in this sitting
+  const [checked, setChecked] = useState(false);             // a link saved on the property in this sitting
+  const [linkError, setLinkError] = useState('');
   const [filled, setFilled] = useState({});
+  // The link is saved on the PROPERTY, so only someone who may edit Asset Management is offered the check.
+  const role = useRole();
+  const mayCheck = role?.canAccessModule ? role.canAccessModule('property-asset', 'administrator', 'editor') : false;
+  const saveLink = (p, link) => {
+    setLinkError('');
+    return api.saveAssetMapLink(p.id, link)
+      .then(() => { setChecked(true); setChecking(false); places.reload?.(); })
+      .catch((e) => setLinkError(e?.message || 'Could not save the link on the property.'));
+  };
   const offer = !picked && !hidden ? places.properties.find((p) => p.id === suggest) || null : null;
+  // Until one is picked the lease still opens the one place that keeps its books (place_links.property_for_lease).
+  const onBooks = !picked && !hidden && !offer ? places.properties.find((p) => p.id === places.forEntity?.(l.entityCode)) || null : null;
 
   // The label, the county and an empty landlord follow the property - a landlord somebody typed is never replaced.
   const tie = (p, space = l.space) => {
     const patch = { propertyAssetId: p.id, space: space || '', propertyName: leaseLabel(p, space), region: countyText(p) };
     const marks = {};
     if (p.owner && (!String(l.landlord || '').trim() || filled.landlord)) { patch.landlord = p.owner; marks.landlord = true; }
-    set(patch); setFilled(marks); setTyping(false); setChecking(false); setChecked(null);
+    set(patch); setFilled(marks); setTyping(false); setChecking(false); setChecked(false); setLinkError('');
   };
   const untie = () => { set({ propertyAssetId: '', space: '' }); setTyping(true); };
 
@@ -149,7 +166,7 @@ export default function LeaseProperty({ l, set, places, typedAs = '', suggest = 
           <div style={{ fontSize: 13, paddingLeft: 20 }}>
             {onMaps
               ? <span style={{ color: 'var(--ok-fg, #15803d)', fontWeight: 600 }}><Check size={13} aria-hidden="true" style={{ verticalAlign: '-2px' }} /> Checked on Google Maps</span>
-              : <span style={{ color: 'var(--warn-fg)' }}>Not checked on Google Maps yet. <button type="button" style={linkBtn} onClick={() => setChecking((v) => !v)}>Check It Now</button></span>}
+              : <span style={{ color: 'var(--warn-fg)' }}>Not checked on Google Maps yet.{mayCheck ? <> <button type="button" style={linkBtn} onClick={() => setChecking((v) => !v)}>Check It Now</button></> : null}</span>}
           </div>
           <div style={{ ...quiet, paddingLeft: 20 }}>
             From <PlaceLink propertyId={picked.id}>{picked.name}</PlaceLink> in Asset Management{picked.partOf ? `, a parcel of ${picked.partOf}` : ''}. The list shows this lease as <strong style={{ color: 'var(--text-primary)' }}>{leaseLabel(picked, l.space)}</strong>. <button type="button" style={{ ...linkBtn, fontWeight: 400, color: 'var(--text-secondary)', textDecoration: 'underline' }} onClick={untie}>Type It Instead</button>
@@ -159,7 +176,8 @@ export default function LeaseProperty({ l, set, places, typedAs = '', suggest = 
             <div style={{ paddingLeft: 20, marginTop: 4 }}>
               <div style={quiet}>Paste the place&apos;s Google Maps link. It is saved on the property, so every module reads the same checked address.</div>
               <WorkSiteLinkPanel link="" point={null} savedPoint={null} what="property" searchFor={addressLine(picked)} resolve={api.resolveAssetLink}
-                onResolved={({ link, point }) => { setChecked({ link: point.url || link, point }); setChecking(false); set({ propertyMapLink: point.url || link }); }} />
+                onResolved={({ link, point }) => saveLink(picked, point?.url || link)} />
+              {linkError && <div role="alert" style={{ fontSize: 12, color: 'var(--bad-fg)', marginTop: 4 }}>{linkError}</div>}
             </div>
           )}
         </div>
@@ -171,6 +189,11 @@ export default function LeaseProperty({ l, set, places, typedAs = '', suggest = 
         </div>
       )}
       {!picked && !offer && typedAs && <div style={quiet}>Typed today as &quot;{typedAs}&quot;. Pick its property above and the address comes with it.</div>}
+      {onBooks && (
+        <div style={quiet}>
+          Until one is picked, this lease opens {onBooks.name} - the one property on entity {l.entityCode}. <button type="button" style={linkBtn} onClick={() => tie(onBooks, spaceIn(typedAs))}>Use It</button>
+        </div>
+      )}
 
       {!picked && (
         <div style={quiet}>

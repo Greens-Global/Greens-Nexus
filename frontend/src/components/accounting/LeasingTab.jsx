@@ -30,6 +30,7 @@ import { ExplainFigure, useExplainPanel } from './ExplainPanel';
 import { accountRowExplain, countsMonth, leaseBalanceExplain, leaseLinesOpen, leaseRowFigures, lateFeesExplain, outstandingTotalExplain, owedExplain, rollMonthExplain, rollSummaryExplain, spanDates, spanTitle } from './leasingExplain';
 import { PlaceIndexProvider, usePlaces } from '../../lib/placeIndex';
 import LeaseProperty from './LeaseProperty';
+import LeaseMatch from './LeaseMatch';
 
 // Accounting -> Leasing: leases and monthly recurring income (Neil and
 // Charmi, Sep 25). Rent was tracked in a workbook and chased by hand; this is
@@ -466,10 +467,12 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
   useEffect(() => { api.getAccountingLocations().then((d) => setLocations({ entities: d?.entities || [], limited: !!d?.limited })).catch(() => {}); }, []);
   const reload = () => load(year, entities);
   const rowCount = (roll?.rows || []).length;
-  useEffect(() => {
-    if (!hasPlaces || !rowCount || !api.getLeasePropertyFits) return;
+  const readFits = useCallback(() => {
+    if (!api.getLeasePropertyFits) return;
     api.getLeasePropertyFits().then((d) => setFits(d || null)).catch(() => {});
-  }, [hasPlaces, rowCount]);
+  }, []);
+  // Read again whenever the list is (a lease saved, tied or deleted reloads the rent roll).
+  useEffect(() => { if (hasPlaces && rowCount) readFits(); }, [hasPlaces, rowCount, roll, readFits]);
   // 10/27 (Urmi): a new Possibly Ended setting re-checks every source on the
   // server; when it is done the rent roll is read again (flags, counts, export).
   const recheck = useStaleRecheck(useCallback(() => withFreshReads(() => load(year, entityKey ? entityKey.split(',') : [])), [load, year, entityKey]));
@@ -736,7 +739,9 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
           {canEdit && fits?.untied > 0 && (
             <div data-testid="mri-untied" style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
               {fits.untied} {fits.untied === 1 ? 'lease is' : 'leases are'} not tied to a property in Asset Management{fits.matched ? ` - ${fits.matched} already ${fits.matched === 1 ? 'matches' : 'match'} one there` : ''}.{' '}
-              <button type="button" onClick={() => setMatching(true)} style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer' }}>Match Them</button>
+              {fits.matched
+                ? <button type="button" onClick={() => setMatching(true)} style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer' }}>Match Them</button>
+                : 'Open a lease to pick its property.'}
             </div>
           )}
           <UntrackedRecurring kind="mri" load={api.getLeasingCoverage} reloadKey={(roll?.rows || []).length} canEdit={canEdit}
@@ -759,6 +764,7 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
       )}
       {explainPanel}
       {cell && <MonthDetail cell={cell} canEdit={canEdit} onClose={() => setCell(null)} onSaved={() => { setCell(null); reload(); }} />}
+      {matching && !editing && <LeaseMatch fits={fits} places={places} onClose={() => setMatching(false)} onTied={reload} />}
       {editing && <LeaseEditor key={`${editing.lease.id || `new-${editing.lease.incomeType}`}|${editing.replacing?.id || ''}`} lease={editing.lease} replacing={editing.replacing} canDelete={canDelete}
         fit={fits?.fits?.[editing.lease.id] || ''}
         onDirty={(d) => { editorDirty.current = d; }} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />}
