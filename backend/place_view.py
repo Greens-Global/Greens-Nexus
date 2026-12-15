@@ -422,17 +422,15 @@ def for_facilities(db, user: dict, facility_ids) -> list:
 # ── The place index: what turns a place's name into a link ───────────────────
 
 def _index_row(p, mine: dict) -> dict:
-    """One property as another module's picker shows it (a lease picks its
-    property, 12/15/2026): the name, where it is and whether Google Maps has
-    checked that - so nobody retypes an address Asset Management already has.
-    A parcel with no address of its own reads its lead property's, and names
-    it. Only for a property the caller may open (`mine`)."""
+    """One property as the index names it: its address parts as Asset
+    Management keeps them (place_links.address_parts - a parcel with no street
+    reads its lead's), its owner, and whether its point came from a Google
+    Maps link - what a lease needs to never type an address again."""
     pl = p.payload or {}
     up = mine.get(place_links.lead_id(p))
     lead = (up.payload or {}) if up is not None else {}
-    src = pl if str(pl.get("address") or "").strip() or up is None else lead
     geo = pl.get("geo") if isinstance(pl.get("geo"), dict) else {}
-    out = {k: str(src.get(k) or "").strip() for k in ("address", "city", "state", "zip", "county")}
+    out = place_links.address_parts(p, up)
     out.update({"id": p.id, "name": property_links.display_name(p),
                 "owner": str(pl.get("entity") or lead.get("entity") or "").strip(),
                 "mapsChecked": geo.get("source") == "link",
