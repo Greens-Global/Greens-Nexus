@@ -145,13 +145,6 @@ export default function RoleHiringDocs({ role, roles = [], onSaved, toastOk, toa
             <div style={muted}>Always first - the one for where the person is hired (California, India...)</div>
           </div>
         </div>
-        {!hasJd && (
-          <div role="listitem" style={rowStyle}>
-            <span style={num}>-</span>
-            <div style={{ flex: 1, ...muted, marginTop: 0, fontSize: 13 }}>No job description goes out with offers for {role.name}.</div>
-            <button type="button" className="secondary-btn" style={smallBtn} onClick={addJd}>Add It Back</button>
-          </div>
-        )}
         {offer.map((d, i) => (d.kind === 'jd' ? (
           <div key="jd" role="listitem" data-offer-row="jd" style={rowStyle}>
             <span style={num}>{i + 2}</span>
@@ -163,7 +156,7 @@ export default function RoleHiringDocs({ role, roles = [], onSaved, toastOk, toa
             <button type="button" className="secondary-btn" style={smallBtn} onClick={() => setSheet('jd')}>Change</button>
             <Arrows i={i} count={offer.length} label="Job Description" onMove={(at, by) => saveOffer(move(offer, at, by), 'Order saved.')} />
             <Remove label="Job Description" onClick={() => saveOffer(offer.filter((x) => x.kind !== 'jd'),
-              `Job Description taken off - offers for ${role.name} go out without one. Add It Back brings it back.`)} />
+              `Job Description taken off - offers for ${role.name} go out without one. Add a Document brings it back.`)} />
           </div>
         ) : (
           <div key={d.templateId} role="listitem" data-offer-row={d.templateId} style={rowStyle}>

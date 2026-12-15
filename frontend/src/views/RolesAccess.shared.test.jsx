@@ -7,6 +7,8 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 
 const roles = [
   { id: 'r-shared', name: 'Tester', tier: 'employee', company_id: '', members: ['a@x.com', 'b@x.com'], member_count: 2, allowed_modules: [] },
+  { id: 'r-it', name: 'Builder', tier: 'employee', company_id: '', department: 'IT', members: [], member_count: 0, allowed_modules: [] },
+  { id: 'r-ops', name: 'Educator', tier: 'employee', company_id: '', department: 'Operations', members: [], member_count: 0, allowed_modules: [] },
   { id: 'r-acme', name: 'Acme Accountant', tier: 'employee', company_id: 'acme', members: [], member_count: 0, allowed_modules: [] },
 ];
 vi.mock('../lib/queries', () => ({ usePeopleDirectory: () => ({ data: [] }) }));
@@ -51,6 +53,22 @@ describe('Access > Shared Roles', () => {
     fireEvent.click(screen.getByRole('button', { name: /Shared Roles/ }));
     fireEvent.click(await screen.findByRole('button', { name: /New Shared Role/ }));
     expect(screen.getByRole('heading', { name: 'New Job Role' })).toBeInTheDocument();
+  });
+
+  // Pranshu, 12/15/2026: step to the next role without scrolling the list.
+  it('steps through the roles in the list order with the panel arrows', async () => {
+    Element.prototype.scrollIntoView = vi.fn();   // jsdom has none; picking a role scrolls its panel into view
+    render(<RolesAccess embedded />);
+    fireEvent.click(screen.getByRole('button', { name: /Shared Roles/ }));
+    fireEvent.click(await screen.findByText('Builder'));
+    expect(screen.getByLabelText('Role 1 of 3')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Previous Role' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Next Role' }));
+    expect(screen.getByRole('heading', { name: 'Educator' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Next Role' }));
+    expect(screen.getByRole('heading', { name: 'Tester' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Role 3 of 3')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next Role' })).toBeDisabled();
   });
 
   it('opens straight on Shared Roles from the Company Settings link', async () => {
