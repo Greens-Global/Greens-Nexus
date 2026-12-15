@@ -156,6 +156,19 @@ TOOLS = [
           _obj({"rows": {"type": "array", "minItems": 1, "maxItems": IMPORT_MAX, "items": _ROW},
                 "project_id": _ID, "notify_assignees": {"type": "boolean", "description": "Default true."},
                 "confirm": _CONFIRM}, ("rows",))),
+    # Teams (12/15/2026): post as the caller where they already can, e.g. a release note to a team channel.
+    _tool("teams_places", "My Teams Channels and Chats", 1,
+          "The Teams channels (as 'Team > Channel') and chats the caller can post in, read live from their own "
+          "Teams. Use it to find where 'the operations team' or another group talks before post_to_teams. "
+          "Posts nothing.", _obj({"filter": {"type": "string", "maxLength": 100,
+                                             "description": "Only places whose name contains these words."}})),
+    _tool("post_to_teams", "Post to Teams", 2,
+          "Post a message as the caller into one of their Teams channels or chats (`to` = an id or the exact name "
+          "from teams_places). Plain text: a blank line starts a paragraph, lines starting with '- ' are a "
+          "list, **bold** is bold. Everyone in the channel or chat sees it; it cannot be unsent from here."
+          + _CONFIRM_NOTE,
+          _obj({"to": {"type": "string", "minLength": 2, "maxLength": 400}, "text": {
+              "type": "string", "minLength": 1, "maxLength": 8000}, "confirm": _CONFIRM}, ("to", "text"))),
     _tool("undo_last", "Undo Last Change", 1,
           f"Take back the caller's latest change made through this connection, within {UNDO_MIN} minutes. "
           "Tasks go to the Trash; fields go back; a comment is removed. Tickets and replies cannot be undone.",
@@ -541,6 +554,35 @@ def _reply_to_ticket(args, user, db, bg, go: bool):
     return _done(f"Replied on {t.code or ''} \"{t.subject}\".", undo_hint=False, id=c.id)
 
 
+# ── Teams ────────────────────────────────────────────────────────────────────
+def _teams_places(args, user, db, bg):
+    import teams_places as tp
+    got = tp.places(db, user["email"])
+    want = (args.get("filter") or "").strip().lower()
+    rows = [p for p in got["places"] if not want or all(w in p["name"].lower() for w in want.split())]
+    return {"places": rows[:200], "count": len(rows), "missing": got["missing"],
+            "next": "Pick the place the person means (ask if more than one fits), then post_to_teams with its id."}
+
+
+def _post_to_teams(args, user, db, bg, go: bool):
+    import teams_places as tp
+    found = tp.places(db, user["email"])
+    place, why = tp.resolve(found["places"], args["to"])
+    if place is None:
+        raise HTTPException(404, why + (" (" + "; ".join(found["missing"]) + ")" if found["missing"] else ""))
+    where = ("the channel " if place["kind"] == "channel" else "the chat ") + place["name"]
+    if not go:
+        return _preview(user, "post_to_teams", args,
+                        f"Posts this in {where} as you, with a small \"Sent by Nexus\" line. Everyone there "
+                        f"sees it and it cannot be unsent from here:\n\n{args['text'].strip()}", place=place)
+    try:
+        msg = tp.post(db, user["email"], place, tp.message_html(args["text"], MARK))
+    except Exception as e:  # noqa: BLE001 - Graph's reason is the answer
+        raise HTTPException(502, f"Teams did not take it: {str(e)[:200]}")
+    _record(db, user, "post_to_teams", (msg or {}).get("id") or "", 1, None)
+    return _done(f"Posted in {where}.", undo_hint=False, link=(msg or {}).get("webUrl") or "")
+
+
 # ── Level 3 ──────────────────────────────────────────────────────────────────
 def _import_tasks(args, user, db, bg, go: bool, import_id: str = ""):
     import task_import
@@ -627,16 +669,17 @@ def _undo_last(args, user, db, bg):
 # ── dispatch ─────────────────────────────────────────────────────────────────
 _LEVEL1 = {"create_my_task": _create_my_task, "complete_task": lambda a, u, d, b: _set_done(a, u, d, b, True),
            "reopen_task": lambda a, u, d, b: _set_done(a, u, d, b, False), "add_task_comment": _add_task_comment,
-           "add_to_my_day": _add_to_my_day, "create_note": _create_note, "undo_last": _undo_last}
+           "add_to_my_day": _add_to_my_day, "create_note": _create_note, "undo_last": _undo_last,
+           "teams_places": _teams_places}
 _CONFIRMED = {"create_task": _create_task, "update_task": _update_task, "file_ticket": _file_ticket,
-              "reply_to_ticket": _reply_to_ticket, "import_tasks": _import_tasks}
+              "reply_to_ticket": _reply_to_ticket, "import_tasks": _import_tasks, "post_to_teams": _post_to_teams}
 
 
 def call(name: str, args: dict, user: dict, db: Session, bg: BackgroundTasks) -> dict:
     """Run one write tool as `user`. Raises HTTPException with the reason a
     write was refused; the router turns it into the tool's error text."""
     if name in _LEVEL1:
-        if name != "undo_last":
+        if name not in ("undo_last", "teams_places"):         # neither one adds anything
             _check_cap(db, user["email"], 1)
         return _LEVEL1[name](args, user, db, bg)
     fn = _CONFIRMED[name]

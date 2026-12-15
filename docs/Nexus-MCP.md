@@ -102,8 +102,8 @@ wall, bells and emails apply.
 
 | Level | Tools | How |
 |---|---|---|
-| 1 - your own things | `create_my_task`, `complete_task` / `reopen_task` (your own tasks only), `add_task_comment`, `add_to_my_day`, `create_note`, `undo_last` | Runs at once |
-| 2 - reaches other people | `create_task` (assigned), `update_task`, `file_ticket`, `reply_to_ticket` | Preview first, then a confirm code |
+| 1 - your own things | `create_my_task`, `complete_task` / `reopen_task` (your own tasks only), `add_task_comment`, `add_to_my_day`, `create_note`, `teams_places` (lists, posts nothing), `undo_last` | Runs at once |
+| 2 - reaches other people | `create_task` (assigned), `update_task`, `file_ticket`, `reply_to_ticket`, `post_to_teams` | Preview first, then a confirm code |
 | 3 - many at once | `import_tasks` (50 rows a call) | The preview is the import engine's dry run, then a confirm code |
 
 Underwriting's `underwriting_file_reading` (in `nexus_mcp_tools.py`, not a row
@@ -123,6 +123,17 @@ reviews in Nexus, so there is nothing to preview and nothing to undo.
   id and how to undo it, never the words.
 - **Never:** deleting, approvals, Time Sheets, signing, pay, HR, Passwords,
   Ask HR tickets, internal ticket notes, settings, Workflows, Act As.
+
+- **Teams (12/15/2026, `teams_places.py`):** "send the release note to the
+  operations team" from Claude Code or the Claude app. `teams_places` reads
+  the channels ("Team > Channel") and chats the person is in, live from
+  their own Teams with their own delegated token (the Beginning of Day
+  channel scopes, the ticket chat scopes) - Teams membership is the only
+  rule, nothing is stored. `post_to_teams` takes an id or exact name from
+  that list (a channel name alone works when only one team has it), shows
+  the place and the words in the preview, and posts as the person with the
+  "Sent by Nexus" line and "(via AI assistant)". No undo: delete it in
+  Teams. No token = the person opens Nexus in the browser and signs in.
 
 ## Adding a Tool
 
