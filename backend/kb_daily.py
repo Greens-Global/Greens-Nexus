@@ -115,6 +115,17 @@ def _new_hire(emp: models.NexusEmployee, rule: models.KbAssignmentRule) -> bool:
     return bool(start) and start >= (rule.created_at or "")[:10]
 
 
+def _new_on_path(emp: models.NexusEmployee, plan: models.KbTrainingPlan) -> bool:
+    """A path marked New Hires Only (Neil, 12/15/2026) covers only people who
+    start on or after the day it was marked - nobody already here, and never
+    someone with no start date. An unmarked path covers its whole audience."""
+    since = (plan.new_hires_from or "")[:10]
+    if not since:
+        return True
+    start = (emp.start_date or "")[:10]
+    return bool(start) and start >= since
+
+
 def run_rules(db) -> int:
     made = 0
     for rule in db.query(models.KbAssignmentRule).filter(models.KbAssignmentRule.active.is_(True)).all():
@@ -145,6 +156,8 @@ def run_rules(db) -> int:
         if not plan.audience or kb_audience.is_everyone(kb_audience.loads(plan.audience)) and not plan.audience.strip("{} "):
             continue
         for emp in kb_audience.members(db, kb_audience.loads(plan.audience), kb_access.scope_of_email(db, plan.created_by)):
+            if not _new_on_path(emp, plan):
+                continue
             if assign_plan(db, plan, emp, due_days=plan.due_days, source="rule", by="rule", due_date=plan.due_date or ""):
                 made += 1
     db.commit()

@@ -28,6 +28,7 @@ function PlanModal({ plan, seed, courses, policies, onClose, onSaved }) {
     items: plan?.items?.map((i) => ({ kind: i.kind, id: i.id, stage: Number.isInteger(i.stage) ? i.stage : -1 })) || [],
     audience: plan?.audience || (seed?.audience ? normalizeAudience({ ...seed.audience, everyone: false }) : null),
     open_enrollment: plan ? plan.open_enrollment !== false : true, active: plan ? plan.active !== false : true,
+    new_hires_only: !!plan?.new_hires_only,
   });
   const [aud, setAud] = useState(false);
   const [emails, setEmails] = useState([]);
@@ -75,7 +76,8 @@ function PlanModal({ plan, seed, courses, policies, onClose, onSaved }) {
             {form.due_date && <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}><DateField value={form.due_date} onChange={(v) => set({ due_date: v || '' })} noPast style={{ minHeight: 40, borderRadius: 10, width: 200 }} /><span className="kb-meta">Everyone on the path, by this date.</span></div>}
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}><input type="number" min="1" className="kb-input" style={{ width: 90 }} value={form.due_days} onChange={(e) => set({ due_days: Number(e.target.value) || 30 })} /><span className="kb-meta">{form.due_date ? 'days of grace for someone who joins after the date' : 'days after start date'}</span></div></div>
           <div className="kb-field"><label>Who gets it automatically</label><div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><span className="kb-meta kb-grow">{form.audience && !form.audience.everyone ? 'An audience is set' : form.audience?.everyone ? 'Everyone' : 'Nobody yet (assign by name below, or set an audience)'}</span><button type="button" className="kb-btn sm" onClick={() => setAud(true)}><Users />{form.audience ? 'Change' : 'Set Audience'}</button></div>
-            <div className="kb-help">{form.kind === 'role' ? 'Pick the job title: everyone with it is put on the path, new hires as they start.' : form.kind === 'department' ? 'Pick the department: everyone in it is put on the path.' : form.kind === 'onboarding' ? 'Pick who is onboarded this way; new hires get it from their start date.' : 'Any mix of department, job title, site or named people.'}</div></div>
+            <div className="kb-help">{form.kind === 'role' ? 'Pick the job title: everyone with it is put on the path, new hires as they start.' : form.kind === 'department' ? 'Pick the department: everyone in it is put on the path.' : form.kind === 'onboarding' ? 'Pick who is onboarded this way. Everyone in it is put on the path unless New hires only is ticked.' : 'Any mix of department, job title, site or named people.'}</div></div>
+          {form.audience && <label className="kb-check" style={{ alignItems: 'flex-start' }}><input type="checkbox" checked={form.new_hires_only} onChange={(e) => set({ new_hires_only: e.target.checked })} style={{ marginTop: 3 }} /><span>New hires only<div className="kb-help">Only people who start on or after {fmtDate(plan?.new_hires_from || new Date())} are put on the path. Nobody already here is - add someone by name below.</div></span></label>}
           <div className="kb-field"><label>Also assign to</label><PeopleMultiPick value={emails} onChange={setEmails} /></div>
           <label className="kb-check"><input type="checkbox" checked={form.open_enrollment} onChange={(e) => set({ open_enrollment: e.target.checked })} />Anyone may start it from the catalog</label>
           {plan && <label className="kb-check"><input type="checkbox" checked={form.active} onChange={(e) => set({ active: e.target.checked })} />Switched on (people can see it and rules run)</label>}
@@ -113,7 +115,7 @@ function PlanRow({ p, onEdit }) {
     <div className="kb-row link" onClick={onEdit} style={{ alignItems: 'flex-start' }} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') onEdit(); }}>
       <div className="kb-grow" style={{ minWidth: 0 }}>
         <div className="kb-title" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>{p.name}{!p.active && <Chip color="#9ca3af">Off</Chip>}{p.open_enrollment === false && <Chip color="#64748b" plain>By assignment only</Chip>}</div>
-        <div className="kb-meta">{plural(p.items.length, 'item')}{p.stages?.length ? ` in ${plural(p.stages.length, 'stage')}` : ''}{p.est_minutes ? ` · about ${minutesText(p.est_minutes)}` : ''} · {p.due_date ? `due by ${fmtDate(p.due_date)}` : `due ${p.due_days} days after start`} · {p.audience_text} · {p.assigned} on it, {p.completed} done</div>
+        <div className="kb-meta">{plural(p.items.length, 'item')}{p.stages?.length ? ` in ${plural(p.stages.length, 'stage')}` : ''}{p.est_minutes ? ` · about ${minutesText(p.est_minutes)}` : ''} · {p.due_date ? `due by ${fmtDate(p.due_date)}` : `due ${p.due_days} days after start`} · {p.audience_text}{p.new_hires_only ? ', new hires only' : ''} · {p.assigned} on it, {p.completed} done</div>
       </div>
       <button type="button" className="kb-btn sm ghost" title="Open as a learner sees it" aria-label={`Open ${p.name}`} onClick={(e) => { e.stopPropagation(); goKb('path', p.id); }}><ExternalLink /></button>
       <button type="button" className="kb-btn sm" onClick={(e) => { e.stopPropagation(); onEdit(); }}>Edit</button>
