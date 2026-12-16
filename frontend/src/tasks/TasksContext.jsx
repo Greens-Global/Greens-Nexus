@@ -177,6 +177,13 @@ export function TasksProvider({ children }) {
   // could not be read, not because nothing was raised - the desk says so and
   // offers Try Again instead of "No Tickets Yet". Cleared by any good answer.
   const [ticketsFailed, setTicketsFailed] = useState(false);
+  // The same for the Tasks module itself (12/16/2026): one of the three
+  // collections the first screen is drawn from could not be read. `loading`
+  // still clears - what was held stays on screen - and views/Tasks.jsx says
+  // "Tasks Could Not Be Loaded" with Try Again when there is nothing to show
+  // (TasksLoading.firstLoadFailed), instead of "No Projects Yet". Cleared by
+  // the next load in which all three answer.
+  const [loadFailed, setLoadFailed] = useState(false);
   // The long-done tasks (the first load's second part) are in too, so a task
   // that is not in the list really is not there (TaskDetailDrawer).
   const [allTasksLoaded, setAllTasksLoaded] = useState(false);
@@ -216,12 +223,18 @@ export function TasksProvider({ children }) {
 
   const loadCore = useCallback(async () => {
     let firstPaintLeft = FIRST_PAINT.length;
+    let firstPaintFailed = false;
     // `ok` false: that collection's fetch failed and `value` is what was held.
     await loadTaskData((key, value, ok) => {
       if (key === 'tickets') applyRef.current.tickets(value, ok !== false);
       else applyRef.current[key]?.(value);
-      if (FIRST_PAINT.includes(key) && --firstPaintLeft === 0) setLoading(false);
+      if (FIRST_PAINT.includes(key)) {
+        if (ok === false) firstPaintFailed = true;
+        // Said before `loading` clears, so no frame draws an empty module.
+        if (--firstPaintLeft === 0) { setLoadFailed(firstPaintFailed); setLoading(false); }
+      }
     });
+    setLoadFailed(firstPaintFailed);
     setLoading(false);
     const older = await loadOlderTasks();
     if (older.length) setTasks((prev) => withOlder(prev, older));
@@ -1057,7 +1070,7 @@ export function TasksProvider({ children }) {
   );
 
   const value = {
-    loading, ticketsLoaded, ticketsFailed, allTasksLoaded, refetchTasks, myEmail, nameOf,
+    loading, loadFailed, ticketsLoaded, ticketsFailed, allTasksLoaded, refetchTasks, myEmail, nameOf,
     tasks, projects, portfolios, teams, tickets, ticketComponents, savedViews, ticketViews, rules, templates,
     projectTemplates,
     customFields, customStatuses, statusMeta, statusOrder, statusOrderFor, notifications, memberRequests, intakeForms, changelog,

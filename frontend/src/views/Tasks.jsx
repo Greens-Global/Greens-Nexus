@@ -28,7 +28,7 @@ import { NX, FONT, btn as btnStyle } from '../tasks/theme';
 import ModuleTabs, { useNarrow } from '../components/ModuleTabs';
 import GuidedTour from '../components/GuidedTour';
 import TaskDetailDrawer from '../tasks/TaskDetailDrawer';
-import TasksLoading from '../tasks/TasksLoading';
+import TasksLoading, { TasksLoadFailed, firstLoadFailed } from '../tasks/TasksLoading';
 import { useTasks } from '../tasks/TasksContext';
 import PersonView from '../tasks/PersonView';
 import { EMPTY_FILTER, taskIdFromUrl, projectIdFromUrl } from '../tasks/lib';
@@ -112,7 +112,10 @@ export default function Tasks({ activeSub, onSubChange, onNavigate }) {
   const isMobile = useIsMobile();
   // Until the first task data is in, every sub-view would render from an
   // empty store ("0 Tasks", "No Tasks") - see TasksLoading.jsx.
-  const { loading } = useTasks();
+  const tasksStore = useTasks();
+  const { loading } = tasksStore;
+  // A first load that could not be read is not an empty module (12/16/2026).
+  const loadFailed = firstLoadFailed(tasksStore);
   const [tour, setTour] = useState(false);
   // Seeded from ?project=<id> (a followed project's email - see the effect
   // below), so the link lands inside that project.
@@ -387,6 +390,8 @@ export default function Tasks({ activeSub, onSubChange, onNavigate }) {
              an email is still in the URL when My Tasks reads it and opens the
              drawer - this just says that is what is happening. */
           <TasksLoading opening={!!taskIdFromUrl()} sub={sub} />
+        ) : loadFailed ? (
+          <TasksLoadFailed onRetry={tasksStore.refresh} sub={sub} />
         ) : searchAll ? (
           <TasksWorkspace
             key={`search-${searchAll}`}
