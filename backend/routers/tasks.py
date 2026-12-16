@@ -4175,6 +4175,12 @@ def restore_task_tree(db: Session, t: models.Task, now: str) -> list[models.Task
         rows += q.filter(models.Task.parent_task_id == t.id, models.Task.deleted_at == stamp,
                          (models.Task.deleted_with == "") | (models.Task.deleted_with.is_(None))).all()
     back = {r.id: r for r in rows if r.id != t.id}
+    # Every row this restore writes is locked first, in id order
+    # (_lock_task_rows, 12/16/2026): restores that land together each added
+    # to the parent's list from the copy it had read.
+    _lock_task_rows(db, [i for row in [t, *back.values()]
+                         for i in (row.id, row.parent_task_id, *(row.blocked_by_ids or []),
+                                   *(row.blocking_ids or []))])
     for row in [t, *back.values()]:
         row.deleted_at = ""
         row.deleted_by = ""
@@ -4189,8 +4195,11 @@ def restore_task_tree(db: Session, t: models.Task, now: str) -> list[models.Task
     for row in [t, *back.values()]:
         if not row.parent_task_id:
             continue
-        parent = in_hand.get(row.parent_task_id) or (
-            db.query(models.Task).filter(models.Task.id == row.parent_task_id).first())
+        parent = in_hand.get(row.parent_task_id)
+        if parent is None:
+            parent = db.query(models.Task).filter(models.Task.id == row.parent_task_id).first()
+            if parent is not None and not db.is_modified(parent):
+                db.refresh(parent, ["subtask_ids"])      # its list as it is now, under the lock
         if parent is not None and row.id not in (parent.subtask_ids or []):
             parent.subtask_ids = list(parent.subtask_ids or []) + [row.id]
             parent.modified_at = now
@@ -4249,17 +4258,26 @@ def delete_task(task_id: str, background_tasks: BackgroundTasks,
         "follower_emails": list(t.follower_emails or []),
         "created_by": t.created_by or "", "project_id": t.project_id or "", "due_on": t.due_on or "",
     }
-    # detach from parent
-    if t.parent_task_id:
-        parent = db.query(models.Task).filter(models.Task.id == t.parent_task_id).first()
-        if parent:
-            parent.subtask_ids = [x for x in (parent.subtask_ids or []) if x != task_id]
-    # clear reciprocal dependencies
-    # Found from the two id lists alone (12/16/2026), then only those rows are
-    # read in full - a delete used to read every task row to do this.
+    # The tasks that name this one in a dependency, found from the two id
+    # lists alone (12/16/2026), then only those rows are read in full - a
+    # delete used to read every task row to do this.
     naming = [r[0] for r in db.query(models.Task.id, models.Task.blocked_by_ids, models.Task.blocking_ids)
               .filter(models.Task.blocked_by_ids.isnot(None)).all()
               if task_id in (r[1] or []) or task_id in (r[2] or [])]
+    subs = _live_descendants(db, [task_id])
+    # Every row this delete writes is locked first, in id order
+    # (_lock_task_rows, 12/16/2026): three subtasks deleted together from the
+    # batch bar each rewrote the parent's list from the copy it had read, and
+    # the last one to commit put the other two back on it.
+    _lock_task_rows(db, [t.parent_task_id, task_id, *naming, *[sub.id for sub in subs]])
+    # detach from parent - from its list as it is now, under the lock
+    if t.parent_task_id:
+        parent = db.query(models.Task).filter(models.Task.id == t.parent_task_id).first()
+        if parent:
+            db.refresh(parent, ["subtask_ids"])
+            parent.subtask_ids = [x for x in (parent.subtask_ids or []) if x != task_id]
+            parent.modified_at = now_iso()   # so a delta fetch tells the other screens
+    # clear reciprocal dependencies
     for other in _tasks_by_ids(db, naming):
         changed = False
         if task_id in (other.blocked_by_ids or []):
@@ -4276,8 +4294,7 @@ def delete_task(task_id: str, background_tasks: BackgroundTasks,
     # subtask trashed on its own earlier is already gone from the live tree,
     # so it is not swept in and keeps its own bin entry. trash_purge_loop
     # still purges each row independently.
-    subs = _live_descendants(db, [task_id])
-    gone_ids = [task_id] + [sub.id for sub in subs]
+    gone_ids = [task_id] + [sub.id for sub in subs]      # `subs`: read above, before the lock
     # Tombstone every id going to trash, in this same transaction - a delta
     # fetch (GET /tasks/delta) otherwise can't tell "gone" apart from
     # "unchanged, just not modified in this window".
