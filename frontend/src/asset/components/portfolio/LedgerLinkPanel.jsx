@@ -3,7 +3,7 @@ import { api } from '../../../api';
 import { SkeletonBlocks } from '../../../components/AsyncState';
 import { EntityPicker } from '../../../components/accounting/reportControls';
 import { PanelHead } from './PortfolioPanels.jsx';
-import { ownerGroups } from '../../lib/ledgerMatch.js';
+import { ownerGroups, pickedFor } from '../../lib/ledgerMatch.js';
 
 // Link to the Ledger (Neil, 11/19/2026). Production had the owner's name typed on most
 // properties and the ledger entity on none, so the Financing block (PropertyLoans) showed
@@ -29,10 +29,11 @@ const WHY = {
   close: 'Close to a name in the books - check it.',
   several: 'More than one entity in the books fits - pick one.',
   none: 'Not found in the books by name - pick one, or leave it.',
+  picked: 'Listed under this entity in Accounting > Entities - check it, then tick it.',
   untyped: 'Pick its entity, or leave it.',
 };
 
-function LinkRow({ rowKey, title, sub, why, none = WHY.none, pick, entities, onPick }) {
+function LinkRow({ rowKey, title, sub, why, none = WHY.none, note = '', pick, entities, onPick }) {
   return (
     <div style={ROW} role="listitem">
       <label className="pt-check" style={{ marginTop: 1 }}>
@@ -41,6 +42,7 @@ function LinkRow({ rowKey, title, sub, why, none = WHY.none, pick, entities, onP
       <div style={{ flex: '1 1 260px', minWidth: 0 }}>
         <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>{title}</div>
         <div style={DIM}>{sub}</div>
+        {note && <div style={{ ...DIM, color: 'var(--warn-fg)' }}>{note}</div>}
       </div>
       <div style={{ flex: '0 1 320px', minWidth: 0 }}>
         <EntityPicker entities={entities} value={pick.code} onChange={(code) => onPick(rowKey, { code, on: !!code })} noneLabel="None" placeholder="Pick the Ledger Entity" ariaLabel={`Ledger entity for ${title}`} align="right" />
@@ -55,31 +57,37 @@ function LinkRow({ rowKey, title, sub, why, none = WHY.none, pick, entities, onP
  * one row and writes one Activity entry per property, onClose.
  */
 export function LedgerLinkPanel({ assets, onLink, onClose }) {
-  const [state, setState] = useState({ entities: null, error: null });
+  const [state, setState] = useState({ entities: null, picks: {}, error: null });
   const [edits, setEdits] = useState({});        // only what the person changed; the rest is the suggestion
 
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let alive = true;
-    api.getAccountingLocations()
-      .then((d) => { if (alive) setState({ entities: d?.entities || [], error: null }); })
-      .catch((e) => { if (alive) setState({ entities: [], error: e || {} }); });
+    // The hand picks from Accounting > Entities are a hint only: a refusal leaves them out.
+    Promise.all([api.getAccountingLocations(), api.getLegalEntityPropertyPicks().catch(() => null)])
+      .then(([d, p]) => { if (alive) setState({ entities: d?.entities || [], picks: p?.picks || {}, error: null }); })
+      .catch((e) => { if (alive) setState({ entities: [], picks: {}, error: e || {} }); });
     return () => { alive = false; };
   }, [attempt]);
-  const load = useCallback(() => { setState({ entities: null, error: null }); setAttempt((n) => n + 1); }, []);
+  const load = useCallback(() => { setState({ entities: null, picks: {}, error: null }); setAttempt((n) => n + 1); }, []);
 
-  const { entities, error } = state;
-  const model = useMemo(() => ownerGroups(assets, entities || []), [assets, entities]);
+  const { entities, picks, error } = state;
+  const model = useMemo(() => ownerGroups(assets, entities || [], picks), [assets, entities, picks]);
   const rows = useMemo(() => [
     ...model.groups.map((g) => ({
       key: `o:${g.key}`, title: g.label, assets: g.assets, match: g.suggestion.match,
       sub: `${plural(g.assets.length, 'property', 'properties')} - ${namesOf(g.assets)}`,
       start: { code: g.suggestion.code, on: g.suggestion.match === 'exact' },
+      note: g.differs ? `Accounting > Entities listed ${g.differs.count === 1 ? 'one of these' : `${g.differs.count} of these`} under ${[g.differs.code, g.differs.name].filter(Boolean).join(' ')} - the owner's name says otherwise. Linking here settles it.` : '',
     })),
-    ...model.untyped.map((p) => ({
-      key: `p:${p.id}`, title: p.name || 'Unnamed', assets: [p], match: 'untyped', sub: 'No owner typed on this property.', start: { code: '', on: false },
-    })),
-  ], [model]);
+    ...model.untyped.map((p) => {
+      const hand = pickedFor(p, entities || [], picks);
+      return {
+        key: `p:${p.id}`, title: p.name || 'Unnamed', assets: [p], match: hand ? 'picked' : 'untyped', sub: 'No owner typed on this property.',
+        start: { code: hand ? String(hand.code) : '', on: false }, note: '',
+      };
+    }),
+  ], [model, entities, picks]);
   const pickOf = (r) => edits[r.key] || r.start;
   const setPick = (key, pick) => setEdits((e) => ({ ...e, [key]: pick }));
 
@@ -109,7 +117,7 @@ export function LedgerLinkPanel({ assets, onLink, onClose }) {
         <>
           <div role="list" aria-label="Owners to link" style={{ maxHeight: 460, overflowY: 'auto', borderBottom: '1px solid var(--border-color)' }}>
             {rows.map((r) => (
-              <LinkRow key={r.key} rowKey={r.key} title={r.title} sub={r.sub} why={edits[r.key] ? 'Picked by hand.' : WHY[r.match]} none={r.match === 'untyped' ? WHY.untyped : WHY.none} pick={pickOf(r)} entities={entities} onPick={setPick} />
+              <LinkRow key={r.key} rowKey={r.key} title={r.title} sub={r.sub} note={r.note} why={edits[r.key] ? 'Picked by hand.' : WHY[r.match]} none={r.match === 'untyped' ? WHY.untyped : WHY.none} pick={pickOf(r)} entities={entities} onPick={setPick} />
             ))}
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginTop: 14 }}>

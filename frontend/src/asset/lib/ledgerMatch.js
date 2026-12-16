@@ -69,9 +69,14 @@ export const unlinkedProperties = (assets) => (assets || []).filter((p) => isPro
 /**
  * What the panel asks: one row per distinct owner name among the unlinked properties, most
  * properties first, each with its suggestion; `untyped` are the properties with no owner typed.
- * -> { groups: [{ key, label, assets, suggestion }], untyped: [asset] }
+ * `picks` ({ assetId: [{ code, name }] }) are the properties someone picked by hand on an entity in
+ * Accounting > Entities before the link moved here (Neil, 12/16/2026): when the owner name finds
+ * nothing, a single hand pick is offered as `match: 'picked'` (never ticked by itself); when the
+ * name finds an entity and a hand pick says another, `differs` names it so the person can see the
+ * two disagree - the name's match stays the suggestion.
+ * -> { groups: [{ key, label, assets, suggestion, differs }], untyped: [asset] }
  */
-export function ownerGroups(assets, entities) {
+export function ownerGroups(assets, entities, picks = {}) {
   const groups = new Map();
   const untyped = [];
   unlinkedProperties(assets).forEach((p) => {
@@ -83,11 +88,34 @@ export function ownerGroups(assets, entities) {
     g.assets.push(p);
     g.labels.set(typed, (g.labels.get(typed) || 0) + 1);
   });
+  const usableCodes = new Set((entities || []).filter(usable).map((e) => String(e.code)));
+  const pickedOf = (list) => {
+    const seen = new Map();
+    list.forEach((p) => (picks?.[p.id] || []).forEach((x) => { if (usableCodes.has(String(x.code))) seen.set(String(x.code), x); }));
+    return [...seen.values()];
+  };
   const out = [...groups.values()].map((g) => {
     // The spelling most properties use names the row; the longest wins a tie ("LLC" over "LL").
     const label = [...g.labels.entries()].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0][0];
-    return { key: g.key, label, assets: g.assets.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))), suggestion: suggestEntity(label, entities) };
+    const assetsSorted = g.assets.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    let suggestion = suggestEntity(label, entities);
+    const picked = pickedOf(assetsSorted);
+    let differs = null;
+    if (suggestion.code) {
+      const other = picked.find((x) => String(x.code) !== String(suggestion.code));
+      if (other) differs = { code: other.code, name: other.name || '', count: assetsSorted.filter((p) => (picks?.[p.id] || []).some((x) => String(x.code) === String(other.code))).length };
+    } else if (picked.length === 1) {
+      suggestion = { code: picked[0].code, name: picked[0].name || '', match: 'picked' };
+    }
+    return { key: g.key, label, assets: assetsSorted, suggestion, differs };
   });
   out.sort((a, b) => b.assets.length - a.assets.length || a.label.localeCompare(b.label));
   return { groups: out, untyped: untyped.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))) };
+}
+
+/** The one hand pick for a property with no owner typed, else null. */
+export function pickedFor(asset, entities, picks = {}) {
+  const codes = new Set((entities || []).filter(usable).map((e) => String(e.code)));
+  const list = (picks?.[asset?.id] || []).filter((x) => codes.has(String(x.code)));
+  return list.length === 1 ? list[0] : null;
 }

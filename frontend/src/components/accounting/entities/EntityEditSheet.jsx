@@ -4,6 +4,7 @@ import { api } from '../../../api';
 import { DateField, Modal } from '../../../tasks/components';
 import { FS } from '../../../lib/typeScale';
 import { ENTITY_TYPES, MANAGEMENT, STATUSES, TAX_CLASSES } from './entityWords';
+import { startNewProperty } from '../../../asset/lib/startNew';
 
 // Edit an entity's legal record (Accounting Editor; Dissolved / Sold take
 // Full - routers/accounting_entities.py says the same). A field the linked
@@ -18,10 +19,13 @@ const FIELDS = ['kind', 'companyId', 'legalName', 'dba', 'entityType', 'taxClass
   'address', 'registeredAgent', 'agentRenewsOn', 'foreignStates', 'management', 'managerCode', 'managerName', 'signers', 'steward', 'propertyIds', 'egnyteFolder', 'notes'];
 
 function fromEntity(e) {
+  // A value read from Intacct is not Nexus's to save: the box starts empty and
+  // shows Intacct's value as its placeholder.
+  const own = (k) => (e.company || e.from?.[k] === 'intacct' ? '' : e[k] || '');
   return {
-    kind: e.kind === 'location' ? 'location' : 'entity', companyId: e.company?.id || '', legalName: e.company ? '' : e.legalName || '', dba: e.dba || '',
+    kind: e.kind === 'location' ? 'location' : 'entity', companyId: e.company?.id || '', legalName: own('legalName'), dba: e.dba || '',
     entityType: e.entityType || '', taxClass: e.taxClassTyped || '', formedState: e.formedState || '', formedOn: e.formedOn || '',
-    status: e.status || 'active', endedOn: e.endedOn || '', fiscalYearEnd: e.fiscalYearEnd || '', address: e.company ? '' : e.address || '',
+    status: e.status || 'active', endedOn: e.endedOn || '', fiscalYearEnd: own('fiscalYearEnd'), address: own('address'),
     registeredAgent: e.registeredAgent || '', agentRenewsOn: e.agentRenewsOn || '', foreignStates: e.foreignStates || [],
     management: e.management || '', managerCode: e.managerCode || '', managerName: e.managerName || '',
     signers: e.company ? [] : (e.signers || []).map((s) => ({ name: s.name || '', title: s.title || '', email: s.email || '' })),
@@ -59,7 +63,7 @@ export default function EntityEditSheet({ entity, entities = [], canFull, onClos
   const ended = f.status === 'dissolved' || f.status === 'sold';
   const statusLocked = !canFull && (['dissolved', 'sold'].includes(start.status) || false);
   const others = entities.filter((x) => x.kind === 'entity' && x.code !== entity.code);
-  const propName = (id) => properties.find((p) => p.id === id)?.name || id;
+  const propName = (id) => properties.find((p) => p.id === id)?.name || (entity.properties || []).find((p) => p.id === id)?.name || id;
 
   const fill = () => {
     setSuggest('loading');
@@ -78,11 +82,21 @@ export default function EntityEditSheet({ entity, entities = [], canFull, onClos
     setSaving(true);
     setError('');
     const body = { rev: entity.rev || 0 };
-    FIELDS.forEach((k) => { if (JSON.stringify(f[k]) !== JSON.stringify(start[k])) body[k] = f[k]; });
+    FIELDS.forEach((k) => { if (k !== 'propertyIds' && JSON.stringify(f[k]) !== JSON.stringify(start[k])) body[k] = f[k]; });
     if (ein) body.ein = ein;
     if (body.kind === 'entity' && entity.kind === 'entity') delete body.kind;
+    // What it owns is kept in Asset Management (Neil, 12/16/2026): each property added or
+    // taken off is saved there, through its own row save, after the legal record.
+    const link = (f.propertyIds || []).filter((id) => !(start.propertyIds || []).includes(id));
+    const unlink = (start.propertyIds || []).filter((id) => !(f.propertyIds || []).includes(id));
     try {
-      await api.saveLegalEntity(entity.code, body);
+      if (Object.keys(body).length > 1) await api.saveLegalEntity(entity.code, body);
+      if (link.length || unlink.length) {
+        const out = await api.saveLegalEntityPlaces(entity.code, { link, unlink });
+        if (out?.refused?.length) {
+          throw new Error(`Saved, but not every property: ${out.refused.map((r) => `${r.name}: ${r.message}`).join(' ')}`);
+        }
+      }
       onSaved?.();
     } catch (e) {
       setError(e?.message || 'Could not save.');
@@ -137,11 +151,16 @@ export default function EntityEditSheet({ entity, entities = [], canFull, onClos
           <p className="ent-hint" style={{ margin: '0 0 8px' }}>Legal name, EIN, address and signatory: {company?.legal_name || company?.legalName || company?.name || 'the linked company'} in Settings &gt; Companies.</p>
         ) : (
           <>
-            <Row label="Legal Name"><input className="form-input" value={f.legalName} onChange={(e) => set({ legalName: e.target.value })} placeholder={entity.booksName} /></Row>
-            <Row label="EIN" hint={entity.hasEin ? `Saved as ${entity.einMasked}. Type a new one to replace it.` : 'Nine digits. Kept encrypted; others see only the last four.'}>
+            <Row label="Legal Name" hint={entity.from?.legalName === 'intacct' ? 'From Intacct. Type here only to use a different name in Nexus.' : ''}>
+              <input className="form-input" value={f.legalName} onChange={(e) => set({ legalName: e.target.value })} placeholder={entity.from?.legalName === 'intacct' ? entity.legalName : entity.booksName} />
+            </Row>
+            <Row label="EIN" hint={entity.from?.ein === 'intacct' ? `Intacct has ${entity.einMasked}. Leave this empty to keep using it.`
+              : entity.hasEin ? `Saved as ${entity.einMasked}. Type a new one to replace it.` : 'Nine digits. Kept encrypted; others see only the last four.'}>
               <input className="form-input" value={ein} onChange={(e) => setEin(e.target.value)} placeholder="12-3456789" autoComplete="off" inputMode="numeric" />
             </Row>
-            <Row label="Principal Address"><input className="form-input" value={f.address} onChange={(e) => set({ address: e.target.value })} /></Row>
+            <Row label="Principal Address" hint={entity.from?.address === 'intacct' ? 'From Intacct. Type here only to use a different address in Nexus.' : ''}>
+              <input className="form-input" value={f.address} onChange={(e) => set({ address: e.target.value })} placeholder={entity.from?.address === 'intacct' ? entity.address : ''} />
+            </Row>
           </>
         )}
         <Row label="Doing Business As"><input className="form-input" value={f.dba} onChange={(e) => set({ dba: e.target.value })} /></Row>
@@ -169,8 +188,8 @@ export default function EntityEditSheet({ entity, entities = [], canFull, onClos
           </select>
         </Row>
         <Row label="Date Formed"><DateField value={f.formedOn} onChange={(v) => set({ formedOn: v || '' })} /></Row>
-        <Row label="Fiscal Year Ends" hint="Month and day, like 12-31.">
-          <input className="form-input" value={f.fiscalYearEnd} onChange={(e) => set({ fiscalYearEnd: e.target.value })} placeholder="12-31" style={{ maxWidth: 120 }} />
+        <Row label="Fiscal Year Ends" hint={entity.from?.fiscalYearEnd === 'intacct' ? 'From Intacct\'s first fiscal month.' : 'Month and day, like 12-31.'}>
+          <input className="form-input" value={f.fiscalYearEnd} onChange={(e) => set({ fiscalYearEnd: e.target.value })} placeholder={entity.from?.fiscalYearEnd === 'intacct' ? entity.fiscalYearEnd : '12-31'} style={{ maxWidth: 120 }} />
         </Row>
         <Row label="Status" hint={!canFull ? 'Marking an entity Dissolved or Sold takes the Full level on Accounting.' : ''}>
           <select className="form-input" value={f.status} disabled={statusLocked} onChange={(e) => set({ status: e.target.value })}>
@@ -233,20 +252,36 @@ export default function EntityEditSheet({ entity, entities = [], canFull, onClos
         </Row>
 
         <h3 className="ent-form-head">What It Owns and Where Its Papers Are</h3>
-        <Row label="Properties" hint="Drawn under the entity on its structure chart.">
-          <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {(f.propertyIds || []).map((id) => (
-              <span key={id} className="ent-token">{propName(id)}
-                <button type="button" aria-label={`Remove ${propName(id)}`} onClick={() => set({ propertyIds: f.propertyIds.filter((x) => x !== id) })}><X size={12} /></button>
-              </span>
-            ))}
-            <select className="form-input" value="" style={{ width: 'auto', maxWidth: 280 }} aria-label="Add a property"
-              onChange={(e) => e.target.value && set({ propertyIds: [...(f.propertyIds || []), e.target.value] })}>
-              <option value="">Add a property</option>
-              {properties.filter((p) => !(f.propertyIds || []).includes(p.id)).map((p) => <option key={p.id} value={p.id}>{p.name}{p.city ? ` - ${p.city}` : ''}</option>)}
-            </select>
-          </span>
-        </Row>
+        {entity.editsAssets ? (
+          <Row label="Properties" hint="Kept in Asset Management: each property you add or take off is saved there as this entity's. Not in the list? Add it there with New Property.">
+            <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {(f.propertyIds || []).map((id) => (
+                <span key={id} className="ent-token">{propName(id)}
+                  <button type="button" aria-label={`Remove ${propName(id)}`} onClick={() => set({ propertyIds: f.propertyIds.filter((x) => x !== id) })}><X size={12} /></button>
+                </span>
+              ))}
+              <select className="form-input" value="" style={{ width: 'auto', maxWidth: 280 }} aria-label="Add a property"
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v === '__new') {
+                    if (dirty) { setError('Save or discard your changes first, then add the new property in Asset Management.'); return; }
+                    startNewProperty({ entity: entity.legalName || entity.name || '', entityCode: entity.code });
+                    onClose?.();
+                    return;
+                  }
+                  if (v) set({ propertyIds: [...(f.propertyIds || []), v] });
+                }}>
+                <option value="">Add a property</option>
+                {properties.filter((p) => !(f.propertyIds || []).includes(p.id)).map((p) => <option key={p.id} value={p.id}>{p.name}{p.city ? ` - ${p.city}` : ''}</option>)}
+                <option value="__new">+ New Property in Asset Management...</option>
+              </select>
+            </span>
+          </Row>
+        ) : (
+          <Row label="Properties" hint="Kept in Asset Management. Linking one takes the Editor level on Asset Management.">
+            <span className="ent-muted">{(entity.properties || []).map((p) => p.name).join(', ') || 'None linked yet'}</span>
+          </Row>
+        )}
         <Row label="Egnyte Folder" hint="The entity's folder, usually under /Shared/#Entities.">
           <input className="form-input" value={f.egnyteFolder} onChange={(e) => set({ egnyteFolder: e.target.value })} placeholder="/Shared/#Entities/" />
         </Row>

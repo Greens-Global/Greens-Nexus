@@ -137,6 +137,8 @@ export function AddAssetModal({ draft, properties, mode = 'add', onSave, onClose
     const payload = { image: values.image, kind, companyId: companyValue };
     schema.forEach((f) => { if (!f.sec) payload[f.k] = values[f.k] ?? ''; });
     if (isNonPropertyAsset) payload.assetType = kind === 'vehicle' ? 'Vehicle' : 'Heavy Equipment';
+    // Started from Accounting > Entities: the new property is already that entity's (lib/startNew.js).
+    if (!isNonPropertyAsset && draft?.entityCode) payload.entityCode = String(draft.entityCode);
     // The detail view reads any KEYLESS field only from asset.snapshot, so every
     // class gets one (empty fields included) - mirrors App.jsx saveDetail.
     const row = kind === 'property' ? splitAddress(payload) : payload;

@@ -13,6 +13,8 @@ import EntityEditSheet from './EntityEditSheet';
 import { MANAGEMENT } from './entityWords';
 import OwnersPanel from './OwnersPanel';
 import OwnershipBar from './OwnershipBar';
+import LoadingButton from '../../../ui/LoadingButton';
+import { startNewProperty } from '../../../asset/lib/startNew';
 import { focusGraph, groupInvestors, pctText, withLenders } from './structureModel';
 
 // One entity (Neil, 11/17/2026, plan https://claude.ai/artifact/JZmUfATX7NvH2Qq4kAkJb1):
@@ -59,6 +61,7 @@ export default function EntityPage({ code, onSubChange, onOpenEntity }) {
   const [loans, setLoans] = useState(null);
   const [agreements, setAgreements] = useState(null);
   const [editing, setEditing] = useState(false);
+  const [matching, setMatching] = useState(false);
   const [ein, setEin] = useState('');
   const [lines, setLines] = useState(null);
   const [tick, setTick] = useState(0);
@@ -136,17 +139,28 @@ export default function EntityPage({ code, onSubChange, onOpenEntity }) {
   const managed = (e.managedBy || []);
   const managementWords = MANAGEMENT.find((m) => m[0] === e.management)?.[1] || '';
 
+  // A fact Nexus does not hold is read from the entity's own record in
+  // Intacct (`from` on the payload) - shown with where it came from.
+  const src = (k) => (e.from?.[k] === 'intacct' ? <span className="ent-muted" style={{ fontSize: FS.meta }}> - from Intacct</span> : null);
+  // What it owns (Neil, 12/16/2026): the properties Asset Management says this entity owns -
+  // each asset's own ledger entity, kept there - with the facts Asset Management keeps and
+  // the books location a person confirmed. Someone without Asset Management sees the names.
+  const places = e.properties || [];
+  const placeBooks = new Set(places.flatMap((p) => [p.books?.code, ...(p.parcels || []).map((x) => x.books?.code)]).filter(Boolean));
+  const openAsset = (id) => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'property-asset', sub: `a:${id}:overview` } }));
+  const placeFacts = (p) => [p.address, p.county, p.acres, p.sqft ? `${Number(p.sqft).toLocaleString('en-US')} sq ft` : ''].filter(Boolean).join(' - ');
+  const fits = places.flatMap((p) => [p, ...(p.parcels || [])]).filter((x) => x.suggested?.code);
   const legalRows = [
-    ['Legal Name', e.legalName || <span className="ent-muted">Not recorded - the books call it {e.booksName || code}</span>],
+    ['Legal Name', e.legalName ? <span>{e.legalName}{src('legalName')}</span> : <span className="ent-muted">Not recorded - the books call it {e.booksName || code}</span>],
     ['Doing Business As', e.dba],
     ['Type', e.typeLine || <span className="ent-muted">Not set yet</span>],
     ['Formed', [e.formedState, e.formedOn ? formatDate(e.formedOn) : ''].filter(Boolean).join(', ') || <span className="ent-muted">Not recorded</span>],
     ['EIN', e.hasEin ? (
-      <span>{ein || e.einMasked} {e.canFull && !ein && <button type="button" className="ent-link" onClick={showEin}>Show</button>}</span>
+      <span>{ein || e.einMasked} {e.canFull && !ein && <button type="button" className="ent-link" onClick={showEin}>Show</button>}{src('ein')}</span>
     ) : <span className="ent-muted">Not recorded</span>],
     ['Status', `${STATUS_WORDS[e.status] || 'Active'}${e.endedOn ? ` on ${formatDate(e.endedOn)}` : ''}`],
-    ['Fiscal Year Ends', e.fiscalYearEnd ? e.fiscalYearEnd.replace('-', '/') : ''],
-    ['Address', e.address],
+    ['Fiscal Year Ends', e.fiscalYearEnd ? <span>{e.fiscalYearEnd.replace('-', '/')}{src('fiscalYearEnd')}</span> : ''],
+    ['Address', e.address ? <span>{e.address}{src('address')}</span> : ''],
     ['Managed By', (managementWords || managed.length || e.managerName) ? (
       <span>
         {managementWords}{managementWords && (managed.length || e.managerName) ? ' - ' : ''}
@@ -158,12 +172,46 @@ export default function EntityPage({ code, onSubChange, onOpenEntity }) {
     ['Also Registered In', (e.foreignStates || []).map((s) => s.state).join(', ')],
     ['Signers', (e.signers || []).map((s) => [s.name, s.title].filter(Boolean).join(', ')).join('; ')],
     ['Steward', e.steward],
-    ['Owns', (e.holds || []).length ? (e.holds.map((p, i) => <span key={p.id}>{i > 0 && ', '}<button type="button" className="ent-link" onClick={() => openNode(p)}>{p.label}</button></span>)) : ''],
-    ['Locations', (e.locations || []).map((l) => `${l.code}${l.name ? ` ${l.name}` : ''}`).join(', ')],
+    ['Locations', (e.locations || []).filter((l) => !placeBooks.has(l.code)).map((l) => `${l.code}${l.name ? ` ${l.name}` : ''}`).join(', ')],
     ['Reports Under', e.parentCode ? `${e.parentCode} ${e.parentName}`.trim() : ''],
     ['Egnyte Folder', e.egnyteFolder],
     ['Notes', e.notes],
   ];
+
+  const placeName = (p) => (e.seesAssets
+    ? <button type="button" className="ent-link" onClick={() => openAsset(p.id)}>{p.name}</button>
+    : <span>{p.name}</span>);
+  const placeLines = (
+    <div className="ent-lines">
+      {places.map((p) => (
+        <div key={p.id} className="ent-line" style={{ display: 'block' }}>
+          {placeName(p)}
+          {p.type && <span className="ent-muted"> - {p.type}</span>}
+          {placeFacts(p) && <div className="ent-muted" style={{ fontSize: FS.label }}>{placeFacts(p)}</div>}
+          {p.books && <div className="ent-muted" style={{ fontSize: FS.label }}>In the books as {p.books.code}{p.books.name ? ` ${p.books.name}` : ''}</div>}
+          {(p.parcels || []).map((x) => (
+            <div key={x.id} style={{ fontSize: FS.label, marginTop: 4 }}>
+              Parcel {e.seesAssets ? <button type="button" className="ent-link" onClick={() => openAsset(x.id)}>{x.apn || x.name}</button> : (x.apn || x.name)}
+              <span className="ent-muted">{[x.address, x.taxAnnual ? `property tax ${money(x.taxAnnual)} a year` : '', x.books ? `in the books as ${x.books.code}` : ''].filter(Boolean).map((t) => ` - ${t}`).join('')}</span>
+            </div>
+          ))}
+        </div>
+      ))}
+      {!places.length && <div className="ent-line ent-muted">No property in Asset Management is linked to this entity yet.</div>}
+      <div className="ent-line ent-muted" style={{ fontSize: FS.meta, display: 'block' }}>
+        {e.seesAssets ? 'From Asset Management - the places whose ledger entity is this one. ' : 'Kept in Asset Management. '}
+        {e.editsAssets && e.canEdit && (
+          <>
+            <button type="button" className="ent-link" onClick={() => setEditing(true)}>{places.length ? 'Change Them' : 'Link Properties'}</button>
+            {' - '}
+            <button type="button" className="ent-link" onClick={() => startNewProperty({ entity: e.legalName || e.name || '', entityCode: code })}>New Property in Asset Management</button>
+            {fits.length > 0 && <>{' - '}<button type="button" className="ent-link" onClick={() => setMatching(true)}>Match Books Locations ({fits.length})</button></>}
+          </>
+        )}
+      </div>
+      {matching && fits.length > 0 && <MatchLocations code={code} fits={fits} onClose={() => setMatching(false)} onSaved={() => { setMatching(false); reload(); }} />}
+    </div>
+  );
 
   const booksLines = !books ? <SkeletonBlocks count={3} /> : books.error ? <p className="ent-muted">{books.error}</p> : (
     <div className="ent-lines">
@@ -260,6 +308,11 @@ export default function EntityPage({ code, onSubChange, onOpenEntity }) {
               <h3 className="ent-head3" style={{ marginTop: 22 }}>Ownership</h3>{ownerLines}
             </section>
           </div>
+          {(places.length > 0 || (e.editsAssets && e.canEdit)) && e.kind !== 'location' && (
+            <section style={{ marginTop: 26 }}>
+              <h3 className="ent-head3">Properties</h3>{placeLines}
+            </section>
+          )}
           <section style={{ marginTop: 26 }}>
             <h3 className="ent-head3">Structure</h3>
             {chartNote}
@@ -360,6 +413,43 @@ export default function EntityPage({ code, onSubChange, onOpenEntity }) {
           onSaved={() => { setEditing(false); reload(); }} />
       )}
       {lines && <LinesPanel title={lines.title} caption={lines.caption} queries={lines.queries} report={lines.report} widthsKey="entity" onClose={() => setLines(null)} />}
+    </div>
+  );
+}
+
+// Match Books Locations (Neil, 12/16/2026): the Intacct location under this entity that books
+// each place, suggested by rules (its parcel number, else its street - place_links.location_fits)
+// and kept only for the rows a person leaves ticked. Saved through Asset Management's own row save.
+function MatchLocations({ code, fits, onClose, onSaved }) {
+  const [on, setOn] = useState(() => Object.fromEntries(fits.map((x) => [x.id, true])));
+  const [error, setError] = useState('');
+  const picked = fits.filter((x) => on[x.id]);
+  const save = async () => {
+    setError('');
+    if (!picked.length) return false;
+    const out = await api.saveLegalEntityPlaces(code, { locations: Object.fromEntries(picked.map((x) => [x.id, x.suggested.code])) })
+      .catch((err) => { setError(err?.message || 'Could not save.'); throw err; });
+    if (out?.refused?.length) {
+      setError(out.refused.map((r) => `${r.name}: ${r.message}`).join(' '));
+      throw new Error('refused');
+    }
+    return onSaved;
+  };
+  return (
+    <div style={{ borderTop: '1px solid var(--border-color)', marginTop: 8, paddingTop: 10 }}>
+      <div style={{ fontSize: FS.body, fontWeight: 600 }}>Match Books Locations</div>
+      <p className="ent-muted" style={{ fontSize: FS.label, margin: '2px 0 6px' }}>Each place below has one location in the books that names its parcel number or street. Untick any that is wrong.</p>
+      {fits.map((x) => (
+        <label key={x.id} className="ent-line" style={{ display: 'flex', gap: 8, alignItems: 'baseline', fontSize: FS.body }}>
+          <input type="checkbox" checked={!!on[x.id]} onChange={(ev) => setOn((o) => ({ ...o, [x.id]: ev.target.checked }))} aria-label={`Match ${x.name}`} />
+          <span>{x.apn && x.apn !== x.name ? `${x.name} (${x.apn})` : x.name}<span className="ent-muted"> - in the books as {x.suggested.code}{x.suggested.name && x.suggested.name !== x.suggested.code ? ` ${x.suggested.name}` : ''}</span></span>
+        </label>
+      ))}
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10, flexWrap: 'wrap' }}>
+        <LoadingButton onClick={save} disabled={!picked.length}>{picked.length === 1 ? 'Save 1 Match' : `Save ${picked.length} Matches`}</LoadingButton>
+        <button type="button" className="secondary-btn" onClick={onClose}>Cancel</button>
+        {error && <span role="alert" style={{ color: 'var(--danger, #dc2626)', fontSize: FS.body }}>{error}</span>}
+      </div>
     </div>
   );
 }

@@ -4167,6 +4167,10 @@ api.updateLegalEntityOwner = (code, ownerId, body) => req(`${entityPath(code)}/o
 api.endLegalEntityOwner = (code, ownerId, until = '') => req(`${entityPath(code)}/owners/${encodeURIComponent(ownerId)}/end`, { method: 'POST', body: JSON.stringify({ until }) });
 api.getIrFundLegal = (fundId) => req(`/investor-relations/funds/${encodeURIComponent(fundId)}/legal`);
 api.linkIrInvestorEntity = (investorId, code) => req(`/investor-relations/investors/${encodeURIComponent(investorId)}/entity`, { method: 'PUT', body: JSON.stringify({ code }) });
+// What an entity owns is each property's ledger entity in Asset Management (Neil, 12/16/2026):
+// link / unlink / books locations go through Asset Management's own row save.
+api.saveLegalEntityPlaces = (code, body) => req(`${entityPath(code)}/places`, { method: 'POST', body: JSON.stringify(body) });
+api.getLegalEntityPropertyPicks = () => req('/accounting/entities/property-picks');
 // Nexus MCP: the person's own tokens (Profile > Security, docs/Nexus-MCP.md).
 api.nexusMcpTokens = () => req('/nexus-mcp/tokens');
 api.nexusMcpTokenCreate = (label, canWrite = false) => req('/nexus-mcp/tokens', { method: 'POST', body: JSON.stringify({ label, can_write: canWrite }) });
