@@ -78,7 +78,7 @@ If **you** are hurt at work, tell your manager right away, even if it seems mino
 
 ## Fire, Earthquake, Heat and Storms
 
-Valley Center, Escondido, Temecula and Murrieta sit in wildfire-prone inland country. Each of the three California risks has its own first move.
+Valley Center, Escondido, Temecula and Murrieta sit in wildfire-prone inland country. These are the three California risks, side by side:
 
 ```figure
 {"kind": "compare", "title": "The California Risks", "columns": [

@@ -1,6 +1,6 @@
 ---
 title: Auction Day
-summary: Work the day of a lien sale: make the last checks, pull a unit when the tenant pays in full, and know what staff never do.
+summary: Work a lien sale day: make the last checks, pull a unit when the tenant pays in full, and know what staff never do.
 ---
 
 It is sale day at Valley Center. Two units are listed in the online auction, a bidder is asking when he can see his unit, and the phone rings: one of the tenants wants to pay. This lesson covers what you do on the day of a lien sale, and the things you never do however the day goes.
@@ -28,7 +28,7 @@ A partial payment does not stop the sale, so tell the tenant the full amount. On
 
 ## The Sale, Step by Step
 
-Your manager runs the sale, and you follow your manager's plan for it. In California the sale is an in-person auction or a public auction website. At Greens, the sale steps run through Cubby's lien workflow.
+On sale day you follow your manager's plan for the sale. In California the sale is an in-person auction or a public auction website. At Greens, the sale steps run through Cubby's lien workflow.
 
 ```figure
 {"kind": "steps", "title": "Sale Day in Order", "items": [
@@ -56,7 +56,7 @@ These hold however the day goes, online and in person.
 - **Never promise anyone they can "get their stuff back after the auction."** Once lawfully sold, the goods belong to the buyer.
 - **Never go ahead** after any stop event, even with the auction already open.
 
-Two of these are easy to break with good intentions. At Escondido, a coworker suggests clearing "obvious trash" before buyers look, to get a better price. You say no and tell your manager, because nothing leaves a liened unit outside the process. And when a bidder asks who the tenant was, you do not say.
+Here is how two of them look on the day. At Escondido, a coworker suggests clearing "obvious trash" before buyers look, to get a better price. You say no and tell your manager, because nothing leaves a liened unit outside the process. And when a bidder asks who the tenant was, you do not say.
 
 ## Key Points
 

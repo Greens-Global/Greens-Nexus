@@ -23,7 +23,9 @@ Every number here has a counter habit behind it, so none of them is someone else
 
 Protection penetration needs one note: at Greens most vehicle tenants carry their own policy by design, so the habit that matters is simply to offer the plan at every move-in and record the own policy when there is one.
 
-Temecula's lot has many open spaces, so each vehicle caller you convert moves the numbers, and a fast callback is the cheapest way to do it. At Escondido the enclosed units are nearly full, so every move-out turned rent-ready the same week matters. Never chase "full" with discounts instead of revenue.
+Temecula's lot has many open spaces, so each vehicle caller you convert moves the numbers, and a fast callback is the cheapest way to do it. At Escondido the enclosed units are nearly full, so every move-out turned rent-ready the same week matters.
+
+One warning: never chase "full" with discounts instead of revenue.
 
 ## Working the Numbers
 

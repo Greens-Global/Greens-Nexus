@@ -371,7 +371,7 @@ html.nx-kb .page-trail { text-transform: none; letter-spacing: 0; font-size: 13p
    790px, so every lesson had two widths, and the card fits the column instead of leaving a blank strip. */
 .kb .kb-lesson-article { --kb-measure: 700px; max-width: 796px; padding: 40px 48px 44px; }
 .kb .kb-lesson-title { font-size: 32px; max-width: var(--kb-measure); text-wrap: balance; }
-.kb .kb-lesson-sub { font-size: 18px; line-height: 1.5; color: var(--kb-dim); margin: 0 0 8px; max-width: var(--kb-measure); }
+.kb .kb-lesson-sub { font-size: 18px; line-height: 1.5; color: var(--kb-dim); margin: 0 0 22px; padding-bottom: 22px; border-bottom: 1px solid var(--kb-line); max-width: var(--kb-measure); }
 .kb .kb-lesson-article .kb-doc { font-size: 18px; line-height: 1.65; }
 .kb .kb-lesson-article .kb-doc > * { max-width: var(--kb-measure); }
 .kb .kb-lesson-article .kb-doc p { margin: 0 0 16px; }

@@ -1,6 +1,6 @@
 ---
 title: Delinquency and the Lien Process
-summary: Work Greens' delinquency ladder from the due date to the sale ad, make each collection call, and know what stops the ladder and when to escalate.
+summary: Work Greens' delinquency ladder from the due date to the sale ad, make each collection call, and know what stops it and when to escalate.
 ---
 
 It is the 2nd at Escondido, and Cubby's task list has a call for every tenant whose autopay was declined last night. Most of them will pay today if you call kindly. A few will not, and Cubby will walk their leases up a ladder that ends, two months later, at a lien sale. This lesson is the whole ladder: each step, what Cubby does and what you do.
