@@ -14,6 +14,7 @@ import {
   accuracyForecastExplain, accuracyNetExplain, accuracyVarianceExplain, cashAtExplain, cashOnHandExplain, categoryExplain,
   forecastCellExplain, forecastTotalExplain, investmentsExplain, netDebtExplain, planCellExplain, runwayExplain, sixMonthsExplain,
 } from './cashExplanations';
+import { EdgeTable } from '../columnEdges';
 
 // Cash tab: consolidated cash position, the monthly cash plan by category
 // (twelve actual months, six forecast), scenario chart, forecast accuracy,
@@ -150,7 +151,7 @@ function PlanTable({ hist, fc, explain }) {
     </tr>
   );
   return (
-    <table className="req-table" style={{ fontVariantNumeric: 'tabular-nums', fontSize: 12 }}>
+    <EdgeTable edges="cash-tab-1" className="req-table" style={{ fontVariantNumeric: 'tabular-nums', fontSize: 12 }}>
       {/* position: sticky after headStyle's relative, so the first column still pins. */}
       <thead><tr><RTh cols={cw} id="category" label="Category" style={{ position: 'sticky', left: 0, background: 'var(--bg-card)', zIndex: 1 }} />{cols.map((c) => <RTh key={c.k} cols={cw} id="month" label={mShort(c.k)} style={{ ...num, background: !c.actual ? 'var(--bg-secondary)' : undefined }}>{mShort(c.k)}{!c.actual ? <div style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-muted)' }}>forecast</div> : null}</RTh>)}</tr></thead>
       <tbody>
@@ -166,7 +167,7 @@ function PlanTable({ hist, fc, explain }) {
         {row('Ending cash', (c) => c.end, { strong: true, id: 'end' })}
       </tbody>
       <tfoot><tr><td colSpan={cols.length + 1}><Footnote style={{ padding: '0 10px 10px' }}>Actual months come from the ledger and month-end bank balances for every account in scope, including non-controllable entities; "Timing and other" is the difference between ledger activity and the bank movement (accruals, deposits in transit, working capital). Forecast months apply the scenario to the trailing three-month run rate. Every figure opens how it is worked out.</Footnote></td></tr></tfoot>
-    </table>
+    </EdgeTable>
   );
 }
 
@@ -179,7 +180,7 @@ function Accuracy({ last, fcLast, explain }) {
   return (
     <div>
       <div className="req-table-wrapper">
-        <table className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
+        <EdgeTable edges="cash-tab-2" className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
           <thead><tr><RTh cols={cw} id="category" label="Category" /><RTh cols={cw} id="forecast" label="Forecast" style={num} /><RTh cols={cw} id="actual" label="Actual" style={num} /><RTh cols={cw} id="variance" label="Variance" style={num} /></tr></thead>
           <tbody>
             {rows.map((r) => <tr key={r.id}><td>{r.label}</td>
@@ -191,7 +192,7 @@ function Accuracy({ last, fcLast, explain }) {
               <td style={num}><ExplainFigure label="Net actual" onOpen={() => explain((c) => accuracyNetExplain(c, 'actual'))}>{m(sumA, { compact: true, paren: true })}</ExplainFigure></td>
               <td style={{ ...num, color: toneColor(sumV >= 0) }}><ExplainFigure label="Net variance" onOpen={() => explain((c) => accuracyNetExplain(c, 'variance'))}>{m(sumV, { compact: true, paren: true })}</ExplainFigure></td></tr>
           </tbody>
-        </table>
+        </EdgeTable>
       </div>
       <Footnote>Forecast is what the plan showed for this month one month earlier. Accuracy {pctTxt(1 - Math.abs(sumV) / (Math.abs(sumA) || 1), 0)}.</Footnote>
     </div>

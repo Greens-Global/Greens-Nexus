@@ -9,6 +9,7 @@ import { formatDateTime } from '../../lib/datetime';
 import { BarSearchSlot, control, entityOptions } from './reportControls';
 import { PersonSelect } from '../../tasks/components';
 import { WarnMark } from './warnMark';
+import { EdgeTable } from './columnEdges';
 
 // Accounting -> Access (Neil, Sep 25): "even the accounting team should only
 // have access to certain items ... different people at different levels on
@@ -176,7 +177,7 @@ export default function AccessTab() {
         {error && <div style={{ border: '1px solid var(--bad-fg, #dc2626)', color: 'var(--bad-fg, #dc2626)', borderRadius: 8, padding: '8px 12px', fontSize: 13, marginBottom: 10 }}>{error}</div>}
 
         <div className="acct-lines-wrap">
-          <table className="acct-lines" style={{ width: '100%', tableLayout: 'fixed', minWidth: pfs ? 900 : 720 }}>
+          <EdgeTable edges="access-tab-1" className="acct-lines" style={{ width: '100%', tableLayout: 'fixed', minWidth: pfs ? 900 : 720 }}>
             <colgroup>
               <col style={{ width: 230 }} />
               <col style={{ width: 120 }} />
@@ -217,7 +218,7 @@ export default function AccessTab() {
                 </td></tr>
               )}
             </tbody>
-          </table>
+          </EdgeTable>
         </div>
         {owner && pfsLoadError && <div style={{ marginTop: 10 }}><AsyncSection error errorMessage={`PFS access: ${pfsLoadError}`} onRetry={() => loadPfs()} /></div>}
         {pfs && (
@@ -235,7 +236,7 @@ export default function AccessTab() {
             </div>
             {pfsOnly.length > 0 ? (
               <div className="acct-lines-wrap">
-                <table className="acct-lines" style={{ width: '100%', tableLayout: 'fixed', minWidth: 420 }}>
+                <EdgeTable edges="access-tab-2" className="acct-lines" style={{ width: '100%', tableLayout: 'fixed', minWidth: 420 }}>
                   <colgroup><col style={{ width: 230 }} /><col /></colgroup>
                   <thead><tr><th scope="col">Person</th><th scope="col">PFS</th></tr></thead>
                   <tbody>
@@ -246,7 +247,7 @@ export default function AccessTab() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </EdgeTable>
               </div>
             ) : <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Nobody outside the list above has PFS access.</div>}
           </section>
@@ -459,7 +460,7 @@ function IntacctImport({ names, onClose, onApplied }) {
                 )}
               </div>
               <div className="acct-lines-wrap" style={{ maxHeight: 'calc(92vh - 240px)' }}>
-                <table className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
+                <EdgeTable edges="access-tab-3" className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
                   <thead>
                     <tr><th scope="col" aria-label="Pick" style={{ width: 30 }} /><th scope="col">Intacct User</th><th scope="col">Nexus Person</th><th scope="col">In Intacct</th><th scope="col">In Nexus Now</th></tr>
                   </thead>
@@ -480,7 +481,7 @@ function IntacctImport({ names, onClose, onApplied }) {
                     ))}
                     {!people.length && <tr><td colSpan={5} style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '18px 10px' }}>Intacct returned no users.</td></tr>}
                   </tbody>
-                </table>
+                </EdgeTable>
               </div>
             </>
           )}

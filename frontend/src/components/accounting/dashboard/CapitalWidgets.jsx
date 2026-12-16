@@ -12,6 +12,7 @@ import {
   equityExplain, impliedValueExplain, classNoiExplain, classValueExplain, ltvExplain, maturingSoonExplain, nextQuarterlyExplain,
   partnerCapitalExplain, scheduledDistExplain, weightedRateExplain, yieldExplain,
 } from './capitalExplanations';
+import { EdgeTable } from '../columnEdges';
 
 // Debt and capital widgets: loans and covenants, partner capital and
 // distributions, portfolio valuation, and maturities.
@@ -29,7 +30,7 @@ export function DebtWidget() {
   const openLoan = (l) => explain((c) => { const ex = debtExplain(c); const row = ex.sections[0].rows.find((r) => r.key === String(l.id)); return row?.open?.kind === 'lines' ? row.open : ex; });
   return (
     <div className="req-table-wrapper">
-      <table className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
+      <EdgeTable edges="capital-widgets-1" className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
         <thead><tr><th>Loan</th><th style={num}>Balance</th><th style={num}>Rate</th><th>Matures</th><th>DSCR</th></tr></thead>
         <tbody>
           {loans.map((l) => {
@@ -45,7 +46,7 @@ export function DebtWidget() {
             );
           })}
         </tbody>
-      </table>
+      </EdgeTable>
       {explainPanel}
     </div>
   );
@@ -71,7 +72,7 @@ export function PartnersWidget() {
         <Tile label="Next Quarterly" value={fig('Next quarterly distribution', (c) => nextQuarterlyExplain(c, s), m(s.nextQuarterly, { compact: true }))} sub={fmtLong(s.nextQuarterDate)} />
       </div>
       <div className="req-table-wrapper">
-        <table className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
+        <EdgeTable edges="capital-widgets-2" className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
           <thead><tr><th>Class</th><th style={num}>Ownership</th><th style={num}>Capital</th><th style={num}>Scheduled YTD</th><th style={num}>Yield</th></tr></thead>
           <tbody>
             {byEntity.map((code) => (
@@ -88,7 +89,7 @@ export function PartnersWidget() {
               </GroupBlock>
             ))}
           </tbody>
-        </table>
+        </EdgeTable>
       </div>
       <Footnote>Capital and distributions are kept by hand in the Partner Capital table; distributions year to date are what that table schedules, not what was paid. Investor names live in Nexus Investor Relations; this shows classes only. Partner-entity distributions are paid from non-controllable cash.</Footnote>
       {explainPanel}
@@ -118,7 +119,7 @@ export function ValuationWidget() {
       </div>
       <Meter segments={[{ share: v.ltv, color: v.ltv > 0.7 ? BAD : v.ltv > 0.6 ? WARN :'var(--wk-brand-ink, #2b45e1)' }]} />
       <div className="req-table-wrapper">
-        <table className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
+        <EdgeTable edges="capital-widgets-3" className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
           <thead><tr><th>Asset Class</th><th style={num}>T12 NOI</th><th style={num}>Cap Rate</th><th style={num}>Value</th></tr></thead>
           <tbody>{v.rows.map((r) => (
             <tr key={r.assetType}>
@@ -128,7 +129,7 @@ export function ValuationWidget() {
               <td style={num}>{r.value ? fig(`${r.assetType} value`, (c) => classValueExplain(c, r, ents), m(r.value, { compact: true })) : '-'}</td>
             </tr>
           ))}</tbody>
-        </table>
+        </EdgeTable>
       </div>
       <Footnote>Cap rates are placeholder market assumptions by asset class; replace with broker opinions of value or appraisals.</Footnote>
       {explainPanel}

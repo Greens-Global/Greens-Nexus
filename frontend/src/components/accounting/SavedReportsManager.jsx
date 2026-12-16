@@ -4,6 +4,7 @@ import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import { formatDate } from '../../lib/datetime';
 import { control } from './reportControls';
 import { columnModes, entityText, periodOf, presetLabel, reportDef, resolveConfig } from './reportModel';
+import { EdgeTable } from './columnEdges';
 
 // Accounting -> Reports -> Manage Saved Reports (Charmi, call of 09/29: "the
 // dropdown is too small for fifty reports - it needs its own screen to
@@ -82,7 +83,7 @@ export default function SavedReportsManager({ reports, activeId, nameOf, onOpen,
         <div style={{ padding: '6px 18px 14px', overflow: 'auto', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           {error && <div style={{ border: '1px solid var(--bad-fg, #dc2626)', color: 'var(--bad-fg, #dc2626)', borderRadius: 8, padding: '8px 12px', fontSize: 13, marginBottom: 8 }}>{error}</div>}
           <div className="acct-lines-wrap nx-fill">
-            <table className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
+            <EdgeTable edges="saved-reports-manager" className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
               <thead>
                 <tr>
                   <th scope="col">Name</th><th scope="col">Statement</th><th scope="col">Period</th><th scope="col">Columns and Book</th>
@@ -137,7 +138,7 @@ export default function SavedReportsManager({ reports, activeId, nameOf, onOpen,
                   </td></tr>
                 )}
               </tbody>
-            </table>
+            </EdgeTable>
           </div>
         </div>
       </div>

@@ -6,6 +6,7 @@ import { buildIntacctRows, classifyLines, findHeaderRow, guessColumns, readSheet
 import { PayrollHoursToQb, QbPayrollToIntacct, UploadZone } from './PayrollImport';
 import StatementRules from './StatementRules';
 import { downloadBlob } from './reportModel';
+import { EdgeTable } from './columnEdges';
 
 // Tools > Import Hub (Neil, 10/14: "Import Hub was intended to allow for a
 // statement to be uploaded and converted into an Intacct import template,
@@ -274,7 +275,7 @@ function StatementToIntacct() {
           </div>
 
           <div className="req-table-wrapper" style={{ overflowX: 'auto', maxHeight: 520 }}>
-            <table className="req-table" aria-label="Preview">
+            <EdgeTable edges="import-hub" className="req-table" aria-label="Preview">
               <thead><tr><th>Date</th><th>Description</th><th style={{ textAlign: 'right' }}>Money In</th><th style={{ textAlign: 'right' }}>Money Out</th><th>Account</th><th>Vendor</th><th>Customer</th><th>Classified By</th><th aria-label="Save as Rule" /></tr></thead>
               <tbody>
                 {(all ? shown : shown.slice(0, PREVIEW)).map((l) => (
@@ -298,7 +299,7 @@ function StatementToIntacct() {
                 {lines.length === 0 && <tr><td colSpan={9} style={{ color: 'var(--text-muted)' }}>No transactions read yet - check the header row and the columns.</td></tr>}
                 {lines.length > 0 && shown.length === 0 && <tr><td colSpan={9} style={{ color: 'var(--text-muted)' }}>No line matches these filters.</td></tr>}
               </tbody>
-            </table>
+            </EdgeTable>
           </div>
           {!all && shown.length > PREVIEW && (
             <div style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 8 }}>

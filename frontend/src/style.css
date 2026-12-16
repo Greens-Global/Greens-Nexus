@@ -8298,9 +8298,15 @@ body:has([data-consent-actions]) { overflow-x: clip; }
 .acct-vh { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; min-width: 0; vertical-align: middle; user-select: none; }
 /* The column edge (ColumnResizer, every Accounting table): a hairline at each
    edge while the header row is hovered, the brand line on the one in hand. */
-.acct-col-resizer::after { content: ''; position: absolute; top: 20%; bottom: 20%; left: 50%; width: 1px; transform: translateX(-50%); background: var(--border-color); opacity: 0; transition: opacity .12s ease-out; }
+.acct-col-resizer::after { content: ''; position: absolute; top: 20%; bottom: 20%; right: 0; width: 1px; background: var(--border-color); opacity: 0; transition: opacity .12s ease-out; }
 tr:hover > * > .acct-col-resizer::after { opacity: 1; }
 .acct-col-resizer.is-on::after { top: 0; bottom: 0; width: 2px; background: var(--wk-brand, #2b45e1); opacity: 1; }
+.acct-col-resizer:focus { outline: none; }
+.acct-col-resizer:focus-visible::after { top: 0; bottom: 0; width: 2px; background: var(--wk-brand, #2b45e1); opacity: 1; }
+/* Column edge on the contents' width (Neil, 12/16/2026, ./components/accounting/columnFit.js): the line turns green and the tip says so. */
+.acct-col-resizer.is-fit::after { top: 0; bottom: 0; width: 2px; background: var(--ok-fg); opacity: 1; }
+.acct-fit-tip { position: fixed; z-index: 10050; transform: translate(-50%, calc(-100% - 6px)); max-width: 280px; padding: 5px 9px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-card); color: var(--text-primary); box-shadow: var(--shadow-md, 0 6px 18px rgba(0,0,0,0.12)); font-size: var(--fs-label, 12px); line-height: 1.4; font-variant-numeric: tabular-nums; pointer-events: none; white-space: normal; text-align: center; }
+.acct-fit-tip.is-fit { color: var(--ok-fg); }
 .acct-vh-label { display: inline-flex; align-items: center; gap: 3px; min-width: 0; border: none; background: none; padding: 0; margin: 0; font: inherit; color: inherit; font-weight: inherit; letter-spacing: inherit; text-transform: inherit; text-align: inherit; cursor: pointer; }
 .acct-vh-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .acct-vh-label:hover .acct-vh-text { text-decoration: underline; text-underline-offset: 2px; }

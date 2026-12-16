@@ -7,6 +7,7 @@ import { control } from './reportControls';
 import { FORMS, SKIP, TAX_REPORTS, lineChoices, lineText as formLineText } from './taxForms/engine';
 import { ColumnFilterRow, ColumnFiltersEmpty, useColumnFilters } from './columnFilters';
 import { filterCellOf } from './viewFilterColumns';
+import { EdgeTable } from './columnEdges';
 
 // Tax forms -> Line Mapping (10/27 triage item 18, Schedule C first; every
 // form of the tax engine since 11/19/2026): which line of the form each
@@ -134,7 +135,7 @@ export default function ScheduleCMapping({ rows = [], entity = '', entityLabel =
           </div>
         </div>
         <div className="acct-lines-wrap nx-fill" style={{ overflow: 'auto', minHeight: 0 }}>
-          <table className="acct-lines acct-sticky-head" style={{ width: '100%', tableLayout: 'auto' }}>
+          <EdgeTable edges="schedule-c-mapping" className="acct-lines acct-sticky-head" style={{ width: '100%', tableLayout: 'auto' }}>
             <thead>
               <tr><th scope="col">{byEntity ? 'Entity' : 'Account'}</th><th scope="col">Section</th><th scope="col" className="acct-num">{byEntity ? 'Net Income' : 'Amount'}</th><th scope="col">Adds Into Today</th><th scope="col">Line</th></tr>
               <ColumnFilterRow columns={columns} typed={filters.typed} onChange={filters.setFilter} cellProps={filterCell} />
@@ -167,7 +168,7 @@ export default function ScheduleCMapping({ rows = [], entity = '', entityLabel =
                 ? <ColumnFiltersEmpty colSpan={5} onClear={filters.clear} style={{ textAlign: 'center', padding: 18 }} />
                 : <tr><td colSpan={5} style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: 18 }}>{!rows.length ? (byEntity ? 'Pick the entities on this return first.' : 'No accounts with activity in this period.') : 'No account matches.'}</td></tr>)}
             </tbody>
-          </table>
+          </EdgeTable>
         </div>
       </div>
     </Modal>
