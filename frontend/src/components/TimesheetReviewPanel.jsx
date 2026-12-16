@@ -28,6 +28,8 @@ import { SignModal } from './ESign';
 import { Avatar, AvatarName } from '../tasks/components';
 import ApproveDue from './timesheet/ApproveDue';
 import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
+import PrintTimeSheetButton from './timesheet/PrintTimeSheetButton';
+import { CloseEarlyLine, CloseEarlySheet, ClosedEarlyLine } from './timesheet/CloseEarly';
 
 const ACTION_LABEL = {
   submitted: 'submitted the time sheet', resubmitted: 'sent it back to the manager',
@@ -188,6 +190,7 @@ function TimesheetReviewPanel({ review, self, anchor, periodLabel, nameFor, onCh
   const [reason, setReason] = useState('');
   const [paperOk, setPaperOk] = useState(false);     // HR's "they signed it on paper" tick
   const [paperNote, setPaperNote] = useState('');
+  const [closingEarly, setClosingEarly] = useState(false);   // the Close Early sheet (PROPOSAL 12/16/2026)
   useEffect(() => {
     if (!focusAction || !review || review.periodStart !== focusAction) return;
     const el = sectionRef.current;
@@ -287,6 +290,7 @@ function TimesheetReviewPanel({ review, self, anchor, periodLabel, nameFor, onCh
           {/* When it must be approved by (Neil, 12/02/2026) - the approver's only. */}
           <ApproveDue due={r.approveDue} />
           {blockerNote}
+          {r.closeEarly?.may && <CloseEarlyLine review={r} onOpen={() => setClosingEarly(true)} />}
         </>
       );
     } else {
@@ -307,6 +311,7 @@ function TimesheetReviewPanel({ review, self, anchor, periodLabel, nameFor, onCh
         )}
         <ApproveDue due={r.approveDue} />
         {blockerNote}
+        {r.closeEarly?.may && <CloseEarlyLine review={r} onOpen={() => setClosingEarly(true)} />}
       </>
     ) : <p style={{ fontSize: 13, margin: 0 }}><Lock size={12} style={{ verticalAlign: '-1px' }} /> With {mgr} for review. {self ? 'You can still ask for punch fixes above - they go to them.' : ''}</p>;
   } else if (r.status === 'with_employee') {
@@ -467,7 +472,10 @@ function TimesheetReviewPanel({ review, self, anchor, periodLabel, nameFor, onCh
       {body}
       {signingView && (
         <>
-          {onPaper
+          {r.closedEarly && r.status !== 'completed'
+            ? <ClosedEarlyLine review={r} name={name}
+                printButton={<PrintTimeSheetButton email={r.employeeEmail} start={r.periodStart} toastErr={toastErr} label="Print to Sign" />} />
+            : onPaper
             ? <p style={{ fontSize: 13, margin: '0 0 10px', fontWeight: 700 }}><FileSignature size={13} style={{ verticalAlign: '-2px' }} /> Signed on paper - confirmed by HR and finalized for payroll.</p>
             : unsigned
             ? <p style={{ fontSize: 13, margin: '0 0 10px', fontWeight: 700 }}><Lock size={13} style={{ verticalAlign: '-2px' }} /> Finalized for payroll by HR without the employee's signature.</p>
@@ -501,6 +509,10 @@ function TimesheetReviewPanel({ review, self, anchor, periodLabel, nameFor, onCh
         </>
       )}
       {unsignedBox}
+      {closingEarly && (
+        <CloseEarlySheet review={r} name={name} onClose={() => setClosingEarly(false)}
+          onClosed={async (b) => { await api.timesheetReviewCloseEarly?.(r.employeeEmail, r.periodStart || anchor, b); onChanged?.(); }} />
+      )}
       <ApprovalLog lines={r.approvalLog} />
       <History rounds={r.rounds} nameFor={name} />
       {signing && createPortal(
