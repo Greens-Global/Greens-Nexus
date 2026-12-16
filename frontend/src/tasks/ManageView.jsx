@@ -110,7 +110,7 @@ const SUBTABS = [
 
 export default function ManageView({ onExit }) {
   const store = useTasks();
-  const [tab, setTab] = useState('rules');
+  const [tab, setTab] = useState('tasklist');
 
   return (
     <div style={{ fontFamily: FONT, color: NX.ink, display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}>

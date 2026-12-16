@@ -948,13 +948,15 @@ function groupBy(list, group, ctx) {
     // tasks with no due date (My Day's Recently Assigned is a different
     // thing), overdue work no longer hides inside Do Today, and the 'week'
     // bucket is the next seven days, not next week. The keys stay, so a
-    // collapsed group stays collapsed.
+    // collapsed group stays collapsed. The order is by urgency (Neil,
+    // 12/16/2026): Overdue leads and No Due Date is last - it led before, so
+    // My Tasks opened on the least urgent work with Overdue halfway down.
     const out = [
-      { key: 'recent', label: 'No Due Date', tasks: [] },
       { key: 'overdue', label: 'Overdue', tasks: [], tone: 'late' },
       { key: 'today', label: 'Do Today', tasks: [] },
       { key: 'week', label: 'Do in the Next 7 Days', tasks: [] },
       { key: 'later', label: 'Do Later', tasks: [] },
+      { key: 'recent', label: 'No Due Date', tasks: [] },
     ];
     const by = Object.fromEntries(out.map((b) => [b.key, b]));
     for (const t of list) {

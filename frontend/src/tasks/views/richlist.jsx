@@ -43,8 +43,8 @@ import { dialog } from '../../ui/dialog';
 
 const BASE_COLS = [
   { key: 'checkbox', label: '', width: 28, fixed: true },
-  { key: 'task', label: 'Task', width: 280, grow: true },
-  { key: 'assignee', label: 'Person', width: 120 },
+  { key: 'task', label: 'Task', width: 280, template: 'minmax(280px, 1fr)', grow: true },
+  { key: 'assignee', label: 'Assignee', width: 120 },
   { key: 'project', label: 'Project', width: 132 },
   { key: 'due', label: 'Due Date', width: 112 },
   // Labelled "Time", not "Estimate" (Sagar, Aug 27). The KEY stays 'estimate' -
@@ -1004,7 +1004,7 @@ const AVATAR = 24;              // face diameter
 const TIGHT_STEP = 16;          // fully stacked (the old fixed -8px margin)
 const LOOSE_STEP = AVATAR + 4;  // fully separated, with a small gap
 const COLLAPSE_W = 120;
-const DUE_W_EXTENDED = 164;     // date + "Ext 3x" badge side by side         // default column width: faces sit collapsed
+const DUE_W_EXTENDED = 188;     // date + "extended 3 times" side by side         // default column width: faces sit collapsed
 const SPREAD_W = 280;           // wide enough that they are fully fanned out
 export function peopleStackLayout(width, count) {
   const w = width || 0;
@@ -1372,7 +1372,7 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
   // so they join the list and are resizable like the built-in ones. The
   // trailing gutter is the empty cell header, rows and the group footer each
   // render, so it has to stay in the template.
-  // Room for the "Ext 3x" badge beside the date - only when a row on screen
+  // Room for "extended 3 times" beside the date - only when a row on screen
   // actually has one, so a list with no extensions keeps its compact column.
   // A width the person dragged themselves still wins (useTableColumns).
   const anyExtended = useMemo(() => visible.some((t) => t.dueExtensionCount > 0), [visible]);

@@ -25,6 +25,7 @@ from auth import get_current_user, require_level, require_manager, require_any_m
 from routers.task_util import (now_iso, gen_id, is_manager, require_project_access, assert_row_wall,
                                config_admits, config_company_for_new, assert_config_editable)
 from changelog_prs import known_developer, people_only
+import ai_switch
 import task_automation
 import task_formula
 import task_card_preview
@@ -1171,6 +1172,20 @@ _REPHRASE_TONES = {
 }
 
 
+def _rephrase_on() -> bool:
+    """Is Rephrase usable on this server? The ONE AI switch and a key, nothing
+    else - this turns nothing on, it only says what `ai_switch.apply` left."""
+    return ai_switch.enabled() and bool(_ANTHROPIC_API_KEY)
+
+
+@router.get("/task-ai/status")
+def task_ai_status():
+    """Whether the description editor should draw Rephrase with AI (Neil,
+    12/16/2026: the button stood in every New Task form and always answered
+    "isn't configured" while AI is off). A yes or no, never the key."""
+    return {"rephrase": _rephrase_on()}
+
+
 @router.post("/task-ai/rephrase")
 def task_ai_rephrase(body: RephraseBody):
     """Rephrase a task description. Returns the suggestion only - the editor shows
@@ -1187,7 +1202,7 @@ def task_ai_rephrase(body: RephraseBody):
         raise HTTPException(400, "Nothing to rephrase.")
     if len(text) > _REPHRASE_MAX_CHARS:
         raise HTTPException(400, f"That's too long to rephrase (limit {_REPHRASE_MAX_CHARS} characters).")
-    if not _ANTHROPIC_API_KEY:
+    if not _rephrase_on():
         raise HTTPException(503, "AI rephrasing isn't configured on this server (no ANTHROPIC_API_KEY).")
 
     instruction = _REPHRASE_TONES.get((body.tone or "clear"), _REPHRASE_TONES["clear"])

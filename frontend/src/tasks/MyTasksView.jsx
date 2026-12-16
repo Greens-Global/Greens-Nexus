@@ -347,14 +347,14 @@ export default function MyTasksView({ onNavigate, actions }) {
   // Name/Due Date fit without every row wrapping or Name shrinking to
   // nothing, so Collaborators/Project drop rather than squeeze.
   const isMobilePortrait = useIsMobile('(max-width: 640px) and (orientation: portrait)');
-  // Room for the "Ext 3x" badge beside the date, only when one of my tasks
+  // Room for "extended 3 times" beside the date, only when one of my tasks
   // has one (a width dragged by hand still wins - useTableColumns).
   const anyExtended = useMemo(
     () => tasks.some((t) => t.dueExtensionCount > 0 && !t.completed && taskAssignees(t).includes((myEmail || '').toLowerCase())),
     [tasks, myEmail],
   );
   const baseCols = useMemo(() => {
-    const cols = anyExtended ? LIST_COLS.map((c) => (c.key === 'dueOn' ? { ...c, width: 172, minWidth: 172 } : c)) : LIST_COLS;
+    const cols = anyExtended ? LIST_COLS.map((c) => (c.key === 'dueOn' ? { ...c, width: 192, minWidth: 192 } : c)) : LIST_COLS;
     return isMobilePortrait ? cols.filter((c) => c.key === 'title' || c.key === 'dueOn') : cols;
   }, [anyExtended, isMobilePortrait]);
   const { cols: listCols, template, startResize, resetWidth, autofitWidth, widths, wrapRef, dragProps } =

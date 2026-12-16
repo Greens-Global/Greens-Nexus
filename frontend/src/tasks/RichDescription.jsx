@@ -27,6 +27,7 @@ import { Avatar } from './components';
 import { useImageZoom } from './components';
 import AnchoredMenu from '../components/AnchoredMenu';
 import { api } from '../api';
+import { useTaskAi } from './aiStatus';
 import { matchPeople } from '../lib/peopleSearch';
 import { RecordLink, useRecordSearch, recordContent, RECORD_META } from '../notes/recordLink';
 import { canDictate, useDictation, canRecord, useVoiceRecorder, clock, spokenAfter, useReportRecording, STOP_VOICE_FIRST } from '../lib/voice';
@@ -137,6 +138,7 @@ export default function RichDescription({
 }) {
   const [addOpen, setAddOpen] = useState(false);
   const [ai, setAi] = useState(null);   // { busy, error, suggestion, original }
+  const aiOn = useTaskAi();
   // @mention autocomplete: { query, index, coords } while an @word is being typed.
   const [mention, setMention] = useState(null);
   // [[ record picker: { query, from, index } while a [[word is being typed.
@@ -595,8 +597,12 @@ export default function RichDescription({
         {!short && (<>
         <Btn icon={Code} label="Inline code" active={editor.isActive('code')} onClick={() => editor.chain().focus().toggleCode().run()} />
         <Btn icon={SquareCode} label="Code block" active={editor.isActive('codeBlock')} onClick={() => editor.chain().focus().toggleCodeBlock().run()} />
+        {/* Only where the server says Rephrase works (aiStatus.js): with Nexus
+            AI off the button could only answer "isn't configured". */}
+        {aiOn && (<>
         <Divider />
         <Btn icon={ai?.busy ? Loader2 : Sparkles} label="Rephrase with AI" disabled={ai?.busy} onClick={rephrase} />
+        </>)}
         </>)}
       </div>
       )}

@@ -48,7 +48,18 @@ describe('tileCounts', () => {
       t({ dueOn: '2026-10-20' }), t({ dueOn: TODAY }), t({ dueOn: '2026-10-29' }), t({ dueOn: '2026-10-30' }),
       t({ status: 'in_progress' }), t({ dueOn: TODAY, completed: true }), t({ dueOn: '2026-10-20', status: 'missed' }),
     ], TODAY);
-    expect(c).toEqual({ overdue: 1, today: 1, week: 2, inProgress: 1 });
+    expect(c).toEqual({ overdue: 1, today: 1, week: 2, inProgress: 1, soon: 1 });
+  });
+  it('soon is the live work due after this week that no other phrase names', () => {
+    const c = tileCounts([
+      t({ dueOn: '2026-10-30' }),                              // after the week, inside 30 days
+      t({ dueOn: '2026-11-22' }),                              // the 30th day
+      t({ dueOn: '2026-11-23' }),                              // past it: Later, not counted
+      t({ dueOn: '2026-10-30', status: 'in_progress' }),       // has its own phrase
+      t({ dueOn: '2026-10-30', status: 'recurring' }),         // a repeat counts once its day comes
+      t({ dueOn: '' }),
+    ], TODAY);
+    expect(c.soon).toBe(2);
   });
 });
 
@@ -149,6 +160,11 @@ describe('leadParts - the sentence that leads Home (Round 3)', () => {
     expect(words(leadParts({ today: 0, overdue: 1, week: 0, inProgress: 2 }, 3, 1)))
       .toBe('3 need you now: nothing due today, 1 overdue, 2 in progress. 1 thing you handed off is late.');
     expect(words(leadParts({}, 0, 0))).toBe('Nothing needs you now: nothing due today, nothing overdue.');
+  });
+  it('names the rest of the lead number, so the phrases add up to it', () => {
+    expect(words(leadParts({ today: 0, overdue: 15, week: 1, inProgress: 0, soon: 2 }, 18, 0)))
+      .toBe('18 need you now: nothing due today, 15 overdue, 1 more this week, 2 more in the next 30 days.');
+    expect(leadParts({ today: 1, overdue: 0, week: 1, soon: 0 }, 1, 0).phrases.map((p) => p.pick)).toEqual(['today', 'overdue']);
   });
   it('marks only words that say something is late', () => {
     const r = leadParts({ overdue: 2, today: 1 }, 3, 0);

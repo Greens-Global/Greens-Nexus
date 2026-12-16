@@ -589,6 +589,7 @@ export const api = {
   // Description editor's AI rephrase - returns a suggestion the user accepts or
   // discards; it never writes to the task.
   taskAiRephrase: (data) => req("/task-ai/rephrase", { method: "POST", body: JSON.stringify(data), timeoutMs: 120000 }),
+  taskAiStatus: () => req("/task-ai/status"),
   getTaskAttachments: (id) => req(`/tasks/${id}/attachments`),
   addTaskAttachment: (id, data) => req(`/tasks/${id}/attachments`, { method: "POST", body: JSON.stringify(data) }),
   deleteTaskAttachment: (aid) => req(`/tasks/attachments/${aid}`, { method: "DELETE" }),
