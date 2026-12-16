@@ -240,5 +240,65 @@ class SearchTests(Base):
         self.assertLess(self.built(lambda: T.search_everything(q="zz", limit=6, user=BOSS, db=self.db)), 1)
 
 
+def _old_profile(db, user, email):
+    """The task half of GET /tasks/people/{email} as it read before."""
+    manager = is_manager(user)
+    visible = None if manager else visible_project_ids(db, user)
+    walled = wall_tasks(db, user, db.query(models.Task).all())
+    parents = None if manager else ParentSight(db, walled, user=user)
+    rows = [t for t in walled if manager or task_is_visible(t, user, visible, parents)]
+    me = (user.get("email") or "").strip().lower()
+
+    def on_it(t, who):
+        return who and (who in task_assignees(t) or who in email_list(t.follower_emails))
+
+    def newest(items):
+        return [t.id for t in sorted(items, key=lambda t: (bool(t.completed), t.due_on or "9999", t.title.lower()))]
+    assigned = [t for t in rows if email in task_assignees(t)]
+    return {
+        "assigned": newest(assigned),
+        "assignedByYou": newest([t for t in assigned if (t.created_by or "").lower() == me]),
+        "created": newest([t for t in rows if (t.created_by or "").lower() == email
+                           and email not in task_assignees(t)]),
+        "collaboratingWithYou": newest([] if me == email else
+                                       [t for t in rows if on_it(t, email) and on_it(t, me)]),
+    }, {"open": len([t for t in assigned if not t.completed]),
+        "completed": len([t for t in assigned if t.completed])}
+
+
+class PersonPageTests(Base):
+    def test_a_persons_page_answers_exactly_as_the_whole_table_read_did(self):
+        for walled in (False, True):
+            self.walls(walled)
+            for who in (OWNER, MEMBER, OUTSIDER, BOSS, OTHERCO, EXT):
+                for user in EVERYONE:
+                    try:
+                        got = T.person_profile(who["email"], user=user, db=self.db)
+                    except T.HTTPException:
+                        continue   # someone over the wall has no page
+                    self.db.expire_all()
+                    want, stats = _old_profile(self.db, user, who["email"])
+                    self.db.expire_all()
+                    key = (walled, who["email"], user["email"])
+                    self.assertEqual({k: [r["id"] for r in v] for k, v in got["tasks"].items()}, want, key)
+                    self.assertEqual({k: got["stats"][k] for k in ("open", "completed")}, stats, key)
+
+    def test_the_page_shows_each_bucket(self):
+        page = T.person_profile(MEMBER["email"], user=OWNER, db=self.db)
+        ids = {k: {r["id"] for r in v} for k, v in page["tasks"].items()}
+        self.assertEqual(ids["assigned"], {self.plain.id, self.done.id})
+        self.assertEqual(ids["assignedByYou"], {self.plain.id, self.done.id})
+        self.assertEqual(page["stats"]["completed"], 1)
+        mine = T.person_profile(OWNER["email"], user=MEMBER, db=self.db)
+        self.assertIn(self.private.id, {r["id"] for r in mine["tasks"]["created"]})
+        # MEMBER follows OWNER's private task; OWNER is on nothing with them as an assignee.
+        both = T.person_profile(OUTSIDER["email"], user=BOSS, db=self.db)
+        self.assertEqual({r["id"] for r in both["tasks"]["assigned"]}, {self.sub.id})
+
+    def test_the_page_builds_only_that_persons_rows(self):
+        n = self.built(lambda: T.person_profile(OUTSIDER["email"], user=BOSS, db=self.db))
+        self.assertLessEqual(n, 2)   # the one task they hold (and its parent at most)
+
+
 if __name__ == "__main__":
     unittest.main()

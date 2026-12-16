@@ -2844,7 +2844,14 @@ def person_profile(email: str, user: dict = Depends(get_current_user), db: Sessi
 
     manager = is_manager(user)
     visible = None if manager else visible_project_ids(db, user)
-    walled = wall_tasks(db, user, db.query(models.Task).all())
+    # Only the tasks this person is on are read in full (12/16/2026) - every
+    # bucket below is a task they are assigned, made or follow - instead of
+    # every task row. Found from the people columns alone, by the same tests.
+    theirs = [r.id for r in db.query(models.Task.id, models.Task.assignee_emails, models.Task.assignee_email,
+                                     models.Task.created_by, models.Task.follower_emails).all()
+              if (email in task_assignees(r) or (r.created_by or "").lower() == email
+                  or email in email_list(r.follower_emails))]
+    walled = wall_tasks(db, user, _tasks_by_ids(db, theirs))
     parents = None if manager else ParentSight(db, walled, user=user)
     rows = [t for t in walled if manager or task_is_visible(t, user, visible, parents)]
     walled_projects = wall_rows(db, user, db.query(models.TaskProject).all())
