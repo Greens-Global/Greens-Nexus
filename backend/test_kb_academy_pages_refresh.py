@@ -225,3 +225,133 @@ def test_the_shipped_lists_name_the_packages_own_courses_and_pages():
     assert prev and set(prev) <= set(now)
     for title, hashes in prev.items():
         assert hashes and now[title] not in hashes   # a page already current is never "the old text"
+
+
+# --- 12/16/2026: an older release that starts beside a newer one puts nothing
+# --- back, and a course nobody changed gets no draft.
+
+def _mark(s):
+    row = s.get(models.NexusSetting, kb_academy_seed.CONTENT_MARK)
+    return row.value if row is not None else None
+
+
+def _seen_list(s):
+    return kb_academy_seed._seen(s)
+
+
+def _as_package(monkeypatch, digest):
+    import kb_academy
+    monkeypatch.setattr(kb_academy, "digest", lambda root: digest)
+
+
+def _newer_release_wrote(s, rv, words):
+    """The newer release's lessons in the draft, stamped as the importer's own."""
+    draft = _draft(rv)
+    first = next(L for L in draft["lessons"] if L["type"] == "text")
+    first["blocks"] = kb_blocks.doc([kb_blocks.paragraph(words)])
+    rv.draft = json.dumps(draft)
+    kb_academy_seed._stamp(s, rv.id, draft)
+    s.commit()
+
+
+def test_an_older_release_starting_beside_a_newer_one_puts_nothing_back(db):
+    s, _, monkeypatch = db
+    rv = s.query(models.KbCourse).filter(models.KbCourse.title == "RV & Boat Storage Fundamentals").one()
+    _as_package(monkeypatch, "older")
+    assert kb_academy_seed.apply_content_once(s) is not None
+    _as_package(monkeypatch, "newer")
+    assert kb_academy_seed.apply_content_once(s) is not None
+    assert (_mark(s), _seen_list(s)) == ("newer", ["older", "newer"])
+    _newer_release_wrote(s, rv, "The newer release's words.")
+    assert kb_academy_seed._untouched(s, rv, _draft(rv), None)   # the very course an older pass would have taken back
+
+    _as_package(monkeypatch, "older")   # the outgoing release restarts for a few seconds after the swap
+    assert kb_academy_seed.apply_content_once(s) is None
+    s.refresh(rv)
+    assert "The newer release's words." in rv.draft
+    assert (_mark(s), _seen_list(s)) == ("newer", ["older", "newer"])
+
+    _as_package(monkeypatch, "newest")   # a package this database never took still runs
+    assert kb_academy_seed.apply_content_once(s) is not None
+    assert (_mark(s), _seen_list(s)) == ("newest", ["older", "newer", "newest"])
+    s.refresh(rv)
+    assert "The newer release's words." not in rv.draft
+
+
+def test_a_release_live_before_the_list_was_kept_writes_itself_down(db):
+    s, _, monkeypatch = db
+    s.add(models.NexusSetting(key=kb_academy_seed.CONTENT_MARK, value="live", updated_by="startup", updated_at=kb_core.now()))
+    s.commit()
+    _as_package(monkeypatch, "live")
+    assert kb_academy_seed.apply_content_once(s) is None
+    assert _seen_list(s) == ["live"]
+    _as_package(monkeypatch, "next")
+    assert kb_academy_seed.apply_content_once(s) is not None
+    _as_package(monkeypatch, "live")   # and so it knows itself as the older one afterwards
+    assert kb_academy_seed.apply_content_once(s) is None
+    assert _mark(s) == "next"
+
+
+def test_a_removed_mark_still_forces_the_pass(db):
+    s, _, monkeypatch = db
+    _as_package(monkeypatch, "one")
+    assert kb_academy_seed.apply_content_once(s) is not None
+    s.delete(s.get(models.NexusSetting, kb_academy_seed.CONTENT_MARK))
+    s.commit()
+    assert kb_academy_seed.apply_content_once(s) is not None   # a person took the mark away on purpose
+    assert _mark(s) == "one"
+
+
+def test_a_persons_published_course_that_already_reads_as_the_package_gets_no_draft(db):
+    s, rv = _setup(db)   # published with its pins set by hand: a person's course to the importer
+    _, _, monkeypatch = db
+    assert not kb_academy_seed._untouched(s, rv, _draft(rv), None) and not rv.draft
+    _as_package(monkeypatch, "a new package")
+    assert kb_academy_seed.apply_content_once(s) is not None
+    s.refresh(rv)
+    assert not rv.draft   # every lesson already holds the package's figures: nothing to publish
+
+
+def test_a_lesson_that_gains_its_figures_still_lands_in_the_draft(db):
+    s, rv = _setup(db)
+    _, _, monkeypatch = db
+    lessons = json.loads(rv.lessons)
+    hit = next(L for L in lessons if L["type"] == "text" and any(b.get("type") == "figure" for b in L["blocks"].get("content") or []))
+    hit["blocks"] = kb_academy_seed._without_figures(hit["blocks"])   # the lesson as it read before the package drew it
+    rv.lessons = json.dumps(lessons)
+    s.commit()
+    _as_package(monkeypatch, "a new package")
+    kb_academy_seed.apply_content_once(s)
+    s.refresh(rv)
+    got = next(L for L in json.loads(rv.draft)["lessons"] if L.get("title") == hit["title"])
+    assert any(b.get("type") == "figure" for b in got["blocks"]["content"])
+    assert not any(b.get("type") == "figure" for b in next(L for L in json.loads(rv.lessons) if L.get("title") == hit["title"])["blocks"]["content"])
+
+
+def test_a_draft_that_is_exactly_the_live_course_is_emptied_once(db):
+    s, rv = _setup(db)
+    from routers.kb_training import _live_of
+    unpublished = s.query(models.KbCourse).filter(models.KbCourse.title == "Cubby Fundamentals").one()
+    before = unpublished.draft
+    theirs = _live_of(rv)
+    theirs["description"] = "An author's unpublished edit."
+    rv.draft = json.dumps(theirs)
+    s.commit()
+    assert kb_academy_seed.clear_unchanged_drafts_once(s) == {"cleared": 0}   # a draft that differs in anything is left alone
+    s.refresh(rv)
+    assert "An author's unpublished edit." in rv.draft
+
+    s.delete(s.get(models.NexusSetting, kb_academy_seed.DRAFTS_MARK))
+    rv.draft = json.dumps(_live_of(rv))   # what the content pass left on production's courses
+    s.commit()
+    assert kb_academy_seed.clear_unchanged_drafts_once(s) == {"cleared": 1}
+    s.refresh(rv)
+    s.refresh(unpublished)
+    assert rv.draft == "" and rv.status == "published"
+    assert unpublished.status == "draft" and unpublished.draft == before   # a course never published keeps its draft
+
+    rv.draft = json.dumps(_live_of(rv))
+    s.commit()
+    assert kb_academy_seed.clear_unchanged_drafts_once(s) is None   # once
+    s.refresh(rv)
+    assert rv.draft
