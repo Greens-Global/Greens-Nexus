@@ -11,7 +11,7 @@
 // still open), or - HR only - finalize now without a signature. The rules are
 // the server's (timesheet_review.close_early).
 import { useState } from 'react';
-import { CalendarX, FileSignature, Printer, Send, Lock } from 'lucide-react';
+import { AlertTriangle, CalendarX, FileSignature, Printer, Send, Lock } from 'lucide-react';
 import { Modal, DateField } from '../../tasks/components';
 import { dialog } from '../../ui/dialog';
 import { formatDate, formatDateTime } from '../../lib/datetime';
@@ -49,6 +49,20 @@ export function CloseEarlyButton({ disabled, onOpen }) {
 const LABEL = { fontSize: 13, fontWeight: 600, margin: '0 0 6px' };
 const ROW = { padding: '14px 0', borderTop: '1px solid var(--line)' };
 const CHOICE = { display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13, margin: '0 0 8px', cursor: 'pointer' };
+// Neil, 12/16/2026: 'Make sure you put a "Warning: Pay Period has not yet
+// ended"'. One quiet line in the warning color with its icon (DESIGN.md:
+// warnings stay yellow + icon) - never a boxed strip. On the sheet and on
+// the "Are you sure?" both.
+export function PeriodWarning({ end, style }) {
+  return (
+    <div role="alert" data-period-warning
+      style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--warn-fg)', fontSize: 14, fontWeight: 600, ...style }}>
+      <AlertTriangle size={15} aria-hidden="true" />
+      <span>Warning: Pay Period has not yet ended{end ? ` - it runs to ${formatDate(end)}` : ''}</span>
+    </div>
+  );
+}
+
 const TITLE = { fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 5 };
 
 export function CloseEarlySheet({ review, name, onClose, onClosed }) {
@@ -74,12 +88,20 @@ export function CloseEarlySheet({ review, name, onClose, onClosed }) {
   }[how];
 
   async function go() {
-    await dialog.confirm(
-      `This approves ${hoursText(worked)} through ${formatDate(through)}.${rest} ${next}`,
-      { title: `Close ${emp}'s Time Sheet Early?`, hold: true,
-        confirmText: how === 'none' ? 'Close and Finalize' : 'Close Early', doneText: 'Closed',
-        holdIcon: how === 'none' ? Lock : FileSignature,
-        onConfirm: async () => { await onClosed?.({ reason: why, through, how, to: how === 'email' ? to : '', note: note.trim() }); onClose(); } });
+    // The object form: dialog.confirm reads a lone object (a React element
+    // included) as its options, so the message goes in as `message`.
+    await dialog.confirm({
+      message: (
+        <>
+          <PeriodWarning end={review.periodEnd} style={{ marginBottom: 8 }} />
+          <div>{`This approves ${hoursText(worked)} through ${formatDate(through)}.${rest} ${next}`}</div>
+        </>
+      ),
+      title: `Close ${emp}'s Time Sheet Early?`, hold: true,
+      confirmText: how === 'none' ? 'Close and Finalize' : 'Close Early', doneText: 'Closed',
+      holdIcon: how === 'none' ? Lock : FileSignature,
+      onConfirm: async () => { await onClosed?.({ reason: why, through, how, to: how === 'email' ? to : '', note: note.trim() }); onClose(); },
+    });
   }
 
   return (
@@ -91,6 +113,7 @@ export function CloseEarlySheet({ review, name, onClose, onClosed }) {
             title={ready ? undefined : 'Say why and pick the last day worked'}>Continue</button>
         </div>
       )}>
+      <PeriodWarning end={review.periodEnd} style={{ marginBottom: 8 }} />
       <p style={{ fontSize: 14, margin: '0 0 6px' }}>
         Closes {emp}'s time sheet before the pay period ends on {formatDate(review.periodEnd)}. Their hours are approved through the last day worked, then it is signed and finalized as usual.
       </p>

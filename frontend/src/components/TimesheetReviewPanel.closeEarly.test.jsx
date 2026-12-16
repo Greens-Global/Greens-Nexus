@@ -12,7 +12,7 @@ vi.mock('../api', () => ({
   api: { timesheetReviewCloseEarly: (...a) => closeEarly(...a), timesheetReviewApprovePeriod: vi.fn() },
 }));
 vi.mock('./ESign', () => ({ SignModal: () => null }));
-const confirm = vi.fn((_msg, opts) => opts.onConfirm());
+const confirm = vi.fn((opts) => opts.onConfirm());
 vi.mock('../ui/dialog', async (orig) => ({ ...(await orig()), dialog: { confirm: (...a) => confirm(...a) } }));
 
 const TimesheetReviewPanel = (await import('./TimesheetReviewPanel')).default;
@@ -43,10 +43,15 @@ describe('Close & Finalize Early', () => {
     fireEvent.click(screen.getByRole('button', { name: /Close & Finalize Early/ }));
     expect(screen.queryByText(/Finalize Now Without a Signature/)).toBeNull();   // HR only
     expect(screen.getByText(/12h 00m worked 12\/13\/2026 - 12\/15\/2026/)).toBeTruthy();
+    // Neil, 12/16/2026: "Warning: Pay Period has not yet ended" on the sheet ...
+    expect(screen.getByRole('alert').textContent).toMatch(/^Warning: Pay Period has not yet ended - it runs to 12\/26\/2026$/);
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await waitFor(() => expect(closeEarly).toHaveBeenCalled());
-    expect(confirm.mock.calls[0][1].hold).toBe(true);
-    expect(confirm.mock.calls[0][0]).toMatch(/through 12\/15\/2026/);
+    expect(confirm.mock.calls[0][0].hold).toBe(true);
+    expect(confirm.mock.calls[0][0].title).toBe("Close Erin Avery's Time Sheet Early?");
+    // ... and on the "Are you sure?"
+    const { container } = render(<>{confirm.mock.calls[0][0].message}</>);
+    expect(container.textContent).toMatch(/^Warning: Pay Period has not yet ended - it runs to 12\/26\/2026This approves .* through 12\/15\/2026/);
     expect(closeEarly).toHaveBeenCalledWith('emp@x.com', '2026-12-13',
       { reason: 'leaving', through: '2026-12-15', how: 'paper', to: '', note: '' });
   });
