@@ -18,10 +18,13 @@ const FIELDS = ['kind', 'companyId', 'legalName', 'dba', 'entityType', 'taxClass
   'address', 'registeredAgent', 'agentRenewsOn', 'foreignStates', 'management', 'managerCode', 'managerName', 'signers', 'steward', 'propertyIds', 'egnyteFolder', 'notes'];
 
 function fromEntity(e) {
+  // A value read from Intacct is not Nexus's to save: the box starts empty and
+  // shows Intacct's value as its placeholder.
+  const own = (k) => (e.company || e.from?.[k] === 'intacct' ? '' : e[k] || '');
   return {
-    kind: e.kind === 'location' ? 'location' : 'entity', companyId: e.company?.id || '', legalName: e.company ? '' : e.legalName || '', dba: e.dba || '',
+    kind: e.kind === 'location' ? 'location' : 'entity', companyId: e.company?.id || '', legalName: own('legalName'), dba: e.dba || '',
     entityType: e.entityType || '', taxClass: e.taxClassTyped || '', formedState: e.formedState || '', formedOn: e.formedOn || '',
-    status: e.status || 'active', endedOn: e.endedOn || '', fiscalYearEnd: e.fiscalYearEnd || '', address: e.company ? '' : e.address || '',
+    status: e.status || 'active', endedOn: e.endedOn || '', fiscalYearEnd: own('fiscalYearEnd'), address: own('address'),
     registeredAgent: e.registeredAgent || '', agentRenewsOn: e.agentRenewsOn || '', foreignStates: e.foreignStates || [],
     management: e.management || '', managerCode: e.managerCode || '', managerName: e.managerName || '',
     signers: e.company ? [] : (e.signers || []).map((s) => ({ name: s.name || '', title: s.title || '', email: s.email || '' })),
@@ -137,11 +140,16 @@ export default function EntityEditSheet({ entity, entities = [], canFull, onClos
           <p className="ent-hint" style={{ margin: '0 0 8px' }}>Legal name, EIN, address and signatory: {company?.legal_name || company?.legalName || company?.name || 'the linked company'} in Settings &gt; Companies.</p>
         ) : (
           <>
-            <Row label="Legal Name"><input className="form-input" value={f.legalName} onChange={(e) => set({ legalName: e.target.value })} placeholder={entity.booksName} /></Row>
-            <Row label="EIN" hint={entity.hasEin ? `Saved as ${entity.einMasked}. Type a new one to replace it.` : 'Nine digits. Kept encrypted; others see only the last four.'}>
+            <Row label="Legal Name" hint={entity.from?.legalName === 'intacct' ? 'From Intacct. Type here only to use a different name in Nexus.' : ''}>
+              <input className="form-input" value={f.legalName} onChange={(e) => set({ legalName: e.target.value })} placeholder={entity.from?.legalName === 'intacct' ? entity.legalName : entity.booksName} />
+            </Row>
+            <Row label="EIN" hint={entity.from?.ein === 'intacct' ? `Intacct has ${entity.einMasked}. Leave this empty to keep using it.`
+              : entity.hasEin ? `Saved as ${entity.einMasked}. Type a new one to replace it.` : 'Nine digits. Kept encrypted; others see only the last four.'}>
               <input className="form-input" value={ein} onChange={(e) => setEin(e.target.value)} placeholder="12-3456789" autoComplete="off" inputMode="numeric" />
             </Row>
-            <Row label="Principal Address"><input className="form-input" value={f.address} onChange={(e) => set({ address: e.target.value })} /></Row>
+            <Row label="Principal Address" hint={entity.from?.address === 'intacct' ? 'From Intacct. Type here only to use a different address in Nexus.' : ''}>
+              <input className="form-input" value={f.address} onChange={(e) => set({ address: e.target.value })} placeholder={entity.from?.address === 'intacct' ? entity.address : ''} />
+            </Row>
           </>
         )}
         <Row label="Doing Business As"><input className="form-input" value={f.dba} onChange={(e) => set({ dba: e.target.value })} /></Row>
@@ -169,8 +177,8 @@ export default function EntityEditSheet({ entity, entities = [], canFull, onClos
           </select>
         </Row>
         <Row label="Date Formed"><DateField value={f.formedOn} onChange={(v) => set({ formedOn: v || '' })} /></Row>
-        <Row label="Fiscal Year Ends" hint="Month and day, like 12-31.">
-          <input className="form-input" value={f.fiscalYearEnd} onChange={(e) => set({ fiscalYearEnd: e.target.value })} placeholder="12-31" style={{ maxWidth: 120 }} />
+        <Row label="Fiscal Year Ends" hint={entity.from?.fiscalYearEnd === 'intacct' ? 'From Intacct\'s first fiscal month.' : 'Month and day, like 12-31.'}>
+          <input className="form-input" value={f.fiscalYearEnd} onChange={(e) => set({ fiscalYearEnd: e.target.value })} placeholder={entity.from?.fiscalYearEnd === 'intacct' ? entity.fiscalYearEnd : '12-31'} style={{ maxWidth: 120 }} />
         </Row>
         <Row label="Status" hint={!canFull ? 'Marking an entity Dissolved or Sold takes the Full level on Accounting.' : ''}>
           <select className="form-input" value={f.status} disabled={statusLocked} onChange={(e) => set({ status: e.target.value })}>

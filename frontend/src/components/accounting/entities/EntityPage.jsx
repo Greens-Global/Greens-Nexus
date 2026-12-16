@@ -136,17 +136,20 @@ export default function EntityPage({ code, onSubChange, onOpenEntity }) {
   const managed = (e.managedBy || []);
   const managementWords = MANAGEMENT.find((m) => m[0] === e.management)?.[1] || '';
 
+  // A fact Nexus does not hold is read from the entity's own record in
+  // Intacct (`from` on the payload) - shown with where it came from.
+  const src = (k) => (e.from?.[k] === 'intacct' ? <span className="ent-muted" style={{ fontSize: FS.meta }}> - from Intacct</span> : null);
   const legalRows = [
-    ['Legal Name', e.legalName || <span className="ent-muted">Not recorded - the books call it {e.booksName || code}</span>],
+    ['Legal Name', e.legalName ? <span>{e.legalName}{src('legalName')}</span> : <span className="ent-muted">Not recorded - the books call it {e.booksName || code}</span>],
     ['Doing Business As', e.dba],
     ['Type', e.typeLine || <span className="ent-muted">Not set yet</span>],
     ['Formed', [e.formedState, e.formedOn ? formatDate(e.formedOn) : ''].filter(Boolean).join(', ') || <span className="ent-muted">Not recorded</span>],
     ['EIN', e.hasEin ? (
-      <span>{ein || e.einMasked} {e.canFull && !ein && <button type="button" className="ent-link" onClick={showEin}>Show</button>}</span>
+      <span>{ein || e.einMasked} {e.canFull && !ein && <button type="button" className="ent-link" onClick={showEin}>Show</button>}{src('ein')}</span>
     ) : <span className="ent-muted">Not recorded</span>],
     ['Status', `${STATUS_WORDS[e.status] || 'Active'}${e.endedOn ? ` on ${formatDate(e.endedOn)}` : ''}`],
-    ['Fiscal Year Ends', e.fiscalYearEnd ? e.fiscalYearEnd.replace('-', '/') : ''],
-    ['Address', e.address],
+    ['Fiscal Year Ends', e.fiscalYearEnd ? <span>{e.fiscalYearEnd.replace('-', '/')}{src('fiscalYearEnd')}</span> : ''],
+    ['Address', e.address ? <span>{e.address}{src('address')}</span> : ''],
     ['Managed By', (managementWords || managed.length || e.managerName) ? (
       <span>
         {managementWords}{managementWords && (managed.length || e.managerName) ? ' - ' : ''}
