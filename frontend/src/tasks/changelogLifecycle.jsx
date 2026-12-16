@@ -251,6 +251,14 @@ const ISSUE_LOOK = {
   rolledBack: { label: 'Rolled Back', color: '#b91c1c', tint: 'rgba(220,38,38,0.12)' },
   fixed: { label: 'Fixed', color: '#15803d', tint: 'rgba(22,163,74,0.13)' },
 };
+// The same state as words, for a row that carries no chip (Latest on a
+// computer): { label, color }, or null when the update is no issue.
+export function issueLook(entry) {
+  const i = issueOf(entry);
+  if (!i) return null;
+  return i.active ? ISSUE_LOOK[i.kind] || ISSUE_LOOK.known : ISSUE_LOOK.fixed;
+}
+
 export function IssueChip({ entry }) {
   const i = issueOf(entry);
   if (!i) return null;

@@ -145,7 +145,6 @@ function ModuleRow({ c, snap, phone }) {
 }
 
 export default function StatusTab({ focusId = '', actions = null }) {
-  const [everyModule, setEveryModule] = useState(false);
   const phone = useIsMobile();
   const { status, snap } = useStatus(true);
   const [sheet, setSheet] = useState(null);   // { mode, kind?, post? }
@@ -212,23 +211,7 @@ export default function StatusTab({ focusId = '', actions = null }) {
         <div style={{ ...QUIET, fontSize: 13, padding: '8px 0 2px' }}>
           The last {snap.historyDays || 90} days, from what was posted here. Up counts every minute nothing was posted as Down.
         </div>
-        {(() => {
-          // A module with nothing posted in the window is a row of identical
-          // marks: say so once and keep the rows for the ones with a story.
-          const noisy = COMPONENTS.filter((c) => stateOf(c.key, snap) !== 'ok' || daysWords(daysFor(c.key, snap)));
-          const list = everyModule || phone ? COMPONENTS : noisy;
-          const quiet = COMPONENTS.length - noisy.length;
-          return (<>
-            {list.map((c) => <ModuleRow key={c.key} c={c} snap={snap} phone={phone} />)}
-            {!phone && quiet > 0 && (
-              <div data-status-quiet style={{ padding: '14px 0', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', fontSize: 14, color: 'var(--ink)' }}>
-                <CircleCheck size={16} aria-hidden="true" style={{ color: LEVELS.ok.color }} />
-                <span>{noisy.length ? `The other ${quiet} modules` : `All ${quiet} modules`} had nothing posted in the last {snap.historyDays || 90} days.</span>
-                <button type="button" style={LINK} aria-expanded={everyModule} onClick={() => setEveryModule((v) => !v)}>{everyModule ? 'Show Fewer' : 'Show Every Module'}</button>
-              </div>
-            )}
-          </>);
-        })()}
+        {COMPONENTS.map((c) => <ModuleRow key={c.key} c={c} snap={snap} phone={phone} />)}
       </section>
 
       <section aria-label="Past 30 Days">
