@@ -315,7 +315,13 @@ export default function ProjectsView({ onNavigate, actions }) {
       <div className="nx-scroll" style={{ flex: 1, minHeight: 0, overflow: 'auto', background: NX.canvas }}>
       {cards.length === 0 ? (
         search.trim() || archiveFilter !== 'following'
-          ? <EmptyState icon={FolderKanban} title={search.trim() ? 'No Projects Match Your Search' : 'No Projects Yet'} hint={search.trim() ? undefined : 'Create your first project to group tasks and track progress.'} />
+          // "No Projects Yet - create your first" is for a list with nothing
+          // in it, not for the Archived view or a field filter with no match
+          // (12/16/2026).
+          ? (search.trim() ? <EmptyState icon={FolderKanban} title="No Projects Match Your Search" />
+            : Object.keys(fieldFilters).length ? <EmptyState icon={FolderKanban} title="No Projects Match Your Filters" />
+              : archiveFilter === 'archived' ? <EmptyState icon={FolderKanban} title="No Archived Projects" hint="A project you archive is kept here for reference." />
+                : <EmptyState icon={FolderKanban} title="No Projects Yet" hint="Create your first project to group tasks and track progress." />)
           : <EmptyState icon={FolderKanban} title="No Followed Projects" hint="Open a project and click Follow to hear about new tasks, completions and comments in it." />
       ) : view === 'list' ? (
         <ProjectList

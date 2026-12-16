@@ -670,7 +670,9 @@ export default function MyTasksView({ onNavigate, actions }) {
           // Completed column isn't always empty.
           <BoardView visible={boardTasks} ctx={ctx} store={store} onOpen={setOpenId} defaultAssigneeId={myEmail} onFullCreate={openCreate} />
         )}
-        {view === 'list' && mine.length === 0 && group !== 'date' && <EmptyState icon={CheckCircle2} title="No Tasks" hint="You're all caught up." />}
+        {/* Under every grouping (12/16/2026): the default Due Date grouping
+            used to be left out, so an empty My Tasks was bare group headings. */}
+        {view === 'list' && mine.length === 0 && <EmptyState icon={CheckCircle2} title="No Tasks" hint="You're all caught up." />}
       </div>
       </RowColorsProvider>
 

@@ -1253,7 +1253,7 @@ function TotalCell({ kind, agg, value, colKey, field, onPick, placeholder }) {
   );
 }
 
-export default function RichListView({ visible, group, sort, setSort, ctx, store, people, selected, setSelected, toggleSel, onOpen, lockedProjectId = '', hidden, setHidden, onFullCreate, customSections = null, canManageFields = false }) {
+export default function RichListView({ visible, group, sort, setSort, ctx, store, people, selected, setSelected, toggleSel, onOpen, lockedProjectId = '', hidden, setHidden, onFullCreate, customSections = null, canManageFields = false, narrowed = false }) {
   // Move To... from a row's menu (Oct 22 2026) - only on rows this person can edit.
   const canEditTask = useCanEditTask(store);
   const [moving, setMoving] = useState(null);
@@ -1591,8 +1591,11 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, border: `1px dashed ${NX.border}`, borderRadius: 16, background: NX.surface, padding: '56px 0', margin: 16, textAlign: 'center' }}>
         <Folder size={26} style={{ color: NX.faint }} />
-        <div style={{ fontSize: 14, fontWeight: 600, color: NX.ink }}>No Tasks Yet</div>
-        <div style={{ fontSize: 13, color: NX.dim }}>Create your first task with the “New Task” button.</div>
+        {/* `narrowed`: a search or a filter matched nothing - the list is not
+            empty, so it does not say "create your first task" (12/16/2026).
+            The button is "+ New" (Neil, 11/13/2026), not "New Task". */}
+        <div style={{ fontSize: 14, fontWeight: 600, color: NX.ink }}>{narrowed ? 'No Matching Tasks' : 'No Tasks Yet'}</div>
+        <div style={{ fontSize: 13, color: NX.dim }}>{narrowed ? 'Nothing matches your search or filters.' : 'Create your first task with the “+ New” button.'}</div>
       </div>
     );
   }

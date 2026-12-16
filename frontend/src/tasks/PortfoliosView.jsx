@@ -333,8 +333,12 @@ export default function PortfoliosView({ onNavigate, actions }) {
 
       {/* Body - list of expandable rows (Portfolio | Tasks | Progress | Projects), or the card grid */}
       <div className="nx-scroll nx-gutter" style={{ flex: 1, minHeight: 0, overflow: 'auto', background: NX.canvas, padding: '16px 16px 76px' }}>
-        {visible.length === 0 ? (
-          <EmptyState icon={Briefcase} title="No Portfolios Yet" hint="Group projects into a portfolio to track their combined progress." />
+        {/* A search with no portfolio in it says so, not "No Portfolios Yet" -
+            and the unassigned projects that DID match stay on screen (the
+            list below, No Portfolio group only) (12/16/2026). */}
+        {visible.length === 0 && !(q && view !== 'grid' && showLoose && looseProjects.length > 0) ? (
+          q ? <EmptyState icon={Briefcase} title="No Matching Portfolios" hint={`Nothing matches “${search.trim()}”.`} />
+            : <EmptyState icon={Briefcase} title="No Portfolios Yet" hint="Group projects into a portfolio to track their combined progress." />
         ) : view === 'grid' ? (
           <div style={{ display: 'grid', gap: 14, alignItems: 'start', gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))' }}>
             {visible.map((pf) => (

@@ -25,6 +25,20 @@ export const EMPTY_FILTER = {
   customFields: {},
 };
 
+/** Is a search or a filter narrowing this list (12/16/2026)? What an empty
+ *  list says depends on it: "No Tasks Yet - create your first" is for a list
+ *  with nothing in it, not for a search that matched nothing. `f` is the
+ *  person's own filters and search - not the scope a screen adds (a project,
+ *  "mine"). */
+export function filterNarrows(f) {
+  return Object.entries(f || {}).some(([k, v]) => {
+    if (k === 'due') return !!v && v !== 'any';
+    if (Array.isArray(v)) return v.length > 0;
+    if (v && typeof v === 'object') return Object.values(v).some((x) => (Array.isArray(x) ? x.length > 0 : !!x));
+    return typeof v === 'string' ? !!v.trim() : !!v;
+  });
+}
+
 // Group/sort keys for custom fields are namespaced so they can share one key
 // space with the built-ins ('status', 'priority', …) without ever colliding
 // with a field whose id happens to look like one.
