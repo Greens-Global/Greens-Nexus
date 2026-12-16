@@ -272,8 +272,8 @@ keep the diff minimal.
 - **Home time zone (Neil, 11/13/2026):** `/roles/me` carries `home_zone`
   (`item_due.zone_for`: the shift preset's zone, else the company's / the
   tenant's team zone, else California). The Dashboard clock
-  (`worldClockZones.headerClocks`) shows it, with a green house, UNDER the
-  big clock whenever the device reads differently; California, the
+  (`worldClockZones.headerClocks`) shows it, with a green house, ABOVE the
+  big clock (Neil, 12/15/2026: above it and fainter) whenever the device reads differently; California, the
   company's clock (Neil, Sep 28), still shows when it differs from both.
   The Dashboard's header right is ONE Customize menu (Edit Layout, the
   views, the view's own actions) - never a view picker or a "..." beside it.
