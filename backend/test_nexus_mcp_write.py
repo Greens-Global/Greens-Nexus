@@ -372,8 +372,14 @@ def test_teams_places_puts_channels_first_and_says_what_each_is(monkeypatch):
 
 def test_message_html_escapes_and_keeps_shape():
     out = TP.message_html("Hi <team>\nline two\n\n* one\n* two", "(mark)")
-    assert out == ("<p>Hi &lt;team&gt;<br>line two</p><ul><li>one</li><li>two</li></ul>"
-                   "<p><em>(mark)</em></p>")
+    gap = "<p>&nbsp;</p>"
+    assert out == ("<p>Hi &lt;team&gt;<br>line two</p>" + gap + "<ul><li>one</li><li>two</li></ul>"
+                   + gap + "<p><em>(mark)</em></p>")
+
+
+def test_message_html_keeps_a_blank_line_between_paragraphs():
+    out = TP.message_html("One.\n\nTwo.")
+    assert out == "<p>One.</p><p>&nbsp;</p><p>Two.</p>"
 
 
 def test_channels_and_chats_are_read_from_the_persons_teams(monkeypatch):

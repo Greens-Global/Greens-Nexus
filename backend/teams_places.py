@@ -153,10 +153,15 @@ def label(p: dict) -> str:
     return f"{p['name']} ({p.get('type') or ('Channel' if p['kind'] == 'channel' else 'Chat')})"
 
 
+GAP = "<p>&nbsp;</p>"
+
+
 def message_html(text: str, mark: str = "") -> str:
     """Plain text to Teams HTML: a blank line starts a paragraph, lines that
     start with '- ' or '* ' are a list, '**bold**' is bold. Everything else is
-    escaped."""
+    escaped. Teams draws a chat's paragraphs with no gap between them, so an
+    empty paragraph (GAP, what Teams' own box writes for a blank line) stands
+    between blocks (12/16/2026: a two-paragraph post read as one block)."""
     def inline(s: str) -> str:
         return re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", html.escape(s))
     blocks = []
@@ -187,7 +192,7 @@ def message_html(text: str, mark: str = "") -> str:
             blocks.append("<p>" + "<br>".join(text_part) + "</p>")
     if mark:
         blocks.append(f"<p><em>{html.escape(mark)}</em></p>")
-    return "".join(blocks)
+    return GAP.join(blocks)
 
 
 def post(db, email: str, place: dict, body_html: str) -> dict:
