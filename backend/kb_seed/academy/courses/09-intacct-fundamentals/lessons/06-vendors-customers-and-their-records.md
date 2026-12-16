@@ -45,7 +45,7 @@ A **brand-new vendor** is set up in Intacct by your Accounting team. Send them t
 
 ## Customers
 
-**Records > Customers** works the same way, with Details, Ledger Lines and Change History. Most tenants are not Intacct customers at all: their rent is billed and taken in Cubby and reaches the books through the bank. The exception is a **commercial lease**: that tenant is an Intacct customer, and MRI reads rent received as what posted to the lease's income accounts for that customer in that month (see the lesson The Recurring Picture: MRI, MRE, Loans and Fees). Nobody keys a lease payment into Nexus.
+**Records > Customers** works the same way, with Details, Ledger Lines and Change History. Most tenants are not Intacct customers at all: their rent is billed and taken in Cubby and reaches the books through the bank. The exception is a **commercial lease**: that tenant is an Intacct customer, and the Income Roll reads rent received as what posted to the lease's income accounts for that customer in that month (see the lesson The Recurring Picture: Income Roll, Expense Roll, Loans and Fees). Nobody keys a lease payment into Nexus.
 
 ## Accounts and Journals
 

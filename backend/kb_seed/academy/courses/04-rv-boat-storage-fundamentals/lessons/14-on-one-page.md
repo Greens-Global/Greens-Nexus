@@ -70,7 +70,7 @@ Ask your manager for your site's clear heights. If the tape on move-in day diffe
 
 - Ask before you quote; quote from Cubby.
 - Nothing open in the product they want: open space now, waitlist with the measurements, upgrade later.
-- Lot full: check a sister site in Cubby before you send anyone.
+- Lot full: check the closest Greens site in Cubby before you send anyone (Temecula and Murrieta, Escondido and Valley Center; Fairfield has none nearby).
 - Unhappy tenant: listen, fix, offer what you may, escalate, call back.
 
 ## Key Points

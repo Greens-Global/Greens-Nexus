@@ -63,7 +63,9 @@ The counts per site, and how fast they change, are on **Greens by the Numbers**.
 
 Two things never change. Vehicle parking is a large share of Greens' business, which is why RV & Boat Storage Fundamentals comes next. And each site has its own mix, which changes the work: Fairfield is nearly all parking, while Valley Center is units and mailboxes. Learn your site's mix first, and do not assume the next site is the same.
 
-Knowing the mix lets you give an honest answer. A Fairfield caller wants a 10x10. Fairfield has almost no enclosed units, so you say so, and offer Escondido or Valley Center, or a parking space if what they have is a trailer.
+The sites also sit in pairs. **Escondido and Valley Center** are a short drive apart in north San Diego County, and **Temecula and Murrieta** are next to each other in Riverside County. When your site does not have what a caller needs, offer the other site of your pair. **Fairfield**, in Solano County, has no Greens site within driving distance: never send a Fairfield caller to Southern California.
+
+Knowing the mix lets you give an honest answer. A Valley Center caller wants a 10x10 and every one is leased: you check Escondido in Cubby and offer the one that is open. A Fairfield caller wants a 10x10. Fairfield has almost no enclosed units, so you say so, offer a parking space if what they have is a trailer, and save the lead with what they need.
 
 ## Key Points
 

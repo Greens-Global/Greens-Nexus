@@ -7,15 +7,14 @@ A caller wants a covered 12x50 at Temecula for a 44 ft fifth wheel, and every lo
 
 ## Scarce Spaces and Which Site Has Them
 
-Some spaces are almost always full: covered spaces, enclosed vehicle garages, pull-throughs, spaces 40 ft and longer at every site, and nearly any space at Murrieta. When one opens, the right customer should get it, found fast. When your lot cannot fit a caller, another Greens site may.
+Some spaces are almost always full: covered spaces, enclosed vehicle garages, pull-throughs, spaces 40 ft and longer at every site, and nearly any space at Murrieta. When one opens, the right customer should get it, found fast. When your lot cannot fit a caller, the closest Greens site may: Temecula and Murrieta are next to each other, and Escondido and Valley Center are a short drive apart. Fairfield has no Greens site nearby, so a Fairfield caller goes on the waitlist and the lead is saved.
 
 | The caller needs | Try |
 |---|---|
-| 40 ft and longer | Temecula, with the most long spaces; Fairfield's 12x48s |
+| 40 ft and longer | Temecula, with the most long spaces; Murrieta's 12x50s |
 | Covered | Temecula only |
 | Enclosed vehicle space | Valley Center only (usually a waitlist) |
 | A pull-through | Murrieta or Temecula |
-| The lowest price | Fairfield |
 | Paved | Murrieta; paved rows at Temecula and Escondido |
 
 Check the other site's open spaces in Cubby before you send anyone. A caller sent to a sister site that turns out full is a caller lost twice. At Murrieta, a 27 ft trailer needs 30 ft and nothing that long is open. You find an 11x35 at Temecula in Cubby and offer it.
@@ -58,7 +57,7 @@ The customer is on the lot today instead of at a competitor, sees the gate and t
 2. Do it as a transfer in Cubby. Cubby Fundamentals shows how.
 3. Take new move-in photos in the new space, and update the space number on the lease and the gate.
 
-The Temecula caller's 44 ft fifth wheel needs 47 ft with the margin, longer than Temecula's open spaces. You check Cubby for a 12x48 at Fairfield or a 12x50 at Murrieta, offer what is open, and add her to Temecula's covered waitlist with the length and height.
+The Temecula caller's 44 ft fifth wheel needs 47 ft with the margin, longer than Temecula's open spaces. You check Cubby for a 12x50 at Murrieta, the closest Greens site, offer it if it is open, and add her to Temecula's covered waitlist with the length and height.
 
 ## Seasonal Move-Outs
 
@@ -95,6 +94,6 @@ Offer only what you are allowed to. Credits follow Greens Waivers, Credits and R
 - Keep one waitlist, with the length, height, product and sites in every entry.
 - When the product is full, rent open space that fits today and waitlist the upgrade.
 - Re-check the fit at every upgrade and every waitlist call.
-- Check a sister site in Cubby before you send a caller there.
+- Check the closest Greens site in Cubby before you send a caller there.
 - Tell a seasonal tenant the space may not be there when they return.
 - With an unhappy tenant, listen, fix, offer what you may, escalate and call back. Never admit fault.

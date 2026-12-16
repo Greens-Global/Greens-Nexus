@@ -44,7 +44,7 @@ The current lease counts are on Greens by the Numbers. The vehicle business is n
 }
 ```
 
-Know which sister site can fit a caller when your own lot cannot. A caller at Valley Center wants to store a 30 ft boat. Valley Center has almost no vehicle spaces, so you check Escondido and Temecula in Cubby and offer what fits. That keeps the customer with Greens.
+Know which nearby Greens site can fit a caller when your own lot cannot: Escondido and Valley Center are a short drive apart, and so are Temecula and Murrieta. Fairfield has no Greens site nearby. A caller at Valley Center wants to store a 30 ft boat. Valley Center has almost no vehicle spaces, so you check Escondido in Cubby and offer what fits. That keeps the customer with Greens.
 
 ## Why Owners Cannot Park at Home
 
@@ -95,6 +95,6 @@ Unit storage moves with people's lives. Vehicle storage also moves with the cale
 - Find the reason the vehicle cannot park at home; it tells you what to lead with.
 - Never quote city code or HOA rules. Solve the deadline instead.
 - Ask the length before you look for a space or quote a price.
-- When your lot cannot fit a caller, check the sister sites in Cubby.
+- When your lot cannot fit a caller, check the closest Greens site in Cubby.
 - Never allow living or sleeping in a stored vehicle, not even for one night.
 - Fill in Cubby's vehicle type at every move-in.

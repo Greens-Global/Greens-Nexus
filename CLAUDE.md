@@ -2507,6 +2507,15 @@ keep the diff minimal.
   course nobody has saved since the first run (`_untouched`: `updated_at`
   within a minute of `created_at`, never published), and only the figures
   go into an unedited lesson of a course somebody saved - DRAFTS only.
+  A course typed into by hand and then put into the package the same way
+  (production's Self-Storage and RV & Boat courses, 12/15/2026) is listed
+  with the exact state it held (`kb_seed/academy_known_courses.json`,
+  `_matches`): while it still reads so, it takes the package like one nobody
+  saved. Never widen that file to a course whose typed words are not in the
+  package - a person's edit would be lost at the next Publish. Pages changed
+  after the 12/15/2026 refresh take their text through a refresh of their
+  own (`refresh_rule_pages_once`, 12/16/2026), and a refresh that moves a
+  course's page pins stamps the course again when it was still the importer's.
   SCREENS (Neil, 11/07/2026: "realistic screenshots, not real"): the
   `screen` figure kind (`kb/components/Screen.jsx`) draws a Nexus screen
   from data - device computer | phone | card, the module, tabs and header
