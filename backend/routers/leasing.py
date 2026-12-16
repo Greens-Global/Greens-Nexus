@@ -238,6 +238,9 @@ def _lease_out(l: models.Lease, rates: list[models.LeaseRate], names: Optional[d
         # The id only - the screen names and links it from the place index, which
         # lists just the properties this person may open (place_view.index).
         "propertyAssetId": getattr(l, "property_asset_id", "") or "",
+        # The suite or unit inside that property (Neil, 12/15/2026) - the one
+        # thing typed on a lease tied to a property.
+        "space": getattr(l, "space", "") or "",
     }
 
 
@@ -295,11 +298,17 @@ class LeaseBody(BaseModel):
     # at. None (an older screen) keeps what is saved; "" clears it. Checked in
     # _save_lease against what the saver may link (property_links.require_linkable).
     propertyAssetId: Optional[str] = None
+    # The suite or unit inside that property (Neil, 12/15/2026). None (an
+    # older screen) keeps what is saved. Kept only on a lease tied to a
+    # property; the list's name for the lease is then written by the server
+    # (_place_fields), never taken from the screen.
+    space: Optional[str] = None
 
 
 def _clean(body: LeaseBody) -> dict:
     name = (body.propertyName or "").strip()
-    if not name:
+    # A lease tied to a property is named from it on the save (_place_fields).
+    if not name and not (body.propertyAssetId or "").strip():
         raise HTTPException(status_code=400, detail="Name the property or space.")
     for label, v in (("Lease start", body.leaseStart), ("Lease end", body.leaseEnd)):
         if v and not _ISO.match(v):
@@ -327,6 +336,7 @@ def _clean(body: LeaseBody) -> dict:
         **_clean_frequency(body),
         **({} if body.egnyteFolder is None else {"egnyte_folder": _folder(body.egnyteFolder)}),
         **({} if body.propertyAssetId is None else {"property_asset_id": (body.propertyAssetId or "").strip()[:80]}),
+        **({} if body.space is None else {"space": " ".join((body.space or "").split())[:60]}),
     }
 
 
@@ -370,6 +380,46 @@ def _visible(leases: list, reach: Optional[set]) -> list:
     return leases if reach is None else [l for l in leases if (l.entity_code or "") in reach]
 
 
+def _lease_places(db, leases: list) -> dict:
+    """{property id: (name, address parts)} for the properties the leases are
+    tied to - one read for the whole list, and one more for their leads."""
+    import place_links
+    import property_links
+    ids = {(l.property_asset_id or "").strip() for l in leases} - {""}
+    if not ids:
+        return {}
+    props = {p.id: p for p in db.query(models.PropertyAsset).filter(models.PropertyAsset.id.in_(ids)).all()}
+    lead_ids = {place_links.lead_id(p) for p in props.values()} - {""} - set(props)
+    leads = {p.id: p for p in db.query(models.PropertyAsset).filter(models.PropertyAsset.id.in_(lead_ids)).all()} if lead_ids else {}
+    out = {}
+    for pid, p in props.items():
+        pl = p.payload or {}
+        # A private property's name on a lease stays as the person who could open it saved it; a deleted one too.
+        if pl.get("private") or pl.get("deleted") or property_links.asset_kind(p) != "property":
+            continue
+        lead = props.get(place_links.lead_id(p)) or leads.get(place_links.lead_id(p))
+        if lead is not None and (lead.payload or {}).get("private"):
+            lead = None
+        out[pid] = (property_links.display_name(p), place_links.address_parts(p, lead))
+    return out
+
+
+def _follow_places(leases: list, places: dict) -> None:
+    """A lease tied to a property is read with the property's address AS IT IS
+    NOW (Neil, 12/15/2026: "marry these two modules accurately"): an address
+    corrected in Asset Management shows on the lease without anyone saving the
+    lease again. Changes the loaded copies only - the rows are already off the
+    session - and the stored name is what the save last wrote."""
+    import place_links
+    for l in leases:
+        hit = places.get((l.property_asset_id or "").strip())
+        if not hit:
+            continue
+        name, parts = hit
+        l.property_name = place_links.lease_label(name, parts, getattr(l, "space", "") or "")[:200] or l.property_name
+        l.region = place_links.lease_region(parts)[:120] or l.region
+
+
 def _load_all() -> tuple[list, dict, dict]:
     leases, rates, months, _names = _load_all_named()
     return leases, rates, months
@@ -386,7 +436,9 @@ def _load_all_named() -> tuple[list, dict, dict, dict]:
             rates.setdefault(r.lease_id, []).append(r)
         months = {m.id: {"adjustment": _r2(m.adjustment), "note": m.note or ""} for m in db.query(models.LeaseMonth).all()}
         names = {e: accounting._display_name(e, db) for e in {l.team_note_by for l in leases if l.team_note_by}}
+        places = _lease_places(db, leases)
         db.expunge_all()
+        _follow_places(leases, places)
         return leases, rates, months, names
     finally:
         db.close()
@@ -1239,6 +1291,34 @@ async def _must_reach(scope: dict, entity_code: str) -> None:
         raise HTTPException(status_code=403, detail="Your accounting access does not include that entity.")
 
 
+def _place_fields(db, row, user: dict) -> None:
+    """A lease tied to a property reads its place from Asset Management (Neil,
+    12/15/2026: "we shouldn't have to re-enter all property details"): what
+    the list calls it is the property's street, the lease's own suite and the
+    city, and its region the property's county - ONE rule,
+    place_links.lease_label, so one building is written one way on every
+    lease. Only for a property the SAVER may open: someone who cannot open it
+    keeps the name the lease already has and learns nothing about the place.
+    A lease tied to nothing has no suite."""
+    import place_links
+    import property_links
+    pid = (getattr(row, "property_asset_id", "") or "").strip()
+    if not pid:
+        row.space = ""
+        return
+    prop = db.get(models.PropertyAsset, pid)
+    if prop is None or not property_links.is_listed(prop, user, db):
+        return
+    lead = db.get(models.PropertyAsset, place_links.lead_id(prop)) if place_links.lead_id(prop) else None
+    if lead is not None and not property_links.is_listed(lead, user, db):
+        lead = None
+    parts = place_links.address_parts(prop, lead)
+    row.property_name = place_links.lease_label(property_links.display_name(prop), parts, getattr(row, "space", "") or "")[:200]
+    region = place_links.lease_region(parts)
+    if region:
+        row.region = region[:120]
+
+
 def _save_lease(lease_id: Optional[str], fields: dict, rates: Optional[list[dict]], user: dict, replaces: str = "", end_previous: str = "") -> dict:
     db = SessionLocal()
     try:
@@ -1259,6 +1339,9 @@ def _save_lease(lease_id: Optional[str], fields: dict, rates: Optional[list[dict
             property_links.require_linkable(db, picked, user)
         for k, v in fields.items():
             setattr(row, k, v)
+        _place_fields(db, row, user)
+        if not (row.property_name or "").strip():
+            raise HTTPException(status_code=400, detail="Name the property or space.")
         row.updated_by, row.updated_at = user["email"], now
         if rates is not None:
             db.query(models.LeaseRate).filter(models.LeaseRate.lease_id == row.id).delete(synchronize_session=False)
@@ -1396,3 +1479,127 @@ async def delete_lease(lease_id: str, user: dict = Depends(_full), scope: dict =
         finally:
             db.close()
     await asyncio.to_thread(work)
+
+
+# ── A lease's property, matched to Asset Management (Neil, 12/15/2026: "it
+# should really connect with asset management ... we shouldn't have to
+# re-enter all property details") ────────────────────────────────────────────
+# Leases typed before a property could be picked are tied to one here. Nexus
+# only SUGGESTS (place_links.lease_fits - plain rules, no AI): the one property
+# whose street address the typed name leads with. Nothing is tied until a
+# person ticks it, and each tie goes through the single save's own checks -
+# the lease's entity inside the caller's accounting access, the property one
+# they may link (property_links.require_linkable), the name written by
+# _place_fields. A property the caller cannot open in Asset Management is
+# never offered, named or counted.
+_view = require_module_grant("accounting", "viewer")
+_PLACE_KINDS = ("lease", "cam")     # the income sources that are a space at a place
+_TIES_AT_ONCE = 200
+
+
+def _openable(db, user: dict) -> list:
+    """The properties this person may open in Asset Management, or none for
+    someone who cannot open it at all (place_view.index's own rule)."""
+    import place_links
+    import property_links
+    if not property_links.is_asset_reader(db, user):
+        return []
+    allowed = property_links.asset_scope(db, user)
+    return [p for p in place_links.live_properties(db) if property_links.viewable(p, user) and property_links.in_scope(p, allowed)]
+
+
+def _fits(user: dict, reach: Optional[set]) -> dict:
+    import place_links
+    import property_links
+    db = SessionLocal()
+    try:
+        props = _openable(db, user)
+        if not props:
+            return {"fits": {}, "untied": 0, "matched": 0, "rows": []}
+        by_id = {p.id: p for p in props}
+        leases = db.query(models.Lease).order_by(models.Lease.property_name, models.Lease.lease_start).all()
+        untied = [l for l in _visible(leases, reach)
+                  if (l.income_type or "lease") in _PLACE_KINDS and not (l.property_asset_id or "").strip()]
+        fits, rows = {}, []
+        for l in untied:
+            hits = place_links.lease_fits(l.property_name, props)
+            if len(hits) != 1:
+                continue                     # none, or two places it could be: a person picks on the lease
+            p, why = hits[0]
+            parts = place_links.address_parts(p, by_id.get(place_links.lead_id(p)))
+            space = place_links.space_in(l.property_name)
+            name = property_links.display_name(p)
+            fits[l.id] = p.id
+            rows.append({"id": l.id, "typed": l.property_name or "", "tenantName": l.tenant_name or "", "status": l.status or "active",
+                         "propertyId": p.id, "propertyName": name, "why": why, "sure": why == "same street address",
+                         "space": space, "label": place_links.lease_label(name, parts, space)})
+        return {"fits": fits, "untied": len(untied), "matched": len(rows), "rows": rows}
+    finally:
+        db.close()
+
+
+@router.get("/property-fits")
+async def get_property_fits(user: dict = Depends(_view), scope: dict = Depends(entity_scope)):
+    """The caller's leases not tied to a property yet, and for each the one
+    Asset Management property its typed name fits - a suggestion a person
+    confirms. Leases inside the caller's entity access and properties they
+    may open only; empty for someone without Asset Management."""
+    return await asyncio.to_thread(_fits, user, await _reach(scope))
+
+
+class TieBody(BaseModel):
+    leaseId: str
+    propertyId: str
+    space: Optional[str] = ""
+
+
+class TiesBody(BaseModel):
+    ties: list[TieBody]
+
+
+def _tie(ties: list, user: dict, reach: Optional[set]) -> dict:
+    import place_links
+    import property_links
+    db = SessionLocal()
+    try:
+        now, tied, skipped = _now(), [], []
+        for t in ties:
+            row = db.query(models.Lease).filter(models.Lease.id == t.leaseId).with_for_update().first()
+            if row is None or (reach is not None and (row.entity_code or "") not in reach):
+                skipped.append({"id": t.leaseId, "message": "That lease is not on your list."})
+                continue
+            if (row.property_asset_id or "").strip():
+                skipped.append({"id": row.id, "message": "Already tied to a property."})
+                continue
+            try:
+                prop = property_links.require_linkable(db, t.propertyId, user)
+            except HTTPException as e:
+                skipped.append({"id": row.id, "message": str(e.detail)})
+                continue
+            row.property_asset_id = prop.id
+            row.space = " ".join((t.space or "").split())[:60]
+            _place_fields(db, row, user)
+            # An empty landlord takes the property's owner; one somebody typed stays (a sublease).
+            lead = db.get(models.PropertyAsset, place_links.lead_id(prop)) if place_links.lead_id(prop) else None
+            owner = str((prop.payload or {}).get("entity") or ((lead.payload or {}).get("entity") if lead is not None and property_links.is_listed(lead, user, db) else "") or "").strip()
+            if owner and not (row.landlord or "").strip():
+                row.landlord = owner[:200]
+            row.updated_by, row.updated_at = user["email"], now
+            tied.append(row.id)
+        db.commit()
+        return {"tied": tied, "skipped": skipped}
+    finally:
+        db.close()
+
+
+@router.post("/property-ties")
+async def tie_properties(body: TiesBody, user: dict = Depends(_edit), scope: dict = Depends(entity_scope)):
+    """Tie the leases a person ticked to their properties, one lease at a
+    time under the single save's checks. A lease that is no longer untied, is
+    outside the caller's entities, or names a property they may not link is
+    skipped with its reason and the rest still save."""
+    if not body.ties:
+        raise HTTPException(status_code=400, detail="Tick at least one lease.")
+    if len(body.ties) > _TIES_AT_ONCE:
+        raise HTTPException(status_code=400, detail=f"Tie up to {_TIES_AT_ONCE} leases at a time.")
+    return await asyncio.to_thread(_tie, body.ties, user, await _reach(scope))

@@ -1,0 +1,137 @@
+{
+  "about": "A lease's place, said one way on the server (place_links.lease_label / lease_region / space_in) and in the browser (components/accounting/LeaseProperty.jsx leaseLabel / countyText / spaceIn). Change the rule, add the case, change both.",
+  "label": [
+    {
+      "name": "San Clemente Office",
+      "parts": {
+        "address": "910 S El Camino Real",
+        "city": "San Clemente"
+      },
+      "space": "Ste 200",
+      "want": "910 S El Camino Real, Ste 200, San Clemente"
+    },
+    {
+      "name": "San Clemente Office",
+      "parts": {
+        "address": "910 S El Camino Real",
+        "city": "San Clemente"
+      },
+      "space": "",
+      "want": "910 S El Camino Real, San Clemente"
+    },
+    {
+      "name": "San Clemente Office",
+      "parts": {
+        "address": " 910 S El Camino Real ",
+        "city": ""
+      },
+      "space": " Ste 201A ",
+      "want": "910 S El Camino Real, Ste 201A"
+    },
+    {
+      "name": "Rainbow Canyon Land",
+      "parts": {
+        "address": "",
+        "city": "Temecula"
+      },
+      "space": "Lot 2",
+      "want": "Rainbow Canyon Land, Lot 2"
+    },
+    {
+      "name": "Rainbow Canyon Land",
+      "parts": {},
+      "space": "",
+      "want": "Rainbow Canyon Land"
+    },
+    {
+      "name": "Mattress Firm",
+      "parts": {
+        "address": "7601 South Cicero Avenue, Chicago, Illinois",
+        "city": "Chicago"
+      },
+      "space": "",
+      "want": "7601 South Cicero Avenue, Chicago"
+    },
+    {
+      "name": "Greens Storage, Mammoth",
+      "parts": {
+        "address": "",
+        "city": "Mammoth Lakes"
+      },
+      "space": "",
+      "want": "Greens Storage, Mammoth"
+    }
+  ],
+  "region": [
+    {
+      "county": "Orange",
+      "want": "Orange County"
+    },
+    {
+      "county": "Orange County",
+      "want": "Orange County"
+    },
+    {
+      "county": " riverside county ",
+      "want": "riverside county"
+    },
+    {
+      "county": "",
+      "want": ""
+    },
+    {
+      "county": "County of San Diego",
+      "want": "County of San Diego"
+    },
+    {
+      "county": "Mono",
+      "want": "Mono County"
+    }
+  ],
+  "space": [
+    {
+      "text": "910 SECR - Ste 201A, San Clemente",
+      "want": "Ste 201A"
+    },
+    {
+      "text": "910 S El Camino Real Suite 200",
+      "want": "Ste 200"
+    },
+    {
+      "text": "7561 Center Ave Unit b-4",
+      "want": "Unit B-4"
+    },
+    {
+      "text": "120 Industrial Circle #12",
+      "want": "#12"
+    },
+    {
+      "text": "5044 Peabody Rd, Bldg. C",
+      "want": "Bldg C"
+    },
+    {
+      "text": "102 Via Esplanade",
+      "want": ""
+    },
+    {
+      "text": "47385 Rainbow Canyon Rd - Parking Space 3",
+      "want": "Space 3"
+    },
+    {
+      "text": "1 Steel Way",
+      "want": ""
+    },
+    {
+      "text": "200 Main St - storage space for an RV",
+      "want": ""
+    },
+    {
+      "text": "200 Main St, Ste A",
+      "want": "Ste A"
+    },
+    {
+      "text": "200 Main St Ste. 4",
+      "want": "Ste 4"
+    }
+  ]
+}

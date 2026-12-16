@@ -5,7 +5,7 @@
 // rule, on the server). A module that shows a place by one of those names
 // asks here for the property; no answer = the name stays plain words. Never
 // match names in a screen - backend/place_links.py is the one rule.
-import { createContext, createElement, useContext, useEffect, useState } from 'react';
+import { createContext, createElement, useContext, useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import { useRole } from '../contexts/RoleContext';
 
@@ -29,12 +29,13 @@ function shape(raw) {
   };
 }
 
-const NONE = { ...shape(EMPTY), loaded: false };
-const DENIED = shape(EMPTY);
+const NONE = { ...shape(EMPTY), loaded: false, reload: () => {} };
+const DENIED = { ...shape(EMPTY), reload: () => {} };
 
 /** The index, or an empty one (every lookup '') until it answers, when it fails, or without Asset Management. */
 export function usePlaceIndex() {
   const [ix, setIx] = useState(NONE);
+  const [again, setAgain] = useState(0);   // reload(): a property changed from this screen (a Google Maps link saved on it)
   // Asked only by someone the server would answer (Asset Management's gate:
   // an Administrator, or the property-asset grant) - nobody else sends it.
   const role = useRole();
@@ -46,8 +47,8 @@ export function usePlaceIndex() {
       .then((r) => { if (alive) setIx(shape(r)); })
       .catch(() => { if (alive) setIx({ ...shape(EMPTY) }); });   // 403 = no Asset Management: names stay words
     return () => { alive = false; };
-  }, [may]);
-  return may ? ix : DENIED;
+  }, [may, again]);
+  return useMemo(() => (may ? { ...ix, reload: () => setAgain((n) => n + 1) } : DENIED), [may, ix]);
 }
 
 /** Open a property's page in Asset Management. */

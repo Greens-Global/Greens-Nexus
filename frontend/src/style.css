@@ -12673,3 +12673,13 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
    sideways scroll bar (GL Accounts). */
 .acct-module th:last-child > .acct-col-resizer { right: 0 !important; width: 7px !important; }
 .acct-module th:last-child > .acct-col-resizer::after { left: auto; right: 0; transform: none; }
+
+/* Monthly Recurring Income (12/15/2026): the quiet sentences over the table share one line and take no room when there are none. */
+.acct-quiet-lines { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 28px; row-gap: 4px; padding: 0 4px; }
+.acct-quiet-lines:empty { display: none; }
+
+/* Refresh is its icon alone on a row (Neil, 12/15/2026: "remove the word
+   Refresh and just show the icon"); the More menu lists words, so it keeps it.
+   Sync Now on Monthly Recurring Income reads the same way ("icon-only too"). */
+.acct-refresh-word { display: none; }
+.acct-bar-more-panel .acct-refresh-word { display: inline; }
