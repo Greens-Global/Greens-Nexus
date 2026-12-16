@@ -1938,6 +1938,21 @@ export function useCommentAttachments(taskId) {
 // uploaded here - a comment_id is required to link them (see
 // uploadPendingAttachments), and the comment doesn't exist yet while its
 // composer is still open.
+// A staged picture's thumbnail: ONE preview address per file, released when
+// the chip goes. It used to make a new one on every render (every keystroke
+// in the box), reloading the picture and never releasing any.
+function StagedThumb({ file }) {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    const made = URL.createObjectURL(file);
+    setUrl(made);
+    return () => URL.revokeObjectURL(made);
+  }, [file]);
+  return url
+    ? <img src={url} alt="" style={{ width: 18, height: 18, borderRadius: 4, objectFit: 'cover' }} />
+    : <span style={{ width: 18, height: 18, flexShrink: 0 }} />;
+}
+
 export function PendingAttachments({ files, setFiles }) {
   const remove = (i) => setFiles((p) => p.filter((_, j) => j !== i));
   if (!files.length) return null;
@@ -1946,7 +1961,7 @@ export function PendingAttachments({ files, setFiles }) {
       {files.map((f, i) => (
         <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, border: `1px solid ${NX.border}`, borderRadius: 20, padding: '2px 8px 2px 2px', fontSize: 12, color: NX.dim }}>
           {f.type.startsWith('image/')
-            ? <img src={URL.createObjectURL(f)} alt="" style={{ width: 18, height: 18, borderRadius: 4, objectFit: 'cover' }} />
+            ? <StagedThumb file={f} />
             : f.type.startsWith('audio/') ? <AudioLines size={11} aria-label="Voice Note" /> : <Paperclip size={11} />}
           <span style={{ maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
           <button type="button" onClick={() => remove(i)} title="Remove" style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: NX.faint, display: 'flex' }}><X size={11} /></button>
