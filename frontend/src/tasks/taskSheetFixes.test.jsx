@@ -63,3 +63,17 @@ describe('Escape on a subtask while typing in a field', () => {
     expect(wrote).toEqual([['s', { customFieldValues: { 'cf-po': 'PO-4471' } }]]);
   });
 });
+
+describe('Escape in the Share dialog', () => {
+  it('closes Share only - the sheet stays on the task it was opened for', () => {
+    const onClose = vi.fn();
+    render(<TaskDetailDrawer taskId="p" onClose={onClose} />);
+    fireEvent.click(screen.getAllByText(sub.title)[0]);
+    fireEvent.click(screen.getByTitle('Share'));
+    expect(screen.getByRole('dialog', { name: `Share ${sub.title}` })).toBeTruthy();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(title()).toBe(sub.title);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});

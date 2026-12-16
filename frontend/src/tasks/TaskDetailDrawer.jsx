@@ -1095,6 +1095,10 @@ export function ShareModal({ task, people, nameOf, patch, onClose, canKeepPrivat
   const { tasks = [], taskById = {}, applyServerTask, notify } = useTasks();
   const { underPrivate, openBelow, reopenBelow, inherited } = shareRules(task, tasks, taskById);
   const orgLocked = underPrivate && level !== 'org';
+  // Escape closes Share, the layer on top - it used to reach the task sheet
+  // underneath, which closed, or stepped back to the main task with Share
+  // still open and now changing the MAIN task's access.
+  useEscapeLayer(() => onClose());
   const [copied, setCopied] = useState(false);
   // Sharing it again with subtasks made private with it: ask what they do
   // (Oct 23 2026) - open with it (the default) or stay private.
