@@ -411,6 +411,24 @@ def _cover_out(t: dict) -> dict:
     return {"from": t["from"], "to": t["to"], "paidIn": t["paidIn"], "paid": t["paid"]}
 
 
+def _gap_due(terms: list[dict], i: int, step: int) -> bool:
+    """Whether month index `i`, which no covered period holds, starts a cycle
+    of an every-N-months line that falls due. After the last period: every N
+    months from the month it ended. Between two periods, or before the first:
+    a cycle counted from the period before it (or back from the first one)
+    that runs out with nothing paid before the next period starts - a bill
+    skipped there reads Missed, and a bill paid a little late (the next period
+    starts inside the cycle) is not counted twice."""
+    before = [t["_to"] for t in terms if t["_to"] < i]
+    after = [t["_from"] for t in terms if t["_from"] > i]
+    if before:
+        prev = max(before)
+        if (i - prev - 1) % step:
+            return False
+        return not after or i + step - 1 < min(after)
+    return bool(after) and (min(after) - i) % step == 0
+
+
 def apply_cover(line: dict, cells: list[dict], terms: list[dict], year: int, this_month: str) -> Optional[dict]:
     """Writes a line's covered periods onto its twelve cells (in place) and
     returns the row's cover: {"from", "to", "ended"} for the latest period that
@@ -420,7 +438,9 @@ def apply_cover(line: dict, cells: list[dict], terms: list[dict], year: int, thi
         payment posted carries the amount and reads Paid / Short / Over, an
         extra posted inside the period reads the same, and after the last
         cover the line falls due every N months from the month it ended -
-        Upcoming, then Missed once that month is over. A line with no payment
+        Upcoming, then Missed once that month is over. A whole cycle between
+        two periods (or before the first) with nothing paid falls due the
+        same way (`_gap_due`). A line with no payment
         on record keeps its due months counted from its start, as before.
       - Quarterly / semi-annual / annual: a due month nothing was paid in,
         that an earlier payment still covers, moves to the first month of its
@@ -456,7 +476,6 @@ def apply_cover(line: dict, cells: list[dict], terms: list[dict], year: int, thi
     if not periodic(line):
         by_month = {k: t for t in terms for k in t["months"]}
         step = step_months(line)
-        last_end = max(t["_to"] for t in terms)
         for k, c in enumerate(cells):
             i = first + k
             t = by_month.get(c["month"])
@@ -465,7 +484,7 @@ def apply_cover(line: dict, cells: list[dict], terms: list[dict], year: int, thi
                 carrier = c["month"] == t["paidIn"]
                 c.update(due=carrier, expected=t["expected"] if carrier else 0.0,
                          status=month_status(True, t["expected"], t["paid"], c["month"], this_month, variance))
-            elif i > last_end and (i - last_end - 1) % step == 0 and open_month(k + 1):
+            elif not holder(i) and _gap_due(terms, i, step) and open_month(k + 1):
                 amount = amount_in(line, year, k + 1)[0]      # nothing, or less than half of it, posted: Missed / Short once the month is over
                 c.update(due=True, expected=amount, status=month_status(True, amount, c["paid"], c["month"], this_month, variance))
             else:
@@ -1326,7 +1345,9 @@ async def vendor_card(vendor_id: str, scope: dict = Depends(entity_scope)):
     reach = await _reach(scope)
     if reach is not None:
         records = [r for r in records if not r["entity"] or r["entity"] in reach]
-    hit = next((r for r in records if r["id"] == vid), None) or next((r for r in records if vid.lower() in (r["name"] or "").lower()), None)
+    # The VENDORID itself, never a name that happens to contain it: a short id
+    # ("V10") would otherwise show another vendor's phone and email.
+    hit = next((r for r in records if r["id"] == vid), None)
     return {"available": True, "vendor": hit}
 
 

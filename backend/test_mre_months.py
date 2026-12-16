@@ -265,6 +265,23 @@ class MonthNotes(unittest.TestCase):
         for body in ({}, {"variancePct": 12}, {"variancePct": 55}, {"amount": 80}, {"amount": 0, "amountFrom": "2026-07-01"}, {"amount": 80, "amountFrom": "07/01/2026"}):
             self.assertEqual(self.client.post(f"{self.url}/fix", json=body).status_code, 400, body)
 
+    def test_a_sixty_first_amount_change_is_refused_never_dropped(self):
+        db = database.SessionLocal()
+        try:
+            row = db.query(models.RecurringExpense).filter(models.RecurringExpense.id == self.line).first()
+            row.amount_changes = [{"from": f"{2020 + k // 12}-{k % 12 + 1:02d}-01", "amount": 100.0} for k in range(60)]
+            db.commit()
+        finally:
+            db.close()
+        r = self.client.post(f"{self.url}/fix", json={"amount": 80.25, "amountFrom": "2026-07-01"})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("60 amount changes", r.json()["detail"])
+        # The same day as one already kept replaces it - still 60, so it saves.
+        r = self.client.post(f"{self.url}/fix", json={"amount": 80.25, "amountFrom": "2024-12-01"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(len(r.json()["amountChanges"]), 60)
+        self.assertIn({"from": "2024-12-01", "amount": 80.25}, r.json()["amountChanges"])
+
     def test_deleting_a_line_takes_its_month_notes(self):
         self.client.put(f"{self.url}/months", json={"months": ["2026-10"], "note": "Why"})
         db = database.SessionLocal()

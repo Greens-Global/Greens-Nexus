@@ -485,6 +485,10 @@ class EndpointTests(unittest.TestCase):
                         {"id": "V-X", "name": "Elsewhere", "entity": "99999"}]
         v = self.client.get("/accounting/mre/vendors/V-SDGE").json()
         self.assertEqual((v["available"], v["vendor"]["phone"], v["vendor"]["address"]["city"]), (True, "800-411-7343", "San Diego"))
+        # Only the VENDORID itself: a name that contains the id is another vendor.
+        self.vendors.append({"id": "V100", "name": "V100 Plumbing", "phone": "555-0100", "entity": ""})
+        self.assertEqual(self.client.get("/accounting/mre/vendors/V10").json(), {"available": True, "vendor": None})
+        self.assertEqual(self.client.get("/accounting/mre/vendors/Diego").json()["vendor"], None)
 
         async def missing(params):
             raise HTTPException(status_code=501, detail="Not available yet")
