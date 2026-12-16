@@ -3,7 +3,7 @@ title: The Shape of a Space
 summary: Tell drive-in, pull-through and angled spaces apart, park each vehicle facing the right way, and offer the shape that suits the customer.
 ---
 
-An older customer at Murrieta has backed his 40 ft trailer into a space twice and still sits crooked, with his coupler at the fence. He is not a bad driver. He is in the wrong shape of space, parked facing the wrong way. The shape of a space decides whether a tenant backs up, which way the rig faces, and how hard the next hook-up is.
+An older customer at Murrieta has backed his 40 ft trailer into a space twice and still sits crooked, with his coupler at the fence. He is not a bad driver; he is in the wrong shape of space, parked facing the wrong way. The shape of a space decides whether a tenant backs up, which way the rig faces, and how hard the next hook-up is.
 
 ## Three Shapes of Space
 

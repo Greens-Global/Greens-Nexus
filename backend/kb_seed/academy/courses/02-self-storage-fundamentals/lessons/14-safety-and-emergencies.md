@@ -72,7 +72,7 @@ If a customer, vendor or coworker is hurt:
 - Photograph the scene.
 - Report it the same day.
 
-At Escondido, say a customer slips on a wet hallway floor. You help her sit, ask if she wants 911, get her details, photograph the floor and file the report. You do not say "It's our fault."
+At Escondido, say a customer slips on a wet hallway floor. You help her sit, ask if she wants 911, get her details, photograph the floor and file the incident report the same day. You do not say "It's our fault."
 
 If **you** are hurt at work, tell your manager right away, even if it seems minor.
 
@@ -113,7 +113,7 @@ Texas stores are run by CubeSmart, but if you visit one, the risks are different
 
 ## Documenting an Incident
 
-Every incident is written up the same day: a break-in, an injury, damage, a person living in a unit, a fire, a flood. In Nexus, open **Fill a Form** (from Workday, the bolt in the header under **Request**, or your shift card) and choose the incident report your site uses. It has seven parts:
+Every incident is written up the same day: a break-in, an injury, damage, a person living in a unit, a fire, a flood. In Nexus, open **Fill a Form** (from Workday, the bolt in the header under **Request**, or your shift card) and choose the incident report your site uses. A complete report covers seven things:
 
 | Part | Example |
 |---|---|

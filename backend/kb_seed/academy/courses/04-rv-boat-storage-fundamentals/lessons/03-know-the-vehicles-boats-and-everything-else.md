@@ -101,7 +101,7 @@ Height matters only under a roof or a door, but there it decides everything. On 
 
 ## Trailers, Cars and Other Vehicles
 
-**The boat trailer is a vehicle.** It has its own registration, separate from the boat, and both go on the lease. Its tongue jack carries real weight and sinks into soft ground or hot pavement without a pad. Paperwork and Move-In covers what to collect for both.
+**The boat trailer is a vehicle.** It has its own registration, separate from the boat. You need both registrations, and both the boat and the trailer go on the lease. Its tongue jack carries real weight and sinks into soft ground or hot pavement without a pad. Paperwork and Move-In covers what to collect for both.
 
 Three more groups park on our lots:
 

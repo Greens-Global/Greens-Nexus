@@ -67,7 +67,7 @@ A **search warrant** is signed by a judge. When officers bring one:
   {"label": "Report it", "note": "Call your manager and write an incident report. Ask for the inventory of anything taken."}]}
 ```
 
-### Requests Without a Warrant
+### Other Legal Requests
 
 **Police without a warrant** hear this: "Greens requires a warrant to open a unit, and legal process for records. Let me call my manager." Records and camera footage are never handed over without legal process.
 
@@ -85,7 +85,7 @@ Federal and state civil rights laws forbid refusing service or treating customer
 - Never ask about immigration status or nationality.
 - Never steer anyone toward or away from a unit, building or site because of who they are.
 
-If a customer asks whether Greens "rents to people without papers," answer with the rule: the same ID and information from every customer.
+If a customer asks whether Greens "rents to people without papers," answer with the rule: the same ID and information from every customer, and no questions about immigration status.
 
 ## Accessibility and the ADA
 

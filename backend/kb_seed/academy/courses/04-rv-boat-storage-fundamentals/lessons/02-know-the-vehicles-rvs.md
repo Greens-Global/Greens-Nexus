@@ -15,14 +15,14 @@ Without an oversize permit, vehicles on the road stay inside limits, and those l
 
 ## The RV Types
 
-Sort any RV with one look. A driver's seat inside means a **motorhome**: a Class A, B or C. No engine means a trailer, which cannot move without a tow vehicle. Among trailers the hitch tells you the type: a ball hitch on a tongue is a travel trailer, or a toy hauler if there is a ramp door, and a tall nose that sits over a pickup bed is a fifth wheel.
+Sort any RV by what you can see. A driver's seat inside means a **motorhome**: a Class A, B or C. No engine means a trailer, which cannot move without a tow vehicle. Among trailers the hitch tells you the type: a ball hitch on a tongue is a travel trailer, or a toy hauler if there is a ramp door, and a tall nose that sits over a pickup bed is a fifth wheel.
 
 ```figure
 {
   "kind": "drawings",
   "title": "The RV Types, With Typical Sizes",
   "items": [
-    {"draw": "rv-class-a", "label": "Class A", "note": "25 to 45 ft long, 11 to 13.5 ft tall. Flat bus front; gas, or a diesel pusher with the engine in back. The biggest and most valuable. Often tows a car and carries two or three roof air conditioners."},
+    {"draw": "rv-class-a", "label": "Class A", "note": "25 to 45 ft long, 11 to 13.5 ft tall. Flat bus front. The biggest and most valuable. Often tows a car and carries two or three roof air conditioners."},
     {"draw": "rv-class-b", "label": "Class B", "note": "17 to 24 ft long, 8 to 11 ft tall. A camper van. High-roof vans run about 9.5 to 10 ft."},
     {"draw": "rv-class-c", "label": "Class C", "note": "21 to 35 ft long, 10 to 12 ft tall. A truck cab with a bunk over it. A \"Super C\" on a heavy chassis can pass 40 ft."},
     {"draw": "rv-travel-trailer", "label": "Travel trailer", "note": "Body 12 to 35 ft plus a 3 to 5 ft tongue, 9 to 11.5 ft tall. The stated length may or may not include the tongue."},
@@ -42,6 +42,7 @@ These ranges are typical and vary by model and year, so they tell you what to ex
 
 Callers use these words and expect you to follow them.
 
+- **Diesel pusher:** a Class A with a diesel engine in back. Other Class As run on gas.
 - **Toad (dinghy):** a car towed behind a motorhome. A separate vehicle, usually a separate space.
 - **Tow vehicle:** the truck that pulls a trailer. It leaves with the owner or needs its own space.
 - **Slide-out:** a wall section that moves out when parked. Slides stay in while stored.

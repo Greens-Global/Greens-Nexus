@@ -32,7 +32,7 @@ Rent is due on the **1st** at every Greens site. From there Cubby runs the ladde
 
 Your part is the same at every rung: do each task the day it appears, record what happened, never skip or shortcut a step, and stop and escalate the moment something unusual happens. The fee amounts are on Greens by the Numbers, and the exact task names are on Greens Delinquency Timeline.
 
-Most delinquencies never reach a sale, because a tenant reached early with a kind and clear call usually pays. That makes the calls on the 2nd and the 6th the most valuable thing you do on the ladder: they come before any fee posts. Make them even on a busy day. On the 11th, expect calls from tenants whose gate code stopped working overnight: Cubby changed it at midnight, with the late fee.
+Most delinquencies never reach a sale, because a tenant reached early with a kind and clear call usually pays. That makes the calls on the 2nd and the 6th the most valuable thing you do on the ladder: they come before any fee posts. Make them even on a busy day. On the 11th, expect calls from tenants whose gate code stopped working overnight: Cubby changed it at 12:00 AM, midnight, when it posted the late fee.
 
 > [!WARNING]
 > Follow Cubby's day-11 gate change and day-20 overlock exactly, but never explain that timing to a tenant as "the law." A tenant who disputes it goes to your manager.
@@ -74,7 +74,7 @@ At Escondido, a tenant's autopay fails on the 1st. On the 2nd she updates her ca
 Some events can make a sale unlawful or the amount wrong. Stop the ladder and call your manager the same day for any of these:
 
 - **A Declaration in Opposition.** In California the owner may not sell after a valid one arrives; it must go to court.
-- **Any sign of active military duty.** Federal law allows no lien enforcement without a court order.
+- **Any sign of active military duty.** The federal Servicemembers Civil Relief Act allows no lien enforcement without a court order.
 - **A bankruptcy notice.** The filing creates an automatic stay.
 - **A death report.** Access and notices change, and a sale is legally sensitive.
 - **A written dispute of the balance.** The amount may be wrong.
