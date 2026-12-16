@@ -68,7 +68,7 @@ The older prices sit only on leases brought over from Greens' previous system. Q
 | Lien Processing Fee | $100.00 | The sale step |
 | Auction Fee | $95.00 | The sale step |
 | Lock Removal/Inventory Fee | $75.00 | When a lock is removed and the unit inventoried |
-| Non-Operational Vehicle Deposit | $350.00 | Once, Murrieta only, for a vehicle that does not run |
+| Non-Operational Vehicle Deposit | $350.00 | Once, Murrieta only, for a vehicle that does not run or is on PNO |
 | Murrieta Dump Station Agreement | $39.50 | Murrieta, a lease with a dump station agreement |
 
 ## Typical Vehicle Street Rates
