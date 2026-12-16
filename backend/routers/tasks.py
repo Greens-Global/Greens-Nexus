@@ -4183,9 +4183,11 @@ def restore_task_tree(db: Session, t: models.Task, now: str) -> list[models.Task
         rows += q.filter(models.Task.parent_task_id == t.id, models.Task.deleted_at == stamp,
                          (models.Task.deleted_with == "") | (models.Task.deleted_with.is_(None))).all()
     back = {r.id: r for r in rows if r.id != t.id}
-    # Every row this restore writes is locked first, in id order
-    # (_lock_task_rows, 12/16/2026): restores that land together each added
-    # to the parent's list from the copy it had read.
+    # The live rows this restore writes - the parent, the tasks named in a
+    # dependency - are locked first, in id order (_lock_task_rows,
+    # 12/16/2026): restores that land together each added to the parent's
+    # list from the copy it had read. The binned rows themselves are out of
+    # that query's sight and are written at the flush, as before.
     _lock_task_rows(db, [i for row in [t, *back.values()]
                          for i in (row.id, row.parent_task_id, *(row.blocked_by_ids or []),
                                    *(row.blocking_ids or []))])
