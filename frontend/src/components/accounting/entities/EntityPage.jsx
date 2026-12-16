@@ -139,6 +139,12 @@ export default function EntityPage({ code, onSubChange, onOpenEntity }) {
   // A fact Nexus does not hold is read from the entity's own record in
   // Intacct (`from` on the payload) - shown with where it came from.
   const src = (k) => (e.from?.[k] === 'intacct' ? <span className="ent-muted" style={{ fontSize: FS.meta }}> - from Intacct</span> : null);
+  // Proposal (12/16/2026): the properties Asset Management says this entity owns (each asset's
+  // entityCode), with the facts kept there and the Intacct location that books each one.
+  const places = e.properties || [];
+  const placeBooks = new Set(places.flatMap((p) => [p.books?.code, ...(p.parcels || []).map((x) => x.books?.code)]).filter(Boolean));
+  const openAsset = (id) => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'property-asset', sub: `a:${id}:overview` } }));
+  const placeFacts = (p) => [p.address, p.county, p.acres ? `${p.acres} acres` : '', p.sqft ? `${Number(p.sqft).toLocaleString('en-US')} sq ft` : ''].filter(Boolean).join(' - ');
   const legalRows = [
     ['Legal Name', e.legalName ? <span>{e.legalName}{src('legalName')}</span> : <span className="ent-muted">Not recorded - the books call it {e.booksName || code}</span>],
     ['Doing Business As', e.dba],
@@ -162,11 +168,31 @@ export default function EntityPage({ code, onSubChange, onOpenEntity }) {
     ['Signers', (e.signers || []).map((s) => [s.name, s.title].filter(Boolean).join(', ')).join('; ')],
     ['Steward', e.steward],
     ['Owns', (e.holds || []).length ? (e.holds.map((p, i) => <span key={p.id}>{i > 0 && ', '}<button type="button" className="ent-link" onClick={() => openNode(p)}>{p.label}</button></span>)) : ''],
-    ['Locations', (e.locations || []).map((l) => `${l.code}${l.name ? ` ${l.name}` : ''}`).join(', ')],
+    ['Locations', (e.locations || []).filter((l) => !placeBooks.has(l.code)).map((l) => `${l.code}${l.name ? ` ${l.name}` : ''}`).join(', ')],
     ['Reports Under', e.parentCode ? `${e.parentCode} ${e.parentName}`.trim() : ''],
     ['Egnyte Folder', e.egnyteFolder],
     ['Notes', e.notes],
   ];
+
+  const placeLines = (
+    <div className="ent-lines">
+      {places.map((p) => (
+        <div key={p.id} className="ent-line" style={{ display: 'block' }}>
+          <button type="button" className="ent-link" onClick={() => openAsset(p.id)}>{p.name}</button>
+          {p.type && <span className="ent-muted"> - {p.type}</span>}
+          <div className="ent-muted" style={{ fontSize: FS.label }}>{placeFacts(p)}</div>
+          {p.books && <div className="ent-muted" style={{ fontSize: FS.label }}>In the books as {p.books.code} {p.books.name}</div>}
+          {(p.parcels || []).map((x) => (
+            <div key={x.id} style={{ fontSize: FS.label, marginTop: 4 }}>
+              Parcel <button type="button" className="ent-link" onClick={() => openAsset(x.id)}>{x.apn}</button>
+              <span className="ent-muted">{[x.address, x.taxAnnual ? `property tax ${money(x.taxAnnual)} a year` : '', x.books ? `in the books as ${x.books.code}` : ''].filter(Boolean).map((t) => ` - ${t}`).join('')}</span>
+            </div>
+          ))}
+        </div>
+      ))}
+      <div className="ent-line ent-muted" style={{ fontSize: FS.meta }}>From Asset Management - the places whose owner is this entity. Change them there.</div>
+    </div>
+  );
 
   const booksLines = !books ? <SkeletonBlocks count={3} /> : books.error ? <p className="ent-muted">{books.error}</p> : (
     <div className="ent-lines">
@@ -263,6 +289,11 @@ export default function EntityPage({ code, onSubChange, onOpenEntity }) {
               <h3 className="ent-head3" style={{ marginTop: 22 }}>Ownership</h3>{ownerLines}
             </section>
           </div>
+          {places.length > 0 && (
+            <section style={{ marginTop: 26 }}>
+              <h3 className="ent-head3">Properties</h3>{placeLines}
+            </section>
+          )}
           <section style={{ marginTop: 26 }}>
             <h3 className="ent-head3">Structure</h3>
             {chartNote}
