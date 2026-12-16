@@ -29,15 +29,21 @@ export default function TaskThread({ task, comments, nameOf, myEmail, attachment
   const { customFields = [] } = useTasks();
   const people = usePeople();
   const ctx = useHistoryCtx(nameOf);
-  const [activity, setActivity] = useState(null);
+  // The rows carry the task they were read for: the sheet keeps this thread
+  // on screen when it steps to another task (a subtask, its main task), and
+  // the lines of the task just left must not show under this one.
+  const [got, setGot] = useState(null);   // { taskId, rows }
+  const activity = got?.taskId === task.id ? got.rows : null;
   const count = comments ? comments.length : -1;
   // The quiet lines: the Activity rows, re-read whenever the task moves or a
   // comment lands.
   useEffect(() => {
     let live = true;
-    Promise.resolve().then(() => api.getTaskActivity(task.id))
-      .then((rows) => { if (live) setActivity(Array.isArray(rows) ? rows : []); })
-      .catch(() => { if (live) setActivity((a) => a || []); });
+    const taskId = task.id;
+    Promise.resolve().then(() => api.getTaskActivity(taskId))
+      .then((rows) => { if (live) setGot({ taskId, rows: Array.isArray(rows) ? rows : [] }); })
+      // A failed re-read keeps this task's lines; another task's are never kept.
+      .catch(() => { if (live) setGot((g) => (g?.taskId === taskId ? g : { taskId, rows: [] })); });
     return () => { live = false; };
   }, [task.id, task.modifiedAt, task.status, task.completed, count]);
 

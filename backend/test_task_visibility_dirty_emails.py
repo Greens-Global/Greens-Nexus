@@ -14,7 +14,10 @@ import unittest
 
 os.environ.setdefault("NEXUS_SKIP_AUTH", "true")
 
-from models import Task, TaskProject, TaskTeam           # noqa: E402
+from sqlalchemy import create_engine                     # noqa: E402
+from sqlalchemy.orm import sessionmaker                  # noqa: E402
+
+from models import Base, Task, TaskProject, TaskTeam     # noqa: E402
 from routers.task_util import (                          # noqa: E402
     email_list, task_is_visible, visible_project_ids,
 )
@@ -24,25 +27,17 @@ ME = "someone@greensglobal.com"
 DIRTY = [None, ME, 42, "", {"email": ME}, ["nested"], True]
 
 
-class _FakeQuery:
-    def __init__(self, rows):
-        self._rows = rows
-
-    def filter(self, *_a, **_k):
-        return self
-
-    def all(self):
-        return self._rows
-
-
-class _FakeDb:
-    """Just enough Session for visible_project_ids: query(Model).all()."""
-
-    def __init__(self, projects=(), teams=(), tasks=()):
-        self._by_model = {TaskProject: list(projects), TaskTeam: list(teams), Task: list(tasks)}
-
-    def query(self, model):
-        return _FakeQuery(self._by_model.get(model, []))
+def _FakeDb(projects=(), teams=(), tasks=()):
+    """A real, empty in-memory database holding just these rows.
+    visible_project_ids reads columns and lets the database pick the tasks
+    (12/16/2026), so a stand-in that only answers query(Model).all() no
+    longer says anything about it."""
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine, tables=[TaskProject.__table__, TaskTeam.__table__, Task.__table__])
+    db = sessionmaker(bind=engine, autoflush=False)()
+    db.add_all([*projects, *teams, *tasks])
+    db.commit()
+    return db
 
 
 class TestEmailList(unittest.TestCase):

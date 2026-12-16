@@ -86,6 +86,23 @@ describe('RichListView (task list) render-smoke', () => {
 // The Projects cell. It was a native <select> listing every project in whatever
 // order the API returned - unusable at the ~90 a real workspace carries, since
 // you cannot type into one (Sagar, Aug 27).
+// Group: None (12/16/2026) is no grouping. It used to fall back to Status
+// while the Group box went on saying None.
+describe('RichListView with no grouping', () => {
+  it('draws one block, All Tasks, with every row in it', () => {
+    renderList({ group: 'none' });
+    expect(screen.getByText('All Tasks')).toBeInTheDocument();
+    expect(screen.queryByText('In Progress', { selector: 'span[style*="font-weight: 700"]' })).toBeNull();
+    expect(screen.getByText('Second task')).toBeInTheDocument();
+    expect(screen.getByText('2 items')).toBeInTheDocument();
+  });
+
+  it('still groups by Status when that is what was picked', () => {
+    renderList({ group: 'status' });
+    expect(screen.queryByText('All Tasks')).toBeNull();
+  });
+});
+
 describe('RichListView project cell', () => {
   const projects = [
     { id: 'p3', name: 'Website Relaunch' },
@@ -706,5 +723,192 @@ describe('dragging into a custom-field group (Oct 21 2026)', () => {
     fireEvent.dragOver(screen.getAllByText('Bravo Co')[0], { dataTransfer: { dropEffect: '' } });
     fireEvent.drop(screen.getAllByText('Bravo Co')[0], { dataTransfer: {} });
     expect(updateTask).toHaveBeenCalledWith('t1', { customFieldValues: { f1: 'B', f2: 'keep me' } });
+  });
+});
+
+// A range never reaches into a folded group (12/16/2026). The order a
+// shift+click or shift+arrow walks used to include every group's rows, folded
+// or not - a range from a row above a folded group to a row below it took
+// the folded rows too, and the bulk bar then acted on tasks nobody was
+// looking at.
+describe('RichListView range selection and folded groups', () => {
+  const rows = [
+    { ...mockTasks[0], id: 'a', title: 'Alpha', status: 'not_started' },
+    { ...mockTasks[0], id: 'b', title: 'Bravo', status: 'in_progress' },
+    { ...mockTasks[0], id: 'c', title: 'Charlie', status: 'done' },
+  ];
+  const rowStore = { ...store, tasks: rows, taskById: Object.fromEntries(rows.map((t) => [t.id, t])) };
+  let latest;
+  function Harness() {
+    const [selected, setSelected] = useState(new Set());
+    latest = selected;
+    return (
+      <RichListView visible={rows} group="status" ctx={ctx} store={rowStore} people={[]}
+        selected={selected} setSelected={setSelected} toggleSel={() => {}} onOpen={() => {}}
+        onSelectAll={() => {}} lockedProjectId="" hidden={new Set()} setHidden={() => {}} />
+    );
+  }
+  const row = (title) => screen.getByText(title).closest('[data-row-id]');
+
+  it('shift+click across a folded group leaves its rows out', () => {
+    __setTablePrefsCache({ richlist: { collapsed: ['in_progress'] } });
+    render(<Harness />);
+    expect(screen.queryByText('Bravo')).toBeNull();
+    fireEvent.click(row('Alpha'), { ctrlKey: true });
+    fireEvent.click(row('Charlie'), { shiftKey: true });
+    expect([...latest].sort()).toEqual(['a', 'c']);
+  });
+
+  it('shift+arrow steps over a folded group', () => {
+    __setTablePrefsCache({ richlist: { collapsed: ['in_progress'] } });
+    render(<Harness />);
+    fireEvent.click(row('Alpha'), { ctrlKey: true });
+    fireEvent.keyDown(window, { key: 'ArrowDown', shiftKey: true });
+    expect([...latest].sort()).toEqual(['a', 'c']);
+  });
+});
+
+// Typed cells save once (12/16/2026). A text or number column, and the Time
+// and Actual boxes, sent one save per key and showed whatever the row held -
+// so the answer to "a", landing after "b" was typed, put the box back to "a".
+// What is typed now stays in the box until the person leaves it or presses
+// Enter, and is saved then.
+describe('typed cells in the list', () => {
+  const fields = [
+    { id: 'f2', name: 'Notes', type: 'text' },
+    { id: 'f3', name: 'Units', type: 'number' },
+  ];
+  const rows = [{ ...mockTasks[1], customFieldValues: { f2: '', f3: 4 } }];
+  const open = () => {
+    __setTablePrefsCache({});   // nothing folded by an earlier test
+    const updateTask = vi.fn(() => Promise.resolve({}));
+    const cfStore = { ...store, tasks: rows, taskById: { t2: rows[0] }, customFields: fields, updateTask };
+    renderList({ visible: rows, store: cfStore, ctx: { ...ctx, customFields: fields } });
+    const row = document.querySelector('[data-row-id="t2"]');
+    return { updateTask, text: row.querySelector('input[type="text"]'), hours: within(row).getByPlaceholderText('hrs'), mins: within(row).getByPlaceholderText('min'), units: within(row).getByDisplayValue('4') };
+  };
+
+  it('keeps what is typed in a text column and saves it once, on leaving the box', () => {
+    const { updateTask, text } = open();
+    fireEvent.change(text, { target: { value: 'a' } });
+    fireEvent.change(text, { target: { value: 'ab' } });
+    // The row still holds the old value (no answer yet) - the box keeps the typing.
+    expect(text.value).toBe('ab');
+    expect(updateTask).not.toHaveBeenCalled();
+    fireEvent.blur(text);
+    expect(updateTask).toHaveBeenCalledTimes(1);
+    expect(updateTask).toHaveBeenCalledWith('t2', { customFieldValues: { f2: 'ab', f3: 4 } });
+  });
+
+  it('saves a number column as a number on Enter, and an emptied one as nothing', () => {
+    const { updateTask, units } = open();
+    fireEvent.change(units, { target: { value: '12' } });
+    expect(updateTask).not.toHaveBeenCalled();
+    units.focus();
+    fireEvent.keyDown(units, { key: 'Enter' });
+    expect(updateTask).toHaveBeenLastCalledWith('t2', { customFieldValues: { f2: '', f3: 12 } });
+    fireEvent.change(units, { target: { value: '' } });
+    fireEvent.blur(units);
+    expect(updateTask).toHaveBeenLastCalledWith('t2', { customFieldValues: { f2: '', f3: null } });
+  });
+
+  it('saves the Time boxes once each, not per key', () => {
+    const { updateTask, hours, mins } = open();
+    fireEvent.change(hours, { target: { value: '1' } });
+    fireEvent.change(hours, { target: { value: '12' } });
+    expect(hours.value).toBe('12');
+    expect(updateTask).not.toHaveBeenCalled();
+    fireEvent.blur(hours);
+    expect(updateTask).toHaveBeenCalledTimes(1);
+    expect(updateTask).toHaveBeenLastCalledWith('t2', { estimateHours: 12 });
+    fireEvent.change(mins, { target: { value: '30' } });
+    fireEvent.blur(mins);
+    expect(updateTask).toHaveBeenLastCalledWith('t2', { estimateHours: 2.5 });
+  });
+
+  it('saves what was typed when the row leaves the screen before the box is left', () => {
+    __setTablePrefsCache({});
+    const updateTask = vi.fn(() => Promise.resolve({}));
+    const cfStore = { ...store, tasks: rows, taskById: { t2: rows[0] }, customFields: fields, updateTask };
+    const view = renderList({ visible: rows, store: cfStore, ctx: { ...ctx, customFields: fields } });
+    fireEvent.change(document.querySelector('[data-row-id="t2"] input[type="text"]'), { target: { value: 'half typed' } });
+    view.unmount();
+    expect(updateTask).toHaveBeenCalledTimes(1);
+    expect(updateTask).toHaveBeenCalledWith('t2', { customFieldValues: { f2: 'half typed', f3: 4 } });
+  });
+
+  it('Escape puts the saved value back, and a box left unchanged saves nothing', () => {
+    const { updateTask, text, units } = open();
+    fireEvent.change(text, { target: { value: 'oops' } });
+    fireEvent.keyDown(text, { key: 'Escape' });
+    expect(text.value).toBe('');
+    fireEvent.blur(text);
+    fireEvent.focus(units);
+    fireEvent.blur(units);
+    expect(updateTask).not.toHaveBeenCalled();
+  });
+});
+
+// The list keeps how much of itself is drawn when a row comes or goes
+// (12/16/2026). Any change in the row count used to start the list over at
+// its first 60 rows: scrolled to row 200, adding a task, deleting one or a
+// colleague's new task arriving threw the page back to the top.
+describe('RichListView rows drawn', () => {
+  const many = (n) => Array.from({ length: n }, (_, i) => ({ ...mockTasks[0], id: `m${i}`, code: `M-${i}`, title: `Row ${String(i).padStart(3, '0')}` }));
+  const list = (rows) => (
+    <RichListView visible={rows} group="status" ctx={ctx} store={{ ...store, tasks: rows, taskById: {} }} people={[]}
+      selected={new Set()} setSelected={() => {}} toggleSel={() => {}} onOpen={() => {}} onSelectAll={() => {}}
+      lockedProjectId="" hidden={new Set()} setHidden={() => {}} />
+  );
+  const drawn = () => document.querySelectorAll('[data-task-row]').length;
+
+  it('stays where it was when one task is added or removed', () => {
+    __setTablePrefsCache({});
+    const { rerender } = render(list(many(130)));
+    expect(drawn()).toBe(60);
+    fireEvent.click(screen.getByText('Show all'));
+    expect(drawn()).toBe(130);
+    // The new row is offered by the "Showing 130 of 131" line, as any row
+    // past what is drawn - the 130 already on screen stay.
+    rerender(list(many(131)));
+    expect(drawn()).toBe(130);
+    rerender(list(many(129)));
+    expect(drawn()).toBe(129);
+  });
+
+  it('still starts over for a different list', () => {
+    __setTablePrefsCache({});
+    const { rerender } = render(list(many(130)));
+    fireEvent.click(screen.getByText('Show all'));
+    expect(drawn()).toBe(130);
+    rerender(list(many(250)));
+    expect(drawn()).toBe(60);
+  });
+});
+
+describe('the Timeline cell', () => {
+  const rows = [{ ...mockTasks[1], startOn: '2026-08-29', dueOn: '2026-09-01' }];
+  const open = () => {
+    __setTablePrefsCache({});
+    renderList({ visible: rows, store: { ...store, tasks: rows, taskById: { t2: rows[0] } } });
+    return within(document.querySelector('[data-row-id="t2"]')).getByTitle('Set Timeline');
+  };
+
+  it('reads its dates in the order the person picked', async () => {
+    const { setDateFormat } = await import('../../lib/datetime');
+    expect(open().textContent).toBe('Aug 29 – Sep 1');
+    document.body.innerHTML = '';
+    setDateFormat('DD/MM/YYYY');
+    try {
+      expect(open().textContent).toBe('29 Aug – 1 Sep');
+    } finally { setDateFormat('MM/DD/YYYY'); }
+  });
+
+  it('names its two date boxes in Title Case, not in capitals', () => {
+    fireEvent.click(open());
+    // Each label is a line of words over its date box.
+    const labels = [...screen.getByTitle('Start Date').closest('[data-nx-portal], body > div').querySelectorAll('div')]
+      .map((d) => d.firstChild).filter((n) => n?.nodeType === 3).map((n) => n.textContent);
+    expect(labels).toEqual(['Start', 'Due']);
   });
 });

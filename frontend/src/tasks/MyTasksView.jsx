@@ -7,6 +7,7 @@ import { Fragment, Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, 
 import { ChevronDown, Plus, List as ListIcon, Columns3, Calendar as CalIcon, LayoutDashboard, Paperclip, Circle, CheckCircle2, XCircle, CornerDownRight, Check, Minus, Clock, Palette, Sun, Hourglass, FolderOpen, Send } from 'lucide-react';
 import { useTasks } from './TasksContext';
 import { EMPTY_FILTER, matchesFilter, sortTasks, groupTasks, taskIdFromUrl, clearTaskIdFromUrl, personScoped, rootParent, effectiveProjectId, taskExportRows, taskAssignees, fmtDate, todayISO, fieldsForProject, waitingOnOthers } from './lib';
+import { projectOptions } from './myTasksProjectOptions';
 import { NX, FONT, btn, CONTROL_H, CONTROL_FS, PRIORITY_META, input as inputStyle, isMissed, MISSED_TITLE } from './theme';
 import { Avatar, EmptyState, useIsMobile, DateField, TaskCountBadges, SearchSelect, ExportMenu, usePeople, EmptyMark } from './components';
 import { ProductivityBar, MobileFilters } from './productivity';
@@ -168,7 +169,7 @@ function CollaboratorPicker({ value = [], people, onChange, anchor }) {
           <TeamPicks teams={teams} people={people} selected={value} query={q} inset={8}
             onSaveTeam={({ name, memberIds }) => createTeam({ name, memberIds, personal: true })}
             onChange={pickTeam} />
-          {teamRows > 0 && filtered.length > 0 && <div role="presentation" style={{ padding: '9px 8px 4px', fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: NX.faint }}>People</div>}
+          {teamRows > 0 && filtered.length > 0 && <div role="presentation" style={{ padding: '9px 8px 4px', fontSize: 11, fontWeight: 700, color: NX.faint }}>People</div>}
           {filtered.map((u, i) => (
             <label key={u.email} {...nav.optionProps(i)} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', fontSize: 13, cursor: 'pointer' }}>
               <input type="checkbox" className="nx-check" checked={value.includes(u.email)} onChange={() => toggle(u.email)} /> {u.name}
@@ -179,17 +180,6 @@ function CollaboratorPicker({ value = [], people, onChange, anchor }) {
       </AnchoredMenu>
     </div>
   );
-}
-
-// Options for the project cell's picker. Archived projects are left out of
-// every task picker - filing new work into an archive is the confusion
-// archiving exists to avoid - and the rest are alphabetical, because database
-// order is no order at all once a workspace carries ~90 of them.
-function projectOptions(projects) {
-  return [{ id: '', label: 'No project' },
-    ...(projects || []).filter((p) => !p.archived).slice()
-      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'en', { sensitivity: 'base' }))
-      .map((p) => ({ id: p.id, label: p.name }))];
 }
 
 // Square select box, same look as the Task List's (views/richlist.jsx) so batch
@@ -347,14 +337,14 @@ export default function MyTasksView({ onNavigate, actions }) {
   // Name/Due Date fit without every row wrapping or Name shrinking to
   // nothing, so Collaborators/Project drop rather than squeeze.
   const isMobilePortrait = useIsMobile('(max-width: 640px) and (orientation: portrait)');
-  // Room for the "Ext 3x" badge beside the date, only when one of my tasks
+  // Room for "extended 3 times" beside the date, only when one of my tasks
   // has one (a width dragged by hand still wins - useTableColumns).
   const anyExtended = useMemo(
     () => tasks.some((t) => t.dueExtensionCount > 0 && !t.completed && taskAssignees(t).includes((myEmail || '').toLowerCase())),
     [tasks, myEmail],
   );
   const baseCols = useMemo(() => {
-    const cols = anyExtended ? LIST_COLS.map((c) => (c.key === 'dueOn' ? { ...c, width: 172, minWidth: 172 } : c)) : LIST_COLS;
+    const cols = anyExtended ? LIST_COLS.map((c) => (c.key === 'dueOn' ? { ...c, width: 192, minWidth: 192 } : c)) : LIST_COLS;
     return isMobilePortrait ? cols.filter((c) => c.key === 'title' || c.key === 'dueOn') : cols;
   }, [anyExtended, isMobilePortrait]);
   const { cols: listCols, template, startResize, resetWidth, autofitWidth, widths, wrapRef, dragProps } =
@@ -670,7 +660,9 @@ export default function MyTasksView({ onNavigate, actions }) {
           // Completed column isn't always empty.
           <BoardView visible={boardTasks} ctx={ctx} store={store} onOpen={setOpenId} defaultAssigneeId={myEmail} onFullCreate={openCreate} />
         )}
-        {view === 'list' && mine.length === 0 && group !== 'date' && <EmptyState icon={CheckCircle2} title="No Tasks" hint="You're all caught up." />}
+        {/* Under every grouping (12/16/2026): the default Due Date grouping
+            used to be left out, so an empty My Tasks was bare group headings. */}
+        {view === 'list' && mine.length === 0 && <EmptyState icon={CheckCircle2} title="No Tasks" hint="You're all caught up." />}
       </div>
       </RowColorsProvider>
 

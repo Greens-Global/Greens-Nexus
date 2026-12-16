@@ -40,6 +40,7 @@ from routers.task_util import (
     split_people, note_dropped_people, require_task_creator,
 )
 from task_notify import notify_task_event
+import item_due
 import task_due
 import task_automation
 import task_schedule
@@ -391,6 +392,17 @@ def _get_task(db: Session, task_id: str) -> models.Task:
     return t
 
 
+def _tasks_by_ids(db: Session, ids) -> list:
+    """The live tasks with these ids, in the order given, read 500 at a time -
+    for a reader that has already worked out which few rows it needs."""
+    ids = list(dict.fromkeys(i for i in ids if i))
+    rows: dict = {}
+    for i in range(0, len(ids), 500):
+        for t in db.query(models.Task).filter(models.Task.id.in_(ids[i:i + 500])).all():
+            rows[t.id] = t
+    return [rows[i] for i in ids if i in rows]
+
+
 def _wall_task(db: Session, user: dict, task_id: str) -> models.Task:
     """Fetch a task by id, enforce the company wall, and require that the caller
     can see the task - 404 (never 403) on either, so a task the caller has no
@@ -684,6 +696,27 @@ def _may_open_up(db: Session, user: dict, t) -> bool:
     return PROJECT_ROLE_RANK.get(project_role_for(db, me, project), 0) >= PROJECT_ROLE_RANK["editor"]
 
 
+_PRIVATE_MOVE_REFUSED = ("You can't move private tasks into a project where more people can see "
+                         "them - ask their owner or a project editor.")
+
+
+def _require_open_up_for_refile(db: Session, user: dict, t, dest) -> None:
+    """A PRIVATE task filed in another project - as its project or as an extra
+    one - is shown to everyone who sees that project (task_util._own_sight),
+    so it takes the same person who may open it up (_may_open_up; 12/16/2026).
+    The rule was only applied when the task's PARENT changed
+    (_require_open_up_for_move): a plain change of project, the Project cell
+    in a list and bulk Move To asked for editor on the destination alone, and
+    everyone is an editor of an org-wide project - so an assignee who was
+    refused "make this visible to everyone" could publish the same task by
+    picking a project. Taking a task OUT of a project shows it to nobody new
+    and asks nothing here."""
+    if not any(dest or []) or (t.access_level or "org") == "org":
+        return
+    if not _may_open_up(db, user, t):
+        raise HTTPException(403, _PRIVATE_MOVE_REFUSED)
+
+
 def _require_destination_projects(db: Session, user: dict, ids) -> None:
     """Moving or linking a task INTO a project takes editor on that project
     (Oct 21 2026), the bar for creating a task there - otherwise anyone who
@@ -740,6 +773,7 @@ def _check_update_access(db: Session, user: dict, t, data: dict) -> None:
     if data.get("project_ids") is not None:
         dest += [p for p in data["project_ids"] if p and p not in current_extras and p != (t.project_id or "")]
     _require_destination_projects(db, user, dest)
+    _require_open_up_for_refile(db, user, t, dest)
     if (data.get("access_level") == "org" and (t.access_level or "org") != "org"
             and not _may_open_up(db, user, t)):
         raise HTTPException(403, "Only the task's owner, its creator, a project editor or a manager can make "
@@ -804,8 +838,9 @@ def _sync_reciprocal_dependencies(db: Session, t: models.Task, data: dict) -> No
         # The pre-patch value is gone from `t` by the time this runs, so the
         # other end is the source of truth for what the edge used to be: every
         # task whose mirror list still names this one.
-        was = {row.id for row in db.query(models.Task).all()
-               if t.id in (getattr(row, mirror) or [])}
+        # Read from that one column (12/16/2026), not from every task row.
+        was = {r[0] for r in db.query(models.Task.id, getattr(models.Task, mirror)).all()
+               if t.id in (r[1] or [])}
         for other in db.query(models.Task).filter(
                 models.Task.id.in_((now | was) - {t.id})).all():
             cur = [i for i in (getattr(other, mirror) or []) if i]
@@ -1011,8 +1046,7 @@ def _require_open_up_for_move(db: Session, user: dict, rows: list, dest_id: str,
             if row.deleted_at or (row.access_level or "org") == "org":
                 continue
             if not _may_open_up(db, user, row):
-                raise HTTPException(403, "You can't move private tasks into a project where more people can see "
-                                         "them - ask their owner or a project editor.")
+                raise HTTPException(403, _PRIVATE_MOVE_REFUSED)
     return follows, clear
 
 
@@ -1349,8 +1383,29 @@ def _is_starting(prev_status: str, new_status: str) -> bool:
     return prev_status == "not_started" and new_status != "not_started"
 
 
-def _autostamp_start(t: models.Task, prev_status: str, new_status: str) -> bool:
+def _today_for(db: Session, email: str, at: str = "") -> str:
+    """The date (YYYY-MM-DD) on this person's own clock - now, or at the stored
+    UTC instant `at`. The zone is item_due.zone_for's (the one they set, else
+    their shift's, else their company's, else California), read once a
+    request. A start date and a "30 days after it was finished" are days a
+    person reads off their own calendar: the UTC date is tomorrow's from
+    4:00 PM in California (12/16/2026)."""
+    import item_due
+    import request_memo
+    em = (email or "").strip().lower()
+    tz = request_memo.get(db, f"task_zone:{em}", lambda: item_due.zone_for(db, em))
+    when = None
+    if at:
+        try:
+            when = datetime.fromisoformat(str(at).replace("Z", "+00:00"))
+        except ValueError:
+            when = None
+    return item_due.local_today(tz, when).isoformat()
+
+
+def _autostamp_start(t: models.Task, prev_status: str, new_status: str, today) -> bool:
     """Stamp today as the start date the first time a task leaves Not Started.
+    `today` is asked for the date only when one is written (_today_for).
 
     The Timeline column is a start->due range, but until now the ONLY way to get
     a start date was to open that cell and type one, so in practice nothing had
@@ -1369,14 +1424,13 @@ def _autostamp_start(t: models.Task, prev_status: str, new_status: str) -> bool:
     board drag and a checkbox are the same event to the person doing it."""
     if t.start_on or not _is_starting(prev_status, new_status):
         return False
-    # UTC, from the same clock as created_at/modified_at and every other stored
-    # timestamp - NOT date.today(), which is server-LOCAL. On Azure the two are
-    # the same and the choice looks academic; on a laptop east of UTC they are
-    # different days for hours at a time, and this stamp has to agree with the
-    # one create_task writes (which derives from now_iso()) or a task created
-    # In Progress and a task moved to In Progress a second apart get different
-    # start dates. Caught exactly that way, at 02:52 IST on 2026-09-08.
-    t.start_on = now_iso()[:10]
+    # The day on the clock of the person who moved it (_today_for) - NOT
+    # date.today(), which is server-LOCAL, and not the UTC date, which is
+    # already tomorrow's from 4:00 PM in California. create_task writes the
+    # same day the same way, so a task created In Progress and a task moved to
+    # In Progress a second apart get one start date (caught at 02:52 IST on
+    # 2026-09-08, when the two used different clocks).
+    t.start_on = today()
     return True
 
 
@@ -1443,9 +1497,17 @@ def _resolve_completed(data: dict, prev_completed: bool) -> bool:
     return bool(data.get("completed", prev_completed)) or (data.get("status") == "completed")
 
 
-def _apply_completion(t: models.Task, new_completed: bool, prev_completed: bool) -> None:
-    """Land `completed` on the task and drag `status` and `completed_at` with it."""
+def _apply_completion(t: models.Task, new_completed: bool, prev_completed: bool,
+                      prev_status: str = "") -> None:
+    """Land `completed` on the task and drag `status` and `completed_at` with it.
+    `prev_status`, when the caller has it, is the status before this edit."""
     if new_completed == prev_completed:
+        # A Missed occurrence marked Completed is finished late (12/16/2026):
+        # Missed already carries completed = True with NO completion time
+        # (_close_as_missed), so the flag does not move and nothing stamped
+        # when it was done - it read Completed and was never counted as work.
+        if new_completed and prev_status == MISSED and t.status == "completed" and not t.completed_at:
+            t.completed_at = now_iso()
         return
     t.completed = new_completed
     if new_completed:
@@ -1466,7 +1528,7 @@ def _apply_completion(t: models.Task, new_completed: bool, prev_completed: bool)
 # rules - the engine never chains (task_automation.py).
 
 def _land_completion(db: Session, t: models.Task, new_completed: bool, prev_completed: bool,
-                     actor_email: str, exclude_ids=None) -> None:
+                     actor_email: str, exclude_ids=None, prev_status: str = "") -> None:
     """_apply_completion, plus the HR checklist steps that follow the task:
     an HR checklist task closes (or reopens) its checklist steps (Oct 20).
     `exclude_ids`: the tasks whose field history the caller records itself
@@ -1477,7 +1539,7 @@ def _land_completion(db: Session, t: models.Task, new_completed: bool, prev_comp
         import construction_tasks
         if construction_tasks.punch_needs_photo(db, t):
             raise HTTPException(status_code=422, detail=construction_tasks.PUNCH_PHOTO_NEEDED)
-    _apply_completion(t, new_completed, prev_completed)
+    _apply_completion(t, new_completed, prev_completed, prev_status)
     if bool(new_completed) != bool(prev_completed):
         import hr_checklists
         hr_checklists.task_completed(db, t, bool(new_completed), actor_email, exclude_ids=exclude_ids)
@@ -1682,12 +1744,13 @@ def _spawn_next_occurrence(db: Session, t: models.Task, user: dict,
         # Any whole number of days (presets to 240 plus "Other" in the UI);
         # capped at ten years so a typo cannot push a date out of range.
         days = min(3650, max(1, int(rec.get("daysAfterCompletion") or 1)))
-        base = datetime.strptime((t.completed_at or now_iso())[:10], "%Y-%m-%d").date()
+        # The day it was finished on the clock of whoever finished it.
+        base = date.fromisoformat(_today_for(db, (user or {}).get("email"), t.completed_at))
         next_due = (base + timedelta(days=days)).isoformat()
     elif next_due_override:
         next_due = next_due_override
     else:
-        base_iso = t.due_on or (t.completed_at or now_iso())[:10]
+        base_iso = t.due_on or _today_for(db, (user or {}).get("email"), t.completed_at)
         next_due = _next_due(base_iso, rec)
     until = rec.get("until")
     if until and next_due > until:
@@ -2676,12 +2739,16 @@ def search_everything(q: str = "", limit: int = 6,
     manager = is_manager(user)
     visible = None if manager else visible_project_ids(db, user)
 
-    walled = wall_tasks(db, user, db.query(models.Task).all())
+    # Only the tasks the words match are read in full (12/16/2026): the
+    # header asks this for every term typed, and it used to read every task
+    # row to answer. The match itself is the same test on the same words, in
+    # the same order.
+    hits = [r.id for r in db.query(models.Task.id, models.Task.title, models.Task.code,
+                                   models.Task.completed).all()
+            if (term in (r.title or "").lower() or term in (r.code or "").lower()) and not r.completed]
+    walled = wall_tasks(db, user, _tasks_by_ids(db, hits))
     parents = None if manager else ParentSight(db, walled, user=user)
-    tasks = [t for t in walled
-             if (term in (t.title or "").lower() or term in (t.code or "").lower())
-             and not t.completed
-             and (manager or task_is_visible(t, user, visible, parents))]
+    tasks = [t for t in walled if manager or task_is_visible(t, user, visible, parents)]
     # The company wall applies to every group, not only tasks (Oct 21 2026):
     # a project, portfolio or team name - and the people list - from another
     # company is as much a leak as a task title. Walled before the per-group
@@ -2723,7 +2790,17 @@ def search_everything(q: str = "", limit: int = 6,
     # the walk, 92 same-titled "Finish all Books for Current Year" subtasks
     # (one per company's Tax Return) rendered as six identical bare lines and
     # read as duplicates of nothing. parentTitle is what tells them apart.
-    by_id = {t.id: t for t in db.query(models.Task).all()} if any(t.parent_task_id for t in tasks) else {}
+    # Only the tasks above the rows shown are read, a level at a time.
+    shown = top(tasks, lambda t: t.title)
+    by_id: dict = {}
+    need = {t.parent_task_id for t in shown if t.parent_task_id}
+    for _ in range(20):
+        need -= set(by_id)
+        if not need:
+            break
+        got = _tasks_by_ids(db, sorted(need))
+        by_id.update({p.id: p for p in got})
+        need = {p.parent_task_id for p in got if p.parent_task_id}
 
     def shape_task(t):
         parent = by_id.get(t.parent_task_id or "") if t.parent_task_id else None
@@ -2743,7 +2820,7 @@ def search_everything(q: str = "", limit: int = 6,
                                 and (manager or task_visible_to(db, user, parent, visible, parents)) else "")}
 
     return {
-        "tasks": [shape_task(t) for t in top(tasks, lambda t: t.title)],
+        "tasks": [shape_task(t) for t in shown],
         # Archived projects stay FINDABLE - archiving hides a project from the
         # active list and from task pickers, it does not hide its history. The
         # flag rides along so the result can be marked as archived rather than
@@ -2797,7 +2874,14 @@ def person_profile(email: str, user: dict = Depends(get_current_user), db: Sessi
 
     manager = is_manager(user)
     visible = None if manager else visible_project_ids(db, user)
-    walled = wall_tasks(db, user, db.query(models.Task).all())
+    # Only the tasks this person is on are read in full (12/16/2026) - every
+    # bucket below is a task they are assigned, made or follow - instead of
+    # every task row. Found from the people columns alone, by the same tests.
+    theirs = [r.id for r in db.query(models.Task.id, models.Task.assignee_emails, models.Task.assignee_email,
+                                     models.Task.created_by, models.Task.follower_emails).all()
+              if (email in task_assignees(r) or (r.created_by or "").lower() == email
+                  or email in email_list(r.follower_emails))]
+    walled = wall_tasks(db, user, _tasks_by_ids(db, theirs))
     parents = None if manager else ParentSight(db, walled, user=user)
     rows = [t for t in walled if manager or task_is_visible(t, user, visible, parents)]
     walled_projects = wall_rows(db, user, db.query(models.TaskProject).all())
@@ -2836,7 +2920,7 @@ def person_profile(email: str, user: dict = Depends(get_current_user), db: Sessi
     collaborating = ([] if me == email else
                      [t for t in rows if on_it(t, email) and on_it(t, me)])
 
-    today = date.today().isoformat()
+    today = _today_for(db, email)     # overdue on the person's own day, not the server's
     open_assigned = [t for t in assigned if not t.completed]
     projects = [p for p in walled_projects
                 if (manager or p.id in visible) and not p.archived
@@ -2872,7 +2956,8 @@ def person_profile(email: str, user: dict = Depends(get_current_user), db: Sessi
         # How they do against deadlines (task_due.person_record). Only for a
         # manager or the person themselves - a colleague's lateness is not
         # something every peer should be able to read.
-        "deadlineRecord": task_due.person_record(assigned, email) if (manager or me == email) else None,
+        "deadlineRecord": (task_due.person_record(assigned, email, tz=item_due.zone_for(db, email))
+                           if (manager or me == email) else None),
     }
 
 
@@ -2899,6 +2984,29 @@ def _not_long_done(cutoff: str):
                T.completed_at >= cutoff)
 
 
+# How far back of `since` a poll looks (12/16/2026). A writer stamps
+# `modified_at` when it starts and commits later - a second after for one
+# edit with its recurrence and notices, several for a bulk edit - so a row
+# stamped just BEFORE a poll's `serverTime` could commit just AFTER that poll
+# read, and the next poll (rows newer than that serverTime) never sent it:
+# every other open tab kept the old row until the task changed again. The
+# overlap sends such a row on the next poll. A row sent twice is the same row
+# twice - the client keeps tasks by id.
+DELTA_OVERLAP_SECONDS = 30
+
+
+def _delta_floor(since: str) -> str:
+    """`since` moved back by the overlap, in the same ISO shape; a `since`
+    that is not a full timestamp (a bare date) is used as it is."""
+    try:
+        at = datetime.fromisoformat(since)
+    except (TypeError, ValueError):
+        return since
+    if "T" not in since:
+        return since
+    return (at - timedelta(seconds=DELTA_OVERLAP_SECONDS)).isoformat()
+
+
 def list_tasks_delta(since: str = "", part: str = "", user: dict = Depends(get_current_user),
                      db: Session = Depends(get_db)):
     """Incremental fetch for TasksContext's mount load + repeated refresh
@@ -2910,7 +3018,9 @@ def list_tasks_delta(since: str = "", part: str = "", user: dict = Depends(get_c
     `server_time` is captured BEFORE the query runs, not after - same
     reasoning as asana_sync._pull_window's "stamped from when the fetch
     STARTED": a task edited mid-query must fall in the NEXT delta window,
-    never be missed because it looked "already covered" by this one.
+    never be missed because it looked "already covered" by this one. A poll
+    also looks DELTA_OVERLAP_SECONDS back of `since`, for the row stamped
+    before a poll and committed after it.
 
     `deletedIds` (Oct 21 2026) is every id the caller's copy must DROP, not
     only the trashed ones: a task changed in this window that the caller can
@@ -2923,6 +3033,7 @@ def list_tasks_delta(since: str = "", part: str = "", user: dict = Depends(get_c
     next full load drops it. An id that is in `tasks` is never in
     `deletedIds` (a task binned and restored inside one window is live)."""
     server_time = now_iso()
+    floor = _delta_floor(since) if since else ""
     q = db.query(models.Task)
     if not since and part in ("recent", "older"):
         # A first load in two parts (`part`, 11/05/2026): `recent` is every
@@ -2934,7 +3045,7 @@ def list_tasks_delta(since: str = "", part: str = "", user: dict = Depends(get_c
     if since:
         # Trashed rows too (their deleted_at is set): they leave the caller's
         # list like any other row they can no longer see.
-        q = q.execution_options(include_deleted=True).filter(models.Task.modified_at > since)
+        q = q.execution_options(include_deleted=True).filter(models.Task.modified_at > floor)
     fetched = q.all()
     live = [t for t in fetched if not t.deleted_at]
     manager = is_manager(user)
@@ -2958,7 +3069,7 @@ def list_tasks_delta(since: str = "", part: str = "", user: dict = Depends(get_c
     gone: list[str] = []
     if since:
         logged = (db.query(models.TaskDeleteLog.task_id)
-                  .filter(models.TaskDeleteLog.deleted_at > since).all())
+                  .filter(models.TaskDeleteLog.deleted_at > floor).all())
         gone = [d.task_id for d in logged] + [t.id for t in fetched if t.id not in kept]
     seen: set = set()
     deleted_ids = []
@@ -3044,7 +3155,10 @@ def _new_task_row(db: Session, body: TaskCreate, *, tid: str, code: str, company
         # `completed` just below: the group a task is added to states its
         # status, and the fields that follow from that status have to be set
         # here or nothing ever sets them. An explicit start_on still wins.
-        start_on=body.start_on or ("" if (body.status or "not_started") == "not_started" else now[:10]),
+        # The created day on the creator's own clock, as a move off Not
+        # Started stamps it (_today_for).
+        start_on=body.start_on or ("" if (body.status or "not_started") == "not_started"
+                                   else _today_for(db, (user or {}).get("email"), now)),
         due_on=body.due_on or "",
         estimate_hours=body.estimate_hours,
         actual_hours=body.actual_hours,
@@ -3506,11 +3620,11 @@ def update_task(task_id: str, upd: TaskUpdate, background_tasks: BackgroundTasks
 
     # After the field loop, so a start_on sent in this same PATCH wins over the
     # stamp - the caller stating a date is better information than "today".
-    _autostamp_start(t, prev_status, t.status or "")
+    _autostamp_start(t, prev_status, t.status or "", lambda: _today_for(db, user.get("email")))
 
     # Keeps `completed`, its timestamp and `status` in step regardless of which
     # one the caller actually sent.
-    _land_completion(db, t, new_completed, prev_completed, user["email"])
+    _land_completion(db, t, new_completed, prev_completed, user["email"], prev_status=prev_status)
 
     _sync_reciprocal_dependencies(db, t, data)
 
@@ -4069,6 +4183,14 @@ def restore_task_tree(db: Session, t: models.Task, now: str) -> list[models.Task
         rows += q.filter(models.Task.parent_task_id == t.id, models.Task.deleted_at == stamp,
                          (models.Task.deleted_with == "") | (models.Task.deleted_with.is_(None))).all()
     back = {r.id: r for r in rows if r.id != t.id}
+    # The live rows this restore writes - the parent, the tasks named in a
+    # dependency - are locked first, in id order (_lock_task_rows,
+    # 12/16/2026): restores that land together each added to the parent's
+    # list from the copy it had read. The binned rows themselves are out of
+    # that query's sight and are written at the flush, as before.
+    _lock_task_rows(db, [i for row in [t, *back.values()]
+                         for i in (row.id, row.parent_task_id, *(row.blocked_by_ids or []),
+                                   *(row.blocking_ids or []))])
     for row in [t, *back.values()]:
         row.deleted_at = ""
         row.deleted_by = ""
@@ -4083,11 +4205,33 @@ def restore_task_tree(db: Session, t: models.Task, now: str) -> list[models.Task
     for row in [t, *back.values()]:
         if not row.parent_task_id:
             continue
-        parent = in_hand.get(row.parent_task_id) or (
-            db.query(models.Task).filter(models.Task.id == row.parent_task_id).first())
+        parent = in_hand.get(row.parent_task_id)
+        if parent is None:
+            parent = db.query(models.Task).filter(models.Task.id == row.parent_task_id).first()
+            if parent is not None and not db.is_modified(parent):
+                db.refresh(parent, ["subtask_ids"])      # its list as it is now, under the lock
         if parent is not None and row.id not in (parent.subtask_ids or []):
             parent.subtask_ids = list(parent.subtask_ids or []) + [row.id]
             parent.modified_at = now
+    # Dependencies (12/16/2026). delete_task took the task off the OTHER
+    # tasks' lists and kept its own, so a restore brought back links only one
+    # side knew about. The gate reads a task's own Blocked By, so that side
+    # is followed: whatever a restored task is still blocked by lists it
+    # under Blocking again, and it stops listing a task that is no longer
+    # blocked by it - that one was released at the delete and is not gated
+    # again here.
+    restored = [t, *back.values()]
+    named = {i for row in restored for i in [*(row.blocked_by_ids or []), *(row.blocking_ids or [])] if i}
+    if named:
+        live = {**{r.id: r for r in _tasks_by_ids(db, sorted(named - set(in_hand)))}, **in_hand}
+        for row in restored:
+            for blocker in (live.get(i) for i in (row.blocked_by_ids or [])):
+                if blocker is not None and row.id not in (blocker.blocking_ids or []):
+                    blocker.blocking_ids = sorted({i for i in (blocker.blocking_ids or []) if i} | {row.id})
+                    blocker.modified_at = now
+            still = [i for i in (row.blocking_ids or []) if i in live and row.id in (live[i].blocked_by_ids or [])]
+            if still != list(row.blocking_ids or []):
+                row.blocking_ids = still
     return list(back.values())
 
 
@@ -4104,8 +4248,9 @@ def delete_task(task_id: str, background_tasks: BackgroundTasks,
     do_orm_execute hook in database.py), so a dangling blockedByIds/
     subtaskIds entry left pointing at it would read as a broken reference on
     the tasks LEFT BEHIND, not as "this one's in the trash". Restore brings
-    the task back into its parent's subtask list (restore_task_tree), not the
-    severed dependency links."""
+    the task back into its parent's subtask list and shows it again under
+    whatever it is still blocked by (restore_task_tree); the tasks it was
+    blocking were released here and stay released."""
     t = _get_task(db, task_id)
     # company wall: another company's task is 404
     assert_task_wall(db, user, t)
@@ -4123,14 +4268,27 @@ def delete_task(task_id: str, background_tasks: BackgroundTasks,
         "follower_emails": list(t.follower_emails or []),
         "created_by": t.created_by or "", "project_id": t.project_id or "", "due_on": t.due_on or "",
     }
-    # detach from parent
+    # The tasks that name this one in a dependency, found from the two id
+    # lists alone (12/16/2026), then only those rows are read in full - a
+    # delete used to read every task row to do this.
+    naming = [r[0] for r in db.query(models.Task.id, models.Task.blocked_by_ids, models.Task.blocking_ids)
+              .filter(models.Task.blocked_by_ids.isnot(None)).all()
+              if task_id in (r[1] or []) or task_id in (r[2] or [])]
+    subs = _live_descendants(db, [task_id])
+    # Every row this delete writes is locked first, in id order
+    # (_lock_task_rows, 12/16/2026): three subtasks deleted together from the
+    # batch bar each rewrote the parent's list from the copy it had read, and
+    # the last one to commit put the other two back on it.
+    _lock_task_rows(db, [t.parent_task_id, task_id, *naming, *[sub.id for sub in subs]])
+    # detach from parent - from its list as it is now, under the lock
     if t.parent_task_id:
         parent = db.query(models.Task).filter(models.Task.id == t.parent_task_id).first()
         if parent:
+            db.refresh(parent, ["subtask_ids"])
             parent.subtask_ids = [x for x in (parent.subtask_ids or []) if x != task_id]
+            parent.modified_at = now_iso()   # so a delta fetch tells the other screens
     # clear reciprocal dependencies
-    for other in db.query(models.Task).filter(
-            (models.Task.blocked_by_ids.isnot(None))).all():
+    for other in _tasks_by_ids(db, naming):
         changed = False
         if task_id in (other.blocked_by_ids or []):
             other.blocked_by_ids = [x for x in other.blocked_by_ids if x != task_id]; changed = True
@@ -4146,8 +4304,7 @@ def delete_task(task_id: str, background_tasks: BackgroundTasks,
     # subtask trashed on its own earlier is already gone from the live tree,
     # so it is not swept in and keeps its own bin entry. trash_purge_loop
     # still purges each row independently.
-    subs = _live_descendants(db, [task_id])
-    gone_ids = [task_id] + [sub.id for sub in subs]
+    gone_ids = [task_id] + [sub.id for sub in subs]      # `subs`: read above, before the lock
     # Tombstone every id going to trash, in this same transaction - a delta
     # fetch (GET /tasks/delta) otherwise can't tell "gone" apart from
     # "unchanged, just not modified in this window".
@@ -4241,9 +4398,10 @@ def list_deleted_tasks(scope: str = "", user: dict = Depends(get_current_user),
 def restore_task(task_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """Put a trashed task - and the subtasks trashed alongside it - back,
     exactly as they were (restore_task_tree). The task rejoins its parent's
-    subtask list when that parent is live; dependency links severed at delete
-    time are NOT re-attached (delete_task's docstring explains why they were
-    cut) - reconnect them by hand if the task needs them again."""
+    subtask list when that parent is live, and what it is blocked by lists it
+    under Blocking again. The tasks it was blocking were released when it was
+    deleted (delete_task's docstring explains why) and are NOT gated again -
+    reconnect them by hand if they need to wait for it."""
     t = (db.query(models.Task).execution_options(include_deleted=True)
            .filter(models.Task.id == task_id).first())
     if not t:
@@ -4543,6 +4701,8 @@ def bulk_update(body: BulkUpdate, user: dict = Depends(get_current_user), db: Se
     if dest and any((t.project_id or "") != dest for t in rows):
         _require_destination_projects(db, user, [dest])
     for t in rows:
+        if dest and (t.project_id or "") != dest:
+            _require_open_up_for_refile(db, user, t, [dest])
         current = task_assignees(t)
         wanted = _assignees_from(patch, list(current))
         _require_people(db, t, [w for w in (wanted or []) if w not in current], actor=user["email"],
@@ -4555,6 +4715,23 @@ def bulk_update(body: BulkUpdate, user: dict = Depends(get_current_user), db: Se
                                               project_after, values_after)
             if missing:
                 raise HTTPException(422, f"{t.title}: {_required_message(db, missing, project_after)}")
+    if "due_on" in patch:
+        # The single edit's guards for a repeating task (12/16/2026) - a
+        # batch that sends the date as a plain field skipped them, so an
+        # earlier occurrence could pass the live one and stop the series.
+        # Judged against the batch's own new date, refused like one task is.
+        new_due = (patch.get("due_on") or "")[:10]
+        series: dict = {}
+        moving = {t.id: new_due for t in rows} if new_due else {}
+        for t in rows:
+            if new_due == (t.due_on or "")[:10]:
+                continue
+            problem = _series_order_problem(db, t, new_due, series, moving)
+            if (not problem and not new_due and _clearing_stops_series(t)
+                    and not _resolve_completed(patch, bool(t.completed))):
+                problem = SERIES_NEEDS_DUE
+            if problem:
+                raise HTTPException(422, f"{t.title}: {problem}")
     if dates is not None or tags_add or tags_remove:
         # Each task moves from ITS OWN date, so once the walls and roles have
         # passed the rows are locked (id order, the module's lock order -
@@ -4691,7 +4868,7 @@ def bulk_update(body: BulkUpdate, user: dict = Depends(get_current_user), db: Se
         # pass through the Timeline cell to say so. After the approval hold,
         # as there: a start held with the due date is put back first, so a
         # task with no start of its own is stamped today (Oct 22 2026).
-        _autostamp_start(t, prev_status, t.status or "")
+        _autostamp_start(t, prev_status, t.status or "", lambda: _today_for(db, user.get("email")))
         # Same engine pass update_task makes, per row - a rule on "status
         # changes to X" fires whether twenty cards were dragged or one.
         auto = task_automation.run_for_change(
@@ -4705,7 +4882,8 @@ def bulk_update(body: BulkUpdate, user: dict = Depends(get_current_user), db: Se
         if auto.after_commit:
             auto_results.append(auto)
         # The shared completion path (flag + HR checklist), as update_task.
-        _land_completion(db, t, new_completed, prev_completed, user["email"], exclude_ids=batch_ids_set)
+        _land_completion(db, t, new_completed, prev_completed, user["email"], exclude_ids=batch_ids_set,
+                         prev_status=prev_status)
         t.modified_at = now_iso()
 
     # The FINAL state, after the automation rules (Oct 21 2026). A rule may
@@ -5109,7 +5287,11 @@ def delete_comment(comment_id: str, user: dict = Depends(get_current_user),
     c = db.query(models.TaskComment).filter(models.TaskComment.id == comment_id).first()
     if not c:
         raise HTTPException(404, "Comment not found")
-    t = db.query(models.Task).filter(models.Task.id == c.task_id).first()
+    # The task even when it is in the Trash, as delete_attachment reads it
+    # (12/16/2026): the default query hides a trashed task, so the wall and
+    # sight checks below were skipped for it and its comment list kept the id.
+    t = (db.query(models.Task).execution_options(include_deleted=True)
+         .filter(models.Task.id == c.task_id).first())
     if t is not None:
         assert_task_wall(db, user, t)   # company wall first (Oct 21 2026)
     if (c.author_email or "").lower() != (user["email"] or "").lower():
@@ -5887,6 +6069,10 @@ def add_attachment(task_id: str, body: AttachmentCreate, user: dict = Depends(ge
     url = body.url or ""
     if url.startswith("data:"):
         url = data_url_to_storage(body.name, url) or url
+    # After the upload, so the row is never held while the bytes travel: two
+    # files dropped at once each appended to the lists it had read and the
+    # last commit won (12/16/2026).
+    _lock_task_files(db, t)
     a = models.TaskAttachment(id=aid, task_id=task_id, name=body.name, size=body.size or "",
                               kind=body.kind or "other", url=url,
                               added_at=now_iso(), added_by=user["email"],
@@ -5992,8 +6178,8 @@ def _lock_task_files(db: Session, t: models.Task) -> None:
     from the copy read before waiting. Called after the access checks; the
     file's version rows are locked after this (task first, then versions),
     the same order everywhere, so these writes cannot deadlock each other.
-    Used by delete_attachment, the version routes and add_egnyte_link;
-    add_attachment still appends without it, as it always has."""
+    Used by add_attachment, delete_attachment, the version routes and
+    add_egnyte_link."""
     _lock_task_rows(db, [t.id])
     try:
         db.refresh(t)
@@ -7139,8 +7325,17 @@ class SectionBody(BaseModel):
 
 
 @router.get("/meta/sections")
-def list_sections(db: Session = Depends(get_db)):
-    return [section_to_dict(s) for s in db.query(models.TaskSection).all()]
+def list_sections(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The sections of the projects GET /task-projects hands this caller (its
+    own rule: the company wall, then a manager's reach or the projects a
+    person can see), and the ones on no project. It took no caller at all
+    before (12/16/2026), so every project's section names - another
+    company's and a restricted project's included - went to anyone signed in."""
+    projects = {p.id for p in wall_rows(db, user, db.query(models.TaskProject).all())}
+    if not is_manager(user):
+        projects &= visible_project_ids(db, user)
+    return [section_to_dict(s) for s in db.query(models.TaskSection).all()
+            if not s.project_id or s.project_id in projects]
 
 
 def _require_section_editor(db: Session, user: dict, project_id: str) -> None:

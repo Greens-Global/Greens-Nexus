@@ -74,7 +74,10 @@ class NestingTests(unittest.TestCase):
         self.db.close()
 
     def _pf(self, name, parent=""):
+        # Owned by the actor: only a portfolio's owner or a Manager may move or
+        # bin it (12/16/2026), and these tests are about the tree, not that rule.
         p = models.TaskPortfolio(id=gen_id(), name=name, parent_id=parent, project_ids=[],
+                                 owner_email=ACTOR["email"],
                                  created_at=now_iso(), modified_at=now_iso())
         self.db.add(p)
         self.db.commit()

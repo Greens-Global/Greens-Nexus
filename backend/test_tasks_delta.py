@@ -11,6 +11,7 @@ import os
 import tempfile
 import time
 import unittest
+from datetime import datetime, timedelta, timezone
 
 _tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 _tmp_db.close()
@@ -20,10 +21,18 @@ import database
 import models
 from routers.task_util import gen_id, now_iso
 from routers.tasks import list_tasks_delta, add_comment, edit_comment, add_attachment, delete_task, \
-    CommentCreate, CommentUpdate, AttachmentCreate
+    CommentCreate, CommentUpdate, AttachmentCreate, DELTA_OVERLAP_SECONDS
 from fastapi import BackgroundTasks
 
 MANAGER = {"email": "manager@greensglobal.com", "level": 3}
+
+
+def _ago(seconds: float) -> str:
+    return (datetime.now(timezone.utc) - timedelta(seconds=seconds)).isoformat()
+
+
+# Well outside the poll's overlap: a row last touched this long ago is "old".
+LONG_AGO = DELTA_OVERLAP_SECONDS * 10
 
 
 class TasksDeltaTests(unittest.TestCase):
@@ -105,7 +114,9 @@ class TasksDeltaTests(unittest.TestCase):
         self.assertEqual(res["tasks"][0]["title"], "Changed")
 
     def test_an_unmodified_task_does_not_reappear(self):
-        self._task()
+        old = self._task()
+        old.modified_at = _ago(LONG_AGO)      # last touched well before the poll's overlap
+        self.db.commit()
         checkpoint = list_tasks_delta(since="", user=MANAGER, db=self.db)["serverTime"]
         time.sleep(0.01)
 
@@ -114,7 +125,9 @@ class TasksDeltaTests(unittest.TestCase):
         self.assertEqual(res["tasks"], [])
 
     def test_serverTime_from_one_call_works_as_since_on_the_next(self):
-        self._task()
+        old = self._task()
+        old.modified_at = _ago(LONG_AGO)
+        self.db.commit()
         r1 = list_tasks_delta(since="", user=MANAGER, db=self.db)
         time.sleep(0.01)
         self._task()
@@ -122,6 +135,47 @@ class TasksDeltaTests(unittest.TestCase):
         r2 = list_tasks_delta(since=r1["serverTime"], user=MANAGER, db=self.db)
 
         self.assertEqual(len(r2["tasks"]), 1)
+
+    # ── the overlap (12/16/2026) ──────────────────────────────────────────
+    def test_a_row_stamped_before_a_poll_and_committed_after_it_is_not_lost(self):
+        """A writer stamps modified_at when it starts and commits later. A row
+        stamped just before a poll's serverTime and committed just after that
+        poll read used to be missed for good: the next poll asked only for
+        rows newer than that serverTime."""
+        t = self._task()
+        t.modified_at = _ago(LONG_AGO)
+        self.db.commit()
+        stamped = now_iso()                                   # the writer starts...
+        time.sleep(0.01)
+        checkpoint = list_tasks_delta(since=_ago(1), user=MANAGER, db=self.db)["serverTime"]
+        self.assertGreater(checkpoint, stamped)               # ...the poll reads, sees nothing new...
+        t.title = "Committed late"
+        t.modified_at = stamped
+        self.db.commit()                                      # ...and the writer commits.
+
+        res = list_tasks_delta(since=checkpoint, user=MANAGER, db=self.db)
+
+        self.assertEqual([x["title"] for x in res["tasks"]], ["Committed late"])
+
+    def test_a_delete_logged_just_before_the_last_poll_is_sent_again(self):
+        t = self._task()
+        t.modified_at = _ago(LONG_AGO)
+        self.db.add(models.TaskDeleteLog(id=gen_id(), task_id=t.id, deleted_at=_ago(2)))
+        self.db.delete(t)
+        self.db.commit()
+
+        res = list_tasks_delta(since=_ago(1), user=MANAGER, db=self.db)
+
+        self.assertIn(t.id, res["deletedIds"])
+
+    def test_the_overlap_is_bounded(self):
+        t = self._task()
+        t.modified_at = _ago(DELTA_OVERLAP_SECONDS + 60)
+        self.db.commit()
+
+        res = list_tasks_delta(since=now_iso(), user=MANAGER, db=self.db)
+
+        self.assertEqual(res["tasks"], [])
 
     # ── deletions ─────────────────────────────────────────────────────────
     def test_a_deleted_task_id_appears_in_deletedIds_and_not_in_tasks(self):

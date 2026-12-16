@@ -25,6 +25,7 @@ import models
 from routers.task_util import gen_id, now_iso
 from routers.tasks import (
     create_task, update_task, bulk_update, validate_task_payload, task_activity,
+    delete_task, restore_task,
     TaskCreate, TaskUpdate, BulkUpdate,
 )
 
@@ -439,6 +440,46 @@ class ReciprocalDependencyTests(unittest.TestCase):
 
         self.assertEqual(self._reload(self.b).blocking_ids, [])
         self.assertEqual(self._reload(c).blocking_ids, [self.a.id])
+
+    def test_delete_then_restore_leaves_no_one_sided_link(self):
+        """12/16/2026: a delete takes the task off the OTHER tasks' lists and
+        keeps its own, so Undo brought back a link only one side knew about -
+        A still gated by B while B's Blocking panel showed nothing. The gate
+        reads each task's own Blocked By, so that side is what a restore
+        follows: A is under B's Blocking again, and A stops listing C, which
+        was released when A was deleted and is not gated again."""
+        c = self._task("C")
+        self._update(self.a.id, blocked_by_ids=[self.b.id])
+        self._update(c.id, blocked_by_ids=[self.a.id])
+        delete_task(self.a.id, BackgroundTasks(), user=USER, db=self.db)
+        self.assertEqual(self._reload(self.b).blocking_ids, [])
+        self.assertEqual(self._reload(c).blocked_by_ids, [])
+        restore_task(self.a.id, user=USER, db=self.db)
+        a = self._reload(self.a)
+        self.assertEqual((a.blocked_by_ids, a.blocking_ids), ([self.b.id], []))
+        self.assertEqual(self._reload(self.b).blocking_ids, [self.a.id])
+        self.assertEqual(self._reload(c).blocked_by_ids, [])
+
+    def test_restore_follows_a_blocker_that_came_back_with_it(self):
+        """A task waiting on its own subtask: both go to the bin together and
+        both come back, the link whole."""
+        sub = self._task("Sub")
+        sub.parent_task_id = self.a.id
+        self.a.subtask_ids = [sub.id]
+        self.db.commit()
+        self._update(self.a.id, blocked_by_ids=[sub.id])
+        delete_task(self.a.id, BackgroundTasks(), user=USER, db=self.db)
+        restore_task(self.a.id, user=USER, db=self.db)
+        self.assertEqual(self._reload(self.a).blocked_by_ids, [sub.id])
+        self.assertEqual(self._reload(sub).blocking_ids, [self.a.id])
+
+    def test_restore_keeps_a_blocker_that_is_gone_off_the_other_lists(self):
+        """The blocker was deleted too: nothing live to point back, nothing breaks."""
+        self._update(self.a.id, blocked_by_ids=[self.b.id])
+        delete_task(self.a.id, BackgroundTasks(), user=USER, db=self.db)
+        delete_task(self.b.id, BackgroundTasks(), user=USER, db=self.db)
+        restore_task(self.a.id, user=USER, db=self.db)
+        self.assertEqual(self._reload(self.a).blocked_by_ids, [self.b.id])
 
     def test_an_unrelated_edit_leaves_the_graph_alone(self):
         self._update(self.a.id, blocked_by_ids=[self.b.id])

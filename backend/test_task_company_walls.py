@@ -117,6 +117,27 @@ class WallsBase(unittest.TestCase):
 
 
 class TaskWallTests(WallsBase):
+    def test_a_comment_on_a_binned_task_still_answers_to_the_wall(self):
+        # The task was looked up without the Trash (12/16/2026), so a binned
+        # task read as "no task" and the wall was never asked.
+        b = self.task(COB, created_by=BEMP["email"])
+        kept, mine = (models.TaskComment(id=gen_id(), task_id=b.id, author_email=BEMP["email"],
+                                         body="Vendor quote is in.", created_at=now_iso()) for _ in range(2))
+        self.db.add_all([kept, mine])
+        b.comment_ids = [kept.id, mine.id]
+        self.db.commit()
+        T.delete_task(b.id, BackgroundTasks(), user=BEMP, db=self.db)
+        self.arm()
+        self.assertEqual(self.code(lambda: T.delete_comment(kept.id, user=AMGR, db=self.db)), 404)
+        self.db.rollback()
+        self.assertEqual(self.db.query(models.TaskComment).count(), 2)
+        # Its author still may, and the task's own list no longer names it.
+        T.delete_comment(mine.id, user=BEMP, db=self.db)
+        row = (self.db.query(models.Task).execution_options(include_deleted=True)
+               .filter(models.Task.id == b.id).first())
+        self.assertEqual(row.comment_ids, [kept.id])
+        self.assertTrue(row.deleted_at)                      # still in the Trash
+
     def test_bulk_refuses_any_id_over_the_wall_and_changes_nothing(self):
         a, b = self.task(COA), self.task(COB)
         self.arm()
@@ -425,6 +446,37 @@ class ConfigWallTests(WallsBase):
         tb = self.task(COB)
         task_automation.run_for_change(self.db, tb, event="created", before=task_automation.snapshot(tb))
         self.assertEqual(sorted(tb.tags), ["b-only", "shared"])
+
+    def test_sections_are_listed_only_for_projects_the_caller_can_see(self):
+        # GET /tasks/meta/sections took no caller at all (12/16/2026): every
+        # project's section names went to anyone signed in.
+        open_a = self.project(COA, access_level="org")
+        shut_a = self.project(COA, access_level="restricted", owner_email=AMGR["email"])
+        open_b = self.project(COB, access_level="org")
+        self.db.query(models.TaskSection).delete()
+        self.db.add_all([
+            models.TaskSection(id="sec-open", project_id=open_a.id, name="Ready"),
+            models.TaskSection(id="sec-shut", project_id=shut_a.id, name="Payroll Review"),
+            models.TaskSection(id="sec-b", project_id=open_b.id, name="B Only"),
+            models.TaskSection(id="sec-none", project_id="", name="No Project"),
+        ])
+        self.db.commit()
+        seen = lambda user: {x["id"] for x in T.list_sections(user=user, db=self.db)}   # noqa: E731
+        # Walls off: a project's sections follow the project list.
+        self.assertEqual(seen(AEMP), {"sec-open", "sec-b", "sec-none"})
+        self.assertEqual(seen(AMGR), {"sec-open", "sec-shut", "sec-b", "sec-none"})
+        self.arm()
+        self.assertEqual(seen(AEMP), {"sec-open", "sec-none"})
+        self.assertEqual(seen(AMGR), {"sec-open", "sec-shut", "sec-none"})
+        self.assertEqual(seen(BEMP), {"sec-b", "sec-none"})
+        self.assertEqual(seen(GA), {"sec-open", "sec-shut", "sec-b", "sec-none"})
+        # Exactly the projects GET /task-projects hands the same person.
+        from routers.task_projects import list_projects
+        for user in (AEMP, AMGR, BEMP, GA):
+            mine = {p["id"] for p in list_projects(user=user, db=self.db)}
+            self.assertEqual(seen(user) - {"sec-none"},
+                             {sid for sid, pid in (("sec-open", open_a.id), ("sec-shut", shut_a.id),
+                                                   ("sec-b", open_b.id)) if pid in mine})
 
     def test_templates_fields_statuses_forms(self):
         self.db.add_all([

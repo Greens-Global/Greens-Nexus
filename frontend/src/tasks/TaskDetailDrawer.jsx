@@ -42,6 +42,7 @@ import RichDescription, { isEmptyDoc } from './RichDescription';
 import { myProjectIds } from './ProjectPicker';
 import DueBadge from './DueBadge';
 import DueNegotiation from './DueNegotiation';
+import { HOLD_RECORD_MS } from '../ui/HoldButton';
 import Checklist from './Checklist';
 import { ShowOnCardSelect } from './CardPreview';
 import { IMAGE_MODE, isCoverCandidate } from './boardLayout';
@@ -123,6 +124,10 @@ export function FieldsLock({ readOnly, children, style }) {
 // hairline - the sheet keeps one hairline, above Comments and Activity.
 export function Section({ title, children, defaultOpen = true, plain = false }) {
   const [open, setOpen] = useState(defaultOpen);
+  // Gaining content while folded opens it (the first subtask lands). The
+  // Subtasks section used to do this by changing its key, which built the
+  // add box again and dropped the cursor after the first subtask.
+  useEffect(() => { if (defaultOpen) setOpen(true); }, [defaultOpen]);
   return (
     <div style={plain ? { marginTop: 28 } : { marginTop: 18, borderTop: `1px solid ${NX.border}`, paddingTop: 15 }}>
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
@@ -321,9 +326,13 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
   // both dropped and the saved width is ignored.
   const isMobile = useIsMobile();
   const [closing, exitNow] = useExit(onClose, isMobile ? MOTION.exit : MOTION.md);
-  const requestClose = () => {
+  // A box that saves itself commits when it is left - so it is left first.
+  const commitTyping = () => {
     const el = document.activeElement;
     if (el && asideRef.current?.contains(el) && typeof el.blur === 'function') el.blur();
+  };
+  const requestClose = () => {
+    commitTyping();
     // A Discard the app-wide guard already confirmed (lib/dialogGuard.js).
     if (isBypassing()) { clearDraftsFor(visitedIds); exitNow(); return; }
     if (unsent.length) { setAsking(true); return; }
@@ -360,7 +369,10 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
   // checklist line being renamed) has had its Escape too.
   const leave = () => {
     if (!task) { exitNow(); return; }
-    if (trail.length) goBack(); else requestClose();
+    // Stepping back keeps the same boxes on screen for the main task: what
+    // was being typed is saved on THIS task first, or the next click away
+    // saved it on the main one.
+    if (trail.length) { commitTyping(); goBack(); } else requestClose();
   };
   const escNote = useRef({ held: false, box: null });
   useEffect(() => {
@@ -1088,6 +1100,10 @@ export function ShareModal({ task, people, nameOf, patch, onClose, canKeepPrivat
   const { tasks = [], taskById = {}, applyServerTask, notify } = useTasks();
   const { underPrivate, openBelow, reopenBelow, inherited } = shareRules(task, tasks, taskById);
   const orgLocked = underPrivate && level !== 'org';
+  // Escape closes Share, the layer on top - it used to reach the task sheet
+  // underneath, which closed, or stepped back to the main task with Share
+  // still open and now changing the MAIN task's access.
+  useEscapeLayer(() => onClose());
   const [copied, setCopied] = useState(false);
   // Sharing it again with subtasks made private with it: ask what they do
   // (Oct 23 2026) - open with it (the default) or stay private.
@@ -1700,7 +1716,7 @@ function OverviewTab({ task, patch, readOnly = false, canComment = true, canEdit
           answering an extension or a proposed date takes no project role -
           the requester and the approvers (task_due.approvers_of) may be
           viewers - and the server checks who may answer. */}
-      {!readOnly && <div style={{ gridColumn: '1 / -1' }}><DueNegotiation task={task} /></div>}
+      {!readOnly && <div style={{ gridColumn: '1 / -1' }}><DueNegotiation key={task.id} task={task} /></div>}
 
       {/* Empty is normal - it fills itself when the task leaves Not Started. */}
       <Row label="Start Date" history="startOn">
@@ -1808,7 +1824,7 @@ function OverviewTab({ task, patch, readOnly = false, canComment = true, canEdit
         </Row>
       )}
       </FieldsLock>
-      {readOnly && <DueNegotiation task={task} />}
+      {readOnly && <DueNegotiation key={task.id} task={task} />}
 
       {/* Description */}
       <Section title="Description">
@@ -1843,7 +1859,7 @@ function OverviewTab({ task, patch, readOnly = false, canComment = true, canEdit
       {/* Subtasks (inline) */}
       {/* Open whenever the task has subtasks (Oct 13 2026) - folded, they
           were easy to miss. */}
-      <Section key={`subtasks:${task.id}:${subtasks?.length > 0}`} defaultOpen={subtasks?.length > 0 || hasWords(getDraft(draftKey(task.id, 'subtask')))}
+      <Section key={`subtasks:${task.id}`} defaultOpen={subtasks?.length > 0 || hasWords(getDraft(draftKey(task.id, 'subtask')))}
         title={subtasks?.length ? `Subtasks ${subtasks.filter((s) => s.completed).length}/${subtasks.length}` : 'Subtasks'}>
         <SubtasksTab task={task} subtasks={subtasks || []} createTask={createTask} updateTask={updateTask} people={people} onOpenSub={onOpenSub} onMoveSub={onMoveSub} hideHeading
           canAdd={canEditProject} canEditParent={!readOnly} canEditTask={canEditTask} />
@@ -1901,8 +1917,13 @@ const RECENT_COMMENTS = 3;
 // nothing guessed at.
 export function useCommentAttachments(taskId) {
   const [byComment, setByComment] = useState(new Map());
+  // Only the task on screen: an answer for the task just left (the sheet
+  // stepped to a subtask or back) is dropped.
+  const shown = useRef(taskId);
+  useEffect(() => { shown.current = taskId; });
   const reload = useCallback(() => {
     api.getTaskAttachments(taskId).then((rows) => {
+      if (shown.current !== taskId) return;
       const m = new Map();
       for (const a of rows || []) {
         if (!a.commentId) continue;
@@ -1910,7 +1931,7 @@ export function useCommentAttachments(taskId) {
         m.get(a.commentId).push(a);
       }
       setByComment(m);
-    }).catch(() => setByComment(new Map()));
+    }).catch(() => { if (shown.current === taskId) setByComment(new Map()); });
   }, [taskId]);
   useEffect(() => { reload(); }, [reload]);
   return [byComment, reload];
@@ -1921,6 +1942,21 @@ export function useCommentAttachments(taskId) {
 // uploaded here - a comment_id is required to link them (see
 // uploadPendingAttachments), and the comment doesn't exist yet while its
 // composer is still open.
+// A staged picture's thumbnail: ONE preview address per file, released when
+// the chip goes. It used to make a new one on every render (every keystroke
+// in the box), reloading the picture and never releasing any.
+function StagedThumb({ file }) {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    const made = URL.createObjectURL(file);
+    setUrl(made);
+    return () => URL.revokeObjectURL(made);
+  }, [file]);
+  return url
+    ? <img src={url} alt="" style={{ width: 18, height: 18, borderRadius: 4, objectFit: 'cover' }} />
+    : <span style={{ width: 18, height: 18, flexShrink: 0 }} />;
+}
+
 export function PendingAttachments({ files, setFiles }) {
   const remove = (i) => setFiles((p) => p.filter((_, j) => j !== i));
   if (!files.length) return null;
@@ -1929,7 +1965,7 @@ export function PendingAttachments({ files, setFiles }) {
       {files.map((f, i) => (
         <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, border: `1px solid ${NX.border}`, borderRadius: 20, padding: '2px 8px 2px 2px', fontSize: 12, color: NX.dim }}>
           {f.type.startsWith('image/')
-            ? <img src={URL.createObjectURL(f)} alt="" style={{ width: 18, height: 18, borderRadius: 4, objectFit: 'cover' }} />
+            ? <StagedThumb file={f} />
             : f.type.startsWith('audio/') ? <AudioLines size={11} aria-label="Voice Note" /> : <Paperclip size={11} />}
           <span style={{ maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
           <button type="button" onClick={() => remove(i)} title="Remove" style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: NX.faint, display: 'flex' }}><X size={11} /></button>
@@ -2069,6 +2105,9 @@ function UnsentPrompt({ drafts, taskById, activeId, onKeep, onDiscard, onSent })
     clearDraft(d.key);
   };
   const sendAll = async () => {
+    // One send at a time: Enter or Space on the button while it was sending
+    // posted the comment twice (the pointer was stopped, the keyboard was not).
+    if (busy) return;
     setBusy(true);
     setError('');
     try {
@@ -2113,7 +2152,7 @@ function UnsentPrompt({ drafts, taskById, activeId, onKeep, onDiscard, onSent })
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap', marginTop: 'auto' }}>
           <button autoFocus style={btn('ghost')} onClick={onKeep} disabled={busy}>Keep Editing</button>
           <button style={btn('ghost')} onClick={onDiscard} disabled={busy}>Discard</button>
-          <button style={{ ...btn('primary'), opacity: busy ? 0.6 : 1, pointerEvents: busy ? 'none' : 'auto' }} onClick={sendAll}>
+          <button style={{ ...btn('primary'), opacity: busy ? 0.6 : 1, pointerEvents: busy ? 'none' : 'auto' }} aria-disabled={busy || undefined} onClick={sendAll}>
             {busy ? 'Sending…' : sendLabel}
           </button>
         </div>
@@ -2416,7 +2455,15 @@ export function useCommentHandlers(task, addComment, reload, { canComment = true
   const all = {
     onPin: async (c) => { await quiet(api.editTaskComment(c.id, { pinned: !c.pinned })); reload(); },
     onEdit: async (c, text) => { await api.editTaskComment(c.id, { body: text }); reload(); },
-    onDelete: async (c) => { if (!(await dialog.confirm('Delete this comment?', { title: 'Delete Comment', confirmText: 'Delete', danger: true }))) return; await quiet(api.deleteTaskComment(c.id)); reload(); },
+    // Gone for good on the server, so a press and hold (ui/HoldButton.jsx);
+    // a refusal ("This comment has replies...") is said under the button.
+    onDelete: async (c) => {
+      const ok = await dialog.confirm('Delete this comment? This cannot be undone.', {
+        title: 'Delete Comment', hold: true, holdMs: HOLD_RECORD_MS, confirmText: 'Delete', doneText: 'Deleted',
+        onConfirm: () => api.deleteTaskComment(c.id),
+      });
+      if (ok) reload();
+    },
     onReply: async (root, html) => { await addComment(task.id, html, { parent_id: root.id }); reload(); },
     onReact: async (c, emoji) => { await quiet(api.reactTaskComment(c.id, emoji)); reload(); },
     onResolve: async (c, v) => { await quiet(api.editTaskComment(c.id, { resolved: v })); reload(); },
@@ -2517,7 +2564,14 @@ export function ActivityTab({ taskId, nameOf }) {
 // words, and nothing is said when there are no files yet.
 export function AttachmentsTab({ task, refresh, canAttach = true, canRemoveAny = true, onShowOnCard = null, desk = false }) {
   const { myEmail, nameOf } = useTasks();
-  const [rows, setRows] = useState(null);
+  // The sheet keeps this section on screen when it steps to another task (a
+  // subtask, its main task), so the list and the upload rows carry the task
+  // they are for: an answer or an upload that belongs to the task just left
+  // never shows on this one.
+  const [loaded, setLoaded] = useState(null);   // { taskId, rows }
+  const rows = loaded?.taskId === task.id ? loaded.rows : null;
+  const shownTask = useRef(task.id);
+  useEffect(() => { shownTask.current = task.id; });
   const [versionsOf, setVersionsOf] = useState(null);     // the file whose Versions panel is open
   const [egnyteOpen, setEgnyteOpen] = useState(false);
   // Add Web Link: {} for a new link, the row for Edit Web Link, null when closed.
@@ -2529,13 +2583,18 @@ export function AttachmentsTab({ task, refresh, canAttach = true, canRemoveAny =
   const versionRef = useRef(null);
   // In-flight files: {key, name, pct, file, error}. A failed one STAYS, with
   // what went wrong and a Retry - it used to vanish without a word.
-  const [uploads, setUploads] = useState([]);
+  const [allUploads, setUploads] = useState([]);
+  const uploads = allUploads.filter((u) => u.taskId === task.id);
   const [delError, setDelError] = useState('');
   const [view, setView] = useState(null);   // attachment open in the in-app viewer
   const [dragOver, setDragOver] = useState(false);
   const dragDepth = useRef(0);   // dragenter/dragleave fire on every child crossed, not just the panel edge
   const fileRef = useRef(null);
-  const reload = () => api.getTaskAttachments(task.id).then((r) => setRows(currentVersionsOf(r))).catch(() => setRows([]));
+  const reload = () => {
+    const id = task.id;
+    const keep = (list) => { if (shownTask.current === id) setLoaded({ taskId: id, rows: list }); };
+    return api.getTaskAttachments(id).then((r) => keep(currentVersionsOf(r))).catch(() => keep([]));
+  };
   useEffect(() => { reload(); /* eslint-disable-next-line */ }, [task.id]);
 
   // Upload New Version: the file becomes the current version of `a`'s file.
@@ -2572,7 +2631,7 @@ export function AttachmentsTab({ task, refresh, canAttach = true, canRemoveAny =
   const sendFile = (f) => {
     uploadSeq.current += 1;
     const key = `up-${uploadSeq.current}`;
-    setUploads((u) => [...u, { key, name: f.name, pct: 0, file: f, error: '' }]);
+    setUploads((u) => [...u, { key, taskId: task.id, name: f.name, pct: 0, file: f, error: '' }]);
     return uploadTaskAttachment(task.id, f, {}, (pct) => {
       setUploads((u) => u.map((x) => (x.key === key ? { ...x, pct } : x)));
     })
@@ -2581,17 +2640,19 @@ export function AttachmentsTab({ task, refresh, canAttach = true, canRemoveAny =
   };
   const retryUpload = (u) => { setUploads((list) => list.filter((x) => x.key !== u.key)); sendFile(u.file); };
   const dismissUpload = (u) => setUploads((list) => list.filter((x) => x.key !== u.key));
-  const onFile = (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) sendFile(f); };
+  // Every file picked (the box takes several): only the first used to upload.
+  const onFile = (e) => { const files = Array.from(e.target.files || []); e.target.value = ''; files.forEach(sendFile); };
   const onPaste = (e) => { if (!canAttach) return; const files = filesFromPaste(e); if (files.length) { e.preventDefault(); files.forEach(sendFile); } };
   // Asks first (a removed file is gone from the task for everyone) and says
-  // so when the server refuses, instead of quietly re-reading the list.
+  // so when the server refuses, instead of quietly re-reading the list. The
+  // file is gone for good, so the answer is a press and hold.
   const del = async (a) => {
     const versioned = (a.versionCount || 1) > 1;
     const ok = await dialog.confirm(
       versioned
         ? `Remove version ${a.version} of "${a.name}"? The version before it becomes the current one. To remove the whole file, use Versions > Delete All Versions.`
         : `Remove "${a.name}" from this task?`,
-      { title: versioned ? 'Remove Version' : 'Remove Attachment', confirmText: 'Remove', danger: true },
+      { title: versioned ? 'Remove Version' : 'Remove Attachment', confirmText: 'Remove', hold: true, holdMs: HOLD_RECORD_MS },
     );
     if (!ok) return;
     setDelError('');

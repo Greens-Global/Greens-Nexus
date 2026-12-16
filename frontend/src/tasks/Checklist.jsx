@@ -12,6 +12,8 @@ import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Circle, ListTree, MoreHorizontal, Plus, X } from 'lucide-react';
 import { draftKey, useTaskDraft } from './taskDrafts';
 import { api } from '../api';
+import { dialog } from '../ui/dialog';
+import { HOLD_RECORD_MS } from '../ui/HoldButton';
 import { useTasks } from './TasksContext';
 import { NX, FONT, btn } from './theme';
 import { Avatar, PersonDot, SelectMenu } from './components';
@@ -63,6 +65,10 @@ export default function Checklist({ task, people = [], canEdit = true, canConver
   const [editingId, setEditingId] = useState(null);
   const [editText, setEditText] = useState('');
   const [error, setError] = useState('');
+  // Lines the server did not take, kept for Try Again: { list, why }. The
+  // box is emptied the moment a line is entered, so a failed save used to
+  // lose them - a pasted list most of all.
+  const [unsaved, setUnsaved] = useState(null);
   const taskId = task?.id;
 
   useEffect(() => {
@@ -76,17 +82,24 @@ export default function Checklist({ task, people = [], canEdit = true, canConver
   const fail = (e) => setError(e?.message || 'That did not save. Try again.');
   const takeTask = (res) => { if (res?.task) applyServerTask(res.task); };
 
-  const add = async (titles) => {
-    const list = (titles || [draft]).map((s) => s.trim()).filter(Boolean);
-    if (!list.length) return;
-    setDraft('');
+  const send = async (list) => {
     setError('');
     try {
       const res = await api.addTaskChecklistItems(taskId, list.length === 1 ? { title: list[0] } : { title: '', titles: list });
       setItems((prev) => [...(prev || []), ...(res.items || [])]);
       takeTask(res);
-    } catch (e) { fail(e); }
+    } catch (e) {
+      setUnsaved((u) => ({ list: [...(u?.list || []), ...list], why: e?.message || '' }));
+    }
   };
+  const add = (titles) => {
+    const list = (titles || [draft]).map((s) => s.trim()).filter(Boolean);
+    if (!list.length) return;
+    setDraft('');
+    send(list);
+  };
+  // Try Again sends the kept lines; what is in the box now stays there.
+  const tryAgain = () => { const list = unsaved?.list || []; setUnsaved(null); if (list.length) send(list); };
 
   const update = async (item, patch) => {
     const before = items;
@@ -101,8 +114,14 @@ export default function Checklist({ task, people = [], canEdit = true, canConver
   const remove = async (item) => {
     const before = items;
     setItems((prev) => prev.filter((i) => i.id !== item.id));
-    try { takeTask(await api.deleteTaskChecklistItem(item.id)); } catch (e) { setItems(before); fail(e); }
+    try { takeTask(await api.deleteTaskChecklistItem(item.id)); } catch (e) { setItems(before); fail(e); throw e; }
   };
+  // A removed line is gone for good (no Trash, no Undo), so the X asks with a
+  // press and hold (ui/HoldButton.jsx) - one stray click used to remove it.
+  const askRemove = (item) => dialog.confirm(`Remove "${item.title}" from the checklist? This cannot be undone.`, {
+    title: 'Remove From Checklist?', hold: true, holdMs: HOLD_RECORD_MS, confirmText: 'Remove', doneText: 'Removed',
+    onConfirm: () => remove(item),
+  });
 
   const convert = async (item) => {
     const before = items;
@@ -173,7 +192,7 @@ export default function Checklist({ task, people = [], canEdit = true, canConver
               </span>
               {canEdit && canConvert && <span className={desk ? 'tsk-hov' : undefined} style={{ display: 'inline-flex' }}><ItemMenu item={item} onConvert={convert} /></span>}
               {canEdit && (
-                <button type="button" data-x aria-label="Remove item" onClick={() => remove(item)}
+                <button type="button" data-x aria-label="Remove item" onClick={() => askRemove(item)}
                   className="nx-touch-reveal" style={{ ...btn('ghost'), padding: 2, color: NX.faint, opacity: 0, transition: 'opacity 0.1s' }}><X size={13} /></button>
               )}
             </div>
@@ -193,6 +212,17 @@ export default function Checklist({ task, people = [], canEdit = true, canConver
       )}
       {!canEdit && items.length === 0 && <div style={{ fontSize: 13, color: NX.faint }}>No checklist on this task.</div>}
       {error && <div style={{ fontSize: 12, color: NX.redInk, marginTop: 6 }}>{error}</div>}
+      {unsaved && (
+        <div role="alert" data-testid="checklist-unsaved" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, fontSize: 12, color: NX.redInk, marginTop: 6 }}>
+          <span>
+            {unsaved.list.length === 1
+              ? `"${unsaved.list[0]}" was not added.`
+              : `${unsaved.list.length} ${desk ? 'steps' : 'items'} were not added.`}
+            {unsaved.why ? ` ${unsaved.why}` : ''}
+          </span>
+          <button type="button" onClick={tryAgain} style={{ ...btn('outline'), padding: '3px 8px', fontSize: 12 }}>Try Again</button>
+        </div>
+      )}
     </div>
   );
 }

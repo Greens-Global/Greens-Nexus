@@ -9,8 +9,8 @@ describe('From Cubby section', () => {
 
   it('puts Cubby tasks in their own last group on My Tasks', () => {
     const g = groupTasks(list, 'date', { cubbySection: true });
-    expect(g.map((x) => x.key)).toEqual(['recent', 'today', 'week', 'later', 'cubby']);
-    expect(g[0].tasks.map((t) => t.id)).toEqual(['a']);
+    expect(g.map((x) => x.key)).toEqual(['today', 'week', 'later', 'recent', 'cubby']);
+    expect(g[3].tasks.map((t) => t.id)).toEqual(['a']);
     expect(g[4]).toMatchObject({ label: 'From Cubby' });
     expect(g[4].tasks.map((t) => t.id)).toEqual(['c']);
   });
@@ -19,7 +19,7 @@ describe('From Cubby section', () => {
     expect(groupTasks([list[0]], 'date', { cubbySection: true })).toHaveLength(4);
     const g = groupTasks(list, 'date', {});
     expect(g).toHaveLength(4);
-    expect(g[0].tasks).toHaveLength(2);
+    expect(g[3].tasks).toHaveLength(2);
   });
 });
 

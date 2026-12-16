@@ -384,12 +384,13 @@ export default function HomeView({ onNavigate, actions, ownsBar = false, onManag
   };
   const activeTile = pick ? null
     : tab === 'Overdue' ? 'overdue' : tab === 'In Progress' ? 'inProgress'
-    : tab === 'Upcoming' && range === 'day' ? 'today' : tab === 'Upcoming' && range === 'week' ? 'week' : null;
+    : tab === 'Upcoming' && range === 'day' ? 'today' : tab === 'Upcoming' && range === 'week' ? 'week'
+    : tab === 'Upcoming' && range === 'month' ? 'soon' : null;
   const pickTile = (key) => {
     setPick(null);
     if (key === 'overdue') setTab('Overdue');
     else if (key === 'inProgress') setTab('In Progress');
-    else { setTab('Upcoming'); setRange(key === 'today' ? 'day' : 'week'); }
+    else { setTab('Upcoming'); setRange(key === 'today' ? 'day' : key === 'soon' ? 'month' : 'week'); }
     focusTasksTab.current = true;
     toTasksCard();
   };

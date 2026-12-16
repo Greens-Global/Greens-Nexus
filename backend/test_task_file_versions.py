@@ -418,6 +418,29 @@ class RaceTests(Base):
         self.assertEqual(len(row.activity_ids), acts_before + 2)           # neither entry lost
         self.assertEqual([(x["name"], x["version"], x["versionCount"]) for x in self.listed()], [("v3.pdf", 3, 3)])
 
+    def test_two_files_dropped_at_once_are_both_on_the_task(self):
+        # Two files dropped on a comment upload in parallel (12/16/2026): the
+        # second kept the lists it had read and the first file left the badge.
+        acts_before = len(self.task_row().activity_ids or [])
+        other = lambda db2: T.add_attachment(   # noqa: E731
+            self.t.id, T.AttachmentCreate(name="one.pdf", url="data:x"), user=OWNER, db=db2)
+        with self.while_waiting(other):
+            two = self.attach(name="two.pdf")
+        row = self.task_row()
+        names = {x["name"]: x["id"] for x in self.listed()}
+        self.assertEqual(set(names), {"one.pdf", "two.pdf"})
+        self.assertEqual(row.attachment_ids, [names["one.pdf"], two["id"]])
+        self.assertEqual(len(row.activity_ids), acts_before + 2)           # neither entry lost
+
+    def test_a_file_added_to_a_task_trashed_while_we_waited_is_refused(self):
+        def trash(db2):
+            row = db2.get(models.Task, self.t.id)
+            row.deleted_at = now_iso()
+            db2.commit()
+        with self.while_waiting(trash):
+            self.assertEqual(self.code(lambda: self.attach(name="late.pdf")), 409)
+        self.assertEqual(self.db.query(models.TaskAttachment).count(), 0)
+
     def test_removing_the_current_version_while_a_new_one_lands(self):
         a = self.attach(name="v1.pdf")
         v2 = self.version(a["id"], name="v2.pdf")

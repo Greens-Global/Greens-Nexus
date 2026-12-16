@@ -32,7 +32,8 @@ bulk and Asana paths must not mail anyone per row.
 from __future__ import annotations
 
 import calendar
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
@@ -429,26 +430,51 @@ def withdraw_extension(db: Session, t: models.Task, actor: str) -> None:
 
 # ── Per-person record ───────────────────────────────────────────────────────
 
-def _completed_day(t: models.Task) -> str:
-    return (t.completed_at or "")[:10]
+def _zone_ok(tz: str) -> bool:
+    try:
+        return bool(tz) and bool(ZoneInfo(tz))
+    except (ValueError, KeyError, OSError):
+        return False
 
 
-def person_record(tasks: list, email: str, *, days: int = 90, today: date | None = None) -> dict:
+def _completed_day(t: models.Task, tz: str = "") -> str:
+    """The day a task was finished, YYYY-MM-DD. With `tz` it is the day on
+    THAT person's clock (12/16/2026): `completed_at` is a UTC timestamp and a
+    due date is a plain local day, so a task finished at 6:00 PM in California
+    on the day it was due read as finished the day after - late - by its UTC
+    date. Without a zone, or for a stamp with no time in it, the stored day."""
+    raw = (t.completed_at or "").strip()
+    if tz and len(raw) > 10:
+        try:
+            at = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            if at.tzinfo is None:
+                at = at.replace(tzinfo=timezone.utc)
+            return at.astimezone(ZoneInfo(tz)).date().isoformat()
+        except (ValueError, KeyError, OSError):
+            pass          # an odd stamp or zone: fall back to the stored day
+    return raw[:10]
+
+
+def person_record(tasks: list, email: str, *, days: int = 90, today: date | None = None, tz: str = "") -> dict:
     """How a person does against their deadlines: open work plus everything
     they finished in the last `days` days, among tasks assigned to them.
 
     Deliberately facts, not a score - "this person extends a lot" can mean
     overloaded as easily as careless, and the manager reading it knows which.
-    `flags` are the patterns worth a conversation."""
+    `flags` are the patterns worth a conversation.
+
+    `tz` is the person's own zone (item_due.zone_for): on time, late and
+    overdue are judged by their day, never the server's."""
     email = (email or "").strip().lower()
-    today = today or date.today()
+    if today is None:
+        today = datetime.now(ZoneInfo(tz)).date() if _zone_ok(tz) else date.today()
     since = (today - timedelta(days=days)).isoformat()
     today_iso = today.isoformat()
     mine = [t for t in tasks if email in task_assignees(t)]
-    in_window = [t for t in mine if not t.completed or _completed_day(t) >= since]
+    in_window = [t for t in mine if not t.completed or _completed_day(t, tz) >= since]
 
-    dated_done = [t for t in in_window if t.completed and t.due_on and _completed_day(t)]
-    late = [t for t in dated_done if _completed_day(t) > t.due_on[:10]]
+    dated_done = [t for t in in_window if t.completed and t.due_on and _completed_day(t, tz)]
+    late = [t for t in dated_done if _completed_day(t, tz) > t.due_on[:10]]
     open_overdue = [t for t in in_window if not t.completed and t.due_on and t.due_on[:10] < today_iso]
     extended = [t for t in in_window if int(t.due_extension_count or 0) > 0]
     total_ext = sum(int(t.due_extension_count or 0) for t in in_window)

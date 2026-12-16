@@ -210,7 +210,7 @@ describe('PersonView render-smoke', () => {
     expect(await screen.findByText('Deadline Record')).toBeInTheDocument();
     expect(screen.getByText('60%')).toBeInTheDocument();
     expect(screen.getByText('Finished 40% of dated tasks late')).toBeInTheDocument();
-    expect(screen.getByText('Ext 3x')).toBeInTheDocument();
+    expect(screen.getByText('extended 3 times')).toBeInTheDocument();
   });
 
   // Oct 27 2026: the lists used to stop at 25, so 150 completed showed as 9

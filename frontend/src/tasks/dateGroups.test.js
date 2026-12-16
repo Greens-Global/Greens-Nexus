@@ -7,22 +7,22 @@ describe('date groups', () => {
   const at = (iso) => { vi.useFakeTimers(); vi.setSystemTime(new Date(`${iso}T12:00:00`)); };
   const t = (id, dueOn, extra = {}) => ({ id, title: id, dueOn, ...extra });
 
-  it('keeps overdue work out of Do Today', () => {
+  it('keeps overdue work out of Do Today, leads with Overdue and ends with No Due Date', () => {
     at('2026-12-10');
     const g = groupTasks([t('late', '2026-12-03'), t('now', '2026-12-10'), t('soon', '2026-12-11'), t('far', '2027-01-20'), t('none', '')], 'date');
     expect(g.map((x) => [x.label, x.tasks.map((y) => y.id)])).toEqual([
-      ['No Due Date', ['none']],
       ['Overdue', ['late']],
       ['Do Today', ['now']],
       ['Do in the Next 7 Days', ['soon']],
       ['Do Later', ['far']],
+      ['No Due Date', ['none']],
     ]);
   });
 
   it('shows Overdue only when there is some, and a done task is never late', () => {
     at('2026-12-10');
     const g = groupTasks([t('done', '2026-12-01', { completed: true })], 'date');
-    expect(g.map((x) => x.key)).toEqual(['recent', 'today', 'week', 'later']);
+    expect(g.map((x) => x.key)).toEqual(['today', 'week', 'later', 'recent']);
     expect(g.find((x) => x.key === 'today').tasks.map((x) => x.id)).toEqual(['done']);
   });
 

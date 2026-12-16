@@ -1349,6 +1349,33 @@ keep the diff minimal.
   project; never the priority). Its `defaults` must keep one identity while open (state or a
   memo). Full Details on a phone groups the form (When, People, Where...)
   and turns a missing field red only after Create is pressed.
+- **Tasks, the 12/16/2026 review (Neil: "Looks good go ahead and do this
+  all", plan https://claude.ai/artifact/WpanrFokSqnmDiPF3xM6Mc).** Small
+  calls on a mature module - keep them. Date groups read Overdue, Do Today,
+  Do in the Next 7 Days, Do Later and No Due Date LAST (`lib.js`). A project
+  list's Task column takes the free width (never under 280px; a width a
+  person set is kept) and the people column is headed "Assignee". In a list
+  an extension is plain words beside the date ("extended once"); the pill
+  stays on the open task only. Home's sentence adds up: "N more in the next
+  30 days" names what the other phrases leave out (`homeRules.tileCounts`).
+  Manage opens on its first tab, Task List. Rephrase with AI is drawn only
+  where AI is on - `GET /task-ai/status` over `ai_switch.enabled()`, read
+  through `tasks/aiStatus.js`; never a button that can only answer with an
+  error. New Task on a computer: nothing is red when the form opens; Create
+  always answers, and pressed with something missing it turns that field red
+  and says "Still needed: ..." beside the button, as on a phone. Group: None
+  is one list titled All Tasks. A portfolio is renamed, changed or binned by
+  its owner or a Manager and above (`task_projects._may_run_portfolio`;
+  adding and removing projects stays as it was). A private task is refiled
+  into another project only by someone who may open it up
+  (`_require_open_up_for_refile`). On time is judged by the PERSON's own day
+  (`task_due._completed_day(t, tz)`, `item_due.zone_for`), in the record and
+  in Performance alike. The delta sync re-reads a 30 second overlap
+  (`DELTA_OVERLAP_SECONDS`) so a row committed late is never skipped. A
+  comment, a file, a version and a checklist line are removed with a press
+  and hold. Left as they are on purpose: a done task is never late (the
+  12/10/2026 test), and "this week" is 7 days on My Tasks and 6 on Home,
+  each matching its own label.
 - **The Tickets desk is queues, not tiles** (Neil, 10/31/2026): the main
   page's tabs (`tickets/queues.js`, in this order: Mine, Unassigned, Needs
   Reply, Due Soon, Waiting, All Open, Done, then To Route / To Approve /

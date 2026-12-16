@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, Download, ExternalLink, File, Folder, HardDrive, Link2, Pencil, Search, X } from 'lucide-react';
 import { api } from '../api';
 import { dialog } from '../ui/dialog';
+import { HOLD_RECORD_MS } from '../ui/HoldButton';
 import { toDownloadUrl } from '../lib/storageView';
 import { StatusLabel } from '../components/StatusLabel';
 import { LoadingState } from '../components/AsyncState';
@@ -47,7 +48,7 @@ export function VersionsModal({ att, onClose, onChanged, canRemoveAny = false, m
   const canRemoveAll = !!rows?.length && (canRemoveAny || rows.every((r) => (r.addedBy || '').toLowerCase() === me && !!me));
   const removeAll = async () => {
     const ok = await dialog.confirm(`Delete "${att.name}" and all ${rows.length} of its versions from this task?`,
-      { title: 'Delete All Versions', confirmText: 'Delete All Versions', danger: true });
+      { title: 'Delete All Versions', confirmText: 'Delete All Versions', hold: true, holdMs: HOLD_RECORD_MS });
     if (!ok) return;
     setBusy(true); setError('');
     try {
