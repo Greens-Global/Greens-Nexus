@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor, within, fireEvent } from '@testing-library/react';
 
 // Item Management render-smoke (Items redesign, Neil 11/02/2026). Pins the
-// NEW shape deliberately: role-based tabs (My Items, Borrow, Requests,
+// NEW shape deliberately: role-based tabs (Overview, Borrow, Requests,
 // Inventory) instead of the chooser home and Manage mode, the urgency groups,
 // the one set of words, the borrowable-only catalog, the Requests queues, the
 // Inventory views and the item record - and that every old sub still lands.
@@ -94,10 +94,10 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW)
 afterEach(() => { cleanup(); vi.useRealTimers(); role.manager = false; });
 
 describe('Item Management smoke - everyone', () => {
-  it('lands on My Items, most urgent first, with only My Items and Borrow', async () => {
+  it('lands on Overview (titled My Items), most urgent first, with only Overview and Borrow', async () => {
     renderAt(null);
     await screen.findByRole('heading', { name: 'My Items' });
-    await waitFor(() => expect(tabs()).toBe('My Items|Borrow'));
+    await waitFor(() => expect(tabs()).toBe('Overview|Borrow'));
     await screen.findByText('iPhone 15');
     const groups = [...document.querySelectorAll('.it-group-h')].map(h => h.firstChild.textContent);
     expect(groups).toEqual(['Overdue', 'Your Action Needed', 'Waiting on Others', 'In Use', 'History']);
@@ -162,7 +162,7 @@ describe('Item Management review fixes (11/02/2026)', () => {
     await screen.findByRole('heading', { name: 'My Items' });
     rerender(<InventoryManagement activeSub="borrow" onSubChange={vi.fn()} />);   // a new closure, as App renders
     await screen.findByRole('heading', { name: 'Borrow' });
-    expect(window.__nexusMobileActions?.map(a => `${a.label}${a.active ? '*' : ''}`)).toEqual(['My Items', 'Borrow*']);
+    expect(window.__nexusMobileActions?.map(a => `${a.label}${a.active ? '*' : ''}`)).toEqual(['Overview', 'Borrow*']);
     cleanup();
     expect(window.__nexusMobileActions).toBeNull();                                // gone only when Items leaves
   });
@@ -182,7 +182,7 @@ describe('Item Management smoke - managers', () => {
   it('managers get all five tabs and no Purchase Requests', async () => {
     renderAt('mystuff');
     // Activity is its own tab (Neil, 12/16/2026).
-    await waitFor(() => expect(tabs()).toBe('My Items|Borrow|Requests|Inventory|Activity'));
+    await waitFor(() => expect(tabs()).toBe('Overview|Borrow|Requests|Inventory|Activity'));
     expect(screen.queryByText('Purchase Requests')).toBeNull();
     // A manager's own approved request is theirs to take (My Items).
   });

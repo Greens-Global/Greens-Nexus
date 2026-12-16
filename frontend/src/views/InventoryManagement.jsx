@@ -3,7 +3,7 @@
 // Visesh's Items files for this on 11/02/2026.
 //
 // One module, no chooser home and no Manage mode: the person's access decides
-// the tabs (inventory/model/routes.js) - My Items and Borrow for everyone,
+// the tabs (inventory/model/routes.js) - Overview and Borrow for everyone,
 // Requests for items managers and allocators, Inventory for items admins -
 // and every tab, queue, view and open item record is in the address, so Back
 // and links work (the old subs still land). The item record opens over any
@@ -48,8 +48,9 @@ export { ManageTypesModal } from '../inventory/admin/ManageTypesModal';
 export { CustomFieldsAdminModal } from '../inventory/admin/CustomFieldsAdminModal';
 export { SendAlertModal } from '../inventory/admin/SendAlertModal';
 
-// The tab's name and one line on what it is for - a PHONE's (its bottom bar
-// names nothing); a computer's top header names the tab (12/09/2026).
+// The page's name and one line on what it is for - a PHONE's (its bottom bar
+// names nothing); a computer's top header names the tab (12/09/2026). The
+// Overview tab's page is called My Items (Neil, 12/16/2026).
 const TAB_COPY = {
   mystuff:   { title: 'My Items',  sub: 'What you have and what is waiting on you, most urgent first.' },
   borrow:    { title: 'Borrow',    sub: 'Pick what you need, choose a return date, and send one request.' },
@@ -59,7 +60,7 @@ const TAB_COPY = {
 };
 const SR_ONLY = { position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0 };
 const MOBILE_IDS = { mystuff: 'items-mystuff', borrow: 'items-borrow', requests: 'items-requests', inventory: 'items-inventory', activity: 'items-activity' };
-const MOBILE_LABEL = { mystuff: 'My Items', borrow: 'Borrow', requests: 'Requests', inventory: 'Inventory', activity: 'Activity' };
+const MOBILE_LABEL = { mystuff: 'Overview', borrow: 'Borrow', requests: 'Requests', inventory: 'Inventory', activity: 'Activity' };
 
 export default function InventoryManagement({ activeSub, onSubChange }) {
   const inv = useInventory() || {};
@@ -81,7 +82,7 @@ export default function InventoryManagement({ activeSub, onSubChange }) {
 
   // ── The address: <tab>[:<view>][@<itemId | co:checkoutId>] ───────────────
   // or an item's own link, item/<id> (a QR tag, a shared link, a scan): the
-  // record opens over My Items when the item is with this person or waiting
+  // record opens over Overview when the item is with this person or waiting
   // on them, else over Inventory for an items admin, else over Borrow.
   const parsed = parseItemsSub(activeSub);
   const linkId = parseItemSub(activeSub);

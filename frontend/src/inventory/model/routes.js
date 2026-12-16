@@ -1,8 +1,9 @@
 // Item Management - the tabs and their addresses (Items redesign, Neil 11/02/2026).
 //
 // One module, no chooser and no Manage mode: access decides which tabs show.
-//   My Items   everyone - what you hold and what waits on you (My Stuff
-//              until 12/16/2026, Neil; the key stays 'mystuff')
+//   Overview   everyone - what you hold and what waits on you, under the
+//              title My Items (My Stuff until 12/16/2026, Neil; the key
+//              stays 'mystuff')
 //   Borrow     everyone - the borrowable catalog and the cart
 //   Requests   items managers and allocators - approve, hand over, returns
 //   Inventory  items admins - the table and Who Has What
@@ -16,7 +17,7 @@
 // LEGACY below - and a tab the person may not open falls back to one they can.
 
 export const ITEMS_TABS = [
-  { key: 'mystuff',   label: 'My Items' },
+  { key: 'mystuff',   label: 'Overview' },
   { key: 'borrow',    label: 'Borrow' },
   { key: 'requests',  label: 'Requests' },
   { key: 'inventory', label: 'Inventory' },
@@ -83,8 +84,8 @@ export function tabsFor({ isManager = false, isAllocator = false } = {}) {
 }
 
 /** The tab to show for a parsed sub: the one asked for when this person may
- *  open it, else the nearest they can (Requests -> My Items, Inventory ->
- *  Borrow), else My Items. */
+ *  open it, else the nearest they can (Requests -> Overview, Inventory ->
+ *  Borrow), else Overview. */
 export function resolveTab(parsed, access) {
   const allowed = new Set(tabsFor(access).map((t) => t.key));
   const want = parsed?.tab || 'mystuff';

@@ -1,5 +1,5 @@
-// Item Management - My Items (Items redesign, Neil 11/02/2026; named My
-// Stuff until 12/16/2026). On a computer the page opens on its title and one
+// Item Management - Overview, titled My Items (Items redesign, Neil
+// 11/02/2026; the tab was My Stuff until 12/16/2026). On a computer the page opens on its title and one
 // quiet sentence of what waits (Neil, 12/16/2026: "it should have a title on
 // it when you open the page"), Scan at the end of that line.
 //
