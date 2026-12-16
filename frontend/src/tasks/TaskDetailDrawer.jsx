@@ -1912,8 +1912,13 @@ const RECENT_COMMENTS = 3;
 // nothing guessed at.
 export function useCommentAttachments(taskId) {
   const [byComment, setByComment] = useState(new Map());
+  // Only the task on screen: an answer for the task just left (the sheet
+  // stepped to a subtask or back) is dropped.
+  const shown = useRef(taskId);
+  useEffect(() => { shown.current = taskId; });
   const reload = useCallback(() => {
     api.getTaskAttachments(taskId).then((rows) => {
+      if (shown.current !== taskId) return;
       const m = new Map();
       for (const a of rows || []) {
         if (!a.commentId) continue;
@@ -1921,7 +1926,7 @@ export function useCommentAttachments(taskId) {
         m.get(a.commentId).push(a);
       }
       setByComment(m);
-    }).catch(() => setByComment(new Map()));
+    }).catch(() => { if (shown.current === taskId) setByComment(new Map()); });
   }, [taskId]);
   useEffect(() => { reload(); }, [reload]);
   return [byComment, reload];
@@ -2531,7 +2536,14 @@ export function ActivityTab({ taskId, nameOf }) {
 // words, and nothing is said when there are no files yet.
 export function AttachmentsTab({ task, refresh, canAttach = true, canRemoveAny = true, onShowOnCard = null, desk = false }) {
   const { myEmail, nameOf } = useTasks();
-  const [rows, setRows] = useState(null);
+  // The sheet keeps this section on screen when it steps to another task (a
+  // subtask, its main task), so the list and the upload rows carry the task
+  // they are for: an answer or an upload that belongs to the task just left
+  // never shows on this one.
+  const [loaded, setLoaded] = useState(null);   // { taskId, rows }
+  const rows = loaded?.taskId === task.id ? loaded.rows : null;
+  const shownTask = useRef(task.id);
+  useEffect(() => { shownTask.current = task.id; });
   const [versionsOf, setVersionsOf] = useState(null);     // the file whose Versions panel is open
   const [egnyteOpen, setEgnyteOpen] = useState(false);
   // Add Web Link: {} for a new link, the row for Edit Web Link, null when closed.
@@ -2543,13 +2555,18 @@ export function AttachmentsTab({ task, refresh, canAttach = true, canRemoveAny =
   const versionRef = useRef(null);
   // In-flight files: {key, name, pct, file, error}. A failed one STAYS, with
   // what went wrong and a Retry - it used to vanish without a word.
-  const [uploads, setUploads] = useState([]);
+  const [allUploads, setUploads] = useState([]);
+  const uploads = allUploads.filter((u) => u.taskId === task.id);
   const [delError, setDelError] = useState('');
   const [view, setView] = useState(null);   // attachment open in the in-app viewer
   const [dragOver, setDragOver] = useState(false);
   const dragDepth = useRef(0);   // dragenter/dragleave fire on every child crossed, not just the panel edge
   const fileRef = useRef(null);
-  const reload = () => api.getTaskAttachments(task.id).then((r) => setRows(currentVersionsOf(r))).catch(() => setRows([]));
+  const reload = () => {
+    const id = task.id;
+    const keep = (list) => { if (shownTask.current === id) setLoaded({ taskId: id, rows: list }); };
+    return api.getTaskAttachments(id).then((r) => keep(currentVersionsOf(r))).catch(() => keep([]));
+  };
   useEffect(() => { reload(); /* eslint-disable-next-line */ }, [task.id]);
 
   // Upload New Version: the file becomes the current version of `a`'s file.
@@ -2586,7 +2603,7 @@ export function AttachmentsTab({ task, refresh, canAttach = true, canRemoveAny =
   const sendFile = (f) => {
     uploadSeq.current += 1;
     const key = `up-${uploadSeq.current}`;
-    setUploads((u) => [...u, { key, name: f.name, pct: 0, file: f, error: '' }]);
+    setUploads((u) => [...u, { key, taskId: task.id, name: f.name, pct: 0, file: f, error: '' }]);
     return uploadTaskAttachment(task.id, f, {}, (pct) => {
       setUploads((u) => u.map((x) => (x.key === key ? { ...x, pct } : x)));
     })
