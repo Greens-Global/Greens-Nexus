@@ -13,6 +13,7 @@ Open **Help Center** from the bottom of the left menu. You do not need the Ticke
 | Tile | What it does |
 |---|---|
 | **Submit a Ticket** | A request to the right team: IT, HR, facilities, maintenance and more. |
+| **Ask Nexus** | An answer from the guides and the Knowledge Base, or a question to our team. |
 | **Documentation** | The written guide to every Nexus screen. |
 | **Knowledge Base & Training** | Company SOPs and policies, and your courses. |
 | **How Do I...** | Shortcuts that go straight to a screen, such as Request Time Off, with no ticket. |
@@ -21,10 +22,12 @@ Open **Help Center** from the bottom of the left menu. You do not need the Ticke
 
 A ticket is the right tool whenever something is broken, missing or needs another team.
 
+**Is it already known?** When IT already knows something is down or slow, a line about it shows on the ticket form, in the Help panel and on the module it affects (all of them are under **What's New**, **Status**). Press **Me Too** instead of filing a ticket: IT counts you, and you get one bell when it is fixed.
+
 1. Open **Help Center** and click **Submit a Ticket** (or **New Ticket** under the bolt in the header).
 2. Write a short, specific title: what and where, such as "Laptop will not join office Wi-Fi."
 3. Under **What Is Happening?**, say where, since when and what you already tried.
-4. Add evidence: **Attach File**, **Record Screen**, Ctrl+V to paste a screenshot, or photos from your phone's camera.
+4. Add evidence: **Attach File**, **Record Screen**, Ctrl+V to paste a screenshot, or photos from your phone's camera. On a computer, **Point At It** lets you click the exact spot on a Nexus screen that is wrong.
 5. Pick the department that needs to help, then what you need help with. If **Which One?** appears, pick the item it is about.
 6. Leave the type as **Incident** for something broken, and set the **Priority** honestly.
 7. Click **Create Ticket**.
@@ -48,7 +51,7 @@ Your tickets sit in **Open Tickets**, **Tickets I'm Following** and **Closed Tic
 
 ## Report a Problem at a Place
 
-Some places and pieces of equipment carry a QR tag. Scan it with your phone's camera and Nexus opens that place: **Open Tickets** shows what is already reported there, and **Report a Problem** opens a short form (**Where**, **Details**, **Photos**, then **Send Report**). It becomes a ticket for the team that looks after that place. If you see **You Do Not Have Access to This Place**, use Submit a Ticket instead.
+Some places and pieces of equipment carry a QR tag. Scan it with your phone's camera, or with **Scan a Tag** under the bolt in the header, and Nexus opens that place: **Open Tickets** shows what is already reported there, and **Report a Problem** opens a short form (**Where**, **Details**, **Photos**, then **Send Report**). It becomes a ticket for the team that looks after that place. If you see **You Do Not Have Access to This Place**, use Submit a Ticket instead.
 
 ## Forms
 

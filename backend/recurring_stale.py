@@ -327,16 +327,16 @@ def _task_text(kind: str, r: dict, months: int) -> tuple[str, str]:
     quiet = f"{len(r['window'])} months ({_month_text(r['window'][0])} to {_month_text(r['window'][-1])})"
     if kind == "mri":
         title = f"Possibly Ended: {r['label']} - No Income in {len(r['window'])} Months"
-        body = (f"MRI: nothing has posted for {r['who']} at {r['label']} (entity {r['entity'] or 'not set'}) in the last {quiet}. "
+        body = (f"Income Roll: nothing has posted for {r['who']} at {r['label']} (entity {r['entity'] or 'not set'}) in the last {quiet}. "
                 f"{f'The last payment posted in {last}.' if last else 'Nothing posted in that time.'} "
-                "If the lease or income source has ended, open Accounting > MRI > Payers and set its Status to Ended (or Vacant). "
+                "If the lease or income source has ended, open Accounting > Income Roll > Payers and set its Status to Ended (or Vacant). "
                 "If it is still going, check the customer code and income accounts on it. "
                 "This task closes itself when a payment posts again or the source is marked ended.")
     else:
         title = f"Possibly Ended: {r['label']} - No Expense in {len(r['window'])} Months"
-        body = (f"MRE: nothing has posted for {r['label']} on {r['who']} in the last {quiet}. "
+        body = (f"Expense Roll: nothing has posted for {r['label']} on {r['who']} in the last {quiet}. "
                 f"{f'The last expense posted in {last}.' if last else 'Nothing posted in that time.'} "
-                "If the bill has stopped, open Accounting > MRE, edit the line and press End Today. "
+                "If the bill has stopped, open Accounting > Expense Roll, edit the line and press End Today. "
                 "If it is still going, check the vendor and expense accounts on it. "
                 "This task closes itself when an expense posts again or the line is ended.")
     return title, body

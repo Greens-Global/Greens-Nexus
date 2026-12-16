@@ -706,7 +706,12 @@ keep the diff minimal.
   2026, Full Month", "2025 Same Days", "Prior 8 Days"); the dates stay in the
   line under the title. The toolbar is the shared `ControlBar keepWords` with
   Export `trailing`: a button keeps its word and the least used controls move
-  into More. Flux has no wash and no pill: the review state is a colored word
+  into More. Refresh is the one exception (Neil, 12/15/2026: "remove the word
+  Refresh and just show the icon"): on a row it is its icon alone, still
+  named Refresh for the tooltip and a screen reader, and the More menu, which
+  lists words, still says it (`SyncButton`, `.acct-refresh-word`). Sync Now on
+  Monthly Recurring Income reads the same way (Neil, 12/15/2026: "Make Sync
+  Now icon-only too"); both tooltips lead with the button's name. Flux has no wash and no pill: the review state is a colored word
   and Review / Explanation are pinned right while the box has room for the
   figures beside them (Review alone when it is tight - measured, `data-flux-pin`). The ledger lines
   fold the columns with nothing in the loaded lines (and Account on one
@@ -999,6 +1004,18 @@ keep the diff minimal.
   and `.viewport-flush` takes that off too (12/05/2026: with a notice up,
   Tickets and Tasks ran 54px past the window and a ticket's reply box in
   the side pane was cut off).
+  On a computer it hangs from the header (Neil, 12/14/2026: "should feel
+  more integrated below the top navigation bar"): one flush strip, square
+  corners, no shadow, one hairline under it, its icon under the module's
+  name and its X under the profile button (`.nx-pn-bar.is-desk`); Open is
+  its one solid button, Show All and Clear All quiet words - never a
+  rounded card against the header's line again. The phone keeps its banner.
+  The red Location Is Off bar (`LocationNoticeBar.jsx`) hangs the same way
+  (Turn On solid, Skip a quiet word) and the Nexus Status line lines up under
+  them (`.nx-hdr-strip`, the same `--nx-pn-pad`) - the bars under the header
+  share one left edge (Neil, 12/14/2026). Phones keep their own. The red
+  bar's colors are the `--ln-*` tokens beside `--pn-*` (deep red in Dark
+  Mode, as the yellow turns deep amber) - never a fixed color in the bar.
 - **Nexus Green and Midnight (Neil, 12/04/2026, DESIGN.md, plan
   https://claude.ai/artifact/AhtRYm7GecH7p79qjg7GxJ):** green is the front
   door - the sign-in gradient (`--wk-hero-*`, `heroStops` in
@@ -1564,6 +1581,15 @@ keep the diff minimal.
   person (not an outside guest) worked it, never on an Ask HR ticket
   (`kudosOffered` is the rule). It opens the ordinary `GiveKudosModal` with
   the assignee picked; no prompt, no bell, no second kudos path.
+- **Where Workday and Performance put things (Neil, 12/16/2026).** Workday >
+  Overview on a computer: the face card leads the left column ("put the face
+  card in the top left where Time Off is"), Time Off right under it, then My
+  Equipment; My Documents sits under My Schedule at the same width ("Move My
+  Documents under My Schedule"). A phone's order is `TimeClock.jsx`'s and did
+  not change. Performance: Kudos is the full width of the page right under
+  the score ("should be full width and under My Score so it's more
+  prominent") - `PersonPerformance`'s `under`, on a person's own page and on
+  a team member's - never back in the right column with My 1:1s.
 - **Federal forms (Neil, 11/02/2026, `backend/federal_forms/`,
   `docs/Federal-Forms.md`):** Form W-4, Form I-9 (Section 2 by HR) and the
   Direct Deposit Authorization are filled and signed in Nexus Sign - from
@@ -1794,6 +1820,48 @@ keep the diff minimal.
   customer in that month - never key a payment into Nexus. A tenant who leaves
   is ENDED (`/replace`), never overwritten. Nothing is emailed to a tenant
   automatically.
+- **A lease's property comes from Asset Management (Neil, 12/15/2026: "it
+  should really connect with asset management ... we shouldn't have to
+  re-enter all property details and it should be validated by that Google
+  Maps setup as always"; `components/accounting/LeaseProperty.jsx`,
+  `LeaseMatch.jsx`, `place_links.py`, `routers/leasing.py`).** On a lease
+  (or CAM charge) the property is PICKED from the place index - found by
+  name, street or city - and the only thing typed is the Suite or Unit
+  (`leases.space`). The address, county and Google Maps check are read from
+  the property, never typed again. What the list calls the lease is ONE rule,
+  `place_links.lease_label` (the street, the suite, the city; the property's
+  name when it has no street) with `lease_region` (the county) - the server
+  writes both on every save (`_place_fields`; whatever the screen sent is
+  ignored) and READS a tied lease with the property's address as it is now
+  (`_follow_places`), so an address corrected in Asset Management shows on
+  the lease with nobody saving it. The browser shows the same words before
+  the save (`leaseLabel`, `countyText`, `spaceIn`) and both run
+  `backend/lease_place_cases.json` - change the rule, add the case, change
+  both. A property the saver cannot open keeps the name the lease has, and a
+  private property's name is never refreshed for others. Landlord fills from
+  the property's owner only when the box is empty (a sublease keeps what was
+  typed). A place not in Asset Management is added THERE (the form links to
+  it) - never a quick-add in the lease form; Type It Instead keeps the two
+  typed boxes, as does someone without Asset Management. Leases typed before
+  are tied through Match Them: `GET /leasing/property-fits` suggests the ONE
+  property whose own street address the typed name leads with
+  (`place_links.lease_fits` - rules, no AI: the street number, then a word of
+  the street or its initials; a parcel with its own street is its own answer;
+  two places it could be are no suggestion), a fit on the street address
+  starts ticked and one on the number alone does not, and `POST
+  /leasing/property-ties` ties only what a person ticked, each under the
+  single save's checks. Nothing is tied by itself. Check It Now (for someone
+  who may edit Asset Management) saves the Google Maps link on the PROPERTY
+  through Asset Management's own row save (`POST
+  /property-assets/{id}/map-link` -> `_apply_changes`, with its Activity Log
+  line) - never on the lease, never a second write path.
+- **The Monthly Recurring Income page keeps its height for the table (Neil,
+  12/15/2026: "The bottom paragraph explaining everything in the page ...
+  it's taking away from the size of the page").** The explanation is How to
+  Read This beside the legend (`HOW_TO_READ` in `LeasingTab.jsx`, a small
+  popover of term and sentence rows), the three figures stand on the tabs'
+  own line, and what the list is still missing is sentences on one line
+  (`.acct-quiet-lines`). Never a paragraph under the table again.
 
 - Workforce Scorecard (Neil, Oct 10 2026, `workforce_scorecard.py`): hourly
   staff are scored weekly on punched hours vs. expected hours. Expected =
@@ -2280,7 +2348,13 @@ keep the diff minimal.
   read every sync - never a team kept in Nexus. A roster that cannot be read
   moves nobody. Whoever takes one in Nexus ("Take This Task", or any change
   that takes the team's names off) keeps it: the sync never puts the team
-  back. A task with no person and no team goes to the facility's store
+  back, and the rest of the team stay on as collaborators (Sagar, 12/15/2026)
+  who get no email for following a Cubby task. The
+  facility's store manager may give its Cubby tasks to one person at any
+  time, also after somebody took one (`store_managers_of`, read by
+  `require_task_role` and `taskRoleFor`). A Cubby due date is Cubby's:
+  nobody is asked to confirm it and moving it is never an extension
+  (`task_due.settle_agreement`). A task with no person and no team goes to the facility's store
   manager (Settings). The task's name ends with the unit ("10th - Call Past
   Due Tenants - B123", `named`), and open Cubby tasks are their own "From
   Cubby" section on My Tasks, every project list, the Board (a folded row
@@ -2407,7 +2481,10 @@ keep the diff minimal.
   source `self`, no due date; a rule or hand assignment still sets one).
   "Role path" = kind role with `audience.job_titles`; "department
   training" = kind department with `audience.departments` - the audience IS
-  the targeting, never a second field. A course carries `level`
+  the targeting, never a second field. A path's New Hires Only (Neil, 12/15/2026,
+  `kb_training_plans.new_hires_from`, `kb_daily._new_on_path`) narrows that
+  audience to people who start on or after the day it was ticked - nobody
+  already here; someone who just started is added by name. A course carries `level`
   (foundations | core | advanced) and `tags`, part of the draft until
   Publish, and shelves in the catalog by its first `departments` entry.
   `GET /kb/catalog` is the ONE list (published courses, active paths,
@@ -2482,6 +2559,22 @@ keep the diff minimal.
   library also holds the site itself (the fence, the gate, the buildings,
   inside a unit, the roll-up door, the hasp, the cylinder core) and the
   three shapes of space from above (drive-in, pull-through, angled).
+  THE LESSON PAGE (Neil, 12/16/2026: the self-storage and RV courses "still
+  look bad from a layout and content perspective"): a lesson is ONE reading
+  column - words, tables and figures share both edges
+  (`.kb-lesson-article`, `--kb-measure`) - never prose at one width and
+  tables and figures at another. A figure has no box and a gallery no tinted
+  tiles; a table has no tinted header; a callout in a lesson is an icon and
+  words between two hairlines. `sizes` is one row a size (the floor to scale
+  on the left, its name and what fits on the right). A `drawing` with
+  `callouts` NUMBERS its parts and names each in a key
+  (`drawings.jsx DRAWING_MARKS`: where each mark stands, in the key's order -
+  a lesson may name fewer parts, never more; `drawings.test.jsx` reads the
+  package). `plan-site` is a whole site from above. The lessons of those two
+  courses share one shape (`kb_seed/academy/README.md` "The shape of a
+  lesson"): a lead paragraph with no heading, 3 to 5 plainly named sections,
+  one Key Points, a picture in every lesson, never the same facts as a
+  figure and a table.
 
 - **Corrective Action (Neil, 12/07/2026, `hr_incidents.py`,
   `hr_incidents_catalog.py`, `routers/hr_incidents.py`, `frontend/src/incidents/`,
@@ -2537,7 +2630,10 @@ keep the diff minimal.
   the punch days). Never loosen that rule - a change from a day Nexus
   prices goes through People > Pay & Benefits.
 
-- **Monthly Recurring Expenses (Neil, 12/02/2026, `routers/accounting_mre.py`,
+- **Expense Roll (Neil, 12/02/2026; named Monthly Recurring Expenses until
+  Neil renamed it 12/16/2026, with Monthly Recurring Income now Income Roll
+  and its own Income Roll view now All Income; keys stay `mre` / `mri`;
+  `routers/accounting_mre.py`,
   `routers/accounting_mre_months.py`, `components/accounting/MreTab.jsx`,
   `mreExceptions.js`, plan https://claude.ai/artifact/MfGzNC58tf3XCepkbu2fB6).**
   COVERED: a payment on a line that is not monthly covers its whole period

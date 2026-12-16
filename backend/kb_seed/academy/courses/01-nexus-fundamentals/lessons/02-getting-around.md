@@ -8,10 +8,10 @@ Luis is on day three in the HR office. His manager asks for the phone number of 
 ## The Three Parts of the Screen
 
 ```figure
-{"kind": "layout", "title": "The Three Parts of Every Nexus Screen", "cols": 12, "rows": 7, "regions": [{"label": "The left menu", "note": "My Desk, Work, Modules, System; the clock at the foot", "x": 1, "y": 1, "w": 3, "h": 7}, {"label": "The header", "note": "the module, its tabs, Search, the bolt, the bell, ?, your profile", "x": 4, "y": 1, "w": 9, "h": 1}, {"label": "The page", "note": "the screen you are working on", "x": 4, "y": 2, "w": 9, "h": 6, "tone": "ok"}], "caption": "On a phone the left menu becomes a drawer and the tabs sit in the page."}
+{"kind": "layout", "title": "The Three Parts of Every Nexus Screen", "cols": 12, "rows": 7, "regions": [{"label": "The left menu", "note": "My Desk, Work, Operations, Finance, Company, System; the clock at the foot", "x": 1, "y": 1, "w": 3, "h": 7}, {"label": "The header", "note": "the module, its tabs, Search, the bolt, the bell, ?, your profile", "x": 4, "y": 1, "w": 9, "h": 1}, {"label": "The page", "note": "the screen you are working on", "x": 4, "y": 2, "w": 9, "h": 6, "tone": "ok"}], "caption": "On a phone the left menu becomes a drawer and the tabs sit in the page."}
 ```
 
-**The left menu** moves you between modules, in four groups: My Desk (Dashboard, Workday, Team), Work (Tasks, Tickets, Documents and more, by grant), Modules (Item Management for everyone, other department tools by grant) and System (Help Center, and Settings by tier or grant). You only see what your tier and grants allow.
+**The left menu** moves you between modules, in groups: My Desk (Dashboard, Workday, Team), Work (Tasks, Tickets, Documents and more, by grant), the department modules under **Operations**, **Finance** and **Company** (Item Management under Operations for everyone, the rest by grant) and System (Help Center, and Settings by tier or grant). You only see what your tier and grants allow.
 
 - Click the **N** at the top to go back to the Dashboard from anywhere.
 - A small **dot** beside a module means something there is waiting on you. Open it; the tab with the red number is where it is.
@@ -35,7 +35,7 @@ Use it before you hunt through menus. You do not need to remember which module h
 
 ## Quick Actions
 
-The green **bolt** in the header opens **Quick Actions**, which starts the common things from wherever you are, so you never leave the page you are on to find the right module first. The top row is one click each: **New Task**, **New Ticket** for something broken, **New Note** for something you want to remember and **New Board** for a whiteboard. Under it, **New**, **Request** and **Send** each open a short list of their own. **Request** holds **Time Off**, **Item** to borrow equipment and **Fill a Form** when your team uses forms. What it lists depends on your grants, like the left menu.
+The green **bolt** in the header opens **Quick Actions**, which starts the common things from wherever you are, so you never leave the page you are on to find the right module first. The top row is one click each: **New Task**, **New Ticket** for something broken, **New Note** for something you want to remember and **New Board** for a whiteboard. Under it, **New**, **Request** and **Send** each open a short list of their own. **Request** holds **Request Time Off**, **New Reimbursement**, **New Purchase Request**, **Request an Item** to borrow equipment, **Fill a Form** when your team uses forms, **Time Sheet Fix** and **Report a Problem**; **Send** holds **Give Kudos**. On a phone (or a computer with a camera), **Scan a Tag** sits right under the top row: it opens the camera inside Nexus to read an equipment or site tag. What it lists depends on your grants, like the left menu.
 
 ## Tours and the Help Panel
 

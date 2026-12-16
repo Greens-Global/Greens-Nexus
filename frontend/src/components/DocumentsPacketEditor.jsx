@@ -317,12 +317,13 @@ export function DocumentsPacketEditor({ packet, event, eventLabel, companyId: st
   const verifyHolder = holders && holders[p.verifyRole];
 
   // Copy From (Neil, Oct 22: "a builder option where you can copy from"):
-  // any packet this person can see; the new one is a copy until saved.
-  const copyable = (catalog?.settings || []).filter(s => s.engine === 'documents');
-  const eventName = (k) => (catalog?.events || []).find(e => e.key === k)?.label || k;
+  // the same kind of packet (a hiring packet from hiring packets - Pranshu,
+  // 12/15/2026), grouped by company; the new one is a copy until saved.
+  const copyable = (catalog?.settings || []).filter(s => s.engine === 'documents' && (!event || s.event === event));
+  const companyOf = (s) => (s.entityId ? companies?.find(c => c.id === s.entityId)?.name || 'Another company' : 'Every Company');
+  const copyGroups = [...new Set(copyable.map(companyOf))].sort((a, b) => (a === 'Every Company') - (b === 'Every Company') || a.localeCompare(b));
   const copyLabel = (s) => [
-    s.entityId ? companies?.find(c => c.id === s.entityId)?.name || 'Another company' : 'Every Company',
-    eventName(s.event), s.name || 'Unnamed packet', s.roleNames?.length ? s.roleNames.join(', ') : 'Every Role',
+    s.name || 'Unnamed packet', s.roleNames?.length ? s.roleNames.join(', ') : 'Every Role',
     { employee: 'Employees', contractor: 'Contractors' }[s.workerType] || 'Employees And Contractors',
     s.country ? placeName(s.country, s.region, COUNTRY_NAMES) : 'Any Country',
   ].join(' - ');
@@ -333,7 +334,11 @@ export function DocumentsPacketEditor({ packet, event, eventLabel, companyId: st
     const c = packetCopy(src);
     // Its role only if this company has it (the roles' load re-checks) - else Every role.
     const roleIds = !companyRoles || (c.roleIds || []).every(r => companyRoles.some(x => x.id === r)) ? c.roleIds || [] : [];
-    setP(x => fromPacket({ ...c, roleIds, name: (x.nameTouched && x.name.trim()) || c.name }, event, eventLabel));
+    // Opened from What Each Hire Gets' Set Up (Pranshu, 12/15/2026): the copy
+    // takes the documents, signing order, details form and settings, but stays
+    // for THAT cell's place and kind of hire - and is named from them.
+    const cell = !packet?.id && packet?.country ? { country: packet.country, region: packet.region || '', workerType: packet.workerType || c.workerType } : null;
+    setP(x => fromPacket({ ...c, ...cell, roleIds, name: (x.nameTouched && x.name.trim()) || (cell ? '' : c.name) }, event, eventLabel));
     setServerProblems([]);
   };
 
@@ -367,9 +372,13 @@ export function DocumentsPacketEditor({ packet, event, eventLabel, companyId: st
           <label style={lbl} htmlFor="pk-copy">Copy From</label>
           <select id="pk-copy" className="form-input" style={{ width: '100%' }} value={copiedFrom} onChange={e => copyFrom(e.target.value)}>
             <option value="">Start From Scratch</option>
-            {copyable.map(s => <option key={s.id} value={s.id}>{copyLabel(s)}</option>)}
+            {copyGroups.map(g => (
+              <optgroup key={g} label={g}>
+                {copyable.filter(s => companyOf(s) === g).map(s => <option key={s.id} value={s.id}>{copyLabel(s)}</option>)}
+              </optgroup>
+            ))}
           </select>
-          <div style={hint}>Starts with that packet's documents, signing order, details form and settings. Change the company, the place or who it is for below, then save.</div>
+          <div style={hint}>Starts with that packet's documents, signing order, details form and settings{packet?.country ? `, for ${placeName(packet.country, packet.region, COUNTRY_NAMES)}` : ''}. Change the company, the place or anything else in the steps, then save.</div>
         </>
       )}
       {!p.id && companies && (

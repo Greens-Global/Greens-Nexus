@@ -111,56 +111,60 @@ describe('Filters panel', () => {
 describe('a heading', () => {
   it('filters by picking values from its list, with a search in the list', async () => {
     render(<Harness />);
-    fireEvent.click(screen.getByRole('button', { name: 'Filter Customer by value' }));
-    const list = await screen.findByRole('dialog', { name: 'Customer values' });
-    expect(within(list).getAllByRole('checkbox').map((b) => b.checked)).toEqual([true, true, true, true]);
+    // Excel's way (12/14/2026): tick in the list, then OK.
+    fireEvent.click(screen.getByRole('button', { name: 'Customer sort and filter' }));
+    let list = await screen.findByRole('dialog', { name: 'Customer column' });
+    expect(within(list).getAllByRole('checkbox').map((b) => b.checked)).toEqual([true, true, true, true]);    // (Select All) + 3 customers
     fireEvent.click(within(list).getByRole('checkbox', { name: /Greens Austin/ }));
+    expect(rows()).toHaveLength(4);                                    // nothing changes before OK
+    fireEvent.click(within(list).getByRole('button', { name: 'OK' }));
     expect(rows()).toHaveLength(2);
     expect(screen.getByRole('button', { name: 'Filters (1 on)' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Customer sort and filter (filtered)' }));
+    list = await screen.findByRole('dialog', { name: 'Customer column' });
     fireEvent.change(within(list).getByRole('textbox', { name: 'Search Customer values' }), { target: { value: 'fair' } });
     expect(within(list).getAllByRole('checkbox')).toHaveLength(2);    // select-all of the results + Fairfield
-    fireEvent.click(within(list).getByRole('button', { name: 'Clear Filter' }));
+    fireEvent.click(within(list).getByRole('button', { name: /Clear Filter From/ }));
     expect(rows()).toHaveLength(4);
   });
 
   it('opens its menu: sort, move, hide, show hidden, manual width, filter this column', async () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: /^Credit - column menu/ }));
-    let menu = await screen.findByRole('menu', { name: 'Credit column' });
-    fireEvent.click(within(menu).getByRole('menuitemradio', { name: /Sort Descending/ }));
+    let menu = await screen.findByRole('dialog', { name: 'Credit column' });
+    fireEvent.click(within(menu).getByRole('menuitemradio', { name: /Sort (Descending|Z to A|Largest to Smallest|Newest to Oldest)/ }));
     expect(rows()[0]).toContain('3921.42');
     expect(screen.getByTestId('th-credit').getAttribute('aria-sort')).toBe('descending');
 
     fireEvent.click(screen.getByRole('button', { name: /^Credit, sorted descending - column menu/ }));
-    menu = await screen.findByRole('menu', { name: 'Credit column' });
-    fireEvent.click(within(menu).getByRole('menuitem', { name: /Move Left/ }));
+    menu = await screen.findByRole('dialog', { name: 'Credit column' });
+    fireEvent.click(within(menu).getByRole('button', { name: /Move Left/ }));
     expect(headings()).toEqual(['Date', 'Credit', 'Customer']);
 
     fireEvent.click(screen.getByRole('button', { name: /^Date - column menu/ }));
-    menu = await screen.findByRole('menu', { name: 'Date column' });
-    expect(within(menu).getByRole('menuitem', { name: /Move Left/ }).disabled).toBe(true);
-    fireEvent.click(within(menu).getByRole('menuitem', { name: /Hide Column/ }));
+    menu = await screen.findByRole('dialog', { name: 'Date column' });
+    expect(within(menu).getByRole('button', { name: /Move Left/ }).disabled).toBe(true);
+    fireEvent.click(within(menu).getByRole('button', { name: /Hide Column/ }));
     expect(headings()).toEqual(['Credit', 'Customer']);
 
     fireEvent.click(screen.getByRole('button', { name: /^Customer - column menu/ }));
-    menu = await screen.findByRole('menu', { name: 'Customer column' });
-    fireEvent.click(within(menu).getByRole('menuitem', { name: /Show Hidden Column \(2\)/ }));
-    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Memo' }));
+    menu = await screen.findByRole('dialog', { name: 'Customer column' });
+    fireEvent.click(within(menu).getByRole('button', { name: /Show Hidden Column \(2\)/ }));
+    fireEvent.click(within(menu).getByRole('button', { name: 'Memo' }));
     expect(headings()).toEqual(['Credit', 'Customer', 'Memo']);
 
     fireEvent.click(screen.getByRole('button', { name: /^Customer - column menu/ }));
-    menu = await screen.findByRole('menu', { name: 'Customer column' });
-    fireEvent.click(within(menu).getByRole('menuitem', { name: /Manual Width/ }));
+    menu = await screen.findByRole('dialog', { name: 'Customer column' });
+    fireEvent.click(within(menu).getByRole('button', { name: /Manual Width/ }));
     fireEvent.change(within(menu).getByRole('spinbutton', { name: 'Customer width in pixels' }), { target: { value: '320' } });
     fireEvent.click(within(menu).getByRole('button', { name: 'Set' }));
     expect(screen.getByTestId('th-customer').style.width).toBe('320px');
 
+    // A condition is written in the menu itself (Excel's Text / Number / Date Filters).
     fireEvent.click(screen.getByRole('button', { name: /^Customer - column menu/ }));
-    menu = await screen.findByRole('menu', { name: 'Customer column' });
-    fireEvent.click(within(menu).getByRole('menuitem', { name: /Filter This Column/ }));
-    const panel = await screen.findByRole('dialog', { name: 'Filters' });
-    expect(within(panel).getByRole('combobox', { name: 'Rule 1 field' }).value).toBe('customer');
-    expect(document.activeElement).toBe(within(panel).getByRole('textbox', { name: 'Rule 1 value' }));
+    menu = await screen.findByRole('dialog', { name: 'Customer column' });
+    fireEvent.click(within(menu).getByRole('button', { name: /Text Filters|Filters/ }));
+    expect(within(menu).getByRole('combobox', { name: 'Customer condition' })).toBeTruthy();
   });
 });
 
@@ -242,7 +246,7 @@ describe('dragging a heading', () => {
     pointer('pointermove', 152);
     pointer('pointerup', 152);
     fireEvent.click(label('customer'));
-    expect(await screen.findByRole('menu')).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: 'Customer column' })).toBeTruthy();
     expect(headings()).toEqual(['Date', 'Customer', 'Credit']);
   });
 });
@@ -272,9 +276,10 @@ describe('saved views', () => {
     const { unmount } = render(<Harness />);
     expect(screen.queryByText('Unsaved')).toBeNull();
     expect(screen.getByRole('button', { name: 'View: Built-in Default' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Filter Customer by value' }));
-    const list = await screen.findByRole('dialog', { name: 'Customer values' });
+    fireEvent.click(screen.getByRole('button', { name: 'Customer sort and filter' }));
+    const list = await screen.findByRole('dialog', { name: 'Customer column' });
     fireEvent.click(within(list).getByRole('checkbox', { name: /Greens Austin/ }));
+    fireEvent.click(within(list).getByRole('button', { name: 'OK' }));
     expect(screen.getByText('Unsaved')).toBeTruthy();
 
     // Update on the built-in default asks for a name.
@@ -287,7 +292,7 @@ describe('saved views', () => {
 
     // A change on the saved view, then Clear goes back to the view's state.
     fireEvent.click(screen.getByRole('button', { name: /^Credit - column menu/ }));
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Credit column' })).getByRole('menuitemradio', { name: /Sort Ascending/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Credit column' })).getByRole('menuitemradio', { name: /Sort (Ascending|A to Z|Smallest to Largest|Oldest to Newest)/ }));
     expect(screen.getByText('Unsaved')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     expect(screen.queryByText('Unsaved')).toBeNull();
@@ -296,7 +301,7 @@ describe('saved views', () => {
 
     // Update writes the change into the view.
     fireEvent.click(screen.getByRole('button', { name: /^Credit - column menu/ }));
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Credit column' })).getByRole('menuitemradio', { name: /Sort Ascending/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Credit column' })).getByRole('menuitemradio', { name: /Sort (Ascending|A to Z|Smallest to Largest|Oldest to Newest)/ }));
     fireEvent.click(screen.getByRole('button', { name: /Update/ }));
     expect(screen.queryByText('Unsaved')).toBeNull();
 
@@ -328,7 +333,7 @@ describe('saved views', () => {
   it('keeps an unsaved change through a refresh, still marked Unsaved', async () => {
     const { unmount } = render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: /^Credit - column menu/ }));
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Credit column' })).getByRole('menuitemradio', { name: /Sort Descending/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Credit column' })).getByRole('menuitemradio', { name: /Sort (Descending|Z to A|Largest to Smallest|Newest to Oldest)/ }));
     await flushSave();
     unmount();
     render(<Harness />);
@@ -340,7 +345,7 @@ describe('saved views', () => {
     render(<><Harness tableKey="a" /><Harness tableKey="b" /></>);
     const [first] = screen.getAllByRole('button', { name: /^Credit - column menu/ });
     fireEvent.click(first);
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Credit column' })).getByRole('menuitemradio', { name: /Sort Descending/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Credit column' })).getByRole('menuitemradio', { name: /Sort (Descending|Z to A|Largest to Smallest|Newest to Oldest)/ }));
     expect(screen.getAllByText('Unsaved')).toHaveLength(1);
   });
 });
@@ -348,7 +353,7 @@ describe('saved views', () => {
 describe('round 3 fixes', () => {
   const saveView = async (name) => {
     fireEvent.click(screen.getByRole('button', { name: /^Credit - column menu/ }));
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Credit column' })).getByRole('menuitemradio', { name: /Sort Descending/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Credit column' })).getByRole('menuitemradio', { name: /Sort (Descending|Z to A|Largest to Smallest|Newest to Oldest)/ }));
     fireEvent.click(screen.getByRole('button', { name: /Update/ }));
     const views = await screen.findByRole('menu', { name: 'Views' });
     fireEvent.change(within(views).getByRole('textbox', { name: 'Save As a New View' }), { target: { value: name } });
@@ -358,8 +363,8 @@ describe('round 3 fixes', () => {
   it('fix 3: Manual Width takes any whole number in range, not only multiples of 10', async () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: /^Customer - column menu/ }));
-    const menu = await screen.findByRole('menu', { name: 'Customer column' });
-    fireEvent.click(within(menu).getByRole('menuitem', { name: /Manual Width/ }));
+    const menu = await screen.findByRole('dialog', { name: 'Customer column' });
+    fireEvent.click(within(menu).getByRole('button', { name: /Manual Width/ }));
     const box = within(menu).getByRole('spinbutton', { name: 'Customer width in pixels' });
     expect(box.getAttribute('step')).toBe('1');
     expect([box.getAttribute('min'), box.getAttribute('max')]).toEqual(['40', '1200']);
@@ -372,8 +377,7 @@ describe('round 3 fixes', () => {
   it('fix 4: the button, the panel from a heading and the bar panel are all "Filters"; Add a Rule is Title Case', async () => {
     render(<Harness />);
     expect(screen.getByRole('button', { name: 'Filters' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /^Customer - column menu/ }));
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Customer column' })).getByRole('menuitem', { name: /Filter This Column/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
     const panel = await screen.findByRole('dialog', { name: 'Filters' });
     expect(within(panel).getByText('Filters')).toBeTruthy();
     expect(within(panel).getByRole('button', { name: /Add Filter/ }).getAttribute('title')).toBe('Add a Rule');
@@ -399,7 +403,7 @@ describe('round 3 fixes', () => {
     await saveView('Mine');
     expect((await screen.findByRole('alert', {}, { timeout: 2000 })).textContent).toContain('the server could not be reached');
     fireEvent.click(screen.getByRole('button', { name: /^Credit, sorted descending - column menu/ }));
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Credit column' })).getByRole('menuitemradio', { name: /Sort Ascending/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Credit column' })).getByRole('menuitemradio', { name: /Sort (Ascending|A to Z|Smallest to Largest|Oldest to Newest)/ }));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull(), { timeout: 2500 });
   });
 
@@ -418,7 +422,7 @@ describe('round 3 fixes', () => {
     render(<><Harness tableKey="a" /><Harness tableKey="b" /></>);
     const [first] = screen.getAllByRole('button', { name: /^Credit - column menu/ });
     fireEvent.click(first);
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Credit column' })).getByRole('menuitemradio', { name: /Sort Descending/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Credit column' })).getByRole('menuitemradio', { name: /Sort (Descending|Z to A|Largest to Smallest|Newest to Oldest)/ }));
     fireEvent.click(screen.getByRole('button', { name: /Update/ }));
     const views = await screen.findByRole('menu', { name: 'Views' });
     fireEvent.change(within(views).getByRole('textbox', { name: 'Save As a New View' }), { target: { value: 'A' } });
@@ -438,12 +442,13 @@ describe('round 3 fixes', () => {
 describe('export', () => {
   it('downloads exactly the filtered, sorted, visible columns', async () => {
     render(<Harness />);
-    fireEvent.click(screen.getByRole('button', { name: 'Filter Customer by value' }));
-    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Customer values' })).getByRole('checkbox', { name: /Greens Sachse/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Customer sort and filter' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Customer column' })).getByRole('checkbox', { name: /Greens Sachse/ }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Customer column' })).getByRole('button', { name: 'OK' }));
     fireEvent.click(screen.getByRole('button', { name: /^Credit - column menu/ }));
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Credit column' })).getByRole('menuitemradio', { name: /Sort Descending/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Credit column' })).getByRole('menuitemradio', { name: /Sort (Descending|Z to A|Largest to Smallest|Newest to Oldest)/ }));
     fireEvent.click(screen.getByRole('button', { name: /^Date - column menu/ }));
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Date column' })).getByRole('menuitem', { name: /Hide Column/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Date column' })).getByRole('button', { name: /Hide Column/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Export Now' }));
     expect(lastExport.columns.map((c) => c.label)).toEqual(['Customer', 'Credit']);
     expect(lastExport.rows).toEqual([['Greens Austin', 3921.42], ['Greens Austin', 3828.24], ['Greens Fairfield', 3000]]);

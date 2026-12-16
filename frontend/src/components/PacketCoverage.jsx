@@ -88,7 +88,7 @@ export default function PacketCoverage({ refreshKey, companyId, onSetUp, onOpen,
                       ) : (
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 3, flexWrap: 'wrap' }}>
                           <span style={{ fontSize: 13, color: critical ? 'var(--dk-amber-ink, #b45309)' : 'var(--muted)', fontWeight: critical ? 700 : 500 }}>Not Set Up</span>
-                          <button type="button" className="secondary-btn" onClick={() => onSetUp?.({ event: key, workerType: r.workerType, country: c.country, region: c.region, companyId: '' })}
+                          <button type="button" className="secondary-btn" onClick={() => onSetUp?.({ event: key, workerType: r.workerType, country: c.country, region: c.region, companyId: c.id })}
                             style={{ fontSize: 12, padding: '2px 8px', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
                             <Plus size={11} /> Set Up
                           </button>

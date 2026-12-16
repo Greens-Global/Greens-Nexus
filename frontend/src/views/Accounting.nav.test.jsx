@@ -56,7 +56,7 @@ vi.mock('../components/accounting/AskAccountantTab', () => ({ default: ({ limite
 vi.mock('../components/accounting/ManagementFeesTab', () => stub('mgmt-fees'));
 vi.mock('../components/accounting/CompensationReport', () => stub('compensation'));
 vi.mock('../components/accounting/RecordsLists', () => ({ GlAccountsTab: () => <div data-testid="tab-gl-accounts" /> }));
-// Entities (Neil, 11/17/2026): its own tab, and one entity is `entity-<code>`.
+// Entities (Neil, 12/14/2026): under Records, and one entity is `entity-<code>`.
 vi.mock('../components/accounting/entities/EntitiesTab', () => ({ default: ({ onOpen }) => <button type="button" data-testid="tab-entities" onClick={() => onOpen('67000')}>open 67000</button> }));
 vi.mock('../components/accounting/entities/EntityPage', () => ({ default: ({ code }) => <div data-testid="entity-page" data-code={code} /> }));
 vi.mock('../components/accounting/ManualJournalEntries', () => stub('manual-je'));
@@ -92,12 +92,12 @@ const menuLabels = (name) => [...screen.getByRole('menu', { name }).children].ma
 beforeEach(() => { role.canPfs = true; role.limited = false; resetAccountingPrefs(); });
 
 describe('Accounting navigation', () => {
-  it('draws exactly Dashboard, Entities, Reports, Trackers, Financing, Records and Tools', async () => {
+  it('draws exactly Dashboard, Reports, Trackers, Financing, Records and Tools', async () => {
     render(<Harness start="overview" />);
     await screen.findByTestId('tab-overview');
     const bar = [...document.querySelectorAll('.module-tabs-inline > button')].map((b) => b.textContent.trim());
     // The lit Dashboard names the page picked (12/09/2026).
-    expect(bar).toEqual(['DashboardOverview', 'Entities', 'Reports', 'Trackers', 'Financing', 'Records', 'Tools']);
+    expect(bar).toEqual(['DashboardOverview', 'Reports', 'Trackers', 'Financing', 'Records', 'Tools']);
     for (const name of [/^Dashboard/, /^Reports/, /^Trackers/, /^Financing/, /^Records/, /^Tools/]) expect(screen.getByRole('button', { name }).getAttribute('aria-haspopup')).toBe('menu');
     expect(screen.queryByRole('button', { name: /^Budget/ })).toBeNull();
   });
@@ -105,7 +105,7 @@ describe('Accounting navigation', () => {
   it('makes Records a menu of Vendors and Customers, each opening its list (Oct 22, item 12)', async () => {
     render(<Harness start="overview" />);
     fireEvent.click(await screen.findByRole('button', { name: /^Records/ }));
-    expect(menuLabels('Records')).toEqual(['Vendors', 'Customers', 'General Ledger Accounts', 'Journals']);
+    expect(menuLabels('Records')).toEqual(['Entities', 'General Ledger Accounts', 'Vendors', 'Customers', 'Journals']);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Customers' }));
     expect(screen.getByTestId('sub').textContent).toBe('customers');
     expect((await screen.findByTestId('tab-partners')).getAttribute('data-kind')).toBe('customer');
@@ -114,13 +114,13 @@ describe('Accounting navigation', () => {
     await waitFor(() => expect(screen.getByTestId('tab-partners').getAttribute('data-kind')).toBe('vendor'));
   });
 
-  it('lands the old partners link and the Records group key on Vendors', async () => {
+  it('lands the old partners link on Vendors and the Records group key on Entities (12/14/2026)', async () => {
     const { unmount } = render(<Harness start="partners" />);
     expect((await screen.findByTestId('tab-partners')).getAttribute('data-kind')).toBe('vendor');
     expect(screen.getByTestId('sub').textContent).toBe('partners');
     unmount();
     render(<Harness start="records" />);
-    await waitFor(() => expect(screen.getByTestId('sub').textContent).toBe('partners'));
+    await waitFor(() => expect(screen.getByTestId('sub').textContent).toBe('entities'));
   });
 
   it('gives a limited person Vendors and Customers, as before', async () => {
@@ -128,7 +128,7 @@ describe('Accounting navigation', () => {
     render(<Harness start="customers" />);
     expect((await screen.findByTestId('tab-partners')).getAttribute('data-kind')).toBe('customer');
     fireEvent.click(screen.getByRole('button', { name: /^Records/ }));
-    expect(menuLabels('Records')).toEqual(['Vendors', 'Customers', 'General Ledger Accounts', 'Journals']);
+    expect(menuLabels('Records')).toEqual(['Entities', 'General Ledger Accounts', 'Vendors', 'Customers', 'Journals']);
   });
 
   it('opens Manual Journal Entries from Ledger & Banking, for a limited person too (CR-10)', async () => {
@@ -139,9 +139,9 @@ describe('Accounting navigation', () => {
     expect(await screen.findByTestId('tab-manual-je')).toBeTruthy();
   });
 
-  it('opens Entities from its own tab and one entity as entity-<code>, lighting Entities (11/17/2026)', async () => {
+  it('opens Entities from Records and one entity as entity-<code> (12/14/2026)', async () => {
     render(<Harness start="overview" />);
-    fireEvent.click(await screen.findByRole('button', { name: /^Entities/ }));
+    await choose(/^Records/, 'Entities');
     expect(screen.getByTestId('sub').textContent).toBe('entities');
     fireEvent.click(await screen.findByTestId('tab-entities'));
     expect(screen.getByTestId('sub').textContent).toBe('entity-67000');
@@ -168,7 +168,7 @@ describe('Accounting navigation', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Payroll' }));
     expect(screen.getByTestId('sub').textContent).toBe('journal-PYRJ');
     expect((await screen.findByTestId('tab-journal')).getAttribute('data-symbol')).toBe('PYRJ');
-    expect(document.querySelectorAll('.module-tabs-inline > button')).toHaveLength(7);
+    expect(document.querySelectorAll('.module-tabs-inline > button')).toHaveLength(6);
   });
 
   // 12/09/2026 (Neil): the lit dropdown tab names the page picked, as
@@ -221,8 +221,8 @@ describe('Accounting navigation', () => {
     fireEvent.mouseEnter(screen.getByRole('menuitem', { name: 'Payroll' }));
     expect(menuLabels('Payroll')).toEqual(['Compensation', 'Payroll Summary']);
     fireEvent.click(screen.getByRole('button', { name: /^Trackers/ }));
-    expect(menuLabels('Trackers')).toEqual(['Monthly Recurring Income', 'Monthly Recurring Expenses', 'Management Fees', 'Recurring Overview', 'Ask My Accountant', 'Budgets']);
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Monthly Recurring Expenses' }));
+    expect(menuLabels('Trackers')).toEqual(['Recurring Overview', 'Income Roll', 'Expense Roll', 'Management Fees', 'Ask My Accountant', 'Budgets']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Expense Roll' }));
     expect(await screen.findByTestId('tab-mre')).toBeTruthy();
   });
 
@@ -309,7 +309,7 @@ describe('Accounting navigation', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Last 12 Months' }));
     expect(screen.getByTestId('sub').textContent).toBe('rpt-pnl-t12');
     fireEvent.click(screen.getByRole('button', { name: /^Trackers/ }));
-    expect(screen.getByRole('menuitem', { name: 'Monthly Recurring Expenses' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Expense Roll' })).toBeTruthy();
   });
 
   it('draws the Dashboard in the density saved to the profile', async () => {
@@ -339,7 +339,7 @@ describe('Accounting navigation', () => {
     render(<Harness start="imports" />);
     expect(await screen.findByText('Upload a Statement')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Scan the Ledger/ })).toBeNull();
-    expect(screen.queryByText(/MRI - Monthly Recurring Income/)).toBeNull();
+    expect(screen.queryByText(/MRI - Income Roll/)).toBeNull();
   });
 
   it('opens a statement straight from the Reports menu (Oct 14, Urmi)', async () => {
@@ -377,7 +377,7 @@ describe('Accounting navigation', () => {
     render(<Harness start="ama" />);
     expect((await screen.findByTestId('tab-ama')).getAttribute('data-limited')).toBe('yes');
     fireEvent.click(screen.getByRole('button', { name: /^Trackers/ }));
-    expect(menuLabels('Trackers')).toEqual(['Monthly Recurring Income', 'Monthly Recurring Expenses', 'Management Fees', 'Recurring Overview', 'Ask My Accountant', 'Budgets']);
+    expect(menuLabels('Trackers')).toEqual(['Recurring Overview', 'Income Roll', 'Expense Roll', 'Management Fees', 'Ask My Accountant', 'Budgets']);
   });
 
   it('sends header search words to Reports, and the same box drives Reports there', async () => {
@@ -444,7 +444,7 @@ describe('Accounting navigation', () => {
     const { unmount } = render(<Harness start="mre" />);
     await screen.findByTestId('tab-mre');
     expect(screen.queryByRole('navigation', { name: 'This page' })).toBeNull();
-    expect(screen.getByRole('button', { name: /^Trackers/ }).textContent).toBe('TrackersMonthly Recurring Expenses');
+    expect(screen.getByRole('button', { name: /^Trackers/ }).textContent).toBe('TrackersExpense Roll');
     unmount();
     render(<Harness start="rpt-bank-activity:11310:32000:2026-09-01:2026-09-30" />);
     await screen.findByTestId('tab-reports');

@@ -347,9 +347,21 @@ export default function RolesAccess({ embedded = false }) {
     listedRoles.forEach(r => { const d = (r.department || '').trim() || 'Other'; (g[d] = g[d] || []).push(r); });
     return Object.entries(g).sort(([a], [b]) => (a === 'Other' ? 1 : b === 'Other' ? -1 : a.localeCompare(b)));
   }, [listedRoles]);
+  // The panel's "< 3 of 50 >": the roles in the left list's order, so the next
+  // role is opened without scrolling the list to find it.
+  const stepRoles = useMemo(() => rolesByDept.flatMap(([, rs]) => rs), [rolesByDept]);
+  const stepAt = stepRoles.findIndex(r => r.id === selId);
+  const stepTo = (by) => {
+    const r = stepRoles[stepAt + by];
+    if (!r) return;
+    const dept = (r.department || '').trim() || 'Other';
+    setCollapsedDepts(s => { if (!s.has(dept)) return s; const n = new Set(s); n.delete(dept); return n; });
+    setSelId(r.id);
+    requestAnimationFrame(() => [...document.querySelectorAll('[data-role-card]')].find(el => el.dataset.roleCard === r.id)?.scrollIntoView?.({ block: 'nearest' }));
+  };
 
   const roleCard = r => (
-    <button key={r.id} onClick={() => setSelId(r.id)}
+    <button key={r.id} data-role-card={r.id} onClick={() => setSelId(r.id)}
       draggable
       onDragStart={e => { e.dataTransfer.setData('text/plain', r.id); e.dataTransfer.effectAllowed = 'move'; setDragRole(r.id); }}
       onDragEnd={() => { setDragRole(null); setDropDept(null); }}
@@ -557,6 +569,15 @@ export default function RolesAccess({ embedded = false }) {
                 <>
                   <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
                     <div style={{ flex: 1, minWidth: 140 }}><h3 style={{ fontSize: 18, fontWeight: 800 }}>{selected.name}</h3></div>
+                    {stepAt >= 0 && stepRoles.length > 1 && (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }} aria-label={`Role ${stepAt + 1} of ${stepRoles.length}`}>
+                        <button type="button" className="secondary-btn" style={{ padding: '6px 8px' }} disabled={stepAt === 0}
+                          onClick={() => stepTo(-1)} aria-label="Previous Role" title="Previous Role"><ChevronLeft size={14} /></button>
+                        <span style={{ fontSize: 12, color: 'var(--muted)', whiteSpace: 'nowrap' }}>{stepAt + 1} of {stepRoles.length}</span>
+                        <button type="button" className="secondary-btn" style={{ padding: '6px 8px' }} disabled={stepAt === stepRoles.length - 1}
+                          onClick={() => stepTo(1)} aria-label="Next Role" title="Next Role"><ChevronRight size={14} /></button>
+                      </span>
+                    )}
                     {selected.monitoring_exempt && (
                       <span title="People in this role clock in without sharing a screen; no screenshots are captured."
                         style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 9px', borderRadius: 999, fontSize: 11, fontWeight: 700,

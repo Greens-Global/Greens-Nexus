@@ -1,7 +1,8 @@
 """Accounting > Entities (Neil, 11/17/2026).
 
 Pins:
-  * the rules: a "-1" code is a location; tax-chart shapes come from the TAX
+  * the rules: an entity code ends in 000, any other code is a location of
+    the entity it rolls up to, an H code is history and never listed; tax-chart shapes come from the TAX
     classification; look-through multiplies down a chain and adds across
     chains, an unknown percentage stays unknown, a loop stops;
   * reach: an entity outside the caller's accounting access is a 404, and
@@ -48,10 +49,12 @@ SUP2 = {"email": "sup@greensglobal.com", "level": 2}
 
 BOOKS = [
     {"code": "10000", "name": "Greens Global, LLC.", "parent_code": None},
-    {"code": "15001", "name": "Greens Global Inv 1, LLC", "parent_code": None},
+    {"code": "15000", "name": "Greens Global Inv 1, LLC", "parent_code": None},
+    {"code": "15001", "name": "Escondido", "parent_code": "15000"},
     {"code": "15001-1", "name": "Greens Global Inv 1 - Ops", "parent_code": "15001"},
+    {"code": "H15001", "name": "Escondido (old)", "parent_code": "15000"},
     {"code": "67000", "name": "Greens Austin, LLC.", "parent_code": None},
-    {"code": "70100", "name": "Greens Ops, Inc.", "parent_code": None},
+    {"code": "70000", "name": "Greens Ops, Inc.", "parent_code": None},
 ]
 BS = [
     {"account_no": "11101", "title": "Chase Operating", "section": "asset", "debit": 120000, "credit": 20000, "bank_kind": "checking"},
@@ -115,7 +118,14 @@ class EntityTests(unittest.TestCase):
 
     # ── rules ────────────────────────────────────────────────────────────────
     def test_rules(self):
-        self.assertEqual((L.kind_of("15001-1"), L.kind_of("15001"), L.kind_of("15001-1", "entity")), ("location", "entity", "entity"))
+        self.assertEqual((L.kind_of("15001-1"), L.kind_of("15000"), L.kind_of("15001-1", "entity")), ("location", "entity", "entity"))
+        # Neil, 12/14/2026: only a code ending in 000 is an entity; 71001 is a location, an H code history.
+        self.assertEqual([L.kind_of(c) for c in ("71000", "71001", "69002", "10100", "99999", "H61001")],
+                         ["entity", "location", "location", "location", "location", "historical"])
+        self.assertEqual(L.kind_of("H61001", "entity"), "historical")              # history wins over a record
+        parents = {"15001": "15000", "15001-1": "15001"}
+        self.assertEqual((L.main_of("15001-1", parents), L.main_of("15001", parents), L.main_of("63001-10", {})),
+                         ("15000", "15000", ""))
         self.assertEqual([L.shape_of(t) for t in ("llc_single", "llc_multi", "lp", "c_corp", "s_corp", "trust", "")],
                          ["disregarded", "partnership", "partnership", "corporation", "corporation", "trust", "unknown"])
         self.assertEqual(L.shape_of("llc_multi", "s_corp"), "corporation")      # the tax class decides the shape
@@ -143,10 +153,15 @@ class EntityTests(unittest.TestCase):
             run(R.list_entities(self.ctx(allowed=set())))
         self.assertEqual(e.exception.status_code, 403)
         # A parent brings its locations.
-        codes = [e["code"] for e in run(R.list_entities(self.ctx(allowed={"15001"})))["entities"]]
-        self.assertEqual(codes, ["15001", "15001-1"])
+        codes = [e["code"] for e in run(R.list_entities(self.ctx(allowed={"15000"})))["entities"]]
+        self.assertEqual(codes, ["15000", "15001", "15001-1"])
         loc = run(R.list_entities(self.ctx()))["entities"]
-        self.assertEqual({e["code"]: e["kind"] for e in loc}["15001-1"], "location")
+        kinds = {e["code"]: e["kind"] for e in loc}
+        self.assertEqual((kinds["15001"], kinds["15001-1"]), ("location", "location"))
+        self.assertNotIn("H15001", kinds)                                          # history is never listed
+        # Every location folds under the legal entity it rolls up to.
+        self.assertEqual({e["code"]: e["parentCode"] for e in loc if e["kind"] == "location"}, {"15001": "15000", "15001-1": "15000"})
+        self.assertEqual(sorted(c for c, k in kinds.items() if k == "entity"), ["10000", "15000", "67000", "70000"])
 
     # ── the legal record ─────────────────────────────────────────────────────
     def test_ein_is_encrypted_masked_and_full_only(self):
@@ -197,12 +212,12 @@ class EntityTests(unittest.TestCase):
             run(R.add_owner("67000", R.OwnerIn(ownerKind="person", ownerName="Someone", pct=10), self.ctx()))
         self.assertEqual(e.exception.status_code, 409)
         add = lambda code, **k: run(R.add_owner(code, R.OwnerIn(**k), self.ctx()))  # noqa: E731
-        add("15001", ownerKind="entity", ownerCode="10000", pct=100)
+        add("15000", ownerKind="entity", ownerCode="10000", pct=100)
         with self.assertRaises(HTTPException) as e:
-            add("15001", ownerKind="person", ownerName="Extra", pct=5)            # past 100%
+            add("15000", ownerKind="person", ownerName="Extra", pct=5)            # past 100%
         self.assertEqual(e.exception.status_code, 422)
         with self.assertRaises(HTTPException) as e:
-            add("10000", ownerKind="entity", ownerCode="15001", pct=10)           # a loop
+            add("10000", ownerKind="entity", ownerCode="15000", pct=10)           # a loop
         self.assertEqual(e.exception.status_code, 422)
         p = add("10000", ownerKind="person", ownerName="Neil Kadakia", pct=60, since="2011-01-01")
         run(R.end_owner("10000", p["ownerId"], R.EndIn(until="2020-01-01"), self.ctx()))
@@ -212,20 +227,20 @@ class EntityTests(unittest.TestCase):
 
     def test_chart_climbs_through_our_own_entity(self):
         f = self.deal("67000")
-        inv1 = self.investor("Greens Global Inv 1, LLC", "llc", entity="15001")
+        inv1 = self.investor("Greens Global Inv 1, LLC", "llc", entity="15000")
         out1 = self.investor("Jitendra Jain")
         out2 = self.investor("Shah Family Trust", "trust")
         self.commit(f, inv1, 40)
         self.commit(f, out1, 35)
         self.commit(f, out2, 25)
-        run(R.add_owner("15001", R.OwnerIn(ownerKind="person", ownerName="Neil Kadakia", pct=100), self.ctx()))
+        run(R.add_owner("15000", R.OwnerIn(ownerKind="person", ownerName="Neil Kadakia", pct=100), self.ctx()))
         got = run(R.get_entity("67000", self.ctx()))
         self.assertEqual(got["ownersHome"], "ir")
         self.assertEqual(got["ownersTotal"], 100.0)
         look = {r["label"]: (r["pct"], r["via"]) for r in got["lookThrough"]}
         self.assertEqual(look["Neil Kadakia"], (40.0, ["Greens Global Inv 1, LLC"]))
         self.assertEqual({o["shape"] for o in got["owners"]}, {"unknown", "individual", "trust"})
-        owned = run(R.get_entity("15001", self.ctx()))["owned"]
+        owned = run(R.get_entity("15000", self.ctx()))["owned"]
         self.assertEqual([(o["code"], o["pct"]) for o in owned], [("67000", 40.0)])
         # Without the Investor Relations read gate: a count, never a name.
         blind = run(R.get_entity("67000", self.ctx(ir=False)))
@@ -237,13 +252,13 @@ class EntityTests(unittest.TestCase):
 
     def test_investor_link_and_legal_line(self):
         inv = self.investor("Greens Global Inv 1, LLC", "llc")
-        other = self.investor("Inv 1 again", "llc", entity="15001")
+        other = self.investor("Inv 1 again", "llc", entity="15000")
         with self.assertRaises(HTTPException) as e:
-            R._link_investor(self.db, inv.id, "15001")
+            R._link_investor(self.db, inv.id, "15000")
         self.assertEqual(e.exception.status_code, 409)
         other.legal_entity_code = ""
         self.db.commit()
-        self.assertEqual(R._link_investor(self.db, inv.id, "15001")["legalEntityCode"], "15001")
+        self.assertEqual(R._link_investor(self.db, inv.id, "15000")["legalEntityCode"], "15000")
         f = self.deal("67000")
         self.save("67000", {"legalName": "Greens Austin, LLC", "entityType": "llc_multi", "ein": "12-3454821"})
         line = R.fund_legal(f.id, SUPER, self.db)

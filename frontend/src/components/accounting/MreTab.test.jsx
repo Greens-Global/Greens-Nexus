@@ -140,7 +140,7 @@ describe('MreTab', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /CSV/ }));
     await waitFor(() => expect(downloadBlob).toHaveBeenCalled());
     const [name, file] = downloadBlob.mock.calls[0];
-    expect(name).toBe('Monthly Recurring Expenses - 2026.csv');
+    expect(name).toBe('Expense Roll - 2026.csv');
     expect(file.type).toMatch(/text\/csv/);
     const text = linesCsv(mreTable(grid.rows.slice(0, 2), 2026, 'All Entities'));
     expect(text).toContain('Vendor No.,Vendor,Entity,Category,Frequency,Expected,Jan');
@@ -431,15 +431,16 @@ describe('MreTab standard table view', () => {
   it('a value list, a hidden column and a moved column: the grid, its boxes and the export follow the view', async () => {
     render(<MreTab />);
     await screen.findByText('San Diego Gas & Electric');
-    fireEvent.click(screen.getByRole('button', { name: 'Filter Vendor by value' }));
-    const list = await screen.findByRole('dialog', { name: 'Vendor values' });
+    fireEvent.click(screen.getByRole('button', { name: 'Vendor sort and filter' }));
+    const list = await screen.findByRole('dialog', { name: 'Vendor column' });
     fireEvent.click(within(list).getByRole('checkbox', { name: /Microsoft/ }));
+    fireEvent.click(within(list).getByRole('button', { name: 'OK' }));
     expect(screen.queryByText('Microsoft')).toBeNull();
     // Hide Notes, move Category left of Entity: the filter boxes move with their headings.
     fireEvent.click(screen.getByRole('button', { name: /^Notes - column menu/ }));
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Notes column' })).getByRole('menuitem', { name: /Hide Column/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Notes column' })).getByRole('button', { name: /Hide Column/ }));
     fireEvent.click(screen.getByRole('button', { name: /^Category - column menu/ }));
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Category column' })).getByRole('menuitem', { name: /Move Left/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Category column' })).getByRole('button', { name: /Move Left/ }));
     const table = screen.getByRole('table', { name: /Recurring expenses/ });
     const heads = within(table.querySelector('thead tr')).getAllByRole('columnheader').map((h) => h.getAttribute('aria-label'));
     expect(heads.slice(0, 3)).toEqual(['Vendor', 'Category', 'Entity']);
@@ -447,9 +448,9 @@ describe('MreTab standard table view', () => {
     const boxes = table.querySelectorAll('.acct-filter-row td');
     expect(boxes[1].querySelector('input').getAttribute('aria-label')).toBe('Filter Category');
     // The Vendor column cannot move or hide: it stays pinned first.
-    fireEvent.click(screen.getByRole('button', { name: /^Vendor - column menu/ }));
-    const menu = await screen.findByRole('menu', { name: 'Vendor column' });
-    expect(within(menu).queryByRole('menuitem', { name: /Hide Column/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Vendor(, filtered)? - column menu/ }));
+    const menu = await screen.findByRole('dialog', { name: 'Vendor column' });
+    expect(within(menu).queryByRole('button', { name: /Hide Column/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Export/ }));
     fireEvent.click(screen.getByRole('menuitem', { name: /CSV/ }));
     await waitFor(() => expect(downloadBlob).toHaveBeenCalled());

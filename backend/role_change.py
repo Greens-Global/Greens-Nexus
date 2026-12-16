@@ -385,9 +385,10 @@ def role_history(db: Session, emp: models.NexusEmployee) -> list:
                .filter(models.HrLifeEvent.kind == "promotion", models.HrLifeEvent.employee_id == emp.id,
                        models.HrLifeEvent.status == "completed")):
         d = ev.inputs or {}
-        promo = d.get("change_type", "promotion") == "promotion"
+        label = {"promotion": "Promotion", "pay_change": "Pay Change Letter"}.get(
+            d.get("change_type", "promotion"), "Role Change Letter")
         out.append({"id": ev.id, "kind": "promotion", "status": "completed",
-                    "statusLabel": "Promotion" if promo else "Role Change Letter",
+                    "statusLabel": label,
                     "at": ev.completed_at or ev.applied_at or ev.created_at,
                     "from": d.get("old_title") or d.get("old_role_name", ""),
                     "to": d.get("job_title") or d.get("role_name", ""), "reason": d.get("reason", ""),

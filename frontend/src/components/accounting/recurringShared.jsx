@@ -194,7 +194,7 @@ function RecurringSettingsDialog({ onClose, recheck }) {
         setS(d);
         if (d?.recheck) {
           recheck.start(d.recheck.since);
-          setDone(`Saved. Every MRI and MRE line is being re-checked with ${d.staleMonths} ${d.staleMonths === 1 ? 'month' : 'months'} now; the Possibly Ended flags on this screen update by themselves when it is done.`);
+          setDone(`Saved. Every Income Roll and Expense Roll line is being re-checked with ${d.staleMonths} ${d.staleMonths === 1 ? 'month' : 'months'} now; the Possibly Ended flags on this screen update by themselves when it is done.`);
         } else setDone('Saved.');
       })
       .catch((e) => setError(e?.message || 'Could not save.'))
@@ -214,7 +214,7 @@ function RecurringSettingsDialog({ onClose, recheck }) {
   const last = recheck.status === 'done' && recheck.last ? recheck.last : s?.lastCheck;
   return (
     <div className="modal-overlay" onClick={onClose} role="presentation">
-      <div className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label="MRI and MRE settings" onClick={(e) => e.stopPropagation()}
+      <div className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label="Income Roll and Expense Roll settings" onClick={(e) => e.stopPropagation()}
         style={{ display: 'flex', flexDirection: 'column' }}>
         <div className="modal-header">
           <h3 style={{ margin: 0 }}>MRI and MRE Settings</h3>

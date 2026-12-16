@@ -8,7 +8,7 @@ Rosa is on the marketing team, setting up a booth at a community event on Saturd
 
 ## Which Panel?
 
-On the **Workday** Overview, the action row under the Time Clock holds **Ask HR**, **Reimbursements** and **Purchase Request**. Each opens a wide panel from the right (a full-screen sheet on a phone). A click outside nudges the panel instead of closing it, so a draft is never lost; close with **Close**, **Cancel** or Escape.
+On the **Workday** Overview, the action row above the Time Clock holds **Ask HR**, **Reimbursements** and **Purchase Request**. Each opens a wide panel from the right (a full-screen sheet on a phone). A click outside nudges the panel instead of closing it, so a draft is never lost; close with **Close**, **Cancel** or Escape.
 
 | Situation | Where |
 |---|---|

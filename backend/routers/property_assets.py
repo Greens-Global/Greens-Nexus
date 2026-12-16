@@ -557,6 +557,48 @@ def resolve_asset_link(body: AssetMapLinkIn, user=Depends(require_asset_write)):
     return resolve_work_site_link(MapLinkIn(link=body.link), user)
 
 
+@router.post("/property-assets/{pid}/map-link")
+def save_asset_map_link(pid: str, body: AssetMapLinkIn, db: Session = Depends(get_db), user=Depends(require_asset_write)):
+    """One property's Google Maps link, saved from another module's form
+    (Neil, 12/15/2026: a lease's property is "validated by that Google Maps
+    setup as always" - Check It Now on a lease in Accounting). It is this
+    module's own per-row save and nothing else: the whole row as it stands
+    with the new link and the `_rev` it was just read with, through
+    _apply_changes - the reach and privacy guard, the lock, the server's own
+    reading of the point (asset_geocode.place_from_link) and an Activity Log
+    line. A property the caller could not open answers as not there."""
+    import uuid
+    import property_links
+    link = (body.link or "").strip()
+    if not link:
+        raise HTTPException(status_code=400, detail="Paste the place's Google Maps link.")
+    prop = db.get(PropertyAsset, pid)
+    if prop is None or not property_links.is_listed(prop, user, db):
+        raise HTTPException(status_code=404, detail="That property is not in Asset Management.")
+    payload = dict(prop.payload or {})
+    name = property_links.display_name(prop)
+    from asset_geocode import link_of
+    was = link_of(payload)
+    row = {**payload, "id": prop.id, "mapUrl": link, "_rev": prop.updated_at or None}
+    email = ((user or {}).get("email") or "").strip().lower()
+    import models
+    person = db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == email).first() if email else None
+    who = ((person.display_name or "").strip() or f"{person.first_name or ''} {person.last_name or ''}".strip()) if person else ""
+    entry = {"id": f"maplink-{uuid.uuid4().hex[:12]}", "ts": _now(), "user": who or email,
+             "section": "Property", "property": name, "propertyId": prop.id, "action": "edited", "item": name,
+             "changes": [{"field": "Google Maps Link", "from": was, "to": link}],
+             "reason": "Checked on Google Maps from a lease in Accounting"}
+    out = _apply_changes(Changes(properties=RowOps(upsert=[row]), logs=LogOps(append=[entry])), db, user)
+    if prop.id in (out.get("conflicts") or []):
+        raise HTTPException(status_code=409, detail="Someone changed this property in Asset Management just now - try again.")
+    refused = [r for r in out.get("refused") or [] if r.get("id") == prop.id]
+    if refused:
+        raise HTTPException(status_code=400, detail=refused[0].get("message") or "Asset Management did not take the link.")
+    kept = db.get(PropertyAsset, pid)
+    geo = (kept.payload or {}).get("geo") if kept is not None else None
+    return {"ok": True, "mapsChecked": isinstance(geo, dict) and geo.get("source") == "link"}
+
+
 _FIND_WORDS = {
     "matched": "",
     "ambiguous": "More than one Egnyte folder could be this property's - pick the right one.",

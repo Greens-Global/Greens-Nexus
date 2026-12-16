@@ -21,7 +21,10 @@ Date.getTimezoneOffset(), minutes behind UTC, as /timeclock/status reads it):
   week     due in the next 7 days
   later    no due date, or further out
 Each group is sorted by due date then priority (urgent first), capped at
-GROUP_CAP rows; `counts` carries the uncapped totals.
+GROUP_CAP rows; `counts` carries the uncapped totals. Overdue runs NEWEST
+first (12/15/2026): what slipped yesterday is still worth saving, and with a
+year-old backlog an oldest-first list never showed it at all - and the cap
+kept the oldest 50, so a long backlog hid the newest rows outright.
 
 Only the caller's rows leave the database: both queries filter by
 assignee / requester in SQL (the JSON assignee list by a text match, confirmed
@@ -104,6 +107,13 @@ def _sort_key(item: dict) -> tuple:
     # Undated rows sink to the end of their (always 'later') group.
     return (item.get("dueOn") or "9999-12-31", PRIORITY_RANK.get(item.get("priority") or "medium", 2),
             item.get("title") or "")
+
+
+def _overdue_sorted(items: list) -> list:
+    # Newest first: the most recent due date leads; on one day, urgent first,
+    # then by title (two stable sorts).
+    by_rank = sorted(items, key=lambda i: (PRIORITY_RANK.get(i.get("priority") or "medium", 2), i.get("title") or ""))
+    return sorted(by_rank, key=lambda i: i.get("dueOn") or "", reverse=True)
 
 
 def _title_case(s: str) -> str:
@@ -322,7 +332,8 @@ def group_items(items: list, today: str) -> dict:
     counts = {k: len(v) for k, v in groups.items()}
     counts["total"] = sum(counts.values())
     for k in groups:
-        groups[k] = sorted(groups[k], key=_sort_key)[:GROUP_CAP]
+        rows = _overdue_sorted(groups[k]) if k == "overdue" else sorted(groups[k], key=_sort_key)
+        groups[k] = rows[:GROUP_CAP]
     groups["counts"] = counts
     groups["localDate"] = today
     return groups

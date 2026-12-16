@@ -333,6 +333,107 @@ def property_for_lease(db, lease, props=None):
     return (leads[0], "entity") if len(leads) == 1 else (None, "")
 
 
+# ── A lease's place (Neil, 12/15/2026: "we shouldn't have to re-enter all
+# property details") ──────────────────────────────────────────────────────────
+# A lease tied to a property types ONE thing, the space inside it. What the
+# rent roll calls the lease, and its region, are written from the property on
+# every save, so one building reads one way on every lease. The browser shows
+# the same words before the save (components/accounting/LeaseProperty.jsx
+# leaseLabel / countyText / spaceIn) and both run backend/lease_place_cases.json
+# - change the rule, add the case, change both.
+
+_ADDRESS_KEYS = ("address", "city", "state", "zip", "county")
+# "Ste 201A", "Unit B-4", "#12": the word, then a short code - one with a
+# digit in it, or a letter or two ("Ste A"). "Steel Way" and "space for an RV" are not one.
+_SPACE = re.compile(r"(?:\b(ste|suite|unit|bldg|building|space)\b\s*\.?|(#))\s*((?=[a-z-]*\d)[a-z0-9][a-z0-9-]*|[a-z]{1,2}\b)", re.I)
+_SPACE_WORD = {"ste": "Ste", "suite": "Ste", "unit": "Unit", "bldg": "Bldg", "building": "Bldg", "space": "Space"}
+# The ends of a street name - they tell no street from another.
+_STREET_END = {"rd", "road", "dr", "drive", "ave", "avenue", "st", "street", "pkwy", "parkway", "way", "ln", "lane",
+               "blvd", "boulevard", "pl", "place", "circle", "cir", "loop", "ct", "court", "hwy", "highway"}
+
+
+def address_parts(prop, lead=None) -> dict:
+    """A property's street, city, state, zip and county as Asset Management
+    keeps them. A parcel with no street of its own reads its lead's - the
+    street, city, state and zip from the one row, never a street from one and
+    a city from the other. A parcel that names no county is in its lead's."""
+    pl = prop.payload or {}
+    up = (lead.payload or {}) if lead is not None else {}
+    src = pl if str(pl.get("address") or "").strip() or lead is None else up
+    out = {k: str(src.get(k) or "").strip() for k in _ADDRESS_KEYS}
+    out["county"] = out["county"] or str(up.get("county") or "").strip()
+    return out
+
+
+def lease_label(name: str, parts: dict, space: str = "") -> str:
+    """What the list calls a lease at a property: the street, the space, the
+    city - the property's name when Asset Management has no street for it."""
+    # The street alone: an address typed whole in Asset Management ("7601 South
+    # Cicero Avenue, Chicago, Illinois") gives its first part, the city its own box.
+    street = str((parts or {}).get("address") or "").split(",")[0].strip()
+    where = street or str(name or "").strip()
+    bits = [where, str(space or "").strip(), str((parts or {}).get("city") or "").strip() if street else ""]
+    return ", ".join(b for b in bits if b)
+
+
+def lease_region(parts: dict) -> str:
+    """The county, said one way: "Orange" and "Orange County" are "Orange
+    County"; one that already says county ("County of San Diego") stays."""
+    county = str((parts or {}).get("county") or "").strip()
+    return county if not county or re.search(r"\bcounty\b", county, re.I) else f"{county} County"
+
+
+def space_in(text) -> str:
+    """The suite or unit inside a label typed before ("910 SECR - Ste 201A,
+    San Clemente" -> "Ste 201A") - offered to a person, never applied alone."""
+    m = _SPACE.search(str(text or ""))
+    if not m:
+        return ""
+    tail = m.group(3).upper()
+    return f"#{tail}" if m.group(2) else f"{_SPACE_WORD[m.group(1).lower()]} {tail}"
+
+
+def _lease_street(line) -> tuple:
+    """(street number, the street's words in order) of what leads a line."""
+    words = _words(str(line or "").split(",")[0])
+    m = re.match(r"\d+", words[0]) if words else None
+    return (m.group(0), words[1:]) if m else ("", [])
+
+
+def lease_fits(typed, props) -> list:
+    """The properties a lease typed by hand could be at: [(property, why)].
+    Rules, no AI, and only ever a suggestion: the typed line must lead with a
+    street number the property's OWN address carries (a range like 7561-7563
+    counts both ends); a word of the street, or the street's initials ("910
+    SECR" for 910 S El Camino Real), makes it the same street address, and a
+    number alone is said as only that. Any same-street answer drops the
+    number-only ones. A parcel is its own answer when it has its own street
+    (29277 Valley Center Road is not its lead's 28407 Lizard Rocks Road); a
+    parcel with none reads its lead's, so the lead answers for both."""
+    number, rest = _lease_street(typed)
+    if not number:
+        return []
+    typed_words = set(_words(typed)[1:])
+    by_id = {p.id: p for p in props}
+    strong, weak = [], []
+    for p in props:
+        pl = p.payload or {}
+        line = str(pl.get("address") or "").strip() or str(pl.get("addressRaw") or "").strip()
+        if not line and lead_id(p) in by_id:
+            continue                         # no street of its own: its lead is the answer
+        p_number, street = _lease_street(line)
+        if not p_number:
+            continue
+        if number != p_number and number not in re.findall(r"\d{3,6}", line.split(",")[0]):
+            continue
+        core = [w for w in street if w not in _STREET_END and len(w) > 2 and not w.isdigit()]
+        initials = "".join(w[0] for w in street)
+        first = rest[0] if rest else ""
+        same_street = any(w in typed_words for w in core) or (len(first) >= 3 and len(initials) >= 3 and initials.startswith(first))
+        (strong if same_street else weak).append((p, "same street address" if same_street else "same street number"))
+    return strong or weak
+
+
 # ── Suggestions (rules, no AI - a person confirms each one) ───────────────────
 
 def _collapse(hits: list, by_id: dict) -> list:

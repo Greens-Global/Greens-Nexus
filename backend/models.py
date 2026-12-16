@@ -5747,6 +5747,11 @@ class Lease(Base):
     # at, picked on the lease ('' = not picked - the lease's ledger entity then
     # answers when exactly one property keeps those books, place_links.property_for_lease).
     property_asset_id = Column(String, default="", index=True)
+    # The space inside that property (Neil, 12/15/2026): the ONE thing typed on a
+    # lease tied to a property - "Ste 200". The street, city and county are the
+    # property's, and property_name / region are written from them on every
+    # save (place_links.lease_label) so one building reads one way on every lease.
+    space            = Column(String, default="")
 
 
 class LeaseRate(Base):
@@ -8740,6 +8745,10 @@ class KbTrainingPlan(Base):
     kind            = Column(String, default="custom")
     stages          = Column(Text, default="")
     open_enrollment = Column(Boolean, default=True)
+    # New hires only (Neil, 12/15/2026): the day the box was ticked; the
+    # path's own audience then covers only people who start on or after it,
+    # nobody already here. '' = everyone in the audience, as before.
+    new_hires_from  = Column(String, default="")
 
 
 class KbPlanAssignment(Base):

@@ -13300,27 +13300,50 @@ def _sign_shot_rows(rows: list) -> dict:
 
 
 @router.get("/screenshots")
-def list_screenshots(date: str = "", email: str = "",
+def list_screenshots(date: str = "", email: str = "", device: str = "",
                      user: dict = Depends(require_tracking), db: Session = Depends(get_db)):
-    """Admin gallery. Without an email: per-person counts for the day. With one:
-    the frames themselves, each with a fresh signed URL. Limited to the people
-    the caller may see, exactly as /team-screenshots is."""
+    """Admin gallery. Without an email: per-person counts for the day, plus the
+    shared computers (no owner) with frames that day, by computer name. With an
+    email: that person's frames; with a device: the shared PC's frames, each
+    naming who it was. Signed URLs; limited to the people the caller may see,
+    exactly as /team-screenshots is."""
     visible = _visible_emails(db, user)   # None = whole company (admin/HR grant)
     day = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
     q = db.query(TimeScreenshot).filter(TimeScreenshot.local_date == day)
     if visible is not None:
         if not visible:
-            return {"date": day, "people": []}
+            return {"date": day, "people": [], "computers": []}
         q = q.filter(TimeScreenshot.employee_email.in_(visible))
+    names = {e.work_email: f"{e.first_name} {e.last_name}".strip()
+             for e in db.query(NexusEmployee).all() if e.work_email}
+    def _name(em):
+        return names.get(em) or em.split("@")[0].replace(".", " ").title()
+    # Shared = no owner, the Computers tab's rule.
+    shared = {d.id: (d.device_name or d.label or "Shared Computer")
+              for d in db.query(AgentDevice).filter(AgentDevice.employee_email == "").all()}
+    if device:
+        if device not in shared:
+            raise HTTPException(404, "That shared computer was not found.")
+        rows = q.filter(TimeScreenshot.device_id == device).order_by(TimeScreenshot.at).all()
+        urls = _sign_shot_rows(rows)
+        return {"date": day, "device": device, "name": shared[device], "shots": [
+            {"id": s.id, "at": s.at, "idleSec": s.idle_sec or 0, "activeView": s.active_view or "",
+             "email": s.employee_email, "who": _name(s.employee_email),
+             "url": urls.get(s.storage_path, "")} for s in rows]}
     if not email:
-        counts = {}
+        counts, pcs = {}, {}
         for s in q.all():
             counts[s.employee_email] = counts.get(s.employee_email, 0) + 1
-        names = {e.work_email: f"{e.first_name} {e.last_name}".strip()
-                 for e in db.query(NexusEmployee).all() if e.work_email}
-        return {"date": day, "people": [
-            {"email": em, "name": names.get(em) or em.split("@")[0].replace(".", " ").title(), "count": n}
-            for em, n in sorted(counts.items())]}
+            if s.device_id in shared:
+                pc = pcs.setdefault(s.device_id, {"count": 0, "people": set()})
+                pc["count"] += 1
+                pc["people"].add(s.employee_email)
+        return {"date": day,
+                "people": [{"email": em, "name": _name(em), "count": n}
+                           for em, n in sorted(counts.items())],
+                "computers": sorted(
+                    ({"id": i, "name": shared[i], "count": pc["count"], "people": len(pc["people"])}
+                     for i, pc in pcs.items()), key=lambda c: c["name"].lower())}
     if visible is not None and email.strip().lower() not in visible:
         raise HTTPException(403, "That employee isn't on your team.")
     rows = q.filter(TimeScreenshot.employee_email == email.strip().lower()) \

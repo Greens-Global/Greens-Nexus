@@ -21,7 +21,6 @@ import AskAccountantDialog, { LineFacts, PersonSelect, amountText, usePeople } f
 import { AWAITING, FieldCell, amaSheetWidth, MemoCell, changeSummary, NoteCell, OtherSideCell, PushBatchDialog, ReclassCell, ReclassDialog, missingEntries, otherSideText, reclassLabel, sideFor, useOffsets } from './AmaReclass';
 import { AMA_PUSH_BATCH_LIMIT_DEFAULT, AMA_RECLASS_MODE_DEFAULT, AMA_SHOW_ACCOUNT_COLUMN } from './assumptions';
 import { Avatar, DateField } from '../../tasks/components';
-import FullScreenButton, { useFullScreen } from '../FullScreenButton';
 import { dialog } from '../../ui/dialog';
 import LoadingButton from '../../ui/LoadingButton';
 import { isBypassing } from '../../lib/dialogGuard';
@@ -91,8 +90,8 @@ export function periodRange(saved, today = new Date()) {
 
 // Item 05 (Urmi: "we have to go to other side to find amount, question,
 // asked by"): those three sit right after Date and Description. The side menu
-// goes away with the house Full Screen (useFullScreen('accounting')), which
-// replaced this tab's own "Full Width" (11/12/2026).
+// goes away with Accounting's Full Width (views/Accounting.jsx, on by default
+// since 12/14/2026), never a button of this tab's own.
 
 const person = (name, email) => name || email || '';
 const statusText = (r) => (r.reclassed && r.status !== 'Resolved' ? `${r.status} (Reclassed)` : r.status || '');
@@ -599,8 +598,6 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
   const { from, to } = period;
   const setPeriod = (next) => setPrefs({ amaPeriod: next });
   const pickPeriod = (key) => setPeriod(key === 'custom' ? { key, from, to } : { key });
-  // Full Screen is the house mode (components/FullScreenButton.jsx), never a second one.
-  const [fullScreen, toggleFullScreen] = useFullScreen('accounting');
   const [status, setStatus] = useState('Open');
   const [mine, setMine] = useState('all');
   const [text, setText] = useState('');
@@ -759,11 +756,13 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
   return (
     <div style={{ display: 'grid', gap: 10 }}>
       <style>{GRID_CSS}</style>
-      {/* No heading and no sentence of its own (11/11/2026, picture 1; 12/14/2026 -
-          the line under the bar names the period and the account, the help
-          says what the screen is): the toolbar is the first line. */}
+      {/* No heading and no sentence of its own (Neil, 12/15/2026: "remove the
+          useless line at the top") - the module bar names the page. */}
 
-      {/* Export: the far right of the row, never in More (Neil, 12/02/2026), with PDF beside Excel and CSV. */}
+      {/* One order, as every Accounting toolbar (step 2 of the 12/06/2026 plan,
+          Neil 12/15/2026: "match the others"): the period, then the entities,
+          the search, this list's own pickers (Status, Whose), View; Refresh,
+          the bookkeeper's Push, ... at the end; Export last. */}
       <ControlBar keepWords style={{ ...card, padding: '8px 10px' }} trailing={(
         <ExportMenu disabled={!rows.length} items={[
           { key: 'excel', label: 'Excel', hint: 'The lines on screen, amounts as numbers', onPick: () => exportAs('excel'), busy: busy === 'excel' },
@@ -772,49 +771,40 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
           ...(bookkeeper && reclassMode === 'new_entry' ? [{ key: 'intacct', label: 'Intacct Import File', hint: 'The approved GL reclasses recorded for import', onPick: importFile, busy: busy === 'intacct' }] : []),
         ]} />
       )}>
-        {/* One dropdown, not four chips (Neil, 12/02/2026: "removing the chips and putting them into a dropdown so we get more room"). */}
-        <MenuPicker ariaLabel="Status" value={status} onChange={setStatus} Icon={ListChecks}
-          options={STATUS_FILTERS.map((st) => ({ value: st, label: st === 'All' ? 'All Lines' : st, count: counts[st] ?? (loading ? '' : 0) }))} />
-        {/* Always on the row (Neil, 12/02/2026: "no entities filter on the navigation bar") - never in More. */}
-        <EntityPicker entities={entities} value={entity} onChange={setEntity} noneLabel={limited ? 'My Entities' : 'All Entities'} showHistorical={custom.showHistorical} ariaLabel="Entity" />
-        {/* Round 3 (UI test 10/24: two lines at 1100): the dates are the third to move into More, Sync the fourth, Export the fifth. */}
-        <BarMore level={3}>
         {/* Item 04 (chat triage 10/27): Current Month / Previous Month / Custom, MM/DD/YYYY boxes. */}
         <MenuPicker ariaLabel="Period" value={period.key} onChange={pickPeriod} Icon={CalendarDays} title={`Lines dated ${formatDate(from)} - ${formatDate(to)}`}
           options={AMA_PERIODS.map((p) => ({ value: p.key, label: p.label }))} />
         {period.key === 'custom' && (
           <>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--text-secondary)' }}>
-              <span className="acct-more-only">From</span>
-              <span style={{ width: 120 }}><DateField value={from} max={to} onChange={(v) => v && setPeriod({ key: 'custom', from: v, to: v > to ? v : to })} placeholder="MM/DD/YYYY" title="Lines dated from" style={{ ...control, width: '100%' }} /></span>
-            </span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--text-secondary)' }}>
-              <span className="acct-more-only">To</span>
-              <span style={{ width: 120 }}><DateField value={to} onChange={(v) => v && setPeriod({ key: 'custom', from: v < from ? v : from, to: v })} placeholder="MM/DD/YYYY" title="Lines dated to" style={{ ...control, width: '100%' }} /></span>
-            </span>
+            <span style={{ width: 120 }}><DateField value={from} max={to} onChange={(v) => v && setPeriod({ key: 'custom', from: v, to: v > to ? v : to })} placeholder="MM/DD/YYYY" title="Lines dated from" style={{ ...control, width: '100%' }} /></span>
+            <span style={{ width: 120 }}><DateField value={to} onChange={(v) => v && setPeriod({ key: 'custom', from: v < from ? v : from, to: v })} placeholder="MM/DD/YYYY" title="Lines dated to" style={{ ...control, width: '100%' }} /></span>
           </>
         )}
-        </BarMore>
-        {/* 10/23 meeting, item 02 (fix 10/24): the list as wide as the choice, the search an icon until used. */}
+        {/* Always on the row (Neil, 12/02/2026: "no entities filter on the navigation bar") - never in More. */}
+        <EntityPicker entities={entities} value={entity} onChange={setEntity} noneLabel={limited ? 'My Entities' : 'All Entities'} showHistorical={custom.showHistorical} ariaLabel="Entity" />
+        <BarSearch value={text} onChange={setText} label="Filter questions" placeholder="Filter questions" width={200} />
+        {/* One dropdown, not four chips (Neil, 12/02/2026: "removing the chips and putting them into a dropdown so we get more room"). */}
+        <MenuPicker ariaLabel="Status" value={status} onChange={setStatus} Icon={ListChecks}
+          options={STATUS_FILTERS.map((st) => ({ value: st, label: st === 'All' ? 'All Lines' : st, count: counts[st] ?? (loading ? '' : 0) }))} />
         <BarMore level={2} active={mine !== 'all' ? 1 : 0}>
         <MenuPicker ariaLabel="Whose" value={mine} onChange={setMine} Icon={UserRound} active={mine !== 'all'}
           options={Object.entries(WHOSE).map(([k, v]) => ({ value: k, label: v }))} />
         </BarMore>
-        <BarSearch value={text} onChange={setText} label="Filter questions" placeholder="Filter questions" width={200} />
         <TableViewBar view={view} />
         <div className="acct-bar-end">
-          {/* Item 05 (chat triage 10/27): the side menu out of the way, kept per person. */}
+          {/* The bookkeeper's work waiting stays on the row longest, as MRE's Exceptions. */}
+          {bookkeeper && reclassMode !== 'new_entry' && awaiting.length > 0 && (
+            <BarMore level={3}>
+            <button type="button" className="secondary-btn" onClick={() => setPushing(true)} title="Push Reclasses" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, height: 30, padding: '0 10px' }}>
+              <Send size={14} /> <span className="acct-bar-label">Push Reclasses</span> ({awaiting.length})
+            </button>
+            </BarMore>
+          )}
           <BarMore level={4}>
-          <FullScreenButton on={fullScreen} onToggle={toggleFullScreen} labelClass="acct-bar-label" style={{ ...control, cursor: 'pointer', whiteSpace: 'nowrap', color: 'var(--text-primary)' }} />
           <SyncButton onSync={ts.sync} busy={loading && !!data} syncedAt={ts.syncedAt} />
           </BarMore>
           <BarMore level={1}>
           <CustomizeButton {...custom} />
-          {bookkeeper && reclassMode !== 'new_entry' && awaiting.length > 0 && (
-            <button type="button" className="secondary-btn" onClick={() => setPushing(true)} title="Push Reclasses" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, height: 30, padding: '0 10px' }}>
-              <Send size={14} /> <span className="acct-bar-label">Push Reclasses</span> ({awaiting.length})
-            </button>
-          )}
           {editor && (
             <button type="button" className="secondary-btn" onClick={openSettings} title="Settings" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, height: 30, padding: '0 10px' }}>
               <Settings size={14} /> <span className="acct-bar-label">Settings</span>
@@ -824,23 +814,31 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
         </div>
       </ControlBar>
 
+      {/* ONE quiet line under the bar, as every Accounting screen: the dates, the
+          AMA account, the ledger's trouble and the questions outside the dates. */}
       {data && (
-        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-          {`${formatDate(from)} - ${formatDate(to)} · `}
-          {accountsText ? `AMA ${data.accounts.length === 1 ? 'account' : 'accounts'}: ${accountsText}${data.autoDetected ? ' (found by title)' : ''}` : 'No Ask My Accountant account was found on the ledger - questions asked on ledger lines still show here.'}
-          {data.ledgerError && <span style={{ color: 'var(--bad-fg, #dc2626)' }}> · The ledger could not be read: {data.ledgerError}</span>}
-        </div>
-      )}
-      {outside && (
-        <div role="note" style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-          <span>
-            {outside.count.toLocaleString('en-US')} {outside.count === 1 ? 'question is' : 'questions are'} on lines dated outside {formatDate(from)} - {formatDate(to)}
-            {outside.open ? ` (${outside.open.toLocaleString('en-US')} not resolved)` : ''}.
-          </span>
-          <button type="button" className="acct-drill" style={{ fontSize: 12 }}
-            onClick={() => setPeriod({ key: 'custom', from: outside.earliest && outside.earliest < from ? outside.earliest : from, to: outside.latest && outside.latest > to ? outside.latest : to })}>
-            Include Them
-          </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', fontSize: 13, padding: '0 4px' }}>
+          <span style={{ color: 'var(--text-muted)' }}>{formatDate(from)} - {formatDate(to)}</span>
+          {accountsText ? (
+            <span title={data.autoDetected ? 'Found by title - Settings picks them by hand' : undefined}>
+              AMA {data.accounts.length === 1 ? 'Account' : 'Accounts'} <strong>{accountsText}</strong>{data.autoDetected ? <span style={muted}> (found by title)</span> : null}
+            </span>
+          ) : (
+            <span style={{ color: 'var(--text-secondary)' }}>No Ask My Accountant account was found on the ledger - questions asked on ledger lines still show here.</span>
+          )}
+          {data.ledgerError && <span style={{ color: 'var(--bad-fg, #dc2626)' }}>The ledger could not be read: {data.ledgerError}</span>}
+          {outside && (
+            <span role="note" style={{ color: 'var(--text-secondary)', display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+              <span>
+                {outside.count.toLocaleString('en-US')} {outside.count === 1 ? 'question is' : 'questions are'} on lines dated outside these dates
+                {outside.open ? ` (${outside.open.toLocaleString('en-US')} not resolved)` : ''}.
+              </span>
+              <button type="button" className="acct-drill" style={{ fontSize: 13 }}
+                onClick={() => setPeriod({ key: 'custom', from: outside.earliest && outside.earliest < from ? outside.earliest : from, to: outside.latest && outside.latest > to ? outside.latest : to })}>
+                Include Them
+              </button>
+            </span>
+          )}
         </div>
       )}
 

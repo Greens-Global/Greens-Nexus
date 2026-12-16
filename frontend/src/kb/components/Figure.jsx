@@ -7,18 +7,18 @@
 //   steps     { title, caption, items: [{ label, note }] }            a flow, left to right
 //   timeline  { title, caption, items: [{ at, label, note, tone }] }  what happens when
 //   compare   { title, caption, columns: [{ name, note, facts: [] }] } side by side
-//   sizes     { title, caption, unit, items: [{ name, w, h, note }] } rectangles to scale
+//   sizes     { title, caption, unit, items: [{ name, w, h, note }] } floors to scale, one row each
 //   bars      { title, caption, unit, max, items: [{ label, value, low, text, tone }] }
 //   stats     { title, caption, items: [{ value, label, note }] }     the numbers that matter
 //   layout    { title, caption, cols, rows, regions: [{ label, note, x, y, w, h, tone }] }
 //   cycle     { title, caption, items: [{ label, note }] }            a loop
-//   drawing   { title, caption, draw, label, note }                   one line drawing (drawings.jsx), large
+//   drawing   { title, caption, draw, label, note, callouts: [{ label, note }] }  one line drawing (drawings.jsx), large; callouts number its parts
 //   drawings  { title, caption, items: [{ draw, label, note }] }      a gallery of drawings
 //   screen    { title, caption, device, module, tabs, tab, actions, parts, callouts }  a realistic Nexus screen (Screen.jsx)
 //
 // tone: '' | 'ok' (green) | 'live' (the live accent) | 'warn' (amber) | 'bad' (red)
 import { ChevronRight } from 'lucide-react';
-import Drawing from './drawings';
+import Drawing, { marksFor } from './drawings';
 import Screen from './Screen';
 
 const TONE = { ok: 'var(--kb-green)', live: 'var(--wk-live, #ed631a)', warn: '#d97706', bad: '#dc2626' };
@@ -78,22 +78,30 @@ function Compare({ d }) {
   );
 }
 
+// One row a size (12/16/2026): the floor drawn to scale on the left, lying on
+// its long side so every row starts on the same edge, and its name and what
+// fits on the right. Side by side the big ones wrapped to a row of their own
+// and the labels of the small ones ran out of their boxes.
+// a size named for its own measurements ("10x20") shows its area beside the name, not the name twice
+const sameSize = (it) => !it.name || String(it.name).replace(/[^0-9x]/gi, '').toLowerCase() === `${it.w}x${it.h}`;
 function Sizes({ d }) {
   const items = (d.items || []).filter((it) => Number(it.w) > 0 && Number(it.h) > 0);
   const maxDim = Math.max(1, ...items.map((it) => Math.max(Number(it.w), Number(it.h))));
-  const k = Math.max(4, Math.min(12, 170 / maxDim));   // pixels per unit, the biggest at most ~170px
   const unit = d.unit || 'ft';
   return (
-    <div className="kb-fig-sizes">
-      {items.map((it, i) => (
-        <div key={i} className="kb-fig-size">
-          <div className="kb-fig-box" style={{ width: Math.round(Number(it.w) * k), height: Math.round(Number(it.h) * k) }}>
-            <span>{it.name || `${it.w}x${it.h}`}</span>
-          </div>
-          <div className="kb-fig-sizemeta"><b>{it.w} x {it.h} {unit}</b>{it.note && <span>{it.note}</span>}</div>
-        </div>
-      ))}
-    </div>
+    <ul className="kb-fig-sizes">
+      {items.map((it, i) => {
+        const long = Math.max(Number(it.w), Number(it.h)); const short = Math.min(Number(it.w), Number(it.h));
+        return (
+          <li key={i} className="kb-fig-size">
+            <span className="kb-fig-plan" aria-hidden="true">
+              <i className={`kb-fig-box${it.tone ? ` ${it.tone}` : ''}`} style={{ width: `${(long / maxDim) * 100}%`, aspectRatio: `${long} / ${short}` }} />
+            </span>
+            <span className="kb-fig-sizemeta"><b>{it.name || `${it.w} x ${it.h}`}<em>{sameSize(it) ? `${Number(it.w) * Number(it.h)} sq ${unit}` : `${it.w} x ${it.h} ${unit}`}</em></b>{it.note && <span>{it.note}</span>}</span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -168,11 +176,25 @@ function Cycle({ d }) {
   );
 }
 
+// One drawing. With `callouts` its parts carry numbers (drawings.jsx
+// DRAWING_MARKS) and the key beside it names each one - a caption that lists
+// five parts in a row tells nobody which is which.
 function OneDrawing({ d }) {
+  const keys = (Array.isArray(d.callouts) ? d.callouts : []).slice(0, marksFor(d.draw));
+  if (keys.length) {
+    return (
+      <div className={`kb-fig-drawing keyed${keys.length > 5 ? ' tall' : ''}`}>
+        <Drawing name={d.draw} title={d.label || d.title} marks={keys.length} />
+        <ol className="kb-fig-key">
+          {keys.map((k, i) => <li key={i}><i aria-hidden="true">{i + 1}</i><span className="kb-fig-text"><b>{k.label}</b>{k.note && <span>{k.note}</span>}</span></li>)}
+        </ol>
+      </div>
+    );
+  }
   return (
     <div className="kb-fig-drawing">
       <Drawing name={d.draw} title={d.label || d.title} />
-      {(d.label || d.note) && <div className="kb-fig-text" style={{ alignItems: 'center', textAlign: 'center' }}>{d.label && <b>{d.label}</b>}{d.note && <span>{d.note}</span>}</div>}
+      {(d.label || d.note) && <div className="kb-fig-text">{d.label && <b>{d.label}</b>}{d.note && <span>{d.note}</span>}</div>}
     </div>
   );
 }

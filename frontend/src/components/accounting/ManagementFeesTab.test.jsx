@@ -85,19 +85,20 @@ describe('ManagementFeesTab', () => {
     const total = () => screen.getByText('Total').closest('tr');
     // Both agreements: 3,500.00 + 3,500.00 calculated.
     expect(within(total()).getByText('7,000.00')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Filter Status by value' }));
-    const list = await screen.findByRole('dialog', { name: 'Status values' });
+    fireEvent.click(screen.getByRole('button', { name: 'Status sort and filter' }));
+    const list = await screen.findByRole('dialog', { name: 'Status column' });
     fireEvent.click(within(list).getByRole('checkbox', { name: /Pending Review/ }));
+    fireEvent.click(within(list).getByRole('button', { name: 'OK' }));
     expect(screen.queryByText('56000 MCD Services, Inc.')).toBeNull();
     expect(within(total()).queryByText('7,000.00')).toBeNull();
     expect(within(total()).getAllByText('3,500.00')).toHaveLength(2);     // Calculated Fee and Expected YTD of the one left
     expect(screen.getByText('Unsaved')).toBeTruthy();
     // Hide Fee from its heading menu.
     fireEvent.click(screen.getByRole('button', { name: /^Fee - column menu/ }));
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Fee column' })).getByRole('menuitem', { name: /Hide Column/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Fee column' })).getByRole('button', { name: /Hide Column/ }));
     expect(screen.queryByRole('columnheader', { name: 'Fee' })).toBeNull();
     // The row's buttons stay last and are not a column to filter.
-    expect(screen.queryByRole('button', { name: 'Filter Actions by value' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Actions sort and filter' })).toBeNull();
   });
 
   it('a box under each heading narrows the agreements, the totals and the export follow (chat triage 10/27)', async () => {

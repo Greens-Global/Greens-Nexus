@@ -17,6 +17,8 @@ const card = () => ({
 });
 
 vi.mock('@azure/msal-react', () => ({ useMsal: () => ({ instance: {}, accounts: [] }) }));
+const openPersonProfile = vi.fn();
+vi.mock('../lib/personNav', () => ({ openPersonProfile: (...a) => openPersonProfile(...a) }));
 vi.mock('../contexts/RoleContext', async (importOriginal) => ({
   ...(await importOriginal()),
   useRole: () => ({ can: () => true, myLevel: 4, myEmail: 'MGR@x.com', myGrantedModules: new Map(), canAccessModule: () => true, isExternal: false }),
@@ -105,6 +107,13 @@ describe('whose time sheet (Oct 29 2026)', () => {
     expect(screen.queryByText('Simulate')).toBeNull();
     const sidebar = document.querySelector('.pr-sidebar');
     expect(within(sidebar).getByPlaceholderText('Search')).toBeTruthy();
+  }, 20000);
+
+  it('the people icon beside the name opens their profile in People (Neil, 12/15/2026)', async () => {
+    await open();
+    const head = await screen.findByTestId('timesheet-person');
+    fireEvent.click(within(head).getByRole('button', { name: /profile in People/ }));
+    expect(openPersonProfile).toHaveBeenCalledWith(expect.stringMatching(/@x\.com$/));
   }, 20000);
 });
 

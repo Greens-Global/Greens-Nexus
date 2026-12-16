@@ -100,6 +100,7 @@ class PlanIn(BaseModel):
     kind: Optional[str] = None             # onboarding | role | department | custom (learning paths, 11/07/2026)
     stages: Optional[list] = None          # ordered stage names; an item's `stage` is an index into it
     open_enrollment: Optional[bool] = None # anyone may start it from the catalog
+    new_hires_only: Optional[bool] = None  # the audience covers people who start from today on (12/15/2026)
 
 
 class PlanAssignIn(BaseModel):
@@ -1164,7 +1165,17 @@ def _plan_out(db: Session, p: models.KbTrainingPlan, email: str = "") -> dict:
             "audience_text": kb_audience.describe(a, db) if p.audience else "Assigned by name", "active": bool(p.active),
             "assigned": len(assigned), "completed": sum(1 for x in assigned if x.completed_at), "created_by": p.created_by,
             "kind": p.kind if p.kind in PLAN_KINDS else "custom", "stages": _stages(p.stages), "open_enrollment": p.open_enrollment is not False,
-            "est_minutes": sum(int(i.get("est_minutes") or 0) for i in items if i["kind"] == "course")}
+            "est_minutes": sum(int(i.get("est_minutes") or 0) for i in items if i["kind"] == "course"),
+            "new_hires_only": bool(p.new_hires_from), "new_hires_from": p.new_hires_from or ""}
+
+
+def _new_hires_from(p: models.KbTrainingPlan, on: Optional[bool], db: Session, email: str) -> None:
+    """Ticking New Hires Only keeps the day it was first ticked (a later save
+    never moves it, so nobody who started in between drops out); unticking
+    clears it and the whole audience is covered again."""
+    if on is None:
+        return
+    p.new_hires_from = (p.new_hires_from or kb_core.today_for(db, email)) if on else ""
 
 
 def _get_plan(db: Session, pid: str, user: dict) -> models.KbTrainingPlan:
@@ -1192,6 +1203,7 @@ def create_plan(body: PlanIn, user: dict = Depends(require_author), db: Session 
                               created_by=user["email"].lower(), created_at=kb_core.now(), updated_at=kb_core.now(),
                               kind=body.kind if body.kind in PLAN_KINDS else "custom", stages=json.dumps(_stages(body.stages)),
                               open_enrollment=body.open_enrollment is not False)
+    _new_hires_from(p, body.new_hires_only, db, user["email"])
     db.add(p)
     db.commit()
     return _plan_out(db, p)
@@ -1220,6 +1232,7 @@ def update_plan(pid: str, body: PlanIn, user: dict = Depends(require_author), db
         p.audience = kb_audience.dumps(body.audience) if body.audience else ""
     if body.active is not None:
         p.active = bool(body.active)
+    _new_hires_from(p, body.new_hires_only, db, user["email"])
     p.updated_at = kb_core.now()
     db.commit()
     return _plan_out(db, p)

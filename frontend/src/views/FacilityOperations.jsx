@@ -34,7 +34,7 @@ import { readFacility, saveFacility } from '../operations/facilityChoice';
 import FacilityPlaceLine from '../operations/FacilityPlaceLine';
 import { placeAttention, useFacilityPlaces } from '../operations/facilityPlaces';
 import { useRole } from '../contexts/RoleContext';
-import FullScreenButton, { useFullScreen } from '../components/FullScreenButton';
+import ViewSizeButtons from '../components/ViewSizeButtons';
 import '../operations/ops.css';
 // Ops Budget (Oct 21): results vs budget and last year per site. Lazy, its own chunk.
 const OpsBudget = lazy(() => import('../operations/OpsBudget'));
@@ -245,7 +245,6 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
   const [notice, setNotice] = useState('');
   // Only managers and above are told about the missing key; everyone sees the delayed chip.
   const role = useRole();
-  const [full, toggleFull] = useFullScreen('operations');
   const canSeeKeyHint = role?.can?.('manager') ?? false;
   const canRevenue = role?.canAccessModule ? role.canAccessModule('operations', 'manager', 'full') : (role?.can?.('manager') ?? false);
   // Tenant Details (Neil, 11/17/2026): asked once. Until the answer is in,
@@ -411,7 +410,8 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
             : 'Storage facility figures from Cubby'}
         </p>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, marginLeft: 'auto' }}>
-          <FullScreenButton on={full} onToggle={toggleFull} className="secondary-btn" />
+          {/* Full Width and Full Screen, icons only (Neil, 12/14/2026). */}
+          <ViewSizeButtons module="operations" trail="Operations" />
           {state.data && (
             <button type="button" className="secondary-btn" onClick={refresh} disabled={refreshing}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>

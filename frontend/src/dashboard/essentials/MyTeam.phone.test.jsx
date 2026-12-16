@@ -1,6 +1,6 @@
-// Phone pass on the My Team tile: the number tiles fall into a 2x2 grid, every
-// tap target is at least 44px (tiles, Message), and the status word gives way
-// to the room a 390px-wide card actually has.
+// Phone pass on the My Team tile: who is where is one line of words (12/15/2026,
+// it was a 2x2 grid of tiles), every tap target is at least 44px (the line's
+// parts, Message), and no row repeats a status word.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 
@@ -40,35 +40,35 @@ beforeEach(() => {
 afterEach(() => { window.matchMedia = originalMatchMedia; });
 
 describe('My Team on a phone', () => {
-  it('lays the tiles out 2x2 with 44px targets and drops the status word', async () => {
+  it('says who is where as one line of words with 44px targets, and no status word on a row', async () => {
     setViewport(true);
     render(<MyTeam />);
-    const tile = await screen.findByRole('button', { name: 'In: 1' });
-    expect(screen.getByTestId('team-tiles').style.gridTemplateColumns).toBe('repeat(2, minmax(0, 1fr))');
+    const part = await screen.findByRole('button', { name: 'In: 1' });
+    expect(screen.getByTestId('team-tiles').style.display).toBe('flex');   // a line, never a grid of tiles
     expect(screen.getAllByRole('button', { name: /^(In|Out|On Leave|Late):/ })).toHaveLength(4);
-    expect(tile.style.minHeight).toBe('44px');
+    expect(part.style.minHeight).toBe('44px');
     const msg = screen.getByLabelText('Message Person 1 on Teams');
     expect(msg.style.width).toBe('44px');
     expect(msg.style.height).toBe('44px');
     expect(screen.queryByText('Overdue')).toBeNull();
-    fireEvent.click(tile);
+    fireEvent.click(part);
+    expect(part.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByText('Amy Adams')).toBeTruthy();
   });
 
-  it('puts three tiles (no schedule, no Late) in one row, never 2x2 with a hole', async () => {
+  it('leaves Late out when the team has no schedule', async () => {
     setViewport(true);
     apiMock.getMyTeamToday.mockResolvedValue({ ...TODAY, scheduleAvailable: false });
     render(<MyTeam />);
     await screen.findByRole('button', { name: 'In: 1' });
     expect(screen.getAllByRole('button', { name: /^(In|Out|On Leave|Late):/ })).toHaveLength(3);
-    expect(screen.getByTestId('team-tiles').style.gridTemplateColumns).toBe('repeat(3, minmax(0, 1fr))');
   });
 
-  it('spreads the tiles in one row on a desk', async () => {
+  it('keeps the same line on a desk, with no repeated Overdue word', async () => {
     setViewport(false);
     render(<MyTeam />);
     await screen.findByRole('button', { name: 'In: 1' });
-    expect(screen.getByTestId('team-tiles').style.gridTemplateColumns).toBe('repeat(4, minmax(0, 1fr))');
-    expect(screen.getByText('Overdue')).toBeTruthy();
+    expect(screen.getByTestId('team-tiles').style.display).toBe('flex');
+    expect(screen.queryByText('Overdue')).toBeNull();
   });
 });

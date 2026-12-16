@@ -929,7 +929,7 @@ def start_offer(cid: str, body: OfferIn, user: dict = Depends(require_hr_write),
 @router.post("/candidates/{cid}/offer/preview")
 def preview_offer(cid: str, body: OfferIn, user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
     """Preview before Create (Neil, 11/04/2026): the offer letter, its job
-    description and the read-it page as Create Offer Letter would make them.
+    description as Create Offer Letter would make them.
     Nothing is saved - the request is rolled back. {pdf: base64, unfilled:
     the names that would print blank}."""
     import base64

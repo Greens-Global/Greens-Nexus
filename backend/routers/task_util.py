@@ -1144,6 +1144,13 @@ def require_task_role(db: Session, user: dict, task, min_role: str, scope=_UNSET
             and email in task_assignees(task)
             and PROJECT_ROLE_RANK[min_role] <= PROJECT_ROLE_RANK["editor"]):
         return
+    # A facility's store manager hands out its Cubby tasks: who has one is
+    # theirs to change, also once somebody on the team took it (12/15/2026).
+    if (task is not None and email and getattr(task, "cubby_task_id", "") and not user.get("external")
+            and PROJECT_ROLE_RANK[min_role] <= PROJECT_ROLE_RANK["editor"]):
+        import cubby_tasks
+        if email in cubby_tasks.store_managers_of(db, task.project_id or "") and task_visible_to(db, user, task):
+            return
     project = project_for_task(db, task) if task is not None else None
     require_project_role(db, user, project, min_role)
     # A role is not sight (Oct 21 2026). project_role_for reads "no project"

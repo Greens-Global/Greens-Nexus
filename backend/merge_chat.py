@@ -11,7 +11,10 @@ to remember to announce it.
 
 OFF until the API carries both settings (Neil or Visesh sets them):
 
-  NEXUS_MERGE_CHAT_TOPIC    the group chat's name, exactly as Teams shows it
+  NEXUS_MERGE_CHAT_TOPIC    the group chat's name, exactly as Teams shows it -
+                            or "<Team> > <Channel>" for a channel in a Team
+                            (12/15/2026: "IT > IT Development Team" is a
+                            channel, which a chat lookup never finds)
   NEXUS_MERGE_CHAT_POSTERS  work emails, comma separated: whose delegated
                             Graph token posts it (the first one who is signed
                             in to Nexus and is in the chat)
@@ -57,6 +60,40 @@ def chat_topic() -> str:
 def _env_posters() -> list:
     raw = os.getenv("NEXUS_MERGE_CHAT_POSTERS") or ""
     return list(dict.fromkeys(e.strip().lower() for e in raw.split(",") if e.strip()))
+
+
+def channel_target() -> tuple:
+    """("<team>", "<channel>") when the topic names a channel as
+    "Team > Channel", else ("", "") - the topic is a group chat's name."""
+    team, sep, chan = chat_topic().partition(">")
+    if not sep or not team.strip() or not chan.strip():
+        return "", ""
+    return team.strip(), chan.strip()
+
+
+CHANNEL_PREFIX = "channel|"
+
+
+def find_channel(token: str, team: str, channel: str) -> str:
+    """'channel|<team id>|<channel id>' for the channel named `channel` in the
+    token user's team named `team` (names matched case-blind), or ''. Channel
+    ids carry colons, so the parts are joined with '|'."""
+    import httpx
+    from teams_post import GRAPH
+    hdr = {"Authorization": f"Bearer {token}"}
+    r = httpx.get(f"{GRAPH}/me/joinedTeams?$select=id,displayName", headers=hdr, timeout=15)
+    if r.status_code >= 400:
+        raise RuntimeError(f"Graph {r.status_code}: {r.text[:120]}")
+    for t in (r.json() or {}).get("value") or []:
+        if (t.get("displayName") or "").strip().lower() != team.lower():
+            continue
+        c = httpx.get(f"{GRAPH}/teams/{t['id']}/channels?$select=id,displayName", headers=hdr, timeout=15)
+        if c.status_code >= 400:
+            raise RuntimeError(f"Graph {c.status_code}: {c.text[:120]}")
+        for ch in (c.json() or {}).get("value") or []:
+            if (ch.get("displayName") or "").strip().lower() == channel.lower():
+                return f"{CHANNEL_PREFIX}{t['id']}|{ch['id']}"
+    return ""
 
 
 def enabled() -> bool:
@@ -168,21 +205,33 @@ def deliver(db, row) -> bool:
     deliver_ticket_row calls this after _claim). Commits the outcome."""
     import bff_session
     from feature_requests import find_chat
-    from teams_post import send_chat_message
+    from teams_post import send_channel_message, send_chat_message
     topic = chat_topic()
+    team, channel = channel_target()
     errors = []
     cached = row.chat_id or _cached_chat_id(db)
+    if cached and bool(team) != cached.startswith(CHANNEL_PREFIX):
+        cached = ""                       # the topic moved between a chat and a channel
     for who in _env_posters():
-        tok = bff_session.graph_token_for_email(db, who)
+        tok = (bff_session.graph_token_for_email(db, who, bff_session.GRAPH_CHANNEL_SCOPES) if team
+               else bff_session.graph_token_for_email(db, who))
         if not tok:
-            errors.append(f"{who}: no Teams session")
+            errors.append(f"{who}: no Teams session" + (" with channel permission" if team else ""))
             continue
         try:
-            chat_id = cached or find_chat(tok, topic)
-            if not chat_id:
-                errors.append(f"{who}: not in a chat named {topic or '(no NEXUS_MERGE_CHAT_TOPIC)'}")
-                continue
-            send_chat_message(tok, chat_id, row.html)
+            if team:
+                chat_id = cached or find_channel(tok, team, channel)
+                if not chat_id:
+                    errors.append(f"{who}: no channel {channel} in a team named {team}")
+                    continue
+                _, team_id, chan_id = chat_id.split("|", 2)
+                send_channel_message(tok, team_id, chan_id, row.html)
+            else:
+                chat_id = cached or find_chat(tok, topic)
+                if not chat_id:
+                    errors.append(f"{who}: not in a chat named {topic or '(no NEXUS_MERGE_CHAT_TOPIC)'}")
+                    continue
+                send_chat_message(tok, chat_id, row.html)
         except Exception as e:  # noqa: BLE001 - the next person may be in the chat
             errors.append(f"{who}: {str(e)[:120]}")
             continue

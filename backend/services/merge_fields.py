@@ -119,6 +119,9 @@ BUILTIN_VARIABLES = [
     # Worked out from the pay before and the new pay (Neil, 12/10/2026).
     ("previous_salary", "Previous pay (promotion)", "HR Packet"),
     ("pay_increase", "Pay increase (promotion)", "HR Packet"),
+    # One letter for a promotion, a role change and a pay change (Neil, 12/15/2026).
+    ("change_line", "The change in one sentence (promotion / pay change)", "HR Packet"),
+    ("pay_change_line", "Pay change in one sentence (promotion / pay change)", "HR Packet"),
     # The role's duties, written once on the role (Neil, Oct 22) - one Job
     # Description document serves every role.
     ("role_description", "Role description (duties, from the role)", "HR Packet"),
@@ -156,7 +159,8 @@ _WHEN_BY_TOKEN = {
     "emergency_name": "person", "emergency_relationship": "person", "emergency_phone": "person",
     "effective_date": "promotion", "old_title": "promotion", "new_title": "promotion",
     "old_role": "promotion", "new_role": "promotion", "change_type": "promotion",
-    "responsibilities": "promotion",
+    "responsibilities": "promotion", "change_line": "promotion", "pay_change_line": "promotion",
+    "previous_salary": "promotion", "pay_increase": "promotion",
     "last_day": "separation", "separation_type": "separation",
 }
 

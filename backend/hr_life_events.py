@@ -1377,7 +1377,7 @@ def preview_offer(db: Session, user: dict, cid: str, inputs: dict, pay: Optional
                   details: Optional[dict], scope, *, can_see_pay: bool) -> tuple:
     """Preview before Create (Neil, 11/04/2026: "preview should happen prior to
     create ... to make sure that no mistakes have been made"): the offer letter
-    with its job description and the read-it page, exactly as Create Offer
+    with its job description, exactly as Create Offer
     Letter would make them - built inside this request and rolled back, so
     nothing is kept and nobody is told. Returns (pdf, unfilled names)."""
     import io
@@ -1396,7 +1396,7 @@ def preview_offer(db: Session, user: dict, cid: str, inputs: dict, pay: Optional
             unfilled += [m for m in missing if m not in unfilled]
             rendered.append((row, e, pdf, []))
         if rendered and (ev.inputs or {}).get("jd_in_offer"):
-            rendered = hpd.offer_with_jd(ev, rendered, signer=hpd.SUBJECT_ROLE)
+            rendered = hpd.offer_with_jd(ev, rendered)
         out = PdfWriter()
         for _row, _e, pdf, _f in rendered:
             for page in PdfReader(io.BytesIO(pdf)).pages:
@@ -1431,8 +1431,8 @@ def _build_offer(db: Session, user: dict, cid: str, inputs: dict, pay: Optional[
             raise PacketError(f'{d["job_title"] or "This role"}\'s job description in Documents is archived or gone - '
                               f"pick another under Settings > People & Access > Roles > Job Description / Documents.") from None
     _check_jd(db, opts["jd_template_id"])
-    # The job description goes out WITH the offer, after the letter, and the
-    # candidate ticks that they read it (Neil, 11/03/2026) - so never without one.
+    # The job description goes out WITH the offer, after the letter (Neil,
+    # 11/03/2026) - so never without one.
     if hpd.offer_has_jd(d) and not d.get("role_jd_file") and not d.get("role_jd_template"):
         if not opts["jd_template_id"]:
             raise PacketError("Pick the Job Description document - it is printed after the offer letter.")
@@ -2149,6 +2149,32 @@ _BANK_KEYS = {"number": ("bank_account_number", "account_number"),
 _PAN_KEYS = ("pan", "pan_number", "pan_card_number", "permanent_account_number", "pan_card")
 _PAN_RE = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]$")
 _GENDERS = ("Male", "Female", "Other", "Prefer not to say")
+# ...and city and ZIP / PIN - one thing, whatever the template calls it
+# (Pranshu, 12/16/2026) - which complete the home address (Current Address).
+_CITY_KEYS = ("city", "town")
+_ZIP_KEYS = ("zip", "zip_code", "zipcode", "postal_code", "postcode", "pin", "pin_code", "pincode")
+
+
+def _iso_day(v: str) -> str:
+    """A birthday as the profile keeps it (YYYY-MM-DD) from that or a US
+    MM/DD/YYYY - what a US hire types (12/16/2026: 04/12/1990 was dropped)."""
+    v = str(v or "").strip()
+    for fmt in ("%Y-%m-%d", "%m/%d/%Y"):
+        try:
+            return datetime.strptime(v, fmt).date().isoformat()
+        except ValueError:
+            continue
+    return ""
+
+
+def _add_to_address(personal: dict, parts: list) -> None:
+    """City and ZIP onto the end of Current Address, unless it already says
+    them. Never the profile's City / Postal Code: those are the WORK address
+    kept in step with Microsoft 365."""
+    line = str(personal.get("currentAddress") or "").strip()
+    new = " ".join(p for p in (str(x or "").strip() for x in parts) if p and p.lower() not in line.lower())
+    if new:
+        personal["currentAddress"] = (f"{line}, {new}" if line else new)[:500]
 
 
 def _slug(s) -> str:
@@ -2175,11 +2201,14 @@ def _profile_from_answers(fields: list, answers: dict, personal: dict, bank: lis
         v = next((named[k] for k in keys if named.get(k)), "")
         if not v:
             continue
-        if field == "dob" and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
-            continue                                       # the profile keeps a real date or nothing
+        if field == "dob":
+            v = _iso_day(v)
+            if not v:
+                continue                                   # the profile keeps a real date or nothing
         if field == "gender":
             v = next((g for g in _GENDERS if g.lower() == v.lower()), v)
         personal[field] = v[:120]
+    _add_to_address(personal, [next((named[k] for k in keys if named.get(k)), "") for keys in (_CITY_KEYS, _ZIP_KEYS)])
     named = _named(fields, answers, set())
     pan = next((named[k] for k in _PAN_KEYS if named.get(k)), "").upper().replace(" ", "")
     if compliance is not None and _PAN_RE.match(pan):
@@ -2192,6 +2221,38 @@ def _profile_from_answers(fields: list, answers: dict, personal: dict, bank: lis
     acc = {"holder": holder, "bankName": "", "routingOrIfsc": "", **acc}
     if not any(str(b.get("number") or "") == acc["number"] for b in bank if isinstance(b, dict)):
         bank.append(acc)
+
+
+_FILL_ID = re.compile(r"(?:^|-)fill\d+$")
+
+
+def _typed_while_signing(db: Session, ev: HrLifeEvent) -> tuple:
+    """(fields, answers) the person typed into the packet's own boxes while
+    signing - its "While Signing" variables - read like Details Form answers,
+    so the bank account, the birthday, the ZIP reach People too (Pranshu,
+    12/16/2026: a California packet's bank boxes never reached Pay & Benefits).
+    Keyed by the box's variable, else its label ("Bank Name" -> bank_name).
+    The federal forms' boxes are not here - they have their own readers."""
+    req = (db.query(HrSignRequest).filter(HrSignRequest.id == ev.sign_request_id).first()
+           if ev.sign_request_id else None)
+    if req is None:
+        return [], {}
+    boxes = [f for f in list(req.fields or []) + [g for d in (req.documents or []) if not d.get("formKind")
+                                                   for g in (d.get("fields") or [])]
+             if isinstance(f, dict) and f.get("type") == "text" and _FILL_ID.search(str(f.get("id") or ""))]
+    fields, answers, by_role = [], {}, {}
+    for f in boxes:
+        role = f.get("role") or ""
+        if role not in by_role:
+            p = (db.query(HrSignParty).filter(HrSignParty.request_id == req.id, HrSignParty.role_key == role)
+                 .order_by(HrSignParty.ordinal).first())
+            by_role[role] = (p.field_values or {}) if p else {}
+        value = _decrypted(by_role[role], str(f.get("id") or ""))
+        key = str(f.get("token") or "") or _slug(f.get("label"))
+        if value and key:
+            fields.append({"key": key, "label": f.get("label") or key, "sensitive": bool(f.get("sensitive"))})
+            answers[key] = value
+    return fields, answers
 
 
 def _apply_hire_details(db: Session, ev: HrLifeEvent, emp: NexusEmployee) -> None:
@@ -2212,14 +2273,17 @@ def _apply_hire_details(db: Session, ev: HrLifeEvent, emp: NexusEmployee) -> Non
                                  "name": str(i.get("emergency_name") or "").strip(),
                                  "relationship": str(i.get("emergency_relationship") or "").strip(),
                                  "phone": str(i.get("emergency_phone") or "").strip()}
-    # The packet's Details Form: date of birth, gender and national ID reach
-    # Personal Details, the bank account Pay & Benefits, PAN Compliance; every
+    # The packet's Details Form and what was typed while signing: date of
+    # birth, gender and national ID reach Personal Details, city and ZIP the
+    # Current Address, the bank account Pay & Benefits, PAN Compliance; every
     # other answer stays on the packet.
     import hr_packet_docs as hpd
     form = hpd.event_form(db, ev, hpd.event_setting(db, ev))
     bank = [dict(b) for b in (emp.bank or [])]
     compliance = dict(emp.compliance or {})
-    _profile_from_answers(hpd.form_fields(form), hpd.event_answers(ev), personal, bank, ev.subject_name or "", compliance)
+    typed_fields, typed = _typed_while_signing(db, ev)
+    _profile_from_answers(hpd.form_fields(form) + typed_fields, {**hpd.event_answers(ev), **typed}, personal, bank,
+                          ev.subject_name or "", compliance)
     emp.bank = bank
     emp.compliance = compliance
     personal.pop("packetDetails", None)                   # the old Hiring Details rows (Oct 14-16)
@@ -2396,7 +2460,22 @@ def complete_on_paper(db: Session, ev: HrLifeEvent, blob: bytes, filename: str, 
 # The role (and so the access) changes when the letter is fully signed; the
 # pay is dated from the effective date in the pay history.
 
-CHANGE_TYPES = {"promotion": "Promotion", "role_change": "Role Change"}
+# Neil, 12/15/2026: "Same role, change in pay" (someone going half time has
+# their pay halved) - "if there is no document, it doesn't happen". A pay
+# change keeps the role and title; only the pay moves, through the same letter.
+CHANGE_TYPES = {"promotion": "Promotion", "role_change": "Role Change", "pay_change": "Pay Change"}
+
+
+def change_line(d: dict) -> str:
+    """{{change_line}}: the change in one sentence, so ONE letter template
+    serves a promotion, a role change and a pay change (Neil, 12/15/2026)."""
+    old, new = d.get("old_title") or d.get("old_role_name") or "", d.get("job_title") or ""
+    kind = d.get("change_type") or "promotion"
+    if kind == "pay_change":
+        return f"Your role as {new} stays the same." if new else "Your role stays the same."
+    if kind == "promotion":
+        return f"You have been promoted from {old} to {new}." if old and old != new else f"You have been promoted to {new}."
+    return f"Your role changes from {old} to {new}." if old and old != new else f"Your role is now {new}."
 
 
 def _load_employee(db: Session, eid: str, scope, lock: bool = False) -> NexusEmployee:
@@ -2437,13 +2516,23 @@ def _promotion_jd(db: Session, role) -> dict:
     """The new role's own job description, frozen into a promotion (Pranshu,
     12/07/2026: "whatever job description is set for that role"): its file,
     else its template in Documents, else its typed duties - printed after the
-    letter with the read-it page, as on an offer. A role with none, or whose
-    template was archived, still promotes - the letter goes alone."""
+    letter, as on an offer. A role with none of those carries the job
+    description it gives with an offer - the first document of Shared Roles >
+    Documents > The Offer (Pranshu, 12/16/2026: Area Manager II keeps its Job
+    Description there and a promotion went out without it). A role with
+    nothing, or whose template was archived, still promotes - the letter goes alone."""
+    import hr_packet_docs as hpd
     from models import DocTemplate
+
+    def live(t):
+        return bool(t) and db.query(DocTemplate.id).filter(DocTemplate.id == t, DocTemplate.status == "active").first()
+
     jd = role_paperwork(role)
-    tid = jd["role_jd_template"]
-    if tid and not db.query(DocTemplate.id).filter(DocTemplate.id == tid, DocTemplate.status == "active").first():
-        tid = ""
+    tid = jd["role_jd_template"] if live(jd["role_jd_template"]) else ""
+    if not (jd["role_jd_file"] or tid or jd["role_description"]):
+        # shortcut: only the FIRST offer document follows a promotion (the rest - an
+        # NDA... - are hiring paperwork); revisit if a role lists several to re-sign.
+        tid = next((t for t in hpd.offer_order(jd) if t != "jd" and live(t)), "")
     return {"role_jd_file": jd["role_jd_file"], "jd_template_id": tid, "role_description": jd["role_description"]}
 
 
@@ -2462,16 +2551,20 @@ def _promotion_details(db: Session, user: dict, emp: NexusEmployee, inputs: dict
     from routers.jobroles import check_can_assign
     change = (inputs.get("change_type") or "promotion").strip()
     if change not in CHANGE_TYPES:
-        raise PacketError("Pick Promotion or Role Change.")
-    role_id = (inputs.get("role_id") or "").strip()
-    jr = (db.query(NexusGroup).filter(NexusGroup.id == role_id, NexusGroup.is_job_role == 1).first()
-          if role_id else None)
-    if not jr:
-        raise PacketError("Pick the new role.")
-    try:
-        check_can_assign(db, user, jr, emp.work_email, hr_path=True)
-    except HTTPException as e:
-        raise PacketError(str(e.detail), e.status_code)
+        raise PacketError("Pick Promotion, Role Change or Pay Change.")
+    cur = current_job_role(db, emp.work_email)
+    if change == "pay_change":
+        jr = cur                                    # the role stays - nothing to assign
+    else:
+        role_id = (inputs.get("role_id") or "").strip()
+        jr = (db.query(NexusGroup).filter(NexusGroup.id == role_id, NexusGroup.is_job_role == 1).first()
+              if role_id else None)
+        if not jr:
+            raise PacketError("Pick the new role.")
+        try:
+            check_can_assign(db, user, jr, emp.work_email, hr_path=True)
+        except HTTPException as e:
+            raise PacketError(str(e.detail), e.status_code)
     eff = (inputs.get("effective_date") or "").strip()[:10]
     try:
         datetime.strptime(eff, "%Y-%m-%d")
@@ -2481,19 +2574,21 @@ def _promotion_details(db: Session, user: dict, emp: NexusEmployee, inputs: dict
     reason = (inputs.get("reason") or "").strip()[:1000]
     if not reason:
         raise PacketError("Add the reason - it is kept in their role history.")
-    cur = current_job_role(db, emp.work_email)
+    old_title = emp.job_title or (cur.name if cur else "")
+    same = change == "pay_change"                   # role, title and team stay as they are
     return {
         **(_promotion_jd(db, jr) if change == "promotion" else {}),
-        "change_type": change, "role_id": jr.id, "role_name": jr.name,
-        "department": jr.department or emp.department or "",
-        "job_title": (inputs.get("job_title") or jr.name).strip(),
+        "change_type": change, "role_id": jr.id if jr else "", "role_name": jr.name if jr else "",
+        "department": (emp.department or "") if same else (jr.department or emp.department or ""),
+        "job_title": old_title if same else (inputs.get("job_title") or jr.name).strip(),
         "old_role_id": cur.id if cur else "", "old_role_name": cur.name if cur else "",
-        "old_title": emp.job_title or (cur.name if cur else ""),
+        "old_title": old_title,
         "effective_date": eff,
         # The form no longer asks (Neil, 12/10/2026: it comes from the new job
         # description) - a template that still prints it gets the role's duties.
+        # A pay change keeps the role - its current duties, if a letter prints them.
         "responsibilities": ((inputs.get("responsibilities") or "").strip()
-                             or (getattr(jr, "job_description", "") or jr.description or "").strip())[:4000],
+                             or (getattr(jr, "job_description", "") or getattr(jr, "description", "") or "").strip())[:4000],
         "reason": reason,
         "salary_text": (inputs.get("salary_text") or "").strip(),
         "merge": {k: str(v).strip() for k, v in (inputs.get("merge") or {}).items()
@@ -2501,10 +2596,21 @@ def _promotion_details(db: Session, user: dict, emp: NexusEmployee, inputs: dict
     }
 
 
-def _pay_words(old: dict, new: Optional[dict]) -> dict:
-    """{previous_salary, pay_increase} for the letter, worked out from the pay
-    before and the new pay - HR types only the new pay (Neil, 12/10/2026:
-    "Increase By" invited the raise typed in as the new pay)."""
+def _same_pay(new: dict, now: dict) -> bool:
+    """A clean_pay block that is exactly the pay on file (amount, basis, frequency, currency)."""
+    try:
+        old = clean_pay(now)
+    except ValueError:
+        return False
+    return bool(old) and old == new
+
+
+def _pay_words(old: dict, new: Optional[dict], text: str = "") -> dict:
+    """{previous_salary, pay_increase, pay_change_line} for the letter, worked
+    out from the pay before and the new pay - HR types only the new pay (Neil,
+    12/10/2026: "Increase By" invited the raise typed in as the new pay).
+    pay_change_line says a cut as plainly as a raise (Neil, 12/15/2026).
+    Pay data: merged only where pay may print (event_pay, the pay preview)."""
     from hr_life_email import _money, pay_change
     change = pay_change(old or {}, new) if new else None
     out = {}
@@ -2513,6 +2619,12 @@ def _pay_words(old: dict, new: Optional[dict]) -> dict:
     if change and change["delta"]:
         out["pay_increase"] = (f'{_money(change["delta"], change["currency"], cents=change["unit"] == "per hour")} '
                                f'{change["unit"]}').strip()
+    if change and change["previous"] and change["previous"] != change["new"]:
+        out["pay_change_line"] = f'Your pay changes from {change["previous"]} to {change["new"]}.'
+    elif change or text:
+        out["pay_change_line"] = f'Your pay is {change["new"] if change else text}.'
+    else:
+        out["pay_change_line"] = "Your pay does not change."
     return out
 
 
@@ -2531,7 +2643,12 @@ def plan_promotion(db: Session, user: dict, eid: str, inputs: dict, pay: Optiona
     from own_pay import OWN_PAY, own_pay_locked
     if clean and own_pay_locked(db, user, emp.work_email, min_level=5, module_id="hr_comp"):
         raise PacketError(OWN_PAY, 403)   # nobody raises their own pay (Oct 20)
-    if details["role_id"] == details["old_role_id"] and not clean and details["job_title"] == details["old_title"]:
+    if details["change_type"] == "pay_change":
+        if not clean:      # it must reach payroll, not only the letter (entering pay needs Pay & Benefits)
+            raise PacketError("Enter the new pay.")
+        if _same_pay(clean, emp.compensation or {}):
+            raise PacketError("That is their pay now - enter the new pay.")
+    elif details["role_id"] == details["old_role_id"] and not clean and details["job_title"] == details["old_title"]:
         raise PacketError("Nothing changes - pick a new role, title or pay.")
     entity = db.query(HrEntity).filter(HrEntity.id == emp.company).first()
     company = entity.name if entity else "this company"
@@ -2551,7 +2668,7 @@ def plan_promotion(db: Session, user: dict, eid: str, inputs: dict, pay: Optiona
                "subject_emails": [emp.work_email, emp.personal_email], "subject_name": name,
                "subject_kind": "internal", "manager_email": details["manager_email"]}
         dp = hpd.plan(db, setting, ctx=ctx, overrides={**hpd.event_values(db, "promotion", details),
-                                                        **_pay_words(emp.compensation, clean)}, pay=clean,
+                                                        **_pay_words(emp.compensation, clean, details["salary_text"])}, pay=clean,
                       can_see_pay=bool(clean), employee_id=emp.id, entity_id=emp.company or "",
                       extra_template_ids=hpd.template_ids_for(setting, details, "promotion"))
         return {"employee": emp, "details": details, "pay": clean, "setting": setting, "template": None,
@@ -2576,14 +2693,14 @@ def plan_promotion(db: Session, user: dict, eid: str, inputs: dict, pay: Optiona
         "old_title": details["old_title"], "new_title": details["job_title"], "job_title": details["job_title"],
         "old_role": details["old_role_name"] or details["old_title"], "new_role": details["role_name"],
         "department": details["department"], "effective_date": us_long_date(details["effective_date"]),
-        "responsibilities": details["responsibilities"],
+        "responsibilities": details["responsibilities"], "change_line": change_line(details),
     }
     if manager:
         merge["manager"] = manager["name"]
     salary = details["salary_text"] or pay_text(clean)
     if salary:
         merge["salary"] = salary
-    merge.update(_pay_words(emp.compensation, clean))
+    merge.update(_pay_words(emp.compensation, clean, details["salary_text"]))
     merge.update(details["merge"])
     from routers.esign import resolve_template
     _snap, unresolved = resolve_template(db, tpl, employee_id=emp.id, entity_id=emp.company or "", overrides=merge)
@@ -2722,14 +2839,17 @@ def _apply_promotion(db: Session, ev: HrLifeEvent, req: HrSignRequest) -> None:
     if not emp or not emp.work_email:
         ev.apply_note = "The employee record is gone - nothing was changed."
         return
+    pay_only = d.get("change_type") == "pay_change"    # the role, title and team stay (Neil, 12/15/2026)
     jr = db.query(NexusGroup).filter(NexusGroup.id == d.get("role_id"), NexusGroup.is_job_role == 1).first()
-    if not jr:
+    if pay_only:
+        pass
+    elif not jr:
         ev.apply_note = "The new role was deleted before the letter was signed - role not changed."
     else:
         apply_job_role(db, jr, emp.work_email.lower(), ev.created_by)
-    if d.get("job_title"):
+    if d.get("job_title") and not pay_only:
         emp.job_title = d["job_title"]
-    if d.get("department"):
+    if d.get("department") and not pay_only:
         emp.department = d["department"]
     eff = ev.effective_date or ""
     if ev.pay:
@@ -2750,25 +2870,28 @@ def _apply_promotion(db: Session, ev: HrLifeEvent, req: HrSignRequest) -> None:
     periods = signed_periods_from(db, emp.work_email, eff) if ev.pay else []
     ev.flags = [{"code": "signed_timesheets", "periods": periods}] if periods else []
     title = CHANGE_TYPES.get(d.get("change_type"), "Role Change")
-    ev.apply_note = (f"{title}: {d.get('old_title') or '-'} -> {d.get('job_title')} from {us_date(eff)}"
-                     + ("; new pay recorded" if ev.pay else ""))
+    what = ("new pay" if pay_only else f"{d.get('old_title') or '-'} -> {d.get('job_title')}")
+    ev.apply_note = (f"{title}: {what} from {us_date(eff)}"
+                     + ("; new pay recorded" if ev.pay and not pay_only else ""))
     import hr_access
     hr_contacts = set(hr_access.hr_contacts(db, emp.company or ""))   # one email or a comma list
-    body = (f"{ev.subject_name}: {d.get('old_title') or '-'} -> {d.get('job_title')}, effective {us_date(eff)}."
+    body = (f"{ev.subject_name}: {what}, effective {us_date(eff)}."
             + (" The new pay is on Pay & Benefits from that date." if ev.pay else ""))
     for to in {ev.created_by, (emp.manager_email or "").lower(), *hr_contacts} - {"", emp.work_email.lower()}:
         _notify(db, to, f"{title} Signed - {ev.subject_name}", body, ev)
-    # The Promotion checklist (Neil, Oct 19), with the new role's own steps.
-    import hr_checklists
-    try:
-        if not hr_checklists.open_checklist(db, emp.id, "promotion"):
-            hr_checklists.start(db, emp, "promotion", anchor_date=eff, by=ev.created_by,
-                                role_id=jr.id if jr else "")
-    except ValueError as e:
-        print(f"[life-events] promotion checklist not started for {emp.id}: {e}")
+    if not pay_only:
+        # The Promotion checklist (Neil, Oct 19), with the new role's own steps.
+        import hr_checklists
+        try:
+            if not hr_checklists.open_checklist(db, emp.id, "promotion"):
+                hr_checklists.start(db, emp, "promotion", anchor_date=eff, by=ev.created_by,
+                                    role_id=jr.id if jr else "")
+        except ValueError as e:
+            print(f"[life-events] promotion checklist not started for {emp.id}: {e}")
     _notify(db, emp.work_email.lower(), f"Your {title} Is Official",
-            f"Your new role, {d.get('job_title')}, takes effect {us_date(eff)}. The signed letter is in "
-            f"My HR > My Documents.", ev)
+            (f"Your new pay takes effect {us_date(eff)}." if pay_only
+             else f"Your new role, {d.get('job_title')}, takes effect {us_date(eff)}.")
+            + " The signed letter is in My HR > My Documents.", ev)
     if periods:
         labels = ", ".join(p["label"] for p in periods)
         for to in {ev.created_by, *hr_contacts} - {""}:

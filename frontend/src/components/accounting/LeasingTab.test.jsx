@@ -57,7 +57,7 @@ vi.mock('../../api', () => ({
 vi.mock('./reportModel', async (importOriginal) => ({ ...(await importOriginal()), downloadBlob: vi.fn() }));
 
 import { formatAmount } from './Amount';
-import LeasingTab, { leaseTermLabel, parseLeaseTerm, fitRollHeight } from './LeasingTab';
+import LeasingTab, { leaseTermLabel, parseLeaseTerm, fitRollHeight, HOW_TO_READ } from './LeasingTab';
 import { downloadBlob } from './reportModel';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -208,13 +208,13 @@ describe('LeasingTab - the 10/04 feedback', () => {
     fireEvent.click(within(panel).getByRole('button', { name: 'Delete rule 1' }));
     // Total, largest first: Temecula (16,000) above San Clemente (8,955).
     fireEvent.click(screen.getByRole('button', { name: /^Total - column menu/ }));
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Total column' })).getByRole('menuitemradio', { name: /Sort Descending/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Total column' })).getByRole('menuitemradio', { name: /Sort (Descending|Z to A|Largest to Smallest|Newest to Oldest)/ }));
     const names = [...document.querySelectorAll('.acct-roll tbody tr')].map((tr) => tr.textContent).filter((t) => /Temecula|San Clemente/.test(t)).map((t) => (t.includes('Temecula') ? 'T' : 'S'));
     expect(names).toEqual(['T', 'S']);
     // The property stays pinned first: it neither moves nor hides.
     fireEvent.click(screen.getByRole('button', { name: /^Property or Source - column menu/ }));
-    const menu = await screen.findByRole('menu', { name: 'Property or Source column' });
-    expect(within(menu).queryByRole('menuitem', { name: /Move Right/ })).toBeNull();
+    const menu = await screen.findByRole('dialog', { name: 'Property or Source column' });
+    expect(within(menu).queryByRole('button', { name: /Move Right/ })).toBeNull();
   });
 
   it('Outstanding and Payers have their own views (10/23, item 01)', async () => {
@@ -222,18 +222,19 @@ describe('LeasingTab - the 10/04 feedback', () => {
     await screen.findByText('910 SECR - Ste 100, San Clemente');
     fireEvent.click(screen.getByRole('tab', { name: /Outstanding/ }));
     await screen.findByText(/Total Outstanding - 1 tenant/);
-    fireEvent.click(screen.getByRole('button', { name: 'Filter Payer by value' }));
-    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Payer values' })).getByRole('checkbox', { name: /Overstie Management/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Payer sort and filter' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Payer column' })).getByRole('checkbox', { name: /Overstie Management/ }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Payer column' })).getByRole('button', { name: 'OK' }));
     expect(screen.getByText('Nobody behind passes the filters.')).toBeTruthy();
     // Payers: its own view - the Outstanding filter is not on it.
     fireEvent.click(screen.getByRole('tab', { name: /^Payers/ }));
     expect(await screen.findByText('47385 RCR, Temecula')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Filters' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /^Landlord - column menu/ }));
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Landlord column' })).getByRole('menuitem', { name: /Hide Column/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Landlord column' })).getByRole('button', { name: /Hide Column/ }));
     expect(screen.queryByRole('columnheader', { name: 'Landlord' })).toBeNull();
     // Back on the Income Roll, its view is untouched.
-    fireEvent.click(screen.getByRole('tab', { name: /^Income Roll/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /^All Income/ }));
     expect(await screen.findByText(/Received - 2 sources/)).toBeTruthy();
   });
 
@@ -334,7 +335,11 @@ describe('LeasingTab - the 10/04 feedback', () => {
     await screen.findByText('910 SECR - Ste 100, San Clemente');
     fireEvent.click(screen.getByRole('button', { name: /Export/ }));
     for (const name of [/Excel/, /CSV/, /PDF/, /Email/, /Save to Files/]) expect(screen.getByRole('menuitem', { name })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Sync Now/ }));
+    // Neil, 12/15/2026: "Make Sync Now icon-only too" - the word is hidden on the row (.acct-refresh-word), the name and tooltip still say it.
+    const sync = screen.getByRole('button', { name: /Sync Now/ });
+    expect(sync.querySelector('.acct-refresh-word').textContent).toBe('Sync Now');
+    expect(sync.title).toMatch(/^Sync Now - /);
+    fireEvent.click(sync);
     expect(await screen.findByText(/Linked 1 lease to the Intacct customer by name/)).toBeTruthy();
     expect(screen.getByText(/Added 1 new tenant from the ledger: New Tenant Inc. at Greens Escondido/)).toBeTruthy();
     // 10/23 meeting, item 13: the rent roll is read again past the server's cache, without an error.
@@ -1013,12 +1018,44 @@ describe('LeasingTab - column filter boxes (10/27)', () => {
   });
 });
 
+// Neil, 12/15/2026: "The bottom paragraph explaining everything in the page should be condensed and simplified somehow
+// it's taking away from the size of the page." The three lines under the table are one link beside the legend, and the
+// three figures stand on the tabs' own line - the table gets the height back.
+describe('LeasingTab - the page keeps its height for the table (12/15/2026)', () => {
+  it('explains the page from How to Read This, never in a paragraph under the table', async () => {
+    render(<LeasingTab canEdit />);
+    await screen.findByText('910 SECR - Ste 100, San Clemente');
+    expect(screen.queryByText(/A paid month shows what came in/)).toBeNull();
+    const how = screen.getByRole('button', { name: 'How to Read This' });
+    expect(how.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(how);
+    const tip = screen.getByRole('dialog', { name: 'How to read this page' });
+    for (const [term, text] of HOW_TO_READ.roll) { expect(within(tip).getByText(term)).toBeTruthy(); expect(within(tip).getByText(text)).toBeTruthy(); }
+    expect(HOW_TO_READ.roll.map(([t]) => t)).toEqual(['A month', 'A dash', 'Covered', '*', 'Balance', 'Click']);
+    // Nothing the old paragraph said is lost.
+    const all = HOW_TO_READ.roll.map(([, t]) => t).join(' ');
+    for (const kept of ['what is expected', 'not in force', 'settles the oldest open month first', 'has a note', 'prepayment', 'journal entries', 'ledger lines']) expect(all).toContain(kept);
+  });
+
+  it('stands the three figures on the tabs\' line', async () => {
+    render(<LeasingTab canEdit />);
+    await screen.findByText('910 SECR - Ste 100, San Clemente');
+    const figures = screen.getByTestId('mri-figures');
+    expect(figures.textContent).toMatch(/Expected.*Received.*Balance/);
+    expect(figures.parentElement.querySelector('[role="tablist"], .scroll-tabs')).toBeTruthy();
+  });
+});
+
 // One Place (Neil, 12/05/2026): a lease's property is a link to its property in
 // Asset Management - the one picked on the lease, else the one place that keeps
 // its books - and the lease form picks it from the list, never by typing.
 describe('LeasingTab - the property is a link (One Place, 12/05/2026)', () => {
   const places = {
-    properties: [{ id: 'esc', name: 'Greens Escondido' }, { id: 'tem', name: 'Temecula Self Storage' }],
+    properties: [
+      { id: 'esc', name: 'Greens Escondido' },
+      { id: 'sc', name: 'San Clemente Office', address: '910 S El Camino Real', city: 'San Clemente', state: 'CA', zip: '92672', county: 'Orange', owner: 'Greens SC, LLC', mapsChecked: false, partOf: '' },
+      { id: 'tem', name: 'Temecula Self Storage', address: '41605 Elm St', city: 'Temecula', state: 'CA', zip: '92590', county: 'Riverside', owner: 'Greens Temecula, LLC', mapsChecked: true, partOf: '' },
+    ],
     byFacility: {}, byWorkSite: {}, byMarketingSite: {}, byEntity: { 15000: 'esc' },
   };
   const heard = () => {
@@ -1049,20 +1086,54 @@ describe('LeasingTab - the property is a link (One Place, 12/05/2026)', () => {
     expect(screen.queryByRole('button', { name: '910 SECR - Ste 100, San Clemente' })).toBeNull();
   });
 
-  it('picks the property on the lease form and saves it', async () => {
+  it('picks the property on the lease form and saves it with its suite', async () => {
     api.getPlaceIndex.mockResolvedValueOnce(places);
     render(<LeasingTab canEdit />);
     fireEvent.click(await screen.findByRole('button', { name: 'Edit 910 SECR - Ste 100, San Clemente' }));
     const dialog = screen.getByRole('dialog', { name: 'Change lease' });
-    const pick = await within(dialog).findByLabelText('Property in Asset Management');
-    expect([...pick.options].map((o) => o.textContent)).toEqual(['Not picked', 'Greens Escondido', 'Temecula Self Storage']);
+    const pick = await within(dialog).findByRole('combobox', { name: 'Property' });
+    // The typed boxes are gone: the address is the property's, never typed again.
+    expect(within(dialog).queryByLabelText('Property or Space')).toBeNull();
+    expect(within(dialog).queryByLabelText('Region')).toBeNull();
     // Until one is picked the form says where the lease opens today.
-    expect(within(dialog).getByText('Until one is picked, this lease opens Greens Escondido - the one property on entity 15000.')).toBeTruthy();
-    fireEvent.change(pick, { target: { value: 'tem' } });
+    expect(within(dialog).getByText(/Until one is picked, this lease opens Greens Escondido - the one property on entity 15000\./)).toBeTruthy();
+    expect(within(dialog).getByLabelText('Suite or Unit').disabled).toBe(true);
+    fireEvent.focus(pick);
+    expect(within(within(dialog).getByRole('listbox', { name: 'Properties in Asset Management' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['Greens EscondidoNo address in Asset Management yet', 'San Clemente Office910 S El Camino Real, San Clemente, CA 92672', 'Temecula Self Storage41605 Elm St, Temecula, CA 92590']);
+    fireEvent.change(pick, { target: { value: 'elm' } });
+    fireEvent.click(within(dialog).getByRole('option', { name: /Temecula Self Storage/ }));
     expect(within(dialog).queryByText(/Until one is picked/)).toBeNull();
+    expect(within(dialog).getByText('41605 Elm St, Temecula, CA 92590 \u00B7 Riverside County')).toBeTruthy();
+    expect(within(dialog).getByText('Checked on Google Maps')).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText('Suite or Unit'), { target: { value: 'Ste 4' } });
+    expect(within(dialog).getByText('41605 Elm St, Ste 4, Temecula')).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.updateLeasingLease).toHaveBeenCalled());
-    expect(api.updateLeasingLease.mock.calls[0][1].propertyAssetId).toBe('tem');
+    const sent = api.updateLeasingLease.mock.calls[0][1];
+    expect([sent.propertyAssetId, sent.space, sent.propertyName, sent.region]).toEqual(['tem', 'Ste 4', '41605 Elm St, Ste 4, Temecula', 'Riverside County']);
+    expect(sent.landlord).toBe('Greens Global, Inc.');       // a landlord somebody typed is never replaced by the property's owner
+    expect('propertyMapLink' in sent).toBe(false);
+  });
+
+  it('offers the property the typed name fits, and takes its suite from the typed name', async () => {
+    api.getPlaceIndex.mockResolvedValueOnce({ ...places, byEntity: {} });
+    api.getLeasePropertyFits = vi.fn(async () => ({ fits: { L1: 'sc' }, untied: 2, matched: 1, rows: [] }));
+    render(<LeasingTab canEdit />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit 910 SECR - Ste 100, San Clemente' }));
+    const dialog = screen.getByRole('dialog', { name: 'Change lease' });
+    expect(await within(dialog).findByText(/Typed today as "910 SECR - Ste 100, San Clemente"\./)).toBeTruthy();
+    expect(within(dialog).getByText('San Clemente Office')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Use It' }));
+    expect(within(dialog).getByLabelText('Suite or Unit').value).toBe('Ste 100');
+    expect(within(dialog).getByText('910 S El Camino Real, Ste 100, San Clemente')).toBeTruthy();
+    expect(within(dialog).getByText(/Not checked on Google Maps yet\./)).toBeTruthy();
+    // Type It Instead brings the two boxes back and unties the lease.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Type It Instead' }));
+    expect(within(dialog).getByLabelText('Property or Space')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateLeasingLease).toHaveBeenCalled());
+    expect(api.updateLeasingLease.mock.calls[0][1].propertyAssetId).toBe('');
+    delete api.getLeasePropertyFits;
   });
 
   it('keeps a picked property the person cannot open, named only as that', async () => {
@@ -1070,16 +1141,65 @@ describe('LeasingTab - the property is a link (One Place, 12/05/2026)', () => {
     api.getLeasingRentRollFor.mockResolvedValueOnce({ ...roll, rows: [{ ...roll.rows[0], lease: lease({ propertyAssetId: 'vault' }) }, roll.rows[1]] });
     render(<LeasingTab canEdit />);
     fireEvent.click(await screen.findByRole('button', { name: 'Edit 910 SECR - Ste 100, San Clemente' }));
-    const pick = await within(screen.getByRole('dialog', { name: 'Change lease' })).findByLabelText('Property in Asset Management');
-    expect(pick.value).toBe('vault');
-    expect([...pick.options].map((o) => o.textContent)).toEqual(['Not picked', 'A property you cannot open', 'Greens Escondido', 'Temecula Self Storage']);
+    const dialog = screen.getByRole('dialog', { name: 'Change lease' });
+    expect(await within(dialog).findByText('This lease is tied to a property you cannot open in Asset Management.')).toBeTruthy();
+    expect(within(dialog).queryByRole('combobox', { name: 'Property' })).toBeNull();
+    expect(within(dialog).getByLabelText('Property or Space').value).toBe('910 SECR - Ste 100, San Clemente');
     // The row's name stays words: never the books' property in place of the one picked.
     expect(screen.queryByRole('button', { name: '910 SECR - Ste 100, San Clemente' })).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateLeasingLease).toHaveBeenCalled());
+    expect(api.updateLeasingLease.mock.calls[0][1].propertyAssetId).toBe('vault');      // the tie stays
+  });
+
+  it('says how many leases are not tied and matches them in one sheet', async () => {
+    api.getPlaceIndex.mockResolvedValueOnce({ ...places, byEntity: {} });
+    const row = (over) => ({ id: 'L1', typed: '910 SECR - Ste 100, San Clemente', tenantName: 'Overstie Management', status: 'active', propertyId: 'sc', propertyName: 'San Clemente Office', why: 'same street address', sure: true, space: 'Ste 100', label: '910 S El Camino Real, Ste 100, San Clemente', ...over });
+    api.getLeasePropertyFits = vi.fn(async () => ({ fits: { L1: 'sc', L2: 'tem' }, untied: 3, matched: 2,
+      rows: [row(), row({ id: 'L2', typed: '41605 Industrial Way', tenantName: 'Santos Blancas Jr.', propertyId: 'tem', propertyName: 'Temecula Self Storage', why: 'same street number', sure: false, space: '' })] }));
+    api.tieLeaseProperties = vi.fn(async () => ({ tied: ['L1'], skipped: [] }));
+    render(<LeasingTab canEdit />);
+    const line = await screen.findByTestId('mri-untied');
+    expect(line.textContent).toBe('3 leases are not tied to a property in Asset Management - 2 already match one there. Match Them');
+    fireEvent.click(within(line).getByRole('button', { name: 'Match Them' }));
+    const sheet = screen.getByRole('dialog', { name: 'Match leases to properties' });
+    // A fit on the street address starts ticked; the street number alone does not, and says so.
+    expect(within(sheet).getByRole('checkbox', { name: 'Tie 910 SECR - Ste 100, San Clemente to San Clemente Office' }).checked).toBe(true);
+    expect(within(sheet).getByRole('checkbox', { name: 'Tie 41605 Industrial Way to Temecula Self Storage' }).checked).toBe(false);
+    expect(within(sheet).getByText('Only the street number matches. Check that it is the same place before you tick it.')).toBeTruthy();
+    expect(within(sheet).getByText('1 more lease has no single match in Asset Management. Open each one and pick its property, or add the property in Asset Management first.')).toBeTruthy();
+    fireEvent.change(within(screen.getByTestId('lease-match-L1')).getByLabelText('Suite or Unit'), { target: { value: 'Ste 100A' } });
+    expect(within(sheet).getByText('910 S El Camino Real, Ste 100A, San Clemente')).toBeTruthy();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Tie 1 Lease' }));
+    await waitFor(() => expect(api.tieLeaseProperties).toHaveBeenCalledWith([{ leaseId: 'L1', propertyId: 'sc', space: 'Ste 100A' }]));
+    await waitFor(() => expect(screen.queryByTestId('lease-match-L1')).toBeNull());      // tied: it leaves the sheet
+    expect(within(sheet).getByText('1 lease tied.')).toBeTruthy();
+    await waitFor(() => expect(api.getLeasingRentRollFor.mock.calls.length).toBeGreaterThan(1));   // the list is read again
+    delete api.getLeasePropertyFits; delete api.tieLeaseProperties;
+  });
+
+  it('keeps the untied sentence from someone who cannot edit', async () => {
+    api.getPlaceIndex.mockResolvedValueOnce(places);
+    api.getLeasePropertyFits = vi.fn(async () => ({ fits: {}, untied: 2, matched: 0, rows: [] }));
+    const { unmount } = render(<LeasingTab />);
+    await screen.findByText('910 SECR - Ste 100, San Clemente');
+    await waitFor(() => expect(api.getLeasePropertyFits).toHaveBeenCalled());
+    expect(screen.queryByTestId('mri-untied')).toBeNull();
+    unmount();
+    api.getPlaceIndex.mockResolvedValueOnce(places);
+    render(<LeasingTab canEdit />);
+    // Nothing matches: the sentence says where to pick instead of offering a sheet with nothing in it.
+    expect((await screen.findByTestId('mri-untied')).textContent).toBe('2 leases are not tied to a property in Asset Management. Open a lease to pick its property.');
+    delete api.getLeasePropertyFits;
   });
 
   it('shows no property field to someone without Asset Management', async () => {
     render(<LeasingTab canEdit />);
     fireEvent.click(await screen.findByRole('button', { name: 'Edit 910 SECR - Ste 100, San Clemente' }));
-    expect(within(screen.getByRole('dialog', { name: 'Change lease' })).queryByLabelText('Property in Asset Management')).toBeNull();
+    const dialog = screen.getByRole('dialog', { name: 'Change lease' });
+    expect(within(dialog).queryByRole('combobox', { name: 'Property' })).toBeNull();
+    expect(within(dialog).queryByLabelText('Suite or Unit')).toBeNull();
+    expect(within(dialog).getByLabelText('Property or Space').value).toBe('910 SECR - Ste 100, San Clemente');     // typed, as before
+    expect(within(dialog).getByLabelText('Region').value).toBe('Orange County');
   });
 });

@@ -11,6 +11,7 @@ import TicketToken from '../components/icons/TicketToken';
 import { api } from '../api';
 import { useTasks } from '../tasks/TasksContext';
 import { useRole } from '../contexts/RoleContext';
+import ViewSizeButtons from '../components/ViewSizeButtons';
 import { takePendingOpen } from '../lib/pendingOpen';
 import { peekDraft } from './recordingDraft';
 import { NX, FONT, btn, input as inputStyle, PRIORITY_META } from '../tasks/theme';
@@ -930,6 +931,8 @@ export default function TicketsView() {
           <div data-tour="ticket-views" style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
             {/* ... and Export CSV just before + New. */}
             {view === 'reports' && <span ref={setReportEnd} style={{ display: 'flex', alignItems: 'center', gap: 8 }} />}
+            {/* Full Width and Full Screen, icons only (Neil, 12/14/2026). */}
+            <ViewSizeButtons module="tickets" trail="Tickets" />
             {view !== 'reports' && (
               <ViewMenu view={view} setView={setView}
                 groupBy={groupBy} setGroupBy={setGroupBy}

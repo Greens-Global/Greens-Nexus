@@ -1,6 +1,6 @@
 // The Sheet page on a phone (Neil, 12/01/2026): ONE header row - Back, the
 // name, the save state, Share and the Sheet Menu. Variables and Version
-// History live in that menu; Full Screen is a computer's.
+// History live in that menu; Full Width is a computer's.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 
@@ -37,7 +37,7 @@ describe('SheetWorkspace on a phone', () => {
     expect(within(head).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Back to Documents', 'Share', 'Sheet Menu']);
     expect(within(head).getByLabelText('Sheet name').value).toBe('Budget');
     expect(within(head).getByText('View Only')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Full Screen/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Full (Screen|Width)/ })).toBeNull();
   });
 
   it('keeps Variables and Version History in the Sheet Menu, beside the computer\'s menus', async () => {

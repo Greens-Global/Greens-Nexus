@@ -224,11 +224,12 @@ describe('LedgerSearch grid', () => {
     expect(screen.queryByText('Narrow by')).toBeNull();
     expect(screen.queryByLabelText('Customers')).toBeNull();
     // Opening a heading's list reads every line, so the list is complete.
-    fireEvent.click(screen.getByRole('button', { name: 'Filter Customer by value' }));
-    const list = await screen.findByRole('dialog', { name: 'Customer values' });
+    fireEvent.click(screen.getByRole('button', { name: 'Customer sort and filter' }));
+    const list = await screen.findByRole('dialog', { name: 'Customer column' });
     await waitFor(() => expect(api.searchAccountingLedger.mock.calls.some(([p]) => p.limit === 1000)).toBe(true));
     await waitFor(() => expect(within(list).getByRole('checkbox', { name: /Greens Austin/ }).closest('label').textContent).toContain('50'));
     fireEvent.click(within(list).getByRole('checkbox', { name: /Greens Sachse/ }));
+    fireEvent.click(within(list).getByRole('button', { name: 'OK' }));
     // 50 of the 150 lines, and the credits of those 50 only.
     await waitFor(() => expect(screen.getByTestId('ledger-lines-count').textContent).toBe('50 of 150 lines'));
     expect(screen.getByText('Credits').textContent).toContain('5,000.00');
@@ -252,13 +253,13 @@ describe('LedgerSearch grid', () => {
     fireEvent.change(within(panel).getByRole('textbox', { name: 'Rule 1 value' }), { target: { value: '10' } });
     expect(screen.queryByText('Refund')).toBeNull();
     expect(screen.getByTestId('ledger-lines-count').textContent).toBe('2 of 3 lines');
-    fireEvent.click(screen.getByRole('button', { name: /^Debit - column menu/ }));
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Debit column' })).getByRole('menuitemradio', { name: /Sort Descending/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Debit(, filtered)? - column menu/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Debit column' })).getByRole('menuitemradio', { name: /Sort (Descending|Z to A|Largest to Smallest|Newest to Oldest)/ }));
     const firstRow = document.querySelector('.acct-lines tbody tr');
     expect(firstRow.textContent).toContain('Roof repair');
     // Hide Entity; the export follows: two lines, biggest first, no Entity column.
     fireEvent.click(screen.getByRole('button', { name: /^Entity - column menu/ }));
-    fireEvent.click(within(await screen.findByRole('menu', { name: 'Entity column' })).getByRole('menuitem', { name: /Hide Column/ }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Entity column' })).getByRole('button', { name: /Hide Column/ }));
     await waitFor(() => expect(exporter).toBeTruthy());
     const table = await exporter.build();
     expect(table.columns.map((c) => c.label)).not.toContain('Entity');
