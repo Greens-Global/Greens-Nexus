@@ -3186,6 +3186,8 @@ def apply_separation_now(db: Session, ev: HrLifeEvent) -> dict:
         bits.append(f"{it['returnPending']} item(s) to return")
     if ho.get("reassigned"):
         bits.append(f"{ho['reassigned']} task(s) handed over")
+    if (out or {}).get("teamsLeft"):
+        bits.append(f"taken off {len(out['teamsLeft'])} task team(s)")
     if moved:
         bits.append(moved)
     asks = handed.get("notices", 0)
@@ -3196,9 +3198,12 @@ def apply_separation_now(db: Session, ev: HrLifeEvent) -> dict:
     m = (out or {}).get("m365") or {}
     import exit_statement
     if m.get("error"):
+        # "No account at all" comes back as `none`, never as an error, so
+        # every error here is something IT still has to do (12/14/2026).
         bits.append(f"M365: {m['error']}")
-        if (emp.m365_id or "").strip():      # a person with no Microsoft account has nothing to fix
-            exit_statement.flag(db, emp, "m365_issue", f"M365 issue: {m['error']}", event=ev)
+        exit_statement.flag(db, emp, "m365_issue", f"M365 issue: {m['error']}", event=ev)
+    elif m.get("none"):
+        bits.append(f"M365: {m['none']}")
     rerouted = _package_follows_the_leaver(db, ev, emp)
     if rerouted:
         bits.append(rerouted)

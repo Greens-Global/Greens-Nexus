@@ -6201,6 +6201,71 @@ def _graph_revoke_sessions(token: str, m365_id: str) -> None:
         raise RuntimeError(f"session revoke failed: {resp.text[:200]}")
 
 
+def leave_task_teams(db: Session, email: str) -> list:
+    """Take a leaver off every Task Team roster (Charmi, 12/14/2026); the
+    teams stay. Access Groups are NOT touched here - they are an
+    Administrator's own press and hold on Offboard (Neil, 12/05/2026,
+    person_holds.leave_groups). Caller commits. Returns the team names."""
+    from models import TaskTeam
+    em = (email or "").strip().lower()
+    if not em:
+        return []
+    teams = []
+    for t in db.query(TaskTeam).order_by(TaskTeam.id).all():   # a JSON roster: filtered here
+        members = list(t.member_emails or [])
+        keep = [m for m in members if (m or "").strip().lower() != em]
+        if len(keep) != len(members):
+            t.member_emails = keep
+            # A personal team is its creator's alone: never named on the record.
+            teams.append(t.name if (t.approval_status or "approved") == "approved" else "A personal team")
+    return sorted(teams)
+
+
+def _graph_find_user(token: str, email: str) -> str:
+    """The Entra id of the account whose sign-in name or primary mail is
+    exactly `email`, else '' (Charmi, 12/14/2026: a leaver never linked to
+    Microsoft 365 was offboarded with their account left open). An exact
+    match only - never a name. Raises when Graph cannot be asked."""
+    from urllib.parse import quote
+    email = (email or "").strip().lower()
+    if not email:
+        return ""
+    hdr = {"Authorization": f"Bearer {token}"}
+    resp = httpx.get(f"{_GRAPH}/users/{quote(email)}?$select=id", headers=hdr, timeout=20)
+    if resp.is_success:
+        return resp.json().get("id") or ""
+    if resp.status_code != 404:
+        raise RuntimeError(f"account lookup failed: {resp.text[:200]}")
+    safe = email.replace("'", "''")
+    resp = httpx.get(f"{_GRAPH}/users", params={"$filter": f"mail eq '{safe}'", "$select": "id"},
+                     headers=hdr, timeout=20)
+    if not resp.is_success:
+        raise RuntimeError(f"account lookup failed: {resp.text[:200]}")
+    found = resp.json().get("value") or []
+    return found[0].get("id", "") if len(found) == 1 else ""
+
+
+def _link_m365_for_exit(db: Session, row) -> str:
+    """Link a leaver with no M365 id to their Entra account by work email, so
+    the sign-in block, session revoke and license steps below still run.
+    Returns '' when linked or when there is simply no account, else the
+    problem in words (kept on the exit)."""
+    try:
+        found = _graph_find_user(_graph_token(), row.work_email)
+    except Exception as e:   # noqa: BLE001 - reported on the exit, never fails it
+        return (f"Could not check Microsoft 365 for {row.work_email} "
+                f"({str(getattr(e, 'detail', e))[:160]}) - block their sign-in in Entra")
+    if not found:
+        return ""
+    taken = (db.query(NexusEmployee.id)
+             .filter(func.lower(NexusEmployee.m365_id) == found.lower(), NexusEmployee.id != row.id).first())
+    if taken is not None:
+        return f"{row.work_email} is linked to another person's Microsoft 365 account in Nexus - check it in Entra"
+    row.m365_id = found
+    db.commit()
+    return ""
+
+
 def _graph_remove_all_licenses(token: str, m365_id: str) -> str:
     """Release the person's licenses back to the pool. Only DIRECTLY-assigned
     licenses can be removed per-user; a license that arrives via group
@@ -6329,6 +6394,7 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
     # Offboarding (-> Left) force-returns everything the person still holds in Item
     # Management. Items owns the transition; we stamp the counts on the log entry.
     items_returned = None
+    teams_left = []
     handover = None
     if did_change and body.status == "offboarded" and row.work_email:
         from routers.items import force_return_person
@@ -6385,6 +6451,11 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
         (db.query(NexusPushSubscription)
          .filter(func.lower(NexusPushSubscription.email) == row.work_email.strip().lower())
          .delete(synchronize_session=False))
+        # Off every Task Team (Charmi, 12/14/2026); the names stay on this
+        # status entry so a rehire can be put back by hand.
+        teams_left = leave_task_teams(db, row.work_email)
+        if entry is not None and teams_left:
+            entry["teamsLeft"] = teams_left
     row.status = body.status
     row.status_log = log
     row.updated_at = now
@@ -6399,6 +6470,9 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
     # conversion are NOT here - Graph has no coverage (Exchange PowerShell only);
     # the UI surfaces those as guided admin-center steps.
     m365 = None
+    link_problem = ""
+    if not row.m365_id and row.work_email and off_block and body.status in ("inactive", "offboarded"):
+        link_problem = _link_m365_for_exit(db, row)
     # Run the mailbox/license actions whenever an offboarding block is present
     # and the person is inactive/left - not only on the transition - so an admin
     # can re-open a Left employee and (re-)free their license.
@@ -6441,7 +6515,10 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
         except Exception as e:
             m365["error"] = str(getattr(e, "detail", e))[:200]
     elif not row.m365_id and off_block and body.status in ("inactive", "offboarded"):
-        m365 = {"error": "No linked M365 account - nothing to block or free."}
+        # Not an error when Microsoft has no account for them (a contractor on
+        # an outside email): there is nothing to block. A lookup that failed is.
+        m365 = ({"error": link_problem} if link_problem else
+                {"none": f"No Microsoft 365 account uses {row.work_email or 'their email'} - nothing to block"})
     # A leaver's open Nexus tabs and phones are logged out now, not at the next
     # token refresh (up to an hour). Runs with or without an M365 link.
     if did_change and body.status == "offboarded" and row.work_email:
@@ -6469,7 +6546,8 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
         except Exception:
             pass
 
-    return {**_serialize(row, db=db), "m365": m365, "items": items_returned, "handover": handover}
+    return {**_serialize(row, db=db), "m365": m365, "items": items_returned, "handover": handover,
+            "teamsLeft": teams_left}
 
 
 # ---------------------------------------------------------------------------

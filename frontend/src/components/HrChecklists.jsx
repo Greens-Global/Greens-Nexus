@@ -240,6 +240,13 @@ function StepRow({ step, canEdit, canAct, people, roleOwners = [], onChanged, to
             {step.status === 'done' && step.doneBy === 'Nexus' && (
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, fontWeight: 600, color: 'var(--wk-green)' }}><Sparkles size={11} /> Done by Nexus</span>
             )}
+            {/* What is still out with them (Charmi, 12/14/2026) - so whoever
+                closes it knows what to collect. */}
+            {!closed && step.details?.length > 0 && (
+              <span style={{ flexBasis: '100%', fontSize: 12, color: 'var(--wk-dim)', lineHeight: 1.45 }}>
+                Still open: {step.details.join(', ')}
+              </span>
+            )}
           </span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, flex: '0 1 190px', minWidth: 0, fontSize: 13, color: 'var(--wk-dim)' }}>
             <Avatar name={step.ownerName || step.ownerEmail} empty={!step.ownerEmail} />
@@ -935,6 +942,7 @@ export function MyChecklistSteps() {
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>{s.title}</div>
                 {s.hint && <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2, lineHeight: 1.45 }}>{s.hint}</div>}
+                {s.details?.length > 0 && <div style={{ fontSize: 12, color: 'var(--ink)', marginTop: 2, lineHeight: 1.45 }}>Still open: {s.details.join(', ')}</div>}
               </div>
               <span style={{ fontSize: 12, whiteSpace: 'nowrap', color: s.overdue ? 'hsl(var(--color-red))' : 'var(--muted)', fontWeight: s.overdue ? 700 : 400 }}>
                 {s.dueDate ? formatDate(s.dueDate) : 'No date'}
@@ -1110,6 +1118,7 @@ function appliesText(a, meta) {
   (a?.types || []).forEach(t => bits.push(TYPE_CHOICES.find(([v]) => v === t)?.[1] || t));
   (a?.countries || []).forEach(c => bits.push(countryName(c)));
   (a?.exit_types || []).forEach(t => bits.push(EXIT_LABEL[t] || meta?.exitTypes?.find(x => x.value === t)?.label || t));
+  (a?.holds || []).forEach(h => bits.push(meta?.holds?.find(x => x.value === h)?.label || h));
   return bits;
 }
 function signalHint(signal, meta) {
@@ -1174,6 +1183,11 @@ function TemplateRowEditor({ r, i, total, kind, meta, set, move, remove, setAppl
           <ChipMultiSelect value={r.applies?.exit_types || []}
             options={(meta?.exitTypes || []).map(t => ({ id: t.value, label: EXIT_LABEL[t.value] || t.label }))}
             onChange={v => setApplies(i, 'exit_types', v)} placeholder="Every exit type" searchPlaceholder="Search exit types…" />
+        ))}
+        {kind === 'offboarding' && field(<>Only When <span style={{ color: 'var(--wk-faint)' }}>(read when it starts)</span></>, (
+          <ChipMultiSelect value={r.applies?.holds || []}
+            options={(meta?.holds || []).map(h => ({ id: h.value, label: h.label }))}
+            onChange={v => setApplies(i, 'holds', v)} placeholder="Always" searchPlaceholder="Search conditions…" />
         ))}
       </div>
       {/* A multi-select (Neil, Oct 22): the owner can always tick it, and any
