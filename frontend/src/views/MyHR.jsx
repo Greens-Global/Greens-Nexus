@@ -50,6 +50,9 @@ import MyWorkTile, { useMyMaintenanceWork } from '../maintenance/MyWorkTile';
 // Cleanup (Neil, 11/08/2026 - the phone page was 2,297px tall): the Hours,
 // Time Off and Time With Us tiles and the profile card went; the actions are
 // one row of pills under the clock; an empty widget is one line.
+// Order (Neil, 12/16/2026): the face card leads the left column with Time Off
+// under it, then My Equipment; My Documents sits under My Schedule in the
+// main column. A phone's order is TimeClock.jsx's and did not change.
 const STATUS_META = {
   pending:   { label: 'Pending',   bg: 'hsla(var(--color-orange),0.12)', fg: 'hsl(var(--color-orange))' },
   approved:  { label: 'Approved',  bg: 'hsla(var(--color-green),0.12)',  fg: 'hsl(var(--color-green))' },

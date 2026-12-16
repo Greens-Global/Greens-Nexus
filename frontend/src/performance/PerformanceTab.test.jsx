@@ -85,6 +85,26 @@ describe('Workday > Performance', () => {
     await waitFor(() => expect(m.perfScorecard).toHaveBeenLastCalledWith(expect.objectContaining({ period: 'month' })));
   });
 
+  // Neil, 12/16/2026: "Kudos is cool and should be full width and under My
+  // Score so it's more prominent" - it was the last card of the right column.
+  it('puts Kudos the full width of the page, right under My Score', async () => {
+    m.perfMe.mockResolvedValue(CTX);
+    m.perfGoals.mockResolvedValue([GOAL]);
+    m.perfOneOnOnes.mockResolvedValue([]);
+    render(<PerformanceTab />);
+    const score = await screen.findByRole('region', { name: 'My Score' });
+    const kudos = await screen.findByRole('region', { name: 'Kudos' });
+    const goals = await screen.findByRole('region', { name: 'My Goals' });
+    const ones = await screen.findByRole('region', { name: 'My 1:1s' });
+    const after = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(after(score, kudos)).toBe(true);
+    expect(after(kudos, goals)).toBe(true);
+    expect(after(kudos, ones)).toBe(true);
+    // A card of the page itself, like the score - never inside the right column with My 1:1s.
+    expect(kudos.parentElement).toBe(score.parentElement);
+    expect(ones.parentElement).not.toBe(score.parentElement);
+  });
+
   it('paints the empty states', async () => {
     m.perfMe.mockResolvedValue(CTX);
     m.perfGoals.mockResolvedValue([]);

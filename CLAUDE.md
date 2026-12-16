@@ -1581,6 +1581,15 @@ keep the diff minimal.
   person (not an outside guest) worked it, never on an Ask HR ticket
   (`kudosOffered` is the rule). It opens the ordinary `GiveKudosModal` with
   the assignee picked; no prompt, no bell, no second kudos path.
+- **Where Workday and Performance put things (Neil, 12/16/2026).** Workday >
+  Overview on a computer: the face card leads the left column ("put the face
+  card in the top left where Time Off is"), Time Off right under it, then My
+  Equipment; My Documents sits under My Schedule at the same width ("Move My
+  Documents under My Schedule"). A phone's order is `TimeClock.jsx`'s and did
+  not change. Performance: Kudos is the full width of the page right under
+  the score ("should be full width and under My Score so it's more
+  prominent") - `PersonPerformance`'s `under`, on a person's own page and on
+  a team member's - never back in the right column with My 1:1s.
 - **Federal forms (Neil, 11/02/2026, `backend/federal_forms/`,
   `docs/Federal-Forms.md`):** Form W-4, Form I-9 (Section 2 by HR) and the
   Direct Deposit Authorization are filled and signed in Nexus Sign - from
