@@ -41,7 +41,7 @@ beforeEach(() => { vi.clearAllMocks(); role.myRole = 'owner'; });
 describe('Accounting > Access - PFS', () => {
   it('gives owners a PFS column: None / Viewer / Editor, with other groups as a note', async () => {
     render(<AccessTab />);
-    expect((await screen.findAllByRole('columnheader', { name: 'PFS' })).length).toBe(2);   // the main table and the PFS-only one
+    expect((await screen.findAllByRole('columnheader', { name: /^PFS\b/ })).length).toBe(2);   // the main table and the PFS-only one
     const urmi = screen.getByRole('combobox', { name: 'PFS access for Urmi Gor' });
     expect(urmi.value).toBe('none');
     expect([...urmi.options].map((o) => o.textContent)).toEqual(['None', 'Viewer', 'Editor']);

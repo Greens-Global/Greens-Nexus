@@ -254,7 +254,9 @@ describe('dragging a heading', () => {
 describe('saved views', () => {
   // MRE in production showed Unsaved and Update on a fresh open: a press on a
   // heading's edge that never moved it wrote the width the column already had.
-  it('a press on the resize edge that does not move it leaves the view clean; a real drag marks it', async () => {
+  // A real drag is kept for the person but never makes the view read Unsaved
+  // (Neil, 12/16/2026: widths save themselves, the way Excel keeps them).
+  it('a press on the resize edge that does not move it saves nothing; a real drag is saved and leaves the view clean', async () => {
     render(<Harness />);
     const edge = within(screen.getByTestId('th-customer')).getByRole('separator');
     // jsdom has no PointerEvent: a MouseEvent of the pointer type carries clientX.
@@ -269,7 +271,10 @@ describe('saved views', () => {
     expect(api.saveAccountingPrefs).not.toHaveBeenCalled();
     press(220);
     await flushSave();
-    expect(screen.getByText('Unsaved')).toBeTruthy();
+    expect(screen.queryByText('Unsaved')).toBeNull();
+    await waitFor(() => expect(api.saveAccountingPrefs).toHaveBeenCalled(), { timeout: 2000 });
+    const sent = JSON.stringify(api.saveAccountingPrefs.mock.calls.at(-1));
+    expect(sent).toMatch(/"widths":\{"customer":\d+\}/);
   });
 
   it('marks a change Unsaved, saves it as a view, updates it, clears back to it - per person, kept on the server', async () => {

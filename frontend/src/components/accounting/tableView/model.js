@@ -232,7 +232,7 @@ export function defaultState({ sort = null } = {}) {
 }
 
 /** The same view? (rule ids and key order do not count). */
-export function sameState(a, b) {
+export function sameState(a, b, { widths = true } = {}) {
   const canon = (s) => {
     const n = normalizeState(s);
     const sorted = (o) => Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]]));
@@ -243,7 +243,7 @@ export function sameState(a, b) {
       sort: n.sort,
       order: n.order,
       vis: sorted(n.vis),
-      widths: sorted(n.widths),
+      widths: widths ? sorted(n.widths) : null,
     });
   };
   return canon(a) === canon(b);

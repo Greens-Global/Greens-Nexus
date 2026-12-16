@@ -686,7 +686,15 @@ keep the diff minimal.
   drill-down, totals) and every line opens its transaction (`EntryDetail`
   `panel`: right-side panel with Open Full). Every report column takes a
   `ColumnResizer` with `useColumnWidths('<table key>')` so each person's
-  widths are kept. Only a figure that is worked out rather than posted
+  widths are kept.
+  The edge works like Excel, one way everywhere (Neil, 12/16/2026,
+  `columnFit.js` the ONE set of rules): double-click fits the contents
+  (figures in full; words up to about 50 characters, the longer few end in
+  "..."), a second double-click shows every line in full, Shift +
+  double-click fits every column, a drag stops before a figure is cut, and
+  a width saves by itself - it never makes a view "Unsaved". A table that
+  draws its own plain headings gets the same edge from `<EdgeTable>`
+  (`columnEdges.jsx`) - never a second resizer. Only a figure that is worked out rather than posted
   (a variance, a percent, a budget, a projection, a computed cash-flow line)
   may stay plain - say which and why in the PR.
 - **Accounting reports read one way (Neil, 12/09/2026, the readability pass,

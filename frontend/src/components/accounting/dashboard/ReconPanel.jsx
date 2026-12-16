@@ -15,6 +15,7 @@ import { ExplainFigure, useExplain } from './CashExplain';
 import { reconBookExplain, reconBookOpen, reconDiffExplain, reconStmtExplain } from './closeExplanations';
 import { dialog } from '../../../ui/dialog';
 import HoldButton, { HOLD_RECORD_MS } from '../../../ui/HoldButton';
+import { EdgeTable } from '../columnEdges';
 
 // One account of the reconciliation list opened on the right (Charmi, 10/25,
 // item 08: "Need to have the ability to drill down"), the list still beside
@@ -165,7 +166,7 @@ function LedgerLines({ gl, entity, entityName, period, book, onOpenEntry }) {
                 </div>
                 {/* Its own scroll box: the heading row pins as one block. */}
                 <div data-testid="recon-lines" style={{ maxHeight: '55vh', overflow: 'auto', border: '1px solid var(--border-color)', borderRadius: 8 }}>
-                  <table className="req-table" style={{ fontVariantNumeric: 'tabular-nums', margin: 0 }}>
+                  <EdgeTable edges="recon-panel-1" className="req-table" style={{ fontVariantNumeric: 'tabular-nums', margin: 0 }}>
                     <thead style={{ position: 'sticky', top: 0, zIndex: 1, background: 'var(--bg-card)' }}>
                       <tr><th>Date</th><th>Entry</th><th>Description</th><th style={num}>Debit</th><th style={num}>Credit</th></tr>
                     </thead>
@@ -180,7 +181,7 @@ function LedgerLines({ gl, entity, entityName, period, book, onOpenEntry }) {
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </EdgeTable>
                 </div>
                 {total > rows.length ? <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Showing the first {rows.length} of {total}. Open the full report for every line.</div> : null}
               </div>
@@ -345,7 +346,7 @@ function History({ history = [], log = [] }) {
       {history.length ? (
         <div>
           <div style={{ ...lbl, marginBottom: 6 }}>Recent Months</div>
-          <table className="req-table" style={{ fontVariantNumeric: 'tabular-nums', margin: 0 }}>
+          <EdgeTable edges="recon-panel-2" className="req-table" style={{ fontVariantNumeric: 'tabular-nums', margin: 0 }}>
             <thead><tr><th>Month</th><th>Statement Date</th><th style={num}>Statement</th><th style={num}>Difference</th><th>Status</th></tr></thead>
             <tbody>
               {history.map((h) => (
@@ -358,7 +359,7 @@ function History({ history = [], log = [] }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </EdgeTable>
         </div>
       ) : null}
       {log.length ? (

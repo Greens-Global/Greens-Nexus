@@ -3,6 +3,7 @@ import { Pencil, Plus, X } from 'lucide-react';
 import { api } from '../../api';
 import { control } from './reportControls';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
+import { EdgeTable } from './columnEdges';
 
 // Import Hub > Bank Statement to Intacct > Rules (Charmi, 10/27 call item 01:
 // "We were able to create rules for each and every transaction"). The
@@ -119,7 +120,7 @@ export default function StatementRules({ rules, draft = null, accounts = [], ven
                 <button type="button" className="primary-btn" onClick={() => { setNote(''); edit({ ...EMPTY_RULE }); }} style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6 }}><Plus size={14} /> New Rule</button>
               </div>
               <div className="req-table-wrapper nx-fill" style={{ overflow: 'auto' }}>
-                <table className="req-table" aria-label="Rules">
+                <EdgeTable edges="statement-rules" className="req-table" aria-label="Rules">
                   <thead><tr><th>Priority</th><th>Description</th><th>Direction</th><th style={{ textAlign: 'right' }}>Amount</th><th>Posts To</th><th>Status</th><th aria-label="Actions" /></tr></thead>
                   <tbody>
                     {shown.map((r) => (
@@ -140,7 +141,7 @@ export default function StatementRules({ rules, draft = null, accounts = [], ven
                     ))}
                     {shown.length === 0 && <tr><td colSpan={7} style={{ color: 'var(--text-muted)' }}>{rules.length ? 'No rule matches that search.' : 'No rules yet. Add one here, or use Save as Rule on a statement line.'}</td></tr>}
                   </tbody>
-                </table>
+                </EdgeTable>
               </div>
             </>
           )}

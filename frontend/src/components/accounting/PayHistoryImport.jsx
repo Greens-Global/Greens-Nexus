@@ -9,6 +9,7 @@ import { formatDate } from '../../lib/datetime';
 import { dialog } from '../../ui/dialog';
 import { isStepUpRequired } from '../../stepup/StepUp';
 import { payHistoryTemplate, payTypeLabel, payUnit, readPayHistoryFile } from './compensationModel';
+import { EdgeTable } from './columnEdges';
 
 // Accounting > Compensation > Pay Changes > Import Earlier Pay History (Neil,
 // 12/01/2026, decision 1 of the approved plan): Nexus holds a pay change only
@@ -107,7 +108,7 @@ export default function PayHistoryImport({ pay, onClose, onImported }) {
               {check.refused ? <span style={{ color: 'var(--warn-fg)' }}> - {plural(check.refused, 'row', 'rows')} cannot be imported</span> : null}. Nothing has been changed yet.
             </p>
             {refused.length > 0 && (
-              <table aria-label="Rows That Cannot Be Imported" style={{ borderCollapse: 'collapse', width: '100%' }}>
+              <EdgeTable edges="pay-history-import" aria-label="Rows That Cannot Be Imported" style={{ borderCollapse: 'collapse', width: '100%' }}>
                 <thead><tr><th style={th}>Row</th><th style={th}>Employee</th><th style={th}>Entry</th><th style={th}>Why</th></tr></thead>
                 <tbody>
                   {refused.map((r) => (
@@ -120,7 +121,7 @@ export default function PayHistoryImport({ pay, onClose, onImported }) {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </EdgeTable>
             )}
             <div>
               <button type="button" className="primary-btn" onClick={run} disabled={!check.ready || !!busy} aria-busy={busy === 'import'}>
