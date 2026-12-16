@@ -168,7 +168,7 @@ function CollaboratorPicker({ value = [], people, onChange, anchor }) {
           <TeamPicks teams={teams} people={people} selected={value} query={q} inset={8}
             onSaveTeam={({ name, memberIds }) => createTeam({ name, memberIds, personal: true })}
             onChange={pickTeam} />
-          {teamRows > 0 && filtered.length > 0 && <div role="presentation" style={{ padding: '9px 8px 4px', fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: NX.faint }}>People</div>}
+          {teamRows > 0 && filtered.length > 0 && <div role="presentation" style={{ padding: '9px 8px 4px', fontSize: 11, fontWeight: 700, color: NX.faint }}>People</div>}
           {filtered.map((u, i) => (
             <label key={u.email} {...nav.optionProps(i)} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', fontSize: 13, cursor: 'pointer' }}>
               <input type="checkbox" className="nx-check" checked={value.includes(u.email)} onChange={() => toggle(u.email)} /> {u.name}

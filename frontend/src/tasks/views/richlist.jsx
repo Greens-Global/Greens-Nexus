@@ -1011,11 +1011,11 @@ function TimelineCell({ t, color, onChange }) {
       {open && (
         <PortalDropdown anchorRef={ref} panelRef={panelRef} width={218}>
           <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ fontSize: 11, fontWeight: 700, color: NX.faint }}>START
+            <div style={{ fontSize: 11, fontWeight: 700, color: NX.faint }}>Start
               <DateField value={t.startOn || ''} onChange={(v) => onChange({ startOn: v || '' })} title="Start Date"
                 style={{ ...inputStyle, display: 'flex', marginTop: 3, fontSize: 13, padding: '5px 8px', fontWeight: 400 }} />
             </div>
-            <div style={{ fontSize: 11, fontWeight: 700, color: NX.faint }}>DUE
+            <div style={{ fontSize: 11, fontWeight: 700, color: NX.faint }}>Due
               <DateField value={t.dueOn || ''} noPast quick onChange={(v) => { if (!v || v >= localTodayISO()) onChange({ dueOn: v || '' }); }} title="Due Date"
                 style={{ ...inputStyle, display: 'flex', marginTop: 3, fontSize: 13, padding: '5px 8px', fontWeight: 400 }} />
             </div>

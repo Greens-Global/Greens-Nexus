@@ -180,12 +180,11 @@ export default function ProjectsView({ onNavigate, actions }) {
   const archivedHeading = (
     <div style={{
       gridColumn: '1 / -1', display: 'flex', alignItems: 'center', gap: 8,
-      margin: '10px 0 2px', fontSize: 12, fontWeight: 700, letterSpacing: '.04em',
-      textTransform: 'uppercase', color: NX.faint,
+      margin: '10px 0 2px', fontSize: 12, fontWeight: 700, color: NX.faint,
     }}>
       <Archive size={13} />
       Archived Projects
-      <span style={{ fontWeight: 600, letterSpacing: 0, textTransform: 'none' }}>
+      <span style={{ fontWeight: 600 }}>
         ({archivedCards.length}) - kept for reference, not offered when filing new tasks
       </span>
       <span style={{ flex: 1, height: 1, background: NX.border2 }} />

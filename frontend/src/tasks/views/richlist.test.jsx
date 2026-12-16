@@ -886,4 +886,12 @@ describe('the Timeline cell', () => {
       expect(open().textContent).toBe('29 Aug – 1 Sep');
     } finally { setDateFormat('MM/DD/YYYY'); }
   });
+
+  it('names its two date boxes in Title Case, not in capitals', () => {
+    fireEvent.click(open());
+    // Each label is a line of words over its date box.
+    const labels = [...screen.getByTitle('Start Date').closest('[data-nx-portal], body > div').querySelectorAll('div')]
+      .map((d) => d.firstChild).filter((n) => n?.nodeType === 3).map((n) => n.textContent);
+    expect(labels).toEqual(['Start', 'Due']);
+  });
 });
