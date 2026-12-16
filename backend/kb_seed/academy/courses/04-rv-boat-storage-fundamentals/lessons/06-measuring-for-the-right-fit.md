@@ -103,7 +103,7 @@ Every fit-check is the same sum: storage length plus the margin. These use 3 ft.
 Three more, worked the same way:
 
 - **A covered space at Temecula.** A wake boat is 31 ft on its trailer and 10 ft 1 in tall with the tower folded. 31 + 3 = 34 ft, so the 11x30 is too short and the 12x35 is the smallest covered space that fits. For height, compare 10 ft 1 in with the covered rows' clear height from your manager, and tell the owner the tower is folded every time. No 12x35 or longer covered space open? Open space now and the covered waitlist.
-- **A Class C at Murrieta.** A "26 ft Class C" is 28 ft with the ladder and rack. 28 + 3 = 31 ft, too long for a 10x30. You offer a 12x33, or a 10x35 if one is open.
+- **A Class C at Murrieta.** A "26 ft Class C" is 28 ft with the ladder and rack. 28 + 3 = 31 ft, too long for a 10x30. You offer a 12x33 or a 10x35, if one is open.
 - **A garage at Valley Center.** A 36 ft boat is 41 ft on its trailer. A 12x38 garage cannot take it, whatever the door height.
 
 ## The Fit-Check Conversation

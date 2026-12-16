@@ -90,7 +90,7 @@ Towing from private property and enforcing a lien both have legal rules, so each
 - Never promise a tenant a date it will or will not be sold or towed.
 - Never discuss the account with a lender or anyone else unless your manager says they are entitled to it.
 - Never accept "just keep it, I don't want it" as permission. Write down exactly what was said, when, and pass it on.
-- Never take a lien step against someone who is or may be in the military. Federal law protects them in the lien process.
+- Never take a lien step against someone who is or may be in the military. Self-Storage Fundamentals covers those protections.
 
 At Fairfield, a tenant 50 days behind calls: "Just keep the boat, I'm done." That is not a signed release. You thank him, write down his words and the time, and pass them to your manager. At Murrieta, a lender's representative asks about a motorhome. You take a name and number and pass it on without confirming anything.
 

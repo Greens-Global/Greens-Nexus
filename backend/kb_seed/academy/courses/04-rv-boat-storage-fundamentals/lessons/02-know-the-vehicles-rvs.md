@@ -15,7 +15,7 @@ Without an oversize permit, vehicles on the road stay inside limits, and those l
 
 ## The RV Types
 
-Sort any RV by what you can see. A driver's seat inside means a **motorhome**: a Class A, B or C. No engine means a trailer, which cannot move without a tow vehicle. Among trailers the hitch tells you the type: a ball hitch on a tongue is a travel trailer, or a toy hauler if there is a ramp door, and a tall nose that sits over a pickup bed is a fifth wheel.
+Sort any RV by what you can see. A driver's seat inside means a **motorhome**: a Class A, B or C. No engine and a hitch means a trailer, which cannot move without a tow vehicle. Among trailers the hitch tells you the type: a ball hitch on a tongue is a travel trailer, or a toy hauler if there is a ramp door, and a tall nose that sits over a pickup bed is a fifth wheel.
 
 ```figure
 {
@@ -96,7 +96,7 @@ Do not forget what comes with the RV. A towed car is a second vehicle and usuall
 
 ## Key Points
 
-- Sort by the driver's seat: with one it is a motorhome (Class A, B or C), without one it is a trailer.
+- Sort by the driver's seat: with one it is a motorhome (Class A, B or C), with a hitch and no engine it is a trailer.
 - Ask "is that the box, or hitch to bumper?" for every stated length. The tongue, pin box, ladders, spare tires, racks and tow bars all count.
 - For covered or enclosed space, get the height to the top of the air conditioner, never to the roof.
 - Expect a fifth wheel to be the tallest towable, with a pin box that may be missing from its stated length.

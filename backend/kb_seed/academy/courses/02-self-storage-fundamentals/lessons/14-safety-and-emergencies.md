@@ -49,7 +49,7 @@ At Murrieta, say you hear voices and see an extension cord under a unit door. Yo
 
 ## Everyday Hazards and Injuries
 
-Deal with each of these the day you see it, before anyone is hurt.
+Deal with each of these before anyone is hurt.
 
 | Hazard | What to do |
 |---|---|

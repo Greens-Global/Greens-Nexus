@@ -41,7 +41,7 @@ One warning: never chase "full" with discounts instead of revenue.
   {"label": "After the early calls", "value": 4, "text": "4%"},
   {"label": "Conversion, 15 rentals", "value": 25, "text": "25%"},
   {"label": "Conversion, 20 rentals", "value": 33, "text": "33%"}],
- "caption": "The same site and the same 60 inquiries. Only the calls changed."}
+ "caption": "The two examples from this lesson. In both, only the calls changed."}
 ```
 
 **One tenant's value** is the rent paid over the stay: at $164 a month, a tenant who stays 18 months pays $164 x 18 = $2,952. That is what one missed call can cost.

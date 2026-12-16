@@ -31,10 +31,10 @@ A partial payment does not stop the sale, so tell the tenant the full amount. On
 On sale day you follow your manager's plan for the sale. In California the sale is an in-person auction or a public auction website. At Greens, the sale steps run through Cubby's lien workflow.
 
 ```figure
-{"kind": "steps", "title": "Sale Day in Order", "items": [
+{"kind": "steps", "title": "What Staff Do on Sale Day", "items": [
   {"label": "Last Checks", "note": "Anything unclear comes out of the sale."},
   {"label": "Follow the Plan", "note": "An in-person auction or a public auction website."},
-  {"label": "Open the Unit", "note": "With your manager: an authorized lock cut, a witness, photos before and after, and the inventory."},
+  {"label": "Open the Unit", "note": "With your manager: an authorized lock cut, a witness, photos before and after, and the inventory the process calls for."},
   {"label": "Set Papers Aside", "note": "Personal papers and photographs, as your manager directs."},
   {"label": "Buyer Empties It", "note": "By the sale's terms."},
   {"label": "Record Everything", "note": "Who bought, for how much, when the unit was emptied."}]}

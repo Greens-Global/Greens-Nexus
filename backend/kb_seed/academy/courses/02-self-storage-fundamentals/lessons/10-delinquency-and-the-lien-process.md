@@ -74,7 +74,7 @@ At Escondido, a tenant's autopay fails on the 1st. On the 2nd she updates her ca
 Some events can make a sale unlawful or the amount wrong. Stop the ladder and call your manager the same day for any of these:
 
 - **A Declaration in Opposition.** In California the owner may not sell after a valid one arrives; it must go to court.
-- **Any sign of active military duty.** The federal Servicemembers Civil Relief Act allows no lien enforcement without a court order.
+- **Any sign of active military duty.** The federal Servicemembers Civil Relief Act allows no lien enforcement without a court order during military service, or for 90 days after it ends.
 - **A bankruptcy notice.** The filing creates an automatic stay.
 - **A death report.** Access and notices change, and a sale is legally sensitive.
 - **A written dispute of the balance.** The amount may be wrong.

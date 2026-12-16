@@ -97,7 +97,7 @@ A pull-through still has rules:
 
 An **angled** space sits on a one-way aisle. Turning in from the right direction is a gentle curve, so a long rig needs less aisle and a nervous driver gets in without a spotter. The one rule: **come from the right direction.** Against the arrows, every space is a jackknife turn. Faded arrows on an angled row are worth a same-day report.
 
-Three more shapes are variations on the drive-in:
+Three more arrangements turn up on a lot:
 
 - **Tandem (double-length):** two vehicles nose to tail for one tenant. The front one moves for the back one.
 - **Covered rows:** drive-in spaces with posts at the ends of each bay. The post, not the line, is what gets hit.
