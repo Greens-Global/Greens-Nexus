@@ -127,7 +127,7 @@ import LeaseMatch from './LeaseMatch';
 //     check, recurring_stale.py) carries a chip; Settings (full access) sets
 //     how many months and runs the check now.
 
-const SECTIONS = [{ key: 'roll', label: 'Income Roll' }, { key: 'outstanding', label: 'Outstanding' }, { key: 'tenants', label: 'Payers' }];
+const SECTIONS = [{ key: 'roll', label: 'All Income' }, { key: 'outstanding', label: 'Outstanding' }, { key: 'tenants', label: 'Payers' }];
 export const TYPES = [{ key: 'lease', label: 'Lease' }, { key: 'cam', label: 'CAM' }, { key: 'interest', label: 'Interest' }, { key: 'loan_payment', label: 'Loan Payment' }, { key: 'other', label: 'Other' }];
 const TYPE_LABEL = Object.fromEntries(TYPES.map((t) => [t.key, t.label]));
 /** The income accounts read from the ledger as rows of their own: interest and loan income, never the lease rent. */
@@ -564,7 +564,7 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
   const entityLabel = !entities.length ? (locations.limited ? 'All My Entities' : 'All Entities') : entities.length === 1 ? (() => { const e = locations.entities.find((x) => x.code === entities[0]); return e?.name ? `${e.name} (${e.code})` : entities[0]; })() : `${entities.length} entities`;
   const periodLabel = periodText(period, year, span);
   const buildTable = () => {
-    const title = section === 'outstanding' ? 'Income Outstanding' : section === 'tenants' ? 'Payers' : 'Monthly Recurring Income';
+    const title = section === 'outstanding' ? 'Income Outstanding' : section === 'tenants' ? 'Payers' : 'Income Roll';
     const subtitle = `${entityLabel} · ${periodLabel}${types.length ? ` · ${types.map((t) => TYPE_LABEL[t]).join(', ')}` : ''}${tenants.length ? ` · ${tenants.length} ${tenants.length === 1 ? 'payer' : 'payers'}` : ''}${q.trim() ? ` · "${q.trim()}"` : ''}`;
     // Each section: exactly what its view leaves - rows, order and columns (item 01).
     if (section === 'outstanding') return { ...viewTable(outView.rows, outView.columns, { title, subtitle, totalLabel: 'Total Outstanding' }), name: `${title} - ${year}` };
@@ -628,7 +628,7 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
         {/* 12/15/2026 (Neil: "optimize the page a bit"): the three figures stand at the end of the tabs' own line instead
             of a row to themselves, so the table gets the height. A narrow window wraps them under the tabs. */}
         <div style={{ display: 'flex', alignItems: 'flex-end', flexWrap: 'wrap', columnGap: 20, rowGap: 4, borderBottom: '1px solid var(--border-color)' }}>
-          <div className="scroll-tabs acct-tabs" role="tablist" aria-label="Monthly Recurring Income" style={{ display: 'flex', marginBottom: -1 }}>
+          <div className="scroll-tabs acct-tabs" role="tablist" aria-label="Income Roll" style={{ display: 'flex', marginBottom: -1 }}>
             {SECTIONS.map((s) => (
               <button key={s.key} type="button" role="tab" aria-selected={section === s.key} onClick={() => setSection(s.key)}>
                 {s.label}{s.key === 'outstanding' && sum.behind ? ` (${sum.behind})` : ''}
@@ -760,7 +760,7 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
         )}
       </div>
       {completeOpen && !editing && (
-        <CompletenessPanel caption={`MRI · ${entityLabel} · ${periodLabel}`} groups={gaps} note={completeNote} onPick={pickGap} onClose={() => setCompleteOpen(false)}
+        <CompletenessPanel caption={`Income Roll · ${entityLabel} · ${periodLabel}`} groups={gaps} note={completeNote} onPick={pickGap} onClose={() => setCompleteOpen(false)}
           rule="A gap is a month that is over and reads Unpaid with no note on it, or an active source with no amount, or no frequency (a Custom frequency without its number of months runs every month until it is set). Ended and vacant sources are left out." />
       )}
       {explainPanel}

@@ -34,7 +34,7 @@ import { TaskComposer } from '../../forms/entryMounts';
 
 export { CUSTOM_MAX_MONTHS, frequencyLabel, stepMonths };
 
-// Accounting -> Reporting -> MRE, Monthly Recurring Expenses (Oct 6: Neil
+// Accounting -> Reporting -> MRE, Expense Roll (Oct 6: Neil
 // listed MRE as pending; Charmi wants it under Reporting next to MRI). The
 // expense-side mirror of MRI's Leasing:
 //
@@ -497,7 +497,7 @@ export function mreTable(rows, year, entityLabel, extra = [], span = [0, 11], pe
   const totals = ['Total Paid', '', '', '', '', ...opt.map(() => ''), null, ...shown.map((_m, k) => rows.reduce((s, r) => s + (r.months[from + k]?.paid || 0), 0)),
     rows.reduce((s, r) => s + spanFigures(r, span).paid, 0), rows.reduce((s, r) => s + spanFigures(r, span).balance, 0), ''];
   return {
-    title: 'Monthly Recurring Expenses', period: periodLabel || String(year),
+    title: 'Expense Roll', period: periodLabel || String(year),
     subtitle: `${entityLabel} · ${periodLabel || year} · paid as posted to each line's expense accounts for its vendor`,
     columns, rows: body, totals,
   };
@@ -718,7 +718,7 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
   const exportExceptions = () => {
     if (busy) return;
     setBusy('exceptions');
-    linesFile(exceptionsTable(exceptions, { title: 'MRE Exceptions', period: periodLabel, subtitle: `${entityLabel} · ${periodLabel} · ${formatDate(asOf || iso(new Date()))}`, formatDate, frequencyLabel }), 'excel')
+    linesFile(exceptionsTable(exceptions, { title: 'Expense Roll Exceptions', period: periodLabel, subtitle: `${entityLabel} · ${periodLabel} · ${formatDate(asOf || iso(new Date()))}`, formatDate, frequencyLabel }), 'excel')
       .then((file) => downloadBlob(file.name, file))
       .catch((e) => said('', e?.message || 'Could not export.'))
       .finally(() => setBusy(''));
@@ -858,18 +858,18 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
         </MreLines>
       )}
       {excOpen && (
-        <ExceptionsPanel caption={`MRE · ${entityLabel} · ${periodLabel}`} ex={exceptions} summary={notesSummary} canEdit={canEdit} busy={excBusy || busy === 'exceptions'}
+        <ExceptionsPanel caption={`Expense Roll · ${entityLabel} · ${periodLabel}`} ex={exceptions} summary={notesSummary} canEdit={canEdit} busy={excBusy || busy === 'exceptions'}
           status={excSaid.status} error={excSaid.error} notesError={notesError}
           onMonth={openMonth} onShow={(e) => pickGap({ id: e.id })} onNote={(e, body) => saveNote(e.id, body)} onReview={reviewEntry} onTask={startTask}
           onFix={fixEntry} onEdit={(e) => setEditing(e.line)} onExport={exportExceptions} onClose={() => setExcOpen(false)} />
       )}
       {tasking && <TaskComposer defaults={tasking.defaults} onClose={() => setTasking(null)} onCreated={taskMade} />}
       {completeOpen && (
-        <CompletenessPanel caption={`MRE · ${entityLabel} · ${periodLabel}`} groups={gaps} note={completeNote} onPick={pickGap} onClose={() => setCompleteOpen(false)}
+        <CompletenessPanel caption={`Expense Roll · ${entityLabel} · ${periodLabel}`} groups={gaps} note={completeNote} onPick={pickGap} onClose={() => setCompleteOpen(false)}
           rule="A gap is a line with no expected amount, or no frequency (a Custom frequency without its number of months runs every month until it is set). Ended lines are left out. A month that reads Missed is under Exceptions." />
       )}
       {sending && (
-        <SendReportDialog mode={sending} title={`Monthly Recurring Expenses ${year}`} baseName={`Monthly Recurring Expenses - ${year}`} what="lines"
+        <SendReportDialog mode={sending} title={`Expense Roll ${year}`} baseName={`Expense Roll - ${year}`} what="lines"
           makeFile={async (format, name) => linesFile(table(), format, name)}
           onClose={() => setSending(null)} onDone={(text, url) => { setSending(null); setSent({ text, url }); }} />
       )}

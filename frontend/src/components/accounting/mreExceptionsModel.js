@@ -416,7 +416,7 @@ const GROUP_LABEL = { fix: 'Fix The Line', look: 'Needs A Look', waiting: 'Waiti
 export const groupLabel = (k) => GROUP_LABEL[k] || '';
 
 /** The report as a table for linesExport: one row per month, as the list stands. */
-export function exceptionsTable(ex, { title = 'MRE Exceptions', period = '', subtitle = '', formatDate = (d) => d, frequencyLabel = () => '' } = {}) {
+export function exceptionsTable(ex, { title = 'Expense Roll Exceptions', period = '', subtitle = '', formatDate = (d) => d, frequencyLabel = () => '' } = {}) {
   const columns = [
     { label: 'Group', width: 130 }, { label: 'Vendor No.', width: 80 }, { label: 'Vendor', width: 200 }, { label: 'Entity', width: 190 }, { label: 'Frequency', width: 90 },
     { label: 'Month', width: 80 }, { label: 'Reads', width: 70 }, { label: 'Expected', num: true, width: 84 }, { label: 'Paid', num: true, width: 84 }, { label: 'Difference', num: true, width: 84 },
@@ -451,13 +451,13 @@ export function taskDefaults(entry, { today = new Date(), assignees = [] } = {})
   const due = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 7);
   const dueOn = `${due.getFullYear()}-${String(due.getMonth() + 1).padStart(2, '0')}-${String(due.getDate()).padStart(2, '0')}`;
   const lines = [
-    `Monthly Recurring Expenses: ${line.vendorName || line.vendorId} (${line.vendorId}) at ${line.entityName || line.entityCode} (${line.entityCode}).`,
+    `Expense Roll: ${line.vendorName || line.vendorId} (${line.vendorId}) at ${line.entityName || line.entityCode} (${line.entityCode}).`,
     ...items.map((i) => `${itemText(i)}.${(i.note?.note || '').trim() ? ` Note: ${i.note.note.trim()}` : ''}`),
     entry.insight || '',
-    'Find out why, then add a note on the month and mark it Reviewed in Accounting > Trackers > Monthly Recurring Expenses > Exceptions.',
+    'Find out why, then add a note on the month and mark it Reviewed in Accounting > Trackers > Expense Roll > Exceptions.',
   ].filter(Boolean);
   return {
-    title: `MRE: ${line.vendorName || line.vendorId} - ${kinds.join(' and ')} ${monthsText(items.map((i) => i.month))}`.slice(0, 200),
+    title: `Expense Roll: ${line.vendorName || line.vendorId} - ${kinds.join(' and ')} ${monthsText(items.map((i) => i.month))}`.slice(0, 200),
     description: lines.join('\n'),
     ...(assignees.length ? { assigneeIds: assignees } : {}),
     dueOn,

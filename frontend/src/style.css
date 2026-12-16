@@ -10839,7 +10839,7 @@ select.form-input.nx-filt.is-on, select.form-input.nx-filt.is-on:focus, select.n
   /* At no width (Neil, 11/11/2026: "Fix it that way"): width 0 keeps the Back
      label out of the name column's own width, min-width 100% lets it fill
      what the module's name gives it, and a longer label ends in "..." (its
-     title says the whole place). Before, "<- Monthly Recurring Expenses" over
+     title says the whole place). Before, "<- Expense Roll" over
      "Accounting" widened the column and pushed every tab right. */
   /* ...and never cut to the width of a short module name (Neil, 11/12/2026,
      navigation review: "<- Da..." over Tasks read as nothing; then "it's
@@ -12508,7 +12508,7 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
    Looks and layout only - no figure, calculation or permission changes. The
    rules are scoped to the Reports table (.acct-rpt, ReportsTab.jsx) and the
    ledger lines grid (.acct-ledger, LedgerSearch.jsx); the other tables that
-   share .acct-report / .acct-lines (Monthly Recurring Expenses, the Report
+   share .acct-report / .acct-lines (Expense Roll, the Report
    Builder, Payroll Summary, Leasing, Construction) keep their look. What
    stays, each Neil's call: the filter box under every heading (10/22), the
    banding at its strength (12/02), Export green at the far right (12/02). */

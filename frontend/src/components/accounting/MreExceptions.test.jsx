@@ -185,7 +185,7 @@ describe('MRE, 12/02/2026: Exceptions', () => {
     fireEvent.click(within(entryOf(panel, 'ONE')).getByRole('button', { name: 'Create Task' }));
     const form = await screen.findByRole('dialog', { name: 'New Task' });
     expect(api.getMreAssignees).toHaveBeenCalledWith('ONE');
-    expect(within(form).getByTestId('task-title').textContent).toBe('MRE: Spectrum - Over May 2026');
+    expect(within(form).getByTestId('task-title').textContent).toBe('Expense Roll: Spectrum - Over May 2026');
     expect(within(form).getByTestId('task-due').textContent).toBe('2026-12-09');
     expect(within(form).getByTestId('task-people').textContent).toBe('accountant@greensglobal.com');
     fireEvent.click(within(form).getByRole('button', { name: 'Create' }));
