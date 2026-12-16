@@ -708,3 +708,45 @@ describe('dragging into a custom-field group (Oct 21 2026)', () => {
     expect(updateTask).toHaveBeenCalledWith('t1', { customFieldValues: { f1: 'B', f2: 'keep me' } });
   });
 });
+
+// A range never reaches into a folded group (12/16/2026). The order a
+// shift+click or shift+arrow walks used to include every group's rows, folded
+// or not - a range from a row above a folded group to a row below it took
+// the folded rows too, and the bulk bar then acted on tasks nobody was
+// looking at.
+describe('RichListView range selection and folded groups', () => {
+  const rows = [
+    { ...mockTasks[0], id: 'a', title: 'Alpha', status: 'not_started' },
+    { ...mockTasks[0], id: 'b', title: 'Bravo', status: 'in_progress' },
+    { ...mockTasks[0], id: 'c', title: 'Charlie', status: 'done' },
+  ];
+  const rowStore = { ...store, tasks: rows, taskById: Object.fromEntries(rows.map((t) => [t.id, t])) };
+  let latest;
+  function Harness() {
+    const [selected, setSelected] = useState(new Set());
+    latest = selected;
+    return (
+      <RichListView visible={rows} group="status" ctx={ctx} store={rowStore} people={[]}
+        selected={selected} setSelected={setSelected} toggleSel={() => {}} onOpen={() => {}}
+        onSelectAll={() => {}} lockedProjectId="" hidden={new Set()} setHidden={() => {}} />
+    );
+  }
+  const row = (title) => screen.getByText(title).closest('[data-row-id]');
+
+  it('shift+click across a folded group leaves its rows out', () => {
+    __setTablePrefsCache({ richlist: { collapsed: ['in_progress'] } });
+    render(<Harness />);
+    expect(screen.queryByText('Bravo')).toBeNull();
+    fireEvent.click(row('Alpha'), { ctrlKey: true });
+    fireEvent.click(row('Charlie'), { shiftKey: true });
+    expect([...latest].sort()).toEqual(['a', 'c']);
+  });
+
+  it('shift+arrow steps over a folded group', () => {
+    __setTablePrefsCache({ richlist: { collapsed: ['in_progress'] } });
+    render(<Harness />);
+    fireEvent.click(row('Alpha'), { ctrlKey: true });
+    fireEvent.keyDown(window, { key: 'ArrowDown', shiftKey: true });
+    expect([...latest].sort()).toEqual(['a', 'c']);
+  });
+});

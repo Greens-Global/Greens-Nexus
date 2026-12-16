@@ -1436,8 +1436,10 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
   }, [renderBudget, totalRows]);
   // Once each, in the order first shown: grouped by label (or assignee) a task
   // is listed under several groups, and a range or arrow step must not count
-  // it twice.
-  const visibleIds = [...new Set(groups.flatMap((g) => g.tasks.map((t) => t.id)))];
+  // it twice. A folded group's rows are not on screen, so a range steps over
+  // them (12/16/2026) - it used to take them, and the bulk bar then acted on
+  // rows nobody was looking at.
+  const visibleIds = [...new Set(groups.flatMap((g) => (collapsed.has(g.key) ? [] : g.tasks.map((t) => t.id))))];
   // Where a range is measured from, and the end that last moved. Kept here
   // rather than with the selection itself because they are meaningless without
   // the row ORDER, and the order is this component's business - it is what
