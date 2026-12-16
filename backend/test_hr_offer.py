@@ -803,7 +803,7 @@ class HrHearsAndOwnWordingTests(OfferCase):
         review = self._review(eid)
         self.assertEqual(review["problems"], [])
         self.assertEqual(review["leftForThem"][0]["details"], ["Department"])
-        self.assertTrue(any("fills it while signing" in w for w in review["warnings"]), review["warnings"])
+        # The review screen warns from leftForThem; Verify And Send waits for HR's tick.
         self.assertEqual(self._verify(eid, review, any_left=True).status_code, 200)
         self.db.expire_all()
         req = self.db.get(models.HrSignRequest, self._ev(eid).sign_request_id)

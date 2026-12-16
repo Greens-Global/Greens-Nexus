@@ -1228,10 +1228,6 @@ def review_out(db: Session, ev, user: dict, *, can_see_pay: bool) -> dict:
              if not str((s.defs.get(t) or {}).get("default") or "").strip()]
     warnings = ([f"Prints blank: {', '.join(blank)} - {first} left {them(len(blank))} empty. "
                  f"Click Edit to fill {them(len(blank))} in, or send as is."] if blank else [])
-    # Sent anyway, with a warning: the person fills these while signing (12/16/2026).
-    warnings += [f'Not filled yet in "{x["title"]}": {", ".join(x["details"])} - {first} fills '
-                 f'{them(len(x["details"]))} while signing, or click Edit to fill {them(len(x["details"]))} in.'
-                 for x in left_over]
     me = (user["email"] or "").lower()
     sends = may_send(ev, setting, p["verifier"]["email"], me)
     can_verify = ev.status == "review" and sends and not problems and not any(stale.values())
