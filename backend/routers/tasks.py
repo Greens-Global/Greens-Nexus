@@ -4643,6 +4643,23 @@ def bulk_update(body: BulkUpdate, user: dict = Depends(get_current_user), db: Se
                                               project_after, values_after)
             if missing:
                 raise HTTPException(422, f"{t.title}: {_required_message(db, missing, project_after)}")
+    if "due_on" in patch:
+        # The single edit's guards for a repeating task (12/16/2026) - a
+        # batch that sends the date as a plain field skipped them, so an
+        # earlier occurrence could pass the live one and stop the series.
+        # Judged against the batch's own new date, refused like one task is.
+        new_due = (patch.get("due_on") or "")[:10]
+        series: dict = {}
+        moving = {t.id: new_due for t in rows} if new_due else {}
+        for t in rows:
+            if new_due == (t.due_on or "")[:10]:
+                continue
+            problem = _series_order_problem(db, t, new_due, series, moving)
+            if (not problem and not new_due and _clearing_stops_series(t)
+                    and not _resolve_completed(patch, bool(t.completed))):
+                problem = SERIES_NEEDS_DUE
+            if problem:
+                raise HTTPException(422, f"{t.title}: {problem}")
     if dates is not None or tags_add or tags_remove:
         # Each task moves from ITS OWN date, so once the walls and roles have
         # passed the rows are locked (id order, the module's lock order -
