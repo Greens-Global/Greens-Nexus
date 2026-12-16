@@ -67,7 +67,7 @@ Instead of a sale, a vehicle, boat or trailer may be towed. Two things must be t
 
 ## How Texas Differs
 
-Greens' Texas sites are run by CubeSmart on CubeSmart's own system and rules, so you will not work a Texas account in Cubby. The Texas law differs in four ways worth knowing:
+Greens' Texas sites are run by CubeSmart on CubeSmart's own system and rules, so you will not work a Texas account in Cubby. The Texas law differs in four ways:
 
 - **The law.** Texas Property Code 59.0445 adds steps for titled vehicles, boats and outboard motors.
 - **Who is told.** The last known owner and every recorded lienholder, within 30 days after taking possession.
@@ -76,7 +76,7 @@ Greens' Texas sites are run by CubeSmart on CubeSmart's own system and rules, so
 
 ## When the 61st Day Task Comes Up
 
-At Temecula, a trailer account reaches the 61st day. Cubby posts the Vehicle Lien Fee and raises the task **61st - Vehicle Lien Filing/Tow Notice**. The task goes to your manager, who picks the path. You do not start a DMV filing, a tow or a notice, and you do not call a tow company. Your part is the file:
+At Temecula, a trailer account reaches the 61st day. Cubby posts the Vehicle Lien Fee and raises the task **61st - Vehicle Lien Filing/Tow Notice**. The task goes to your manager, who picks the path. You do not start a DMV filing, a tow or a notice. Your part is the file:
 
 - Gather what your manager will need: the lease, the vehicle details, the VIN or HIN, the plate and plate state, the title holder and lienholders, the insurance, and the move-in photos.
 - Photograph the vehicle's condition now, before any tow. It is the baseline for any later talk about damage.

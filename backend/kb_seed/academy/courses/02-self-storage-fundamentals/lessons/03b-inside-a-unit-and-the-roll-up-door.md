@@ -13,7 +13,7 @@ A unit is walls, not a room. Everything else belongs to the building around it.
 {"kind": "drawing", "title": "Partitions, Mesh, Roof", "draw": "unit-mesh-ceiling", "callouts": [{"label": "Partitions", "note": "Corrugated steel walls that stop short of the roof."}, {"label": "Mesh", "note": "Closes the gap so nobody climbs over."}, {"label": "Roof", "note": "The building's own roof, shared by every unit under it."}, {"label": "Sprinkler", "note": "Water reaches every unit through the mesh."}, {"label": "Light", "note": "So does light, and so does air."}]}
 ```
 
-**There is no ceiling of its own.** The partitions stop a foot or more below the roof, and the gap is closed with **wire mesh**. That is your answer for the Escondido tenant: nobody can get through the mesh, and it lets the building's sprinklers, conditioned air and light reach her unit. The open top is also why smoke, a strong smell or pests in one unit reach the neighbors.
+**There is no ceiling of its own.** The partitions stop a foot or more below the roof, and the gap is closed with **wire mesh**. That is your answer for the Escondido tenant: nobody can get through the mesh, and it lets the building's sprinklers, conditioned air and light reach her unit. The same gap is why smoke, a strong smell or pests in one unit reach the neighbors.
 
 Four more facts about every unit:
 

@@ -30,11 +30,11 @@ A caller wants a space at Fairfield for "a 29-foot travel trailer." Rent a 12x32
 
 Then **add a 3 to 4 ft margin** for walking room. A 38 ft RV needs at least a 42 ft space. Your manager may set a different margin for your site.
 
-Offer the smallest space at least that long. Too short, and the tail sits in the aisle or a fire lane and gets hit. Too big, and the customer overpays while a longer rig loses the space it needed.
+Offer the smallest space at least that long. Too short, or a rig that "just fits," and the tail sits in the aisle or a fire lane and gets hit. Too big, and the customer overpays while a longer rig loses the space it needed.
 
 ### Width
 
-The body is about 8 to 8.5 ft wide. Mirrors, awnings and slide-outs are wider, so Greens Vehicle Storage Rules keep slides in and awnings closed while stored. In a space that is too narrow, mirrors get clipped and doors cannot open. In a 10 ft space, towing mirrors may leave inches each side; a 12 ft space is the safe choice for a wide rig.
+The body is about 8 to 8.5 ft wide. Mirrors, awnings and slide-outs are wider, so Greens Vehicle Storage Rules keep slides in and awnings closed while stored. In a space that is too narrow, mirrors get clipped, and slides and doors cannot open. In a 10 ft space, towing mirrors may leave inches each side; a 12 ft space is the safe choice for a wide rig.
 
 ## Height and Clearance
 

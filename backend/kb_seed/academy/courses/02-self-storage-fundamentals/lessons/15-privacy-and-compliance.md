@@ -37,8 +37,6 @@ The wife who calls Escondido gets that sentence and nothing more. Do not hint, d
 
 ## Confirming Who You Are Talking To
 
-A voice on the phone can claim to be anyone, so the proof has to come from the caller.
-
 **The caller gives the details; you never read them out first.** Ask for the full name on the lease and for details only the tenant would know, such as the unit number or the phone or email on file. Never say "Is this about unit 214?" or "Your number ends in 55, right?" A question like that hands the answer to a stranger. If a caller says she is the tenant and asks you to confirm her unit number before she pays, ask her to give it to you instead.
 
 In person, ask for photo ID that matches the lease. When in doubt, do not discuss the account; offer to call back at the number on file.
@@ -53,11 +51,11 @@ Ask your manager exactly which details Greens accepts on the phone.
 
 ## Police and Legal Requests
 
-You need the steps, not the law. In every case below your manager is called, and generally you do not tell the tenant about a police request or a subpoena. Leave that to your manager.
+You need the steps, not the law. Generally, do not tell the tenant about a police request or subpoena; leave that to your manager.
 
 ### A Search Warrant
 
-A **search warrant** is signed by a judge. When officers bring one, you neither help nor get in the way:
+A **search warrant** is signed by a judge. When officers bring one:
 
 ```figure
 {"kind": "steps", "title": "When Officers Bring a Warrant", "items": [
@@ -69,11 +67,9 @@ A **search warrant** is signed by a judge. When officers bring one, you neither 
   {"label": "Report it", "note": "Call your manager and write an incident report. Ask for the inventory of anything taken."}]}
 ```
 
-At Temecula, say officers bring a warrant. You read it, note the details, get a copy, open the gate and call your manager. You do not call the tenant.
-
 ### Requests Without a Warrant
 
-**Police without a warrant** hear this: "Greens requires a warrant to open a unit, and legal process for records. Let me call my manager." That covers records and camera footage too: nothing is handed over at the counter without legal process.
+**Police without a warrant** hear this: "Greens requires a warrant to open a unit, and legal process for records. Let me call my manager." Records and camera footage are never handed over without legal process.
 
 A **subpoena** is an order to produce records. Never ignore it. Note the deadline, send it to your manager the same day, and ask that the records it names, camera footage included, be preserved before anything is overwritten.
 
@@ -83,25 +79,25 @@ A family member after a death, or a bankruptcy attorney, follows the steps in Li
 
 ## Fair Treatment
 
-Federal and state civil rights laws forbid refusing service or treating customers differently because of who they are; in California the Unruh Civil Rights Act covers every business. The rule is simple: **same rates, same rules, same fees, same lien treatment for everyone.** At the counter that means three things:
+Federal and state civil rights laws forbid refusing service or treating customers differently because of who they are; in California the Unruh Civil Rights Act covers every business. The rule is simple: **same rates, same rules, same fees, same lien treatment for everyone.**
 
 - Ask every customer for the same ID and information.
 - Never ask about immigration status or nationality.
 - Never steer anyone toward or away from a unit, building or site because of who they are.
 
-If a customer asks whether Greens "rents to people without papers," the answer is the rule itself: Greens asks every customer for the same ID and information, and asks nobody about immigration status or nationality.
+If a customer asks whether Greens "rents to people without papers," answer with the rule: the same ID and information from every customer.
 
 ## Accessibility and the ADA
 
 The Americans with Disabilities Act applies to storage sites. A share of units must be accessible, spread across sizes and types, and the share depends on the size of the facility. With 1 to 200 units, 5% of them must be accessible, and at least 1. With more than 200 units, the number is 10, plus 2% of the units over 200.
 
-Work it the same way every time: find which rule applies, then do the math. When the answer is not a whole number, as with 320 units below, it is rounded up.
+Find which rule applies, then do the math:
 
 - **180 units:** 5% of 180 = 9.
 - **320 units:** 10 + 2% of 120 = 12.4, rounded up to 13.
 - **700 units:** 10 + 2% of 500 = 20.
 
-Your daily part is keeping the way open. The route to accessible units, the office, the restroom, the keypad and accessible parking must stay clear; report any barrier right away (a car in the accessible space, a planter blocking the keypad). With customers:
+The route to accessible units, the office, the restroom, the keypad and accessible parking must stay clear; report any barrier right away (a car in the accessible space, a planter blocking the keypad). With customers:
 
 - Offer an accessible unit when asked.
 - Never ask about the nature of a disability.

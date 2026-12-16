@@ -17,7 +17,7 @@ On your walk at Fairfield, row C looks normal until you stop: a cover is gone, a
 
 ### At Every Space
 
-Start with the record, because a vehicle that does not match Cubby is the finding most easily missed.
+First, match the vehicle to its record:
 
 - [ ] The vehicle matches the Cubby record: type, plate, the vehicle on the lease.
 - [ ] No wrong-space or extra vehicle, and no car parked in an RV space while the RV is out.
@@ -33,7 +33,7 @@ Then look at how the vehicle sits:
 - [ ] Covers whole and tied down; no tarps holding water.
 - [ ] Hatches and windows closed; slides in, awnings closed.
 
-Then look for what should not be there, on the vehicle or on the site:
+Last, look for what should not be there, and for damage to the site:
 
 - [ ] No cords to outlets, no generator running.
 - [ ] No signs of anyone living there: lights at night, pets, trash.
@@ -56,7 +56,7 @@ At Escondido, an extension cord runs from a light pole to a trailer. You photogr
 }
 ```
 
-End the walk at the gate. A gate that closes before a long rig clears it is a site problem, and you report it the same way as a broken light.
+A gate that closes before a long rig clears it is a site problem, so it goes to Report a Problem like a broken light.
 
 ## Where Each Finding Goes
 
@@ -130,7 +130,7 @@ A tenant backs into a post, a trailer swings into a neighbor, wind throws a cano
 }
 ```
 
-The order has a reason. Safety comes before evidence, the photos are taken while the scene is fresh, and the report goes in the same day so your manager has it when deciding about Greens' insurer.
+The order has a reason: safety first, then the evidence while it is fresh, then the people and their insurers, then the report the same day, then your manager.
 
 At Murrieta, a tenant clips a bollard and cracks a taillight. Nobody is hurt. You photograph the rig, the bollard and the space, take his insurance details, say you are passing it on, and file the Incident Report that day.
 

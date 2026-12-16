@@ -7,8 +7,6 @@ A caller, a tenant at the window and a task on the list, all at once. This page 
 
 ## At Every Move-In
 
-These seven steps set up everything that follows, including the lien process months later.
-
 - [ ] Size from the largest item, then rooms, appliances and access.
 - [ ] Walk through page one of the agreement: term, any promotion, the 12-month maximum, how to end it, contact.
 - [ ] Address, phone, email, and in California an alternate contact.
@@ -27,7 +25,7 @@ These seven steps set up everything that follows, including the lien process mon
 
 ## The Delinquency Ladder
 
-Rent is due on the 1st. Cubby raises each step on its day, and you do the task the day it appears.
+Rent is due on the 1st at every Greens site. From there the days run like this:
 
 ```figure
 {"kind": "timeline", "title": "The Ladder, Day by Day", "items": [
@@ -44,7 +42,7 @@ Rent is due on the 1st. Cubby raises each step on its day, and you do the task t
  "caption": "The two early calls stop most of this from ever happening."}
 ```
 
-Payment in full stops the ladder. A partial payment does not, so always tell the tenant the full amount.
+Payment in full stops the ladder; a partial payment does not.
 
 ### The California Late Fee
 

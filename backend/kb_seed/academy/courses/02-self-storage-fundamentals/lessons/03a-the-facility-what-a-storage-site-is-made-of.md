@@ -55,9 +55,9 @@ Back to the Fairfield gate that stops halfway. A stone in the track is yours to 
 
 The office sits where staff can **see the gate**: you see who arrives, and arrivals see you. It holds the counter, the retail wall, the camera monitor, the facility's keys and overlocks, and the only private tenant records on site.
 
-Aisles are built for moving trucks, and three rules keep them working:
+Aisles are built for moving trucks. Three things keep them safe:
 
-- **Fire lanes** are painted and signed.
+- **Fire lanes** are painted and signed, and are never blocked.
 - **Bollards** (steel crash posts) at corners and keypads take the hits that would take out a wall. A bent one did its job, so report it for replacement the day you see it.
 - **Walking speed**, always.
 

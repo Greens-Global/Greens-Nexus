@@ -3,7 +3,7 @@ title: On One Page
 summary: Use this page at the counter and on the lot to run the fit check, the move-in, the lot walk and the lien hand-off.
 ---
 
-This is the whole course as a job aid. Keep it open on your phone at the counter and on the lot. Each part is the short form of a lesson you have finished, in the order a vehicle account lives: fit, move-in, the lot, a late account, and keeping the tenant.
+This is the whole course as a job aid. Keep it open on your phone at the counter and on the lot, and go back to the lesson when a line is not enough.
 
 ## The Fit Check
 
@@ -22,7 +22,7 @@ This is the whole course as a job aid. Keep it open on your phone at the counter
 }
 ```
 
-Ask your manager for your site's clear heights before you offer covered or enclosed space. If the tape on move-in day shows a different number than the caller gave, update Cubby with the real one. If the rig still fits with the margin, nothing else changes.
+Ask your manager for your site's clear heights before you offer covered or enclosed space. If the tape on move-in day differs from what the caller said, update the length in Cubby.
 
 ## The Move-In
 
@@ -35,7 +35,7 @@ Ask your manager for your site's clear heights before you offer covered or enclo
 - [ ] Not running, or on PNO: your manager's OK first
 - [ ] Authorized drivers listed; gate access for them only
 - [ ] Photos: four sides, damage, plate and VIN or HIN, the space
-- [ ] House rules walked through, from Greens Vehicle Storage Rules
+- [ ] House rules walked through
 
 ## On the Lot
 
@@ -56,7 +56,7 @@ Ask your manager for your site's clear heights before you offer covered or enclo
 ### The Walk
 
 - Same route, every row, every space; match each vehicle to Cubby.
-- Look at tags, tires, jacks and chocks, leaks, covers, hatches, slides, cords, signs of living, items beside, site damage, height signs.
+- Tags, tires, jacks and chocks, leaks, covers, hatches, slides, cords, signs of living, items beside, site damage, height signs.
 - Every exception: a dated photo and a note.
 - Tenant issue: Cubby note and a call. Site issue: scan the QR tag, **Report a Problem**. The walk: **Fill a Form**, the form your manager picks.
 - Incident: safety, photos, names and insurance, no fault, Incident Report the same day, your manager.
@@ -64,9 +64,8 @@ Ask your manager for your site's clear heights before you offer covered or enclo
 ## The Vehicle Lien Path
 
 - Until the 61st day: the unit ladder, as taught in Delinquency and the Lien Process.
-- From the 61st day: the vehicle path, never the unit auction.
-- The 61st day task goes to your manager, with the lease, VIN or HIN, plate, lienholders, insurance and fresh photos.
-- "Keep it" from a tenant: write down the words and the time, and pass them on.
+- From the 61st day: the vehicle path. Your manager picks the DMV lien sale or a tow.
+- Your part: hand over the lease, VIN or HIN, plate, lienholders, insurance and fresh photos.
 
 ## Selling and Keeping
 
@@ -78,7 +77,6 @@ Ask your manager for your site's clear heights before you offer covered or enclo
 ## Key Points
 
 - Never guess a clear height, and never let a tenant "try it."
-- Never let a vehicle in until the VIN or HIN matches on every document.
 - Never tow, move, lock or boot a vehicle, and never promise a date.
 - Never put a vehicle or boat in the unit auction, and never take "keep it" as permission.
 - Never say "we're insured" or "nothing will happen to it."

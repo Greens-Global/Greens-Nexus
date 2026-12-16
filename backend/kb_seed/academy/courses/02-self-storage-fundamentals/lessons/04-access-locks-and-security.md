@@ -7,7 +7,7 @@ A new Escondido tenant asks you to hold a spare key "just in case." At Temecula 
 
 ## Exclusive Control
 
-The tenant supplies their own lock and keeps the only key. Greens does not hold a key, does not go into a rented unit and does not know what is inside.
+The tenant has **exclusive control** of the unit: they supply their own lock and keep the only key. Greens does not hold a key, does not go into a rented unit and does not know what is inside.
 
 That is why the rental agreement says it creates **no bailment**. A bailment is when someone takes custody of your goods, like a valet with your car keys, and becomes responsible for them. Greens rents space; it never takes custody. It is also a big reason the tenant needs their own protection.
 

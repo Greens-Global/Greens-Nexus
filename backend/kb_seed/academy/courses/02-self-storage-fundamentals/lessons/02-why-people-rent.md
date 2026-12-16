@@ -41,11 +41,11 @@ Next, place the caller in a segment. Each one tells you what to ask.
 
 Here is how that sounds at Greens:
 
-- **Valley Center.** A contractor wants a unit for tools. Storing business goods is fine, so you confirm he will store them, not run a workshop there.
+- **Valley Center.** A contractor wants a unit for tools. Storing business goods is fine; running a business from the unit is not. You confirm he will store them, not run a workshop there.
 - **Fairfield.** An Air Force sergeant deploys in three weeks and wants to park a pickup and a trailer. You record her military status and set up autopay so nothing lapses while she is away.
 - **Temecula.** A couple's HOA sent a letter about the boat in the driveway. You ask its length including the trailer tongue, and for their insurance.
 
-Do not treat vehicle owners as a side business: at three Greens sites they are most of the business.
+Do not ignore the vehicle segment: at three Greens sites it is most of the business.
 
 How renters behave nationally gives you four more habits:
 
@@ -71,18 +71,13 @@ So do not believe "just a month." Plan the rental as if it will last, and recomm
 
 ## Tone and Discretion
 
-Many customers are having one of the hardest months of their lives. They may be short, distracted or upset, and it is rarely about you. Four habits help every time:
-
-- **Slow down.**
-- **Do not pry.** "I'm sorry you're dealing with that" is enough.
-- **Make the next step simple.**
-- **Be discreet.** A person leaving a relationship may not want anyone to know where their things are.
+Many customers are having one of the hardest months of their lives. They may be short, distracted or upset, and it is rarely about you. Slow down, and make the next step simple. Do not pry: "I'm sorry you're dealing with that" is enough. And be discreet, because a person leaving a relationship may not want anyone to know where their things are.
 
 Now go back to the man emptying his mother's house. You offer condolences and leave it there. You ask about the largest furniture, suggest a 10x15 or 10x20, and mention climate control for wood furniture and photo albums.
 
 ## Key Points
 
-- Find the reason behind every rental: one of the 4 Ds (Death, Divorce, Downsizing, Dislocation), or a move, a remodel, a deployment, a school break or a vehicle.
+- Find the reason behind every rental: one of the 4 Ds (Death, Divorce, Downsizing, Dislocation), or a move, a remodel, a deployment, a student's summer or a vehicle.
 - Place the caller in a segment: residential, business, students, military or vehicle owners. Business renters stay longest.
 - Ask about military status at every move-in, because federal law protects military tenants in the lien process.
 - Never believe "just a month." Plan the rental to last, and recommend protection and autopay.

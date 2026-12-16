@@ -37,7 +37,7 @@ Ask your manager where your site keeps its waitlist, and use that one place only
 
 ## Open Now, Covered Later
 
-When the product a customer wants is full, do not send them away. Rent them what fits today and move them up when their space opens.
+When the product a customer wants is full, rent them what fits today.
 
 ```figure
 {
@@ -54,11 +54,11 @@ When the product a customer wants is full, do not send them away. Rent them what
 
 The customer is on the lot today instead of at a competitor, sees the gate and the staff for themselves, and moves up to a product they asked for. At the upgrade, do three things:
 
-1. Re-check the fit, especially the height under the roof. Upgrading without it is how an air conditioner meets a beam.
+1. Re-check the fit, especially the height under the roof.
 2. Do it as a transfer in Cubby. Cubby Fundamentals shows how.
 3. Take new move-in photos in the new space, and update the space number on the lease and the gate.
 
-The Temecula caller gets the whole play. Her 44 ft fifth wheel needs 47 ft with the margin, longer than Temecula's open spaces. You check Cubby for a 12x48 at Fairfield or a 12x50 at Murrieta, offer what is open, and add her to Temecula's covered waitlist with the length and height.
+The Temecula caller's 44 ft fifth wheel needs 47 ft with the margin, longer than Temecula's open spaces. You check Cubby for a 12x48 at Fairfield or a 12x50 at Murrieta, offer what is open, and add her to Temecula's covered waitlist with the length and height.
 
 ## Seasonal Move-Outs
 
@@ -92,9 +92,9 @@ Offer only what you are allowed to. Credits follow Greens Waivers, Credits and R
 
 ## Key Points
 
-- Keep one waitlist, and put the length, height, product and sites in every entry.
-- When the product is full, rent open space that fits today and waitlist the customer for the upgrade.
+- Keep one waitlist, with the length, height, product and sites in every entry.
+- When the product is full, rent open space that fits today and waitlist the upgrade.
 - Re-check the fit at every upgrade and every waitlist call.
-- Check a sister site's open spaces in Cubby before you send a caller there.
-- Tell a seasonal tenant the space may not be there when they return, and let them decide.
-- With an unhappy tenant: listen, fix, offer what you may, escalate, call back. Never admit fault.
+- Check a sister site in Cubby before you send a caller there.
+- Tell a seasonal tenant the space may not be there when they return.
+- With an unhappy tenant, listen, fix, offer what you may, escalate and call back. Never admit fault.

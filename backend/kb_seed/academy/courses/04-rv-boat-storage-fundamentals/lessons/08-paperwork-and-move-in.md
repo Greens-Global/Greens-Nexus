@@ -38,12 +38,12 @@ No vehicle goes in until three documents are in your hands.
 
 **Current registration for every vehicle,** in the tenant's name or a business they sign for. That means the RV or car, the boat **and** its trailer (registered separately, so it takes two), each jet ski, and every cargo or utility trailer. Documents in someone else's name stop the move-in until your manager decides.
 
+The pontoon owner at Temecula emails a photo of the trailer registration within the hour. You record both registrations, then complete the move-in.
+
 **Proof of insurance.** The tenant's own policy covers the vehicle. Greens' property insurance does not, and the tenant protection plan does not cover vehicles. Record the policy number and expiration date in Cubby, and work the "Remind Tenant of POI Obligation" task when proof is missing or expired.
 
 > [!WARNING]
 > Never say "we're insured" or "you're covered here." The answer to "Do you cover damage?" is: "Your own vehicle insurance covers your RV. We need proof of it at move-in."
-
-The pontoon owner at Temecula emails a photo of the trailer registration within the hour. You record both registrations, then complete the move-in.
 
 ## What You Record About the Vehicle
 

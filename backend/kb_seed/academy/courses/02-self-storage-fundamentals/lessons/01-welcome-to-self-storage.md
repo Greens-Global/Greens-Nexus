@@ -19,7 +19,7 @@ Demand grew for three reasons:
 
 Today about **1 in 8 U.S. households** rents storage, and there is a storage site in almost every town. That is the one industry number worth saying out loud: competition is real, so every caller and every tenant you keep matters. The history and the number here come from the Self Storage Association's Demand Study and a California Senate Judiciary Committee analysis.
 
-Reality TV made storage auctions famous, and customers will bring them up. Do not repeat the myths. Real lien sales are a strict legal process and a last resort. They are not treasure hunts, and staff never "keep the good stuff." Delinquency and the Lien Process teaches how a sale really works.
+Reality TV made storage auctions famous. Do not repeat its myths. Real lien sales are a strict legal process and a last resort. They are not treasure hunts, and staff never "keep the good stuff." Delinquency and the Lien Process teaches how a sale really works.
 
 ## Who Owns and Runs Storage
 

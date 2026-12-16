@@ -32,15 +32,15 @@ Your manager runs the sale, and you follow your manager's plan for it. In Califo
 
 ```figure
 {"kind": "steps", "title": "Sale Day in Order", "items": [
-  {"label": "Last Checks", "note": "Your manager confirms every unit. Anything unclear comes out of the sale."},
+  {"label": "Last Checks", "note": "Anything unclear comes out of the sale."},
   {"label": "Follow the Plan", "note": "An in-person auction or a public auction website."},
-  {"label": "Open the Unit", "note": "Only as the process requires, with your manager: an authorized lock cut, a witness, photos before and after, and the inventory."},
+  {"label": "Open the Unit", "note": "With your manager: an authorized lock cut, a witness, photos before and after, and the inventory."},
   {"label": "Set Papers Aside", "note": "Personal papers and photographs, as your manager directs."},
-  {"label": "Buyer Empties It", "note": "By the sale's terms: the time to empty the unit, any cleanup deposit and the rest of the buyer rules."},
+  {"label": "Buyer Empties It", "note": "By the sale's terms."},
   {"label": "Record Everything", "note": "Who bought, for how much, when the unit was emptied."}]}
 ```
 
-Opening the unit is never a one-person job: your manager decides, and you never cut a lock on your own. Before a buyer asks how long they have to empty a unit, ask your manager for Greens' terms. Once you record the sale, the sale fees post at the sale step in Cubby.
+A unit is opened only as the process requires. Your manager decides, and you never cut a lock on your own. The buyer's time to empty the unit, any cleanup deposit and the rest of the buyer rules are set by the sale's terms, so ask your manager for Greens' terms before a buyer asks you. The sale fees post at the sale step in Cubby.
 
 ### Where the Money Goes
 
