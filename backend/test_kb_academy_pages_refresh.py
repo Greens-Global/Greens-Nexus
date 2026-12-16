@@ -118,3 +118,110 @@ def test_it_runs_once(db):
     s.commit()
     assert kb_academy_seed.refresh_pages_once(s) is None
     assert _page(s, "Site Profile: Temecula").content_text.startswith("Pending")
+
+
+# --- 12/16/2026: a refresh keeps an importer's course the importer's, the
+# --- second refresh, and a course that reads as a known state.
+
+def _fp_row(s, c):
+    return s.get(models.NexusSetting, kb_academy_seed.FP_PREFIX + c.id)
+
+
+def _draft(c):
+    from routers.kb_training import _draft_of
+    return _draft_of(c)
+
+
+def test_a_refresh_that_moves_a_courses_pins_leaves_it_the_importers(db):
+    s, rv = _setup(db)
+    kb_academy_seed._stamp(s, rv.id, _draft(rv))   # published exactly as the importer wrote it
+    s.commit()
+    assert kb_academy_seed.refresh_pages_once(s)["courses"] == 1
+    s.refresh(rv)
+    assert _fp_row(s, rv).value == kb_academy_seed._fp(_draft(rv))
+    assert kb_academy_seed._untouched(s, rv, _draft(rv), None)
+
+
+def test_a_refresh_never_stamps_a_course_a_person_changed(db):
+    s, rv = _setup(db)   # its pins were set by hand before the publish: not what the importer stamped
+    before = _fp_row(s, rv).value
+    assert before != kb_academy_seed._fp(_draft(rv))
+    kb_academy_seed.refresh_pages_once(s)
+    s.refresh(rv)
+    assert _fp_row(s, rv).value == before
+    assert not kb_academy_seed._untouched(s, rv, _draft(rv), None)
+
+
+def test_the_second_refresh_has_its_own_list_mark_and_note(db):
+    s, rv = _setup(db)
+    _, tmp_path, monkeypatch = db
+    d = _page(s, "Greens Vehicle Storage Rules")
+    f = tmp_path / "prev_rules.json"
+    f.write_text(json.dumps({"pages": {d.title: [kb_academy_seed._blocks_hash(d.blocks)]}}))
+    monkeypatch.setattr(kb_academy_seed, "PREV_PAGES_RULES", f)
+    assert kb_academy_seed.refresh_rule_pages_once(s) == {"published": 1, "drafts": 0, "courses": 1}
+    d = _page(s, "Greens Vehicle Storage Rules")
+    assert d.version == "1.1" and "Planned Non-Operation" in d.content_text
+    v = s.query(models.KbPageVersion).filter(models.KbPageVersion.doc_id == d.id, models.KbPageVersion.version == "1.1").one()
+    assert v.change_note == kb_academy_seed.PAGES_RULES_NOTE
+    assert _page(s, "Site Profile: Temecula").content_text.startswith("Pending")   # the first refresh's page is not this one's
+    assert s.get(models.NexusSetting, kb_academy_seed.PAGES_MARK) is None
+    assert kb_academy_seed.refresh_rule_pages_once(s) is None
+    assert kb_academy_seed.refresh_pages_once(s) is not None   # and the first still runs by its own mark
+
+
+def _typed_into(s, rv, words):
+    """A person typed into the PUBLISHED course, as production's was on 12/15/2026."""
+    lessons = json.loads(rv.lessons)
+    first = next(L for L in lessons if L["type"] == "text")
+    first["blocks"] = kb_blocks.doc([kb_blocks.paragraph(words)])
+    rv.lessons = json.dumps(lessons)
+    s.commit()
+
+
+def _known(db, rv, draft):
+    _, tmp_path, monkeypatch = db
+    f = tmp_path / "known.json"
+    f.write_text(json.dumps({"courses": {rv.title: [{"lessons": kb_academy_seed.lesson_sequence(draft["lessons"]),
+                                                     "quiz": kb_academy_seed.quiz_hash(draft["quiz"])}]}}))
+    monkeypatch.setattr(kb_academy_seed, "KNOWN_COURSES", f)
+
+
+def test_a_course_that_reads_as_a_known_state_takes_the_package_into_its_draft_only(db):
+    s, rv = _setup(db)
+    _typed_into(s, rv, "Typed into the live course.")
+    assert not kb_academy_seed._untouched(s, rv, _draft(rv), None)
+    _known(db, rv, _draft(rv))
+    assert kb_academy_seed._untouched(s, rv, _draft(rv), None)
+    assert kb_academy_seed.apply_content_once(s) is not None
+    s.refresh(rv)
+    assert rv.status == "published" and "Typed into the live course." in rv.lessons   # the live course waits for Publish
+    assert rv.draft and "Typed into the live course." not in rv.draft
+    assert _fp_row(s, rv).value == kb_academy_seed._fp(json.loads(rv.draft))
+
+
+def test_a_course_a_person_changed_any_other_way_stays_theirs(db):
+    s, rv = _setup(db)
+    _typed_into(s, rv, "Typed into the live course.")
+    _known(db, rv, _draft(rv))
+    _typed_into(s, rv, "And then changed again by its author.")
+    assert not kb_academy_seed._untouched(s, rv, _draft(rv), None)
+    kb_academy_seed.apply_content_once(s)
+    s.refresh(rv)
+    assert "And then changed again by its author." in rv.lessons
+    assert not rv.draft or "And then changed again by its author." in rv.draft
+
+
+def test_the_shipped_lists_name_the_packages_own_courses_and_pages():
+    import kb_academy
+    import kb_media
+    a = kb_academy.load(kb_academy.ROOT)
+    known = json.loads(kb_academy_seed.KNOWN_COURSES.read_text(encoding="utf-8"))["courses"]
+    assert known and set(known) <= {c.title for c in a.courses}
+    for states in known.values():
+        assert states and all(s_["lessons"] and s_["quiz"] for s_ in states)
+    prev = json.loads(kb_academy_seed.PREV_PAGES_RULES.read_text(encoding="utf-8"))["pages"]
+    now = {p.title: kb_academy_seed._blocks_hash(kb_blocks.dumps(kb_blocks.sanitize(p.blocks, image_ok=kb_media.is_storage_url))) for p in a.pages.values()}
+    assert prev and set(prev) <= set(now)
+    for title, hashes in prev.items():
+        assert hashes and now[title] not in hashes   # a page already current is never "the old text"
