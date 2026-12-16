@@ -324,6 +324,33 @@ export function TasksProvider({ children }) {
     return () => { stopPoll(); clearTimeout(timer); if (channel) supabase?.removeChannel(channel); };
   }, [refetchTasks, loadNotifications]);
 
+  // Projects, portfolios, teams and statuses (12/16/2026). They were read
+  // once, on opening the module, and after the person's own changes - so a
+  // project a colleague created was missing from this person's list and
+  // pickers until they left Tasks and came back. Re-read every five minutes
+  // while the tab is showing, and on its return after longer away
+  // (pollWhileVisible). Quiet: a failed read keeps what is held; a list that
+  // did not change keeps its array, so nothing re-renders; and an answer that
+  // was on the wire when a local change landed is dropped - it may predate it.
+  const shapeRef = useRef(null);
+  useEffect(() => { shapeRef.current = { projects, portfolios, teams, customStatuses }; }, [projects, portfolios, teams, customStatuses]);
+  useEffect(() => {
+    const shape = [
+      ['projects', () => api.getTaskProjects(), setProjects],
+      ['portfolios', () => api.getTaskPortfolios(), setPortfolios],
+      ['teams', () => api.getTaskTeams(), setTeams],
+      ['customStatuses', () => api.getTaskCustomStatuses(), setCustomStatuses],
+    ];
+    const reread = () => shape.forEach(async ([key, read, set]) => {
+      const held = shapeRef.current?.[key];
+      let rows;
+      try { rows = await read(); } catch { return; }
+      if (!Array.isArray(rows) || shapeRef.current?.[key] !== held) return;
+      if (JSON.stringify(rows) !== JSON.stringify(held)) set(rows);
+    });
+    return pollWhileVisible(reread, 5 * 60 * 1000);
+  }, []);
+
   // Tickets: they used to load once per session, so a desk agent's list went
   // stale until a reload. Live since 11/13/2026: every committed ticket change
   // writes a task_events row marked `kind: "ticket"` (backend
