@@ -12,6 +12,8 @@ import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Circle, ListTree, MoreHorizontal, Plus, X } from 'lucide-react';
 import { draftKey, useTaskDraft } from './taskDrafts';
 import { api } from '../api';
+import { dialog } from '../ui/dialog';
+import { HOLD_RECORD_MS } from '../ui/HoldButton';
 import { useTasks } from './TasksContext';
 import { NX, FONT, btn } from './theme';
 import { Avatar, PersonDot, SelectMenu } from './components';
@@ -112,8 +114,14 @@ export default function Checklist({ task, people = [], canEdit = true, canConver
   const remove = async (item) => {
     const before = items;
     setItems((prev) => prev.filter((i) => i.id !== item.id));
-    try { takeTask(await api.deleteTaskChecklistItem(item.id)); } catch (e) { setItems(before); fail(e); }
+    try { takeTask(await api.deleteTaskChecklistItem(item.id)); } catch (e) { setItems(before); fail(e); throw e; }
   };
+  // A removed line is gone for good (no Trash, no Undo), so the X asks with a
+  // press and hold (ui/HoldButton.jsx) - one stray click used to remove it.
+  const askRemove = (item) => dialog.confirm(`Remove "${item.title}" from the checklist? This cannot be undone.`, {
+    title: 'Remove From Checklist?', hold: true, holdMs: HOLD_RECORD_MS, confirmText: 'Remove', doneText: 'Removed',
+    onConfirm: () => remove(item),
+  });
 
   const convert = async (item) => {
     const before = items;
@@ -184,7 +192,7 @@ export default function Checklist({ task, people = [], canEdit = true, canConver
               </span>
               {canEdit && canConvert && <span className={desk ? 'tsk-hov' : undefined} style={{ display: 'inline-flex' }}><ItemMenu item={item} onConvert={convert} /></span>}
               {canEdit && (
-                <button type="button" data-x aria-label="Remove item" onClick={() => remove(item)}
+                <button type="button" data-x aria-label="Remove item" onClick={() => askRemove(item)}
                   className="nx-touch-reveal" style={{ ...btn('ghost'), padding: 2, color: NX.faint, opacity: 0, transition: 'opacity 0.1s' }}><X size={13} /></button>
               )}
             </div>

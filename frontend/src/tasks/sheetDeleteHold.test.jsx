@@ -16,6 +16,7 @@ vi.mock('./TasksContext', () => ({ useTasks: () => ({ myEmail: 'me@x.com', nameO
 
 const { useCommentHandlers, AttachmentsTab } = await import('./TaskDetailDrawer');
 const { VersionsModal } = await import('./attachmentParts');
+const Checklist = (await import('./Checklist')).default;
 const { DialogHost } = await import('../ui/dialog');
 const { HOLD_RECORD_MS } = await import('../ui/HoldButton');
 
@@ -90,5 +91,24 @@ describe('removing a file from a task', () => {
     expect(dlg).toBeTruthy();
     await holdIn(dlg, 'Delete All Versions', api.deleteTaskAttachmentVersions);
     expect(api.deleteTaskAttachmentVersions).toHaveBeenCalledWith('a1');
+  });
+});
+
+describe('removing a checklist line', () => {
+  it('asks with a press and hold - one stray click on the X removes nothing', async () => {
+    api.getTaskChecklist.mockResolvedValue([{ id: 'i1', title: 'Call the vendor', done: false }, { id: 'i2', title: 'Keep', done: false }]);
+    api.deleteTaskChecklistItem.mockResolvedValue({ task: { id: 't1', checklistTotal: 1, checklistDone: 0 } });
+    render(<><DialogHost /><Checklist task={{ id: 't1', checklistTotal: 2, checklistDone: 0 }} /></>);
+    await screen.findByText('Call the vendor');
+    await act(async () => { fireEvent.click(screen.getAllByLabelText('Remove item')[0]); });
+    expect(api.deleteTaskChecklistItem).not.toHaveBeenCalled();
+    expect(screen.getByText('Call the vendor')).toBeTruthy();
+    const dlg = await screen.findByRole('dialog');
+    expect(dlg.textContent).toContain('Call the vendor');
+    await holdIn(dlg, 'Remove', api.deleteTaskChecklistItem);
+    expect(api.deleteTaskChecklistItem).toHaveBeenCalledTimes(1);
+    expect(api.deleteTaskChecklistItem).toHaveBeenCalledWith('i1');
+    expect(screen.queryByText('Call the vendor')).toBeNull();
+    expect(screen.getByText('Keep')).toBeTruthy();
   });
 });
