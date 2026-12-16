@@ -321,9 +321,13 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
   // both dropped and the saved width is ignored.
   const isMobile = useIsMobile();
   const [closing, exitNow] = useExit(onClose, isMobile ? MOTION.exit : MOTION.md);
-  const requestClose = () => {
+  // A box that saves itself commits when it is left - so it is left first.
+  const commitTyping = () => {
     const el = document.activeElement;
     if (el && asideRef.current?.contains(el) && typeof el.blur === 'function') el.blur();
+  };
+  const requestClose = () => {
+    commitTyping();
     // A Discard the app-wide guard already confirmed (lib/dialogGuard.js).
     if (isBypassing()) { clearDraftsFor(visitedIds); exitNow(); return; }
     if (unsent.length) { setAsking(true); return; }
@@ -360,7 +364,10 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
   // checklist line being renamed) has had its Escape too.
   const leave = () => {
     if (!task) { exitNow(); return; }
-    if (trail.length) goBack(); else requestClose();
+    // Stepping back keeps the same boxes on screen for the main task: what
+    // was being typed is saved on THIS task first, or the next click away
+    // saved it on the main one.
+    if (trail.length) { commitTyping(); goBack(); } else requestClose();
   };
   const escNote = useRef({ held: false, box: null });
   useEffect(() => {
