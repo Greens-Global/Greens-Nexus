@@ -10,9 +10,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { api } from '../api';
 import { Modal } from '../tasks/components';
+import { ModuleActions } from './ModuleTabs';
 import { ErrorBanner, SkeletonBlocks, Spinner } from './AsyncState';
 import { Switch } from './settings/SettingsUI';
 import { formatDateTime } from '../lib/datetime';
+import '../people/summaryLine.css';
 
 export const ACTION_META = {
   update:   { label: 'Update',   bg: 'hsla(var(--color-blue),0.1)',    fg: 'hsl(var(--color-blue))' },
@@ -27,9 +29,10 @@ const th = { textAlign: 'left', padding: '8px 10px', fontSize: 12, fontWeight: 7
 const td = { padding: '8px 10px', fontSize: 13, borderBottom: '1px solid var(--line)', verticalAlign: 'top' };
 const sub = { display: 'block', fontSize: 12, color: 'var(--muted)', marginTop: 2 };
 
+// The action as a word in its color (12/16/2026, the 11/17 rule: no pill).
 function Chip({ action }) {
   const m = ACTION_META[action] || ACTION_META.no_match;
-  return <span style={{ display: 'inline-block', padding: '2px 9px', borderRadius: 20, fontSize: 12, fontWeight: 700, background: m.bg, color: m.fg, whiteSpace: 'nowrap' }}>{m.label}</span>;
+  return <span style={{ fontSize: 13, fontWeight: 600, color: m.fg, whiteSpace: 'nowrap' }}>{m.label}</span>;
 }
 
 // Settings > Time & Pay > Intacct Nightly Sync (Oct 23): the switch per
@@ -68,7 +71,7 @@ export function IntacctNightlySync({ company = '', embedded = false, toastOk, to
     <div>
       {!embedded && <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 4 }}>Automatic Nightly Sync</div>}
       <p style={{ fontSize: 13, color: 'var(--muted)', margin: '0 0 8px' }}>
-        Once a night, for the companies switched on: fills or updates codes only for work email matches whose Nexus code is empty or was set by this sync. Everything else waits for HR to review on People &gt; Sync Employee Codes From Intacct.
+        Once a night, for the companies switched on: fills or updates codes only for work email matches whose Nexus code is empty or was set by this sync. Everything else waits for HR to review on People &gt; Tools &gt; Employee Codes From Intacct.
       </p>
       {loadErr && !settings && <ErrorBanner message={loadErr} onRetry={() => setAttempt(n => n + 1)} />}
       {!settings && !loadErr && <SkeletonBlocks count={1} height={36} />}
@@ -100,7 +103,9 @@ export function IntacctNightlySync({ company = '', embedded = false, toastOk, to
   );
 }
 
-export default function IntacctEmployeeCodes({ onClose, onApplied, toastOk, toastErr }) {
+// `inline` (Neil, 12/16/2026): drawn in place on People > Tools - Apply ends
+// the first line - instead of as a sheet.
+export default function IntacctEmployeeCodes({ onClose, onApplied, toastOk, toastErr, inline = false }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -167,14 +172,28 @@ export default function IntacctEmployeeCodes({ onClose, onApplied, toastOk, toas
     </div>
   );
 
-  return (
-    <Modal title="Sync Employee Codes From Intacct" onClose={onClose} footer={footer} minHeight="60vh">
-      <p style={{ fontSize: 13, color: 'var(--muted)', margin: '0 0 12px' }}>
-        Matched by work email first, then by exact name (and company when two people share a name). Nothing changes until you apply it, and every change is recorded in the audit log.
-      </p>
+  const intro = 'Matched by work email first, then by exact name (and company when two people share a name). Nothing changes until you apply it, and every change is recorded in the audit log.';
+  const body = (
+    <>
+      {inline ? (
+        <>
+          {/* Apply ends the page's first line (one line under the tabs). */}
+          <ModuleActions>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, order: 1, marginLeft: 'auto' }}>
+              <span style={{ fontSize: 13, color: 'var(--muted)' }}>{count} selected</span>
+              <button className="primary-btn" onClick={apply} disabled={!count || applying || loading}>
+                {applying ? 'Applying...' : `Apply ${count || ''}`.trim()}
+              </button>
+            </div>
+          </ModuleActions>
+          <p style={{ fontSize: 13, color: 'var(--muted)', margin: '0 0 12px', lineHeight: 1.5 }}>{intro}</p>
+        </>
+      ) : (
+        <p style={{ fontSize: 13, color: 'var(--muted)', margin: '0 0 12px' }}>{intro}</p>
+      )}
 
       {data?.source === 'ledger' && (
-        <div style={{ background: 'hsla(var(--color-orange),0.1)', color: 'hsl(var(--color-orange))', borderRadius: 10, padding: '10px 14px', fontSize: 13, marginBottom: 12 }}>
+        <div style={{ color: 'var(--dk-amber-ink, #b45309)', fontSize: 13, lineHeight: 1.5, marginBottom: 12 }}>
           <strong>Source: {data.sourceLabel || 'Ledger codes, names only'}.</strong> Nexus is not connected to Intacct on this server, so only the employee codes on the ledger are shown and people are matched by name. Check each row before applying.
         </div>
       )}
@@ -190,15 +209,18 @@ export default function IntacctEmployeeCodes({ onClose, onApplied, toastOk, toas
       {data && (
         <>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
-            <div className="scroll-tabs" role="tablist" aria-label="Filter rows" style={{ display: 'flex', gap: 4 }}>
-              {FILTERS.map(f => {
+            {/* The counts are the filter: one sentence, the phrase in force pressed. */}
+            <div className="nx-sum" role="tablist" aria-label="Filter rows">
+              {FILTERS.map((f, i) => {
                 const n = f === 'all' ? (data.rows || []).length : (data.counts?.[f] || 0);
                 return (
-                  <button key={f} role="tab" aria-selected={filter === f} onClick={() => setFilter(f)}
-                    style={{ padding: '5px 12px', borderRadius: 20, border: '1px solid var(--line)', cursor: 'pointer', fontSize: 13, fontWeight: 600, fontFamily: 'Inter,sans-serif', whiteSpace: 'nowrap',
-                      background: filter === f ? 'var(--ink)' : 'var(--card)', color: filter === f ? 'var(--card)' : 'var(--ink)' }}>
-                    {f === 'all' ? 'All' : ACTION_META[f].label} {n}
-                  </button>
+                  <span key={f} className="nx-sum-part">
+                    {i > 0 && <span className="nx-sum-sep" aria-hidden="true"> - </span>}
+                    <button type="button" role="tab" aria-selected={filter === f} aria-pressed={filter === f} className="nx-sum-btn" onClick={() => setFilter(f)}
+                      style={filter === f ? { fontWeight: 600, color: 'var(--ink)' } : undefined}>
+                      {f === 'all' ? `${n} people` : `${n} ${ACTION_META[f].label.toLowerCase()}`}
+                    </button>
+                  </span>
                 );
               })}
             </div>
@@ -212,7 +234,7 @@ export default function IntacctEmployeeCodes({ onClose, onApplied, toastOk, toas
             </div>
           </div>
 
-          <div className="nx-fill" style={{ border: '1px solid var(--line)', borderRadius: 10, overflow: 'auto' }}>
+          <div className="nx-fill" style={inline ? { overflow: 'auto' } : { border: '1px solid var(--line)', borderRadius: 10, overflow: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: 'Inter,sans-serif' }}>
               <thead>
                 <tr>
@@ -283,6 +305,12 @@ export default function IntacctEmployeeCodes({ onClose, onApplied, toastOk, toas
       <div style={{ marginTop: 18, paddingTop: 14, borderTop: '1px solid var(--line)' }}>
         <IntacctNightlySync toastOk={toastOk} toastErr={toastErr} />
       </div>
+    </>
+  );
+  if (inline) return <div>{body}</div>;
+  return (
+    <Modal title="Sync Employee Codes From Intacct" onClose={onClose} footer={footer} minHeight="60vh">
+      {body}
     </Modal>
   );
 }

@@ -2,25 +2,33 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import { formatDate, formatDateTime } from '../lib/datetime';
 import { COUNTRIES, countryName } from '../lib/countries';
-import { DateField } from '../tasks/components';
+import { currencyOptions } from '../asset/lib/currency';
+import { DateField, PersonSelect } from '../tasks/components';
 import { Spinner } from '../components/AsyncState';
 import StateSelect from '../components/StateSelect';
 import { EmployeeMoreDetails } from '../components/EmployeeCustomFields';
 import { useTabDraft } from './useTabDraft';
-import { Row, SectionHead, EditButton, TabSaveRow } from './shared';
-import { BOX, DATE_BOX, maskId, changedKeys } from './lib';
-import { AlertTriangle, CheckCircle, RefreshCw } from 'lucide-react';
-
+import { OvSection, Fact, QuietButton, TabSaveRow } from './shared';
+import { BOX, DATE_BOX, PICK_BOX, maskId, changedKeys, fullName, pickRows } from './lib';
+import { AlertTriangle, CheckCircle, Pencil, RefreshCw } from 'lucide-react';
 
 const ACCOUNT_TYPES = [['internal', 'Internal (Microsoft 365 Staff)'], ['guest', 'Guest (Entra B2B Partner)'], ['external', 'External (No Microsoft 365 Login)']];
 const GENDERS = ['Male', 'Female', 'Other', 'Prefer not to say'];
+const RATE_TYPES = [['hourly', 'Hourly'], ['fixed_fee', 'Fixed Fee'], ['daily', 'Daily'], ['monthly', 'Monthly Retainer']];
+const DATE_IN = { ...DATE_BOX, height: 34, borderRadius: 8 };
 
-// Overview (11/03/2026): the profile, Office & Contact (kept in step with
-// Microsoft 365 both ways - Neil, 10/07), Personal Details and, last, More
-// Details (HR's own fields - Oct 27 2026, their own HR Only rules and save).
-// Pass of 11/08/2026: Edit works per section, in place - the section's rows
-// turn into inputs in the same layout - and the one Save row at the foot
-// saves whatever changed.
+// Overview is ONE page (Neil, 12/16/2026: "Overview and Job ... no need to
+// bifurcate"; then "still disjointed ... make it better"). The facts about
+// the person stand on the left - Job, Contact, Personal Details, the
+// contractor engagement and More Details - each a title over one hairline,
+// one quiet Edit at its end, and its facts a grid of label-over-value cells
+// that turn into inputs in the same places. What is going on with them -
+// probation, what Nexus has handed them, their role history - is the column
+// on the right (`rail`). One draft for the page: the one Save row stands
+// under the section being edited and saves whatever changed.
+// Contact is kept in step with Microsoft 365 both ways (Neil, 10/07); More
+// Details are HR's own fields with their own rules and save (Oct 27 2026).
+// Status is the header's: Change Status (with its reason) moves it.
 function seedOf(e) {
   const p0 = e.personal || {};
   return {
@@ -30,6 +38,12 @@ function seedOf(e) {
     location: e.location || '', phone: e.phone || '', office_phone: e.officePhone || '',
     street_address: e.streetAddress || '', city: e.city || '', state: e.state || '',
     postal_code: e.postalCode || '', country: e.country || '',
+    job_title: e.jobTitle || '', designation: e.designation || '',
+    company: e.company || '', department: e.department || '',
+    employment_type: e.employmentType || 'full_time', start_date: e.startDate || '',
+    manager_email: (e.managerEmail || '').toLowerCase(), backup_manager_email: (e.backupManagerEmail || '').toLowerCase(),
+    contractor: { ...(e.contractor || {}) },
+    division: e.division || '', external_company: e.externalCompany || '',
     // Everything else in the personal record (preferred name, a hire
     // packet's details) is kept as it was - the save replaces the whole record.
     personal: {
@@ -41,7 +55,20 @@ function seedOf(e) {
   };
 }
 
-export default function OverviewTab({ e, employees = [], canEdit = false, canSync = false, readOnlyCustom = true, onSaved, toastOk, toastErr }) {
+const NOTES = {
+  job: 'Saves the job details. Status changes through Change Status.',
+  contact: 'Saves the name and contact details - they go to Microsoft 365 too.',
+  personal: 'Saves the personal details.',
+  contract: 'Saves the contractor engagement.',
+};
+
+export default function OverviewTab({
+  e, employees = [], companyName = '', viewerEmail = '', canEdit = false, canSync = false,
+  readOnlyCustom = true, empTypes = [], onSaved, toastOk, toastErr, rail = null,
+  // A contractor's rate is pay: only the Pay & Benefits grant sees or sets it
+  // (the server leaves it out for anyone else - People review, 11/11/2026).
+  canSeePay = false,
+}) {
   const saved = useMemo(() => seedOf(e), [e]);
   const t = useTabDraft(saved, {
     label: 'Overview',
@@ -62,7 +89,7 @@ export default function OverviewTab({ e, employees = [], canEdit = false, canSyn
       } catch (err) { toastErr(err?.message || 'Could not save.'); return false; }
     },
   });
-  // Which section is being edited in place: 'profile' | 'office' | 'personal'.
+  // Which section is being edited in place: 'job' | 'contact' | 'personal' | 'contract'.
   const [sec, setSec] = useState(null);
   useEffect(() => { if (!t.editing) setSec(null); }, [t.editing]);
   const edit = (which) => { setSec(which); t.startEdit(); };
@@ -70,163 +97,318 @@ export default function OverviewTab({ e, employees = [], canEdit = false, canSyn
   const set = (k) => (ev) => t.patch({ [k]: ev.target.value });
   const setP = (k, v) => t.patch({ personal: { ...d.personal, [k]: v } });
   const setEm = (k, v) => t.patch({ personal: { ...d.personal, emergency: { ...d.personal.emergency, [k]: v } } });
-  const input = (label, key, props = {}) => (
-    <Row label={label} htmlFor={`ov-${key}`}>
+  const setC = (k, v) => t.patch({ contractor: { ...(d.contractor || {}), [k]: v } });
+  const editing = (which) => t.editing && sec === which;
+  const editBtn = (which) => canEdit && !t.editing && <QuietButton icon={Pencil} onClick={() => edit(which)}>Edit</QuietButton>;
+  const saveRow = (which) => editing(which) && (
+    <TabSaveRow t={t} saveDisabled={!d.first_name.trim()} note={NOTES[which]} />
+  );
+
+  // An input in a fact cell: the label above it, where the value was.
+  const box = (label, key, props = {}, span) => (
+    <Fact label={label} htmlFor={`ov-${key}`} span={span}>
       <input id={`ov-${key}`} className="form-input" style={BOX} value={d[key]} onChange={set(key)} {...props} />
-    </Row>
+    </Fact>
   );
-  const pInput = (label, key, props = {}) => (
-    <Row label={label} htmlFor={`ov-p-${key}`}>
+  const pBox = (label, key, props = {}) => (
+    <Fact label={label} htmlFor={`ov-p-${key}`}>
       <input id={`ov-p-${key}`} className="form-input" style={BOX} value={d.personal[key]} onChange={ev => setP(key, ev.target.value)} {...props} />
-    </Row>
+    </Fact>
   );
-  const emInput = (label, key, props = {}) => (
-    <Row label={label} htmlFor={`ov-em-${key}`}>
+  const emBox = (label, key, props = {}) => (
+    <Fact label={label} htmlFor={`ov-em-${key}`}>
       <input id={`ov-em-${key}`} className="form-input" style={BOX} value={d.personal.emergency[key]} onChange={ev => setEm(key, ev.target.value)} {...props} />
-    </Row>
+    </Fact>
   );
+  const cBox = (label, key, props = {}, span, note) => (
+    <Fact label={label} htmlFor={`ov-c-${key}`} span={span} note={note}>
+      <input id={`ov-c-${key}`} className="form-input" style={BOX} value={(d.contractor || {})[key] ?? ''} onChange={ev => setC(key, ev.target.value)} {...props} />
+    </Fact>
+  );
+
+  // Companies and their departments - read only while the Job is edited.
+  const [entities, setEntities] = useState([]);
+  const [deptsOf, setDeptsOf] = useState({ company: '', list: [] });
+  const depts = deptsOf.company === d.company ? deptsOf.list : [];
+  const jobEditing = editing('job');
+  useEffect(() => {
+    if (!jobEditing) return undefined;
+    let live = true;
+    api.getEntities().then(r => { if (live) setEntities(Array.isArray(r) ? r : []); }).catch(() => {});
+    return () => { live = false; };
+  }, [jobEditing]);
+  useEffect(() => {
+    if (!jobEditing || !d.company) return undefined;
+    let live = true;
+    const company = d.company;
+    api.getCompanyDepartments(company).then(list => { if (live) setDeptsOf({ company, list: (list || []).map(x => x.name) }); }).catch(() => {});
+    return () => { live = false; };
+  }, [jobEditing, d.company]);
+
+  const me = (viewerEmail || '').toLowerCase();
+  const typeLabel = Object.fromEntries(empTypes);
+  // Anyone with a work email can be the reporting line (yourself excluded);
+  // external leads too (Neil, Oct 12).
+  const managers = useMemo(() => pickRows(employees.filter(x => x.workEmail && x.id !== e.id)), [employees, e.id]);
+  const nameFor = (em) => {
+    const low = (em || '').toLowerCase();
+    if (!low) return '';
+    if (low === me) return 'You';
+    const p = employees.find(x => (x.workEmail || '').toLowerCase() === low);
+    return p ? fullName(p) : em;
+  };
+  const meEmail = (e.workEmail || '').toLowerCase();
+  const reports = meEmail ? employees.filter(r => (r.managerEmail || '').toLowerCase() === meEmail) : [];
+  const isContractor = (t.editing ? d.employment_type : e.employmentType) === 'contractor';
+  const isExternal = ['external', 'guest'].includes(e.identityType || 'internal');
+  const c = e.contractor || {};
+  // Backup Manager (Neil, Oct 13): the one set on the profile, else the
+  // default the server worked out for the People list.
+  const bk = (e.backupManagerEmail || e.backupManager || '').toLowerCase();
+  const bkWhy = e.backupManagerEmail ? '' : e.backupManagerSource === 'hr' ? "Default - the HR contact" : "Default - manager's manager";
+
   const offices = useMemo(() => [...new Set(employees.map(x => (x.location || '').trim()).filter(Boolean))].sort(), [employees]);
-  const address = [e.streetAddress, [e.city, [e.state, e.postalCode].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(', ');
+  const address = [
+    e.streetAddress, [e.city, [e.state, e.postalCode].filter(Boolean).join(' ')].filter(Boolean).join(', '),
+    e.country ? countryName(e.country) : '',
+  ].filter(Boolean).join(', ');
   const p = e.personal || {};
   const em = p.emergency || {};
-  const editing = (which) => t.editing && sec === which;
-  const editBtn = (which) => canEdit && !t.editing && <EditButton onClick={() => edit(which)} />;
 
   return (
-    <div className="pr-section">
-      <div className="pr-cols">
-      <div>
-      <SectionHead title="Profile" first>{editBtn('profile')}</SectionHead>
-      {editing('profile') ? (
-        <div>
-          {input('First Name', 'first_name', { autoFocus: true })}
-          {input('Last Name', 'last_name')}
-          {input('Work Email', 'work_email', { type: 'email', placeholder: 'empty until provisioned' })}
-          {input('Personal Email', 'personal_email', { type: 'email' })}
-          {/* Editable so Nexus codes can line up with the QuickBooks employee codes payroll already uses (Charmi, Aug 21). */}
-          {input('Employee Code', 'employee_code', { placeholder: 'e.g. GG-001 or the QuickBooks code' })}
-          <Row label="Account Type" htmlFor="ov-identity_type">
-            <select id="ov-identity_type" className="form-input" style={BOX} value={d.identity_type} onChange={set('identity_type')}>
-              {ACCOUNT_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            </select>
-            <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>External and guest people can be kept to specific companies on the Access tab.</div>
-          </Row>
-          <Row label="Notes" htmlFor="ov-notes">
-            <textarea id="ov-notes" className="form-input" rows={2} style={{ ...BOX, resize: 'vertical', fontFamily: 'inherit' }} value={d.notes} onChange={set('notes')} />
-          </Row>
-        </div>
-      ) : (
-        <div>
-          <Row label="Work Email" value={e.workEmail} />
-          <Row label="Personal Email" value={e.personalEmail} />
-          <Row label="Employee Code" value={e.employeeCode} />
-          {e.identityType && e.identityType !== 'internal' && <Row label="Account Type" value={ACCOUNT_TYPES.find(([v]) => v === e.identityType)?.[1]} />}
-          {e.notes && <Row label="Notes" value={e.notes} />}
-        </div>
-      )}
+    <div className="pr-ov-wrap">
+      <div className={rail ? 'pr-ov has-rail' : 'pr-ov'}>
+        <div className="pr-ov-main">
+          <OvSection title="Job" aside={editBtn('job')}>
+            {jobEditing ? (
+              <div className="pr-facts">
+                {box('Job Title', 'job_title', { autoFocus: true })}
+                {/* Company first: departments come from the chosen company, and changing it clears the department. */}
+                <Fact label="Company" htmlFor="ov-company">
+                  <select id="ov-company" className="form-input" style={BOX} value={d.company} onChange={ev => t.patch({ company: ev.target.value, department: '' })}>
+                    <option value="">- Not Set -</option>
+                    {d.company && !entities.some(en => en.id === d.company) && <option value={d.company}>{companyName || 'Current company'}</option>}
+                    {entities.map(en => <option key={en.id} value={en.id}>{en.name}</option>)}
+                  </select>
+                </Fact>
+                <Fact label="Department" htmlFor="ov-department">
+                  <select id="ov-department" className="form-input" style={BOX} value={d.department} disabled={!d.company} onChange={set('department')}>
+                    {!d.company ? <option value="">- Pick a Company First -</option> : (
+                      <>
+                        <option value="">{depts.length ? '- Select -' : '- None Yet -'}</option>
+                        {d.department && !depts.includes(d.department) && <option value={d.department}>{d.department} (current)</option>}
+                        {depts.map(x => <option key={x}>{x}</option>)}
+                      </>
+                    )}
+                  </select>
+                </Fact>
+                <Fact label="Employment Type" htmlFor="ov-employment_type">
+                  <select id="ov-employment_type" className="form-input" style={BOX} value={d.employment_type} onChange={set('employment_type')}>
+                    {empTypes.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  </select>
+                </Fact>
+                <Fact label="Start Date">
+                  <DateField value={d.start_date} onChange={v => t.patch({ start_date: v || '' })} title="Start Date" placeholder="Pick a date" style={DATE_IN} />
+                </Fact>
+                {/* Editable so Nexus codes can line up with the QuickBooks employee codes payroll already uses (Charmi, Aug 21). */}
+                {box('Employee Code', 'employee_code', { placeholder: 'e.g. GG-001' })}
+                <Fact label="Reports To" span={2}>
+                  <PersonSelect value={d.manager_email || null} onChange={v => t.patch({ manager_email: v || '' })}
+                    people={managers} placeholder="No reporting line" noneLabel="No Reporting Line" ariaLabel="Reports To" style={PICK_BOX} />
+                </Fact>
+                {box('Designation', 'designation')}
+                {/* Backup Manager (Neil, Oct 13): covers this person when their manager is out, with the same rights over them. Blank = the default. */}
+                <Fact label="Backup Manager" span={2} note="Has the same rights over this person as their manager - time sheets, punches, time off and approvals.">
+                  <PersonSelect value={d.backup_manager_email || null} onChange={v => t.patch({ backup_manager_email: v || '' })}
+                    people={managers.filter(m => m.email !== d.manager_email)}
+                    placeholder="Default - their manager's manager" noneLabel="Use the Default"
+                    ariaLabel="Backup Manager" style={PICK_BOX} />
+                </Fact>
+                {/* Division lead: the Organizational Chart colors everyone under them (moved here from the chart's panel, 11/03/2026). */}
+                <Fact label="Division Lead Of" htmlFor="ov-division" note="Blank unless they lead one.">
+                  <input id="ov-division" className="form-input" style={BOX} value={d.division} placeholder="e.g. Operations" onChange={set('division')} />
+                </Fact>
+                <Fact label="Account Type" htmlFor="ov-identity_type" span={2} note="External and guest people can be kept to specific companies on the Access tab.">
+                  <select id="ov-identity_type" className="form-input" style={BOX} value={d.identity_type} onChange={set('identity_type')}>
+                    {ACCOUNT_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  </select>
+                </Fact>
+                {isExternal && box('External Company', 'external_company', { placeholder: 'The company they work for' })}
+                <Fact label="Notes" htmlFor="ov-notes" span="all">
+                  <textarea id="ov-notes" className="form-input" rows={2} style={{ ...BOX, resize: 'vertical', fontFamily: 'inherit' }} value={d.notes} onChange={set('notes')} />
+                </Fact>
+              </div>
+            ) : (
+              <div className="pr-facts">
+                <Fact label="Job Title" value={e.jobTitle} />
+                <Fact label="Department" value={e.department} />
+                <Fact label="Company" value={companyName} />
+                <Fact label="Employment Type" value={typeLabel[e.employmentType] || e.employmentType} />
+                <Fact label="Start Date" value={formatDate(e.startDate)} />
+                <Fact label="Employee Code" value={e.employeeCode} />
+                <Fact label="Reports To" value={nameFor(e.managerEmail)} />
+                <Fact label="Backup Manager" value={nameFor(bk)} note={bk ? bkWhy : ''} />
+                <Fact label="Direct Reports" value={reports.length ? reports.map(fullName).join(', ') : <span style={{ color: 'var(--muted)' }}>None</span>} />
+                {e.designation && <Fact label="Designation" value={e.designation} />}
+                {e.division && <Fact label="Division Lead Of" value={e.division} />}
+                {isExternal && <Fact label="Account Type" value={ACCOUNT_TYPES.find(([v]) => v === e.identityType)?.[1]} />}
+                {isExternal && <Fact label="External Company" value={e.externalCompany} />}
+                {e.notes && <Fact label="Notes" value={e.notes} span="all" />}
+              </div>
+            )}
+            {saveRow('job')}
+          </OvSection>
 
+          <OvSection title="Contact" aside={(
+            <>
+              <M365Line e={e} canSync={canSync && !t.editing} onSynced={onSaved} toastOk={toastOk} toastErr={toastErr} />
+              {editBtn('contact')}
+            </>
+          )}>
+            {editing('contact') ? (
+              <div className="pr-facts">
+                {box('First Name', 'first_name', { autoFocus: true })}
+                {box('Last Name', 'last_name')}
+                {box('Office Phone', 'office_phone', { type: 'tel' })}
+                {box('Work Email', 'work_email', { type: 'email', placeholder: 'empty until provisioned' }, 2)}
+                {box('Mobile Phone', 'phone', { type: 'tel' })}
+                {box('Personal Email', 'personal_email', { type: 'email' }, 2)}
+                <Fact label="Office" htmlFor="ov-location">
+                  <input id="ov-location" className="form-input" style={BOX} value={d.location} onChange={set('location')} placeholder="e.g. San Clemente" list="ov-office-options" />
+                  <datalist id="ov-office-options">{offices.map(o => <option key={o} value={o} />)}</datalist>
+                </Fact>
+                {box('Street Address', 'street_address', { placeholder: 'Work address - shown in Outlook and Teams' }, 2)}
+                {box('City', 'city')}
+                {/* Country stands before State (12/02/2026): the states listed are
+                    the picked country's, and a new country starts with no state. */}
+                <Fact label="Country or Region" htmlFor="ov-country" note="Where this person actually is - also their email signature's phone country code.">
+                  <select id="ov-country" className="form-input" style={BOX} value={d.country} onChange={ev => t.patch({ country: ev.target.value, state: '' })}>
+                    <option value="">-</option>
+                    {COUNTRIES.map(x => <option key={x.code} value={x.code}>{x.name} ({x.code})</option>)}
+                  </select>
+                </Fact>
+                <Fact label="State or Province" htmlFor="ov-state">
+                  <StateSelect id="ov-state" style={BOX} country={d.country} value={d.state} onChange={v => t.patch({ state: v })} />
+                </Fact>
+                {box('ZIP or Postal Code', 'postal_code')}
+              </div>
+            ) : (
+              <div className="pr-facts">
+                <Fact label="Work Email" value={e.workEmail} span={2} />
+                <Fact label="Mobile Phone" value={e.phone} />
+                <Fact label="Personal Email" value={e.personalEmail} span={2} />
+                <Fact label="Office Phone" value={e.officePhone} />
+                <Fact label="Office" value={e.location} />
+                <Fact label="Work Address" value={address} span={2} />
+              </div>
+            )}
+            {saveRow('contact')}
+          </OvSection>
+
+          <OvSection title="Personal Details" aside={editBtn('personal')}>
+            {editing('personal') ? (
+              <div className="pr-facts">
+                <Fact label="Date of Birth">
+                  <DateField value={d.personal.dob} onChange={v => setP('dob', v || '')} title="Date of Birth" placeholder="Pick a date" style={DATE_IN} />
+                </Fact>
+                <Fact label="Gender" htmlFor="ov-p-gender">
+                  <select id="ov-p-gender" className="form-input" style={BOX} value={d.personal.gender} onChange={ev => setP('gender', ev.target.value)}>
+                    <option value="">-</option>
+                    {GENDERS.map(g => <option key={g}>{g}</option>)}
+                  </select>
+                </Fact>
+                {pBox('National ID / SSN / Aadhaar', 'nationalId', { placeholder: 'stored securely, shown masked' })}
+                {emBox('Emergency Contact Name', 'name')}
+                {emBox('Relationship', 'relationship', { placeholder: 'e.g. spouse' })}
+                {emBox('Emergency Phone', 'phone', { type: 'tel' })}
+                {emBox('Emergency Email', 'email', { type: 'email' })}
+                <Fact label="Current Address" htmlFor="ov-p-currentAddress" span="all">
+                  <textarea id="ov-p-currentAddress" className="form-input" rows={2} style={{ ...BOX, resize: 'vertical', fontFamily: 'inherit' }} value={d.personal.currentAddress} onChange={ev => setP('currentAddress', ev.target.value)} />
+                </Fact>
+                <Fact label="Permanent Address" htmlFor="ov-p-permanentAddress" span="all">
+                  <textarea id="ov-p-permanentAddress" className="form-input" rows={2} style={{ ...BOX, resize: 'vertical', fontFamily: 'inherit' }} value={d.personal.permanentAddress} onChange={ev => setP('permanentAddress', ev.target.value)} />
+                </Fact>
+              </div>
+            ) : (
+              <div className="pr-facts">
+                <Fact label="Date of Birth" value={formatDate(p.dob)} />
+                <Fact label="Gender" value={p.gender} />
+                <Fact label="National ID" value={p.nationalId ? maskId(p.nationalId) : ''} />
+                {/* The whole personal record reads on the main screen, addresses included (Neil, Oct 12). */}
+                <Fact label="Emergency Contact" span="all"
+                  value={em.name ? [`${em.name}${em.relationship ? ` (${em.relationship})` : ''}`, em.phone, em.email].filter(Boolean).join(' - ') : ''} />
+                <Fact label="Current Address" value={p.currentAddress} span={2} />
+                <Fact label="Permanent Address" value={p.permanentAddress} />
+              </div>
+            )}
+            {saveRow('personal')}
+          </OvSection>
+
+          {isContractor && (
+            <OvSection title="Contractor Engagement" aside={editBtn('contract')}>
+              {editing('contract') ? (
+                <div className="pr-facts">
+                  {cBox('Scope / Role', 'scope', { placeholder: 'what they are engaged to do' }, 'all')}
+                  <Fact label="Contract Start">
+                    <DateField value={d.contractor?.contract_start || ''} onChange={v => setC('contract_start', v || '')} title="Contract Start" placeholder="Pick a date" style={DATE_IN} />
+                  </Fact>
+                  <Fact label="Contract End">
+                    <DateField value={d.contractor?.contract_end || ''} onChange={v => setC('contract_end', v || '')} title="Contract End" placeholder="Pick a date" style={DATE_IN} />
+                  </Fact>
+                  {cBox('SOW Reference', 'sow_ref', { placeholder: 'SOW doc # / link' })}
+                  {cBox('Billing Client', 'billing_client', { placeholder: 'client name, for reference' }, undefined, "Invoices bill to the person's own company as set on their profile.")}
+                  {cBox('Engagement Area', 'engagement_area', { placeholder: 'e.g. Escondido dev / remote' })}
+                  {canSeePay && cBox('Rate', 'rate', { placeholder: 'e.g. 85' })}
+                  {canSeePay && (
+                    <Fact label="Rate Type" htmlFor="ov-c-rate_type">
+                      <select id="ov-c-rate_type" className="form-input" style={BOX} value={d.contractor?.rate_type || 'hourly'} onChange={ev => setC('rate_type', ev.target.value)}>
+                        {RATE_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                      </select>
+                    </Fact>
+                  )}
+                  {canSeePay && (
+                    <Fact label="Currency" htmlFor="ov-c-currency">
+                      <select id="ov-c-currency" className="form-input" style={BOX} value={d.contractor?.currency || 'USD'} onChange={ev => setC('currency', ev.target.value)}>
+                        {currencyOptions().map(o => <option key={o.code} value={o.code}>{o.label}</option>)}
+                      </select>
+                    </Fact>
+                  )}
+                  {cBox('Next Invoice Number', 'invoice_next_number', { type: 'number', min: 1, step: 1, placeholder: 'e.g. 1' }, undefined,
+                    'Set once - the first invoice Nexus sends uses this number, then it counts up.')}
+                  {cBox('Invoice Description', 'invoice_description', { placeholder: 'e.g. IT Development' }, 2,
+                    'The service line on the invoice. Blank = the scope above.')}
+                </div>
+              ) : (
+                <div className="pr-facts">
+                  <Fact label="Scope / Role" value={c.scope} span="all" />
+                  <Fact label="Contract Start" value={formatDate(c.contract_start)} />
+                  <Fact label="Contract End" value={formatDate(c.contract_end)} />
+                  <Fact label="SOW Reference" value={c.sow_ref} />
+                  <Fact label="Billing Client" value={c.billing_client} />
+                  <Fact label="Engagement Area" value={c.engagement_area} />
+                  {canSeePay && <Fact label="Rate" value={[c.rate, c.currency, RATE_TYPES.find(([v]) => v === c.rate_type)?.[1]].filter(Boolean).join(' ')} />}
+                  <Fact label="Next Invoice Number" value={c.invoice_next_number ? String(c.invoice_next_number) : ''} />
+                  <Fact label="Invoice Description" value={c.invoice_description} span={2} />
+                </div>
+              )}
+              {saveRow('contract')}
+            </OvSection>
+          )}
+
+          <EmployeeMoreDetails employee={e} readOnly={readOnlyCustom} toastOk={toastOk} toastErr={toastErr} facts />
+        </div>
+        {rail && <aside className="pr-ov-rail" aria-label="Probation, holdings and role history">{rail}</aside>}
       </div>
-
-      <div>
-      <OfficeContactHead e={e} canSync={canSync && !t.editing} onSynced={onSaved} toastOk={toastOk} toastErr={toastErr}>
-        {editBtn('office')}
-      </OfficeContactHead>
-      {editing('office') ? (
-        <div>
-          <Row label="Office" htmlFor="ov-location">
-            <input id="ov-location" className="form-input" style={BOX} value={d.location} onChange={set('location')} placeholder="e.g. San Clemente" list="ov-office-options" />
-            <datalist id="ov-office-options">{offices.map(o => <option key={o} value={o} />)}</datalist>
-          </Row>
-          {input('Mobile Phone', 'phone', { type: 'tel' })}
-          {input('Office Phone', 'office_phone', { type: 'tel' })}
-          <Row label="Street Address" htmlFor="ov-street_address">
-            <input id="ov-street_address" className="form-input" style={BOX} value={d.street_address} onChange={set('street_address')} placeholder="Work address - shown in Outlook and Teams" />
-          </Row>
-          {input('City', 'city')}
-          {/* Country stands above State (12/02/2026): the states listed are
-              the picked country's, and a new country starts with no state. */}
-          <Row label="Country or Region" htmlFor="ov-country">
-            <select id="ov-country" className="form-input" style={BOX} value={d.country} onChange={ev => t.patch({ country: ev.target.value, state: '' })}>
-              <option value="">-</option>
-              {COUNTRIES.map(c => <option key={c.code} value={c.code}>{c.name} ({c.code})</option>)}
-            </select>
-            <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>Where this person actually is - also drives their email signature's phone country code.</div>
-          </Row>
-          <Row label="State or Province" htmlFor="ov-state">
-            <StateSelect id="ov-state" style={BOX} country={d.country} value={d.state} onChange={v => t.patch({ state: v })} />
-          </Row>
-          {input('ZIP or Postal Code', 'postal_code')}
-        </div>
-      ) : (
-        <div>
-          <Row label="Office" value={e.location} />
-          <Row label="Mobile Phone" value={e.phone} />
-          <Row label="Office Phone" value={e.officePhone} />
-          <Row label="Street Address" value={address} />
-          {e.country && <Row label="Country or Region" value={countryName(e.country)} />}
-        </div>
-      )}
-
-      </div>
-
-      <div>
-      <SectionHead title="Personal Details" first>{editBtn('personal')}</SectionHead>
-      {editing('personal') ? (
-        <div>
-          <Row label="Date of Birth">
-            <DateField value={d.personal.dob} onChange={v => setP('dob', v || '')} title="Date of Birth" placeholder="Pick a date" style={{ ...DATE_BOX, height: 34, borderRadius: 8 }} />
-          </Row>
-          <Row label="Gender" htmlFor="ov-p-gender">
-            <select id="ov-p-gender" className="form-input" style={BOX} value={d.personal.gender} onChange={ev => setP('gender', ev.target.value)}>
-              <option value="">-</option>
-              {GENDERS.map(g => <option key={g}>{g}</option>)}
-            </select>
-          </Row>
-          {pInput('National ID / SSN / Aadhaar', 'nationalId', { placeholder: 'stored securely, shown masked' })}
-          <Row label="Current Address" htmlFor="ov-p-currentAddress">
-            <textarea id="ov-p-currentAddress" className="form-input" rows={2} style={{ ...BOX, resize: 'vertical', fontFamily: 'inherit' }} value={d.personal.currentAddress} onChange={ev => setP('currentAddress', ev.target.value)} />
-          </Row>
-          <Row label="Permanent Address" htmlFor="ov-p-permanentAddress">
-            <textarea id="ov-p-permanentAddress" className="form-input" rows={2} style={{ ...BOX, resize: 'vertical', fontFamily: 'inherit' }} value={d.personal.permanentAddress} onChange={ev => setP('permanentAddress', ev.target.value)} />
-          </Row>
-          {emInput('Emergency Contact Name', 'name')}
-          {emInput('Relationship', 'relationship', { placeholder: 'e.g. spouse' })}
-          {emInput('Emergency Phone', 'phone', { type: 'tel' })}
-          {emInput('Emergency Email', 'email', { type: 'email' })}
-        </div>
-      ) : (
-        <div>
-          <Row label="Date of Birth" value={formatDate(p.dob)} />
-          <Row label="Gender" value={p.gender} />
-          <Row label="National ID" value={p.nationalId ? maskId(p.nationalId) : ''} />
-          {/* The whole personal record reads on the main screen, addresses included (Neil, Oct 12). */}
-          <Row label="Current Address" value={p.currentAddress} />
-          <Row label="Permanent Address" value={p.permanentAddress} />
-          <Row label="Emergency Contact" value={em.name ? [em.name, em.relationship && `(${em.relationship})`, em.phone, em.email].filter(Boolean).join(' · ') : ''} />
-        </div>
-      )}
-
-      </div>
-
-      <div>
-      <SectionHead title="More Details" first />
-      <EmployeeMoreDetails employee={e} readOnly={readOnlyCustom} toastOk={toastOk} toastErr={toastErr} />
-      </div>
-      </div>
-
-      {t.editing && (
-        <TabSaveRow t={t} saveDisabled={!d.first_name.trim()} note="Saves Profile, Office & Contact and Personal Details." />
-      )}
     </div>
   );
 }
 
-// Office and contact info as Microsoft 365 has it - kept in step both ways
-// (Neil, 10/07, m365_profile_sync.py): edits here go to Microsoft 365 on save,
-// edits made there come back within 15 minutes, or now with Sync Now.
-function OfficeContactHead({ e, canSync, onSynced, toastOk, toastErr, children }) {
+// Contact is Microsoft 365's - kept in step both ways (Neil, 10/07,
+// m365_profile_sync.py): edits here go to Microsoft 365 on save, edits made
+// there come back within 15 minutes, or now with Sync Now. One quiet line.
+function M365Line({ e, canSync, onSynced, toastOk, toastErr }) {
   const [busy, setBusy] = useState(false);
-  const linked = !!e.m365Id;
+  if (!e.m365Id) return null;
   const sync = e.m365Sync || {};
   async function syncNow() {
     if (busy) return;
@@ -247,22 +429,18 @@ function OfficeContactHead({ e, canSync, onSynced, toastOk, toastErr, children }
     setBusy(false);
   }
   return (
-    <SectionHead title="Office & Contact" first>
-      {linked && (
-        <span title={sync.error ? `Last attempt failed: ${sync.error}` : 'Kept in step with Microsoft 365 both ways'}
-          style={{ fontSize: 12, color: sync.error ? 'var(--dk-amber-ink, #b45309)' : 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-          {sync.error ? <AlertTriangle size={12} /> : <CheckCircle size={12} style={{ color: 'hsl(var(--color-green))' }} />}
-          {sync.error ? 'Microsoft 365 sync needs attention' : sync.at ? `Synced with Microsoft 365 ${formatDateTime(sync.at)}` : 'Synced with Microsoft 365'}
-        </span>
+    <>
+      <span className="pr-ov-meta" title={sync.error ? `Last attempt failed: ${sync.error}` : 'Kept in step with Microsoft 365 both ways'}
+        style={sync.error ? { color: 'var(--dk-amber-ink, #b45309)' } : undefined}>
+        {sync.error ? <AlertTriangle size={12} /> : <CheckCircle size={12} style={{ color: 'hsl(var(--color-green))' }} />}
+        {sync.error ? 'Microsoft 365 sync needs attention' : sync.at ? `Synced with Microsoft 365 ${formatDateTime(sync.at)}` : 'Synced with Microsoft 365'}
+      </span>
+      {canSync && (
+        <QuietButton onClick={syncNow} disabled={busy} title="Bring this person's details in step with Microsoft 365 now"
+          icon={busy ? undefined : RefreshCw}>
+          {busy && <Spinner size={12} />}Sync Now
+        </QuietButton>
       )}
-      {linked && canSync && (
-        <button type="button" className="secondary-btn" onClick={syncNow} disabled={busy}
-          title="Bring this person's details in step with Microsoft 365 now"
-          style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 11px' }}>
-          {busy ? <Spinner size={12} /> : <RefreshCw size={12} />} Sync Now
-        </button>
-      )}
-      {children}
-    </SectionHead>
+    </>
   );
 }

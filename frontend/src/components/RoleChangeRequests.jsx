@@ -198,35 +198,35 @@ function outcome(h) {
   return <>Canceled by {by}{h.note ? ` - ${h.note}` : ''}</>;
 }
 
-export function RoleHistory({ employeeId = '', email = '', refreshKey }) {
+export function RoleHistory({ employeeId = '', email = '', refreshKey, bare = false }) {
   const [rows, setRows] = useState(null);
   useEffect(() => {
     if (!employeeId && !email) return;
     api.getRoleHistory({ employeeId, email }).then(setRows).catch(() => setRows([]));
   }, [employeeId, email, refreshKey]);
+  // The 11/17 look (12/16/2026): no card and no pill - a title over a
+  // hairline, then one hairline-parted entry a change: from and to, the
+  // state as a colored word with its day, the reason, who raised it.
   return (
-    <div style={{ marginTop: 18 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700, marginBottom: 8 }}>
-        <Clock size={14} style={{ color: 'var(--muted)' }} /> Role History
-      </div>
-      {rows === null ? <div style={{ padding: 14, color: 'var(--muted)' }}><Spinner size="inline" /></div>
-        : rows.length === 0 ? <div style={{ fontSize: 13, color: 'var(--muted)' }}>No role changes recorded yet.</div>
+    <div style={{ marginTop: bare ? 0 : 18 }}>
+      <div className="pr-ov-head" style={{ marginBottom: 4 }}><h3>Role History</h3></div>
+      {rows === null ? <div style={{ padding: '10px 0', color: 'var(--muted)' }}><Spinner size="inline" /></div>
+        : rows.length === 0 ? <div style={{ fontSize: 13, color: 'var(--muted)', padding: '8px 0' }}>No role changes recorded yet.</div>
         : rows.map(h => {
           const tone = HISTORY_TONE[h.status] || 'gray';
           return (
-            <div key={h.id} style={{ border: '1px solid var(--line)', borderRadius: 10, padding: '10px 12px', marginBottom: 8 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 13 }}>
-                <span style={{ padding: '2px 9px', borderRadius: 6, fontSize: 12, fontWeight: 700,
-                  background: tone === 'gray' ? 'var(--mist)' : `hsla(var(--color-${tone}),0.12)`,
-                  color: tone === 'gray' ? 'var(--muted)' : `hsl(var(--color-${tone}))` }}>{h.statusLabel}</span>
+            <div key={h.id} className="pr-rail-row">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 <span>{h.from || 'No role'}</span>
-                <ArrowRight size={13} style={{ color: 'var(--muted)' }} />
-                <span style={{ fontWeight: 700 }}>{h.to}</span>
-                <span style={{ flex: 1 }} />
-                <span style={{ fontSize: 12, color: 'var(--muted)' }}>{formatDateTime(h.at)}</span>
+                <ArrowRight size={12} aria-label="to" style={{ color: 'var(--muted)' }} />
+                <span style={{ fontWeight: 600 }}>{h.to}</span>
               </div>
-              {h.reason && <div style={{ fontSize: 13, marginTop: 6, whiteSpace: 'pre-line', lineHeight: 1.5 }}><b>Reason:</b> {h.reason}</div>}
-              <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 5, lineHeight: 1.5 }}>
+              <div className="pr-rail-sub">
+                <span style={{ fontWeight: 600, color: tone === 'gray' ? 'var(--muted)' : `hsl(var(--color-${tone}))` }}>{h.statusLabel}</span>
+                {' '}{formatDate(h.effectiveDate || h.at)}
+              </div>
+              {h.reason && <div style={{ marginTop: 4, whiteSpace: 'pre-line' }}>{h.reason}</div>}
+              <div className="pr-rail-sub" style={{ marginTop: 4 }}>
                 Raised by {h.raisedByName || h.raisedBy ? person(h.raisedBy, h.raisedByName) : 'unknown'}{h.raisedAt && h.raisedAt !== h.at ? ` on ${formatDateTime(h.raisedAt)}` : ''}
                 {' - '}{outcome(h)}{h.effectiveDate ? `. Effective ${formatDate(h.effectiveDate)}` : ''}.
               </div>

@@ -52,7 +52,7 @@ function Item({ it, newTab }) {
  * asks about the direct reports itself); `title` heads the list, and nothing
  * at all is drawn when the person holds nothing.
  */
-export default function PersonHolds({ employeeId, title = '', offboard = false, skip = [], refreshKey = 0, onChanged }) {
+export default function PersonHolds({ employeeId, title = '', offboard = false, skip = [], refreshKey = 0, onChanged, rail = false }) {
   const [got, setGot] = useState({ id: null, v: null, failed: false });
   const [left, setLeft] = useState(null);       // the answer to Remove From Access Groups
   const [again, setAgain] = useState(0);
@@ -76,6 +76,33 @@ export default function PersonHolds({ employeeId, title = '', offboard = false, 
   if (!rows.length && !errors.length) return null;
 
   const leave = () => api.leavePersonGroups(employeeId).then((r) => { setLeft(r || {}); setAgain((n) => n + 1); onChanged?.(); });
+
+  // In the Overview's right column (12/16/2026): the title over a hairline,
+  // each row the module's name over its sentence - the same rows, stacked.
+  if (rail && !offboard) {
+    return (
+      <div data-person-holds="">
+        {title && <div className="pr-ov-head"><h3>{title}</h3></div>}
+        {rows.map((r) => (
+          <div key={r.key} className="pr-rail-row">
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, fontSize: FS.label, marginBottom: 2 }}>
+              <span style={{ ...muted, flex: 1, minWidth: 0 }}>{r.label}</span>
+              {r.link && <Way link={r.link}>Open {r.label}</Way>}
+            </div>
+            <div>{r.words}</div>
+            {r.items?.length > 0 && (
+              <div style={{ marginTop: 3, lineHeight: 1.6 }}>
+                {r.items.map((it, i) => <span key={`${it.ref || it.title}-${i}`}>{i > 0 && <span style={muted}>, </span>}<Item it={it} /></span>)}
+              </div>
+            )}
+          </div>
+        ))}
+        {errors.map((e) => (
+          <div key={e.source} style={{ fontSize: FS.label, color: 'hsl(var(--color-red))', marginTop: 6 }}>Couldn't load {e.label}.</div>
+        ))}
+      </div>
+    );
+  }
 
   return (
     <div data-person-holds="">

@@ -11055,6 +11055,39 @@ a[data-type="recordLink"][data-ref]:hover { background: var(--wk-hover); }
 .pr-tab[aria-current="page"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--wk-brand, var(--pine)); }
 .pr-h3 { margin: 26px 0 8px; font-size: 14px; font-weight: 600; color: var(--ink); }
 .pr-status-btn { background: none; border: none; padding: 0; cursor: pointer; display: inline-flex; }
+/* Overview, one page (Neil, 12/16/2026: "still disjointed"). The facts on
+   the left - every section a title over one hairline, one quiet Edit at its
+   end, label-over-value cells in a grid (read and edit in the same places) -
+   and what is going on (probation, what they hold, role history) in a column
+   on the right once the record is wide enough for one. */
+.pr-ov-wrap { container-type: inline-size; }
+.pr-ov { display: grid; grid-template-columns: minmax(0, 1fr); gap: 34px 48px; align-items: start; }
+@container (min-width: 880px) { .pr-ov.has-rail { grid-template-columns: minmax(0, 1fr) 272px; } }
+.pr-ov-main { min-width: 0; display: flex; flex-direction: column; gap: 32px; container-type: inline-size; }
+.pr-ov-rail { min-width: 0; display: flex; flex-direction: column; gap: 30px; }
+.pr-ov-sec { min-width: 0; }
+.pr-ov-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 14px; padding-bottom: 8px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
+.pr-ov-head h3 { margin: 0; font-size: var(--fs-title); font-weight: 600; color: var(--ink); flex: 1; min-width: 0; }
+.pr-ov-rail .pr-ov-head { margin-bottom: 4px; }
+.pr-ov-rail .pr-ov-head h3 { font-size: var(--fs-read); }
+.pr-ov-meta { font-size: var(--fs-label); color: var(--muted); display: inline-flex; align-items: center; gap: 5px; }
+.pr-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 28px; }
+@container (max-width: 520px) { .pr-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pr-fact.is-2 { grid-column: 1 / -1; } }
+.pr-fact { min-width: 0; }
+.pr-fact.is-2 { grid-column: span 2; }
+.pr-fact.is-all { grid-column: 1 / -1; }
+.pr-fact-label { display: block; font-size: var(--fs-label); font-weight: 500; color: var(--muted); margin-bottom: 3px; line-height: 1.35; }
+.pr-fact-value { font-size: var(--fs-body); color: var(--ink); line-height: 1.45; overflow-wrap: anywhere; white-space: pre-line; }
+.pr-fact-note { font-size: var(--fs-label); color: var(--muted); margin-top: 3px; line-height: 1.4; }
+.pr-fact-value .form-input, .pr-fact-value select.form-input { height: 34px; padding: 0 10px; font-size: var(--fs-body); border-radius: 8px; }
+.pr-fact-value textarea.form-input { height: auto; padding: 7px 10px; }
+.pr-quiet { display: inline-flex; align-items: center; gap: 5px; padding: 2px 0; background: none; border: none; font: inherit; font-size: var(--fs-body); font-weight: 500; color: var(--muted); cursor: pointer; }
+.pr-quiet:hover:not(:disabled), .pr-quiet:focus-visible { color: var(--ink); }
+.pr-quiet:disabled { opacity: .55; cursor: default; }
+/* A rail row: hairline-parted, the words first, a quiet date or label under. */
+.pr-rail-row { padding: 10px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-body); line-height: 1.45; min-width: 0; overflow-wrap: anywhere; }
+.pr-rail-row:last-child { border-bottom: none; }
+.pr-rail-sub { font-size: var(--fs-label); color: var(--muted); margin-top: 2px; line-height: 1.4; }
 @media (max-width: 640px) {
   .pr-row { grid-template-columns: 1fr; gap: 2px; padding: 8px 0; }
 }

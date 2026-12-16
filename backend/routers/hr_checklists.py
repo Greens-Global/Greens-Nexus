@@ -483,7 +483,96 @@ def records_audit(entity_id: Optional[str] = None, user: dict = Depends(require_
     scope = hr_scope(user, db)
     if entity_id and scope is not None and not is_team_scope(scope) and entity_id not in scope:
         raise HTTPException(404, "Company not found")
-    return {"people": hr_record_audit.company_report(db, entity_id or None, scope)}
+    checked = []
+    people = hr_record_audit.company_report(db, entity_id or None, scope, checked)
+    return {"people": people, "checked": checked[0] if checked else 0, "kinds": hr_record_audit.KINDS}
+
+
+# A picture ID lives in the person's Egnyte folder (Neil, 12/16/2026): HR
+# opens the folder, looks, and closes the gap with Seen in Egnyte. Nexus never
+# copies the file - it keeps who looked, when, the file's name and the
+# expiry HR read off it (hc.egnyte_id).
+
+def _audit_person(db: Session, eid: str, user: dict) -> NexusEmployee:
+    """The person, for HR only: a manager's team view never opens Egnyte."""
+    if is_team_scope(hr_scope(user, db)):
+        raise HTTPException(404, "Employee not found")
+    return _employee_in_scope(db, eid, user)
+
+
+def _id_folder(db: Session, emp) -> Optional[str]:
+    """The person's Employment Documents folder when it is there, else their
+    folder; None when they have none. Never makes a folder."""
+    import egnyte_wiring as wiring
+    from services import egnyte as svc
+    folder = wiring.resolve_person_folder("people.person-folder", emp, db).get("folder")
+    if not folder:
+        return None
+    want = wiring._plural_blind("Employment Documents")
+    sub = next((n for n in (wiring._list_children(folder) or []) if wiring._plural_blind(n) == want), "")
+    return svc.norm(f"{folder}/{sub}") if sub else folder
+
+
+@router.get("/records-audit/{eid}/picture-id")
+def picture_id_in_egnyte(eid: str, user: dict = Depends(require_hr_read), db: Session = Depends(get_db)):
+    """Where to look for this person's picture ID: the folder, its files
+    (names and links only) and what HR last recorded."""
+    from services import egnyte as svc
+    emp = _audit_person(db, eid, user)
+    out = {"seen": hc.egnyte_id(emp), "connected": svc.configured(), "folder": None, "webUrl": None, "files": []}
+    if not out["connected"]:
+        return out
+    try:
+        folder = _id_folder(db, emp)
+        if folder:
+            files = svc.list_folder(folder, count=200).get("files") or []
+            files.sort(key=lambda f: str(f.get("name") or "").lower())
+            out.update(folder=folder, webUrl=svc.web_url(folder), files=[
+                {"name": f.get("name", ""), "modified": f.get("modified", ""),
+                 "webUrl": svc.file_web_url(f["groupId"]) if f.get("groupId") else svc.web_url(folder)}
+                for f in files])
+    except svc.EgnyteError:
+        out["error"] = "Egnyte did not answer. Try again in a moment."
+    return out
+
+
+class PictureIdIn(BaseModel):
+    expiresOn: Optional[str] = ""
+    file: Optional[str] = ""
+    clear: bool = False
+
+
+@router.post("/records-audit/{eid}/picture-id")
+def picture_id_seen(eid: str, body: PictureIdIn, user: dict = Depends(require_hr_write),
+                    db: Session = Depends(get_db)):
+    """Seen in Egnyte: closes the "No picture ID on file" gap (until the
+    expiry, when one is given). `clear` takes the review back."""
+    import re as _re
+    from datetime import datetime, timezone
+    from models import AuditLog
+    emp = _audit_person(db, eid, user)
+    exp = (body.expiresOn or "").strip()[:10]
+    if exp and not _re.match(r"^\d{4}-\d{2}-\d{2}$", exp):
+        raise HTTPException(400, "Pick the expiry date from the calendar.")
+    comp = dict(emp.compliance or {})
+    if body.clear:
+        comp.pop("pictureId", None)
+    else:
+        folder = None
+        try:
+            folder = _id_folder(db, emp)
+        except Exception:
+            folder = None
+        comp["pictureId"] = {"seenIn": "egnyte", "by": user["email"], "at": datetime.now(timezone.utc).isoformat(),
+                             "expiresOn": exp, "file": (body.file or "").strip()[:300], "folder": folder or ""}
+    emp.compliance = comp
+    db.add(AuditLog(timestamp=datetime.now(timezone.utc).isoformat(), user_email=user["email"],
+                    user_role=str(user.get("role") or ""),
+                    action="Picture ID review removed" if body.clear else "Picture ID seen in Egnyte",
+                    resource_type="employee", resource_id=emp.id,
+                    details=json.dumps({"expiresOn": exp, "file": (body.file or "")[:300]})))
+    db.commit()
+    return {"seen": hc.egnyte_id(emp)}
 
 
 class AuditIn(BaseModel):

@@ -93,7 +93,7 @@ describe('People limited to my team', () => {
   it('opens a profile with read-only tabs and the Access tab as a list', async () => {
     await renderPeople();
     fireEvent.click(screen.getAllByText('Leo Low')[0]);
-    const tabNames = ['Overview', 'Job', 'Time & Scheduling', 'Access', 'Assets'];
+    const tabNames = ['Overview', 'Time & Scheduling', 'Work Logs', 'Access', 'Assets'];
     for (const t of tabNames) expect(screen.getByRole('button', { name: t })).toBeTruthy();
     for (const t of ['Role', 'Work Mode', 'More Details']) expect(screen.queryByRole('button', { name: t })).toBeNull();
     for (const t of ['Pay', 'Reimbursements', 'Compliance', 'Documents', 'Checklist', 'Interviews']) {

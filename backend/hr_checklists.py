@@ -1137,8 +1137,21 @@ def _sig_roles_clear(db, emp, arg):
 # onboarding packet but no picture ID on file, found only when an attorney
 # asked). These check the record itself, not that someone said so.
 
+def egnyte_id(emp) -> dict:
+    """The picture ID HR saw in the person's Egnyte folder (Neil, 12/16/2026:
+    "IDs live in Egnyte and should be reviewed and closed off by looking at
+    Egnyte in the appropriate folder"). Kept on the record as
+    compliance.pictureId = {seenIn: "egnyte", by, at, expiresOn, file, folder},
+    written only by People > Tools > Records Audit. {} when nobody has."""
+    r = (emp.compliance or {}).get("pictureId") or {}
+    return r if isinstance(r, dict) and r.get("seenIn") == "egnyte" and r.get("at") else {}
+
+
 def _sig_id_on_file(db, emp, arg):
     today = _today().isoformat()
+    seen = egnyte_id(emp)
+    if seen and (seen.get("expiresOn") or "9999-12-31")[:10] >= today:
+        return True
     return (db.query(HrDocument.id)
             .filter(HrDocument.employee_id == emp.id, HrDocument.kind == "id",
                     or_(func.coalesce(HrDocument.expires_on, "") == "", HrDocument.expires_on >= today))

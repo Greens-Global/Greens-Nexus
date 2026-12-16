@@ -22,7 +22,7 @@
 // finalizes; a manager's Confirm / Extend / End is a recommendation HR
 // approves or declines. End Employment opens the existing Offboard flow.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CalendarClock, CheckCircle2, Hourglass, LogOut, Eye, Send, Pencil, Play, MinusCircle, History } from 'lucide-react';
+import { CheckCircle2, Hourglass, LogOut, Eye, Send, Pencil, Play, MinusCircle, History } from 'lucide-react';
 import { api } from '../api';
 import { Spinner, SkeletonBlocks, ErrorBanner, LoadingState } from './AsyncState';
 import SaveRow from './SaveRow';
@@ -307,9 +307,11 @@ function ManageModal({ employee: e, data, mode, onClose, onDone, toastErr }) {
   );
 }
 
+// The record's look (12/16/2026): a muted label in the canon - 12px, normal
+// case - beside the value, hairline rows; it sits in the Overview's column.
 const Row = ({ k, children }) => (
   <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', padding: '7px 0', borderBottom: '1px solid var(--line)', fontSize: 13 }}>
-    <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', color: 'var(--muted)', textTransform: 'uppercase', width: 110, flexShrink: 0 }}>{k}</span>
+    <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--muted)', width: 70, flexShrink: 0 }}>{k}</span>
     <span style={{ flex: 1, minWidth: 0 }}>{children}</span>
   </div>
 );
@@ -374,30 +376,15 @@ export function ProbationCard({ employee: e, focus = false, onOffboard, onChange
     </button>
   );
 
+  // No box and no pill (12/16/2026, the 11/17 rule): a title over a
+  // hairline with the state as a colored word, the facts, then the actions.
+  const canRemove = data.canRemove ?? (data.canManage && open);
+  const actions = (data.canDecide && !data.pending) || (data.canManage && !st && data.applies) || (data.canManage && open) || canRemove;
   return (
-    <section ref={ref} aria-label="Probation" style={{ marginBottom: 16, border: '1px solid var(--line)', borderRadius: 12, padding: '12px 14px', background: focus ? 'var(--wk-brand-tint)' : 'transparent' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.07em', color: 'var(--muted)', textTransform: 'uppercase' }}>
-          <CalendarClock size={11} style={{ verticalAlign: 'middle', marginRight: 5 }} />Probation
-        </span>
-        <StatusLabel label={data.label} color={COLORS[st]} size="sm" />
-        {open && data.ending && <ProbationBadge p={data} />}
-        <span style={{ flex: 1 }} />
-        {data.canDecide && !data.pending && (
-          <button className="primary-btn" style={btn} onClick={() => setModal('decide')}>
-            <CheckCircle2 size={13} /> {data.canFinalize ? 'Decide' : 'Recommend'}
-          </button>
-        )}
-        {data.canManage && !st && data.applies && (
-          <button className="secondary-btn" style={btn} onClick={() => setModal('start')} disabled={!e.startDate}
-            title={e.startDate ? 'Probation counts from their start date' : 'Add their start date first'}>
-            <Play size={13} /> Start Tracking
-          </button>
-        )}
-        {data.canManage && open && <button className="secondary-btn" style={btn} onClick={() => setModal('edit')}><Pencil size={13} /> Edit</button>}
-        {(data.canRemove ?? (data.canManage && open)) && (
-          <button className="secondary-btn" style={btn} onClick={() => setModal('remove')}><MinusCircle size={13} /> Remove From Probation</button>
-        )}
+    <section ref={ref} aria-label="Probation" style={focus ? { background: 'var(--wk-brand-tint)', borderRadius: 10, padding: '10px 12px', margin: '-10px -12px' } : undefined}>
+      <div className="pr-ov-head">
+        <h3>Probation</h3>
+        <span style={{ fontSize: 12, fontWeight: 600, color: COLORS[st] || COLORS[''] }}>{data.label}</span>
       </div>
 
       {!st ? (
@@ -436,7 +423,7 @@ export function ProbationCard({ employee: e, focus = false, onOffboard, onChange
           )}
           {lw ? (
             <Row k="Letter">
-              <StatusLabel size="sm" label={lw} color={lc} /> <span style={{ marginLeft: 6 }}>{letter.title}</span>
+              <span style={{ color: lc, fontWeight: 600 }}>{lw}</span> <span style={{ marginLeft: 4 }}>{letter.title}</span>
               {letter.error && <div style={{ fontSize: 12, color: 'hsl(var(--color-red))', marginTop: 4 }}>{letter.error}</div>}
               {sendBtn}
             </Row>
@@ -447,6 +434,26 @@ export function ProbationCard({ employee: e, focus = false, onOffboard, onChange
             </Row>
           )}
           {startNew}
+        </div>
+      )}
+
+      {actions && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px 14px', flexWrap: 'wrap', marginTop: 10 }}>
+          {data.canDecide && !data.pending && (
+            <button className="primary-btn" style={btn} onClick={() => setModal('decide')}>
+              <CheckCircle2 size={13} /> {data.canFinalize ? 'Decide' : 'Recommend'}
+            </button>
+          )}
+          {data.canManage && !st && data.applies && (
+            <button className="secondary-btn" style={btn} onClick={() => setModal('start')} disabled={!e.startDate}
+              title={e.startDate ? 'Probation counts from their start date' : 'Add their start date first'}>
+              <Play size={13} /> Start Tracking
+            </button>
+          )}
+          {data.canManage && open && <button type="button" className="pr-quiet" onClick={() => setModal('edit')}><Pencil size={13} /> Edit</button>}
+          {canRemove && (
+            <button type="button" className="pr-quiet" onClick={() => setModal('remove')}><MinusCircle size={13} /> Remove From Probation</button>
+          )}
         </div>
       )}
 
@@ -472,12 +479,12 @@ export function ProbationCard({ employee: e, focus = false, onOffboard, onChange
 
       {(data.history || []).length > 0 && (
         <div style={{ marginTop: 10 }}>
-          <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', color: 'var(--muted)', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: 5 }}>
-            <History size={11} /> History
+          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 5 }}>
+            <History size={12} /> History
           </div>
           {history.map((h, i) => (
             <div key={`${h.at}-${i}`} style={{ fontSize: 13, padding: '4px 0', display: 'flex', gap: 8 }}>
-              <span style={{ color: 'var(--muted)', width: 82, flexShrink: 0 }}>{usDay(h.at)}</span>
+              <span style={{ color: 'var(--muted)', width: 78, flexShrink: 0 }}>{usDay(h.at)}</span>
               <span style={{ flex: 1, minWidth: 0 }}>
                 {h.byName ? who(h.by, h.byName, true) : <b>Nexus</b>} {(ACTIONS[h.action] || h.action).toLowerCase()}
                 {h.note ? ` (${h.note})` : ''}{h.endDate && ['started', 'edited', 'extended'].includes(h.action) ? ` - ends ${usDay(h.endDate)}` : ''}
