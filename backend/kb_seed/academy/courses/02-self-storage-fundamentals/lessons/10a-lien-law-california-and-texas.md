@@ -45,7 +45,7 @@ If the balance is still unpaid on the termination date, **the lien attaches** (2
 The second notice also goes to both addresses. It must give:
 
 - a sale date **at least 14 days after mailing**
-- the amount owed
+- the amount
 - how to pay in full before the sale
 - a **blank Declaration in Opposition**, enclosed
 
@@ -70,7 +70,7 @@ A lien sale is not a profit center, and you never call it income for Greens. The
 
 ## Texas: Property Code Chapter 59
 
-Texas law is Property Code chapter 59. It ends in a public sale too, but it differs from California at almost every step. The first difference is the biggest: in Texas the lien attaches when the goods are placed in the facility, not on a later termination date.
+Texas law is Property Code chapter 59. It ends in a public sale too, but it differs from California at almost every step. Start with when the lien attaches: in Texas that is when the goods are placed in the facility, not on a later termination date.
 
 ```figure
 {"kind": "compare", "title": "California and Texas, Side by Side", "columns": [
@@ -100,7 +100,7 @@ The rest of the Texas rules, with their sections:
 ## Key Points
 
 - Know California's order: Preliminary Lien Notice after 14 consecutive days unpaid; at least 14 days to the termination date; Notice of Lien Sale with a blank Declaration; at least 14 more days; advertising; a commercially reasonable sale.
-- Send every California notice to the tenant and the alternate, by certified mail, first-class mail with a certificate of mailing, or consented email with proof of delivery.
+- Send every California notice to the tenant and the alternate. The preliminary notice goes by certified mail, first-class mail with a certificate of mailing, or consented email with proof of delivery.
 - Give a Declaration in Opposition to your manager the same day. It stops a California sale.
 - Never treat a lien sale as income: proceeds pay the balance owed, and a surplus is held for the tenant (one year in California, two in Texas).
 - In Texas the lien attaches when goods are placed, must be underlined or bold in the agreement, and the notice of claim gives 14 days to pay.

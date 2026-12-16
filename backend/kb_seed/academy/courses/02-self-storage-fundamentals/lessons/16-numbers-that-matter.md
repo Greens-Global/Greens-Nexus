@@ -23,7 +23,7 @@ Every number here has a counter habit behind it, so none of them is someone else
 
 Protection penetration needs one note: at Greens most vehicle tenants carry their own policy by design, so the habit that matters is simply to offer the plan at every move-in and record the own policy when there is one.
 
-Temecula's lot has many open spaces, so each vehicle caller you convert moves the numbers, and a fast callback is the cheapest way to do it. At Escondido the enclosed units are nearly full, so every move-out turned rent-ready the same week matters. Whatever the site, never chase "full" with discounts instead of revenue.
+Temecula's lot has many open spaces, so each vehicle caller you convert moves the numbers, and a fast callback is the cheapest way to do it. At Escondido the enclosed units are nearly full, so every move-out turned rent-ready the same week matters. Never chase "full" with discounts instead of revenue.
 
 ## Working the Numbers
 
@@ -39,14 +39,14 @@ Temecula's lot has many open spaces, so each vehicle caller you convert moves th
   {"label": "After the early calls", "value": 4, "text": "4%"},
   {"label": "Conversion, 15 rentals", "value": 25, "text": "25%"},
   {"label": "Conversion, 20 rentals", "value": 33, "text": "33%"}],
- "caption": "Early calls that collect half of the unpaid rent halve delinquency. Faster callbacks get 20 rentals, not 15, from the same 60 inquiries."}
+ "caption": "The same site and the same 60 inquiries. Only the calls changed."}
 ```
 
-**One tenant's value** is the rent they pay over their stay: at $164 a month, a tenant who stays 18 months pays $164 x 18 = $2,952. That is what one missed call can cost.
+**One tenant's value** is the rent paid over the stay: at $164 a month, a tenant who stays 18 months pays $164 x 18 = $2,952. That is what one missed call can cost.
 
 ## Ten Myths to Bust
 
-Customers believe these ten things. Correct each one kindly and accurately.
+Correct each of these kindly and accurately.
 
 | The myth | The truth |
 |---|---|

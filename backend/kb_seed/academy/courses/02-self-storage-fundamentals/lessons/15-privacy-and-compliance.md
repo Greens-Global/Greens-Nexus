@@ -55,7 +55,7 @@ You need the steps, not the law. Generally, do not tell the tenant about a polic
 
 ### A Search Warrant
 
-A **search warrant** is signed by a judge. When officers bring one:
+A **search warrant** is signed by a judge.
 
 ```figure
 {"kind": "steps", "title": "When Officers Bring a Warrant", "items": [
@@ -89,7 +89,7 @@ If a customer asks whether Greens "rents to people without papers," answer with 
 
 ## Accessibility and the ADA
 
-The Americans with Disabilities Act applies to storage sites. A share of units must be accessible, spread across sizes and types, and the share depends on the size of the facility. With 1 to 200 units, 5% of them must be accessible, and at least 1. With more than 200 units, the number is 10, plus 2% of the units over 200.
+The Americans with Disabilities Act applies to storage sites. A share of units must be accessible, spread across sizes and types. With 1 to 200 units, 5% of them must be accessible, and at least 1. With more than 200 units, the number is 10, plus 2% of the units over 200.
 
 Find which rule applies, then do the math:
 
@@ -112,6 +112,6 @@ At Fairfield, say a customer in a wheelchair asks for a unit near the office. Yo
 - Everything about a tenant is private, even the fact that they rent. To anyone not on the account: "I'm not able to share whether that person is a customer."
 - The caller gives the identifying details; you never read them out first.
 - A warrant: read it, note it, copy it, open the gate, do not help or obstruct, call your manager.
-- A subpoena goes to your manager the same day, and no records or footage go to police without legal process.
+- A subpoena goes to your manager the same day; no records or footage leave without legal process.
 - Same rates, rules, fees and lien treatment for everyone; never ask about immigration status or a disability.
 - ADA: 5% of units up to 200 (at least 1); 10 plus 2% of the units over 200.

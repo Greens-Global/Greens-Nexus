@@ -61,7 +61,7 @@ California caps the late fee by monthly rent, and Greens' late fee is set at tha
 | Over $60 and under $100 | $15 |
 | $100 or more | The greater of $20 or 15% of rent |
 
-Work it the same way every time: find the band, then for $100 or more compare 15% of the rent with $20 and take the greater.
+Work it the same way every time: find the band, then for $100 or more compare 15% of the rent with $20 and take the greater. At $180, 15% is $27, more than $20, so the fee is $27.
 
 ```figure
 {"kind": "bars", "title": "Five Rents, Worked", "unit": "$", "max": 30, "items": [{"label": "$50 rent", "value": 10, "text": "$10 ($60 or less)"}, {"label": "$75 rent", "value": 15, "text": "$15 (over $60, under $100)"}, {"label": "$100 rent", "value": 20, "text": "$20 (15% is only $15)"}, {"label": "$120 rent", "value": 20, "text": "$20 (15% is only $18)"}, {"label": "$180 rent", "value": 27, "text": "$27 (15% of the rent)"}]}

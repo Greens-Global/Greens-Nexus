@@ -8,7 +8,7 @@ It is 7:00 AM at Temecula and you see a man inside the fence cutting a lock. Eve
 
 ## Working Alone
 
-When you are the only one on the site, these habits keep help within reach:
+When you are the only one on the site, keep help within reach:
 
 - Your manager knows when you open and close.
 - Keep your phone charged and on you, not on the desk.
@@ -17,12 +17,12 @@ When you are the only one on the site, these habits keep help within reach:
 
 **Never step into a unit or closed space with a stranger.** Show a unit from the doorway: open it, step back, and let the customer go in while you stay outside by the aisle.
 
-Never confront or chase a trespasser or a thief. The man cutting the lock at Temecula is not yours to stop. Do this instead:
+Never confront or chase a trespasser or a thief. Do this instead:
 
 ```figure
 {"kind": "steps", "title": "When You See a Thief or a Trespasser", "items": [
   {"label": "Get safe", "note": "Go somewhere safe, away from the person."},
-  {"label": "Lock the office", "note": "Lock the door behind you."},
+  {"label": "Lock the office"},
   {"label": "Call 911", "note": "A crime in progress is a 911 call."},
   {"label": "Call your manager", "note": "After 911, not before."},
   {"label": "Note what you saw", "note": "The time, a description and the plate, if you can see them safely. At Temecula, his truck's color and make."}],
@@ -34,7 +34,7 @@ Never confront or chase a trespasser or a thief. The man cutting the lock at Tem
 > [!SAFETY]
 > If anyone may be in danger, call 911 first. Then call your manager.
 
-Call 911 first for any of these:
+Call 911 first for:
 
 - a medical emergency;
 - a fire, or smoke from a unit;
@@ -78,7 +78,7 @@ If **you** are hurt at work, tell your manager right away, even if it seems mino
 
 ## Fire, Earthquake, Heat and Storms
 
-Valley Center, Escondido, Temecula and Murrieta sit in wildfire-prone inland country. Wildfire, earthquake, and heat with power shutoffs are the California risks.
+Valley Center, Escondido, Temecula and Murrieta sit in wildfire-prone inland country. Each of the three California risks has its own first move.
 
 ```figure
 {"kind": "compare", "title": "The California Risks", "columns": [
@@ -97,8 +97,7 @@ Valley Center, Escondido, Temecula and Murrieta sit in wildfire-prone inland cou
     "The utility may cut power to lower fire risk",
     "Gates, keypads, elevators and cameras can stop",
     "Follow the site plan for the gate",
-    "Tell tenants"]}],
- "caption": "In all three, people come before the property."}
+    "Tell tenants"]}]}
 ```
 
 Texas stores are run by CubeSmart, but if you visit one, the risks are different: severe storms, hail and tornadoes (go to an interior room at a warning), flash floods around Austin and Georgetown (never drive through water on a road), and freezes.
@@ -132,6 +131,6 @@ Write facts, not guesses or blame: "Tenant said the roof leaked" is a fact; "the
 - When anyone may be in danger, call 911 first, then your manager.
 - Never step into a unit with a stranger, and never confront or chase a trespasser or a thief.
 - Never open a unit to check a smell or smoke.
-- Leave when officials order an evacuation, and keep tenants out of a damaged building until officials and your manager clear it.
+- Leave when officials order an evacuation, and keep tenants out of a damaged building until it is cleared.
 - Photograph damage before any cleanup, and never admit fault or promise what will be covered.
 - Write up every incident the same day in Fill a Form: what, when, where, who, what you did, photos, follow-up.
