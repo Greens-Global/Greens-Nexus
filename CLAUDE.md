@@ -2576,6 +2576,15 @@ keep the diff minimal.
   after the 12/15/2026 refresh take their text through a refresh of their
   own (`refresh_rule_pages_once`, 12/16/2026), and a refresh that moves a
   course's page pins stamps the course again when it was still the importer's.
+  AN OLDER RELEASE PUTS NOTHING BACK (12/16/2026): a production deploy
+  restarts the outgoing release in the staging slot for a few seconds, and
+  it wrote its own older lessons over the drafts the new release had just
+  filled. The pass keeps every package digest the database took
+  (`kb.academy_content_seen`) and a release carrying an EARLIER one changes
+  nothing - so a wording is brought back by changing the package (a new
+  digest), never by shipping an old one again. A lesson that already holds
+  the package's figures is no change and makes no draft, and a draft that
+  is exactly the live course was emptied once (`clear_unchanged_drafts_once`).
   SCREENS (Neil, 11/07/2026: "realistic screenshots, not real"): the
   `screen` figure kind (`kb/components/Screen.jsx`) draws a Nexus screen
   from data - device computer | phone | card, the module, tabs and header

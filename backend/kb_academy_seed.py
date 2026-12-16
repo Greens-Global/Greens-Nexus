@@ -23,6 +23,14 @@ MARK = "kb.storage_academy_seeded_2026_11"
 PATHS_MARK = "kb.learning_paths_seeded_2026_11"
 CONTENT_MARK = "kb.academy_content"   # value = the package digest
 FP_PREFIX = "kb.academy_fp:"          # + course id; value = _fp of the draft the importer last wrote
+# Every package digest this database has taken, oldest first. A release that
+# starts up carrying one of the EARLIER ones is an older release beside a newer
+# one (12/16/2026: a production deploy restarts the outgoing release in the
+# staging slot for a few seconds, and it wrote its own older lessons back into
+# the drafts the new release had just filled) - it changes nothing.
+SEEN_MARK = "kb.academy_content_seen"
+SEEN_KEEP = 60
+DRAFTS_MARK = "kb.academy_unchanged_drafts_cleared_2026_12_16"
 PREV_LESSONS = Path(__file__).parent / "kb_seed" / "academy_prev_lessons.json"
 PREV_PREFIX = "kb.academy_prev:"      # + course id; the draft an unfingerprinted course had before the importer replaced it
 PREV_PAGES = Path(__file__).parent / "kb_seed" / "academy_prev_pages.json"
@@ -404,9 +412,12 @@ def apply_content_once(db: Session) -> dict | None:
     - in a course somebody did save, a lesson is replaced only when its
       blocks equal the package's blocks with the figures taken out (figures
       into an untouched lesson); an edited lesson is left exactly as it is.
-    Everything lands in drafts - never in a live version. Returns
-    {pages, courses, lessons} made or touched, or None when the package is
-    unchanged since the last run."""
+    Everything lands in drafts - never in a live version. A package this
+    database already took and has since REPLACED is never applied again
+    (SEEN_MARK): to bring an older wording back, change the package, which
+    gives it a new digest. Returns {pages, courses, lessons} made or
+    touched, or None when the package is unchanged since the last run or is
+    an earlier one."""
     from models import KbCollection, KbTrainingPlan, NexusSetting
     import kb_academy
     import kb_access
@@ -415,8 +426,14 @@ def apply_content_once(db: Session) -> dict | None:
 
     digest = kb_academy.digest(kb_academy.ROOT)
     mark = db.get(NexusSetting, CONTENT_MARK)
+    seen = _seen(db)
     if mark is not None and mark.value == digest:
+        if digest not in seen:   # taken before the list was kept: written down, so this release knows itself once a newer one has run
+            _remember(db, seen, digest)
+            db.commit()
         return None
+    if mark is not None and digest in seen:
+        return None   # an older release beside a newer one: its package was already replaced, so it puts nothing back
     a = kb_academy.load(kb_academy.ROOT)
     if kb_academy.problems(a):
         return None
@@ -478,8 +495,8 @@ def apply_content_once(db: Session) -> dict | None:
                 new = pkg[L["title"]]
                 if not any(b.get("type") == "figure" for b in new.get("content") or []):
                     continue
-                if _without_figures(L.get("blocks") or {}) == _without_figures(new):
-                    L["blocks"] = new
+                if L.get("blocks") != new and _without_figures(L.get("blocks") or {}) == _without_figures(new):
+                    L["blocks"] = new   # only a lesson that really gains its figures: one already holding them is no change, and no draft
                     lessons_touched += 1
                     changed = True
         if spec.teaches and not (c.teaches or "").strip():   # the Help panel's Learn This Screen reads the live column
@@ -497,8 +514,58 @@ def apply_content_once(db: Session) -> dict | None:
         db.add(NexusSetting(key=CONTENT_MARK, value=digest, updated_by="startup", updated_at=now))
     else:
         mark.value, mark.updated_by, mark.updated_at = digest, "startup", now
+    _remember(db, seen, digest)
     db.commit()
     return {"pages": pages_made, "courses": courses_made + courses_touched, "lessons": lessons_touched}
+
+
+def _seen(db: Session) -> list:
+    from models import NexusSetting
+    row = db.get(NexusSetting, SEEN_MARK)
+    try:
+        got = json.loads(row.value) if row is not None else []
+    except ValueError:
+        got = []
+    return [d for d in got if isinstance(d, str)] if isinstance(got, list) else []
+
+
+def _remember(db: Session, seen: list, digest: str):
+    """The digest goes last on the list (the newest package this database took)."""
+    from models import NexusSetting
+    import kb_core
+    value = json.dumps(([d for d in seen if d != digest] + [digest])[-SEEN_KEEP:])
+    row = db.get(NexusSetting, SEEN_MARK)
+    if row is None:
+        db.add(NexusSetting(key=SEEN_MARK, value=value, updated_by="startup", updated_at=kb_core.now()))
+    else:
+        row.value, row.updated_by, row.updated_at = value, "startup", kb_core.now()
+
+
+def clear_unchanged_drafts_once(db: Session) -> dict | None:
+    """A published Academy course whose draft is exactly what is live has no
+    unpublished edits: the draft is emptied, once (12/16/2026). Until that
+    day the content pass wrote such a draft on every course a person had
+    saved, whenever the package changed, and Training > Courses then read
+    "unpublished edits" on a course nobody had touched. A draft that differs
+    from the live course in anything at all is a person's or the package's
+    and is left exactly as it is. Returns {cleared}, or None once done."""
+    from models import KbCourse, NexusSetting
+    import kb_core
+    from routers.kb_training import _draft_of, _live_of
+
+    if db.get(NexusSetting, DRAFTS_MARK) is not None:
+        return None
+    ids = [r.key[len(FP_PREFIX):] for r in db.query(NexusSetting).filter(NexusSetting.key.startswith(FP_PREFIX, autoescape=True)).all()]
+    cleared = 0
+    for c in (db.query(KbCourse).filter(KbCourse.id.in_(ids)).all() if ids else []):
+        if c.status != "published" or not (c.draft or "").strip():
+            continue
+        if json.dumps(_draft_of(c), sort_keys=True) == json.dumps(_live_of(c), sort_keys=True):
+            c.draft = ""
+            cleared += 1
+    db.add(NexusSetting(key=DRAFTS_MARK, value=json.dumps({"cleared": cleared}), updated_by="startup", updated_at=kb_core.now()))
+    db.commit()
+    return {"cleared": cleared}
 
 
 def _prev_pages(path: str) -> dict:
