@@ -2595,7 +2595,8 @@ export function AttachmentsTab({ task, refresh, canAttach = true, canRemoveAny =
   };
   const retryUpload = (u) => { setUploads((list) => list.filter((x) => x.key !== u.key)); sendFile(u.file); };
   const dismissUpload = (u) => setUploads((list) => list.filter((x) => x.key !== u.key));
-  const onFile = (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) sendFile(f); };
+  // Every file picked (the box takes several): only the first used to upload.
+  const onFile = (e) => { const files = Array.from(e.target.files || []); e.target.value = ''; files.forEach(sendFile); };
   const onPaste = (e) => { if (!canAttach) return; const files = filesFromPaste(e); if (files.length) { e.preventDefault(); files.forEach(sendFile); } };
   // Asks first (a removed file is gone from the task for everyone) and says
   // so when the server refuses, instead of quietly re-reading the list.
