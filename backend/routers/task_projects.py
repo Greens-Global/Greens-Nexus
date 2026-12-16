@@ -1759,10 +1759,22 @@ def _project_task_tree(db: Session, project_id: str) -> list:
     parent's subtask_ids, because a subtask carries project_id="" and belongs to
     its project only through that parent - the same rule handover_person above
     relies on. `seen` guards cycles and repeats, so a malformed subtask_ids list
-    cannot spin here."""
-    by_id = {t.id: t for t in db.query(models.Task).all()}
-    roots = [t for t in by_id.values()
-             if (t.project_id or "") == project_id and not (t.parent_task_id or "")]
+    cannot spin here.
+
+    Reads the project's own rows and then, a level at a time, the tasks their
+    subtask lists name (12/16/2026) - it used to read every task row to
+    snapshot one project. Same rows, same order."""
+    own = (models.Task.project_id == project_id) if project_id else (
+        (models.Task.project_id == "") | models.Task.project_id.is_(None))
+    roots = [t for t in db.query(models.Task).filter(own).all() if not (t.parent_task_id or "")]
+    by_id = {t.id: t for t in roots}
+    level = roots
+    while level:
+        want = sorted({sid for t in level for sid in (t.subtask_ids or []) if sid and sid not in by_id})
+        level = []
+        for i in range(0, len(want), 500):
+            level += db.query(models.Task).filter(models.Task.id.in_(want[i:i + 500])).all()
+        by_id.update({t.id: t for t in level})
     roots.sort(key=lambda t: ((t.position if t.position is not None else 0.0), t.created_at or ""))
     out, seen = [], set()
 

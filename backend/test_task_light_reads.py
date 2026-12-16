@@ -28,6 +28,7 @@ from sqlalchemy import event  # noqa: E402
 import cache  # noqa: E402
 import database  # noqa: E402
 import models  # noqa: E402
+from routers import task_projects as P  # noqa: E402
 from routers import tasks as T  # noqa: E402
 from routers.task_util import (ParentSight, email_list, gen_id, is_manager, now_iso,  # noqa: E402
                                task_assignees, task_is_visible, task_visible_to, visible_project_ids,
@@ -315,6 +316,72 @@ class PersonPageTests(Base):
     def test_the_page_builds_only_that_persons_rows(self):
         n = self.built(lambda: T.person_profile(OUTSIDER["email"], user=BOSS, db=self.db))
         self.assertLessEqual(n, 2)   # the one task they hold (and its parent at most)
+
+
+def _old_project_tree(db, project_id):
+    """routers.task_projects._project_task_tree as it read every task row."""
+    by_id = {t.id: t for t in db.query(models.Task).all()}
+    roots = [t for t in by_id.values()
+             if (t.project_id or "") == project_id and not (t.parent_task_id or "")]
+    roots.sort(key=lambda t: ((t.position if t.position is not None else 0.0), t.created_at or ""))
+    out, seen = [], set()
+
+    def walk(t):
+        if t.id in seen:
+            return
+        seen.add(t.id)
+        out.append(t)
+        for sid in (t.subtask_ids or []):
+            child = by_id.get(sid)
+            if child is not None:
+                walk(child)
+
+    for r in roots:
+        walk(r)
+    return [t.id for t in out]
+
+
+class ProjectTreeTests(Base):
+    """A project's snapshot (template preview, Save as Template, Duplicate)
+    read every task row to find one project's; it now reads that project's
+    rows and the subtasks they list, and hands back the same rows in the
+    same order."""
+    def tree(self):
+        p = self.open_proj
+        self.top.subtask_ids, self.mid.subtask_ids = [self.mid.id], [self.leaf.id]
+        self.top.position, self.plain.position = 2.0, 1.0
+        hidden = self.task("Pump payroll", project_id=p.id, access_level="restricted",
+                           owner_email=BOSS["email"], position=3.0)
+        # A step kept under a task here though its own project is another one,
+        # a listed step that is in the Trash, one that no longer exists, a
+        # step listed twice and a list that loops back on its parent.
+        guest = self.task("Borrowed step", project_id=self.shut_proj.id, parent_task_id=hidden.id)
+        gone = self.task("Binned step", parent_task_id=hidden.id, deleted_at=now_iso())
+        loop = self.task("Loop step", parent_task_id=hidden.id)
+        loop.subtask_ids = [hidden.id]
+        hidden.subtask_ids = [guest.id, gone.id, "no-such-task", loop.id, guest.id, None]
+        # In this project only as an EXTRA project, and a subtask that names
+        # the project itself: neither is one of its top-level rows.
+        self.task("Elsewhere first", project_id=self.dark_proj.id, project_ids=[p.id])
+        self.task("Named but nested", project_id=p.id, parent_task_id=self.plain.id)
+        self.db.commit()
+        self.db.expire_all()
+        return p
+
+    def test_a_projects_tree_is_exactly_what_the_whole_table_read_gave(self):
+        self.tree()
+        for pid in (self.open_proj.id, self.shut_proj.id, self.dark_proj.id, ""):
+            want = _old_project_tree(self.db, pid)
+            self.db.expire_all()
+            self.assertEqual([t.id for t in P._project_task_tree(self.db, pid)], want, pid)
+            self.db.expire_all()
+        self.assertEqual(len(_old_project_tree(self.db, self.open_proj.id)), 7)
+        self.assertEqual(P._project_task_tree(self.db, "no-such-project"), [])
+
+    def test_the_tree_builds_only_that_projects_rows(self):
+        pid = self.tree().id
+        n = self.built(lambda: P._project_task_tree(self.db, pid))
+        self.assertLessEqual(n, 9)      # not the filler, not the other projects' tasks
 
 
 class DependencyTests(Base):
