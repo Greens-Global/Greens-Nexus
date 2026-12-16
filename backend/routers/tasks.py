@@ -6037,6 +6037,10 @@ def add_attachment(task_id: str, body: AttachmentCreate, user: dict = Depends(ge
     url = body.url or ""
     if url.startswith("data:"):
         url = data_url_to_storage(body.name, url) or url
+    # After the upload, so the row is never held while the bytes travel: two
+    # files dropped at once each appended to the lists it had read and the
+    # last commit won (12/16/2026).
+    _lock_task_files(db, t)
     a = models.TaskAttachment(id=aid, task_id=task_id, name=body.name, size=body.size or "",
                               kind=body.kind or "other", url=url,
                               added_at=now_iso(), added_by=user["email"],
@@ -6142,8 +6146,8 @@ def _lock_task_files(db: Session, t: models.Task) -> None:
     from the copy read before waiting. Called after the access checks; the
     file's version rows are locked after this (task first, then versions),
     the same order everywhere, so these writes cannot deadlock each other.
-    Used by delete_attachment, the version routes and add_egnyte_link;
-    add_attachment still appends without it, as it always has."""
+    Used by add_attachment, delete_attachment, the version routes and
+    add_egnyte_link."""
     _lock_task_rows(db, [t.id])
     try:
         db.refresh(t)
