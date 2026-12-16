@@ -6,8 +6,9 @@
 //   Calculated Fee / Expected YTD  WORKED OUT from the agreement's rule and
 //       the managed entity's gross revenue (the gross opens the Income
 //       Statement, every line of it drilling to its ledger lines).
-//   Billed YTD  POSTED - the net credits on the fee GL account in the billing
-//       entity; opens its ledger lines.
+//   Billed YTD  POSTED - what the fee account holds in the property's own
+//       books, on the account's own side (an expense account: debits less
+//       credits; 12/16/2026); opens its ledger lines.
 //   Difference  Billed YTD less Expected YTD.
 // A total is the agreements one by one. Every explanation adds up to (or
 // multiplies out to) the figure it stands behind.
@@ -35,7 +36,7 @@ const grossRow = (r, label, amount, w, name) => ({
   open: w ? { kind: 'run', label: 'the Income Statement', run: () => requestStatement({ entities: [r.entityCode], from: w.from, to: w.to }) } : undefined,
 });
 
-/** The ledger lines behind Billed YTD: the fee GL account in the billing entity, January 1 through the period's end. */
+/** The ledger lines behind Billed YTD: the fee account in the property's own books, January 1 through the period's end. */
 export function billedLines(r, name, year) {
   const from = `${r.year || year}-01-01`;
   const to = r.asOf;
@@ -43,9 +44,9 @@ export function billedLines(r, name, year) {
   return {
     kind: 'lines',
     title: `${name} - Billed YTD`,
-    caption: `GL ${r.feeGlAccount} in ${entity}, ${formatDate(from)} - ${formatDate(to)}. Billed is the net credits (shown here as a credit balance).`,
+    caption: `${r.feeGlAccount}${r.feeGlTitle ? ` ${r.feeGlTitle}` : ''} in the books of ${entity}, ${formatDate(from)} - ${formatDate(to)}. Billed is ${r.billedSide === 'debit' ? 'the debits less the credits' : 'the credits less the debits'}.`,
     queries: [{ account: r.feeGlAccount, location: entity, from, to }],
-    report: { account: r.feeGlAccount, accountName: 'Asset management fee', from, to, entity },
+    report: { account: r.feeGlAccount, accountName: r.feeGlTitle || 'Management fee', from, to, entity },
   };
 }
 
@@ -116,7 +117,7 @@ export function differenceExplain(r, name, year) {
   return {
     title: `${name} - Difference`,
     caption: `Through ${formatDate(r.asOf)}`,
-    lead: 'Billed YTD (posted on the fee GL account) less Expected YTD (worked out from the agreement). Below zero means less was billed than the agreement calls for.',
+    lead: 'Billed YTD (posted on the fee account in the property\'s books) less Expected YTD (worked out from the agreement). Below zero means less was billed than the agreement calls for.',
     sections: [{
       key: 'd',
       rows: [
@@ -141,7 +142,7 @@ export function totalExplain(rows, which, nameOf, year, span = '') {
         : { kind: 'explain', build: () => feeExplain(r, which, name, year) };
     return { key: r.id, label: name, sub: r.status || '', amount: r2(r[field]), open };
   });
-  const lead = which === 'billed' ? 'Posted: each agreement\'s net credits on its fee GL account. Each opens its ledger lines.'
+  const lead = which === 'billed' ? 'Posted: what each agreement\'s fee account holds in the property\'s own books. Each opens its ledger lines.'
     : which === 'difference' ? 'Billed less expected, agreement by agreement.'
       : 'Worked out: each agreement\'s rule over the managed entity\'s gross revenue. Each opens how it is worked out.';
   return {

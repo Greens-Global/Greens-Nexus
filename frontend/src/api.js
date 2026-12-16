@@ -2651,6 +2651,8 @@ export const api = {
   updateAmaAgreement:  (id, body) => req(`/accounting/ama/agreements/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
   deleteAmaAgreement:  (id)       => req(`/accounting/ama/agreements/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   getAmaAccounts:      ()         => req('/accounting/ama/accounts'),
+  // The agreement form's check (12/16/2026): what the managed entity's books hold on the fee account this year.
+  getAmaFeeAccount:    (entity, account, year) => req(`/accounting/ama/fee-account?${new URLSearchParams({ entity, account, ...(year ? { year } : {}) })}`),
   // Accounting > Reporting > AMA, Ask My Accountant (Neil, 10/15,
   // routers/accounting_ask.py): questions on ledger lines + the lines on the
   // Ask My Accountant (suspense) accounts. The agreements above are now
