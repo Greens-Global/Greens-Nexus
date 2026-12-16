@@ -173,6 +173,8 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
   const dirty = startDirty
     || JSON.stringify(form) !== JSON.stringify(initialForm)
     || JSON.stringify(subtasks) !== JSON.stringify(initialSubtasks)
+    // A subtask typed in the add box and not yet entered is work too.
+    || !!subtaskInput.trim()
     || attachments.length > 0;
 
   const addSubtask = () => { const v = subtaskInput.trim(); if (v) setSubtasks((s) => [...s, { title: v }]); setSubtaskInput(''); };
@@ -330,7 +332,11 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
         created = await createTask(defaults.originRef ? { ...core, originRef: defaults.originRef } : core);
         parentId = created.id;
       }
-      for (const s of subtasks.filter((s) => !s.id)) await createTask({ title: s.title, parentTaskId: parentId, projectId: form.projectId || '', teamId: form.teamId || '', followerIds: form.followerIds, status: 'not_started', priority: 'medium', type: 'task' }).catch(() => {});
+      // A subtask still in the add box (typed, Enter not pressed) is saved
+      // with the rest - it used to be dropped without a word.
+      const typedSubtask = subtaskInput.trim();
+      const newSubtasks = [...subtasks.filter((s) => !s.id), ...(typedSubtask ? [{ title: typedSubtask }] : [])];
+      for (const s of newSubtasks) await createTask({ title: s.title, parentTaskId: parentId, projectId: form.projectId || '', teamId: form.teamId || '', followerIds: form.followerIds, status: 'not_started', priority: 'medium', type: 'task' }).catch(() => {});
       const notAttached = await uploadFilesToTask(parentId, attachments);
       // Pictures pasted into the description are inline until the task exists;
       // now that it does, file them as attachments and point the description

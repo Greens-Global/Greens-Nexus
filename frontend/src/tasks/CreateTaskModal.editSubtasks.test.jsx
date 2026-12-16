@@ -49,3 +49,29 @@ describe('Edit Task > Save Changes and the subtasks', () => {
     expect(store.deleteTask).toHaveBeenCalledTimes(1);
   });
 });
+
+// New Task (12/16/2026): a subtask typed in the box but not entered with
+// Enter was dropped on Create without a word.
+// Create needs a due date and an assignee; one identity, as TaskCreate asks.
+const newTask = { dueOn: '2026-12-20', assigneeIds: ['me@greensglobal.com'] };
+describe('New Task and a subtask still in the add box', () => {
+  it('creates it with the task', async () => {
+    store = makeStore([]);
+    render(<CreateTaskModal onClose={() => {}} defaults={newTask} />);
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Order panels' } });
+    fireEvent.change(screen.getByPlaceholderText('Add subtask + Enter'), { target: { value: 'Call the vendor' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Create/ }));
+    await waitFor(() => expect(store.createTask).toHaveBeenCalledWith(expect.objectContaining({ title: 'Call the vendor', parentTaskId: 'new' })));
+    expect(store.createTask).toHaveBeenCalledTimes(2);
+  });
+
+  it('counts as unsaved work: closing asks first', async () => {
+    store = makeStore([]);
+    const onClose = vi.fn();
+    render(<CreateTaskModal onClose={onClose} />);
+    fireEvent.change(screen.getByPlaceholderText('Add subtask + Enter'), { target: { value: 'Call the vendor' } });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(await screen.findByRole('button', { name: 'Keep Editing' })).toBeTruthy();
+  });
+});
