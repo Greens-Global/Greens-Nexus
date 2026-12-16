@@ -2558,7 +2558,10 @@ keep the diff minimal.
   the punch days). Never loosen that rule - a change from a day Nexus
   prices goes through People > Pay & Benefits.
 
-- **Monthly Recurring Expenses (Neil, 12/02/2026, `routers/accounting_mre.py`,
+- **Expense Roll (Neil, 12/02/2026; named Monthly Recurring Expenses until
+  Neil renamed it 12/16/2026, with Monthly Recurring Income now Income Roll
+  and its own Income Roll view now All Income; keys stay `mre` / `mri`;
+  `routers/accounting_mre.py`,
   `routers/accounting_mre_months.py`, `components/accounting/MreTab.jsx`,
   `mreExceptions.js`, plan https://claude.ai/artifact/MfGzNC58tf3XCepkbu2fB6).**
   COVERED: a payment on a line that is not monthly covers its whole period

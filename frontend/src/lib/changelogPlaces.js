@@ -92,7 +92,7 @@ export const SITE = [
   S('accounting', 'Accounting', ['accounting', 'accounting oct 22', 'accounting review fixes', 'intacct'], [
     P('reports', 'Reports', ['accounting reports', 'accounting reporting', 'reports', 'retro pay report']),
     P('import', 'Import Hub', ['accounting import hub', 'import hub', 'quickbooks iif']),
-    P('mre', 'MRE', ['mre', 'mre grid', 'accounting mre', 'accounting mri']),
+    P('mre', 'Expense Roll', ['expense roll', 'income roll', 'mre', 'mre grid', 'accounting mre', 'accounting mri']),
     P('ledger', 'Ledger Search', ['ledger search', 'general ledger']),
     P('loans', 'Loans & Financing', ['loans and financing', 'loans']),
     P('access', 'Access', ['accounting access']),
