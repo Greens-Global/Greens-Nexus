@@ -111,15 +111,8 @@ export default function TasksLoading({ opening = false, sub = 'home' }) {
   );
 }
 
-// The first load FAILED (12/16/2026) and there is nothing to show: the tasks
-// or the projects could not be read, so an empty list here means "did not
-// arrive", not "nothing there". What was held from an earlier visit stays on
-// screen instead - this is only for a module that would otherwise read
-// "No Tasks" / "No Projects Yet".
-export const firstLoadFailed = (store) => !!store?.loadFailed
-  && (!(store.tasks || []).length || !(store.projects || []).length);
-
-// What the shell shows then - the Tickets desk's own words (11/17/2026).
+// What the shell shows when the first load failed and there is nothing to
+// show (taskStore.firstLoadFailed) - the Tickets desk's own words (11/17/2026).
 // Try Again reads the workspace again, with the loading screen while it does.
 export function TasksLoadFailed({ onRetry, sub = 'home' }) {
   const [retrying, setRetrying] = useState(false);

@@ -22,7 +22,8 @@ vi.mock('../contexts/RoleContext', async (orig) => ({
 }));
 
 const { TasksProvider, useTasks } = await import('./TasksContext');
-const { TasksLoadFailed, firstLoadFailed } = await import('./TasksLoading');
+const { TasksLoadFailed } = await import('./TasksLoading');
+const { firstLoadFailed } = await import('./taskStore');
 
 afterEach(cleanup);
 

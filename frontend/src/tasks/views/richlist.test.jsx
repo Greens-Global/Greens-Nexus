@@ -809,6 +809,17 @@ describe('typed cells in the list', () => {
     expect(updateTask).toHaveBeenLastCalledWith('t2', { estimateHours: 2.5 });
   });
 
+  it('saves what was typed when the row leaves the screen before the box is left', () => {
+    __setTablePrefsCache({});
+    const updateTask = vi.fn(() => Promise.resolve({}));
+    const cfStore = { ...store, tasks: rows, taskById: { t2: rows[0] }, customFields: fields, updateTask };
+    const view = renderList({ visible: rows, store: cfStore, ctx: { ...ctx, customFields: fields } });
+    fireEvent.change(document.querySelector('[data-row-id="t2"] input[type="text"]'), { target: { value: 'half typed' } });
+    view.unmount();
+    expect(updateTask).toHaveBeenCalledTimes(1);
+    expect(updateTask).toHaveBeenCalledWith('t2', { customFieldValues: { f2: 'half typed', f3: 4 } });
+  });
+
   it('Escape puts the saved value back, and a box left unchanged saves nothing', () => {
     const { updateTask, text, units } = open();
     fireEvent.change(text, { target: { value: 'oops' } });

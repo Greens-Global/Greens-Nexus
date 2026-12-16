@@ -104,6 +104,14 @@ export const withOlder = (prev, older) => {
   return [...base, ...older.filter((t) => !have.has(t.id))];            // a held copy is as new or newer
 };
 
+/** The first load FAILED (12/16/2026) and there is nothing to show: the tasks
+ *  or the projects could not be read, so an empty list means "did not
+ *  arrive", not "nothing there". What was held from an earlier visit stays on
+ *  screen instead - this is only for a module that would otherwise read
+ *  "No Tasks" / "No Projects Yet". `store` is the provider's value. */
+export const firstLoadFailed = (store) => !!store?.loadFailed
+  && (!(store.tasks || []).length || !(store.projects || []).length);
+
 /** Warm the cache with nothing mounted - called at idle after boot. A no-op
  *  once the data is there; the provider refreshes it on mount either way. */
 export function prefetchTaskData() {

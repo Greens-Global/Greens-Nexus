@@ -324,18 +324,18 @@ function projOptsFor(options, projectId, store) {
 function TypedCell({ value, onCommit, ...rest }) {
   const [draft, setDraft] = useState(null);   // null = nothing typed
   const saved = value ?? '';
-  const live = useRef(null);
-  live.current = { draft, saved, onCommit };
-  const commit = () => {
+  // The latest of the three, for the save on the way out (below).
+  const live = useRef({ draft: null, saved, onCommit });
+  useEffect(() => { live.current = { draft, saved, onCommit }; });
+  const save = () => {
     const c = live.current;
     if (c.draft === null) return;
-    live.current = { ...c, draft: null };
-    setDraft(null);
+    live.current = { ...c, draft: null };   // Enter then blur saves once
     if (String(c.draft) !== String(c.saved)) c.onCommit(c.draft);
   };
-  const commitRef = useRef(commit);
-  commitRef.current = commit;
-  useEffect(() => () => commitRef.current(), []);
+  const commit = () => { save(); setDraft(null); };
+  // `save` reads only the ref, so the first one is as good as the last.
+  useEffect(() => save, []);   // on the way out
   return (
     <input {...rest} value={draft ?? saved}
       onChange={(e) => setDraft(e.target.value)}
