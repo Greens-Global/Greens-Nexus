@@ -260,6 +260,13 @@ export function CreateTicketModal({ onClose, fromTask = null, onCreated = null, 
   useEffect(() => {
     if (fromTask && people.length && form.requesterId && form.requesterId !== me
         && !people.some((p) => p.email === form.requesterId && !p.external)) set('requesterId', me || null);
+    // The same for its collaborators (12/16/2026): a ticket takes only staff
+    // on the People list, and one outside name would refuse the whole ticket.
+    if (fromTask && people.length) {
+      const staff = new Set(people.filter((p) => !p.external).map((p) => p.email));
+      const kept = (form.watcherIds || []).filter((e) => e === me || staff.has(e));
+      if (kept.length !== (form.watcherIds || []).length) set('watcherIds', kept);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [people.length]);
 

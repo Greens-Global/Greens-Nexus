@@ -27,6 +27,12 @@ REQUESTER = {"email": "requester@greensglobal.com", "level": 1}
 ASSIGNEE = {"email": "assignee@greensglobal.com", "level": 1}
 AGENT = {"email": "agent@greensglobal.com", "level": 1}
 NEW = "urmi@greensglobal.com"
+# Addresses the picker never offers (12/16/2026): the field saved whatever
+# it was sent, so a hand-made request could put any of them on a ticket.
+OUTSIDE = "dispatch@acme-plumbing.example"
+LEFT = "left.person@greensglobal.com"
+GUEST = "guest.person@partner.example"
+NOT_STAFF = "A collaborator must be someone on the Nexus People list."
 
 
 class TicketCollaboratorTests(unittest.TestCase):
@@ -44,8 +50,14 @@ class TicketCollaboratorTests(unittest.TestCase):
         self._grants = auth._grants_for
         auth._grants_for = lambda email, db: ({"tickets": 99} if email in (ASSIGNEE["email"], AGENT["email"]) else {})
         self.db = database.SessionLocal()
-        for m in (models.TaskTicket, models.TaskNotification, models.TaskActivity):
+        for m in (models.TaskTicket, models.TaskNotification, models.TaskActivity, models.NexusEmployee):
             self.db.query(m).delete()
+        for i, (email, status, kind) in enumerate((
+                (REQUESTER["email"], "active", "employee"), (ASSIGNEE["email"], "active", "employee"),
+                (AGENT["email"], "active", "employee"), (NEW, "active", "employee"),
+                (LEFT, "offboarded", "employee"), (GUEST, "active", "guest"))):
+            self.db.add(models.NexusEmployee(id=f"e{i}", work_email=email, first_name=email.split("@")[0].title(),
+                                             last_name="Person", status=status, identity_type=kind))
         self.db.commit()
 
     def tearDown(self):
@@ -98,6 +110,67 @@ class TicketCollaboratorTests(unittest.TestCase):
         self.assertEqual([b.for_email for b in bells], [NEW])   # not the agent who added themselves
         kinds = {a.type for a in self.db.query(models.TaskActivity).all()}
         self.assertTrue({"watcher_added", "watcher_removed"} <= kinds)
+
+    # ── a collaborator is a person here (12/16/2026) ─────────────────────────
+    def _refused(self, user, emails):
+        with self.assertRaises(HTTPException) as ctx:
+            self._update(user, watcher_emails=emails)
+        self.assertEqual(ctx.exception.status_code, 400)
+        self.assertEqual(ctx.exception.detail, NOT_STAFF)
+        self.db.rollback()
+        self.db.expire_all()
+        t = self.db.get(models.TaskTicket, "t1")
+        self.assertEqual(self.db.query(models.TaskNotification).count(), 0)
+        return t
+
+    def test_an_outside_address_is_not_added(self):
+        self._ticket("open")
+        t = self._refused(AGENT, [OUTSIDE])
+        self.assertEqual(t.watcher_emails, [])
+
+    def test_a_person_who_left_is_not_added(self):
+        self._ticket("open")
+        self._refused(AGENT, [LEFT])
+
+    def test_an_outside_guest_is_not_added(self):
+        self._ticket("open")
+        self._refused(REQUESTER, [GUEST])
+
+    def test_one_bad_address_refuses_the_whole_list(self):
+        self._ticket("open")
+        t = self._refused(AGENT, [NEW, OUTSIDE])
+        self.assertEqual(t.watcher_emails, [])
+
+    def test_someone_already_on_the_ticket_is_kept(self):
+        """Only a NEW name is checked: a ticket that already carries an old
+        address still saves, and that address can be taken off."""
+        self._ticket("open", watchers=[OUTSIDE])
+        t = self._update(AGENT, watcher_emails=[OUTSIDE, NEW])
+        self.assertEqual(t.watcher_emails, [OUTSIDE, NEW])
+        t = self._update(AGENT, watcher_emails=[NEW])
+        self.assertEqual(t.watcher_emails, [NEW])
+
+    def test_you_may_always_add_yourself(self):
+        """Following a ticket you can already edit asks nothing of the People
+        list - a role holder with no People row still can."""
+        self.db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == AGENT["email"]).delete()
+        self.db.commit()
+        self._ticket("open")
+        t = self._update(AGENT, watcher_emails=[AGENT["email"]])
+        self.assertEqual(t.watcher_emails, [AGENT["email"]])
+
+    def test_a_new_ticket_refuses_one_too(self):
+        body = T.TicketBody(subject="Gate will not open", description="", watcher_emails=[OUTSIDE])
+        with self.assertRaises(HTTPException) as ctx:
+            T.file_ticket(body, BackgroundTasks(), AGENT, self.db)
+        self.assertEqual((ctx.exception.status_code, ctx.exception.detail), (400, NOT_STAFF))
+        self.db.rollback()
+        self.assertEqual(self.db.query(models.TaskTicket).count(), 0)
+
+    def test_a_new_ticket_takes_a_colleague(self):
+        body = T.TicketBody(subject="Gate will not open", description="", watcher_emails=[NEW])
+        made = T.file_ticket(body, BackgroundTasks(), AGENT, self.db)
+        self.assertEqual(made["watcherIds"], [NEW])
 
 
 if __name__ == "__main__":
