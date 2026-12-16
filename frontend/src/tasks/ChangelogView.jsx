@@ -48,7 +48,7 @@ import {
   HistoryList, FollowDialog, FollowButton, AudiencePicker, InsightsPanel, FeedbackList, WhatsNewExport, nextVersions, plural,
 } from './changelogExtras';
 import {
-  MyRequestsDialog, IssueChip, IssueBanner, IssueDialog, issueOf, DeprecationChip, DeprecationNotice, StageChip, stageOf,
+  MyRequestsDialog, IssueChip, IssueBanner, IssueDialog, issueOf, issueLook, daysUntil, DeprecationChip, DeprecationNotice, StageChip, stageOf,
   AttentionStrip, MediaEditor, AttachmentList, TourEditor, TakeTourButton, uploadWhatsNewFile, readAsDataUrl as readFileAsDataUrl,
 } from './changelogLifecycle';
 import { StatusSummary } from '../status/StatusNotice';
@@ -263,8 +263,9 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
       flash(on ? `Following ${label} - updates that touch it will come to your bell.` : `No longer following ${label}.`);
     } catch { flash('Could not save that.', true); }
   };
-  // Manage is a button, not a tab (Pranshu, Oct 16 2026): it swaps the page
-  // body for the admin screen; the page trail's WHAT'S NEW returns to the tabs.
+  // Manage swaps the page body for the admin screen. On a computer it is the
+  // header's last tab (Neil, 12/16/2026); a phone keeps it as a button
+  // (Pranshu, Oct 16 2026) and the page trail's What's New returns to the tabs.
   const [managing, setManaging] = useState(false);
   // Manage sits under What's New in the page trail; its module part leaves Manage.
   useTrailCrumbs([], () => setManaging(false));
@@ -479,9 +480,11 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
     <div className="nx-tasks" data-whats-new-view style={{ fontFamily: FONT, color: NX.ink, background: NX.canvas, display: 'flex', flexDirection: 'column', height: '100%' }}>
       {/* A computer (Neil, 12/16/2026): the module's name and its tabs stand in
           the top header like every other module's, Manage as the last tab,
-          and the page's buttons end each tab's own first line. Phones keep
-          their header row and swipeable strip. */}
-      {!isMobile && <ModuleTabs tabs={headerTabs} active={managing ? 'manage' : tab} mobileInline={false}
+          and the page's buttons end each tab's own first line. A window
+          too narrow for the header's bar (900px and under) gets the same
+          tabs as the standard strip in the page. Phones keep their header
+          row and swipeable strip. */}
+      {!isMobile && <ModuleTabs tabs={headerTabs} active={managing ? 'manage' : tab}
         onChange={(k) => { if (k === 'manage') setManaging(true); else { setManaging(false); setTab(k); } }} />}
       {isMobile && (<>
       <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 10 : 12, padding: isMobile ? '10px 12px' : '14px 16px', borderBottom: `1px solid ${NX.border}`, background: NX.surface }}>
@@ -564,8 +567,9 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
               <ErrorBanner message={loadError} onRetry={() => { setLoaded(false); reload(); }} />
             </div>
           )}
-          {!managing && tab === 'whats-new' && <WhatsNewTab entries={published} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin} onSetStatus={setStatus} onEdit={setEditing} loading={!loaded} actions={tabActions}
-            onOpenStatus={isExternal ? undefined : () => setTab('status')} onSeeAll={() => setTab('timeline')} />}
+          {!managing && tab === 'whats-new' && <WhatsNewTab entries={published} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin} onSetStatus={setStatus} onEdit={setEditing} loading={!loaded} actions={tabActions} isExternal={isExternal}
+            onOpenStatus={isExternal ? undefined : () => setTab('status')} onSeeAll={() => setTab('timeline')}
+            onOpenMap={isExternal ? undefined : () => { writeQuery({ show: 'changes' }); setTab('map'); }} />}
           {!managing && tab === 'status' && (
             <WidgetBoundary name="nexus-status" resetKey={tab} fallback={<ErrorBanner message="Status could not be drawn." onRetry={() => window.location.reload()} />}>
               <Suspense fallback={<LoadingState label="Loading Status" minHeight={320} />}>
@@ -736,31 +740,74 @@ function WhatsNewTab(props) {
 
 const LATEST_DAYS = 7;
 const LATEST_FLOOR = 12;   // a quiet week still shows this many
+const DAY_SHOWS = 6;       // a long day opens on this many rows...
+const DAY_FOLDS_AT = 9;    // ...once it has this many
+const CHART_DAYS = 14;
 const quietToggle = (on) => ({
   border: 'none', background: 'none', padding: '4px 0', cursor: 'pointer', fontFamily: FONT, fontSize: 13, fontWeight: 600,
   display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap',
   color: on ? NX.blueInk : NX.dim, textDecoration: on ? 'underline' : 'none', textUnderlineOffset: 4,
 });
+const TYPE_WORDS = { 'Bug Fix': ['bug fix', 'bug fixes'], 'Performance': ['performance update', 'performance updates'], 'New Feature': ['new feature', 'new features'],
+  'Security Update': ['security update', 'security updates'], 'Hotfix': ['hotfix', 'hotfixes'], 'Maintenance': ['maintenance update', 'maintenance updates'], 'Improvement': ['improvement', 'improvements'] };
+const typeWords = (t, n) => (TYPE_WORDS[t] || ['update', 'updates'])[n === 1 ? 0 : 1];
 
+// The week in words: how many, and how many of each kind (most first).
 function weekSentence(entries) {
   const week = entries.filter((e) => isWithinDays(releasedKey(e), LATEST_DAYS));
-  if (!week.length) return 'Nothing new this week.';
   const by = new Map();
   for (const e of week) by.set(e.type, (by.get(e.type) || 0) + 1);
-  const WORDS = { 'Bug Fix': ['bug fix', 'bug fixes'], 'Performance': ['performance update', 'performance updates'], 'New Feature': ['new feature', 'new features'],
-    'Security Update': ['security update', 'security updates'], 'Hotfix': ['hotfix', 'hotfixes'], 'Maintenance': ['maintenance update', 'maintenance updates'], 'Improvement': ['improvement', 'improvements'] };
-  const parts = [...by.entries()].sort((a, b) => b[1] - a[1])
-    .map(([t, n]) => `${n} ${(WORDS[t] || ['update', 'updates'])[n === 1 ? 0 : 1]}`);
-  return { n: week.length, rest: parts.join(', ') };
+  return { n: week.length, parts: [...by.entries()].sort((a, b) => b[1] - a[1]).map(([type, n]) => ({ type, n, words: `${n} ${typeWords(type, n)}` })) };
+}
+
+// The story the page leads with, by rule: the newest new feature of the
+// week, else simply the newest update.
+function leadOf(rows) {
+  return rows.find((e) => e.type === 'New Feature' && isWithinDays(releasedKey(e), LATEST_DAYS)) || rows[0] || null;
+}
+
+const sayOf = (entry) => {
+  const said = String(entry.description || '').replace(/\s+/g, ' ').trim();
+  // A description that only repeats the title says nothing twice.
+  return said.replace(/\.$/, '') === String(entry.title || '').trim() ? '' : said;
+};
+const clamp = (lines) => ({ display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: lines, overflow: 'hidden' });
+
+// What a card says with chips, a row says in words on its own line: an open
+// issue, something going away, the version. A version that is only the
+// release day written out ("12/15/2026") is left out: the day's heading
+// already says it.
+const versionWords = (entry) => { const v = String(entry?.version || '').trim(); return /^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(v) ? '' : v; };
+function LatestWords({ entry }) {
+  const issue = issueLook(entry);
+  const left = daysUntil(entry?.deprecation?.removeOn);
+  const version = versionWords(entry);
+  return (<>
+    {entry.breaking && <span style={{ color: NX.redInk, fontWeight: 600 }}>Breaking Change</span>}
+    {issue && <span style={{ color: issue.color, fontWeight: 600 }}>{issue.label}</span>}
+    {left !== null && (
+      <span style={{ color: left < 0 ? NX.dim : 'var(--dk-amber-ink, #9a3412)', fontWeight: 600 }}>
+        {left < 0 ? 'Removed' : 'Going Away'} {formatFullDate(entry.deprecation.removeOn)}
+      </span>
+    )}
+    {version && <span style={{ fontVariantNumeric: 'tabular-nums' }}>{version}</span>}
+  </>);
+}
+// What the reader has to do, in the row's own line (never a boxed strip).
+function LatestAction({ entry }) {
+  if (!entry.actionRequired) return null;
+  return (
+    <div role="note" style={{ marginTop: 3, fontSize: 13, lineHeight: 1.45, color: NX.redInk }}>
+      <b style={{ fontWeight: 600 }}>Action Required:</b> {entry.actionRequired}
+    </div>
+  );
 }
 
 function LatestRow({ entry, fresh, onOpen }) {
   const meta = typeMeta(entry.type);
   const Icon = meta.icon;
   const stage = stageOf(entry);
-  const said = String(entry.description || '').replace(/\s+/g, ' ').trim();
-  // A description that only repeats the title says nothing twice.
-  const text = said.replace(/\.$/, '') === String(entry.title || '').trim() ? '' : said;
+  const text = sayOf(entry);
   return (
     <button type="button" data-latest-row onClick={onOpen} style={{
       display: 'flex', alignItems: 'flex-start', gap: 12, width: '100%', textAlign: 'left', cursor: 'pointer', fontFamily: FONT,
@@ -772,56 +819,247 @@ function LatestRow({ entry, fresh, onOpen }) {
           <span style={{ minWidth: 0, fontSize: 14, fontWeight: 600, lineHeight: 1.35, color: NX.ink }}>{entry.title}</span>
           {fresh && <span style={{ flexShrink: 0, fontSize: 12, fontWeight: 700, color: NX.blueInk }}>New</span>}
         </div>
-        {text && <div style={{ marginTop: 2, maxWidth: 860, fontSize: 13, lineHeight: 1.45, color: NX.dim, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{text}</div>}
+        {text && <div style={{ marginTop: 2, fontSize: 13, lineHeight: 1.45, color: NX.dim, ...clamp(2) }}>{text}</div>}
         <div style={{ marginTop: 3, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, fontSize: 12, color: NX.faint }}>
           <span style={{ color: meta.color, fontWeight: 600 }}>{meta.label}</span>
           <span aria-hidden="true">·</span>
           <span>{placeOf(entry).label}</span>
-          {issueOf(entry)?.active && <IssueChip entry={entry} />}
+          <LatestWords entry={entry} />
           {stage && stage.key !== 'Production' && <span style={{ color: NX.dim }}>{stage.label || stage.key}</span>}
         </div>
+        <LatestAction entry={entry} />
       </div>
       <span style={{ flexShrink: 0, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', fontSize: 12, color: NX.faint, marginTop: 2 }}>{formatTime(releasedKey(entry))}</span>
     </button>
   );
 }
 
-function LatestRegister({ entries: allPublished, nameOf, myEmail, isAdmin, onSetStatus, onEdit, loading = false, onOpenStatus, actions, onSeeAll }) {
+// The lead: one update given room - what it is, what it says and the first
+// things that changed. It opens like any row.
+function LatestLead({ entry, fresh, onOpen }) {
+  const meta = typeMeta(entry.type);
+  const Icon = meta.icon;
+  const iso = releasedKey(entry);
+  const text = sayOf(entry);
+  const changed = (entry.whatsChanged || []).map((s) => String(s || '').trim()).filter((s) => s && s !== text).slice(0, 3);
+  return (
+    <button type="button" data-latest-lead onClick={onOpen} style={{
+      display: 'block', width: '100%', textAlign: 'left', cursor: 'pointer', fontFamily: FONT,
+      border: 'none', borderBottom: `1px solid ${NX.border}`, background: 'transparent', padding: '18px 2px 20px',
+    }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, fontSize: 13, color: NX.dim }}>
+        <Icon size={15} style={{ color: meta.color }} aria-hidden="true" />
+        <span style={{ color: meta.color, fontWeight: 600 }}>{meta.label}</span>
+        <span aria-hidden="true">·</span>
+        <span>{placeOf(entry).label}</span>
+        <span aria-hidden="true">·</span>
+        <span>{relativeDayLabel(iso) || formatFullDate(iso)}, {formatTime(iso)}</span>
+        <LatestWords entry={entry} />
+        {fresh && <span style={{ fontWeight: 700, color: NX.blueInk }}>New</span>}
+      </div>
+      <div style={{ marginTop: 6, fontSize: 24, fontWeight: 700, lineHeight: 1.2, letterSpacing: '-0.01em', color: NX.ink, maxWidth: 760 }}>{entry.title}</div>
+      {text && <div style={{ marginTop: 8, maxWidth: 720, fontSize: 14, lineHeight: 1.55, color: NX.dim, ...clamp(3) }}>{text}</div>}
+      <LatestAction entry={entry} />
+      {changed.length > 0 && (
+        <ul style={{ margin: '10px 0 0', padding: '0 0 0 18px', maxWidth: 720, fontSize: 13, lineHeight: 1.55, color: NX.ink }}>
+          {changed.map((c, i) => <li key={i} style={clamp(1)}>{c}</li>)}
+        </ul>
+      )}
+      <div style={{ marginTop: 12, display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: NX.blueInk }}>
+        Read the Full Update<ArrowRight size={14} aria-hidden="true" />
+      </div>
+    </button>
+  );
+}
+
+const RAIL_H = { margin: 0, display: 'flex', alignItems: 'baseline', gap: 8, paddingBottom: 8, borderBottom: `1px solid ${NX.border}` };
+const railTitle = { fontSize: 15, fontWeight: 700, color: NX.ink };
+const railNote = { fontSize: 12, color: NX.faint, marginLeft: 'auto' };
+
+// Updates a day for the last two weeks. A day on the page takes you to it.
+function DaysChart({ entries, onDay, reachable }) {
+  const days = useMemo(() => {
+    const count = new Map();
+    for (const e of entries) { const k = localDayKey(releasedKey(e)); count.set(k, (count.get(k) || 0) + 1); }
+    const out = [];
+    const now = new Date();
+    for (let i = CHART_DAYS - 1; i >= 0; i -= 1) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i, 12);
+      const k = localDayKey(d.toISOString());
+      out.push({ key: k, iso: d.toISOString(), n: count.get(k) || 0, today: i === 0 });
+    }
+    return out;
+  }, [entries]);
+  const top = Math.max(1, ...days.map((d) => d.n));
+  const total = days.reduce((a, d) => a + d.n, 0);
+  return (
+    <section data-latest-chart aria-label={`Last ${CHART_DAYS} days`}>
+      <h3 style={RAIL_H}><span style={railTitle}>Last {CHART_DAYS} Days</span><span style={railNote}>{plural(total, 'update')}</span></h3>
+      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 72, marginTop: 14 }}>
+        {days.map((d) => {
+          const can = d.n > 0 && reachable.has(d.key);
+          const words = `${formatFullDate(d.iso)} - ${d.n ? plural(d.n, 'update') : 'nothing published'}`;
+          const bar = { flex: 1, minWidth: 0, height: d.n ? `${Math.max(8, Math.round((d.n / top) * 100))}%` : 2, borderRadius: 2,
+            background: d.n ? NX.primary : NX.border, opacity: d.n && !d.today ? 0.55 : 1, border: 'none', padding: 0 };
+          return can
+            ? <button key={d.key} type="button" title={words} aria-label={words} onClick={() => onDay(d.key)} style={{ ...bar, cursor: 'pointer' }} />
+            : <span key={d.key} title={words} style={bar} />;
+        })}
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, fontSize: 12, color: NX.faint }}>
+        <span>{formatFullDate(days[0].iso)}</span><span>Today</span>
+      </div>
+    </section>
+  );
+}
+
+// Where the week's work went, most first. A place narrows the list to it.
+function WeekPlaces({ entries, picked, onPick }) {
+  const rows = useMemo(() => {
+    const by = new Map();
+    for (const e of entries) {
+      if (!isWithinDays(releasedKey(e), LATEST_DAYS)) continue;
+      const p = placeOf(e);
+      const row = by.get(p.sectionKey) || { key: p.sectionKey, label: p.sectionLabel, n: 0 };
+      row.n += 1; by.set(p.sectionKey, row);
+    }
+    return [...by.values()].sort((a, b) => b.n - a.n || a.label.localeCompare(b.label));
+  }, [entries]);
+  const [all, setAll] = useState(false);
+  if (!rows.length) return null;
+  const top = rows[0].n;
+  const list = all ? rows : rows.slice(0, 6);
+  return (
+    <section data-latest-places aria-label="Where the work went this week" style={{ marginTop: 30 }}>
+      <h3 style={RAIL_H}><span style={railTitle}>Where the Work Went</span><span style={railNote}>This week</span></h3>
+      {list.map((r) => {
+        const on = picked === r.key;
+        return (
+          <button key={r.key} type="button" aria-pressed={on} onClick={() => onPick(on ? '' : r.key)} title={on ? 'Show every place' : `Show only ${r.label}`} style={{
+            display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 84px 24px', alignItems: 'center', columnGap: 10, width: '100%', textAlign: 'left',
+            border: 'none', borderBottom: `1px solid ${NX.border}`, background: 'transparent', padding: '9px 2px', cursor: 'pointer', fontFamily: FONT,
+          }}>
+            <span style={{ fontSize: 13, fontWeight: on ? 700 : 500, color: on ? NX.blueInk : NX.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.label}</span>
+            <span aria-hidden="true" style={{ height: 4, borderRadius: 2, background: NX.border }}>
+              <span style={{ display: 'block', height: 4, borderRadius: 2, width: `${Math.max(6, Math.round((r.n / top) * 100))}%`, background: NX.primary, opacity: 0.7 }} />
+            </span>
+            <span style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums', textAlign: 'right', color: NX.dim }}>{r.n}</span>
+          </button>
+        );
+      })}
+      {rows.length > 6 && (
+        <button type="button" onClick={() => setAll((v) => !v)} style={{ ...quietToggle(false), color: NX.blueInk, marginTop: 6 }}>
+          {all ? 'Show Fewer' : `Show All ${rows.length} Places`}
+        </button>
+      )}
+    </section>
+  );
+}
+
+// What is on its way: the pull requests open right now, as the Map tells it
+// (GET /nexus-map/pulls). No answer, or nothing open, and it is not drawn.
+function ComingNext({ onOpenMap }) {
+  const [pulls, setPulls] = useState(null);
+  useEffect(() => {
+    let live = true;
+    Promise.resolve().then(() => api.nexusMapPulls?.()).then((a) => { if (live && a?.enabled) setPulls(a.pulls || []); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
+  // A release to production is a batch of work already listed, not new work.
+  const built = useMemo(() => (pulls || []).filter((p) => p.base !== 'main'), [pulls]);
+  if (!built.length) return null;
+  return (
+    <section data-latest-coming aria-label="Coming next" style={{ marginTop: 30 }}>
+      <h3 style={RAIL_H}><span style={railTitle}>Coming Next</span><span style={railNote}>{built.length} being built</span></h3>
+      {built.slice(0, 4).map((p) => (
+        <div key={p.number} style={{ padding: '9px 2px', borderBottom: `1px solid ${NX.border}` }}>
+          <div style={{ fontSize: 13, fontWeight: 500, lineHeight: 1.4, color: NX.ink, ...clamp(2) }}>{p.title}</div>
+          {p.author && <div style={{ marginTop: 2, fontSize: 12, color: NX.faint }}>{p.author}{p.draft ? ' - draft' : ''}</div>}
+        </div>
+      ))}
+      {onOpenMap && (
+        <button type="button" onClick={onOpenMap} style={{ ...quietToggle(false), color: NX.blueInk, marginTop: 6 }}>
+          See {built.length > 4 ? `All ${built.length}` : 'Them'} on the Map<ArrowRight size={14} aria-hidden="true" />
+        </button>
+      )}
+    </section>
+  );
+}
+
+function LatestRegister({ entries: allPublished, nameOf, myEmail, isAdmin, isExternal = false, onSetStatus, onEdit, loading = false, onOpenStatus, actions, onSeeAll, onOpenMap }) {
   const { sinceAt, forYou, openEntry } = useContext(ChangelogActions);
+  const tight = useIsMobile('(max-width: 1279px)');   // no room for the side column
   const [mineOnly, setMineOnly] = useState(() => readQuery().get('for') === 'me');
   const [newOnly, setNewOnly] = useState(false);
+  const [typeOnly, setTypeOnly] = useState('');
+  const [placeOnly, setPlaceOnly] = useState('');
+  const [openDays, setOpenDays] = useState(() => new Set());
   const newCount = useMemo(() => allPublished.filter((e) => isNew(e, sinceAt)).length, [allPublished, sinceAt]);
-  const entries = useMemo(() => allPublished.filter((e) => (!mineOnly || forYou(e)) && (!newOnly || isNew(e, sinceAt))),
+  // What the sentence, the chart and the places count: For You narrows them.
+  const base = useMemo(() => allPublished.filter((e) => !mineOnly || forYou(e)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [allPublished, mineOnly, newOnly, sinceAt]);
+    [allPublished, mineOnly]);
+  const narrowed = !!(typeOnly || placeOnly || newOnly);
+  const entries = useMemo(() => base.filter((e) => (!newOnly || isNew(e, sinceAt))
+    && (!typeOnly || e.type === typeOnly) && (!placeOnly || placeOf(e).sectionKey === placeOnly)),
+    [base, newOnly, typeOnly, placeOnly, sinceAt]);
   const pinned = useMemo(() => entries.filter((e) => e.pinned).sort((a, b) => instant(b.pinnedAt) - instant(a.pinnedAt)), [entries]);
   const shown = useMemo(() => {
     const rest = entries.filter((e) => !e.pinned);
     if (newOnly) return rest;
     const week = rest.filter((e) => isWithinDays(releasedKey(e), LATEST_DAYS));
+    if (typeOnly || placeOnly) return week;
     return week.length >= LATEST_FLOOR ? week : rest.slice(0, Math.max(week.length, LATEST_FLOOR));
-  }, [entries, newOnly]);
+  }, [entries, newOnly, typeOnly, placeOnly]);
+  const lead = useMemo(() => (narrowed ? null : leadOf(shown)), [narrowed, shown]);
   const days = useMemo(() => {
     const out = [];
     for (const e of shown) {
       const k = localDayKey(releasedKey(e));
-      if (!out.length || out[out.length - 1].key !== k) out.push({ key: k, rows: [] });
-      out[out.length - 1].rows.push(e);
+      if (!out.length || out[out.length - 1].key !== k) out.push({ key: k, iso: releasedKey(e), total: 0, rows: [] });
+      out[out.length - 1].total += 1;
+      if (e !== lead) out[out.length - 1].rows.push(e);
     }
     return out;
-  }, [shown]);
+  }, [shown, lead]);
+  const reachable = useMemo(() => new Set(days.map((d) => d.key)), [days]);
+  // Seen: what the page leads with - the pinned ones and the newest day,
+  // the same rule as the phone's cards.
+  useEffect(() => {
+    const newest = days[0]?.key;
+    recordViews([...pinned, ...shown.filter((e) => localDayKey(releasedKey(e)) === newest)].map((e) => e.id));
+  }, [pinned, shown, days]);
   const [details, setDetails] = useState(null);
-  const say = useMemo(() => weekSentence(entries), [entries]);
+  const say = useMemo(() => weekSentence(base), [base]);
   const older = entries.length - pinned.length - shown.length;
-  const row = (e) => <LatestRow key={e.id} entry={e} fresh={isNew(e, sinceAt)} onOpen={() => { recordViews([e.id]); setDetails(e); }} />;
-  const H = { display: 'flex', alignItems: 'baseline', gap: 8, margin: '26px 0 0', paddingBottom: 8, borderBottom: `1px solid ${NX.border}` };
+  const open = (e) => { recordViews([e.id]); setDetails(e); };
+  const row = (e) => <LatestRow key={e.id} entry={e} fresh={isNew(e, sinceAt)} onOpen={() => open(e)} />;
+  const toDay = (key) => {
+    setOpenDays((s) => new Set(s).add(key));
+    const el = document.querySelector(`[data-latest-day="${key}"]`);
+    if (el?.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  const clear = () => { setTypeOnly(''); setPlaceOnly(''); setNewOnly(false); };
+  const H = { display: 'flex', alignItems: 'baseline', gap: 8, margin: '26px 0 0', paddingBottom: 8, borderBottom: `1px solid ${NX.border}`, scrollMarginTop: 12 };
+  const phrase = (on) => ({ border: 'none', background: 'none', padding: 0, cursor: 'pointer', fontFamily: FONT, fontSize: 14,
+    color: on ? NX.blueInk : NX.dim, fontWeight: on ? 700 : 400, textDecoration: on ? 'underline' : 'none', textUnderlineOffset: 4 });
   return (
     <div style={{ padding: '14px 24px 28px' }}>
-      {/* One line under the tabs: the week in a sentence, the two ways to
-          narrow it, and the module's buttons at its end. */}
+      {/* One line under the tabs: the week in a sentence whose phrases narrow
+          the list, the two other ways to narrow it, and the module's buttons. */}
       <div data-wn-first-line style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 18, rowGap: 6, minHeight: 36 }}>
         <span data-wn-sentence style={{ fontSize: 14, color: NX.ink }}>
-          {typeof say === 'string' ? say : (<><b style={{ fontWeight: 700 }}>{plural(say.n, 'update')} this week</b><span style={{ color: NX.dim }}> - {say.rest}</span></>)}
+          {!say.n ? 'Nothing new this week.' : (<>
+            <b style={{ fontWeight: 700 }}>{plural(say.n, 'update')} this week</b>
+            <span style={{ color: NX.dim }}> - </span>
+            {say.parts.map((p, i) => (
+              <span key={p.type}>
+                {i > 0 && <span style={{ color: NX.dim }}>, </span>}
+                <button type="button" aria-pressed={typeOnly === p.type} title={typeOnly === p.type ? 'Show every kind' : `Show only the ${typeWords(p.type, 2)}`}
+                  onClick={() => setTypeOnly((t) => (t === p.type ? '' : p.type))} style={phrase(typeOnly === p.type)}>{p.words}</button>
+              </span>
+            ))}
+          </>)}
         </span>
         <span role="group" aria-label="Show" style={{ display: 'inline-flex', alignItems: 'center', gap: 16 }}>
           <button type="button" aria-pressed={mineOnly} onClick={() => { setMineOnly((v) => !v); writeQuery({ for: mineOnly ? '' : 'me' }); }} style={quietToggle(mineOnly)}>
@@ -832,17 +1070,20 @@ function LatestRegister({ entries: allPublished, nameOf, myEmail, isAdmin, onSet
               {newCount} New Since Your Last Visit
             </button>
           )}
+          {narrowed && <button type="button" data-latest-clear onClick={clear} style={{ ...quietToggle(false), color: NX.blueInk }}>Show Everything</button>}
         </span>
         {actions}
       </div>
 
-      <div style={{ maxWidth: 1180 }}>
-      <div style={{ marginTop: 10 }}>
+      <div style={{ marginTop: 10, maxWidth: 1180 }}>
         <StatusSummary onOpen={onOpenStatus} />
         <AttentionStrip entries={allPublished} onOpen={openEntry} />
       </div>
 
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 48 }}>
+      <div style={{ flex: '1 1 0', minWidth: 0, maxWidth: 860 }}>
       {loading ? <WhatsNewSkeleton isMobile={false} /> : (days.length > 0 || pinned.length > 0) ? (<>
+        {lead && <LatestLead entry={lead} fresh={isNew(lead, sinceAt)} onOpen={() => open(lead)} />}
         {pinned.length > 0 && (
           <section data-whats-new-pinned>
             <div style={H}><Pin size={13} style={{ color: NX.dim, alignSelf: 'center' }} /><span style={{ fontSize: 15, fontWeight: 700, color: NX.ink }}>Pinned</span></div>
@@ -850,16 +1091,22 @@ function LatestRegister({ entries: allPublished, nameOf, myEmail, isAdmin, onSet
           </section>
         )}
         {days.map((d) => {
-          const iso = releasedKey(d.rows[0]);
-          const rel = relativeDayLabel(iso); const date = formatFullDate(iso);
+          const rel = relativeDayLabel(d.iso); const date = formatFullDate(d.iso);
+          const folds = !narrowed && !openDays.has(d.key) && d.rows.length >= DAY_FOLDS_AT;
+          const rows = folds ? d.rows.slice(0, DAY_SHOWS) : d.rows;
           return (
-            <section key={d.key} data-latest-day>
+            <section key={d.key} data-latest-day={d.key}>
               <div style={H}>
                 <span style={{ fontSize: 15, fontWeight: 700, color: NX.ink }}>{rel || date}</span>
                 {rel && rel !== date && <span style={{ fontSize: 13, color: NX.dim }}>{date}</span>}
-                <span style={{ marginLeft: 'auto', fontSize: 12, color: NX.faint }}>{plural(d.rows.length, 'update')}</span>
+                <span style={{ marginLeft: 'auto', fontSize: 12, color: NX.faint }}>{plural(d.total, 'update')}</span>
               </div>
-              {d.rows.map(row)}
+              {rows.map(row)}
+              {folds && (
+                <button type="button" data-latest-more aria-expanded="false" onClick={() => setOpenDays((s) => new Set(s).add(d.key))} style={{ ...quietToggle(false), color: NX.blueInk, marginTop: 8 }}>
+                  Show {d.rows.length - rows.length} More From {rel || date}
+                </button>
+              )}
             </section>
           );
         })}
@@ -870,13 +1117,24 @@ function LatestRegister({ entries: allPublished, nameOf, myEmail, isAdmin, onSet
         )}
       </>) : (
         <p style={{ margin: '48px 0', fontSize: 13, color: NX.dim }}>
-          {mineOnly || newOnly ? 'Nothing here with these filters.' : 'No updates published yet.'}
+          {mineOnly || narrowed ? 'Nothing here with these filters.' : 'No updates published yet.'}
         </p>
       )}
       </div>
 
+      {/* Beside the list on a wide window: the fortnight as a picture, where
+          the week's work went, and what is being built now. */}
+      {!tight && !loading && allPublished.length > 0 && (
+        <aside data-latest-rail aria-label="This week at a glance" style={{ flex: '0 0 300px', minWidth: 0, marginTop: 18 }}>
+          <DaysChart entries={base} onDay={toDay} reachable={reachable} />
+          <WeekPlaces entries={base} picked={placeOnly} onPick={setPlaceOnly} />
+          {!isExternal && <ComingNext onOpenMap={onOpenMap} />}
+        </aside>
+      )}
+      </div>
+
       {details && (
-        <SlideOver entry={entries.find((x) => x.id === details.id) || details} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin}
+        <SlideOver entry={entries.find((x) => x.id === details.id) || allPublished.find((x) => x.id === details.id) || details} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin}
           onClose={() => setDetails(null)} onSetStatus={onSetStatus}
           onEdit={isAdmin ? () => { onEdit(details); setDetails(null); } : undefined} />
       )}

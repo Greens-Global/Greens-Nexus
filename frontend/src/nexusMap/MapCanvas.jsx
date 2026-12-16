@@ -67,8 +67,8 @@ export default function MapCanvas({ model, picked, onPick, lens = 'links', days 
   // A node that left the map (a new build) is not hovered any more.
   const hovered = hover && model.nodes.has(hover) ? hover : null;
 
-  // Nothing is drawn at rest (Round 2): a line means something only once a
-  // module is picked or hovered.
+  // The strong lines, with their arrowheads, are drawn only once a module is
+  // picked or hovered; at rest the wheel shows every tie faint (`rest`).
   const focus = hovered || picked || null;
   const lines = useMemo(() => (focus ? linesFor(model, focus) : []), [model, focus]);
   const lit = useMemo(() => {

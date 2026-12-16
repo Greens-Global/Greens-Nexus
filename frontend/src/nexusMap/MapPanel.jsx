@@ -309,26 +309,17 @@ export function NodeDetails({
 // Nothing picked: how to read the map, in plain words with each term
 // explained where it appears, then what is on its way, what changed in how
 // Nexus fits together, and what changed lately.
-export function Overview({ model, now, onOpenEntry, building = false, onTour }) {
+// What is changing, as lists: being built, testing, how the map changed and
+// what changed lately. Under the map in Changes on a computer (`columns`),
+// and at the foot of How to Read This Map. Null when there is nothing to list.
+export function ChangeLists({ model, now, onOpenEntry, building = false, columns = false }) {
   const latest = latestOf(model, 6);
   const history = historyOf(model, 6);
+  const built = building && model.open.length > 0;
+  if (!built && !model.testing.length && !history.length && !latest.length) return null;
   return (
-    <div data-nxmap-overview data-tour="nxmap-overview">
-      <h2 style={{ margin: '0 0 10px', fontSize: FS.section, fontWeight: 700, color: NX.ink }}>How to Read This Map</h2>
-      <p style={para}>
-        Each circle is a <Term word="module">module</Term> from the left menu, under the same headings. A bigger circle is a bigger module.
-      </p>
-      <p style={para}>
-        Pick a module to see its <Term word="connection">connections</Term>: what it gets from other modules, and what it gives them. The arrows show which way things flow.
-      </p>
-      <p style={para}>
-        <Term word="under every module">Under Every Module</Term> is what they all stand on. <Term word="outside system">Outside Systems</Term> are the other products Nexus talks to, drawn with a dashed circle.
-      </p>
-      <p style={para}>
-        Changes follows every change on its way: <Term word="being built">being built</Term> (orange), <Term word="testing">testing</Term> on the dev site (a dashed ring) and <Term word="live">live</Term> (a filled ring).
-      </p>
-      {onTour && <button type="button" className="nxmap-text-btn" onClick={onTour}>Take the Tour</button>}
-      {building && model.open.length > 0 && (
+    <div data-nxmap-lists style={columns ? { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', columnGap: 48, alignItems: 'start' } : undefined}>
+      {built && (
         <Section title="Being Built Now">
           <p style={{ ...para, color: NX.dim }}>{builtSentence(model)}</p>
           <PullRows pulls={model.open.slice(0, PULLS_SHOWN)} where />
@@ -360,6 +351,28 @@ export function Overview({ model, now, onOpenEntry, building = false, onTour }) 
           <UpdateRows updates={latest} onOpenEntry={onOpenEntry} where />
         </Section>
       )}
+    </div>
+  );
+}
+
+export function Overview({ model, now, onOpenEntry, building = false, onTour, lists = true }) {
+  return (
+    <div data-nxmap-overview data-tour="nxmap-overview">
+      <h2 style={{ margin: '0 0 10px', fontSize: FS.section, fontWeight: 700, color: NX.ink }}>How to Read This Map</h2>
+      <p style={para}>
+        Each circle is a <Term word="module">module</Term> from the left menu, under the same headings. A bigger circle is a bigger module.
+      </p>
+      <p style={para}>
+        Pick a module to see its <Term word="connection">connections</Term>: what it gets from other modules, and what it gives them. The arrows show which way things flow.
+      </p>
+      <p style={para}>
+        <Term word="under every module">Under Every Module</Term> is what they all stand on. <Term word="outside system">Outside Systems</Term> are the other products Nexus talks to, drawn with a dashed circle.
+      </p>
+      <p style={para}>
+        Changes follows every change on its way: <Term word="being built">being built</Term> (orange), <Term word="testing">testing</Term> on the dev site (a dashed ring) and <Term word="live">live</Term> (a filled ring).
+      </p>
+      {onTour && <button type="button" className="nxmap-text-btn" onClick={onTour}>Take the Tour</button>}
+      {lists && <ChangeLists model={model} now={now} onOpenEntry={onOpenEntry} building={building} />}
       <p style={{ ...para, color: NX.dim, marginTop: 22 }}>{codeSentence(model)}</p>
     </div>
   );

@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 // What's New changes (Pranshu, Oct 16 2026): merged work still publishes on
-// its own (no ask-to-publish bar); Manage is a button; Version History is part of
+// its own (no ask-to-publish bar); Manage is the last tab (Neil, 12/16/2026 -
+// a button before); Version History is part of
 // the Timeline; an update can be edited and re-published; everyone reacts, and
 // admins see who was reached.
 
@@ -23,6 +24,9 @@ vi.mock('../contexts/RoleContext', () => ({
 import { api } from '../api';
 import Changelog from './ChangelogView';
 import { PageTrailProvider } from '../components/PageTrail';
+import { onPhone, onComputer } from './changelogTestWindow';
+
+const timelineCount = () => document.querySelector('.nx-filt-count').textContent.replace('Clear Filters', '');
 
 // Manage goes back through the page trail's module part (11/04/2026).
 const inShell = () => <PageTrailProvider view="whats-new" label="What's New" onNavigate={(view, sub, after) => after?.()}><Changelog /></PageTrailProvider>;
@@ -35,6 +39,7 @@ const released = (id, title, extra = {}) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  onComputer();
   // Filters live in the address bar; each test starts from a clean one.
   window.history.replaceState(null, '', '/whats-new');
   api.getTaskChangelog.mockResolvedValue([
@@ -65,22 +70,41 @@ describe("What's New publishing", () => {
     await screen.findByText('Faster Lists');
     expect(screen.queryByText(/waiting to be published/)).toBeNull();
     expect(screen.queryByText('Merged Draft')).toBeNull();                 // still out of the feed
-    fireEvent.click(screen.getByRole('button', { name: 'Manage' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Manage/ }));
     fireEvent.click(await screen.findByRole('button', { name: /Publish All/ }));
     await waitFor(() => expect(api.publishPendingTaskChangelog).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole('button', { name: "What's New" }));
+    fireEvent.click(screen.getByRole('button', { name: 'Latest' }));
     expect(await screen.findByText('Merged Draft')).toBeTruthy();
   });
 
-  it('Manage is a button with the waiting count; the trail returns to the tabs', async () => {
+  it('Manage is the last tab, with the waiting count beside it', async () => {
+    render(inShell());
+    const manage = await screen.findByRole('button', { name: /^Manage/ });
+    // The waiting count arrives after the tab (its own request) - wait for it.
+    await waitFor(() => expect(manage.textContent.replace(/\s/g, '')).toBe('Manage2'));
+    fireEvent.click(manage);
+    // The numbers are one sentence, never tiles.
+    const say = await waitFor(() => {
+      const el = document.querySelector('[data-whats-new-analytics]');
+      if (!el || !/7 people/.test(el.textContent)) throw new Error('not yet');
+      return el;
+    });
+    expect(say.textContent).toMatch(/seen by 7 people in 12 views/);
+    expect(screen.queryByText('People Reached')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Latest' }));
+    expect(await screen.findByText('Faster Lists')).toBeTruthy();
+    const tabs = [...document.querySelectorAll('.module-tabs-inline button')].map((b) => b.textContent.replace(/[\s\d]/g, ''));
+    expect(tabs).toEqual(['Latest', 'Timeline', 'Map', 'Status', 'Manage']);
+  });
+
+  it('on a phone, Manage stays a button and the trail returns to the tabs', async () => {
+    onPhone();
     render(inShell());
     const manage = await screen.findByRole('button', { name: 'Manage' });
-    // The waiting count arrives after the button (its own request) - wait for it.
     await waitFor(() => expect(manage.textContent).toBe('Manage2'));
     fireEvent.click(manage);
     expect(screen.queryAllByRole('tab')).toHaveLength(0);
     expect(await screen.findByText('People Reached')).toBeTruthy();
-    expect(screen.getByText('7')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: "What's New" }));
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Latest', 'Timeline', 'Map', 'Status']);
   });
@@ -97,6 +121,7 @@ describe("What's New publishing", () => {
   it('Edit on a card offers Save & Re-publish, which saves and then publishes', async () => {
     api.updateTaskChangelog.mockResolvedValue(released('e1', 'Faster Lists Now'));
     api.publishTaskChangelog.mockResolvedValue(released('e1', 'Faster Lists Now', { releasedAt: at(13) }));
+    onPhone();   // Edit on the card is the phone's; a computer edits from the opened update
     render(<Changelog />);
     fireEvent.click(await screen.findByRole('button', { name: 'Edit Faster Lists' }));
     fireEvent.change(screen.getByDisplayValue('Faster Lists'), { target: { value: 'Faster Lists Now' } });
@@ -113,6 +138,7 @@ describe("What's New publishing", () => {
 describe('Reactions and views', () => {
   it('a reaction shows at once and takes the server count', async () => {
     api.reactTaskChangelog.mockResolvedValue({ reactions: { like: 3 }, myReactions: ['like'] });
+    onPhone();   // reactions on the card are the phone's; a computer reacts in the opened update
     render(<Changelog />);
     const like = await screen.findByRole('button', { name: 'Like (2)' });
     expect(like.getAttribute('aria-pressed')).toBe('false');
@@ -125,6 +151,7 @@ describe('Reactions and views', () => {
   it('one reaction per person: another kind replaces yours', async () => {
     api.getTaskChangelog.mockResolvedValue([released('r1', 'One Each', { reactions: { like: 2 }, myReactions: ['like'] })]);
     api.reactTaskChangelog.mockReturnValue(new Promise(() => {}));     // the screen's own count is what is checked
+    onPhone();
     render(<Changelog />);
     fireEvent.click(await screen.findByRole('button', { name: 'Celebrate' }));
     expect(screen.getByRole('button', { name: 'Like (1)' }).getAttribute('aria-pressed')).toBe('false');
@@ -153,8 +180,9 @@ describe('Timeline with Version History folded in', () => {
   it('has no Version History tab; days name their typed versions and a filter picks one', async () => {
     render(<Changelog />);
     await screen.findByText('Faster Lists');
-    expect(screen.queryByRole('tab', { name: /Version/ })).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: 'Timeline' }));
+    expect(screen.queryByRole('button', { name: /Version History/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
+    fireEvent.click(await screen.findByRole('button', { name: /More Filters/ }));   // Version waits there
     expect(await screen.findByRole('option', { name: 'v2.9.0' })).toBeTruthy();
     // The day header names a typed version; a merge's date-version would only
     // repeat the date, so it is left out.
@@ -165,7 +193,7 @@ describe('Timeline with Version History folded in', () => {
     expect(plain.match(/10\/13\/2026/g)).toHaveLength(1);
     expect(screen.queryByText('1 Improvement')).toBeNull();
     fireEvent.change(screen.getByLabelText('Version'), { target: { value: '10/13/2026' } });
-    expect(screen.getByText('1 entry')).toBeTruthy();
+    expect(timelineCount()).toBe('1 of 2 updates');
   });
 });
 
@@ -174,6 +202,7 @@ describe('Comments on the card', () => {
     api.getTaskChangelog.mockResolvedValue([released('c0', 'Quiet One')]);
     api.getTaskChangelogComments.mockResolvedValue([{ id: 'y1', authorId: 'admin@greensglobal.com', body: 'First!', createdAt: at(11) }]);
     api.addTaskChangelogComment.mockResolvedValue({ id: 'y1' });
+    onPhone();
     render(<Changelog />);
     await screen.findByText('Quiet One');
     expect(screen.getByRole('button', { name: '0 comments' })).toBeTruthy();   // the count shows even at 0
@@ -194,6 +223,7 @@ describe('Comments on the card', () => {
       .mockResolvedValueOnce([{ id: 'x1', authorId: 'pranshu.pandey@greensglobal.com', body: 'Looks good', createdAt: at(9) },
         { id: 'x2', authorId: 'admin@greensglobal.com', body: 'Thanks!', createdAt: at(11) }]);
     api.addTaskChangelogComment.mockResolvedValue({ id: 'x2' });
+    onPhone();
     render(<Changelog />);
     fireEvent.click(await screen.findByRole('button', { name: /1 comment/ }));
     expect(await screen.findByText('Looks good')).toBeTruthy();
@@ -205,7 +235,14 @@ describe('Comments on the card', () => {
     expect(screen.getByLabelText('Add a comment').value).toBe('');
   });
 
-  it("says What's New once in the page, not again in the tab", async () => {
+  it("leaves the module's name to the top bar: the page never says What's New", async () => {
+    render(<Changelog />);
+    await screen.findByText('Faster Lists');
+    expect(screen.queryAllByText("What's New")).toHaveLength(0);
+  });
+
+  it("on a phone, says What's New once in the page, not again in the tab", async () => {
+    onPhone();
     render(<Changelog />);
     await screen.findByText('Faster Lists');
     expect(screen.getAllByText("What's New")).toHaveLength(1);

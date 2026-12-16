@@ -22,7 +22,7 @@ import { useNexusMap, useMapServer } from './useNexusMap';
 import { buildModel, changesSentence, find, followKey, leansSentence, rippleOf, sizeSentence, stampWords, stripCounts } from './model';
 import MapCanvas, { NodeDot } from './MapCanvas';
 import MapList from './MapList';
-import { NodeDetails, Overview } from './MapPanel';
+import { NodeDetails, Overview, ChangeLists } from './MapPanel';
 import Term from './Term';
 import { TOUR } from './tour';
 import './nexusMap.css';
@@ -101,6 +101,8 @@ export default function NexusMap({
     setOfferTour(false);
     markTourOffered();
     if (asList) setAsList(false);
+    // The tour points at the side panel, which a computer shows only on request.
+    if (!isMobile) setHelp(true);
     window.dispatchEvent(new CustomEvent(TOUR_EVENT, { detail: { tour: TOUR } }));
   };
   const skipTour = () => { setOfferTour(false); markTourOffered(); };
@@ -280,6 +282,11 @@ export default function NexusMap({
           ? <MapList model={model} picked={pickedKey} onPick={pick} lens={lens} days={days} hits={hits} now={now} ripple={ripple} />
           : <MapCanvas model={model} picked={pickedKey} onPick={pick} lens={lens} days={days} hits={hits} now={now} ripple={ripple} wheel={!isMobile} />}
       </div>
+      {/* A computer keeps the whole width for the map, so what is changing
+          is listed under it; a phone reads it in How to Read This Map. */}
+      {!isMobile && lens === 'changes' && !hits && !ripple && (
+        <ChangeLists model={model} now={now} onOpenEntry={onOpenEntry} building={canBuild} columns />
+      )}
       {!isMobile && !asList && (
         <p data-nxmap-legend data-nxmap-tools style={{ margin: '14px 0 0', fontSize: FS.label, color: NX.dim, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 18px' }}>
           <span>A bigger circle is a bigger module</span>
@@ -354,7 +361,8 @@ export default function NexusMap({
               <X size={17} aria-hidden="true" />
             </button>
           </div>
-          <Overview model={model} now={now} onOpenEntry={onOpenEntry} building={canBuild} onTour={startTour} />
+          {/* The guide alone: on a computer what is changing is listed under the map, in Changes. */}
+          <Overview model={model} now={now} onOpenEntry={onOpenEntry} building={canBuild} onTour={startTour} lists={false} />
         </>)}
       </aside>}
     </div>

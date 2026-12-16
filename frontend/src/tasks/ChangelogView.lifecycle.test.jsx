@@ -27,6 +27,13 @@ vi.mock('../contexts/RoleContext', () => ({
 
 import { api } from '../api';
 import Changelog from './ChangelogView';
+import { onPhone, onComputer } from './changelogTestWindow';
+
+// The module's one "+ New": open it and pick a row.
+const pickNew = async (name) => {
+  fireEvent.click(await screen.findByRole('button', { name: 'New' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name }));
+};
 import { WhatsNewHint } from './changelogExtras';
 import { stageOf, daysUntil, TOUR_EVENT } from './changelogLifecycle';
 
@@ -43,6 +50,7 @@ const rel = (id, title, extra = {}) => ({
 const GOING = isoDay(5);
 
 beforeEach(() => {
+  onComputer();
   vi.clearAllMocks();
   window.history.replaceState(null, '', '/whats-new');
   window.localStorage.clear();
@@ -74,7 +82,23 @@ beforeEach(() => {
 });
 
 describe('Latest tab', () => {
-  it('leads with open issues and coming removals, and says where each update is live', async () => {
+  it('leads with open issues and coming removals, and says each state in words on its row', async () => {
+    render(<Changelog />);
+    const strip = await waitFor(() => {
+      const el = document.querySelector('[data-whats-new-attention]');
+      if (!el) throw new Error('no strip yet');
+      return el;
+    });
+    expect(within(strip).getByText('Payroll Export')).toBeTruthy();
+    expect(within(strip).getByText(/Goes away in 5 days - use Smart Queue instead/)).toBeTruthy();
+    // No chip and no banner on a row: the state is a word in its own line.
+    expect(screen.getAllByText(`Going Away ${usDay(GOING)}`).length).toBeGreaterThan(0);
+    expect(screen.getByText('Dev Only')).toBeTruthy();
+    expect(document.querySelector('[data-latest-row] [style*="border-radius: 999"]')).toBeNull();
+  });
+
+  it('on a phone, leads with open issues and coming removals, and says where each update is live', async () => {
+    onPhone();
     render(<Changelog />);
     const strip = await waitFor(() => {
       const el = document.querySelector('[data-whats-new-attention]');
@@ -116,7 +140,7 @@ describe('Feature requests', () => {
     ]);
     api.raiseChangelogRequest.mockResolvedValue({ id: 'r3' });
     render(<Changelog />);
-    fireEvent.click(await screen.findByRole('button', { name: /Feature Request/ }));
+    await pickNew(/Feature Request/);
     const dialog = await screen.findByRole('dialog');
     // The form leads; the list is behind My Requests (Sagar, Oct 27).
     expect(within(dialog).queryByText('Export to Excel')).toBeNull();
@@ -142,7 +166,7 @@ describe('Feature requests', () => {
     ]);
     api.addChangelogRequestComment.mockResolvedValue({ id: 'c2' });
     render(<Changelog />);
-    fireEvent.click(await screen.findByRole('button', { name: /Feature Request/ }));
+    await pickNew(/Feature Request/);
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(await within(dialog).findByRole('button', { name: /My Requests/ }));
     expect(await within(dialog).findByRole('button', { name: /TKT-000009/ })).toBeTruthy();
@@ -196,7 +220,7 @@ describe('Attachments and tours', () => {
   it('the form saves a tour with the update', async () => {
     api.createTaskChangelog.mockImplementation(async ({ payload }) => ({ id: 'n1', ...payload }));
     render(<Changelog />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Add New Update' }));
+    await pickNew(/^Update/);
     const dialog = await screen.findByRole('dialog');
     fireEvent.change(within(dialog).getByPlaceholderText(/Fixed leave balance/), { target: { value: 'New Filter' } });
     fireEvent.change(within(dialog).getByPlaceholderText(/What changed, and why/), { target: { value: 'Filter by site.' } });
