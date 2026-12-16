@@ -74,6 +74,7 @@ export const FILE_HOMES = [
   [/^tasks\/(ChangelogView|changelog[A-Z]\w*)\.jsx?$/, 'whats-new'],
   [/^lib\/(changelog\w*|whatsNew\w*)\.js$/, 'whats-new'],
   [/^nexusMap\//, 'whats-new'],
+  [/^builders\//, 'whats-new'],
   // The left menu is the map's source of names, never What's New's own file.
   [/^components\/(Sidebar|MobileMenu|navOrder)\.jsx?$/, SHELL],
   [/^components\/(ESign|esign\/)/, 'documents'],
@@ -105,6 +106,7 @@ export const SEGMENT_HOMES = {
   'task-changelog': 'whats-new',
   'task-changelog-admin': 'whats-new',
   'task-changelog-feed': 'whats-new',
+  'whats-new': 'whats-new',
   'task-tickets': 'tickets',
   tasks: 'tasks',
   'task-projects': 'tasks',
@@ -139,6 +141,7 @@ export const SERVER_FAMILIES = {
   esign: 'documents',
   doc: 'documents',
   changelog: 'whats-new',
+  builder: 'whats-new',
   hiring: 'hr',
   perf: 'hr',
   timesheet: 'myhr',
