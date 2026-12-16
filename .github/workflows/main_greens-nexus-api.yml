@@ -27,9 +27,12 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: read # What's New > Builders credits each pull request's author
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # What's New > Builders counts the whole history
 
       - name: Set up Python version
         uses: actions/setup-python@v5
@@ -51,6 +54,16 @@ jobs:
       - name: Draw the server side of the Nexus Map
         continue-on-error: true
         run: node frontend/scripts/nexus-map/detail.mjs backend/nexus_map_detail.json
+
+      # Who built Nexus (What's New > Builders, Administrators only; Neil,
+      # 12/16/2026): counted from git on THIS commit and kept beside the
+      # server's code, never in the website. A count that fails never fails
+      # a deploy: the server ships without the file and the tab says so.
+      - name: Count who built Nexus
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node frontend/scripts/builders/count.mjs backend/builders_stats.json
 
       - name: Upload artifact for deployment jobs
         uses: actions/upload-artifact@v4
