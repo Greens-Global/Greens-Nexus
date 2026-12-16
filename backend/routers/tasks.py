@@ -7319,8 +7319,17 @@ class SectionBody(BaseModel):
 
 
 @router.get("/meta/sections")
-def list_sections(db: Session = Depends(get_db)):
-    return [section_to_dict(s) for s in db.query(models.TaskSection).all()]
+def list_sections(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The sections of the projects GET /task-projects hands this caller (its
+    own rule: the company wall, then a manager's reach or the projects a
+    person can see), and the ones on no project. It took no caller at all
+    before (12/16/2026), so every project's section names - another
+    company's and a restricted project's included - went to anyone signed in."""
+    projects = {p.id for p in wall_rows(db, user, db.query(models.TaskProject).all())}
+    if not is_manager(user):
+        projects &= visible_project_ids(db, user)
+    return [section_to_dict(s) for s in db.query(models.TaskSection).all()
+            if not s.project_id or s.project_id in projects]
 
 
 def _require_section_editor(db: Session, user: dict, project_id: str) -> None:
