@@ -23,7 +23,7 @@ A Fairfield tenant 25 days behind tells you on the phone that he just got back f
   {"label": "Wait for the Decision", "note": "No lien step moves without your manager's decision."}]}
 ```
 
-That is what you do at Fairfield: you record the deployment, stop, and call your manager. These are the events that stop the ladder, and the reason behind each:
+That is what you do at Fairfield: you record the deployment, stop, and call your manager. These events stop the ladder, each for its own reason:
 
 | Event | Why you stop |
 |---|---|
@@ -33,8 +33,6 @@ That is what you do at Fairfield: you record the deployment, stop, and call your
 | A death report | Access and notices change; the sale is sensitive |
 | A written dispute of the balance | The amount may be wrong |
 | Anything you do not understand about a notice or date | Stopping is safe; guessing is not |
-
-Call your manager the same day with the facts: the tenant, the unit, what arrived or was said, when, and copies or photos of any document.
 
 ## The Never-Do List
 
@@ -99,7 +97,7 @@ A daughter calls: "My father rented here. He passed away last week."
 - **Give no account details or access** until your manager has reviewed the documents. Explain what is needed.
 - **Rent keeps accruing,** and the estate is responsible. A lien sale on a deceased tenant's unit is legally sensitive, so tell your manager the same day, especially if the account is past due.
 
-The hard part is saying no to someone who is grieving. At Temecula, a widow wants the gate code to get her late husband's trailer. You offer condolences, explain the documents needed and pass it to your manager. You do not give the code.
+At Temecula, a widow wants the gate code to get her late husband's trailer. You offer condolences, explain the documents needed and pass it to your manager. You do not give the code.
 
 ## Key Points
 

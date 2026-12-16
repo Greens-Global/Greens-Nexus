@@ -3,18 +3,17 @@ title: On One Page
 summary: Use this page at the counter and on the lot to run the fit check, the move-in, the lot walk and the lien hand-off.
 ---
 
-This is the whole course as a job aid. Keep it open on your phone at the counter and on the lot, and go back to the lesson when a line is not enough.
+This is the whole course as a job aid. Keep it open on your phone at the counter and on the lot.
 
 ## The Fit Check
 
 ```figure
 {
   "kind": "steps",
-  "title": "The Fit Check, in Order",
   "items": [
     {"label": "What is it?", "note": "Type, year, make, model."},
     {"label": "Overall length", "note": "Hitch to bumper, with anything on the back. A boat: tongue tip to the back of the motor. A fifth wheel: front of the nose or pin box."},
-    {"label": "Add 3 to 4 ft", "note": "Offer the smallest space at least that long."},
+    {"label": "Add the margin", "note": "3 to 4 ft. Offer the smallest space at least that long."},
     {"label": "Height", "note": "Covered or enclosed only: to the highest point, compared with the lowest point on the path, with room to spare."},
     {"label": "Width and parking", "note": "Mirrors, slides and awnings: a wide rig wants a 12 ft space. Hates backing: a pull-through."},
     {"label": "Record and tape", "note": "Write it in Cubby; tape it on move-in day."}
@@ -22,7 +21,7 @@ This is the whole course as a job aid. Keep it open on your phone at the counter
 }
 ```
 
-Ask your manager for your site's clear heights before you offer covered or enclosed space. If the tape on move-in day differs from what the caller said, update the length in Cubby.
+Ask your manager for your site's clear heights. If the tape on move-in day differs from what the caller said, update the length in Cubby.
 
 ## The Move-In
 
@@ -63,16 +62,16 @@ Ask your manager for your site's clear heights before you offer covered or enclo
 
 ## The Vehicle Lien Path
 
-- Until the 61st day: the unit ladder, as taught in Delinquency and the Lien Process.
-- From the 61st day: the vehicle path. Your manager picks the DMV lien sale or a tow.
-- Your part: hand over the lease, VIN or HIN, plate, lienholders, insurance and fresh photos.
+- Until the 61st day: the unit ladder.
+- From there: the DMV lien sale, the vessel lien sale or the tow option. Your manager picks.
+- The 61st day task goes to your manager, with the lease, VIN or HIN, plate, lienholders, insurance and fresh photos.
 
 ## Selling and Keeping
 
 - Ask before you quote; quote from Cubby.
 - Nothing open in the product they want: open space now, waitlist with the measurements, upgrade later.
 - Lot full: check a sister site in Cubby before you send anyone.
-- Unhappy tenant: listen, fix what you can, offer what you may, escalate the rest, call back.
+- Unhappy tenant: listen, fix, offer what you may, escalate, call back.
 
 ## Key Points
 

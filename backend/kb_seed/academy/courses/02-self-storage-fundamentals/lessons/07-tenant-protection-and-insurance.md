@@ -18,7 +18,7 @@ The Valley Center couple need one plain sentence: "Our insurance covers our buil
 
 ## Protection Plan or Tenant Insurance
 
-Tenants use the two names as if they were one thing. They are not, and the difference decides what you may say.
+Tenants treat these two as one thing. They are not, and the difference decides what you may say.
 
 ```figure
 {"kind": "compare", "title": "Two Ways to Protect Belongings", "columns": [{"name": "Protection plan", "note": "Not insurance", "facts": ["For a monthly charge, the operator waives its release and pays covered losses up to a limit", "The plan's claims administrator decides a claim"]}, {"name": "Tenant insurance", "note": "Insurance", "facts": ["A real insurance policy from an insurance company", "The insurer decides a claim"]}]}
@@ -28,7 +28,7 @@ California's Supreme Court has held that a protection plan is not insurance. Tha
 
 A tenant's own **homeowners or renters policy** may cover belongings stored away from home, sometimes up to a limited amount. A tenant who has coverage shows proof of it instead of buying the plan.
 
-Vehicles are a separate case. **Vehicles, RVs and boats are covered by the owner's own vehicle or boat insurance,** not a storage plan. Record the policy number and expiration date.
+**Vehicles, RVs and boats are covered by the owner's own vehicle or boat insurance,** not a storage plan. Record the policy number and expiration date.
 
 ## Protection in Cubby
 
@@ -42,7 +42,7 @@ Greens' plan has two levels, **$2,500** and **$5,000** of protection. New tenant
 
 Storage-unit tenants at Escondido and Valley Center are mostly on Greens' plan.
 
-Cubby keeps protection current with two tasks. Work both; do not let them sit.
+Cubby keeps protection current with two tasks. Do not ignore either one.
 
 - **Remind Tenant of POI Obligation:** proof of insurance (POI) is missing or expired. Call for the current policy number and expiration date.
 - **Enroll Tenant in Protection Plan:** the tenant's own policy lapsed. Call and offer Greens' plan.
@@ -61,7 +61,7 @@ Make the offer at every move-in, even when the customer seems rushed.
 
 ### Words You Never Use
 
-The plan is not insurance and you do not decide claims, so four phrases are off limits. Each has an honest replacement.
+Four phrases are off limits. Each has an honest replacement.
 
 | Never say | Say instead |
 |---|---|
@@ -74,10 +74,10 @@ Every plan has **exclusions**. Never describe one you have not read in the plan 
 
 ## After a Loss
 
-A tenant who finds a loss is upset. Take these steps in order, whatever caused the loss.
+Take these steps in order.
 
 ```figure
-{"kind": "steps", "title": "After a Loss", "items": [{"label": "Be calm and kind", "note": "This is upsetting for the tenant."}, {"label": "Make it safe", "note": "Secure an open unit with a facility lock."}, {"label": "Report it", "note": "To your manager the same day, and file the incident report."}, {"label": "Photograph everything", "note": "Ask your manager to save the camera footage and gate log."}, {"label": "Point to coverage", "note": "The plan's claim steps or the tenant's own insurer."}]}
+{"kind": "steps", "title": "After a Loss", "items": [{"label": "Be calm and kind", "note": "This is upsetting for the tenant."}, {"label": "Make it safe", "note": "Secure an open unit with a facility lock."}, {"label": "Report it", "note": "To your manager the same day. File the incident report."}, {"label": "Photograph everything", "note": "Ask your manager to save the camera footage and gate log."}, {"label": "Point to coverage", "note": "The plan's claim steps or the tenant's own insurer."}]}
 ```
 
 > [!WARNING]
@@ -87,9 +87,9 @@ At Murrieta, a tenant finds water damage after a storm. You secure the unit, pho
 
 ## Key Points
 
-- Tell tenants plainly that Greens' insurance covers the building, not their belongings.
+- Greens' insurance covers the building, not the tenant's belongings. Say so plainly.
 - Never call the protection plan insurance, and never promise a claim will be paid. The plan's claims administrator decides.
-- Offer protection at every move-in and record the choice: Greens' plan ($2,500 or $5,000) or the tenant's own policy with its number and expiration date.
+- Offer protection at every move-in and record the choice: Greens' plan ($2,500 or $5,000) or the tenant's own policy number and expiration date.
 - Quote today's price to a new tenant and what Cubby shows to an existing one.
-- Record a vehicle, RV or boat owner's own insurance policy. A storage plan does not cover vehicles.
-- Work both Cubby tasks: for POI, call for the current policy number and expiration date; for Enroll, call and offer Greens' plan.
+- Vehicle, RV and boat owners carry their own insurance, not a storage plan. Record the policy.
+- When Cubby raises a POI task, call for the current policy number and expiration date.

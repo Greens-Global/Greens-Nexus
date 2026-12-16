@@ -27,8 +27,7 @@ So the sale runs in one order, with the price last.
     {"label": "Find it in Cubby", "note": "an open space that fits"},
     {"label": "Show the space", "note": "what it does for this customer"},
     {"label": "Quote the rate", "note": "today's rate, from Cubby"}
-  ],
-  "caption": "Quote before the fit and the price is irrelevant: the space may not fit."
+  ]
 }
 ```
 
@@ -63,12 +62,12 @@ Prepay discounts, specials and rate increases are set by Greens. Ask your manage
 
 ## Present What the Space Does
 
-Say what each feature does for the customer, in plain words.
+Present the space, not the price. Say what each feature does for this customer.
 
 ```figure
 {
   "kind": "drawings",
-  "title": "Say What the Feature Does",
+  "title": "Features in the Customer's Words",
   "items": [
     {"draw": "facility-gate", "label": "Gated access with a personal code", "note": "\"Only people with a code get in.\""},
     {"draw": "plan-pull-through", "label": "Pull-through", "note": "\"You drive straight in and straight out. No backing, no spotter.\""},

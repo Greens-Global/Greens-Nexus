@@ -80,7 +80,7 @@ The ground under a space changes how you sell it and what you warn the tenant ab
 
 A Fairfield customer asks why the lot is gravel. You have the answer: it drains well and keeps rates low. Then you suggest a pad under the tongue jack when the ground is wet.
 
-A 40 ft rig needs room to swing, so a vehicle lot is built for it: wide aisles, stacking room at the gate so a waiting rig does not block the street, gate timers long enough for a long combination to clear, bollards at corners and canopy ends, and painted space numbers that match Cubby. You do not design lots, but you notice when something stops working. A gate that closes early, a faded line, a missing number or a bent post gets reported.
+A 40 ft rig needs room to swing, so a vehicle lot is built for it: wide aisles, stacking room at the gate so a waiting rig does not block the street, gate timers long enough for a long combination to clear, bollards at corners and canopy ends, and painted space numbers that match Cubby. You do not design lots, but you notice when something stops working. Report a gate that closes early, a faded line, a missing number or a bent post.
 
 ## What Each Greens Site Has
 

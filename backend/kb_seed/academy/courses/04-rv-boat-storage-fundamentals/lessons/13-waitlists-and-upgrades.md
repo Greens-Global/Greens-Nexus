@@ -7,7 +7,7 @@ A caller wants a covered 12x50 at Temecula for a 44 ft fifth wheel, and every lo
 
 ## Scarce Spaces and Which Site Has Them
 
-Some spaces are almost always full: covered spaces, enclosed vehicle garages, pull-throughs, spaces 40 ft and longer at every site, and nearly any space at Murrieta. When one opens, the right customer should get it, found fast. And when your own lot cannot fit a caller, another Greens site may.
+Some spaces are almost always full: covered spaces, enclosed vehicle garages, pull-throughs, spaces 40 ft and longer at every site, and nearly any space at Murrieta. When one opens, the right customer should get it, found fast. When your lot cannot fit a caller, another Greens site may.
 
 | The caller needs | Try |
 |---|---|
@@ -45,7 +45,7 @@ When the product a customer wants is full, rent them what fits today.
   "title": "Open Now, Covered Later",
   "items": [
     {"label": "No covered space open", "note": "the customer wants covered, enclosed or a pull-through"},
-    {"label": "Rent open space that fits", "note": "today, at the open rate"},
+    {"label": "Rent open space", "note": "one that fits, today, at the open rate"},
     {"label": "Waitlist for the product", "note": "with the length and height"},
     {"label": "Upgrade when it opens", "note": "a transfer in Cubby at the new rate"}
   ]
@@ -77,7 +77,7 @@ A unit tenant who leaves has to empty a unit. A vehicle tenant hitches up and is
   "items": [
     {"label": "Listen first", "note": "let them finish before you explain anything"},
     {"label": "Thank them", "note": "for telling you; most unhappy tenants just leave"},
-    {"label": "Fix what you can now", "note": "reset a gate code, report the leaking neighbor"},
+    {"label": "Fix what you can", "note": "now: reset a gate code, report the leaking neighbor"},
     {"label": "Offer what you may", "note": "a better space, the covered waitlist, another site"},
     {"label": "Escalate the rest", "note": "rate questions and damage claims go to your manager, with notes"},
     {"label": "Call back", "note": "when you said you would"}

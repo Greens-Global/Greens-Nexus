@@ -23,9 +23,9 @@ A bolt that will not slide home, or a latch plate hanging by one bolt, means the
 {"kind": "drawing", "title": "Two Holes", "draw": "hasp-overlock", "callouts": [{"label": "The tenant's lock", "note": "In one hole of the latch."}, {"label": "The overlock", "note": "Ours, in the other hole."}, {"label": "The latch", "note": "Know which hole is which on your site."}]}
 ```
 
-Most latches have **two holes**: one for the tenant's lock and one for the facility's **overlock**. The second hole lets the facility lock a unit without touching the tenant's lock. Learn which hole is which at your site before your first overlock walk.
+Most latches have **two holes**: one for the tenant's lock and one for the facility's **overlock**. The second hole lets the facility lock a unit without touching the tenant's lock.
 
-A walk done right goes like this. Cubby flags a unit Overlock Needed. You check the unit number twice, put the overlock in the facility's hole beside the tenant's lock, and record it in Cubby.
+An overlock walk done right goes like this. Cubby flags a unit Overlock Needed. You check the unit number twice, put the overlock in the facility's hole beside the tenant's lock, and record it in Cubby.
 
 > [!WARNING]
 > Never put an overlock in the tenant's hole with their lock left off, and never remove a tenant's lock to make room for one.
@@ -44,7 +44,7 @@ Ask your manager which buildings at your site use cylinder locks before you tell
 
 ## Cores and the Control Key
 
-On a facility-managed site, the core is what changes and the housing never does. Four rules follow from that:
+On a facility-managed site, four rules apply:
 
 - **A core change takes a minute** with the control key and a fresh core from stock. That is the "reset the cylinder core" step when a unit is turned.
 - **Every core and key is inventoried.** A missing core is a missing key to a unit.
@@ -59,7 +59,7 @@ The control key is the most sensitive key on the site, because it opens every cy
 
 A lost tenant key is a core change, not a lock cut. The tenant proves who they are on the account, the manager pulls the core and issues a new one, and a fee may apply. Greens Fees and Charges lists it.
 
-So for the tenant who asked you to "just cut it," you confirm her identity against the lease and bring in your manager, who changes the core and issues new keys. Nothing is cut and nothing is drilled.
+For the tenant who asked you to "just cut it," you confirm her identity against the lease and bring in your manager, who changes the core and issues new keys. Nothing is cut and nothing is drilled.
 
 ## Key Points
 

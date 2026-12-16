@@ -23,7 +23,7 @@ When a tenant asks you to keep an eye on their things, say: "We watch the proper
 ## Gate Codes and Gate Hours
 
 ```figure
-{"kind": "drawing", "title": "At the Gate", "draw": "facility-gate", "callouts": [{"label": "Keypad", "note": "Each tenant keys their own code. Every use is recorded."}, {"label": "Gate", "note": "Opens on a code only during gate hours."}, {"label": "Fence", "note": "Closes the site on every side."}, {"label": "Exit loop", "note": "Senses a vehicle and opens the gate on the way out. Some sites have a second keypad instead."}]}
+{"kind": "drawing", "title": "At the Gate", "draw": "facility-gate", "callouts": [{"label": "Keypad", "note": "Each tenant keys their own code. Every use is recorded."}, {"label": "Gate", "note": "Opens on a tenant's code, and only during gate hours."}]}
 ```
 
 Every tenant has their own gate code, kept on their lease in Cubby. Treat it as a password.

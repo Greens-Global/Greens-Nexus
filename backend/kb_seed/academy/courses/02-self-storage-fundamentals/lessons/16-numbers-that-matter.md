@@ -11,7 +11,7 @@ Every number here has a counter habit behind it, so none of them is someone else
 
 | Metric | How to work it out | The habit that moves it |
 |---|---|---|
-| **Occupancy** | Three ways, explained below | Answer every call, size well, quote real rates, collect early |
+| **Unit, physical, economic occupancy** | Units rented / total units; rented square feet / total rentable square feet; rent achieved / gross potential rent | Answer every call, size well, quote real rates, collect early |
 | **Net rentals** | Move-ins minus move-outs | Fast callbacks, good service, honest sizing |
 | **Rentable units** | Units marked rent-ready | Turn vacant units fast |
 | **Delinquency** | Past-due rent / rent billed | The calls on the 2nd and 6th, autopay at move-in |
@@ -21,21 +21,17 @@ Every number here has a counter habit behind it, so none of them is someone else
 | **Autopay share** | Autopay leases / all leases | Offer autopay at every move-in |
 | **Online reviews** | Count and star rating | A clean site, kind service, problems solved |
 
-Occupancy is counted three ways: **unit occupancy** is units rented / total units, **physical occupancy** is rented square feet / total rentable square feet, and **economic occupancy** is rent achieved / gross potential rent. Discounts pull the last one down, so never chase "full" with discounts instead of revenue.
-
 Protection penetration needs one note: at Greens most vehicle tenants carry their own policy by design, so the habit that matters is simply to offer the plan at every move-in and record the own policy when there is one.
 
-The number to watch depends on the site. Temecula's lot has many open spaces, so each vehicle caller you convert moves the numbers, and a fast callback is the cheapest way to do it. At Escondido the enclosed units are nearly full, so every move-out turned rent-ready the same week matters.
+Temecula's lot has many open spaces, so each vehicle caller you convert moves the numbers, and a fast callback is the cheapest way to do it. At Escondido the enclosed units are nearly full, so every move-out turned rent-ready the same week matters. Whatever the site, never chase "full" with discounts instead of revenue.
 
 ## Working the Numbers
 
-You can work four of these out on a notepad.
+**Net rentals** for a month with 18 move-ins and 13 move-outs are 18 - 13 = +5. With 21 move-outs it would be -3, and your manager would ask why people left.
 
-**Net rentals.** A month with 18 move-ins and 13 move-outs is 18 - 13 = +5. With 21 move-outs it would be -3, and your manager would ask why people left.
+**Delinquency** at a site that bills $50,000 on the 1st and has $4,000 unpaid on the 10th is $4,000 / $50,000 = 8%. If the calls on the 2nd and 6th collect half of it before the 11th, delinquency is 4%, and fewer late fees, gate changes and liens follow.
 
-**Delinquency.** A site bills $50,000 on the 1st, and on the 10th $4,000 is unpaid: $4,000 / $50,000 = 8%. If the calls on the 2nd and 6th collect half of it before the 11th, delinquency is 4%, and fewer late fees, gate changes and liens follow.
-
-**Conversion.** A week with 60 inquiries and 15 rentals is 15 / 60 = 25%. Faster callbacks that bring it to 20 rentals make it 33%, with no extra marketing.
+**Conversion** for a week with 60 inquiries and 15 rentals is 15 / 60 = 25%. Faster callbacks that bring it to 20 rentals make it 33%, with no extra marketing.
 
 ```figure
 {"kind": "bars", "title": "Two Numbers the Phone Moves", "unit": "%", "max": 40, "items": [
@@ -43,14 +39,14 @@ You can work four of these out on a notepad.
   {"label": "After the early calls", "value": 4, "text": "4%"},
   {"label": "Conversion, 15 rentals", "value": 25, "text": "25%"},
   {"label": "Conversion, 20 rentals", "value": 33, "text": "33%"}],
- "caption": "When the calls on the 2nd and 6th collect half of the unpaid rent, delinquency falls from 8% to 4%. Faster callbacks turn the same 60 inquiries into 20 rentals instead of 15."}
+ "caption": "Early calls that collect half of the unpaid rent halve delinquency. Faster callbacks get 20 rentals, not 15, from the same 60 inquiries."}
 ```
 
-**One tenant's value.** At $164 a month, a tenant who stays 18 months pays $164 x 18 = $2,952 in rent. That is what one missed call can cost.
+**One tenant's value** is the rent they pay over their stay: at $164 a month, a tenant who stays 18 months pays $164 x 18 = $2,952. That is what one missed call can cost.
 
 ## Ten Myths to Bust
 
-Customers arrive believing things about storage that are not true. Correct each one kindly and accurately.
+Customers believe these ten things. Correct each one kindly and accurately.
 
 | The myth | The truth |
 |---|---|
@@ -68,7 +64,6 @@ Customers arrive believing things about storage that are not true. Correct each 
 ## Key Points
 
 - Know occupancy (three kinds), net rentals, delinquency, conversion, length of stay, protection and autopay share.
-- Net rentals are move-ins minus move-outs; delinquency is past-due rent / rent billed; conversion is rentals / inquiries.
 - Every metric has a habit behind it: answer and follow up, size well, quote real rates, collect early, offer protection, a lock and autopay.
 - Never chase "full" with discounts instead of revenue.
 - Bust the ten myths kindly and accurately.
