@@ -1707,7 +1707,7 @@ export const api = {
   // QuickBooks Desktop time import (IIF TIMEACT rows) - Charmi imports this
   // instead of keying hours per employee by hand (Aug 21).
   timeShotUpload:    (form)      => req('/timeclock/screenshot', { method: 'POST', body: form }),
-  timeShots:         (date, email) => req(`/timeclock/screenshots?date=${date || ''}&email=${encodeURIComponent(email || '')}`),
+  timeShots:         (date, email, device) => req(`/timeclock/screenshots?date=${date || ''}&email=${encodeURIComponent(email || '')}${device ? `&device=${encodeURIComponent(device)}` : ''}`),
   // Disclosed monitoring: per-shift consent, admin policy, manager-scoped gallery
   timeMonitoringConsent: () => req('/timeclock/monitoring/consent', { method: 'POST', body: JSON.stringify({ text_version: '', tz_offset_min: new Date().getTimezoneOffset() }) }),
   // Per-company now (Sep 19) - admin views/edits one company's policy from

@@ -746,7 +746,10 @@ export function taskRoleFor(task, { projects = [], teams = [], taskById = null, 
   const project = (projects || []).find((p) => p.id === projectId);
   if (!project) return assigned ? 'editor' : null;
   let role = projectRoleWithTeams(project, me, teams, false);
-  if (assigned) role = role ? atLeast(role, 'editor') : 'editor';
+  // A facility's store manager hands out its Cubby tasks (12/15/2026, the
+  // server's require_task_role).
+  const handsOut = countAssignee && !!task.cubbyTaskId && (project.cubbyManagerIds || []).includes(me);
+  if (assigned || handsOut) role = role ? atLeast(role, 'editor') : 'editor';
   // A role name this file does not know is not guessed at.
   return ROLE_RANK[role] ? role : null;
 }

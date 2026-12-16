@@ -202,11 +202,11 @@ export function ReclassCell({ row, onOpen, canMoveGl = true }) {
   const what = rv ? (rv.toAccount || changeSummary(rv)) : '';
   return (
     <button type="button" className="acct-drill" onClick={(e) => { e.stopPropagation(); onOpen(row); }} onKeyDown={(e) => e.stopPropagation()}
-      aria-label={rv ? `GL reclass ${what} ${reclassLabel(rv)}` : canMoveGl ? `Pick GL for ${row.entryNo || 'line'}` : `Change ${row.entryNo || 'line'}`}
+      aria-label={rv ? `GL reclass ${what} ${reclassLabel(rv)}` : canMoveGl ? `Pick GL Account for ${row.entryNo || 'line'}` : `Change ${row.entryNo || 'line'}`}
       style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, whiteSpace: 'nowrap' }}>
       {rv ? <>{rv.toAccount ? <span className="acct-code">{rv.toAccount}</span> : <span>{what}</span>}
         <span style={{ color: rv.status === 'Sent Back' || rv.status === CHECK ? 'var(--bad-fg, #dc2626)' : rv.status === 'Pushed' ? 'var(--ok-fg, #15803d)' : 'var(--text-secondary)' }}>{reclassLabel(rv)}</span></>
-        : canMoveGl ? 'Pick GL' : 'Change This Line'}
+        : canMoveGl ? 'Pick GL Account' : 'Change This Line'}
     </button>
   );
 }
@@ -627,7 +627,7 @@ export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassM
           <div style={{ paddingBottom: 4 }}>
             <LineFacts line={{ ...row, entityName: row.entityName || '' }} />
             <div style={{ fontSize: 13, marginTop: 4 }}>
-              <strong>Other Side: </strong>{side?.all?.length ? side.all.map((o) => `${acct(o)} ${o.amount < 0 ? `(${formatAmount(-o.amount)})` : formatAmount(o.amount)}`).join('; ') : '-'}
+              <strong>Source Account: </strong>{side?.all?.length ? side.all.map((o) => `${acct(o)} ${o.amount < 0 ? `(${formatAmount(-o.amount)})` : formatAmount(o.amount)}`).join('; ') : '-'}
             </div>
             {row.note && <div style={{ fontSize: 13, marginTop: 4 }}><strong>Nexus Note: </strong>{row.note}</div>}
           </div>

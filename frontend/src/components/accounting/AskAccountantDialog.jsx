@@ -101,9 +101,10 @@ export function LineFacts({ line }) {
     ['Entry', line.entryNo],
     ['Account', [line.accountNo, line.accountTitle].filter(Boolean).join(' ')],
     ['Amount', amountText(line)],
-    // The line memo first (Priyanka, 10/15), then the entry's own description.
-    ['Description', line.memo || line.description],
-    ['Entry Description', line.memo && line.description && line.description !== line.memo ? line.description : ''],
+    // The entry's description, then the line memo (Neil, 12/14/2026: the Memo
+    // is hidden in the grid and shown here, once the line is opened).
+    ['Description', line.description || line.memo],
+    ['Memo', line.memo],
     ['Department', line.department],
     ['Vendor / Customer', line.vendor || line.party],
     ['Custom', line.custom],

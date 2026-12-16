@@ -11,6 +11,7 @@ follow the bound user, never the enroll owner.
 """
 import os
 import unittest
+from unittest import mock
 from datetime import datetime, timezone
 
 os.environ.setdefault("NEXUS_SKIP_AUTH", "true")
@@ -88,6 +89,7 @@ class SharedPcTests(unittest.TestCase):
             db.query(models.AgentDevice).filter(models.AgentDevice.id.in_([DEV_ID, DEV2_ID])).delete(synchronize_session=False)
             db.query(models.AgentPairing).filter(models.AgentPairing.employee_email.like("sharedpc.%")).delete(synchronize_session=False)
             db.query(models.TimePunch).filter(models.TimePunch.employee_email.like("sharedpc.%")).delete(synchronize_session=False)
+            db.query(models.TimeScreenshot).filter(models.TimeScreenshot.employee_email.like("sharedpc.%")).delete(synchronize_session=False)
             db.query(models.NexusGroup).filter(models.NexusGroup.id.in_([GROUP, GROUP + "-field"])).delete(synchronize_session=False)
             db.query(models.NexusGroupMember).filter(models.NexusGroupMember.group_id.in_([GROUP, GROUP + "-field"])).delete(synchronize_session=False)
             db.commit()
@@ -297,6 +299,28 @@ class SharedPcTests(unittest.TestCase):
         devs = {d["id"]: d for d in self.client.get("/timeclock/agent/devices").json()["devices"]}
         self.assertTrue(devs[DEV2_ID]["unpairedNearby"])
         self.assertFalse(devs[DEV_ID]["unpairedNearby"])   # has an owner: not a shared PC
+
+    def test_screenshots_list_shared_computers_by_name_and_who_was_on_them(self):
+        self._add_second_pc()                            # no owner = shared
+        day = "2026-12-15"
+        db = database.SessionLocal()
+        try:
+            for i, (em, dev) in enumerate(((A, DEV2_ID), (B, DEV2_ID), (A, DEV2_ID), (A, DEV_ID))):
+                db.add(models.TimeScreenshot(id=f"shot-sharedpc-{i}", employee_email=em, at=f"{day}T1{i}:00:00",
+                                             local_date=day, storage_path=f"p{i}.jpg", device_id=dev))
+            db.commit()
+        finally:
+            db.close()
+        self._as(ADMIN)
+        r = self.client.get("/timeclock/screenshots", params={"date": day}).json()
+        # Only the shared PC is listed, by its computer name; the owned PC is not.
+        self.assertEqual([(c["name"], c["people"], c["count"]) for c in r["computers"]
+                          if c["id"] in (DEV_ID, DEV2_ID)], [("FRONT-DESK-02", 2, 3)])
+        with mock.patch("routers.timeclock._sign_shot_rows", return_value={}):
+            shots = self.client.get("/timeclock/screenshots", params={"date": day, "device": DEV2_ID}).json()["shots"]
+            self.assertEqual(sorted(s["who"] for s in shots), ["Alice SharedPc", "Alice SharedPc", "Bob SharedPc"])
+            self.assertEqual(self.client.get("/timeclock/screenshots",
+                                             params={"date": day, "device": DEV_ID}).status_code, 404)
 
     def test_usage_refuses_a_bad_date(self):
         self._as(ADMIN)
