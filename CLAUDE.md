@@ -1202,16 +1202,42 @@ keep the diff minimal.
   Status has no "+ New" of its own. LATEST is a front page
   (`LatestRegister`), not cards: the week in one sentence whose phrases
   narrow the list ("12 updates this week - 7 bug fixes, 3 new features"),
-  For You and New Since Your Last Visit as quiet words, a LEAD story by rule
-  (the newest New Feature of the week, else the newest update), then days
-  as titled lists over hairlines (a day of 9 or more opens on 6 with Show N
-  More), and beside them on a wide window (1280px and up) Last 14 Days (a
-  small column chart whose days jump to that day), Where the Work Went
-  (places of the week; a place narrows the list) and Coming Next (the Map's
-  open pull requests into `dev`, never for a guest). A row says in WORDS
+  then - set apart from the sentence, beside the module's buttons - ONE Show
+  switch: All Updates, For You, and "2 New" (since your last visit) when
+  there is any (Neil, 12/16/2026: "easy to get lost as they just follow the
+  text"). A choice between ways to see the list is drawn as a control (`Seg`,
+  the Tasks module's segmented switch), never as words running on from the
+  line; Group by is the same switch, and what the list is narrowed to is
+  named beside the list's title, each with its own way out. Then The Week's
+  Biggest Changes (three at most, by rule - `headlinesOf`: new features
+  first, then the most files changed, never a copy to production), then
+  Every Update. Neil's second pass (12/16/2026: "it should say who the
+  developer was", "put the PR number on it", "it should start with what the
+  change is", then "too busy ... simplicity and clarity"): ONE UPDATE IS ONE
+  ROW that STARTS with its kind (`KindWord`) - the kind is the only color on
+  the row - then the title and one line of what it is, then where it landed,
+  who built it (`Builders`) and the PR number (opens GitHub), each one quiet
+  line. Never bring back on a row: the change list, "Also <modules>", the
+  time, a column headings row, bars in the side lists. The list is cut by
+  Day (the default), Kind, Place or Developer (`sectionsOf`, kept in this
+  browser); a group of 9 or more opens on 6 with Show N More. The page reads
+  as parts: a part's name is large with a wide gap over it, a day sits over
+  a darker rule, rows are parted by the faintest line, and the side column
+  stands behind a line of its own. Beside the list (under it when there is
+  no room): Last 14 Days (a small column chart whose days jump to that day),
+  Who Built It (a name narrows the list to theirs), Where the Work Went (a
+  place narrows the list) and Coming Next (the Map's open pull requests into
+  `dev`, never for a guest) - each a name and a number. A row says in WORDS
   what a card said with chips (Breaking Change, an issue's state, Going
   Away, the version, "Action Required: ..." in red) and opens the update,
-  where reactions and comments live. Timeline is one filter line with the
+  where the change list, reactions and comments live. WHO BUILT IT IS PEOPLE
+  ONLY (Neil, 12/16/2026: "People only ... everyone uses Claude"): the
+  assistant GitHub lists as a co-author is never a developer on an update -
+  ONE rule on the server, `changelog_prs.people_only` (when an update is
+  drafted and whenever one is read), so Latest, the Timeline and the opened
+  update all say the same. WHERE an update landed is `placeOf`; when its
+  words name no place it is the module most of its files are in
+  (`mapModules`), and only then Across Nexus (Neil, 12/16/2026). Timeline is one filter line with the
   rest under More Filters and one count ("3 of 5 updates"). Manage's
   numbers are one sentence, never tiles. STATUS keeps every module's row
   with its 90-day marks - Neil, 12/16/2026: "the graphical UI looks better

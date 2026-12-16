@@ -74,7 +74,7 @@ describe("What's New publishing", () => {
     fireEvent.click(await screen.findByRole('button', { name: /Publish All/ }));
     await waitFor(() => expect(api.publishPendingTaskChangelog).toHaveBeenCalled());
     fireEvent.click(screen.getByRole('button', { name: 'Latest' }));
-    expect(await screen.findByText('Merged Draft')).toBeTruthy();
+    expect((await screen.findAllByText('Merged Draft')).length).toBeGreaterThan(0);   // on Latest a title may also be one of the week's biggest changes
   });
 
   it('Manage is the last tab, with the waiting count beside it', async () => {
