@@ -1626,7 +1626,9 @@ export function waitingOnOthers(tasks, me, today = todayISO()) {
     const people = taskAssignees(t).map((e) => e.toLowerCase());
     if (!people.length || people.includes(who)) continue;
     const waitBucket = t.dueOn && t.dueOn < today ? 'late' : t.dueOn && t.dueOn <= soonEnd ? 'soon' : 'later';
-    out.push({ task: t, waitBucket, quietSince: (t.modifiedAt || t.createdAt || '').slice(0, 10) });
+    // The reader's own day, like `today` - never the UTC day of the stamp.
+    const at = new Date(t.modifiedAt || t.createdAt || '');
+    out.push({ task: t, waitBucket, quietSince: Number.isNaN(at.getTime()) ? '' : localISO(at) });
   }
   const rank = { late: 0, soon: 1, later: 2 };
   return out.sort((a, b) => rank[a.waitBucket] - rank[b.waitBucket]
