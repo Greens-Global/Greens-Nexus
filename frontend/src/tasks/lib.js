@@ -130,6 +130,24 @@ export function taskTracksTime(task, projects, tasks) {
   return (projects || []).some((p) => ids.includes(p.id) && projectTracksTime(p, tasks));
 }
 
+/** Is ANY of these rows time tracked - the question a list not tied to one
+ *  project asks to decide on its Time / Actual columns. The same answer as
+ *  `rows.some(taskTracksTime)`, from ONE pass over `tasks` (12/16/2026):
+ *  asked row by row, every row with no time on it scanned the whole
+ *  workspace for each of its projects, on every render. */
+export function anyTaskTracksTime(rows, projects, tasks) {
+  let tracked = null;   // ids of the projects that track time - built once, only if a row needs it
+  const trackedProjects = () => {
+    const withTime = new Set();
+    for (const t of tasks || []) if (hasTimeData(t)) for (const id of taskProjectIds(t)) withTime.add(id);
+    return new Set((projects || [])
+      .filter((p) => p.timeTracking === 'on' || (p.timeTracking !== 'off' && withTime.has(p.id)))
+      .map((p) => p.id));
+  };
+  return (rows || []).some((t) => hasTimeData(t)
+    || taskProjectIds(t).some((id) => (tracked || (tracked = trackedProjects())).has(id)));
+}
+
 // The top-level task a subtask ultimately hangs off, or null for a top-level
 // task - what a row shows as "in <parent>" so a subtask listed on its own
 // (My Tasks, a person's tasks) still says where it lives.

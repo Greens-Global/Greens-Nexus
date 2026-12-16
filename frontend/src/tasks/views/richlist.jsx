@@ -18,7 +18,7 @@ import DictateButton from '../../components/DictateButton';
 import MoveTaskModal from '../MoveTaskModal';
 import { MyDayMenuItem } from '../MyDayToggle';
 import { useCanEditTask } from '../canEditTask';
-import { groupTasks, matchesFilter, sortTasks, topLevel, groupAddDefaults, fieldsForProject, teamInProject, teamColumnApplies, rootParent, effectiveProjectId, cfKey, taskAssignees, requiredFieldsFor, projectTracksTime, taskTracksTime, todayISO, withTaskFields } from '../lib';
+import { groupTasks, matchesFilter, sortTasks, topLevel, groupAddDefaults, fieldsForProject, teamInProject, teamColumnApplies, rootParent, effectiveProjectId, cfKey, taskAssignees, requiredFieldsFor, projectTracksTime, anyTaskTracksTime, todayISO, withTaskFields } from '../lib';
 import { NX, FONT, btn, input as inputStyle, PRIORITY_META, PRIORITY_ORDER, STATUS_META, STATUS_ORDER, colorForKey, isMissed, MISSED_TITLE } from '../theme';
 import { useTableColumns, useTableSetting, ColResizer, nextSort, ResetColumnsButton } from '../tableCols';
 import { selectionAfterClick, selectionAfterArrow } from '../rowSelection';
@@ -1303,7 +1303,7 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
   // task on screen is time tracked. Hidden the same data-driven way.
   const tracksTime = useMemo(() => (lockedProjectId
     ? projectTracksTime((store.projects || []).find((p) => p.id === lockedProjectId), store.tasks)
-    : (visible || []).some((t) => taskTracksTime(t, store.projects, store.tasks))),
+    : anyTaskTracksTime(visible, store.projects, store.tasks)),
   [lockedProjectId, store.projects, store.tasks, visible]);
   const hiddenEff = useMemo(() => {
     const n = new Set(hidden);

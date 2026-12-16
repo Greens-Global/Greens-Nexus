@@ -5,7 +5,7 @@ import { lazy, Suspense, useLayoutEffect, useMemo, useState, useRef } from 'reac
 import { MoreHorizontal, List, Columns3, Calendar as CalIcon, GanttChart, LayoutDashboard, Paperclip, Gauge, Plus, Search, CheckCircle2, ArrowLeft, Copy, Pencil, LayoutTemplate, Star, Pin, Palette, Upload } from 'lucide-react';
 import { useTasks } from './TasksContext';
 import { useRole } from '../contexts/RoleContext';
-import { EMPTY_FILTER, matchesFilter, personScoped, sortTasks, taskStats, taskIdFromUrl, clearTaskIdFromUrl, fieldsForProject, cfKey, projectToForm, taskAssignees, fmtDate, taskExportRows, projectTracksTime, taskTracksTime, effectiveProjectView, projectRoleOf, projectRoleWithTeams, roleAtLeast, withSubtasks, topLevel, taskInProject, importedSubtaskFilter } from './lib';
+import { EMPTY_FILTER, matchesFilter, personScoped, sortTasks, taskStats, taskIdFromUrl, clearTaskIdFromUrl, fieldsForProject, cfKey, projectToForm, taskAssignees, fmtDate, taskExportRows, projectTracksTime, anyTaskTracksTime, effectiveProjectView, projectRoleOf, projectRoleWithTeams, roleAtLeast, withSubtasks, topLevel, taskInProject, importedSubtaskFilter } from './lib';
 import { NX, FONT, btn, CONTROL_H, CONTROL_FS, CONTROL_ICON, input as inputStyle, STATUS_ORDER, STATUS_META, PRIORITY_META, chip } from './theme';
 import { EmptyState, usePeople, useIsMobile, ProjectAccessButton, ExportMenu, SelectMenu } from './components';
 import TaskCreate from './TaskCreate';
@@ -276,8 +276,11 @@ export default function TasksWorkspace({ lockedProjectId = null, mine = false, t
   const lockedProject = lockedProjectId ? projectById(lockedProjectId) : null;
   // Same rule as the list's Time / Actual columns (richlist): the project's
   // time tracking setting, or any task on screen being time tracked.
-  const tracksTime = lockedProject ? projectTracksTime(lockedProject, store.tasks)
-    : visible.some((t) => taskTracksTime(t, store.projects, store.tasks));
+  // Worked out when the rows or the data change, not on every render, and in
+  // one pass over the tasks (lib.anyTaskTracksTime, 12/16/2026).
+  const tracksTime = useMemo(() => (lockedProject ? projectTracksTime(lockedProject, store.tasks)
+    : anyTaskTracksTime(visible, store.projects, store.tasks)),
+  [lockedProject, visible, store.projects, store.tasks]);
   // Conditional row colors (Neil, Oct 22 2026): the project's rules, shared
   // with everyone who opens it; editors change them (Row Colors). Only a
   // project has them here - the person's own rules live on My Tasks.
