@@ -207,9 +207,9 @@ const BASE_TABS = [
     // 12/01/2026: MRI and MRE as one picture, with one list of what needs a
     // person. 12/14/2026 (Neil): first in Trackers.
     { key: 'recurring', label: 'Recurring Overview', Icon: ListChecks },
-    // Oct 6: Monthly Recurring Expenses, beside MRI.
-    { key: 'mri', label: 'Monthly Recurring Income', Icon: KeyRound },
-    { key: 'mre', label: 'Monthly Recurring Expenses', Icon: Receipt },
+    // Oct 6: Expense Roll, beside MRI.
+    { key: 'mri', label: 'Income Roll', Icon: KeyRound },
+    { key: 'mre', label: 'Expense Roll', Icon: Receipt },
     // Oct 15 (Neil: "AMA means Ask My Accountant"): questions on ledger lines
     // and the lines parked on the Ask My Accountant account.
     { key: 'ama', label: 'Ask My Accountant', Icon: MessageCircleQuestion },

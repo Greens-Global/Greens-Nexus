@@ -109,7 +109,7 @@ describe('MRE, 12/02/2026: covered periods', () => {
   });
 
   it('the export says Covered in the month and names the period', () => {
-    const t = viewTable(grid.rows, mreViewColumns(), { title: 'Monthly Recurring Expenses' });
+    const t = viewTable(grid.rows, mreViewColumns(), { title: 'Expense Roll' });
     const at = (label) => t.columns.findIndex((c) => c.label === label);
     expect(at('Covered')).toBeGreaterThan(-1);
     expect(t.rows[0][at('Covered')]).toBe('Jul 2026 to Jun 2027');

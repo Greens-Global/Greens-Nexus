@@ -325,7 +325,7 @@ def _get_entry(db, user, rid):
 
 
 def _get_expense(db, user, rid):
-    """A Monthly Recurring Expenses line: the Accounting grant and the caller's
+    """A Expense Roll line: the Accounting grant and the caller's
     entity access, as the tracker itself asks (routers/accounting_mre.py)."""
     import models
     if not _may_open_vendors(db, user):
@@ -343,7 +343,7 @@ def _get_expense(db, user, rid):
         if (row.entity_code or "") not in reach:
             return None
     return _row("expense", row.id, row.vendor_name or row.vendor_id or "Recurring Expense",
-                " · ".join(x for x in (row.entity_name or row.entity_code or "", "Monthly Recurring Expenses") if x))
+                " · ".join(x for x in (row.entity_name or row.entity_code or "", "Expense Roll") if x))
 
 
 # ── an Underwriting deal ──────────────────────────────────────────────────────

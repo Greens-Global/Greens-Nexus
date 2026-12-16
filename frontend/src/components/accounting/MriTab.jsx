@@ -1,6 +1,6 @@
 import LeasingTab from './LeasingTab';
 
-// Accounting -> MRI, Monthly Recurring Income (Neil, call of 09/29: "Leasing
+// Accounting -> MRI, Income Roll (Neil, call of 09/29: "Leasing
 // is a placeholder - it should be MRI, covering leases and the interest and
 // loan payments coming in"). MRE, the expense side, is a separate screen.
 //

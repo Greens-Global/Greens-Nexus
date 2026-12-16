@@ -329,7 +329,7 @@ export default function EntityPage({ code, onSubChange, onOpenEntity }) {
               {agreements.leases.length ? (
                 <div className="ent-lines">{agreements.leases.map((l) => (
                   <div key={l.id} className="ent-line">{l.tenant || 'Tenant'} - {l.property}{l.tenancy === 'internal' ? ' - related company' : ''}{l.end ? `, ends ${formatDate(l.end)}` : ', month to month'}</div>
-                ))}<div className="ent-line"><button type="button" className="ent-link" onClick={() => onSubChange?.('mri')}>Open Monthly Recurring Income</button></div></div>
+                ))}<div className="ent-line"><button type="button" className="ent-link" onClick={() => onSubChange?.('mri')}>Open Income Roll</button></div></div>
               ) : <p className="ent-muted">None.</p>}
             </section>
             <section>
@@ -337,7 +337,7 @@ export default function EntityPage({ code, onSubChange, onOpenEntity }) {
               {agreements.recurring.length ? (
                 <div className="ent-lines">{agreements.recurring.map((r) => (
                   <div key={r.id} className="ent-line">{r.vendor || 'Vendor'} <span className="ent-muted">- {r.category.replace('_', ' ')}, {r.frequency}</span></div>
-                ))}<div className="ent-line"><button type="button" className="ent-link" onClick={() => onSubChange?.('mre')}>Open Monthly Recurring Expenses</button></div></div>
+                ))}<div className="ent-line"><button type="button" className="ent-link" onClick={() => onSubChange?.('mre')}>Open Expense Roll</button></div></div>
               ) : <p className="ent-muted">None.</p>}
               <h3 className="ent-head3" style={{ marginTop: 22 }}>Construction Jobs</h3>
               {agreements.jobs.length ? (

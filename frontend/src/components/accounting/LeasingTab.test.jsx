@@ -234,7 +234,7 @@ describe('LeasingTab - the 10/04 feedback', () => {
     fireEvent.click(within(await screen.findByRole('dialog', { name: 'Landlord column' })).getByRole('button', { name: /Hide Column/ }));
     expect(screen.queryByRole('columnheader', { name: 'Landlord' })).toBeNull();
     // Back on the Income Roll, its view is untouched.
-    fireEvent.click(screen.getByRole('tab', { name: /^Income Roll/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /^All Income/ }));
     expect(await screen.findByText(/Received - 2 sources/)).toBeTruthy();
   });
 

@@ -43,7 +43,7 @@ export default function RecurringOverview() {
       const names = {};
       ((loc.status === 'fulfilled' && loc.value?.entities) || []).forEach((e) => { if (e?.code) names[e.code] = e.name || e.code; });
       setState({ loading: false, mre: mre.status === 'fulfilled' ? mre.value : null, mri: mri.status === 'fulfilled' ? mri.value : null, names,
-        failed: [mri.status !== 'fulfilled' && 'Monthly Recurring Income', mre.status !== 'fulfilled' && 'Monthly Recurring Expenses'].filter(Boolean) });
+        failed: [mri.status !== 'fulfilled' && 'Income Roll', mre.status !== 'fulfilled' && 'Expense Roll'].filter(Boolean) });
     });
     return () => { live = false; };
   }, [year]);
@@ -106,7 +106,7 @@ export default function RecurringOverview() {
                 <span style={{ flex: 1, minWidth: 0 }}>
                   {i.parts.map((p, k) => <span key={p.text} style={{ color: TONE[p.tone] }}>{k ? ' - ' : ''}{p.text}</span>)}
                 </span>
-                <button type="button" style={{ ...textButton, flexShrink: 0 }} onClick={() => go(i.kind)} aria-label={`Open ${i.kind === 'mri' ? 'Monthly Recurring Income' : 'Monthly Recurring Expenses'} for ${i.who}`}>{i.kind === 'mri' ? 'Open Income' : 'Open Expenses'}</button>
+                <button type="button" style={{ ...textButton, flexShrink: 0 }} onClick={() => go(i.kind)} aria-label={`Open ${i.kind === 'mri' ? 'Income Roll' : 'Expense Roll'} for ${i.who}`}>{i.kind === 'mri' ? 'Open Income' : 'Open Expenses'}</button>
               </div>
             ))}
           </div>
