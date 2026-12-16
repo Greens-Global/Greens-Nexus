@@ -1,13 +1,13 @@
 ---
 title: "Know the Vehicles: Boats and Everything Else"
-summary: The common boat types, why a boat's listed length leaves out the tongue, the motor and the swim platform, what makes a boat tall, and the cars, work trailers and jet skis that also park on our lots.
+summary: Work out a boat's real storage length and height on its trailer, and handle the cars, work trailers and jet skis on our lots.
 ---
-
-## The Moment
 
 A caller at Temecula asks for "a 20-foot space for my 20-foot bass boat." On its trailer, from the tip of the tongue to the back of the motor, that boat is about 26 ft. Put it in a 10x20 and its motor hangs in the aisle on day one. This lesson is why, and how to ask.
 
 ## Boat Words
+
+Boat owners use their own words. These are the ones that change a length, a height or the paperwork.
 
 | Word | Means |
 |---|---|
@@ -45,51 +45,78 @@ A caller at Temecula asks for "a 20-foot space for my 20-foot bass boat." On its
 
 A performance boat (go-fast) can run 30 to 45 ft and is long, wide and heavy. Kayaks and canoes ride on a small, light trailer.
 
-## Listed Length Is Not Storage Length
+## Listed Length and Storage Length
 
-This is the most important thing in this lesson. A boat's LOA runs bow to stern **on the hull only**. For storage you need the footprint on the trailer: **from the tip of the trailer tongue to the rearmost point**, usually the motor's lower unit or the swim platform.
+This is the most important thing in this lesson. A boat's listed length is its LOA: bow to stern **on the hull only**. For storage you need the footprint on the trailer: **from the tip of the trailer tongue to the rearmost point**, usually the motor's lower unit or the swim platform.
 
-- An owner measured his "16 ft" boat on its trailer at **22 ft**: the tongue alone was 6 ft.
-- One maker lists its 23 ft wake boat at **31 ft** on the trailer with the tongue out, 28 ft 2 in with the tongue folded, and about **10 ft** tall with the tower down.
+```figure
+{
+  "kind": "bars",
+  "title": "The Name and the Real Length",
+  "unit": "ft",
+  "max": 35,
+  "items": [
+    {"label": "A \"16 ft\" boat", "value": 22, "text": "22 ft on the trailer"},
+    {"label": "A \"20 ft\" bass boat", "value": 26, "text": "26 ft on the trailer"},
+    {"label": "A \"23 ft\" wake boat", "value": 31, "text": "31 ft on the trailer"}
+  ],
+  "caption": "The name is the hull. The bar is what sits in the space, before any margin."
+}
+```
 
-So the "23 ft boat" needs about 31 ft plus a margin, and 10 ft of clearance even with its tower folded.
+The first bar is an owner who measured his "16 ft" boat on its trailer: the tongue alone was 6 ft. The last is one maker's own listing for its 23 ft wake boat: 31 ft with the tongue out, 28 ft 2 in with it folded, and about 10 ft tall with the tower down. That boat needs 10 ft of clearance even with its tower folded.
 
 > [!TIP]
 > Ask: "How long is it on the trailer, from the tip of the tongue to the back of the motor? Does the tongue fold?"
 
-**Length changes with** a folding (swing) tongue (saves a few feet), the motor's tilt, a bow pulpit or trolling motor, and a mast overhanging either end.
+Then add a 3 ft margin and pick the space. The bass boat at 26 ft needs 29 ft or more. Two more:
 
-**Height changes with** a wake tower (even folded), a bimini left up (it can push a pontoon past 13 ft), a fixed T-top, a tilted-up outboard, a sailboat's keel lifting it on the trailer, and antennas. Height matters only under a roof or a door, but there it decides everything.
+- **Fairfield.** A 24 ft pontoon is 31 ft on the trailer, 34 ft with the margin. The 12x32 is too short and the 12x48 fits.
+- **Escondido.** A 22 ft sailboat is 30 ft on its trailer, and the mast sticks 3 ft past the stern: 33 ft. With the margin that is 36 ft, so a 12x38 fits.
 
-## The Boat Trailer Is a Vehicle
+## What Changes the Length and the Height
 
-A boat trailer has its **own registration**, separate from the boat, and goes on the lease. Its tongue jack carries real weight and sinks into soft ground or hot pavement without a pad. Paperwork and Move-In covers what to collect for both.
+A boat on its trailer is not one fixed size, so ask about the parts that move.
 
-## Everything Else on the Lot
+```figure
+{
+  "kind": "compare",
+  "title": "The Parts That Move the Numbers",
+  "columns": [
+    {
+      "name": "Length",
+      "note": "Tongue tip to the rearmost point",
+      "facts": ["A folding (swing) tongue saves a few feet", "The motor's tilt", "A bow pulpit or trolling motor", "A mast overhanging either end", "A swim platform across the stern"]
+    },
+    {
+      "name": "Height",
+      "note": "Ground to the highest point",
+      "facts": ["A wake tower, even folded", "A bimini left up: it can push a pontoon past 13 ft", "A fixed T-top", "A tilted-up outboard, or antennas", "A sailboat's keel, which lifts it on the trailer"]
+    }
+  ]
+}
+```
+
+Height matters only under a roof or a door, but there it decides everything. On an open lot the weather still matters: at Fairfield you ask the pontoon's owner to fold and tie down the bimini, because the wind there tears them.
+
+## Trailers, Cars and Other Vehicles
+
+**The boat trailer is a vehicle.** It has its own registration, separate from the boat, and both go on the lease. Its tongue jack carries real weight and sinks into soft ground or hot pavement without a pad. Paperwork and Move-In covers what to collect for both.
+
+Three more groups park on our lots:
 
 - **Cars, SUVs and pickups.** Most fit a 10x20. A crew-cab long-bed pickup runs 20 to 22 ft. Duallies and towing mirrors are wider than 8 ft. Collectors want enclosed space, which Greens has only at Valley Center.
 - **Work and cargo trailers.** Enclosed cargo boxes run 6x12 to 8.5x24 ft, plus 3 to 4 ft for the V-nose and tongue. Equipment and dump trailers are heavy and sink their jacks. Watch for business use the rules do not allow: working on site, or materials and fuel stacked beside the trailer.
-- **Motorcycles, jet skis, ATVs, car haulers.** Registration, insurance, a hitch-to-bumper length and a line on the lease, like any vehicle. Two jet skis on one trailer are one trailer plus two registered craft.
+- **Motorcycles, jet skis, ATVs, car haulers.** Registration, insurance, a hitch-to-bumper length and a line on the lease, like any vehicle. Two jet skis on one trailer are one trailer plus two registered craft, so all three go on the lease.
 
-In Cubby, a boat on its trailer is recorded as a boat; the type list is trailer, RV, boat, truck, SUV, sedan and other. Pick the closest and add a note.
+At Murrieta, a 7x16 cargo trailer is about 20 ft with the V-nose and tongue. With the margin that is 23 ft, so a 10x24 fits.
 
-## At Greens
-
-**Fairfield.** A 24 ft pontoon is 31 ft on the trailer. With a 3 ft margin that is 34 ft, so the 12x32 is too short and the 12x48 fits. The lot is open, so height does not matter, but you ask the owner to fold and tie down the bimini because Fairfield's wind tears them.
-
-**Escondido.** A 22 ft sailboat is 30 ft on its trailer, and the mast sticks 3 ft past the stern: 33 ft. With the margin that is 36 ft, so a 12x38 fits.
-
-**Murrieta.** A 7x16 cargo trailer is about 20 ft with the V-nose and tongue: 23 ft with the margin, so a 10x24 fits.
-
-## Common Mistakes
-
-- **Using the hull length.** Measure tongue tip to the back of the motor.
-- **Forgetting the trailer.** It has its own registration and goes on the lease.
-- **Ignoring the tower under a roof.** A folded tower still sets the height.
+In Cubby, a boat on its trailer is recorded as a boat. The type list is trailer, RV, boat, truck, SUV, sedan and other. Pick the closest and add a note.
 
 ## Key Points
 
-- A boat's LOA is the hull only; storage length is tongue tip to the rearmost point.
-- A "16 ft" boat can need 22 ft; a "23 ft" wake boat can need 31 ft.
-- Towers, biminis, T-tops, masts, keels and tilted motors set the height under a roof.
-- A boat trailer is a separate vehicle with its own registration.
+- Never rent on the hull length. Measure from the tongue tip to the rearmost point, then add the margin.
+- Ask how long the boat is on the trailer and whether the tongue folds.
+- Under a roof, count the tower (even folded), bimini, T-top, mast, keel and a tilted motor in the height.
+- Put the boat and its trailer on the lease, each with its own registration. A jet ski trailer and each jet ski on it go on too.
+- In Cubby, record a boat on its trailer as a boat.

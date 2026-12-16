@@ -1,23 +1,28 @@
 ---
 title: On One Page
-summary: The whole course as a job aid for the counter and the lot - the fit check, the move-in list, the lot rules, the walk, and the vehicle lien steps - to keep open on your phone.
+summary: Use this page at the counter and on the lot to run the fit check, the move-in, the lot walk and the lien hand-off.
 ---
 
-## How to Use This Page
-
-Keep it open at the counter and on the lot. Each line points to the lesson that teaches it.
+This is the whole course as a job aid. Keep it open on your phone at the counter and on the lot. Each part is the short form of a lesson you have finished, in the order a vehicle account lives: fit, move-in, the lot, a late account, and keeping the tenant.
 
 ## The Fit Check
 
-1. "What are you storing?" Type, year, make, model.
-2. "Overall length, hitch to bumper, with anything on the back?" A boat: tongue tip to the back of the motor. A fifth wheel: front of the nose or pin box.
-3. Add **3 to 4 ft**. Offer the smallest space at least that long.
-4. Covered or enclosed: height to the **highest point**, compared with the lowest point on the path, with room to spare. Your manager has the clear heights until the site profile is filled in. Never guess.
-5. Mirrors, slides and awnings: a wide rig wants a 12 ft space.
-6. "How do you usually park it?" Hates backing: a pull-through.
-7. Write it in Cubby; tape it on move-in day.
+```figure
+{
+  "kind": "steps",
+  "title": "The Fit Check, in Order",
+  "items": [
+    {"label": "What is it?", "note": "Type, year, make, model."},
+    {"label": "Overall length", "note": "Hitch to bumper, with anything on the back. A boat: tongue tip to the back of the motor. A fifth wheel: front of the nose or pin box."},
+    {"label": "Add 3 to 4 ft", "note": "Offer the smallest space at least that long."},
+    {"label": "Height", "note": "Covered or enclosed only: to the highest point, compared with the lowest point on the path, with room to spare."},
+    {"label": "Width and parking", "note": "Mirrors, slides and awnings: a wide rig wants a 12 ft space. Hates backing: a pull-through."},
+    {"label": "Record and tape", "note": "Write it in Cubby; tape it on move-in day."}
+  ]
+}
+```
 
-(Measuring for the Right Fit; The Shape of a Space)
+Ask your manager for your site's clear heights before you offer covered or enclosed space. If the tape on move-in day shows a different number than the caller gave, update Cubby with the real one. If the rig still fits with the margin, nothing else changes.
 
 ## The Move-In
 
@@ -30,11 +35,11 @@ Keep it open at the counter and on the lot. Each line points to the lesson that 
 - [ ] Not running, or on PNO: your manager's OK first
 - [ ] Authorized drivers listed; gate access for them only
 - [ ] Photos: four sides, damage, plate and VIN or HIN, the space
-- [ ] House rules walked through
+- [ ] House rules walked through, from Greens Vehicle Storage Rules
 
-(Paperwork and Move-In; Greens Vehicle Storage Rules)
+## On the Lot
 
-## The Lot Rules, With the Reason
+### The Rules, With the Reason
 
 | Rule | Say |
 |---|---|
@@ -45,32 +50,35 @@ Keep it open at the counter and on the lot. Each line points to the lesson that 
 | Trailers on blocks, chocked, hitch lock on | "So it can't roll or sink into the ground." |
 | Only the leased vehicle, nothing beside it | "Spaces are sized for one vehicle." |
 
-Gas or smoke: **leave and call 911**, then your manager. (Lot Rules and Risks)
+> [!SAFETY]
+> Gas or smoke: leave and call 911, then your manager.
 
-## The Walk
+### The Walk
 
 - Same route, every row, every space; match each vehicle to Cubby.
-- Tags, tires, jacks and chocks, leaks, covers, hatches, slides, cords, signs of living, items beside, site damage, height signs.
+- Look at tags, tires, jacks and chocks, leaks, covers, hatches, slides, cords, signs of living, items beside, site damage, height signs.
 - Every exception: a dated photo and a note.
 - Tenant issue: Cubby note and a call. Site issue: scan the QR tag, **Report a Problem**. The walk: **Fill a Form**, the form your manager picks.
 - Incident: safety, photos, names and insurance, no fault, Incident Report the same day, your manager.
 
-(Walking the Lot)
-
 ## The Vehicle Lien Path
 
-- Never the unit auction.
-- Until the 61st day: the unit ladder (Delinquency and the Lien Process).
+- Until the 61st day: the unit ladder, as taught in Delinquency and the Lien Process.
+- From the 61st day: the vehicle path, never the unit auction.
 - The 61st day task goes to your manager, with the lease, VIN or HIN, plate, lienholders, insurance and fresh photos.
-- Never tow, move, lock or boot a vehicle; never promise a date; never take "keep it" as permission.
-
-(Vehicle and Boat Liens)
+- "Keep it" from a tenant: write down the words and the time, and pass them on.
 
 ## Selling and Keeping
 
 - Ask before you quote; quote from Cubby.
 - Nothing open in the product they want: open space now, waitlist with the measurements, upgrade later.
 - Lot full: check a sister site in Cubby before you send anyone.
-- Never "we're insured," never "nothing will happen to it."
+- Unhappy tenant: listen, fix what you can, offer what you may, escalate the rest, call back.
 
-(Selling Vehicle Storage; Waitlists and Upgrades)
+## Key Points
+
+- Never guess a clear height, and never let a tenant "try it."
+- Never let a vehicle in until the VIN or HIN matches on every document.
+- Never tow, move, lock or boot a vehicle, and never promise a date.
+- Never put a vehicle or boat in the unit auction, and never take "keep it" as permission.
+- Never say "we're insured" or "nothing will happen to it."

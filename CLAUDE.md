@@ -2550,6 +2550,22 @@ keep the diff minimal.
   library also holds the site itself (the fence, the gate, the buildings,
   inside a unit, the roll-up door, the hasp, the cylinder core) and the
   three shapes of space from above (drive-in, pull-through, angled).
+  THE LESSON PAGE (Neil, 12/16/2026: the self-storage and RV courses "still
+  look bad from a layout and content perspective"): a lesson is ONE reading
+  column - words, tables and figures share both edges
+  (`.kb-lesson-article`, `--kb-measure`) - never prose at one width and
+  tables and figures at another. A figure has no box and a gallery no tinted
+  tiles; a table has no tinted header; a callout in a lesson is an icon and
+  words between two hairlines. `sizes` is one row a size (the floor to scale
+  on the left, its name and what fits on the right). A `drawing` with
+  `callouts` NUMBERS its parts and names each in a key
+  (`drawings.jsx DRAWING_MARKS`: where each mark stands, in the key's order -
+  a lesson may name fewer parts, never more; `drawings.test.jsx` reads the
+  package). `plan-site` is a whole site from above. The lessons of those two
+  courses share one shape (`kb_seed/academy/README.md` "The shape of a
+  lesson"): a lead paragraph with no heading, 3 to 5 plainly named sections,
+  one Key Points, a picture in every lesson, never the same facts as a
+  figure and a table.
 
 - **Corrective Action (Neil, 12/07/2026, `hr_incidents.py`,
   `hr_incidents_catalog.py`, `routers/hr_incidents.py`, `frontend/src/incidents/`,

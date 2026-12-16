@@ -366,16 +366,41 @@ html.nx-kb .page-trail { text-transform: none; letter-spacing: 0; font-size: 13p
 .kb .kb-player.phone { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 12px; }
 .kb .kb-player.phone .kb-course-rail { position: static; max-width: none; max-height: none; overflow: visible; }
 .kb .kb-lesson-wrap { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.kb .kb-lesson-article { max-width: 880px; padding: 32px 44px 36px; }
-.kb .kb-lesson-title { font-size: 32px; max-width: 640px; text-wrap: balance; }
-.kb .kb-lesson-sub { font-size: 18px; line-height: 1.5; color: var(--kb-dim); margin: 0 0 22px; max-width: 640px; }
-/* prose keeps a ~70-character line; tables, figures and screens may use the column */
-.kb .kb-lesson-article .kb-doc { font-size: 18px; line-height: 1.6; }
-.kb .kb-lesson-article .kb-doc > :is(p, ul, ol, h1, h2, h3, blockquote, hr, pre, .kb-callout, .kb-steps, .kb-check-item) { max-width: 640px; }
-.kb .kb-lesson-article .kb-doc h2 { font-size: 24px; margin: 36px 0 12px; }
-.kb .kb-lesson-article .kb-doc h3 { font-size: 18px; }
+/* One reading column (12/16/2026): the title, the words, the tables and the figures share one
+   left edge and one right edge. Before, words stopped at 640px while tables and figures ran to
+   790px, so every lesson had two widths, and the card fits the column instead of leaving a blank strip. */
+.kb .kb-lesson-article { --kb-measure: 700px; max-width: 796px; padding: 40px 48px 44px; }
+.kb .kb-lesson-title { font-size: 32px; max-width: var(--kb-measure); text-wrap: balance; }
+.kb .kb-lesson-sub { font-size: 18px; line-height: 1.5; color: var(--kb-dim); margin: 0 0 8px; max-width: var(--kb-measure); }
+.kb .kb-lesson-article .kb-doc { font-size: 18px; line-height: 1.65; }
+.kb .kb-lesson-article .kb-doc > * { max-width: var(--kb-measure); }
+.kb .kb-lesson-article .kb-doc p { margin: 0 0 16px; }
+.kb .kb-lesson-article .kb-doc :is(td, th, li) > p { margin: 0; }
+.kb .kb-lesson-article .kb-doc h2 { font-size: 24px; line-height: 1.25; margin: 0 0 14px; padding-top: 44px; }
+.kb .kb-lesson-article .kb-doc > h2:first-child { padding-top: 20px; }
+.kb .kb-lesson-article .kb-doc h3 { font-size: 18px; margin: 26px 0 8px; }
 .kb .kb-lesson-article .kb-doc li { margin: 6px 0; }
-.kb .kb-lesson-article .kb-doc table { font-size: 15px; }
+.kb .kb-lesson-article .kb-doc :is(ul, ol) { margin-bottom: 18px; }
+/* a table: weight and hairlines, no tinted header band, the first column carries the row */
+.kb .kb-lesson-article .kb-doc table { font-size: 15px; line-height: 1.5; margin: 6px 0 24px; }
+.kb .kb-lesson-article .kb-doc th { background: transparent; border-bottom: 1.5px solid var(--kb-ink); font-size: 13px; padding: 8px 14px 8px 0; vertical-align: bottom; }
+.kb .kb-lesson-article .kb-doc td { padding: 10px 14px 10px 0; }
+.kb .kb-lesson-article .kb-doc :is(th, td):last-child { padding-right: 0; }
+.kb .kb-lesson-article .kb-doc td:first-child { font-weight: 600; }
+/* a figure: room above and below, its words one step under the prose */
+.kb .kb-lesson-article .kb-doc .kb-fig { margin: 26px 0 30px; }
+.kb .kb-lesson-article .kb-doc .kb-fig-title { font-size: 15px; margin-bottom: 14px; }
+.kb .kb-lesson-article .kb-doc :is(.kb-fig-text, .kb-fig-sizemeta, .kb-fig-col ul) { font-size: 15px; line-height: 1.45; }
+.kb .kb-lesson-article .kb-doc :is(.kb-fig-text span, .kb-fig-sizemeta span, .kb-fig-sizemeta em, .kb-fig-colnote) { font-size: 14px; }
+.kb .kb-lesson-article .kb-doc .kb-fig-at { font-size: 15px; }
+.kb .kb-lesson-article .kb-doc .kb-fig-caption { font-size: 14px; }
+/* a callout: an icon and words in its color between two hairlines, never a tinted box */
+.kb .kb-lesson-article .kb-doc .kb-callout:is(.warning, .safety, .tip, .note) { background: transparent; border: 0; border-radius: 0; border-top: 1px solid var(--kb-line); border-bottom: 1px solid var(--kb-line); padding: 14px 0; margin: 22px 0 24px; font-size: 15px; line-height: 1.55; color: var(--kb-ink); gap: 12px; }
+.kb .kb-lesson-article .kb-doc .kb-callout p { margin: 0 0 6px; }
+.kb .kb-lesson-article .kb-doc .kb-callout svg { width: 20px; height: 20px; margin-top: 2px; color: var(--kb-dim); }
+.kb .kb-lesson-article .kb-doc .kb-callout.warning svg { color: #b45309; }
+.kb .kb-lesson-article .kb-doc .kb-callout.safety svg { color: #dc2626; }
+.kb .kb-lesson-article .kb-doc .kb-callout.tip svg { color: var(--kb-green-ink); }
 .kb .kb-lesson-strip-wrap { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .kb .kb-lesson-strip { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 9px 14px; border: 1px solid var(--kb-line); border-radius: 12px; background: var(--kb-card); font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .kb .kb-lesson-strip:focus-visible { outline: 2px solid var(--kb-green); outline-offset: 2px; }
@@ -394,6 +419,7 @@ html.nx-kb .page-trail { text-transform: none; letter-spacing: 0; font-size: 13p
   .kb .kb-lesson-article { padding: 22px 18px 26px; }
   .kb .kb-lesson-title { font-size: 24px; }
   .kb .kb-lesson-article .kb-doc { font-size: 18px; }
+  .kb .kb-lesson-article .kb-doc h2 { padding-top: 32px; }
 }
 .kb .kb-quiz-head { padding: 14px 18px; }
 .kb .kb-finish { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 36px; }
@@ -436,9 +462,9 @@ html.nx-kb .page-trail { text-transform: none; letter-spacing: 0; font-size: 13p
 }
 
 /* ── Figures (Neil, 11/07/2026): diagrams drawn from data, inside a page ── */
-.kb .kb-fig { display: flex; flex-direction: column; align-items: stretch; gap: 0; margin: 6px 0 18px; padding: 16px 18px 14px; border: 1px solid var(--kb-line); border-radius: 12px; background: var(--kb-card); min-width: 0; overflow: hidden; }   /* the app styles a bare <figure> as a row; this one is a column */
+.kb .kb-fig { display: flex; flex-direction: column; align-items: stretch; gap: 0; margin: 10px 0 22px; padding: 0; min-width: 0; }   /* no box round a figure (the 11/17/2026 rule): its title, the drawing, one quiet line */   /* the app styles a bare <figure> as a row; this one is a column */
 .kb .kb-fig-title { display: block; font-family: 'Inter', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: -.01em; margin: 0 0 12px; color: var(--kb-ink); }
-.kb .kb-fig-caption { display: block; font-size: 13px; color: var(--kb-dim); margin: 10px 0 0; line-height: 1.4; }
+.kb .kb-fig-caption { display: block; font-size: 13px; color: var(--kb-dim); margin: 12px 0 0; line-height: 1.45; }
 .kb .kb-fig-body { min-width: 0; }
 .kb .kb-fig-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13px; line-height: 1.35; }
 .kb .kb-fig-text b { font-weight: 600; color: var(--kb-ink); }
@@ -469,13 +495,19 @@ html.nx-kb .page-trail { text-transform: none; letter-spacing: 0; font-size: 13p
 .kb .kb-fig-col li { padding-left: 12px; position: relative; }
 .kb .kb-fig-col li::before { content: ''; position: absolute; left: 0; top: 8px; width: 5px; height: 5px; border-radius: 50%; background: var(--kb-green); }
 /* sizes: rectangles to scale */
-.kb .kb-fig-sizes { display: flex; flex-wrap: wrap; gap: 18px 22px; align-items: flex-end; }
-.kb .kb-fig-size { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
-.kb .kb-fig-box { border: 1.5px solid var(--kb-green); background: var(--kb-green-soft); border-radius: 4px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; color: var(--kb-green-ink); min-width: 28px; min-height: 28px; }
-.kb .kb-fig-sizemeta { display: flex; flex-direction: column; font-size: 13px; max-width: 170px; line-height: 1.35; }
-.kb .kb-fig-sizemeta b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.kb .kb-fig-sizes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.kb .kb-doc ul.kb-fig-sizes { margin: 0; padding: 0; }
+.kb .kb-fig-size { display: flex; align-items: center; gap: 22px; padding: 10px 0; border-top: 1px solid var(--kb-line); margin: 0; }
+.kb .kb-fig-size:first-child { border-top: 0; padding-top: 2px; }
+.kb .kb-fig-plan { flex: 0 0 min(38%, 250px); display: flex; min-width: 0; }
+.kb .kb-fig-box { display: block; border: 1.5px solid var(--kb-green); background: var(--kb-green-soft); border-radius: 3px; min-width: 10px; }
+.kb .kb-fig-box.live { border-color: var(--wk-live, #ed631a); background: var(--wk-live-tint, #fdeee5); }
+.kb .kb-fig-box.bad { border-color: #dc2626; background: transparent; border-style: dashed; }
+.kb .kb-fig-sizemeta { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 1.4; }
+.kb .kb-fig-sizemeta b { font-weight: 600; color: var(--kb-ink); }
+.kb .kb-fig-sizemeta em { font-style: normal; font-weight: 400; color: var(--kb-dim); font-variant-numeric: tabular-nums; margin-left: 8px; }
 .kb .kb-fig-sizemeta span { color: var(--kb-dim); }
-/* bars */
+
 .kb .kb-fig-bars { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 8px 12px; align-items: center; }
 .kb .kb-fig-bar { display: contents; }
 .kb .kb-fig-barlabel { font-size: 13px; font-weight: 600; white-space: nowrap; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
@@ -489,7 +521,7 @@ html.nx-kb .page-trail { text-transform: none; letter-spacing: 0; font-size: 13p
 .kb .kb-fig-stats dt { font-size: 13px; color: var(--kb-dim); margin-top: 3px; line-height: 1.35; }
 .kb .kb-fig-stats dt span { display: block; font-size: 12px; }
 /* layout: a wireframe */
-.kb .kb-fig-layout { display: grid; gap: 6px; background: var(--kb-paper); border: 1px solid var(--kb-line); border-radius: 10px; padding: 8px; }
+.kb .kb-fig-layout { display: grid; gap: 6px; }
 .kb .kb-fig-region { border: 1px solid var(--kb-line); background: var(--kb-card); border-radius: 6px; padding: 6px 8px; min-width: 0; overflow: hidden; display: flex; flex-direction: column; gap: 1px; font-size: 12px; line-height: 1.3; }
 .kb .kb-fig-region.one { flex-direction: row; align-items: baseline; gap: 8px; white-space: nowrap; }
 .kb .kb-fig-region.one span { overflow: hidden; text-overflow: ellipsis; }
@@ -499,13 +531,21 @@ html.nx-kb .page-trail { text-transform: none; letter-spacing: 0; font-size: 13p
 .kb .kb-fig-region.live { border-color: var(--wk-live, #ed631a); background: var(--wk-live-tint, #fdeee5); }
 /* drawings: a line drawing, or a gallery of them */
 .kb .kb-drawing { display: block; width: 100%; height: auto; color: var(--kb-ink); }
-.kb .kb-fig-drawing { display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.kb .kb-fig-drawing .kb-drawing { max-width: 440px; }
-.kb .kb-fig-drawings { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 18px 20px; }
-.kb .kb-fig-draw { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.kb .kb-fig-draw .kb-drawing { border-radius: 10px; background: var(--kb-paper); padding: 6px 8px; }
-.kb .kb-fig-draw .kb-fig-text { padding: 0 2px; }
-/* cycle: a ring */
+.kb .kb-fig-drawing { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.kb .kb-fig-drawing .kb-drawing { width: 100%; max-width: 420px; height: auto; }
+.kb .kb-fig-drawing.keyed { flex-direction: row; align-items: center; gap: 28px; }
+.kb .kb-fig-drawing.keyed .kb-drawing { flex: 1 1 54%; max-width: 440px; min-width: 0; }
+.kb .kb-fig-key { flex: 1 1 46%; min-width: 0; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.kb .kb-doc ol.kb-fig-key { margin: 0; padding: 0; }
+.kb .kb-fig-drawing.keyed.tall { flex-direction: column; align-items: stretch; gap: 18px; }
+.kb .kb-fig-drawing.keyed.tall .kb-drawing { flex: none; width: 100%; max-width: 560px; align-self: center; }
+.kb .kb-fig-drawing.keyed.tall .kb-fig-key { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 28px; }
+.kb .kb-fig-key li { display: flex; gap: 10px; align-items: flex-start; margin: 0; }
+.kb .kb-fig-key i { flex: 0 0 auto; width: 20px; height: 20px; border-radius: 50%; background: var(--kb-ink); color: var(--kb-card); font-style: normal; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; margin-top: 1px; }
+.kb .kb-fig-drawings { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 22px 24px; }
+.kb .kb-fig-draw { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.kb .kb-fig-draw .kb-drawing { width: 100%; height: auto; }
+
 .kb .kb-fig-cycle { position: relative; aspect-ratio: 1; margin: 0 auto; color: var(--kb-line); }
 .kb .kb-fig-cycle svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .kb .kb-fig-cycle svg path { stroke: var(--kb-dim); opacity: .6; }
@@ -514,7 +554,9 @@ html.nx-kb .page-trail { text-transform: none; letter-spacing: 0; font-size: 13p
 .kb .kb-fig-node span { color: var(--kb-dim); font-size: 12px; }
 .kb .kb-figure-node { margin: 0 0 12px; }
 @media (max-width: 640px) {
-  .kb .kb-fig { padding: 14px 14px 12px; }
+  .kb .kb-fig-drawing.keyed { flex-direction: column; align-items: stretch; gap: 12px; }
+  .kb .kb-fig-drawing.keyed.tall .kb-fig-key { grid-template-columns: 1fr; }
+  .kb .kb-fig-size { gap: 14px; }
   .kb .kb-fig-steps { flex-direction: column; gap: 6px; }
   .kb .kb-fig-steps li { max-width: none; }
   .kb .kb-fig-arrow { display: none; }
