@@ -1,7 +1,8 @@
 // Full Details on a phone (Neil, 11/15/2026): a new task's form is the title,
 // the description, then groups that say what they hold and open in place; a
 // missing field turns red only after Create is pressed, which opens the group
-// that holds it. Editing, and every computer, keep the form as it was.
+// that holds it. A computer creating a task marks what is missing after
+// Create too (Neil, 12/16/2026); editing keeps the form as it was.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 
@@ -94,12 +95,32 @@ describe('CreateTaskModal on a phone', () => {
     expect(screen.getByRole('button', { name: /Save Changes/ })).toBeTruthy();
   });
 
-  it('a computer keeps the form as it was: every field in view, Create waits for the required ones', () => {
+  // A computer (Neil, 12/16/2026): every field in view as before, but the Due
+  // Date box is not red the moment the form opens. Create always answers:
+  // pressed with something missing it says what and marks it, and makes nothing.
+  it('a computer: every field in view, nothing red until Create is pressed', async () => {
     PHONE = false;
     render(<CreateTaskModal onClose={() => {}} defaults={{ title: 'Order keypad' }} />);
     expect(screen.queryByRole('button', { name: /^When/ })).toBeNull();
     expect(screen.getByText('Due Date')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Create Task/ }).disabled).toBe(true);
     expect(screen.getByTestId('rich').dataset.short).toBe('false');
+    const borders = () => screen.getAllByText('Pick a date').map((el) => el.closest('button').parentElement.getAttribute('style'));
+    const before = borders();
+    expect(screen.queryByRole('alert')).toBeNull();
+    const create = screen.getByRole('button', { name: /Create Task/ });
+    expect(create.disabled).toBe(false);
+    await act(async () => { fireEvent.click(create); });
+    expect(createTask).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toMatch(/Still needed: a due date/);
+    expect(borders()).not.toEqual(before);                                   // the Due Date box is marked now
+  });
+
+  it('a computer with everything filled in creates on the first press', async () => {
+    PHONE = false;
+    createTask.mockResolvedValue({ id: 't10' });
+    render(<CreateTaskModal onClose={() => {}} defaults={{ title: 'Order keypad', dueOn: '2099-01-02' }} />);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Create Task/ })); });
+    expect(createTask).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

@@ -189,8 +189,10 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
   // instead of buried at the bottom of a long scrolling form.
   const isMobile = useIsMobile();
   // A phone CREATING a task (11/15/2026): grouped, Create always answers, and a
-  // missing field turns red only after Create was pressed. Editing, and every
-  // computer, keep the form as it was.
+  // missing field turns red only after Create was pressed. A computer creating
+  // one follows the same rule since 12/16/2026 (Neil: the Due Date box was red
+  // the moment the form opened, before anyone had done anything wrong).
+  // Editing keeps the form as it was.
   const phoneForm = isMobile && !isEdit;
   const [tried, setTried] = useState(false);
   const [openGroups, setOpenGroups] = useState(() => new Set());
@@ -277,22 +279,26 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
     projects, tasks,
   );
   const req = <span style={{ color: NX.redInk }}>*</span>;
-  // A computer shows what is missing at once, as it always has; a phone only after Create (tried).
-  const showMissing = (key) => missing.includes(key) && (!phoneForm || tried);
+  // What is missing shows only after Create was pressed (tried) - on a phone
+  // since 11/15/2026, on a computer since 12/16/2026.
+  const showMissing = (key) => missing.includes(key) && tried;
+  const stillNeeded = [missing.includes('title') && 'a title', missing.includes('due') && 'a due date', missing.includes('assignee') && 'an assignee', ...missingFields.map((f) => f.name)].filter(Boolean).join(', ');
   const missStyle = (key) => (showMissing(key) ? { borderColor: NX.red } : null);
 
   const submit = async () => {
     if (!canSubmit) {
-      // A phone: say what is missing and open the groups that hold it.
-      if (phoneForm && !busy && !voiceRec) {
+      // Say what is missing; a phone also opens the groups that hold it.
+      if (!isEdit && !busy && !voiceRec) {
         setTried(true);
-        setOpenGroups((cur) => {
-          const n = new Set(cur);
-          if (missing.includes('due')) n.add('when');
-          if (missing.includes('assignee')) n.add('people');
-          if (missingFields.length) n.add('fields');
-          return n;
-        });
+        if (phoneForm) {
+          setOpenGroups((cur) => {
+            const n = new Set(cur);
+            if (missing.includes('due')) n.add('when');
+            if (missing.includes('assignee')) n.add('people');
+            if (missingFields.length) n.add('fields');
+            return n;
+          });
+        }
         if (missing.includes('title')) titleRef.current?.focus();
       }
       return;
@@ -352,7 +358,7 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
         <input ref={titleRef} autoFocus={!phoneForm} value={form.title} onChange={(e) => set('title', e.target.value)} placeholder="What needs to be done?"
-          aria-label="Title" style={{ ...input, flex: 1, minWidth: 0, ...(phoneForm && tried && !form.title.trim() ? { borderColor: NX.red } : null) }}
+          aria-label="Title" style={{ ...input, flex: 1, minWidth: 0, ...(tried && !isEdit && !form.title.trim() ? { borderColor: NX.red } : null) }}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit(); }}
           // A list on the clipboard (two or more lines) is many tasks: Add Several takes it.
           onPaste={(e) => {
@@ -627,7 +633,7 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
   // renders when a project has none.
   const customFieldsList = activeFields.map((f) => (
     <div key={f.id} style={field}>
-      <label style={{ ...label, ...(phoneForm && tried && missingFields.includes(f) ? { color: NX.redInk } : null) }}>{f.name} {fieldRequired(f) && req}</label>
+      <label style={{ ...label, ...(tried && missingFields.includes(f) ? { color: NX.redInk } : null) }}>{f.name} {fieldRequired(f) && req}</label>
       <CustomFieldInput field={f} value={form.customFieldValues[f.id]} onChange={(v) => set('customFieldValues', { ...form.customFieldValues, [f.id]: v })} />
       {f.description && <span style={{ fontSize: 11, color: NX.faint, marginTop: 3 }}>{f.description}</span>}
     </div>
@@ -745,10 +751,15 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
     </>
   ) : (
     <>
+      {/* Create always answers (12/16/2026, as on a phone): pressed with
+          something missing it says what, and those fields turn red. */}
+      {tried && stillNeeded && !voiceRec && (
+        <span role="alert" style={{ fontSize: 13, color: NX.redInk, marginRight: 'auto' }}>Still needed: {stillNeeded}.</span>
+      )}
       <button style={btn('ghost')} onClick={() => close(false)}>Cancel</button>
       {voiceRec && <span role="status" style={{ fontSize: 12, color: NX.redInk }}>{STOP_VOICE_FIRST}</span>}
       <LoadingButton title={voiceRec ? STOP_VOICE_FIRST : missing.length || missingFields.length ? `Fill in the required fields (marked *)${missingFields.length ? ` - ${missingFields.map((f) => f.name).join(', ')}` : ''}` : undefined}
-        className="" style={{ ...btn('primary'), opacity: !canSubmit && !busy ? 0.6 : 1 }} onClick={submit} disabled={!canSubmit || landed}
+        className="" style={{ ...btn('primary'), opacity: voiceRec ? 0.6 : 1 }} onClick={submit} disabled={busy || voiceRec || landed}
         busy={busy && !landed} done={landed} onDone={() => close(true)}
         icon={isEdit ? <Save size={15} /> : <Plus size={15} />}
         busyLabel={isEdit ? 'Saving…' : 'Creating…'} doneLabel={isEdit ? 'Saved' : 'Created'}>
@@ -765,9 +776,9 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {titleField}
           {descriptionField}
-          {phoneForm && tried && (missing.length > 0 || missingFields.length > 0) && (
+          {phoneForm && tried && stillNeeded && (
             <div role="alert" style={{ fontSize: 13, color: NX.redInk }}>
-              Still needed: {[missing.includes('title') && 'a title', missing.includes('due') && 'a due date', missing.includes('assignee') && 'an assignee', ...missingFields.map((f) => f.name)].filter(Boolean).join(', ')}.
+              Still needed: {stillNeeded}.
             </div>
           )}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
