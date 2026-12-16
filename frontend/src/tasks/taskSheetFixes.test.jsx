@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, within } from '@testing-library/react';
 
 // The open task sheet, fix round of 12/16/2026: each test here failed before
 // its fix. The setup is subtaskDrawer.test.jsx's.
@@ -75,5 +75,22 @@ describe('Escape in the Share dialog', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(title()).toBe(sub.title);
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('the unsent words prompt', () => {
+  it('sends once, however many times its button is pressed while it is sending', async () => {
+    let land;
+    state.createTask = vi.fn(() => new Promise((r) => { land = r; }));
+    render(<TaskDetailDrawer taskId="p" onClose={() => {}} />);
+    const box = screen.getByPlaceholderText(/^Add (a )?subtask$/);
+    fireEvent.change(box, { target: { value: 'Half typed' } });
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    const send = within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Add Subtask' });
+    fireEvent.click(send);
+    // Enter or Space on the focused button while the first is on its way.
+    fireEvent.click(within(screen.getByRole('alertdialog')).getAllByRole('button').at(-1));
+    expect(state.createTask).toHaveBeenCalledTimes(1);
+    await act(async () => { land({ id: 'n' }); });
   });
 });

@@ -2080,6 +2080,9 @@ function UnsentPrompt({ drafts, taskById, activeId, onKeep, onDiscard, onSent })
     clearDraft(d.key);
   };
   const sendAll = async () => {
+    // One send at a time: Enter or Space on the button while it was sending
+    // posted the comment twice (the pointer was stopped, the keyboard was not).
+    if (busy) return;
     setBusy(true);
     setError('');
     try {
@@ -2124,7 +2127,7 @@ function UnsentPrompt({ drafts, taskById, activeId, onKeep, onDiscard, onSent })
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap', marginTop: 'auto' }}>
           <button autoFocus style={btn('ghost')} onClick={onKeep} disabled={busy}>Keep Editing</button>
           <button style={btn('ghost')} onClick={onDiscard} disabled={busy}>Discard</button>
-          <button style={{ ...btn('primary'), opacity: busy ? 0.6 : 1, pointerEvents: busy ? 'none' : 'auto' }} onClick={sendAll}>
+          <button style={{ ...btn('primary'), opacity: busy ? 0.6 : 1, pointerEvents: busy ? 'none' : 'auto' }} aria-disabled={busy || undefined} onClick={sendAll}>
             {busy ? 'Sending…' : sendLabel}
           </button>
         </div>
