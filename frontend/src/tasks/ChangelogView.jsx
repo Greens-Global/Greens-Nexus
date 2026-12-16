@@ -26,7 +26,7 @@ import {
   Link2, Maximize2, Minimize2, Pencil, Send, Bug, Flame, ShieldAlert, TrendingUp,
   Wrench, ArrowUpCircle, Upload, Eye, GitPullRequest, Trash2, AlertTriangle,
   RefreshCw, MessageSquare, Pin, Copy, Lightbulb, Server,
-  SlidersHorizontal, MoreHorizontal, ChevronLeft, Bell, BellRing, Waypoints, Activity,
+  SlidersHorizontal, MoreHorizontal, ChevronLeft, Bell, BellRing, Waypoints, Activity, MapPin, Shapes, List,
 } from 'lucide-react';
 import { api } from '../api';
 import { useRole } from '../contexts/RoleContext';
@@ -748,6 +748,34 @@ const quietToggle = (on) => ({
   display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap',
   color: on ? NX.blueInk : NX.dim, textDecoration: on ? 'underline' : 'none', textUnderlineOffset: 4,
 });
+// A choice between a few ways to see the list is a CONTROL, drawn as one: the
+// Tasks module's segmented switch (a track, the picked one raised), never
+// words that run on from the sentence beside them (Neil, 12/16/2026: "easy to
+// get lost as they just follow the text"; "too texty and not clear enough").
+// options: [{ key, label, icon?, count?, title? }]
+function Seg({ label, value, onChange, options, show = false }) {
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+      {show && <span aria-hidden="true" style={{ fontSize: 13, fontWeight: 500, color: NX.dim, whiteSpace: 'nowrap' }}>{label}</span>}
+      <span role="radiogroup" aria-label={label} style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: 2, borderRadius: 9, background: 'color-mix(in srgb, var(--nx-ink) 8%, transparent)' }}>
+        {options.map((o) => {
+          const on = value === o.key;
+          const Icon = o.icon;
+          return (
+            <button key={o.key} type="button" role="radio" aria-checked={on} aria-label={o.title || o.label} title={o.title} onClick={() => onChange(o.key)}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 30, padding: '0 12px', border: 'none', borderRadius: 7, cursor: 'pointer', fontFamily: FONT,
+                fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', background: on ? NX.surface : 'transparent', color: on ? NX.ink : NX.dim,
+                boxShadow: on ? '0 1px 2px rgba(0,0,0,0.10)' : 'none' }}>
+              {Icon && <Icon size={14} aria-hidden="true" />}
+              {o.count != null && <span style={{ fontVariantNumeric: 'tabular-nums', color: on ? NX.ink : NX.blueInk }}>{o.count}</span>}
+              {o.label}
+            </button>
+          );
+        })}
+      </span>
+    </span>
+  );
+}
 const TYPE_WORDS = { 'Bug Fix': ['bug fix', 'bug fixes'], 'Performance': ['performance update', 'performance updates'], 'New Feature': ['new feature', 'new features'],
   'Security Update': ['security update', 'security updates'], 'Hotfix': ['hotfix', 'hotfixes'], 'Maintenance': ['maintenance update', 'maintenance updates'], 'Improvement': ['improvement', 'improvements'] };
 const typeWords = (t, n) => (TYPE_WORDS[t] || ['update', 'updates'])[n === 1 ? 0 : 1];
@@ -1097,7 +1125,7 @@ function ComingNext({ onOpenMap }) {
 
 // How the list is cut: by the day, or by what kind of change, where it
 // landed or who built it. Kept in this browser.
-const GROUPS = [['day', 'Day'], ['kind', 'Kind'], ['place', 'Place'], ['who', 'Developer']];
+const GROUPS = [{ key: 'day', label: 'Day', icon: CalendarDays }, { key: 'kind', label: 'Kind', icon: Shapes }, { key: 'place', label: 'Place', icon: MapPin }, { key: 'who', label: 'Developer', icon: User }];
 const KIND_ORDER = ['New Feature', 'Improvement', 'Bug Fix', 'Hotfix', 'Performance', 'Security Update', 'Maintenance'];
 const KIND_TITLES = { 'New Feature': 'New Features', 'Improvement': 'Improvements', 'Bug Fix': 'Bug Fixes', 'Hotfix': 'Hotfixes', 'Performance': 'Performance Updates',
   'Security Update': 'Security Updates', 'Maintenance': 'Maintenance Updates' };
@@ -1157,7 +1185,7 @@ function LatestRegister({ entries: allPublished, nameOf, myEmail, isAdmin, isExt
   const [typeOnly, setTypeOnly] = useState('');
   const [placeOnly, setPlaceOnly] = useState('');
   const [whoOnly, setWhoOnly] = useState('');
-  const [group, setGroupState] = useState(() => (GROUPS.some(([k]) => k === readPref(GROUP_KEY)) ? readPref(GROUP_KEY) : 'day'));
+  const [group, setGroupState] = useState(() => (GROUPS.some((g) => g.key === readPref(GROUP_KEY)) ? readPref(GROUP_KEY) : 'day'));
   const setGroup = (g) => { setGroupState(g); writePref(GROUP_KEY, g); };
   const [openDays, setOpenDays] = useState(() => new Set());
   const mainRef = useRef(null);
@@ -1195,6 +1223,7 @@ function LatestRegister({ entries: allPublished, nameOf, myEmail, isAdmin, isExt
     const newest = shown.length ? localDayKey(releasedKey(shown[0])) : '';
     recordViews([...pinned, ...shown.filter((e) => localDayKey(releasedKey(e)) === newest)].map((e) => e.id));
   }, [pinned, shown]);
+  const whoName = (key) => { for (const e of base) { const b = buildersOf(e, nameOf).find((x) => x.key === key); if (b) return b.name; } return 'This Developer'; };
   const [opened, setDetails] = useState(null);
   const say = useMemo(() => weekSentence(base), [base]);
   const older = entries.length - pinned.length - shown.length;
@@ -1209,7 +1238,16 @@ function LatestRegister({ entries: allPublished, nameOf, myEmail, isAdmin, isExt
       if (el?.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 0);
   };
-  const clear = () => { setTypeOnly(''); setPlaceOnly(''); setWhoOnly(''); setNewOnly(false); };
+  const clear = () => { setTypeOnly(''); setPlaceOnly(''); setWhoOnly(''); };
+  // All Updates, For You or what is new: one at a time. For You stays in the
+  // address so the view can be shared.
+  const setShow = (k) => { setNewOnly(k === 'new'); setMineOnly(k === 'mine'); writeQuery({ for: k === 'mine' ? 'me' : '' }); };
+  // What the list is narrowed to, each named with its own way out.
+  const picks = [
+    typeOnly && { key: 'kind', label: KIND_TITLES[typeOnly] || typeOnly, off: () => setTypeOnly('') },
+    placeOnly && { key: 'place', label: placeLabel(placeOnly) || placeOnly, off: () => setPlaceOnly('') },
+    whoOnly && { key: 'who', label: whoName(whoOnly), off: () => setWhoOnly('') },
+  ].filter(Boolean);
   // Three weights, so the page reads as parts (Neil, 12/16/2026: "the sections
   // are somewhat blending together"): a part's name is large with a wide gap
   // over it; a group inside it is smaller over a darker rule; rows are parted
@@ -1231,7 +1269,7 @@ function LatestRegister({ entries: allPublished, nameOf, myEmail, isAdmin, isExt
       {/* One line under the tabs: the week in a sentence whose phrases narrow
           the list, the two other ways to narrow it, and the module's buttons. */}
       <div data-wn-first-line style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 18, rowGap: 6, minHeight: 36 }}>
-        <span data-wn-sentence style={{ fontSize: 14, color: NX.ink }}>
+        <span data-wn-sentence style={{ flex: '1 1 320px', minWidth: 0, fontSize: 14, lineHeight: 1.5, color: NX.ink }}>
           {!say.n ? 'Nothing new this week.' : (<>
             <b style={{ fontWeight: 700 }}>{plural(say.n, 'update')} this week</b>
             <span style={{ color: NX.dim }}> - </span>
@@ -1244,16 +1282,15 @@ function LatestRegister({ entries: allPublished, nameOf, myEmail, isAdmin, isExt
             ))}
           </>)}
         </span>
-        <span role="group" aria-label="Show" style={{ display: 'inline-flex', alignItems: 'center', gap: 16 }}>
-          <button type="button" aria-pressed={mineOnly} onClick={() => { setMineOnly((v) => !v); writeQuery({ for: mineOnly ? '' : 'me' }); }} style={quietToggle(mineOnly)}>
-            <User size={13} />For You
-          </button>
-          {(newCount > 0 || newOnly) && (
-            <button type="button" aria-pressed={newOnly} onClick={() => setNewOnly((v) => !v)} style={quietToggle(newOnly)}>
-              {newCount} New Since Your Last Visit
-            </button>
-          )}
-          {narrowed && <button type="button" data-latest-clear onClick={clear} style={{ ...quietToggle(false), color: NX.blueInk }}>Show Everything</button>}
+        {/* Whose updates: everything, the ones about the modules you use, or
+            what came since you last looked - one switch, set apart from the
+            sentence, beside the module's buttons. */}
+        <span data-latest-show style={{ marginLeft: 'auto', display: 'inline-flex' }}>
+          <Seg label="Show" value={newOnly ? 'new' : mineOnly ? 'mine' : 'all'} onChange={setShow} options={[
+            { key: 'all', label: 'All Updates', icon: List },
+            { key: 'mine', label: 'For You', icon: User, title: 'For You: the modules you use and the updates you follow' },
+            ...(newCount > 0 || newOnly ? [{ key: 'new', label: 'New', count: newCount, title: `${newCount} New Since Your Last Visit` }] : []),
+          ]} />
         </span>
         {actions}
       </div>
@@ -1288,15 +1325,18 @@ function LatestRegister({ entries: allPublished, nameOf, myEmail, isAdmin, isExt
           </section>
         )}
         {/* The record: every update, one row each, the kind first. */}
-        <div data-latest-tools style={{ ...PART, ...(headlines.length || pinned.length ? null : { marginTop: 18 }) }}>
-          <span style={partTitle}>{narrowed ? 'Matching Updates' : 'Every Update'}</span>
+        <div data-latest-tools style={{ ...PART, alignItems: 'center', ...(headlines.length || pinned.length ? null : { marginTop: 18 }) }}>
+          <span style={partTitle}>{picks.length ? 'Matching Updates' : newOnly ? 'New Since Your Last Visit' : mineOnly ? 'For You' : 'Every Update'}</span>
           <span style={{ fontSize: 13, color: NX.dim }}>{plural(shown.length, 'update')}</span>
-          <span role="radiogroup" aria-label="Group by" style={{ display: 'inline-flex', alignItems: 'center', gap: 14, marginLeft: 'auto' }}>
-            <span style={{ fontSize: 13, color: NX.faint }}>Group by</span>
-            {GROUPS.map(([k, label]) => (
-              <button key={k} type="button" role="radio" aria-checked={group === k} onClick={() => setGroup(k)} style={quietToggle(group === k)}>{label}</button>
-            ))}
-          </span>
+          {picks.map((f) => (
+            <button key={f.key} type="button" data-latest-pick={f.key} onClick={f.off} title={`Stop showing only ${f.label}`} aria-label={`Only ${f.label} - remove`}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 28, padding: '0 8px 0 10px', borderRadius: 7, border: `1px solid ${NX.border}`, background: NX.surface,
+                cursor: 'pointer', fontFamily: FONT, fontSize: 13, fontWeight: 600, color: NX.ink, whiteSpace: 'nowrap' }}>
+              {f.label}<X size={13} aria-hidden="true" style={{ color: NX.dim }} />
+            </button>
+          ))}
+          {picks.length > 0 && <button type="button" data-latest-clear onClick={clear} style={{ ...quietToggle(false), color: NX.blueInk }}>Show Everything</button>}
+          <span style={{ marginLeft: 'auto', display: 'inline-flex' }}><Seg show label="Group by" value={group} onChange={setGroup} options={GROUPS} /></span>
         </div>
         {sections.map((d, si) => {
           const folds = !narrowed && !openDays.has(d.key) && d.rows.length >= DAY_FOLDS_AT;

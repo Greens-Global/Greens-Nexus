@@ -24,7 +24,7 @@ from notify_company import notification_company
 from auth import get_current_user, require_level, require_manager, require_any_module_grant, module_owner_acts_as
 from routers.task_util import (now_iso, gen_id, is_manager, require_project_access, assert_row_wall,
                                config_admits, config_company_for_new, assert_config_editable)
-from changelog_prs import known_developer
+from changelog_prs import known_developer, people_only
 import task_automation
 import task_formula
 import task_card_preview
@@ -1321,9 +1321,10 @@ def changelog_entry_to_dict(e: models.TaskChangelogEntry) -> dict:
     payload = e.payload if isinstance(e.payload, dict) else {}
     out = {**payload, "id": e.id, "createdAt": e.created_at or "", "updatedAt": e.updated_at or ""}
     # Stored entries keep the developer as GitHub named them; they are read
-    # out as the Nexus person (name + work email for the photo).
+    # out as the Nexus person (name + work email for the photo) - people
+    # only, never the assistant GitHub lists beside them.
     if isinstance(payload.get("developers"), list):
-        out["developers"] = [known_developer(d) for d in payload["developers"]]
+        out["developers"] = [known_developer(d) for d in people_only(payload["developers"])]
     return out
 
 
