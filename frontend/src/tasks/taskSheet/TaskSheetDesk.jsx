@@ -229,8 +229,9 @@ export default function TaskSheetDesk(props) {
           {/* Answering an extension or a proposed date takes no project role -
               the server checks who may answer - so it is never locked. A
               plain "waiting for" line ends the sentence's line; a panel with
-              buttons takes the next one. */}
-          <div className="tsk-neg"><DueNegotiation task={task} inline /></div>
+              buttons takes the next one. Keyed by the task: a proposal half
+              filled in on a subtask must not stand open on the main task. */}
+          <div className="tsk-neg"><DueNegotiation key={task.id} task={task} inline /></div>
         </div>
         {readOnly && (
           <div data-testid="view-only-note" className="tsk-quiet">

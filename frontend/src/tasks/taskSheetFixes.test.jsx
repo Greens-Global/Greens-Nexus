@@ -94,3 +94,21 @@ describe('the unsent words prompt', () => {
     await act(async () => { land({ id: 'n' }); });
   });
 });
+
+describe('the due-date conversation after stepping to another task', () => {
+  it('does not carry a half-filled proposal from the subtask onto the main task', () => {
+    const waiting = { dueOn: '2099-09-26', dueAgreement: 'pending', requesterId: 'neil@x.com', assigneeIds: ['me@x.com'] };
+    const p2 = { ...parent, ...waiting };
+    const s2 = { ...sub, ...waiting };
+    state = { ...state, tasks: [p2, s2], taskById: { p: p2, s: s2 } };
+    render(<TaskDetailDrawer taskId="p" onClose={() => {}} />);
+    fireEvent.click(screen.getAllByText(sub.title)[0]);
+    fireEvent.click(screen.getByText('Propose New Date'));
+    fireEvent.change(screen.getByPlaceholderText('Why this date? (optional)'), { target: { value: 'Waiting on the vendor' } });
+    fireEvent.click(screen.getByTitle('Open the main task'));
+    expect(title()).toBe(parent.title);
+    // The main task asks its own question, with nothing filled in for it.
+    expect(screen.queryByPlaceholderText('Why this date? (optional)')).toBeNull();
+    expect(screen.getByText('Propose New Date')).toBeTruthy();
+  });
+});

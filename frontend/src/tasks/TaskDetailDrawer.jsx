@@ -1711,7 +1711,7 @@ function OverviewTab({ task, patch, readOnly = false, canComment = true, canEdit
           answering an extension or a proposed date takes no project role -
           the requester and the approvers (task_due.approvers_of) may be
           viewers - and the server checks who may answer. */}
-      {!readOnly && <div style={{ gridColumn: '1 / -1' }}><DueNegotiation task={task} /></div>}
+      {!readOnly && <div style={{ gridColumn: '1 / -1' }}><DueNegotiation key={task.id} task={task} /></div>}
 
       {/* Empty is normal - it fills itself when the task leaves Not Started. */}
       <Row label="Start Date" history="startOn">
@@ -1819,7 +1819,7 @@ function OverviewTab({ task, patch, readOnly = false, canComment = true, canEdit
         </Row>
       )}
       </FieldsLock>
-      {readOnly && <DueNegotiation task={task} />}
+      {readOnly && <DueNegotiation key={task.id} task={task} />}
 
       {/* Description */}
       <Section title="Description">
