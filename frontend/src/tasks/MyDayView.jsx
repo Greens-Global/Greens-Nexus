@@ -137,7 +137,7 @@ function ProjectPill({ t, store }) {
   if (!pid) return null;
   const name = store.projectName?.(pid);
   if (!name) return null;
-  const color = projectLook(store.projectById?.[pid]).color;
+  const color = projectLook(store.projectById?.(pid)).color;
   return <StatusLabel size="sm" color={color} label={name} title={`Project: ${name}`} style={{ maxWidth: 180 }} />;
 }
 
