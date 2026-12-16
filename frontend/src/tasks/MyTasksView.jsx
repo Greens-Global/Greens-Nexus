@@ -7,6 +7,7 @@ import { Fragment, Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, 
 import { ChevronDown, Plus, List as ListIcon, Columns3, Calendar as CalIcon, LayoutDashboard, Paperclip, Circle, CheckCircle2, XCircle, CornerDownRight, Check, Minus, Clock, Palette, Sun, Hourglass, FolderOpen, Send } from 'lucide-react';
 import { useTasks } from './TasksContext';
 import { EMPTY_FILTER, matchesFilter, sortTasks, groupTasks, taskIdFromUrl, clearTaskIdFromUrl, personScoped, rootParent, effectiveProjectId, taskExportRows, taskAssignees, fmtDate, todayISO, fieldsForProject, waitingOnOthers } from './lib';
+import { projectOptions } from './myTasksProjectOptions';
 import { NX, FONT, btn, CONTROL_H, CONTROL_FS, PRIORITY_META, input as inputStyle, isMissed, MISSED_TITLE } from './theme';
 import { Avatar, EmptyState, useIsMobile, DateField, TaskCountBadges, SearchSelect, ExportMenu, usePeople, EmptyMark } from './components';
 import { ProductivityBar, MobileFilters } from './productivity';
@@ -179,17 +180,6 @@ function CollaboratorPicker({ value = [], people, onChange, anchor }) {
       </AnchoredMenu>
     </div>
   );
-}
-
-// Options for the project cell's picker. Archived projects are left out of
-// every task picker - filing new work into an archive is the confusion
-// archiving exists to avoid - and the rest are alphabetical, because database
-// order is no order at all once a workspace carries ~90 of them.
-function projectOptions(projects) {
-  return [{ id: '', label: 'No project' },
-    ...(projects || []).filter((p) => !p.archived).slice()
-      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'en', { sensitivity: 'base' }))
-      .map((p) => ({ id: p.id, label: p.name }))];
 }
 
 // Square select box, same look as the Task List's (views/richlist.jsx) so batch

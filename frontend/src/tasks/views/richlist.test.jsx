@@ -86,6 +86,23 @@ describe('RichListView (task list) render-smoke', () => {
 // The Projects cell. It was a native <select> listing every project in whatever
 // order the API returned - unusable at the ~90 a real workspace carries, since
 // you cannot type into one (Sagar, Aug 27).
+// Group: None (12/16/2026) is no grouping. It used to fall back to Status
+// while the Group box went on saying None.
+describe('RichListView with no grouping', () => {
+  it('draws one block, All Tasks, with every row in it', () => {
+    renderList({ group: 'none' });
+    expect(screen.getByText('All Tasks')).toBeInTheDocument();
+    expect(screen.queryByText('In Progress', { selector: 'span[style*="font-weight: 700"]' })).toBeNull();
+    expect(screen.getByText('Second task')).toBeInTheDocument();
+    expect(screen.getByText('2 items')).toBeInTheDocument();
+  });
+
+  it('still groups by Status when that is what was picked', () => {
+    renderList({ group: 'status' });
+    expect(screen.queryByText('All Tasks')).toBeNull();
+  });
+});
+
 describe('RichListView project cell', () => {
   const projects = [
     { id: 'p3', name: 'Website Relaunch' },

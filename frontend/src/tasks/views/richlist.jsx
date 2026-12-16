@@ -1267,7 +1267,9 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
   // Which groups the person folded away - remembered in their profile, as the
   // other table settings are.
   const [collapsedList, setCollapsedList] = useTableSetting('richlist', 'collapsed', EMPTY_LIST);
-  const effGroup = group === 'none' ? 'status' : group;
+  // "None" really is no grouping (12/16/2026): it used to fall back to Status
+  // while the Group box went on saying None. One block, titled All Tasks.
+  const effGroup = group;
   // Completed is collapsed EVERY time a list opens (Neil, Oct 12 2026). It is
   // the one section that only grows, and on a real project it buries the work
   // still to do under a few hundred finished rows. Its state used to live in
@@ -1674,7 +1676,7 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
     return (
     <div style={{ display: 'grid', gridTemplateColumns: 'var(--nx-grid)', alignItems: 'stretch', borderBottom: `1px solid ${NX.border2}`, background: NX.surface, fontSize: 13, fontWeight: 400, color: NX.dim, position: 'sticky', top: 0, zIndex: 20, borderTopLeftRadius: 12, borderTopRightRadius: 12 }}>
       <div style={{ ...headCell, justifyContent: 'center', padding: '2px 4px' }}>
-        <button onClick={() => groupSelect(ids)} title={allSel ? `Deselect all in ${g.label}` : `Select all in ${g.label}`} aria-label={allSel ? `Deselect all in ${g.label}` : `Select all in ${g.label}`} style={{ width: 16, height: 16, borderRadius: 3, border: `1.5px solid ${allSel || someSel ? NX.primary : NX.border}`, background: allSel || someSel ? NX.primary : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', padding: 0, flexShrink: 0 }}>
+        <button onClick={() => groupSelect(ids)} title={allSel ? `Deselect all in ${g.label || 'All Tasks'}` : `Select all in ${g.label || 'All Tasks'}`} aria-label={allSel ? `Deselect all in ${g.label || 'All Tasks'}` : `Select all in ${g.label || 'All Tasks'}`} style={{ width: 16, height: 16, borderRadius: 3, border: `1.5px solid ${allSel || someSel ? NX.primary : NX.border}`, background: allSel || someSel ? NX.primary : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', padding: 0, flexShrink: 0 }}>
           {allSel ? <Check size={11} strokeWidth={3} color="#fff" /> : someSel ? <Minus size={11} strokeWidth={3} color="#fff" /> : null}
         </button>
       </div>
@@ -1770,7 +1772,7 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
                 <span style={{ width: 10, height: 10, borderRadius: 3, background: gc, flexShrink: 0 }} />
                 {g.labelName
                   ? <LabelPill name={g.labelName} style={{ fontSize: 13, lineHeight: '20px', padding: '1px 10px' }} />
-                  : <span style={{ fontSize: 15, fontWeight: 700, color: NX.ink, letterSpacing: -0.2 }}>{g.label}</span>}
+                  : <span style={{ fontSize: 15, fontWeight: 700, color: NX.ink, letterSpacing: -0.2 }}>{g.label || (g.key === 'all' ? 'All Tasks' : '')}</span>}
                 <span style={{ fontSize: 13, color: NX.faint, fontWeight: 500, marginLeft: 4 }}>{total} item{total !== 1 ? 's' : ''}</span>
                 {/* collapsed: the status mix stays visible on the header line */}
                 {isCol && total > 0 && <span style={{ display: 'inline-flex', width: 130, marginLeft: 10 }}>{statusBar(12)}</span>}
