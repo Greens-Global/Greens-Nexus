@@ -1780,6 +1780,8 @@ def _run_migrations():
             "ALTER TABLE kb_training_plans ADD COLUMN new_hires_from VARCHAR DEFAULT ''",
             # A lease's suite or unit (Neil, 12/15/2026) - see the Postgres list.
             "ALTER TABLE leases ADD COLUMN space VARCHAR DEFAULT ''",
+            # A Time Sheet closed early (Neil, 12/16/2026) - see the Postgres list.
+            "ALTER TABLE timesheet_reviews ADD COLUMN closed_early JSON DEFAULT '{}'",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4298,6 +4300,11 @@ def _run_migrations():
         # 12/15/2026): the one thing typed once the property is picked.
         # models.Lease.space, place_links.lease_label.
         "ALTER TABLE leases ADD COLUMN IF NOT EXISTS space VARCHAR DEFAULT ''",
+        # A Time Sheet closed before its period ends (Neil, 12/16/2026: someone
+        # who leaves or is suspended mid-period): who closed it, why, the last
+        # day worked and how it is signed. models.TimesheetReview.closed_early,
+        # timesheet_review.close_early.
+        "ALTER TABLE timesheet_reviews ADD COLUMN IF NOT EXISTS closed_early JSONB DEFAULT '{}'::jsonb",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't

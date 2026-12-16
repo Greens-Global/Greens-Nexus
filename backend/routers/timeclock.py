@@ -1637,6 +1637,14 @@ def punch(body: PunchIn, request: Request,
         for _d in db.query(AgentDevice).filter(AgentDevice.active_email == email).all():
             _d.active_email = ""
             _d.active_session_id = ""
+    if body.kind == "in":
+        # A clock-in after a closed-early Time Sheet's last day worked is
+        # recorded as always; HR and the manager hear once (12/16/2026).
+        try:
+            import timesheet_review
+            timesheet_review.after_live_punch(db, email, row.local_date)
+        except Exception as _ce_err:  # noqa: BLE001 - a notice never costs a punch
+            print(f"[timesheet-review] closed-early notice for {email}: {_ce_err}")
     db.commit()
     return {"punch": _serialize(row), "allowed": _allowed_kinds(body.kind),
             "firstInToday": first_in_today, "promptEod": prompt_eod,
@@ -11187,10 +11195,20 @@ def _fixed_card(db: Session, em: str, anchor: str) -> dict:
         r["half" if half else "full"] += 1
     deduction = base_pay = weekend_bonus = 0.0
     fixed_days = []
+    # Closed early (Neil, 12/16/2026: someone who left or was suspended
+    # mid-period): the days after the last day worked are not paid.
+    import timesheet_review
+    closed_thru = timesheet_review.closed_through(db, em, m_start)
     for i in range(days_in_month):
         dd = first + timedelta(days=i)
         ds = dd.isoformat()
         wm = worked_by_day.get(ds, 0)
+        if closed_thru and ds > closed_thru:
+            fixed_days.append({"date": ds, "workedMin": wm, "isWeekend": dd.weekday() >= 5, "future": ds > today,
+                               "status": "after_last_day", "deduct": 0.0, "bonus": 0.0, "leaveClass": "",
+                               "leaveMin": 0, "timeOff": "", "dailyRate": round(_daily_on(ds), 2),
+                               "holidayName": ""})
+            continue
         leave_cls = leave_by_day.get(ds, "")
         work_min = max(0, wm - leave_min_by_day.get(ds, 0))   # hours actually worked, leave aside
         has_open = open_by_day.get(ds, False)
@@ -11289,7 +11307,9 @@ def _fixed_card(db: Session, em: str, anchor: str) -> dict:
                                    india_contractor_pay.live_claims(db, em, m_start, m_end).items()}}
         else:
             _icp_res = india_contractor_pay.price_month(
-                db, em, first=first, days_in_month=days_in_month, today=today, worked_by_day=worked_by_day,
+                db, em, first=first, today=today, worked_by_day=worked_by_day,
+                days_in_month=(min(days_in_month, (date.fromisoformat(closed_thru) - first).days + 1)
+                               if closed_thru else days_in_month),
                 leave_by_day=leave_by_day, leave_min_by_day=leave_min_by_day, open_by_day=open_by_day,
                 holidays=holidays, daily_on=_daily_on,
                 requested_by_day=india_contractor_pay.requested_leave(db, em, m_start, m_end))

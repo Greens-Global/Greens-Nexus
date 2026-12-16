@@ -2880,6 +2880,9 @@ export const api = {
   timesheetReviewFinalizeUnsigned: (email, start, reason) => req('/timesheet-review/finalize-unsigned', { method: 'POST', body: JSON.stringify({ email, start: start || '', reason }) }),
   // HR: the employee signed on paper - HR confirms it and closes the request off (Neil, 12/10/2026).
   timesheetReviewSignedOnPaper: (email, start, note) => req('/timesheet-review/signed-on-paper', { method: 'POST', body: JSON.stringify({ email, start: start || '', confirmed: true, note: note || '' }) }),
+  // Close & Finalize Early (Neil, 12/16/2026): someone who leaves or is suspended mid-period -
+  // body { through, reason, note, how: paper | email | none, to }.
+  timesheetReviewCloseEarly: (email, start, body) => req('/timesheet-review/close-early', { method: 'POST', body: JSON.stringify({ email, start: start || '', ...body }) }),
   // HR's correction of a finalized period (Neil, Oct 22): send the corrected card to sign, or re-lock it unchanged.
   timesheetReviewSendCorrection: (id) => req(`/timesheet-review/${id}/send-correction`, { method: 'POST' }),
   timesheetReviewRelock:         (id) => req(`/timesheet-review/${id}/relock`, { method: 'POST' }),

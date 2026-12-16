@@ -5465,6 +5465,9 @@ class TimesheetReview(Base):
     last_snapshot      = Column(JSON, default=dict)          # {date: workedMin} at the last hand-off
     created_at         = Column(String, default="")
     updated_at         = Column(String, default="")
+    # Closed before the period ends (Neil, 12/16/2026, timesheet_review.close_early):
+    # {by, at, reason, through, how: paper | email | none, sentTo, note}; {} = not.
+    closed_early       = Column(JSON, default=dict)
 
 
 
