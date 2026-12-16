@@ -23,7 +23,7 @@ import {
   COMMENT_PLACEHOLDERS, ruleDraft, ruleProblem, defaultActionValue, describeRule,
   defaultTriggerValue, rulePayload, fieldOptions, EMAIL_TO, MAX_TITLE, MAX_SUBJECT, MAX_BODY, newActionKey,
 } from './automationRules';
-import { taskStats, topLevel, fmtDateTime, teamProjectIds, todayISO } from './lib';
+import { taskStats, topLevel, fmtDate, fmtDateTime, teamProjectIds, todayISO } from './lib';
 import TasksWorkspace from './TasksWorkspace';
 import { FormulaEditor } from './FormulaColumn';
 import { checkFormula, normalizeFormat, formulaContext, previewRows, fieldNameProblem, formulaNameProblem, builtinNameHint, formulasUsing } from './formula';
@@ -2066,7 +2066,7 @@ function ExportExcelModal({ store, onClose }) {
   );
 }
 
-function ReportingTab({ store }) {
+export function ReportingTab({ store }) {
   const { tasks, projects, nameOf, projectName } = store;
   const [exporting, setExporting] = useState(false);
   const list = useMemo(() => topLevel(tasks), [tasks]);
@@ -2084,7 +2084,7 @@ function ReportingTab({ store }) {
       PRIORITY_META[t.priority]?.label || t.priority || '',
       t.assigneeId ? nameOf(t.assigneeId) : 'Unassigned',
       t.projectId ? (projectName(t.projectId) || '-') : '-',
-      t.dueOn || '',
+      t.dueOn ? fmtDate(t.dueOn) : '',
     ]);
     downloadCSV(`task-report-${todayISO()}.csv`, headers, rows);
   };
