@@ -42,6 +42,7 @@ import RichDescription, { isEmptyDoc } from './RichDescription';
 import { myProjectIds } from './ProjectPicker';
 import DueBadge from './DueBadge';
 import DueNegotiation from './DueNegotiation';
+import { HOLD_RECORD_MS } from '../ui/HoldButton';
 import Checklist from './Checklist';
 import { ShowOnCardSelect } from './CardPreview';
 import { IMAGE_MODE, isCoverCandidate } from './boardLayout';
@@ -2435,7 +2436,15 @@ export function useCommentHandlers(task, addComment, reload, { canComment = true
   const all = {
     onPin: async (c) => { await quiet(api.editTaskComment(c.id, { pinned: !c.pinned })); reload(); },
     onEdit: async (c, text) => { await api.editTaskComment(c.id, { body: text }); reload(); },
-    onDelete: async (c) => { if (!(await dialog.confirm('Delete this comment?', { title: 'Delete Comment', confirmText: 'Delete', danger: true }))) return; await quiet(api.deleteTaskComment(c.id)); reload(); },
+    // Gone for good on the server, so a press and hold (ui/HoldButton.jsx);
+    // a refusal ("This comment has replies...") is said under the button.
+    onDelete: async (c) => {
+      const ok = await dialog.confirm('Delete this comment? This cannot be undone.', {
+        title: 'Delete Comment', hold: true, holdMs: HOLD_RECORD_MS, confirmText: 'Delete', doneText: 'Deleted',
+        onConfirm: () => api.deleteTaskComment(c.id),
+      });
+      if (ok) reload();
+    },
     onReply: async (root, html) => { await addComment(task.id, html, { parent_id: root.id }); reload(); },
     onReact: async (c, emoji) => { await quiet(api.reactTaskComment(c.id, emoji)); reload(); },
     onResolve: async (c, v) => { await quiet(api.editTaskComment(c.id, { resolved: v })); reload(); },
