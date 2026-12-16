@@ -300,5 +300,61 @@ class PersonPageTests(Base):
         self.assertLessEqual(n, 2)   # the one task they hold (and its parent at most)
 
 
+class DependencyTests(Base):
+    """A delete and a dependency edit find the tasks that name this one from
+    the id lists alone."""
+    def edges(self):
+        d = self.task("Blocker")
+        a = self.task("Waits A", blocked_by_ids=[d.id])
+        b = self.task("Waits B", blocked_by_ids=[d.id])
+        c = self.task("Held up", blocking_ids=[d.id])
+        d.blocking_ids, d.blocked_by_ids = [a.id, b.id], [c.id]
+        self.db.commit()
+        return d, a, b, c
+
+    def stamps(self):
+        self.db.expire_all()
+        return {t.id: (t.modified_at, list(t.blocked_by_ids or []), list(t.blocking_ids or []))
+                for t in self.db.query(models.Task).all()}
+
+    def test_delete_cuts_the_same_links_and_touches_nothing_else(self):
+        d, a, b, c = self.edges()
+        before = self.stamps()
+        T.delete_task(d.id, self.bg, user=BOSS, db=self.db)
+        after = self.stamps()
+        self.assertNotIn(d.id, after)
+        self.assertEqual((after[a.id][1], after[b.id][1], after[c.id][2]), ([], [], []))
+        for tid in (a.id, b.id, c.id):
+            self.assertNotEqual(after[tid][0], before[tid][0])
+        untouched = set(after) - {a.id, b.id, c.id}
+        self.assertEqual({i: after[i] for i in untouched}, {i: before[i] for i in untouched})
+
+    def test_delete_builds_only_the_rows_it_changes(self):
+        did = self.edges()[0].id
+        n = self.built(lambda: T.delete_task(did, self.bg, user=BOSS, db=self.db))
+        self.assertLessEqual(n, 4)   # the task and the three that named it
+
+    def test_a_dependency_edit_writes_the_same_other_ends(self):
+        d, a, b, c = self.edges()
+        before = self.stamps()
+        T.update_task(a.id, T.TaskUpdate(blocked_by_ids=[]), self.bg, user=BOSS, db=self.db)
+        after = self.stamps()
+        self.assertEqual(after[d.id][2], [b.id])
+        untouched = set(after) - {a.id, d.id}
+        self.assertEqual({i: after[i] for i in untouched}, {i: before[i] for i in untouched})
+        # The other end is the truth for what the edge was: a link only the
+        # other task still carries is found and taken off too.
+        e = self.task("One sided", blocked_by_ids=[d.id])
+        T.update_task(d.id, T.TaskUpdate(blocking_ids=[b.id]), self.bg, user=BOSS, db=self.db)
+        self.db.expire_all()
+        self.assertEqual(self.db.get(models.Task, e.id).blocked_by_ids, [])
+        self.assertEqual(self.db.get(models.Task, b.id).blocked_by_ids, [d.id])
+
+    def test_a_dependency_edit_builds_only_the_rows_it_changes(self):
+        aid = self.edges()[1].id
+        n = self.built(lambda: T.update_task(aid, T.TaskUpdate(blocked_by_ids=[]), self.bg, user=BOSS, db=self.db))
+        self.assertLessEqual(n, 6)
+
+
 if __name__ == "__main__":
     unittest.main()

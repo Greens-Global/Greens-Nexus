@@ -838,8 +838,9 @@ def _sync_reciprocal_dependencies(db: Session, t: models.Task, data: dict) -> No
         # The pre-patch value is gone from `t` by the time this runs, so the
         # other end is the source of truth for what the edge used to be: every
         # task whose mirror list still names this one.
-        was = {row.id for row in db.query(models.Task).all()
-               if t.id in (getattr(row, mirror) or [])}
+        # Read from that one column (12/16/2026), not from every task row.
+        was = {r[0] for r in db.query(models.Task.id, getattr(models.Task, mirror)).all()
+               if t.id in (r[1] or [])}
         for other in db.query(models.Task).filter(
                 models.Task.id.in_((now | was) - {t.id})).all():
             cur = [i for i in (getattr(other, mirror) or []) if i]
@@ -4210,8 +4211,12 @@ def delete_task(task_id: str, background_tasks: BackgroundTasks,
         if parent:
             parent.subtask_ids = [x for x in (parent.subtask_ids or []) if x != task_id]
     # clear reciprocal dependencies
-    for other in db.query(models.Task).filter(
-            (models.Task.blocked_by_ids.isnot(None))).all():
+    # Found from the two id lists alone (12/16/2026), then only those rows are
+    # read in full - a delete used to read every task row to do this.
+    naming = [r[0] for r in db.query(models.Task.id, models.Task.blocked_by_ids, models.Task.blocking_ids)
+              .filter(models.Task.blocked_by_ids.isnot(None)).all()
+              if task_id in (r[1] or []) or task_id in (r[2] or [])]
+    for other in _tasks_by_ids(db, naming):
         changed = False
         if task_id in (other.blocked_by_ids or []):
             other.blocked_by_ids = [x for x in other.blocked_by_ids if x != task_id]; changed = True
