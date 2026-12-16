@@ -63,6 +63,10 @@ export default function Checklist({ task, people = [], canEdit = true, canConver
   const [editingId, setEditingId] = useState(null);
   const [editText, setEditText] = useState('');
   const [error, setError] = useState('');
+  // Lines the server did not take, kept for Try Again: { list, why }. The
+  // box is emptied the moment a line is entered, so a failed save used to
+  // lose them - a pasted list most of all.
+  const [unsaved, setUnsaved] = useState(null);
   const taskId = task?.id;
 
   useEffect(() => {
@@ -76,17 +80,24 @@ export default function Checklist({ task, people = [], canEdit = true, canConver
   const fail = (e) => setError(e?.message || 'That did not save. Try again.');
   const takeTask = (res) => { if (res?.task) applyServerTask(res.task); };
 
-  const add = async (titles) => {
-    const list = (titles || [draft]).map((s) => s.trim()).filter(Boolean);
-    if (!list.length) return;
-    setDraft('');
+  const send = async (list) => {
     setError('');
     try {
       const res = await api.addTaskChecklistItems(taskId, list.length === 1 ? { title: list[0] } : { title: '', titles: list });
       setItems((prev) => [...(prev || []), ...(res.items || [])]);
       takeTask(res);
-    } catch (e) { fail(e); }
+    } catch (e) {
+      setUnsaved((u) => ({ list: [...(u?.list || []), ...list], why: e?.message || '' }));
+    }
   };
+  const add = (titles) => {
+    const list = (titles || [draft]).map((s) => s.trim()).filter(Boolean);
+    if (!list.length) return;
+    setDraft('');
+    send(list);
+  };
+  // Try Again sends the kept lines; what is in the box now stays there.
+  const tryAgain = () => { const list = unsaved?.list || []; setUnsaved(null); if (list.length) send(list); };
 
   const update = async (item, patch) => {
     const before = items;
@@ -193,6 +204,17 @@ export default function Checklist({ task, people = [], canEdit = true, canConver
       )}
       {!canEdit && items.length === 0 && <div style={{ fontSize: 13, color: NX.faint }}>No checklist on this task.</div>}
       {error && <div style={{ fontSize: 12, color: NX.redInk, marginTop: 6 }}>{error}</div>}
+      {unsaved && (
+        <div role="alert" data-testid="checklist-unsaved" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, fontSize: 12, color: NX.redInk, marginTop: 6 }}>
+          <span>
+            {unsaved.list.length === 1
+              ? `"${unsaved.list[0]}" was not added.`
+              : `${unsaved.list.length} ${desk ? 'steps' : 'items'} were not added.`}
+            {unsaved.why ? ` ${unsaved.why}` : ''}
+          </span>
+          <button type="button" onClick={tryAgain} style={{ ...btn('outline'), padding: '3px 8px', fontSize: 12 }}>Try Again</button>
+        </div>
+      )}
     </div>
   );
 }
