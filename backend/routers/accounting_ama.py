@@ -24,6 +24,14 @@ agreement was in force, or the flat amount times the billing dates that fell
 in that part of the year. A ledger read that fails answers that agreement
 with billed / expected null and an `error` - never a 500 for the list.
 
+EXPECTED stops at the last finished month (Neil, 12/16/2026: "Yes" to "should
+Expected stop at the last finished month?" - `expected_through`). Fees are
+paid about a month behind, and counting the month under way in full made
+every property read a month short on any day of the month. What was paid
+still runs through the period's end, so a payment made this month counts.
+The screen calls the posted figure "Paid YTD" (Neil, the same day: it is read
+from the cash book, so it is what was paid); the field stays `billedYtd`.
+
 Access: the Accounting grant (viewer reads, editor writes); a person limited
 to certain entities sees and edits only the agreements of those.
 
@@ -166,6 +174,18 @@ def period_window(year: int, period: str, today: date) -> tuple[date, date]:
     if lo > today:
         raise HTTPException(status_code=400, detail="That period has not started yet.")
     return lo, min(hi, today)
+
+
+def expected_through(as_of: date, today: date) -> Optional[date]:
+    """The last day Expected YTD counts (Neil, 12/16/2026): `as_of` itself
+    when its month is over, else the last day of the month before - the month
+    under way is not owed yet. None when that falls before the year began
+    (January under way: nothing is expected yet)."""
+    if (as_of.year, as_of.month) != (today.year, today.month):
+        return as_of
+    last = date(as_of.year, as_of.month, 1).toordinal() - 1
+    prev = date.fromordinal(last)
+    return prev if prev.year == as_of.year else None
 
 
 def threshold_basis(a: dict) -> str:
@@ -567,12 +587,15 @@ async def summarize(scope: dict, a: dict, year: int, today: date, period: str = 
     # property, one balance. The manager's income account holds every
     # property's fee together, so it cannot say what one property was billed.
     billing_entity = a["entityCode"]
-    ytd = in_window(a, jan1, as_of)
+    # Expected runs through the last finished month; what was paid through `as_of`.
+    exp_to = expected_through(as_of, today)
+    ytd = in_window(a, jan1, exp_to) if exp_to else None
     win = in_window(a, p_from, p_to)
     pct = a["feeBasis"] in _PERCENT_BASES
     tiered = a["feeBasis"] == "percent_or_flat"
     annual = threshold_basis(a) == "annual"
     out = {**a, "billingEntityCode": billing_entity, "year": year, "asOf": as_of.isoformat(),
+           "expectedThrough": exp_to.isoformat() if exp_to else None,
            "period": period, "periodFrom": p_from.isoformat(), "periodTo": p_to.isoformat(),
            "billedYtd": None, "billedSide": None, "billedFound": None, "feeGlTitle": "",
            "expectedYtd": None, "difference": None, "revenueYtd": None,
@@ -608,11 +631,17 @@ async def summarize(scope: dict, a: dict, year: int, today: date, period: str = 
         year_gross = await gross((jan1, as_of)) if tiered and annual else None
         ytd_gross = await gross(ytd) if pct else 0.0
         win_gross = await gross(win) if pct else 0.0
+        # The annual threshold is measured on the year through the day each figure runs to.
+        exp_year_gross = (await gross((jan1, exp_to)) if exp_to else 0.0) if tiered and annual else None
         if pct:
             out["revenueYtd"] = ytd_gross
         if tiered:
             out["testGross"] = year_gross if annual else win_gross
-        out["expectedYtd"], out["expectedTier"] = fee_for(a, ytd_gross, year_gross if annual else ytd_gross, out["periodsElapsed"])
+            out["expectedTestGross"] = exp_year_gross if annual else ytd_gross
+        if ytd:
+            out["expectedYtd"], out["expectedTier"] = fee_for(a, ytd_gross, exp_year_gross if annual else ytd_gross, out["periodsElapsed"])
+        else:
+            out["expectedYtd"] = 0.0
         if win:
             out["calculatedFee"], out["feeTier"] = fee_for(a, win_gross, year_gross if annual else win_gross, out["periodBillings"])
         else:
@@ -673,8 +702,9 @@ async def summary(year: Optional[int] = None, period: str = "ytd", scope: dict =
     p_from, p_to = period_window(year, period, min(today, date(year, 12, 31)))
     agreements = await _visible(scope)
     rows = await asyncio.gather(*[summarize(scope, a, year, today, period) for a in agreements])
+    exp_to = expected_through(p_to, today)
     return {"year": year, "period": period, "periodFrom": p_from.isoformat(), "periodTo": p_to.isoformat(),
-            "asOf": p_to.isoformat(), "rows": list(rows)}
+            "asOf": p_to.isoformat(), "expectedThrough": exp_to.isoformat() if exp_to else None, "rows": list(rows)}
 
 
 @router.get("/accounts")

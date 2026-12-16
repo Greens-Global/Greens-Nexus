@@ -90,6 +90,16 @@ class ArithmeticTests(unittest.TestCase):
     def test_expected(self):
         today = date(2026, 10, 7)
         self.assertEqual(ama.expected_flat(agreement(flatAmount=2500), 2026, today), 25000.0)
+
+    def test_expected_stops_at_the_last_finished_month(self):
+        # Neil, 12/16/2026: the month under way is not owed yet.
+        et = ama.expected_through
+        self.assertEqual(et(date(2026, 12, 16), date(2026, 12, 16)), date(2026, 11, 30))
+        self.assertEqual(et(date(2026, 12, 31), date(2026, 12, 31)), date(2026, 11, 30))   # the last day is still under way
+        self.assertEqual(et(date(2026, 3, 1), date(2026, 3, 1)), date(2026, 2, 28))
+        self.assertEqual(et(date(2026, 6, 30), date(2026, 12, 16)), date(2026, 6, 30))     # a finished quarter: all of it
+        self.assertEqual(et(date(2025, 12, 31), date(2026, 12, 16)), date(2025, 12, 31))   # a past year: all of it
+        self.assertIsNone(et(date(2026, 1, 20), date(2026, 1, 20)))                        # January under way: nothing yet
         self.assertEqual(ama.expected_percent(agreement(feeBasis="percent_revenue", feeRate=3.5), 100000), 3500.0)
         pnl = {"sections": [{"key": "revenue", "accounts": [{"amount": 80000}, {"amount": 15000}]}, {"key": "other_income", "accounts": [{"amount": 5000}]},
                             {"key": "expense", "accounts": [{"amount": 40000}]}]}
@@ -266,11 +276,17 @@ class EndpointTests(unittest.TestCase):
         rows = {x["id"]: x for x in r.json()["rows"]}
         today = date.today()
         p = rows[pct["id"]]
+        # 12/16/2026 (Neil): Expected stops at the last finished month; what was paid is read through today.
+        exp_to = ama.expected_through(today, today)
+        through = exp_to.isoformat() if exp_to else None
+        self.assertEqual(r.json()["expectedThrough"], through)
+        exp_pct = 3500.0 if exp_to else 0.0
         self.assertEqual((p["billingEntityCode"], p["billedYtd"], p["revenueYtd"], p["expectedYtd"], p["difference"], p["error"]),
-                         ("15000", 1000.0, 100000.0, 3500.0, -2500.0, None))
+                         ("15000", 1000.0, 100000.0 if exp_to else 0.0, exp_pct, round(1000.0 - exp_pct, 2), None))
+        self.assertEqual((p["asOf"], p["expectedThrough"]), (today.isoformat(), through))
         self.assertEqual(p["nextBilling"], ama.next_billing(pct, today))
         f = rows[flat["id"]]
-        periods = today.month
+        periods = exp_to.month if exp_to else 0
         # 12/16/2026: a manager entity no longer moves the read - the fee is read in the MANAGED entity's own books.
         self.assertEqual((f["billingEntityCode"], f["billedYtd"], f["periodsElapsed"], f["expectedYtd"]), ("15000", 1000.0, periods, 250.0 * periods))
         self.assertEqual(f["difference"], round(1000.0 - 250.0 * periods, 2))
@@ -282,9 +298,13 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(buckets, ["15000", "15000"])
         # One P&L read per agreement (CR-03: every row shows the managed entity's gross).
         pnl = sorted((c[1]["location"], c[1]["from"], c[1]["to"]) for c in self.calls if c[0].endswith("/reports/pnl"))
-        self.assertEqual(pnl, [("15000", start, today.isoformat())] * 2 + [("56000-1", start, today.isoformat())])
+        # ... and a percent agreement one more, for the gross its Expected is worked on.
+        want = [("15000", start, today.isoformat())] * 2 + [("56000-1", start, today.isoformat())]
+        if exp_to:
+            want.append(("15000", start, through))
+        self.assertEqual(pnl, sorted(want))
         self.assertEqual((p["grossRevenue"], p["calculatedFee"], p["feeTier"]), (100000.0, 3500.0, "percent"))
-        self.assertEqual((f["grossRevenue"], f["calculatedFee"], f["feeTier"]), (100000.0, 250.0 * periods, "flat"))
+        self.assertEqual((f["grossRevenue"], f["calculatedFee"], f["feeTier"]), (100000.0, 250.0 * today.month, "flat"))     # the period itself still runs through today
         self.assertEqual((b["grossRevenue"], b["period"], b["periodFrom"], b["periodTo"]), (20000.0, "ytd", start, today.isoformat()))
 
     def test_a_failed_read_is_answered_per_agreement(self):

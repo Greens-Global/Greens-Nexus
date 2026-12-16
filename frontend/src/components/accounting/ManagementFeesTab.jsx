@@ -213,8 +213,8 @@ const blank = () => ({
 /** Field-by-field problems with an agreement being edited ({} = none). */
 export function validateAgreement(d) {
   const e = {};
-  if (!d.entityCode) e.entityCode = 'Pick the managed entity.';
-  if (d.managerEntityCode && d.managerEntityCode === d.entityCode) e.managerEntityCode = 'The manager cannot be the managed entity.';
+  if (!d.entityCode) e.entityCode = 'Pick the property.';
+  if (d.managerEntityCode && d.managerEntityCode === d.entityCode) e.managerEntityCode = 'The manager cannot be the property itself.';
   if (d.feeBasis !== 'flat') {
     const r = Number(d.feeRate);
     if (d.feeRate === '' || d.feeRate == null || !(r > 0 && r <= 100)) e.feeRate = 'Type a percent above 0 and up to 100.';
@@ -406,23 +406,23 @@ export function AgreementDialog({ agreement = null, entities, showHistorical = f
         </div>
       </Part>
 
-      <Part title="Where the Fee Posts" note={`Billed YTD is read from this account in ${property ? `${property.replace(/\.$/, '')}'s` : 'the property\'s'} own books.`}>
+      <Part title="Where the Fee Posts" note={`Paid YTD is read from this account in ${property ? `${property.replace(/\.$/, '')}'s` : 'the property\'s'} own books.`}>
         <div>
           <span style={label} id="ama-gl-label">Fee Account</span>
           <GlAccountPicker value={d.feeGlAccount} onChange={(code) => set({ feeGlAccount: code.slice(0, 40) })} load={loadAccounts} name={accountName}
             ariaLabel="Fee Account" style={{ ...full, maxWidth: 520 }} />
           <div data-testid="ama-fee-check" role="status" style={{ ...hint, fontSize: 13, marginTop: 6 }}>
-            {check.state === 'none' && (account ? 'Pick the property to check this account against its books.' : 'Without an account, Billed YTD stays empty.')}
+            {check.state === 'none' && (account ? 'Pick the property to check this account against its books.' : 'Without an account, Paid YTD stays empty.')}
             {check.state === 'reading' && 'Checking the ledger...'}
             {check.state === 'failed' && 'The ledger could not be checked just now. You can still save.'}
             {check.state === 'found' && (
               <span style={{ color: 'var(--ok-fg, #15803d)' }}>
-                Found: <strong>{formatAmount(check.billed)}</strong> posted in {check.year} ({check.side === 'debit' ? 'debits less credits' : 'credits less debits'}). That is what Billed YTD will read.
+                Found: <strong>{formatAmount(check.billed)}</strong> posted in {check.year} ({check.side === 'debit' ? 'debits less credits' : 'credits less debits'}). That is what Paid YTD will read.
               </span>
             )}
             {check.state === 'empty' && (
               <span style={warnText}>
-                Nothing is posted on {account}{check.title ? ` ${check.title}` : ''} in {property.replace(/\.$/, '')}&apos;s books in {check.year}, so Billed YTD would stay empty. Pick the account the property pays the fee on.
+                Nothing is posted on {account}{check.title ? ` ${check.title}` : ''} in {property.replace(/\.$/, '')}&apos;s books in {check.year}, so Paid YTD would stay empty. Pick the account the property pays the fee on.
               </span>
             )}
           </div>
@@ -463,7 +463,7 @@ function feeColumns(entities, canEdit) {
     money('gross', 'Gross Revenue', 'grossRevenue'),
     money('calculated', 'Calculated Fee', 'calculatedFee', true),
     money('expected', 'Expected YTD', 'expectedYtd', true),
-    money('billed', 'Billed YTD', 'billedYtd', true),
+    money('billed', 'Paid YTD', 'billedYtd', true),
     money('difference', 'Difference', 'difference', true),
     { key: 'manager', label: 'Managed By', off: true, text: (r) => entityText(entities, r.managerEntityCode) },
     { key: 'status', label: 'Status', off: true, text: (r) => r.status || '' },
@@ -502,7 +502,7 @@ const TABLE_CSS = `.req-table.acct-ama thead th { font-size: 12px; font-weight: 
 const STATUS_COLOR = { 'Pending Review': 'var(--warn-fg, #b45309)', Ended: 'var(--text-muted)' };
 const plural = (n, one, many) => (n === 1 ? one : many);
 
-/** Why Billed YTD reads what it reads, for its tooltip. */
+/** Why Paid YTD reads what it reads, for its tooltip (the field stays `billedYtd`). */
 export function billedTitle(r, entities) {
   if (r.error) return r.error;
   if (!r.feeGlAccount) return 'No fee account on this agreement, so nothing can be read. Change the agreement to pick one.';
@@ -574,6 +574,9 @@ export default function ManagementFeesTab({ canEdit = false }) {
   };
   const unavailable = error && notAvailable(error);
   const asOf = data?.asOf || '';
+  // Expected stops at the last finished month (Neil, 12/16/2026): null = January under way, nothing expected yet;
+  // undefined = a server that does not say (it counted through `asOf`).
+  const expThrough = data && 'expectedThrough' in data ? data.expectedThrough : undefined;
   const years = Array.from({ length: 6 }, (_x, i) => thisYear() - i);
   const sum = (k) => Math.round(rows.reduce((s, r) => s + (Number(r[k]) || 0), 0) * 100) / 100;
   const cols = view.columns.length;
@@ -584,9 +587,15 @@ export default function ManagementFeesTab({ canEdit = false }) {
   const [explain, explainPanel] = useExplainPanel({ widthsKey: 'ama' });
   const nameOf = (r) => entityText(entities, r.entityCode);
   const spanText = data?.periodFrom ? `${formatDate(data.periodFrom)} - ${formatDate(data.periodTo)}` : asOf ? `Through ${formatDate(asOf)}` : '';
+  // The two year-to-date figures say their own dates: paid through the period's end, expected through the last finished month.
+  const jan1 = `${year}-01-01`;
+  const ytdSpan = {
+    billed: asOf ? `${formatDate(jan1)} - ${formatDate(asOf)}` : '',
+    expected: expThrough ? `${formatDate(jan1)} - ${formatDate(expThrough)}` : '',
+  };
   const drill = (r) => explain(billedLines(r, nameOf(r), year));
   const totalFig = (which, field, label, zero = 'dash') => (
-    <ExplainFigure label={label} lines={which === 'billed'} onOpen={() => explain(totalExplain(rows, which, nameOf, year, spanText))}><Amount value={sum(field)} zero={zero} /></ExplainFigure>
+    <ExplainFigure label={label} lines={which === 'billed'} onOpen={() => explain(totalExplain(rows, which, nameOf, year, ytdSpan[which] || spanText))}><Amount value={sum(field)} zero={zero} /></ExplainFigure>
   );
 
   // The sentence under the toolbar (12/16/2026): what the rows on screen add up
@@ -595,7 +604,7 @@ export default function ManagementFeesTab({ canEdit = false }) {
   const managers = new Set(rows.map((r) => r.managerEntityCode || ''));
   const oneManager = rows.length > 1 && managers.size === 1 && rows[0].managerEntityCode ? rows[0].managerEntityCode : '';
   const gap = sum('difference');
-  // In the sentence the words carry the sign ("still to bill"), so the figure does not.
+  // In the sentence the words carry the sign ("still to be paid"), so the figure does not.
   const gapFig = (label) => (
     <ExplainFigure label={label} onOpen={() => explain(totalExplain(rows, 'difference', nameOf, year, spanText))} style={{ color: 'inherit' }}><Amount value={Math.abs(gap)} /></ExplainFigure>
   );
@@ -619,7 +628,7 @@ ${TABLE_CSS}`}</style>
           {years.map((y) => <option key={y} value={y}>{y}</option>)}
         </select>
         <select value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="Period" style={{ ...control, ...fitSelect(periods.find(([k]) => k === period)?.[1], { base: widest(periods.map(([, l]) => l)) }) }}
-          title="The period Gross Revenue and Calculated Fee cover. Billed and Expected YTD run from January 1 through its end.">
+          title="The period Gross Revenue and Calculated Fee cover. Paid YTD runs from January 1 through its end; Expected YTD stops at the last finished month.">
           {periods.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
         <BarSearch value={text} onChange={setText} label="Filter agreements" placeholder="Filter agreements" width={200} />
@@ -645,21 +654,22 @@ ${TABLE_CSS}`}</style>
         <div data-testid="mgmt-fees-summary" style={{ padding: '0 4px', fontSize: 13, lineHeight: 1.6, color: 'var(--text-secondary)' }}>
           <span>
             <span style={strong}>{rows.length} {plural(rows.length, 'agreement', 'agreements')}</span>{oneManager ? `, all managed by ${entityName(entities, oneManager).replace(/\.$/, '')}` : ''}.{' '}
-            {asOf ? `Through ${formatDate(asOf)}: ` : ''}
-            <span style={strong}>{totalFig('expected', 'expectedYtd', 'Expected YTD in all', '0.00')}</span> expected,{' '}
-            <span style={strong}>{totalFig('billed', 'billedYtd', 'Billed YTD in all', '0.00')}</span> billed
-            {gap < -0.005 ? <>, <span style={{ ...strong, color: 'var(--bad-fg, #dc2626)' }}>{gapFig('Still to bill in all')}</span> still to bill.</>
-              : gap > 0.005 ? <>, <span style={strong}>{gapFig('Billed over expected in all')}</span> over what was expected.</> : ', nothing outstanding.'}
+            {expThrough === null
+              ? 'Nothing is expected yet this year, '
+              : <><span style={strong}>{totalFig('expected', 'expectedYtd', 'Expected YTD in all', '0.00')}</span> expected{expThrough ? ` through ${formatDate(expThrough)}` : ''},{' '}</>}
+            <span style={strong}>{totalFig('billed', 'billedYtd', 'Paid YTD in all', '0.00')}</span> paid
+            {gap < -0.005 ? <>, <span style={{ ...strong, color: 'var(--bad-fg, #dc2626)' }}>{gapFig('Still to be paid in all')}</span> still to be paid.</>
+              : gap > 0.005 && expThrough !== null ? <>, <span style={strong}>{gapFig('Paid ahead in all')}</span> paid ahead.</> : expThrough === null ? '.' : ', nothing outstanding.'}
             {period !== 'ytd' ? <> Calculated fee for {periodLabel}: <span style={strong}>{totalFig('calculated', 'calculatedFee', 'Calculated Fee in all', '0.00')}</span>.</> : null}
           </span>
           {nothingPosted > 0 && (
             <span style={{ ...warnText, display: 'block' }}>
-              {nothingPosted} {plural(nothingPosted, 'agreement has', 'agreements have')} nothing posted on {plural(nothingPosted, 'its', 'their')} fee account this year - Billed YTD is empty there.
+              {nothingPosted} {plural(nothingPosted, 'agreement has', 'agreements have')} nothing posted on {plural(nothingPosted, 'its', 'their')} fee account this year - Paid YTD is empty there.
             </span>
           )}
           {noAccount > 0 && (
             <span style={{ ...warnText, display: 'block' }}>
-              {noAccount} {plural(noAccount, 'agreement has', 'agreements have')} no fee account yet, so nothing billed can be read.
+              {noAccount} {plural(noAccount, 'agreement has', 'agreements have')} no fee account yet, so nothing paid can be read.
             </span>
           )}
         </div>
@@ -752,7 +762,7 @@ ${TABLE_CSS}`}</style>
                         {r.calculatedFee == null ? dash : <ExplainFigure label={`Calculated fee of ${name}`} onOpen={() => explain(feeExplain(r, 'calculated', name, year))}><Amount value={r.calculatedFee} /></ExplainFigure>}
                       </td>,
                       expected: <td style={cellStyle(w('expected'), num)}
-                        title={failed ? r.error : r.feeBasis === 'greater_of' && r.expectedTier ? `Through ${formatDate(r.asOf)}: ${months(r.ytdPercentMonths || 0)} at the percent, ${months(r.ytdMinimumMonths || 0)} at the minimum` : r.feeBasis === 'flat' ? `${r.periodsElapsed || 0} billing ${r.periodsElapsed === 1 ? 'date' : 'dates'} so far this year` : r.revenueYtd != null ? `${pctWords(r.feeRate)} of revenue ${formatAmount(r.revenueYtd)}` : undefined}>
+                        title={failed ? r.error : r.feeBasis === 'greater_of' && r.expectedTier ? `Through ${formatDate(r.expectedThrough || r.asOf)}: ${months(r.ytdPercentMonths || 0)} at the percent, ${months(r.ytdMinimumMonths || 0)} at the minimum` : r.feeBasis === 'flat' ? `${r.periodsElapsed || 0} billing ${r.periodsElapsed === 1 ? 'date' : 'dates'} through ${formatDate(r.expectedThrough || r.asOf)}` : r.revenueYtd != null ? `${pctWords(r.feeRate)} of revenue ${formatAmount(r.revenueYtd)}, through ${formatDate(r.expectedThrough || r.asOf)}` : undefined}>
                         {r.expectedYtd == null ? dash : <ExplainFigure label={`Expected YTD of ${name}`} onOpen={() => explain(feeExplain(r, 'expected', name, year))}><Amount value={r.expectedYtd} /></ExplainFigure>}
                       </td>,
                       billed: <td style={cellStyle(w('billed'), num)} title={billedTitle(r, entities)}>
@@ -761,7 +771,7 @@ ${TABLE_CSS}`}</style>
                             ? <button type="button" onClick={() => setDialog({ edit: r })} style={{ ...linkBtn, ...warnText, fontSize: 12 }}>Set Fee Account</button>
                             : dash
                         ) : (
-                          <button type="button" className="acct-drill" aria-label={`Ledger lines behind the billed fee of ${name}`} onClick={() => drill(r)}>
+                          <button type="button" className="acct-drill" aria-label={`Ledger lines behind the fee paid by ${name}`} onClick={() => drill(r)}>
                             <Amount value={r.billedYtd} zero="dash" className={Math.abs(Number(r.billedYtd) || 0) < 0.005 ? 'acct-ama-zero' : ''} />
                           </button>
                         )}
@@ -774,7 +784,7 @@ ${TABLE_CSS}`}</style>
                         )}
                       </td>,
                       difference: <td style={cellStyle(w('difference'), { ...num, color: r.difference != null && r.difference < -0.005 ? 'var(--bad-fg, #dc2626)' : undefined })}
-                        title={r.difference != null ? 'Billed less expected' : undefined}>
+                        title={r.difference != null ? 'Paid less expected' : undefined}>
                         {r.difference == null ? dash : <ExplainFigure label={`Difference of ${name}`} onOpen={() => explain(differenceExplain(r, name, year))} style={{ color: 'inherit' }}><Amount value={r.difference} zero="dash" /></ExplainFigure>}
                       </td>,
                       manager: <td style={cellStyle(w('manager'), w('manager') ? null : { minWidth: 170 })} title={entityText(entities, r.managerEntityCode) || undefined}>{r.managerEntityCode ? entityText(entities, r.managerEntityCode) : dash}</td>,
@@ -807,7 +817,7 @@ ${TABLE_CSS}`}</style>
                         </td>
                       ),
                       calculated: <td style={num}>{totalFig('calculated', 'calculatedFee', 'Total calculated fee')}</td>,
-                      billed: <td style={num}>{totalFig('billed', 'billedYtd', 'Total billed YTD')}</td>,
+                      billed: <td style={num}>{totalFig('billed', 'billedYtd', 'Total paid YTD')}</td>,
                       expected: <td style={num}>{totalFig('expected', 'expectedYtd', 'Total expected YTD')}</td>,
                       difference: <td style={{ ...num, color: gap < -0.005 ? 'var(--bad-fg, #dc2626)' : undefined }}>{totalFig('difference', 'difference', 'Total difference')}</td>,
                     })}
