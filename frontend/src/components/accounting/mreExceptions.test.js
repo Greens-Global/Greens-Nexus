@@ -238,14 +238,14 @@ describe('the task and the export', () => {
   it('New Task is filled in: the line, each month, due in a week, the accountants suggested', () => {
     const ex = buildExceptions(noted, { asOf: '2026-06-20' });
     const d = taskDefaults(ex.look[0], { today: new Date(2026, 5, 20), assignees: ['a@greensglobal.com'] });
-    expect(d.title).toBe('MRE: Spectrum - Over May 2026');
+    expect(d.title).toBe('Expense Roll: Spectrum - Over May 2026');
     expect(d.dueOn).toBe('2026-06-27');
     expect(d.assigneeIds).toEqual(['a@greensglobal.com']);
     expect(d.priority).toBe('medium');
     expect(d.description.split('\n')).toEqual([
-      'Monthly Recurring Expenses: Spectrum (V-SPEC) at Greens Escondido, LLC. (15000).',
+      'Expense Roll: Spectrum (V-SPEC) at Greens Escondido, LLC. (15000).',
       'May 2026 over by 50.00 (150.00 against 100.00). Note: Modem replaced',
-      'Find out why, then add a note on the month and mark it Reviewed in Accounting > Trackers > Monthly Recurring Expenses > Exceptions.',
+      'Find out why, then add a note on the month and mark it Reviewed in Accounting > Trackers > Expense Roll > Exceptions.',
     ]);
     expect(taskDefaults(ex.look[0], { today: new Date(2026, 11, 28) })).toMatchObject({ dueOn: '2027-01-04' });
     expect(taskDefaults(ex.look[0], { today: new Date(2026, 5, 20) }).assigneeIds).toBeUndefined();
@@ -260,7 +260,7 @@ describe('the task and the export', () => {
   it('the export is one row per month, as the list stands, dates the US way', () => {
     const us = (d) => `${d.slice(5, 7)}/${d.slice(8, 10)}/${d.slice(0, 4)}`;
     const t = exceptionsTable(buildExceptions(noted, { asOf: '2026-06-20' }), { period: 'Jan - Dec 2026', formatDate: us, frequencyLabel: () => 'Monthly' });
-    expect(t.title).toBe('MRE Exceptions');
+    expect(t.title).toBe('Expense Roll Exceptions');
     const at = (label) => t.columns.findIndex((c) => c.label === label);
     expect(t.rows).toHaveLength(1);
     const row = t.rows[0];

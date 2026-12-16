@@ -1,4 +1,4 @@
-// How each Monthly Recurring Income (Leasing) figure is worked out (Neil,
+// How each Income Roll (Leasing) figure is worked out (Neil,
 // 12/10/2026: "It's critical we can drill down everything and see how these
 // numbers are calculated"). Explanations for ExplainPanel.jsx:
 //   Received  is POSTED - what reached the lease's income accounts for its

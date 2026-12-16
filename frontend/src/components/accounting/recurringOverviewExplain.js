@@ -57,11 +57,11 @@ export function incomeExplain(mri, code, which, year, name = '') {
   return {
     title: `${word}${where(name)}`,
     caption: `${year} to date`,
-    lead: which === 'expected' ? 'Worked out from each source\'s lease terms, over the months already judged on Monthly Recurring Income. Each source opens its months.'
-      : 'Posted: what each source received in the months already judged on Monthly Recurring Income. Each source opens its months, and each month its ledger lines.',
+    lead: which === 'expected' ? 'Worked out from each source\'s lease terms, over the months already judged on Income Roll. Each source opens its months.'
+      : 'Posted: what each source received in the months already judged on Income Roll. Each source opens its months, and each month its ledger lines.',
     sections: [
       { key: 'rows', rows, total: { label: word, amount: r2(list.reduce((s, r) => s + pick(r), 0)) } },
-      { key: 'go', rows: [{ key: 'go', label: 'The whole rent roll, month by month', text: 'Open', open: { kind: 'run', label: 'Monthly Recurring Income', run: () => go('mri') } }] },
+      { key: 'go', rows: [{ key: 'go', label: 'The whole rent roll, month by month', text: 'Open', open: { kind: 'run', label: 'Income Roll', run: () => go('mri') } }] },
     ],
   };
 }
@@ -76,7 +76,7 @@ export function expenseExplain(mre, code, which, year, name = '') {
     caption: `${year} to date · ${ex.caption}`,
     sections: [
       { ...ex.sections[0], total: { ...ex.sections[0].total, label: word } },
-      { key: 'go', rows: [{ key: 'go', label: 'The whole grid, month by month', text: 'Open', open: { kind: 'run', label: 'Monthly Recurring Expenses', run: () => go('mre') } }] },
+      { key: 'go', rows: [{ key: 'go', label: 'The whole grid, month by month', text: 'Open', open: { kind: 'run', label: 'Expense Roll', run: () => go('mre') } }] },
     ],
   };
 }

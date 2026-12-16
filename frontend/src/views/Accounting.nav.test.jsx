@@ -221,8 +221,8 @@ describe('Accounting navigation', () => {
     fireEvent.mouseEnter(screen.getByRole('menuitem', { name: 'Payroll' }));
     expect(menuLabels('Payroll')).toEqual(['Compensation', 'Payroll Summary']);
     fireEvent.click(screen.getByRole('button', { name: /^Trackers/ }));
-    expect(menuLabels('Trackers')).toEqual(['Recurring Overview', 'Monthly Recurring Income', 'Monthly Recurring Expenses', 'Management Fees', 'Ask My Accountant', 'Budgets']);
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Monthly Recurring Expenses' }));
+    expect(menuLabels('Trackers')).toEqual(['Recurring Overview', 'Income Roll', 'Expense Roll', 'Management Fees', 'Ask My Accountant', 'Budgets']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Expense Roll' }));
     expect(await screen.findByTestId('tab-mre')).toBeTruthy();
   });
 
@@ -309,7 +309,7 @@ describe('Accounting navigation', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Last 12 Months' }));
     expect(screen.getByTestId('sub').textContent).toBe('rpt-pnl-t12');
     fireEvent.click(screen.getByRole('button', { name: /^Trackers/ }));
-    expect(screen.getByRole('menuitem', { name: 'Monthly Recurring Expenses' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Expense Roll' })).toBeTruthy();
   });
 
   it('draws the Dashboard in the density saved to the profile', async () => {
@@ -339,7 +339,7 @@ describe('Accounting navigation', () => {
     render(<Harness start="imports" />);
     expect(await screen.findByText('Upload a Statement')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Scan the Ledger/ })).toBeNull();
-    expect(screen.queryByText(/MRI - Monthly Recurring Income/)).toBeNull();
+    expect(screen.queryByText(/MRI - Income Roll/)).toBeNull();
   });
 
   it('opens a statement straight from the Reports menu (Oct 14, Urmi)', async () => {
@@ -377,7 +377,7 @@ describe('Accounting navigation', () => {
     render(<Harness start="ama" />);
     expect((await screen.findByTestId('tab-ama')).getAttribute('data-limited')).toBe('yes');
     fireEvent.click(screen.getByRole('button', { name: /^Trackers/ }));
-    expect(menuLabels('Trackers')).toEqual(['Recurring Overview', 'Monthly Recurring Income', 'Monthly Recurring Expenses', 'Management Fees', 'Ask My Accountant', 'Budgets']);
+    expect(menuLabels('Trackers')).toEqual(['Recurring Overview', 'Income Roll', 'Expense Roll', 'Management Fees', 'Ask My Accountant', 'Budgets']);
   });
 
   it('sends header search words to Reports, and the same box drives Reports there', async () => {
@@ -444,7 +444,7 @@ describe('Accounting navigation', () => {
     const { unmount } = render(<Harness start="mre" />);
     await screen.findByTestId('tab-mre');
     expect(screen.queryByRole('navigation', { name: 'This page' })).toBeNull();
-    expect(screen.getByRole('button', { name: /^Trackers/ }).textContent).toBe('TrackersMonthly Recurring Expenses');
+    expect(screen.getByRole('button', { name: /^Trackers/ }).textContent).toBe('TrackersExpense Roll');
     unmount();
     render(<Harness start="rpt-bank-activity:11310:32000:2026-09-01:2026-09-30" />);
     await screen.findByTestId('tab-reports');

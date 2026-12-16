@@ -180,7 +180,7 @@ describe('Possibly Ended re-check on save (02)', () => {
     const onChecked = vi.fn();
     render(<RecurringSettingsButton onChecked={onChecked} />);
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-    const dlg = await screen.findByRole('dialog', { name: 'MRI and MRE settings' });
+    const dlg = await screen.findByRole('dialog', { name: 'Income Roll and Expense Roll settings' });
     await within(dlg).findByText(/Last checked 10\/27\/2026.* with 3 months: 31 lines Possibly Ended\./);
     fireEvent.change(within(dlg).getByLabelText('Possibly Ended After (Months)'), { target: { value: '5' } });
     fireEvent.click(within(dlg).getByRole('button', { name: 'Save' }));
@@ -201,7 +201,7 @@ describe('Possibly Ended re-check on save (02)', () => {
     api.saveRecurringSettings.mockResolvedValueOnce({ staleMonths: 3, egnyteRoot: '/Shared', lastCheck: null });
     render(<RecurringSettingsButton onChecked={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-    const dlg = await screen.findByRole('dialog', { name: 'MRI and MRE settings' });
+    const dlg = await screen.findByRole('dialog', { name: 'Income Roll and Expense Roll settings' });
     await within(dlg).findByText(/Last checked/);
     fireEvent.click(within(dlg).getByRole('button', { name: 'Save' }));
     await within(dlg).findByText('Saved.');

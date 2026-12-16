@@ -1,4 +1,4 @@
-// How each Monthly Recurring Expenses figure is worked out (Neil, 12/10/2026:
+// How each Expense Roll figure is worked out (Neil, 12/10/2026:
 // "It's critical we can drill down everything and see how these numbers are
 // calculated"). Explanations for ExplainPanel.jsx: what PAID is posted and
 // opens its ledger lines (the line's expense accounts for its vendor in its

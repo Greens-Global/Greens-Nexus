@@ -140,7 +140,7 @@ describe('MreTab', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /CSV/ }));
     await waitFor(() => expect(downloadBlob).toHaveBeenCalled());
     const [name, file] = downloadBlob.mock.calls[0];
-    expect(name).toBe('Monthly Recurring Expenses - 2026.csv');
+    expect(name).toBe('Expense Roll - 2026.csv');
     expect(file.type).toMatch(/text\/csv/);
     const text = linesCsv(mreTable(grid.rows.slice(0, 2), 2026, 'All Entities'));
     expect(text).toContain('Vendor No.,Vendor,Entity,Category,Frequency,Expected,Jan');

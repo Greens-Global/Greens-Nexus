@@ -1,4 +1,4 @@
-"""Accounting -> Reporting -> MRE, Monthly Recurring Expenses (Oct 6: Neil
+"""Accounting -> Reporting -> MRE, Expense Roll (Oct 6: Neil
 listed MRE as pending; Charmi wants it under Reporting next to MRI).
 
 The expense-side mirror of MRI's Leasing. A RECURRING EXPENSE is one vendor

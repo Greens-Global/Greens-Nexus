@@ -322,7 +322,7 @@ class RecordKindsTests(unittest.TestCase):
                                             vendor_name="Elk Grove Roofing", expense_accounts=["62100"]))
         self.db.commit()
         got = RK.resolve(self.db, BOOKS, ["expense:mre1"])["expense:mre1"]
-        self.assertEqual((got["title"], got["detail"]), ("Elk Grove Roofing", "Greens Elk Grove · Monthly Recurring Expenses"))
+        self.assertEqual((got["title"], got["detail"]), ("Elk Grove Roofing", "Greens Elk Grove · Expense Roll"))
         self.assertIsNone(RK.resolve(self.db, STAFF, ["expense:mre1"])["expense:mre1"])
         self.db.add(models.NexusAccessScope(id="sc3", email=BOOKS["email"], module_id="accounting",
                                             scope_type="entity", scope_id="62000"))

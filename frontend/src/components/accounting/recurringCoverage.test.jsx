@@ -136,7 +136,7 @@ describe('Recurring Overview', () => {
     expect(within(panel).getByText('Fine Co')).toBeTruthy();
     expect(panel.textContent).toContain('530.00');
     fireEvent.click(within(panel).getByRole('button', { name: /The whole grid, month by month: Open/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Open Monthly Recurring Income for Trust Co' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open Income Roll for Trust Co' }));
     window.removeEventListener('nexus:navigate', onNav);
     expect(seen).toEqual([{ view: 'accounting', sub: 'mre' }, { view: 'accounting', sub: 'mri' }]);
   });
@@ -147,7 +147,7 @@ describe('Recurring Overview', () => {
     api.getAccountingLocations.mockResolvedValue({ entities: [] });
     render(<RecurringOverview />);
     const page = await screen.findByTestId('recurring-overview');
-    expect(page.textContent).toContain('Monthly Recurring Income could not be read just now');
+    expect(page.textContent).toContain('Income Roll could not be read just now');
     expect(screen.getAllByTestId('entity-row')).toHaveLength(2);
   });
 
