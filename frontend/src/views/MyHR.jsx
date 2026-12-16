@@ -542,22 +542,14 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
         <>
           <div className="myhr-grid">
 
-            {/* ── Left rail: contact, equipment, documents ── (minWidth 0: a long line
+            {/* ── Left rail: the face card, time off, equipment ── (minWidth 0: a long line
                 must wrap, not widen the column past a phone) */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
-              {/* Time Off (Neil, 12/01/2026): what vacation and sick time is
-                  left to take - the Time Off tab's own rows (LeaveBalanceCard,
-                  the same payload TimeClock hands both tabs). Nothing until
-                  HR turns balances on. It leads the column (UI pass,
-                  12/02/2026): the balance is what people come to check, the
-                  profile below it is what they already know. */}
-              <LeaveBalanceCard balance={leaveBalance} requests={Array.isArray(leave) ? leave : null}
-                onRequest={onOpenTimeOff} className="dash-card" />
-
               {/* My Profile, compact (Neil, 11/08/2026, after seeing the
                   cleanup): the header row, Reports to and Start date, then
                   Contact & Emergency as the old card had it - the one thing
-                  edited here. No work email or employment rows. */}
+                  edited here. No work email or employment rows. It leads
+                  the column (Neil, 12/16/2026). */}
               <div className="dash-card">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 10 }}>
                   {profile.photoUrl
@@ -632,6 +624,15 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
                 )}
               </div>
 
+              {/* Time Off (Neil, 12/01/2026): what vacation and sick time is
+                  left to take - the Time Off tab's own rows (LeaveBalanceCard,
+                  the same payload TimeClock hands both tabs). Nothing until
+                  HR turns balances on. Under the face card (Neil,
+                  12/16/2026: "put the face card in the top left where Time
+                  Off is"); a phone still reads it right after My Schedule. */}
+              <LeaveBalanceCard balance={leaveBalance} requests={Array.isArray(leave) ? leave : null}
+                onRequest={onOpenTimeOff} className="dash-card" />
+
               {/* More Details (Oct 27 2026): the fields HR shares with employees -
                   nothing at all until there is one. */}
               <MyMoreDetails />
@@ -676,17 +677,31 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
                 )}
               </div>
               )}
-              {/* My Documents (Neil, 11/08/2026): under My Equipment in this
-                  column, so My Schedule stands alone on the right. One line
-                  while there is no document. */}
+            </div>
+
+            {/* ── Main column: My Schedule, then My Documents (12/16/2026) ── */}
+            <div className="myhr-main">
+              {/* My Schedule (Pranshu, Oct 15 2026): your own shifts, in
+                  Workday as Neil asked (Oct 13), as a full-width card - the
+                  week's day cards, a My Week | Team switch for your group's
+                  week, swap/offer requests and availability. Beside (never
+                  above) your details column, so the clock stays where it is. */}
+              <div className="dash-card myhr-span2" id="myhr-schedule" style={{ scrollMarginTop: 80 }}>
+                {cardHead('My Schedule', null, <div ref={setWeekSlot} style={{ alignSelf: 'center', display: 'flex' }} />)}
+                <MyShifts embedded focusConfirm={focusConfirm} trail={timeOffTrail} pickerInto={weekSlot} />
+              </div>
+
+              {/* My Documents (Neil, 12/16/2026: "Move My Documents under My
+                  Schedule" - it was under My Equipment in the left column
+                  since 11/08/2026). One line while there is no document. */}
               {totalDocCount === 0 && !profile?.handbookUrl && !handbook?.failed ? (
-                <div className="dash-card wd-oneline">
+                <div className="dash-card wd-oneline myhr-span2">
                   <span className="dash-card-title">My Documents</span>
                   <span className="wd-oneline-text">No documents yet.</span>
                   <FileText size={15} style={{ color: 'var(--muted)', flexShrink: 0 }} />
                 </div>
               ) : (
-              <div className="dash-card">
+              <div className="dash-card myhr-span2">
                 {cardHead('My Documents', 'Signed copies, files HR filed for you and your paystubs',
                   totalDocCount > 3 ? (
                     <input className="form-input" placeholder="Search…" aria-label="Search my documents" value={docQuery} onChange={e => setDocQuery(e.target.value)}
@@ -759,19 +774,6 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
                 })()}
               </div>
               )}
-            </div>
-
-            {/* ── Main column: My Schedule alone (11/08/2026) ── */}
-            <div className="myhr-main">
-              {/* My Schedule (Pranshu, Oct 15 2026): your own shifts, in
-                  Workday as Neil asked (Oct 13), as a full-width card - the
-                  week's day cards, a My Week | Team switch for your group's
-                  week, swap/offer requests and availability. Beside (never
-                  above) your details column, so the clock stays where it is. */}
-              <div className="dash-card myhr-span2" id="myhr-schedule" style={{ scrollMarginTop: 80 }}>
-                {cardHead('My Schedule', null, <div ref={setWeekSlot} style={{ alignSelf: 'center', display: 'flex' }} />)}
-                <MyShifts embedded focusConfirm={focusConfirm} trail={timeOffTrail} pickerInto={weekSlot} />
-              </div>
 
               {previewFile && (
                 <EgnytePreview file={previewFile} onClose={() => setPreviewFile(null)}
