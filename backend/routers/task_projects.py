@@ -2866,26 +2866,39 @@ def list_recycle_bin(scope: str = "", user: dict = Depends(get_current_user),
             "purgeAt": _purge_at(row.deleted_at or ""),
         })
 
-    for t in _binned(db, models.Task):
-        # A task binned WITH its project is not listed on its own: it is not
-        # independently restorable, and one project would otherwise bury the
-        # bin under a couple of hundred rows.
-        if (t.deleted_with or ""):
-            continue
-        if mine and not ((t.deleted_by or "").lower() == me or me in task_assignees(t)):
-            continue
-        # The project is read WITH deleted included: a task binned from a
-        # project that was itself binned afterwards would otherwise lose its
-        # only bit of context.
-        proj = ((db.query(models.TaskProject).execution_options(include_deleted=True)
-                 .filter(models.TaskProject.id == t.project_id).first()) if t.project_id else None)
-        add("task", t, t.title or "(untitled task)", (proj.name if proj else ""))
+    # A task binned WITH its project is not listed on its own: it is not
+    # independently restorable, and one project would otherwise bury the
+    # bin under a couple of hundred rows.
+    tasks = [t for t in _binned(db, models.Task)
+             if not (t.deleted_with or "")
+             and (not mine or (t.deleted_by or "").lower() == me or me in task_assignees(t))]
+    projects = [p for p in _binned(db, models.TaskProject)
+                if not mine or (p.deleted_by or "").lower() == me]
+    # The project names and the counts are read together (12/16/2026): one
+    # statement a binned task and one a binned project was about 280
+    # statements for a manager's whole bin.
+    # The projects are read WITH deleted included: a task binned from a
+    # project that was itself binned afterwards would otherwise lose its
+    # only bit of context.
+    names: dict = {}
+    want = sorted({t.project_id for t in tasks if t.project_id})
+    for i in range(0, len(want), 500):
+        names.update((db.query(models.TaskProject.id, models.TaskProject.name)
+                      .execution_options(include_deleted=True)
+                      .filter(models.TaskProject.id.in_(want[i:i + 500])).all()))
+    went: dict = {}
+    want = [p.id for p in projects]
+    for i in range(0, len(want), 500):
+        went.update((db.query(models.Task.deleted_with, func.count(models.Task.id))
+                     .execution_options(include_deleted=True)
+                     .filter(models.Task.deleted_with.in_(want[i:i + 500]))
+                     .group_by(models.Task.deleted_with).all()))
 
-    for p in _binned(db, models.TaskProject):
-        if mine and (p.deleted_by or "").lower() != me:
-            continue
-        n = (db.query(models.Task).execution_options(include_deleted=True)
-             .filter(models.Task.deleted_with == p.id).count())
+    for t in tasks:
+        add("task", t, t.title or "(untitled task)", names.get(t.project_id, ""))
+
+    for p in projects:
+        n = went.get(p.id) or 0
         add("project", p, p.name or "(untitled project)",
             f"{n} task{'' if n == 1 else 's'} binned with it" if n else "")
 

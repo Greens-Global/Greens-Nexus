@@ -283,6 +283,84 @@ class ProjectCascadeTests(_RecycleCase):
         self.assertIn("5 tasks binned with it", rows[0]["detail"])
 
 
+def _old_bin_details(db, rows):
+    """The project name beside a binned task and the count beside a binned
+    project, read the way the list read them before 12/16/2026: one statement
+    a row."""
+    out = {}
+    for r in rows:
+        if r["kind"] == "task":
+            t = (db.query(models.Task).execution_options(include_deleted=True)
+                 .filter(models.Task.id == r["id"]).first())
+            proj = ((db.query(models.TaskProject).execution_options(include_deleted=True)
+                     .filter(models.TaskProject.id == t.project_id).first()) if t.project_id else None)
+            out[r["id"]] = proj.name if proj else ""
+        elif r["kind"] == "project":
+            n = (db.query(models.Task).execution_options(include_deleted=True)
+                 .filter(models.Task.deleted_with == r["id"]).count())
+            out[r["id"]] = f"{n} task{'' if n == 1 else 's'} binned with it" if n else ""
+    return out
+
+
+class BinReadTests(_RecycleCase):
+    """The bin's list asked one question for every binned task and every
+    binned project (12/16/2026); it now reads the names and the counts
+    together and says the same thing."""
+    _delete_project = ProjectCascadeTests._delete_project
+
+    def _fixture(self):
+        live, gone, empty = self._project("Live Project"), self._project("Gone Project"), self._project("Empty")
+        for i in range(3):
+            self._task(f"Went with it {i}", gone.id)
+        self._task("Step under it", gone.id, parent_task_id="")
+        alone = [self._task("From a live project", live.id), self._task("From a project binned later", gone.id),
+                 self._task("No project"), self._task("Project is gone for good", "no-such-project"),
+                 self._task("Private", live.id, access_level="restricted", owner_email=OTHER["email"]),
+                 self._task("In two projects", live.id, project_ids=[live.id, gone.id]),
+                 self._task("Assigned to Dean", live.id, assignee_emails=[OWNER["email"]])]
+        parent = self._task("Parent", live.id)
+        sub = self._task("Its subtask", live.id, parent_task_id=parent.id)
+        for i, t in enumerate([*alone, sub]):
+            t.deleted_at, t.deleted_by = f"2026-12-0{i + 1}T10:00:00", (OTHER if i % 2 else OWNER)["email"]
+        parent.deleted_at, parent.deleted_by = "2026-12-10T10:00:00", OWNER["email"]
+        self.db.commit()
+        self._delete_project(gone)
+        self._delete_project(empty, user=OTHER)
+
+    def test_the_bin_says_what_it_said_reading_row_by_row(self):
+        self._fixture()
+        for scope, user in (("", BOSS), ("mine", BOSS), ("mine", OWNER), ("mine", OTHER)):
+            rows = list_recycle_bin(scope=scope, user=user, db=self.db)
+            self.assertEqual({r["id"]: r["detail"] for r in rows if r["kind"] in ("task", "project")},
+                             _old_bin_details(self.db, rows), (scope, user["email"]))
+        rows = list_recycle_bin(scope="", user=BOSS, db=self.db)
+        detail = {r["name"]: r["detail"] for r in rows}
+        self.assertEqual(detail["Gone Project"], "4 tasks binned with it")
+        self.assertEqual(detail["Empty"], "")
+        self.assertEqual(detail["From a project binned later"], "Gone Project")
+        self.assertEqual(detail["From a live project"], "Live Project")
+        self.assertEqual((detail["No project"], detail["Project is gone for good"]), ("", ""))
+        self.assertEqual(len(rows), 11)                       # 9 tasks and 2 projects
+        self.assertEqual([r["deletedAt"] for r in rows], sorted((r["deletedAt"] for r in rows), reverse=True))
+
+    def test_the_bin_is_read_in_a_handful_of_statements(self):
+        from sqlalchemy import event
+        self._fixture()
+        for i in range(30):
+            t = self._task(f"More {i}", "no-such-project")
+            t.deleted_at, t.deleted_by = now_iso(), OWNER["email"]
+        self.db.commit()
+        sent = []
+        note = lambda *a: sent.append(a[2])       # noqa: E731
+        event.listen(database.engine, "before_cursor_execute", note)
+        try:
+            rows = list_recycle_bin(scope="", user=BOSS, db=self.db)
+        finally:
+            event.remove(database.engine, "before_cursor_execute", note)
+        self.assertEqual(len(rows), 41)
+        self.assertLessEqual(len(sent), 12)
+
+
 class TemplateTests(_RecycleCase):
     """Both template kinds. A template is hand-built from a project that may
     since have changed, so a mis-click is not something you can simply redo."""
