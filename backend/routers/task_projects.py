@@ -521,6 +521,34 @@ def create_project(body: ProjectBody, user: dict = Depends(require_task_creator)
     return project_to_dict(p)
 
 
+def _may_run_portfolio(user: dict, pf: models.TaskPortfolio) -> bool:
+    """A portfolio's name, description, owner, place in the tree, archive and
+    bin are its OWNER'S and a Manager's (Neil, 12/16/2026 - until then anyone
+    in Tasks could rename or bin anyone's portfolio). The owner is the person
+    named on it, or whoever made it when nobody is named. Which projects are
+    filed in it is not part of this: that stays as it was."""
+    if is_manager(user):
+        return True
+    me = (user.get("email") or "").strip().lower()
+    owner = (pf.owner_email or "").strip().lower() or (pf.created_by or "").strip().lower()
+    return bool(me) and me == owner
+
+
+_PORTFOLIO_OWNER_ONLY = "Only this portfolio's owner or a Manager can change or delete it."
+
+
+def _portfolio_field_differs(pf: models.TaskPortfolio, key: str, value) -> bool:
+    """Does a PATCH really change this field? The edit form sends every field
+    back, so only a value that differs is a change someone has to be allowed."""
+    current = getattr(pf, key, None)
+    if key == "archived":
+        return bool(current) != bool(value)
+    a, b = str(current or "").strip(), str(value or "").strip()
+    if key == "owner_email":
+        a, b = a.lower(), b.lower()
+    return a != b
+
+
 def _require_portfolio_wall(db: Session, user: dict, portfolio_id) -> None:
     """A project can only be filed in a portfolio on the caller's side of the
     company wall - 404 for one over it, as if it did not exist."""
@@ -1160,6 +1188,9 @@ def update_portfolio(portfolio_id: str, body: PortfolioBody, user: dict = Depend
         raise HTTPException(404, "Portfolio not found")
     assert_row_wall(db, user, p)   # company wall (Oct 21 2026)
     data = body.model_dump(exclude_unset=True, exclude={"id"})
+    if (any(k != "project_ids" and _portfolio_field_differs(p, k, v) for k, v in data.items())
+            and not _may_run_portfolio(user, p)):
+        raise HTTPException(403, _PORTFOLIO_OWNER_ONLY)
     _require_portfolio_wall(db, user, data.get("parent_id"))
     if "project_ids" in data:
         _require_projects_wall(db, user, set(data["project_ids"] or []) - set(p.project_ids or []))
@@ -1280,6 +1311,8 @@ def delete_portfolio(portfolio_id: str, user: dict = Depends(get_current_user),
     if not p:
         raise HTTPException(404, "Portfolio not found")
     assert_row_wall(db, user, p)   # company wall (Oct 21 2026)
+    if not _may_run_portfolio(user, p):
+        raise HTTPException(403, _PORTFOLIO_OWNER_ONLY)
     # Soft delete (Sept 2026): the row stays, hidden from every read by
     # database.py's _hide_soft_deleted hook, and the Recycle Bin can put it back.
     #

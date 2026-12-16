@@ -17,6 +17,8 @@ import { projectLook } from './projectLook';
 import ProgressTrack, { countTrackState } from '../ui/ProgressTrack';
 import { ProjectStatusChip, useProjectStatusEditor } from './projectStatus';
 import { dialog } from '../ui/dialog';
+import { useRole } from '../contexts/RoleContext';
+import { mayEditPortfolio } from './portfolioAccess';
 
 // Columns in grid order, with the sort key each header drives. A portfolio's
 // name is elastic; the rollup columns are fixed until someone drags one.
@@ -137,6 +139,13 @@ export default function PortfoliosView({ onNavigate, actions }) {
   const store = useTasks();
   const { portfolios, projects, tasks, projectById, nameOf, createPortfolio, updatePortfolio, deletePortfolio, moveProjectsToPortfolio } = store;
   const people = usePeople();
+  // Edit Portfolio (its name, owner, place in the tree, archive and delete) is
+  // the owner's and a Manager's (Neil, 12/16/2026); the server refuses anyone
+  // else, so nobody else is offered the button. Filing projects in it is not
+  // part of this - Manage Projects stays for everyone.
+  const { canAccessModule } = useRole() || {};
+  const taskManager = typeof canAccessModule === 'function' && !!canAccessModule('tasks', 'manager', 'full');
+  const mayEdit = (pf) => mayEditPortfolio(pf, store.myEmail, taskManager);
 
   const [search, setSearch] = useState('');
   const [showArchived, setShowArchived] = useState(false);
@@ -256,7 +265,7 @@ export default function PortfoliosView({ onNavigate, actions }) {
       <PortfolioDetail
         pf={pf} store={store} rollup={rollup} people={people}
         onBack={() => setDetailId(null)} onNavigate={onNavigate}
-        onEdit={() => setEditing(pf)} actions={actions}
+        onEdit={mayEdit(pf) ? () => setEditing(pf) : undefined} actions={actions}
       />
     );
   }
@@ -332,7 +341,7 @@ export default function PortfoliosView({ onNavigate, actions }) {
               <PortfolioCard
                 key={pf.id} portfolio={pf} rollup={rollup(pf.projectIds)}
                 memberProjects={(pf.projectIds || []).map((id) => projectById(id)).filter(Boolean)}
-                onOpen={() => setDetailId(pf.id)} onEdit={() => setEditing(pf)}
+                onOpen={() => setDetailId(pf.id)} onEdit={mayEdit(pf) ? () => setEditing(pf) : undefined}
               />
             ))}
           </div>
@@ -361,7 +370,7 @@ export default function PortfoliosView({ onNavigate, actions }) {
                     isOpen={expandedIds.has(pf.id)} onToggleOpen={() => toggleExpanded(pf.id)}
                     statsFor={statsFor} picked={picked} onTogglePicked={togglePicked} onSetPicked={setPickedMany}
                     onOpenProject={openProject}
-                    onOpenDetail={() => setDetailId(pf.id)} onEdit={() => setEditing(pf)}
+                    onOpenDetail={() => setDetailId(pf.id)} onEdit={mayEdit(pf) ? () => setEditing(pf) : undefined}
                     onAddSub={() => setEditing({ parentId: pf.id })}
                   />
                 ))}
@@ -496,7 +505,7 @@ function PortfolioRow({
               already inside this row. */}
           <button title="Add Sub-portfolio" onClick={onAddSub} style={{ ...btn('ghost'), padding: 5, color: NX.faint }}><Plus size={14} /></button>
           <button title="Open Portfolio" onClick={onOpenDetail} style={{ ...btn('ghost'), padding: 5, color: NX.faint }}><ArrowUpRight size={14} /></button>
-          <button title="Edit Portfolio" onClick={onEdit} style={{ ...btn('ghost'), padding: 5, color: NX.faint }}><Pencil size={14} /></button>
+          {onEdit && <button title="Edit Portfolio" onClick={onEdit} style={{ ...btn('ghost'), padding: 5, color: NX.faint }}><Pencil size={14} /></button>}
         </div>
           ),
         })[c.key]}</Fragment>)}
@@ -665,8 +674,8 @@ function PortfolioCard({ portfolio: pf, rollup: r, memberProjects, onOpen, onEdi
         </div>
         {/* Edit stays a button rather than riding the card's own click, which
             opens the portfolio - two different destinations from one target. */}
-        <button title="Edit Portfolio" onClick={(e) => { e.stopPropagation(); onEdit(); }}
-          style={{ ...btn('ghost'), padding: 5, color: NX.faint, flexShrink: 0 }}><Pencil size={14} /></button>
+        {onEdit && <button title="Edit Portfolio" onClick={(e) => { e.stopPropagation(); onEdit(); }}
+          style={{ ...btn('ghost'), padding: 5, color: NX.faint, flexShrink: 0 }}><Pencil size={14} /></button>}
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 14 }}>
@@ -702,6 +711,10 @@ function PortfolioCard({ portfolio: pf, rollup: r, memberProjects, onOpen, onEdi
     </div>
   );
 }
+
+// The server's own words when it refuses a change ("Only this portfolio's
+// owner or a Manager ..."), nothing for any other failure.
+const refusalWords = (e) => (e?.status === 403 && e?.message ? e.message : '');
 
 // ── Add / edit modal ─────────────────────────────────────────────────────────
 function PortfolioModal({ portfolio, defaultParentId = '', people, projects, onClose, onCreate, onUpdate, onDelete, afterDelete }) {
@@ -757,13 +770,13 @@ function PortfolioModal({ portfolio, defaultParentId = '', people, projects, onC
       if (isEdit) await onUpdate(portfolio.id, data);
       else await onCreate(data);
       onClose();
-    } catch (e) { setBusy(false); dialog.alert('Could not save portfolio.'); }
+    } catch (e) { setBusy(false); dialog.alert(refusalWords(e) || 'Could not save portfolio.'); }
   };
 
   const toggleArchive = async () => {
     setBusy(true);
     try { await onUpdate(portfolio.id, { archived: !portfolio.archived }); onClose(); }
-    catch (e) { setBusy(false); dialog.alert('Could not update portfolio.'); }
+    catch (e) { setBusy(false); dialog.alert(refusalWords(e) || 'Could not update portfolio.'); }
   };
 
   const remove = async () => {
@@ -898,7 +911,7 @@ function PortfolioDetail({ pf, store, rollup, people, onBack, onNavigate, onEdit
             </div>
             <div style={{ fontSize: 13, color: NX.dim, marginTop: 2 }}>{rows.length ? ids.length : 0} projects · {agg.total} tasks · {agg.pct}% complete</div>
           </div>
-          <button onClick={onEdit} style={btn('outline')}><Pencil size={15} />Edit Portfolio</button>
+          {onEdit && <button onClick={onEdit} style={btn('outline')}><Pencil size={15} />Edit Portfolio</button>}
           <button onClick={() => setManaging(true)} style={btn('primary')}><FolderKanban size={15} />Manage Projects</button>
           {actions && <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>{actions(null)}</div>}
         </div>

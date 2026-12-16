@@ -91,7 +91,9 @@ class _RecycleCase(unittest.TestCase):
         return t
 
     def _portfolio(self, name="Operations", parent_id=""):
+        # OWNER's own: only a portfolio's owner or a Manager may bin it (12/16/2026).
         p = models.TaskPortfolio(id=gen_id(), name=name, parent_id=parent_id, project_ids=[],
+                                 owner_email=OWNER["email"],
                                  created_at=now_iso(), modified_at=now_iso())
         self.db.add(p); self.db.commit()
         return p
