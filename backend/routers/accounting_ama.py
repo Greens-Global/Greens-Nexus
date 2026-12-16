@@ -7,16 +7,30 @@ another (the managed ledger entity): a percent of the managed entity's
 revenue, or a flat amount per billing period, billed monthly, quarterly or
 annually from a start date.
 
-What was BILLED is never keyed: it is the net credits (credit - debit) on the
-agreement's fee GL account, Jan 1 through today (or Dec 31 of a past year),
-in the manager entity when one is set, else in the managed entity - read
-from the ledger through the accounting app's internal API (the same
-`accounting._acct_get` proxy every Accounting read uses, each read through
-`_limit`). EXPECTED is the fee rate times the managed entity's income (the
+What was BILLED is never keyed: it is what the MANAGED entity's own books hold
+on the agreement's fee GL account, Jan 1 through today (or Dec 31 of a past
+year) - read from the ledger through the accounting app's internal API (the
+same `accounting._acct_get` proxy every Accounting read uses, each read
+through `_limit`). The account's own side decides the sign (12/16/2026, see
+`billed_read`): the fee as the property's expense counts debits less credits,
+an income account credits less debits. Before 12/16/2026 it was read as net
+credits in the MANAGER entity when one was set: production's four agreements
+(the property's expense account 61401, manager 12001) read 0.00 because
+61401 is never posted in the manager's books, and the manager's own income
+account (40005) holds every property's fee in one balance, so one agreement
+read all four. EXPECTED is the fee rate times the managed entity's income (the
 P&L's revenue + other income sections) over the part of the year the
 agreement was in force, or the flat amount times the billing dates that fell
 in that part of the year. A ledger read that fails answers that agreement
 with billed / expected null and an `error` - never a 500 for the list.
+
+EXPECTED stops at the last finished month (Neil, 12/16/2026: "Yes" to "should
+Expected stop at the last finished month?" - `expected_through`). Fees are
+paid about a month behind, and counting the month under way in full made
+every property read a month short on any day of the month. What was paid
+still runs through the period's end, so a payment made this month counts.
+The screen calls the posted figure "Paid YTD" (Neil, the same day: it is read
+from the cash book, so it is what was paid); the field stays `billedYtd`.
 
 Access: the Accounting grant (viewer reads, editor writes); a person limited
 to certain entities sees and edits only the agreements of those.
@@ -160,6 +174,18 @@ def period_window(year: int, period: str, today: date) -> tuple[date, date]:
     if lo > today:
         raise HTTPException(status_code=400, detail="That period has not started yet.")
     return lo, min(hi, today)
+
+
+def expected_through(as_of: date, today: date) -> Optional[date]:
+    """The last day Expected YTD counts (Neil, 12/16/2026): `as_of` itself
+    when its month is over, else the last day of the month before - the month
+    under way is not owed yet. None when that falls before the year began
+    (January under way: nothing is expected yet)."""
+    if (as_of.year, as_of.month) != (today.year, today.month):
+        return as_of
+    last = date(as_of.year, as_of.month, 1).toordinal() - 1
+    prev = date.fromordinal(last)
+    return prev if prev.year == as_of.year else None
 
 
 def threshold_basis(a: dict) -> str:
@@ -346,9 +372,29 @@ def gross_by_month(buckets: dict) -> dict:
     return out
 
 
+# The sections whose accounts grow on the debit side (the accounting app's own
+# `section` on every buckets row). The fee as the managed entity's expense
+# is one of them.
+_DEBIT_SECTIONS = ("expense", "cogs", "other_expense", "asset")
+
+
+def billed_read(buckets: dict, gl: str) -> dict:
+    """What a buckets answer holds on one GL account: {amount, side, found,
+    title}. `side` is the account's own: 'debit' (an expense - the fee as the
+    managed entity's cost - counts debits less credits) or 'credit' (an income
+    account, or one the answer names no section for, counts credits less
+    debits). `found` False = nothing is posted on it there in the range."""
+    rows = [r for r in buckets.get("rows") or [] if str(r.get("account_no") or "") == gl]
+    section = next((str(r.get("section") or "") for r in rows if r.get("section")), "")
+    debit_side = section in _DEBIT_SECTIONS
+    net = sum(_r2(r.get("credit")) - _r2(r.get("debit")) for r in rows)
+    return {"amount": _r2(-net if debit_side else net), "side": "debit" if debit_side else "credit", "found": bool(rows),
+            "title": next((str(r.get("title") or "").strip() for r in rows if r.get("title")), "")}
+
+
 def billed_of(buckets: dict, gl: str) -> float:
-    """Net credits (credit - debit) on one GL account in a buckets answer."""
-    return _r2(sum(_r2(r.get("credit")) - _r2(r.get("debit")) for r in buckets.get("rows") or [] if str(r.get("account_no") or "") == gl))
+    """The fee posted on one GL account in a buckets answer (billed_read's amount)."""
+    return billed_read(buckets, gl)["amount"]
 
 
 # ── Shapes ───────────────────────────────────────────────────────────────────
@@ -499,11 +545,16 @@ async def _visible(scope: dict) -> list[dict]:
 
 
 # ── Ledger reads (every one through _limit) ──────────────────────────────────
-async def _billed(scope: dict, entity: str, gl: str, from_: str, to: str) -> float:
+async def _billed(scope: dict, entity: str, gl: str, from_: str, to: str) -> dict:
+    """billed_read of the fee GL account in one entity's books."""
     location, _ = await _limit(scope, entity, None)
     async with _sem():
         data = await accounting._acct_get("/api/internal/reports/buckets", {"from": from_, "to": to, "by": "total", "location": location})
-    return billed_of(data, gl)
+    return billed_read(data, gl)
+
+
+def _put_billed(out: dict, read: dict) -> None:
+    out.update(billedYtd=read["amount"], billedSide=read["side"], billedFound=read["found"], feeGlTitle=read["title"])
 
 
 async def _monthly_income(scope: dict, entity: str, from_: str, to: str) -> dict:
@@ -532,15 +583,22 @@ async def summarize(scope: dict, a: dict, year: int, today: date, period: str = 
     p_from, p_to = period_window(year, period, min(today, date(year, 12, 31)))
     as_of = p_to
     jan1 = date(year, 1, 1)
-    billing_entity = a["managerEntityCode"] or a["entityCode"]
-    ytd = in_window(a, jan1, as_of)
+    # The fee is read in the MANAGED entity's own books (12/16/2026): one
+    # property, one balance. The manager's income account holds every
+    # property's fee together, so it cannot say what one property was billed.
+    billing_entity = a["entityCode"]
+    # Expected runs through the last finished month; what was paid through `as_of`.
+    exp_to = expected_through(as_of, today)
+    ytd = in_window(a, jan1, exp_to) if exp_to else None
     win = in_window(a, p_from, p_to)
     pct = a["feeBasis"] in _PERCENT_BASES
     tiered = a["feeBasis"] == "percent_or_flat"
     annual = threshold_basis(a) == "annual"
     out = {**a, "billingEntityCode": billing_entity, "year": year, "asOf": as_of.isoformat(),
+           "expectedThrough": exp_to.isoformat() if exp_to else None,
            "period": period, "periodFrom": p_from.isoformat(), "periodTo": p_to.isoformat(),
-           "billedYtd": None, "expectedYtd": None, "difference": None, "revenueYtd": None,
+           "billedYtd": None, "billedSide": None, "billedFound": None, "feeGlTitle": "",
+           "expectedYtd": None, "difference": None, "revenueYtd": None,
            "grossRevenue": None, "calculatedFee": None, "feeTier": None, "testGross": None, "expectedTier": None,
            "thresholdUsed": threshold_of(a) if tiered else None, "thresholdBasisUsed": threshold_basis(a) if tiered else None,
            "periodsElapsed": billings_in(a, ytd), "periodBillings": billings_in(a, win),
@@ -559,7 +617,7 @@ async def summarize(scope: dict, a: dict, year: int, today: date, period: str = 
         return await _summarize_greater_of(scope, a, out, jan1, as_of, (p_from, p_to), ytd, win)
     try:
         if a["feeGlAccount"]:
-            out["billedYtd"] = await _billed(scope, billing_entity, a["feeGlAccount"], jan1.isoformat(), as_of.isoformat())
+            _put_billed(out, await _billed(scope, billing_entity, a["feeGlAccount"], jan1.isoformat(), as_of.isoformat()))
         # The entity's gross for the whole period, whatever the agreement's
         # dates. A flat fee does not depend on it, so there a failed read only
         # blanks the gross.
@@ -573,17 +631,23 @@ async def summarize(scope: dict, a: dict, year: int, today: date, period: str = 
         year_gross = await gross((jan1, as_of)) if tiered and annual else None
         ytd_gross = await gross(ytd) if pct else 0.0
         win_gross = await gross(win) if pct else 0.0
+        # The annual threshold is measured on the year through the day each figure runs to.
+        exp_year_gross = (await gross((jan1, exp_to)) if exp_to else 0.0) if tiered and annual else None
         if pct:
             out["revenueYtd"] = ytd_gross
         if tiered:
             out["testGross"] = year_gross if annual else win_gross
-        out["expectedYtd"], out["expectedTier"] = fee_for(a, ytd_gross, year_gross if annual else ytd_gross, out["periodsElapsed"])
+            out["expectedTestGross"] = exp_year_gross if annual else ytd_gross
+        if ytd:
+            out["expectedYtd"], out["expectedTier"] = fee_for(a, ytd_gross, exp_year_gross if annual else ytd_gross, out["periodsElapsed"])
+        else:
+            out["expectedYtd"] = 0.0
         if win:
             out["calculatedFee"], out["feeTier"] = fee_for(a, win_gross, year_gross if annual else win_gross, out["periodBillings"])
         else:
             out["calculatedFee"] = 0.0
     except Exception as e:  # noqa: BLE001 - one agreement's failed read never takes the list down
-        for k in ("billedYtd", "expectedYtd", "revenueYtd", "grossRevenue", "calculatedFee", "feeTier", "testGross", "expectedTier"):
+        for k in ("billedYtd", "billedSide", "billedFound", "expectedYtd", "revenueYtd", "grossRevenue", "calculatedFee", "feeTier", "testGross", "expectedTier"):
             out[k] = None
         out["error"] = _why(e)
     if out["billedYtd"] is not None and out["expectedYtd"] is not None:
@@ -600,7 +664,7 @@ async def _summarize_greater_of(scope: dict, a: dict, out: dict, jan1: date, as_
                minimumMonths=None, percentMonths=None, ytdMinimumMonths=None, ytdPercentMonths=None)
     try:
         if a["feeGlAccount"]:
-            out["billedYtd"] = await _billed(scope, out["billingEntityCode"], a["feeGlAccount"], jan1.isoformat(), as_of.isoformat())
+            _put_billed(out, await _billed(scope, out["billingEntityCode"], a["feeGlAccount"], jan1.isoformat(), as_of.isoformat()))
         monthly = await _monthly_income(scope, a["entityCode"], jan1.isoformat(), as_of.isoformat())
         out["grossRevenue"] = greater_of_fee(a, monthly, period)["gross"]
         y = greater_of_fee(a, monthly, ytd)
@@ -609,7 +673,7 @@ async def _summarize_greater_of(scope: dict, a: dict, out: dict, jan1: date, as_
         p = greater_of_fee(a, monthly, win)
         out.update(calculatedFee=p["fee"], feeTier=p["tier"], minimumMonths=p["minimumMonths"], percentMonths=p["percentMonths"])
     except Exception as e:  # noqa: BLE001 - one agreement's failed read never takes the list down
-        for k in ("billedYtd", "expectedYtd", "revenueYtd", "grossRevenue", "calculatedFee", "feeTier", "expectedTier"):
+        for k in ("billedYtd", "billedSide", "billedFound", "expectedYtd", "revenueYtd", "grossRevenue", "calculatedFee", "feeTier", "expectedTier"):
             out[k] = None
         out["error"] = _why(e)
     if out["billedYtd"] is not None and out["expectedYtd"] is not None:
@@ -638,8 +702,9 @@ async def summary(year: Optional[int] = None, period: str = "ytd", scope: dict =
     p_from, p_to = period_window(year, period, min(today, date(year, 12, 31)))
     agreements = await _visible(scope)
     rows = await asyncio.gather(*[summarize(scope, a, year, today, period) for a in agreements])
+    exp_to = expected_through(p_to, today)
     return {"year": year, "period": period, "periodFrom": p_from.isoformat(), "periodTo": p_to.isoformat(),
-            "asOf": p_to.isoformat(), "rows": list(rows)}
+            "asOf": p_to.isoformat(), "expectedThrough": exp_to.isoformat() if exp_to else None, "rows": list(rows)}
 
 
 @router.get("/accounts")
@@ -652,6 +717,27 @@ async def gl_accounts(_user: dict = Depends(_edit), scope: dict = Depends(entity
         data = await accounting._acct_get("/api/internal/reports/buckets", {
             "to": date.today().isoformat(), "by": "total", "location": location, "locations": locations})
     return {"accounts": chart_of(data)}
+
+
+@router.get("/fee-account")
+async def fee_account(entity: str, account: str, year: Optional[int] = None, _user: dict = Depends(_edit), scope: dict = Depends(entity_scope)):
+    """What one managed entity's books hold on one fee GL account, Jan 1
+    through today (Dec 31 of a past year) - the agreement form's check, so
+    whoever fills it in sees whether the pick reads anything BEFORE saving
+    (12/16/2026: four agreements were saved on an account the read never
+    found). The same read Billed YTD is."""
+    today = date.today()
+    year = year or today.year
+    if not 2000 <= year <= today.year:
+        raise HTTPException(status_code=400, detail="Pick a year up to this year.")
+    entity, account = (entity or "").strip()[:40], (account or "").strip()[:40]
+    if not entity or not account:
+        raise HTTPException(status_code=400, detail="Pick the managed entity and the fee GL account.")
+    await _must_reach(scope, entity)
+    from_, to = date(year, 1, 1).isoformat(), min(today, date(year, 12, 31)).isoformat()
+    read = await _billed(scope, entity, account, from_, to)
+    return {"entityCode": entity, "account": account, "year": year, "from": from_, "to": to,
+            "billed": read["amount"], "side": read["side"], "found": read["found"], "title": read["title"]}
 
 
 @router.post("/agreements", status_code=201)

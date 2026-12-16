@@ -3,7 +3,7 @@ import { ExternalLink, Pencil } from 'lucide-react';
 import { api } from '../../api';
 import Amount, { AmountInput, formatAmount } from './Amount';
 import { formatDate } from '../../lib/datetime';
-import { BarMore, BarSearch, BarSummary, ControlBar, CustomizeButton, DENSITIES, EntityPicker, ExportMenu, GlAccountPicker, Pager, SyncButton, control, fitSelect, widest } from './reportControls';
+import { BarMore, BarSearch, ControlBar, CustomizeButton, DENSITIES, EntityPicker, ExportMenu, GlAccountPicker, Pager, SyncButton, control, fitSelect, widest } from './reportControls';
 import {
   MGMT_FEE_DEFAULT_BASIS, MGMT_FEE_DEFAULT_FLAT, MGMT_FEE_DEFAULT_MONTHLY_MINIMUM, MGMT_FEE_DEFAULT_PERIOD, MGMT_FEE_DEFAULT_RATE, MGMT_FEE_DEFAULT_THRESHOLD, MGMT_FEE_DEFAULT_THRESHOLD_BASIS, MGMT_FEE_TIER_FLAT_IS_ANNUAL,
 } from './assumptions';
@@ -21,6 +21,7 @@ import { Dialog } from './LoanDialogs';
 import { notAvailable } from './LoansTab';
 import { DateField } from '../../tasks/components';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
+import LoadingButton from '../../ui/LoadingButton';
 import { ExplainFigure, useExplainPanel } from './ExplainPanel';
 import { billedLines, differenceExplain, feeExplain, totalExplain } from './mgmtFeesExplain';
 
@@ -61,21 +62,35 @@ import { billedLines, differenceExplain, feeExplain, totalExplain } from './mgmt
 // these numbers are calculated"): Calculated Fee, Expected YTD and Difference
 // open how they are worked out (mgmtFeesExplain.js), Billed YTD its ledger
 // lines, and every total the agreements behind it.
+//
+// 12/16/2026 (Neil, from Urmi's "the billed amount is not pulling up"): Billed
+// YTD is read in the PROPERTY's own books on its fee account, the account's
+// own side deciding the sign (routers/accounting_ama.py) - it was looked for
+// in the manager's books, where a property's fee is never posted. A row whose
+// account found nothing says so, and the form checks the pick against the
+// ledger before it is saved. The same pass on the screen: no intro paragraph,
+// the summary a sentence under the toolbar (it was cut to "..." in it), Title
+// Case headings, the seven columns that matter on one screen (Managed By,
+// Status, Next Billing and Agreement wait in Columns), a zero as a pale dash,
+// and the form read top to bottom in titled parts with the rule in words.
 
 const card = { backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, boxShadow: 'var(--shadow-sm)' };
 const bad = { border: '1px solid var(--bad-fg, #dc2626)', color: 'var(--bad-fg, #dc2626)', borderRadius: 8, padding: '8px 12px', fontSize: 13 };
 const num = { textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
 const dash = <span style={{ color: 'var(--text-muted)' }}>-</span>;
-const label = { fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 4, display: 'block' };
-const fieldError = { fontSize: 11, color: 'var(--bad-fg, #dc2626)', marginTop: 3 };
-const hint = { fontSize: 11, color: 'var(--text-muted)', marginTop: 3 };
-const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 };
+const label = { fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 4, display: 'block' };
+const quiet = { fontSize: 12, color: 'var(--text-muted)', fontWeight: 400 };
+const warnText = { color: 'var(--warn-fg, #b45309)' };
+const linkBtn = { border: 'none', background: 'none', padding: 0, font: 'inherit', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 3 };
+const fieldError = { fontSize: 12, color: 'var(--bad-fg, #dc2626)', marginTop: 4 };
+const hint = { fontSize: 12, color: 'var(--text-muted)', marginTop: 4, lineHeight: 1.45 };
+const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, alignItems: 'start' };
 const full = { ...control, width: '100%' };
 
 export const STATUSES = ['Active', 'Pending Review', 'Ended'];
 export const FREQUENCIES = ['Monthly', 'Quarterly', 'Annually'];
 const STATUS_TONE = { Active: 'ok', 'Pending Review': 'wait', Ended: 'muted' };
-export const BASES = [['greater_of', 'Greater of Percent or Monthly Minimum'], ['percent_revenue', 'Percent of Revenue'], ['flat', 'Flat Amount'], ['percent_or_flat', 'Percent or Flat (Threshold)']];
+export const BASES = [['greater_of', 'Percent of Gross, With a Monthly Minimum'], ['percent_revenue', 'Percent of Gross Revenue'], ['flat', 'Flat Amount'], ['percent_or_flat', 'Percent Above a Threshold, Else Flat']];
 const TIER = { percent: ['ok', 'Percent'], flat: ['muted', 'Flat'], minimum: ['muted', 'Minimum'], mixed: ['wait', 'Mixed'] };
 const months = (n) => `${n} ${n === 1 ? 'month' : 'months'}`;
 export const THRESHOLD_BASES = [['annual', 'Annual Gross'], ['period', 'Period Gross']];
@@ -83,14 +98,31 @@ const basisName = (k) => THRESHOLD_BASES.find(([x]) => x === k)?.[1] || k;
 const FLAT_PER = MGMT_FEE_TIER_FLAT_IS_ANNUAL ? 'a year' : 'per billing period';
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-/** "3.50% of revenue" / "$2,500.00 Monthly" / "3.00% of gross over $100,000.00, else $3,000.00 a year". */
+const pctWords = (v) => `${Number(Number(v || 0).toFixed(2))}%`;
+
+/** "3% of gross or $3,000.00 a month" (whichever is higher - the tooltip and the form say so) / "3.5% of gross revenue" / "$2,500.00 Monthly" / "3% of gross over $100,000.00, else $3,000.00 a year". */
 export function feeText(a) {
   if (a.feeBasis === 'flat') return `$${formatAmount(a.flatAmount)} ${a.billingFrequency || 'Monthly'}`;
-  if (a.feeBasis === 'greater_of') return `${Number(a.feeRate || 0).toFixed(2)}% of gross or $${formatAmount(a.flatAmount ?? MGMT_FEE_DEFAULT_MONTHLY_MINIMUM)}/month, whichever is higher`;
+  if (a.feeBasis === 'greater_of') return `${pctWords(a.feeRate)} of gross or $${formatAmount(a.flatAmount ?? MGMT_FEE_DEFAULT_MONTHLY_MINIMUM)} a month`;
   if (a.feeBasis === 'percent_or_flat') {
-    return `${Number(a.feeRate || 0).toFixed(2)}% of gross over $${formatAmount(a.thresholdAmount ?? MGMT_FEE_DEFAULT_THRESHOLD)}, else $${formatAmount(a.flatAmount)} ${FLAT_PER}`;
+    return `${pctWords(a.feeRate)} of gross over $${formatAmount(a.thresholdAmount ?? MGMT_FEE_DEFAULT_THRESHOLD)}, else $${formatAmount(a.flatAmount)} ${FLAT_PER}`;
   }
-  return `${Number(a.feeRate || 0).toFixed(2)}% of revenue`;
+  return `${pctWords(a.feeRate)} of gross revenue`;
+}
+
+const EVERY = { Monthly: 'every month', Quarterly: 'every quarter', Annually: 'every year' };
+const filled = (v) => v !== '' && v != null && Number.isFinite(Number(v));
+
+/** The rule being typed, as one sentence ('' until it has what it needs). */
+export function ruleSentence(d) {
+  const rate = filled(d.feeRate) && Number(d.feeRate) > 0 ? pctWords(d.feeRate) : '';
+  if (d.feeBasis === 'flat') return filled(d.flatAmount) && Number(d.flatAmount) > 0 ? `$${formatAmount(d.flatAmount)} ${EVERY[d.billingFrequency] || 'every month'}, whatever the revenue.` : '';
+  if (!rate) return '';
+  if (d.feeBasis === 'greater_of') return filled(d.flatAmount) ? `Each month, ${rate} of that month's gross revenue or $${formatAmount(d.flatAmount)}, whichever is higher.` : '';
+  if (d.feeBasis === 'percent_or_flat') {
+    return filled(d.flatAmount) && filled(d.thresholdAmount) ? `${rate} of gross revenue when the gross is above $${formatAmount(d.thresholdAmount)}; otherwise $${formatAmount(d.flatAmount)} ${FLAT_PER}.` : '';
+  }
+  return `${rate} of the property's gross revenue.`;
 }
 
 /** The periods of `year` that have started by `today`: [[key, label]], Year to Date first. */
@@ -134,6 +166,12 @@ export function entityText(entities, code) {
   return e?.name ? `${code} ${e.name}` : code;
 }
 
+/** "Greens Escondido, LLC." - the name alone, for a sentence. */
+export function entityName(entities, code) {
+  if (!code) return '';
+  return (entities || []).find((x) => x.code === code)?.name || code;
+}
+
 /** The rows the filter lets through. */
 export function visibleRows(rows, entities, text = '') {
   const q = text.trim().toLowerCase();
@@ -156,7 +194,10 @@ function SkeletonRows({ rows = 5, cols = 10 }) {
 function RowActions({ row, name, onEdit, onRemove }) {
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-      <button type="button" className="icon-btn" aria-label={`Edit the agreement of ${name}`} onClick={onEdit} style={{ padding: 4, color: 'var(--text-muted)' }}><Pencil size={13} /></button>
+      {row.agreementUrl ? (
+        <a href={row.agreementUrl} target="_blank" rel="noopener noreferrer" className="icon-btn" aria-label={`View the agreement of ${name}`} title="View Agreement" style={{ padding: 4, color: 'var(--text-muted)', display: 'inline-flex' }}><ExternalLink size={13} /></a>
+      ) : null}
+      <button type="button" className="icon-btn" aria-label={`Edit the agreement of ${name}`} title="Change Agreement" onClick={onEdit} style={{ padding: 4, color: 'var(--text-muted)' }}><Pencil size={13} /></button>
       <HoldButton size="sm" label="Remove" doneLabel="Removed" holdMs={HOLD_RECORD_MS} ariaLabel={`Remove the agreement of ${name}`} fallbackMessage={`Remove the agreement of ${name}?`} onConfirm={() => onRemove(row)} />
     </span>
   );
@@ -172,8 +213,8 @@ const blank = () => ({
 /** Field-by-field problems with an agreement being edited ({} = none). */
 export function validateAgreement(d) {
   const e = {};
-  if (!d.entityCode) e.entityCode = 'Pick the managed entity.';
-  if (d.managerEntityCode && d.managerEntityCode === d.entityCode) e.managerEntityCode = 'The manager cannot be the managed entity.';
+  if (!d.entityCode) e.entityCode = 'Pick the property.';
+  if (d.managerEntityCode && d.managerEntityCode === d.entityCode) e.managerEntityCode = 'The manager cannot be the property itself.';
   if (d.feeBasis !== 'flat') {
     const r = Number(d.feeRate);
     if (d.feeRate === '' || d.feeRate == null || !(r > 0 && r <= 100)) e.feeRate = 'Type a percent above 0 and up to 100.';
@@ -193,13 +234,48 @@ export function validateAgreement(d) {
   return e;
 }
 
-export function AgreementDialog({ agreement = null, entities, showHistorical = false, onClose, onSaved }) {
+// One titled part of the form: a title over a hairline, its fields under it.
+function Part({ title, note = '', first = false, children }) {
+  return (
+    <section aria-label={title} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12, padding: first ? '0 0 6px' : '16px 0 6px', borderTop: first ? 'none' : '1px solid var(--border-color)' }}>
+      <div>
+        <h4 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>{title}</h4>
+        {note ? <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2, lineHeight: 1.45 }}>{note}</div> : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+// What the property's books hold on the picked fee account, read while the
+// form is open - so nobody saves an account Billed YTD cannot find (12/16/2026).
+function useFeeAccountCheck(entity, account, year) {
+  const key = entity && account ? `${entity}|${account}|${year}` : '';
+  const [res, setRes] = useState({ key: '', data: null, failed: false });
+  useEffect(() => {
+    if (!key) return undefined;
+    let alive = true;
+    const t = setTimeout(() => {
+      const call = api.getAmaFeeAccount?.(entity, account, year);
+      if (!call?.then) return;
+      call.then((data) => { if (alive) setRes({ key, data, failed: false }); })
+        .catch(() => { if (alive) setRes({ key, data: null, failed: true }); });
+    }, 250);
+    return () => { alive = false; clearTimeout(t); };
+  }, [key, entity, account, year]);
+  if (!key) return { state: 'none' };
+  if (res.key !== key) return { state: 'reading' };
+  return res.failed ? { state: 'failed' } : { state: res.data?.found ? 'found' : 'empty', ...res.data };
+}
+
+export function AgreementDialog({ agreement = null, entities, showHistorical = false, year = new Date().getFullYear(), onClose, onSaved }) {
   const [d, setD] = useState(() => (agreement ? {
     ...blank(), ...agreement, feeRate: agreement.feeRate ?? '', flatAmount: agreement.flatAmount ?? null,
     managerEntityCode: agreement.managerEntityCode || '', endDate: agreement.endDate || '', feeGlAccount: agreement.feeGlAccount || '',
     agreementUrl: agreement.agreementUrl || '', notes: agreement.notes || '',
     thresholdAmount: agreement.thresholdAmount ?? null, thresholdBasis: agreement.thresholdBasis || '',
   } : blank()));
+  const [opened] = useState(() => JSON.stringify(d));
   // Picking Percent or Flat fills the operating agreement's figures (./assumptions.js) into whatever is still empty.
   // Greater Of fills the team's percent and monthly minimum the same way.
   const pickBasis = (feeBasis) => setD((x) => {
@@ -211,10 +287,13 @@ export function AgreementDialog({ agreement = null, entities, showHistorical = f
   const loadAccounts = useCallback(() => api.getAmaAccounts(), []);
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
   const [error, setError] = useState('');
   const set = (patch) => setD((x) => ({ ...x, ...patch }));
+  const check = useFeeAccountCheck(d.entityCode, (d.feeGlAccount || '').trim(), year);
   const save = (ev) => {
     ev.preventDefault();
+    if (busy || done) return;
     const found = validateAgreement(d);
     setErrors(found);
     if (Object.keys(found).length) return;
@@ -229,104 +308,138 @@ export function AgreementDialog({ agreement = null, entities, showHistorical = f
       thresholdBasis: d.feeBasis === 'percent_or_flat' ? d.thresholdBasis || '' : '',
     };
     const call = agreement ? api.updateAmaAgreement(agreement.id, body) : api.createAmaAgreement(body);
-    call.then(onSaved).catch((err) => { setError(err?.message || 'Could not save the agreement.'); setBusy(false); });
+    call.then(() => { setBusy(false); setDone(true); }).catch((err) => { setError(err?.message || 'Could not save the agreement.'); setBusy(false); });
   };
   const err = (k) => (errors[k] ? <div style={fieldError} role="alert">{errors[k]}</div> : null);
+  const property = entityName(entities, d.entityCode);
+  const words = ruleSentence(d);
+  const account = (d.feeGlAccount || '').trim();
+  const accountName = check.title || (agreement && account === (agreement.feeGlAccount || '') ? agreement.feeGlTitle || '' : '');
   return (
-    <Dialog title={agreement ? 'Change Agreement' : 'Add Agreement'} onClose={onClose} onSubmit={save} busy={busy} submitLabel={agreement ? 'Save' : 'Add Agreement'} error={error} width={720}
-      sub="The fee one entity earns for managing another, worked out from the managed entity's gross revenue on the ledger. Billed YTD is read on the fee GL account.">
-      <div style={grid}>
-        <div>
-          <span style={label} id="ama-entity-label">Managed Entity</span>
-          <EntityPicker entities={entities} value={d.entityCode} onChange={(code) => set({ entityCode: code })} showHistorical={showHistorical}
-            placeholder="Pick an Entity" ariaLabel="Managed Entity" active={false} style={{ ...full, maxWidth: 'none' }} />
-          {err('entityCode')}
-        </div>
-        <div>
-          <span style={label} id="ama-manager-label">Manager Entity</span>
-          <EntityPicker entities={entities} value={d.managerEntityCode} onChange={(code) => set({ managerEntityCode: code })} showHistorical={showHistorical}
-            noneLabel="None" ariaLabel="Manager Entity" active={false} style={{ ...full, maxWidth: 'none' }} />
-          {err('managerEntityCode') || <div style={hint}>The entity that earns and bills the fee.</div>}
-        </div>
-        <div>
-          <label style={label} htmlFor="ama-status">Status</label>
-          <select id="ama-status" value={d.status} onChange={(e) => set({ status: e.target.value })} style={full}>
-            {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-        </div>
-      </div>
-      <div style={grid}>
-        <div>
-          <label style={label} htmlFor="ama-basis">Fee Basis</label>
-          <select id="ama-basis" value={d.feeBasis} onChange={(e) => pickBasis(e.target.value)} style={full}>
-            {BASES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </select>
-          {d.feeBasis === 'percent_or_flat' && <div style={hint}>The percent when gross is above the threshold, else the flat fee.</div>}
-          {d.feeBasis === 'greater_of' && <div style={hint}>Each month, the higher of the percent of that month&apos;s gross and the minimum.</div>}
-        </div>
-        {d.feeBasis !== 'flat' && (
+    <Dialog title={agreement ? 'Change Agreement' : 'New Agreement'} onClose={onClose} onSubmit={save} busy={busy} error={error} width={720} dirty={!done && JSON.stringify(d) !== opened}
+      sub={agreement && property ? property : 'The fee a property pays to be managed.'}
+      submit={<LoadingButton type="submit" busy={busy} done={done} onDone={onSaved} busyLabel="Saving…" doneLabel="Saved">{agreement ? 'Save' : 'Add Agreement'}</LoadingButton>}>
+      <Part title="Property and Manager" first>
+        <div style={grid}>
           <div>
-            <label style={label} htmlFor="ama-rate">Fee Rate %</label>
-            <input id="ama-rate" type="number" step="0.01" min="0" max="100" value={d.feeRate} onChange={(e) => set({ feeRate: e.target.value })} style={full} />
-            {err('feeRate') || <div style={hint}>Of the managed entity&apos;s {d.feeBasis === 'percent_revenue' ? 'revenue' : 'gross revenue'}.</div>}
+            <span style={label} id="ama-entity-label">Property</span>
+            <EntityPicker entities={entities} value={d.entityCode} onChange={(code) => set({ entityCode: code })} showHistorical={showHistorical}
+              placeholder="Pick the Property" ariaLabel="Property" active={false} style={{ ...full, maxWidth: 'none' }} />
+            {err('entityCode') || <div style={hint}>The entity that is managed and pays the fee.</div>}
           </div>
-        )}
-        {d.feeBasis === 'percent_or_flat' && (
-          <>
-            <div>
-              <label style={label} htmlFor="ama-threshold">Gross Income Threshold</label>
-              <AmountInput id="ama-threshold" value={d.thresholdAmount} onChange={(v) => set({ thresholdAmount: v })} style={full} />
-              {err('thresholdAmount') || <div style={hint}>The percent applies when gross is above it.</div>}
-            </div>
-            <div>
-              <label style={label} htmlFor="ama-threshold-basis">Threshold Measured On</label>
-              <select id="ama-threshold-basis" value={d.thresholdBasis} onChange={(e) => set({ thresholdBasis: e.target.value })} style={full}>
-                <option value="">{`${basisName(MGMT_FEE_DEFAULT_THRESHOLD_BASIS)} (Default)`}</option>
-                {THRESHOLD_BASES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select>
-              <div style={hint}>Annual: the year&apos;s gross through the period. Period: the period&apos;s own gross.</div>
-            </div>
-          </>
-        )}
-        {d.feeBasis !== 'percent_revenue' && (
           <div>
-            <label style={label} htmlFor="ama-flat">{d.feeBasis === 'flat' ? 'Flat Amount' : d.feeBasis === 'greater_of' ? 'Monthly Minimum' : 'Flat Fee (At or Under Threshold)'}</label>
-            <AmountInput id="ama-flat" value={d.flatAmount} onChange={(v) => set({ flatAmount: v })} style={full} />
-            {err('flatAmount') || <div style={hint}>{d.feeBasis === 'greater_of' ? 'Per month, whatever the billing frequency.' : d.feeBasis === 'flat' || !MGMT_FEE_TIER_FLAT_IS_ANNUAL ? 'Per billing period.' : 'A year, spread over its billing dates.'}</div>}
+            <span style={label} id="ama-manager-label">Managed By</span>
+            <EntityPicker entities={entities} value={d.managerEntityCode} onChange={(code) => set({ managerEntityCode: code })} showHistorical={showHistorical}
+              noneLabel="None" ariaLabel="Managed By" active={false} style={{ ...full, maxWidth: 'none' }} />
+            {err('managerEntityCode') || <div style={hint}>Earns the fee. Nothing is read from its books.</div>}
           </div>
-        )}
+        </div>
+      </Part>
+
+      <Part title="The Fee">
+        <div style={{ ...grid, gridTemplateColumns: d.feeBasis === 'percent_or_flat' ? 'repeat(auto-fit, minmax(180px, 1fr))' : 'minmax(260px, 2fr) repeat(auto-fit, minmax(140px, 1fr))' }}>
+          <div style={{ gridColumn: d.feeBasis === 'percent_or_flat' ? '1 / -1' : undefined, maxWidth: d.feeBasis === 'percent_or_flat' ? 420 : undefined }}>
+            <label style={label} htmlFor="ama-basis">How It Is Worked Out</label>
+            <select id="ama-basis" value={d.feeBasis} onChange={(e) => pickBasis(e.target.value)} style={full}>
+              {BASES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </div>
+          {d.feeBasis !== 'flat' && (
+            <div>
+              <label style={label} htmlFor="ama-rate">Percent</label>
+              <input id="ama-rate" type="number" step="0.01" min="0" max="100" value={d.feeRate} onChange={(e) => set({ feeRate: e.target.value })} style={full} />
+              {err('feeRate')}
+            </div>
+          )}
+          {d.feeBasis === 'percent_or_flat' && (
+            <>
+              <div>
+                <label style={label} htmlFor="ama-threshold">Gross Income Threshold</label>
+                <AmountInput id="ama-threshold" value={d.thresholdAmount} onChange={(v) => set({ thresholdAmount: v })} style={full} />
+                {err('thresholdAmount')}
+              </div>
+              <div>
+                <label style={label} htmlFor="ama-threshold-basis">Threshold Measured On</label>
+                <select id="ama-threshold-basis" value={d.thresholdBasis} onChange={(e) => set({ thresholdBasis: e.target.value })} style={full}>
+                  <option value="">{`${basisName(MGMT_FEE_DEFAULT_THRESHOLD_BASIS)} (Default)`}</option>
+                  {THRESHOLD_BASES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                </select>
+                <div style={hint}>Annual: the year&apos;s gross through the period. Period: the period&apos;s own gross.</div>
+              </div>
+            </>
+          )}
+          {d.feeBasis !== 'percent_revenue' && (
+            <div>
+              <label style={label} htmlFor="ama-flat">{d.feeBasis === 'flat' ? 'Flat Amount' : d.feeBasis === 'greater_of' ? 'Monthly Minimum' : 'Flat Fee (At or Under Threshold)'}</label>
+              <AmountInput id="ama-flat" value={d.flatAmount} onChange={(v) => set({ flatAmount: v })} style={full} />
+              {err('flatAmount') || (d.feeBasis === 'greater_of' ? null : <div style={hint}>{d.feeBasis === 'flat' || !MGMT_FEE_TIER_FLAT_IS_ANNUAL ? 'Per billing period.' : 'A year, spread over its billing dates.'}</div>)}
+            </div>
+          )}
+        </div>
+        {words ? <div data-testid="ama-rule-words" style={{ fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.5 }}><span style={{ color: 'var(--text-muted)' }}>In words: </span>{words}</div> : null}
+      </Part>
+
+      <Part title="Term and Billing">
+        <div style={grid}>
+          <div>
+            <label style={label} htmlFor="ama-start">Start Date</label>
+            <span id="ama-start" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField value={d.startDate} onChange={(picked) => { const v = picked || ''; return set({ startDate: v }); }} placeholder="MM/DD/YYYY" title="Start Date" style={{ width: '100%' }} /></span>
+            {err('startDate') || <div style={hint}>The fee counts from this day.</div>}
+          </div>
+          <div>
+            <label style={label} htmlFor="ama-end">End Date</label>
+            <span id="ama-end" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField value={d.endDate} onChange={(picked) => { const v = picked || ''; return set({ endDate: v }); }} placeholder="MM/DD/YYYY" title="End Date" style={{ width: '100%' }} /></span>
+            {err('endDate') || <div style={hint}>Leave blank while it runs.</div>}
+          </div>
+          <div>
+            <label style={label} htmlFor="ama-frequency">Billed</label>
+            <select id="ama-frequency" value={d.billingFrequency} onChange={(e) => set({ billingFrequency: e.target.value })} style={full}>
+              {FREQUENCIES.map((f) => <option key={f} value={f}>{f}</option>)}
+            </select>
+          </div>
+          <div>
+            <label style={label} htmlFor="ama-status">Status</label>
+            <select id="ama-status" value={d.status} onChange={(e) => set({ status: e.target.value })} style={full}>
+              {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </div>
+        </div>
+      </Part>
+
+      <Part title="Where the Fee Posts" note={`Paid YTD is read from this account in ${property ? `${property.replace(/\.$/, '')}'s` : 'the property\'s'} own books.`}>
         <div>
-          <label style={label} htmlFor="ama-frequency">Billing Frequency</label>
-          <select id="ama-frequency" value={d.billingFrequency} onChange={(e) => set({ billingFrequency: e.target.value })} style={full}>
-            {FREQUENCIES.map((f) => <option key={f} value={f}>{f}</option>)}
-          </select>
+          <span style={label} id="ama-gl-label">Fee Account</span>
+          <GlAccountPicker value={d.feeGlAccount} onChange={(code) => set({ feeGlAccount: code.slice(0, 40) })} load={loadAccounts} name={accountName}
+            ariaLabel="Fee Account" style={{ ...full, maxWidth: 520 }} />
+          <div data-testid="ama-fee-check" role="status" style={{ ...hint, fontSize: 13, marginTop: 6 }}>
+            {check.state === 'none' && (account ? 'Pick the property to check this account against its books.' : 'Without an account, Paid YTD stays empty.')}
+            {check.state === 'reading' && 'Checking the ledger...'}
+            {check.state === 'failed' && 'The ledger could not be checked just now. You can still save.'}
+            {check.state === 'found' && (
+              <span style={{ color: 'var(--ok-fg, #15803d)' }}>
+                Found: <strong>{formatAmount(check.billed)}</strong> posted in {check.year} ({check.side === 'debit' ? 'debits less credits' : 'credits less debits'}). That is what Paid YTD will read.
+              </span>
+            )}
+            {check.state === 'empty' && (
+              <span style={warnText}>
+                Nothing is posted on {account}{check.title ? ` ${check.title}` : ''} in {property.replace(/\.$/, '')}&apos;s books in {check.year}, so Paid YTD would stay empty. Pick the account the property pays the fee on.
+              </span>
+            )}
+          </div>
+        </div>
+      </Part>
+
+      <Part title="Agreement and Notes">
+        <div>
+          <label style={label} htmlFor="ama-url">Agreement Link</label>
+          <input id="ama-url" type="url" value={d.agreementUrl} maxLength={1000} onChange={(e) => set({ agreementUrl: e.target.value })} placeholder="https://... (Egnyte or SharePoint)" style={full} />
+          {err('agreementUrl')}
         </div>
         <div>
-          <label style={label} htmlFor="ama-start">Start Date</label>
-          <span id="ama-start" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField value={d.startDate} onChange={(picked) => { const v = picked || ''; return set({ startDate: v }); }} placeholder="MM/DD/YYYY" title="Start Date" style={{ width: '100%' }} /></span>
-          {err('startDate') || <div style={hint}>Billing dates count from it.</div>}
+          <label style={label} htmlFor="ama-notes">Notes</label>
+          <textarea id="ama-notes" value={d.notes} maxLength={2000} rows={2} onChange={(e) => set({ notes: e.target.value })} style={{ ...full, height: 'auto', resize: 'vertical', fontFamily: 'inherit' }} />
         </div>
-        <div>
-          <label style={label} htmlFor="ama-end">End Date</label>
-          <span id="ama-end" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField value={d.endDate} onChange={(picked) => { const v = picked || ''; return set({ endDate: v }); }} placeholder="MM/DD/YYYY" title="End Date" style={{ width: '100%' }} /></span>
-          {err('endDate') || <div style={hint}>Blank = open-ended.</div>}
-        </div>
-        <div>
-          <span style={label} id="ama-gl-label">Fee GL Account</span>
-          <GlAccountPicker value={d.feeGlAccount} onChange={(code) => set({ feeGlAccount: code.slice(0, 40) })} load={loadAccounts}
-            ariaLabel="Fee GL Account" style={{ ...full, maxWidth: 'none' }} />
-          <div style={hint}>Where the fee posts. Billed YTD is read from it.</div>
-        </div>
-      </div>
-      <div>
-        <label style={label} htmlFor="ama-url">Agreement Link</label>
-        <input id="ama-url" type="url" value={d.agreementUrl} maxLength={1000} onChange={(e) => set({ agreementUrl: e.target.value })} placeholder="https://... (Egnyte or SharePoint)" style={full} />
-        {err('agreementUrl')}
-      </div>
-      <div>
-        <label style={label} htmlFor="ama-notes">Notes</label>
-        <textarea id="ama-notes" value={d.notes} maxLength={2000} rows={2} onChange={(e) => set({ notes: e.target.value })} style={{ ...full, height: 'auto', resize: 'vertical', fontFamily: 'inherit' }} />
-      </div>
+      </Part>
     </Dialog>
   );
 }
@@ -335,23 +448,27 @@ const thisYear = () => new Date().getFullYear();
 
 // The agreements' columns for the standard table view (10/23 meeting, item
 // 01): the figures typed as amounts (the totals line adds up the ones it
-// always did), the next billing as a date, the row's buttons last.
+// always did), the row's buttons last. 12/16/2026: the seven that answer
+// "what is owed and what was billed" stand by default, in the order they are
+// read (worked out, expected, billed, the difference); who manages it, the
+// status, the next billing and the agreement link wait in Columns - the status
+// still shows on a row that is not Active, the link is on the row's buttons.
 function feeColumns(entities, canEdit) {
   const money = (key, label, field, total = false) => ({
     key, label, type: 'amount', total, value: (r) => (r[field] == null ? null : Number(r[field])), text: (r) => (r[field] == null ? '' : formatAmount(r[field])),
   });
   return [
-    { key: 'entity', label: 'Entity', text: (r) => entityText(entities, r.entityCode) },
-    { key: 'manager', label: 'Manager Entity', text: (r) => entityText(entities, r.managerEntityCode) },
-    { key: 'status', label: 'Status', text: (r) => r.status || '' },
+    { key: 'entity', label: 'Property', text: (r) => entityText(entities, r.entityCode) },
     { key: 'fee', label: 'Fee', text: (r) => feeText(r) },
     money('gross', 'Gross Revenue', 'grossRevenue'),
     money('calculated', 'Calculated Fee', 'calculatedFee', true),
-    money('billed', 'Billed YTD', 'billedYtd', true),
     money('expected', 'Expected YTD', 'expectedYtd', true),
+    money('billed', 'Paid YTD', 'billedYtd', true),
     money('difference', 'Difference', 'difference', true),
-    { key: 'next', label: 'Next Billing', type: 'date', value: (r) => r.nextBilling || '', text: (r) => (r.nextBilling ? formatDate(r.nextBilling) : '') },
-    { key: 'agreement', label: 'Agreement', text: (r) => r.agreementUrl || '' },
+    { key: 'manager', label: 'Managed By', off: true, text: (r) => entityText(entities, r.managerEntityCode) },
+    { key: 'status', label: 'Status', off: true, text: (r) => r.status || '' },
+    { key: 'next', label: 'Next Billing', off: true, type: 'date', value: (r) => r.nextBilling || '', text: (r) => (r.nextBilling ? formatDate(r.nextBilling) : '') },
+    { key: 'agreement', label: 'Agreement', off: true, text: (r) => r.agreementUrl || '' },
     ...(canEdit ? [{ key: 'actions', label: 'Actions', fixed: true, noFilter: true, noSort: true, exportAs: [], text: () => '' }] : []),
   ];
 }
@@ -366,14 +483,33 @@ export function feeFilters(columns) {
     ...(c.type === 'date' ? { placeholder: 'MM/DD/YYYY' } : null),
   }));
 }
-// The filter row's look (the shared row draws plain cells; req-table has no rule for them).
-const FILTER_CSS = `.acct-ama .acct-filter-row td { padding: 3px 4px 4px; background: var(--bg-card); border-bottom: 1px solid var(--border-color); }
+// The name and the fee keep to one line while the box has room for it (1320px,
+// measured) and wrap below that, so the row's buttons never leave the screen.
+// The table's own look: Title Case headings (the readability pass's rule for a
+// report, 12/09/2026) and the filter row (the shared row draws plain cells;
+// req-table has no rule for them).
+const TABLE_CSS = `.req-table.acct-ama thead th { font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-secondary); }
+.acct-ama .acct-filter-row td { padding: 3px 4px 4px; background: var(--bg-card); border-bottom: 1px solid var(--border-color); }
 .acct-ama .acct-filter-row input, .acct-ama .acct-filter-row select { width: 100%; min-width: 0; box-sizing: border-box; height: 24px; padding: 0 6px; border: 1px solid var(--border-color); border-radius: 6px; font: inherit; font-size: 12px; font-weight: 400; background: var(--bg-card); color: var(--text-primary); }
 .acct-ama .acct-filter-row input::placeholder { color: var(--text-muted); opacity: .7; }
 .acct-ama .acct-filter-row input:not(:placeholder-shown) { border-color: var(--wk-brand, #2b45e1); background: var(--wk-brand-tint, #e8ecfd); }
 .acct-ama .acct-op-filter { display: flex; gap: 3px; align-items: center; min-width: 0; }
 .acct-ama .acct-op-filter select { width: 40px; flex: 0 0 40px; padding: 0 2px; }
-.acct-ama .acct-op-filter input { flex: 1 1 auto; min-width: 24px; text-align: right; }`;
+.acct-ama .acct-op-filter input { flex: 1 1 auto; min-width: 24px; text-align: right; }
+.acct-ama .acct-ama-zero { color: var(--text-muted); opacity: .6; }
+@container (min-width: 1320px) { .acct-ama td.acct-ama-one { white-space: nowrap; } }`;
+
+const STATUS_COLOR = { 'Pending Review': 'var(--warn-fg, #b45309)', Ended: 'var(--text-muted)' };
+const plural = (n, one, many) => (n === 1 ? one : many);
+
+/** Why Paid YTD reads what it reads, for its tooltip (the field stays `billedYtd`). */
+export function billedTitle(r, entities) {
+  if (r.error) return r.error;
+  if (!r.feeGlAccount) return 'No fee account on this agreement, so nothing can be read. Change the agreement to pick one.';
+  const where = `${r.feeGlAccount}${r.feeGlTitle ? ` ${r.feeGlTitle}` : ''} in ${entityName(entities, r.billingEntityCode || r.entityCode)}'s books`;
+  if (r.billedFound === false) return `Nothing is posted on ${where} this year.`;
+  return `${r.billedSide === 'debit' ? 'Debits less credits' : 'Credits less debits'} on ${where} - click for the ledger lines`;
+}
 
 export default function ManagementFeesTab({ canEdit = false }) {
   const custom = useCustomizePrefs(['density', 'pageSize', 'historicalEntities']);
@@ -438,6 +574,9 @@ export default function ManagementFeesTab({ canEdit = false }) {
   };
   const unavailable = error && notAvailable(error);
   const asOf = data?.asOf || '';
+  // Expected stops at the last finished month (Neil, 12/16/2026): null = January under way, nothing expected yet;
+  // undefined = a server that does not say (it counted through `asOf`).
+  const expThrough = data && 'expectedThrough' in data ? data.expectedThrough : undefined;
   const years = Array.from({ length: 6 }, (_x, i) => thisYear() - i);
   const sum = (k) => Math.round(rows.reduce((s, r) => s + (Number(r[k]) || 0), 0) * 100) / 100;
   const cols = view.columns.length;
@@ -448,25 +587,37 @@ export default function ManagementFeesTab({ canEdit = false }) {
   const [explain, explainPanel] = useExplainPanel({ widthsKey: 'ama' });
   const nameOf = (r) => entityText(entities, r.entityCode);
   const spanText = data?.periodFrom ? `${formatDate(data.periodFrom)} - ${formatDate(data.periodTo)}` : asOf ? `Through ${formatDate(asOf)}` : '';
+  // The two year-to-date figures say their own dates: paid through the period's end, expected through the last finished month.
+  const jan1 = `${year}-01-01`;
+  const ytdSpan = {
+    billed: asOf ? `${formatDate(jan1)} - ${formatDate(asOf)}` : '',
+    expected: expThrough ? `${formatDate(jan1)} - ${formatDate(expThrough)}` : '',
+  };
   const drill = (r) => explain(billedLines(r, nameOf(r), year));
   const totalFig = (which, field, label, zero = 'dash') => (
-    <ExplainFigure label={label} lines={which === 'billed'} onOpen={() => explain(totalExplain(rows, which, nameOf, year, spanText))}><Amount value={sum(field)} zero={zero} /></ExplainFigure>
+    <ExplainFigure label={label} lines={which === 'billed'} onOpen={() => explain(totalExplain(rows, which, nameOf, year, ytdSpan[which] || spanText))}><Amount value={sum(field)} zero={zero} /></ExplainFigure>
   );
+
+  // The sentence under the toolbar (12/16/2026): what the rows on screen add up
+  // to, every figure opening the agreements behind it - and what still needs a
+  // person (an account that found nothing, an agreement with no account).
+  const managers = new Set(rows.map((r) => r.managerEntityCode || ''));
+  const oneManager = rows.length > 1 && managers.size === 1 && rows[0].managerEntityCode ? rows[0].managerEntityCode : '';
+  const gap = sum('difference');
+  // In the sentence the words carry the sign ("still to be paid"), so the figure does not.
+  const gapFig = (label) => (
+    <ExplainFigure label={label} onOpen={() => explain(totalExplain(rows, 'difference', nameOf, year, spanText))} style={{ color: 'inherit' }}><Amount value={Math.abs(gap)} /></ExplainFigure>
+  );
+  const nothingPosted = rows.filter((r) => !r.error && r.feeGlAccount && r.billedFound === false).length;
+  const noAccount = rows.filter((r) => !r.error && !r.feeGlAccount).length;
+  const periodLabel = periods.find(([k]) => k === period)?.[1] || '';
+  const strong = { color: 'var(--text-primary)', fontWeight: 600 };
 
   return (
     <div style={{ display: 'grid', gap: 10 }}>
       <style>{`.acct-ama tbody > tr > td { padding-top: var(--ama-py, 5px); padding-bottom: var(--ama-py, 5px); }
-${FILTER_CSS}`}</style>
-      <div>
-        <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
-          Asset management agreements: each managed entity&apos;s gross revenue and the fee it works out to, with what was billed this year, all read from the ledger.
-        </p>
-      </div>
+${TABLE_CSS}`}</style>
 
-      {/* Item 02, round 3 (UI test 10/24: two lines at 1366 / 1440, the
-          summary pushing it over): the summary shortens with "..." (full
-          text in the tooltip) before Customize and Columns, then the summary,
-          Sync and Export move into More. The search is an icon until used. */}
       <ControlBar style={{ ...card, padding: '8px 10px' }} trailing={(
         <ExportMenu disabled={!rows.length} items={[
             { key: 'excel', label: 'Excel', hint: 'The agreements on screen, as filtered', onPick: () => exportAs('excel'), busy: busy === 'excel' },
@@ -477,23 +628,12 @@ ${FILTER_CSS}`}</style>
           {years.map((y) => <option key={y} value={y}>{y}</option>)}
         </select>
         <select value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="Period" style={{ ...control, ...fitSelect(periods.find(([k]) => k === period)?.[1], { base: widest(periods.map(([, l]) => l)) }) }}
-          title="The period Gross Revenue and Calculated Fee cover. Billed and Expected YTD run from January 1 through its end.">
+          title="The period Gross Revenue and Calculated Fee cover. Paid YTD runs from January 1 through its end; Expected YTD stops at the last finished month.">
           {periods.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
         <BarSearch value={text} onChange={setText} label="Filter agreements" placeholder="Filter agreements" width={200} />
         <TableViewBar view={view} />
         <div className="acct-bar-end">
-          {/* Nothing read yet: a placeholder, never zeros (11/11/2026 pass, picture 6). */}
-          {data ? (
-            <BarSummary level={3}>
-              Agreements <strong>{rows.length}</strong> · Calculated Fee <strong>{totalFig('calculated', 'calculatedFee', 'Calculated Fee in all', '0.00')}</strong> · Billed YTD <strong>{totalFig('billed', 'billedYtd', 'Billed YTD in all', '0.00')}</strong>
-            </BarSummary>
-          ) : loading ? (
-            // In the same More group as the sentence it stands in for: left on
-            // the row by itself, it pushed Export to a second line while the
-            // agreements were read (12/10/2026, a 1280 window).
-            <BarMore level={3}><span className="nx-skel" role="status" aria-label="Loading" style={{ display: 'inline-block', width: 150, height: 12, borderRadius: 6, verticalAlign: 'middle' }} /></BarMore>
-          ) : null}
           <BarMore level={4}>
           <SyncButton onSync={ts.sync} busy={loading && !!data} syncedAt={ts.syncedAt} />
           </BarMore>
@@ -506,15 +646,44 @@ ${FILTER_CSS}`}</style>
         </div>
       </ControlBar>
 
+      {/* Nothing read yet: a placeholder, never zeros (11/11/2026 pass, picture 6). */}
+      {!error && loading && !data && (
+        <div style={{ padding: '0 4px' }}><span className="nx-skel" role="status" aria-label="Loading" style={{ display: 'inline-block', width: 420, maxWidth: '80%', height: 12, borderRadius: 6 }} /></div>
+      )}
+      {!error && data && rows.length > 0 && (
+        <div data-testid="mgmt-fees-summary" style={{ padding: '0 4px', fontSize: 13, lineHeight: 1.6, color: 'var(--text-secondary)' }}>
+          <span>
+            <span style={strong}>{rows.length} {plural(rows.length, 'agreement', 'agreements')}</span>{oneManager ? `, all managed by ${entityName(entities, oneManager).replace(/\.$/, '')}` : ''}.{' '}
+            {expThrough === null
+              ? 'Nothing is expected yet this year, '
+              : <><span style={strong}>{totalFig('expected', 'expectedYtd', 'Expected YTD in all', '0.00')}</span> expected{expThrough ? ` through ${formatDate(expThrough)}` : ''},{' '}</>}
+            <span style={strong}>{totalFig('billed', 'billedYtd', 'Paid YTD in all', '0.00')}</span> paid
+            {gap < -0.005 ? <>, <span style={{ ...strong, color: 'var(--bad-fg, #dc2626)' }}>{gapFig('Still to be paid in all')}</span> still to be paid.</>
+              : gap > 0.005 && expThrough !== null ? <>, <span style={strong}>{gapFig('Paid ahead in all')}</span> paid ahead.</> : expThrough === null ? '.' : ', nothing outstanding.'}
+            {period !== 'ytd' ? <> Calculated fee for {periodLabel}: <span style={strong}>{totalFig('calculated', 'calculatedFee', 'Calculated Fee in all', '0.00')}</span>.</> : null}
+          </span>
+          {nothingPosted > 0 && (
+            <span style={{ ...warnText, display: 'block' }}>
+              {nothingPosted} {plural(nothingPosted, 'agreement has', 'agreements have')} nothing posted on {plural(nothingPosted, 'its', 'their')} fee account this year - Paid YTD is empty there.
+            </span>
+          )}
+          {noAccount > 0 && (
+            <span style={{ ...warnText, display: 'block' }}>
+              {noAccount} {plural(noAccount, 'agreement has', 'agreements have')} no fee account yet, so nothing paid can be read.
+            </span>
+          )}
+        </div>
+      )}
+
       {sent && (
-        <div role="status" style={{ ...card, padding: '8px 12px', display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, color: sent.bad ? 'var(--bad-fg, #dc2626)' : 'var(--ok-fg, #15803d)' }}>
-          <span style={{ flex: 1 }}>{sent.text}</span>
-          <button type="button" className="secondary-btn" onClick={() => setSent(null)} style={{ fontSize: 12, padding: '2px 10px' }}>Dismiss</button>
+        <div role="status" style={{ padding: '0 4px', display: 'flex', alignItems: 'baseline', gap: 10, fontSize: 13, color: sent.bad ? 'var(--bad-fg, #dc2626)' : 'var(--ok-fg, #15803d)' }}>
+          <span>{sent.text}</span>
+          <button type="button" onClick={() => setSent(null)} style={{ ...linkBtn, fontSize: 12, color: 'var(--text-muted)' }}>Dismiss</button>
         </div>
       )}
 
       {error && (unavailable ? (
-        <div style={{ ...card, padding: 18, fontSize: 14, color: 'var(--text-secondary)' }}>
+        <div style={{ padding: '10px 4px', fontSize: 14, color: 'var(--text-secondary)' }}>
           <strong style={{ color: 'var(--text-primary)' }}>Management Fees are not available here.</strong> The accounting service is not connected on this environment.
         </div>
       ) : (
@@ -525,20 +694,20 @@ ${FILTER_CSS}`}</style>
       ))}
 
       {!error && !loading && !all.length && (
-        <div style={{ ...card, padding: 18, fontSize: 14, color: 'var(--text-secondary)', display: 'grid', gap: 6 }}>
-          <strong style={{ color: 'var(--text-primary)' }}>No asset management agreements yet.</strong>
-          <span>{canEdit ? 'Add one with + New: the managed entity, the fee and how often it is billed.' : 'An editor on Accounting can add them here.'}</span>
+        <div style={{ padding: '10px 4px', fontSize: 14, color: 'var(--text-secondary)', display: 'grid', gap: 6 }}>
+          <strong style={{ color: 'var(--text-primary)' }}>No management agreements yet.</strong>
+          <span>{canEdit ? 'Add one with + New: the property, the fee and the account it posts to.' : 'An editor on Accounting can add them here.'}</span>
         </div>
       )}
       {!error && !loading && all.length > 0 && !rows.length && !boxes.filtering && (
-        <div style={{ ...card, padding: 14, fontSize: 13, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{ padding: '6px 4px', fontSize: 13, color: 'var(--text-secondary)', display: 'flex', alignItems: 'baseline', gap: 10 }}>
           <span>No agreement matches the filters.</span>
-          {view.dirty && <button type="button" className="secondary-btn" onClick={view.clear} style={{ fontSize: 12 }}>Clear</button>}
+          {view.dirty && <button type="button" onClick={view.clear} style={{ ...linkBtn, color: 'var(--text-muted)' }}>Clear</button>}
         </div>
       )}
 
       {!error && (loading || rows.length > 0 || (all.length > 0 && boxes.filtering)) && (
-        <div style={{ ...card, padding: 0, overflow: 'hidden' }} aria-busy={loading}>
+        <div style={{ ...card, padding: 0, overflow: 'hidden', containerType: 'inline-size' }} aria-busy={loading}>
           {/* 10/23 meeting, item 05: the agreements scroll inside this box, headings pinned. */}
           <div className="req-table-wrapper acct-scroll-box" ref={setBox} data-testid="mgmt-fees-box" style={fit}>
             <table className="req-table acct-ama acct-sticky-head" style={{ fontVariantNumeric: 'tabular-nums', '--ama-py': py }}>
@@ -554,26 +723,32 @@ ${FILTER_CSS}`}</style>
                 {!loading && !rows.length && (
                   <tr><td colSpan={cols || 1} style={{ padding: 14, color: 'var(--text-secondary)', fontSize: 13 }}>
                     No agreement matches these column filters.{' '}
-                    <button type="button" onClick={boxes.clear} style={{ border: 'none', background: 'none', font: 'inherit', color: 'var(--text-muted)', cursor: 'pointer', textDecoration: 'underline', padding: 0 }}>Clear Column Filters</button>
+                    <button type="button" onClick={boxes.clear} style={{ ...linkBtn, color: 'var(--text-muted)' }}>Clear Column Filters</button>
                   </td></tr>
                 )}
                 {loading && !data ? <SkeletonRows cols={cols} /> : paged.rows.map((r) => {
                   const name = entityText(entities, r.entityCode);
                   const failed = !!r.error;
                   const w = (k) => view.manualWidth(k);
+                  const manager = r.managerEntityCode && !oneManager ? `Managed by ${entityName(entities, r.managerEntityCode)}` : '';
+                  const offStatus = r.status && r.status !== 'Active' ? r.status : '';
+                  const empty = !failed && !!r.feeGlAccount && r.billedFound === false;
                   return (
                     <tr key={r.id} style={loading ? { opacity: 0.6 } : undefined}>
                       {viewCells(view, {
-                      // Step 3 of the 12/06/2026 plan: with no width dragged, the two
-                      // entity columns keep room for a name (it wrapped onto four lines
-                      // in 71 px while Fee took 380).
-                      entity: <td style={cellStyle(w('entity'), w('entity') ? { fontWeight: 600 } : { fontWeight: 600, minWidth: 190 })} title={name}>
+                      // Step 3 of the 12/06/2026 plan: with no width dragged, the name
+                      // keeps room (it wrapped onto four lines in 71 px while Fee took 380).
+                      entity: <td className="acct-ama-one" style={cellStyle(w('entity'), w('entity') ? { fontWeight: 600 } : { fontWeight: 600, minWidth: 190 })} title={name}>
                         {name}
-                        {failed && <> <Chip tone="bad" title={r.error}>Not Read</Chip></>}
+                        {(manager || offStatus || failed) && (
+                          <div style={quiet}>
+                            {offStatus && <span style={{ color: STATUS_COLOR[offStatus] || 'var(--text-muted)', fontWeight: 600 }}>{offStatus}</span>}
+                            {offStatus && manager ? ' - ' : ''}{manager}
+                            {failed && <>{offStatus || manager ? ' - ' : ''}<Chip tone="bad" title={r.error}>Not Read</Chip></>}
+                          </div>
+                        )}
                       </td>,
-                      manager: <td style={cellStyle(w('manager'), w('manager') ? null : { minWidth: 170 })} title={entityText(entities, r.managerEntityCode) || undefined}>{r.managerEntityCode ? entityText(entities, r.managerEntityCode) : dash}</td>,
-                      status: <td style={cellStyle(w('status'))}><Chip tone={STATUS_TONE[r.status] || 'muted'}>{r.status}</Chip></td>,
-                      fee: <td style={cellStyle(w('fee'), { whiteSpace: 'nowrap' })} title={feeText(r)}>{feeText(r)}</td>,
+                      fee: <td className="acct-ama-one" style={cellStyle(w('fee'), w('fee') ? null : { minWidth: 170 })} title={r.feeBasis === 'greater_of' ? `${feeText(r)}, whichever is higher` : feeText(r)}>{feeText(r)}</td>,
                       gross: <td style={cellStyle(w('gross'), num)}
                         title={failed ? r.error : r.grossError || (r.periodFrom ? `${entityText(entities, r.entityCode)} gross revenue, ${formatDate(r.periodFrom)} - ${formatDate(r.periodTo)}` : undefined)}>
                         {/* Gross is many revenue accounts: it opens the Income Statement for the entity and period, each line drilling to its ledger lines. */}
@@ -583,22 +758,37 @@ ${FILTER_CSS}`}</style>
                         ) : <Amount value={r.grossRevenue} />}
                       </td>,
                       calculated: <td style={cellStyle(w('calculated'), { ...num, fontWeight: 600 })} title={calcTitle(r)}>
+                        {(r.feeBasis === 'percent_or_flat' || r.feeBasis === 'greater_of') && TIER[r.feeTier] && <span style={{ ...quiet, marginRight: 8 }}>{TIER[r.feeTier][1]}</span>}
                         {r.calculatedFee == null ? dash : <ExplainFigure label={`Calculated fee of ${name}`} onOpen={() => explain(feeExplain(r, 'calculated', name, year))}><Amount value={r.calculatedFee} /></ExplainFigure>}
-                        {(r.feeBasis === 'percent_or_flat' || r.feeBasis === 'greater_of') && TIER[r.feeTier] && <> <Chip tone={TIER[r.feeTier][0]}>{TIER[r.feeTier][1]}</Chip></>}
-                      </td>,
-                      billed: <td style={cellStyle(w('billed'), num)} title={failed ? r.error : r.feeGlAccount ? `Net credits on GL ${r.feeGlAccount} in ${r.billingEntityCode} - click for the ledger lines` : 'Set a fee GL account to read what was billed'}>
-                        {r.billedYtd == null ? dash : (
-                          <button type="button" className="acct-drill" aria-label={`Ledger lines behind the billed fee of ${name}`} onClick={() => drill(r)}><Amount value={r.billedYtd} /></button>
-                        )}
                       </td>,
                       expected: <td style={cellStyle(w('expected'), num)}
-                        title={failed ? r.error : r.feeBasis === 'greater_of' && r.expectedTier ? `Through ${formatDate(r.asOf)}: ${months(r.ytdPercentMonths || 0)} at the percent, ${months(r.ytdMinimumMonths || 0)} at the minimum` : r.feeBasis === 'flat' ? `${r.periodsElapsed || 0} billing ${r.periodsElapsed === 1 ? 'date' : 'dates'} so far this year` : r.revenueYtd != null ? `${Number(r.feeRate || 0).toFixed(2)}% of revenue ${formatAmount(r.revenueYtd)}` : undefined}>
+                        title={failed ? r.error : r.feeBasis === 'greater_of' && r.expectedTier ? `Through ${formatDate(r.expectedThrough || r.asOf)}: ${months(r.ytdPercentMonths || 0)} at the percent, ${months(r.ytdMinimumMonths || 0)} at the minimum` : r.feeBasis === 'flat' ? `${r.periodsElapsed || 0} billing ${r.periodsElapsed === 1 ? 'date' : 'dates'} through ${formatDate(r.expectedThrough || r.asOf)}` : r.revenueYtd != null ? `${pctWords(r.feeRate)} of revenue ${formatAmount(r.revenueYtd)}, through ${formatDate(r.expectedThrough || r.asOf)}` : undefined}>
                         {r.expectedYtd == null ? dash : <ExplainFigure label={`Expected YTD of ${name}`} onOpen={() => explain(feeExplain(r, 'expected', name, year))}><Amount value={r.expectedYtd} /></ExplainFigure>}
                       </td>,
+                      billed: <td style={cellStyle(w('billed'), num)} title={billedTitle(r, entities)}>
+                        {r.billedYtd == null ? (
+                          !failed && !r.feeGlAccount && canEdit
+                            ? <button type="button" onClick={() => setDialog({ edit: r })} style={{ ...linkBtn, ...warnText, fontSize: 12 }}>Set Fee Account</button>
+                            : dash
+                        ) : (
+                          <button type="button" className="acct-drill" aria-label={`Ledger lines behind the fee paid by ${name}`} onClick={() => drill(r)}>
+                            <Amount value={r.billedYtd} zero="dash" className={Math.abs(Number(r.billedYtd) || 0) < 0.005 ? 'acct-ama-zero' : ''} />
+                          </button>
+                        )}
+                        {empty && (
+                          <div style={{ fontSize: 12, fontWeight: 400 }}>
+                            {canEdit
+                              ? <button type="button" onClick={() => setDialog({ edit: r })} style={{ ...linkBtn, ...warnText }}>Nothing on {r.feeGlAccount}</button>
+                              : <span style={warnText}>Nothing on {r.feeGlAccount}</span>}
+                          </div>
+                        )}
+                      </td>,
                       difference: <td style={cellStyle(w('difference'), { ...num, color: r.difference != null && r.difference < -0.005 ? 'var(--bad-fg, #dc2626)' : undefined })}
-                        title={r.difference != null ? 'Billed less expected' : undefined}>
+                        title={r.difference != null ? 'Paid less expected' : undefined}>
                         {r.difference == null ? dash : <ExplainFigure label={`Difference of ${name}`} onOpen={() => explain(differenceExplain(r, name, year))} style={{ color: 'inherit' }}><Amount value={r.difference} zero="dash" /></ExplainFigure>}
                       </td>,
+                      manager: <td style={cellStyle(w('manager'), w('manager') ? null : { minWidth: 170 })} title={entityText(entities, r.managerEntityCode) || undefined}>{r.managerEntityCode ? entityText(entities, r.managerEntityCode) : dash}</td>,
+                      status: <td style={cellStyle(w('status'))}><Chip tone={STATUS_TONE[r.status] || 'muted'}>{r.status}</Chip></td>,
                       next: <td style={cellStyle(w('next'))}>{r.nextBilling ? formatDate(r.nextBilling) : dash}</td>,
                       agreement: <td style={cellStyle(w('agreement'), { whiteSpace: 'nowrap' })}>
                         {r.agreementUrl ? (
@@ -607,7 +797,7 @@ ${FILTER_CSS}`}</style>
                           </a>
                         ) : dash}
                       </td>,
-                      actions: <td style={{ whiteSpace: 'nowrap' }}><RowActions row={r} name={name} onEdit={() => setDialog({ edit: r })} onRemove={remove} /></td>,
+                      actions: <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}><RowActions row={r} name={name} onEdit={() => setDialog({ edit: r })} onRemove={remove} /></td>,
                       })}
                     </tr>
                   );
@@ -627,9 +817,9 @@ ${FILTER_CSS}`}</style>
                         </td>
                       ),
                       calculated: <td style={num}>{totalFig('calculated', 'calculatedFee', 'Total calculated fee')}</td>,
-                      billed: <td style={num}>{totalFig('billed', 'billedYtd', 'Total billed YTD')}</td>,
+                      billed: <td style={num}>{totalFig('billed', 'billedYtd', 'Total paid YTD')}</td>,
                       expected: <td style={num}>{totalFig('expected', 'expectedYtd', 'Total expected YTD')}</td>,
-                      difference: <td style={num}>{totalFig('difference', 'difference', 'Total difference')}</td>,
+                      difference: <td style={{ ...num, color: gap < -0.005 ? 'var(--bad-fg, #dc2626)' : undefined }}>{totalFig('difference', 'difference', 'Total difference')}</td>,
                     })}
                   </tr>
                 </tfoot>
@@ -641,8 +831,8 @@ ${FILTER_CSS}`}</style>
       )}
 
       {explainPanel}
-      {dialog === 'add' && <AgreementDialog entities={entities} showHistorical={custom.showHistorical} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
-      {dialog?.edit && <AgreementDialog agreement={dialog.edit} entities={entities} showHistorical={custom.showHistorical} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
+      {dialog === 'add' && <AgreementDialog entities={entities} showHistorical={custom.showHistorical} year={year} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
+      {dialog?.edit && <AgreementDialog agreement={dialog.edit} entities={entities} showHistorical={custom.showHistorical} year={year} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
     </div>
   );
 }

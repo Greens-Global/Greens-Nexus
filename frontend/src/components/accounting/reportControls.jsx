@@ -381,7 +381,8 @@ export function MenuPicker({ options, value, onChange, ariaLabel, Icon = null, a
 // searchable."). The list loads on first open through `load()` (a promise of
 // { accounts: [{ code, title }] }); a code with no activity yet can still be
 // typed and used, and a saved code always stays listed.
-export function GlAccountPicker({ value = '', onChange, load, noneLabel = 'None', placeholder = 'Pick a GL Account', ariaLabel = 'GL Account', align = 'left', style = null }) {
+// `name`: the picked account's name when the caller already knows it (the list loads on first open).
+export function GlAccountPicker({ value = '', onChange, load, noneLabel = 'None', placeholder = 'Pick a GL Account', ariaLabel = 'GL Account', align = 'left', style = null, name = '' }) {
   const [open, setOpen, ref] = usePopover();
   const [list, setList] = useState(null);
   const [error, setError] = useState('');
@@ -398,7 +399,7 @@ export function GlAccountPicker({ value = '', onChange, load, noneLabel = 'None'
     if (value && !body.some((o) => o.code === value)) body.unshift({ code: value, name: '' });
     return [...(noneLabel ? [{ code: '', name: noneLabel, plain: true }] : []), ...body];
   }, [list, value, noneLabel]);
-  const title = (list || []).find((a) => a.code === value)?.title;
+  const title = (list || []).find((a) => a.code === value)?.title || name;
   const label = value ? (title ? `${value} ${title}` : value) : placeholder;
   const pick = (code) => { setOpen(false); if (code !== value) onChange(code); };
   return (

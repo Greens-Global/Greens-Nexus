@@ -6,9 +6,14 @@
 //   Calculated Fee / Expected YTD  WORKED OUT from the agreement's rule and
 //       the managed entity's gross revenue (the gross opens the Income
 //       Statement, every line of it drilling to its ledger lines).
-//   Billed YTD  POSTED - the net credits on the fee GL account in the billing
-//       entity; opens its ledger lines.
-//   Difference  Billed YTD less Expected YTD.
+//   Paid YTD  POSTED - what the fee account holds in the property's own
+//       books, on the account's own side (an expense account: debits less
+//       credits; 12/16/2026); opens its ledger lines. Neil, 12/16/2026: the
+//       screen says "Paid" (the field stays `billedYtd`).
+//   Difference  Paid YTD less Expected YTD.
+// Expected YTD stops at the last finished month (`expectedThrough`; Neil,
+// 12/16/2026) - the month under way is not owed yet; Paid YTD runs through
+// the period's end.
 // A total is the agreements one by one. Every explanation adds up to (or
 // multiplies out to) the figure it stands behind.
 
@@ -35,23 +40,23 @@ const grossRow = (r, label, amount, w, name) => ({
   open: w ? { kind: 'run', label: 'the Income Statement', run: () => requestStatement({ entities: [r.entityCode], from: w.from, to: w.to }) } : undefined,
 });
 
-/** The ledger lines behind Billed YTD: the fee GL account in the billing entity, January 1 through the period's end. */
+/** The ledger lines behind Paid YTD: the fee account in the property's own books, January 1 through the period's end. */
 export function billedLines(r, name, year) {
   const from = `${r.year || year}-01-01`;
   const to = r.asOf;
   const entity = r.billingEntityCode || r.entityCode;
   return {
     kind: 'lines',
-    title: `${name} - Billed YTD`,
-    caption: `GL ${r.feeGlAccount} in ${entity}, ${formatDate(from)} - ${formatDate(to)}. Billed is the net credits (shown here as a credit balance).`,
+    title: `${name} - Paid YTD`,
+    caption: `${r.feeGlAccount}${r.feeGlTitle ? ` ${r.feeGlTitle}` : ''} in the books of ${entity}, ${formatDate(from)} - ${formatDate(to)}. Paid is ${r.billedSide === 'debit' ? 'the debits less the credits' : 'the credits less the debits'}.`,
     queries: [{ account: r.feeGlAccount, location: entity, from, to }],
-    report: { account: r.feeGlAccount, accountName: 'Asset management fee', from, to, entity },
+    report: { account: r.feeGlAccount, accountName: r.feeGlTitle || 'Management fee', from, to, entity },
   };
 }
 
 /**
  * One agreement's fee for a window, worked out: `which` 'calculated' (the
- * period picked) or 'expected' (January 1 through the period's end).
+ * period picked) or 'expected' (January 1 through the last finished month).
  */
 export function feeExplain(r, which, name, year) {
   const cal = which === 'calculated';
@@ -59,13 +64,21 @@ export function feeExplain(r, which, name, year) {
   const tier = cal ? r.feeTier : r.expectedTier;
   const gross = cal ? r.grossRevenue : r.revenueYtd;
   const billings = cal ? r.periodBillings : r.periodsElapsed;
-  const w = cal ? inForce(r, r.periodFrom, r.periodTo) : inForce(r, `${r.year || year}-01-01`, r.asOf);
-  const span = cal ? `${formatDate(r.periodFrom)} - ${formatDate(r.periodTo)}` : `${formatDate(`${r.year || year}-01-01`)} - ${formatDate(r.asOf)}`;
+  const notes = [];
+  const jan1 = `${r.year || year}-01-01`;
+  // null = the year's first month is still under way: nothing is expected yet. A server that does not say counted through asOf.
+  const notYet = !cal && 'expectedThrough' in r && r.expectedThrough == null;
+  const expTo = r.expectedThrough || r.asOf;
+  const w = cal ? inForce(r, r.periodFrom, r.periodTo) : notYet ? null : inForce(r, jan1, expTo);
+  const span = cal ? `${formatDate(r.periodFrom)} - ${formatDate(r.periodTo)}` : notYet ? `${r.year || year}` : `${formatDate(jan1)} - ${formatDate(expTo)}`;
+  if (!cal && r.expectedThrough && r.expectedThrough !== r.asOf) notes.push('Expected YTD stops at the last finished month. The month under way is not counted until it ends.');
   const title = `${name} - ${cal ? 'Calculated Fee' : 'Expected YTD'}`;
   const result = { label: cal ? 'Calculated Fee' : 'Expected YTD', amount: r2(fee) };
-  const notes = [];
   let lead;
   let rows;
+  if (notYet) {
+    return { title, caption: span, lead: 'Nothing is expected yet: Expected YTD counts finished months, and the first month of the year is still under way.', sections: [], result };
+  }
   if (!tier && !r2(fee)) {
     return { title, caption: span, lead: 'The agreement was not in force in this window, so no fee is worked out.', sections: [], result };
   }
@@ -76,7 +89,7 @@ export function feeExplain(r, which, name, year) {
       { key: 'n', label: 'Billing dates in the window', text: dates(billings) },
     ];
   } else if (r.feeBasis === 'percent_or_flat') {
-    const test = cal || r.thresholdBasisUsed === 'annual' ? r.testGross : r.revenueYtd;   // annual: Jan 1 to date either way
+    const test = cal ? r.testGross : r.thresholdBasisUsed === 'annual' ? (r.expectedTestGross ?? r.testGross) : r.revenueYtd;   // annual: the year through the day the figure runs to
     const flatEach = MGMT_FEE_TIER_FLAT_IS_ANNUAL ? r2((Number(r.flatAmount) || 0) / (PER_YEAR[r.billingFrequency] || 12)) : r2(r.flatAmount);
     lead = `Worked out from the agreement: ${pct(r)} of gross when the gross is above the threshold, else the flat amount ${MGMT_FEE_TIER_FLAT_IS_ANNUAL ? 'a year, spread over its billing dates' : 'per billing date'}.`;
     rows = [
@@ -111,16 +124,16 @@ export function feeExplain(r, which, name, year) {
   return { title, caption: span, lead, sections: [{ key: 'rule', title: 'How It Is Worked Out', rows }], result, notes };
 }
 
-/** Difference: Billed YTD (posted) less Expected YTD (worked out). */
+/** Difference: Paid YTD (posted) less Expected YTD (worked out). */
 export function differenceExplain(r, name, year) {
   return {
     title: `${name} - Difference`,
-    caption: `Through ${formatDate(r.asOf)}`,
-    lead: 'Billed YTD (posted on the fee GL account) less Expected YTD (worked out from the agreement). Below zero means less was billed than the agreement calls for.',
+    caption: r.expectedThrough && r.expectedThrough !== r.asOf ? `Paid through ${formatDate(r.asOf)}, expected through ${formatDate(r.expectedThrough)}` : `Through ${formatDate(r.asOf)}`,
+    lead: 'Paid YTD (posted on the fee account in the property\'s books) less Expected YTD (worked out from the agreement, through the last finished month). Below zero means less was paid than the agreement calls for.',
     sections: [{
       key: 'd',
       rows: [
-        { key: 'billed', label: 'Billed YTD', sub: 'Posted', amount: r2(r.billedYtd), open: r.feeGlAccount ? billedLines(r, name, year) : undefined },
+        { key: 'billed', label: 'Paid YTD', sub: 'Posted', amount: r2(r.billedYtd), open: r.feeGlAccount ? billedLines(r, name, year) : undefined },
         { key: 'expected', label: 'Less Expected YTD', sub: 'Worked out', amount: -r2(r.expectedYtd), open: { kind: 'explain', build: () => feeExplain(r, 'expected', name, year) } },
       ],
       total: { label: 'Difference', amount: r2(r.difference) },
@@ -129,7 +142,7 @@ export function differenceExplain(r, name, year) {
 }
 
 const FIELD = { calculated: 'calculatedFee', billed: 'billedYtd', expected: 'expectedYtd', difference: 'difference' };
-const WORD = { calculated: 'Calculated Fee', billed: 'Billed YTD', expected: 'Expected YTD', difference: 'Difference' };
+const WORD = { calculated: 'Calculated Fee', billed: 'Paid YTD', expected: 'Expected YTD', difference: 'Difference' };
 
 /** A column's total (or the summary's figure): the agreements one by one, each opening its own figure. */
 export function totalExplain(rows, which, nameOf, year, span = '') {
@@ -141,8 +154,8 @@ export function totalExplain(rows, which, nameOf, year, span = '') {
         : { kind: 'explain', build: () => feeExplain(r, which, name, year) };
     return { key: r.id, label: name, sub: r.status || '', amount: r2(r[field]), open };
   });
-  const lead = which === 'billed' ? 'Posted: each agreement\'s net credits on its fee GL account. Each opens its ledger lines.'
-    : which === 'difference' ? 'Billed less expected, agreement by agreement.'
+  const lead = which === 'billed' ? 'Posted: what each agreement\'s fee account holds in the property\'s own books. Each opens its ledger lines.'
+    : which === 'difference' ? 'Paid less expected, agreement by agreement.'
       : 'Worked out: each agreement\'s rule over the managed entity\'s gross revenue. Each opens how it is worked out.';
   return {
     title: `${WORD[which]} - Total`,
