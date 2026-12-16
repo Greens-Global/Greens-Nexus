@@ -706,7 +706,12 @@ keep the diff minimal.
   2026, Full Month", "2025 Same Days", "Prior 8 Days"); the dates stay in the
   line under the title. The toolbar is the shared `ControlBar keepWords` with
   Export `trailing`: a button keeps its word and the least used controls move
-  into More. Flux has no wash and no pill: the review state is a colored word
+  into More. Refresh is the one exception (Neil, 12/15/2026: "remove the word
+  Refresh and just show the icon"): on a row it is its icon alone, still
+  named Refresh for the tooltip and a screen reader, and the More menu, which
+  lists words, still says it (`SyncButton`, `.acct-refresh-word`). Sync Now on
+  Monthly Recurring Income reads the same way (Neil, 12/15/2026: "Make Sync
+  Now icon-only too"); both tooltips lead with the button's name. Flux has no wash and no pill: the review state is a colored word
   and Review / Explanation are pinned right while the box has room for the
   figures beside them (Review alone when it is tight - measured, `data-flux-pin`). The ledger lines
   fold the columns with nothing in the loaded lines (and Account on one
@@ -1806,6 +1811,48 @@ keep the diff minimal.
   customer in that month - never key a payment into Nexus. A tenant who leaves
   is ENDED (`/replace`), never overwritten. Nothing is emailed to a tenant
   automatically.
+- **A lease's property comes from Asset Management (Neil, 12/15/2026: "it
+  should really connect with asset management ... we shouldn't have to
+  re-enter all property details and it should be validated by that Google
+  Maps setup as always"; `components/accounting/LeaseProperty.jsx`,
+  `LeaseMatch.jsx`, `place_links.py`, `routers/leasing.py`).** On a lease
+  (or CAM charge) the property is PICKED from the place index - found by
+  name, street or city - and the only thing typed is the Suite or Unit
+  (`leases.space`). The address, county and Google Maps check are read from
+  the property, never typed again. What the list calls the lease is ONE rule,
+  `place_links.lease_label` (the street, the suite, the city; the property's
+  name when it has no street) with `lease_region` (the county) - the server
+  writes both on every save (`_place_fields`; whatever the screen sent is
+  ignored) and READS a tied lease with the property's address as it is now
+  (`_follow_places`), so an address corrected in Asset Management shows on
+  the lease with nobody saving it. The browser shows the same words before
+  the save (`leaseLabel`, `countyText`, `spaceIn`) and both run
+  `backend/lease_place_cases.json` - change the rule, add the case, change
+  both. A property the saver cannot open keeps the name the lease has, and a
+  private property's name is never refreshed for others. Landlord fills from
+  the property's owner only when the box is empty (a sublease keeps what was
+  typed). A place not in Asset Management is added THERE (the form links to
+  it) - never a quick-add in the lease form; Type It Instead keeps the two
+  typed boxes, as does someone without Asset Management. Leases typed before
+  are tied through Match Them: `GET /leasing/property-fits` suggests the ONE
+  property whose own street address the typed name leads with
+  (`place_links.lease_fits` - rules, no AI: the street number, then a word of
+  the street or its initials; a parcel with its own street is its own answer;
+  two places it could be are no suggestion), a fit on the street address
+  starts ticked and one on the number alone does not, and `POST
+  /leasing/property-ties` ties only what a person ticked, each under the
+  single save's checks. Nothing is tied by itself. Check It Now (for someone
+  who may edit Asset Management) saves the Google Maps link on the PROPERTY
+  through Asset Management's own row save (`POST
+  /property-assets/{id}/map-link` -> `_apply_changes`, with its Activity Log
+  line) - never on the lease, never a second write path.
+- **The Monthly Recurring Income page keeps its height for the table (Neil,
+  12/15/2026: "The bottom paragraph explaining everything in the page ...
+  it's taking away from the size of the page").** The explanation is How to
+  Read This beside the legend (`HOW_TO_READ` in `LeasingTab.jsx`, a small
+  popover of term and sentence rows), the three figures stand on the tabs'
+  own line, and what the list is still missing is sentences on one line
+  (`.acct-quiet-lines`). Never a paragraph under the table again.
 
 - Workforce Scorecard (Neil, Oct 10 2026, `workforce_scorecard.py`): hourly
   staff are scored weekly on punched hours vs. expected hours. Expected =

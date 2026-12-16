@@ -1778,6 +1778,8 @@ def _run_migrations():
             "ALTER TABLE agent_devices ADD COLUMN last_ip VARCHAR DEFAULT ''",
             # A path for new hires only (Neil, 12/15/2026) - see the Postgres list.
             "ALTER TABLE kb_training_plans ADD COLUMN new_hires_from VARCHAR DEFAULT ''",
+            # A lease's suite or unit (Neil, 12/15/2026) - see the Postgres list.
+            "ALTER TABLE leases ADD COLUMN space VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4292,6 +4294,10 @@ def _run_migrations():
         # was ticked; the path's audience then covers people who start on or
         # after it. models.KbTrainingPlan.new_hires_from, kb_daily.run_rules.
         "ALTER TABLE kb_training_plans ADD COLUMN IF NOT EXISTS new_hires_from VARCHAR DEFAULT ''",
+        # A lease's suite or unit inside its Asset Management property (Neil,
+        # 12/15/2026): the one thing typed once the property is picked.
+        # models.Lease.space, place_links.lease_label.
+        "ALTER TABLE leases ADD COLUMN IF NOT EXISTS space VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't

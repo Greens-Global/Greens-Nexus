@@ -4387,3 +4387,13 @@ api.irUpdateUnderwritten = (fundId, data) => req(`/investor-relations/funds/${en
 // Tasks > Recently Assigned (Neil, 12/11/2026, routers/task_handoffs.py): what I handed to someone
 // else since `since` (14 days at most) - ids, people and times; the screen joins its own tasks.
 api.getRecentHandoffs = (since) => req(`/tasks/handoffs/recent?since=${encodeURIComponent(since)}`);
+
+// Monthly Recurring Income > a lease's property (12/15/2026): which property in Asset Management each lease not yet
+// tied to one looks like - the server's rule, for someone who may open Asset Management.
+api.getLeasePropertyFits = () => req('/leasing/property-fits');
+// Match Them: the leases a person ticked, each tied to its property under the single save's own checks.
+api.tieLeaseProperties = (ties) => req('/leasing/property-ties', { method: 'POST', body: JSON.stringify({ ties }) });
+// Check It Now on a lease: the Google Maps link is saved on the PROPERTY, through Asset Management's own row save.
+// The place index is read again afterwards, so every screen sees the checked address.
+api.saveAssetMapLink = (id, link) => req(`/property-assets/${encodeURIComponent(id)}/map-link`, { method: 'POST', body: JSON.stringify({ link }) })
+  .then((r) => { _getCache.delete('/property-assets/place-index'); return r; });

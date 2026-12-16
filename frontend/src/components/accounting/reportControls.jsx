@@ -1559,14 +1559,15 @@ export function SyncButton({ onSync, busy = false, syncedAt = null, what = '', t
   // It reads the table again; it does not start an Intacct sync.
   const name = what ? `Refresh ${what}` : 'Refresh';
   const when = syncedAt ? ` Last refreshed ${formatTime(syncedAt)}.` : '';
-  // The word stays "Refresh" while it reads (the icon turns): a word that
-  // grew to "Refreshing..." widened the button, pushed it into More on a
-  // tight row and left it there when the word shrank back.
+  // Neil, 12/15/2026: "remove the word Refresh and just show the icon" - on a
+  // row the button is its icon alone (the name and the tooltip still say
+  // Refresh, and the icon turns while it reads); the More menu, a list of
+  // words, still says it (.acct-refresh-word in style.css).
   return (
     <button type="button" style={{ ...button(false), cursor: busy ? 'default' : 'pointer' }} onClick={() => { if (!busy) onSync(); }} aria-busy={busy || undefined}
-      aria-label={name} title={busy ? 'Refreshing...' : title || `Read ${what ? `the ${what.toLowerCase()}` : 'this table'} again from the ledger. Nothing else on the screen reloads.${when}`}>
+      aria-label={name} title={busy ? 'Refreshing...' : title || `${name} - read ${what ? `the ${what.toLowerCase()}` : 'this table'} again from the ledger. Nothing else on the screen reloads.${when}`}>
       <RefreshCw size={14} className={busy ? 'spin' : undefined} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
-      <span className="acct-bar-label">Refresh</span>
+      <span className="acct-refresh-word">Refresh</span>
     </button>
   );
 }
