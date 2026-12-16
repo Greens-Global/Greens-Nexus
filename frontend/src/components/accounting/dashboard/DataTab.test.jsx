@@ -47,6 +47,18 @@ describe('DataTab', () => {
     expect(screen.queryByLabelText('Class')).toBeNull();
   });
 
+  // 12/17/2026 hotfix: the description and the grid shared the key def.id,
+  // and every re-render left one more copy of the description on screen.
+  it('keeps one description line however often the screen draws', async () => {
+    const { rerender } = render(<DataTab exclude={['loans', 'intercompany', 'holdings']} />);
+    for (let i = 0; i < 4; i += 1) rerender(<DataTab exclude={['loans', 'intercompany', 'holdings']} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Seed Defaults' }));
+    await waitFor(() => expect(act).toHaveBeenCalledWith('seed'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Cap Rates' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Partner Capital' }));
+    expect(screen.getAllByText(/Investor classes per entity/)).toHaveLength(1);
+  });
+
   it('a screen of one grid shows its description beside + New, and no Seed Defaults', () => {
     render(<DataTab only={['intercompany']} />);
     expect(screen.queryByRole('tablist')).toBeNull();
