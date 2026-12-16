@@ -109,7 +109,7 @@ Look a word up under its subject. Each word appears once, under the subject wher
 - **LOA (length overall)**: Hull length, bow to stern; not the storage length.
 - **Lower unit**: The bottom of an outboard or sterndrive; often the rearmost point on a trailer.
 - **Mast**: A sailboat's spar; lies on the boat and can overhang either end.
-- **Non-Operational Vehicle Deposit**: The deposit Greens charges when a manager approves storing a vehicle that does not run.
+- **Non-Operational Vehicle Deposit**: The deposit Greens charges when a manager approves storing a vehicle that does not run or is on Planned Non-Operation.
 - **Open space**: A marked space with no roof; cheapest; any height.
 - **Outboard; inboard; I/O (sterndrive)**: A motor on the back; an engine inside; an engine inside with a drive leg outside.
 - **PNO (Planned Non-Operation)**: A California DMV filing for a vehicle kept off public roads for a whole registration year; it must be registered again before it leaves on a public road, even towed.

@@ -1581,6 +1581,15 @@ keep the diff minimal.
   person (not an outside guest) worked it, never on an Ask HR ticket
   (`kudosOffered` is the rule). It opens the ordinary `GiveKudosModal` with
   the assignee picked; no prompt, no bell, no second kudos path.
+- **Where Workday and Performance put things (Neil, 12/16/2026).** Workday >
+  Overview on a computer: the face card leads the left column ("put the face
+  card in the top left where Time Off is"), Time Off right under it, then My
+  Equipment; My Documents sits under My Schedule at the same width ("Move My
+  Documents under My Schedule"). A phone's order is `TimeClock.jsx`'s and did
+  not change. Performance: Kudos is the full width of the page right under
+  the score ("should be full width and under My Score so it's more
+  prominent") - `PersonPerformance`'s `under`, on a person's own page and on
+  a team member's - never back in the right column with My 1:1s.
 - **Federal forms (Neil, 11/02/2026, `backend/federal_forms/`,
   `docs/Federal-Forms.md`):** Form W-4, Form I-9 (Section 2 by HR) and the
   Direct Deposit Authorization are filled and signed in Nexus Sign - from
@@ -2550,6 +2559,22 @@ keep the diff minimal.
   library also holds the site itself (the fence, the gate, the buildings,
   inside a unit, the roll-up door, the hasp, the cylinder core) and the
   three shapes of space from above (drive-in, pull-through, angled).
+  THE LESSON PAGE (Neil, 12/16/2026: the self-storage and RV courses "still
+  look bad from a layout and content perspective"): a lesson is ONE reading
+  column - words, tables and figures share both edges
+  (`.kb-lesson-article`, `--kb-measure`) - never prose at one width and
+  tables and figures at another. A figure has no box and a gallery no tinted
+  tiles; a table has no tinted header; a callout in a lesson is an icon and
+  words between two hairlines. `sizes` is one row a size (the floor to scale
+  on the left, its name and what fits on the right). A `drawing` with
+  `callouts` NUMBERS its parts and names each in a key
+  (`drawings.jsx DRAWING_MARKS`: where each mark stands, in the key's order -
+  a lesson may name fewer parts, never more; `drawings.test.jsx` reads the
+  package). `plan-site` is a whole site from above. The lessons of those two
+  courses share one shape (`kb_seed/academy/README.md` "The shape of a
+  lesson"): a lead paragraph with no heading, 3 to 5 plainly named sections,
+  one Key Points, a picture in every lesson, never the same facts as a
+  figure and a table.
 
 - **Corrective Action (Neil, 12/07/2026, `hr_incidents.py`,
   `hr_incidents_catalog.py`, `routers/hr_incidents.py`, `frontend/src/incidents/`,

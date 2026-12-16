@@ -174,11 +174,12 @@ export default function PerformanceTab({ focus = null, onFocusUsed, toastOk, toa
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginLeft: 'auto', minHeight: 40 }}><Plus size={14} /> Set Up a 1:1</button>
             </div>
             <PersonPerformance key={person.email} ctx={ctx} email={person.email} name={person.name} reviews={theirReviews}
-              canAdd onChanged={changed} toastOk={toastOk} toastErr={toastErr} extra={(
+              canAdd onChanged={changed} toastOk={toastOk} toastErr={toastErr}
+              under={<KudosCard ctx={ctx} person={person.email} name={person.name} toastOk={toastOk} toastErr={toastErr} />}
+              extra={(
                 <>
                   <PlanCard email={person.email} name={person.name} canStart toastOk={toastOk} toastErr={toastErr} />
                   <FeedbackCard ctx={ctx} email={person.email} name={person.name} toastOk={toastOk} toastErr={toastErr} />
-                  <KudosCard ctx={ctx} person={person.email} name={person.name} toastOk={toastOk} toastErr={toastErr} />
                 </>
               )} />
           </div>
@@ -227,8 +228,8 @@ export default function PerformanceTab({ focus = null, onFocusUsed, toastOk, toa
         <PersonPerformance ctx={ctx} reviews={reviews?.mine || []} openGoalId={openGoal} openReviewId={view === 'me' ? openReview : ''}
           onChanged={changed} toastOk={toastOk} toastErr={toastErr} wide={!phone}
           top={<PlanCard self focusId={openPlan} toastOk={toastOk} toastErr={toastErr} />}
+          under={<KudosCard key={`${openKudos}:${kudosRound}`} ctx={ctx} focusId={openKudos} toastOk={toastOk} toastErr={toastErr} />}
           extra={<FeedbackCard ctx={ctx} focusId={openFeedback} toastOk={toastOk} toastErr={toastErr} />} aside={(
-          <div style={{ display: 'grid', gap: 14, minWidth: 0, alignContent: 'start' }}>
           <section style={card} aria-label="My 1:1s">
             <div style={cardHead}>
               <span className="wkc-chip"><CalendarClock size={14} /></span>
@@ -246,8 +247,6 @@ export default function PerformanceTab({ focus = null, onFocusUsed, toastOk, toa
               <div style={{ ...muted, fontSize: 12, marginTop: 8 }}>Next: {formatDateTime((oneOnOnes.find(s => s.next?.at) || {}).next.at)}</div>
             )}
           </section>
-          <KudosCard key={`${openKudos}:${kudosRound}`} ctx={ctx} focusId={openKudos} toastOk={toastOk} toastErr={toastErr} />
-          </div>
         )} />
       )}
 

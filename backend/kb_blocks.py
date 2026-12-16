@@ -55,7 +55,7 @@ DRAWING_NAMES = (
     "lock-disc", "lock-cylinder", "lock-padlock",
     "unit-drive-up", "unit-interior", "unit-climate",
     "door-roll-up", "hasp", "hasp-overlock", "lock-cylinder-core",
-    "plan-drive-in", "plan-pull-through", "plan-angled",
+    "plan-drive-in", "plan-pull-through", "plan-angled", "plan-site",
     "facility-gate", "building-drive-up", "building-multi-story", "unit-mesh-ceiling", "facility-fence",
 )
 

@@ -31,9 +31,12 @@ function Card({ Icon, title, action, children, label }) {
 // viewer add a goal for them (themselves, or a direct report).
 // `aside` - a column beside the goals and reviews (Workday puts My 1:1s
 // there), with the numbers across the top; `wide` = side by side.
-// `extra` - more cards under the reviews (feedback, kudos, an improvement plan).
+// `extra` - more cards under the reviews (feedback, an improvement plan).
+// `under` - a card the full width of the page, right under the score (Kudos -
+// Neil, 12/16/2026: "should be full width and under My Score so it's more
+// prominent").
 export default function PersonPerformance({ ctx, email = '', name = '', reviews = null, canAdd = true, openGoalId = '',
-  openReviewId = '', onChanged, toastOk, toastErr, aside = null, wide = true, extra = null, top = null }) {
+  openReviewId = '', onChanged, toastOk, toastErr, aside = null, wide = true, extra = null, top = null, under = null }) {
   const self = !email || email === ctx?.email;
   const [goals, setGoals] = useState(null);
   const [err, setErr] = useState('');
@@ -113,6 +116,7 @@ export default function PersonPerformance({ ctx, email = '', name = '', reviews 
     <div style={{ display: 'grid', gap: 14, minWidth: 0 }}>
       <MyNumbers email={self ? '' : email} title={self ? 'My Numbers' : `${first ? `${first}'s` : 'Their'} Numbers`} />
       <ScoreCard email={self ? '' : email} title={self ? 'My Score' : `${first ? `${first}'s` : 'Their'} Score`} canRate={!self} toastOk={toastOk} toastErr={toastErr} />
+      {under}
       {aside ? (
         <div style={{ display: 'grid', gridTemplateColumns: wide ? 'minmax(0, 3fr) minmax(0, 2fr)' : 'minmax(0, 1fr)', gap: 14, alignItems: 'start' }}>
           <div style={{ display: 'grid', gap: 14, minWidth: 0 }}>{main}</div>
