@@ -74,7 +74,7 @@ What sits in your space is longer and taller than the brochure says.
 }
 ```
 
-**Length.** Never take "30 feet" at face value. Ask whether it is the box or hitch to bumper, every time. An operator rule of thumb: a 38 ft RV needs at least a 42 ft space. Measuring for the Right Fit builds on this.
+**Length.** Never take "30 feet" at face value. Ask whether it is the box or hitch to bumper, every time. Greens adds a 3 ft margin, so a 38 ft RV needs at least a 41 ft space. Measuring for the Right Fit builds on this.
 
 Two Greens calls show how fast the number grows. The Murrieta caller's 36 ft fifth wheel measures 39 ft with the pin box, and with a 3 ft margin it needs 42 ft. Murrieta's 10 ft wide spaces stop at 35 ft, so you look at the 12x45 drive-ins and the 12x50 pull-throughs and check Cubby for one that is open. At Escondido, "a 30-foot trailer" turns out to be the box. With a 4 ft tongue and a bike rack it is about 35 ft, so you look at the 12x38s, not the 12x30s.
 

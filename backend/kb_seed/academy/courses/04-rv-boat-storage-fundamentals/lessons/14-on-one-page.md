@@ -13,7 +13,7 @@ This is the whole course as a job aid. Keep it open on your phone at the counter
   "items": [
     {"label": "What is it?", "note": "Type, year, make, model."},
     {"label": "Overall length", "note": "Hitch to bumper, with anything on the back. A boat: tongue tip to the back of the motor. A fifth wheel: front of the nose or pin box."},
-    {"label": "Add the margin", "note": "3 to 4 ft. Offer the smallest space at least that long."},
+    {"label": "Add the margin", "note": "3 ft. Offer the smallest space at least that long."},
     {"label": "Height", "note": "Covered or enclosed only: to the highest point, compared with the lowest point on the path, with room to spare."},
     {"label": "Width and parking", "note": "Mirrors, slides and awnings: a wide rig wants a 12 ft space. Hates backing: a pull-through."},
     {"label": "Record and tape", "note": "Write it in Cubby; tape it on move-in day."}

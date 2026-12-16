@@ -52,7 +52,7 @@ The other ways a door fails, and what you do:
 - **The latch needs a kick:** report it, because a tenant will leave it undone.
 
 > [!SAFETY]
-> Never touch a spring. A spring under tension can break a wrist, and adjusting one is a trained technician's job.
+> Never work on a spring without training. A spring under tension can break a wrist, and adjusting one is a trained technician's job.
 
 A door problem can also be a security problem.
 
@@ -83,6 +83,6 @@ The walk is also how problems get found. At Temecula, after the first rain, you 
 - Describe a unit correctly: a slab, steel partitions, mesh up to the roof and a roll-up door, with no ceiling, light or outlet of its own.
 - Name the door's parts: a hood and drum with springs, guides, a curtain, a bottom bar and a latch.
 - Lift from the handle, in the middle, and never force a binding door.
-- Never touch a spring. Report a heavy door for a trained technician.
+- Never work on a spring without training. Report a heavy door for a trained technician.
 - Secure, photograph and report any rented unit you find open, unlatched or damaged.
 - Walk your own site and find every part before the Hands-On Check.

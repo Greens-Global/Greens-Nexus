@@ -80,7 +80,7 @@ Payment in full stops the ladder; a partial payment does not.
 - Take, toss or buy anything from a liened unit, or bid at a sale.
 - Call the protection plan insurance, or promise a claim.
 - Promise a rate will never change, or invent a discount.
-- Touch a roll-up door spring.
+- Work on a roll-up door spring without training.
 
 ## Key Points
 

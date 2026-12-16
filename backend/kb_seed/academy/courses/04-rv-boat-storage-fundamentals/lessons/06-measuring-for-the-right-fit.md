@@ -28,7 +28,7 @@ A caller wants a space at Fairfield for "a 29-foot travel trailer." Rent a 12x32
 | **Motorhome** | The front bumper | The rearmost item: ladder, spare, rack, tow bar |
 | **Boat on a trailer** | The tip of the tongue | The motor's lower unit, swim platform or mast overhang |
 
-Then **add a 3 to 4 ft margin** for walking room. A 38 ft RV needs at least a 42 ft space. Your manager may set a different margin for your site.
+Then **add a 3 ft margin** for walking room. A 38 ft RV needs at least a 41 ft space.
 
 Offer the smallest space at least that long. Too short, or a rig that "just fits," and the tail sits in the aisle or a fire lane and gets hit. Too big, and the customer overpays while a longer rig loses the space it needed.
 
@@ -69,7 +69,7 @@ A missing, faded or wrong height sign is a same-day report to your manager.
 
 ## Worked Fit-Checks
 
-Every fit-check is the same sum: storage length plus the margin. These use 3 ft.
+Every fit-check is the same sum: storage length plus the 3 ft margin.
 
 ```figure
 {
@@ -130,7 +130,7 @@ Three more, worked the same way:
 ## Key Points
 
 - Ask for the length hitch to bumper with everything on the back, never the brochure number.
-- Add the 3 to 4 ft margin, then offer the smallest space at least that long.
+- Add the 3 ft margin, then offer the smallest space at least that long.
 - Height is to the highest point, compared with the lowest point on the whole path, with room to spare.
 - Never guess a clear height or let a tenant try it; offer open space until you know.
 - Run the conversation in order, record it in Cubby, and check with a tape on move-in day.

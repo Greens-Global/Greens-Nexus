@@ -56,6 +56,7 @@ On a walk at Fairfield, for example, you find a motorhome with a sticker a year 
         "Photo ID and proof of insurance, as for any move-in",
         "The VIN, plate and lienholder, as for any vehicle",
         "Your manager's OK",
+        "The Non-Operational Vehicle Deposit applies",
         "\"PNO\" and the registration year in the Cubby note"
       ]
     }
@@ -64,11 +65,11 @@ On a walk at Fairfield, for example, you find a motorhome with a sticker a year 
 }
 ```
 
-A PNO vehicle needs your manager's OK because the house rule asks for current registration. If it also does not run, the deposit applies.
+A PNO vehicle needs your manager's OK because the house rule asks for current registration. The Non-Operational Vehicle Deposit applies to it too, whether or not it runs.
 
 Once it is approved, write **"PNO" and the registration year** in the Cubby note on the lease, so the next person on a lot walk knows why the sticker is old.
 
-For the project car at Escondido, you take the DMV's PNO proof, ID and insurance, and ask your manager. The car does not run, so if the manager approves it the deposit applies. You write "PNO" and the year in Cubby.
+For the project car at Escondido, you take the DMV's PNO proof, ID and insurance, and ask your manager. Either fact is enough: if the manager approves it, the deposit applies. You write "PNO" and the year in Cubby.
 
 > [!TIP]
 > Never advise on a DMV filing. "The DMV can tell you how to file or renew" is the whole answer.
@@ -84,7 +85,7 @@ At Temecula, a tenant says he will tow his PNO trailer home on Saturday. You exp
 
 ## Key Points
 
-- Greens stores vehicles that run, registered and insured. A vehicle that does not run needs your manager's approval and the deposit, so never approve one yourself.
+- Greens stores vehicles that run, registered and insured. A vehicle that does not run, or is on PNO, needs your manager's approval and the deposit, so never approve one yourself.
 - PNO means the vehicle stays off public roads for the registration year. Our private lot is fine.
 - Ask for the DMV's PNO proof, ID and insurance, get your manager's OK, and note "PNO" and the year in Cubby.
 - An old sticker on a PNO vehicle is not, by itself, a sign of abandonment. Check the Cubby note and the account first.
