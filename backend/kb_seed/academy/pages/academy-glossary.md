@@ -382,17 +382,17 @@ Look a word up under its subject. Each word appears once, under the subject wher
 - **DSCR**: Debt service coverage: NOI divided by debt service; what lenders watch.
 - **Ended (lease)**: A lease whose tenant left; kept, never overwritten.
 - **Entity access**: The entities a person may read; All Entities by default, set under Accounting > Tools > Access at Full level.
+- **Expense Roll**: Vendors one entity pays on a schedule, each month Paid, Covered, Short, Over, Missed or Upcoming. Called Monthly Recurring Expenses (MRE) before 12/16/2026.
 - **Flux Analysis**: Lines that moved past thresholds, each Open, Answered or Reviewed.
 - **General Ledger lines**: Date, Entry, Doc No, Account, Description, Entity, Vendor, Customer, Department, Debit, Credit and a running Balance.
 - **Import Hub**: Builds import files, such as Bank Statement to Intacct; nothing posts from Nexus.
+- **Income Roll**: Leases, interest and loan payments expected, beside what posted. Called Monthly Recurring Income (MRI) before 12/16/2026.
 - **Intercompany**: Balances between Greens entities, removed when the company is added up.
 - **Journal**: The door an entry came through: payables (APJ), receivables, payroll (PYRJ), general (GJ), user defined, statistical.
 - **Management fee**: What the operating company charges a property entity for running it.
 - **Manual Journal Entries**: Every entry a person keyed or changed in Intacct, and who.
 - **Memorize**: Keeps a report view; a named period moves with the calendar.
 - **Merchant Services Disbursements**: The Operations report that lists each payout batch and the payments in it.
-- **MRE**: Monthly Recurring Expenses: a vendor paid on a schedule, each month Paid, Short, Over, Missed or Upcoming.
-- **MRI**: Monthly Recurring Income: leases, interest and loan payments expected, beside what posted.
 - **Nexus Accounting**: The Nexus module that reads a copy of the Intacct ledger and never posts to it.
 - **Open Full**: Spreads a side panel, such as a journal entry, over the whole screen.
 - **Other Side**: The account(s) on the other side of an entry, shown on each AMA line.

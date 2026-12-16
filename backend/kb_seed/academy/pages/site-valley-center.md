@@ -27,7 +27,7 @@ Valley Center, in unincorporated San Diego County, is a storage-unit and mailbox
 
 ## What This Means When You Sell
 
-- **All three are usually leased.** A caller who wants a garage goes on the waitlist with a full entry (length, height, the product), and you offer open space at Escondido or Temecula meanwhile.
+- **All three are usually leased.** A caller who wants a garage goes on the waitlist with a full entry (length, height, the product), and you offer open space at Escondido, the closest Greens site, meanwhile.
 - **A garage is a drive-in with a door.** The rig must fit the measured door opening as well as the 38 ft depth with the margin.
 
 ## Storage Units

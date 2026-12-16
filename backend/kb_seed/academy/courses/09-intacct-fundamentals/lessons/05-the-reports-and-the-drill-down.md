@@ -20,7 +20,7 @@ Open **Reports**. Each group opens to the side:
 | **Payroll** | Compensation, Payroll Summary |
 | **Tax** | Schedule C (Draft) |
 
-The working tools sit in their own **Trackers** menu: Monthly Recurring Income, Monthly Recurring Expenses, Management Fees, Ask My Accountant and Budgets.
+The working tools sit in their own **Trackers** menu: Recurring Overview, Income Roll, Expense Roll, Management Fees, Ask My Accountant and Budgets.
 
 The **Income Statement** opens as T12 (the last 12 full months), YTD vs. Prior Year, This Month vs. Last Month, or by Customer, Job or Department. Above every statement sits the same row: the period, the entities, Columns, the Book and Filters.
 
