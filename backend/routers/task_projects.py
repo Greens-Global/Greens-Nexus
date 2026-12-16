@@ -2714,9 +2714,10 @@ def recapture_project_template(template_id: str, body: RecaptureBody,
 
 @router.post("/task-project-templates/{template_id}/use", status_code=201)
 def use_project_template(template_id: str, body: UseTemplateBody,
-                         user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+                         user: dict = Depends(require_task_creator), db: Session = Depends(get_db)):
     """Build a new project from a template. Every project setting comes from
-    THIS request - the template holds none of them (see the module note)."""
+    THIS request - the template holds none of them (see the module note).
+    It makes a project, so it asks what New Project asks (12/16/2026)."""
     t = _get_template(db, template_id)
     assert_row_wall(db, user, t)
     if not _template_visible(t, user):
@@ -2744,7 +2745,7 @@ def use_project_template(template_id: str, body: UseTemplateBody,
 
 @router.post("/task-projects/{project_id}/duplicate", status_code=201)
 def duplicate_project(project_id: str, body: DuplicateProjectBody,
-                      user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+                      user: dict = Depends(require_task_creator), db: Session = Depends(get_db)):
     """Copy a project - Asana's "create a project from an existing project".
 
     Unlike a template this is meant to BE the project again, so it carries the
@@ -2754,7 +2755,9 @@ def duplicate_project(project_id: str, body: DuplicateProjectBody,
 
     The copy is NOT linked to Asana even when the original is: its tasks are new
     Nexus rows with no AsanaTaskLink, and minting Asana counterparts for a copy
-    nobody has looked at yet is not what "duplicate" asks for."""
+    nobody has looked at yet is not what "duplicate" asks for.
+
+    It makes a project, so it asks what New Project asks (12/16/2026)."""
     src = db.query(models.TaskProject).filter(models.TaskProject.id == project_id).first()
     if not src:
         raise HTTPException(404, "Project not found")

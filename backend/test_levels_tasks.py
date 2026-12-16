@@ -52,6 +52,26 @@ class TasksLevelTests(unittest.TestCase):
         self.assertEqual(self.client.post("/tasks", json={"title": "Fix the gate"}).status_code, 201)
         self.assertEqual(self.client.post("/task-projects", json={"name": "Yard"}).status_code, 201)
 
+    def test_a_viewer_cannot_make_a_project_by_copying_one(self):
+        """12/16/2026: Duplicate and Use Template make a project (and its
+        tasks) too, and asked for less than New Project does."""
+        kit.as_(MGR)
+        # Both are editors of the project itself: only the grant differs.
+        pid = self.client.post("/task-projects", json={
+            "name": "Yard", "member_emails": [VIEWER, EDITOR],
+            "member_roles": {VIEWER: "editor", EDITOR: "editor"}}).json()["id"]
+        made = self.client.post("/task-project-templates", json={"project_id": pid, "name": "Yard Plan"})
+        self.assertEqual(made.status_code, 201)
+        tid = made.json()["id"]
+        kit.as_(VIEWER)
+        self.assertEqual(self.client.post(f"/task-projects/{pid}/duplicate", json={"name": "Yard 2"}).status_code, 403)
+        self.assertEqual(self.client.post(f"/task-project-templates/{tid}/use", json={"name": "Yard 3"}).status_code,
+                         403)
+        kit.as_(EDITOR)
+        self.assertEqual(self.client.post(f"/task-projects/{pid}/duplicate", json={"name": "Yard 2"}).status_code, 201)
+        self.assertEqual(self.client.post(f"/task-project-templates/{tid}/use", json={"name": "Yard 3"}).status_code,
+                         201)
+
     def test_manager_with_a_viewer_grant_keeps_creating(self):
         kit.as_(MGR)
         self.assertEqual(self.client.post("/tasks", json={"title": "Fix the gate"}).status_code, 201)
