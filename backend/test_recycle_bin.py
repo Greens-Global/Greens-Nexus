@@ -140,6 +140,36 @@ class RecycleBinTests(_RecycleCase):
         self.assertEqual(self.db.query(models.TaskTeam).count(), 1)
 
     # -- the listing -------------------------------------------------------
+    def test_restoring_a_personal_team_gives_its_members_their_access_back(self):
+        # Binning a personal team takes back the project access it handed its
+        # members (delete_team); the restore brought the team back with its
+        # members listed and none of that access (12/16/2026).
+        proj = self._project()
+        proj.member_emails = ["already@greensglobal.com"]
+        team = self._team(project_ids=[proj.id])
+        team.member_emails = [OTHER["email"]]
+        team.granted_emails = {proj.id: [OTHER["email"]]}
+        proj.member_emails = ["already@greensglobal.com", OTHER["email"]]
+        self.db.commit()
+        delete_team(team.id, user=OWNER, db=self.db)
+        self.db.refresh(proj)
+        self.assertEqual(proj.member_emails, ["already@greensglobal.com"])
+        restore_from_recycle_bin("team", team.id, user=OWNER, db=self.db)
+        self.db.refresh(proj); self.db.refresh(team)
+        self.assertEqual(proj.member_emails, ["already@greensglobal.com", OTHER["email"]])
+        self.assertEqual(team.granted_emails, {proj.id: [OTHER["email"]]})
+
+    def test_restoring_an_approved_team_grants_nobody_by_name(self):
+        proj = self._project()
+        team = self._team(project_ids=[proj.id])
+        team.member_emails, team.approval_status = [OTHER["email"]], "approved"
+        self.db.commit()
+        delete_team(team.id, user=BOSS, db=self.db)
+        restore_from_recycle_bin("team", team.id, user=BOSS, db=self.db)
+        self.db.refresh(proj); self.db.refresh(team)
+        self.assertEqual(proj.member_emails or [], [])       # its access comes from the team itself
+        self.assertEqual(team.granted_emails or {}, {})
+
     def test_the_bin_lists_every_kind_together(self):
         delete_portfolio(self._portfolio().id, user=OWNER, db=self.db)
         delete_team(self._team().id, user=OWNER, db=self.db)
@@ -272,6 +302,23 @@ class ProjectCascadeTests(_RecycleCase):
         self.db.refresh(keep); self.db.refresh(already)
         self.assertEqual(keep.deleted_at, "")
         self.assertNotEqual(already.deleted_at, "")
+
+    def test_purging_a_project_leaves_a_task_restored_by_itself(self):
+        # Binned on its own before the project, then restored on its own: it
+        # is live again, and a purge takes only what is in the Trash.
+        p = self._project()
+        went = self._task("Order parts", p.id)
+        back = self._task("Call the vendor", p.id)
+        back.deleted_at, back.deleted_by = now_iso(), OWNER["email"]
+        self.db.commit()
+        went_id, back_id = went.id, back.id
+        self._delete_project(p)
+        restore_from_recycle_bin("task", back_id, user=OWNER, db=self.db)
+        purge_from_recycle_bin("project", p.id, user=OWNER, db=self.db)
+        self.db.expire_all()
+        left = [t.id for t in self.db.query(models.Task).execution_options(include_deleted=True).all()]
+        self.assertEqual(left, [back_id])
+        self.assertNotIn(went_id, left)
 
     def test_the_bin_lists_a_project_as_one_row_not_two_hundred(self):
         p = self._project()

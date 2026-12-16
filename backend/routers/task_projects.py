@@ -3029,6 +3029,11 @@ def restore_from_recycle_bin(kind: str, item_id: str, user: dict = Depends(get_c
     if hasattr(row, "modified_at"):
         row.modified_at = now
     restored = 1
+    if kind == "team":
+        # A personal team's grants went when it was binned (delete_team); its
+        # members get them back with it (12/16/2026 - it came back with its
+        # members listed and no access). An approved team is left alone.
+        _sync_personal_team_grants(db, row)
     if kind == "project":
         # Exactly the tasks that went down with this project - not everything
         # binned in it, which would resurrect tasks somebody deleted on purpose
