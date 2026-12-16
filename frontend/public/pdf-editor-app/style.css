@@ -3419,3 +3419,24 @@ html[data-theme="light"] {
     .status-bar #fileInfo,
     .status-bar #buildStamp { display: none; }
 }
+
+/* Fill a form on the page (prototype for review) */
+.pdf-field { position: absolute; z-index: 45; box-sizing: border-box; margin: 0; padding: 0 3px;
+    border: 1px solid rgba(31, 122, 64, 0.45); border-radius: 2px; background: rgba(31, 122, 64, 0.08);
+    color: #111; font-family: Helvetica, Arial, sans-serif; line-height: 1.1; outline: none; resize: none; }
+.pdf-field:hover { background: rgba(31, 122, 64, 0.14); }
+.pdf-field:focus { background: #fff; border-color: #1f7a40; box-shadow: 0 0 0 2px rgba(31, 122, 64, 0.25); }
+input.pdf-field-check, input.pdf-field-radio { padding: 0; accent-color: #1f7a40; cursor: pointer; }
+
+/* The 11/17 look (prototype for review): labels by weight, never capitals;
+   the scale is plain words; an unsaved file keeps the green Save with its dot. */
+.paint-label, .ctx-label, .modal-label, .dropdown-group-label, .adobe-tools-head, .welcome-step,
+.welcome-row-title, .welcome-recents-label, .color-pop .cp-label, .measure-row-head, .measure-subtotal,
+.tool-chest-label, .measure-totals-head { text-transform: none; letter-spacing: 0; }
+.welcome-row-title, .adobe-tools-head { font-size: 13px; font-weight: 700; color: var(--text-primary); }
+.paint-label, .ctx-label, .modal-label { font-size: 12px; }
+.scale-chip { border: none; background: none; padding: 0; border-radius: 0; font-weight: 500; }
+.scale-chip-unset { color: var(--text-secondary); }
+.save-pdf-btn.dirty { background: var(--accent, #1f7a40) !important; border-color: var(--accent, #1f7a40) !important; }
+.status-bar #statusText { margin-right: 14px; }
+#formFillBar { bottom: auto; top: 108px; padding: 4px 6px 4px 14px; box-shadow: none; border-color: var(--border); }

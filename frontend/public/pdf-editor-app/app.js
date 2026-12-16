@@ -1575,6 +1575,7 @@
             // Pre-populate text cache in background (ready for hover/click)
             buildTextItemsCache(pageNum);
             renderPageLinks(pageNum);
+            _renderFormFill(pageNum);
 
             // Search highlights must track every re-render (zoom, page ops)
             if (dom.searchBar.style.display === 'flex' && searchResults.length) {
@@ -2594,7 +2595,7 @@
     _updateScaleChip = function () {
         const chip = document.getElementById('scaleChip');
         if (chip) {
-            chip.style.display = (state && state.pdfDoc) ? 'inline-flex' : 'none';
+            chip.style.display = (state && state.pdfDoc && (measureScale || (window.isMeasureActive && window.isMeasureActive()))) ? 'inline-flex' : 'none';
             chip.textContent = _scaleChipText();
             chip.classList.toggle('scale-chip-unset', !measureScale);
         }
@@ -7451,7 +7452,7 @@
     }
     async function getExportFont(pdfLibDoc, obj) {
         const SF = PDFLib.StandardFonts;
-        const fam = (obj.fontFamily || 'Helvetica').toLowerCase();
+        const fam = (obj.fontFamily || 'Helvetica').toLowerCase().replace(/sans-serif/g, '');
         const w = obj._pdfWeight || obj.fontWeight;
         const st = obj._pdfStyle || obj.fontStyle;
         const bold = w === 'bold' || (typeof w === 'number' && w >= 600);
@@ -8650,29 +8651,30 @@
             const overlay = document.createElement('div');
             overlay.className = 'modal-overlay';
             overlay.style.display = 'flex';
-            const today = new Date().toISOString().slice(0, 10);
+            const _d = new Date(); const _2 = (n) => String(n).padStart(2, '0');
+            const today = _2(_d.getMonth() + 1) + '/' + _2(_d.getDate()) + '/' + _d.getFullYear();
             const savedName = (() => { try { return localStorage.getItem(STAMP_NAME_KEY) || ''; } catch { return ''; } })();
             overlay.innerHTML = `
                 <div class="modal">
                     <div class="modal-header"><span>Custom Stamp</span></div>
                     <div class="modal-body">
-                        <button type="button" class="crop-btn" id="csApproval" style="width:100%;margin-bottom:12px;background:hsla(140,60%,40%,0.14);color:#1a7a3f;border:1px solid hsla(140,60%,40%,0.35);font-weight:600;">✓ Approval stamp (your name + today's date)</button>
+                        <button type="button" class="crop-btn" id="csApproval" style="width:100%;margin-bottom:12px;background:hsla(140,60%,40%,0.14);color:#1a7a3f;border:1px solid hsla(140,60%,40%,0.35);font-weight:600;">Approval Stamp - Your Name and Today's Date</button>
                         <label class="modal-label">Your Name (for Approval Stamps):</label>
-                        <input type="text" class="modal-input" id="csName" placeholder="e.g. Ankush Narkhede" maxlength="40" value="${escapeHtml(savedName)}">
+                        <input type="text" class="modal-input" id="csName" placeholder="For example, Jordan Avery" maxlength="40" value="${escapeHtml(savedName)}">
                         <label class="modal-label" style="margin-top:10px;">Stamp Text:</label>
-                        <input type="text" class="modal-input" id="csText" placeholder="e.g. GREENS GLOBAL" maxlength="60">
+                        <input type="text" class="modal-input" id="csText" placeholder="For example, RECEIVED" maxlength="60">
                         <label class="stamp-date-row" style="padding:10px 0 0;">
                             <input type="checkbox" id="csDateOn">
-                            <span>Add date</span>
-                            <input type="date" id="csDateVal" value="${today}">
+                            <span>Add Date</span>
+                            <input type="text" id="csDateVal" class="modal-input" inputmode="numeric" placeholder="MM/DD/YYYY" maxlength="10" value="${today}" style="width:130px;margin:0;">
                         </label>
                         <label class="stamp-date-row" style="padding:8px 0 0;">
-                            <span>Stamp color</span>
+                            <span>Stamp Color</span>
                             <input type="color" id="csColor" value="${defaultColor}">
                         </label>
                         <label class="stamp-date-row" style="padding:10px 0 0;">
                             <input type="checkbox" id="csAllPages">
-                            <span>Apply to all pages</span>
+                            <span>Apply to All Pages</span>
                         </label>
                     </div>
                     <div class="modal-footer">
@@ -8704,9 +8706,10 @@
                 if (nm) { try { localStorage.setItem(STAMP_NAME_KEY, nm); } catch { /* ignore */ } }
                 let date = null;
                 if (overlay.querySelector('#csDateOn').checked) {
-                    const v = overlay.querySelector('#csDateVal').value;
-                    const d = v ? new Date(v + 'T00:00:00') : new Date();
-                    date = d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+                    const box = overlay.querySelector('#csDateVal');
+                    const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(box.value.trim());
+                    if (!m || +m[1] < 1 || +m[1] > 12 || +m[2] < 1 || +m[2] > 31) { box.focus(); showToast('Enter the date as MM/DD/YYYY'); return; }
+                    date = _2(+m[1]) + '/' + _2(+m[2]) + '/' + m[3];
                 }
                 done({
                     text, date,
@@ -9744,6 +9747,10 @@
                 });
             });
         if (!v) return;
+        if (v.scope === 'range' && !parsePageRange(v.range, state.totalPages).length) {
+            showToast('Enter the pages to number, for example 2-10, 12');
+            return;
+        }
         pushDocSnapshot('Page numbers');
         setStatus('Adding page numbers...');
         try {
@@ -9768,11 +9775,20 @@
                     : v.fmt === 'nn' ? n + ' / ' + (startN + total - 1)
                     : v.fmt === 'pnofn' ? 'Page ' + n + ' of ' + (startN + total - 1)
                     : String(n);
-                const { width, height } = page.getSize();
+                // Place the number on the page as it is SEEN: a rotated page reads
+                // its width and height the other way round, and a cropped page
+                // does not start at 0,0.
+                const rot = ((page.getRotation().angle % 360) + 360) % 360;
+                const box = page.getCropBox();
+                const width = rot % 180 ? box.height : box.width, height = rot % 180 ? box.width : box.height;
                 const tw = font.widthOfTextAtSize(label, size);
-                const x = /c$/.test(v.pos) ? (width - tw) / 2 : /l$/.test(v.pos) ? margin : width - tw - margin;
-                const y = v.pos.startsWith('t') ? height - margin : Math.max(8, margin - 8);
-                page.drawText(label, { x, y, size, font, color: PDFLib.rgb(0.25, 0.25, 0.28) });
+                const dx = /c$/.test(v.pos) ? (width - tw) / 2 : /l$/.test(v.pos) ? margin : width - tw - margin;
+                const dy = v.pos.startsWith('t') ? height - margin : Math.max(8, margin - 8);
+                let x = box.x + dx, y = box.y + dy;
+                if (rot === 90) { x = box.x + box.width - dy; y = box.y + dx; }
+                else if (rot === 180) { x = box.x + box.width - dx; y = box.y + box.height - dy; }
+                else if (rot === 270) { x = box.x + dy; y = box.y + box.height - dx; }
+                page.drawText(label, { x, y, size, font, color: PDFLib.rgb(0.25, 0.25, 0.28), rotate: PDFLib.degrees(rot) });
             });
             await _reloadFromBytes(await doc.save(), 'Page numbers added to ' + total + ' page' + (total > 1 ? 's' : ''));
         } catch (err) { console.error(err); setStatus('Page numbers failed - document unchanged'); showToast('Page numbers could not be applied to this PDF'); }
@@ -9848,12 +9864,62 @@
         } catch (err) { console.error(err); showToast('Compression failed'); }
     }
 
-    // ── Form filling (AcroForm) ──
+    // ── Form filling (AcroForm): typed on the page itself ──
+    // PROTOTYPE for review: the boxes stand on the page where the form has them,
+    // so nobody has to guess a field from its internal name. Values are kept
+    // while pages turn and are written by Done through the one fill path.
+    let _fill = null;
+    function _endFormFill() {
+        _fill = null;
+        document.querySelectorAll('.pdf-field').forEach(el => el.remove());
+        const bar = document.getElementById('formFillBar'); if (bar) bar.remove();
+    }
+    async function _renderFormFill(pageNum) {
+        document.querySelectorAll('.pdf-field').forEach(el => el.remove());
+        if (!_fill || !state.pdfDoc) return;
+        const pg = await state.pdfDoc.getPage(pageNum);
+        if (!_fill || state.currentPage !== pageNum) return;
+        const viewport = pg.getViewport({ scale: state.zoom });
+        const wrap = document.getElementById('canvasWrapper');
+        _fill.items.forEach((it) => {
+            it.widgets.forEach((w, wi) => {
+                if (w.page !== pageNum) return;
+                const [ax, ay] = viewport.convertToViewportPoint(w.x, w.y + w.h);
+                const [bx, by] = viewport.convertToViewportPoint(w.x + w.w, w.y);
+                const left = Math.min(ax, bx), top = Math.min(ay, by), width = Math.abs(bx - ax), height = Math.abs(by - ay);
+                let el;
+                if (it.kind === 'text') {
+                    el = document.createElement(it.multiline ? 'textarea' : 'input');
+                    if (!it.multiline) el.type = 'text';
+                    el.value = it.value;
+                    el.addEventListener('input', () => { it.value = el.value; it.touched = true; });
+                    el.style.fontSize = Math.max(9, Math.min(15, height * 0.62)) + 'px';
+                } else if (it.kind === 'check') {
+                    el = document.createElement('input'); el.type = 'checkbox'; el.checked = !!it.value;
+                    el.addEventListener('change', () => { it.value = el.checked; it.touched = true; });
+                } else if (it.kind === 'radio') {
+                    el = document.createElement('input'); el.type = 'radio'; el.name = 'pdf-field-' + it.i;
+                    el.checked = it.value === it.options[wi];
+                    el.addEventListener('change', () => { if (el.checked) { it.value = it.options[wi]; it.touched = true; } });
+                } else {
+                    el = document.createElement('select');
+                    el.innerHTML = '<option value=""></option>';
+                    it.options.forEach((o) => { const op = document.createElement('option'); op.value = o; op.textContent = o; if (o === it.value) op.selected = true; el.appendChild(op); });
+                    el.addEventListener('change', () => { it.value = el.value; it.touched = true; });
+                }
+                el.className = 'pdf-field pdf-field-' + it.kind;
+                el.setAttribute('aria-label', it.label);
+                el.title = it.label;
+                el.style.left = left + 'px'; el.style.top = top + 'px'; el.style.width = width + 'px'; el.style.height = height + 'px';
+                wrap.appendChild(el);
+            });
+        });
+    }
     async function fillFormsTool() {
         if (!state.pdfBytes) { showToast('Open a PDF first'); return; }
         if (_guardStructural()) return;
-        const { PDFTextField, PDFCheckBox, PDFDropdown, PDFRadioGroup, PDFOptionList } = PDFLib;
-        const escAttr = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+        if (_fill) return;
+        const { PDFTextField, PDFCheckBox, PDFDropdown, PDFRadioGroup, PDFOptionList, PDFName } = PDFLib;
         const firstOf = (x) => (Array.isArray(x) ? x[0] : x) || '';
         let doc, fields;
         try {
@@ -9861,34 +9927,55 @@
             fields = doc.getForm().getFields();
         } catch (_) { fields = []; }
         if (!fields.length) { showToast('This PDF has no fillable form fields'); return; }
-        // Class names cannot be used here: the bundled library is minified.
-        let inputs = 0;
-        let body = '';
+        const pages = doc.getPages();
+        const items = [];
         fields.forEach((f, i) => {
-            const esc = escAttr(f.getName());
-            if (f instanceof PDFTextField) {
-                let cur = ''; try { cur = f.getText() || ''; } catch (_) {}
-                body += `<label class="modal-label" style="margin-top:8px;">${esc}</label>
-                         <input type="text" class="modal-input" data-k="f${i}" value="${escAttr(cur)}">`;
-                inputs++;
-            } else if (f instanceof PDFCheckBox) {
-                let cur = false; try { cur = f.isChecked(); } catch (_) {}
-                body += `<label class="stamp-date-row" style="padding:8px 0 0;">
-                         <input type="checkbox" data-k="f${i}" ${cur ? 'checked' : ''}><span>${esc}</span></label>`;
-                inputs++;
-            } else if (f instanceof PDFDropdown || f instanceof PDFRadioGroup || f instanceof PDFOptionList) {
-                let opts = []; try { opts = f.getOptions(); } catch (_) {}
-                let sel = ''; try { sel = firstOf(f.getSelected()); } catch (_) {}
-                body += `<label class="modal-label" style="margin-top:8px;">${esc}</label>
-                         <select class="modal-input" data-k="f${i}"><option value=""></option>` +
-                        opts.map(o => `<option value="${escAttr(o)}" ${o === sel ? 'selected' : ''}>${escAttr(o)}</option>`).join('') + '</select>';
-                inputs++;
+            let kind = '';
+            if (f instanceof PDFTextField) kind = 'text';
+            else if (f instanceof PDFCheckBox) kind = 'check';
+            else if (f instanceof PDFRadioGroup) kind = 'radio';
+            else if (f instanceof PDFDropdown || f instanceof PDFOptionList) kind = 'pick';
+            if (!kind) return;
+            let ro = false; try { ro = f.isReadOnly(); } catch (_) {}
+            if (ro) return;
+            const it = { i, f, kind, widgets: [], options: [], value: '', touched: false, multiline: false, label: '' };
+            try {
+                if (kind === 'text') { it.value = f.getText() || ''; it.multiline = f.isMultiline(); }
+                else if (kind === 'check') it.value = f.isChecked();
+                else { it.options = f.getOptions(); it.value = firstOf(f.getSelected()); }
+            } catch (_) {}
+            try { const tu = f.acroField.dict.lookup(PDFName.of('TU')); it.label = tu ? tu.decodeText() : ''; } catch (_) {}
+            if (!it.label) it.label = kind === 'check' ? 'Check box' : 'Form field';
+            for (const w of f.acroField.getWidgets()) {
+                const page = pages.findIndex(p => p.ref === w.P()) + 1;
+                const r = w.getRectangle();
+                if (page > 0 && r.width > 0 && r.height > 0) it.widgets.push({ page, x: r.x, y: r.y, w: r.width, h: r.height });
             }
+            if (it.widgets.length) items.push(it);
         });
-        if (!inputs) { showToast('This PDF has no form fields that can be typed into'); return; }
-        body = '<p class="modal-hint" style="margin:0 0 10px;">' + inputs + ' field(s) found:</p>' + body;
-        const v = await _toolModal('Fill Form Fields', body, 'Apply to PDF');
-        if (!v) return;
+        if (!items.length) { showToast('This PDF has no form fields that can be typed into'); return; }
+        await _exitScrollForOp();
+        setActiveTool('select');
+        _fill = { doc, items };
+        const fieldPages = [...new Set(items.flatMap(it => it.widgets.map(w => w.page)))].sort((a, b) => a - b);
+        const bar = document.createElement('div');
+        bar.id = 'formFillBar';
+        bar.className = 'crop-confirm-bar';
+        bar.innerHTML = '<span>Type on the form. ' + items.length + ' fields on ' +
+            (fieldPages.length === 1 ? 'page ' + fieldPages[0] : fieldPages.length + ' pages') + '.</span>' +
+            '<button class="crop-btn apply" data-act="done">Done</button>' +
+            '<button class="crop-btn cancel" data-act="cancel">Cancel</button>';
+        document.body.appendChild(bar);
+        bar.querySelector('[data-act="cancel"]').addEventListener('click', () => { _endFormFill(); setStatus('Ready'); });
+        bar.querySelector('[data-act="done"]').addEventListener('click', _applyFormFill);
+        if (!fieldPages.includes(state.currentPage)) await goToPage(fieldPages[0]);
+        else await _renderFormFill(state.currentPage);
+        setStatus('Fill the form on the page, then press Done');
+    }
+    async function _applyFormFill() {
+        if (!_fill) return;
+        const { doc, items } = _fill;
+        const firstOf = (x) => (Array.isArray(x) ? x[0] : x) || '';
         setStatus('Filling form...');
         try {
             // The appearance of a typed value is drawn with Helvetica: a character it
@@ -9897,26 +9984,27 @@
             const helvetica = await doc.embedFont(PDFLib.StandardFonts.Helvetica);
             let changed = 0;
             const refused = [];
-            fields.forEach((f, i) => {
-                const val = v['f' + i];
-                if (val === undefined) return;
+            items.forEach((it) => {
+                if (!it.touched) return; // never rewrite a field nobody typed in
+                const f = it.f;
                 try {
-                    if (f instanceof PDFTextField) {
-                        const next = String(val);
+                    if (it.kind === 'text') {
+                        const next = String(it.value);
                         if ((f.getText() || '') === next) return;
                         try { helvetica.encodeText(next.replace(/\r?\n/g, ' ')); }
-                        catch (_) { refused.push(f.getName()); return; }
+                        catch (_) { refused.push(it.label); return; }
                         f.setText(next);
-                    } else if (f instanceof PDFCheckBox) {
-                        if (!!val === f.isChecked()) return;
-                        if (val) f.check(); else f.uncheck();
-                    } else if (f instanceof PDFDropdown || f instanceof PDFRadioGroup || f instanceof PDFOptionList) {
-                        if (firstOf(f.getSelected()) === String(val)) return;
-                        if (val) f.select(String(val)); else f.clear();
-                    } else return;
+                    } else if (it.kind === 'check') {
+                        if (!!it.value === f.isChecked()) return;
+                        if (it.value) f.check(); else f.uncheck();
+                    } else {
+                        if (firstOf(f.getSelected()) === String(it.value)) return;
+                        if (it.value) f.select(String(it.value)); else f.clear();
+                    }
                     changed++;
-                } catch (e) { console.warn('field', f.getName(), e); refused.push(f.getName()); }
+                } catch (e) { console.warn('field', f.getName(), e); refused.push(it.label); }
             });
+            _endFormFill();
             if (!changed) {
                 setStatus('Ready');
                 showToast(refused.length ? 'Could not fill: ' + refused.join(', ') : 'No form values were changed');
@@ -9928,7 +10016,7 @@
             const note = refused.length ? ' - could not fill ' + refused.join(', ') + ': the form font cannot show those characters' : '';
             setStatus('Form filled' + note);
             showToast('Form filled' + note);
-        } catch (err) { console.error(err); showToast('Form filling failed: ' + err.message); }
+        } catch (err) { console.error(err); _endFormFill(); showToast('Form filling failed: ' + err.message); }
     }
 
     // ── Save Flattened: rasterize every page into an uneditable PDF ──
