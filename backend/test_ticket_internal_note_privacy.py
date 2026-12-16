@@ -60,8 +60,14 @@ class InternalNotePrivacyTests(unittest.TestCase):
         auth._grants_for = lambda email, db: ({"tickets": 99} if (email or "").lower() in DESK else {})
         self.db = database.SessionLocal()
         for m in (models.TaskTicket, models.TaskComment, models.TaskActivity, models.TicketTeamsMessage,
-                  models.NexusNotification, models.TaskNotification):
+                  models.NexusNotification, models.TaskNotification, models.NexusEmployee):
             self.db.query(m).delete()
+        # Colleagues on the People list: a mention reaches only them or
+        # someone already on the ticket (12/16/2026, _mention_reaches).
+        for i, email in enumerate((REQUESTER["email"], AGENT["email"], AGENT2, WATCHER["email"],
+                                   "outsider@greensglobal.com")):
+            self.db.add(models.NexusEmployee(id=f"e{i}", work_email=email, first_name=email.split("@")[0].title(),
+                                             last_name="Person", status="active", identity_type="employee"))
         self.db.add(models.TaskTicket(id="t1", code="000041", subject="Laptop will not boot", status="open",
                                       priority="medium", requester_email=REQUESTER["email"],
                                       watcher_emails=[WATCHER["email"]],

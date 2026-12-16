@@ -1473,6 +1473,15 @@ keep the diff minimal.
   this year" line opens them in place from the list already held.
   `tickets.restyle.test.js` fails an uppercase label or a colored bar in
   any ticket screen.
+  **An address typed in a reply is not a mention** (Neil, 12/16/2026:
+  "Fix that issue too then in tickets"; `routers.tickets._mention_reaches`,
+  `test_ticket_mentions.py`): the editor makes a mailto link of every email
+  address typed, and a mention puts its person on the ticket and tells
+  them. A mention reaches someone already on the ticket, or a member of
+  staff on the Nexus People list - the people the reply box offers after
+  "@", the same test an emailed reply passes. Anyone else (a vendor's
+  address, a person who left, a guest not on the ticket) stays a plain
+  link: nobody is added and nobody is told.
 - **Boards are notes** (Neil, 11/02/2026): a whiteboard is a `nexus_notes`
   row with `kind='board'`, its drawing JSON in `scene` (2 MB cap, type
   `nexus-board`, never through the HTML sanitizer), a PNG `thumb_url`, and an
