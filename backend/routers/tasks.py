@@ -1497,9 +1497,17 @@ def _resolve_completed(data: dict, prev_completed: bool) -> bool:
     return bool(data.get("completed", prev_completed)) or (data.get("status") == "completed")
 
 
-def _apply_completion(t: models.Task, new_completed: bool, prev_completed: bool) -> None:
-    """Land `completed` on the task and drag `status` and `completed_at` with it."""
+def _apply_completion(t: models.Task, new_completed: bool, prev_completed: bool,
+                      prev_status: str = "") -> None:
+    """Land `completed` on the task and drag `status` and `completed_at` with it.
+    `prev_status`, when the caller has it, is the status before this edit."""
     if new_completed == prev_completed:
+        # A Missed occurrence marked Completed is finished late (12/16/2026):
+        # Missed already carries completed = True with NO completion time
+        # (_close_as_missed), so the flag does not move and nothing stamped
+        # when it was done - it read Completed and was never counted as work.
+        if new_completed and prev_status == MISSED and t.status == "completed" and not t.completed_at:
+            t.completed_at = now_iso()
         return
     t.completed = new_completed
     if new_completed:
@@ -1520,7 +1528,7 @@ def _apply_completion(t: models.Task, new_completed: bool, prev_completed: bool)
 # rules - the engine never chains (task_automation.py).
 
 def _land_completion(db: Session, t: models.Task, new_completed: bool, prev_completed: bool,
-                     actor_email: str, exclude_ids=None) -> None:
+                     actor_email: str, exclude_ids=None, prev_status: str = "") -> None:
     """_apply_completion, plus the HR checklist steps that follow the task:
     an HR checklist task closes (or reopens) its checklist steps (Oct 20).
     `exclude_ids`: the tasks whose field history the caller records itself
@@ -1531,7 +1539,7 @@ def _land_completion(db: Session, t: models.Task, new_completed: bool, prev_comp
         import construction_tasks
         if construction_tasks.punch_needs_photo(db, t):
             raise HTTPException(status_code=422, detail=construction_tasks.PUNCH_PHOTO_NEEDED)
-    _apply_completion(t, new_completed, prev_completed)
+    _apply_completion(t, new_completed, prev_completed, prev_status)
     if bool(new_completed) != bool(prev_completed):
         import hr_checklists
         hr_checklists.task_completed(db, t, bool(new_completed), actor_email, exclude_ids=exclude_ids)
@@ -3616,7 +3624,7 @@ def update_task(task_id: str, upd: TaskUpdate, background_tasks: BackgroundTasks
 
     # Keeps `completed`, its timestamp and `status` in step regardless of which
     # one the caller actually sent.
-    _land_completion(db, t, new_completed, prev_completed, user["email"])
+    _land_completion(db, t, new_completed, prev_completed, user["email"], prev_status=prev_status)
 
     _sync_reciprocal_dependencies(db, t, data)
 
@@ -4872,7 +4880,8 @@ def bulk_update(body: BulkUpdate, user: dict = Depends(get_current_user), db: Se
         if auto.after_commit:
             auto_results.append(auto)
         # The shared completion path (flag + HR checklist), as update_task.
-        _land_completion(db, t, new_completed, prev_completed, user["email"], exclude_ids=batch_ids_set)
+        _land_completion(db, t, new_completed, prev_completed, user["email"], exclude_ids=batch_ids_set,
+                         prev_status=prev_status)
         t.modified_at = now_iso()
 
     # The FINAL state, after the automation rules (Oct 21 2026). A rule may

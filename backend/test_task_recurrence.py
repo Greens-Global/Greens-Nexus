@@ -316,6 +316,22 @@ class OneOpenOccurrenceTests(unittest.TestCase):
         self.assertFalse(self._get(old).completed)              # not closed again
         self.assertEqual(sorted(x.due_on for x in self._open()), ["2026-09-21", "2026-10-05"])
 
+    def test_a_missed_copy_marked_completed_gets_a_completion_time(self):
+        # Finished late through the Status box (12/16/2026): Missed already
+        # carries completed = True, so nothing stamped when it was done.
+        from routers.tasks import bulk_update, BulkUpdate
+        one, two = self._task("2026-09-21"), self._task("2026-09-21", assignee="gm05@greensstorage.com")
+        self._run()
+        self.assertEqual((self._get(one).status, self._get(one).completed_at), ("missed", ""))
+        update_task(one, TaskUpdate(status="completed"), BackgroundTasks(), user=USER, db=self.db)
+        bulk_update(BulkUpdate(ids=[two], patch={"status": "completed"}), user=USER, db=self.db)
+        for tid in (one, two):
+            t = self._get(tid)
+            self.assertEqual((t.completed, t.status), (True, "completed"))
+            self.assertTrue(t.completed_at)
+        # Nothing rolls a second time: the series went on when it was closed.
+        self.assertEqual(len(self._open()), 2)
+
     def test_missed_is_never_a_status_anyone_can_set(self):
         from routers.tasks import _valid_statuses
         self.assertNotIn("missed", _valid_statuses(self.db))
