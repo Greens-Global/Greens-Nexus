@@ -4170,6 +4170,25 @@ def restore_task_tree(db: Session, t: models.Task, now: str) -> list[models.Task
         if parent is not None and row.id not in (parent.subtask_ids or []):
             parent.subtask_ids = list(parent.subtask_ids or []) + [row.id]
             parent.modified_at = now
+    # Dependencies (12/16/2026). delete_task took the task off the OTHER
+    # tasks' lists and kept its own, so a restore brought back links only one
+    # side knew about. The gate reads a task's own Blocked By, so that side
+    # is followed: whatever a restored task is still blocked by lists it
+    # under Blocking again, and it stops listing a task that is no longer
+    # blocked by it - that one was released at the delete and is not gated
+    # again here.
+    restored = [t, *back.values()]
+    named = {i for row in restored for i in [*(row.blocked_by_ids or []), *(row.blocking_ids or [])] if i}
+    if named:
+        live = {**{r.id: r for r in _tasks_by_ids(db, sorted(named - set(in_hand)))}, **in_hand}
+        for row in restored:
+            for blocker in (live.get(i) for i in (row.blocked_by_ids or [])):
+                if blocker is not None and row.id not in (blocker.blocking_ids or []):
+                    blocker.blocking_ids = sorted({i for i in (blocker.blocking_ids or []) if i} | {row.id})
+                    blocker.modified_at = now
+            still = [i for i in (row.blocking_ids or []) if i in live and row.id in (live[i].blocked_by_ids or [])]
+            if still != list(row.blocking_ids or []):
+                row.blocking_ids = still
     return list(back.values())
 
 
@@ -4186,8 +4205,9 @@ def delete_task(task_id: str, background_tasks: BackgroundTasks,
     do_orm_execute hook in database.py), so a dangling blockedByIds/
     subtaskIds entry left pointing at it would read as a broken reference on
     the tasks LEFT BEHIND, not as "this one's in the trash". Restore brings
-    the task back into its parent's subtask list (restore_task_tree), not the
-    severed dependency links."""
+    the task back into its parent's subtask list and shows it again under
+    whatever it is still blocked by (restore_task_tree); the tasks it was
+    blocking were released here and stay released."""
     t = _get_task(db, task_id)
     # company wall: another company's task is 404
     assert_task_wall(db, user, t)
@@ -4327,9 +4347,10 @@ def list_deleted_tasks(scope: str = "", user: dict = Depends(get_current_user),
 def restore_task(task_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """Put a trashed task - and the subtasks trashed alongside it - back,
     exactly as they were (restore_task_tree). The task rejoins its parent's
-    subtask list when that parent is live; dependency links severed at delete
-    time are NOT re-attached (delete_task's docstring explains why they were
-    cut) - reconnect them by hand if the task needs them again."""
+    subtask list when that parent is live, and what it is blocked by lists it
+    under Blocking again. The tasks it was blocking were released when it was
+    deleted (delete_task's docstring explains why) and are NOT gated again -
+    reconnect them by hand if they need to wait for it."""
     t = (db.query(models.Task).execution_options(include_deleted=True)
            .filter(models.Task.id == task_id).first())
     if not t:
