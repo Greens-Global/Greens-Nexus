@@ -18,6 +18,7 @@ import { ErrorBanner, SkeletonBlocks } from '../components/AsyncState';
 import { SummaryLine } from './SummaryLine';
 import { csvName, downloadCsv } from '../operations/csv';
 import { toDateInputValue } from '../lib/datetime';
+import PictureIdSheet from './PictureIdSheet';
 
 const IntacctEmployeeCodes = lazy(() => import('../components/IntacctEmployeeCodes'));
 
@@ -39,6 +40,8 @@ const GAP_KINDS = {
   contract:           { words: 'contract ended',                   tab: 'overview' },
 };
 const ORDER = Object.keys(GAP_KINDS);
+// A picture ID is checked in Egnyte, not on a tab (Neil, 12/16/2026).
+const IN_EGNYTE = new Set(['picture_id', 'picture_id_expired']);
 const LATE = new Set(['picture_id_expired', 'work_auth_expired', 'certification', 'document', 'contract']);
 // A person from an older server carries gaps only: every one reads as a document.
 const itemsOf = (p) => p.items?.length ? p.items : (p.gaps || []).map(words => ({ kind: 'document', words }));
@@ -60,6 +63,7 @@ export default function ToolsTab({ entityName = () => '', canSyncCodes = false, 
   const [kind, setKind] = useState('');
   const [company, setCompany] = useState('');
   const [q, setQ] = useState('');
+  const [idOf, setIdOf] = useState(null);   // the person whose picture ID is being checked
   useEffect(() => {
     let live = true;
     api.getRecordsAudit().then(r => { if (live) { setErr(''); setData(r || { people: [] }); } })
@@ -158,7 +162,7 @@ export default function ToolsTab({ entityName = () => '', canSyncCodes = false, 
             })),
           ]} />
           <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4, lineHeight: 1.5 }}>
-            Checked every morning; HR&apos;s department head and backup get one notification per company until these are fixed. A gap opens the person on the tab that fixes it.
+            Checked every morning; HR&apos;s department head and backup get one notification per company until these are fixed. A gap opens the person on the tab that fixes it; a picture ID opens their Egnyte folder to check it there.
           </div>
 
           {n > 0 && !list.length && (
@@ -184,8 +188,9 @@ export default function ToolsTab({ entityName = () => '', canSyncCodes = false, 
                     {itemsOf(p).map((it, i) => (
                       <span key={`${it.kind}-${i}`}>
                         {i > 0 && <span style={{ color: 'var(--muted)' }}>, </span>}
-                        <button type="button" className="pr-link" onClick={() => onOpenPerson?.(p.id, GAP_KINDS[it.kind]?.tab || 'documents')}
-                          title={`Open ${p.name}'s ${GAP_KINDS[it.kind]?.tab === 'overview' ? 'Overview' : 'Documents'}`}
+                        <button type="button" className="pr-link"
+                          onClick={() => IN_EGNYTE.has(it.kind) ? setIdOf(p) : onOpenPerson?.(p.id, GAP_KINDS[it.kind]?.tab || 'documents')}
+                          title={IN_EGNYTE.has(it.kind) ? `Check ${p.name}'s picture ID in Egnyte` : `Open ${p.name}'s ${GAP_KINDS[it.kind]?.tab === 'overview' ? 'Overview' : 'Documents'}`}
                           style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', cursor: 'pointer', textAlign: 'left',
                             color: LATE.has(it.kind) ? 'hsl(var(--color-red))' : 'var(--ink)', fontWeight: kind === it.kind ? 600 : 400 }}>
                           {it.words}
@@ -198,6 +203,10 @@ export default function ToolsTab({ entityName = () => '', canSyncCodes = false, 
             </section>
           ))}
         </>
+      )}
+      {idOf && (
+        <PictureIdSheet person={idOf} toastErr={toastErr} onClose={() => setIdOf(null)}
+          onSeen={() => { toastOk?.(`${idOf.name}'s picture ID is recorded.`); setIdOf(null); setAgain(a => a + 1); }} />
       )}
     </div>
   );

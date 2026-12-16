@@ -77,7 +77,15 @@ def gap_items(db, emp: NexusEmployee, docs: list = None) -> list:
     if not hc._sig_personal_details(db, emp, ""):
         out.append(("emergency", "No emergency contact"))
     ids = [d for d in docs if d.kind == "id"]
-    if not ids:
+    # An ID HR saw in Egnyte closes the gap until the date it expires
+    # (hc.egnyte_id, Neil 12/16/2026).
+    seen = hc.egnyte_id(emp)
+    seen_until = (seen.get("expiresOn") or "")[:10]
+    if seen and not _expired(seen_until, today):
+        pass
+    elif not ids and seen:
+        out.append(("picture_id_expired", f"Picture ID expired {hc.us_date(seen_until)}"))
+    elif not ids:
         out.append(("picture_id", "No picture ID on file"))
     elif all(_expired(d.expires_on or "", today) for d in ids):
         last = max(d.expires_on for d in ids)

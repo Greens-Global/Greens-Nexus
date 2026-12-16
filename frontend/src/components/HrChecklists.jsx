@@ -654,7 +654,7 @@ export function ChecklistSection({ employee, canEdit = false, myEmail = '', toas
   // tab again): one sentence of what is under way, the buttons at its end.
   const first = employee.firstName || 'this person';
   const lineWords = !lists.length
-    ? `No checklist for ${first} yet. Marking a candidate Hired starts onboarding by itself; for someone already working here, Run Onboarding Audit checks every onboarding step against their record.`
+    ? `No checklist for ${first} yet. Start one here - onboarding, a promotion, leave or offboarding. Marking a candidate Hired starts onboarding by itself; for someone already working here, Run Onboarding Audit checks every onboarding step against their record.`
     : [openLists.length ? openLists.map(c => `${c.kindLabel} under way, ${c.done} of ${c.total} done${c.overdue ? `, ${c.overdue} late` : ''}`).join(' - ') : 'Nothing under way',
       pastLists.length ? `${pastLists.length} past ${pastLists.length === 1 ? 'checklist' : 'checklists'}` : ''].filter(Boolean).join(' - ');
   return (
@@ -663,7 +663,12 @@ export function ChecklistSection({ employee, canEdit = false, myEmail = '', toas
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
           <span style={{ flex: '1 1 300px', minWidth: 0, fontSize: 13, lineHeight: 1.55, color: openLists.some(c => c.overdue) ? 'var(--wk-red)' : 'var(--wk-dim)' }}>{lineWords}</span>
           {canEdit && !openLists.some(c => c.kind === 'onboarding') && <button onClick={runAudit} style={ghostBtn}><ShieldCheck size={13} /> Run Onboarding Audit</button>}
-          {canEdit && <button onClick={() => setStarting(true)} style={ghostBtn}><Plus size={13} /> Start Checklist</button>}
+          {/* No checklist yet: Start Checklist is the page's one solid button
+              (Neil, 12/16/2026: "add a start checklist in that page itself if
+              there are none"). */}
+          {canEdit && (lists.length
+            ? <button onClick={() => setStarting(true)} style={ghostBtn}><Plus size={13} /> Start Checklist</button>
+            : <button type="button" className="primary-btn" onClick={() => setStarting(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}><Plus size={14} /> Start Checklist</button>)}
         </div>
       )}
       {starting && (

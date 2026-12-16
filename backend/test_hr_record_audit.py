@@ -43,7 +43,7 @@ class RecordsAuditTests(unittest.TestCase):
         self._skip, auth.SKIP_AUTH = auth.SKIP_AUTH, True
         self.db = database.SessionLocal()
         db = self.db
-        for m in (models.NexusNotification, models.HrDocument, models.HrDepartment, models.NexusGroupMember,
+        for m in (models.NexusNotification, models.AuditLog, models.HrDocument, models.HrDepartment, models.NexusGroupMember,
                   models.NexusGroup, models.HrEntity, models.NexusSetting):
             db.query(m).delete(synchronize_session=False)
         db.query(models.NexusEmployee).execution_options(include_deleted=True).delete(synchronize_session=False)
@@ -169,6 +169,47 @@ class RecordsAuditTests(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual([(p["name"], p["gaps"]) for p in r.json()["people"]],
                          [("Colin Case", ["No picture ID on file"])])
+
+    # Neil, 12/16/2026: "IDs live in Egnyte and should be reviewed and closed
+    # off by looking at Egnyte in the appropriate folder."
+    def test_an_id_seen_in_egnyte_closes_the_gap_until_it_expires(self):
+        import hr_checklists as hc
+        emp = self._person()
+        c = TestClient(main.app)
+        r = c.post(f"/hr/checklists/records-audit/{emp.id}/picture-id", json={"expiresOn": FUTURE, "file": "id.pdf"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["seen"]["by"], HR)
+        self.db.refresh(emp)
+        self.assertEqual(ra.gaps(self.db, emp), [])
+        self.assertTrue(hc._sig_id_on_file(self.db, emp, ""))      # the checklist step ticks too
+        self.assertEqual(emp.compliance["status"], "verified")      # the rest of the record is kept
+        self.assertEqual(self.db.query(models.AuditLog).filter_by(resource_id=emp.id,
+                         action="Picture ID seen in Egnyte").count(), 1)
+        # Past its expiry it is a gap again, in the expiry's words.
+        c.post(f"/hr/checklists/records-audit/{emp.id}/picture-id", json={"expiresOn": PAST})
+        self.db.refresh(emp)
+        self.assertEqual(ra.gaps(self.db, emp), [f"Picture ID expired {_us(PAST)}"])
+        self.assertFalse(hc._sig_id_on_file(self.db, emp, ""))
+        # No date = good until someone takes it back.
+        c.post(f"/hr/checklists/records-audit/{emp.id}/picture-id", json={})
+        self.db.refresh(emp)
+        self.assertEqual(ra.gaps(self.db, emp), [])
+        c.post(f"/hr/checklists/records-audit/{emp.id}/picture-id", json={"clear": True})
+        self.db.refresh(emp)
+        self.assertEqual(ra.gaps(self.db, emp), ["No picture ID on file"])
+
+    def test_the_egnyte_folder_answers_quietly_without_egnyte(self):
+        emp = self._person()
+        r = TestClient(main.app).get(f"/hr/checklists/records-audit/{emp.id}/picture-id")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["files"], [])
+        self.assertEqual(TestClient(main.app).post("/hr/checklists/records-audit/nobody/picture-id",
+                                                   json={}).status_code, 404)
+
+    def test_a_bad_date_is_refused(self):
+        emp = self._person()
+        r = TestClient(main.app).post(f"/hr/checklists/records-audit/{emp.id}/picture-id", json={"expiresOn": "12/31/2030"})
+        self.assertEqual(r.status_code, 400)
 
 
 if __name__ == "__main__":

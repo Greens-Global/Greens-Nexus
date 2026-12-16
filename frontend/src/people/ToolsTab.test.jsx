@@ -10,7 +10,16 @@ const audit = {
     person('p3', 'Cy Cole', 'c2', [['picture_id', 'No picture ID on file']]),
   ],
 };
-vi.mock('../api', () => ({ api: { getRecordsAudit: () => Promise.resolve(audit), intacctCodesPreview: () => new Promise(() => {}) } }));
+const folder = {
+  connected: true, seen: {}, folder: '/Shared/HR/Ana Ames/1. Employment Documents', webUrl: 'https://egnyte.test/folder',
+  files: [{ name: 'Offer Letter.pdf', webUrl: 'https://egnyte.test/1' }, { name: 'Ana Ames - Driver License.pdf', webUrl: 'https://egnyte.test/2' }],
+};
+const marked = vi.fn(() => Promise.resolve({ seen: { seenIn: 'egnyte' } }));
+vi.mock('../api', () => ({ api: {
+  getRecordsAudit: () => Promise.resolve(audit), intacctCodesPreview: () => new Promise(() => {}),
+  getPictureIdFolder: () => Promise.resolve(folder), markPictureIdSeen: (...a) => marked(...a),
+} }));
+vi.mock('../lib/queries', () => ({ usePeopleDirectory: () => ({ data: [] }) }));
 const { default: ToolsTab } = await import('./ToolsTab');
 const names = { c1: 'Greens Storage', c2: 'Greens Development' };
 
@@ -25,12 +34,24 @@ describe('People > Tools', () => {
     fireEvent.click(screen.getByRole('button', { name: '2 no picture ID' }));
     expect(screen.queryByText('Bo Banks')).toBeNull();
     expect(screen.getByText('Cy Cole')).toBeTruthy();
-    // A missing manager is fixed on Overview, a picture ID on Documents.
+    // A missing manager is fixed on Overview.
     const ana = screen.getByText('Ana Ames').closest('div').parentElement;
     fireEvent.click(within(ana).getByRole('button', { name: 'No manager' }));
     expect(open).toHaveBeenLastCalledWith('p1', 'overview');
+  });
+
+  it('a picture ID is checked in Egnyte and closed off there (Neil, 12/16/2026)', async () => {
+    const open = vi.fn();
+    render(<ToolsTab entityName={id => names[id]} onOpenPerson={open} toastOk={() => {}} />);
+    await screen.findByText('3 of 12 people');
+    const ana = screen.getByText('Ana Ames').closest('div').parentElement;
     fireEvent.click(within(ana).getByRole('button', { name: 'No picture ID on file' }));
-    expect(open).toHaveBeenLastCalledWith('p1', 'documents');
+    expect(open).not.toHaveBeenCalled();
+    // The folder, its files, the one that reads like an ID picked to start with.
+    expect(await screen.findByRole('link', { name: /Open in Egnyte/ })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: /Driver License/ }).checked).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Seen in Egnyte' }));
+    await vi.waitFor(() => expect(marked).toHaveBeenCalledWith('p1', { expiresOn: '', file: 'Ana Ames - Driver License.pdf' }));
   });
 
   it('offers Employee Codes From Intacct only to those who may sync codes', async () => {
