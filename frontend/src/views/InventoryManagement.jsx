@@ -3,7 +3,7 @@
 // Visesh's Items files for this on 11/02/2026.
 //
 // One module, no chooser home and no Manage mode: the person's access decides
-// the tabs (inventory/model/routes.js) - My Stuff and Borrow for everyone,
+// the tabs (inventory/model/routes.js) - Overview and Borrow for everyone,
 // Requests for items managers and allocators, Inventory for items admins -
 // and every tab, queue, view and open item record is in the address, so Back
 // and links work (the old subs still land). The item record opens over any
@@ -34,6 +34,7 @@ import { BorrowTab } from '../inventory/borrow/BorrowTab';
 import { CartSheet } from '../inventory/borrow/CartSheet';
 import { RequestsTab } from '../inventory/requests/RequestsTab';
 import { InventoryTab } from '../inventory/stock/InventoryTab';
+import { AuditLogPanel } from '../inventory/audit/AuditLogPanel';
 import { ItemRecord } from '../inventory/record/ItemRecord';
 import { EditItemModal } from '../inventory/manage/EditItemModal';
 import { ItemDetailsPanel } from '../inventory/manage/ItemDetailsPanel';
@@ -47,17 +48,19 @@ export { ManageTypesModal } from '../inventory/admin/ManageTypesModal';
 export { CustomFieldsAdminModal } from '../inventory/admin/CustomFieldsAdminModal';
 export { SendAlertModal } from '../inventory/admin/SendAlertModal';
 
-// The tab's name and one line on what it is for - a PHONE's (its bottom bar
-// names nothing); a computer's top header names the tab (12/09/2026).
+// The page's name and one line on what it is for - a PHONE's (its bottom bar
+// names nothing); a computer's top header names the tab (12/09/2026). The
+// Overview tab's page is called My Items (Neil, 12/16/2026).
 const TAB_COPY = {
-  mystuff:   { title: 'My Stuff',  sub: 'What you have and what is waiting on you, most urgent first.' },
+  mystuff:   { title: 'My Items',  sub: 'What you have and what is waiting on you, most urgent first.' },
   borrow:    { title: 'Borrow',    sub: 'Pick what you need, choose a return date, and send one request.' },
   requests:  { title: 'Requests',  sub: 'Approve, hand over and take back.' },
-  inventory: { title: 'Inventory', sub: 'Every item, who has it, and what happened to it.' },
+  inventory: { title: 'Inventory', sub: 'Every item and who has it.' },
+  activity:  { title: 'Activity',  sub: 'Every change to an item, newest first, with Undo.' },
 };
 const SR_ONLY = { position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0 };
-const MOBILE_IDS = { mystuff: 'items-mystuff', borrow: 'items-borrow', requests: 'items-requests', inventory: 'items-inventory' };
-const MOBILE_LABEL = { mystuff: 'My Stuff', borrow: 'Borrow', requests: 'Requests', inventory: 'Inventory' };
+const MOBILE_IDS = { mystuff: 'items-mystuff', borrow: 'items-borrow', requests: 'items-requests', inventory: 'items-inventory', activity: 'items-activity' };
+const MOBILE_LABEL = { mystuff: 'Overview', borrow: 'Borrow', requests: 'Requests', inventory: 'Inventory', activity: 'Activity' };
 
 export default function InventoryManagement({ activeSub, onSubChange }) {
   const inv = useInventory() || {};
@@ -79,7 +82,7 @@ export default function InventoryManagement({ activeSub, onSubChange }) {
 
   // ── The address: <tab>[:<view>][@<itemId | co:checkoutId>] ───────────────
   // or an item's own link, item/<id> (a QR tag, a shared link, a scan): the
-  // record opens over My Stuff when the item is with this person or waiting
+  // record opens over Overview when the item is with this person or waiting
   // on them, else over Inventory for an items admin, else over Borrow.
   const parsed = parseItemsSub(activeSub);
   const linkId = parseItemSub(activeSub);
@@ -152,6 +155,8 @@ export default function InventoryManagement({ activeSub, onSubChange }) {
 
   // ── Sheets the record asks for (Edit, Custom Fields) and the cart ──────────
   const [cartOpen, setCartOpen] = useState(false);
+  // Activity's Locate: the item to show on Inventory's table ({ id, name }).
+  const [locate, setLocate] = useState(null);
   const [editing, setEditing] = useState(null);
   const [details, setDetails] = useState(null);
   const [types, setTypes] = useState(ITEM_TYPES);
@@ -185,9 +190,9 @@ export default function InventoryManagement({ activeSub, onSubChange }) {
         </header>
       ) : (
         <>
-          {/* The tab's name stays a heading for screen readers. */}
-          <h2 style={SR_ONLY}>{copy.title}</h2>
-          {tab === 'mystuff' && <ItemScanButton style={{ alignSelf: 'flex-end' }} />}
+          {/* The tab's name stays a heading for screen readers (My Items draws
+              its own, visible). */}
+          {tab !== 'mystuff' && <h2 style={SR_ONLY}>{copy.title}</h2>}
         </>
       )}
       {/* The tabs ride the top header on a computer (Neil, 11/06/2026); a
@@ -197,7 +202,8 @@ export default function InventoryManagement({ activeSub, onSubChange }) {
       {tab === 'mystuff' && (
         <MyStuffTab items={items} checkouts={checkouts} me={myEmail} isManager={isManager}
           itemsLoading={itemsLoading} checkoutsLoading={checkoutsLoading} checkoutsError={checkoutsError}
-          refreshCheckouts={refreshCheckouts} onOpenItem={openItem} onBrowse={() => go({ tab: 'borrow' })} />
+          refreshCheckouts={refreshCheckouts} onOpenItem={openItem} onBrowse={() => go({ tab: 'borrow' })}
+          titled={!narrow} toolbarEnd={scan} />
       )}
       {tab === 'borrow' && (
         <BorrowTab items={items} checkouts={checkouts} itemsLoading={itemsLoading} itemsError={itemsError} toolbarEnd={scan}
@@ -212,7 +218,13 @@ export default function InventoryManagement({ activeSub, onSubChange }) {
         <InventoryTab view={view} onViewChange={v => go({ tab: 'inventory', view: v === 'table' ? '' : v })} toolbarEnd={scan}
           items={items} itemsLoading={itemsLoading} itemsError={itemsError} checkouts={checkouts}
           refreshItems={refreshItems} patchItemLocal={patchItemLocal} removeItemsLocal={removeItemsLocal} addItemLocal={addItemLocal}
-          canDelete={canDelete} onOpenItem={openItem} />
+          canDelete={canDelete} onOpenItem={openItem}
+          locate={locate} onLocateDone={() => setLocate(null)} />
+      )}
+      {tab === 'activity' && (
+        <AuditLogPanel items={items} onChanged={refreshItems}
+          onOpenItem={it => { if (items.some(x => x.id === it.id)) openItem(it.id); else itemsToast('That item no longer exists (it may have been deleted).', 'error'); }}
+          onLocate={it => { setLocate({ id: it.id || '', name: it.name || '' }); go({ tab: 'inventory' }); }} />
       )}
 
       {recordRef && (

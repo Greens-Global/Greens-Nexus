@@ -59,7 +59,7 @@ export const SUBMENUS = {
     ],
   },
   // Item Management's own tabs and rule (inventory/model/routes.js tabsFor,
-  // Items redesign 11/02/2026): My Stuff and Borrow for everyone, Requests
+  // Items redesign 11/02/2026): Overview and Borrow for everyone, Requests
   // for items managers and supervisors, Inventory for items managers - read
   // as views/InventoryManagement.jsx reads them. (Someone below supervisor
   // who is only the allocator on a checkout reaches Requests from the

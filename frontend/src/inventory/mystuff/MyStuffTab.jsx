@@ -1,4 +1,7 @@
-// Item Management - My Stuff (Items redesign, Neil 11/02/2026).
+// Item Management - Overview, titled My Items (Items redesign, Neil
+// 11/02/2026; the tab was My Stuff until 12/16/2026). On a computer the page opens on its title and one
+// quiet sentence of what waits (Neil, 12/16/2026: "it should have a title on
+// it when you open the page"), Scan at the end of that line.
 //
 // Everything a person holds or waits on - checkouts and permanent
 // assignments in ONE list, most urgent first (model/urgency.js): Overdue,
@@ -124,7 +127,9 @@ const Row = memo(function Row({ r, item, now, onOpen, onAct, isManager }) {
   );
 });
 
-export function MyStuffTab({ items = [], checkouts = [], me, isManager, itemsLoading, checkoutsLoading, checkoutsError, refreshCheckouts, onOpenItem, onBrowse }) {
+const SAYS = { overdue: 'overdue', today: 'due today', action: 'need your action', waiting: 'waiting on others', inuse: 'in use' };
+
+export function MyStuffTab({ items = [], checkouts = [], me, isManager, itemsLoading, checkoutsLoading, checkoutsError, refreshCheckouts, onOpenItem, onBrowse, titled = false, toolbarEnd = null }) {
   const { assignments, refreshAssignments } = useAssignments();
   const actions = useCheckoutActions();
   const [sheet, setSheet] = useState(null);
@@ -148,8 +153,24 @@ export function MyStuffTab({ items = [], checkouts = [], me, isManager, itemsLoa
   if (checkoutsError && !checkouts.length) return <ErrorBanner message="Could not load your items." onRetry={refreshCheckouts} />;
   if ((checkoutsLoading || itemsLoading) && !rows.length && !checkouts.length) return <SkeletonBlocks count={4} height={64} borderRadius={12} />;
 
+  // "1 overdue - 2 need your action - 1 in use": the groups on the page, in
+  // their order, as words (the 11/17 rule - a sentence, never tiles).
+  const phrases = GROUPS.filter(g => counts[g.key]).map(g => ({ key: g.key, text: `${counts[g.key]} ${SAYS[g.key]}` }));
+  const titleLine = titled && (
+    <div className="it-mystuff-head" style={{ display: 'flex', alignItems: 'baseline', gap: 14, flexWrap: 'wrap', minWidth: 0, marginBottom: 14 }}>
+      <h2 style={{ margin: 0, fontSize: 'var(--fs-section, 18px)', fontWeight: 600, color: 'var(--ink)' }}>My Items</h2>
+      <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)', minWidth: 0 }}>
+        {phrases.length ? phrases.map((ph, i) => (
+          <span key={ph.key}>{i > 0 && ' - '}<span style={ph.key === 'overdue' ? { color: 'var(--bad-fg)', fontWeight: 600 } : undefined}>{ph.text}</span></span>
+        )) : 'Nothing with you right now'}
+      </p>
+      {toolbarEnd && <span style={{ marginLeft: 'auto', alignSelf: 'center' }}>{toolbarEnd}</span>}
+    </div>
+  );
+
   return (
     <div className="it-mystuff">
+      {titleLine}
       {rows.length === 0 ? (
         <div className="it-empty">
           <span className="it-empty-ico"><Package size={20} /></span>

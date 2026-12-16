@@ -251,7 +251,7 @@ function ExitSheet({ exit, today, onClose, onChanged, toastOk, toastErr }) {
                       : x.kind,
                   ])} />
                 ) : <None>No company items held.</None>}
-                {st.items.held.some((x) => !x.returnPending) && st.stage === 'Leaving' && <None>Still with them - they return them from My Items before their last day.</None>}
+                {st.items.held.some((x) => !x.returnPending) && st.stage === 'Leaving' && <None>Still with them - they return them from Item Management (Overview) before their last day.</None>}
                 {st.items.held.some((x) => x.returnPending) && <None>Still out when they left: nobody else can borrow or be assigned it until it is Received or reported Lost.</None>}
 
                 {/* Access */}

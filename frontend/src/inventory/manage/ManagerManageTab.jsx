@@ -16,7 +16,7 @@ import { BatchEditModal } from './BatchEditModal';
 import { BatchPhotoModal } from './BatchPhotoModal';
 import { ManageRow, ManageCard } from './ManageRow';
 
-export const ManagerManageTab = memo(function ManagerManageTab({ items, itemsLoading, itemsError, deptFilter, typeFilter, ownershipFilter = 'All', locationFilter = 'All', modelFilter = 'All', cardFilter = null, search, searchValue, onSearchChange, refreshItems, canDelete, onAdd, onEdit, onDelete, onImport, onExport, onExportAllPdf, onReport, checkouts, toast, onAssign, onDetails, onShowDeleted, onManageCustomFields, onManageTypes, itemTypes = ITEM_TYPES, filterControls, kpiStrip, highlightId, onHighlightDone, overdueIds = null, onPrintTags }) {
+export const ManagerManageTab = memo(function ManagerManageTab({ items, itemsLoading, itemsError, deptFilter = 'All', typeFilter = 'All', ownershipFilter = 'All', locationFilter = 'All', modelFilter = 'All', filterFn = null, filterKey = '', cardFilter = null, search, searchValue, onSearchChange, refreshItems, canDelete, onAdd, onEdit, onDelete, onImport, onExport, onExportAllPdf, onReport, checkouts, toast, onAssign, onDetails, onShowDeleted, onManageCustomFields, onManageTypes, itemTypes = ITEM_TYPES, filterControls, kpiStrip, highlightId, onHighlightDone, overdueIds = null, onPrintTags }) {
   const [missingOnly, setMissingOnly] = useState(false);   // the quiet Missing Photo filter
   const [photoPreview,       setPhotoPreview]       = useState(null);
   const [exportMenu,         setExportMenu]         = useState(false); // Export ▾ dropdown
@@ -40,11 +40,14 @@ export const ManagerManageTab = memo(function ManagerManageTab({ items, itemsLoa
   const filtered = useMemo(() => items.filter(i => {
     const q = search.toLowerCase();
     const mS = !search || i.name.toLowerCase().includes(q) || (i.make||'').toLowerCase().includes(q) || (i.model||'').toLowerCase().includes(q);
-    const mD = deptFilter === 'All' || i.department === deptFilter;
-    const mT = typeFilter === 'All' || i.itemType === typeFilter;
-    const mO = ownershipFilter === 'All' || (i.ownershipType || 'transient') === ownershipFilter;
-    const mL = locationFilter === 'All' || i.location === locationFilter;
-    const mM = modelFilter === 'All' || cleanField(i.model) === modelFilter;
+    // The Inventory tab's filters (several picks each, Person among them) come
+    // as one test, `filterFn`; the single-value props stay for older callers.
+    const mF = filterFn ? filterFn(i) : (
+      (deptFilter === 'All' || i.department === deptFilter)
+      && (typeFilter === 'All' || i.itemType === typeFilter)
+      && (ownershipFilter === 'All' || (i.ownershipType || 'transient') === ownershipFilter)
+      && (locationFilter === 'All' || i.location === locationFilter)
+      && (modelFilter === 'All' || cleanField(i.model) === modelFilter));
     // The KPI tile bucket (see kpiStrip above) - a lifecycle-status narrower
     // on top of the dropdown filters, matching the same counts the tiles show.
     const mC = !cardFilter
@@ -55,8 +58,8 @@ export const ManagerManageTab = memo(function ManagerManageTab({ items, itemsLoa
       || (cardFilter === 'checked_out'          && i.status === 'checked_out')
       || (cardFilter === 'overdue'              && !!overdueIds?.has(i.id));
     const mP = !missingOnly || (!i.photoUrl && i.pictureRequired !== false);
-    return mS && mD && mT && mO && mL && mM && mC && mP;
-  }), [items, search, deptFilter, typeFilter, ownershipFilter, locationFilter, modelFilter, cardFilter, missingOnly, overdueIds]);
+    return mS && mF && mC && mP;
+  }), [items, search, deptFilter, typeFilter, ownershipFilter, locationFilter, modelFilter, filterFn, cardFilter, missingOnly, overdueIds]);
 
   const sorted = useMemo(() => [...filtered].sort((a, b) => {
     let av, bv;
@@ -100,7 +103,7 @@ export const ManagerManageTab = memo(function ManagerManageTab({ items, itemsLoa
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
     setScrollTop(0);
-  }, [search, deptFilter, typeFilter, ownershipFilter, locationFilter, modelFilter, cardFilter, missingOnly, sortCol, sortDir]);
+  }, [search, deptFilter, typeFilter, ownershipFilter, locationFilter, modelFilter, filterKey, cardFilter, missingOnly, sortCol, sortDir]);
   const vStart = Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN);
   const vEnd   = Math.min(sorted.length, vStart + Math.ceil(viewportH / ROW_H) + OVERSCAN * 2);
   const vSlice = sorted.slice(vStart, vEnd);

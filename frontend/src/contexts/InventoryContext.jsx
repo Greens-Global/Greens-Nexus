@@ -223,7 +223,7 @@ export function InventoryProvider({ children }) {
 
   const submitCartCheckouts = useCallback((cartItems, { reason, raisedBy, raisedByEmail, forName = '', forEmail = '', approverEmail = '', approverName = '' }) => {
     const orderId = crypto.randomUUID();
-    // On-behalf: the item lands in the BENEFICIARY's My Items (requested_by*),
+    // On-behalf: the item lands in the BENEFICIARY's Overview (requested_by*),
     // while raised_by records who actually submitted it. Default = self.
     const beneficiaryName  = forName  || raisedBy;
     const beneficiaryEmail = forEmail || raisedByEmail;
