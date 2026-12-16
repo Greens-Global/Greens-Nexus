@@ -1,0 +1,244 @@
+"""Readers that used to load EVERY task row to find a few (12/16/2026).
+
+The header search, a person's page, a delete and a dependency edit each read
+the whole tasks table - every column of every row - to pick out a handful.
+They now find the ids from the few columns the test needs and read only
+those rows in full. Two things are pinned for each:
+
+- the answer is EXACTLY what the whole-table read gave (the old code is kept
+  here as the reference), for a manager, a member, an outsider, a manager of
+  another company and an outside guest, over a fixture with a private task, a
+  subtask under a private parent, a task in two projects, a finished task and
+  a trashed one;
+- the reader no longer builds a row for every task.
+
+Throwaway SQLite, no network.  python -m pytest test_task_light_reads.py
+"""
+import os
+import tempfile
+import unittest
+
+_tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+_tmp_db.close()
+os.environ["DATABASE_URL"] = f"sqlite:///{_tmp_db.name}"
+
+from fastapi import BackgroundTasks  # noqa: E402
+from sqlalchemy import event  # noqa: E402
+
+import cache  # noqa: E402
+import database  # noqa: E402
+import models  # noqa: E402
+from routers import tasks as T  # noqa: E402
+from routers.task_util import (ParentSight, email_list, gen_id, is_manager, now_iso,  # noqa: E402
+                               task_assignees, task_is_visible, task_visible_to, visible_project_ids,
+                               wall_tasks)
+
+
+def _assert_isolated():
+    actual = database.engine.url.database or ""
+    if os.path.normcase(os.path.abspath(actual)) != os.path.normcase(os.path.abspath(_tmp_db.name)):
+        raise RuntimeError(f"{__name__} deletes rows and is pointed at {actual!r}, not its own temp "
+                           f"database. Run it on its own: python -m pytest {__name__}.py")
+
+
+_assert_isolated()
+
+BOSS = {"email": "boss@greensglobal.com", "level": 3}
+OWNER = {"email": "owner@greensglobal.com", "level": 1}
+MEMBER = {"email": "member@greensglobal.com", "level": 1}     # on the restricted project
+OUTSIDER = {"email": "outsider@greensglobal.com", "level": 1}
+OTHERCO = {"email": "b@greensglobal.com", "level": 3}         # a manager in another company
+EXT = {"email": "guest@vendor.com", "level": 1, "external": True}
+EVERYONE = (BOSS, OWNER, MEMBER, OUTSIDER, OTHERCO, EXT)
+COA, COB = "co-a", "co-b"
+FILLER = 40   # tasks that match nothing: what a whole-table read would build for no reason
+
+
+class Base(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        models.Base.metadata.create_all(bind=database.engine)
+
+    @classmethod
+    def tearDownClass(cls):
+        database.engine.dispose()
+        try:
+            os.remove(_tmp_db.name)
+        except FileNotFoundError:
+            pass
+
+    def setUp(self):
+        self.db = database.SessionLocal()
+        for m in (models.Task, models.TaskProject, models.TaskTeam, models.TaskPortfolio, models.TaskActivity,
+                  models.TaskNotification, models.NexusNotification, models.NexusEmployee, models.NexusSetting,
+                  models.TaskDeleteLog):
+            self.db.query(m).execution_options(include_deleted=True).delete()
+        for u, co in ((BOSS, COA), (OWNER, COA), (MEMBER, COA), (OUTSIDER, COA), (OTHERCO, COB)):
+            self.db.add(models.NexusEmployee(id=gen_id(), work_email=u["email"], status="active",
+                                             first_name=u["email"].split("@")[0], company=co))
+        self.db.commit()
+        cache.settings_config.invalidate()
+        self.bg = BackgroundTasks()
+        self.fixture()
+
+    def tearDown(self):
+        self.db.close()
+        cache.settings_config.invalidate()
+
+    def task(self, title, **kw):
+        kw.setdefault("project_id", "")
+        kw.setdefault("company_id", COA)
+        kw.setdefault("status", "not_started")
+        kw.setdefault("created_by", kw.get("owner_email") or OWNER["email"])
+        t = models.Task(id=gen_id(), title=title, code=kw.pop("code", f"T-{gen_id()[:6]}"),
+                        attachment_ids=[], activity_ids=[], subtask_ids=[], created_at=now_iso(),
+                        modified_at=now_iso(), **kw)
+        self.db.add(t)
+        self.db.commit()
+        return t
+
+    def project(self, name, **kw):
+        kw.setdefault("company_id", COA)
+        kw.setdefault("owner_email", OWNER["email"])
+        p = models.TaskProject(id=gen_id(), name=name, created_at=now_iso(), **kw)
+        self.db.add(p)
+        self.db.commit()
+        return p
+
+    def fixture(self):
+        self.open_proj = self.project("Pump Station", access_level="org")
+        self.shut_proj = self.project("Pump Vault", access_level="restricted",
+                                      member_emails=[MEMBER["email"]])
+        self.dark_proj = self.project("Pump Yard", access_level="restricted", owner_email=BOSS["email"])
+        self.plain = self.task("Pump inspection", project_id=self.open_proj.id,
+                               assignee_email=MEMBER["email"], assignee_emails=[MEMBER["email"]])
+        # A private task, and a subtask private only because of it.
+        self.private = self.task("Pump budget", access_level="restricted", owner_email=OWNER["email"],
+                                 follower_emails=[MEMBER["email"]])
+        self.sub = self.task("Pump budget lines", access_level="restricted", parent_task_id=self.private.id,
+                             narrowed_by=self.private.id, owner_email=BOSS["email"], created_by=BOSS["email"],
+                             assignee_email=OUTSIDER["email"], assignee_emails=[OUTSIDER["email"]])
+        self.private.subtask_ids = [self.sub.id]
+        # A subtask two levels down under a task with a project: its project is its ancestor's.
+        self.top = self.task("Site walk", project_id=self.open_proj.id)
+        self.mid = self.task("Pump room", parent_task_id=self.top.id)
+        self.leaf = self.task("Pump room valves", parent_task_id=self.mid.id,
+                              assignee_email=OWNER["email"], assignee_emails=[OWNER["email"]])
+        # In two projects: the restricted one is only its EXTRA project.
+        self.multi = self.task("Pump permit", access_level="restricted", owner_email=BOSS["email"],
+                               created_by=BOSS["email"], project_id=self.dark_proj.id,
+                               project_ids=[self.shut_proj.id])
+        self.done = self.task("Pump order", completed=True, status="completed", completed_at=now_iso(),
+                              assignee_email=MEMBER["email"], assignee_emails=[MEMBER["email"]])
+        self.coded = self.task("Order a filter", code="PUMP-77")
+        self.other_co = self.task("Pump lease", company_id=COB, owner_email=OTHERCO["email"],
+                                  created_by=OTHERCO["email"])
+        self.binned = self.task("Pump manual", deleted_at=now_iso(), deleted_by=OWNER["email"])
+        for i in range(FILLER):
+            self.task(f"Gate check {i}")
+        self.db.commit()
+        self.db.expire_all()
+
+    def walls(self, on: bool):
+        self.db.query(models.NexusSetting).filter(models.NexusSetting.key == "company_walls").delete()
+        if on:
+            self.db.add(models.NexusSetting(key="company_walls", value="on"))
+        self.db.commit()
+        cache.settings_config.invalidate()
+
+    def built(self, fn):
+        """How many task rows `fn` builds."""
+        seen = []
+
+        def on_load(target, _ctx):
+            seen.append(target.id)
+        event.listen(models.Task, "load", on_load)
+        try:
+            self.db.expunge_all()
+            fn()
+        finally:
+            event.remove(models.Task, "load", on_load)
+        return len(set(seen))
+
+
+def _old_search_tasks(db, user, q, limit):
+    """The task half of GET /tasks/search as it read before: every task row."""
+    term = q.strip().lower()
+    limit = max(1, min(limit, 20))
+    manager = is_manager(user)
+    visible = None if manager else visible_project_ids(db, user)
+    walled = wall_tasks(db, user, db.query(models.Task).all())
+    parents = None if manager else ParentSight(db, walled, user=user)
+    tasks = [t for t in walled
+             if (term in (t.title or "").lower() or term in (t.code or "").lower())
+             and not t.completed
+             and (manager or task_is_visible(t, user, visible, parents))]
+    project_names = {p.id: p.name for p in T.wall_rows(db, user, db.query(models.TaskProject).all())}
+    by_id = {t.id: t for t in db.query(models.Task).all()} if any(t.parent_task_id for t in tasks) else {}
+
+    def shape_task(t):
+        parent = by_id.get(t.parent_task_id or "") if t.parent_task_id else None
+        proj_id = t.project_id or ""
+        cur, depth = t, 0
+        while not proj_id and cur is not None and cur.parent_task_id and depth < 20:
+            cur = by_id.get(cur.parent_task_id)
+            proj_id = (cur.project_id or "") if cur else ""
+            depth += 1
+        return {"id": t.id, "code": t.code or "", "title": t.title,
+                "completed": bool(t.completed), "assigneeId": T._nz(t.assignee_email),
+                "projectId": T._nz(t.project_id),
+                "projectName": project_names.get(proj_id, ""),
+                "parentTitle": (parent.title if parent is not None
+                                and (manager or task_visible_to(db, user, parent, visible, parents)) else "")}
+
+    def rank(text):
+        t = (text or "").lower()
+        return (0 if t.startswith(term) else 1, t)
+    shown = sorted(tasks, key=lambda r: rank(r.title))[:limit]
+    return [shape_task(t) for t in shown], len(tasks)
+
+
+class SearchTests(Base):
+    def test_search_answers_exactly_as_the_whole_table_read_did(self):
+        for walled in (False, True):
+            self.walls(walled)
+            for q in ("pump", "PUMP-77", "pump room", "gate check 1", "valves", "zz"):
+                for user in EVERYONE:
+                    for limit in (6, 20):
+                        want, total = _old_search_tasks(self.db, user, q, limit)
+                        self.db.expire_all()
+                        got = T.search_everything(q=q, limit=limit, user=user, db=self.db)
+                        self.assertEqual(got["tasks"], want, (walled, q, user["email"], limit))
+                        self.assertEqual(got["totals"]["tasks"], total, (walled, q, user["email"], limit))
+                        self.db.expire_all()
+
+    def test_the_fixture_shows_each_kind_of_row(self):
+        """So the equality above is not two empty lists agreeing."""
+        def titles(user, q="pump"):
+            return {r["title"] for r in T.search_everything(q=q, limit=20, user=user, db=self.db)["tasks"]}
+        self.assertIn("Pump budget", titles(MEMBER))           # private, a follower
+        self.assertIn("Pump budget lines", titles(OWNER))      # through its private parent
+        self.assertNotIn("Pump budget", titles(OUTSIDER))
+        self.assertIn("Pump budget lines", titles(OUTSIDER))   # assigned the subtask alone
+        self.assertIn("Pump permit", titles(MEMBER))           # its extra project
+        self.assertNotIn("Pump permit", titles(OUTSIDER))
+        self.assertEqual(titles(EXT), set())
+        self.assertNotIn("Pump order", titles(BOSS))           # finished
+        self.assertNotIn("Pump manual", titles(BOSS))          # in the Recycle Bin
+        self.assertIn("Pump lease", titles(BOSS))              # another company's, walls off
+        self.walls(True)
+        self.assertNotIn("Pump lease", titles(BOSS))
+        self.assertEqual(titles(OTHERCO), {"Pump lease"})
+        leaf = [r for r in T.search_everything(q="valves", limit=6, user=BOSS, db=self.db)["tasks"]][0]
+        self.assertEqual((leaf["projectName"], leaf["parentTitle"]), ("Pump Station", "Pump room"))
+        sub = [r for r in T.search_everything(q="budget lines", limit=6, user=OUTSIDER, db=self.db)["tasks"]][0]
+        self.assertEqual(sub["parentTitle"], "")               # a parent the caller cannot open is not named
+
+    def test_search_builds_only_the_rows_it_matched(self):
+        n = self.built(lambda: T.search_everything(q="valves", limit=6, user=BOSS, db=self.db))
+        self.assertLessEqual(n, 3)   # the hit and the two tasks above it
+        self.assertLess(self.built(lambda: T.search_everything(q="zz", limit=6, user=BOSS, db=self.db)), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

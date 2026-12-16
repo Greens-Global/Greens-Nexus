@@ -392,6 +392,17 @@ def _get_task(db: Session, task_id: str) -> models.Task:
     return t
 
 
+def _tasks_by_ids(db: Session, ids) -> list:
+    """The live tasks with these ids, in the order given, read 500 at a time -
+    for a reader that has already worked out which few rows it needs."""
+    ids = list(dict.fromkeys(i for i in ids if i))
+    rows: dict = {}
+    for i in range(0, len(ids), 500):
+        for t in db.query(models.Task).filter(models.Task.id.in_(ids[i:i + 500])).all():
+            rows[t.id] = t
+    return [rows[i] for i in ids if i in rows]
+
+
 def _wall_task(db: Session, user: dict, task_id: str) -> models.Task:
     """Fetch a task by id, enforce the company wall, and require that the caller
     can see the task - 404 (never 403) on either, so a task the caller has no
@@ -2698,12 +2709,16 @@ def search_everything(q: str = "", limit: int = 6,
     manager = is_manager(user)
     visible = None if manager else visible_project_ids(db, user)
 
-    walled = wall_tasks(db, user, db.query(models.Task).all())
+    # Only the tasks the words match are read in full (12/16/2026): the
+    # header asks this for every term typed, and it used to read every task
+    # row to answer. The match itself is the same test on the same words, in
+    # the same order.
+    hits = [r.id for r in db.query(models.Task.id, models.Task.title, models.Task.code,
+                                   models.Task.completed).all()
+            if (term in (r.title or "").lower() or term in (r.code or "").lower()) and not r.completed]
+    walled = wall_tasks(db, user, _tasks_by_ids(db, hits))
     parents = None if manager else ParentSight(db, walled, user=user)
-    tasks = [t for t in walled
-             if (term in (t.title or "").lower() or term in (t.code or "").lower())
-             and not t.completed
-             and (manager or task_is_visible(t, user, visible, parents))]
+    tasks = [t for t in walled if manager or task_is_visible(t, user, visible, parents)]
     # The company wall applies to every group, not only tasks (Oct 21 2026):
     # a project, portfolio or team name - and the people list - from another
     # company is as much a leak as a task title. Walled before the per-group
@@ -2745,7 +2760,17 @@ def search_everything(q: str = "", limit: int = 6,
     # the walk, 92 same-titled "Finish all Books for Current Year" subtasks
     # (one per company's Tax Return) rendered as six identical bare lines and
     # read as duplicates of nothing. parentTitle is what tells them apart.
-    by_id = {t.id: t for t in db.query(models.Task).all()} if any(t.parent_task_id for t in tasks) else {}
+    # Only the tasks above the rows shown are read, a level at a time.
+    shown = top(tasks, lambda t: t.title)
+    by_id: dict = {}
+    need = {t.parent_task_id for t in shown if t.parent_task_id}
+    for _ in range(20):
+        need -= set(by_id)
+        if not need:
+            break
+        got = _tasks_by_ids(db, sorted(need))
+        by_id.update({p.id: p for p in got})
+        need = {p.parent_task_id for p in got if p.parent_task_id}
 
     def shape_task(t):
         parent = by_id.get(t.parent_task_id or "") if t.parent_task_id else None
@@ -2765,7 +2790,7 @@ def search_everything(q: str = "", limit: int = 6,
                                 and (manager or task_visible_to(db, user, parent, visible, parents)) else "")}
 
     return {
-        "tasks": [shape_task(t) for t in top(tasks, lambda t: t.title)],
+        "tasks": [shape_task(t) for t in shown],
         # Archived projects stay FINDABLE - archiving hides a project from the
         # active list and from task pickers, it does not hide its history. The
         # flag rides along so the result can be marked as archived rather than
