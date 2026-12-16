@@ -56,12 +56,44 @@ function Compare-Version($a, $b) {
   return 0
 }
 
+# Shared PCs pair through the browser calling this agent on 127.0.0.1:47615.
+# Chrome / Edge Local Network Access blocks that until someone clicks Allow on a
+# prompt, so the PC silently captures its owner instead (Computers: "not
+# pairing"). Pre-allow the Nexus sites only, by browser policy:
+# LocalNetworkAccessAllowedForUrls (140+) and LoopbackNetworkAllowedForUrls (146+).
+# Adds to any list IT already set, never removes. Keep in sync with
+# install.ps1 / updater.ps1.
+function Grant-NexusLoopback($origins, $hive) {
+  foreach ($vendor in 'Google\Chrome', 'Microsoft\Edge') {
+    foreach ($policy in 'LocalNetworkAccessAllowedForUrls', 'LoopbackNetworkAllowedForUrls') {
+      try {
+        $key = "${hive}:\SOFTWARE\Policies\$vendor\$policy"
+        if (-not (Test-Path $key)) { New-Item -Path $key -Force | Out-Null }
+        $k = Get-Item -Path $key
+        $names = @($k.GetValueNames() | Where-Object { $_ -match '^\d+$' })
+        $have = @($names | ForEach-Object { [string]$k.GetValue($_) })
+        $next = 1
+        foreach ($n in $names) { if ([int]$n -ge $next) { $next = [int]$n + 1 } }
+        foreach ($o in $origins) {
+          if ($o -and ($have -notcontains $o)) {
+            New-ItemProperty -Path $key -Name "$next" -Value $o -PropertyType String -Force | Out-Null
+            $next++
+          }
+        }
+      } catch { }
+    }
+  }
+}
+
 # Only one updater at a time (the timer could overlap a slow download).
 $mutex = New-Object System.Threading.Mutex($false, 'Global\PluginUpdater')
 if (-not $mutex.WaitOne(0)) { Log 'another updater run is active; skipping'; return }
 
 $stage = $null
 try {
+  # Every run, so a PC whose browser policy was reset gets it back.
+  Grant-NexusLoopback @('https://nexus.greensglobal.com', 'https://dev.nexus.greensglobal.com') $(if ($Mode -eq 'service') { 'HKLM' } else { 'HKCU' })
+
   # ── Identity + current state ────────────────────────────────────────────────
   if (-not (Test-Path $TokenFile)) { Log "no token at $TokenFile; skipping"; return }
   $token = (Get-Content -Path $TokenFile -Raw).Trim()
