@@ -52,7 +52,7 @@ function deliver(data, { origin = ORIGIN, source } = {}) {
 }
 
 // Mount the module with a stub engine answering behind the iframe.
-function mount({ open = { ok: true, pages: 3 }, build = { ok: true, name: 'Lease.pdf', pages: 3 }, ready = true } = {}) {
+function mount({ open = { ok: true, pages: 3 }, build = { ok: true, name: 'Lease.pdf', pages: 3 }, ready = true, holdOpen = false } = {}) {
   const view = render(<PdfEditorModule />);
   const frame = view.container.querySelector('iframe');
   const win = frame.contentWindow;
@@ -60,7 +60,7 @@ function mount({ open = { ok: true, pages: 3 }, build = { ok: true, name: 'Lease
   const answer = (data) => setTimeout(() => deliver(data, { source: win }), 0);
   win.postMessage = vi.fn((msg, origin, transfer) => {
     posted.push({ msg, origin, transfer });
-    if (msg.type === 'nexus:pdf-open') {
+    if (msg.type === 'nexus:pdf-open' && !holdOpen) {
       answer({ type: 'pdf-bridge:reply', id: msg.id, name: msg.name, ...open });
     }
     if (msg.type === 'nexus:pdf-build') {
@@ -251,6 +251,23 @@ describe('Open In PDF Tools from another screen', () => {
   });
 });
 
+describe('a locked file from Egnyte', () => {
+  it('lifts the cover while the engine asks for the password, and puts it back after', async () => {
+    setPendingOpen(PDF_TOOLS_PENDING, { kind: 'egnyte', path: '/Shared/Leases/Lease.pdf', name: 'Lease.pdf' });
+    const { container, frame, say, sent } = mount({ holdOpen: true });
+    act(() => { frame.dispatchEvent(new Event('load')); });
+    await waitFor(() => expect(sent('nexus:pdf-open').length).toBe(1));
+    const cover = () => container.querySelector('.pdf-editor-loading');
+    expect(cover()).not.toBeNull();
+    say({ type: 'pdf-bridge:asking', open: true });
+    expect(cover()).toBeNull();
+    say({ type: 'pdf-bridge:asking', open: false });
+    expect(cover()).not.toBeNull();
+    say({ type: 'pdf-bridge:reply', id: sent('nexus:pdf-open')[0].msg.id, ok: true, name: 'Lease.pdf', pages: 3 });
+    await waitFor(() => expect(cover()).toBeNull());
+  });
+});
+
 describe('Open From Egnyte', () => {
   it('shows why when Egnyte is not set up, never a listing error', async () => {
     api.egnyteStatus.mockResolvedValue({ configured: false, oauth: null });
@@ -396,6 +413,14 @@ describe('Save To Egnyte', () => {
     }));
   });
 
+  it('says so when the saved file still holds words replaced with Edit Text', async () => {
+    const { say } = mount({ build: { ok: true, name: 'Lease.pdf', pages: 3, editedText: true } });
+    await openSave(say);
+    await goInto();
+    fireEvent.click(screen.getByRole('button', { name: 'Save In This Folder' }));
+    await screen.findByText(/still inside the file - use Redact/);
+  });
+
   it('links to the file itself when the listing has it', async () => {
     api.egnyteFolder.mockResolvedValue({ folders: [{ name: 'Leases', path: '/Shared/Leases' }], files: [{ name: 'Lease.pdf', path: '/x', webUrl: 'https://e/file/1' }] });
     const { say } = mount();
@@ -534,6 +559,15 @@ describe('Save Back', () => {
     const { say, lastConfig } = await opened();
     say({ type: 'pdf-bridge:local-open', name: 'Lease.pdf', pages: 3 });
     await waitFor(() => expect(lastConfig().saveBack).toBeNull());
+  });
+
+  it('counts one open when the bridge also reports the new file', async () => {
+    const { say, lastConfig } = await opened();
+    openDoc(say, { name: 'Other.pdf' });
+    say({ type: 'pdf-bridge:local-open', name: 'Other.pdf', pages: 3 });
+    await waitFor(() => expect(lastConfig().saveBack).toBeNull());
+    const opens = api.pdfToolsEvent.mock.calls.filter(c => c[0].action === 'open' && c[0].source === 'This Computer');
+    expect(opens).toHaveLength(1);
   });
 
   it('closing the file forgets it', async () => {

@@ -132,7 +132,7 @@ export default function PdfEditorModule() {
     },
     onClosed: () => { setSource(null); setNotice(null); },
   });
-  const { doc, docRef, openBytes, build, markSaved, sendConfig } = engine;
+  const { doc, docRef, asking, openBytes, build, markSaved, sendConfig } = engine;
 
   useEffect(() => { sendConfig(); }, [config, sendConfig]);
 
@@ -225,7 +225,9 @@ export default function PdfEditorModule() {
     setSource({ kind: 'egnyte', folder, name: fileName, path: where, label: where });
     rememberFolder(folder);
     logEvent('save_egnyte', { fileName, pages: out.pages, source: sourceRef.current?.label || '', destination: where });
-    setNotice({ tone: 'ok', text: `Saved to ${where}`, link: await egnyteLink(folder, fileName, saved) });
+    // Edit Text paints over the old words; the saved file still holds them.
+    const kept = out.editedText ? ' The words you replaced with Edit Text are still inside the file - use Redact to remove text for good.' : '';
+    setNotice({ tone: 'ok', text: kept ? `Saved to ${where}.${kept}` : `Saved to ${where}`, link: await egnyteLink(folder, fileName, saved) });
   }, [build, markSaved, logEvent]);
 
   const saveBack = useCallback(async () => {
@@ -309,7 +311,9 @@ export default function PdfEditorModule() {
           never sees the editor flash a half-rendered / bfcache state for a
           moment when entering the module. Fades out once onLoad fires. It also
           covers a file on its way in from Egnyte or Documents. */}
-      {(!ready || working) && (
+      {/* The engine's own question (a password for a locked file) shows through:
+          a cover over it left the person waiting on a box they could not see. */}
+      {(!ready || (working && !asking)) && (
         <div className="pdf-editor-loading" role={working ? 'status' : undefined} aria-hidden={working ? undefined : 'true'}>
           <Spinner size="view" />
           <span>{working || 'Loading PDF Tools…'}</span>

@@ -55,6 +55,7 @@
     // ── Dirty tracking: orange Save + guard against losing unsaved work ──
     let _isDirty = false;
     let _suppressRasterWarn = false;   // "don't warn again" for the redaction-flatten notice (S5)
+    let _suppressCoverWarn = false;    // the same for "edited text is painted over", per document
     let _stampCascade = 0;             // offsets successive stamps so they don't blob (A2)
     function markDirty(d = true) {
         _isDirty = d;
@@ -72,6 +73,10 @@
         _lastEngineState = key;
         try { window.dispatchEvent(new CustomEvent('pdf-engine:state', { detail })); } catch (_) {}
         try { window.parent && window.parent.postMessage({ type: 'pdf-editor:doc-state', hasDoc: detail.hasDoc, dirty: detail.dirty }, '*'); } catch (_) {}
+    }
+    // A question the person must answer before an open can go on (a password).
+    function _emitAsking(open) {
+        try { window.dispatchEvent(new CustomEvent('pdf-engine:asking', { detail: { open: !!open } })); } catch (_) {}
     }
     window.addEventListener('beforeunload', (e) => {
         if (_isDirty) { e.preventDefault(); e.returnValue = ''; }
@@ -817,6 +822,7 @@
     }
 
     // ── Keyboard Shortcuts ──
+    let _nudgeTimer = null;
     function handleKeyboard(e) {
         if (!state.pdfDoc) return;
 
@@ -829,7 +835,23 @@
         // (Enter = newline for a Textbox, letters = typing) - only intercept the
         // commit keys. This must come BEFORE the form-field guard, because the
         // edit target IS fabric's hidden textarea.
+        // Caps Lock and Shift change the letter a key reports, not the shortcut.
+        const key = (e.key || '').length === 1 ? e.key.toLowerCase() : e.key;
+        const ctrl = e.ctrlKey || e.metaKey;
+        // The page behind the continuous view is not on screen: nothing on it is
+        // moved, deleted or drawn on from the keyboard while that view is up.
+        const inScroll = !!(window.isScrollMode && window.isScrollMode());
         const editingObj = fabricCanvas && fabricCanvas.getActiveObject && fabricCanvas.getActiveObject();
+        // Save and Print are the editor's wherever the cursor is: typing in a text
+        // box or a field, the browser's own "Save Page" and its print of the
+        // whole screen are never what was meant.
+        if (ctrl && !e.altKey && (key === 's' || key === 'p')) {
+            e.preventDefault();
+            if (document.querySelector('.modal-overlay')) return;   // a question is open: answer it first
+            if (editingObj && editingObj.isEditing) { editingObj.exitEditing(); fabricCanvas.requestRenderAll(); }
+            if (key === 's') downloadPDF(); else printPdf();
+            return;
+        }
         if (editingObj && editingObj.isEditing) {
             const commit = (e.key === 'Escape') || (e.key === 'Enter' && (e.metaKey || e.ctrlKey));
             if (commit) {
@@ -846,8 +868,6 @@
         // select's letters firing single-letter tool shortcuts).
         const tag = e.target && e.target.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
-
-        const ctrl = e.ctrlKey || e.metaKey;
 
         // Polyline/polygon: Enter finishes, Escape cancels the in-progress shape.
         if (polyKind) {
@@ -867,7 +887,7 @@
             }
         }
         // Arrow keys nudge the selected markup(s) (Shift = 10px steps).
-        if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) && fabricCanvas) {
+        if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) && fabricCanvas && !inScroll) {
             const objs = fabricCanvas.getActiveObjects ? fabricCanvas.getActiveObjects() : [];
             const sel = objs.length ? objs : (fabricCanvas.getActiveObject() ? [fabricCanvas.getActiveObject()] : []);
             if (sel.length) {
@@ -877,7 +897,10 @@
                 const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
                 sel.forEach(o => { o.set({ left: (o.left || 0) + dx, top: (o.top || 0) + dy }); o.setCoords(); });
                 fabricCanvas.requestRenderAll();
-                saveAnnotationState(); saveCurrentAnnotations();
+                // A held arrow is ONE move: the step is recorded when the keys rest,
+                // not once per repeat (a second of holding used to fill the history).
+                clearTimeout(_nudgeTimer);
+                _nudgeTimer = setTimeout(() => { saveAnnotationState(); saveCurrentAnnotations(); }, 350);
                 return;
             }
         }
@@ -910,6 +933,8 @@
             e.preventDefault();
             e.stopImmediatePropagation();
             if (fabricCanvas && fabricCanvas.getActiveObject && fabricCanvas.getActiveObject()) fabricCanvas.discardActiveObject();
+            // Leaving Crop this way takes its box, its shading and its bar along.
+            if (state.activeTool === 'crop' || cropRect) { cleanupCrop(); dom.cropConfirmBar.style.display = 'none'; }
             shapeKind = 'rect';
             state.activeTool = 'select';
             document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === 'select'));
@@ -924,25 +949,17 @@
             toggleShortcutsOverlay();
             return;
         }
-        if (ctrl && e.key === 'p') {
-            e.preventDefault();
-            printPdf();
-            return;
-        }
-        if (ctrl && e.key === 'z') {
+        if (ctrl && key === 'z' && !e.shiftKey) {
             e.preventDefault();
             undo();
-        } else if (ctrl && (e.key === 'y' || (e.shiftKey && e.key === 'Z'))) {
+        } else if (ctrl && (key === 'y' || (e.shiftKey && key === 'z'))) {
             e.preventDefault();
             redo();
-        } else if (ctrl && e.key === 's') {
-            e.preventDefault();
-            downloadPDF();
-        } else if (ctrl && e.key === 'f') {
+        } else if (ctrl && key === 'f') {
             e.preventDefault();
             toggleSearchBar();
         } else if (e.key === 'Delete' || e.key === 'Backspace') {
-            if (fabricCanvas) {
+            if (fabricCanvas && !inScroll) {
                 const active = fabricCanvas.getActiveObjects();
                 if (active.length > 0) {
                     let hadMeasure = false;
@@ -957,15 +974,12 @@
                 }
             }
         } else if (!ctrl && !e.altKey) {
-            switch (e.key.toLowerCase()) {
-                case 'v': setActiveTool('select'); break;
-                case 't': setActiveTool('text'); break;
-                case 'd': setActiveTool('draw'); break;
-                case 'h': setActiveTool('highlight'); break;
-                case 'r': setActiveTool('shape'); break;
-                case 'e': setActiveTool('eraser'); break;
-                case 'i': setActiveTool('image'); break;
-                case 'c': setActiveTool('crop'); break;
+            const tool = { v: 'select', t: 'text', d: 'draw', h: 'highlight', r: 'shape', e: 'eraser', i: 'image', c: 'crop' }[key];
+            if (tool) {
+                // A tool works on one page: its letter leaves the continuous view
+                // first, as its button does. (It used to arm a canvas nobody saw.)
+                if (inScroll && tool !== 'select') _exitScrollForOp().then(() => setActiveTool(tool));
+                else setActiveTool(tool);
             }
         }
     }
@@ -990,14 +1004,16 @@
             const isImage = /^image\/(png|jpe?g)$/i.test(file.type) || /\.(png|jpe?g)$/.test(name);
             if (name.endsWith('.doc')) { showToast('Old .doc files cannot be converted here. Save it as .docx in Word first.'); return; }
             if (!isWord && !isImage) { showToast('Choose a PDF, a Word (.docx) file or a PNG or JPG image'); return; }
+            if (isImage) { await _openImages([file]); return; }
             if (hasDoc) {
-                const go = await _choiceModal('Open File', 'A document is already open. Convert this file to a PDF and open it instead?', [
+                const go = await _choiceModal('Open File', (_isDirty
+                    ? 'A document with unsaved changes is open. Opening this file discards them. Convert it to a PDF and open it instead?'
+                    : 'A document is already open. Convert this file to a PDF and open it instead?'), [
                     { key: 'open', label: 'Convert and Open' },
                 ]);
                 if (!go) return;
             }
-            if (isWord) await convertWordToPdf(file);
-            else await convertImagesToPdf([file]);
+            await convertWordToPdf(file);
             return;
         }
         if (hasDoc) {
@@ -1011,6 +1027,25 @@
             if (choice === 'merge') { await mergeFilesIntoDoc([file]); return; }
         }
         loadPDF(file);
+    }
+
+    // Pictures picked or dropped while a document is open never replace it
+    // without a question: they can go in as new pages, or open by themselves.
+    async function _openImages(files) {
+        const imgs = [...files].filter(f => /^image\/(png|jpe?g)$/i.test(f.type));
+        if (!imgs.length) { showToast('Choose PNG or JPG images'); return; }
+        if (state.pdfDoc && state.pdfBytes) {
+            const many = imgs.length > 1;
+            const choice = await _choiceModal(many ? 'Add Images' : 'Add Image', (_isDirty
+                ? 'A document with unsaved changes is open. '
+                : 'A document is already open. ') + 'What would you like to do with ' + (many ? 'these ' + imgs.length + ' images' : 'this image') + '?', [
+                { key: 'append', label: many ? 'Add as New Pages' : 'Add as a New Page' },
+                { key: 'new', label: 'Open as a New PDF' },
+            ]);
+            if (!choice) return;
+            if (choice === 'append') { await appendImagesAsPages(imgs); return; }
+        }
+        await convertImagesToPdf(imgs);
     }
 
     // Merge one or more picked files into the currently open document, reusing
@@ -1029,8 +1064,7 @@
         } else if (file && (file.type.startsWith('image/') || /\.(png|jpe?g)$/i.test(file.name))) {
             // The drop zone promises image->PDF; honor it (was rejecting images).
             const imgs = [...e.dataTransfer.files].filter(f => f.type.startsWith('image/') || /\.(png|jpe?g)$/i.test(f.name));
-            if (typeof convertImagesToPdf === 'function') convertImagesToPdf(imgs);
-            else showToast('Could not convert that image');
+            _openImages(imgs);
         } else if (file) {
             showToast('Drop a PDF, a Word (.docx) file or a PNG or JPG image');
         }
@@ -1118,7 +1152,10 @@
 
     // Resolves true when the document opened, false when it did not (canceled,
     // wrong password, damaged); in that case the open document is untouched.
-    async function loadPDF(file) {
+    // `opts.host`: the Nexus shell handed the bytes over (Egnyte, Documents). Any
+    // other open is a file from this computer, and the shell is told so: where a
+    // file came from decides where Save Back may write.
+    async function loadPDF(file, opts = {}) {
         setStatus('Loading PDF...');
         // Nothing about the open document changes until the new one has really
         // opened: a canceled password prompt or a bad file leaves it as it was.
@@ -1144,9 +1181,14 @@
                             showToast('Incorrect password - the PDF was not opened');
                             return false;
                         }
-                        pdfPassword = await customPrompt(
-                            attempt === 0 ? 'This PDF is password-protected. Enter the password:'
-                                          : 'Wrong password - try again:', 'Password');
+                        // The shell covers the editor while a file comes in from
+                        // Egnyte or Documents: it lifts the cover for this question.
+                        _emitAsking(true);
+                        try {
+                            pdfPassword = await customPrompt(
+                                attempt === 0 ? 'This PDF is password-protected. Enter the password:'
+                                              : 'Wrong password - try again:', 'Password', '', { password: true });
+                        } finally { _emitAsking(false); }
                         if (!pdfPassword) { setStatus('Open canceled - password required'); return false; }
                         continue;
                     }
@@ -1189,6 +1231,15 @@
             state.nextLayerId = 2;
             _docUndoStack.length = 0; // C1: never undo across documents
             _undoOrder.length = 0; _redoOrder.length = 0;
+            // Nothing measured, counted or found in the last document belongs to
+            // this one: a scale left over would put wrong lengths on a new drawing.
+            Object.keys(_pageScales).forEach((k) => delete _pageScales[k]);
+            measureScale = null; _scaleLocked = false; _countSeq = 0;
+            _suppressCoverWarn = false;
+            _searchGen++; searchResults = []; searchCurrentIdx = -1; clearSearchHighlights();
+            if (dom.searchInfo) dom.searchInfo.textContent = '0/0';
+            { const rp = document.getElementById('searchResultsPanel'); if (rp) rp.style.display = 'none'; }
+            _updateScaleChip();
             markDirty(false);
             if (window.renderLayersPanel) window.renderLayersPanel();
             if (COMMENTS_ENABLED) importPdfComments(); // comment feature parked
@@ -1237,7 +1288,8 @@
                 if (state.pdfDoc && window.setScrollMode && !window.isScrollMode()) setScrollMode(true);
             }, 120);
 
-            // Generate thumbnails
+            // Generate thumbnails (a new document starts its list at the top)
+            dom.thumbnailList.scrollTop = 0;
             generateThumbnails();
 
             setStatus('PDF loaded successfully');
@@ -1245,6 +1297,7 @@
             // Tell the Nexus shell a document is open, so it can hide the top bar
             // for full-bleed editing (the landing screen keeps the bar).
             _emitEngineState();
+            try { window.dispatchEvent(new CustomEvent('pdf-engine:opened', { detail: { name: state.fileName || '', pages: state.totalPages || 0, host: !!opts.host } })); } catch (_) {}
             return true;
         } catch (err) {
             console.error(err);
@@ -1260,7 +1313,7 @@
                 const fixed = await repaired.save();
                 showToast('PDF was damaged - opened a repaired copy');
                 setStatus('Opened a repaired copy of a damaged PDF');
-                return await loadPDF(new File([fixed], (file && file.name) || 'repaired.pdf', { type: 'application/pdf' }));
+                return await loadPDF(new File([fixed], (file && file.name) || 'repaired.pdf', { type: 'application/pdf' }), opts);
             } catch (err2) {
                 // Total failure: restore the previous document's bytes so state
                 // stays consistent (state.pdfDoc still points at the old doc).
@@ -1339,6 +1392,13 @@
                 if (typeof _syncCropApply === 'function') _syncCropApply();
             }
             if (!_isRestoring && e && e.target && !e.target.excludeFromExport) markDirty();
+            // Edited text that is deleted takes its patch along: the original
+            // words show again, instead of a blank patch nobody can pick up.
+            const gone = e && e.target;
+            if (!_isRestoring && gone && gone._isTextEdit && gone._editId) {
+                const cover = fabricCanvas.getObjects().find(o => o._isTextCover && o._editId === gone._editId);
+                if (cover) { _isRestoring = true; fabricCanvas.remove(cover); _isRestoring = false; fabricCanvas.requestRenderAll(); }
+            }
             updateUndoRedoButtons();
         });
 
@@ -1693,6 +1753,12 @@
         return run;
     }
     function _restoreNow(pageNum, gen) {
+        // A measurement still being clicked out was placed on the page and zoom
+        // that are going away: its points mean nothing on the new canvas (the
+        // length or area would come out wrong) - it is called off, and said so.
+        try {
+            if (measurePts.length) { measureCancel(); setStatus('Measurement canceled - the page or zoom changed. Start it again.'); }
+        } catch (_) {}
         // Anything added since the last save belongs to the page the canvas holds.
         saveCurrentAnnotations();
         _canvasPage = null;
@@ -1708,6 +1774,13 @@
             _isRestoring = false;
             fabricCanvas.renderAll();
             applyToolMode();
+            // A page that arrives with markups and no history (stamped on every
+            // page, restored by a document undo) starts its history from them:
+            // the first Undo here must never take them all away.
+            if (!(state.undoStacks[pageNum] || []).length && fabricCanvas.getObjects().length) {
+                const base = _safeCanvasJSON();
+                if (base) { base.__zoom = _canvasZoom; state.undoStacks[pageNum] = [JSON.stringify(base)]; }
+            }
             renderImportedCommentMarks(pageNum);
             updateUndoRedoButtons();
         };
@@ -1772,18 +1845,65 @@
         const rotated = objs.filter(Boolean).map(o => o.toObject());
         const newData = { ...data, objects: rotated };
         if (entry.fabricData) entry.fabricData = newData; else state.annotations[pageNum] = newData;
-        // Drop this page's undo/redo history: the pre-rotation snapshots are in
-        // the old coordinate space. (Rotate itself is undoable via pushDocSnapshot.)
-        delete state.undoStacks[pageNum];
+        // The pre-rotation snapshots are in the old coordinate space: the page's
+        // history starts again from what it holds now. (Rotate itself is undoable
+        // via pushDocSnapshot.)
+        _reseedUndo(pageNum);
+    }
+
+    // A page operation (rotate, crop, a document undo) leaves a page's undo
+    // snapshots in coordinates that no longer exist. Start its history again
+    // from the markups the page holds NOW - never from an empty stack, because
+    // the next change would then record "nothing" as the step to go back to and
+    // one Undo would wipe every markup on the page.
+    function _reseedUndo(pageNum) {
         delete state.redoStacks[pageNum];
+        const entry = state.annotations[pageNum];
+        const data = entry && (entry.fabricData || entry);
+        if (data && Array.isArray(data.objects) && data.objects.length) {
+            const base = JSON.parse(JSON.stringify(data));
+            base.__zoom = (entry && entry.zoom) || state.zoom;
+            state.undoStacks[pageNum] = [JSON.stringify(base)];
+        } else {
+            delete state.undoStacks[pageNum];
+        }
     }
 
     // Debounced thumbnail refresh so markups appear in the strip (B8) without
     // re-rendering every thumbnail on each stroke.
+    // Only the page that changed is drawn again, into the picture it already has:
+    // rebuilding the whole strip on every markup threw the list back to the top
+    // (on a long file, away from the page being worked on) and blanked it meanwhile.
     let _thumbRefreshT = null;
+    const _thumbStale = new Set();
     function _scheduleThumbRefresh() {
+        _thumbStale.add(_canvasPage != null ? _canvasPage : state.currentPage);
         if (_thumbRefreshT) clearTimeout(_thumbRefreshT);
-        _thumbRefreshT = setTimeout(() => { _thumbRefreshT = null; try { generateThumbnails(); } catch (_) {} }, 900);
+        _thumbRefreshT = setTimeout(() => {
+            _thumbRefreshT = null;
+            const pages = [..._thumbStale]; _thumbStale.clear();
+            pages.forEach((n) => { _refreshThumb(n).catch(() => {}); });
+        }, 900);
+    }
+    async function _refreshThumb(pageNum) {
+        if (!state.pdfDoc || pageNum < 1 || pageNum > state.totalPages) return;
+        const item = dom.thumbnailList.querySelector('.thumbnail-item[data-page="' + pageNum + '"]');
+        const shown = item && item.querySelector('canvas');
+        if (!shown) return;   // the strip is being built: it will draw this page itself
+        const gen = _thumbGen, doc = state.pdfDoc;
+        saveCurrentAnnotations();
+        const page = await doc.getPage(pageNum);
+        const viewport = page.getViewport({ scale: shown.width / page.getViewport({ scale: 1 }).width });
+        const fresh = document.createElement('canvas');
+        fresh.width = shown.width; fresh.height = shown.height;
+        const ctx = fresh.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, fresh.width, fresh.height);
+        await page.render({ canvasContext: ctx, viewport }).promise;
+        await _drawAnnotationsOnThumb(ctx, pageNum, viewport.width, viewport.height);
+        // A rebuilt strip or another document in the meantime owns the list now.
+        if (gen !== _thumbGen || doc !== state.pdfDoc || !shown.isConnected) return;
+        shown.getContext('2d').drawImage(fresh, 0, 0);
     }
 
     // ── Undo / Redo ──
@@ -1820,21 +1940,27 @@
     function saveAnnotationState() {
         // Skip if we're in the middle of restoring annotations (loadFromJSON fires object:added)
         if (_isRestoring) return;
+        const page = _canvasPage != null ? _canvasPage : state.currentPage;
+        _sanitizeTextStyles();   // ensure serialization can't throw (A5/A6)
+        const snap = _safeCanvasJSON();
+        if (snap) snap.__zoom = _canvasZoom; // snapshot is only valid at this zoom
+        const text = snap ? JSON.stringify(snap) : null;
+        // One press of Undo is one change. Several things report the same change
+        // (a text box says so when it is added and again when typing ends): a
+        // snapshot that is the page exactly as the last one left it is no step.
+        const top = (state.undoStacks[page] || []).slice(-1)[0];
+        if (text && top === text) { updateUndoRedoButtons(); return; }
         markDirty();
         _scheduleThumbRefresh();   // reflect the new/changed markup in thumbnails (B8)
-        const page = _canvasPage != null ? _canvasPage : state.currentPage;
         if (!state.undoStacks[page]) state.undoStacks[page] = [];
-        _sanitizeTextStyles();   // ensure serialization can't throw (A5/A6)
         // Seed a baseline snapshot representing the canvas *before* this action so
         // the very first annotation on a page can be undone (undo needs length > 1).
         if (state.undoStacks[page].length === 0) {
             const baseline = _safeCanvasJSON();
             if (baseline) { baseline.objects = []; state.undoStacks[page].push(JSON.stringify(baseline)); }
         }
-        const snap = _safeCanvasJSON();
         if (!snap) { updateUndoRedoButtons(); return; }   // never abort silently
-        snap.__zoom = _canvasZoom; // snapshot is only valid at this zoom
-        state.undoStacks[page].push(JSON.stringify(snap));
+        state.undoStacks[page].push(text);
         // Limit stack size
         if (state.undoStacks[page].length > 50) {
             state.undoStacks[page].shift();
@@ -1991,6 +2117,11 @@
     // Without this, edited text drifts and exports at the wrong size.
     function rescaleCanvasObjects(ratio) {
         if (!fabricCanvas || !ratio || ratio === 1) return;
+        // Several markups selected together are placed from the middle of their
+        // selection, not from the page: scaled like that they jumped apart on
+        // every zoom step. The selection is let go first, so each is on the page.
+        const sel = fabricCanvas.getActiveObject();
+        if (sel && sel.type === 'activeSelection') { _isRestoring = true; fabricCanvas.discardActiveObject(); _isRestoring = false; }
         fabricCanvas.getObjects().forEach((o) => {
             o.left = (o.left || 0) * ratio;
             o.top = (o.top || 0) * ratio;
@@ -2187,6 +2318,11 @@
         // Prevents the formatting row lingering after a tool/ribbon switch and the
         // ~36px layout jump it caused (B7).
         if (state.activeTool !== 'select') {
+            const active = fabricCanvas.getActiveObject();
+            // Words still being typed are finished FIRST, so they are recorded as
+            // a step: picking another tool used to end the typing unrecorded, and
+            // the next Undo took the text away along with whatever came before it.
+            if (active && active.isEditing) { try { active.exitEditing(); } catch (_) {} }
             if (fabricCanvas.getActiveObject()) { _isRestoring = true; fabricCanvas.discardActiveObject(); _isRestoring = false; }
             hideContextualBars();
         }
@@ -2200,8 +2336,12 @@
         fabricCanvas.defaultCursor = 'default';
         fabricCanvas.hoverCursor = 'move';
         fabricCanvas.forEachObject((obj) => {
-            obj.selectable = true;
-            obj.evented = true;
+            // An Edit Text patch and a measurement's arc or circle are not things
+            // to pick up by themselves: dragged away, the patch uncovers the old
+            // words and the arc leaves its measurement. They go with their owner.
+            const inert = !!(obj._isTextCover || obj._measureDecor);
+            obj.selectable = !inert;
+            obj.evented = !inert;
         });
 
         switch (state.activeTool) {
@@ -3095,6 +3235,9 @@
             : areaKind
             ? new fabric.Polygon(pts, { ...base, fill: 'rgba(76,110,245,0.12)' })
             : new fabric.Polyline(pts, { ...base, fill: '' });
+        // The rubber band is a guide, never part of the document: it must not be
+        // banked with the page's markups or written into a saved file.
+        shape.excludeFromExport = true;
         _isRestoring = true; fabricCanvas.add(shape); measurePreview = shape; _isRestoring = false;
         fabricCanvas.renderAll();
     }
@@ -5487,18 +5630,38 @@
         try {
             saveCurrentAnnotations(); // capture the live canvas first
             const src = state.pdfBytes instanceof ArrayBuffer ? new Uint8Array(state.pdfBytes) : state.pdfBytes;
-            _docUndoStack.push({
+            const snap = {
                 bytes: src.slice().buffer, label, page: state.currentPage,
                 ann: JSON.stringify(state.annotations),
                 comments: JSON.stringify(state.comments),
-            });
-            if (_docUndoStack.length > 5) _docUndoStack.shift(); // cap memory
+                scales: JSON.stringify(_pageScales),
+            };
+            _docUndoStack.push(snap);
+            _pendingSnap = snap;
+            if (_docUndoStack.length > 5) {
+                _docUndoStack.shift(); // cap memory
+                const oldest = _undoOrder.indexOf('doc');
+                if (oldest >= 0) _undoOrder.splice(oldest, 1);
+            }
             _undoOrder.push('doc');
             updateUndoRedoButtons();
         } catch (e) {
             console.warn('doc snapshot failed', e);
             showToast('Note: undo will not be available for this action');
         }
+    }
+    // The snapshot is taken before the work. When the work then fails or is
+    // called off, nothing changed: take the step back off, so Undo is not left
+    // holding a step that does nothing.
+    let _pendingSnap = null;
+    function _abandonSnapshot() {
+        const snap = _pendingSnap;
+        _pendingSnap = null;
+        if (!snap || _docUndoStack[_docUndoStack.length - 1] !== snap) return;
+        _docUndoStack.pop();
+        const at = _undoOrder.lastIndexOf('doc');
+        if (at >= 0) _undoOrder.splice(at, 1);
+        updateUndoRedoButtons();
     }
     async function undoDocChange() {
         const snap = _docUndoStack.pop();
@@ -5510,8 +5673,16 @@
                 // Restore per-page state EXACTLY as it was (crop modes shift/delete it)
                 try { state.annotations = JSON.parse(snap.ann); } catch (_) {}
                 try { state.comments = JSON.parse(snap.comments); } catch (_) {}
+                try {
+                    Object.keys(_pageScales).forEach((k) => delete _pageScales[k]);
+                    Object.assign(_pageScales, JSON.parse(snap.scales || '{}'));
+                } catch (_) {}
                 state.undoStacks = {}; state.redoStacks = {};
+                Object.keys(state.annotations).forEach((k) => _reseedUndo(k));
+                // Earlier document steps are still on their own stack: keep their
+                // place in the timeline so Undo can go on to them.
                 _undoOrder.length = 0; _redoOrder.length = 0;
+                _docUndoStack.forEach(() => _undoOrder.push('doc'));
             },
         });
         updateUndoRedoButtons();
@@ -5791,8 +5962,24 @@
             if (choice.mode === 'dup') {
                 // Land on the cropped copy; the original keeps its markups, and the
                 // pages after the insertion point keep theirs.
+                // A redaction drawn on the original belongs to the copy as well: the
+                // copy holds the same content, only its visible box is smaller, so
+                // without its own boxes the words would be saved in the file, hidden
+                // by the crop and easy to bring back. The boxes move with the corner.
+                const dx = cropLeft * scaleX, dy = cropTop * scaleY;
                 await _reloadFromBytes(newBytes, null, {
                     remap: (p) => (p > current ? p + 1 : p),
+                    afterRemap: () => {
+                        const entry = state.annotations[current];
+                        const boxes = _entryObjects(entry).filter((o) => o._isRedact);
+                        if (!boxes.length) return;
+                        const zoom = (entry && entry.zoom) || 1;
+                        const copies = JSON.parse(JSON.stringify(boxes));
+                        copies.forEach((o) => { o.left = (o.left || 0) - dx * zoom; o.top = (o.top || 0) - dy * zoom; });
+                        const data = entry.fabricData || entry;
+                        state.annotations[current + 1] = { fabricData: { ...data, objects: copies }, zoom };
+                        delete state.undoStacks[current + 1]; delete state.redoStacks[current + 1];
+                    },
                     page: current + 1,
                 });
                 setStatus('Cropped copy added - original kept. Cmd/Ctrl+Z to undo.');
@@ -5805,7 +5992,7 @@
                 setStatus('Page cropped - Cmd/Ctrl+Z to undo');
                 showToast('Page ' + state.currentPage + ' cropped');
             }
-        } catch (err) {
+        } catch (err) { _abandonSnapshot();
             console.error(err);
             setStatus('Crop failed: ' + err.message);
             showToast('Crop failed');
@@ -5822,8 +6009,7 @@
         objs.forEach((o) => { o.left = (o.left || 0) - dx * zoom; o.top = (o.top || 0) - dy * zoom; });
         // The page's undo snapshots are in the old coordinates; Undo of the crop
         // itself restores them through the document snapshot.
-        delete state.undoStacks[n];
-        delete state.redoStacks[n];
+        _reseedUndo(n);
     }
 
     function cancelCrop() {
@@ -6093,7 +6279,7 @@
             } catch (_) {
                 password = await customPrompt(attempt === 0
                     ? fileName + ' is password-protected. Enter the password:'
-                    : 'Wrong password - try again:', 'Password');
+                    : 'Wrong password - try again:', 'Password', '', { password: true });
                 if (!password) break;
             }
         }
@@ -6179,7 +6365,7 @@
                         : 'after page ' + insertAt;
             setStatus('Merged ' + where + ' - now ' + state.totalPages + ' pages');
             showToast(files.length + ' PDF(s) merged ' + where + ' - ' + state.totalPages + ' pages total');
-        } catch (err) {
+        } catch (err) { _abandonSnapshot();
             console.error(err);
             setStatus('Merge failed: ' + err.message);
             showToast('Merge failed');
@@ -6240,7 +6426,7 @@
 
             setStatus('Blank page added');
             showToast('Blank page added after page ' + (state.currentPage - 1));
-        } catch (err) {
+        } catch (err) { _abandonSnapshot();
             console.error(err);
             setStatus('Add page failed: ' + err.message);
             showToast('Add page failed');
@@ -6274,27 +6460,24 @@
             const bytesToLoad = state.pdfBytes instanceof ArrayBuffer
                 ? new Uint8Array(state.pdfBytes)
                 : state.pdfBytes;
+            // Move the page INSIDE the document. Copying every page into a new
+            // file kept the pages and lost everything that hangs off the document
+            // itself: the form's fields, bookmarks, the title and author.
             const srcDoc = await PDFLib.PDFDocument.load(bytesToLoad, { ignoreEncryption: true });
-            const newDoc = await PDFLib.PDFDocument.create();
-
             const totalPages = srcDoc.getPageCount();
-
-            // Build new page order: remove fromIdx, insert at toIdx
             const order = [];
-            for (let i = 0; i < totalPages; i++) {
-                order.push(i);
-            }
+            for (let i = 0; i < totalPages; i++) order.push(i);
             const fromIdx = fromPage - 1;
             const toIdx = toPage - 1;
             const removed = order.splice(fromIdx, 1)[0];
             order.splice(toIdx, 0, removed);
 
-            // Copy pages in new order
-            const copiedPages = await newDoc.copyPages(srcDoc, order);
-            copiedPages.forEach((page) => newDoc.addPage(page));
+            const moving = srcDoc.getPage(fromIdx);
+            srcDoc.removePage(fromIdx);
+            srcDoc.insertPage(toIdx, moving);
 
             // Save reordered PDF; markups and comments follow their pages.
-            const newBytes = await newDoc.save();
+            const newBytes = await srcDoc.save();
             const position = new Map(order.map((oldIdx, i) => [oldIdx + 1, i + 1]));
             await _reloadFromBytes(newBytes, null, {
                 remap: (p) => (position.has(p) ? position.get(p) : null),
@@ -6303,7 +6486,7 @@
 
             setStatus('Pages reordered');
             showToast('Page ' + fromPage + ' moved to position ' + toPage);
-        } catch (err) {
+        } catch (err) { _abandonSnapshot();
             console.error(err);
             setStatus('Reorder failed: ' + err.message);
             showToast('Reorder failed');
@@ -6342,7 +6525,7 @@
 
             setStatus('Page deleted');
             showToast('Page ' + pageNum + ' deleted');
-        } catch (err) {
+        } catch (err) { _abandonSnapshot();
             console.error(err);
             setStatus('Delete failed: ' + err.message);
             showToast('Delete failed');
@@ -6464,6 +6647,8 @@
 
     async function generateThumbnails() {
         const gen = ++_thumbGen;
+        // A rebuild (a page added, moved or removed) keeps the list where it was.
+        const keepScroll = dom.thumbnailList.scrollTop;
         dom.thumbnailList.innerHTML = '';
         // Apply current view mode class
         dom.thumbnailList.classList.remove('view-preview', 'view-tiles', 'view-list', 'view-icons');
@@ -6648,6 +6833,8 @@
 
             item.addEventListener('click', () => goToPage(i));
             dom.thumbnailList.appendChild(item);
+            // Back to where the list was as soon as it is long enough again.
+            if (keepScroll && dom.thumbnailList.scrollTop < keepScroll) dom.thumbnailList.scrollTop = keepScroll;
         }
 
         // Show comment badges
@@ -6664,6 +6851,10 @@
         document.querySelectorAll('.thumbnail-item').forEach((el) => {
             el.classList.toggle('active', parseInt(el.dataset.page, 10) === state.currentPage);
         });
+        // The page arrows follow the page in every view: scrolling the continuous
+        // view moved the page number and left Previous / Next as they were.
+        if (dom.prevPage) dom.prevPage.disabled = state.currentPage <= 1;
+        if (dom.nextPage) dom.nextPage.disabled = state.currentPage >= state.totalPages;
     }
 
     // ── Download / Export PDF ──
@@ -6719,6 +6910,19 @@
             }
         } catch (_) { /* best-effort */ }
 
+        // Edit Text paints new words over the old ones. Said once more where it
+        // matters: before the file leaves with the old words still inside it.
+        try {
+            const editedPages = _editedTextPages();
+            if (editedPages > 0 && !_suppressCoverWarn) {
+                const choice = await _choiceModal('Edited Text Is Painted Over, Not Removed',
+                    editedPages + ' page' + (editedPages > 1 ? 's have' : ' has') + ' text changed with Edit Text. The new words are painted over the old ones: the old text stays inside the saved file and can still be found or copied. If it has to be gone for good, cancel and use Redact under Optimize.',
+                    [{ key: 'go', label: 'Save' }, { key: 'goquiet', label: 'Save, Don\'t Warn Again' }]);
+                if (choice !== 'go' && choice !== 'goquiet') { setStatus('Download canceled'); return; }
+                if (choice === 'goquiet') _suppressCoverWarn = true;
+            }
+        } catch (_) { /* best-effort */ }
+
         setStatus('Preparing download...');
         try {
             const out = await _produceOutput();
@@ -6761,6 +6965,15 @@
     }
     function _hasRedactions(filter = _markupFilter()) {
         return Object.values(state.annotations || {}).some(e => _entryObjects(e).some(filter.isRedaction));
+    }
+    // Pages that hold an Edit Text patch which is not also under a redaction
+    // (a redacted page is saved as a picture, so nothing is left under a patch).
+    function _editedTextPages() {
+        const filter = _markupFilter();
+        return Object.values(state.annotations || {}).filter((e) => {
+            const objs = _entryObjects(e);
+            return objs.some(o => o._isTextCover && filter.isInk(o)) && !objs.some(filter.isRedaction);
+        }).length;
     }
     function _hasMarkups(filter = _markupFilter()) {
         return Object.values(state.annotations || {}).some(e => _entryObjects(e).some(o => filter.isInk(o) || filter.isRedaction(o)));
@@ -7062,17 +7275,26 @@
     // content would otherwise ride along in a normal save.
     async function _dropUnreachable(doc) {
         try {
-            const { PDFDict, PDFArray, PDFStream, PDFRef } = PDFLib;
+            const { PDFDict, PDFArray, PDFStream, PDFRef, PDFName } = PDFLib;
             await doc.flush();
             const ctx = doc.context, seen = new Set();
             const t = ctx.trailerInfo;
+            // A page taken out of the page tree can still be pointed at: by the
+            // structure tree of a tagged PDF (/Pg), a form field's widget (/P), a
+            // bookmark's destination. Followed, those pointers kept the deleted
+            // page and every word on it in the saved file. A page that is not in
+            // the tree is not walked into, so it goes.
+            const live = new Set(doc.getPages().map(pg => pg.ref));
+            const PAGE = PDFName.of('Page'), TYPE = PDFName.of('Type');
             const stack = [t.Root, t.Info, t.Encrypt, t.ID].filter(Boolean);
             while (stack.length) {
                 let o = stack.pop();
                 if (o instanceof PDFRef) {
                     if (seen.has(o)) continue;
+                    const target = ctx.lookup(o);
+                    if (target instanceof PDFDict && !live.has(o) && target.get(TYPE) === PAGE) continue;
                     seen.add(o);
-                    o = ctx.lookup(o);
+                    o = target;
                 }
                 if (o instanceof PDFStream) o = o.dict;
                 if (o instanceof PDFDict) stack.push(...o.values());
@@ -7413,7 +7635,7 @@
             return orig.call(this, ['_pdfFontName', '_pdfWeight', '_pdfStyle', '_isTextCover', '_isCommentMark', '_isEraserPath',
                                     '_isSignature', '_isRedact', '_layerId', '_measure', '_measurePt', '_midLink',
                                     '_measureDecor', '_decorFor', '_cutoutFor', '_measureCaption', '_anchor', '_isLeader',
-                                    '_isStamp', 'selectable', 'evented'].concat(props || []));
+                                    '_isStamp', '_isTextEdit', '_editId', 'selectable', 'evented'].concat(props || []));
         };
     })();
 
@@ -7937,6 +8159,7 @@
 
         // ── Cover rect: perfectly aligned with the visual text area ──
         // Spans from above ascender to below descender so no original ink shows.
+        const editId = 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
         const coverTop    = Math.round(baseline - fontSizePx * 1.05);  // above cap-height
         const coverBottom = Math.round(baseline + fontSizePx * 0.28);  // below descender
         const coverRect   = new fabric.Rect({
@@ -7949,6 +8172,7 @@
             selectable: false,
             evented:    false,
             _isTextCover: true,
+            _editId: editId,
         });
 
         // ── Font family + fallback chain ──
@@ -7984,6 +8208,7 @@
             editable:    true,
             cursorColor: fill,
             _isTextEdit: true,
+            _editId: editId,
             ...(exactFontName ? { _pdfFontName: exactFontName } : {}),
         });
 
@@ -8006,6 +8231,35 @@
         editText.on('editing:entered', () => {
             coverRect.set({ opacity: 1 });
             fabricCanvas.renderAll();
+        });
+
+        // A click on a line that changes nothing leaves nothing behind. The patch
+        // and the copy of the words used to stay on the page - saved into the
+        // file, in a font that is only close - and marked the file changed.
+        const editPage = _canvasPage != null ? _canvasPage : state.currentPage;
+        const before = { stack: (state.undoStacks[editPage] || []).length, order: _undoOrder.length, dirty: _isDirty };
+        let firstExit = true;
+        const untouched = () => editText.text === item.str
+            && Math.abs(editText.left - fabricLeft) < 0.5 && Math.abs(editText.top - fabricTop) < 0.5
+            && editText.fontSize === fontSizePx && editText.fill === fill && editText.fontFamily === editFamily
+            && (editText.scaleX || 1) === 1 && (editText.scaleY || 1) === 1 && !editText.angle;
+        editText.on('editing:exited', () => {
+            const first = firstExit;
+            firstExit = false;
+            if (!first || !editText.canvas || !untouched()) return;
+            _isRestoring = true;
+            fabricCanvas.remove(coverRect);
+            fabricCanvas.remove(editText);
+            _isRestoring = false;
+            const stack = state.undoStacks[editPage];
+            if (stack) { stack.length = Math.min(stack.length, before.stack); if (!stack.length) delete state.undoStacks[editPage]; }
+            _undoOrder.length = Math.min(_undoOrder.length, before.order);
+            if (!before.dirty) markDirty(false);
+            fabricCanvas.discardActiveObject();
+            fabricCanvas.requestRenderAll();
+            _scheduleThumbRefresh();
+            updateUndoRedoButtons();
+            setStatus('Nothing changed');
         });
 
         _isRestoring = true;
@@ -8624,7 +8878,7 @@
 
             setStatus('Page rotated 90\u00B0');
             showToast('Page ' + state.currentPage + ' rotated');
-        } catch (err) {
+        } catch (err) { _abandonSnapshot();
             console.error(err);
             setStatus('Rotate failed: ' + err.message);
             showToast('Rotate failed');
@@ -8729,7 +8983,9 @@
 
     // In-app text prompt (Electron does not support window.prompt()).
     // Returns a Promise resolving to the entered string, or null if canceled.
-    function customPrompt(message, placeholder = '', defaultValue = '') {
+    // `opts.password`: the box hides what is typed and the answer is taken as
+    // typed - a password may begin or end with a space.
+    function customPrompt(message, placeholder = '', defaultValue = '', opts = {}) {
         return new Promise((resolve) => {
             const overlay = document.createElement('div');
             overlay.className = 'modal-overlay';
@@ -8738,10 +8994,10 @@
                 <div class="modal">
                     <div class="modal-header"><span>${message}</span></div>
                     <div class="modal-body">
-                        <input type="text" class="modal-input" placeholder="${placeholder}">
+                        <input type="${opts.password ? 'password' : 'text'}" class="modal-input" placeholder="${placeholder}"${opts.password ? ' autocomplete="off"' : ''}>
                     </div>
                     <div class="modal-footer">
-                        <button class="crop-btn apply" data-act="ok">OK</button>
+                        <button class="crop-btn apply" data-act="ok">${opts.password ? 'Open' : 'OK'}</button>
                         <button class="crop-btn cancel" data-act="cancel">Cancel</button>
                     </div>
                 </div>`;
@@ -8752,11 +9008,12 @@
             input.focus();
 
             const done = (val) => { overlay.remove(); resolve(val); };
-            overlay.querySelector('[data-act="ok"]').addEventListener('click', () => done(input.value.trim() || null));
+            const answer = () => (opts.password ? input.value : input.value.trim()) || null;
+            overlay.querySelector('[data-act="ok"]').addEventListener('click', () => done(answer()));
             overlay.querySelector('[data-act="cancel"]').addEventListener('click', () => done(null));
             overlay.addEventListener('click', (e) => { if (e.target === overlay) done(null); });
             input.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') { e.preventDefault(); done(input.value.trim() || null); }
+                if (e.key === 'Enter') { e.preventDefault(); done(answer()); }
                 else if (e.key === 'Escape') { e.preventDefault(); done(null); }
             });
         });
@@ -8836,27 +9093,36 @@
         stamp.setControlsVisibility({ mtr: true });   // ensure the rotate handle shows
         const text = stamp;   // keep the downstream all-pages code working
 
+        // On every page it is ONE step: Undo takes the stamp off all of them
+        // together (it used to come off this page only, and stay on the rest).
+        const everyPage = allPages && state.totalPages > 1;
+        if (everyPage) { pushDocSnapshot('Stamp on every page'); _pendingSnap = null; _isRestoring = true; }
         fabricCanvas.add(stamp);
+        if (everyPage) { _isRestoring = false; stamp._layerId = state.activeLayer; markDirty(); }
         fabricCanvas.setActiveObject(stamp);
         fabricCanvas.renderAll();
         setActiveTool('select');
         setStatus('Stamp placed - drag to move, corner handles to resize, top handle to rotate');
 
-        if (allPages && state.totalPages > 1) {
+        if (everyPage) {
             // Persist the stamp onto every OTHER page's stored annotations. The
             // current page keeps its live object (saved on navigation); we clone
-            // its serialized form (centred at each page's own dimensions) into
-            // the rest so the stamp appears document-wide.
+            // its serialized form into the rest so the stamp appears document-wide.
             saveCurrentAnnotations();
             const stampJson = text.toObject();
             for (let p = 1; p <= state.totalPages; p++) {
                 if (p === state.currentPage) continue;
-                if (!state.annotations[p]) state.annotations[p] = { fabricData: { objects: [] }, zoom: state.zoom };
-                const fd = state.annotations[p].fabricData || (state.annotations[p].fabricData = { objects: [] });
+                if (!state.annotations[p]) state.annotations[p] = { fabricData: { objects: [] }, zoom: _canvasZoom };
+                const entry = state.annotations[p];
+                const fd = entry.fabricData || (entry.fabricData = { objects: [] });
                 if (!fd.objects) fd.objects = [];
-                // Centre on the stored page's canvas if we know it, else reuse coords.
-                fd.objects.push({ ...stampJson });
+                // A page banked at another zoom keeps its markups at that zoom: the
+                // copy is sized to it, or the stamp came out larger or smaller there.
+                const f = (entry.zoom || _canvasZoom) / _canvasZoom;
+                fd.objects.push({ ...stampJson, left: stampJson.left * f, top: stampJson.top * f,
+                    scaleX: (stampJson.scaleX || 1) * f, scaleY: (stampJson.scaleY || 1) * f });
             }
+            generateThumbnails();
             showToast('Stamp added to all ' + state.totalPages + ' pages');
         } else {
             showToast('Stamp "' + stampText + '" added');
@@ -8886,10 +9152,12 @@
     // What is wrong with a typed page range, in words; '' when it is good.
     // parsePageRange quietly drops anything it cannot use, so "2-99" would hand
     // back a shorter file than the person asked for.
-    function _pageRangeProblem(rangeStr, totalPages) {
+    // ONE reading of a typed page range for every tool that takes one (Split,
+    // Watermark, Page Numbers): this says what is wrong, parsePageRange reads it.
+    function _pageRangeProblem(rangeStr, totalPages, todo = 'extract') {
         const pageWord = totalPages === 1 ? 'page' : 'pages';
-        const parts = rangeStr.split(',').map((s) => s.trim()).filter(Boolean);
-        if (!parts.length) return 'Enter the pages to extract, for example 1-3, 5.';
+        const parts = String(rangeStr || '').split(',').map((s) => s.trim()).filter(Boolean);
+        if (!parts.length) return 'Enter the pages to ' + todo + ', for example 1-3, 5.';
         for (const part of parts) {
             const m = /^(\d+)(?:\s*-\s*(\d+))?$/.exec(part);
             if (!m) return '"' + part + '" is not a page or a range. Use numbers, for example 1-3, 5.';
@@ -8903,7 +9171,7 @@
 
     function parsePageRange(rangeStr, totalPages) {
         const pages = new Set();
-        const parts = rangeStr.split(',');
+        const parts = String(rangeStr || '').split(',');
         for (const part of parts) {
             const trimmed = part.trim();
             if (!trimmed) continue;
@@ -9279,6 +9547,11 @@
             const pages = pdfLibDoc.getPages();
             const totalPages = pages.length;
 
+            // What the run did, so the last word is true: pages that already had
+            // words are left alone (a second run used to lay a second copy of the
+            // text over the first), and a script the PDF's built-in fonts cannot
+            // write is counted, never stored as question marks.
+            let pagesRead = 0, pagesHadText = 0, wordsKept = 0, wordsLost = 0;
             for (let i = 0; i < totalPages; i++) {
                 if (ocrCanceled) break;
 
@@ -9288,6 +9561,9 @@
 
                 // Render page to canvas at higher resolution for better OCR
                 const pdfPage = await state.pdfDoc.getPage(pageNum);
+                const existing = await pdfPage.getTextContent();
+                if (existing.items.filter(it => it.str && it.str.trim()).length >= 3) { pagesHadText++; continue; }
+                pagesRead++;
                 const viewport = pdfPage.getViewport({ scale: 2 });
                 const tempCanvas = document.createElement('canvas');
                 tempCanvas.width = viewport.width;
@@ -9299,47 +9575,60 @@
                 const { data } = await worker.recognize(tempCanvas);
 
                 // Add invisible text layer to the PDF page
+                // The words go where they are on the page as people see it: a page
+                // that is turned or cropped has its own corner and direction.
                 const pdfLibPage = pages[i];
-                const { width: pageWidth, height: pageHeight } = pdfLibPage.getSize();
-                const scaleX = pageWidth / viewport.width;
-                const scaleY = pageHeight / viewport.height;
+                const frame = _pageFrame(pdfPage);
+                const turn = (((pdfPage.rotate || 0) % 360) + 360) % 360;
+                const perPx = frame.width / viewport.width;
 
-                let _ocrSkipped = 0, _ocrTotal = 0;
                 for (const word of data.words) {
                     if (ocrCanceled) break;
                     if (!word.text.trim()) continue;
-                    _ocrTotal++;
-
-                    const x = word.bbox.x0 * scaleX;
-                    const y = pageHeight - (word.bbox.y1 * scaleY);
-                    const fontSize = (word.bbox.y1 - word.bbox.y0) * scaleY * 0.8;
-
+                    const fontSize = (word.bbox.y1 - word.bbox.y0) * perPx * 0.8;
                     if (fontSize < 2) continue;
-
+                    const text = _winAnsi(word.text);
+                    // Mostly question marks = a script these fonts do not have.
+                    const unknown = (text.match(/\?/g) || []).length - (word.text.match(/\?/g) || []).length;
+                    if (!text.trim() || unknown > text.length / 2) { wordsLost++; continue; }
+                    const at = frame.toPage(word.bbox.x0 * perPx, frame.height - word.bbox.y1 * perPx);
                     try {
-                        pdfLibPage.drawText(_winAnsi(word.text), {
-                            x: x,
-                            y: y,
+                        pdfLibPage.drawText(text, {
+                            x: at.x,
+                            y: at.y,
                             size: Math.max(fontSize, 4),
                             color: PDFLib.rgb(0, 0, 0),
                             opacity: 0,
+                            rotate: PDFLib.degrees(turn),
                         });
-                    } catch (_) { _ocrSkipped++; /* a single unencodable word must not sink OCR */ }
-                }
-                if (_ocrTotal && _ocrSkipped / _ocrTotal > 0.4) {
-                    showToast('Note: much of the recognized text uses a non-Latin script and could not be embedded as searchable text');
+                        wordsKept++;
+                    } catch (_) { wordsLost++; /* a single unencodable word must not sink OCR */ }
                 }
             }
 
-            if (!ocrCanceled) {
+            if (!ocrCanceled && !wordsKept) {
+                // Nothing to store: the document is left exactly as it was.
+                dom.ocrProgress.style.display = 'none';
+                const why = wordsLost ? 'The text on these pages is in a script that cannot be stored as searchable text here yet. Nothing was changed.'
+                    : pagesHadText && !pagesRead ? 'Every page already has searchable text. Nothing was changed.'
+                    : 'No text was found on these pages. Nothing was changed.';
+                showToast(why);
+                setStatus(why);
+            } else if (!ocrCanceled) {
                 // Save the searchable PDF
                 const newBytes = await pdfLibDoc.save();
+                pushDocSnapshot('OCR');
                 await _reloadFromBytes(newBytes);
 
                 dom.ocrProgressBar.style.width = '100%';
-                dom.ocrStatus.textContent = 'OCR complete!';
-                showToast('PDF is now searchable');
-                setStatus('OCR completed - PDF is now searchable');
+                dom.ocrStatus.textContent = 'OCR complete';
+                const read = pagesRead + ' page' + (pagesRead === 1 ? '' : 's') + ' made searchable';
+                const notes = [];
+                if (pagesHadText) notes.push(pagesHadText + ' already had text and ' + (pagesHadText === 1 ? 'was' : 'were') + ' left alone');
+                if (wordsLost) notes.push(wordsLost + ' word' + (wordsLost === 1 ? '' : 's') + ' in another script could not be stored');
+                const said = read + (notes.length ? ' - ' + notes.join(', ') : '');
+                showToast(said);
+                setStatus(said);
 
                 setTimeout(() => {
                     dom.ocrProgress.style.display = 'none';
@@ -9353,6 +9642,7 @@
             try { await worker.terminate(); } catch (_) { /* already terminated by cancel */ }
             ocrWorker = null;
         } catch (err) {
+            _abandonSnapshot();
             console.error(err);
             dom.ocrProgress.style.display = 'none';
             setStatus('OCR failed: ' + err.message);
@@ -9487,10 +9777,13 @@
         if (o.skipSave) { _canvasPage = null; _renderGen++; } else _detachCanvas();
         if (o.beforeSwap) await o.beforeSwap();
         if (o.clearMarkups) {
+            Object.keys(_pageScales).forEach((k) => delete _pageScales[k]);
             state.annotations = {}; state.undoStacks = {}; state.redoStacks = {};
             _undoOrder.length = 0; _redoOrder.length = 0;
         }
+        _pendingSnap = null;   // the change went through: its undo step stands
         if (o.remap) _remapPageState(o.remap);
+        if (o.afterRemap) o.afterRemap();
         if (state.pdfDoc && state.pdfDoc.destroy) { try { state.pdfDoc.destroy(); } catch (_) {} } // L4: free worker memory
         if (typeof destroyScrollView === 'function') destroyScrollView();
         _savedScrollTop = null;
@@ -9510,7 +9803,9 @@
         if (msg) { setStatus(msg); showToast(msg); }
     }
 
-    function _toolModal(title, bodyHtml, applyLabel, onRender) {
+    // `check(values)` may return a sentence: the dialog then stays open and says
+    // it (a mistyped password must not close the form and lose what was typed).
+    function _toolModal(title, bodyHtml, applyLabel, onRender, check) {
         return new Promise((resolve) => {
             const overlay = document.createElement('div');
             overlay.className = 'modal-overlay';
@@ -9532,6 +9827,21 @@
             }
             const done = (ok) => { const vals = {}; overlay.querySelectorAll('[data-k]').forEach(el2 => {
                 vals[el2.dataset.k] = el2.type === 'checkbox' ? el2.checked : el2.value; });
+                if (ok && typeof check === 'function') {
+                    let problem = '';
+                    try { problem = check(vals, overlay) || ''; } catch (_) {}
+                    if (problem) {
+                        let line = overlay.querySelector('.modal-problem');
+                        if (!line) {
+                            line = document.createElement('p');
+                            line.className = 'modal-problem';
+                            line.setAttribute('role', 'alert');
+                            overlay.querySelector('.modal-body').appendChild(line);
+                        }
+                        line.textContent = problem;
+                        return;
+                    }
+                }
                 overlay.remove(); resolve(ok ? vals : null); };
             overlay.querySelector('[data-act="ok"]').addEventListener('click', () => done(true));
             overlay.querySelector('[data-act="cancel"]').addEventListener('click', () => done(false));
@@ -9541,9 +9851,12 @@
                 if (e.key === 'Escape') { e.preventDefault(); done(false); }
                 // Enter submits - except from a textarea or a <select> (M30: Enter
                 // on a dropdown was submitting the Set Scale dialog).
-                else if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'SELECT') { e.preventDefault(); done(true); }
+                // A button answers for itself: Enter on Cancel cancels.
+                else if (e.key === 'Enter' && !['TEXTAREA', 'SELECT', 'BUTTON'].includes(e.target.tagName)) { e.preventDefault(); done(true); }
             });
-            const first = overlay.querySelector('input, select, textarea');
+            // The dialog takes the focus even when it has nothing to fill in: left
+            // on the button that opened it, Enter would open a second dialog.
+            const first = overlay.querySelector('input, select, textarea') || overlay.querySelector('[data-act="ok"]');
             if (first) first.focus();
         });
     }
@@ -9574,6 +9887,8 @@
                 b.addEventListener('click', () => done(b.dataset.choice)));
             overlay.addEventListener('click', (e) => { if (e.target === overlay) done(''); });
             overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); done(''); } });
+            const first = overlay.querySelector('[data-choice]');
+            if (first) first.focus();
         });
     }
 
@@ -9640,8 +9955,9 @@
         if (v.scope === 'current') {
             targetIdx = new Set([state.currentPage - 1]);
         } else if (v.scope === 'range') {
+            const problem = _pageRangeProblem(v.range, pageCount, 'watermark');
+            if (problem) { showToast(problem); setStatus(problem); return; }
             targetIdx = _parsePageRange(v.range, pageCount);
-            if (!targetIdx.size) { showToast('Enter valid page numbers (e.g. 1-3, 5)'); return; }
         } else {
             targetIdx = new Set(Array.from({ length: pageCount }, (_, i) => i));
         }
@@ -9660,44 +9976,37 @@
             for (let pi = 0; pi < pages.length; pi++) {
                 if (!targetIdx.has(pi)) continue;
                 const page = pages[pi];
-                const { width, height } = page.getSize();
+                // Centered on the page as people see it: a page that is turned or
+                // cropped has its own middle and its own "up".
+                const pj = await state.pdfDoc.getPage(pi + 1);
+                const frame = _pageFrame(pj);
+                const turn = (((pj.rotate || 0) % 360) + 360) % 360;
+                const { width, height } = frame;
                 const target = Math.hypot(width, height) * sizeFrac;
                 const size = Math.max(12, Math.min(200, target / Math.max(1, font.widthOfTextAtSize(text, 100) / 100)));
                 const tw = font.widthOfTextAtSize(text, size);
                 const cx = width / 2, cy = height / 2;
+                const at = frame.toPage(cx - (tw / 2) * Math.cos(ang), cy - (tw / 2) * Math.sin(ang) - size * 0.36);
                 page.drawText(text, {
-                    x: cx - (tw / 2) * Math.cos(ang), y: cy - (tw / 2) * Math.sin(ang) - size * 0.36,
+                    x: at.x, y: at.y,
                     size, font,
                     color: PDFLib.rgb(c.r / 255, c.g / 255, c.b / 255),
                     opacity: Math.max(0.05, Math.min(1, parseInt(v.op, 10) / 100)),
-                    rotate: PDFLib.degrees(angDeg),
+                    rotate: PDFLib.degrees(angDeg + turn),
                 });
             }
             const n = targetIdx.size;
             const where = v.scope === 'all' ? 'all pages'
                         : n === 1 ? '1 page' : n + ' pages';
             await _reloadFromBytes(await doc.save(), 'Watermark added to ' + where);
-        } catch (err) { console.error(err); setStatus('Watermark failed - document unchanged'); showToast('Watermark could not be applied to this PDF'); }
+        } catch (err) { _abandonSnapshot(); console.error(err); setStatus('Watermark failed - document unchanged'); showToast('Watermark could not be applied to this PDF'); }
     }
 
-    // Parse a page-range string like "1-3, 5, 8" into a Set of 0-based indexes,
-    // clamped to [0, count). Ignores junk; returns an empty set if nothing valid.
+    // A typed page range as a Set of 0-based indexes: the same reading as
+    // parsePageRange. (Its own loop ran from the first number to the last however
+    // far apart they were, so "1-99999999999" froze the tab.)
     function _parsePageRange(str, count) {
-        const out = new Set();
-        for (const part of String(str || '').split(',')) {
-            const s = part.trim();
-            if (!s) continue;
-            const m = s.match(/^(\d+)\s*-\s*(\d+)$/);
-            if (m) {
-                let a = parseInt(m[1], 10), b = parseInt(m[2], 10);
-                if (a > b) [a, b] = [b, a];
-                for (let p = a; p <= b; p++) if (p >= 1 && p <= count) out.add(p - 1);
-            } else if (/^\d+$/.test(s)) {
-                const p = parseInt(s, 10);
-                if (p >= 1 && p <= count) out.add(p - 1);
-            }
-        }
-        return out;
+        return new Set(parsePageRange(str, count).map((p) => p - 1));
     }
 
     // ── Page numbers ──
@@ -9747,9 +10056,9 @@
                 });
             });
         if (!v) return;
-        if (v.scope === 'range' && !parsePageRange(v.range, state.totalPages).length) {
-            showToast('Enter the pages to number, for example 2-10, 12');
-            return;
+        if (v.scope === 'range') {
+            const problem = _pageRangeProblem(v.range, state.totalPages, 'number');
+            if (problem) { showToast(problem); setStatus(problem); return; }
         }
         pushDocSnapshot('Page numbers');
         setStatus('Adding page numbers...');
@@ -9791,7 +10100,7 @@
                 page.drawText(label, { x, y, size, font, color: PDFLib.rgb(0.25, 0.25, 0.28), rotate: PDFLib.degrees(rot) });
             });
             await _reloadFromBytes(await doc.save(), 'Page numbers added to ' + total + ' page' + (total > 1 ? 's' : ''));
-        } catch (err) { console.error(err); setStatus('Page numbers failed - document unchanged'); showToast('Page numbers could not be applied to this PDF'); }
+        } catch (err) { _abandonSnapshot(); console.error(err); setStatus('Page numbers failed - document unchanged'); showToast('Page numbers could not be applied to this PDF'); }
     }
 
     // ── Compress ──
@@ -9861,7 +10170,7 @@
                 overlay.querySelector('[data-act="cancel"]').textContent = 'Keep Editing';
             });
             if (result) await downloadPDF();
-        } catch (err) { console.error(err); showToast('Compression failed'); }
+        } catch (err) { _abandonSnapshot(); console.error(err); showToast('Compression failed'); }
     }
 
     // ── Form filling (AcroForm): typed on the page itself ──
@@ -10016,7 +10325,7 @@
             const note = refused.length ? ' - could not fill ' + refused.join(', ') + ': the form font cannot show those characters' : '';
             setStatus('Form filled' + note);
             showToast('Form filled' + note);
-        } catch (err) { console.error(err); _endFormFill(); showToast('Form filling failed: ' + err.message); }
+        } catch (err) { _abandonSnapshot(); console.error(err); _endFormFill(); showToast('Form filling failed: ' + err.message); }
     }
 
     // ── Save Flattened: rasterize every page into an uneditable PDF ──
@@ -10058,8 +10367,11 @@
         let doc, meta = {};
         try {
             doc = await PDFLib.PDFDocument.load(new Uint8Array(state.pdfBytes), { ignoreEncryption: true });
+            // Keywords are kept as one comma-separated line, the way they are typed.
+            // (Files saved here before hold them with spaces only: show those with commas.)
+            const kw = doc.getKeywords() || '';
             meta = { title: doc.getTitle() || '', author: doc.getAuthor() || '',
-                     subject: doc.getSubject() || '', keywords: doc.getKeywords() || '',
+                     subject: doc.getSubject() || '', keywords: kw,
                      creator: doc.getCreator() || '' };
         } catch (_) { showToast('Could not read document info'); return; }
         const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
@@ -10075,11 +10387,18 @@
             <p class="modal-hint" style="margin-top:8px;">${state.totalPages} page(s) · ${(((state.pdfBytes.byteLength||state.pdfBytes.length)/1024)|0)} KB</p>`,
             'Save Info');
         if (!v) return;
+        const keywords = (v.keywords || '').split(',').map(k => k.trim()).filter(Boolean).join(', ');
+        if ((v.title || '') === meta.title && (v.author || '') === meta.author
+            && (v.subject || '') === meta.subject && keywords === meta.keywords.trim()) return;   // nothing changed
         try {
             doc.setTitle(v.title || ''); doc.setAuthor(v.author || '');
-            doc.setSubject(v.subject || ''); doc.setKeywords((v.keywords || '').split(',').map(k => k.trim()).filter(Boolean));
-            await _reloadFromBytes(await doc.save(), 'Document info updated');
-        } catch (err) { console.error(err); showToast('Could not save document info'); }
+            // One entry, commas kept: pdf-lib joins a list with spaces, which
+            // turned "lease, storage" into the single keyword "lease storage".
+            doc.setSubject(v.subject || ''); doc.setKeywords(keywords ? [keywords] : []);
+            const bytes = await doc.save();
+            pushDocSnapshot('Document info');
+            await _reloadFromBytes(bytes, 'Document info updated');
+        } catch (err) { _abandonSnapshot(); console.error(err); showToast('Could not save document info'); }
     }
     window.documentInfoDialog = documentInfoDialog;
 
@@ -10158,19 +10477,24 @@
     // ── 1. Add password + permissions (encrypt the saved file) ──
     async function addPasswordTool() {
         if (!state.pdfBytes) return;
-        const v = await _toolModal('Password & permissions', `
-            <label class="modal-label">Password to OPEN the file:</label>
-            <input type="password" class="modal-input" data-k="user" placeholder="leave blank for no open-password">
-            <label class="modal-label" style="margin-top:8px;">Owner password (to change permissions):</label>
-            <input type="password" class="modal-input" data-k="owner" placeholder="defaults to the open password">
-            <label class="modal-label" style="margin-top:10px;">Restrict:</label>
+        const v = await _toolModal('Password and Permissions', `
+            <label class="modal-label">Password to Open the File</label>
+            <input type="password" class="modal-input" data-k="user" autocomplete="new-password" placeholder="Leave blank for no password">
+            <label class="modal-label" style="margin-top:8px;">Type It Again</label>
+            <input type="password" class="modal-input" data-k="user2" autocomplete="new-password" placeholder="The same password, once more">
+            <label class="modal-label" style="margin-top:8px;">Owner Password</label>
+            <input type="password" class="modal-input" data-k="owner" autocomplete="new-password" placeholder="To change the limits later - defaults to the password above">
+            <label class="modal-label" style="margin-top:10px;">Limits</label>
             <label class="stamp-date-row" style="padding:4px 0;"><input type="checkbox" data-k="noPrint"><span>No printing</span></label>
             <label class="stamp-date-row" style="padding:4px 0;"><input type="checkbox" data-k="noCopy"><span>No copying text</span></label>
             <label class="stamp-date-row" style="padding:4px 0;"><input type="checkbox" data-k="noModify"><span>No editing</span></label>
-            <p class="modal-hint" style="margin-top:8px;color:#e07300;">⚠ If the open-password is lost, NO app can open the file - not even this one. Store it safely.</p>`,
-            'Encrypt & Save');
+            <p class="modal-hint" style="margin-top:8px;">If the password to open the file is lost, no app can open it - not even this one. Keep it somewhere safe.</p>`,
+            'Protect and Save', null, (vals) => {
+                if (!vals.user && !vals.owner && !vals.noPrint && !vals.noCopy && !vals.noModify) return 'Type a password or tick a limit first.';
+                if (vals.user !== vals.user2) return 'The two passwords do not match. Type them again.';
+                return '';
+            });
         if (!v) return;
-        if (!v.user && !v.owner && !v.noPrint && !v.noCopy && !v.noModify) { showToast('Set a password or a restriction first'); return; }
         setStatus('Encrypting...');
         try {
             const built = await _produceOutput({ encrypt: false });
@@ -10440,10 +10764,18 @@
                     }
                 } catch (_) {}
             }
+            // Nothing to take out is nothing changed: the file is not marked
+            // unsaved and Undo gets no step.
+            if (!removed) {
+                setStatus('Nothing to remove');
+                showToast('No attachments, scripts or link actions found. Nothing was changed.');
+                return;
+            }
             const bytes = await doc.save();
-            await _reloadFromBytes(bytes, 'Sanitized - removed ' + removed + ' item(s)');
-            showToast(removed ? 'Removed ' + removed + ' attachment, script or link action item(s)' : 'No attachments, scripts or link actions found');
-        } catch (err) { console.error(err); showToast('Sanitize failed'); }
+            pushDocSnapshot('Sanitize');
+            await _reloadFromBytes(bytes, 'Sanitized - removed ' + removed + ' item' + (removed === 1 ? '' : 's'));
+            showToast('Removed ' + removed + ' attachment, script or link action' + (removed === 1 ? '' : 's') + ' - Undo brings ' + (removed === 1 ? 'it' : 'them') + ' back');
+        } catch (err) { _abandonSnapshot(); console.error(err); showToast('Sanitize failed'); }
     }
     window.sanitizePdfTool = sanitizePdfTool;
 
@@ -10498,7 +10830,7 @@
             let landing = moved(state.currentPage);
             if (landing == null) landing = Math.max(1, state.currentPage - blanks.filter(b => b < state.currentPage).length);
             await _reloadFromBytes(out, 'Removed ' + blanks.length + ' blank page(s)', { remap: moved, page: landing });
-        } catch (err) { console.error(err); setStatus('Remove blank pages failed - document unchanged'); showToast('Could not remove blank pages'); }
+        } catch (err) { _abandonSnapshot(); console.error(err); setStatus('Remove blank pages failed - document unchanged'); showToast('Could not remove blank pages'); }
     }
     window.removeBlankPagesTool = removeBlankPagesTool;
 
@@ -10515,7 +10847,7 @@
                 <option value="6">6 (2 × 3)</option>
                 <option value="9">9 (3 × 3)</option>
             </select>
-            <p class="modal-hint" style="margin-top:8px;">Great for handouts and saving paper. Saved as a new file.</p>`, 'Create N-up');
+            <p class="modal-hint" style="margin-top:8px;">Great for handouts and saving paper. The new sheets replace the pages in the editor - Undo brings them back.</p>`, 'Create N-up');
         if (!v) return;
         pushDocSnapshot('N-up');
         setStatus('Building N-up...');
@@ -10534,8 +10866,19 @@
         const buildNup = async (mode) => {
             const src = await PDFLib.PDFDocument.load(new Uint8Array(trueDoc.bytes), { ignoreEncryption: true });
             const out = await PDFLib.PDFDocument.create();
-            const first = src.getPage(0);
-            const pw = first.getWidth(), ph = first.getHeight();
+            // What a page SHOWS: its crop box, turned by its rotation. pdf-lib
+            // embeds the whole media box unturned unless told otherwise, so a
+            // sideways scan came out stretched and a cropped page uncropped.
+            const shown = src.getPages().map((pg) => {
+                let box;
+                try { box = pg.getCropBox(); } catch (_) { box = pg.getMediaBox(); }
+                let rot = 0;
+                try { rot = (pg.getRotation().angle % 360 + 360) % 360; } catch (_) {}
+                if (rot % 90 !== 0) rot = 0;
+                return { box, rot, turned: rot === 90 || rot === 270 };
+            });
+            const pw = shown[0].turned ? shown[0].box.height : shown[0].box.width;
+            const ph = shown[0].turned ? shown[0].box.width : shown[0].box.height;
             const sheetW = cols >= rows ? Math.max(pw, ph) : Math.min(pw, ph);
             const sheetH = cols >= rows ? Math.min(pw, ph) : Math.max(pw, ph);
             const total = src.getPageCount();
@@ -10544,7 +10887,8 @@
             let embedded = null;
             const pageImg = [];
             if (mode === 'vector') {
-                embedded = await out.embedPdf(src, Array.from({ length: total }, (_, i) => i));
+                embedded = await out.embedPages(src.getPages(), shown.map(({ box }) => (
+                    { left: box.x, bottom: box.y, right: box.x + box.width, top: box.y + box.height })));
             } else {
                 for (let i = 0; i < total; i++) {
                     setStatus('Building N-up... rendering page ' + (i + 1) + '/' + total);
@@ -10567,12 +10911,20 @@
                     let ew, eh, place;
                     if (mode === 'vector') {
                         const emb = embedded[idx];
-                        ew = emb.width; eh = emb.height;
-                        try {
-                            const rot = (src.getPage(idx).getRotation().angle % 360 + 360) % 360;
-                            if (rot === 90 || rot === 270) { ew = emb.height; eh = emb.width; }
-                        } catch (_) {}
-                        place = (opts) => sheet.drawPage(emb, opts);
+                        const { rot, turned } = shown[idx];
+                        ew = turned ? emb.height : emb.width;
+                        eh = turned ? emb.width : emb.height;
+                        // (x, y, width, height) is the box the page should fill as
+                        // it is read; the embedded page is drawn unturned and then
+                        // rotated about its own corner, so that corner moves.
+                        place = ({ x, y, width, height }) => {
+                            const w0 = turned ? height : width, h0 = turned ? width : height;
+                            const at = rot === 90 ? { x, y: y + w0 }
+                                : rot === 180 ? { x: x + w0, y: y + h0 }
+                                : rot === 270 ? { x: x + h0, y }
+                                : { x, y };
+                            sheet.drawPage(emb, { x: at.x, y: at.y, width: w0, height: h0, rotate: PDFLib.degrees(-rot) });
+                        };
                     } else {
                         const im = pageImg[idx];
                         ew = im.w; eh = im.h;
@@ -10603,7 +10955,7 @@
             // Apply IN the editor - don't force a download.
             await _reloadFromBytes(bytes, n + '-up layout applied - keep editing, then Save when ready', { clearMarkups: true, page: 1 });
             showToast('Created a ' + n + ' pages-per-sheet layout - download it with Save when ready');
-        } catch (err) { console.error(err); showToast('N-up failed: ' + err.message); }
+        } catch (err) { _abandonSnapshot(); console.error(err); showToast('N-up failed: ' + err.message); }
         finally { if (trueDoc && trueDoc.pdf) { try { trueDoc.pdf.destroy(); } catch (_) {} } }
     }
     window.nUpTool = nUpTool;
@@ -10945,6 +11297,14 @@
         let armed = 0; // consecutive over-edge wheel ticks (debounce accidental flicks)
         sc.addEventListener('wheel', (e) => {
             if (_scrollOn || !state.pdfDoc) { armed = 0; return; } // only in edit mode
+            // Ctrl + wheel (and a trackpad pinch, which arrives the same way) is a
+            // zoom, and work in hand is not finished: neither means "leave this page".
+            let busy = false;
+            try {
+                const active = fabricCanvas && fabricCanvas.getActiveObject && fabricCanvas.getActiveObject();
+                busy = !!(_fill || cropRect || polyKind || measurePts.length || (active && active.isEditing));
+            } catch (_) {}
+            if (e.ctrlKey || e.metaKey || busy) { armed = 0; return; }
             const atTop = sc.scrollTop <= 1;
             const atBottom = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 1;
             const goingUp = e.deltaY < 0, goingDown = e.deltaY > 0;
@@ -11430,13 +11790,19 @@
     // ═══════════════════════════════════════════════════
     //  CONVERSIONS — Word → PDF and exact-look PDF → Word
     // ═══════════════════════════════════════════════════
-    // pdf-lib standard fonts are WinAnsi-only — swap smart punctuation, drop the rest.
+    // pdf-lib standard fonts are WinAnsi-only - swap smart punctuation, drop the rest.
+    // A tab is four spaces and every other kind of space is a space: one tab in
+    // a Word file used to stop the whole conversion. Line breaks are the
+    // caller's to lay out. The few signs WinAnsi does have past Latin-1 stay.
     const _winAnsi = (s) => String(s)
         .replace(/\uFB00/g, 'ff').replace(/\uFB01/g, 'fi').replace(/\uFB02/g, 'fl')
         .replace(/\uFB03/g, 'ffi').replace(/\uFB04/g, 'ffl')
         .replace(/[‘’‚]/g, "'").replace(/[“”„]/g, '"')
-        .replace(/[–—]/g, '-').replace(/…/g, '...').replace(/\u00A0/g, ' ')
-        .replace(/[\u0100-\uFFFF]/g, '?');
+        .replace(/[–—]/g, '-').replace(/…/g, '...')
+        .replace(/\t/g, '    ').replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
+        .replace(/[\u200B-\u200F\u2028\u2029\u2060\uFEFF\u00AD]/g, '')
+        .replace(/[\u0000-\u0009\u000B-\u001F\u007F-\u009F]/g, '')
+        .replace(/[\u0100-\uFFFF]/g, (ch) => ('€ƒ†‡ˆ‰Š‹ŒŽ•˜™š›œžŸ'.includes(ch) ? ch : '?'));
 
     // Inline nodes → styled runs [{text, bold, italic}]; lists/tables/images
     // are lifted out as their own blocks.
@@ -11745,6 +12111,14 @@
 
     // Images (PNG/JPG) → PDF: one page per image, page sized to the image so
     // nothing is cropped or stretched. Opens in the editor for saving/editing.
+    // A photo becomes a page no larger than a Letter sheet, turned the way the
+    // picture is turned - never a page as many points wide as it has pixels
+    // (a phone photo used to make a page 17 inches across).
+    function _imagePageSize(emb) {
+        const wide = emb.width >= emb.height;
+        const scale = Math.min(1, (wide ? 792 : 612) / emb.width, (wide ? 612 : 792) / emb.height);
+        return { w: emb.width * scale, h: emb.height * scale };
+    }
     async function convertImagesToPdf(files) {
         const list = [...files].filter(f => /^image\/(png|jpe?g)$/i.test(f.type));
         if (!list.length) { showToast('Choose PNG or JPG images'); return; }
@@ -11755,10 +12129,7 @@
             for (const f of list) {
                 const bytes = new Uint8Array(await f.arrayBuffer());
                 const emb = /png/i.test(f.type) ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
-                // Cap page size at A4-ish width so huge photos don't make giant pages.
-                const maxW = 1240; // ~A4 at 150dpi
-                const scale = Math.min(1, maxW / emb.width);
-                const w = emb.width * scale, h = emb.height * scale;
+                const { w, h } = _imagePageSize(emb);
                 const page = doc.addPage([w, h]);
                 page.drawImage(emb, { x: 0, y: 0, width: w, height: h });
             }
@@ -11859,9 +12230,7 @@
             for (const f of list) {
                 const bytes = new Uint8Array(await f.arrayBuffer());
                 const emb = /png/i.test(f.type) ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
-                const maxW = 1240;
-                const scale = Math.min(1, maxW / emb.width);
-                const w = emb.width * scale, h = emb.height * scale;
+                const { w, h } = _imagePageSize(emb);
                 const page = doc.addPage([w, h]);
                 page.drawImage(emb, { x: 0, y: 0, width: w, height: h });
             }
@@ -11870,7 +12239,7 @@
             await _reloadFromBytes(out, null);
             setStatus('Added ' + list.length + ' image page' + (list.length > 1 ? 's' : '') + ' - click "Save" to keep them');
             showToast('Images added as new pages');
-        } catch (err) {
+        } catch (err) { _abandonSnapshot();
             console.error(err);
             showToast('Could not add those images');
         }
@@ -12240,9 +12609,21 @@
     }
 
     // ── The engine, for the Nexus side ──
+    // Close File asks only when there is something to lose, in the editor's own
+    // dialog, and once: the browser's "leave site?" question is not asked on top.
+    window.closeDocument = async function () {
+        if (_isDirty) {
+            const choice = await _choiceModal('Close File', 'This file has changes that are not saved. Close it without saving?',
+                [{ key: 'close', label: 'Close Without Saving' }]);
+            if (choice !== 'close') return;
+        }
+        _isDirty = false;
+        location.reload();
+    };
+
     window.__pdfEngine = {
         openBytes: async (bytes, name) => {
-            const opened = await loadPDF(new File([bytes], name || 'document.pdf', { type: 'application/pdf' }));
+            const opened = await loadPDF(new File([bytes], name || 'document.pdf', { type: 'application/pdf' }), { host: true });
             if (!opened) throw new Error('The PDF could not be opened');
         },
         // The one pipeline, with markups and redactions applied, and already
@@ -12255,7 +12636,7 @@
         markSaved: () => markDirty(false),
         info: () => {
             saveCurrentAnnotations();
-            return { hasDoc: !!state.pdfDoc, name: state.fileName || '', pages: state.totalPages || 0, redacted: _hasRedactions() };
+            return { hasDoc: !!state.pdfDoc, name: state.fileName || '', pages: state.totalPages || 0, redacted: _hasRedactions(), editedText: _editedTextPages() > 0 };
         },
     };
 

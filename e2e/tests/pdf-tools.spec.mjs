@@ -560,7 +560,8 @@ test.describe('2-3. redaction', () => {
     await group(page, 'Fill & Protect');
     await page.click('#protectBtn');
     await page.locator('.modal-overlay [data-k="user"]').fill('open-sesame');
-    const { buf, name } = await download(page, () => page.getByRole('button', { name: 'Encrypt & Save' }).click(), { confirm: false });
+    await page.locator('.modal-overlay [data-k="user2"]').fill('open-sesame');
+    const { buf, name } = await download(page, () => page.getByRole('button', { name: 'Protect and Save' }).click(), { confirm: false });
     expect(name).toBe('secret_protected.pdf');
     assertNoSecrets(buf, 'protected');
     const r = await inspect(v, buf, { password: 'open-sesame' });
@@ -705,7 +706,8 @@ test.describe('3. one pipeline: markups', () => {
     await group(page, 'Fill & Protect');
     await page.click('#protectBtn');
     await page.locator('.modal-overlay [data-k="user"]').fill('pw1');
-    d = await download(page, () => page.getByRole('button', { name: 'Encrypt & Save' }).click(), { confirm: false });
+    await page.locator('.modal-overlay [data-k="user2"]').fill('pw1');
+    d = await download(page, () => page.getByRole('button', { name: 'Protect and Save' }).click(), { confirm: false });
     expectMark(await colorBox(v, d.buf, 1, RED, { password: 'pw1' }), 'protect');
 
     d = await download(page, () => saveMenuItem(page, 'Flattened', { other: true }), { confirm: false });
@@ -1071,7 +1073,7 @@ test.describe('6. encrypted PDFs', () => {
     await page.click('#protectBtn');
     await page.locator('.modal-overlay [data-k="owner"]').fill('boss');
     await page.locator('.modal-overlay [data-k="noCopy"]').check();
-    const { buf } = await download(page, () => page.getByRole('button', { name: 'Encrypt & Save' }).click(), { confirm: false });
+    const { buf } = await download(page, () => page.getByRole('button', { name: 'Protect and Save' }).click(), { confirm: false });
     expect(await opensWithout(v, buf)).toBe('opened');
     await expectPages(v, buf, [['OWNER-ONLY', REDHEX]]);
     expect((await encryptFlags(buf)) & 16).toBe(0);
@@ -1891,7 +1893,8 @@ test.describe('14. window.__pdfEngine', () => {
     await group(page, 'Fill & Protect');
     await page.click('#protectBtn');
     await page.locator('.modal-overlay [data-k="user"]').fill('pw');
-    await download(page, () => page.getByRole('button', { name: 'Encrypt & Save' }).click(), { confirm: false });
+    await page.locator('.modal-overlay [data-k="user2"]').fill('pw');
+    await download(page, () => page.getByRole('button', { name: 'Protect and Save' }).click(), { confirm: false });
     expect(await last()).toEqual({ action: 'protect', name: 'pages_protected.pdf', pages: 2 });
 
     await download(page, () => saveMenuItem(page, 'All text', { other: true }), { confirm: false });

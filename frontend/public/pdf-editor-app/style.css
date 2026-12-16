@@ -1498,6 +1498,13 @@ body.toolbar-collapsed .toolbar-toggle svg {
     margin-top: 8px;
 }
 
+/* What is wrong with a dialog's answers: plain red words under the fields. */
+.modal-problem {
+    margin: 10px 0 0;
+    font-size: 12.5px;
+    color: var(--danger);
+}
+
 .modal-footer {
     display: flex;
     gap: 8px;

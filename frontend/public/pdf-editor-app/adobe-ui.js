@@ -1323,8 +1323,9 @@
     '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg><span>Close File</span>';
   closeDoc.style.display = 'none';
   closeDoc.addEventListener('click', () => {
-    if (!window.confirm('Close this document? Unsaved changes will be lost.')) return;
-    location.reload();
+    // app.js asks only when there are unsaved changes.
+    if (typeof window.closeDocument === 'function') window.closeDocument();
+    else location.reload();
   });
   const openBtn = el('#openFileBtn');
   if (openBtn) openBtn.after(closeDoc);
