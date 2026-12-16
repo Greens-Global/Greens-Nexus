@@ -114,14 +114,15 @@ describe("Item Management's sub-screens are its real tabs", () => {
     return { can: (r) => tier >= (ranks[r] ?? 1), canAccessModule: (m) => m === 'inventory' && itemsManager };
   };
 
-  it('My Stuff and Borrow for everyone; Requests for supervisors and items managers; Inventory for items managers', () => {
-    expect(labels(person())).toEqual(['mystuff:My Stuff', 'borrow:Borrow']);
-    expect(labels(person({ tier: 2 }))).toEqual(['mystuff:My Stuff', 'borrow:Borrow', 'requests:Requests']);
-    expect(labels(person({ itemsManager: true }))).toEqual(['mystuff:My Stuff', 'borrow:Borrow', 'requests:Requests', 'inventory:Inventory']);
+  it('My Items and Borrow for everyone; Requests for supervisors and items managers; Inventory and Activity for items managers', () => {
+    expect(labels(person())).toEqual(['mystuff:My Items', 'borrow:Borrow']);
+    expect(labels(person({ tier: 2 }))).toEqual(['mystuff:My Items', 'borrow:Borrow', 'requests:Requests']);
+    expect(labels(person({ itemsManager: true }))).toEqual(['mystuff:My Items', 'borrow:Borrow', 'requests:Requests', 'inventory:Inventory', 'activity:Activity']);
   });
 
   it('none of the retired tabs is listed', () => {
     const all = labels(person({ tier: 5, itemsManager: true })).join(' ');
-    for (const gone of ['My Items', 'Catalog', 'Manage', 'Checkouts', 'Who Has What', 'Audit Log']) expect(all).not.toContain(gone);
+    // My Items is back as the name of My Stuff (Neil, 12/16/2026).
+    for (const gone of ['My Stuff', 'Catalog', 'Manage', 'Checkouts', 'Who Has What', 'Audit Log']) expect(all).not.toContain(gone);
   });
 });

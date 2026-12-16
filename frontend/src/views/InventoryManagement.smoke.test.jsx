@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor, within, fireEvent } from '@testing-library/react';
 
 // Item Management render-smoke (Items redesign, Neil 11/02/2026). Pins the
-// NEW shape deliberately: role-based tabs (My Stuff, Borrow, Requests,
+// NEW shape deliberately: role-based tabs (My Items, Borrow, Requests,
 // Inventory) instead of the chooser home and Manage mode, the urgency groups,
 // the one set of words, the borrowable-only catalog, the Requests queues, the
 // Inventory views and the item record - and that every old sub still lands.
@@ -94,10 +94,10 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW)
 afterEach(() => { cleanup(); vi.useRealTimers(); role.manager = false; });
 
 describe('Item Management smoke - everyone', () => {
-  it('lands on My Stuff, most urgent first, with only My Stuff and Borrow', async () => {
+  it('lands on My Items, most urgent first, with only My Items and Borrow', async () => {
     renderAt(null);
-    await screen.findByRole('heading', { name: 'My Stuff' });
-    await waitFor(() => expect(tabs()).toBe('My Stuff|Borrow'));
+    await screen.findByRole('heading', { name: 'My Items' });
+    await waitFor(() => expect(tabs()).toBe('My Items|Borrow'));
     await screen.findByText('iPhone 15');
     const groups = [...document.querySelectorAll('.it-group-h')].map(h => h.firstChild.textContent);
     expect(groups).toEqual(['Overdue', 'Your Action Needed', 'Waiting on Others', 'In Use', 'History']);
@@ -137,11 +137,11 @@ describe('Item Management smoke - everyone', () => {
     expect(onSub).not.toHaveBeenCalled();
     cleanup();
     renderAt('active-checkouts');
-    await screen.findByRole('heading', { name: 'My Stuff' });
+    await screen.findByRole('heading', { name: 'My Items' });
     cleanup();
     // An employee sent to a manager queue lands on what they can open.
     renderAt('checkouts');
-    await screen.findByRole('heading', { name: 'My Stuff' });
+    await screen.findByRole('heading', { name: 'My Items' });
   });
 
   it('the item record opens over a tab from the address', async () => {
@@ -159,10 +159,10 @@ describe('Item Management smoke - everyone', () => {
 describe('Item Management review fixes (11/02/2026)', () => {
   it('the phone bottom bar survives moves inside Items (go is stable)', async () => {
     const { rerender } = render(<InventoryManagement activeSub="mystuff" onSubChange={vi.fn()} />);
-    await screen.findByRole('heading', { name: 'My Stuff' });
+    await screen.findByRole('heading', { name: 'My Items' });
     rerender(<InventoryManagement activeSub="borrow" onSubChange={vi.fn()} />);   // a new closure, as App renders
     await screen.findByRole('heading', { name: 'Borrow' });
-    expect(window.__nexusMobileActions?.map(a => `${a.label}${a.active ? '*' : ''}`)).toEqual(['My Stuff', 'Borrow*']);
+    expect(window.__nexusMobileActions?.map(a => `${a.label}${a.active ? '*' : ''}`)).toEqual(['My Items', 'Borrow*']);
     cleanup();
     expect(window.__nexusMobileActions).toBeNull();                                // gone only when Items leaves
   });
@@ -179,11 +179,12 @@ describe('Item Management review fixes (11/02/2026)', () => {
 describe('Item Management smoke - managers', () => {
   beforeEach(() => { role.manager = true; });
 
-  it('managers get all four tabs and no Purchase Requests', async () => {
+  it('managers get all five tabs and no Purchase Requests', async () => {
     renderAt('mystuff');
-    await waitFor(() => expect(tabs()).toBe('My Stuff|Borrow|Requests|Inventory'));
+    // Activity is its own tab (Neil, 12/16/2026).
+    await waitFor(() => expect(tabs()).toBe('My Items|Borrow|Requests|Inventory|Activity'));
     expect(screen.queryByText('Purchase Requests')).toBeNull();
-    // A manager's own approved request is theirs to take (My Stuff).
+    // A manager's own approved request is theirs to take (My Items).
   });
 
   it('Requests shows the queues and never an Approve on your own request', async () => {
@@ -215,7 +216,7 @@ describe('Item Management smoke - managers', () => {
     expect(btn.getAttribute('style') || '').not.toContain('orange');
   });
 
-  it('Inventory says its four numbers in one sentence and has its three views', async () => {
+  it('Inventory says its four numbers in one sentence and has its two views', async () => {
     renderAt('manage');
     // No tiles (Neil, 12/09/2026, the 11/17 rule): one quiet line, each count a phrase that narrows the table.
     await screen.findByRole('button', { name: /available to borrow/ });
@@ -228,7 +229,11 @@ describe('Item Management smoke - managers', () => {
     expect(inUse.getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(inUse);
     expect(inUse.getAttribute('aria-pressed')).toBe('false');
-    expect(screen.getAllByRole('tab').map(t => t.textContent.trim())).toEqual(expect.arrayContaining(['Table', 'Who Has What', 'Activity']));
+    const views = within(screen.getByRole('tablist', { name: 'Inventory views' }));
+    expect(views.getAllByRole('tab').map(t => t.textContent.trim())).toEqual(['Table', 'Who Has What']);
+    // Every filter takes several picks, and Person is one of them (Neil, 12/16/2026).
+    expect(screen.getByRole('button', { name: 'All People' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'All Departments' })).toBeTruthy();
     // "+ New" (Neil, 11/13/2026): Item and Import From a CSV are its menu.
     expect(screen.queryByRole('button', { name: /Add Item/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'New' }));
@@ -236,12 +241,17 @@ describe('Item Management smoke - managers', () => {
     expect(screen.getByRole('menuitem', { name: /^Import From a CSV/ })).toBeTruthy();
   });
 
-  it('Who Has What and the Activity Log are views inside Inventory', async () => {
+  it('Who Has What is a view inside Inventory; Activity is its own tab', async () => {
     renderAt('whohasit');
     await screen.findByRole('tab', { name: /Who Has What/, selected: true });
     cleanup();
-    renderAt('audit');
-    await screen.findByRole('tab', { name: /Activity/, selected: true });
+    // The old addresses (a bell, a bookmark) land on the Activity tab.
+    for (const sub of ['audit', 'inventory:activity']) {
+      renderAt(sub);
+      await waitFor(() => expect(document.querySelector('.it-page')?.getAttribute('data-tab')).toBe('activity'));
+      expect(screen.queryByRole('tablist', { name: 'Inventory views' })).toBeNull();
+      cleanup();
+    }
   });
 });
 
@@ -266,10 +276,10 @@ describe('Item Management smoke - QR tags and item links (Items phase 4)', () =>
     await waitFor(() => expect(onSubChange).toHaveBeenCalledWith('borrow'));
   });
 
-  it('an item that is with me opens over My Stuff, with its own actions', async () => {
+  it('an item that is with me opens over My Items, with its own actions', async () => {
     renderAt('item/i2');
     await waitFor(() => expect(recordOpen('Ford Truck')).toBe(true));
-    expect(screen.getByRole('heading', { name: 'My Stuff' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'My Items' })).toBeTruthy();
     expect(within(document.querySelector('.it-record')).getAllByRole('button', { name: /Start Return/ }).length).toBe(1);
   });
 

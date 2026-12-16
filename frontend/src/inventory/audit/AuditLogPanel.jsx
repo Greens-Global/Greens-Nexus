@@ -1,4 +1,4 @@
-// Item Management - Inventory > Activity: the global feed with undo.
+// Item Management - the Activity tab: the global feed with undo.
 // Items redesign (Neil, 11/02/2026): the date range and the paging run on the
 // server (start / end instants from the viewer's own midnights, offset +
 // total), so a range finds everything in it, not only what the first page

@@ -1,4 +1,4 @@
-// Item Management - My Stuff, most urgent first (Items redesign, Neil 11/02/2026).
+// Item Management - My Items, most urgent first (Items redesign, Neil 11/02/2026).
 //
 // One list of everything a person holds or is waiting on - checkouts and
 // permanent assignments together - in five groups, in this order:

@@ -1,6 +1,6 @@
 // Item Management - the checkout steps, once (Items redesign, Neil 11/02/2026).
 //
-// My Stuff, Requests, the item record, the bell's handover sheet and the
+// My Items, Requests, the item record, the bell's handover sheet and the
 // dashboard all run the same steps through here, so a step behaves (and
 // reports a failure) the same wherever it is taken. One item: a failure is
 // thrown, and the sheet that asked shows it. Several: they run one after the
