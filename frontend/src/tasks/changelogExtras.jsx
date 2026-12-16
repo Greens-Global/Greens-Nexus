@@ -495,14 +495,14 @@ function Bars({ rows, field, color }) {
   );
 }
 
-export function InsightsPanel({ insights, onOpen }) {
+export function InsightsPanel({ insights, onOpen, plain = false }) {
   const isMobile = useIsMobile();
   if (!insights) return null;
   const t = insights.trends || [];
   const charts = [['Published', 'published', '#16a34a'], ['Views', 'views', '#2563eb'], ['Reactions', 'reactions', '#d97706'], ['Comments', 'comments', '#7c3aed']];
   return (
-    <div data-whats-new-insights style={{ marginBottom: 24, display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '2fr 1fr', gap: 12 }}>
-      <div style={{ ...card, padding: 14 }}>
+    <div data-whats-new-insights style={{ marginBottom: 24, display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '2fr 1fr', gap: plain ? 32 : 12 }}>
+      <div style={plain ? { paddingTop: 12, borderTop: `1px solid ${NX.border}` } : { ...card, padding: 14 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
           <h3 style={{ margin: 0, fontSize: 13, fontWeight: 700, color: NX.ink }}>Last 12 Weeks</h3>
           <span style={{ fontSize: 12, color: NX.dim }}>
@@ -513,7 +513,7 @@ export function InsightsPanel({ insights, onOpen }) {
         <div style={{ marginTop: 10, display: 'grid', gridTemplateColumns: isMobile ? '1fr 1fr' : 'repeat(4, minmax(0, 1fr))', gap: 12 }}>
           {charts.map(([label, f, color]) => (
             <div key={f}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, fontWeight: 700, color: NX.faint, textTransform: 'uppercase', letterSpacing: 0.4 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 600, color: NX.dim, ...(plain ? null : { fontSize: 11, fontWeight: 700, color: NX.faint, textTransform: 'uppercase', letterSpacing: 0.4 }) }}>
                 <span>{label}</span><span>{t.reduce((n, r) => n + (r[f] || 0), 0)}</span>
               </div>
               <Bars rows={t} field={f} color={color} />
@@ -521,7 +521,7 @@ export function InsightsPanel({ insights, onOpen }) {
           ))}
         </div>
       </div>
-      <div style={{ ...card, padding: 14 }}>
+      <div style={plain ? { paddingTop: 12, borderTop: `1px solid ${NX.border}` } : { ...card, padding: 14 }}>
         <h3 style={{ margin: 0, fontSize: 13, fontWeight: 700, color: NX.ink }}>Most Reacted</h3>
         {(insights.topReacted || []).length === 0 ? <p style={{ margin: '8px 0 0', fontSize: 12, color: NX.dim }}>No reactions yet.</p> : (
           <ol style={{ margin: '8px 0 0', paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 6 }}>

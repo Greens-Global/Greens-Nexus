@@ -53,10 +53,14 @@ import {
 } from './changelogLifecycle';
 import { StatusSummary } from '../status/StatusNotice';
 import PageTrail, { useTrailCrumbs } from '../components/PageTrail';
+import ModuleTabs from '../components/ModuleTabs';
+import NewButton from '../components/NewButton';
+import { useStatus } from '../status/statusStore';
 import { dialog } from '../ui/dialog';
 import { HOLD_MAJOR_MS, HOLD_RECORD_MS } from '../ui/HoldButton';
 import WidgetBoundary from '../components/WidgetBoundary';
 const StatusTab = lazy(() => import('../status/StatusTab'));
+const StatusSheet = lazy(() => import('../status/StatusSheet'));
 
 // The Map (Neil, 12/09/2026) is its own lazy chunk: nobody pays for it until
 // they open the tab.
@@ -425,10 +429,61 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
     [isAdmin, entries, me.sinceAt, myModules, isExternal]);
   const openOne = openId ? entries.find((x) => x.id === openId) : null;
 
+  const headerTabs = useMemo(() => [
+    ...tabs.map((t) => ({ key: t.key, label: t.label, Icon: t.icon })),
+    // Manage is a place, like Tickets' Reports: the last tab, for those who
+    // manage; what waits for review is a plain number, never a pill.
+    ...(isAdmin ? [{ key: 'manage', label: 'Manage', Icon: ClipboardCheck, count: pendingCount || undefined, countTone: 'red' }] : []),
+  ], [tabs, isAdmin, pendingCount]);
+  // ONE "+ New" for the module, the same on every tab: an update (for those
+  // who write them), a feature request (everyone), and what Status takes.
+  const { snap: statusSnap } = useStatus(!isExternal);
+  const [statusPlaces, setStatusPlaces] = useState(null);
+  useEffect(() => {
+    if (isExternal) return undefined;
+    let live = true;
+    Promise.resolve().then(() => api.statusPlaces?.()).then((r) => { if (live && r) setStatusPlaces(r); }).catch(() => {});
+    return () => { live = false; };
+  }, [isExternal]);
+  const [statusSheet, setStatusSheet] = useState(null);
+  const canPostStatus = !isExternal && !!statusSnap?.canPost;
+  const mayPostStatus = canPostStatus || (statusPlaces?.jobs || []).length > 0;
+  const newItems = [
+    ...(canEdit ? [{ key: 'update', label: 'Update', hint: isAdmin ? 'Tell everyone about a change' : 'Write an update for review', Icon: Sparkles }] : []),
+    { key: 'request', label: 'Feature Request', hint: 'Ask for something Nexus should do', Icon: Lightbulb },
+    ...(canPostStatus ? [{ key: 'incident', label: 'Incident', hint: 'Something in Nexus is broken or slow now', Icon: Activity, sep: true }] : []),
+    ...(mayPostStatus ? [
+      { key: 'place', label: 'Known Issue', hint: 'Internet, phones, a gate, power - at a location or a job', Icon: AlertTriangle, sep: !canPostStatus },
+      { key: 'planned', label: 'Planned Window', hint: 'Work that will interrupt Nexus, a location or a job', Icon: Wrench },
+    ] : []),
+  ];
+  const onNew = (k) => {
+    if (k === 'update') setAdding(true);
+    else if (k === 'request') setRequesting(true);
+    else if (k === 'place') setStatusSheet({ mode: 'new', kind: 'incident', scope: canPostStatus ? 'place' : 'job' });
+    else setStatusSheet({ mode: 'new', kind: k, scope: canPostStatus ? 'nexus' : 'job' });
+  };
+  const followingOn = (me.subscription?.modules?.length || 0) + (me.subscription?.categories?.length || 0) > 0 || !!me.subscription?.digest;
+  // The buttons that end every tab's first line on a computer.
+  const tabActions = isMobile ? null : (
+    <div data-wn-actions style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, marginLeft: 'auto' }}>
+      <button type="button" onClick={() => setFollowing(true)} aria-pressed={followingOn} style={{ ...btn('ghost'), color: followingOn ? NX.primaryInk : NX.dim, fontWeight: 600 }}>
+        {followingOn ? <BellRing size={15} /> : <Bell size={15} />}{followingOn ? 'Following' : 'Follow'}
+      </button>
+      <NewButton items={newItems} onPick={onNew} />
+    </div>
+  );
+
   return (
     <ChangelogActions.Provider value={actions}>
     <div className="nx-tasks" data-whats-new-view style={{ fontFamily: FONT, color: NX.ink, background: NX.canvas, display: 'flex', flexDirection: 'column', height: '100%' }}>
-      {/* Header */}
+      {/* A computer (Neil, 12/16/2026): the module's name and its tabs stand in
+          the top header like every other module's, Manage as the last tab,
+          and the page's buttons end each tab's own first line. Phones keep
+          their header row and swipeable strip. */}
+      {!isMobile && <ModuleTabs tabs={headerTabs} active={managing ? 'manage' : tab} mobileInline={false}
+        onChange={(k) => { if (k === 'manage') setManaging(true); else { setManaging(false); setTab(k); } }} />}
+      {isMobile && (<>
       <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 10 : 12, padding: isMobile ? '10px 12px' : '14px 16px', borderBottom: `1px solid ${NX.border}`, background: NX.surface }}>
         <Sparkles size={isMobile ? 18 : 20} style={{ color: NX.blueInk, flexShrink: 0 }} />
         <div style={{ minWidth: 0 }}>
@@ -499,6 +554,8 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
         </div>
       )}
 
+      </>)}
+
       {/* Body */}
       <div className="nx-scroll" style={{ flex: 1, minHeight: 0, overflow: 'auto', background: NX.canvas, paddingBottom: isMobile ? 'env(safe-area-inset-bottom)' : undefined, display: 'flex', flexDirection: 'column' }}>
         <div style={{ flex: 1, minHeight: 0 }}>
@@ -507,27 +564,27 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
               <ErrorBanner message={loadError} onRetry={() => { setLoaded(false); reload(); }} />
             </div>
           )}
-          {!managing && tab === 'whats-new' && <WhatsNewTab entries={published} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin} onSetStatus={setStatus} onEdit={setEditing} loading={!loaded}
-            onOpenStatus={isExternal ? undefined : () => setTab('status')} />}
+          {!managing && tab === 'whats-new' && <WhatsNewTab entries={published} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin} onSetStatus={setStatus} onEdit={setEditing} loading={!loaded} actions={tabActions}
+            onOpenStatus={isExternal ? undefined : () => setTab('status')} onSeeAll={() => setTab('timeline')} />}
           {!managing && tab === 'status' && (
             <WidgetBoundary name="nexus-status" resetKey={tab} fallback={<ErrorBanner message="Status could not be drawn." onRetry={() => window.location.reload()} />}>
               <Suspense fallback={<LoadingState label="Loading Status" minHeight={320} />}>
-                <StatusTab />
+                <StatusTab actions={tabActions} />
               </Suspense>
             </WidgetBoundary>
           )}
-          {!managing && tab === 'timeline' && <TimelineTab entries={published} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin} onSetStatus={setStatus} onEdit={setEditing} loading={!loaded} />}
+          {!managing && tab === 'timeline' && <TimelineTab entries={published} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin} onSetStatus={setStatus} onEdit={setEditing} loading={!loaded} actions={tabActions} />}
           {!managing && tab === 'map' && (
             <WidgetBoundary name="nexus-map" resetKey={tab} fallback={<ErrorBanner message="The map could not be drawn." onRetry={() => window.location.reload()} />}>
               <Suspense fallback={<LoadingState label="Loading the map" minHeight={320} />}>
                 <NexusMap entries={published} whenOf={whenReleased} stageOf={stageOf} onOpenEntry={openEntry} onSeeAll={seeAllInTimeline}
                   query={MAP_LINKS} flash={flash} isMobile={isMobile} subscription={me.subscription} onFollow={followFromMap}
-                  focusUpdate={mapFocus} />
+                  focusUpdate={mapFocus} actions={tabActions} />
               </Suspense>
             </WidgetBoundary>
           )}
           {managing && (
-            <ManageTab entries={sorted} nameOf={nameOf} myEmail={myEmail} onSetStatus={setStatus} onEdit={setEditing} flash={flash}
+            <ManageTab entries={sorted} nameOf={nameOf} myEmail={myEmail} onSetStatus={setStatus} onEdit={setEditing} flash={flash} actions={tabActions}
               onGenerate={handleGenerate} onPublish={publishEntry} onPublishAll={publishAll} onBulk={bulk}
               onDelete={(id) => dialog.confirm('Delete this entry? This cannot be undone.', { title: 'Delete Entry?', hold: true, holdMs: HOLD_RECORD_MS, confirmText: 'Delete', doneText: 'Deleted', onConfirm: () => deleteEntry(id) })} />
           )}
@@ -553,6 +610,13 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
         <SlideOver entry={openOne} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin}
           onClose={closeEntry} onSetStatus={setStatus}
           onEdit={isAdmin ? () => { setEditing(openOne); closeEntry(); } : undefined} />
+      )}
+
+      {statusSheet && (
+        <Suspense fallback={null}>
+          <StatusSheet mode={statusSheet.mode} kind={statusSheet.kind} scope={statusSheet.scope} places={statusPlaces}
+            canNexus={canPostStatus} onClose={() => setStatusSheet(null)} />
+        </Suspense>
       )}
 
       {requesting && <MyRequestsDialog onClose={() => setRequesting(false)} onOpenEntry={openEntry} nameOf={nameOf} />}
@@ -662,7 +726,165 @@ function WhatsNewSkeleton({ isMobile }) {
   );
 }
 
-function WhatsNewTab({ entries: allPublished, nameOf, myEmail, isAdmin, onSetStatus, onEdit, loading = false, onOpenStatus }) {
+// A computer reads Latest as a register (Neil, 12/16/2026): the week in one
+// sentence, then the last seven days as plain rows under day headings. A
+// phone keeps its cards.
+function WhatsNewTab(props) {
+  const isMobile = useIsMobile();
+  return isMobile ? <WhatsNewPhone {...props} /> : <LatestRegister {...props} />;
+}
+
+const LATEST_DAYS = 7;
+const LATEST_FLOOR = 12;   // a quiet week still shows this many
+const quietToggle = (on) => ({
+  border: 'none', background: 'none', padding: '4px 0', cursor: 'pointer', fontFamily: FONT, fontSize: 13, fontWeight: 600,
+  display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap',
+  color: on ? NX.blueInk : NX.dim, textDecoration: on ? 'underline' : 'none', textUnderlineOffset: 4,
+});
+
+function weekSentence(entries) {
+  const week = entries.filter((e) => isWithinDays(releasedKey(e), LATEST_DAYS));
+  if (!week.length) return 'Nothing new this week.';
+  const by = new Map();
+  for (const e of week) by.set(e.type, (by.get(e.type) || 0) + 1);
+  const WORDS = { 'Bug Fix': ['bug fix', 'bug fixes'], 'Performance': ['performance update', 'performance updates'], 'New Feature': ['new feature', 'new features'],
+    'Security Update': ['security update', 'security updates'], 'Hotfix': ['hotfix', 'hotfixes'], 'Maintenance': ['maintenance update', 'maintenance updates'], 'Improvement': ['improvement', 'improvements'] };
+  const parts = [...by.entries()].sort((a, b) => b[1] - a[1])
+    .map(([t, n]) => `${n} ${(WORDS[t] || ['update', 'updates'])[n === 1 ? 0 : 1]}`);
+  return { n: week.length, rest: parts.join(', ') };
+}
+
+function LatestRow({ entry, fresh, onOpen }) {
+  const meta = typeMeta(entry.type);
+  const Icon = meta.icon;
+  const stage = stageOf(entry);
+  const said = String(entry.description || '').replace(/\s+/g, ' ').trim();
+  // A description that only repeats the title says nothing twice.
+  const text = said.replace(/\.$/, '') === String(entry.title || '').trim() ? '' : said;
+  return (
+    <button type="button" data-latest-row onClick={onOpen} style={{
+      display: 'flex', alignItems: 'flex-start', gap: 12, width: '100%', textAlign: 'left', cursor: 'pointer', fontFamily: FONT,
+      border: 'none', borderBottom: `1px solid ${NX.border}`, background: 'transparent', padding: '12px 2px',
+    }}>
+      <Icon size={16} style={{ color: meta.color, flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+      <div style={{ minWidth: 0, flex: 1 }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
+          <span style={{ minWidth: 0, fontSize: 14, fontWeight: 600, lineHeight: 1.35, color: NX.ink }}>{entry.title}</span>
+          {fresh && <span style={{ flexShrink: 0, fontSize: 12, fontWeight: 700, color: NX.blueInk }}>New</span>}
+        </div>
+        {text && <div style={{ marginTop: 2, maxWidth: 860, fontSize: 13, lineHeight: 1.45, color: NX.dim, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{text}</div>}
+        <div style={{ marginTop: 3, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, fontSize: 12, color: NX.faint }}>
+          <span style={{ color: meta.color, fontWeight: 600 }}>{meta.label}</span>
+          <span aria-hidden="true">·</span>
+          <span>{placeOf(entry).label}</span>
+          {issueOf(entry)?.active && <IssueChip entry={entry} />}
+          {stage && stage.key !== 'Production' && <span style={{ color: NX.dim }}>{stage.label || stage.key}</span>}
+        </div>
+      </div>
+      <span style={{ flexShrink: 0, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', fontSize: 12, color: NX.faint, marginTop: 2 }}>{formatTime(releasedKey(entry))}</span>
+    </button>
+  );
+}
+
+function LatestRegister({ entries: allPublished, nameOf, myEmail, isAdmin, onSetStatus, onEdit, loading = false, onOpenStatus, actions, onSeeAll }) {
+  const { sinceAt, forYou, openEntry } = useContext(ChangelogActions);
+  const [mineOnly, setMineOnly] = useState(() => readQuery().get('for') === 'me');
+  const [newOnly, setNewOnly] = useState(false);
+  const newCount = useMemo(() => allPublished.filter((e) => isNew(e, sinceAt)).length, [allPublished, sinceAt]);
+  const entries = useMemo(() => allPublished.filter((e) => (!mineOnly || forYou(e)) && (!newOnly || isNew(e, sinceAt))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [allPublished, mineOnly, newOnly, sinceAt]);
+  const pinned = useMemo(() => entries.filter((e) => e.pinned).sort((a, b) => instant(b.pinnedAt) - instant(a.pinnedAt)), [entries]);
+  const shown = useMemo(() => {
+    const rest = entries.filter((e) => !e.pinned);
+    if (newOnly) return rest;
+    const week = rest.filter((e) => isWithinDays(releasedKey(e), LATEST_DAYS));
+    return week.length >= LATEST_FLOOR ? week : rest.slice(0, Math.max(week.length, LATEST_FLOOR));
+  }, [entries, newOnly]);
+  const days = useMemo(() => {
+    const out = [];
+    for (const e of shown) {
+      const k = localDayKey(releasedKey(e));
+      if (!out.length || out[out.length - 1].key !== k) out.push({ key: k, rows: [] });
+      out[out.length - 1].rows.push(e);
+    }
+    return out;
+  }, [shown]);
+  const [details, setDetails] = useState(null);
+  const say = useMemo(() => weekSentence(entries), [entries]);
+  const older = entries.length - pinned.length - shown.length;
+  const row = (e) => <LatestRow key={e.id} entry={e} fresh={isNew(e, sinceAt)} onOpen={() => { recordViews([e.id]); setDetails(e); }} />;
+  const H = { display: 'flex', alignItems: 'baseline', gap: 8, margin: '26px 0 0', paddingBottom: 8, borderBottom: `1px solid ${NX.border}` };
+  return (
+    <div style={{ padding: '14px 24px 28px' }}>
+      {/* One line under the tabs: the week in a sentence, the two ways to
+          narrow it, and the module's buttons at its end. */}
+      <div data-wn-first-line style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 18, rowGap: 6, minHeight: 36 }}>
+        <span data-wn-sentence style={{ fontSize: 14, color: NX.ink }}>
+          {typeof say === 'string' ? say : (<><b style={{ fontWeight: 700 }}>{plural(say.n, 'update')} this week</b><span style={{ color: NX.dim }}> - {say.rest}</span></>)}
+        </span>
+        <span role="group" aria-label="Show" style={{ display: 'inline-flex', alignItems: 'center', gap: 16 }}>
+          <button type="button" aria-pressed={mineOnly} onClick={() => { setMineOnly((v) => !v); writeQuery({ for: mineOnly ? '' : 'me' }); }} style={quietToggle(mineOnly)}>
+            <User size={13} />For You
+          </button>
+          {(newCount > 0 || newOnly) && (
+            <button type="button" aria-pressed={newOnly} onClick={() => setNewOnly((v) => !v)} style={quietToggle(newOnly)}>
+              {newCount} New Since Your Last Visit
+            </button>
+          )}
+        </span>
+        {actions}
+      </div>
+
+      <div style={{ maxWidth: 1180 }}>
+      <div style={{ marginTop: 10 }}>
+        <StatusSummary onOpen={onOpenStatus} />
+        <AttentionStrip entries={allPublished} onOpen={openEntry} />
+      </div>
+
+      {loading ? <WhatsNewSkeleton isMobile={false} /> : (days.length > 0 || pinned.length > 0) ? (<>
+        {pinned.length > 0 && (
+          <section data-whats-new-pinned>
+            <div style={H}><Pin size={13} style={{ color: NX.dim, alignSelf: 'center' }} /><span style={{ fontSize: 15, fontWeight: 700, color: NX.ink }}>Pinned</span></div>
+            {pinned.map(row)}
+          </section>
+        )}
+        {days.map((d) => {
+          const iso = releasedKey(d.rows[0]);
+          const rel = relativeDayLabel(iso); const date = formatFullDate(iso);
+          return (
+            <section key={d.key} data-latest-day>
+              <div style={H}>
+                <span style={{ fontSize: 15, fontWeight: 700, color: NX.ink }}>{rel || date}</span>
+                {rel && rel !== date && <span style={{ fontSize: 13, color: NX.dim }}>{date}</span>}
+                <span style={{ marginLeft: 'auto', fontSize: 12, color: NX.faint }}>{plural(d.rows.length, 'update')}</span>
+              </div>
+              {d.rows.map(row)}
+            </section>
+          );
+        })}
+        {older > 0 && onSeeAll && (
+          <button type="button" data-latest-older onClick={onSeeAll} style={{ ...quietToggle(false), color: NX.blueInk, marginTop: 18 }}>
+            See {plural(older, 'Older Update')} in the Timeline<ArrowRight size={14} />
+          </button>
+        )}
+      </>) : (
+        <p style={{ margin: '48px 0', fontSize: 13, color: NX.dim }}>
+          {mineOnly || newOnly ? 'Nothing here with these filters.' : 'No updates published yet.'}
+        </p>
+      )}
+      </div>
+
+      {details && (
+        <SlideOver entry={entries.find((x) => x.id === details.id) || details} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin}
+          onClose={() => setDetails(null)} onSetStatus={onSetStatus}
+          onEdit={isAdmin ? () => { onEdit(details); setDetails(null); } : undefined} />
+      )}
+    </div>
+  );
+}
+
+function WhatsNewPhone({ entries: allPublished, nameOf, myEmail, isAdmin, onSetStatus, onEdit, loading = false, onOpenStatus }) {
   const { sinceAt, forYou, openEntry } = useContext(ChangelogActions);
   // For You (the modules you use) and New Since Your Last Visit (Oct 16 2026).
   const [mineOnly, setMineOnly] = useState(() => readQuery().get('for') === 'me');
@@ -1050,7 +1272,8 @@ function PaneDivider({ value, onChange, containerRef }) {
   );
 }
 
-function TimelineTab({ entries, nameOf, myEmail, isAdmin, onSetStatus, onEdit, loading = false }) {
+function TimelineTab({ entries, nameOf, myEmail, isAdmin, onSetStatus, onEdit, loading = false, actions = null }) {
+  const [moreOpen, setMoreOpen] = useState(false);
   const { forYou, flash } = useContext(ChangelogActions);
   // Every filter starts from the address bar and writes back to it, so a
   // filtered Timeline is a link you can share (Oct 16 2026).
@@ -1295,11 +1518,12 @@ function TimelineTab({ entries, nameOf, myEmail, isAdmin, onSetStatus, onEdit, l
     );
   }
 
+  const moreActive = [envFilter !== ALL, versionFilter !== ALL, !!fromDate || !!toDate, comparing, !!breakingOnly, !!mineOnly].filter(Boolean).length;
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', padding: isMobile ? '14px 12px' : '20px 16px', height: isMobile ? 'auto' : '100%' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', padding: isMobile ? '14px 12px' : '14px 24px 16px', height: isMobile ? 'auto' : '100%' }}>
       {/* Filters */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: isMobile ? 12 : 16 }}>
-        <div style={{ position: 'relative', flex: '1 1 240px', minWidth: isMobile ? '100%' : 200 }}>
+      <div data-wn-first-line style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: isMobile ? 12 : 16 }}>
+        <div style={{ position: 'relative', flex: isMobile ? '1 1 240px' : '0 1 300px', minWidth: isMobile ? '100%' : 200 }}>
           <Search size={15} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: NX.faint, pointerEvents: 'none' }} />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search updates, tags, work items…" style={{ ...inputStyle, paddingLeft: 30 }} />
         </div>
@@ -1313,6 +1537,7 @@ function TimelineTab({ entries, nameOf, myEmail, isAdmin, onSetStatus, onEdit, l
             <option value={ALL}>All Categories</option>
             {CHANGE_TYPES.map((t) => <option key={t} value={t}>{CHANGE_TYPE_META[t].label}</option>)}
           </FilterSelect>
+          {isMobile && (<>
           <FilterSelect className="" value={envFilter} allValue={ALL} onChange={setEnvFilter} style={selStyle} label="Environment">
             <option value={ALL}>All Environments</option>
             {/* Live in Production (Oct 18 2026): a merge on the dev site counts as Staging until it reaches main. */}
@@ -1322,10 +1547,32 @@ function TimelineTab({ entries, nameOf, myEmail, isAdmin, onSetStatus, onEdit, l
             <option value={ALL}>All Versions</option>
             {versions.map((v) => <option key={v} value={v}>{v}</option>)}
           </FilterSelect>
+          </>)}
         </div>
+        {/* A computer: the less used filters wait behind one button, and the
+            count and the module's buttons end this same line. */}
+        {!isMobile && (<>
+          <button type="button" data-wn-more-filters aria-expanded={moreOpen || moreActive} onClick={() => setMoreOpen((v) => !v)}
+            style={{ ...btn('outline'), ...(moreActive ? { borderColor: NX.blue, color: NX.blueInk } : null) }}>
+            <SlidersHorizontal size={14} />More Filters{moreActive ? ` (${moreActive})` : ''}
+          </button>
+          <span style={{ marginLeft: 4 }}><FilterCount shown={filtered.length} total={entries.length} one="update" many="updates" filtered={!!anyFilter} onClear={clearAll} /></span>
+          {actions}
+        </>)}
       </div>
       {/* Date range, version comparison, quick toggles, and the link to this view */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: isMobile ? -4 : -8, marginBottom: isMobile ? 12 : 14, fontSize: 13, color: NX.dim }}>
+      {(isMobile || moreOpen || moreActive > 0) && <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: isMobile ? -4 : -8, marginBottom: isMobile ? 12 : 14, fontSize: 13, color: NX.dim }}>
+        {!isMobile && (<>
+        <FilterSelect className="" value={envFilter} allValue={ALL} onChange={setEnvFilter} style={selStyle} label="Environment">
+          <option value={ALL}>All Environments</option>
+            {/* Live in Production (Oct 18 2026): a merge on the dev site counts as Staging until it reaches main. */}
+            {ENVIRONMENTS.map((e2) => <option key={e2} value={e2}>{envLabel(e2)}</option>)}
+        </FilterSelect>
+        <FilterSelect className="" value={versionFilter} allValue={ALL} onChange={setVersionFilter} style={selStyle} label="Version">
+          <option value={ALL}>All Versions</option>
+            {versions.map((v) => <option key={v} value={v}>{v}</option>)}
+        </FilterSelect>
+        </>)}
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>From
           {/* The app's own calendar, MM/DD/YYYY whatever the computer's locale (a native date box said dd-mm-yyyy). */}
           <DateField value={fromDate || null} onChange={(v) => setFromDate(v || '')} placeholder="MM/DD/YYYY" title="From date" style={{ ...inputStyle, width: 'auto', minWidth: 132, padding: '6px 10px', display: 'inline-flex' }} />
@@ -1362,19 +1609,14 @@ function TimelineTab({ entries, nameOf, myEmail, isAdmin, onSetStatus, onEdit, l
         </label>
         <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 12 }}>
           {/* The count follows the filters (Neil, 12/10/2026): "8 of 120 updates". */}
-          <FilterCount shown={filtered.length} total={entries.length} one="update" many="updates" filtered={!!anyFilter} onClear={clearAll} />
+          {isMobile && <FilterCount shown={filtered.length} total={entries.length} one="update" many="updates" filtered={!!anyFilter} onClear={clearAll} />}
           <button type="button" onClick={async () => {
             let ok = false;
             try { await navigator.clipboard.writeText(window.location.href); ok = true; } catch { ok = false; }
             flash(ok ? 'Link to this view copied.' : 'Could not copy the link.', !ok);
           }} style={{ ...btn('ghost'), padding: 0, fontSize: 13, color: NX.blueInk }}><Copy size={13} />Copy Link to This View</button>
         </span>
-      </div>
-
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-        <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: NX.ink }}>Activity Timeline</h2>
-        <span style={{ fontSize: 12, fontWeight: 600, color: NX.dim }}>{plural(filtered.length, 'entry', 'entries')}</span>
-      </div>
+      </div>}
 
       {/* The list and the detail, with a bar between them to drag (Neil,
           11/04/2026): each person's split is kept in this browser. */}
@@ -1386,7 +1628,7 @@ function TimelineTab({ entries, nameOf, myEmail, isAdmin, onSetStatus, onEdit, l
           {groups.map(([k, group]) => (
             <div key={k}>
               <DayHeader group={group} />
-              <div style={{ ...card, overflow: 'hidden' }}>
+              <div style={isMobile ? { ...card, overflow: 'hidden' } : { borderTop: `1px solid ${NX.border}` }}>
                 {group.map((entry) => (
                   <TimelineRow key={entry.id} entry={entry} nameOf={nameOf} compact={compactRows} selected={!isMobile && entry.id === selectedId}
                     onClick={() => (isMobile ? setSheet(entry) : setSelectedId(entry.id))} />
@@ -1406,7 +1648,7 @@ function TimelineTab({ entries, nameOf, myEmail, isAdmin, onSetStatus, onEdit, l
         {/* Detail pane (wider screens; a phone opens the sheet below) */}
         {!isMobile && <div style={{ minHeight: 0 }}>
           {selected && !expanded ? (
-            <div style={{ height: '100%', overflow: 'hidden', borderRadius: 12, border: `1px solid ${NX.border}` }}>
+            <div style={{ height: '100%', overflow: 'hidden', borderLeft: `1px solid ${NX.border}` }}>
               <DetailCard entry={selected} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin}
                 expanded={false} onToggleExpand={() => setExpanded(true)} onSetStatus={onSetStatus}
                 onEdit={isAdmin ? () => onEdit(selected) : undefined} />
@@ -1492,7 +1734,7 @@ function TimelineRow({ entry, nameOf, selected, onClick, compact = false }) {
     <button onClick={onClick} aria-current={selected ? 'true' : undefined} style={{
       display: 'flex', alignItems: 'flex-start', gap: 12, width: '100%', textAlign: 'left', cursor: 'pointer',
       border: 'none', borderBottom: `1px solid ${NX.border}`, padding: compact ? '12px 14px' : '14px 16px', minHeight: 56,
-      background: selected ? 'rgba(37,99,235,0.08)' : 'transparent', boxShadow: selected ? `inset 3px 0 0 ${NX.blue}` : 'none', fontFamily: FONT,
+      background: selected ? 'rgba(37,99,235,0.08)' : 'transparent', fontFamily: FONT,
     }}>
       {/* card={false}: the row is itself a button. */}
       <span data-row-author title={authorTitle} aria-label={authorTitle || undefined}
@@ -1746,7 +1988,7 @@ function AutoDraftStatus({ refreshKey }) {
 // Manage (admin, opened from the header's Manage button) - the publish queue,
 // reach and response, and every update
 // ═══════════════════════════════════════════════════════════════════════════
-function ManageTab({ entries, nameOf, myEmail, onSetStatus, onEdit, onGenerate, onPublish, onPublishAll, onDelete, onBulk, flash }) {
+function ManageTab({ entries, nameOf, myEmail, onSetStatus, onEdit, onGenerate, onPublish, onPublishAll, onDelete, onBulk, flash, actions = null }) {
   const { openEntry } = useContext(ChangelogActions);
   // Read rate, weekly trends, most reacted, helpful votes (changelog_extras.insights).
   const [insights, setInsights] = useState(null);
@@ -1805,7 +2047,8 @@ function ManageTab({ entries, nameOf, myEmail, onSetStatus, onEdit, onGenerate, 
   ];
 
   return (
-    <div style={{ padding: isMobile ? '14px 12px' : '20px 16px' }}>
+    <div style={{ padding: isMobile ? '14px 12px' : '14px 24px 24px' }}>
+      {isMobile ? (<>
       {/* Phones: the title, then the two actions sharing a full-width row. */}
       <div style={{ display: 'flex', flexWrap: isMobile ? 'wrap' : 'nowrap', alignItems: 'center', justifyContent: 'space-between', gap: isMobile ? 10 : 8, marginBottom: isMobile ? 10 : 4 }}>
         <div style={{ minWidth: 0 }}>
@@ -1847,7 +2090,37 @@ function ManageTab({ entries, nameOf, myEmail, onSetStatus, onEdit, onGenerate, 
         ))}
       </div>
 
-      <InsightsPanel insights={insights} onOpen={(id) => openEntry(id)} />
+      </>) : (<>
+        {/* A computer: what Manage has to say is one sentence, its tools and
+            the module's buttons end that line, and how publishing works is
+            one quiet line under it - no title, no tiles (11/17/2026). */}
+        <div data-wn-first-line style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 14, rowGap: 6, minHeight: 36 }}>
+          <span data-whats-new-analytics style={{ fontSize: 14, color: NX.ink }}>
+            <b style={{ fontWeight: 700 }}>{plural(publishedCount, 'update')} published</b>
+            <span style={{ color: NX.dim }}>{totals ? ` - seen by ${plural(totals.peopleReached ?? 0, 'person', 'people')} in ${plural(totals.views ?? 0, 'view')}, ${plural(totals.reactions ?? 0, 'reaction')}, ${plural(totals.comments ?? 0, 'comment')}` : ''}</span>
+          </span>
+          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
+            {onGenerate && (
+              <button style={{ ...btn('outline'), opacity: generating ? 0.6 : 1 }} disabled={generating} onClick={generate}>
+                <GitBranch size={15} style={generating ? { animation: 'spin 0.9s linear infinite' } : undefined} />
+                {generating ? 'Checking…' : 'Check for Updates'}
+              </button>
+            )}
+            <button type="button" style={{ ...btn('outline'), opacity: checkingProd ? 0.6 : 1 }} disabled={checkingProd} onClick={checkProduction}
+              title="Which merged updates have reached production">
+              <Server size={15} />{checkingProd ? 'Checking…' : 'Check Production'}
+            </button>
+            <WhatsNewExport entries={entries} analytics={analytics} insights={insights} statusOf={statusOf} />
+            {actions && <div style={{ display: 'contents' }}>{actions}</div>}
+          </div>
+        </div>
+        <p style={{ margin: '6px 0 18px', maxWidth: 900, fontSize: 13, lineHeight: 1.5, color: NX.dim }}>
+          Everything merged publishes itself a few minutes after it lands; Check for Updates runs that now. Updates you add publish at once, and a teammate&apos;s wait in Pending Review.
+        </p>
+        <AutoDraftStatus refreshKey={statusKey} />
+      </>)}
+
+      <InsightsPanel insights={insights} onOpen={(id) => openEntry(id)} plain={!isMobile} />
 
       {/* Pending Review shows only while something waits (Oct 16 2026): merges
           publish themselves, so an empty box here was the usual sight. The
@@ -1918,7 +2191,7 @@ function ManageTab({ entries, nameOf, myEmail, onSetStatus, onEdit, onGenerate, 
           <button type="button" onClick={() => setPicked(new Set())} style={{ ...btn('ghost'), padding: '4px 6px', marginLeft: 'auto', color: NX.dim }}>Clear</button>
         </div>
       )}
-      <div style={{ ...card, overflow: 'hidden' }}>
+      <div style={isMobile ? { ...card, overflow: 'hidden' } : { borderTop: `1px solid ${NX.border}` }}>
         {rest.map(({ entry, status }) => {
           const meta = typeMeta(entry.type);
           const sm = STATUS_META[status] || { color: NX.dim, tint: NX.border2 };
@@ -1940,7 +2213,7 @@ function ManageTab({ entries, nameOf, myEmail, onSetStatus, onEdit, onGenerate, 
           // and 40px icon targets.
           const iconBtn = { ...btn('ghost'), padding: 6, color: NX.faint, flexShrink: 0, ...(isMobile ? { width: 40, height: 40, justifyContent: 'center' } : null) };
           const again = status === 'Released';
-          const actions = (<>
+          const rowActions = (<>
             <button onClick={() => onEdit(entry)} title="Edit" aria-label={`Edit ${entry.title}`} style={iconBtn}><Pencil size={isMobile ? 16 : 14} /></button>
             {onPublish && (
               <button onClick={() => onPublish(entry)} title={again ? 'Re-publish' : 'Publish'} aria-label={`${again ? 'Re-publish' : 'Publish'} ${entry.title}`} style={iconBtn}>
@@ -1972,18 +2245,18 @@ function ManageTab({ entries, nameOf, myEmail, onSetStatus, onEdit, onGenerate, 
                   {numbers}
                 </div>
               </button>
-              {actions}
+              {rowActions}
             </div>
           ) : (
-            <div key={entry.id} style={{ display: 'flex', alignItems: 'center', gap: 12, borderBottom: `1px solid ${NX.border2}`, padding: '10px 16px' }}>
+            <div key={entry.id} style={{ display: 'flex', alignItems: 'center', gap: 12, borderBottom: `1px solid ${NX.border2}`, padding: '10px 2px' }}>
               {tick}
-              <span style={chip(meta.color, meta.tint)}>{meta.label}</span>
+              <span style={{ flexShrink: 0, width: 108, fontSize: 12, fontWeight: 700, color: meta.color }}>{meta.label}</span>
               <button onClick={() => setReviewing(entry)} style={{ minWidth: 0, flex: 1, textAlign: 'left', border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', fontFamily: FONT, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13, fontWeight: 600, color: NX.ink }}>{entry.title}</button>
               <span style={{ flexShrink: 0, fontSize: 12, color: NX.faint }}>{entry.module}</span>
               {flags}
               {numbers}
-              <Badge label={status} color={sm.color} tint={sm.tint} />
-              {actions}
+              <span style={{ flexShrink: 0, fontSize: 12, fontWeight: 700, color: sm.color }}>{status}</span>
+              {rowActions}
             </div>
           );
         })}
@@ -2040,7 +2313,9 @@ function DetailCard({ entry, nameOf, myEmail, isAdmin, onClose, expanded, onTogg
 
   const changeStatus = (next) => { setStatusLocal(next); setStatusOpen(false); onSetStatus?.(entry, next); };
 
-  const label11 = { fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4, color: NX.faint };
+  const label11 = { fontSize: 12, fontWeight: 700, color: NX.dim };
+  // A state is a word in its color, never a pill (11/17/2026).
+  const word = (color) => ({ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 700, color, whiteSpace: 'nowrap' });
   const isMobile = useIsMobile();
   const padX = isMobile ? 16 : 24;
   // Phones: the admin actions live in one sheet behind More.
@@ -2097,7 +2372,7 @@ function DetailCard({ entry, nameOf, myEmail, isAdmin, onClose, expanded, onTogg
         </div>
       ) : (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: isMobile ? `calc(12px + env(safe-area-inset-top)) ${padX}px 0` : `18px ${padX}px 0` }}>
-        <span style={chip(meta.color, meta.tint)}>{meta.label}</span>
+        <span style={word(meta.color)}>{meta.label}</span>
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 8 }}>
           {onPin && status === 'Released' && (
             <button type="button" onClick={() => onPin(entry)} aria-pressed={!!entry.pinned} style={{ ...btn('outline'), ...(entry.pinned ? { color: NX.blueInk, borderColor: NX.blue } : null) }}>
@@ -2112,7 +2387,7 @@ function DetailCard({ entry, nameOf, myEmail, isAdmin, onClose, expanded, onTogg
           {onEdit && <button onClick={onEdit} style={btn('outline')}><Pencil size={13} />Edit</button>}
           {isAdmin ? (
             <div ref={statusRef} style={{ position: 'relative' }}>
-              <button onClick={() => setStatusOpen((o) => !o)} style={{ ...chip(statusMeta.color, statusMeta.tint), border: 'none', cursor: 'pointer', padding: '5px 11px' }}>
+              <button onClick={() => setStatusOpen((o) => !o)} style={{ ...word(statusMeta.color), border: 'none', background: 'none', cursor: 'pointer', padding: '5px 0', fontFamily: FONT }}>
                 {status}<ChevronDown size={13} />
               </button>
               {statusOpen && (
@@ -2124,7 +2399,7 @@ function DetailCard({ entry, nameOf, myEmail, isAdmin, onClose, expanded, onTogg
               )}
             </div>
           ) : (
-            <span style={chip(statusMeta.color, statusMeta.tint)}>{status}</span>
+            <span style={word(statusMeta.color)}>{status}</span>
           )}
           {onToggleExpand && !isMobile && (
             <button onClick={onToggleExpand} title={expanded ? 'Collapse' : 'Expand to full page'} style={{ ...btn('ghost'), padding: 6, color: NX.dim }}>
@@ -2140,9 +2415,9 @@ function DetailCard({ entry, nameOf, myEmail, isAdmin, onClose, expanded, onTogg
       <div style={{ padding: `8px ${padX}px ${isMobile ? 12 : 16}px` }}>
         {isMobile && (
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: 8 }}>
-            <span style={chip(meta.color, meta.tint)}>{meta.label}</span>
-            {status !== 'Released' && <span style={chip(statusMeta.color, statusMeta.tint)}>{status}</span>}
-            {entry.pinned && <span style={chip(NX.blue, 'rgba(37,99,235,0.10)')}><Pin size={11} />Pinned</span>}
+            <span style={word(meta.color)}>{meta.label}</span>
+            {status !== 'Released' && <span style={word(statusMeta.color)}>{status}</span>}
+            {entry.pinned && <span style={word(NX.blueInk)}><Pin size={11} />Pinned</span>}
           </div>
         )}
         <h2 style={{ margin: 0, fontSize: 24, lineHeight: 1.3, fontWeight: 700, color: NX.ink }}>{entry.title}</h2>
