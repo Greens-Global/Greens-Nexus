@@ -4843,6 +4843,9 @@ def _tier_seeds():
             res = kb_academy_seed.apply_paths_once(db)   # the Academy plan as the onboarding path, course levels and tags (11/07/2026)
             if res:
                 print(f"[startup] learning paths seeded - plan: {res['plan'] or 'none'}, courses stamped: {res['courses']}")
+            res = kb_academy_seed.refresh_rule_pages_once(db)   # the pages that state the rules settled 12/16/2026, before the lessons are pinned to them
+            if res:
+                print(f"[startup] academy rule pages refreshed - published: {res['published']}, drafts: {res['drafts']}, courses: {res['courses']}")
             res = kb_academy_seed.apply_content_once(db)   # the package's lessons into the courses nobody edited, figures into untouched lessons (11/07/2026)
             if res:
                 print(f"[startup] academy content refreshed - pages: {res['pages']}, courses: {res['courses']}, lessons: {res['lessons']}")

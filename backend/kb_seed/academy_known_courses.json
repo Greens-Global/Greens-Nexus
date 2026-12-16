@@ -1,0 +1,274 @@
+{
+ "_note": "Self-Storage Fundamentals and RV & Boat Storage Fundamentals as production published them on 12/15/2026, by course title, each a list of states: every lesson in order as [type, title, hash] (kb_academy_seed.lesson_sequence) and the hash of the final quiz's questions (quiz_hash). These are the package's lessons of 12/15/2026 with the nearby-sites wording typed into the live course before it was published; the package took the same rule on 12/16/2026 (#1502). A course that reads exactly so takes the package's lessons into its draft like one nobody saved.",
+ "courses": {
+  "RV & Boat Storage Fundamentals": [
+   {
+    "lessons": [
+     [
+      "text",
+      "Why Vehicle Storage Matters",
+      "ce7baa195334fe61aeb5cb85"
+     ],
+     [
+      "text",
+      "Know the Vehicles: RVs",
+      "65940fd7d2e2a9882fec1857"
+     ],
+     [
+      "text",
+      "Know the Vehicles: Boats and Everything Else",
+      "c810c27b2e3b72cd13d603b8"
+     ],
+     [
+      "checkpoint",
+      "Checkpoint: Vehicles",
+      "b3b5105b35c8c3a08a826c7e"
+     ],
+     [
+      "text",
+      "Our Spaces: Open, Covered and Enclosed",
+      "4564bb8477a19c7fdab9c0ca"
+     ],
+     [
+      "text",
+      "The Shape of a Space",
+      "3e271d1926a7593926acdbe3"
+     ],
+     [
+      "page",
+      "Know Your Site: Escondido",
+      "db37a632f83b0c319b21e9a7"
+     ],
+     [
+      "page",
+      "Know Your Site: Fairfield",
+      "a4cf647b00932d6e4bac14e8"
+     ],
+     [
+      "page",
+      "Know Your Site: Murrieta",
+      "5814cad2f883da5decc45721"
+     ],
+     [
+      "page",
+      "Know Your Site: Temecula",
+      "91079f840babb42627b94f23"
+     ],
+     [
+      "page",
+      "Know Your Site: Valley Center",
+      "6304013c0f5cb3acef1b70e1"
+     ],
+     [
+      "text",
+      "Measuring for the Right Fit",
+      "534e0856e25ecfd626f5d3bf"
+     ],
+     [
+      "checkpoint",
+      "Checkpoint: Fit",
+      "8a8d06f97f1eedb79ea6aa60"
+     ],
+     [
+      "text",
+      "Paperwork and Move-In",
+      "62e8c776161372091ea3f6ea"
+     ],
+     [
+      "text",
+      "Vehicles That Do Not Run, and PNO",
+      "9b2dde6caa58eaa0b1c943ca"
+     ],
+     [
+      "page",
+      "Greens Vehicle Storage Rules",
+      "26c8d6b18a2c80846baf1998"
+     ],
+     [
+      "text",
+      "Lot Rules and Risks",
+      "5c07beb726082d38503d7180"
+     ],
+     [
+      "text",
+      "Walking the Lot",
+      "12d883dd760c3277c4236c15"
+     ],
+     [
+      "text",
+      "Vehicle and Boat Liens",
+      "d096d6600a74d00e2345f8c7"
+     ],
+     [
+      "text",
+      "Selling Vehicle Storage",
+      "e0022619b3c1f58c38258f64"
+     ],
+     [
+      "text",
+      "Waitlists and Upgrades",
+      "f03b309664c396720df1401a"
+     ],
+     [
+      "text",
+      "On One Page",
+      "1ea2722b28a8c74a99d22ad3"
+     ],
+     [
+      "page",
+      "Words to Know",
+      "0ef4b46e10ac2b42b6cb6454"
+     ]
+    ],
+    "quiz": "e120d144353136790e30b7c2"
+   }
+  ],
+  "Self-Storage Fundamentals": [
+   {
+    "lessons": [
+     [
+      "text",
+      "Welcome to Self-Storage",
+      "55fe45c18830936b55a1560e"
+     ],
+     [
+      "text",
+      "Why People Rent",
+      "2189b08e64d74c45641b3bfa"
+     ],
+     [
+      "text",
+      "The Product: Units and Sizes",
+      "7f3ef707e30cd64f5eeeca80"
+     ],
+     [
+      "text",
+      "The Facility: What a Storage Site Is Made Of",
+      "8d3198522d10c4a78412ae50"
+     ],
+     [
+      "text",
+      "Inside a Unit and the Roll-Up Door",
+      "33925480ffb9f3650898f008"
+     ],
+     [
+      "text",
+      "Access, Locks and Security",
+      "d0d3bb0e25240a72dda6bf11"
+     ],
+     [
+      "text",
+      "Locks Up Close: Hasp, Latch and Cylinder",
+      "6edc787a9f5e03397fcccdec"
+     ],
+     [
+      "page",
+      "Greens Site Hours and Access",
+      "d0f8f4b4152660d789502f1c"
+     ],
+     [
+      "checkpoint",
+      "Checkpoint: The Product",
+      "66c16f536f5e7dad7f8a6679"
+     ],
+     [
+      "text",
+      "How a Storage Site Makes Money",
+      "486502f387869c1aba055a43"
+     ],
+     [
+      "page",
+      "Greens Fees and Charges",
+      "40476a0e024ec582a891aa05"
+     ],
+     [
+      "text",
+      "Tenant Protection and Insurance",
+      "033764f9f3019eec1f51d2b6"
+     ],
+     [
+      "page",
+      "Greens Tenant Protection",
+      "e5f3f0afb3a0cd0ada09ae4b"
+     ],
+     [
+      "text",
+      "The Rental Agreement",
+      "1ef58e8a50093b95dd765130"
+     ],
+     [
+      "checkpoint",
+      "Checkpoint: Money and the Agreement",
+      "3ad33c27021d9db81bdd0e4c"
+     ],
+     [
+      "text",
+      "Delinquency and the Lien Process",
+      "797dda53198097db12583d4c"
+     ],
+     [
+      "text",
+      "Lien Law: California and Texas",
+      "a6767ff1b40a30cdb2a7c820"
+     ],
+     [
+      "text",
+      "Auction Day",
+      "134862085c7516c21caa3de3"
+     ],
+     [
+      "text",
+      "Lines You Never Cross",
+      "7262fd76f8854fed04916fbf"
+     ],
+     [
+      "checkpoint",
+      "Checkpoint: Liens",
+      "a8ca176f7f1a5dd387e57c6b"
+     ],
+     [
+      "text",
+      "Running the Site: Open to Close",
+      "9c2c9a333b9ef0825b83a6f6"
+     ],
+     [
+      "text",
+      "Safety and Emergencies",
+      "3e056bb776d23ac2dc25f2a1"
+     ],
+     [
+      "text",
+      "Privacy and Compliance",
+      "d164ce62abfbbe37cc302637"
+     ],
+     [
+      "page",
+      "Greens Privacy and Records",
+      "30d1d93021c9ea15fb13cb31"
+     ],
+     [
+      "text",
+      "Numbers That Matter",
+      "154f5bba6e59bda08e336e89"
+     ],
+     [
+      "text",
+      "Self-Storage on One Page",
+      "dc012338f637dc9094bee981"
+     ],
+     [
+      "page",
+      "Greens by the Numbers",
+      "cd87ea3b711ccbf912c7cf2d"
+     ],
+     [
+      "page",
+      "Words to Know",
+      "0ef4b46e10ac2b42b6cb6454"
+     ]
+    ],
+    "quiz": "c32bc035e1c5a104f9152aec"
+   }
+  ]
+ }
+}

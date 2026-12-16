@@ -28,6 +28,18 @@ PREV_PREFIX = "kb.academy_prev:"      # + course id; the draft an unfingerprinte
 PREV_PAGES = Path(__file__).parent / "kb_seed" / "academy_prev_pages.json"
 PAGES_MARK = "kb.academy_pages_refreshed_2026_12_15"
 PAGES_NOTE = "Brought up to date with the Storage Academy package: no Pending notes"
+# 12/16/2026: the six pages that carry the rules Neil settled that day (the
+# deposit for a vehicle on PNO, protection offered to everyone, callers sent
+# only to a nearby site, Income Roll and Expense Roll). The same pass, again.
+PREV_PAGES_RULES = Path(__file__).parent / "kb_seed" / "academy_prev_pages_2026_12_16.json"
+PAGES_RULES_MARK = "kb.academy_pages_refreshed_2026_12_16"
+PAGES_RULES_NOTE = "Brought up to date with the Storage Academy package: rules settled 12/16/2026"
+# 12/16/2026: Self-Storage Fundamentals and RV & Boat Storage Fundamentals as
+# production published them on 12/15/2026 - the package's lessons of that day
+# with the nearby-sites wording typed into the course itself (the words the
+# package took the next day). A course that still reads exactly so is the
+# package's, whatever its fingerprint says.
+KNOWN_COURSES = Path(__file__).parent / "kb_seed" / "academy_known_courses.json"
 # The Academy plan as the onboarding path (Neil, 11/07/2026): four stages, the
 # six courses in order. Index = the course's position in kb_academy.ORDER.
 ACADEMY_STAGES = ["Week 1: Nexus and the Business", "Week 2: Storage and Cubby", "Weeks 3 and 4: Serving and Selling", "Sign-Off"]
@@ -310,7 +322,8 @@ def _untouched(db: Session, c, draft: dict, mark) -> bool:
     fingerprint (every course the importer wrote from 11/08/2026 on): the
     draft - or, once published with no draft pending, the live version -
     still equals what it wrote; a publish of that same content keeps it
-    untouched. Without one (older rows), the last write was the importer's:
+    untouched, and so does reading exactly as a state KNOWN_COURSES lists
+    (12/16/2026). Without one (older rows), the last write was the importer's:
     updated_at within a minute of created_at (the first run) or within two
     seconds of the last content pass (the mark: the pass stamps both in one
     transaction, so a person's save a few seconds later is a person's), and
@@ -318,7 +331,7 @@ def _untouched(db: Session, c, draft: dict, mark) -> bool:
     from models import NexusSetting
     row = db.get(NexusSetting, FP_PREFIX + c.id)
     if row is not None:
-        return _fp(draft) == row.value
+        return _fp(draft) == row.value or (row.value != "edited" and _matches(KNOWN_COURSES, c.title, draft))
     if _matches_previous_package(c.title, draft):   # e.g. published as imported: its text is still the package's
         return True
     if c.major or not c.updated_at:
@@ -365,10 +378,17 @@ def _matches_previous_package(title: str, draft: dict) -> bool:
     package shipped before 11/08/2026 (kb_seed/academy_prev_lessons.json) -
     nobody rewrote it, even if it was published. Its draft is replaced and
     the old one kept (PREV_PREFIX); the live version is never touched."""
-    want = _prev_courses(str(PREV_LESSONS)).get(title)
+    return _matches(PREV_LESSONS, title, draft)
+
+
+def _matches(path, title: str, draft: dict) -> bool:
+    """The course's lessons and final quiz questions read exactly as one of
+    the states the file lists for its title (one state, or a list of them)."""
+    want = _prev_courses(str(path)).get(title)
     if not want or not draft.get("lessons"):
         return False
-    return lesson_sequence(draft["lessons"]) == want.get("lessons") and quiz_hash(draft.get("quiz")) == want.get("quiz")
+    seq, quiz = lesson_sequence(draft["lessons"]), quiz_hash(draft.get("quiz"))
+    return any(seq == w.get("lessons") and quiz == w.get("quiz") for w in (want if isinstance(want, list) else [want]))
 
 
 def apply_content_once(db: Session) -> dict | None:
@@ -502,6 +522,16 @@ def _repin(lessons: list, moved: dict) -> bool:
 
 
 def refresh_pages_once(db: Session) -> dict | None:
+    return _refresh_pages(db, PAGES_MARK, PREV_PAGES, PAGES_NOTE)
+
+
+def refresh_rule_pages_once(db: Session) -> dict | None:
+    """The pages that state the rules Neil settled on 12/16/2026, the same
+    way: only a page still exactly as the package had it before that day."""
+    return _refresh_pages(db, PAGES_RULES_MARK, PREV_PAGES_RULES, PAGES_RULES_NOTE)
+
+
+def _refresh_pages(db: Session, mark_key: str, prev_path, note: str) -> dict | None:
     """The Academy PAGES brought up to the package, once (Neil, 12/15/2026:
     "fill in the missing gaps and get it right"). The content pass above
     never touches a page that exists, so production and dev kept the
@@ -514,16 +544,19 @@ def refresh_pages_once(db: Session) -> dict | None:
     every course lesson pinned to the version it replaced reads the new one -
     the live lessons and the course's current version row alike - so a
     learner never sees the old text with "a newer version exists". A draft
-    page just takes the text. Returns {published, drafts, courses}, or None
-    once done."""
+    page just takes the text. A course that was still the importer's before
+    its pins moved is stamped again after (12/16/2026: without that, the
+    moved pins made it read as edited and the content pass skipped it).
+    Returns {published, drafts, courses}, or None once done."""
     from models import KbCollection, KbCourse, KbCourseVersion, KbDocument, NexusSetting
     import kb_academy
     import kb_access
     import kb_blocks
     import kb_core
     import kb_media
+    from routers.kb_training import _draft_of
 
-    if db.get(NexusSetting, PAGES_MARK) is not None:
+    if db.get(NexusSetting, mark_key) is not None:
         return None
     a = kb_academy.load(kb_academy.ROOT)
     if kb_academy.problems(a):
@@ -531,7 +564,7 @@ def refresh_pages_once(db: Session) -> dict | None:
     col = db.query(KbCollection).filter(KbCollection.name == COLLECTION).first()
     if col is None:
         return None
-    prev = _prev_pages(str(PREV_PAGES))
+    prev = _prev_pages(str(prev_path))
     owner = owner_email(db)
     owner_name = kb_access.display_name(db, owner)
     moved, drafts = {}, 0
@@ -546,8 +579,8 @@ def refresh_pages_once(db: Session) -> dict | None:
         if d.status == "approved":
             old = d.version
             kb_core.publish(db, d, blocks=blocks, title=d.title, summary=summary, change_kind="minor",
-                            change_note=PAGES_NOTE, author=owner, approved_by=owner)
-            kb_core.event(db, kind="published", actor=owner, doc_id=d.id, version=d.version, note=PAGES_NOTE, actor_name=owner_name)
+                            change_note=note, author=owner, approved_by=owner)
+            kb_core.event(db, kind="published", actor=owner, doc_id=d.id, version=d.version, note=note, actor_name=owner_name)
             moved[d.id] = (old, d.version)
         elif d.status == "draft":
             kb_core.set_content(d, blocks)
@@ -559,6 +592,8 @@ def refresh_pages_once(db: Session) -> dict | None:
         db.flush()
         for c in db.query(KbCourse).all():
             hit = False
+            fp = db.get(NexusSetting, FP_PREFIX + c.id)
+            was_ours = fp is not None and fp.value == _fp(_draft_of(c))
             lessons = json.loads(c.lessons or "[]")
             if _repin(lessons, moved):
                 c.lessons, hit = json.dumps(lessons), True
@@ -571,8 +606,10 @@ def refresh_pages_once(db: Session) -> dict | None:
                 draft = json.loads(c.draft)
                 if _repin(draft.get("lessons"), moved):
                     c.draft, hit = json.dumps(draft), True
+            if hit and was_ours:
+                _stamp(db, c.id, _draft_of(c))
             courses += hit
-    db.add(NexusSetting(key=PAGES_MARK, value=json.dumps({"published": len(moved), "drafts": drafts, "courses": courses}),
+    db.add(NexusSetting(key=mark_key, value=json.dumps({"published": len(moved), "drafts": drafts, "courses": courses}),
                         updated_by="startup", updated_at=kb_core.now()))
     db.commit()
     return {"published": len(moved), "drafts": drafts, "courses": courses}

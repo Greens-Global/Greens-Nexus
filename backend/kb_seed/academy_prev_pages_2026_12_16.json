@@ -1,0 +1,24 @@
+{
+ "note": "The six Academy pages changed on 12/16/2026 (Neil's rules of that day: the deposit for a vehicle on PNO, protection offered to everyone, callers sent only to a nearby site, Income Roll and Expense Roll), by title: the SHA-256 of each page's stored blocks as the package wrote them before that day (commit ab1805d8) and, for the glossary, as production held it on 12/16/2026 (the same text with the Income Roll and Expense Roll entries typed in). A page whose stored text is one of these is still the package's and takes the package's current text, once.",
+ "pages": {
+  "Greens Tenant Protection": [
+   "ca92f6e9440edaf16355fd296014f654bfccd25d134f5f5aa881d832da4c6626"
+  ],
+  "Greens Vehicle Storage Rules": [
+   "78df7215051b1d7fcebfaec1871edb0a2e6300fffaf332f8f2e246a835a82076"
+  ],
+  "Greens by the Numbers": [
+   "e0bd741c52565da406165ae446167c0984f66ab6105ba4217385f07eb058c1cb"
+  ],
+  "Academy Glossary": [
+   "b0687e17c87a9469a525871dec1c14b318042c77998d7b89c0914b1f90192327",
+   "5d839e6b8b5611aee6e9fff30d8e7b56399227dd857adba99fd224d644f73595"
+  ],
+  "Site Profile: Fairfield": [
+   "88876b461f918ca9d068e448b3a4befec8f763eff3c6aa06ccc88701686d281f"
+  ],
+  "Site Profile: Valley Center": [
+   "140632b2ec742bdadaeed68cb9f8a9a31e5f5fc490137660677c03e6f9590f8a"
+  ]
+ }
+}
