@@ -26,7 +26,7 @@ import {
   Link2, Maximize2, Minimize2, Pencil, Send, Bug, Flame, ShieldAlert, TrendingUp,
   Wrench, ArrowUpCircle, Upload, Eye, GitPullRequest, Trash2, AlertTriangle,
   RefreshCw, MessageSquare, Pin, Copy, Lightbulb, Server,
-  SlidersHorizontal, MoreHorizontal, ChevronLeft, Bell, BellRing, Waypoints, Activity, MapPin, Shapes, List,
+  SlidersHorizontal, MoreHorizontal, ChevronLeft, Bell, BellRing, Waypoints, Activity, MapPin, Shapes, List, Hammer,
 } from 'lucide-react';
 import { api } from '../api';
 import { useRole } from '../contexts/RoleContext';
@@ -65,6 +65,8 @@ const StatusSheet = lazy(() => import('../status/StatusSheet'));
 // The Map (Neil, 12/09/2026) is its own lazy chunk: nobody pays for it until
 // they open the tab.
 const NexusMap = lazy(() => import('../nexusMap/NexusMap'));
+// Who built Nexus (Neil, 12/16/2026): Administrators only, its own chunk.
+const BuildersTab = lazy(() => import('../builders/BuildersTab'));
 
 // ── Change-type / environment / status metadata (ported from changelogMeta.ts) ──
 const CHANGE_TYPE_META = {
@@ -188,7 +190,7 @@ const TABS = [
   // it took over from Known Issues. Everyone inside reads it.
   { key: 'status', label: 'Status', icon: Activity, inside: true },
 ];
-const TAB_KEYS = new Set(TABS.map((t) => t.key));
+const TAB_KEYS = new Set([...TABS.map((t) => t.key), 'builders']);
 // The Map's own address keys, dropped when another tab is opened.
 const MAP_QUERY = { at: '', show: '', span: '', update: '', as: '' };
 // A Status bell opens /whats-new/status (the "Fixed" bell, the Down message).
@@ -216,12 +218,13 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
   const isMobile = useIsMobile();
   const nameOf = useNameResolver();
   const isAdmin = canEdit && !!can?.('manager');
+  const seesBuilders = !isExternal && (role.myLevel || 0) >= 4;
 
   const [entries, setEntries] = useState([]);
   const tabs = useMemo(() => TABS.filter((t) => !t.inside || !isExternal), [isExternal]);
   const [tabState, setTabState] = useState(() => { const t = readQuery().get('tab'); return activeSub === STATUS_SUB ? 'status' : TAB_KEYS.has(t) ? t : 'whats-new'; });
   useEffect(() => { if (activeSub === STATUS_SUB) setTabState('status'); }, [activeSub]);
-  const tab = tabs.some((t) => t.key === tabState) ? tabState : 'whats-new';
+  const tab = tabs.some((t) => t.key === tabState) || (tabState === 'builders' && seesBuilders) ? tabState : 'whats-new';
   const setTab = (t) => { setTabState(t); writeQuery({ tab: t === 'whats-new' ? '' : t, ...(t === 'map' ? null : MAP_QUERY) }); };
   // This reader: since when updates are new to them, and what they follow.
   const [me, setMe] = useState({ sinceAt: '', subscription: { modules: [], categories: [], digest: false } });
@@ -434,8 +437,11 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
     ...tabs.map((t) => ({ key: t.key, label: t.label, Icon: t.icon })),
     // Manage is a place, like Tickets' Reports: the last tab, for those who
     // manage; what waits for review is a plain number, never a pill.
+    // Builders (Neil, 12/16/2026): who built Nexus - Administrators and
+    // above, before Manage (the server answers 403 to anyone else).
+    ...(seesBuilders ? [{ key: 'builders', label: 'Builders', Icon: Hammer }] : []),
     ...(isAdmin ? [{ key: 'manage', label: 'Manage', Icon: ClipboardCheck, count: pendingCount || undefined, countTone: 'red' }] : []),
-  ], [tabs, isAdmin, pendingCount]);
+  ], [tabs, isAdmin, pendingCount, seesBuilders]);
   // ONE "+ New" for the module, the same on every tab: an update (for those
   // who write them), a feature request (everyone), and what Status takes.
   const { snap: statusSnap } = useStatus(!isExternal);
@@ -578,6 +584,13 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
             </WidgetBoundary>
           )}
           {!managing && tab === 'timeline' && <TimelineTab entries={published} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin} onSetStatus={setStatus} onEdit={setEditing} loading={!loaded} actions={tabActions} />}
+          {!managing && tab === 'builders' && (
+            <WidgetBoundary name="builders" resetKey={tab} fallback={<ErrorBanner message="Builders could not be drawn." onRetry={() => window.location.reload()} />}>
+              <Suspense fallback={<LoadingState label="Loading Builders" minHeight={320} />}>
+                <BuildersTab actions={tabActions} />
+              </Suspense>
+            </WidgetBoundary>
+          )}
           {!managing && tab === 'map' && (
             <WidgetBoundary name="nexus-map" resetKey={tab} fallback={<ErrorBanner message="The map could not be drawn." onRetry={() => window.location.reload()} />}>
               <Suspense fallback={<LoadingState label="Loading the map" minHeight={320} />}>

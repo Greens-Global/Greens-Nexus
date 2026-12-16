@@ -1236,6 +1236,20 @@ keep the diff minimal.
   and more professional" - never fold the quiet modules away. Phones keep
   their cards and their own header (a follow-up). Tests that need the phone
   layout call `changelogTestWindow.onPhone()`.
+- **What's New > Builders (Neil, 12/16/2026: "Administrators", "its own" tab,
+  keep Written With Claude; `builders/BuildersTab.jsx`,
+  `routers/builders.py`).** Who built Nexus: share of the code in Nexus
+  today (git blame), lines added, commits and pull requests (All Time / 90 /
+  30 days), Written With Claude, the last 12 weeks and who built each module.
+  Its own tab before Manage, for Administrators and Super Administrators only
+  (`GET /whats-new/builders`, a 403 for anyone else, never a guest). Counted
+  by both API deploys (`frontend/scripts/builders/count.mjs`, full history,
+  the pull requests' authors through the workflow's own token) into
+  `backend/builders_stats.json` - gitignored, never in the website, and a
+  count that fails never fails a deploy. Claude's own commits are credited to
+  whoever opened the pull request they shipped in. A new developer is one
+  line in `count.mjs PEOPLE` and one in `changelog_prs.GITHUB_PEOPLE`. The
+  11/17 look: sentences and a register, no tiles, pills or medals.
 
 ## Domain rules
 
@@ -2602,6 +2616,15 @@ keep the diff minimal.
   after the 12/15/2026 refresh take their text through a refresh of their
   own (`refresh_rule_pages_once`, 12/16/2026), and a refresh that moves a
   course's page pins stamps the course again when it was still the importer's.
+  AN OLDER RELEASE PUTS NOTHING BACK (12/16/2026): a production deploy
+  restarts the outgoing release in the staging slot for a few seconds, and
+  it wrote its own older lessons over the drafts the new release had just
+  filled. The pass keeps every package digest the database took
+  (`kb.academy_content_seen`) and a release carrying an EARLIER one changes
+  nothing - so a wording is brought back by changing the package (a new
+  digest), never by shipping an old one again. A lesson that already holds
+  the package's figures is no change and makes no draft, and a draft that
+  is exactly the live course was emptied once (`clear_unchanged_drafts_once`).
   SCREENS (Neil, 11/07/2026: "realistic screenshots, not real"): the
   `screen` figure kind (`kb/components/Screen.jsx`) draws a Nexus screen
   from data - device computer | phone | card, the module, tabs and header

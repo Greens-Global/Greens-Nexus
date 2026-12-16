@@ -87,3 +87,4 @@ backend/.venv
 
 # The Nexus Map's server side: written by the server's deploy (frontend/scripts/nexus-map/detail.mjs), never committed
 backend/nexus_map_detail.json
+backend/builders_stats.json
