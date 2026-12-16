@@ -112,3 +112,25 @@ describe('the due-date conversation after stepping to another task', () => {
     expect(screen.getByText('Propose New Date')).toBeTruthy();
   });
 });
+
+describe('adding the first subtask', () => {
+  it('keeps the cursor in the add box for the next one', async () => {
+    const lone = { ...parent, id: 'x', title: 'No subtasks yet', subtaskIds: [] };
+    state = { ...state, tasks: [lone], taskById: { x: lone } };
+    state.createTask = vi.fn(async (t) => {
+      const made = { ...sub, id: 'n1', title: t.title, parentTaskId: 'x' };
+      state = { ...state, tasks: [...state.tasks, made], taskById: { ...state.taskById, n1: made } };
+      return made;
+    });
+    const { rerender } = render(<TaskDetailDrawer taskId="x" onClose={() => {}} />);
+    // Empty, the section is folded: open it.
+    if (!screen.queryByPlaceholderText(/^Add (a )?subtask$/)) fireEvent.click(screen.getByRole('button', { name: /^Subtasks/ }));
+    const box = screen.getByPlaceholderText(/^Add (a )?subtask$/);
+    box.focus();
+    fireEvent.change(box, { target: { value: 'First one' } });
+    await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }); });
+    rerender(<TaskDetailDrawer taskId="x" onClose={() => {}} />);
+    expect(screen.getAllByText('First one').length).toBeGreaterThan(0);
+    expect(document.activeElement).toBe(screen.getByPlaceholderText(/^Add (a )?subtask$/));
+  });
+});

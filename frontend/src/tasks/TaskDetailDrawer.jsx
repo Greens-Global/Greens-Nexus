@@ -124,6 +124,10 @@ export function FieldsLock({ readOnly, children, style }) {
 // hairline - the sheet keeps one hairline, above Comments and Activity.
 export function Section({ title, children, defaultOpen = true, plain = false }) {
   const [open, setOpen] = useState(defaultOpen);
+  // Gaining content while folded opens it (the first subtask lands). The
+  // Subtasks section used to do this by changing its key, which built the
+  // add box again and dropped the cursor after the first subtask.
+  useEffect(() => { if (defaultOpen) setOpen(true); }, [defaultOpen]);
   return (
     <div style={plain ? { marginTop: 28 } : { marginTop: 18, borderTop: `1px solid ${NX.border}`, paddingTop: 15 }}>
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
@@ -1855,7 +1859,7 @@ function OverviewTab({ task, patch, readOnly = false, canComment = true, canEdit
       {/* Subtasks (inline) */}
       {/* Open whenever the task has subtasks (Oct 13 2026) - folded, they
           were easy to miss. */}
-      <Section key={`subtasks:${task.id}:${subtasks?.length > 0}`} defaultOpen={subtasks?.length > 0 || hasWords(getDraft(draftKey(task.id, 'subtask')))}
+      <Section key={`subtasks:${task.id}`} defaultOpen={subtasks?.length > 0 || hasWords(getDraft(draftKey(task.id, 'subtask')))}
         title={subtasks?.length ? `Subtasks ${subtasks.filter((s) => s.completed).length}/${subtasks.length}` : 'Subtasks'}>
         <SubtasksTab task={task} subtasks={subtasks || []} createTask={createTask} updateTask={updateTask} people={people} onOpenSub={onOpenSub} onMoveSub={onMoveSub} hideHeading
           canAdd={canEditProject} canEditParent={!readOnly} canEditTask={canEditTask} />

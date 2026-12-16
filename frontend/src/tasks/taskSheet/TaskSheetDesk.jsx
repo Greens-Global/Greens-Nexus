@@ -287,7 +287,7 @@ export default function TaskSheetDesk(props) {
 
             {/* Open whenever the task has subtasks (Oct 13 2026). The add row
                 keeps its rules (Neil, Oct 14 2026). */}
-            <Section plain key={`subtasks:${task.id}:${subtasks.length > 0}`} defaultOpen={subtasks.length > 0 || hasWords(getDraft(draftKey(task.id, 'subtask')))}
+            <Section plain key={`subtasks:${task.id}`} defaultOpen={subtasks.length > 0 || hasWords(getDraft(draftKey(task.id, 'subtask')))}
               title={<>Subtasks<span className="tsk-count">{subtasks.length ? `${subtasks.filter((s) => s.completed).length} of ${subtasks.length} done` : 'Work with its own owner or date'}</span></>}>
               <SubtasksTab desk task={task} subtasks={subtasks} createTask={createTask} updateTask={updateTask} people={people} onOpenSub={onOpenSub} onMoveSub={onMoveSub} hideHeading
                 canAdd={canEditProject} canEditParent={!readOnly} canEditTask={canEditTask} />
