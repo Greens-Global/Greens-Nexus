@@ -196,6 +196,11 @@ def _draft_of(c: models.KbCourse) -> dict:
         d.setdefault("tags", c.tags or "")
         d.setdefault("teaches", c.teaches or "")
         return d
+    return _live_of(c)
+
+
+def _live_of(c: models.KbCourse) -> dict:
+    """The course as it is live, in a draft's shape."""
     return {"title": c.title, "description": c.description or "", "overview": _j(c.overview, []), "est_minutes": c.est_minutes or 15,
             "lessons": kb_core.lessons_of(c), "quiz": _j(c.quiz, {}) or {"passPct": 80, "drawCount": 0, "maxTries": 3, "shuffle": True, "questions": []},
             "recert_months": c.recert_months or 0, "default_due_days": int(c.default_due_days or 0), "departments": c.departments or "", "delivery": c.delivery or "online",
