@@ -1,10 +1,10 @@
 ---
-title: "The Recurring Picture: MRI, MRE, Loans and Fees"
-summary: The Nexus records that keep what is expected beside what the ledger says happened - Monthly Recurring Income, Monthly Recurring Expenses, Loans with the Stress Test and Loan Planning, and Management Fees - and which of them a manager uses.
+title: "The Recurring Picture: Income Roll, Expense Roll, Loans and Fees"
+summary: The Nexus records that keep what is expected beside what the ledger says happened - the Income Roll, the Expense Roll, Loans with the Stress Test and Loan Planning, and Management Fees - and which of them a manager uses.
 teaches: Accounting
 ---
 
-Fairfield's pest control line in MRE shows Missed for two months running. Nobody sent an alarm, and the ledger did not complain: no bill, no line. The empty month beside the expected one is the alarm. This lesson is the records that keep "what should happen" beside "what did".
+Fairfield's pest control line in the Expense Roll shows Missed for two months running. Nobody sent an alarm, and the ledger did not complain: no bill, no line. The empty month beside the expected one is the alarm. This lesson is the records that keep "what should happen" beside "what did".
 
 ## Expected Beside Actual
 
@@ -13,25 +13,25 @@ The ledger records what happened. Some questions need what is expected too: whic
 ```figure
 {
   "kind": "compare",
-  "title": "MRI and MRE",
+  "title": "Income Roll and Expense Roll",
   "columns": [
-    { "name": "MRI", "note": "Monthly Recurring Income", "facts": ["Every lease, interest and loan payment coming in", "Actual = what posted to its income accounts for that customer", "A month with nothing posted shows itself"] },
-    { "name": "MRE", "note": "Monthly Recurring Expenses", "facts": ["One vendor one entity pays on a schedule", "Actual = what posted for that vendor", "Each month: Paid, Covered, Short, Over, Missed or Upcoming"] }
+    { "name": "Income Roll", "note": "What should come in", "facts": ["Every lease, interest and loan payment coming in", "Actual = what posted to its income accounts for that customer", "A month with nothing posted shows itself"] },
+    { "name": "Expense Roll", "note": "What should go out", "facts": ["One vendor one entity pays on a schedule", "Actual = what posted for that vendor", "Each month: Paid, Covered, Short, Over, Missed or Upcoming"] }
   ]
 }
 ```
 
 Both are under **Trackers**, with **Recurring Overview** beside them: the two on one page, by entity, and one list of what needs a person. Each screen also says how many recurring vendors or payers post to the ledger most months and have no line yet.
 
-## MRI: Monthly Recurring Income
+## Income Roll
 
-**MRI** is one list of every source of income that recurs: a commercial lease, interest coming in, a loan payment owed to a Greens entity. Each line names its entity, the counterparty (a lease tenant is an Intacct customer), the income accounts, the schedule and the amount expected. The actual is **read from the ledger**, never keyed. A lease payment that did not arrive is seen without anyone typing anything.
+The **Income Roll** (Monthly Recurring Income before 12/16/2026) is one list of every source of income that recurs: a commercial lease, interest coming in, a loan payment owed to a Greens entity. Each line names its entity, the counterparty (a lease tenant is an Intacct customer), the income accounts, the schedule and the amount expected. The actual is **read from the ledger**, never keyed. A lease payment that did not arrive is seen without anyone typing anything.
 
 A tenant who leaves a lease is **ended**, never overwritten, so the history stands; a new tenant is a new line. Nothing is emailed to a tenant from here.
 
-## MRE: Monthly Recurring Expenses
+## Expense Roll
 
-**MRE** is the expense side: one vendor, one entity, paid on a schedule (a gate service contract, pest control, software). Each month is marked against what was expected:
+The **Expense Roll** (Monthly Recurring Expenses before 12/16/2026) is the expense side: one vendor, one entity, paid on a schedule (a gate service contract, pest control, software). Each month is marked against what was expected:
 
 - **Paid**: the amount arrived, within the line's Variance %.
 - **Covered**: nothing (or too little) posted that month, and a payment in another month settled it. A bill paid a month late reads Covered, not Missed.
@@ -39,7 +39,7 @@ A tenant who leaves a lease is **ended**, never overwritten, so the history stan
 - **Missed**: nothing posted when something should have.
 - **Upcoming**: not due yet.
 
-Missed usually means a contract lapsed or a vendor stopped billing. Over usually means a price moved. Both are a manager's question before they are a budget surprise. Loan payments do not belong in MRE; they are Loans.
+Missed usually means a contract lapsed or a vendor stopped billing. Over usually means a price moved. Both are a manager's question before they are a budget surprise. Loan payments do not belong in the Expense Roll; they are Loans.
 
 ## Loans
 
@@ -66,14 +66,14 @@ Back to Fairfield's pest control. The manager calls the vendor: their billing co
 
 ## Common Mistakes
 
-- **Keying an actual into MRI or MRE.** Actuals are read; only the expectation is kept.
-- **Putting a loan payment in MRE.** That is Loans.
+- **Keying an actual into the Income Roll or the Expense Roll.** Actuals are read; only the expectation is kept.
+- **Putting a loan payment in the Expense Roll.** That is Loans.
 - **Overwriting a lease** instead of ending it and adding the new tenant.
 - **Ignoring Missed** because "the ledger looks fine." A missing bill looks fine.
 
 ## Key Points
 
-- MRI and MRE keep the expected beside the actual read from the ledger.
-- MRE marks each month Paid, Short, Over, Missed or Upcoming.
+- The Income Roll and the Expense Roll keep the expected beside the actual read from the ledger.
+- The Expense Roll marks each month Paid, Covered, Short, Over, Missed or Upcoming.
 - Loans read payments from the ledger; Stress Test and Loan Planning work from the terms.
 - A management fee is what the operating company charges a property for running it.

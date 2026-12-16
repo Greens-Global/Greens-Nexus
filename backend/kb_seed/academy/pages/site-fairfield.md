@@ -35,7 +35,7 @@ Fairfield, in Solano County, is almost all vehicle storage: nearly every tenant 
 
 ## Storage Units
 
-Two 8x10 and two 8x20, all drive-up. A caller who needs household storage may be better served at another site.
+Two 8x10 and two 8x20, all drive-up. There is no other Greens site near Fairfield: when these are leased, say so and save the lead with what the caller needs.
 
 ## Clear Heights
 

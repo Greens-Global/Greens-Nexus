@@ -70,7 +70,7 @@ Gas or smoke: **leave and call 911**, then your manager. (Lot Rules and Risks)
 
 - Ask before you quote; quote from Cubby.
 - Nothing open in the product they want: open space now, waitlist with the measurements, upgrade later.
-- Lot full: check a sister site in Cubby before you send anyone.
+- Lot full: check the closest Greens site in Cubby before you send anyone (Temecula and Murrieta, Escondido and Valley Center; Fairfield has none nearby).
 - Never "we're insured," never "nothing will happen to it."
 
 (Selling Vehicle Storage; Waitlists and Upgrades)

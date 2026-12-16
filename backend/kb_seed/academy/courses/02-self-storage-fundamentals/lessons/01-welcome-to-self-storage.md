@@ -47,11 +47,15 @@ Greens rents three things:
 
 The counts per site, and how fast they change, are on **Greens by the Numbers**. Two things never change: vehicle parking is a large share of Greens' business (which is why RV & Boat Storage Fundamentals comes next), and each site has its own mix. Fairfield is nearly all parking; Valley Center is units and mailboxes. Learn your site's mix first.
 
+The sites sit in pairs. **Escondido and Valley Center** are a short drive apart in north San Diego County, and **Temecula and Murrieta** are next to each other in Riverside County. When your site does not have what a caller needs, offer the other site of your pair. **Fairfield**, in Solano County, has no Greens site within driving distance: never send a Fairfield caller to Southern California.
+
 ## At Greens
 
 **Escondido.** The caller asks if you are Public Storage. "No, we're Greens Storage, a regional company with five sites in California." Then you ask what they need to store.
 
-**Fairfield.** A caller wants a 10x10. Fairfield has almost no enclosed units. You say so, and offer Escondido or Valley Center, or a parking space if what they have is a trailer.
+**Valley Center.** A caller wants a 10x10 and every 10x10 at Valley Center is leased. You check Escondido in Cubby, the closest Greens site, and offer the one that is open.
+
+**Fairfield.** A caller wants a 10x10. Fairfield has only four small units. You say so, offer a parking space if what they have is a trailer, and save the lead with what they need. There is no other Greens site near Fairfield to send them to.
 
 ## Common Mistakes
 

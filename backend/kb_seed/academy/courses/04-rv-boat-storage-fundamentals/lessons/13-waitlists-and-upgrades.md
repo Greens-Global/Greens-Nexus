@@ -49,13 +49,24 @@ The customer is on the lot today instead of at a competitor, sees the gate and t
 
 ## When Your Lot Is Full
 
+Send a caller only to a site they can reach. The sites sit in pairs:
+
+| Your site | The closest Greens site |
+|---|---|
+| Temecula | Murrieta |
+| Murrieta | Temecula |
+| Escondido | Valley Center |
+| Valley Center | Escondido |
+| Fairfield | None within driving distance: offer the waitlist and save the lead |
+
+Some things only one site has:
+
 | The caller needs | Try |
 |---|---|
-| 40 ft and longer | Temecula, with the most long spaces; Fairfield's 12x48s |
+| 40 ft and longer | Temecula, with the most long spaces; Murrieta's 12x50s |
 | Covered | Temecula only |
 | Enclosed vehicle space | Valley Center (usually a waitlist) |
 | A pull-through | Murrieta or Temecula |
-| The lowest price | Fairfield |
 | Paved | Murrieta; paved rows at Temecula and Escondido |
 
 Check the other site's open spaces in Cubby before you send anyone. A caller sent to a sister site that turns out full is a caller lost twice.
@@ -82,7 +93,7 @@ They leave over a rate increase, damage they blame on the site, a neighbor's rig
 
 ## At Greens
 
-**Temecula.** The 44 ft fifth wheel needs 47 ft with the margin, longer than Temecula's open spaces. You check Cubby for a 12x48 at Fairfield or a 12x50 at Murrieta, offer what is open, and add her to Temecula's covered waitlist with the length and height.
+**Temecula.** The 44 ft fifth wheel needs 47 ft with the margin, longer than Temecula's open spaces. You check Cubby for a 12x50 at Murrieta, the closest Greens site, offer it if it is open, and add her to Temecula's covered waitlist with the length and height.
 
 **Murrieta.** A 27 ft trailer needs 30 ft, and nothing that long is open. You find an 11x35 at Temecula in Cubby and offer it.
 

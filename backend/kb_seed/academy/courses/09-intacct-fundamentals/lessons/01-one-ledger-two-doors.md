@@ -59,7 +59,7 @@ Open **Accounting** from the left menu. The header carries five menus:
 |---|---|
 | **Dashboard** | Overview, Cash, Performance, Close |
 | **Reports** | All Reports, Report Builder, Packages, Financial Statements, Ledger & Banking, Budget vs. Actual, Review, Payroll, Tax |
-| **Trackers** | Monthly Recurring Income, Monthly Recurring Expenses, Management Fees, Ask My Accountant, Budgets |
+| **Trackers** | Recurring Overview, Income Roll, Expense Roll, Management Fees, Ask My Accountant, Budgets |
 | **Financing** | Loans, Intercompany, Investments |
 | **Records** | Vendors, Customers, General Ledger Accounts, Entities, Journals |
 | **Tools** | Data, Access, Allocations, Import Hub |

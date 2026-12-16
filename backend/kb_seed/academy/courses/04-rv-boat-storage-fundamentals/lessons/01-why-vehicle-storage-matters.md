@@ -67,7 +67,7 @@ Unit storage moves with people's lives. Vehicle storage also moves with the cale
 
 **Fairfield.** A walk-in asks why pay for gravel when the street is free. You ask what happens today: a neighbor complaint and a stolen battery. You talk about the gate and the lot walks, then give the rate from Cubby.
 
-**Valley Center.** A caller wants to store a 30 ft boat. Valley Center has almost no vehicle spaces. You check Escondido and Temecula in Cubby and offer what fits.
+**Valley Center.** A caller wants to store a 30 ft boat. Valley Center has almost no vehicle spaces. You check Escondido in Cubby, a short drive away, and offer what fits.
 
 **Murrieta.** A retiree asks for "the best space you have" for a new Class A. You ask the length before you look, because a pull-through only helps if it is long enough.
 

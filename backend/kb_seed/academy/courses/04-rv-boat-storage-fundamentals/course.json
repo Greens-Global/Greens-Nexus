@@ -421,14 +421,14 @@
         "q": "A caller at Valley Center wants to store a 30 ft boat. What do you do?",
         "options": [
           "Put the boat on Valley Center's waitlist only",
-          "Check Escondido and Temecula in Cubby",
+          "Check Escondido in Cubby and offer it",
           "Offer a large storage unit for it",
           "Tell them Greens has no boat storage"
         ],
         "answer": [
           1
         ],
-        "explanation": "Valley Center has almost no vehicle space. Knowing which sister site can fit a caller, and checking it in Cubby first, keeps the customer with Greens.",
+        "explanation": "Valley Center has almost no vehicle space, and Escondido, a short drive away, has an open lot. Checking it in Cubby first keeps the customer with Greens.",
         "lesson": "01-why-vehicle-storage-matters.md"
       },
       {

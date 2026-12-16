@@ -602,17 +602,17 @@
    },
    {
     "type": "single",
-    "q": "A Fairfield caller wants a 10x10 for household goods. What is the honest answer?",
+    "q": "A Valley Center caller wants a 10x10 for household goods, and every 10x10 there is leased. What do you do?",
     "options": [
-     "Book a Fairfield 10x10 and hope one opens",
-     "Offer Escondido or Valley Center, which have units",
+     "Book a 10x10 there and hope one opens",
+     "Check Escondido in Cubby and offer it",
      "Say Greens has no units at all",
      "Tell him to call Public Storage"
     ],
     "answer": [
      1
     ],
-    "explanation": "Fairfield is nearly all parking. Be honest about what the site offers and point to the Greens sites with units.",
+    "explanation": "Escondido is the closest Greens site and has hundreds of units. Check it in Cubby before you offer it, so the caller is not sent to a site that is full too.",
     "lesson": "01-welcome-to-self-storage.md"
    },
    {
