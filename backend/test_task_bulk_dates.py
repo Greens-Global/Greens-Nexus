@@ -512,6 +512,44 @@ class SeriesOrderTests(Base):
         out = self.dates([prev.id, cur.id], op="shift", days=10)
         self.assertEqual((out["changed"], out["blocked"]), (2, 0))
 
+    def patch(self, ids, user=SAGAR, **patch):
+        return T.bulk_update(T.BulkUpdate(ids=ids, patch=patch), user=user, db=self.db)
+
+    def test_a_bulk_patch_of_the_due_date_keeps_the_single_edits_guards(self):
+        """12/16/2026: a batch bar that sends {due_on} (Data Quality's) went
+        straight to the column, so an earlier occurrence could pass the live
+        one - the scan then closes the live one as Missed and the series
+        stops. Refused like the same edit on one task."""
+        prev, cur = self.series()
+        plain = self.task(due_on="2026-10-01")
+        for day in ("2026-10-19", "2026-10-25"):
+            with self.assertRaises(HTTPException) as e:
+                self.patch([plain.id, prev.id], due_on=day)
+            self.db.rollback()
+            self.assertEqual(e.exception.status_code, 422)
+            self.assertIn("(10/19/2026)", e.exception.detail)
+        self.assertEqual((self.fresh(prev).due_on, self.fresh(plain).due_on), ("2026-10-12", "2026-10-01"))
+        # The live occurrence on or before the one before it.
+        self.assertEqual(self.code(lambda: self.patch([cur.id], due_on="2026-10-12")), 422)
+        # Clearing the live occurrence's date stops the series - unless the same batch completes it.
+        with self.assertRaises(HTTPException) as e:
+            self.patch([cur.id], due_on="")
+        self.db.rollback()
+        self.assertEqual((e.exception.status_code, e.exception.detail), (422, f"T: {T.SERIES_NEEDS_DUE}"))
+        self.assertEqual(self.fresh(cur).due_on, "2026-10-19")
+
+    def test_a_bulk_patch_of_the_due_date_still_moves_what_may_move(self):
+        prev, cur = self.series()
+        plain = self.task(due_on="2026-10-01")
+        self.patch([plain.id, cur.id], due_on="2026-10-21")
+        self.assertEqual((self.fresh(plain).due_on, self.fresh(cur).due_on), ("2026-10-21", "2026-10-21"))
+        self.patch([prev.id], due_on="2026-10-11")
+        self.assertEqual(self.fresh(prev).due_on, "2026-10-11")
+        # The same date sent again is no move, and a date and Completed in one batch is fine.
+        self.patch([prev.id, cur.id, plain.id], priority="high")
+        self.patch([plain.id], due_on="", completed=True)
+        self.assertEqual(self.fresh(plain).due_on, "")
+
     def test_only_the_series_candidates_are_read(self):
         prev, cur = self.series()
         other = self.task(title="Something else", due_on="2026-10-20", recurrence={"freq": "daily"})

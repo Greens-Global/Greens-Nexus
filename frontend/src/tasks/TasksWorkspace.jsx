@@ -5,7 +5,7 @@ import { lazy, Suspense, useLayoutEffect, useMemo, useState, useRef } from 'reac
 import { MoreHorizontal, List, Columns3, Calendar as CalIcon, GanttChart, LayoutDashboard, Paperclip, Gauge, Plus, Search, CheckCircle2, ArrowLeft, Copy, Pencil, LayoutTemplate, Star, Pin, Palette, Upload } from 'lucide-react';
 import { useTasks } from './TasksContext';
 import { useRole } from '../contexts/RoleContext';
-import { EMPTY_FILTER, matchesFilter, personScoped, sortTasks, taskStats, taskIdFromUrl, clearTaskIdFromUrl, fieldsForProject, cfKey, projectToForm, taskAssignees, fmtDate, taskExportRows, projectTracksTime, taskTracksTime, effectiveProjectView, projectRoleOf, projectRoleWithTeams, roleAtLeast, withSubtasks, topLevel, taskInProject, importedSubtaskFilter } from './lib';
+import { EMPTY_FILTER, filterNarrows, matchesFilter, personScoped, sortTasks, taskStats, taskIdFromUrl, clearTaskIdFromUrl, fieldsForProject, cfKey, projectToForm, taskAssignees, fmtDate, taskExportRows, projectTracksTime, anyTaskTracksTime, effectiveProjectView, projectRoleOf, projectRoleWithTeams, roleAtLeast, withSubtasks, topLevel, taskInProject, importedSubtaskFilter } from './lib';
 import { NX, FONT, btn, CONTROL_H, CONTROL_FS, CONTROL_ICON, input as inputStyle, STATUS_ORDER, STATUS_META, PRIORITY_META, chip } from './theme';
 import { EmptyState, usePeople, useIsMobile, ProjectAccessButton, ExportMenu, SelectMenu } from './components';
 import TaskCreate from './TaskCreate';
@@ -136,7 +136,9 @@ export default function TasksWorkspace({ lockedProjectId = null, mine = false, t
   // this, and the user can then clear or widen it like any other filter.
   const [filters, setFilters] = useState(initialFilters || EMPTY_FILTER);
   const [sort, setSort] = useTableValue('richlist', 'sort', WS_DEFAULT_SORT);
-  const [selected, setSelected] = useState(new Set());
+  // What was ticked. The batch itself (`selected`, below `visible`) is only
+  // the ticked rows still in the list.
+  const [picked, setSelected] = useState(new Set());
   // The Import wizard, and the tasks it just made (View Imported Tasks
   // narrows the list to them until Show All Tasks).
   const [importing, setImporting] = useState(false);
@@ -193,6 +195,15 @@ export default function TasksWorkspace({ lockedProjectId = null, mine = false, t
       { nameOf, projectName, teamName, formulaSortValue: formulas.formulaSortValue }),
     [tasks, search, filters, sort, lockedProjectId, mine, myEmail, activeFields, store.taskById, nameOf, projectName, teamName, formulas, importedIds],
   );
+  // Only rows still in the list count (12/16/2026), as on My Tasks: a search
+  // or a filter that hides a ticked row takes it out of the batch, so the
+  // bulk bar never deletes or changes a task the person can no longer see.
+  // It comes back, still ticked, when the row does.
+  const selected = useMemo(() => {
+    const inList = new Set(visible.map((t) => t.id));
+    const kept = [...picked].filter((id) => inList.has(id));
+    return kept.length === picked.size ? picked : new Set(kept);
+  }, [picked, visible]);
 
   // The Board / Timeline with Show Subtasks on: every subtask that passes the
   // same filter joins the view's rows (lib.withSubtasks).
@@ -254,6 +265,9 @@ export default function TasksWorkspace({ lockedProjectId = null, mine = false, t
   const goFiltered = (patch) => { setFilters({ ...EMPTY_FILTER, ...patch }); setView('list'); };
   const stats = useMemo(() => taskStats(visible), [visible]);
 
+  // A search or a filter is narrowing the list (12/16/2026): an empty list
+  // then says nothing matches, not "No Tasks Yet - create your first task".
+  const narrowed = !!importedIds || filterNarrows({ ...filters, search });
   const toggleSel = (id) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const clearSel = () => setSelected(new Set());
   const selectAll = () => setSelected((s) => {
@@ -265,8 +279,11 @@ export default function TasksWorkspace({ lockedProjectId = null, mine = false, t
   const lockedProject = lockedProjectId ? projectById(lockedProjectId) : null;
   // Same rule as the list's Time / Actual columns (richlist): the project's
   // time tracking setting, or any task on screen being time tracked.
-  const tracksTime = lockedProject ? projectTracksTime(lockedProject, store.tasks)
-    : visible.some((t) => taskTracksTime(t, store.projects, store.tasks));
+  // Worked out when the rows or the data change, not on every render, and in
+  // one pass over the tasks (lib.anyTaskTracksTime, 12/16/2026).
+  const tracksTime = useMemo(() => (lockedProject ? projectTracksTime(lockedProject, store.tasks)
+    : anyTaskTracksTime(visible, store.projects, store.tasks)),
+  [lockedProject, visible, store.projects, store.tasks]);
   // Conditional row colors (Neil, Oct 22 2026): the project's rules, shared
   // with everyone who opens it; editors change them (Row Colors). Only a
   // project has them here - the person's own rules live on My Tasks.
@@ -480,9 +497,11 @@ export default function TasksWorkspace({ lockedProjectId = null, mine = false, t
       <RowColorsProvider map={rowScope.map}>
       <div className="nx-scroll" style={{ flex: 1, minHeight: 0, overflow: 'auto', background: NX.canvas, paddingBottom: isMobile ? 88 : undefined }}>
         {view === 'list' ? (
-          <RichListView visible={visible} group={group} sort={sort} setSort={setSort} ctx={ctx} store={store} people={people} selected={selected} setSelected={setSelected} toggleSel={toggleSel} onOpen={setOpenId} onSelectAll={selectAll} lockedProjectId={lockedProjectId} hidden={hiddenCols} setHidden={setHiddenCols} onFullCreate={openCreate} customSections={sec} canManageFields={canManage} />
+          <RichListView visible={visible} group={group} sort={sort} setSort={setSort} ctx={ctx} store={store} people={people} selected={selected} setSelected={setSelected} toggleSel={toggleSel} onOpen={setOpenId} onSelectAll={selectAll} lockedProjectId={lockedProjectId} hidden={hiddenCols} setHidden={setHiddenCols} onFullCreate={openCreate} customSections={sec} canManageFields={canManage} narrowed={narrowed} />
         ) : (view === 'board' ? boardTasks : view === 'timeline' ? timelineTasks : visible).length === 0 ? (
-          <EmptyState icon={CheckCircle2} title="No Tasks Yet" hint="Create your first task to get going." />
+          narrowed
+            ? <EmptyState icon={CheckCircle2} title="No Matching Tasks" hint="Nothing matches your search or filters." />
+            : <EmptyState icon={CheckCircle2} title="No Tasks Yet" hint="Create your first task to get going." />
         ) : view === 'board' ? (
           <BoardView visible={boardTasks} group={board.lanes} columns={board.columns} sections={sec} ctx={ctx} store={store} onOpen={setOpenId} lockedProjectId={lockedProjectId} onFullCreate={openCreate}
             showSubtasks={showBoardSubs} onToggleSubtasks={flatScope ? null : () => toggleSubtasks('board')}

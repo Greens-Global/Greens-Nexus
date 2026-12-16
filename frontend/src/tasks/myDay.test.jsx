@@ -39,7 +39,7 @@ const task = (id, extra = {}) => ({
 function makeStore(tasks = []) {
   return {
     tasks, taskById: Object.fromEntries(tasks.map((t) => [t.id, t])), projects: [], teams: [], myEmail: ME,
-    projectName: () => '', projectById: {}, nameOf: (e) => e, statusMeta: {},
+    projectName: () => '', projectById: () => undefined, nameOf: (e) => e, statusMeta: {},
     notify: vi.fn(), offerUndo: vi.fn(), toggleComplete: vi.fn(() => Promise.resolve()),
     createTask: vi.fn((d) => Promise.resolve({ ...task('new'), ...d, id: 'new' })),
   };
@@ -120,6 +120,17 @@ describe('My Day tab', () => {
     expect(names).toEqual(['Old thing', 'Write report', 'Call vendor']);
     expect(screen.getByText('Call vendor').style.textDecoration).toBe('line-through');
     expect(screen.getByText(/^Overdue · /)).toBeTruthy();
+  });
+
+  it('draws a task\'s project in the project\'s own color', async () => {
+    const day = lib.todayISO();
+    const rows = [task('a', { title: 'Write report', dueOn: day, projectId: 'p1' })];
+    const project = { id: 'p1', name: 'Lake Forest', color: '#B45309' };
+    state = { ...makeStore(rows), projectName: () => project.name, projectById: (id) => (id === 'p1' ? project : undefined) };
+    apiOverride.getMyDay = vi.fn(() => Promise.resolve(payload(day, { tasks: rows })));
+    render(<MyDayView onOpen={() => {}} />);
+    const label = (await screen.findByText('Lake Forest')).closest('.nx-label');
+    expect(label.style.getPropertyValue('--c')).toBe('#b45309');
   });
 
   it('says so when nothing is planned, and points at Suggestions', async () => {

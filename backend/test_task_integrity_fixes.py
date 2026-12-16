@@ -279,6 +279,52 @@ class TrashCascadeTests(_Case):
         names = [r["name"] for r in list_recycle_bin(scope="", user=BOSS, db=self.db)]
         self.assertEqual(names, ["Rewire keypad"])
 
+    # Deletes and restores that land together (12/16/2026). SQLite has no row
+    # locks, so the other request is run INSIDE the first lock call, the way
+    # test_task_file_versions does it.
+    def _while_waiting(self, other):
+        from unittest import mock
+        from routers import tasks as T
+        orig, state = T._lock_task_rows, {"done": False}
+
+        def fake(db, ids, **kw):
+            if not state["done"]:
+                state["done"] = True
+                db2 = database.SessionLocal()
+                try:
+                    other(db2)
+                finally:
+                    db2.close()
+            return orig(db, ids, **kw)
+        return mock.patch.object(T, "_lock_task_rows", fake)
+
+    def _family(self):
+        top = self._add("Rewire keypad")
+        a, b, c = (self._add(n, parent_task_id=top.id) for n in ("Step A", "Step B", "Step C"))
+        top.subtask_ids = [a.id, b.id, c.id]
+        self.db.commit()
+        return top, a, b, c
+
+    def test_two_subtasks_deleted_at_once_both_leave_the_parents_list(self):
+        top, a, b, c = self._family()
+        before = top.modified_at        # also: this request has read the parent
+        time.sleep(0.002)
+        with self._while_waiting(lambda db2: delete_task(b.id, BackgroundTasks(), user=BOSS, db=db2)):
+            delete_task(a.id, BackgroundTasks(), user=BOSS, db=self.db)
+        parent = self._row(top.id)
+        self.assertEqual(parent.subtask_ids, [c.id])
+        self.assertGreater(parent.modified_at, before)     # the other screens hear its list changed
+
+    def test_two_subtasks_restored_at_once_are_both_back_on_the_parents_list(self):
+        top, a, b, c = self._family()
+        delete_task(a.id, BackgroundTasks(), user=BOSS, db=self.db)
+        delete_task(b.id, BackgroundTasks(), user=BOSS, db=self.db)
+        self.assertEqual(self._row(top.id).subtask_ids, [c.id])
+        self.db.get(models.Task, top.id).subtask_ids      # this request has read the parent
+        with self._while_waiting(lambda db2: restore_task(b.id, user=BOSS, db=db2)):
+            restore_task(a.id, user=BOSS, db=self.db)
+        self.assertEqual(sorted(self._row(top.id).subtask_ids), sorted([a.id, b.id, c.id]))
+
     def test_a_cycle_in_the_data_does_not_hang_the_delete(self):
         a = self._add("A")
         b = self._add("B", parent_task_id=a.id)

@@ -98,6 +98,42 @@ describe('Checklist', () => {
   });
 });
 
+// A list that did not save is not lost (12/16/2026): the box was emptied
+// before the server answered, and "Try again" had nothing to try again with.
+describe('a checklist add the server did not take', () => {
+  beforeEach(() => { serverItems = []; Object.values(calls).forEach((f) => f.mockReset()); });
+
+  it('keeps the pasted lines behind Try Again, and adds them when it works', async () => {
+    calls.add.mockRejectedValueOnce(new Error('Failed to fetch'))
+      .mockResolvedValueOnce({ items: [{ id: 'a', title: 'One', done: false }, { id: 'b', title: 'Two', done: false }], task });
+    render(<Checklist task={task} />);
+    const box = await screen.findByLabelText('Add checklist item');
+    fireEvent.paste(box, { clipboardData: { getData: () => '- One\n- Two\n' } });
+    const again = await screen.findByRole('button', { name: 'Try Again' });
+    expect(screen.getByRole('alert').textContent).toContain('2 items were not added');
+    expect(screen.getByRole('alert').textContent).toContain('Failed to fetch');
+    fireEvent.click(again);
+    await screen.findByText('Two');
+    expect(calls.add).toHaveBeenLastCalledWith('t1', { title: '', titles: ['One', 'Two'] });
+    expect(screen.queryByRole('button', { name: 'Try Again' })).toBeNull();
+  });
+
+  it('Try Again leaves alone what was typed in the box since', async () => {
+    calls.add.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ items: [{ id: 'a', title: 'First', done: false }], task });
+    render(<Checklist task={task} />);
+    const box = await screen.findByLabelText('Add checklist item');
+    fireEvent.change(box, { target: { value: 'First' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    const again = await screen.findByRole('button', { name: 'Try Again' });
+    fireEvent.change(box, { target: { value: 'Second, half typed' } });
+    fireEvent.click(again);
+    await screen.findByText('First');
+    expect(calls.add).toHaveBeenLastCalledWith('t1', { title: 'First' });
+    expect(box.value).toBe('Second, half typed');
+    fireEvent.change(box, { target: { value: '' } });
+  });
+});
+
 // Convert to Subtask (Oct 22 2026): an editor's "..." menu on a line turns it
 // into a subtask; the line goes, a toast says so with Open.
 describe('Convert to Subtask', () => {

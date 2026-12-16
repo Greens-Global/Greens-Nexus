@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 
 import httpx
 from fastapi import Depends, HTTPException
+from sqlalchemy import String, cast, func, or_
 from sqlalchemy.orm import Session
 
 from auth import get_current_user
@@ -432,13 +433,20 @@ def visible_project_ids(db: Session, user_or_email) -> set[str]:
     not its whole project."""
     email, external = _email_and_external(user_or_email)
     ids: set[str] = set()
-    for p in db.query(TaskProject).all():
+    # COLUMNS, not rows, and only the tasks that could name this person
+    # (12/16/2026). This runs on every non-manager's poll (GET /tasks/delta),
+    # and reading every project and every task with a project as whole rows
+    # was about 12 MB a person a minute in production to answer a question
+    # four columns hold. The answer is the same set as before
+    # (test_visible_project_ids.py compares the two on messy data).
+    for pid, access, owner, members in db.query(
+            TaskProject.id, TaskProject.access_level, TaskProject.owner_email, TaskProject.member_emails).all():
         # Externals never inherit 'org' (Nexus Global) visibility - they see a
         # project only through explicit ownership/membership/team/assignment.
-        if (((p.access_level or "org") == "org" and not external)
-                or (p.owner_email or "").lower() == email
-                or email in email_list(p.member_emails)):
-            ids.add(p.id)
+        if (((access or "org") == "org" and not external)
+                or (owner or "").lower() == email
+                or email in email_list(members)):
+            ids.add(pid)
     for t in db.query(TaskTeam).all():
         # Only an APPROVED team confers access AS A TEAM. An unapproved one is
         # its creator's private grouping: it hands its members individual
@@ -450,13 +458,40 @@ def visible_project_ids(db: Session, user_or_email) -> set[str]:
             continue
         if email in email_list(t.member_emails):
             ids.update(team_project_ids(t))
-    for t in db.query(Task).filter(Task.project_id != "").all():
+    q = (db.query(Task.project_id, Task.project_ids, Task.assignee_email, Task.assignee_emails)
+         .filter(Task.project_id != ""))
+    if _plain_for_like(email):
+        # The database keeps only rows whose assignee columns CONTAIN the
+        # address; `task_assignees` below still decides. The match is loose on
+        # purpose (a "_" in an address matches any character) - it may let a
+        # row through, it never drops one the exact check would have kept.
+        q = q.filter(or_(func.lower(Task.assignee_email).like(f"%{email}%"),
+                         func.lower(cast(Task.assignee_emails, String)).like(f"%{email}%")))
+    for project_id, project_ids, assignee_email, assignee_emails in q.all():
         # Every assignee, not just the first - being given the work is what
         # grants the sight of the project it lives in.
-        if email in task_assignees(t):
-            ids.add(t.project_id)
-            ids.update(p for p in (t.project_ids or []) if p)
+        if email in task_assignees(_AssigneeColumns(assignee_emails, assignee_email)):
+            ids.add(project_id)
+            ids.update(p for p in (project_ids or []) if p)
     return ids
+
+
+class _AssigneeColumns:
+    """The two assignee columns of a task read without the row, in the shape
+    `task_assignees` expects."""
+    __slots__ = ("assignee_emails", "assignee_email")
+
+    def __init__(self, assignee_emails, assignee_email):
+        self.assignee_emails = assignee_emails
+        self.assignee_email = assignee_email
+
+
+def _plain_for_like(email: str) -> bool:
+    """May this address be looked for inside the stored assignee text? Only a
+    plain one: a JSON column escapes anything outside ASCII, a quote and a
+    backslash (which is also LIKE's own escape), so such an address could sit
+    in the column in a form a text match would miss - it gets no shortcut."""
+    return bool(email) and email.isascii() and email.isprintable() and not any(c in email for c in '\\"')
 
 
 def team_is_approved(t) -> bool:
@@ -1099,9 +1134,23 @@ def assert_person_on_task(db: Session, task, email: str) -> str:
     # scoped to explicit participation (no org-wide default, no private-
     # parent hop, their own projects only) - never a bare address.
     person = {"email": who, "external": (emp.identity_type or "internal") in ("guest", "external")}
-    if not task_is_visible(task, person, visible_project_ids(db, person), ParentSight(db, user=person)):
+    # The task's own grants first; the person's projects are read only when
+    # those have not already answered (the same answer either way).
+    parents = ParentSight(db, user=person)
+    if (not task_is_visible(task, person, set(), parents)
+            and not task_is_visible(task, person, visible_project_ids(db, person), parents)):
         raise HTTPException(422, "That person cannot see this task. Add them to the task or its project first.")
     return who
+
+
+def may_be_named_on_task(db: Session, task, email: str) -> bool:
+    """assert_person_on_task as a yes or no, for a name nobody picked from a
+    list - an @mention is any mailto link in a comment, and the editor makes
+    one of every email address typed (12/16/2026)."""
+    try:
+        return bool(assert_person_on_task(db, task, email))
+    except HTTPException:
+        return False
 
 
 def require_task_role(db: Session, user: dict, task, min_role: str, scope=_UNSET,
@@ -1379,7 +1428,10 @@ def create_comment(db: Session, task, *, actor_email: str, author_email: str = "
         # Mentions are their own event so the mail can say "X mentioned you"
         # instead of the generic comment FYI. The author is dropped - mentioning
         # yourself shouldn't email you.
-        mentioned = [e for e in extract_mentions(text) if e != actor and e != assignee]
+        # Only a Nexus person who can already open the task (12/16/2026): an
+        # outside address typed into a comment is a link, never a mention.
+        mentioned = [e for e in extract_mentions(text)
+                     if e != actor and e != assignee and may_be_named_on_task(db, task, e)]
         if mentioned:
             for who in mentioned:
                 task_notify(db, kind="task_activity", for_email=who, main_bell=True,

@@ -80,6 +80,7 @@ const TITLES = {
   overdue: 'Show overdue tasks',
   today: 'Show tasks due today',
   week: 'Show tasks due in the next 7 days',
+  soon: 'Show tasks due in the next 30 days',
   inProgress: 'Show tasks in progress',
 };
 

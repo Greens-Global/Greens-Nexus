@@ -18,7 +18,8 @@ import DictateButton from '../../components/DictateButton';
 import MoveTaskModal from '../MoveTaskModal';
 import { MyDayMenuItem } from '../MyDayToggle';
 import { useCanEditTask } from '../canEditTask';
-import { groupTasks, matchesFilter, sortTasks, topLevel, groupAddDefaults, fieldsForProject, teamInProject, teamColumnApplies, rootParent, effectiveProjectId, cfKey, taskAssignees, requiredFieldsFor, projectTracksTime, taskTracksTime, todayISO, withTaskFields } from '../lib';
+import { groupTasks, matchesFilter, sortTasks, topLevel, groupAddDefaults, fieldsForProject, teamInProject, teamColumnApplies, rootParent, effectiveProjectId, cfKey, taskAssignees, requiredFieldsFor, projectTracksTime, anyTaskTracksTime, todayISO, withTaskFields } from '../lib';
+import { formatMonthDay } from '../../lib/datetime';
 import { NX, FONT, btn, input as inputStyle, PRIORITY_META, PRIORITY_ORDER, STATUS_META, STATUS_ORDER, colorForKey, isMissed, MISSED_TITLE } from '../theme';
 import { useTableColumns, useTableSetting, ColResizer, nextSort, ResetColumnsButton } from '../tableCols';
 import { selectionAfterClick, selectionAfterArrow } from '../rowSelection';
@@ -43,8 +44,8 @@ import { dialog } from '../../ui/dialog';
 
 const BASE_COLS = [
   { key: 'checkbox', label: '', width: 28, fixed: true },
-  { key: 'task', label: 'Task', width: 280, grow: true },
-  { key: 'assignee', label: 'Person', width: 120 },
+  { key: 'task', label: 'Task', width: 280, template: 'minmax(280px, 1fr)', grow: true },
+  { key: 'assignee', label: 'Assignee', width: 120 },
   { key: 'project', label: 'Project', width: 132 },
   { key: 'due', label: 'Due Date', width: 112 },
   // Labelled "Time", not "Estimate" (Sagar, Aug 27). The KEY stays 'estimate' -
@@ -314,6 +315,39 @@ function projOptsFor(options, projectId, store) {
   return [...options, { id: projectId, label: `${store.projectName(projectId) || projectId} (archived)` }];
 }
 
+// A typed cell (12/16/2026): a text or number column, Time, Actual. What is
+// being typed is the box's own until the person leaves it or presses Enter,
+// and is saved once then. Saving on every key sent one save per character,
+// and each answer put the row back as the server had it at that moment - so
+// the answer to "a", landing after "b" was typed, reset the box to "a".
+// Escape puts the saved value back. A box taken off the screen mid-typing (a
+// filter, the row moving to another group) saves what it holds.
+function TypedCell({ value, onCommit, ...rest }) {
+  const [draft, setDraft] = useState(null);   // null = nothing typed
+  const saved = value ?? '';
+  // The latest of the three, for the save on the way out (below).
+  const live = useRef({ draft: null, saved, onCommit });
+  useEffect(() => { live.current = { draft, saved, onCommit }; });
+  const save = () => {
+    const c = live.current;
+    if (c.draft === null) return;
+    live.current = { ...c, draft: null };   // Enter then blur saves once
+    if (String(c.draft) !== String(c.saved)) c.onCommit(c.draft);
+  };
+  const commit = () => { save(); setDraft(null); };
+  // `save` reads only the ref, so the first one is as good as the last.
+  useEffect(() => save, []);   // on the way out
+  return (
+    <input {...rest} value={draft ?? saved}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') { commit(); e.currentTarget.blur(); }
+        else if (e.key === 'Escape') setDraft(null);
+      }} />
+  );
+}
+
 function TaskRow({ t, cols, customFields = [], store, people, selected, toggleSel, onPick, onOpen, onMove = null, groupColor, onDragStartRow, onDragEndRow, onRowDragOver, onRowDrop, onRowDragLeave, dropEdge = null, band = false, personWidth = 120, projectOptions = [], formula = null }) {
   // Only a person-scoped list hands a subtask to this row; then its parent and
   // its parent's project are what the title/project cells show.
@@ -491,17 +525,17 @@ function TaskRow({ t, cols, customFields = [], store, people, selected, toggleSe
         // estimate
         estimate: (
         <div className="rl-cell" style={{ ...editCell, gap: 2 }} onClick={(e) => e.stopPropagation()}>
-          <input type="number" className="rl-num nx-inline-edit" min={0} value={estH} placeholder="hrs" onChange={(e) => setEst(e.target.value, estM)} style={{ width: 30, textAlign: 'right', border: 'none', fontSize: 12, color: NX.dim, fontFamily: FONT }} />
+          <TypedCell type="number" className="rl-num nx-inline-edit" min={0} value={estH} placeholder="hrs" onCommit={(v) => setEst(v, estM)} style={{ width: 30, textAlign: 'right', border: 'none', fontSize: 12, color: NX.dim, fontFamily: FONT }} />
           <span style={{ color: NX.faint, fontSize: 12 }}>:</span>
-          <input type="number" className="rl-num nx-inline-edit" min={0} max={59} step={5} value={estM} placeholder="min" onChange={(e) => setEst(estH, e.target.value)} style={{ width: 30, textAlign: 'left', border: 'none', fontSize: 12, color: NX.dim, fontFamily: FONT }} />
+          <TypedCell type="number" className="rl-num nx-inline-edit" min={0} max={59} step={5} value={estM} placeholder="min" onCommit={(v) => setEst(estH, v)} style={{ width: 30, textAlign: 'left', border: 'none', fontSize: 12, color: NX.dim, fontFamily: FONT }} />
         </div>
         ),
         // actual
         actual: (
         <div className="rl-cell" style={{ ...editCell, gap: 3 }} onClick={(e) => e.stopPropagation()}>
-          <input type="number" className="rl-num nx-inline-edit" min={0} value={t.actualHours ?? ''} placeholder="0"
+          <TypedCell type="number" className="rl-num nx-inline-edit" min={0} value={t.actualHours ?? ''} placeholder="0"
             readOnly={t.timeEntryCount > 0} title={t.timeEntryCount > 0 ? `From ${t.timeEntryCount} time ${t.timeEntryCount === 1 ? 'entry' : 'entries'} - edit them in the task` : undefined}
-            onChange={(e) => { if (t.timeEntryCount > 0) return; store.updateTask(t.id, { actualHours: e.target.value === '' ? null : Number(e.target.value) }); }}
+            onCommit={(v) => { if (t.timeEntryCount > 0) return; store.updateTask(t.id, { actualHours: v === '' ? null : Number(v) }); }}
             style={{ width: 34, textAlign: 'right', border: 'none', fontSize: 12, color: NX.dim, fontFamily: FONT, cursor: t.timeEntryCount > 0 ? 'default' : 'text' }} />
           <span style={{ color: NX.faint, fontSize: 12 }}>h</span>
         </div>
@@ -935,10 +969,10 @@ function FieldCell({ field, value, onChange, people = [] }) {
     return <DateField value={value || ''} onChange={onChange} color={NX.dim} compact style={{ fontSize: 12 }} />;
   }
   if (field.type === 'number') {
-    return <input type="number" className="rl-num nx-inline-edit" value={value ?? ''} onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))} placeholder="-"
+    return <TypedCell type="number" className="rl-num nx-inline-edit" value={value ?? ''} onCommit={(v) => onChange(v === '' ? null : Number(v))} placeholder="-"
       style={{ width: '100%', border: 'none', fontSize: 13, color: NX.dim, fontFamily: FONT, textAlign: 'center' }} />;
   }
-  return <input className="nx-inline-edit" type="text" value={value || ''} onChange={(e) => onChange(e.target.value)} placeholder="-"
+  return <TypedCell className="nx-inline-edit" type="text" value={value || ''} onCommit={onChange} placeholder="-"
     style={{ width: '100%', border: 'none', fontSize: 13, color: NX.dim, fontFamily: FONT, textAlign: 'center' }} />;
 }
 
@@ -963,7 +997,7 @@ function TimelineCell({ t, color, onChange }) {
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
   }, [open]);
-  const fmtShort = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const fmtShort = (iso) => formatMonthDay(iso);
   const label = t.startOn && t.dueOn ? `${fmtShort(t.startOn)} – ${fmtShort(t.dueOn)}`
     : t.dueOn ? fmtShort(t.dueOn) : t.startOn ? `${fmtShort(t.startOn)} →` : '';
   return (
@@ -977,11 +1011,11 @@ function TimelineCell({ t, color, onChange }) {
       {open && (
         <PortalDropdown anchorRef={ref} panelRef={panelRef} width={218}>
           <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ fontSize: 11, fontWeight: 700, color: NX.faint }}>START
+            <div style={{ fontSize: 11, fontWeight: 700, color: NX.faint }}>Start
               <DateField value={t.startOn || ''} onChange={(v) => onChange({ startOn: v || '' })} title="Start Date"
                 style={{ ...inputStyle, display: 'flex', marginTop: 3, fontSize: 13, padding: '5px 8px', fontWeight: 400 }} />
             </div>
-            <div style={{ fontSize: 11, fontWeight: 700, color: NX.faint }}>DUE
+            <div style={{ fontSize: 11, fontWeight: 700, color: NX.faint }}>Due
               <DateField value={t.dueOn || ''} noPast quick onChange={(v) => { if (!v || v >= localTodayISO()) onChange({ dueOn: v || '' }); }} title="Due Date"
                 style={{ ...inputStyle, display: 'flex', marginTop: 3, fontSize: 13, padding: '5px 8px', fontWeight: 400 }} />
             </div>
@@ -1004,7 +1038,7 @@ const AVATAR = 24;              // face diameter
 const TIGHT_STEP = 16;          // fully stacked (the old fixed -8px margin)
 const LOOSE_STEP = AVATAR + 4;  // fully separated, with a small gap
 const COLLAPSE_W = 120;
-const DUE_W_EXTENDED = 164;     // date + "Ext 3x" badge side by side         // default column width: faces sit collapsed
+const DUE_W_EXTENDED = 188;     // date + "extended 3 times" side by side         // default column width: faces sit collapsed
 const SPREAD_W = 280;           // wide enough that they are fully fanned out
 export function peopleStackLayout(width, count) {
   const w = width || 0;
@@ -1220,7 +1254,7 @@ function TotalCell({ kind, agg, value, colKey, field, onPick, placeholder }) {
   );
 }
 
-export default function RichListView({ visible, group, sort, setSort, ctx, store, people, selected, setSelected, toggleSel, onOpen, lockedProjectId = '', hidden, setHidden, onFullCreate, customSections = null, canManageFields = false }) {
+export default function RichListView({ visible, group, sort, setSort, ctx, store, people, selected, setSelected, toggleSel, onOpen, lockedProjectId = '', hidden, setHidden, onFullCreate, customSections = null, canManageFields = false, narrowed = false }) {
   // Move To... from a row's menu (Oct 22 2026) - only on rows this person can edit.
   const canEditTask = useCanEditTask(store);
   const [moving, setMoving] = useState(null);
@@ -1233,7 +1267,9 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
   // Which groups the person folded away - remembered in their profile, as the
   // other table settings are.
   const [collapsedList, setCollapsedList] = useTableSetting('richlist', 'collapsed', EMPTY_LIST);
-  const effGroup = group === 'none' ? 'status' : group;
+  // "None" really is no grouping (12/16/2026): it used to fall back to Status
+  // while the Group box went on saying None. One block, titled All Tasks.
+  const effGroup = group;
   // Completed is collapsed EVERY time a list opens (Neil, Oct 12 2026). It is
   // the one section that only grows, and on a real project it buries the work
   // still to do under a few hundred finished rows. Its state used to live in
@@ -1270,7 +1306,7 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
   // task on screen is time tracked. Hidden the same data-driven way.
   const tracksTime = useMemo(() => (lockedProjectId
     ? projectTracksTime((store.projects || []).find((p) => p.id === lockedProjectId), store.tasks)
-    : (visible || []).some((t) => taskTracksTime(t, store.projects, store.tasks))),
+    : anyTaskTracksTime(visible, store.projects, store.tasks)),
   [lockedProjectId, store.projects, store.tasks, visible]);
   const hiddenEff = useMemo(() => {
     const n = new Set(hidden);
@@ -1372,7 +1408,7 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
   // so they join the list and are resizable like the built-in ones. The
   // trailing gutter is the empty cell header, rows and the group footer each
   // render, so it has to stay in the template.
-  // Room for the "Ext 3x" badge beside the date - only when a row on screen
+  // Room for "extended 3 times" beside the date - only when a row on screen
   // actually has one, so a list with no extensions keeps its compact column.
   // A width the person dragged themselves still wins (useTableColumns).
   const anyExtended = useMemo(() => visible.some((t) => t.dueExtensionCount > 0), [visible]);
@@ -1419,7 +1455,17 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
   // than the array itself: `visible` is rebuilt upstream on every render, so
   // depending on its identity would reset the budget continuously and make
   // scrolling past the first batch impossible.
-  useEffect(() => { setRenderBudget(ROW_BATCH); }, [effGroup, visible.length]);
+  // A few rows more or fewer is the SAME list (12/16/2026): a task added,
+  // deleted or arriving from a colleague used to start the list over at its
+  // first batch, and someone scrolled to row 200 was thrown back to the top.
+  // Only a count that moves by a whole batch or more starts over.
+  const lastCount = useRef(visible.length);
+  useEffect(() => { setRenderBudget(ROW_BATCH); }, [effGroup, lockedProjectId]);
+  useEffect(() => {
+    const was = lastCount.current;
+    lastCount.current = visible.length;
+    if (Math.abs(visible.length - was) >= ROW_BATCH) setRenderBudget(ROW_BATCH);
+  }, [visible.length]);
   const groupBudgets = useMemo(() => {
     let left = renderBudget;
     return groups.map((g) => { const n = Math.max(0, Math.min(left, g.tasks.length)); left -= n; return n; });
@@ -1436,8 +1482,10 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
   }, [renderBudget, totalRows]);
   // Once each, in the order first shown: grouped by label (or assignee) a task
   // is listed under several groups, and a range or arrow step must not count
-  // it twice.
-  const visibleIds = [...new Set(groups.flatMap((g) => g.tasks.map((t) => t.id)))];
+  // it twice. A folded group's rows are not on screen, so a range steps over
+  // them (12/16/2026) - it used to take them, and the bulk bar then acted on
+  // rows nobody was looking at.
+  const visibleIds = [...new Set(groups.flatMap((g) => (collapsed.has(g.key) ? [] : g.tasks.map((t) => t.id))))];
   // Where a range is measured from, and the end that last moved. Kept here
   // rather than with the selection itself because they are meaningless without
   // the row ORDER, and the order is this component's business - it is what
@@ -1546,8 +1594,11 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
     return (
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, border: `1px dashed ${NX.border}`, borderRadius: 16, background: NX.surface, padding: '56px 0', margin: 16, textAlign: 'center' }}>
         <Folder size={26} style={{ color: NX.faint }} />
-        <div style={{ fontSize: 14, fontWeight: 600, color: NX.ink }}>No Tasks Yet</div>
-        <div style={{ fontSize: 13, color: NX.dim }}>Create your first task with the “New Task” button.</div>
+        {/* `narrowed`: a search or a filter matched nothing - the list is not
+            empty, so it does not say "create your first task" (12/16/2026).
+            The button is "+ New" (Neil, 11/13/2026), not "New Task". */}
+        <div style={{ fontSize: 14, fontWeight: 600, color: NX.ink }}>{narrowed ? 'No Matching Tasks' : 'No Tasks Yet'}</div>
+        <div style={{ fontSize: 13, color: NX.dim }}>{narrowed ? 'Nothing matches your search or filters.' : 'Create your first task with the “+ New” button.'}</div>
       </div>
     );
   }
@@ -1625,7 +1676,7 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
     return (
     <div style={{ display: 'grid', gridTemplateColumns: 'var(--nx-grid)', alignItems: 'stretch', borderBottom: `1px solid ${NX.border2}`, background: NX.surface, fontSize: 13, fontWeight: 400, color: NX.dim, position: 'sticky', top: 0, zIndex: 20, borderTopLeftRadius: 12, borderTopRightRadius: 12 }}>
       <div style={{ ...headCell, justifyContent: 'center', padding: '2px 4px' }}>
-        <button onClick={() => groupSelect(ids)} title={allSel ? `Deselect all in ${g.label}` : `Select all in ${g.label}`} aria-label={allSel ? `Deselect all in ${g.label}` : `Select all in ${g.label}`} style={{ width: 16, height: 16, borderRadius: 3, border: `1.5px solid ${allSel || someSel ? NX.primary : NX.border}`, background: allSel || someSel ? NX.primary : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', padding: 0, flexShrink: 0 }}>
+        <button onClick={() => groupSelect(ids)} title={allSel ? `Deselect all in ${g.label || 'All Tasks'}` : `Select all in ${g.label || 'All Tasks'}`} aria-label={allSel ? `Deselect all in ${g.label || 'All Tasks'}` : `Select all in ${g.label || 'All Tasks'}`} style={{ width: 16, height: 16, borderRadius: 3, border: `1.5px solid ${allSel || someSel ? NX.primary : NX.border}`, background: allSel || someSel ? NX.primary : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', padding: 0, flexShrink: 0 }}>
           {allSel ? <Check size={11} strokeWidth={3} color="#fff" /> : someSel ? <Minus size={11} strokeWidth={3} color="#fff" /> : null}
         </button>
       </div>
@@ -1721,7 +1772,7 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
                 <span style={{ width: 10, height: 10, borderRadius: 3, background: gc, flexShrink: 0 }} />
                 {g.labelName
                   ? <LabelPill name={g.labelName} style={{ fontSize: 13, lineHeight: '20px', padding: '1px 10px' }} />
-                  : <span style={{ fontSize: 15, fontWeight: 700, color: NX.ink, letterSpacing: -0.2 }}>{g.label}</span>}
+                  : <span style={{ fontSize: 15, fontWeight: 700, color: NX.ink, letterSpacing: -0.2 }}>{g.label || (g.key === 'all' ? 'All Tasks' : '')}</span>}
                 <span style={{ fontSize: 13, color: NX.faint, fontWeight: 500, marginLeft: 4 }}>{total} item{total !== 1 ? 's' : ''}</span>
                 {/* collapsed: the status mix stays visible on the header line */}
                 {isCol && total > 0 && <span style={{ display: 'inline-flex', width: 130, marginLeft: 10 }}>{statusBar(12)}</span>}

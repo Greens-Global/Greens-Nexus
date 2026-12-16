@@ -521,6 +521,34 @@ def create_project(body: ProjectBody, user: dict = Depends(require_task_creator)
     return project_to_dict(p)
 
 
+def _may_run_portfolio(user: dict, pf: models.TaskPortfolio) -> bool:
+    """A portfolio's name, description, owner, place in the tree, archive and
+    bin are its OWNER'S and a Manager's (Neil, 12/16/2026 - until then anyone
+    in Tasks could rename or bin anyone's portfolio). The owner is the person
+    named on it, or whoever made it when nobody is named. Which projects are
+    filed in it is not part of this: that stays as it was."""
+    if is_manager(user):
+        return True
+    me = (user.get("email") or "").strip().lower()
+    owner = (pf.owner_email or "").strip().lower() or (pf.created_by or "").strip().lower()
+    return bool(me) and me == owner
+
+
+_PORTFOLIO_OWNER_ONLY = "Only this portfolio's owner or a Manager can change or delete it."
+
+
+def _portfolio_field_differs(pf: models.TaskPortfolio, key: str, value) -> bool:
+    """Does a PATCH really change this field? The edit form sends every field
+    back, so only a value that differs is a change someone has to be allowed."""
+    current = getattr(pf, key, None)
+    if key == "archived":
+        return bool(current) != bool(value)
+    a, b = str(current or "").strip(), str(value or "").strip()
+    if key == "owner_email":
+        a, b = a.lower(), b.lower()
+    return a != b
+
+
 def _require_portfolio_wall(db: Session, user: dict, portfolio_id) -> None:
     """A project can only be filed in a portfolio on the caller's side of the
     company wall - 404 for one over it, as if it did not exist."""
@@ -1160,6 +1188,9 @@ def update_portfolio(portfolio_id: str, body: PortfolioBody, user: dict = Depend
         raise HTTPException(404, "Portfolio not found")
     assert_row_wall(db, user, p)   # company wall (Oct 21 2026)
     data = body.model_dump(exclude_unset=True, exclude={"id"})
+    if (any(k != "project_ids" and _portfolio_field_differs(p, k, v) for k, v in data.items())
+            and not _may_run_portfolio(user, p)):
+        raise HTTPException(403, _PORTFOLIO_OWNER_ONLY)
     _require_portfolio_wall(db, user, data.get("parent_id"))
     if "project_ids" in data:
         _require_projects_wall(db, user, set(data["project_ids"] or []) - set(p.project_ids or []))
@@ -1280,6 +1311,8 @@ def delete_portfolio(portfolio_id: str, user: dict = Depends(get_current_user),
     if not p:
         raise HTTPException(404, "Portfolio not found")
     assert_row_wall(db, user, p)   # company wall (Oct 21 2026)
+    if not _may_run_portfolio(user, p):
+        raise HTTPException(403, _PORTFOLIO_OWNER_ONLY)
     # Soft delete (Sept 2026): the row stays, hidden from every read by
     # database.py's _hide_soft_deleted hook, and the Recycle Bin can put it back.
     #
@@ -1726,10 +1759,22 @@ def _project_task_tree(db: Session, project_id: str) -> list:
     parent's subtask_ids, because a subtask carries project_id="" and belongs to
     its project only through that parent - the same rule handover_person above
     relies on. `seen` guards cycles and repeats, so a malformed subtask_ids list
-    cannot spin here."""
-    by_id = {t.id: t for t in db.query(models.Task).all()}
-    roots = [t for t in by_id.values()
-             if (t.project_id or "") == project_id and not (t.parent_task_id or "")]
+    cannot spin here.
+
+    Reads the project's own rows and then, a level at a time, the tasks their
+    subtask lists name (12/16/2026) - it used to read every task row to
+    snapshot one project. Same rows, same order."""
+    own = (models.Task.project_id == project_id) if project_id else (
+        (models.Task.project_id == "") | models.Task.project_id.is_(None))
+    roots = [t for t in db.query(models.Task).filter(own).all() if not (t.parent_task_id or "")]
+    by_id = {t.id: t for t in roots}
+    level = roots
+    while level:
+        want = sorted({sid for t in level for sid in (t.subtask_ids or []) if sid and sid not in by_id})
+        level = []
+        for i in range(0, len(want), 500):
+            level += db.query(models.Task).filter(models.Task.id.in_(want[i:i + 500])).all()
+        by_id.update({t.id: t for t in level})
     roots.sort(key=lambda t: ((t.position if t.position is not None else 0.0), t.created_at or ""))
     out, seen = [], set()
 
@@ -2681,9 +2726,10 @@ def recapture_project_template(template_id: str, body: RecaptureBody,
 
 @router.post("/task-project-templates/{template_id}/use", status_code=201)
 def use_project_template(template_id: str, body: UseTemplateBody,
-                         user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+                         user: dict = Depends(require_task_creator), db: Session = Depends(get_db)):
     """Build a new project from a template. Every project setting comes from
-    THIS request - the template holds none of them (see the module note)."""
+    THIS request - the template holds none of them (see the module note).
+    It makes a project, so it asks what New Project asks (12/16/2026)."""
     t = _get_template(db, template_id)
     assert_row_wall(db, user, t)
     if not _template_visible(t, user):
@@ -2711,7 +2757,7 @@ def use_project_template(template_id: str, body: UseTemplateBody,
 
 @router.post("/task-projects/{project_id}/duplicate", status_code=201)
 def duplicate_project(project_id: str, body: DuplicateProjectBody,
-                      user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+                      user: dict = Depends(require_task_creator), db: Session = Depends(get_db)):
     """Copy a project - Asana's "create a project from an existing project".
 
     Unlike a template this is meant to BE the project again, so it carries the
@@ -2721,7 +2767,9 @@ def duplicate_project(project_id: str, body: DuplicateProjectBody,
 
     The copy is NOT linked to Asana even when the original is: its tasks are new
     Nexus rows with no AsanaTaskLink, and minting Asana counterparts for a copy
-    nobody has looked at yet is not what "duplicate" asks for."""
+    nobody has looked at yet is not what "duplicate" asks for.
+
+    It makes a project, so it asks what New Project asks (12/16/2026)."""
     src = db.query(models.TaskProject).filter(models.TaskProject.id == project_id).first()
     if not src:
         raise HTTPException(404, "Project not found")
@@ -2830,26 +2878,39 @@ def list_recycle_bin(scope: str = "", user: dict = Depends(get_current_user),
             "purgeAt": _purge_at(row.deleted_at or ""),
         })
 
-    for t in _binned(db, models.Task):
-        # A task binned WITH its project is not listed on its own: it is not
-        # independently restorable, and one project would otherwise bury the
-        # bin under a couple of hundred rows.
-        if (t.deleted_with or ""):
-            continue
-        if mine and not ((t.deleted_by or "").lower() == me or me in task_assignees(t)):
-            continue
-        # The project is read WITH deleted included: a task binned from a
-        # project that was itself binned afterwards would otherwise lose its
-        # only bit of context.
-        proj = ((db.query(models.TaskProject).execution_options(include_deleted=True)
-                 .filter(models.TaskProject.id == t.project_id).first()) if t.project_id else None)
-        add("task", t, t.title or "(untitled task)", (proj.name if proj else ""))
+    # A task binned WITH its project is not listed on its own: it is not
+    # independently restorable, and one project would otherwise bury the
+    # bin under a couple of hundred rows.
+    tasks = [t for t in _binned(db, models.Task)
+             if not (t.deleted_with or "")
+             and (not mine or (t.deleted_by or "").lower() == me or me in task_assignees(t))]
+    projects = [p for p in _binned(db, models.TaskProject)
+                if not mine or (p.deleted_by or "").lower() == me]
+    # The project names and the counts are read together (12/16/2026): one
+    # statement a binned task and one a binned project was about 280
+    # statements for a manager's whole bin.
+    # The projects are read WITH deleted included: a task binned from a
+    # project that was itself binned afterwards would otherwise lose its
+    # only bit of context.
+    names: dict = {}
+    want = sorted({t.project_id for t in tasks if t.project_id})
+    for i in range(0, len(want), 500):
+        names.update((db.query(models.TaskProject.id, models.TaskProject.name)
+                      .execution_options(include_deleted=True)
+                      .filter(models.TaskProject.id.in_(want[i:i + 500])).all()))
+    went: dict = {}
+    want = [p.id for p in projects]
+    for i in range(0, len(want), 500):
+        went.update((db.query(models.Task.deleted_with, func.count(models.Task.id))
+                     .execution_options(include_deleted=True)
+                     .filter(models.Task.deleted_with.in_(want[i:i + 500]))
+                     .group_by(models.Task.deleted_with).all()))
 
-    for p in _binned(db, models.TaskProject):
-        if mine and (p.deleted_by or "").lower() != me:
-            continue
-        n = (db.query(models.Task).execution_options(include_deleted=True)
-             .filter(models.Task.deleted_with == p.id).count())
+    for t in tasks:
+        add("task", t, t.title or "(untitled task)", names.get(t.project_id, ""))
+
+    for p in projects:
+        n = went.get(p.id) or 0
         add("project", p, p.name or "(untitled project)",
             f"{n} task{'' if n == 1 else 's'} binned with it" if n else "")
 
@@ -2968,6 +3029,11 @@ def restore_from_recycle_bin(kind: str, item_id: str, user: dict = Depends(get_c
     if hasattr(row, "modified_at"):
         row.modified_at = now
     restored = 1
+    if kind == "team":
+        # A personal team's grants went when it was binned (delete_team); its
+        # members get them back with it (12/16/2026 - it came back with its
+        # members listed and no access). An approved team is left alone.
+        _sync_personal_team_grants(db, row)
     if kind == "project":
         # Exactly the tasks that went down with this project - not everything
         # binned in it, which would resurrect tasks somebody deleted on purpose

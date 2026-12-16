@@ -23,8 +23,9 @@ function timesLabel(n) {
 }
 
 /**
- * compact - the short "Ext 2x" for dense list/board cells; the full
- * "Extended twice" everywhere there is room.
+ * compact - plain colored words beside the date in a dense list / board cell
+ * ("extended twice"; Neil, 12/16/2026 - it was a yellow "Ext 2x" pill, which
+ * the 11/17 look rule retired); the full "Extended twice" where there is room.
  */
 export default function DueBadge({ task, count, nameOf, compact = false, style }) {
   const n = count ?? task?.dueExtensionCount ?? 0;
@@ -35,12 +36,13 @@ export default function DueBadge({ task, count, nameOf, compact = false, style }
   return (
     <span title={title} aria-label={`Due date extended ${timesLabel(n)}`} style={{
       display: 'inline-flex', alignItems: 'center', whiteSpace: 'nowrap', flexShrink: 0,
-      padding: compact ? '1px 6px' : '2px 8px', borderRadius: 999,
-      fontSize: compact ? 11 : 12, fontWeight: 700, lineHeight: 1.4,
-      color, background: `${color}1f`, border: `1px solid ${color}59`, cursor: 'help',
+      cursor: 'help', lineHeight: 1.4, color,
+      ...(compact
+        ? { fontSize: 11, fontWeight: 500 }
+        : { padding: '2px 8px', borderRadius: 999, fontSize: 12, fontWeight: 700, background: `${color}1f`, border: `1px solid ${color}59` }),
       ...style,
     }}>
-      {compact ? `Ext ${n}x` : `Extended ${timesLabel(n)}`}
+      {compact ? `extended ${timesLabel(n)}` : `Extended ${timesLabel(n)}`}
     </span>
   );
 }

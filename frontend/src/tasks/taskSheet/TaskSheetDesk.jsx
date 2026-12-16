@@ -229,8 +229,9 @@ export default function TaskSheetDesk(props) {
           {/* Answering an extension or a proposed date takes no project role -
               the server checks who may answer - so it is never locked. A
               plain "waiting for" line ends the sentence's line; a panel with
-              buttons takes the next one. */}
-          <div className="tsk-neg"><DueNegotiation task={task} inline /></div>
+              buttons takes the next one. Keyed by the task: a proposal half
+              filled in on a subtask must not stand open on the main task. */}
+          <div className="tsk-neg"><DueNegotiation key={task.id} task={task} inline /></div>
         </div>
         {readOnly && (
           <div data-testid="view-only-note" className="tsk-quiet">
@@ -286,7 +287,7 @@ export default function TaskSheetDesk(props) {
 
             {/* Open whenever the task has subtasks (Oct 13 2026). The add row
                 keeps its rules (Neil, Oct 14 2026). */}
-            <Section plain key={`subtasks:${task.id}:${subtasks.length > 0}`} defaultOpen={subtasks.length > 0 || hasWords(getDraft(draftKey(task.id, 'subtask')))}
+            <Section plain key={`subtasks:${task.id}`} defaultOpen={subtasks.length > 0 || hasWords(getDraft(draftKey(task.id, 'subtask')))}
               title={<>Subtasks<span className="tsk-count">{subtasks.length ? `${subtasks.filter((s) => s.completed).length} of ${subtasks.length} done` : 'Work with its own owner or date'}</span></>}>
               <SubtasksTab desk task={task} subtasks={subtasks} createTask={createTask} updateTask={updateTask} people={people} onOpenSub={onOpenSub} onMoveSub={onMoveSub} hideHeading
                 canAdd={canEditProject} canEditParent={!readOnly} canEditTask={canEditTask} />

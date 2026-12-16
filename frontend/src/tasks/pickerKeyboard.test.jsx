@@ -4,6 +4,8 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { PersonMultiSelect, PersonSelect } from './components';
 import ProjectPicker from './ProjectPicker';
 import RichDescription from './RichDescription';
+import { api } from '../api';
+import { forgetTaskAi } from './aiStatus';
 
 vi.mock('../components/PersonHoverCard', () => ({ default: ({ children }) => children }));
 
@@ -150,6 +152,44 @@ describe('description toolbar', () => {
     render(<RichDescription value="" onChange={() => {}} />);
     const bold = await screen.findByLabelText('Bold');
     expect(bold.tabIndex).toBe(-1);
-    expect(screen.getByLabelText('Rephrase with AI').tabIndex).toBe(-1);
+  });
+});
+
+// Rephrase with AI (Neil, 12/16/2026): drawn only where the server says it
+// works. With Nexus AI off it could only ever answer "isn't configured".
+describe('Rephrase with AI', () => {
+  beforeEach(() => { forgetTaskAi(); vi.restoreAllMocks(); });
+
+  it('is not drawn while AI is off on the server', async () => {
+    vi.spyOn(api, 'taskAiStatus').mockResolvedValue({ rephrase: false });
+    render(<RichDescription value="" onChange={() => {}} />);
+    await screen.findByLabelText('Bold');
+    await Promise.resolve();
+    expect(screen.queryByLabelText('Rephrase with AI')).toBeNull();
+  });
+
+  it('is not drawn when the server cannot be asked', async () => {
+    vi.spyOn(api, 'taskAiStatus').mockRejectedValue(new Error('offline'));
+    render(<RichDescription value="" onChange={() => {}} />);
+    await screen.findByLabelText('Bold');
+    await Promise.resolve();
+    expect(screen.queryByLabelText('Rephrase with AI')).toBeNull();
+  });
+
+  it('never breaks the editor when the question cannot even be asked', async () => {
+    // A screen's test that stands in for the api without this call (and an
+    // older build's api) used to crash the editor as it opened.
+    vi.spyOn(api, 'taskAiStatus').mockImplementation(() => { throw new TypeError('api.taskAiStatus is not a function'); });
+    render(<RichDescription value="" onChange={() => {}} />);
+    await screen.findByLabelText('Bold');
+    await Promise.resolve();
+    expect(screen.queryByLabelText('Rephrase with AI')).toBeNull();
+  });
+
+  it('is drawn, out of the Tab order, once the server says it works', async () => {
+    vi.spyOn(api, 'taskAiStatus').mockResolvedValue({ rephrase: true });
+    render(<RichDescription value="" onChange={() => {}} />);
+    const button = await screen.findByLabelText('Rephrase with AI');
+    expect(button.tabIndex).toBe(-1);
   });
 });

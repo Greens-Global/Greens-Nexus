@@ -62,7 +62,10 @@ describe('DueBadge', () => {
 
   it('has a compact form for dense cells', () => {
     render(<DueBadge count={3} compact />);
-    expect(screen.getByText('Ext 3x')).toBeInTheDocument();
+    // Plain words, not a pill (12/16/2026): no fill, no border.
+    const words = screen.getByText('extended 3 times');
+    expect(words.style.background).toBe('');
+    expect(words.style.border).toBe('');
   });
 });
 

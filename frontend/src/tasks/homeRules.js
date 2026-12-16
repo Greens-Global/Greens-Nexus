@@ -53,6 +53,9 @@ export function tileCounts(tasks, today) {
     today: open.filter((t) => day(t.dueOn) === today).length,
     week: open.filter((t) => day(t.dueOn) >= today && day(t.dueOn) <= week).length,
     inProgress: open.filter((t) => t.status === 'in_progress').length,
+    // What the lead number counts and no other phrase names: live work due
+    // after this week, not in progress (that has its own phrase).
+    soon: open.filter((t) => t.status !== 'in_progress' && day(t.dueOn) > week && focusBucket(t, today) === 'focus').length,
   };
 }
 
@@ -199,6 +202,10 @@ export function leadParts(counts, focusN, handedLate = 0) {
   ];
   const more = Math.max(0, n('week') - n('today'));
   if (more) phrases.push({ pick: 'week', n: more, text: 'more this week' });
+  // The rest of the lead number (12/16/2026): it said "18 need you now" and
+  // then named 16 - the tasks due after this week and inside FOCUS_DAYS were
+  // counted and never said.
+  if (n('soon')) phrases.push({ pick: 'soon', n: n('soon'), text: `more in the next ${FOCUS_DAYS} days` });
   if (n('inProgress')) phrases.push({ pick: 'inProgress', n: n('inProgress'), text: 'in progress' });
   const handed = handedLate > 0
     ? { n: handedLate, text: `thing${handedLate === 1 ? '' : 's'} you handed off`, late: handedLate === 1 ? 'is late' : 'are late' }

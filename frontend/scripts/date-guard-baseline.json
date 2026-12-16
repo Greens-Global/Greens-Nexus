@@ -158,9 +158,6 @@
     "type=\"date\"": 1,
     "toLocaleDateString(": 3
   },
-  "tasks/views/richlist.jsx": {
-    "toLocaleDateString(": 1
-  },
   "tickets/TicketReports.jsx": {
     "type=\"date\"": 2
   },

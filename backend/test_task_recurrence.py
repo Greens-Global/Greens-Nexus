@@ -186,11 +186,31 @@ class PeriodicSpawnTests(unittest.TestCase):
         spawned = (self.db.query(models.Task)
                      .filter(models.Task.title == t.title, models.Task.id != t.id).first())
         self.assertIsNotNone(spawned)
-        from datetime import datetime, timedelta, timezone
-        # now_iso() (what completed_at was stamped with) is UTC - date.today()
-        # is local and can disagree with it near midnight in either direction.
-        expected = (datetime.now(timezone.utc).date() + timedelta(days=3)).isoformat()
+        from datetime import timedelta
+        import item_due
+        # The day it was finished on the completer's own clock (with no People
+        # row and no saved zone, California) - date.today() is the server's
+        # and the UTC date is tomorrow's from 4:00 PM in California.
+        expected = (item_due.local_today(item_due.DEFAULT_TZ) + timedelta(days=3)).isoformat()
         self.assertEqual(spawned.due_on, expected)
+
+    def test_days_after_completion_count_from_the_completers_own_day(self):
+        from datetime import datetime, timedelta, timezone
+        import item_due
+        # Fourteen hours ahead in the second half of the UTC day, eleven
+        # behind in the first: never the UTC day while this runs.
+        zone = "Pacific/Kiritimati" if datetime.now(timezone.utc).hour >= 12 else "Pacific/Pago_Pago"
+        far = {"email": "far@greensglobal.com", "level": 3}
+        self.db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == far["email"]).delete()
+        self.db.add(models.NexusEmployee(id=gen_id(), work_email=far["email"], status="active",
+                                         first_name="Far", time_zone=zone))
+        self.db.commit()
+        t = self._task(recurrence={"freq": "periodic", "daysAfterCompletion": 30})
+        update_task(t.id, TaskUpdate(completed=True), BackgroundTasks(), user=far, db=self.db)
+        spawned = (self.db.query(models.Task)
+                     .filter(models.Task.title == t.title, models.Task.id != t.id).first())
+        self.assertIsNotNone(spawned)
+        self.assertEqual(spawned.due_on, (item_due.local_today(zone) + timedelta(days=30)).isoformat())
 
     def test_the_spawned_task_carries_the_same_periodic_rule_forward(self):
         t = self._task(recurrence={"freq": "periodic", "daysAfterCompletion": 5})
@@ -295,6 +315,22 @@ class OneOpenOccurrenceTests(unittest.TestCase):
         self._run("2026-10-05")                                 # next week's roll
         self.assertFalse(self._get(old).completed)              # not closed again
         self.assertEqual(sorted(x.due_on for x in self._open()), ["2026-09-21", "2026-10-05"])
+
+    def test_a_missed_copy_marked_completed_gets_a_completion_time(self):
+        # Finished late through the Status box (12/16/2026): Missed already
+        # carries completed = True, so nothing stamped when it was done.
+        from routers.tasks import bulk_update, BulkUpdate
+        one, two = self._task("2026-09-21"), self._task("2026-09-21", assignee="gm05@greensstorage.com")
+        self._run()
+        self.assertEqual((self._get(one).status, self._get(one).completed_at), ("missed", ""))
+        update_task(one, TaskUpdate(status="completed"), BackgroundTasks(), user=USER, db=self.db)
+        bulk_update(BulkUpdate(ids=[two], patch={"status": "completed"}), user=USER, db=self.db)
+        for tid in (one, two):
+            t = self._get(tid)
+            self.assertEqual((t.completed, t.status), (True, "completed"))
+            self.assertTrue(t.completed_at)
+        # Nothing rolls a second time: the series went on when it was closed.
+        self.assertEqual(len(self._open()), 2)
 
     def test_missed_is_never_a_status_anyone_can_set(self):
         from routers.tasks import _valid_statuses

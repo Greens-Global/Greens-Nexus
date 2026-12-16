@@ -213,8 +213,18 @@ def _tasks(db: Session, emails: list, start: str, end: str, today: str) -> dict:
     from task_due import _completed_day
     T = models.Task
     want = set(emails)
+    # A day is the PERSON's day (12/16/2026): a task finished at 6:00 PM in
+    # California on its due date carries tomorrow's UTC date and read as late.
+    # So the database keeps a day either side of the range and the person's
+    # own zone decides which day each finish falls on.
+    import item_due
+    zones = item_due.Zones(db).expect(emails)
+    try:
+        floor = (date.fromisoformat(start[:10]) - timedelta(days=1)).isoformat()
+    except ValueError:
+        floor = start
     q = db.query(T).filter(T.type != "section", or_(T.deleted_at == "", T.deleted_at.is_(None)),
-                           or_(T.completed == False, T.completed.is_(None), T.completed_at >= start))   # noqa: E712
+                           or_(T.completed == False, T.completed.is_(None), T.completed_at >= floor))   # noqa: E712
     if len(emails) == 1:
         q = q.filter(or_(func.lower(T.assignee_email) == emails[0], cast(T.assignee_emails, String).ilike(f'%"{emails[0]}"%')))
     by: dict = {e: [] for e in emails}
@@ -223,14 +233,15 @@ def _tasks(db: Session, emails: list, start: str, end: str, today: str) -> dict:
             by[em].append(t)
     res = {}
     for em, mine in by.items():
-        done = [t for t in mine if t.completed and start <= _completed_day(t) <= end]
+        tz = zones.get(em)
+        done = [t for t in mine if t.completed and start <= _completed_day(t, tz) <= end]
         open_ = [t for t in mine if not t.completed]
         if not done and not open_:
             res[em] = {"tasks_done": _out("tasks_done"), "tasks_on_time": _out("tasks_on_time"),
                        "tasks_overdue": _out("tasks_overdue")}
             continue
         dated = [t for t in done if (t.due_on or "")[:10]]
-        on_time = [t for t in dated if _completed_day(t) <= t.due_on[:10]]
+        on_time = [t for t in dated if _completed_day(t, tz) <= t.due_on[:10]]
         overdue = [t for t in open_ if (t.due_on or "")[:10] and t.due_on[:10] < today]
         res[em] = {
             "tasks_done": _out("tasks_done", len(done), detail=f"{len(done)} finished"),

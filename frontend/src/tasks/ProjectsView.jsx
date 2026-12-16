@@ -180,12 +180,11 @@ export default function ProjectsView({ onNavigate, actions }) {
   const archivedHeading = (
     <div style={{
       gridColumn: '1 / -1', display: 'flex', alignItems: 'center', gap: 8,
-      margin: '10px 0 2px', fontSize: 12, fontWeight: 700, letterSpacing: '.04em',
-      textTransform: 'uppercase', color: NX.faint,
+      margin: '10px 0 2px', fontSize: 12, fontWeight: 700, color: NX.faint,
     }}>
       <Archive size={13} />
       Archived Projects
-      <span style={{ fontWeight: 600, letterSpacing: 0, textTransform: 'none' }}>
+      <span style={{ fontWeight: 600 }}>
         ({archivedCards.length}) - kept for reference, not offered when filing new tasks
       </span>
       <span style={{ flex: 1, height: 1, background: NX.border2 }} />
@@ -315,7 +314,13 @@ export default function ProjectsView({ onNavigate, actions }) {
       <div className="nx-scroll" style={{ flex: 1, minHeight: 0, overflow: 'auto', background: NX.canvas }}>
       {cards.length === 0 ? (
         search.trim() || archiveFilter !== 'following'
-          ? <EmptyState icon={FolderKanban} title={search.trim() ? 'No Projects Match Your Search' : 'No Projects Yet'} hint={search.trim() ? undefined : 'Create your first project to group tasks and track progress.'} />
+          // "No Projects Yet - create your first" is for a list with nothing
+          // in it, not for the Archived view or a field filter with no match
+          // (12/16/2026).
+          ? (search.trim() ? <EmptyState icon={FolderKanban} title="No Projects Match Your Search" />
+            : Object.keys(fieldFilters).length ? <EmptyState icon={FolderKanban} title="No Projects Match Your Filters" />
+              : archiveFilter === 'archived' ? <EmptyState icon={FolderKanban} title="No Archived Projects" hint="A project you archive is kept here for reference." />
+                : <EmptyState icon={FolderKanban} title="No Projects Yet" hint="Create your first project to group tasks and track progress." />)
           : <EmptyState icon={FolderKanban} title="No Followed Projects" hint="Open a project and click Follow to hear about new tasks, completions and comments in it." />
       ) : view === 'list' ? (
         <ProjectList

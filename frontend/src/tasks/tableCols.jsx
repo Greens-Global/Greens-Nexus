@@ -274,7 +274,7 @@ export function useTableColumns({ table, cols, trailing = '' }) {
   const templateFrom = useCallback((wd) => {
     const parts = colsRef.current.map((c) => {
       // `minWidth` is a floor even under a width the person saved: a cell
-      // whose content just grew (the due date's "Ext 3x" badge) must not spill
+      // whose content just grew (the due date's "extended 3 times") must not spill
       // into its neighbor because of a width dragged before the content existed.
       const w = wd[c.key] && Math.max(wd[c.key], c.minWidth || 0);
       if (w) return `${w}px`;
