@@ -1,7 +1,6 @@
 import fs from 'fs';
 import path from 'path';
 import { describe, it, expect } from 'vitest';
-import esign from './ESign.jsx?raw';
 import toReview from './TimesheetsToReview.jsx?raw';
 import reviewPanel from './TimesheetReviewPanel.jsx?raw';
 
@@ -60,17 +59,7 @@ describe('the signing screen inside a high layer', () => {
       for (const { host, layer } of found) expect(PAD_BASE + layer).toBeGreaterThan(host);
     });
 
-  it('the missed-break report opens above the signing screen too', () => {
-    expect(esign).toMatch(/<BreakAttestModal[^>]*zIndex=\{layer \? 1400 \+ layer : undefined\}/);
-  });
-
-  it('SigningDoc applies the layer to the pad and every popup it opens', () => {
-    expect(esign).toMatch(/<SignaturePad[^>]*zIndex=\{1400 \+ layer\}/);
-    expect(esign).toMatch(/<HistoryPanel[^>]*zIndex=\{1450 \+ layer\}/);
-    const unlifted = esign.match(/<Modal zIndex=\{14\d\d\}/g) || [];
-    // Only HistoryPanel's own default sits at 1450 as a literal; the signing
-    // popups (paper, decline) must all carry the layer.
-    expect(unlifted.filter(s => !s.includes('1450'))).toEqual([]);
-    expect(esign).toMatch(/fieldError=\{fieldError\} layer=\{layer\}/);
-  });
+  // What used to be checked here as "1400 + layer" on each popup is now one
+  // rule: SignModal / SigningDoc provide LayerLift and the shared Modal adds it
+  // (SignLayerLift.test.jsx opens the popups and measures them).
 });

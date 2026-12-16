@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, useContext } from 'react';
 import {
   FileSignature, Plus, X, CheckCircle, XCircle, Clock, Send, Trash2,
   Pencil, FileText, Download, ShieldCheck, Bell, ChevronRight, ChevronLeft,
@@ -24,6 +24,7 @@ import { Spinner, LoadingState, SkeletonBlocks } from './AsyncState';
 import { MOTION, motionWait, prefersReducedMotion } from '../lib/motion';
 import BreakAttestModal, { BreakStatement } from './BreakAttestModal';
 import { PersonSelect, Modal, DateField } from '../tasks/components';
+import { LayerLift } from '../lib/layerLift';
 import { dialog } from '../ui/dialog';
 import { HOLD_MAJOR_MS, HOLD_RECORD_MS } from '../ui/HoldButton';
 import LoadingButton from '../ui/LoadingButton';
@@ -1244,7 +1245,17 @@ function UploadField({ field, style, innerRef, record, busy, disabled, error,
 // own high layer must pass it: Workday's time sheet signing sits at z 4000
 // and the pad (1400) opened BEHIND it - "I click Sign and nothing happens"
 // (Miranda, 11/04/2026).
-export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi, onCleared, uploadApi, paperApi, historyApi, copyApi, onReportBreak, fieldError = null, layer = 0, finishSlot = null, about = null }) {
+export function SigningDoc({ layer = 0, ...props }) {
+  // `layer` lifts EVERY popup this screen opens - the consent disclosure, the
+  // pad, Decline, Paper, History, More - through the shared Modal's LayerLift,
+  // never by each popup adding the number itself. Each popup carrying its own
+  // "+ layer" is how the phone consent sheet (12/10) was left at z 1450 under
+  // Workday's z 4000 screen and nobody could tick I Agree (12/16/2026).
+  const outer = useContext(LayerLift);
+  return <LayerLift.Provider value={Math.max(layer, outer)}><SigningDocBody {...props} /></LayerLift.Provider>;
+}
+
+function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, onCleared, uploadApi, paperApi, historyApi, copyApi, onReportBreak, fieldError = null, finishSlot = null, about = null }) {
   // Phone widths: the action bar's one row of controls does not fit, and the
   // signer should never have to scroll back up to finish (Sagar, Sep 22 2026).
   const narrow = useIsMobile('(max-width: 720px)');
@@ -1874,7 +1885,7 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
 
   // One sheet for the three steps; the footer follows the step.
   const paperModal = (
-    <Modal zIndex={1400 + layer} onClose={() => setPaperStep(0)}
+    <Modal zIndex={1400} onClose={() => setPaperStep(0)}
       title={(
         <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <Printer size={17} style={{ color: 'var(--pine)', flexShrink: 0 }} />
@@ -1975,7 +1986,7 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
   // centered card. Back keeps the typed reason; the close question's Discard
   // (and a close with nothing typed) clears it.
   const declineModal = (
-    <Modal zIndex={1400 + layer} placement="center" title="Sign on Paper Instead"
+    <Modal zIndex={1400} placement="center" title="Sign on Paper Instead"
       onClose={(how) => { if (how !== 'back') setDeclineReason(''); setDeclineOpen(false); }}
       isDirty={declineDirty} onSave={() => setDeclineOpen(false)}
       footer={(close) => (
@@ -2008,7 +2019,7 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
       {declineOpen && declineModal}
       {paperStep > 0 && paperModal}
       {historyOpen && historyApi && (
-        <HistoryPanel loadHistory={historyApi} zIndex={1450 + layer} onClose={() => setHistoryOpen(false)} />
+        <HistoryPanel loadHistory={historyApi} zIndex={1450} onClose={() => setHistoryOpen(false)} />
       )}
     </>
   );
@@ -2366,7 +2377,7 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
       )}
 
       {moreOpen && (
-        <Modal title="More" zIndex={1420 + layer} onClose={() => setMoreOpen(false)}>
+        <Modal title="More" zIndex={1420} onClose={() => setMoreOpen(false)}>
           <div data-more-sheet>
             {!isTemplate && (
               <div style={moreRow}>
@@ -2416,13 +2427,13 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
         </Modal>
       )}
 
-      {padOpen && <SignaturePad name={payload.myName} zIndex={1400 + layer} onClose={() => setPadOpen(false)}
+      {padOpen && <SignaturePad name={payload.myName} zIndex={1400} onClose={() => setPadOpen(false)}
         onAdopt={(s) => { setSig(s); setPadOpen(false); }} />}
 
       {declineOpen && declineModal}
       {paperStep > 0 && paperModal}
       {historyOpen && historyApi && (
-        <HistoryPanel loadHistory={historyApi} zIndex={1450 + layer} onClose={() => setHistoryOpen(false)} />
+        <HistoryPanel loadHistory={historyApi} zIndex={1450} onClose={() => setHistoryOpen(false)} />
       )}
     </div>
   );
@@ -2434,6 +2445,7 @@ export function SigningDoc({ payload, busy, onSubmit, onAct, onDecline, gateApi,
 // `layer`: pass it when this screen sits in a high fixed layer of its own
 // (see SigningDoc) so its popups open above it, not behind it.
 export function SignModal({ partyId, onClose, onDone, toastOk, toastErr, layer = 0 }) {
+  const outerLift = useContext(LayerLift);
   const [payload, setPayload] = useState(null);
   const [busy, setBusy] = useState(false);
   const [reporting, setReporting] = useState(false);   // CA: Report a Missed Break
@@ -2503,6 +2515,7 @@ export function SignModal({ partyId, onClose, onDone, toastOk, toastErr, layer =
   const historyApi = useCallback(() => api.mySignHistory(partyId), [partyId]);
 
   return (
+    <LayerLift.Provider value={Math.max(layer, outerLift)}>
     <div ref={boxRef} style={fillPanelStyle(boxH)}>
       <div style={{ padding: narrow ? '10px 12px' : '12px 22px', borderBottom: '1px solid var(--line)', display: 'flex', alignItems: 'center', gap: narrow ? 8 : 12, background: 'var(--card)', flexShrink: 0 }}>
         <button className="secondary-btn" onClick={onClose} aria-label="Back" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13, flexShrink: 0 }}><ChevronLeft size={14} />{!narrow && ' Back'}</button>
@@ -2525,7 +2538,7 @@ export function SignModal({ partyId, onClose, onDone, toastOk, toastErr, layer =
           {/* CA-rule staff: Report a Missed Break instead of signing - the
               time sheet goes back to the manager and signing closes. */}
           {reporting && payload?.breakAttestation && (
-            <BreakAttestModal reviewId={payload.breakAttestation.reviewId} attestation={payload.breakAttestation} zIndex={layer ? 1400 + layer : undefined}
+            <BreakAttestModal reviewId={payload.breakAttestation.reviewId} attestation={payload.breakAttestation}
               toastErr={toastErr} onClose={() => setReporting(false)}
               onSentBack={() => {
                 setReporting(false);
@@ -2537,6 +2550,7 @@ export function SignModal({ partyId, onClose, onDone, toastOk, toastErr, layer =
         </div>
       </div>
     </div>
+    </LayerLift.Provider>
   );
 }
 

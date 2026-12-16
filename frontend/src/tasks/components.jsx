@@ -1,5 +1,6 @@
 // Task Module - shared UI atoms (inline-styled to match the export's light theme).
-import { useEffect, useLayoutEffect, useState, useRef, useId } from 'react';
+import { useEffect, useLayoutEffect, useState, useRef, useId, useContext } from 'react';
+import { LayerLift } from '../lib/layerLift';
 import { isBypassing, confirmDiscard } from '../lib/dialogGuard';
 import { useExit, MOTION } from '../lib/motion';
 import { useSheetStack, useSheetEntering, SHEET_SHADOW, SHEET_EDGE } from '../lib/sheetStack';
@@ -187,7 +188,9 @@ export function useEscapeLayer(onEscape, active = true, capture = false) {
 export const RECORD_SHEET_WIDTH = 'min(calc(100vw - 40px), max(960px, min(1320px, 72vw)))';
 export const recordSheetPx = (windowW) => Math.min(windowW - 40, Math.max(960, Math.min(1320, Math.round(windowW * 0.72))));
 
-export function Modal({ title, onClose, children, footer, width = '60vw', minHeight = '60vh', isDirty = false, onSave, placement = 'sheet', zIndex = 4000, backToClose = true, header = null, bodyStyle = null, footerStyle = null, confirmText = '', saveText = 'Save Changes' }) {
+export { LayerLift };
+
+export function Modal({ title, onClose, children, footer, width = '60vw', minHeight = '60vh', isDirty = false, onSave, placement = 'sheet', zIndex: zBase = 4000, backToClose = true, header = null, bodyStyle = null, footerStyle = null, confirmText = '', saveText = 'Save Changes' }) {
   // Phones get a full-screen sheet, the shape the task drawer already uses
   // there. A centered card sized in `vh` does not survive mobile Safari: `vh`
   // is the LARGE viewport (browser chrome hidden), so 7vh of padding plus an
@@ -196,6 +199,7 @@ export function Modal({ title, onClose, children, footer, width = '60vw', minHei
   // bar with no way to scroll to it (Sagar, Sept 2 2026: "portrait mode you
   // can't access the action buttons"). Landscape hid the bug because Safari's
   // chrome is thin there, so large and visible viewport nearly agree.
+  const zIndex = zBase + useContext(LayerLift);
   const isMobile = useIsMobile();
   const sheet = !isMobile && placement === 'sheet';
   // A touch screen wider than the phone breakpoint (a phone in landscape, a
