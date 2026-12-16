@@ -27,12 +27,52 @@ vi.mock('./ESign', () => ({ SignModal: () => null, AttachmentPlacer: () => null,
 vi.mock('../lib/queries', () => ({ useEntities: () => ({ data: [] }) }));
 
 const { default: CandidateDetailModal } = await import('./HiringCandidateDetail');
-const base = { id: 'c1', firstName: 'Jane', lastName: 'Doe', email: 'jane@gmail.com', roleTitle: 'Analyst' };
+// canSkip: the caller is HR for the company (Skip To, Mark Hired By Hand - 12/16/2026).
+const base = { id: 'c1', firstName: 'Jane', lastName: 'Doe', email: 'jane@gmail.com', roleTitle: 'Analyst', canSkip: true };
 const noop = () => {};
 const props = { onClose: noop, onStage: vi.fn(), onSchedule: vi.fn(), onOpenRoom: noop, onSendPacket: noop, onEdit: noop };
 // Everything but the one next step sits under More (11/14/2026).
 const openMore = () => fireEvent.click(screen.getByRole('button', { name: /More/ }));
 const menuItem = (name) => screen.getByRole('menuitem', { name });
+
+// Skip To (Pranshu, 12/16/2026): HR++ sends a candidate to any stage at once.
+describe('Skip To', () => {
+  const openSkip = () => fireEvent.click(screen.getByRole('button', { name: /Skip To/ }));
+
+  it('is not there for someone who is not HR for the company, nor is Mark Hired By Hand', () => {
+    render(<CandidateDetailModal {...props} candidate={{ ...base, canSkip: false, stage: 'decision' }} />);
+    expect(screen.queryByRole('button', { name: /Skip To/ })).toBeNull();
+    // Mark Hired By Hand was the only thing under More at Decision - so there is no More at all.
+    expect(screen.queryByRole('button', { name: /More/ })).toBeNull();
+    expect(screen.queryByText('Mark Hired By Hand')).toBeNull();
+  });
+
+  it('lists every other stage, and moves straight there with a note', async () => {
+    const onStage = vi.fn();
+    promptMock.mockResolvedValueOnce('Interviewed at the job fair');
+    render(<CandidateDetailModal {...props} onStage={onStage} candidate={{ ...base, stage: 'applied' }} />);
+    openSkip();
+    expect(screen.getAllByRole('menuitem').map(b => b.textContent)).toEqual(['Screening', 'Interview', 'Decision', 'Offer', 'Hired']);
+    fireEvent.click(menuItem('Decision'));
+    await waitFor(() => expect(onStage).toHaveBeenCalledWith(expect.objectContaining({ id: 'c1' }), 'decision',
+      'Interviewed at the job fair', { skip_to: true }));
+  });
+
+  it('Offer opens Make An Offer and Hired is Mark Hired By Hand', async () => {
+    ctl.choices = [{ id: 'o1', name: 'Offer Letter' }];
+    const onMakeOffer = vi.fn();
+    const onMarkHired = vi.fn();
+    render(<CandidateDetailModal {...props} onMakeOffer={onMakeOffer} onMarkHired={onMarkHired} candidate={{ ...base, stage: 'screening' }} />);
+    openSkip();
+    fireEvent.click(menuItem('Offer'));
+    await waitFor(() => expect(onMakeOffer).toHaveBeenCalled());
+    expect(confirmMock).not.toHaveBeenCalled();        // no "no interview yet" question on a skip
+    openSkip();
+    fireEvent.click(menuItem('Hired'));
+    await waitFor(() => expect(onMarkHired).toHaveBeenCalled());
+    ctl.choices = [];
+  });
+});
 
 describe('CandidateDetailModal', () => {
   it('Applied: move to Screening or reject - no Interview Room', async () => {

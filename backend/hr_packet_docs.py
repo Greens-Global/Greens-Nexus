@@ -733,8 +733,9 @@ def signing_blanks(setting, snap: Snap, merge: dict, *, any_left: bool = False) 
     that the new hire may type: never pay, a built-in or a dotted variable
     (those stay problems for HR) - unless HR ticked to send them for the new
     hire to fill (`any_left`; still never pay or a standard detail). Nothing
-    on any other packet."""
-    if setting is None or not _is_hire(setting):
+    on any other packet but an offer (Pranshu, 12/16/2026: "send the document
+    but with a warning - so the unfilled details can be filled by candidate")."""
+    if setting is None or not _fills_while_signing(setting):
         return {}
     reserved = _reserved_tokens()
     out = {}
@@ -848,18 +849,16 @@ def _country_name(code: str) -> str:
 MAX_OWN_WORDING = 400_000      # characters of JSON - a job description, not a book
 
 
-def own_wording_template(ev) -> str:
-    """The one document of an offer whose wording may be changed for this
-    candidate alone: its job description, when that is a Documents template
-    (Neil, 12/09/2026: "you should have an option to edit that specific job
-    description at the time of sending out ... you've hired someone, but
-    you're asking them to do something slightly different"). '' = none - an
-    uploaded file is a PDF, and a packet after the offer carries no job
-    description."""
-    d = ev.inputs or {}
-    if ev.kind != "offer" or not d.get("jd_in_offer") or d.get("role_jd_file") or not offer_has_jd(d):
-        return ""
-    return str(d.get("jd_template_id") or "")
+def own_wording_templates(ev) -> set:
+    """The documents of an offer whose wording may be changed for this
+    candidate alone: the letter and its job description, each a Documents
+    template (Neil, 12/09/2026: "you should have an option to edit that
+    specific job description at the time of sending out"; the letter too,
+    Pranshu 12/16/2026). An uploaded file is a PDF and has no template; a
+    packet after the offer is never reworded."""
+    if ev.kind != "offer":
+        return set()
+    return {str(e["templateId"]) for e in ev.documents or [] if e.get("templateId")}
 
 
 def with_own_wording(snaps: list, own: Optional[dict]) -> list:
@@ -1172,13 +1171,13 @@ def review_out(db: Session, ev, user: dict, *, can_see_pay: bool) -> dict:
     signing_by_tpl = {d["templateId"]: d.get("atSigning", []) for d in p["documents"]}
     prints_by_tpl = {d["templateId"]: d["printsPay"] for d in p["documents"]}
     docs = []
-    own_tpl, own = own_wording_template(ev), (ev.inputs or {}).get("own_wording") or {}
+    own_tpls, own = own_wording_templates(ev), (ev.inputs or {}).get("own_wording") or {}
     for e in ev.documents or []:
         tpl = db.query(DocTemplate).filter(DocTemplate.id == e.get("templateId")).first()
         prints = prints_by_tpl.get(e.get("templateId"), True)
         docs.append({"documentId": e["documentId"], "title": e.get("title", ""), "templateId": e.get("templateId"),
-                     # The job description may be reworded for this candidate alone, until it is sent.
-                     "canReword": bool(own_tpl) and e.get("templateId") == own_tpl and ev.status == "review",
+                     # An offer's documents may be reworded for this candidate alone, until it is sent.
+                     "canReword": e.get("templateId") in own_tpls and ev.status == "review",
                      "reworded": e.get("templateId") in own,
                      "templateName": tpl.name if tpl else "", "templateVersion": e.get("templateVersion"),
                      "version": e.get("version", 1), "publishedAt": (tpl.published_at if tpl else "") or "",
@@ -1205,7 +1204,7 @@ def review_out(db: Session, ev, user: dict, *, can_see_pay: bool) -> dict:
 
     def them(n):
         return "it" if n == 1 else "them"
-    hire = _is_hire(setting)
+    hire = _fills_while_signing(setting)
     defs_by_tpl = {s.tpl.id: s.defs for s in p["snaps"]}
     left_over = []
     for d in docs:
@@ -1229,6 +1228,10 @@ def review_out(db: Session, ev, user: dict, *, can_see_pay: bool) -> dict:
              if not str((s.defs.get(t) or {}).get("default") or "").strip()]
     warnings = ([f"Prints blank: {', '.join(blank)} - {first} left {them(len(blank))} empty. "
                  f"Click Edit to fill {them(len(blank))} in, or send as is."] if blank else [])
+    # Sent anyway, with a warning: the person fills these while signing (12/16/2026).
+    warnings += [f'Not filled yet in "{x["title"]}": {", ".join(x["details"])} - {first} fills '
+                 f'{them(len(x["details"]))} while signing, or click Edit to fill {them(len(x["details"]))} in.'
+                 for x in left_over]
     me = (user["email"] or "").lower()
     sends = may_send(ev, setting, p["verifier"]["email"], me)
     can_verify = ev.status == "review" and sends and not problems and not any(stale.values())
@@ -1970,6 +1973,12 @@ FIELD_SOURCES = HIRE_SOURCES + ("hr",)
 
 def _is_hire(setting) -> bool:
     return (getattr(setting, "event", "") or "hire") == "hire"
+
+
+def _fills_while_signing(setting) -> bool:
+    """A packet whose unfilled details the person may type while signing: a
+    hiring packet, and an offer (12/16/2026)."""
+    return _is_hire(setting) or getattr(setting, "event", "") == "offer"
 
 
 def _source_for(setting_or_event, src: str) -> str:

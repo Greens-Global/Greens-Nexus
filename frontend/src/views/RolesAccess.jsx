@@ -1334,7 +1334,22 @@ export function RoleEditor({ role, jobRoles = [], companyId = '', departments, o
   // Where this role's BOD / EOD / break messages post in Teams (Neil, 10/07).
   const [teams, setTeams] = useState(() => ({ ...EMPTY_TEAMS_TARGET, ...(role?.teams || {}) }));
   const [busy, setBusy] = useState(false);
-  const deptOptions = departments || [...new Set((jobRoles || []).map(r => r.department).filter(Boolean))].sort();
+  // Every department, picked, never typed (Pranshu, 12/16/2026: the typed box only
+  // suggested what matched the letters already in it). A shared role offers every
+  // company's departments you can see; a company's role offers that company's.
+  const [allDepts, setAllDepts] = useState(null);
+  useEffect(() => {
+    if (departments) return;
+    // A list that does not load leaves the roles' own departments - never a blank form.
+    Promise.resolve().then(() => api.getProjectDepartments())
+      .then(rows => setAllDepts((rows || []).map(r => r.name))).catch(() => setAllDepts([]));
+  }, [departments]);
+  const deptOptions = useMemo(() => {
+    const byKey = new Map();
+    [...(departments || allDepts || []), ...(departments ? [] : (jobRoles || []).map(r => r.department)), role?.department]
+      .map(d => (d || '').trim()).filter(Boolean).forEach(d => { if (!byKey.has(d.toLowerCase())) byKey.set(d.toLowerCase(), d); });
+    return [...byKey.values()].sort((a, b) => a.localeCompare(b));
+  }, [departments, allDepts, jobRoles, role?.department]);
   const initialBundle = useMemo(() => bundleOf(role?.allowed_modules), [role]);
   const dirty = name !== (role?.name || '') || tier !== (role?.tier || 'employee') || dept !== (role?.department || '')
     || desc !== (role?.description || '') || monExempt !== !!role?.monitoring_exempt
@@ -1380,9 +1395,11 @@ export function RoleEditor({ role, jobRoles = [], companyId = '', departments, o
           <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 400 }}>{ROLES[tier]?.description}</span>
         </label>
         <label style={fieldLabel}>Department
-          <input value={dept} onChange={e => setDept(e.target.value)} placeholder="e.g. Accounting" list="jr-dept-options" style={input} />
-          <datalist id="jr-dept-options">{deptOptions.map(d => <option key={d} value={d} />)}</datalist>
-          <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 400 }}>Groups this role under a department in the list. Leave blank for “Other”.</span>
+          <select value={dept} onChange={e => setDept(e.target.value)} style={input}>
+            <option value="">Other (No Department)</option>
+            {deptOptions.map(d => <option key={d} value={d}>{d}</option>)}
+          </select>
+          <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 400 }}>Groups this role under a department in the list. A department missing here is added under Settings &gt; Companies &gt; Departments.</span>
         </label>
         <label style={fieldLabel}>Description
           <textarea value={desc} onChange={e => setDesc(e.target.value)} rows={2} placeholder="Plain-language: what this role does" style={{ ...input, resize: 'vertical' }} /></label>

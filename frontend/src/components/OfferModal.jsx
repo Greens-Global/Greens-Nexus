@@ -105,7 +105,8 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
   }));
   const [person, setPerson] = useState({ first_name: c.firstName || '', last_name: c.lastName || '', address: '' });
   const [timing, setTiming] = useState({ work_start: '09:00', work_end: '17:00', work_days: ['mon', 'tue', 'wed', 'thu', 'fri'], timings_text: '' });
-  const [pay, setPay] = useState({ base: '', payBasis: 'salary', frequency: 'annual', currency: 'USD' });
+  // Per Month first (Pranshu, 12/16/2026: "it will be default to monthly, not yearly").
+  const [pay, setPay] = useState({ base: '', payBasis: 'salary', frequency: 'monthly', currency: 'USD' });
   const [answers, setAnswers] = useState({});          // the documents' own HR Answers questions
   const [jdId, setJdId] = useState('');
   const [jds, setJds] = useState([]);
@@ -144,6 +145,9 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
   // The job description goes out after the offer letter (Neil, 11/03/2026): the
   // role's own file when it has one, else its duties printed by the Job Description document.
   const pickedRole = roles.roles.find(r => r.id === roleId);
+  // A start date already passed is hired on paper (Neil, 12/16/2026: "You need to be able to go backwards").
+  const today = new Date().toISOString().slice(0, 10);
+  const backdated = !!f.start_date && f.start_date < today;
   // A role may send its offer with no job description (12/06/2026): nothing to pick, nothing to check.
   const jdOff = !isOther && pickedRole?.jdInOffer === false;
   const jdFile = jdOff ? '' : pickedRole?.jdFile || '';
@@ -202,6 +206,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
       // Never an offer with nothing after it (Neil, Oct 22): the hire would sign and then wait.
       who.worker_type && !loading && opts?.missingPacket && 'Set up the hiring packet for this place first - see below.',
       (!f.role_id || (isOther && (!f.new_role_name.trim() || !f.department))) && 'Pick the role.',
+      pickedRole && !pickedRole.department && !f.department && 'Pick the department.',
       who.worker_type && !loading && !letter && 'There is no offer letter for this hire yet - set one up, pick another above, or move them to Offer without one.',
     ],
     offer: [
@@ -211,7 +216,8 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
       loc.kind === 'location' && !picked.length && (places.length
         ? 'Tick where they will work - one location or several - or pick Remote or Hybrid.'
         : 'This company has no locations yet - pick Remote or Hybrid, or add its locations under Settings > Locations.'),
-      f.offer_expires && f.start_date && f.offer_expires > f.start_date && 'The offer has to expire on or before the start date.',
+      f.offer_expires && f.start_date && f.offer_expires > f.start_date && !backdated && 'The offer has to expire on or before the start date.',
+      f.offer_expires && f.offer_expires < today && 'The offer has to expire today or later.',
       !jdOff && !jdFile && !jdId && 'Pick the Job Description document.',
       !jdOff && !jdFile && noDuties && (isOther ? 'Type the new role\'s duties.' : `${pickedRole?.name || 'This role'} has no job description yet - add it under Settings > People & Access > Roles.`),
     ],
@@ -294,6 +300,14 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
             {roles.roles.map(r => <option key={r.id} value={r.id}>{r.name}{r.department ? ` - ${r.department}` : ''}</option>)}
             <option value={OTHER_ROLE}>Other (a new role)</option>
           </select></div>
+        {pickedRole && !pickedRole.department && (
+          <div><label style={lbl} htmlFor="of-dept">Department</label>
+            <select id="of-dept" className="form-input" style={{ width: '100%' }} value={f.department} onChange={e => pickDept(e.target.value)}>
+              <option value="">- pick a department -</option>
+              {roles.departments.map(d => <option key={d} value={d}>{d}</option>)}
+            </select>
+            <div style={hint}>{pickedRole.name} has no department - set it under Settings &gt; People &amp; Access &gt; Roles so the next offer has it.</div></div>
+        )}
         {isOther && (
           <>
             <div><label style={lbl} htmlFor="of-newrole">New Role Name</label>
@@ -369,7 +383,8 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
         <div><label style={lbl}>Start Date</label>
           <div id="of-start" className="form-input" style={{ width: '100%', display: 'flex', alignItems: 'center' }}>
             <DateField value={f.start_date} onChange={x => set('start_date', x || '')} placeholder="MM/DD/YYYY" title="Start date" style={{ width: '100%' }} />
-          </div></div>
+          </div>
+          {backdated && <div style={hint}>A start date already passed - a backdated start. The offer only has to expire today or later.</div>}</div>
         <div><label style={lbl}>Offer Expires</label>
           <div id="of-exp" className="form-input" style={{ width: '100%', display: 'flex', alignItems: 'center' }}>
             <DateField value={f.offer_expires} onChange={x => set('offer_expires', x || '')} placeholder="MM/DD/YYYY" title="Offer expires" style={{ width: '100%' }} />
@@ -543,8 +558,8 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
   const previewStep = (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100%' }}>
       <h2 style={h2}>Check the offer before it is made</h2>
-      <p style={lead}>The offer letter and the job description exactly as {first} will get them. Nothing is saved yet - go Back to change an answer,
-        or open a document in Documents to change its wording, then Refresh.</p>
+      <p style={lead}>The offer letter and the job description exactly as {first} will get them. Nothing is saved yet - go Back to change an answer.
+        To change the wording for {first} alone, press Create Offer Letter, then Edit For {first} on the document. To change it for every offer, edit it in Documents, then Refresh.</p>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
         <button type="button" className="secondary-btn" onClick={loadPreview} disabled={!!pv?.loading} style={smallBtn}>
           {pv?.loading ? <Spinner size={13} /> : <RefreshCw size={13} />} Refresh
@@ -556,7 +571,8 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
       {pv?.unfilled?.length > 0 && <Warn>These print blank: {pv.unfilled.join(', ')}. Go Back and fill them, or fix the template.</Warn>}
       {pv?.error && <Warn>{pv.error}</Warn>}
       <div className="nx-fill" style={{ flex: 1, minHeight: 420, marginTop: 12, border: '1px solid var(--line)', borderRadius: 12, overflow: 'hidden', display: 'flex' }}>
-        {pv?.url ? <iframe title="Offer letter preview" src={pv.url} style={{ flex: 1, border: 'none' }} />
+        {/* No viewer toolbar: its pen and text tools looked like editing the offer, and kept nothing (12/16/2026). */}
+        {pv?.url ? <iframe title="Offer letter preview" src={`${pv.url}#toolbar=0`} style={{ flex: 1, border: 'none' }} />
           : <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{pv?.loading ? <Spinner size="section" /> : null}</div>}
       </div>
     </div>
