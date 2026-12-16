@@ -2899,6 +2899,29 @@ def _not_long_done(cutoff: str):
                T.completed_at >= cutoff)
 
 
+# How far back of `since` a poll looks (12/16/2026). A writer stamps
+# `modified_at` when it starts and commits later - a second after for one
+# edit with its recurrence and notices, several for a bulk edit - so a row
+# stamped just BEFORE a poll's `serverTime` could commit just AFTER that poll
+# read, and the next poll (rows newer than that serverTime) never sent it:
+# every other open tab kept the old row until the task changed again. The
+# overlap sends such a row on the next poll. A row sent twice is the same row
+# twice - the client keeps tasks by id.
+DELTA_OVERLAP_SECONDS = 30
+
+
+def _delta_floor(since: str) -> str:
+    """`since` moved back by the overlap, in the same ISO shape; a `since`
+    that is not a full timestamp (a bare date) is used as it is."""
+    try:
+        at = datetime.fromisoformat(since)
+    except (TypeError, ValueError):
+        return since
+    if "T" not in since:
+        return since
+    return (at - timedelta(seconds=DELTA_OVERLAP_SECONDS)).isoformat()
+
+
 def list_tasks_delta(since: str = "", part: str = "", user: dict = Depends(get_current_user),
                      db: Session = Depends(get_db)):
     """Incremental fetch for TasksContext's mount load + repeated refresh
@@ -2910,7 +2933,9 @@ def list_tasks_delta(since: str = "", part: str = "", user: dict = Depends(get_c
     `server_time` is captured BEFORE the query runs, not after - same
     reasoning as asana_sync._pull_window's "stamped from when the fetch
     STARTED": a task edited mid-query must fall in the NEXT delta window,
-    never be missed because it looked "already covered" by this one.
+    never be missed because it looked "already covered" by this one. A poll
+    also looks DELTA_OVERLAP_SECONDS back of `since`, for the row stamped
+    before a poll and committed after it.
 
     `deletedIds` (Oct 21 2026) is every id the caller's copy must DROP, not
     only the trashed ones: a task changed in this window that the caller can
@@ -2923,6 +2948,7 @@ def list_tasks_delta(since: str = "", part: str = "", user: dict = Depends(get_c
     next full load drops it. An id that is in `tasks` is never in
     `deletedIds` (a task binned and restored inside one window is live)."""
     server_time = now_iso()
+    floor = _delta_floor(since) if since else ""
     q = db.query(models.Task)
     if not since and part in ("recent", "older"):
         # A first load in two parts (`part`, 11/05/2026): `recent` is every
@@ -2934,7 +2960,7 @@ def list_tasks_delta(since: str = "", part: str = "", user: dict = Depends(get_c
     if since:
         # Trashed rows too (their deleted_at is set): they leave the caller's
         # list like any other row they can no longer see.
-        q = q.execution_options(include_deleted=True).filter(models.Task.modified_at > since)
+        q = q.execution_options(include_deleted=True).filter(models.Task.modified_at > floor)
     fetched = q.all()
     live = [t for t in fetched if not t.deleted_at]
     manager = is_manager(user)
@@ -2958,7 +2984,7 @@ def list_tasks_delta(since: str = "", part: str = "", user: dict = Depends(get_c
     gone: list[str] = []
     if since:
         logged = (db.query(models.TaskDeleteLog.task_id)
-                  .filter(models.TaskDeleteLog.deleted_at > since).all())
+                  .filter(models.TaskDeleteLog.deleted_at > floor).all())
         gone = [d.task_id for d in logged] + [t.id for t in fetched if t.id not in kept]
     seen: set = set()
     deleted_ids = []
