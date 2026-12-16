@@ -11,6 +11,7 @@ import { isBuilderConfig } from './builderModel';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import { dialog } from '../../ui/dialog';
 import NewButton from '../NewButton';
+import { EdgeTable } from './columnEdges';
 
 // Accounting -> Packages (Neil, Sep 25). A lender asks for the same set of
 // statements every quarter, for every property with a loan. A package is that
@@ -337,7 +338,7 @@ function AdjustmentsEditor({ item, report, entities, canEdit, onClose, onSave })
           {!result && !error && <SkeletonBlocks count={4} />}
           {result && (
             <div className="acct-lines-wrap" style={{ maxHeight: 'calc(92vh - 230px)' }}>
-              <table className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
+              <EdgeTable edges="packages-tab" className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
                 <thead><tr><th scope="col">Account</th><th scope="col" className="acct-num">As Reported</th><th scope="col" className="acct-num">Adjustment</th><th scope="col" className="acct-num">Adjusted</th><th scope="col">Note</th></tr></thead>
                 <tbody>
                   {shown.map((a) => {
@@ -355,7 +356,7 @@ function AdjustmentsEditor({ item, report, entities, canEdit, onClose, onSave })
                   })}
                   {!shown.length && <tr><td colSpan={5} style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '18px 10px' }}>{accounts.length ? 'No line matches.' : 'This statement has no account lines.'}</td></tr>}
                 </tbody>
-              </table>
+              </EdgeTable>
             </div>
           )}
         </div>

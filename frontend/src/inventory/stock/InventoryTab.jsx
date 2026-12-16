@@ -1,11 +1,16 @@
 // Item Management - Inventory (Items redesign, Neil 11/02/2026).
 //
-// For items admins: the table (with its filters, four KPI tiles and the batch
-// tools), Who Has What and Activity as views inside it - the view rides the
-// address (inventory:whohas, inventory:activity). Add Item gets a Serial and
-// Save and Add Another; Import CSV is the path for many items at once.
+// For items admins: the table (with its filters, the counts line and the batch
+// tools) and Who Has What as views inside it - the view rides the address
+// (inventory:whohas). Activity is its own tab since 12/16/2026 (Neil: "move it
+// out to be a top navigation bar page"). Add Item gets a Serial and Save and
+// Add Another; Import CSV is the path for many items at once.
+//
+// Every filter takes several picks, and Person narrows to who has the item
+// (Neil, 12/16/2026) - each is ChipMultiSelect's `filter` look, an empty pick
+// meaning All.
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { Filter, Table2, Users, History } from 'lucide-react';
+import { Filter, Table2, Users } from 'lucide-react';
 import { api } from '../../api';
 import { useAssignments, AssignItemModal } from '../../components/Assignments';
 import { ITEM_TYPES, DEPARTMENTS } from '../model/status';
@@ -23,25 +28,31 @@ import { ImportItemsModal } from '../manage/ImportItemsModal';
 import { ReportModal } from '../manage/ReportModal';
 import { DeletedItemsModal } from '../manage/DeletedItemsModal';
 import { WhoHasItTab } from '../whohas/WhoHasItTab';
-import { AuditLogPanel } from '../audit/AuditLogPanel';
 import { itemsToast as toast } from '../ui/Toast';
 import { printItemTags } from '../scan/events';
+import { ChipMultiSelect } from '../../tasks/components';
+import { holderKeyOf, declaredKeyOf, NOBODY, LIVE } from '../model/holder';
+import { useNameResolver } from '../../lib/useNameResolver';
 
 const VIEWS = [
   { key: 'table', label: 'Table', Icon: Table2 },
   { key: 'whohas', label: 'Who Has What', Icon: Users },
-  { key: 'activity', label: 'Activity', Icon: History },
 ];
 
-export function InventoryTab({ view, onViewChange, items, itemsLoading, itemsError, checkouts, refreshItems, patchItemLocal, removeItemsLocal, addItemLocal, canDelete, onOpenItem, toolbarEnd = null }) {
+const FILTER_TRIGGER = { minHeight: 36, fontSize: 13, padding: '4px 10px' };
+const pick = (list, v) => list.length === 0 || list.includes(v);
+
+export function InventoryTab({ view, onViewChange, items, itemsLoading, itemsError, checkouts, refreshItems, patchItemLocal, removeItemsLocal, addItemLocal, canDelete, onOpenItem, toolbarEnd = null, locate = null, onLocateDone }) {
   const { refreshAssignments } = useAssignments();
   const { myEmail } = useItemsIdentity();
   const current = VIEWS.some(v => v.key === view) ? view : 'table';
-  const [deptFilter, setDeptFilter] = useState('All');
-  const [typeFilter, setTypeFilter] = useState('All');
-  const [ownershipFilter, setOwnershipFilter] = useState('All');
-  const [locationFilter, setLocationFilter] = useState('All');
-  const [modelFilter, setModelFilter] = useState('All');
+  const nameOf = useNameResolver();
+  const [depts, setDepts] = useState([]);
+  const [types, setTypes] = useState([]);
+  const [owners, setOwners] = useState([]);
+  const [locs, setLocs] = useState([]);
+  const [models, setModels] = useState([]);
+  const [people, setPeople] = useState([]);
   const [cardFilter, setCardFilter] = useState(null);
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
@@ -59,23 +70,61 @@ export function InventoryTab({ view, onViewChange, items, itemsLoading, itemsErr
 
   const overdueIds = useMemo(() => new Set(checkouts.filter(c => c.status === 'allocated' && checkoutDueInfo(c).overdue).map(c => c.itemId)), [checkouts]);
 
+  const liveByItem = useMemo(() => new Map(checkouts.filter(c => LIVE.includes(c.status)).map(c => [c.itemId, c])), [checkouts]);
+  const deptOptions = useMemo(() => [...new Set([...DEPARTMENTS.filter(d => d !== 'All'), ...items.map(i => (i.department || '').trim()).filter(Boolean)])].sort(), [items]);
   const typeOptions = useMemo(() => {
-    const present = new Set(items.filter(i => deptFilter === 'All' || (i.department || '') === deptFilter).map(i => (i.itemType || '').trim()).filter(Boolean));
-    return [...new Set([...ITEM_TYPES, ...present])].filter(t => present.has(t) || deptFilter === 'All').sort();
-  }, [items, deptFilter]);
+    const present = new Set(items.filter(i => pick(depts, i.department || '')).map(i => (i.itemType || '').trim()).filter(Boolean));
+    return [...new Set([...ITEM_TYPES, ...present])].filter(t => present.has(t) || depts.length === 0).sort();
+  }, [items, depts]);
   const locationOptions = useMemo(() => [...new Set(items.map(i => (i.location || '').trim()).filter(Boolean))].sort(), [items]);
-  const modelOptions = useMemo(() => [...new Set(items.filter(i =>
-    (deptFilter === 'All' || (i.department || '') === deptFilter) && (typeFilter === 'All' || (i.itemType || '') === typeFilter))
-    .map(i => cleanField(i.model)).filter(Boolean))].sort(), [items, deptFilter, typeFilter]);
-  useEffect(() => { if (typeFilter !== 'All' && !typeOptions.includes(typeFilter)) setTypeFilter('All'); }, [typeOptions, typeFilter]);
-  useEffect(() => { if (modelFilter !== 'All' && !modelOptions.includes(modelFilter)) setModelFilter('All'); }, [modelOptions, modelFilter]);
+  const modelOptions = useMemo(() => [...new Set(items.filter(i => pick(depts, i.department || '') && pick(types.filter(x => typeOptions.includes(x)), i.itemType || ''))
+    .map(i => cleanField(i.model)).filter(Boolean))].sort(), [items, depts, types, typeOptions]);
+  // Everyone who has something, by the name People gives them; then nobody.
+  const personOptions = useMemo(() => {
+    const seen = new Map();
+    for (const i of items) {
+      const key = holderKeyOf(i, liveByItem);
+      if (!key || seen.has(key)) continue;
+      const co = liveByItem.get(i.id);
+      const label = key.startsWith('name:')
+        ? (i.assignedToName || co?.requestedBy || '').trim()
+        : nameOf(key, i.assignedToEmail ? i.assignedToName : co?.requestedBy);
+      seen.set(key, label);
+    }
+    // Lost / retired items count under the person they are declared against.
+    for (const i of items) {
+      const key = declaredKeyOf(i);
+      if (key && !seen.has(key)) seen.set(key, key.startsWith('name:') ? (i.opStatusPersonName || '').trim() : nameOf(key, i.opStatusPersonName));
+    }
+    return [...[...seen].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label)),
+      { id: NOBODY, label: 'Not With Anyone' }];
+  }, [items, liveByItem, nameOf]);
+  // A pick that is no longer offered (its department or type was taken off)
+  // stops counting - worked out here, never by rewriting the picks.
+  const typesOn = useMemo(() => types.filter(x => typeOptions.includes(x)), [types, typeOptions]);
+  const modelsOn = useMemo(() => models.filter(x => modelOptions.includes(x)), [models, modelOptions]);
 
-  const scoped = useMemo(() => items.filter(i =>
-    (deptFilter === 'All' || (i.department || '') === deptFilter)
-    && (ownershipFilter === 'All' || (i.ownershipType || 'transient') === ownershipFilter)
-    && (locationFilter === 'All' || (i.location || '') === locationFilter)
-    && (typeFilter === 'All' || (i.itemType || '') === typeFilter)
-    && (modelFilter === 'All' || cleanField(i.model) === modelFilter)), [items, deptFilter, ownershipFilter, locationFilter, typeFilter, modelFilter]);
+  const matches = useCallback(i =>
+    pick(depts, i.department || '')
+    && pick(owners, i.ownershipType || 'transient')
+    && pick(locs, (i.location || '').trim())
+    && pick(typesOn, i.itemType || '')
+    && pick(modelsOn, cleanField(i.model))
+    && (pick(people, holderKeyOf(i, liveByItem) || NOBODY) || people.includes(declaredKeyOf(i))), [depts, owners, locs, typesOn, modelsOn, people, liveByItem]);
+  const scoped = useMemo(() => items.filter(matches), [items, matches]);
+  const clearFilters = useCallback(() => { setDepts([]); setTypes([]); setOwners([]); setLocs([]); setModels([]); setPeople([]); }, []);
+
+  // Activity's Locate (its own tab now): show the item on the table with every
+  // filter off, or the Recycle Bin when it was deleted.
+  useEffect(() => {
+    if (!locate) return;
+    const found = items.find(x => x.id === locate.id) || (locate.name && items.find(x => x.name === locate.name));
+    if (found) {
+      setSearch(''); clearFilters(); setCardFilter(null);
+      setHighlightItemId(null); setTimeout(() => setHighlightItemId(found.id), 0);
+    } else { setDeletedHighlightId(locate.id || ''); setSheet({ kind: 'deleted' }); }
+    onLocateDone?.();
+  }, [locate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The four numbers that matter (the old strip had seven): what can go out,
   // what is out, what is late, and what it is all worth - one quiet sentence
@@ -110,32 +159,22 @@ export function InventoryTab({ view, onViewChange, items, itemsLoading, itemsErr
     </p>
   );
 
-  const sel = (v) => (v && v !== 'All') ? ' is-on' : '';
+  const asOptions = (list) => list.map(x => ({ id: x, label: x }));
+  const multi = (label, plural, value, onChange, options, width = 150) => (
+    <div className="it-multi" style={{ width, flex: '0 0 auto' }}>
+      <ChipMultiSelect value={value} onChange={onChange} options={options} filter label={label} placeholderInk
+        placeholder={`All ${plural}`} searchPlaceholder={`Search ${plural.toLowerCase()}…`} triggerStyle={FILTER_TRIGGER} />
+    </div>
+  );
   const filterSelects = (
     <>
       <Filter size={13} style={{ color: 'var(--muted)' }} aria-hidden="true" />
-      <select className={`form-input it-select${sel(deptFilter)}`} value={deptFilter} onChange={e => setDeptFilter(e.target.value)} aria-label="Department">
-        {DEPARTMENTS.map(d => <option key={d} value={d}>{d === 'All' ? 'All Departments' : d}</option>)}
-      </select>
-      <select className={`form-input it-select${sel(locationFilter)}`} value={locationFilter} onChange={e => setLocationFilter(e.target.value)} aria-label="Location">
-        <option value="All">All Locations</option>
-        {locationOptions.map(l => <option key={l}>{l}</option>)}
-      </select>
-      <select className={`form-input it-select${sel(typeFilter)}`} value={typeFilter} onChange={e => setTypeFilter(e.target.value)} aria-label="Type">
-        <option value="All">All Types</option>
-        {typeOptions.map(t => <option key={t}>{t}</option>)}
-      </select>
-      {modelOptions.length > 0 && (
-        <select className={`form-input it-select${sel(modelFilter)}`} value={modelFilter} onChange={e => setModelFilter(e.target.value)} aria-label="Model">
-          <option value="All">All Models</option>
-          {modelOptions.map(m => <option key={m}>{m}</option>)}
-        </select>
-      )}
-      <select className={`form-input it-select${sel(ownershipFilter)}`} value={ownershipFilter} onChange={e => setOwnershipFilter(e.target.value)} aria-label="Ownership">
-        <option value="All">All Ownership</option>
-        <option value="transient">Temporary</option>
-        <option value="permanent">Permanent</option>
-      </select>
+      {multi('Person', 'People', people, setPeople, personOptions, 160)}
+      {multi('Department', 'Departments', depts, setDepts, asOptions(deptOptions))}
+      {multi('Location', 'Locations', locs, setLocs, asOptions(locationOptions))}
+      {multi('Type', 'Types', typesOn, setTypes, asOptions(typeOptions), 130)}
+      {modelOptions.length > 0 && multi('Model', 'Models', modelsOn, setModels, asOptions(modelOptions), 130)}
+      {multi('Ownership', 'Ownership', owners, setOwners, [{ id: 'transient', label: 'Temporary' }, { id: 'permanent', label: 'Permanent' }], 150)}
     </>
   );
 
@@ -185,7 +224,8 @@ export function InventoryTab({ view, onViewChange, items, itemsLoading, itemsErr
       {current === 'table' && (
         <ManagerManageTab
           items={items} itemsLoading={itemsLoading} itemsError={itemsError}
-          deptFilter={deptFilter} typeFilter={typeFilter} ownershipFilter={ownershipFilter} locationFilter={locationFilter} modelFilter={modelFilter}
+          filterFn={matches} filterKey={JSON.stringify([depts, owners, locs, typesOn, modelsOn, people])}
+          deptFilter={depts.length === 1 ? depts[0] : 'All'} typeFilter={typesOn.length === 1 ? typesOn[0] : 'All'}
           search={deferredSearch} searchValue={search} onSearchChange={setSearch}
           refreshItems={refreshItems} canDelete={canDelete}
           onAdd={() => setSheet({ kind: 'add' })} onEdit={item => setSheet({ kind: 'edit', item })}
@@ -202,19 +242,9 @@ export function InventoryTab({ view, onViewChange, items, itemsLoading, itemsErr
           filterControls={filterSelects} cardFilter={cardFilter} />
       )}
       {current === 'whohas' && (
-        <WhoHasItTab items={items} checkouts={checkouts} onOpenItem={onOpenItem} />
-      )}
-      {current === 'activity' && (
-        <AuditLogPanel items={items} onChanged={refreshItems}
-          onOpenItem={it => { const found = items.find(x => x.id === it.id); if (found) onOpenItem(found.id); else toast('That item no longer exists (it may have been deleted).', 'error'); }}
-          onLocate={it => {
-            const found = items.find(x => x.id === it.id) || (it.name && items.find(x => x.name === it.name));
-            if (found) {
-              setSearch(''); setDeptFilter('All'); setTypeFilter('All'); setOwnershipFilter('All'); setLocationFilter('All'); setModelFilter('All'); setCardFilter(null);
-              onViewChange('table');
-              setHighlightItemId(null); setTimeout(() => setHighlightItemId(found.id), 0);
-            } else { setDeletedHighlightId(it.id || ''); setSheet({ kind: 'deleted' }); }
-          }} />
+        <WhoHasItTab items={items} checkouts={checkouts} onOpenItem={onOpenItem}
+          onShowPerson={key => { setSearch(''); clearFilters(); setCardFilter(null); setPeople([key]); onViewChange('table'); }}
+          onShowLocation={loc => { setSearch(''); clearFilters(); setCardFilter(null); setLocs([loc]); onViewChange('table'); }} />
       )}
 
       {sheet?.kind === 'add' && <AddItemModal allowAddAnother onClose={() => setSheet(null)} onSave={handleAddItem} types={itemTypes} />}

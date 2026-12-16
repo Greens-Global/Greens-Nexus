@@ -173,4 +173,17 @@ describe('Accounting layout across a reload', () => {
     expect(api.saveAccountingPrefs.mock.calls[0]).toHaveLength(1);
     window.dispatchEvent(new Event('pageshow'));
   });
+  it('once, a saved width over 480 px goes back to the table\'s own width and that is saved (12/16/2026)', async () => {
+    const wide = { tableViews: { 'ama-questions': { draft: { widths: { description: 1200, vendor: 259 } } } } };
+    let { prefs, api } = await reload(wide, iso(Date.now() - 60000));
+    const { result } = await open(prefs);
+    expect(result.current[0].tableViews['ama-questions'].draft.widths).toEqual({ vendor: 259 });
+    await wait(900);
+    expect(api.saveAccountingPrefs).toHaveBeenCalledWith(expect.objectContaining({ widthsTidied: prefs.WIDTHS_TIDY }));
+    // Done once: a width made wide again afterwards is the person's own.
+    const again = { ...wide, widthsTidied: prefs.WIDTHS_TIDY };
+    ({ prefs, api } = await reload(again, iso(Date.now())));
+    const second = await open(prefs);
+    expect(second.result.current[0].tableViews['ama-questions'].draft.widths.description).toBe(1200);
+  });
 });

@@ -8,6 +8,7 @@ import { useFeed, useForecastMonthly, useHoldings, useTrend } from './hooks';
 import { ExplainFigure, useExplain } from './CashExplain';
 import { budgetCellExplain, budgetSpanExplain, cashOnHandExplain, investmentsExplain, liquidExplain, minCashExplain, unrealizedExplain } from './cashExplanations';
 import { trendMonthExplain } from './capitalExplanations';
+import { EdgeTable } from '../columnEdges';
 
 // Cash and banking widgets: investment portfolio, cash trend, cash by
 // entity, bank lines to code, and the monthly cash forecast.
@@ -131,7 +132,7 @@ export function UncatWidget({ onOpenBanks }) {
   return (
     <div>
       <div className="req-table-wrapper">
-        <table className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
+        <EdgeTable edges="cash-widgets-1" className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
           <thead><tr><th>Date</th><th>Description</th><th style={num}>Amount</th><th>Suggested Account</th></tr></thead>
           <tbody>
             {feed.lines.map((l) => (
@@ -144,7 +145,7 @@ export function UncatWidget({ onOpenBanks }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </EdgeTable>
       </div>
       <div style={{ marginTop: 8, display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-muted)' }}>
         {onOpenBanks ? (
@@ -192,7 +193,7 @@ export function CashForecastWidget() {
       </div>
       <Lines data={data} series={[{ key: 'end', label: 'Ending cash', color: 'var(--wk-brand-ink, #2b45e1)' }]} height={150} hline={{ v: f.minCash, label: 'minimum' }} />
       <div className="req-table-wrapper" style={{ overflowX: 'auto' }}>
-        <table className="req-table" style={{ fontVariantNumeric: 'tabular-nums', fontSize: 12 }}>
+        <EdgeTable edges="cash-widgets-2" className="req-table" style={{ fontVariantNumeric: 'tabular-nums', fontSize: 12 }}>
           <thead><tr><th style={{ position: 'sticky', left: 0, background: 'var(--bg-card)' }}>Month</th>{f.months.map((k, i) => <th key={k} style={num}>{mShort(k)}{f.budgeted[i] ? '' : ' *'}</th>)}</tr></thead>
           <tbody>
             {rowsDef.map(([label, vals, kind, id]) => (
@@ -202,7 +203,7 @@ export function CashForecastWidget() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </EdgeTable>
       </div>
       <Footnote>
         Receipts and costs come from the posted budget for each month; debt service from the loan schedule; distributions from partner capital. {cashSplit.ncOnly ? 'Opening cash is the partner entities\' own (non-controllable) cash.' : 'Non-controllable cash in partner entities is excluded.'}

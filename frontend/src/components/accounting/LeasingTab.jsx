@@ -25,6 +25,7 @@ import { ColumnFilterRow, ColumnFiltersEmpty, useColumnFilters } from './columnF
 import { filterCellOf, filterColumnsOf } from './viewFilterColumns';
 import { StatusLabel } from '../StatusLabel';
 import HoldButton from '../../ui/HoldButton';
+import LoadingButton from '../../ui/LoadingButton';
 import PlaceLink from '../PlaceLink';
 import { ExplainFigure, useExplainPanel } from './ExplainPanel';
 import { accountRowExplain, countsMonth, leaseBalanceExplain, leaseLinesOpen, leaseRowFigures, lateFeesExplain, outstandingTotalExplain, owedExplain, rollMonthExplain, rollSummaryExplain, spanDates, spanTitle } from './leasingExplain';
@@ -755,7 +756,7 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
               pageSize={pageSize} pageKey={pageKey} onDrillAccount={xp.account} onDrillLease={xp.leaseTotal} onExplainBalance={xp.leaseBalance} onExplainTotals={xp}
               focus={focus} onMissing={() => setCompleteNote("That source is hidden by the table view's filters. Clear them in the bar to see it.")} />}
             {section === 'outstanding' && <Outstanding view={outView} filters={{ ...outFilters, columns: OUTSTANDING_FILTERS }} rows={outView.rows} year={year} py={py} pageSize={pageSize} pageKey={pageKey} xp={xp} />}
-            {section === 'tenants' && <Tenants view={payersView} filters={{ ...payerFilters, columns: PAYER_FILTERS }} rows={payersView.rows} py={py} canEdit={canEdit} pageSize={pageSize} pageKey={pageKey} onEdit={(l) => setEditing({ lease: l })} onReplace={(l) => setEditing({ lease: { ...blank(l.incomeType || 'lease'), propertyName: l.propertyName, region: l.region, tenancy: l.tenancy, landlord: l.landlord, entityCode: l.entityCode, incomeAccounts: l.incomeAccounts, lateFee: l.lateFee, dueDay: l.dueDay, graceDays: l.graceDays }, replacing: l })} />}
+            {section === 'tenants' && <Tenants view={payersView} filters={{ ...payerFilters, columns: PAYER_FILTERS }} rows={payersView.rows} py={py} canEdit={canEdit} pageSize={pageSize} pageKey={pageKey} onEdit={(l) => setEditing({ lease: l })} onReplace={(l) => setEditing({ lease: { ...blank(l.incomeType || 'lease'), propertyAssetId: l.propertyAssetId || '', space: l.space || '', propertyName: l.propertyName, region: l.region, tenancy: l.tenancy, landlord: l.landlord, entityCode: l.entityCode, incomeAccounts: l.incomeAccounts, lateFee: l.lateFee, dueDay: l.dueDay, graceDays: l.graceDays }, replacing: l })} />}
           </div>
         )}
       </div>
@@ -1396,7 +1397,6 @@ function MonthDetail({ cell, canEdit, onClose, onSaved }) {
   const ledgerRow = row.kind === 'account';
   const [adjustment, setAdjustment] = useState(month.adjustment || 0);
   const [note, setNote] = useState(month.note || '');
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [entry, setEntry] = useState(null);           // { id, no } open in EntryDetail
   const s = STATUS[month.status] || STATUS.none;
@@ -1416,10 +1416,12 @@ function MonthDetail({ cell, canEdit, onClose, onSaved }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [tryClose]);
+  // The button carries its own answer (LoadingButton): the month closes once the check has been seen.
   const save = () => {
-    setBusy(true);
     setError('');
-    api.setLeasingMonth(row.lease.id, month.month, { adjustment: Number(adjustment) || 0, note }).then(onSaved).catch((e) => { setError(e?.message || 'Could not save.'); setBusy(false); });
+    return api.setLeasingMonth(row.lease.id, month.month, { adjustment: Number(adjustment) || 0, note })
+      .then((d) => () => onSaved(d))
+      .catch((e) => { setError(e?.message || 'Could not save.'); throw e; });
   };
   const fact = (k, v, strong) => (<div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 14, padding: '3px 0' }}><span style={{ color: 'var(--text-secondary)' }}>{k}</span><span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: strong ? 700 : 400 }}>{v}</span></div>);
   const title = ledgerRow ? `${row.account.code} ${row.account.title}` : row.lease.propertyName;
@@ -1468,7 +1470,7 @@ function MonthDetail({ cell, canEdit, onClose, onSaved }) {
         {leaving ? <LeaveConfirm onKeep={() => setLeaving(false)} onDiscard={onClose} /> : (
           <div className="modal-footer">
             <button type="button" className="secondary-btn" onClick={onClose}>{edits ? 'Cancel' : 'Close'}</button>
-            {edits && <button type="button" className="primary-btn" onClick={save} disabled={!dirty || busy}>{busy ? 'Saving...' : 'Save'}</button>}
+            {edits && <LoadingButton onClick={save} disabled={!dirty}>Save</LoadingButton>}
           </div>
         )}
       </div>
@@ -1486,7 +1488,6 @@ function LeaseEditor({ lease, replacing, canDelete, onClose, onSaved, onDirty, f
   const [movedOut, setMovedOut] = useState(() => { const d = new Date(`${lease.leaseStart || iso(new Date())}T00:00:00`); d.setDate(d.getDate() - 1); return iso(d); });
   const [customers, setCustomers] = useState(null);
   const [entities, setEntities] = useState([]);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const set = (p) => setL((x) => ({ ...x, ...p }));
   // Oct 14 (Neil): unsaved changes ask Keep Editing / Discard Edits when the
@@ -1528,12 +1529,12 @@ function LeaseEditor({ lease, replacing, canDelete, onClose, onSaved, onDirty, f
     incomeType: l.incomeType || 'lease', securityDeposit: Number(l.securityDeposit) || 0, lateFee: Number(l.lateFee) || 0, dueDay: Number(l.dueDay) || 1, graceDays: Number(l.graceDays) || 0,
     incomeAccounts: String(l.incomeAccounts).split(',').map((x) => x.trim()).filter(Boolean),
     rates: l.rates.map((r) => ({ startDate: r.startDate, rent: Number(r.rent) || 0, cam: Number(r.cam) || 0, other: Number(r.other) || 0, note: r.note || '' })) });
+  // The button carries its own answer (LoadingButton): the editor closes once the check has been seen.
   const save = () => {
-    if (!ready || busy) return;
-    setBusy(true);
+    if (!ready) return false;
     setError('');
     const work = replacing ? api.replaceLeasingTenant(replacing.id, { ...body(), movedOut }) : l.id ? api.updateLeasingLease(l.id, body()) : api.createLeasingLease(body());
-    work.then(onSaved).catch((e) => { setError(e?.message || 'Could not save the lease.'); setBusy(false); });
+    return work.then((d) => () => onSaved(d)).catch((e) => { setError(e?.message || 'Could not save the lease.'); throw e; });
   };
   // Oct 15 (Charmi): picking the tenant fills the empty contact fields from
   // the Intacct customer record - never over something typed. A field filled
@@ -1588,7 +1589,7 @@ function LeaseEditor({ lease, replacing, canDelete, onClose, onSaved, onDirty, f
           <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
             <StillNeeded missing={missing} />
             <button type="button" className="secondary-btn" onClick={onClose}>Cancel</button>
-            <button type="button" className="primary-btn" onClick={save} disabled={!ready || busy}>{busy ? 'Saving...' : 'Save'}</button>
+            <LoadingButton onClick={save} disabled={!ready}>Save</LoadingButton>
           </span>
         </div>
       )}>

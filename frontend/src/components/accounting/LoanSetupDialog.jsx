@@ -9,6 +9,7 @@ import { EntityPicker, control } from './reportControls';
 import { POLL_MS, ScanProgress, entitiesScannedText, useLedgerScan } from './LedgerScan';
 import { EgnyteField, folderName, useBackdropClose } from './LoanDialogs';
 import { WarnMark } from './warnMark';
+import { EdgeTable } from './columnEdges';
 
 // + Add > From the Ledger (was "Set Up From the Ledger"): the proposals,
 // ticked and created. The scan is a background job on the API (Oct 2: 145 s
@@ -242,7 +243,7 @@ export default function LoanSetupDialog({ asof, entities = [], entityLabel = '',
                 <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--text-secondary)' }}>{shown.length} of {rows.length} shown · <strong>{count}</strong> ticked</span>
               </div>
               <div className="req-table-wrapper" style={{ overflow: 'auto', border: '1px solid var(--border-color)', borderRadius: 8 }}>
-                <table className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                <EdgeTable edges="loan-setup-dialog" className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
                   <thead style={{ position: 'sticky', top: 0, zIndex: 1 }}>
                     <tr>
                       <th style={{ width: 30 }}><HeaderCheck shown={shownSelectable} picked={picked} onChange={tickShown} /></th>
@@ -277,7 +278,7 @@ export default function LoanSetupDialog({ asof, entities = [], entityLabel = '',
                       );
                     })}
                   </tbody>
-                </table>
+                </EdgeTable>
               </div>
             </>
           )}

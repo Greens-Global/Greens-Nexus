@@ -774,12 +774,60 @@ class HrHearsAndOwnWordingTests(OfferCase):
         pdf = self.client.get(f"/hr/life-events/{eid}/documents/{other['documents'][0]['documentId']}/pdf")
         self.assertEqual(pdf.status_code, 403)
 
+    def test_a_start_date_already_passed_can_still_be_offered(self):
+        # Hired on paper (Neil, 12/16/2026: "You need to be able to go backwards").
+        from datetime import date, timedelta
+        import hr_life_events as hle
+        today = hle._today()
+        yesterday = (date.fromisoformat(today) - timedelta(days=1)).isoformat()
+        r = self._offer(start_date=yesterday, offer_expires=today)
+        self.assertEqual(r.status_code, 200, r.text)
+        # A start still ahead keeps the old rule, and the offer never expires in the past.
+        self.assertTrue(hle.expires_after_start("2099-01-01", "2099-01-02"))
+        self.assertFalse(hle.expires_after_start(yesterday, today))
+
+    def test_an_offer_with_a_blank_detail_goes_out_for_the_candidate_to_fill(self):
+        # Pranshu, 12/16/2026: "it should have the ability to send ... but with a
+        # warning - so the unfilled details can be filled by candidate".
+        db = database.SessionLocal()
+        db.query(models.DocTemplate).filter_by(id="t-letter").update({"content": _doc(
+            _p("Dear ", "{{full_name}}", ", you join ", "{{department}}", ". Pay: ", "{{salary}}", "."), _sig("employee"))})
+        db.query(models.DocTemplateVersion).filter_by(id="v-t-letter").update({"content": _doc(
+            _p("Dear ", "{{full_name}}", ", you join ", "{{department}}", ". Pay: ", "{{salary}}", "."), _sig("employee"))})
+        db.query(models.HrCandidate).filter_by(id="cand-1").update({"department": ""})
+        db.commit()
+        db.close()
+        r = self._offer(department="")
+        self.assertEqual(r.status_code, 200, r.text)
+        eid = r.json()["id"]
+        review = self._review(eid)
+        self.assertEqual(review["problems"], [])
+        self.assertEqual(review["leftForThem"][0]["details"], ["Department"])
+        # The review screen warns from leftForThem; Verify And Send waits for HR's tick.
+        self.assertEqual(self._verify(eid, review, any_left=True).status_code, 200)
+        self.db.expire_all()
+        req = self.db.get(models.HrSignRequest, self._ev(eid).sign_request_id)
+        boxes = [f for f in (req.fields or []) + [x for d in req.documents or [] for x in d.get("fields") or []]
+                 if f.get("type") == "text"]
+        self.assertEqual([(b["label"], b["required"]) for b in boxes], [("Department", True)])
+
+    def test_the_packet_list_names_who_holds_each_role(self):
+        # "Who is getting a copy?" (Neil, 12/16/2026) - a company's packet names the person.
+        import hr_life_events as hle
+        db = database.SessionLocal()
+        try:
+            got = hle.ser_setting(db, db.get(models.HrPacketSetting, "s-hire"))["signers"]
+        finally:
+            db.close()
+        self.assertEqual(got[0], "The Person (Signs)")         # the person signs first
+        self.assertRegex(got[1], r"^HR - \S.* \(Signs\)$")
+
     def test_the_job_description_is_reworded_for_this_candidate_only(self):
         r = self._offer()
         self.assertEqual(r.status_code, 200, r.text)
         eid = r.json()["id"]
         docs = {d["templateId"]: d for d in self._review(eid)["documents"]}
-        self.assertEqual((docs["t-jd"]["canReword"], docs["t-letter"]["canReword"]), (True, False))
+        self.assertEqual((docs["t-jd"]["canReword"], docs["t-letter"]["canReword"]), (True, True))
         jd, letter = docs["t-jd"]["documentId"], docs["t-letter"]["documentId"]
         mine = _doc(_p("Duties: ", "{{role_description}}"), _p("Your hours are 7:00 AM - 3:00 PM."))
         r = self.client.put(f"/hr/life-events/{eid}/documents/{jd}/wording", json={"content": mine})
@@ -795,8 +843,11 @@ class HrHearsAndOwnWordingTests(OfferCase):
             self.assertNotIn("7:00 AM", str(db.get(models.DocTemplate, "t-jd").content))
         finally:
             db.close()
-        # Only the job description, and never a new signature spot.
-        self.assertEqual(self.client.put(f"/hr/life-events/{eid}/documents/{letter}/wording", json={"content": mine}).status_code, 409)
+        # The letter too (12/16/2026), and never a new signature spot.
+        r = self.client.put(f"/hr/life-events/{eid}/documents/{letter}/wording",
+                            json={"content": self.client.get(f"/hr/life-events/{eid}/documents/{letter}/wording").json()["content"]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue({d["templateId"]: d for d in r.json()["documents"]}["t-letter"]["reworded"])
         signed = _doc(_p("Duties."), _sig("company"))
         self.assertEqual(self.client.put(f"/hr/life-events/{eid}/documents/{jd}/wording", json={"content": signed}).status_code, 400)
         # Back to the role's own wording.

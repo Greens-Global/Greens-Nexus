@@ -22,7 +22,9 @@ Checklist Library (and per company with the company picked > Checklists). Each r
             or holiday moves to the previous business day
   applies   who the row is for: types (full_time, part_time, intern,
             contractor, or "employee" = anything but contractor), countries
-            (US, IN), exit_types (offboarding only). Empty = everyone.
+            (US, IN), exit_types (offboarding only), holds (what Nexus shows
+            them holding when the checklist starts: items, no_items,
+            envelopes - hr_checklists.HOLDS). Empty = everyone.
   signal    optional - lets Nexus tick the row by itself (hr_checklists.SIGNALS);
             several are joined by "|" and any one met ticks it
 
@@ -47,6 +49,12 @@ US_EMP = {"types": ["employee"], "countries": ["US"]}
 IN_EMP = {"types": ["employee"], "countries": ["IN"]}
 CONTRACTOR = {"types": ["contractor"]}
 NOT_DEATH = {"exit_types": [t for t in EXIT_TYPES if t != "death"]}
+# What the person holds (Charmi, 12/14/2026), read from Nexus at the start:
+# an equipment step only for someone Item Management shows equipment with,
+# the envelope step only for someone with an open Nexus Sign envelope.
+HAS_ITEMS = {"holds": ["items"]}
+NO_ITEMS = {"holds": ["no_items"]}
+HAS_ENVELOPES = {"holds": ["envelopes"]}
 
 
 def _row(key, phase, title, owner, anchor, offset=0, bd=False, applies=None,
@@ -151,9 +159,10 @@ OFFBOARDING = [
          hint="Anyone outsiders email gets a shared mailbox with an auto-reply. If an export is needed, test it now from the Documents tab."),
     _row("OFF-06", Q1, "Direct Reports And Company Roles Reassigned", "hr", "X", -5, signal="roles_clear",
          hint="Reports-to of their team, the company HR contact or manager, approver and allocator roles, accounting scopes."),
-    _row("OFF-07", Q1, "Equipment Return Arranged", "it", "X", -5,
+    _row("OFF-07", Q1, "Equipment Return Arranged", "it", "X", -5, applies=HAS_ITEMS, signal="no_items",
          hint="Remote staff get a prepaid return label and a box."),
-    _row("OFF-08", Q1, "Open Nexus Sign Envelopes Re-Routed Or Voided", "hr", "X", -3),
+    _row("OFF-08", Q1, "Open Nexus Sign Envelopes Re-Routed Or Voided", "hr", "X", -3,
+         applies=HAS_ENVELOPES, signal="envelopes_clear"),
     _row("OFF-09", Q1, "Exit Interview (Optional)", "hr", "X", -3,
          applies={"types": ["employee"], "exit_types": ["resignation", "retirement", "end_of_contract"]}),
     _row("OFF-10", Q1, "Paid Leave Balance For Payout", "accounting", "X", -2, applies=EMP),
@@ -163,7 +172,10 @@ OFFBOARDING = [
          applies={"types": ["employee"], **NOT_DEATH},
          hint="Mid-period leavers submit; the manager writes the final hours on the exit record and Payroll pays from them."),
 
-    _row("OFF-13", Q2, "Equipment Collected", "it", "X", 0),
+    _row("OFF-13", Q2, "Equipment Collected", "it", "X", 0, applies=HAS_ITEMS, signal="no_items"),
+    _row("OFF-30", Q2, "No Equipment Confirmed", "hr", "X", 0, applies=NO_ITEMS,
+         hint="Item Management shows nothing with them. Check with their manager that no laptop, phone, "
+              "keys or card is still with them outside it."),
     _row("OFF-14", Q2, "Exit Acknowledgement Signed", "hr", "X", 0, applies=NOT_DEATH,
          hint="Send it to the personal email so it still works after the lockout."),
     _row("OFF-15", Q2, "Mailbox Exported, OneDrive Moved And Auto-Reply Set", "it", "X", 0,
@@ -174,7 +186,8 @@ OFFBOARDING = [
          hint="Entra admin center: Revoke Sessions. Critical for terminations."),
     _row("OFF-18", Q2, "Access Outside Microsoft 365 Removed", "accounting", "X", 0,
          hint="Accounting, banking and vendor portals, company cards, building access, shared passwords."),
-    _row("OFF-19", Q2, "Returned Items Recorded In Item Management", "it", "X", 2, signal="no_items"),
+    _row("OFF-19", Q2, "Returned Items Recorded In Item Management", "it", "X", 2, applies=HAS_ITEMS,
+         signal="no_items"),
     _row("OFF-20", Q2, "License Removed After Shared Mailbox Conversion", "it", "X", 1,
          hint="Mark N/A when the mailbox was removed instead."),
 

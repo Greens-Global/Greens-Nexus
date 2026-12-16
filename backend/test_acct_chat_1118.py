@@ -144,6 +144,19 @@ class UntaggedRent(unittest.TestCase):
         out = leasing.rent_roll([a, b], {}, extra, 2026, TODAY)["rows"]
         self.assertTrue(all("untagged" not in r["months"][8] for r in out))
 
+    def test_a_tenant_filter_never_gives_one_tenant_the_others_rent(self):
+        # Filtered to tenant A, tenant B still holds a lease at the entity:
+        # rent posted there with no customer is not A's.
+        a = self.unit1()
+        b = {**self.unit1(), "id": "L2", "customerId": "C2"}
+        extra = {("69002-1", "", "2026-09"): {"41101": 4200.0}, ("69002-1", "*payers"): {a["customerId"]}}     # B paid with no customer on it
+        out = leasing.rent_roll([a], {}, extra, 2026, TODAY, context=[a, b])["rows"]
+        self.assertEqual(len(out), 1)
+        self.assertNotIn("untagged", out[0]["months"][8])
+        self.assertEqual(out[0]["months"][8]["received"], 0)
+        alone = leasing.rent_roll([a], {}, extra, 2026, TODAY)["rows"][0]       # without the others, as the filter used to read it
+        self.assertIn("untagged", alone["months"][8])
+
 
 def mline(**over):
     base = {"id": "M1", "entityCode": "61004", "entityName": "E", "vendorId": "V00994", "vendorName": "County Of Orange", "expenseAccounts": ["68000"],
@@ -196,6 +209,15 @@ class MreAmountChanges(unittest.TestCase):
     def test_tenant_paid_line_is_not_judged_possibly_ended(self):
         l = mline(startDate="2024-01-01", amountChanges=[{"from": "2025-01-01", "tenantPays": True}])
         self.assertEqual(recurring_stale.mre_candidates([l], TODAY, 3), [])
+
+    def test_not_judged_until_a_whole_window_after_the_tenant_stops_paying(self):
+        # The tenant paid it until the end of last month and the bill came back
+        # this month: the quiet months were the tenant's, never Possibly Ended.
+        this = TODAY.replace(day=1).isoformat()
+        l = mline(startDate="2024-01-01", amountChanges=[{"from": "2025-01-01", "tenantPays": True}, {"from": this, "amount": 500.0}])
+        self.assertEqual(recurring_stale.mre_candidates([l], TODAY, 3), [])
+        back = mline(startDate="2024-01-01", amountChanges=[{"from": "2025-01-01", "tenantPays": True}, {"from": "2025-06-01", "amount": 500.0}])
+        self.assertEqual(len(recurring_stale.mre_candidates([back], TODAY, 3)), 1)   # back long enough to be judged again
 
 
 if __name__ == "__main__":

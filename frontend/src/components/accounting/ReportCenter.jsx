@@ -9,6 +9,7 @@ import { catalogue, standardEntries } from './reportCatalog';
 import { parkSavedReport } from './drill';
 import { StatusLabel } from '../StatusLabel';
 import NewButton from '../NewButton';
+import { EdgeTable } from './columnEdges';
 
 // Accounting -> Reports -> Report Center (Neil, 10/22 call, item 05: "All
 // Reports doesn't actually bring up anything different ... change all reports
@@ -126,7 +127,7 @@ export default function ReportCenter({ groups = [], limited = false, onOpen }) {
         <section key={key} aria-label={g.label} style={{ ...card, padding: 10 }}>
           <h3 style={{ fontSize: 15, margin: '0 2px 8px' }}>{g.label}</h3>
           <div className="acct-lines-wrap">
-            <table className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
+            <EdgeTable edges="report-center" className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
               <thead>
                 <tr><th scope="col">Report</th><th scope="col">Details</th>{own && <><th scope="col">Type</th><th scope="col">Owner</th><th scope="col">Sharing</th><th scope="col">Updated</th></>}</tr>
               </thead>
@@ -150,7 +151,7 @@ export default function ReportCenter({ groups = [], limited = false, onOpen }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </EdgeTable>
           </div>
         </section>
         );

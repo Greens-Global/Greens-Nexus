@@ -9,6 +9,7 @@ import { DateField } from '../../../tasks/components';
 import HoldButton, { HOLD_RECORD_MS } from '../../../ui/HoldButton';
 import { fmtMDY } from '../../../accounting/dashboard/model/months';
 import { loanLedgerLines } from './capitalExplanations';
+import { EdgeTable } from '../columnEdges';
 
 const LinesPanel = lazy(() => import('../LinesPanel'));
 
@@ -122,14 +123,14 @@ function Grid({ def, rows, act, ix, adding, setAdding, canSeed, onLines }) {
   return (
     <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
       <div className="req-table-wrapper" style={{ overflowX: 'auto' }}>
-        <table className="req-table">
+        <EdgeTable edges="data-tab" className="req-table">
           <thead><tr>{def.cols.map((c) => <th key={c[0]}>{c[1]}</th>)}<th style={{ width: 36 }} /></tr></thead>
           <tbody>
             {rows.map((r) => <EditRow key={def.keyOf ? def.keyOf(r) : r.id} def={def} row={r} act={act} ix={ix} onDelete={() => remove(r)} onLines={onLines} />)}
             {adding ? <EditRow def={def} row={adding} isNew act={act} ix={ix} onSaved={() => setAdding(null)} onDelete={() => setAdding(null)} /> : null}
             {!rows.length && !adding ? <tr><td colSpan={def.cols.length + 1} style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>{canSeed ? 'Nothing here yet. Start a row with New, or bring in the standard set with Seed Defaults.' : 'Nothing here yet. Start a row with New.'}</td></tr> : null}
           </tbody>
-        </table>
+        </EdgeTable>
       </div>
     </div>
   );

@@ -236,6 +236,29 @@ class LeasePropertyTests(unittest.TestCase):
         self.assertNotIn("Secret", json.dumps(list(rows.values())))
         self.assertEqual(rows["l-sc1"]["propertyName"], "910 SECR - Ste 201A, San Clemente")                      # typed by hand: as typed
 
+    def test_the_live_address_follows_only_inside_the_readers_property_scope(self):
+        made = self._client(SUPER).post("/leasing/leases", json=self._body(propertyAssetId="sc", space="Ste 200", entityCode="15000")).json()
+        prop = self.db.get(models.PropertyAsset, "sc")
+        prop.payload = {**prop.payload, "address": "910 South El Camino Real"}
+        self.db.add(models.NexusAccessScope(id="s-pa", email=LIMITED["email"], module_id="property-asset", scope_type="property", scope_id="ind"))
+        self.db.commit()
+        mine = {l["id"]: l for l in self._client(LIMITED).get("/leasing/leases").json()}
+        self.assertEqual(mine[made["id"]]["propertyName"], "910 S El Camino Real, Ste 200, San Clemente")    # outside their scope: as saved
+        theirs = {l["id"]: l for l in self._client(SUPER).get("/leasing/leases").json()}
+        self.assertEqual(theirs[made["id"]]["propertyName"], "910 South El Camino Real, Ste 200, San Clemente")
+
+    def test_a_new_tenant_in_the_space_keeps_the_property_and_the_suite(self):
+        made = self._client(SUPER).post("/leasing/leases", json=self._body(propertyAssetId="vault", space="Upper")).json()
+        # Someone who cannot open the private property still replaces the tenant: the space stays tied.
+        new = self._client(ACCT).post(f"/leasing/leases/{made['id']}/replace",
+                                      json=self._body(propertyAssetId="vault", space="Upper", propertyName=made["propertyName"], tenantName="Next Co")).json()
+        self.assertEqual((new["propertyAssetId"], new["space"], new["propertyName"]), ("vault", "Upper", made["propertyName"]))
+        self.assertEqual(self._row(made["id"]).status, "ended")
+        # A NEW pick on a replacement is still checked like any save.
+        other = self._client(SUPER).post("/leasing/leases", json=self._body(propertyAssetId="sc", space="Ste 9")).json()
+        self.assertEqual(self._client(ACCT).post(f"/leasing/leases/{other['id']}/replace",
+                                                 json=self._body(propertyAssetId="vault", tenantName="Next Co")).status_code, 400)
+
     def test_a_lease_needs_a_name_or_a_property(self):
         c = self._client(ACCT)
         self.assertEqual(c.post("/leasing/leases", json=self._body()).status_code, 400)

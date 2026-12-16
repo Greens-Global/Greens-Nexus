@@ -229,6 +229,49 @@ def backfill_federal_forms(db) -> int:
     return n
 
 
+# What they hold (Charmi, 12/14/2026): the equipment and envelope steps.
+HOLDS_MARK = "hr_checklists.holds_backfill_2026_12_14"
+HOLDS_ROWS = ("OFF-07", "OFF-08", "OFF-13", "OFF-19")
+
+
+def backfill_holds(db) -> int:
+    """Once, from main._startup_seeds: every offboarding template (the Library
+    and each company's own, never a role's) takes the seed's `holds` and
+    signal on OFF-07 / OFF-08 / OFF-13 / OFF-19 where the row has no holds
+    yet - a signal HR picked by hand stays, ours is added beside it - and No
+    Equipment Confirmed (OFF-30) goes in after Equipment Collected where that
+    step is still there. The mark makes later boots a no-op, so a change HR
+    makes afterwards stays. Open checklists keep their steps (reconcile never
+    drops one for a hold); the equipment and envelope steps tick themselves
+    once nothing is out. Commits; returns templates changed."""
+    if db.get(NexusSetting, HOLDS_MARK):
+        return 0
+    seed = {r["key"]: r for r in hr_checklist_seed.OFFBOARDING}
+    n = 0
+    for tpl in _base(db).filter(HrChecklistTemplate.kind == "offboarding").all():
+        items = [dict(r) for r in (tpl.items or []) if isinstance(r, dict)]
+        changed = False
+        for r in items:
+            if r.get("key") not in HOLDS_ROWS or (r.get("applies") or {}).get("holds"):
+                continue
+            want = seed[r["key"]]
+            r["applies"] = {**(r.get("applies") or {}), "holds": list(want["applies"]["holds"])}
+            sigs = signal_list(r.get("signal"))
+            if want["signal"] not in sigs:
+                r["signal"] = SIG_SEP.join(sigs + [want["signal"]])
+            changed = True
+        keys = [r.get("key") for r in items]
+        if "OFF-13" in keys and "OFF-30" not in keys:
+            items.insert(keys.index("OFF-13") + 1, dict(seed["OFF-30"], applies={"holds": ["no_items"]}))
+            changed = True
+        if changed:
+            tpl.items, tpl.updated_by, tpl.updated_at = items, "system", _now()
+            n += 1
+    db.add(NexusSetting(key=HOLDS_MARK, value=_now(), updated_by="startup", updated_at=_now()))
+    db.commit()
+    return n
+
+
 def role_template(db, kind: str, role_id: str):
     """A job role's extra steps for `kind` - None when it has none."""
     if not role_id:
@@ -280,8 +323,11 @@ def clean_template_items(items: list) -> list:
         applies = raw.get("applies") or {}
         if not isinstance(applies, dict):
             raise ValueError(f"{title}: applies must be an object")
+        bad = [h for h in (applies.get("holds") or []) if h not in HOLDS]
+        if bad:
+            raise ValueError(f"{title}: unknown condition {bad[0]}")
         applies = {k: [str(v) for v in (applies.get(k) or [])]
-                   for k in ("types", "countries", "exit_types") if applies.get(k)}
+                   for k in ("types", "countries", "exit_types", "holds") if applies.get(k)}
         # Several automatic conditions (Neil, Oct 22: "a multi-select... it
         # gets done if you tick it, but it could also be done automatically").
         sigs = raw.get("signals") if isinstance(raw.get("signals"), list) else signal_list(raw.get("signal"))
@@ -297,8 +343,50 @@ def clean_template_items(items: list) -> list:
     return out
 
 
-def _applies(row: dict, emp: NexusEmployee, country: str, exit_type: str) -> bool:
+def open_envelopes(db, emp: NexusEmployee) -> list:
+    """The Nexus Sign envelopes still waiting on the person: ones they sent,
+    or ones where they have yet to sign (Charmi, 12/14/2026 - "Open Nexus
+    Sign Envelopes Re-Routed Or Voided" only for someone who has any).
+    Envelopes ABOUT them (their separation package) are not theirs to hand on."""
+    import bell_settle
+    em = (emp.work_email or "").strip().lower()
+    if not em:
+        return []
+    signing = (db.query(HrSignParty.request_id)
+               .filter(func.lower(HrSignParty.email) == em, ~HrSignParty.status.in_(bell_settle.PARTY_DONE)))
+    return (db.query(HrSignRequest)
+            .filter(HrSignRequest.status == "pending",
+                    or_(func.lower(HrSignRequest.created_by) == em, HrSignRequest.id.in_(signing)))
+            .order_by(HrSignRequest.created_at).all())
+
+
+def held_items(db, emp: NexusEmployee) -> list:
+    import person_holds
+    return person_holds.held_items(db, emp.work_email or "")
+
+
+# Conditions on what the person holds (Charmi, 12/14/2026), read from Nexus's
+# own records rather than the person's type. A POSITIVE one (they hold
+# something) may add its step to an open checklist later, when the thing
+# turns up; NO_ITEMS is read only when the checklist starts - later on,
+# "nothing held" usually means IT already collected it.
+HOLDS = {"items": "They hold equipment in Item Management",
+         "no_items": "Item Management shows no equipment with them",
+         "envelopes": "They have open Nexus Sign envelopes"}
+LATE_HOLDS = ("items", "envelopes")
+
+
+def holdings(db, emp: NexusEmployee) -> dict:
+    items = bool(held_items(db, emp))
+    return {"items": items, "no_items": not items, "envelopes": bool(open_envelopes(db, emp))}
+
+
+def _applies(row: dict, emp: NexusEmployee, country: str, exit_type: str, held: dict = None) -> bool:
+    """Whether the row is for this person. `held` (from `holdings`) also
+    checks the row's `holds`; None skips them (an existing step is kept)."""
     a = row.get("applies") or {}
+    if held is not None and not all(held.get(h) for h in a.get("holds") or []):
+        return False
     types = a.get("types") or []
     if types:
         et = emp.employment_type or "full_time"
@@ -626,9 +714,17 @@ def reconcile(db, cl: HrChecklist, emp: NexusEmployee = None, by: str = "nexus")
     have = {k: it for k, it in zip(_dedupe_keys([i.key or "" for i in items], cl.role_id), items) if k}
     n = max([i.sort_order or 0 for i in items] or [0])
     retitled = []
+    held = None
     for r in rows:
         it = have.get(r["key"])
         if it is None:
+            holds = (r.get("applies") or {}).get("holds") or []
+            if holds:
+                # Added later only when something turned up (equipment, an
+                # envelope); never a "nothing held" step after the start.
+                held = held if held is not None else holdings(db, emp)
+                if not all(h in LATE_HOLDS and held.get(h) for h in holds):
+                    continue
             n += 1
             db.add(ctx.new_item(r, n))
             changed = True
@@ -666,7 +762,7 @@ def reconcile(db, cl: HrChecklist, emp: NexusEmployee = None, by: str = "nexus")
         steps = {i.task_id: i for i in retitled if i.task_id}
         for t in db.query(models.Task).filter(models.Task.id.in_(list(steps))).all() if steps else []:
             before = task_history.snapshot(t)
-            t.title, t.description, t.modified_at = sub_title(steps[t.id], emp), steps[t.id].hint or "", _now()
+            t.title, t.description, t.modified_at = sub_title(steps[t.id], emp), step_text(db, steps[t.id], emp), _now()
             task_history.record(db, t, before, by)
     if changed:
         db.flush()
@@ -739,9 +835,10 @@ def start(db, emp: NexusEmployee, kind: str, *, anchor_date: str = "", exit_type
                      status="open", created_by=by, created_at=_now(), role_id=role_id or "", audit=bool(audit))
     db.add(cl)
     ctx = _StepContext(db, cl, emp)
+    held = holdings(db, emp) if any((r.get("applies") or {}).get("holds") for r in rows) else None
     n = 0
     for row in rows:
-        if not _applies(row, emp, ctx.country, exit_type):
+        if not _applies(row, emp, ctx.country, exit_type, held):
             continue
         n += 1
         db.add(ctx.new_item(row, n))
@@ -1014,8 +1111,13 @@ def _sig_item_active(db, emp, arg):
 
 
 def _sig_no_items(db, emp, arg):
-    q = _assignments(db, emp, ["pending_acceptance", "active", "return_initiated"])
-    return q is not None and q.first() is None
+    # The one "what do they hold" rule (person_holds.held_items): assigned
+    # items, Return Pending ones and handed-over checkouts alike.
+    return bool(emp.work_email) and not held_items(db, emp)
+
+
+def _sig_envelopes_clear(db, emp, arg):
+    return bool(emp.work_email) and not open_envelopes(db, emp)
 
 
 def _sig_roles_clear(db, emp, arg):
@@ -1035,8 +1137,21 @@ def _sig_roles_clear(db, emp, arg):
 # onboarding packet but no picture ID on file, found only when an attorney
 # asked). These check the record itself, not that someone said so.
 
+def egnyte_id(emp) -> dict:
+    """The picture ID HR saw in the person's Egnyte folder (Neil, 12/16/2026:
+    "IDs live in Egnyte and should be reviewed and closed off by looking at
+    Egnyte in the appropriate folder"). Kept on the record as
+    compliance.pictureId = {seenIn: "egnyte", by, at, expiresOn, file, folder},
+    written only by People > Tools > Records Audit. {} when nobody has."""
+    r = (emp.compliance or {}).get("pictureId") or {}
+    return r if isinstance(r, dict) and r.get("seenIn") == "egnyte" and r.get("at") else {}
+
+
 def _sig_id_on_file(db, emp, arg):
     today = _today().isoformat()
+    seen = egnyte_id(emp)
+    if seen and (seen.get("expiresOn") or "9999-12-31")[:10] >= today:
+        return True
     return (db.query(HrDocument.id)
             .filter(HrDocument.employee_id == emp.id, HrDocument.kind == "id",
                     or_(func.coalesce(HrDocument.expires_on, "") == "", HrDocument.expires_on >= today))
@@ -1066,6 +1181,7 @@ SIGNALS = {
     "item_assigned": _sig_item_assigned,
     "item_active": _sig_item_active,
     "no_items": _sig_no_items,
+    "envelopes_clear": _sig_envelopes_clear,
     "roles_clear": _sig_roles_clear,
     "status_active": _status_is("active"),
     "status_left": _status_is("offboarded"),
@@ -1088,6 +1204,7 @@ SIGNAL_LABELS = {
     "item_assigned": "An Item Management assignment exists for the work email",
     "item_active": "The person accepted their equipment",
     "no_items": "No equipment is still assigned to them",
+    "envelopes_clear": "No Nexus Sign envelope is still waiting on them",
     "roles_clear": "Nobody reports to them and no company names them HR contact",
     "status_active": "Status is Active",
     "status_left": "Status is Left",
@@ -1399,7 +1516,7 @@ def _sync_tasks(db, cl: HrChecklist, emp: NexusEmployee = None, by: str = "nexus
             if sub is None:
                 if not people or (it.status != "open" and not it.task_id):
                     continue                  # nobody to do it yet, or closed before it had a subtask
-                sub = _new_task(db, cl, people, sub_title(it, emp), it.hint or "", it.due_date or "", by, parent_id=parent.id,
+                sub = _new_task(db, cl, people, sub_title(it, emp), step_text(db, it, emp), it.due_date or "", by, parent_id=parent.id,
                                 owner=head)
                 subs[sub.id] = sub
                 it.task_id = sub.id
@@ -1578,6 +1695,44 @@ def task_completed(db, task, done: bool, by: str, exclude_ids=None) -> bool:
     return True
 
 
+# --- What a step is about ---------------------------------------------------
+# An open equipment or envelope step names what is still out (Charmi,
+# 12/14/2026: "the item should be visible in that checklist point, so the one
+# closing the task is aware of it"). Read live from the step's own condition.
+
+def detail_lines(db, signal: str, emp: NexusEmployee) -> list:
+    names = {signal_name(x) for x in signal_list(signal)}
+    lines = []
+    if "no_items" in names:
+        for h in held_items(db, emp):
+            line = h["name"] + (f" ({h['serial']})" if h["serial"] else "")
+            lines.append(line + (" - checked out" if h["kind"] == "checked_out" else ""))
+    if "envelopes_clear" in names:
+        lines += [f"Nexus Sign: {r.title}" for r in open_envelopes(db, emp)]
+    return lines
+
+
+def step_details(db, cl: HrChecklist, items: list) -> dict:
+    """{step id: [lines]} for the OPEN steps that wait on equipment or
+    envelopes - what is still with the person, by name."""
+    wanted = [i for i in items if i.status == "open" and {signal_name(x) for x in signal_list(i.signal)}
+              & {"no_items", "envelopes_clear"}]
+    if not wanted:
+        return {}
+    emp = db.query(NexusEmployee).filter(NexusEmployee.id == cl.employee_id).first()
+    if emp is None:
+        return {}
+    return {i.id: detail_lines(db, i.signal, emp) for i in wanted}
+
+
+def step_text(db, it: HrChecklistItem, emp: NexusEmployee) -> str:
+    """A step's subtask description: its hint, then what is still out."""
+    lines = detail_lines(db, it.signal, emp) if emp is not None and it.status == "open" else []
+    if not lines:
+        return it.hint or ""
+    return ((it.hint or "") + "\n\nStill open:\n" + "\n".join(f"- {x}" for x in lines)).strip()
+
+
 # --- Serializers -----------------------------------------------------------
 
 def ser_item(it: HrChecklistItem, names: dict = None, comments: list = None) -> dict:
@@ -1604,7 +1759,7 @@ def ser_item(it: HrChecklistItem, names: dict = None, comments: list = None) -> 
 
 
 def ser_checklist(cl: HrChecklist, items: list, names: dict = None, comments: dict = None,
-                  role_people: dict = None, task: dict = None) -> dict:
+                  role_people: dict = None, task: dict = None, details: dict = None) -> dict:
     done = sum(1 for i in items if i.status in ("done", "na"))
     today = _today().isoformat()
     return {
@@ -1614,7 +1769,8 @@ def ser_checklist(cl: HrChecklist, items: list, names: dict = None, comments: di
         "createdBy": cl.created_by, "createdAt": cl.created_at, "closedAt": cl.closed_at,
         "total": len(items), "done": done,
         "overdue": sum(1 for i in items if i.status == "open" and i.due_date and i.due_date < today),
-        "items": [ser_item(i, names, (comments or {}).get(i.id)) for i in sorted(items, key=lambda x: x.sort_order or 0)],
+        "items": [{**ser_item(i, names, (comments or {}).get(i.id)), "details": (details or {}).get(i.id, [])}
+                  for i in sorted(items, key=lambda x: x.sort_order or 0)],
         # {role: [emails]} - who holds each role for this person today; Change
         # Owner lists them first (Pranshu, Oct 20).
         "roleOwners": role_people or {},

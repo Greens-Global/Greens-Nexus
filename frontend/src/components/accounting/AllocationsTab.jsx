@@ -14,6 +14,7 @@ import { ensureStepUp, isStepUpRequired, StepUpNeeded } from '../../stepup/StepU
 import { StatusLabel } from '../StatusLabel';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import { WarnMark } from './warnMark';
+import { EdgeTable } from './columnEdges';
 
 // Accounting > Allocations (Neil, 10/01: "allocations journal entry from
 // people and done monthly"). Pick a month; the basis is each person's hours
@@ -175,7 +176,7 @@ export default function AllocationsTab({ canEdit = false }) {
             <input id="alloc-journal" type="text" value={draft.journal || ''} onChange={(e) => setDraft((cur) => ({ ...cur, journal: e.target.value }))} style={{ ...control, width: 90 }} />
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 14 }}>
-            <table style={{ borderCollapse: 'collapse', width: '100%' }}>
+            <EdgeTable edges="allocations-tab-1" style={{ borderCollapse: 'collapse', width: '100%' }}>
               <thead><tr><th style={th}>Work Site</th><th style={th}>Entity</th><th style={th}>Wage Account</th></tr></thead>
               <tbody>
                 {[...(mapData?.sites || []), { id: '__offsite__', name: 'No location (off site)' }].map((s) => {
@@ -191,8 +192,8 @@ export default function AllocationsTab({ canEdit = false }) {
                   );
                 })}
               </tbody>
-            </table>
-            <table style={{ borderCollapse: 'collapse', width: '100%' }}>
+            </EdgeTable>
+            <EdgeTable edges="allocations-tab-2" style={{ borderCollapse: 'collapse', width: '100%' }}>
               <thead><tr><th style={th}>Company (Pays)</th><th style={th}>Entity</th><th style={th}>Clearing Account</th><th style={th}>Wage Account</th></tr></thead>
               <tbody>
                 {(mapData?.companies || []).map((c) => {
@@ -207,7 +208,7 @@ export default function AllocationsTab({ canEdit = false }) {
                   );
                 })}
               </tbody>
-            </table>
+            </EdgeTable>
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
             <button type="button" className="secondary-btn" onClick={() => { setDraft(mapData.map); setMapOpen(false); }}>Cancel</button>
@@ -228,7 +229,7 @@ export default function AllocationsTab({ canEdit = false }) {
             <>
               <div className="acct-stack-card" style={card}>
                 <h3 style={{ margin: 0, padding: '10px 12px 4px', fontSize: 15 }}>Basis - {formatDate(preview.start)} to {formatDate(preview.end)}</h3>
-                <table style={{ borderCollapse: 'collapse', width: '100%' }}>
+                <EdgeTable edges="allocations-tab-3" style={{ borderCollapse: 'collapse', width: '100%' }}>
                   <thead><tr><th style={th}>Person</th><th style={th}>Company</th><th style={thNum}>Wages</th><th style={th}>Work Site</th><th style={thNum}>Hours</th><th style={thNum}>Share</th><th style={thNum}>Amount</th><th style={th}>Entity</th><th style={th}>Account</th></tr></thead>
                   <tbody>
                     {preview.people.map((p) => p.sites.map((s, i) => (
@@ -245,11 +246,11 @@ export default function AllocationsTab({ canEdit = false }) {
                       </tr>
                     )))}
                   </tbody>
-                </table>
+                </EdgeTable>
               </div>
               <div className="acct-stack-card" style={card}>
                 <h3 style={{ margin: 0, padding: '10px 12px 4px', fontSize: 15 }}>Entry Preview - {preview.entries.length} {preview.entries.length === 1 ? 'entry' : 'entries'}, dated {formatDate(preview.end)}</h3>
-                <table style={{ borderCollapse: 'collapse', width: '100%' }}>
+                <EdgeTable edges="allocations-tab-4" style={{ borderCollapse: 'collapse', width: '100%' }}>
                   <thead><tr><th style={th}>Entry</th><th style={th}>Account</th><th style={th}>Entity</th><th style={th}>Dept</th><th style={th}>Memo</th><th style={thNum}>Debit</th><th style={thNum}>Credit</th></tr></thead>
                   <tbody>
                     {lines.map((l, i) => (
@@ -271,7 +272,7 @@ export default function AllocationsTab({ canEdit = false }) {
                       <td style={{ ...tdNum, fontWeight: 700 }}><Amount value={preview.totals.credits} /></td>
                     </tr>
                   </tfoot>
-                </table>
+                </EdgeTable>
               </div>
             </>
           )}
@@ -287,7 +288,7 @@ export default function AllocationsTab({ canEdit = false }) {
           {!runs?.length ? (
             <p style={{ margin: 0, padding: '8px 12px 14px', color: 'var(--text-secondary)', fontSize: 13 }}>No runs yet. Keep Run saves the preview above so its file can be produced again unchanged.</p>
           ) : (
-            <table style={{ borderCollapse: 'collapse', width: '100%' }}>
+            <EdgeTable edges="allocations-tab-5" style={{ borderCollapse: 'collapse', width: '100%' }}>
               <thead><tr><th style={th}>Month</th><th style={th}>Kept By</th><th style={th}>When</th><th style={thNum}>People</th><th style={thNum}>Wages</th><th style={thNum}>Debits</th><th style={th}></th></tr></thead>
               <tbody>
                 {runs.map((r) => (
@@ -308,7 +309,7 @@ export default function AllocationsTab({ canEdit = false }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </EdgeTable>
           )}
         </AsyncSection>
       </div>

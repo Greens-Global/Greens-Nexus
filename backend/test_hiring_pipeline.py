@@ -1265,5 +1265,57 @@ class Dec09Tests(PipelineCase):
         self.assertFalse(self.db.query(models.NexusNotification).filter_by(recipient=HR_USER["email"]).all())
 
 
+
+class SkipToTests(PipelineCase):
+    """Skip To (Pranshu, 12/16/2026): HR or HR++ sends a candidate to any open
+    stage at once; Mark Hired By Hand is HR's too - never a hiring manager's."""
+    MANAGER = {"email": "mo.manager@greensglobal.com", "level": 3, "role": "manager"}
+
+    def _skip(self, cid, stage, user=HR_USER, note=""):
+        return hr.update_candidate(cid, hr.CandidateUpdate(stage=stage, stage_note=note, skip_to=True), user=user, db=self.db)
+
+    def test_hr_jumps_forward_and_back_without_the_usual_steps(self):
+        cid = self._cand("applied")
+        out = self._skip(cid, "interview", note="Met them at the job fair")
+        self.assertEqual(out["stage"], "interview")          # no round booked, no "Schedule the interview"
+        self.assertTrue(out["canSkip"])
+        self.assertEqual(self._skip(cid, "applied")["stage"], "applied")
+        out = self._skip(cid, "decision")
+        self.assertEqual(out["stage"], "decision")
+        self.assertTrue(self._stage(cid).interview_skipped_by)   # past the interview on purpose
+        self.assertEqual(self._skip(cid, "screening")["stage"], "screening")
+        rejected = self._cand("rejected")
+        self.assertEqual(self._skip(rejected, "decision")["stage"], "decision")   # reopened straight to Decision
+
+    def test_offer_and_hired_keep_their_own_doors(self):
+        cid = self._cand("applied")
+        for stage in ("offer", "hired", "rejected"):
+            with self.assertRaises(HTTPException) as e:
+                self._skip(cid, stage)
+            self.assertEqual(e.exception.status_code, 409)
+
+    def test_only_hr_for_the_company_skips_or_hires_by_hand(self):
+        # Someone with People access who is not HR for the company (hr_access.is_hr_for_company).
+        cid = self._cand("applied")
+        real = hr._may_skip
+        hr._may_skip = lambda db, user, company: False
+        try:
+            with self.assertRaises(HTTPException) as e:
+                self._skip(cid, "decision")
+            self.assertEqual(e.exception.status_code, 403)
+            with self.assertRaises(HTTPException) as e:
+                hr.update_candidate(cid, hr.CandidateUpdate(stage="hired", stage_note="Signed on paper"),
+                                    user=HR_USER, db=self.db)
+            self.assertEqual(e.exception.status_code, 403)
+            self.assertEqual(hr.update_candidate(cid, hr.CandidateUpdate(stage="screening"), user=HR_USER,
+                                                 db=self.db)["stage"], "screening")   # the usual moves stay open
+            self.assertFalse(hr.list_candidates(user=HR_USER, db=self.db)[0]["canSkip"])
+        finally:
+            hr._may_skip = real
+        # A manager hiring for their own team is not HR, even with Hiring's reach.
+        self.assertFalse(hr._may_skip(self.db, {**self.MANAGER, "hiring_reach": True}, ENT))
+        self.assertTrue(hr._may_skip(self.db, HR_USER, ENT))
+
+
 if __name__ == "__main__":
     unittest.main()

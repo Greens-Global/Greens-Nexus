@@ -13,6 +13,7 @@ import { LineFacts } from './AskAccountantDialog';
 import { AMA_GL_PICKER_LIMIT, AMA_OFFSET_BATCH, AMA_OFFSET_DISPLAY, AMA_RECLASS_MODE_DEFAULT } from './assumptions';
 import { dialog } from '../../ui/dialog';
 import { HOLD_MAJOR_MS, HOLD_RECORD_MS } from '../../ui/HoldButton';
+import { EdgeTable } from './columnEdges';
 
 // AMA, change request 13 (Charmi, Oct 22 call):
 //   - Other Side: the account(s) the money came from or went to, read from
@@ -274,7 +275,7 @@ export function PreviewTable({ preview }) {
           {(e.problems || []).length > 0 && (
             <div role="alert" style={{ ...bad, border: 'none', borderRadius: 0 }}>{e.problems.map((p) => <div key={p}>{p}</div>)}</div>
           )}
-          <table className="acct-lines" style={{ width: '100%', fontSize: 13 }}>
+          <EdgeTable edges="ama-reclass" className="acct-lines" style={{ width: '100%', fontSize: 13 }}>
             <thead><tr><th>Line</th><th>Account</th><th>Vendor</th><th>Customer</th><th>Memo</th><th>Other Fields</th><th className="acct-num">Amount (Unchanged)</th></tr></thead>
             <tbody>
               {(e.changes || []).map((c) => (
@@ -291,7 +292,7 @@ export function PreviewTable({ preview }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </EdgeTable>
         </div>
       ))}
     </div>

@@ -272,8 +272,8 @@ keep the diff minimal.
 - **Home time zone (Neil, 11/13/2026):** `/roles/me` carries `home_zone`
   (`item_due.zone_for`: the shift preset's zone, else the company's / the
   tenant's team zone, else California). The Dashboard clock
-  (`worldClockZones.headerClocks`) shows it, with a green house, UNDER the
-  big clock whenever the device reads differently; California, the
+  (`worldClockZones.headerClocks`) shows it, with a green house, ABOVE the
+  big clock (Neil, 12/15/2026: above it and fainter) whenever the device reads differently; California, the
   company's clock (Neil, Sep 28), still shows when it differs from both.
   The Dashboard's header right is ONE Customize menu (Edit Layout, the
   views, the view's own actions) - never a view picker or a "..." beside it.
@@ -686,7 +686,15 @@ keep the diff minimal.
   drill-down, totals) and every line opens its transaction (`EntryDetail`
   `panel`: right-side panel with Open Full). Every report column takes a
   `ColumnResizer` with `useColumnWidths('<table key>')` so each person's
-  widths are kept. Only a figure that is worked out rather than posted
+  widths are kept.
+  The edge works like Excel, one way everywhere (Neil, 12/16/2026,
+  `columnFit.js` the ONE set of rules): double-click fits the contents
+  (figures in full; words up to about 50 characters, the longer few end in
+  "..."), a second double-click shows every line in full, Shift +
+  double-click fits every column, a drag stops before a figure is cut, and
+  a width saves by itself - it never makes a view "Unsaved". A table that
+  draws its own plain headings gets the same edge from `<EdgeTable>`
+  (`columnEdges.jsx`) - never a second resizer. Only a figure that is worked out rather than posted
   (a variance, a percent, a budget, a projection, a computed cash-flow line)
   may stay plain - say which and why in the PR.
 - **Accounting reports read one way (Neil, 12/09/2026, the readability pass,
@@ -1666,6 +1674,15 @@ keep the diff minimal.
   person (not an outside guest) worked it, never on an Ask HR ticket
   (`kudosOffered` is the rule). It opens the ordinary `GiveKudosModal` with
   the assignee picked; no prompt, no bell, no second kudos path.
+- **Where Workday and Performance put things (Neil, 12/16/2026).** Workday >
+  Overview on a computer: the face card leads the left column ("put the face
+  card in the top left where Time Off is"), Time Off right under it, then My
+  Equipment; My Documents sits under My Schedule at the same width ("Move My
+  Documents under My Schedule"). A phone's order is `TimeClock.jsx`'s and did
+  not change. Performance: Kudos is the full width of the page right under
+  the score ("should be full width and under My Score so it's more
+  prominent") - `PersonPerformance`'s `under`, on a person's own page and on
+  a team member's - never back in the right column with My 1:1s.
 - **Federal forms (Neil, 11/02/2026, `backend/federal_forms/`,
   `docs/Federal-Forms.md`):** Form W-4, Form I-9 (Section 2 by HR) and the
   Direct Deposit Authorization are filled and signed in Nexus Sign - from

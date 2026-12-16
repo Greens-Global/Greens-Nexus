@@ -88,6 +88,9 @@ export const FILE_HOMES = [
   [/^views\/PublicVaultShare\.jsx$/, 'dashboard'],
   [/^views\/(AdminConsole|SettingsPanels|SettingsTools|SecuritySettings|BrandingPoliciesSettings|RolesAccess|CompanyRoles|ExternalUsersPanel|Locations)\.jsx$/, 'admin-console'],
   [/^components\/settings\//, 'admin-console'],
+  // People > Tools draws it (Neil, 12/16/2026); Settings only borrows its
+  // nightly-sync switch.
+  [/^components\/IntacctEmployeeCodes\.jsx$/, 'hr'],
 ];
 
 // A shared part: a file this many OTHER modules bring in directly is nobody's

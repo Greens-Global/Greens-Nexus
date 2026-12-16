@@ -11,7 +11,9 @@ import { CountSkeleton } from './AsyncState';
 // `row` (11/08/2026): one line inside People's Status card instead of the banner.
 // `phrase` (12/09/2026): a phrase of People's summary sentence ("3 in Records
 // Audit") - the same list behind it, no tile.
-export default function RecordsAudit({ entityName, onOpen, refreshKey, row = false, phrase = false }) {
+// `onReview` (12/16/2026): the phrase opens People > Tools > Records Audit,
+// the full page, instead of the list in a sheet.
+export default function RecordsAudit({ entityName, onOpen, onReview, refreshKey, row = false, phrase = false }) {
   // null while the read is out, 'failed' when it failed - neither is a real 0
   // (11/16/2026: a failed read showed "Records Audit 0").
   const [state, setState] = useState(null);
@@ -30,7 +32,7 @@ export default function RecordsAudit({ entityName, onOpen, refreshKey, row = fal
         state == null ? <span><CountSkeleton width="1.2em" /> in Records Audit</span>
           : state === 'failed' ? <span title="Couldn't load">Records Audit couldn&apos;t load</span>
           : n ? (
-            <button type="button" className="nx-sum-btn tone-warn" onClick={() => setOpen(true)} title="Who is missing something on file or has an expired document">
+            <button type="button" className="nx-sum-btn tone-warn" onClick={() => (onReview ? onReview() : setOpen(true))} title="Who is missing something on file or has an expired document">
               {n} in Records Audit
             </button>
           ) : <span title="Every record has what HR must have on file">0 in Records Audit</span>

@@ -1,10 +1,14 @@
 // Item Management - the tabs and their addresses (Items redesign, Neil 11/02/2026).
 //
 // One module, no chooser and no Manage mode: access decides which tabs show.
-//   My Stuff   everyone - what you hold and what waits on you
+//   Overview   everyone - what you hold and what waits on you, under the
+//              title My Items (My Stuff until 12/16/2026, Neil; the key
+//              stays 'mystuff')
 //   Borrow     everyone - the borrowable catalog and the cart
 //   Requests   items managers and allocators - approve, hand over, returns
-//   Inventory  items admins - the table, Who Has What and Activity
+//   Inventory  items admins - the table and Who Has What
+//   Activity   items admins - every change, with Undo (its own tab since
+//              12/16/2026, Neil: "move it out ... so it's easy to use")
 //
 // The sub in the address bar is  <tab>[:<view>][@<itemId>]
 //   mystuff            borrow            requests:handover
@@ -13,15 +17,16 @@
 // LEGACY below - and a tab the person may not open falls back to one they can.
 
 export const ITEMS_TABS = [
-  { key: 'mystuff',   label: 'My Stuff' },
+  { key: 'mystuff',   label: 'Overview' },
   { key: 'borrow',    label: 'Borrow' },
   { key: 'requests',  label: 'Requests' },
   { key: 'inventory', label: 'Inventory' },
+  { key: 'activity',  label: 'Activity' },
 ];
 
 // Requests queues, in order. 'assignments' is the permanent-item queue.
 export const REQUEST_QUEUES = ['approve', 'handover', 'returns', 'overdue', 'inuse', 'assignments', 'done'];
-export const INVENTORY_VIEWS = ['table', 'whohas', 'activity'];
+export const INVENTORY_VIEWS = ['table', 'whohas'];
 
 // Old subs -> the new address. Keep every key: the server still writes some
 // of them into bells, reminders and the Approvals inbox.
@@ -36,7 +41,9 @@ const LEGACY = {
   'assignment-returns': 'requests:returns',
   'checkouts-completed': 'requests:done',
   whohasit: 'inventory:whohas',
-  audit: 'inventory:activity',
+  audit: 'activity',
+  // Activity was a view inside Inventory until 12/16/2026.
+  'inventory:activity': 'activity',
 };
 
 const TAB_KEYS = new Set(ITEMS_TABS.map((t) => t.key));
@@ -73,16 +80,16 @@ export function tabsFor({ isManager = false, isAllocator = false } = {}) {
   return ITEMS_TABS.filter((t) =>
     t.key === 'mystuff' || t.key === 'borrow'
     || (t.key === 'requests' && (isManager || isAllocator))
-    || (t.key === 'inventory' && isManager));
+    || ((t.key === 'inventory' || t.key === 'activity') && isManager));
 }
 
 /** The tab to show for a parsed sub: the one asked for when this person may
- *  open it, else the nearest they can (Requests -> My Stuff, Inventory ->
- *  Borrow), else My Stuff. */
+ *  open it, else the nearest they can (Requests -> Overview, Inventory ->
+ *  Borrow), else Overview. */
 export function resolveTab(parsed, access) {
   const allowed = new Set(tabsFor(access).map((t) => t.key));
   const want = parsed?.tab || 'mystuff';
   if (allowed.has(want)) return want;
-  if (want === 'inventory') return 'borrow';
+  if (want === 'inventory' || want === 'activity') return 'borrow';
   return 'mystuff';
 }

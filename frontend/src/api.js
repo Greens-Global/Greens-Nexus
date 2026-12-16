@@ -3234,6 +3234,9 @@ export const api = {
   packetIntakePreview: (data) => req('/hr/packets/intake-preview', { method: 'POST', body: JSON.stringify(data) }),
   // People > Records Audit - missing details and expired documents (hr_record_audit.py)
   getRecordsAudit: () => req('/hr/checklists/records-audit'),
+  // A picture ID kept in Egnyte (Neil, 12/16/2026): the folder to look in, and Seen in Egnyte.
+  getPictureIdFolder: (employeeId) => req(`/hr/checklists/records-audit/${encodeURIComponent(employeeId)}/picture-id`),
+  markPictureIdSeen: (employeeId, body) => req(`/hr/checklists/records-audit/${encodeURIComponent(employeeId)}/picture-id`, { method: 'POST', body: JSON.stringify(body || {}) }),
 
   // Task labels (Oct 22 2026): the company's label colors, for labels on
   // tasks the caller can open (tasks/labels.js). `all` = Manage's view: the

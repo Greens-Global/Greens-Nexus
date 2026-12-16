@@ -215,7 +215,7 @@ export function CartSheet({ onClose, onSubmitted, isManager = false }) {
               <div style={{ marginTop: 10, maxWidth: 420 }}>
                 <PersonTypeahead valueName={forName} placeholder="Type a name…"
                   onPick={({ email, name }) => { setForName(name); setForEmail(email); }} />
-                <p style={HINT}>{forEmail ? `It shows in ${forName}'s My Stuff.` : 'Pick the person from the list so it lands in their account.'}</p>
+                <p style={HINT}>{forEmail ? `It shows on ${forName}'s Overview in Item Management.` : 'Pick the person from the list so it lands in their account.'}</p>
               </div>
             )}
           </section>

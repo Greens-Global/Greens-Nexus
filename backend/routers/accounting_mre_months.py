@@ -314,12 +314,25 @@ async def fix_line(line_id: str, body: FixBody, user: dict = Depends(_edit), sco
     await _must_reach(scope, await asyncio.to_thread(accounting_mre._entity_of, line_id))
 
     def work():
-        if body.amount is not None:
-            db = SessionLocal()
-            try:
-                have = list(_line(db, line_id).amount_changes or [])
-            finally:
-                db.close()
-            fields["amount_changes"] = clean_changes([*have, {"from": body.amountFrom, "amount": body.amount}])
-        return accounting_mre._save(line_id, fields, user)
+        # One session, the line locked from read to write, so two fixes at once
+        # both land, and a new amount that cannot be kept is refused, never
+        # dropped while the screen says it saved.
+        db = SessionLocal()
+        try:
+            row = db.query(models.RecurringExpense).filter(models.RecurringExpense.id == line_id).with_for_update().first()
+            if not row:
+                raise HTTPException(status_code=404, detail="Recurring expense not found.")
+            if body.amount is not None:
+                day = body.amountFrom[:10]
+                have = clean_changes(row.amount_changes or [])
+                if len({c["from"] for c in have} | {day}) > 60:      # clean_changes keeps 60 - one would be cut
+                    raise HTTPException(status_code=400, detail="This line already has 60 amount changes. Remove an older one on the line, then try again.")
+                fields["amount_changes"] = clean_changes([*have, {"from": day, "amount": body.amount}])
+            for k, v in fields.items():
+                setattr(row, k, v)
+            row.updated_by, row.updated_at = user["email"], accounting_mre._now()
+            db.commit()
+            return accounting_mre._line_out(row)
+        finally:
+            db.close()
     return await asyncio.to_thread(work)

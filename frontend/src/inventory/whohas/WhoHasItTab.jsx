@@ -13,6 +13,8 @@ import { useEscapeKey } from '../ui/hooks';
 import { ImageLightbox } from '../ui/ImageLightbox';
 import { TypeBadge, OpStatusBadge } from '../ui/badges';
 import { HighlightMatch } from '../ui/HighlightMatch';
+import { Avatar } from '../../tasks/components';
+import { usePeopleDirectory } from '../../lib/queries';
 
 // Neil: clicking an item under a person shows that item's details and picture
 // as a card - acting on it still routes through Checkouts / Assignments.
@@ -69,12 +71,26 @@ function WhwItemDetailCard({ item, checkout, holderName, onClose, onAct, actLabe
 // ── Who Has It Tab ────────────────────────────────────────────────────────────
 // Per-person view of every allocation: searchable, split into permanent
 // assignments and transient checkouts - Neil's "permanent vs transient" ask.
-export const WhoHasItTab = memo(function WhoHasItTab({ items, checkouts, onOpenCheckouts, onOpenItem }) {
+const NO_LOCATION = '- No location set -';
+// A header opens the Inventory table narrowed to that person or that place
+// (Neil, 12/16/2026: the person header looked clickable and went nowhere, the
+// location header was not clickable). Without a handler it is plain words.
+const headKeys = (go) => (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
+
+export const WhoHasItTab = memo(function WhoHasItTab({ items, checkouts, onOpenCheckouts, onOpenItem, onShowPerson, onShowLocation }) {
   const [search, setSearch] = useState('');
   const [view, setView] = useState('person'); // 'person' | 'location' (Neil: split Who Has What)
   const [photoPreview, setPhotoPreview] = useState(null);
   const [detail, setDetail] = useState(null);
   const nameOf = useNameResolver(); // never show a raw email as the holder label (P4 names)
+  // Job title and department under each holder's name (Neil, 12/16/2026) -
+  // the People list every picker already loads, never a second read.
+  const { data: people = [] } = usePeopleDirectory();
+  const personByEmail = useMemo(() => new Map(people.map(p => [(p.email || '').toLowerCase(), p])), [people]);
+  const roleLine = (email) => {
+    const p = personByEmail.get((email || '').toLowerCase());
+    return p ? [p.title, p.department].filter(Boolean).join(' - ') : '';
+  };
   const itemById = useMemo(() => new Map(items.map(i => [i.id, i])), [items]);
   // The record replaces the old detail card when the screen can open it.
   const show = (d) => (onOpenItem ? onOpenItem(d.item?.id || d.checkout?.itemId) : setDetail(d));
@@ -83,7 +99,8 @@ export const WhoHasItTab = memo(function WhoHasItTab({ items, checkouts, onOpenC
   const holders = useMemo(() => {
     const map = new Map(); // key → { name, transient: [], permanent: [], declared: [] }
     const byName = new Map(); // lower-case display name → holder (one lookup, not a scan)
-    const add = (key, name) => { const h = { name, transient: [], permanent: [], declared: [] }; map.set(key, h); byName.set(name.toLowerCase(), h); return h; };
+    // `key` is the Person filter's key for the holder (model/holder.js).
+    const add = (key, name) => { const h = { name, key: key.includes('@') ? key : `name:${name.toLowerCase()}`, email: key.includes('@') ? key : '', transient: [], permanent: [], declared: [] }; map.set(key, h); byName.set(name.toLowerCase(), h); return h; };
     for (const c of checkouts) {
       if (!['approved','pending_receipt','allocated'].includes(c.status) || !c.requestedBy) continue;
       const key = (c.requestedByEmail || c.requestedBy).toLowerCase();
@@ -138,8 +155,6 @@ export const WhoHasItTab = memo(function WhoHasItTab({ items, checkouts, onOpenC
     h.declared.some(i => i.name.toLowerCase().includes(search.toLowerCase()))
   ), [holders, search]);
 
-  const initials = name => name.split(/\s+/).map(p => p[0]).filter(Boolean).slice(0, 2).join('').toUpperCase();
-
   // Neil: "this person's holding $6,000 worth of items" - total value in hand
   const holderValue = h =>
     h.transient.reduce((s, c) => s + (Number(itemById.get(c.itemId)?.assetValue) || 0), 0) +
@@ -150,7 +165,7 @@ export const WhoHasItTab = memo(function WhoHasItTab({ items, checkouts, onOpenC
   const places = useMemo(() => {
     const map = new Map();
     for (const i of items) {
-      const loc = (i.location || '').trim() || '- No location set -';
+      const loc = (i.location || '').trim() || NO_LOCATION;
       if (!map.has(loc)) map.set(loc, { location: loc, items: [], value: 0 });
       const g = map.get(loc);
       g.items.push(i);
@@ -163,9 +178,9 @@ export const WhoHasItTab = memo(function WhoHasItTab({ items, checkouts, onOpenC
     p.items.some(i => (i.name || '').toLowerCase().includes(search.toLowerCase()))
   ), [places, search]);
   const holderOf = (i) => {
-    if (i.assignedToName || i.assignedToEmail) return nameOf(i.assignedToEmail, i.assignedToName);
+    if (i.assignedToName || i.assignedToEmail) return { name: nameOf(i.assignedToEmail, i.assignedToName), email: i.assignedToEmail || '' };
     const co = checkouts.find(c => c.itemId === i.id && ['approved','pending_receipt','allocated'].includes(c.status));
-    return co ? co.requestedBy : '';
+    return co ? { name: nameOf(co.requestedByEmail, co.requestedBy), email: co.requestedByEmail || '' } : null;
   };
 
   return (
@@ -197,23 +212,37 @@ export const WhoHasItTab = memo(function WhoHasItTab({ items, checkouts, onOpenC
           <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(330px,1fr))', gap:14 }}>
             {filteredPlaces.map(p => (
               <div key={p.location} style={{ border:'1px solid var(--line)', borderRadius:12, background:'var(--card)', boxShadow:'var(--shadow-sm)', overflow:'hidden' }}>
-                <div style={{ display:'flex', alignItems:'center', gap:11, padding:'13px 16px', borderBottom:'1px solid var(--line)', background:'var(--mist)' }}>
+                {(() => {
+                  const go = onShowLocation && p.location !== NO_LOCATION ? () => onShowLocation(p.location) : null;
+                  return (
+                <div {...(go ? { role: 'button', tabIndex: 0, onClick: go, onKeyDown: headKeys(go), title: `Show everything at ${p.location} in the table` } : {})}
+                  style={{ display:'flex', alignItems:'center', gap:11, padding:'13px 16px', borderBottom:'1px solid var(--line)', background:'var(--mist)', cursor: go ? 'pointer' : 'default', transition:'background .12s' }}
+                  onMouseEnter={go ? (e => e.currentTarget.style.background = 'hsla(var(--color-blue),0.08)') : undefined}
+                  onMouseLeave={go ? (e => e.currentTarget.style.background = 'var(--mist)') : undefined}>
                   <div style={{ width:34, height:34, borderRadius:9, background:'hsla(var(--color-green),0.14)', color:'hsl(var(--color-green))', display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}><MapPin size={17} /></div>
                   <div style={{ flex:1, minWidth:0 }}>
                     <div style={{ fontWeight:700, fontSize:13, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}><HighlightMatch text={p.location} query={search} /></div>
                     <div style={{ fontSize:12, color:'var(--muted)' }}>{p.items.length} item{p.items.length !== 1 ? 's' : ''}{p.value > 0 && <> · <strong style={{ color:'var(--ink)' }}>{fmtMoney(p.value)}</strong></>}</div>
                   </div>
+                  {go && <ChevronRight size={15} style={{ color:'var(--muted)', flexShrink:0 }} />}
                 </div>
+                  );
+                })()}
                 <div style={{ padding:'10px 16px', display:'flex', flexDirection:'column', gap:6, maxHeight:340, overflowY:'auto' }}>
                   {p.items.map(i => {
                     const who = holderOf(i);
                     return (
-                      <div key={i.id} onClick={() => show({ item: i, holderName: who })} title="View item details"
+                      <div key={i.id} onClick={() => show({ item: i, holderName: who?.name || '' })} title="View item details"
                         style={{ display:'flex', alignItems:'center', gap:8, fontSize:13, cursor:'pointer', borderRadius:7, padding:'4px 6px', margin:'0 -6px', transition:'background .12s' }}
                         onMouseEnter={e => e.currentTarget.style.background = 'var(--mist)'} onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
                         <span style={{ fontWeight:600, flex:1, minWidth:0, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}><HighlightMatch text={i.name} query={search} /></span>
                         <TypeBadge type={i.itemType} />
-                        {who && <span style={{ fontSize:11, color:'var(--muted)', flexShrink:0, maxWidth:90, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{who}</span>}
+                        {who && (
+                          <span style={{ display:'inline-flex', alignItems:'center', gap:5, fontSize:11, color:'var(--muted)', flexShrink:0, maxWidth:110, minWidth:0 }}>
+                            <Avatar email={who.email} name={who.name} size={16} card={false} />
+                            <span style={{ overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{who.name}</span>
+                          </span>
+                        )}
                       </div>
                     );
                   })}
@@ -232,16 +261,18 @@ export const WhoHasItTab = memo(function WhoHasItTab({ items, checkouts, onOpenC
           {filtered.map(h => (
             <div key={h.name} style={{ border:'1px solid var(--line)', borderRadius:12, background:'var(--card)', boxShadow:'var(--shadow-sm)', overflow:'hidden' }}>
               {/* Person header - click-through to their orders & actions */}
-              <div onClick={() => onOpenCheckouts?.({ q: h.name, segment: h.transient.length ? 'checkouts' : 'assignments' })}
-                title={`Open ${h.name}'s checkouts - approve, hand over, force return`}
-                style={{ display:'flex', alignItems:'center', gap:11, padding:'13px 16px', borderBottom:'1px solid var(--line)', background:'var(--mist)', cursor:'pointer', transition:'background .12s' }}
-                onMouseEnter={e => e.currentTarget.style.background = 'hsla(var(--color-blue),0.08)'}
-                onMouseLeave={e => e.currentTarget.style.background = 'var(--mist)'}>
-                <div style={{ width:34, height:34, borderRadius:'50%', background:'hsla(var(--color-blue),0.14)', color:'hsl(var(--color-blue))', display:'flex', alignItems:'center', justifyContent:'center', fontSize:13, fontWeight:800, flexShrink:0 }}>
-                  {initials(h.name)}
-                </div>
+              {(() => {
+                const go = onShowPerson ? () => onShowPerson(h.key, h.name) : null;
+                return (
+              <div {...(go ? { role: 'button', tabIndex: 0, onClick: go, onKeyDown: headKeys(go), title: `Show ${h.name}'s items in the table` } : {})}
+                style={{ display:'flex', alignItems:'center', gap:11, padding:'13px 16px', borderBottom:'1px solid var(--line)', background:'var(--mist)', cursor: go ? 'pointer' : 'default', transition:'background .12s' }}
+                onMouseEnter={go ? (e => e.currentTarget.style.background = 'hsla(var(--color-blue),0.08)') : undefined}
+                onMouseLeave={go ? (e => e.currentTarget.style.background = 'var(--mist)') : undefined}>
+                {/* The person's People photo, initials while there is none */}
+                <Avatar email={h.email} name={h.name} size={34} card={false} />
                 <div style={{ flex:1, minWidth:0 }}>
                   <div style={{ fontWeight:700, fontSize:13, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}><HighlightMatch text={h.name} query={search} /></div>
+                  {roleLine(h.email) && <div style={{ fontSize:12, color:'var(--muted)', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{roleLine(h.email)}</div>}
                   <div style={{ fontSize:12, color:'var(--muted)' }}>
                     {h.transient.length > 0 && `${h.transient.length} checked out`}
                     {h.transient.length > 0 && h.permanent.length > 0 && ' · '}
@@ -251,8 +282,10 @@ export const WhoHasItTab = memo(function WhoHasItTab({ items, checkouts, onOpenC
                     {holderValue(h) > 0 && <> · <strong style={{ color:'var(--ink)' }}>{fmtMoney(holderValue(h))}</strong> in hand</>}
                   </div>
                 </div>
-                <ChevronRight size={15} style={{ color:'var(--muted)', flexShrink:0 }} />
+                {go && <ChevronRight size={15} style={{ color:'var(--muted)', flexShrink:0 }} />}
               </div>
+                );
+              })()}
 
               <div style={{ padding:'12px 16px', display:'flex', flexDirection:'column', gap:12 }}>
                 {/* Transient */}

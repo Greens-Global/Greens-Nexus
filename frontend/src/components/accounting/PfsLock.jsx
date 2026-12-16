@@ -4,6 +4,7 @@ import { api } from '../../api';
 import { useNameResolver } from '../../lib/useNameResolver';
 import { formatDateTime, formatTime } from '../../lib/datetime';
 import { control } from './reportControls';
+import { EdgeTable } from './columnEdges';
 
 // PFS file lock (Charmi, 10/04): "Add a lock icon next to the different files
 // and when we try to click it, it should ask for OTP to the file and not to
@@ -196,7 +197,7 @@ export function PfsAccessLog({ files = [], initialFileId = '', onClose }) {
           {rows && !rows.length && !error && <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Nothing yet.</div>}
           {rows && rows.length > 0 && (
             <div className="acct-lines-wrap nx-fill">
-              <table className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
+              <EdgeTable edges="pfs-lock" className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
                 <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">File</th><th scope="col">Action</th><th scope="col">Details</th><th scope="col">IP Address</th></tr></thead>
                 <tbody>
                   {rows.map((r) => (
@@ -210,7 +211,7 @@ export function PfsAccessLog({ files = [], initialFileId = '', onClose }) {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </EdgeTable>
             </div>
           )}
         </div>

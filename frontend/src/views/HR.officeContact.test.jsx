@@ -29,14 +29,14 @@ vi.mock('../api', () => {
 
 afterEach(() => { cleanup(); sync.mockClear(); });
 
-describe('People profile - Office & contact', () => {
+describe('People profile - Contact', () => {
   it('shows the Microsoft 365 contact fields and syncs now', async () => {
     const { default: HR } = await import('./HR');
     render(<HR activeSub="hr-people" onSubChange={() => {}} />);
     fireEvent.click((await screen.findAllByText('Leo Low'))[0]);
-    expect(await screen.findByText('Office & Contact')).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Contact' })).toBeTruthy();
     expect(screen.getByText('949-555-0101')).toBeTruthy();
-    expect(screen.getByText('1 Main St, San Clemente, CA 92672')).toBeTruthy();
+    expect(screen.getByText(/^1 Main St, San Clemente, CA 92672/)).toBeTruthy();
     expect(screen.getByText(/Synced with Microsoft 365 10\/07\/2026/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Sync Now/ }));
     await waitFor(() => expect(sync).toHaveBeenCalledWith('e2'));

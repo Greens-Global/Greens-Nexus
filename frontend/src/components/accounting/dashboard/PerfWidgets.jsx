@@ -16,6 +16,7 @@ import { ExplainFigure } from './CashExplain';
 import { useLazyExplain } from './PerfExplain';
 import { accountBudgetExplain, accountVarianceExplain, monthExplain, noiMarginExplain, noiTotalExplain } from './perfExplanations';
 import { requestStatement } from '../drill';
+import { EdgeTable } from '../columnEdges';
 
 // Performance widgets: revenue vs expense bars, NOI by entity, budget
 // variances (month and year to date), and the income / expense breakdowns.
@@ -91,7 +92,7 @@ export function VarianceWidget() {
     <div className="req-table-wrapper">
       {lines}
       {panel}
-      <table className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
+      <EdgeTable edges="perf-widgets-1" className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
         <thead><tr><RTh cols={cols} id="account" label="Account" /><RTh cols={cols} id="actual" label="Actual" style={num} /><RTh cols={cols} id="budget" label="Budget" style={num} /><RTh cols={cols} id="variance" label="Variance" style={num} /></tr></thead>
         <tbody>
           {rows.map((r) => (
@@ -103,7 +104,7 @@ export function VarianceWidget() {
             </tr>
           ))}
         </tbody>
-      </table>
+      </EdgeTable>
     </div>
   );
 }
@@ -136,10 +137,10 @@ export function YtdVarianceWidget() {
     <div>
       {panel}
       <div className="req-table-wrapper">
-        <table className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
+        <EdgeTable edges="perf-widgets-2" className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
           <thead><tr><th /><th style={num}>Actual</th><th style={num}>Budget</th><th style={num}>Variance</th><th style={num}>%</th></tr></thead>
           <tbody>{row('Revenue', y.revenue.a, y.revenue.b)}{row('Expenses', -y.expense.a, -y.expense.b, false)}{row('Net Income', y.net.a, y.net.b)}</tbody>
-        </table>
+        </EdgeTable>
       </div>
       {hasBudget ? (
         <div style={{ marginTop: 12 }}>
@@ -270,7 +271,7 @@ function Breakdown({ kind }) {
       </div>
       <div className="req-table-wrapper">
         {lines}
-        <table className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
+        <EdgeTable edges="perf-widgets-3" className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
           <thead><tr><RTh cols={cols} id="name" label={inc ? 'Income Source' : 'Expense'} /><RTh cols={cols} id="bar" label="Share" style={{ width: 110 }}>{''}</RTh><RTh cols={cols} id="cur" label={periodLabel} style={num} /><RTh cols={cols} id="pct" label="% of Total" style={num} /><RTh cols={cols} id="prev" label={d.pk ? mShort(d.pk) : 'Prior Period'} style={num} /><RTh cols={cols} id="change" label="Change" style={num} /></tr></thead>
           <tbody>
             {d.lead.map((r) => row(r, { color: r.color }))}
@@ -295,7 +296,7 @@ function Breakdown({ kind }) {
             {o && open ? o.rows.map((r) => row(r, { inner: true })) : null}
             <tr style={{ fontWeight: 700, borderTop: '2px solid var(--border-color)' }}><td>{inc ? 'Total Income' : 'Total Expenses'}</td><td /><td style={num}><DrillFigure onOpen={() => openStatement(win())} title="Open the Income Statement for these months">{m(d.tot, { report: true })}</DrillFigure></td><td /><td style={num}>{d.ptot ? <DrillFigure onOpen={() => openStatement(win(back))} title="Open the Income Statement for the prior months">{m(d.ptot, { report: true })}</DrillFigure> : '-'}</td>{diffCell(d.tot, d.ptot)}</tr>
           </tbody>
-        </table>
+        </EdgeTable>
       </div>
       {inc && entityRev.length ? (
         <div>

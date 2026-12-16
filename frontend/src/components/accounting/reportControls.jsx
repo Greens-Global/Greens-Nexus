@@ -7,6 +7,7 @@ import AnchoredMenu from '../AnchoredMenu';
 import { formatDate, formatTime } from '../../lib/datetime';
 import { EMPTY_DIMS, JOURNAL_KINDS, NUM_OPS, POPOVER_DIMS, PRESETS, countDims, isHistorical, isHistoricalEntity, iso, presetRange, stepAsOf, stepRange } from './reportModel';
 import { DateField } from '../../tasks/components';
+import { MAX as MAX_COL, dragWidth, measureColumn, nextFit, tipFor } from './columnFit';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import { useIsMobile } from '../../lib/useIsMobile';
 
@@ -830,52 +831,143 @@ export function TableNote({ children, how, howLabel = 'How This Table Works', cl
 
 // The drag handle on a report column's right edge (Oct 7, item 32). Put it
 // inside the <th> (which needs position: relative) and spread what
-// `useColumnWidths(...).resizer(key)` (./tableHooks) returns:
+// `useColumnWidths(...).resizer(key)` (./tableHooks) or a table view's
+// `view.resizer(key)` returns:
 //   <th style={{ position: 'relative', width: cols.width('memo') }}>Memo <ColumnResizer {...cols.resizer('memo')} /></th>
-// Drag = resize (live), release = saved, double-click = fit the content.
+//
+// It works the way Excel's column edge does, with the rules in ./columnFit
+// (Neil, 12/16/2026: "smarter than excel ... consistent ... a great UX"):
+//   Drag            resize, drawn live and saved on release. The width shows
+//                   beside the edge; within a few px of the contents' width it
+//                   snaps there ("Fits the contents"); a column of figures
+//                   stops where a figure would be cut. Escape puts it back.
+//   Double-click    fit to the contents - narrower or wider, the same width
+//                   every time. A column of words with a few very long lines
+//                   fits most of them; double-click again for every line.
+//   Shift + double-click   fit every column of the table.
+//   Keyboard        Tab to the edge, Left / Right resize (Shift: in bigger
+//                   steps), Enter fits.
 export function ColumnResizer({ label = 'Resize the column', onStart, onDrag, onEnd, onFit }) {
+  const ref = useRef(null);
   const [hover, setHover] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [tip, setTip] = useState(null);     // { text, x, y, fit }
+  const tipTimer = useRef(null);
+  const latest = useRef({});
+  latest.current = { onStart, onDrag, onEnd, onFit };
+  // The heading it sits in (directly, or through a holder of its own - useColumnEdges).
+  const cellOf = () => ref.current?.closest('th, td') || null;
+  const widthOf = (cell) => Math.round(cell?.getBoundingClientRect().width || 0);
+  const showTip = useCallback((text, { hold = false, fit = false } = {}) => {
+    const el = ref.current;
+    clearTimeout(tipTimer.current);
+    if (!el || !text) { setTip(null); return; }
+    const r = el.getBoundingClientRect();
+    setTip({ text, x: r.left + r.width / 2, y: r.top, fit });
+    if (!hold) tipTimer.current = setTimeout(() => setTip(null), text.length > 40 ? 3600 : 1400);
+  }, []);
+  useEffect(() => () => clearTimeout(tipTimer.current), []);
+  // One width, applied the way a drag applies it (live, then saved).
+  const set = (cell, w) => {
+    const { onStart: start, onDrag: drag, onEnd: end } = latest.current;
+    start?.(widthOf(cell));
+    drag?.(w);
+    end?.();
+  };
+  const fit = useCallback(({ quiet = false } = {}) => {
+    const cell = cellOf();
+    const m = measureColumn(cell);
+    if (!m) { latest.current.onFit?.(0); return; }
+    const w = nextFit(widthOf(cell), m);
+    latest.current.onFit?.(w);
+    if (!quiet) showTip(tipFor(w, m, { fitted: true }), { fit: true });
+  }, [showTip]);
+  // Shift + double-click on any edge asks every edge of the row to fit itself.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const onFitEvent = () => fit({ quiet: true });
+    el.addEventListener('acct-col-fit', onFitEvent);
+    return () => el.removeEventListener('acct-col-fit', onFitEvent);
+  }, [fit]);
+  const fitEvery = () => {
+    const row = cellOf()?.parentElement;
+    if (!row) return;
+    row.querySelectorAll(':scope > th .acct-col-resizer, :scope > td .acct-col-resizer').forEach((el) => el.dispatchEvent(new CustomEvent('acct-col-fit')));
+    showTip('Fitted every column', { fit: true });
+  };
+
   const onPointerDown = (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
-    const th = e.currentTarget.parentElement;
+    const cell = cellOf();
     const startX = e.clientX;
-    const startW = th ? th.getBoundingClientRect().width : 0;
-    onStart?.(startW);
+    const startW = cell ? cell.getBoundingClientRect().width : 0;
+    const m = measureColumn(cell);
+    latest.current.onStart?.(startW);
     setDragging(true);
-    const move = (ev) => onDrag(Math.round(startW + ev.clientX - startX));
-    const up = () => {
+    let moved = false;
+    const move = (ev) => {
+      if (!moved && Math.abs(ev.clientX - startX) < 2) return;
+      moved = true;
+      const w = dragWidth(startW + ev.clientX - startX, m);
+      latest.current.onDrag?.(w);
+      showTip(tipFor(w, m), { hold: true, fit: !!m && (w === m.fit || w === m.full) });
+    };
+    const end = (cancel) => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', back);
+      window.removeEventListener('keydown', key, true);
       setDragging(false);
-      onEnd?.();
+      if (cancel && moved) latest.current.onDrag?.(Math.round(startW));
+      latest.current.onEnd?.();
+      showTip(moved && !cancel ? tipFor(widthOf(cell), m) : '', {});
     };
+    const up = () => end(false);
+    const back = () => end(true);
+    const key = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); end(true); } };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', back);
+    window.addEventListener('keydown', key, true);
   };
   const onDoubleClick = (e) => {
     e.stopPropagation();
-    const th = e.currentTarget.parentElement;
-    const table = th?.closest('table');
-    if (!th || !table) { onFit(0); return; }
-    // The widest cell in the column: scrollWidth is the full text even where
-    // the cell truncates it with "...".
-    const idx = th.cellIndex;
-    let widest = th.scrollWidth;
-    Array.from(table.rows).forEach((r) => { const c = r.cells[idx]; if (c && c.colSpan === 1) widest = Math.max(widest, c.scrollWidth); });
-    onFit(Math.ceil(widest) + 4);
+    e.preventDefault();
+    if (e.shiftKey) fitEvery(); else fit();
   };
-  // Neil, 12/01/2026 ("Description was not" resizable): the old 6px strip sat
-  // inside the cell's edge, unmarked, so a near miss selected text. It now
-  // straddles the line, 12px wide, and the line shows while the header is
-  // hovered (.acct-col-resizer in style.css).
+  const onKeyDown = (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); if (e.shiftKey) fitEvery(); else fit(); return; }
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    e.stopPropagation();
+    const cell = cellOf();
+    const m = measureColumn(cell);
+    const step = (e.shiftKey ? 32 : 8) * (e.key === 'ArrowRight' ? 1 : -1);
+    const w = Math.max(m?.floor || 40, Math.min(MAX_COL, widthOf(cell) + step));
+    set(cell, w);
+    showTip(tipFor(w, m));
+  };
+  // Neil, 12/01/2026 ("Description was not" resizable): 12px wide and marked -
+  // the line shows while the header is hovered (.acct-col-resizer in
+  // style.css) and turns green on the contents' width. It sits INSIDE its own
+  // heading, on the edge (12/16/2026): half of it used to lie under the next
+  // heading, so a press from that side opened the next column's menu.
   return (
-    <span role="separator" aria-orientation="vertical" aria-label={label} title="Drag to resize · double-click to fit"
-      className={`acct-col-resizer${hover || dragging ? ' is-on' : ''}`}
-      onPointerDown={onPointerDown} onDoubleClick={onDoubleClick} onClick={(e) => e.stopPropagation()}
-      onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
-      style={{ position: 'absolute', top: 0, right: -6, width: 12, height: '100%', cursor: 'col-resize', touchAction: 'none', zIndex: 2 }} />
+    <>
+      <span ref={ref} role="separator" aria-orientation="vertical" aria-label={label} tabIndex={0}
+        title="Drag to resize · Double-click to fit · Shift + double-click fits every column"
+        className={`acct-col-resizer${hover || dragging ? ' is-on' : ''}${tip?.fit ? ' is-fit' : ''}`}
+        onPointerDown={onPointerDown} onDoubleClick={onDoubleClick} onClick={(e) => e.stopPropagation()} onKeyDown={onKeyDown}
+        onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+        style={{ position: 'absolute', top: 0, right: 0, width: 12, height: '100%', cursor: 'col-resize', touchAction: 'none', zIndex: 2 }} />
+      {tip && typeof document !== 'undefined' && createPortal(
+        <div className={`acct-fit-tip${tip.fit ? ' is-fit' : ''}`} role="status" style={{ left: tip.x, top: tip.y }}>{tip.text}</div>,
+        document.body,
+      )}
+    </>
   );
 }
 

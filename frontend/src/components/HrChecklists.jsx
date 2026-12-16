@@ -240,6 +240,13 @@ function StepRow({ step, canEdit, canAct, people, roleOwners = [], onChanged, to
             {step.status === 'done' && step.doneBy === 'Nexus' && (
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, fontWeight: 600, color: 'var(--wk-green)' }}><Sparkles size={11} /> Done by Nexus</span>
             )}
+            {/* What is still out with them (Charmi, 12/14/2026) - so whoever
+                closes it knows what to collect. */}
+            {!closed && step.details?.length > 0 && (
+              <span style={{ flexBasis: '100%', fontSize: 12, color: 'var(--wk-dim)', lineHeight: 1.45 }}>
+                Still open: {step.details.join(', ')}
+              </span>
+            )}
           </span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, flex: '0 1 190px', minWidth: 0, fontSize: 13, color: 'var(--wk-dim)' }}>
             <Avatar name={step.ownerName || step.ownerEmail} empty={!step.ownerEmail} />
@@ -650,36 +657,30 @@ export function ChecklistSection({ employee, canEdit = false, myEmail = '', toas
   }
   const openLists = lists.filter(c => c.status === 'open');
   const pastLists = lists.filter(c => c.status !== 'open');
+  // The tab's first line (Neil, 12/16/2026 - Checklists is the person's own
+  // tab again): one sentence of what is under way, the buttons at its end.
+  const first = employee.firstName || 'this person';
+  const lineWords = !lists.length
+    ? `No checklist for ${first} yet. Start one here - onboarding, a promotion, leave or offboarding. Marking a candidate Hired starts onboarding by itself; for someone already working here, Run Onboarding Audit checks every onboarding step against their record.`
+    : [openLists.length ? openLists.map(c => `${c.kindLabel} under way, ${c.done} of ${c.total} done${c.overdue ? `, ${c.overdue} late` : ''}`).join(' - ') : 'Nothing under way',
+      pastLists.length ? `${pastLists.length} past ${pastLists.length === 1 ? 'checklist' : 'checklists'}` : ''].filter(Boolean).join(' - ');
   return (
     <div style={{ fontFamily: FONT }}>
-      {(openLists.length > 0 || pastLists.length > 0) && canEdit && !starting && (
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-          {!openLists.some(c => c.kind === 'onboarding') && <button onClick={runAudit} style={ghostBtn}><ShieldCheck size={13} /> Run Onboarding Audit</button>}
-          <button onClick={() => setStarting(true)} style={ghostBtn}><Plus size={13} /> Start Checklist</button>
+      {!starting && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
+          <span style={{ flex: '1 1 300px', minWidth: 0, fontSize: 13, lineHeight: 1.55, color: openLists.some(c => c.overdue) ? 'var(--wk-red)' : 'var(--wk-dim)' }}>{lineWords}</span>
+          {canEdit && !openLists.some(c => c.kind === 'onboarding') && <button onClick={runAudit} style={ghostBtn}><ShieldCheck size={13} /> Run Onboarding Audit</button>}
+          {/* No checklist yet: Start Checklist is the page's one solid button
+              (Neil, 12/16/2026: "add a start checklist in that page itself if
+              there are none"). */}
+          {canEdit && (lists.length
+            ? <button onClick={() => setStarting(true)} style={ghostBtn}><Plus size={13} /> Start Checklist</button>
+            : <button type="button" className="primary-btn" onClick={() => setStarting(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}><Plus size={14} /> Start Checklist</button>)}
         </div>
       )}
       {starting && (
         <StartForm employee={employee} meta={meta} toastErr={toastErr} onClose={() => setStarting(false)}
           onStarted={cl => { setStarting(false); setLists(prev => [cl, ...(prev || [])]); toastOk(`${cl.kindLabel} checklist started - ${cl.total} steps.`); }} />
-      )}
-      {!lists.length && !starting && (
-        <section style={{ ...card, padding: '32px 20px', textAlign: 'center', display: 'grid', justifyItems: 'center', gap: 8 }}>
-          <span className="dk-chip dk-chip--brand" style={{ width: 40, height: 40 }}><ListChecks /></span>
-          <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--wk-ink)', marginTop: 4 }}>No checklist for {employee.firstName || 'this person'} yet</div>
-          <div style={{ fontSize: 13, color: 'var(--wk-dim)', maxWidth: 420, lineHeight: 1.5 }}>
-            Marking a candidate Hired starts onboarding automatically. For someone already working here, Run Onboarding Audit checks every onboarding step against their record. Start one by hand for a leaver or a leave of absence.
-          </div>
-          {canEdit && (
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center', marginTop: 6 }}>
-              <button className="primary-btn" onClick={runAudit} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <ShieldCheck size={14} /> Run Onboarding Audit
-              </button>
-              <button onClick={() => setStarting(true)} style={{ ...ghostBtn, padding: '8px 12px' }}>
-                <Plus size={14} /> Start Checklist
-              </button>
-            </div>
-          )}
-        </section>
       )}
       {openLists.map(c => (
         <ChecklistCard key={c.id} cl={c} canEdit={canEdit} myEmail={myEmail} people={people} onReplace={replace}
@@ -935,6 +936,7 @@ export function MyChecklistSteps() {
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>{s.title}</div>
                 {s.hint && <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2, lineHeight: 1.45 }}>{s.hint}</div>}
+                {s.details?.length > 0 && <div style={{ fontSize: 12, color: 'var(--ink)', marginTop: 2, lineHeight: 1.45 }}>Still open: {s.details.join(', ')}</div>}
               </div>
               <span style={{ fontSize: 12, whiteSpace: 'nowrap', color: s.overdue ? 'hsl(var(--color-red))' : 'var(--muted)', fontWeight: s.overdue ? 700 : 400 }}>
                 {s.dueDate ? formatDate(s.dueDate) : 'No date'}
@@ -1110,6 +1112,7 @@ function appliesText(a, meta) {
   (a?.types || []).forEach(t => bits.push(TYPE_CHOICES.find(([v]) => v === t)?.[1] || t));
   (a?.countries || []).forEach(c => bits.push(countryName(c)));
   (a?.exit_types || []).forEach(t => bits.push(EXIT_LABEL[t] || meta?.exitTypes?.find(x => x.value === t)?.label || t));
+  (a?.holds || []).forEach(h => bits.push(meta?.holds?.find(x => x.value === h)?.label || h));
   return bits;
 }
 function signalHint(signal, meta) {
@@ -1174,6 +1177,11 @@ function TemplateRowEditor({ r, i, total, kind, meta, set, move, remove, setAppl
           <ChipMultiSelect value={r.applies?.exit_types || []}
             options={(meta?.exitTypes || []).map(t => ({ id: t.value, label: EXIT_LABEL[t.value] || t.label }))}
             onChange={v => setApplies(i, 'exit_types', v)} placeholder="Every exit type" searchPlaceholder="Search exit types…" />
+        ))}
+        {kind === 'offboarding' && field(<>Only When <span style={{ color: 'var(--wk-faint)' }}>(read when it starts)</span></>, (
+          <ChipMultiSelect value={r.applies?.holds || []}
+            options={(meta?.holds || []).map(h => ({ id: h.value, label: h.label }))}
+            onChange={v => setApplies(i, 'holds', v)} placeholder="Always" searchPlaceholder="Search conditions…" />
         ))}
       </div>
       {/* A multi-select (Neil, Oct 22): the owner can always tick it, and any

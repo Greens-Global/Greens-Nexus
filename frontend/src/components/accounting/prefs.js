@@ -61,6 +61,44 @@ function replay(onto, from, keys) {
   return out;
 }
 
+// A one-time tidy of the column widths people had saved (Neil, 12/16/2026,
+// yes to "clean up the widths people have already saved"): the old
+// double-click measured a column against itself, so one long ledger line left
+// Description at 1,200 px and Source Account at 705 px for good. Every saved
+// width over WIDTHS_TIDY_OVER goes back to the table's own width - in the
+// working layout, the saved views and the plain tables alike - and a
+// double-click fits it again by the new rule (columnFit.js). Narrower widths,
+// a person's choice, stay as they are.
+export const WIDTHS_TIDY = '2026-12-16';
+export const WIDTHS_TIDY_OVER = 480;
+const tidyMap = (m) => {
+  if (!m || typeof m !== 'object') return m;
+  const keep = Object.fromEntries(Object.entries(m).filter(([, w]) => !(Number(w) > WIDTHS_TIDY_OVER)));
+  return Object.keys(keep).length === Object.keys(m).length ? m : keep;
+};
+const tidyState = (st) => {
+  if (!st || typeof st !== 'object' || !st.widths) return st;
+  const widths = tidyMap(st.widths);
+  return widths === st.widths ? st : { ...st, widths };
+};
+/** The prefs with every saved width over WIDTHS_TIDY_OVER taken out, stamped as tidied. */
+export function tidyWidths(prefs) {
+  const out = { ...(prefs || {}), widthsTidied: WIDTHS_TIDY };
+  if (out.colWidths && typeof out.colWidths === 'object') {
+    out.colWidths = Object.fromEntries(Object.entries(out.colWidths).map(([t, m]) => [t, tidyMap(m)]));
+  }
+  if (out.tableViews && typeof out.tableViews === 'object') {
+    out.tableViews = Object.fromEntries(Object.entries(out.tableViews).map(([t, e]) => {
+      if (!e || typeof e !== 'object') return [t, e];
+      const next = { ...e };
+      if (e.draft) next.draft = tidyState(e.draft);
+      if (Array.isArray(e.list)) next.list = e.list.map((v) => (v && v.state ? { ...v, state: tidyState(v.state) } : v));
+      return [t, next];
+    }));
+  }
+  return out;
+}
+
 let current = null;          // the shared copy
 let loaded = false;          // the server has answered once
 /** Whether the server's copy has been read (a one-time change waits for it, so it never overwrites a newer layout). */
@@ -94,6 +132,14 @@ function ensureLoaded() {
       } else {
         setKnownServerAt(serverAt);
         if (Object.keys(server).length) { current = merged; write(current); emit(); }
+      }
+      // Once a person, after the server's copy is in (never over a layout
+      // this computer has not seen). With nothing to take out, the stamp
+      // rides along with the person's next save instead of sending one.
+      if (current?.widthsTidied !== WIDTHS_TIDY) {
+        const tidy = tidyWidths(current);
+        if (JSON.stringify({ ...tidy, widthsTidied: undefined }) === JSON.stringify({ ...current, widthsTidied: undefined })) { current = tidy; write(current); }
+        else setPrefs(() => tidy);
       }
     })
     .catch(() => { /* the local copy stands; an unsent change goes with the next save */ })

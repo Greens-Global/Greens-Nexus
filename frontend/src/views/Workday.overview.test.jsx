@@ -99,6 +99,36 @@ describe('Workday Overview with the Time Clock', () => {
     expect(await screen.findByText('Paystub 09-30-2026.pdf')).toBeTruthy();
   }, SLOW);
 
+  // Neil, 12/16/2026: "put the face card in the top left where Time Off is"
+  // and "Move My Documents under My Schedule".
+  it('leads the left column with the face card, Time Off under it, and My Documents under My Schedule', async () => {
+    globalThis.__answers.leaveMyBalance = {
+      live: true, policy: { name: 'US Hourly' },
+      vacation: { available: 40, method: 'per_hour' }, sick: { available: 8, method: 'lump' },
+    };
+    await renderWorkday('overview');
+    const face = (await screen.findByText('Amy Test')).closest('.dash-card');
+    const timeOff = await screen.findByRole('region', { name: 'Time Off' });
+    const left = document.querySelector('.myhr-grid > div:first-child');
+    expect(left.firstElementChild).toBe(face);
+    expect(face.nextElementSibling).toBe(timeOff);
+    // My Documents left that column: it is the card after My Schedule, at the same width.
+    const schedule = document.getElementById('myhr-schedule');
+    const docs = screen.getByText('My Documents', { selector: '.dash-card-title' }).closest('.dash-card');
+    expect(left.contains(docs)).toBe(false);
+    expect(schedule.parentElement.classList.contains('myhr-main')).toBe(true);
+    expect(schedule.nextElementSibling).toBe(docs);
+    expect(docs.classList.contains('myhr-span2')).toBe(true);
+    // The one-line empty state sits in the same place.
+    cleanup();
+    globalThis.__answers.myPaystubs = [];
+    await renderWorkday('overview');
+    await screen.findByText('No documents yet.');
+    const line = screen.getByText('My Documents', { selector: '.dash-card-title' }).closest('.dash-card');
+    expect(document.getElementById('myhr-schedule').nextElementSibling).toBe(line);
+    expect(line.classList.contains('myhr-span2')).toBe(true);
+  }, SLOW);
+
   it('has no Time Off card (10/15); the time-off figure on My Schedule opens the tab (11/08/2026)', async () => {
     globalThis.__answers.timeOffMine = [
       { id: 't1', type: 'Medical Appointment', startDate: '2099-03-02', endDate: '2099-03-02', status: 'pending' },

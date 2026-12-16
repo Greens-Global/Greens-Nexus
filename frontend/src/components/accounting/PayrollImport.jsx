@@ -15,6 +15,7 @@ import {
 } from './payrollConvert';
 import { WarnMark } from './warnMark';
 import { dialog } from '../../ui/dialog';
+import { EdgeTable } from './columnEdges';
 
 // Import Hub payroll cards (Neil, 10/15: "Payroll export to QB is not there";
 // "HR export and import into QB, as well as the export from QB to Intacct").
@@ -147,7 +148,7 @@ function EmployeeTable({ people, employeeMap, setEmployee, showVendor = true }) 
   if (!people.length) return null;
   return (
     <div className="req-table-wrapper" style={{ overflowX: 'auto', maxHeight: 320 }}>
-      <table className="req-table" aria-label="Employees">
+      <EdgeTable edges="payroll-import-1" className="req-table" aria-label="Employees">
         <thead><tr><th>Employee</th><th>Employee ID</th>{showVendor && <th>Vendor ID</th>}<th>Department</th></tr></thead>
         <tbody>
           {people.map((p) => {
@@ -162,7 +163,7 @@ function EmployeeTable({ people, employeeMap, setEmployee, showVendor = true }) 
             );
           })}
         </tbody>
-      </table>
+      </EdgeTable>
     </div>
   );
 }
@@ -174,7 +175,7 @@ const sheetStatus = (p) => (p.finalized ? 'Finalized' : p.approved ? 'Approved, 
 function HoursPreview({ people, showStatus, isIn = () => true }) {
   return (
     <div className="req-table-wrapper" style={{ overflowX: 'auto', maxHeight: 420 }}>
-      <table className="req-table" aria-label="Hours Preview">
+      <EdgeTable edges="payroll-import-2" className="req-table" aria-label="Hours Preview">
         <thead>
           <tr>
             <th>Employee</th><th>Employee ID</th>
@@ -193,7 +194,7 @@ function HoursPreview({ people, showStatus, isIn = () => true }) {
           ))}
           {people.length === 0 && <tr><td colSpan={showStatus ? 9 : 8} style={{ color: 'var(--text-muted)' }}>No hours for this period.</td></tr>}
         </tbody>
-      </table>
+      </EdgeTable>
     </div>
   );
 }
@@ -427,7 +428,7 @@ export function PayrollHoursToQb() {
 function MappingTable({ rows, onChange, onRemove }) {
   return (
     <div className="req-table-wrapper" style={{ overflowX: 'auto', maxHeight: 420 }}>
-      <table className="req-table" aria-label="Payroll Item Mapping">
+      <EdgeTable edges="payroll-import-3" className="req-table" aria-label="Payroll Item Mapping">
         <thead><tr><th>Payroll Item</th><th>Posts As</th><th>Debit Account</th><th>Credit Account</th><th>Memo</th><th>Hours Bucket</th><th aria-label="Remove" /></tr></thead>
         <tbody>
           {rows.map(({ rule, index, amount }) => (
@@ -454,7 +455,7 @@ function MappingTable({ rows, onChange, onRemove }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </EdgeTable>
     </div>
   );
 }
@@ -607,7 +608,7 @@ export function QbPayrollToIntacct() {
           )}
 
           <div className="req-table-wrapper" style={{ overflowX: 'auto', maxHeight: 420 }}>
-            <table className="req-table" aria-label="Preview">
+            <EdgeTable edges="payroll-import-4" className="req-table" aria-label="Preview">
               <thead><tr><th>Employee</th><th style={num}>Line</th><th>Account</th><th>Department</th><th>Memo</th><th style={num}>Debit</th><th style={num}>Credit</th></tr></thead>
               <tbody>
                 {allLines.slice(0, PREVIEW).map((l, i) => (
@@ -623,7 +624,7 @@ export function QbPayrollToIntacct() {
                 ))}
                 {allLines.length === 0 && <tr><td colSpan={7} style={{ color: 'var(--text-muted)' }}>No lines yet - check the mapping.</td></tr>}
               </tbody>
-            </table>
+            </EdgeTable>
           </div>
           {allLines.length > PREVIEW && <div style={small}>Showing the first {PREVIEW} of {allLines.length} lines; the download has them all.</div>}
         </div>

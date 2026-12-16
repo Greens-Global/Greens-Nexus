@@ -941,6 +941,7 @@ class CandidateUpdate(BaseModel):
     expected_interview_on: Optional[str] = None
     inactive:       Optional[bool] = None  # Remove a rejected candidate from the board (True)
     skip_interview: Optional[bool] = None  # with stage="decision": Skip Interview (Neil, Oct 22)
+    skip_to:        Optional[bool] = None  # HR++ moves them to any open stage (12/16/2026)
     opening_id:     Optional[str] = None   # the job opening they are linked to; '' unlinks
 
 
@@ -953,6 +954,28 @@ def _is_inactive(c: HrCandidate) -> bool:
     since = (c.rejected_at or c.updated_at or "")[:10]
     cutoff = (datetime.now(timezone.utc) - timedelta(days=INACTIVE_AFTER_DAYS)).strftime("%Y-%m-%d")
     return bool(since) and since < cutoff
+
+
+# Skip To (Pranshu, 12/16/2026: "HR++ can just skip the step to any step they
+# want"): HR for the candidate's company moves them to any of these straight
+# away. Offer is still made with Make Offer and Hired with Mark Hired By Hand,
+# each with what it needs; Reject keeps its own button.
+SKIP_TO_STAGES = ("applied", "screening", "interview", "decision")
+
+
+def _may_skip(db: Session, user: dict, company: str) -> bool:
+    """HR or HR++ (Pranshu, 12/16/2026): the company's HR contact, an
+    administrator, or People write access - never the manager tier, which
+    reaches Hiring only for its own hires (`hiring_reach`), nor a stand-in.
+    The company itself is checked by the route's own scope (_cand_in_scope)."""
+    import auth
+    import hr_access
+    if hr_access.is_hr_for_company(db, user, company or ""):
+        return True
+    plain = {**user, "hiring_reach": False}
+    if auth.hr_team_limited(plain):
+        return False
+    return user.get("level", 0) >= auth._LEVELS["administrator"] or auth.people_level(plain, db) >= auth._MODULE_LEVEL_RANK["editor"]
 
 
 def _ser_candidate(c: HrCandidate) -> dict:
@@ -1199,8 +1222,12 @@ def list_candidates(user: dict = Depends(require_hr_read), db: Session = Depends
                 if st and offers.get(cid) != "signed":
                     offers[cid] = st
     out = []
+    skip_by_company: dict = {}
     for c in rows:
         d = _ser_candidate(c)
+        if c.company not in skip_by_company:
+            skip_by_company[c.company] = _may_skip(db, user, c.company)
+        d["canSkip"] = skip_by_company[c.company]
         d["stageSince"] = entered.get(c.id) or c.created_at or ""
         if c.stage == "offer":
             d["offerState"] = offers.get(c.id, "none")
@@ -1426,6 +1453,7 @@ def create_candidate(body: CandidateIn, background: BackgroundTasks = None, user
         from task_notify import notify_task_event
         background.add_task(notify_task_event, task.id, "assigned", user["email"])
     out = _ser_candidate(row)
+    out["canSkip"] = _may_skip(db, user, row.company)
     out["roleCreated"] = role_created     # the new role's name, '' when an existing one was used
     return out
 
@@ -1550,12 +1578,21 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
     if body.stage is not None and body.stage != row.stage:
         if body.stage not in _STAGES:
             raise HTTPException(400, f"stage must be one of {_STAGES}")
+        skip_to = bool(body.skip_to)
+        # Skipping and hiring by hand are HR's (Neil, 12/16/2026: "override, override,
+        # skip, and she gets added in" - HR++ only).
+        if (skip_to or body.stage == "hired") and not _may_skip(db, user, row.company):
+            raise HTTPException(403, "Only HR can skip steps or mark someone hired by hand.")
+        if skip_to and (row.stage == "hired" or body.stage not in SKIP_TO_STAGES):
+            raise HTTPException(409, "Skip To moves them to Applied, Screening, Interview or Decision - "
+                                     "make the offer with Make Offer, and mark them hired with Mark Hired By Hand.")
         # Skip Interview (Neil, Oct 22: "it could be the interview has already
         # happened") - straight to Decision from before Interview, on purpose only.
-        skip = bool(body.skip_interview)
+        # Skip To Decision from before Interview is the same thing.
+        skip = bool(body.skip_interview) or (skip_to and body.stage == "decision" and row.stage in ("applied", "screening"))
         if skip and not (body.stage == "decision" and row.stage in ("applied", "screening")):
             raise HTTPException(409, "Only a candidate who has not reached Interview can skip it.")
-        if not skip and body.stage not in _STAGE_MOVES.get(row.stage, set()):
+        if not (skip or skip_to) and body.stage not in _STAGE_MOVES.get(row.stage, set()):
             raise HTTPException(409, _STAGE_HINTS.get(body.stage)
                                 or f"A candidate in {row.stage} can't move to {body.stage}.")
         if row.stage == "offer" and body.stage != "hired" or body.stage == "rejected":
@@ -1707,6 +1744,7 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
         from task_notify import notify_task_event
         background.add_task(notify_task_event, decision_task.id, "assigned", user["email"])
     out = _ser_candidate(row)
+    out["canSkip"] = _may_skip(db, user, row.company)
     if created_employee:
         db.refresh(created_employee)
         out["createdEmployee"] = _pay_view(_serialize(created_employee, db=db), user, db)
@@ -6201,6 +6239,71 @@ def _graph_revoke_sessions(token: str, m365_id: str) -> None:
         raise RuntimeError(f"session revoke failed: {resp.text[:200]}")
 
 
+def leave_task_teams(db: Session, email: str) -> list:
+    """Take a leaver off every Task Team roster (Charmi, 12/14/2026); the
+    teams stay. Access Groups are NOT touched here - they are an
+    Administrator's own press and hold on Offboard (Neil, 12/05/2026,
+    person_holds.leave_groups). Caller commits. Returns the team names."""
+    from models import TaskTeam
+    em = (email or "").strip().lower()
+    if not em:
+        return []
+    teams = []
+    for t in db.query(TaskTeam).order_by(TaskTeam.id).all():   # a JSON roster: filtered here
+        members = list(t.member_emails or [])
+        keep = [m for m in members if (m or "").strip().lower() != em]
+        if len(keep) != len(members):
+            t.member_emails = keep
+            # A personal team is its creator's alone: never named on the record.
+            teams.append(t.name if (t.approval_status or "approved") == "approved" else "A personal team")
+    return sorted(teams)
+
+
+def _graph_find_user(token: str, email: str) -> str:
+    """The Entra id of the account whose sign-in name or primary mail is
+    exactly `email`, else '' (Charmi, 12/14/2026: a leaver never linked to
+    Microsoft 365 was offboarded with their account left open). An exact
+    match only - never a name. Raises when Graph cannot be asked."""
+    from urllib.parse import quote
+    email = (email or "").strip().lower()
+    if not email:
+        return ""
+    hdr = {"Authorization": f"Bearer {token}"}
+    resp = httpx.get(f"{_GRAPH}/users/{quote(email)}?$select=id", headers=hdr, timeout=20)
+    if resp.is_success:
+        return resp.json().get("id") or ""
+    if resp.status_code != 404:
+        raise RuntimeError(f"account lookup failed: {resp.text[:200]}")
+    safe = email.replace("'", "''")
+    resp = httpx.get(f"{_GRAPH}/users", params={"$filter": f"mail eq '{safe}'", "$select": "id"},
+                     headers=hdr, timeout=20)
+    if not resp.is_success:
+        raise RuntimeError(f"account lookup failed: {resp.text[:200]}")
+    found = resp.json().get("value") or []
+    return found[0].get("id", "") if len(found) == 1 else ""
+
+
+def _link_m365_for_exit(db: Session, row) -> str:
+    """Link a leaver with no M365 id to their Entra account by work email, so
+    the sign-in block, session revoke and license steps below still run.
+    Returns '' when linked or when there is simply no account, else the
+    problem in words (kept on the exit)."""
+    try:
+        found = _graph_find_user(_graph_token(), row.work_email)
+    except Exception as e:   # noqa: BLE001 - reported on the exit, never fails it
+        return (f"Could not check Microsoft 365 for {row.work_email} "
+                f"({str(getattr(e, 'detail', e))[:160]}) - block their sign-in in Entra")
+    if not found:
+        return ""
+    taken = (db.query(NexusEmployee.id)
+             .filter(func.lower(NexusEmployee.m365_id) == found.lower(), NexusEmployee.id != row.id).first())
+    if taken is not None:
+        return f"{row.work_email} is linked to another person's Microsoft 365 account in Nexus - check it in Entra"
+    row.m365_id = found
+    db.commit()
+    return ""
+
+
 def _graph_remove_all_licenses(token: str, m365_id: str) -> str:
     """Release the person's licenses back to the pool. Only DIRECTLY-assigned
     licenses can be removed per-user; a license that arrives via group
@@ -6329,6 +6432,7 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
     # Offboarding (-> Left) force-returns everything the person still holds in Item
     # Management. Items owns the transition; we stamp the counts on the log entry.
     items_returned = None
+    teams_left = []
     handover = None
     if did_change and body.status == "offboarded" and row.work_email:
         from routers.items import force_return_person
@@ -6385,6 +6489,11 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
         (db.query(NexusPushSubscription)
          .filter(func.lower(NexusPushSubscription.email) == row.work_email.strip().lower())
          .delete(synchronize_session=False))
+        # Off every Task Team (Charmi, 12/14/2026); the names stay on this
+        # status entry so a rehire can be put back by hand.
+        teams_left = leave_task_teams(db, row.work_email)
+        if entry is not None and teams_left:
+            entry["teamsLeft"] = teams_left
     row.status = body.status
     row.status_log = log
     row.updated_at = now
@@ -6399,6 +6508,9 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
     # conversion are NOT here - Graph has no coverage (Exchange PowerShell only);
     # the UI surfaces those as guided admin-center steps.
     m365 = None
+    link_problem = ""
+    if not row.m365_id and row.work_email and off_block and body.status in ("inactive", "offboarded"):
+        link_problem = _link_m365_for_exit(db, row)
     # Run the mailbox/license actions whenever an offboarding block is present
     # and the person is inactive/left - not only on the transition - so an admin
     # can re-open a Left employee and (re-)free their license.
@@ -6441,7 +6553,10 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
         except Exception as e:
             m365["error"] = str(getattr(e, "detail", e))[:200]
     elif not row.m365_id and off_block and body.status in ("inactive", "offboarded"):
-        m365 = {"error": "No linked M365 account - nothing to block or free."}
+        # Not an error when Microsoft has no account for them (a contractor on
+        # an outside email): there is nothing to block. A lookup that failed is.
+        m365 = ({"error": link_problem} if link_problem else
+                {"none": f"No Microsoft 365 account uses {row.work_email or 'their email'} - nothing to block"})
     # A leaver's open Nexus tabs and phones are logged out now, not at the next
     # token refresh (up to an hour). Runs with or without an M365 link.
     if did_change and body.status == "offboarded" and row.work_email:
@@ -6469,7 +6584,8 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
         except Exception:
             pass
 
-    return {**_serialize(row, db=db), "m365": m365, "items": items_returned, "handover": handover}
+    return {**_serialize(row, db=db), "m365": m365, "items": items_returned, "handover": handover,
+            "teamsLeft": teams_left}
 
 
 # ---------------------------------------------------------------------------
