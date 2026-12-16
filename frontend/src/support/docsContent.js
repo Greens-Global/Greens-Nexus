@@ -1964,9 +1964,9 @@ export const DOCS = [
       {
         title: 'Recode an AMA Line',
         steps: [
-          'Open Trackers > Ask My Accountant. Other Side lists every account on the other side of the entry - the bank or card the money came from or went to.',
+          'Open Trackers > Ask My Accountant. Source Account lists every account on the other side of the entry - the bank or card the money came from or went to.',
           'Type what you know in the Notes box on the line. It saves when you click away, and the bookkeeper sees it.',
-          'Click Pick GL, search for the account and, if there is one, the vendor or customer. Send To Bookkeeper - the line shows Awaiting Bookkeeper.',
+          'Click Pick GL Account, search for the account and, if there is one, the vendor or customer. Send To Bookkeeper - the line shows Awaiting Bookkeeper.',
           'Bookkeepers (AMA Settings > Bookkeepers) pick Awaiting Bookkeeper in the Whose filter, check each one, change it or Send Back with a note.',
           'To approve, click Preview Change: Nexus reads the original entry and shows exactly what changes - the line, its account and vendor or customer before and after; amounts never change. Then Approve & Push To Intacct edits that original entry, reads it back to confirm, and the line moves to Resolved.',
           'Push Reclasses on the toolbar does a few lines at once - never more than the limit set for this server while pushes are being checked (1, then 4, then 10). Every push is logged, before and after.',
