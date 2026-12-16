@@ -26,6 +26,7 @@ import { unlinkedProperties } from './lib/ledgerMatch.js';
 import { facilityIdOf, facilityName, joinIds, siteIdsOf, siteNames, splitIds, useAssetPlaces } from './lib/places.js';
 import { usePropertyPlace } from './lib/propertyPlace.js';
 import { LedgerLinkPanel } from './components/portfolio/LedgerLinkPanel.jsx';
+import { takeNewProperty } from './lib/startNew.js';
 import AnchoredMenu from '../components/AnchoredMenu';
 import UnsavedChangesPrompt from '../components/UnsavedChangesPrompt';
 import { useIsMobile } from '../lib/useIsMobile';
@@ -128,6 +129,21 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
   const [filters, setFilters] = useState({});             // per-tab search text, keyed by tab (or shared group)
   const [modal, setModal] = useState(null);                // the currently-open record/asset/timeline modal, if any
   const [equipmentItemModal, setEquipmentItemModal] = useState(null); // staged Heavy Equipment asset awaiting its paired Item Management entry
+  // A new property started from another module (Accounting > Entities' Add New): its add
+  // form opens with what that module knew - the owner's name and ledger entity (lib/startNew.js).
+  useEffect(() => {
+    if (loading) return undefined;
+    const open = () => {
+      const d = takeNewProperty();
+      if (!d) return;
+      if (!canEditAssets) { pushToast?.('Adding a property takes the Editor level on Asset Management.', 'mut'); return; }
+      setActiveId(null);
+      setModal({ type: 'property', id: null, draft: { kind: 'property', entity: d.entity || '', entityCode: d.entityCode || '' } });
+    };
+    open();
+    window.addEventListener('nexus:asset-new', open);
+    return () => window.removeEventListener('nexus:asset-new', open);
+  }, [loading, canEditAssets]);
   const [lastManageVisit, setLastManageVisit] = useState(() => { try { return localStorage.getItem('nexus_manage_seen') || ''; } catch { return ''; } });
   const [highlight, setHighlight] = useState(null);
   useOpenAtTop(activeId ? `${activeId}:${view}` : null, highlight);

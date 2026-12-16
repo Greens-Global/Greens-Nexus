@@ -2,7 +2,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const getAccountingLocations = vi.fn();
-vi.mock('../../../api', () => ({ api: { getAccountingLocations: (...a) => getAccountingLocations(...a) } }));
+const getLegalEntityPropertyPicks = vi.fn();
+vi.mock('../../../api', () => ({ api: {
+  getAccountingLocations: (...a) => getAccountingLocations(...a),
+  getLegalEntityPropertyPicks: (...a) => getLegalEntityPropertyPicks(...a),
+} }));
 
 import { LedgerLinkPanel } from './LedgerLinkPanel.jsx';
 
@@ -21,7 +25,7 @@ const ASSETS = [
   { id: 'e', kind: 'property', name: 'Linked Already', entity: 'Harbor Heritage LLC', entityCode: '63000' },
 ];
 
-beforeEach(() => { getAccountingLocations.mockReset(); });
+beforeEach(() => { getAccountingLocations.mockReset(); getLegalEntityPropertyPicks.mockReset(); getLegalEntityPropertyPicks.mockResolvedValue({ picks: {} }); });
 
 describe('LedgerLinkPanel', () => {
   it('asks once per owner, ticks only the exact match and links what is ticked', async () => {
@@ -75,5 +79,37 @@ describe('LedgerLinkPanel', () => {
     getAccountingLocations.mockResolvedValue(LEDGER);
     render(<LedgerLinkPanel assets={[ASSETS[4]]} onLink={vi.fn()} onClose={vi.fn()} />);
     expect(screen.getByText('Every property has its ledger entity.')).toBeTruthy();
+  });
+
+  // Neil, 12/16/2026: the properties someone picked by hand on an entity in Accounting > Entities
+  // are offered here for a person to confirm - never ticked by themselves - and a hand pick the
+  // owner's name disagrees with is named so it can be settled.
+  it('offers the hand picks from Accounting > Entities without ticking them, and names a disagreement', async () => {
+    getAccountingLocations.mockResolvedValue(LEDGER);
+    getLegalEntityPropertyPicks.mockResolvedValue({ picks: {
+      a: [{ code: '61000', name: 'Harbor Family Limited Partnership' }],
+      c: [{ code: '61000', name: 'Harbor Family Limited Partnership' }],
+      d: [{ code: '63000', name: 'Harbor Heritage, LLC' }],
+    } });
+    const onLink = vi.fn();
+    render(<LedgerLinkPanel assets={ASSETS} onLink={onLink} onClose={vi.fn()} />);
+    const vale = await screen.findByRole('checkbox', { name: 'Link Vale Family Trust' });
+    expect(vale.disabled).toBe(false);
+    expect(vale.checked).toBe(false);
+    expect(screen.getByRole('checkbox', { name: 'Link Open Field' }).checked).toBe(false);
+    expect(screen.getAllByText(/Listed under this entity in Accounting > Entities/).length).toBe(2);
+    expect(screen.getByText(/Accounting > Entities listed one of these under 61000 Harbor Family Limited Partnership - the owner's name says otherwise/)).toBeTruthy();
+    // The name's own match stays the suggestion.
+    expect(screen.getByRole('checkbox', { name: 'Link Harbor Heritage LLC' }).checked).toBe(true);
+    fireEvent.click(vale);
+    fireEvent.click(screen.getByRole('button', { name: 'Link 3 Properties' }));
+    expect(onLink).toHaveBeenCalledWith([{ id: 'a', code: '63000' }, { id: 'b', code: '63000' }, { id: 'c', code: '61000' }]);
+  });
+
+  it('still asks when the hand picks cannot be read', async () => {
+    getAccountingLocations.mockResolvedValue(LEDGER);
+    getLegalEntityPropertyPicks.mockRejectedValue({ status: 403 });
+    render(<LedgerLinkPanel assets={ASSETS} onLink={vi.fn()} onClose={vi.fn()} />);
+    expect((await screen.findByRole('checkbox', { name: 'Link Harbor Heritage LLC' })).checked).toBe(true);
   });
 });

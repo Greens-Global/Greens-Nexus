@@ -12,6 +12,7 @@ the other end, and every reader asks this module - never its own match:
 
     company          payload `companyId`        property_links.property_company
     ledger entity    payload `entityCode`       entity_code() here
+    books location   payload `ledgerLocation`   ledger_location() / location_fits() here
     Cubby facility   payload `cubbyFacilityId`  facility_for_property() / property_for_facility()
     work sites       payload `workSiteIds`      site_ids() / property_for_site()
     investor deal    ir_funds.property_asset_id (Investor Relations keeps it)   deals_for()
@@ -49,6 +50,9 @@ import property_links
 FACILITY_KEY = "cubbyFacilityId"
 SITES_KEY = "workSiteIds"
 ENTITY_KEY = "entityCode"
+# The Intacct location under that entity that books this one place (a store, a parcel) -
+# Neil, 12/16/2026: "each place's Intacct sub-location ... confirmed by a person".
+LOCATION_KEY = "ledgerLocation"
 SITES_CAP = 12
 # A work site this close to a property's map point is at it.
 NEAR_M = 250
@@ -139,6 +143,76 @@ def properties_for_entity(db, code: str, props=None) -> list:
     props = live_properties(db) if props is None else props
     by_id = {p.id: p for p in props}
     return [p for p in props if entity_code(db, p, by_id) == code]
+
+
+def own_entity(prop) -> str:
+    """The entity a person linked THIS row to ('' = none - a parcel then
+    reads its lead's through entity_code)."""
+    return str(((prop.payload or {}) if prop is not None else {}).get(ENTITY_KEY) or "").strip()
+
+
+def ledger_location(prop) -> str:
+    """The Intacct location a person confirmed books this row ('' = none)."""
+    return str(((prop.payload or {}) if prop is not None else {}).get(LOCATION_KEY) or "").strip()
+
+
+_DIRS = {"n", "s", "e", "w", "north", "south", "east", "west", "ne", "nw", "se", "sw"}
+
+
+def _street_key(text: str) -> str:
+    """'8023 West Parmer Lane' and '8023 W Parmer Lane, Austin' -> '8023 parmer':
+    the house number and the first word of the street name."""
+    words = re.findall(r"[a-z0-9]+", (text or "").lower())
+    if len(words) < 2 or not words[0].isdigit():
+        return ""
+    name = next((w for w in words[1:] if not w.isdigit() and w not in _DIRS), "")
+    return f"{words[0]} {name}" if name else ""
+
+
+def _parcel_key(text: str) -> str:
+    """A parcel number with its punctuation dropped: '187-170-64-00' -> '187170640',
+    'R606430' -> 'r606430'. Trailing zero groups are kept off so '918-200-027'
+    and '918200027-1' meet on their shared front. '' when too short to mean
+    anything (fewer than six characters)."""
+    t = re.sub(r"^\s*apn\s*#?\s*", "", (text or "").strip().lower())
+    k = re.sub(r"[^a-z0-9]", "", t)
+    return k if len(k) >= 6 else ""
+
+
+def _parcel_meets(a: str, b: str) -> bool:
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    short, long_ = sorted((a, b), key=len)
+    # One carries a county's check digit or trailing zeros the other leaves off.
+    return len(short) >= 8 and long_.startswith(short) and len(long_) - len(short) <= 3
+
+
+def location_fits(prop, locations: list, taken=()) -> str:
+    """The ONE books location (code) that names this place, by rules - its
+    parcel number, else its street number and street name; '' when none or
+    more than one fits. `locations` are [{code, name}] under the place's
+    entity; a group location ('(G) ...') and one in `taken` are never offered.
+    A suggestion only: a person confirms it (Entities > Match Books Locations)."""
+    pl = (prop.payload or {}) if prop is not None else {}
+    parcels = [k for k in (_parcel_key(pl.get("apn") or ""), _parcel_key(pl.get("taxId") or "")) if k]
+    street = _street_key(pl.get("address") or "")
+    pool = [x for x in locations or [] if x.get("code") and x["code"] not in taken
+            and not str(x.get("name") or "").lstrip().startswith("(")]
+    hits = [x["code"] for x in pool if any(_parcel_meets(k, _parcel_key(_parcel_part(x.get("name") or ""))) for k in parcels)]
+    if not hits and street:
+        hits = [x["code"] for x in pool if _street_key(x.get("name") or "") == street]
+    hits = list(dict.fromkeys(hits))
+    return hits[0] if len(hits) == 1 else ""
+
+
+def _parcel_part(name: str) -> str:
+    """The parcel number in a location's name: the whole name ('R606430',
+    '187-100-36-00', 'APN 918-200-027') or its last part ('El Cajon Valley,
+    377-261-15-00')."""
+    last = (name or "").split(",")[-1].strip()
+    return last if re.search(r"\d{3}", last) and not re.search(r"[a-z]{3,}\s", last.lower()) else name
 
 
 # ── Cubby facility ────────────────────────────────────────────────────────────

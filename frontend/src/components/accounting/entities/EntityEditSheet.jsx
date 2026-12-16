@@ -4,6 +4,7 @@ import { api } from '../../../api';
 import { DateField, Modal } from '../../../tasks/components';
 import { FS } from '../../../lib/typeScale';
 import { ENTITY_TYPES, MANAGEMENT, STATUSES, TAX_CLASSES } from './entityWords';
+import { startNewProperty } from '../../../asset/lib/startNew';
 
 // Edit an entity's legal record (Accounting Editor; Dissolved / Sold take
 // Full - routers/accounting_entities.py says the same). A field the linked
@@ -62,7 +63,7 @@ export default function EntityEditSheet({ entity, entities = [], canFull, onClos
   const ended = f.status === 'dissolved' || f.status === 'sold';
   const statusLocked = !canFull && (['dissolved', 'sold'].includes(start.status) || false);
   const others = entities.filter((x) => x.kind === 'entity' && x.code !== entity.code);
-  const propName = (id) => properties.find((p) => p.id === id)?.name || id;
+  const propName = (id) => properties.find((p) => p.id === id)?.name || (entity.properties || []).find((p) => p.id === id)?.name || id;
 
   const fill = () => {
     setSuggest('loading');
@@ -81,11 +82,21 @@ export default function EntityEditSheet({ entity, entities = [], canFull, onClos
     setSaving(true);
     setError('');
     const body = { rev: entity.rev || 0 };
-    FIELDS.forEach((k) => { if (JSON.stringify(f[k]) !== JSON.stringify(start[k])) body[k] = f[k]; });
+    FIELDS.forEach((k) => { if (k !== 'propertyIds' && JSON.stringify(f[k]) !== JSON.stringify(start[k])) body[k] = f[k]; });
     if (ein) body.ein = ein;
     if (body.kind === 'entity' && entity.kind === 'entity') delete body.kind;
+    // What it owns is kept in Asset Management (Neil, 12/16/2026): each property added or
+    // taken off is saved there, through its own row save, after the legal record.
+    const link = (f.propertyIds || []).filter((id) => !(start.propertyIds || []).includes(id));
+    const unlink = (start.propertyIds || []).filter((id) => !(f.propertyIds || []).includes(id));
     try {
-      await api.saveLegalEntity(entity.code, body);
+      if (Object.keys(body).length > 1) await api.saveLegalEntity(entity.code, body);
+      if (link.length || unlink.length) {
+        const out = await api.saveLegalEntityPlaces(entity.code, { link, unlink });
+        if (out?.refused?.length) {
+          throw new Error(`Saved, but not every property: ${out.refused.map((r) => `${r.name}: ${r.message}`).join(' ')}`);
+        }
+      }
       onSaved?.();
     } catch (e) {
       setError(e?.message || 'Could not save.');
@@ -241,20 +252,36 @@ export default function EntityEditSheet({ entity, entities = [], canFull, onClos
         </Row>
 
         <h3 className="ent-form-head">What It Owns and Where Its Papers Are</h3>
-        <Row label="Properties" hint="Drawn under the entity on its structure chart.">
-          <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {(f.propertyIds || []).map((id) => (
-              <span key={id} className="ent-token">{propName(id)}
-                <button type="button" aria-label={`Remove ${propName(id)}`} onClick={() => set({ propertyIds: f.propertyIds.filter((x) => x !== id) })}><X size={12} /></button>
-              </span>
-            ))}
-            <select className="form-input" value="" style={{ width: 'auto', maxWidth: 280 }} aria-label="Add a property"
-              onChange={(e) => e.target.value && set({ propertyIds: [...(f.propertyIds || []), e.target.value] })}>
-              <option value="">Add a property</option>
-              {properties.filter((p) => !(f.propertyIds || []).includes(p.id)).map((p) => <option key={p.id} value={p.id}>{p.name}{p.city ? ` - ${p.city}` : ''}</option>)}
-            </select>
-          </span>
-        </Row>
+        {entity.editsAssets ? (
+          <Row label="Properties" hint="Kept in Asset Management: each property you add or take off is saved there as this entity's. Not in the list? Add it there with New Property.">
+            <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {(f.propertyIds || []).map((id) => (
+                <span key={id} className="ent-token">{propName(id)}
+                  <button type="button" aria-label={`Remove ${propName(id)}`} onClick={() => set({ propertyIds: f.propertyIds.filter((x) => x !== id) })}><X size={12} /></button>
+                </span>
+              ))}
+              <select className="form-input" value="" style={{ width: 'auto', maxWidth: 280 }} aria-label="Add a property"
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v === '__new') {
+                    if (dirty) { setError('Save or discard your changes first, then add the new property in Asset Management.'); return; }
+                    startNewProperty({ entity: entity.legalName || entity.name || '', entityCode: entity.code });
+                    onClose?.();
+                    return;
+                  }
+                  if (v) set({ propertyIds: [...(f.propertyIds || []), v] });
+                }}>
+                <option value="">Add a property</option>
+                {properties.filter((p) => !(f.propertyIds || []).includes(p.id)).map((p) => <option key={p.id} value={p.id}>{p.name}{p.city ? ` - ${p.city}` : ''}</option>)}
+                <option value="__new">+ New Property in Asset Management...</option>
+              </select>
+            </span>
+          </Row>
+        ) : (
+          <Row label="Properties" hint="Kept in Asset Management. Linking one takes the Editor level on Asset Management.">
+            <span className="ent-muted">{(entity.properties || []).map((p) => p.name).join(', ') || 'None linked yet'}</span>
+          </Row>
+        )}
         <Row label="Egnyte Folder" hint="The entity's folder, usually under /Shared/#Entities.">
           <input className="form-input" value={f.egnyteFolder} onChange={(e) => set({ egnyteFolder: e.target.value })} placeholder="/Shared/#Entities/" />
         </Row>
