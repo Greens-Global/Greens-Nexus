@@ -300,12 +300,18 @@ def _next_event_version(db: Session, task_id: str, event_type: str) -> int:
 
 
 def _send_one(db: Session, *, task_id: str, task_code: str, event_type: str, idem_suffix: str,
-              recipient: str, role: str, subject: str, html: str, cfg: dict) -> None:
+              recipient: str, role: str, subject: str, html: str, cfg: dict,
+              event_version: int = 0) -> None:
     """idem_suffix distinguishes repeat sends of the SAME event_type that
     aren't a version bump - due-date reminders key on the calendar day
     (f"{date}") instead of an incrementing version, so a reminder that
     already went out today never resends today even across multiple pull/
-    scan cycles, but does resend tomorrow."""
+    scan cycles, but does resend tomorrow.
+
+    `event_version` is stored on the row for a send that IS a version bump
+    (12/16/2026). The row always said 0, so _next_event_version read 1 for
+    every event: the second email of a kind about a task carried the first
+    one's key and was dropped as already sent."""
     key = f"{task_id}:{event_type}:{idem_suffix}:{recipient}"
     existing = db.query(models.TaskEmailLog).filter(models.TaskEmailLog.idempotency_key == key).first()
     if existing and existing.status in ("sent", "pending"):
@@ -314,7 +320,7 @@ def _send_one(db: Session, *, task_id: str, task_code: str, event_type: str, ide
     now = datetime.now(timezone.utc).isoformat()
     row = existing or models.TaskEmailLog(
         id=str(uuid.uuid4()), task_id=task_id, task_code=task_code, event_type=event_type,
-        event_version=0, idempotency_key=key, recipient=recipient, recipient_role=role,
+        event_version=event_version, idempotency_key=key, recipient=recipient, recipient_role=role,
         subject=subject, status="pending", attempts=0, created_at=now,
     )
     if not existing:
@@ -552,7 +558,7 @@ def notify_task_event(task_id: str, event_type: str, actor_email: str, **kw) -> 
             subject, html = rendered
             _send_one(db, task_id=task_id, task_code=t.code, event_type=event_type,
                       idem_suffix=str(version), recipient=recipient, role=role,
-                      subject=subject, html=html, cfg=cfg)
+                      subject=subject, html=html, cfg=cfg, event_version=version)
     except Exception as e:
         _log_notify_error(db, task_id, f"Notification pipeline error ({event_type}): {e}")
     finally:

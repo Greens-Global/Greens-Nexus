@@ -685,6 +685,27 @@ def _may_open_up(db: Session, user: dict, t) -> bool:
     return PROJECT_ROLE_RANK.get(project_role_for(db, me, project), 0) >= PROJECT_ROLE_RANK["editor"]
 
 
+_PRIVATE_MOVE_REFUSED = ("You can't move private tasks into a project where more people can see "
+                         "them - ask their owner or a project editor.")
+
+
+def _require_open_up_for_refile(db: Session, user: dict, t, dest) -> None:
+    """A PRIVATE task filed in another project - as its project or as an extra
+    one - is shown to everyone who sees that project (task_util._own_sight),
+    so it takes the same person who may open it up (_may_open_up; 12/16/2026).
+    The rule was only applied when the task's PARENT changed
+    (_require_open_up_for_move): a plain change of project, the Project cell
+    in a list and bulk Move To asked for editor on the destination alone, and
+    everyone is an editor of an org-wide project - so an assignee who was
+    refused "make this visible to everyone" could publish the same task by
+    picking a project. Taking a task OUT of a project shows it to nobody new
+    and asks nothing here."""
+    if not any(dest or []) or (t.access_level or "org") == "org":
+        return
+    if not _may_open_up(db, user, t):
+        raise HTTPException(403, _PRIVATE_MOVE_REFUSED)
+
+
 def _require_destination_projects(db: Session, user: dict, ids) -> None:
     """Moving or linking a task INTO a project takes editor on that project
     (Oct 21 2026), the bar for creating a task there - otherwise anyone who
@@ -741,6 +762,7 @@ def _check_update_access(db: Session, user: dict, t, data: dict) -> None:
     if data.get("project_ids") is not None:
         dest += [p for p in data["project_ids"] if p and p not in current_extras and p != (t.project_id or "")]
     _require_destination_projects(db, user, dest)
+    _require_open_up_for_refile(db, user, t, dest)
     if (data.get("access_level") == "org" and (t.access_level or "org") != "org"
             and not _may_open_up(db, user, t)):
         raise HTTPException(403, "Only the task's owner, its creator, a project editor or a manager can make "
@@ -1012,8 +1034,7 @@ def _require_open_up_for_move(db: Session, user: dict, rows: list, dest_id: str,
             if row.deleted_at or (row.access_level or "org") == "org":
                 continue
             if not _may_open_up(db, user, row):
-                raise HTTPException(403, "You can't move private tasks into a project where more people can see "
-                                         "them - ask their owner or a project editor.")
+                raise HTTPException(403, _PRIVATE_MOVE_REFUSED)
     return follows, clear
 
 
@@ -4571,6 +4592,8 @@ def bulk_update(body: BulkUpdate, user: dict = Depends(get_current_user), db: Se
     if dest and any((t.project_id or "") != dest for t in rows):
         _require_destination_projects(db, user, [dest])
     for t in rows:
+        if dest and (t.project_id or "") != dest:
+            _require_open_up_for_refile(db, user, t, [dest])
         current = task_assignees(t)
         wanted = _assignees_from(patch, list(current))
         _require_people(db, t, [w for w in (wanted or []) if w not in current], actor=user["email"],
