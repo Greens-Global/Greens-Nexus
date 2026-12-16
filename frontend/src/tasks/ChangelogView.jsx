@@ -760,24 +760,20 @@ function weekSentence(entries) {
   return { n: week.length, parts: [...by.entries()].sort((a, b) => b[1] - a[1]).map(([type, n]) => ({ type, n, words: `${n} ${typeWords(type, n)}` })) };
 }
 
-// The story the page leads with, by rule: the newest new feature of the
-// week, else simply the newest update.
-function leadOf(rows) {
-  return rows.find((e) => e.type === 'New Feature' && isWithinDays(releasedKey(e), LATEST_DAYS)) || rows[0] || null;
-}
-
 const sayOf = (entry) => {
   const said = String(entry.description || '').replace(/\s+/g, ' ').trim();
   // A description that only repeats the title says nothing twice.
   return said.replace(/\.$/, '') === String(entry.title || '').trim() ? '' : said;
 };
 const clamp = (lines) => ({ display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: lines, overflow: 'hidden' });
+const oneLine = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 
 // What a card says with chips, a row says in words on its own line: an open
 // issue, something going away, the version. A version that is only the
 // release day written out ("12/15/2026") is left out: the day's heading
 // already says it.
 const versionWords = (entry) => { const v = String(entry?.version || '').trim(); return /^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(v) ? '' : v; };
+const hasWords = (entry) => !!(entry.breaking || issueLook(entry) || daysUntil(entry?.deprecation?.removeOn) !== null || versionWords(entry));
 function LatestWords({ entry }) {
   const issue = issueLook(entry);
   const left = daysUntil(entry?.deprecation?.removeOn);
@@ -803,76 +799,160 @@ function LatestAction({ entry }) {
   );
 }
 
-function LatestRow({ entry, fresh, onOpen }) {
+// ── What an update is, who built it, where it landed (Neil, 12/16/2026: "it
+// should say who the developer was", "put the PR number on it", "it should
+// start with what the change is - hotfix, improvement, new feature") ───────
+
+// The kind leads: its mark and its word, in the kind's color.
+function KindWord({ entry, size = 13, width }) {
   const meta = typeMeta(entry.type);
   const Icon = meta.icon;
+  return (
+    <span data-latest-kind style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0, width, fontSize: size, fontWeight: 600, lineHeight: 1.35, color: meta.color, whiteSpace: 'nowrap' }}>
+      <Icon size={size + 2} aria-hidden="true" style={{ flexShrink: 0 }} />{meta.label}
+    </span>
+  );
+}
+
+// Who built it: the pull request's developers as GitHub names them (the
+// server adds the Nexus email for our own, which brings the photo), else the
+// person who wrote the update by hand.
+function buildersOf(entry, nameOf) {
+  const devs = (entry.developers || []).filter((d) => d && (d.name || d.login))
+    .map((d) => ({ key: String(d.email || d.login || d.name).toLowerCase(), email: d.email || '', name: d.name || d.login }));
+  if (devs.length) return devs;
+  if (entry.authorId) return [{ key: String(entry.authorId).toLowerCase(), email: entry.authorId, name: nameOf ? nameOf(entry.authorId) : entry.authorId }];
+  return [];
+}
+const builderWords = (list) => (list.length <= 1 ? (list[0]?.name || '')
+  : list.length === 2 ? `${list[0].name} and ${list[1].name}` : `${list[0].name} and ${plural(list.length - 1, 'other')}`);
+function Builders({ entry, nameOf, size = 20 }) {
+  const list = buildersOf(entry, nameOf);
+  if (!list.length) return null;
+  return (
+    <span data-latest-who title={`Built by ${list.map((b) => b.name).join(', ')}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, minWidth: 0, maxWidth: '100%' }}>
+      <span style={{ display: 'inline-flex', flexShrink: 0 }}>
+        {list.slice(0, 3).map((b, i) => (
+          <span key={b.key} style={{ display: 'inline-flex', marginLeft: i ? -6 : 0, borderRadius: '50%', boxShadow: `0 0 0 2px ${NX.canvas}` }}>
+            <Avatar email={b.email} name={b.name} size={size} card={false} />
+          </span>
+        ))}
+      </span>
+      <span style={oneLine}>{builderWords(list)}</span>
+    </span>
+  );
+}
+
+const filesOf = (entry) => (entry.mapModules || []).reduce((a, m) => a + (Number(m?.files) || 0), 0);
+
+// A pull request's number, as a link out. Inside a row that opens the update,
+// the click stays on the link.
+function PrLink({ entry, size = 12 }) {
+  if (!entry.prRef) return null;
+  return <span data-latest-pr onClick={(e) => e.stopPropagation()} style={{ display: 'inline-flex', flexShrink: 0 }}><PrRef entry={entry} link quiet size={size} /></span>;
+}
+
+const titleButton = (size, weight) => ({ border: 'none', background: 'none', padding: 0, margin: 0, textAlign: 'left', cursor: 'pointer', fontFamily: FONT,
+  minWidth: 0, fontSize: size, fontWeight: weight, color: NX.ink });
+// New since the reader's last visit: one small mark, never a second word in color.
+const FreshMark = () => (
+  <span data-latest-new role="img" aria-label="New since your last visit" title="New since your last visit"
+    style={{ flexShrink: 0, alignSelf: 'center', width: 6, height: 6, borderRadius: 3, background: NX.blue }} />
+);
+
+// One update is one row, and the kind is the only color on it (Neil,
+// 12/16/2026: "it looks too busy"; "simplicity and clarity"). How it is laid
+// out follows the room the list has, not the window: 'cols' = a column each
+// for the kind, the update, where, who and the PR; 'compact' = the kind, then
+// the update with where, who and the PR on one line under it.
+const COLS_AT = 900;
+const KIND_W = 124;
+const rowGrid = (when) => `${KIND_W}px minmax(0, 1fr) 200px 200px ${when === 'date' ? '64px 86px' : '64px'}`;
+
+function LatestRow({ entry, fresh, onOpen, nameOf, mode = 'compact', when = 'time', last = false }) {
   const stage = stageOf(entry);
   const text = sayOf(entry);
+  const notLive = stage && stage.key !== 'Production';
+  const cols = mode !== 'compact';
+  const title = (
+    <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0 }}>
+      <button type="button" data-latest-open title={cols ? entry.title : undefined} onClick={(e) => { e.stopPropagation(); onOpen(); }}
+        style={{ ...titleButton(14, 600), lineHeight: 1.4, ...(cols ? oneLine : null) }}>{entry.title}</button>
+      {fresh && <FreshMark />}
+    </div>
+  );
+  const said = text && <div style={{ marginTop: 1, fontSize: 13, lineHeight: 1.45, color: NX.dim, ...oneLine }}>{text}</div>;
+  const words = (hasWords(entry) || notLive) && (<><LatestWords entry={entry} />{notLive && <span>{stage.label || stage.key}</span>}</>);
+  const shell = { cursor: 'pointer', fontFamily: FONT, borderBottom: last ? 'none' : `1px solid ${NX.border}`, padding: '11px 0' };
+  if (!cols) {
+    return (
+      <div data-latest-row className="wn-latest-row" onClick={onOpen} style={{ ...shell, display: 'flex', alignItems: 'flex-start', gap: 14 }}>
+        <KindWord entry={entry} width={KIND_W - 14} />
+        <div style={{ minWidth: 0, flex: 1 }}>
+          {title}
+          {said}
+          <div style={{ marginTop: 4, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 2, fontSize: 12, color: NX.dim }}>
+            <span data-latest-where>{placeOf(entry).label}</span>
+            {buildersOf(entry, nameOf).length > 0 && <><span aria-hidden="true" style={{ color: NX.faint }}>·</span><Builders entry={entry} nameOf={nameOf} size={18} /></>}
+            {entry.prRef && <><span aria-hidden="true" style={{ color: NX.faint }}>·</span><PrLink entry={entry} /></>}
+            {words}
+          </div>
+          <LatestAction entry={entry} />
+        </div>
+      </div>
+    );
+  }
+  const quiet = { minWidth: 0, fontSize: 13, lineHeight: 1.4, color: NX.dim };
   return (
-    <button type="button" data-latest-row onClick={onOpen} style={{
-      display: 'flex', alignItems: 'flex-start', gap: 12, width: '100%', textAlign: 'left', cursor: 'pointer', fontFamily: FONT,
-      border: 'none', borderBottom: `1px solid ${NX.border}`, background: 'transparent', padding: '12px 2px',
-    }}>
-      <Icon size={16} style={{ color: meta.color, flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
-      <div style={{ minWidth: 0, flex: 1 }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
-          <span style={{ minWidth: 0, fontSize: 14, fontWeight: 600, lineHeight: 1.35, color: NX.ink }}>{entry.title}</span>
-          {fresh && <span style={{ flexShrink: 0, fontSize: 12, fontWeight: 700, color: NX.blueInk }}>New</span>}
-        </div>
-        {text && <div style={{ marginTop: 2, fontSize: 13, lineHeight: 1.45, color: NX.dim, ...clamp(2) }}>{text}</div>}
-        <div style={{ marginTop: 3, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, fontSize: 12, color: NX.faint }}>
-          <span style={{ color: meta.color, fontWeight: 600 }}>{meta.label}</span>
-          <span aria-hidden="true">·</span>
-          <span>{placeOf(entry).label}</span>
-          <LatestWords entry={entry} />
-          {stage && stage.key !== 'Production' && <span style={{ color: NX.dim }}>{stage.label || stage.key}</span>}
-        </div>
+    <div data-latest-row className="wn-latest-row" onClick={onOpen} style={{ ...shell, display: 'grid', gridTemplateColumns: rowGrid(when), columnGap: 24, alignItems: 'start' }}>
+      <KindWord entry={entry} />
+      <div style={{ minWidth: 0 }}>
+        {title}
+        {said}
+        {words && <div style={{ marginTop: 3, display: 'flex', flexWrap: 'wrap', columnGap: 8, fontSize: 12, color: NX.dim }}>{words}</div>}
         <LatestAction entry={entry} />
       </div>
-      <span style={{ flexShrink: 0, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', fontSize: 12, color: NX.faint, marginTop: 2 }}>{formatTime(releasedKey(entry))}</span>
-    </button>
+      <span data-latest-where title={placeOf(entry).label} style={{ ...quiet, ...oneLine }}>{placeOf(entry).label}</span>
+      <span style={{ ...quiet, overflow: 'hidden' }}><Builders entry={entry} nameOf={nameOf} size={20} /></span>
+      <span style={{ ...quiet, textAlign: when === 'date' ? 'left' : 'right', display: 'flex', justifyContent: when === 'date' ? 'flex-start' : 'flex-end' }}><PrLink entry={entry} size={13} /></span>
+      {when === 'date' && <span style={{ ...quiet, textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', color: NX.faint }}>{formatFullDate(releasedKey(entry))}</span>}
+    </div>
   );
 }
 
-// The lead: one update given room - what it is, what it says and the first
-// things that changed. It opens like any row.
-function LatestLead({ entry, fresh, onOpen }) {
-  const meta = typeMeta(entry.type);
-  const Icon = meta.icon;
-  const iso = releasedKey(entry);
-  const text = sayOf(entry);
-  const changed = (entry.whatsChanged || []).map((s) => String(s || '').trim()).filter((s) => s && s !== text).slice(0, 3);
+// A release that only carries other pull requests across ("prod copy of
+// #1502", "(dev)") is the record, not the news.
+const isRollup = (entry) => /\b(prod|production) copy\b|\(dev\)\s*$|pull requests? from dev\b/i.test(String(entry?.title || ''));
+
+// The week's biggest changes, by rule: new features first, then the changes
+// that touched the most files, the newest breaking a tie. Three at most.
+function headlinesOf(rows) {
+  const week = rows.filter((e) => isWithinDays(releasedKey(e), LATEST_DAYS));
+  const rank = (e) => (isRollup(e) ? 0 : e.type === 'New Feature' ? 2 : 1);
+  return [...(week.length ? week : rows.slice(0, 1))]
+    .sort((a, b) => rank(b) - rank(a) || filesOf(b) - filesOf(a) || newestFirst(a, b)).slice(0, 3);
+}
+
+// One of the week's biggest changes: three things and no more - what kind it
+// is, what it is called, who built it (with its pull request).
+function LatestStory({ entry, fresh, onOpen, nameOf, small = false }) {
   return (
-    <button type="button" data-latest-lead onClick={onOpen} style={{
-      display: 'block', width: '100%', textAlign: 'left', cursor: 'pointer', fontFamily: FONT,
-      border: 'none', borderBottom: `1px solid ${NX.border}`, background: 'transparent', padding: '18px 2px 20px',
-    }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, fontSize: 13, color: NX.dim }}>
-        <Icon size={15} style={{ color: meta.color }} aria-hidden="true" />
-        <span style={{ color: meta.color, fontWeight: 600 }}>{meta.label}</span>
-        <span aria-hidden="true">·</span>
-        <span>{placeOf(entry).label}</span>
-        <span aria-hidden="true">·</span>
-        <span>{relativeDayLabel(iso) || formatFullDate(iso)}, {formatTime(iso)}</span>
-        <LatestWords entry={entry} />
-        {fresh && <span style={{ fontWeight: 700, color: NX.blueInk }}>New</span>}
-      </div>
-      <div style={{ marginTop: 6, fontSize: 24, fontWeight: 700, lineHeight: 1.2, letterSpacing: '-0.01em', color: NX.ink, maxWidth: 760 }}>{entry.title}</div>
-      {text && <div style={{ marginTop: 8, maxWidth: 720, fontSize: 14, lineHeight: 1.55, color: NX.dim, ...clamp(3) }}>{text}</div>}
+    <div data-latest-story className="wn-latest-row" onClick={onOpen} style={{ cursor: 'pointer', fontFamily: FONT, minWidth: 0, height: '100%', boxSizing: 'border-box', padding: '16px 0 18px' }}>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><KindWord entry={entry} />{fresh && <FreshMark />}</span>
+      <button type="button" data-latest-open onClick={(e) => { e.stopPropagation(); onOpen(); }}
+        style={{ ...titleButton(small ? 15 : 18, 700), display: 'block', marginTop: 8, lineHeight: 1.3 }}><span style={clamp(3)}>{entry.title}</span></button>
       <LatestAction entry={entry} />
-      {changed.length > 0 && (
-        <ul style={{ margin: '10px 0 0', padding: '0 0 0 18px', maxWidth: 720, fontSize: 13, lineHeight: 1.55, color: NX.ink }}>
-          {changed.map((c, i) => <li key={i} style={clamp(1)}>{c}</li>)}
-        </ul>
-      )}
-      <div style={{ marginTop: 12, display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: NX.blueInk }}>
-        Read the Full Update<ArrowRight size={14} aria-hidden="true" />
+      <div style={{ marginTop: 12, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, rowGap: 4, fontSize: 13, color: NX.dim }}>
+        <Builders entry={entry} nameOf={nameOf} size={20} />
+        {entry.prRef && <PrLink entry={entry} size={13} />}
       </div>
-    </button>
+    </div>
   );
 }
 
-const RAIL_H = { margin: 0, display: 'flex', alignItems: 'baseline', gap: 8, paddingBottom: 8, borderBottom: `1px solid ${NX.border}` };
+// The rule under a heading is darker than the hairline between rows.
+const RULE = 'color-mix(in srgb, var(--nx-ink) 24%, transparent)';
+const RAIL_H = { margin: 0, display: 'flex', alignItems: 'baseline', gap: 8, paddingBottom: 9, borderBottom: `1px solid ${RULE}` };
 const railTitle = { fontSize: 15, fontWeight: 700, color: NX.ink };
 const railNote = { fontSize: 12, color: NX.faint, marginLeft: 'auto' };
 
@@ -895,7 +975,7 @@ function DaysChart({ entries, onDay, reachable }) {
   return (
     <section data-latest-chart aria-label={`Last ${CHART_DAYS} days`}>
       <h3 style={RAIL_H}><span style={railTitle}>Last {CHART_DAYS} Days</span><span style={railNote}>{plural(total, 'update')}</span></h3>
-      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 72, marginTop: 14 }}>
+      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 84, marginTop: 14 }}>
         {days.map((d) => {
           const can = d.n > 0 && reachable.has(d.key);
           const words = `${formatFullDate(d.iso)} - ${d.n ? plural(d.n, 'update') : 'nothing published'}`;
@@ -909,6 +989,41 @@ function DaysChart({ entries, onDay, reachable }) {
       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, fontSize: 12, color: NX.faint }}>
         <span>{formatFullDate(days[0].iso)}</span><span>Today</span>
       </div>
+    </section>
+  );
+}
+
+const railRow = { alignItems: 'center', columnGap: 10, width: '100%', textAlign: 'left', border: 'none', borderBottom: `1px solid ${NX.border}`,
+  background: 'transparent', padding: '9px 2px', cursor: 'pointer', fontFamily: FONT };
+// Who built the week's work, most first. A person narrows the list to theirs.
+function WeekBuilders({ entries, nameOf, picked, onPick }) {
+  const rows = useMemo(() => {
+    const by = new Map();
+    for (const e of entries) {
+      if (!isWithinDays(releasedKey(e), LATEST_DAYS)) continue;
+      for (const b of buildersOf(e, nameOf)) {
+        const row = by.get(b.key) || { ...b, n: 0 };
+        row.n += 1; by.set(b.key, row);
+      }
+    }
+    return [...by.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entries]);
+  if (!rows.length) return null;
+  return (
+    <section data-latest-builders aria-label="Who built it this week">
+      <h3 style={RAIL_H}><span style={railTitle}>Who Built It</span><span style={railNote}>This week</span></h3>
+      {rows.slice(0, 6).map((r) => {
+        const on = picked === r.key;
+        return (
+          <button key={r.key} type="button" aria-pressed={on} onClick={() => onPick(on ? '' : r.key)} title={on ? 'Show every developer' : `Show only what ${r.name} built`}
+            style={{ ...railRow, display: 'grid', gridTemplateColumns: '24px minmax(0, 1fr) auto' }}>
+            <Avatar email={r.email} name={r.name} size={24} card={false} />
+            <span style={{ fontSize: 13, fontWeight: on ? 700 : 500, color: on ? NX.blueInk : NX.ink, ...oneLine }}>{r.name}</span>
+            <span style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums', textAlign: 'right', fontWeight: 600, color: NX.ink }}>{r.n}</span>
+          </button>
+        );
+      })}
     </section>
   );
 }
@@ -927,27 +1042,21 @@ function WeekPlaces({ entries, picked, onPick }) {
   }, [entries]);
   const [all, setAll] = useState(false);
   if (!rows.length) return null;
-  const top = rows[0].n;
-  const list = all ? rows : rows.slice(0, 6);
+  const list = all ? rows : rows.slice(0, 5);
   return (
-    <section data-latest-places aria-label="Where the work went this week" style={{ marginTop: 30 }}>
+    <section data-latest-places aria-label="Where the work went this week">
       <h3 style={RAIL_H}><span style={railTitle}>Where the Work Went</span><span style={railNote}>This week</span></h3>
       {list.map((r) => {
         const on = picked === r.key;
         return (
-          <button key={r.key} type="button" aria-pressed={on} onClick={() => onPick(on ? '' : r.key)} title={on ? 'Show every place' : `Show only ${r.label}`} style={{
-            display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 84px 24px', alignItems: 'center', columnGap: 10, width: '100%', textAlign: 'left',
-            border: 'none', borderBottom: `1px solid ${NX.border}`, background: 'transparent', padding: '9px 2px', cursor: 'pointer', fontFamily: FONT,
-          }}>
-            <span style={{ fontSize: 13, fontWeight: on ? 700 : 500, color: on ? NX.blueInk : NX.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.label}</span>
-            <span aria-hidden="true" style={{ height: 4, borderRadius: 2, background: NX.border }}>
-              <span style={{ display: 'block', height: 4, borderRadius: 2, width: `${Math.max(6, Math.round((r.n / top) * 100))}%`, background: NX.primary, opacity: 0.7 }} />
-            </span>
-            <span style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums', textAlign: 'right', color: NX.dim }}>{r.n}</span>
+          <button key={r.key} type="button" aria-pressed={on} onClick={() => onPick(on ? '' : r.key)} title={on ? 'Show every place' : `Show only ${r.label}`}
+            style={{ ...railRow, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto' }}>
+            <span style={{ fontSize: 13, fontWeight: on ? 700 : 500, color: on ? NX.blueInk : NX.ink, ...oneLine }}>{r.label}</span>
+            <span style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums', textAlign: 'right', fontWeight: 600, color: NX.ink }}>{r.n}</span>
           </button>
         );
       })}
-      {rows.length > 6 && (
+      {rows.length > 5 && (
         <button type="button" onClick={() => setAll((v) => !v)} style={{ ...quietToggle(false), color: NX.blueInk, marginTop: 6 }}>
           {all ? 'Show Fewer' : `Show All ${rows.length} Places`}
         </button>
@@ -969,80 +1078,154 @@ function ComingNext({ onOpenMap }) {
   const built = useMemo(() => (pulls || []).filter((p) => p.base !== 'main'), [pulls]);
   if (!built.length) return null;
   return (
-    <section data-latest-coming aria-label="Coming next" style={{ marginTop: 30 }}>
+    <section data-latest-coming aria-label="Coming next">
       <h3 style={RAIL_H}><span style={railTitle}>Coming Next</span><span style={railNote}>{built.length} being built</span></h3>
-      {built.slice(0, 4).map((p) => (
+      {built.slice(0, 3).map((p) => (
         <div key={p.number} style={{ padding: '9px 2px', borderBottom: `1px solid ${NX.border}` }}>
           <div style={{ fontSize: 13, fontWeight: 500, lineHeight: 1.4, color: NX.ink, ...clamp(2) }}>{p.title}</div>
-          {p.author && <div style={{ marginTop: 2, fontSize: 12, color: NX.faint }}>{p.author}{p.draft ? ' - draft' : ''}</div>}
+          <div style={{ marginTop: 2, fontSize: 12, color: NX.faint }}>{[p.author, p.number ? `#${p.number}` : '', p.draft ? 'draft' : ''].filter(Boolean).join(' · ')}</div>
         </div>
       ))}
       {onOpenMap && (
         <button type="button" onClick={onOpenMap} style={{ ...quietToggle(false), color: NX.blueInk, marginTop: 6 }}>
-          See {built.length > 4 ? `All ${built.length}` : 'Them'} on the Map<ArrowRight size={14} aria-hidden="true" />
+          See {built.length > 3 ? `All ${built.length}` : 'Them'} on the Map<ArrowRight size={14} aria-hidden="true" />
         </button>
       )}
     </section>
   );
 }
 
+// How the list is cut: by the day, or by what kind of change, where it
+// landed or who built it. Kept in this browser.
+const GROUPS = [['day', 'Day'], ['kind', 'Kind'], ['place', 'Place'], ['who', 'Developer']];
+const KIND_ORDER = ['New Feature', 'Improvement', 'Bug Fix', 'Hotfix', 'Performance', 'Security Update', 'Maintenance'];
+const KIND_TITLES = { 'New Feature': 'New Features', 'Improvement': 'Improvements', 'Bug Fix': 'Bug Fixes', 'Hotfix': 'Hotfixes', 'Performance': 'Performance Updates',
+  'Security Update': 'Security Updates', 'Maintenance': 'Maintenance Updates' };
+const GROUP_KEY = 'nx-wn-latest-group';
+const readPref = (key) => { try { return window.localStorage.getItem(key) || ''; } catch { return ''; } };
+const writePref = (key, value) => { try { window.localStorage.setItem(key, value); } catch { /* storage blocked - it lasts this visit */ } };
+function sectionsOf(rows, group, nameOf) {
+  if (group === 'day') {
+    const out = [];
+    for (const e of rows) {
+      const k = localDayKey(releasedKey(e));
+      if (!out.length || out[out.length - 1].key !== k) {
+        const iso = releasedKey(e); const rel = relativeDayLabel(iso); const date = formatFullDate(iso);
+        out.push({ key: k, title: rel || date, sub: rel && rel !== date ? date : '', rows: [] });
+      }
+      out[out.length - 1].rows.push(e);
+    }
+    return out;
+  }
+  const by = new Map();
+  for (const e of rows) {
+    let key; let title; let who = null;
+    if (group === 'kind') { key = e.type || 'Update'; title = KIND_TITLES[key] || key; }
+    else if (group === 'place') { const p = placeOf(e); key = p.sectionKey; title = p.sectionLabel; }
+    else { who = buildersOf(e, nameOf)[0] || null; key = who?.key || 'unknown'; title = who?.name || 'Unknown'; }
+    if (!by.has(key)) by.set(key, { key, title, sub: '', who, rows: [] });
+    by.get(key).rows.push(e);
+  }
+  const out = [...by.values()];
+  const at = (k) => { const i = KIND_ORDER.indexOf(k); return i < 0 ? KIND_ORDER.length : i; };
+  return group === 'kind' ? out.sort((a, b) => at(a.key) - at(b.key)) : out.sort((a, b) => b.rows.length - a.rows.length || a.title.localeCompare(b.title));
+}
+
+// The width an element has, kept up as the window or the left menu changes.
+function useWidthOf(ref) {
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const read = () => setW(Math.round(el.getBoundingClientRect().width));
+    read();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return w;
+}
+
 function LatestRegister({ entries: allPublished, nameOf, myEmail, isAdmin, isExternal = false, onSetStatus, onEdit, loading = false, onOpenStatus, actions, onSeeAll, onOpenMap }) {
   const { sinceAt, forYou, openEntry } = useContext(ChangelogActions);
-  const tight = useIsMobile('(max-width: 1279px)');   // no room for the side column
+  const tight = useIsMobile('(max-width: 1279px)');     // no room beside the list: the side column goes under it
+  const roomy = !useIsMobile('(max-width: 1599px)');
+  const vast = !useIsMobile('(max-width: 2199px)');
   const [mineOnly, setMineOnly] = useState(() => readQuery().get('for') === 'me');
   const [newOnly, setNewOnly] = useState(false);
   const [typeOnly, setTypeOnly] = useState('');
   const [placeOnly, setPlaceOnly] = useState('');
+  const [whoOnly, setWhoOnly] = useState('');
+  const [group, setGroupState] = useState(() => (GROUPS.some(([k]) => k === readPref(GROUP_KEY)) ? readPref(GROUP_KEY) : 'day'));
+  const setGroup = (g) => { setGroupState(g); writePref(GROUP_KEY, g); };
   const [openDays, setOpenDays] = useState(() => new Set());
+  const mainRef = useRef(null);
+  const mainW = useWidthOf(mainRef);
+  const fits = mainW >= COLS_AT ? 'cols' : 'compact';
+  const stacked = mainW > 0 && mainW < 640;              // the three biggest changes, one under another
   const newCount = useMemo(() => allPublished.filter((e) => isNew(e, sinceAt)).length, [allPublished, sinceAt]);
-  // What the sentence, the chart and the places count: For You narrows them.
+  // What the sentence, the chart and the side lists count: For You narrows them.
   const base = useMemo(() => allPublished.filter((e) => !mineOnly || forYou(e)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [allPublished, mineOnly]);
-  const narrowed = !!(typeOnly || placeOnly || newOnly);
+  const narrowed = !!(typeOnly || placeOnly || whoOnly || newOnly);
   const entries = useMemo(() => base.filter((e) => (!newOnly || isNew(e, sinceAt))
-    && (!typeOnly || e.type === typeOnly) && (!placeOnly || placeOf(e).sectionKey === placeOnly)),
-    [base, newOnly, typeOnly, placeOnly, sinceAt]);
+    && (!typeOnly || e.type === typeOnly) && (!placeOnly || placeOf(e).sectionKey === placeOnly)
+    && (!whoOnly || buildersOf(e, nameOf).some((b) => b.key === whoOnly))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [base, newOnly, typeOnly, placeOnly, whoOnly, sinceAt]);
   const pinned = useMemo(() => entries.filter((e) => e.pinned).sort((a, b) => instant(b.pinnedAt) - instant(a.pinnedAt)), [entries]);
   const shown = useMemo(() => {
     const rest = entries.filter((e) => !e.pinned);
     if (newOnly) return rest;
     const week = rest.filter((e) => isWithinDays(releasedKey(e), LATEST_DAYS));
-    if (typeOnly || placeOnly) return week;
+    if (typeOnly || placeOnly || whoOnly) return week;
     return week.length >= LATEST_FLOOR ? week : rest.slice(0, Math.max(week.length, LATEST_FLOOR));
-  }, [entries, newOnly, typeOnly, placeOnly]);
-  const lead = useMemo(() => (narrowed ? null : leadOf(shown)), [narrowed, shown]);
-  const days = useMemo(() => {
-    const out = [];
-    for (const e of shown) {
-      const k = localDayKey(releasedKey(e));
-      if (!out.length || out[out.length - 1].key !== k) out.push({ key: k, iso: releasedKey(e), total: 0, rows: [] });
-      out[out.length - 1].total += 1;
-      if (e !== lead) out[out.length - 1].rows.push(e);
-    }
-    return out;
-  }, [shown, lead]);
-  const reachable = useMemo(() => new Set(days.map((d) => d.key)), [days]);
+  }, [entries, newOnly, typeOnly, placeOnly, whoOnly]);
+  // The week's biggest changes lead the page; a narrowed list is just the list.
+  const headlines = useMemo(() => (narrowed || shown.length < 4 ? [] : headlinesOf(shown)), [narrowed, shown]);
+  const sections = useMemo(() => sectionsOf(shown, group, nameOf),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [shown, group]);
+  const reachable = useMemo(() => new Set(shown.map((e) => localDayKey(releasedKey(e)))), [shown]);
   // Seen: what the page leads with - the pinned ones and the newest day,
   // the same rule as the phone's cards.
   useEffect(() => {
-    const newest = days[0]?.key;
+    const newest = shown.length ? localDayKey(releasedKey(shown[0])) : '';
     recordViews([...pinned, ...shown.filter((e) => localDayKey(releasedKey(e)) === newest)].map((e) => e.id));
-  }, [pinned, shown, days]);
-  const [details, setDetails] = useState(null);
+  }, [pinned, shown]);
+  const [opened, setDetails] = useState(null);
   const say = useMemo(() => weekSentence(base), [base]);
   const older = entries.length - pinned.length - shown.length;
   const open = (e) => { recordViews([e.id]); setDetails(e); };
-  const row = (e) => <LatestRow key={e.id} entry={e} fresh={isNew(e, sinceAt)} onOpen={() => open(e)} />;
+  const when = group === 'day' ? 'time' : 'date';
+  const row = (e, i, all) => <LatestRow key={e.id} entry={e} fresh={isNew(e, sinceAt)} onOpen={() => open(e)} nameOf={nameOf} mode={fits} when={when} last={i === all.length - 1} />;
   const toDay = (key) => {
+    if (group !== 'day') setGroup('day');
     setOpenDays((s) => new Set(s).add(key));
-    const el = document.querySelector(`[data-latest-day="${key}"]`);
-    if (el?.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTimeout(() => {
+      const el = document.querySelector(`[data-latest-day="${key}"]`);
+      if (el?.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 0);
   };
-  const clear = () => { setTypeOnly(''); setPlaceOnly(''); setNewOnly(false); };
-  const H = { display: 'flex', alignItems: 'baseline', gap: 8, margin: '26px 0 0', paddingBottom: 8, borderBottom: `1px solid ${NX.border}`, scrollMarginTop: 12 };
+  const clear = () => { setTypeOnly(''); setPlaceOnly(''); setWhoOnly(''); setNewOnly(false); };
+  // Three weights, so the page reads as parts (Neil, 12/16/2026: "the sections
+  // are somewhat blending together"): a part's name is large with a wide gap
+  // over it; a group inside it is smaller over a darker rule; rows are parted
+  // by the faintest line.
+  const PART = { display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12, rowGap: 4, margin: '44px 0 0', scrollMarginTop: 12 };
+  const partTitle = { fontSize: 18, fontWeight: 700, color: NX.ink, letterSpacing: '-0.01em' };
+  const H = { display: 'flex', alignItems: 'baseline', gap: 8, margin: '30px 0 0', paddingBottom: 9, borderBottom: `1px solid ${RULE}`, scrollMarginTop: 12 };
   const phrase = (on) => ({ border: 'none', background: 'none', padding: 0, cursor: 'pointer', fontFamily: FONT, fontSize: 14,
     color: on ? NX.blueInk : NX.dim, fontWeight: on ? 700 : 400, textDecoration: on ? 'underline' : 'none', textUnderlineOffset: 4 });
+  const railW = vast ? 340 : roomy ? 300 : 264;
+  const side = !loading && allPublished.length > 0 && (<>
+    <DaysChart entries={base} onDay={toDay} reachable={reachable} />
+    <WeekBuilders entries={base} nameOf={nameOf} picked={whoOnly} onPick={setWhoOnly} />
+    <WeekPlaces entries={base} picked={placeOnly} onPick={setPlaceOnly} />
+    {!isExternal && <ComingNext onOpenMap={onOpenMap} />}
+  </>);
   return (
     <div style={{ padding: '14px 24px 28px' }}>
       {/* One line under the tabs: the week in a sentence whose phrases narrow
@@ -1080,31 +1263,57 @@ function LatestRegister({ entries: allPublished, nameOf, myEmail, isAdmin, isExt
         <AttentionStrip entries={allPublished} onOpen={openEntry} />
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 48 }}>
-      <div style={{ flex: '1 1 0', minWidth: 0, maxWidth: 860 }}>
-      {loading ? <WhatsNewSkeleton isMobile={false} /> : (days.length > 0 || pinned.length > 0) ? (<>
-        {lead && <LatestLead entry={lead} fresh={isNew(lead, sinceAt)} onOpen={() => open(lead)} />}
-        {pinned.length > 0 && (
-          <section data-whats-new-pinned>
-            <div style={H}><Pin size={13} style={{ color: NX.dim, alignSelf: 'center' }} /><span style={{ fontSize: 15, fontWeight: 700, color: NX.ink }}>Pinned</span></div>
-            {pinned.map(row)}
+      <div style={{ display: 'flex', alignItems: 'stretch', gap: roomy ? 40 : 32 }}>
+      <div ref={mainRef} style={{ flex: '1 1 0', minWidth: 0 }}>
+      {loading ? <WhatsNewSkeleton isMobile={false} /> : (shown.length > 0 || pinned.length > 0) ? (<>
+        {headlines.length > 0 && (
+          <section data-latest-headlines aria-label="The week's biggest changes">
+            <div style={{ ...PART, marginTop: 18, paddingBottom: 9, borderBottom: `1px solid ${RULE}` }}>
+              <span style={partTitle} title="New features first, then the changes that touched the most files">The Week&apos;s Biggest Changes</span>
+            </div>
+            <div style={stacked ? undefined : { display: 'grid', gridTemplateColumns: `repeat(${headlines.length}, minmax(0, 1fr))` }}>
+              {headlines.map((e, i) => (
+                <div key={e.id} style={stacked ? { borderTop: i ? `1px solid ${NX.border}` : 'none' }
+                  : { minWidth: 0, paddingLeft: i ? 28 : 0, paddingRight: i < headlines.length - 1 ? 28 : 0, borderLeft: i ? `1px solid ${NX.border}` : 'none' }}>
+                  <LatestStory entry={e} fresh={isNew(e, sinceAt)} onOpen={() => open(e)} nameOf={nameOf} small={fits === 'compact'} />
+                </div>
+              ))}
+            </div>
           </section>
         )}
-        {days.map((d) => {
-          const rel = relativeDayLabel(d.iso); const date = formatFullDate(d.iso);
+        {pinned.length > 0 && (
+          <section data-whats-new-pinned>
+            <div style={{ ...PART, ...(headlines.length ? null : { marginTop: 18 }) }}><span style={partTitle}>Pinned</span></div>
+            <div style={{ marginTop: 10, borderTop: `1px solid ${RULE}` }}>{pinned.map(row)}</div>
+          </section>
+        )}
+        {/* The record: every update, one row each, the kind first. */}
+        <div data-latest-tools style={{ ...PART, ...(headlines.length || pinned.length ? null : { marginTop: 18 }) }}>
+          <span style={partTitle}>{narrowed ? 'Matching Updates' : 'Every Update'}</span>
+          <span style={{ fontSize: 13, color: NX.dim }}>{plural(shown.length, 'update')}</span>
+          <span role="radiogroup" aria-label="Group by" style={{ display: 'inline-flex', alignItems: 'center', gap: 14, marginLeft: 'auto' }}>
+            <span style={{ fontSize: 13, color: NX.faint }}>Group by</span>
+            {GROUPS.map(([k, label]) => (
+              <button key={k} type="button" role="radio" aria-checked={group === k} onClick={() => setGroup(k)} style={quietToggle(group === k)}>{label}</button>
+            ))}
+          </span>
+        </div>
+        {sections.map((d, si) => {
           const folds = !narrowed && !openDays.has(d.key) && d.rows.length >= DAY_FOLDS_AT;
           const rows = folds ? d.rows.slice(0, DAY_SHOWS) : d.rows;
           return (
-            <section key={d.key} data-latest-day={d.key}>
-              <div style={H}>
-                <span style={{ fontSize: 15, fontWeight: 700, color: NX.ink }}>{rel || date}</span>
-                {rel && rel !== date && <span style={{ fontSize: 13, color: NX.dim }}>{date}</span>}
-                <span style={{ marginLeft: 'auto', fontSize: 12, color: NX.faint }}>{plural(d.total, 'update')}</span>
+            <section key={d.key} data-latest-section={d.key} {...(group === 'day' ? { 'data-latest-day': d.key } : {})}>
+              <div style={{ ...H, marginTop: si === 0 ? 16 : 30 }}>
+                {d.who && <span style={{ alignSelf: 'center', display: 'inline-flex' }}><Avatar email={d.who.email} name={d.who.name} size={22} card={false} /></span>}
+                <span style={{ fontSize: 14, fontWeight: 700, color: NX.ink }}>{d.title}</span>
+                {d.sub && <span style={{ fontSize: 13, color: NX.dim }}>{d.sub}</span>}
+                <span style={{ marginLeft: 'auto', fontSize: 12, color: NX.faint }}>{plural(d.rows.length, 'update')}</span>
               </div>
               {rows.map(row)}
               {folds && (
-                <button type="button" data-latest-more aria-expanded="false" onClick={() => setOpenDays((s) => new Set(s).add(d.key))} style={{ ...quietToggle(false), color: NX.blueInk, marginTop: 8 }}>
-                  Show {d.rows.length - rows.length} More From {rel || date}
+                <button type="button" data-latest-more aria-expanded="false" onClick={() => setOpenDays((s) => new Set(s).add(d.key))}
+                  style={{ ...quietToggle(false), color: NX.blueInk, display: 'flex', width: '100%', padding: '10px 0', borderTop: `1px solid ${NX.border}` }}>
+                  Show {d.rows.length - rows.length} More From {d.title}
                 </button>
               )}
             </section>
@@ -1120,23 +1329,23 @@ function LatestRegister({ entries: allPublished, nameOf, myEmail, isAdmin, isExt
           {mineOnly || narrowed ? 'Nothing here with these filters.' : 'No updates published yet.'}
         </p>
       )}
-      </div>
-
-      {/* Beside the list on a wide window: the fortnight as a picture, where
-          the week's work went, and what is being built now. */}
-      {!tight && !loading && allPublished.length > 0 && (
-        <aside data-latest-rail aria-label="This week at a glance" style={{ flex: '0 0 300px', minWidth: 0, marginTop: 18 }}>
-          <DaysChart entries={base} onDay={toDay} reachable={reachable} />
-          <WeekPlaces entries={base} picked={placeOnly} onPick={setPlaceOnly} />
-          {!isExternal && <ComingNext onOpenMap={onOpenMap} />}
-        </aside>
+      {/* No room beside the list: the same side lists stand under it. */}
+      {tight && side && (
+        <aside data-latest-rail aria-label="This week at a glance" style={{ marginTop: 44, paddingTop: 28, borderTop: `1px solid ${RULE}`, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', columnGap: 40, rowGap: 32 }}>{side}</aside>
       )}
       </div>
 
-      {details && (
-        <SlideOver entry={entries.find((x) => x.id === details.id) || allPublished.find((x) => x.id === details.id) || details} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin}
+      {/* Beside the list: the fortnight as a picture, who built the week's
+          work, where it went, and what is being built now. */}
+      {!tight && side && (
+        <aside data-latest-rail aria-label="This week at a glance" style={{ flex: `0 0 ${railW}px`, minWidth: 0, boxSizing: 'content-box', marginTop: 18, paddingLeft: roomy ? 40 : 32, borderLeft: `1px solid ${NX.border}`, display: 'flex', flexDirection: 'column', gap: 36 }}>{side}</aside>
+      )}
+      </div>
+
+      {opened && (
+        <SlideOver entry={entries.find((x) => x.id === opened.id) || allPublished.find((x) => x.id === opened.id) || opened} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin}
           onClose={() => setDetails(null)} onSetStatus={onSetStatus}
-          onEdit={isAdmin ? () => { onEdit(details); setDetails(null); } : undefined} />
+          onEdit={isAdmin ? () => { onEdit(opened); setDetails(null); } : undefined} />
       )}
     </div>
   );
@@ -1939,13 +2148,13 @@ function TimelineTab({ entries, nameOf, myEmail, isAdmin, onSetStatus, onEdit, l
 // The pull request an update came from (Neil, 11/04/2026: "make sure the PR
 // number is listed"): "#1002" on every Timeline row and in the detail, where
 // it links to the pull request. Inside a row (itself a button) it is text.
-function PrRef({ entry, link = false, size = 12 }) {
+function PrRef({ entry, link = false, size = 12, quiet = false }) {
   const body = (<><GitPullRequest size={size} style={{ color: NX.faint, flexShrink: 0 }} />{entry.prRef}</>);
   const style = { display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0, fontVariantNumeric: 'tabular-nums' };
   if (link && entry.prUrl && /^https:\/\/github\.com\//.test(entry.prUrl)) {
     return (
       <a href={entry.prUrl} target="_blank" rel="noopener noreferrer" title={`Open pull request ${entry.prRef}`}
-        style={{ ...style, color: NX.blueInk, textDecoration: 'none' }}>{body}</a>
+        className={quiet ? 'wn-pr-quiet' : undefined} style={{ ...style, color: quiet ? undefined : NX.blueInk, textDecoration: 'none' }}>{body}</a>
     );
   }
   return <span style={style} title={`Pull request ${entry.prRef}`}>{body}</span>;
