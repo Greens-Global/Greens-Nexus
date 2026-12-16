@@ -94,6 +94,35 @@ function Register-Updater($installDir, $mode, $tokenFile, $apiBase) {
   }
 }
 
+# Shared PCs pair through the browser calling this agent on 127.0.0.1:47615.
+# Chrome / Edge Local Network Access blocks that until someone clicks Allow on a
+# prompt, so the PC silently captures its owner instead (Computers: "not
+# pairing"). Pre-allow the Nexus sites only, by browser policy:
+# LocalNetworkAccessAllowedForUrls (140+) and LoopbackNetworkAllowedForUrls (146+).
+# Adds to any list IT already set, never removes. Keep in sync with
+# install.ps1 / updater.ps1.
+function Grant-NexusLoopback($origins, $hive) {
+  foreach ($vendor in 'Google\Chrome', 'Microsoft\Edge') {
+    foreach ($policy in 'LocalNetworkAccessAllowedForUrls', 'LoopbackNetworkAllowedForUrls') {
+      try {
+        $key = "${hive}:\SOFTWARE\Policies\$vendor\$policy"
+        if (-not (Test-Path $key)) { New-Item -Path $key -Force | Out-Null }
+        $k = Get-Item -Path $key
+        $names = @($k.GetValueNames() | Where-Object { $_ -match '^\d+$' })
+        $have = @($names | ForEach-Object { [string]$k.GetValue($_) })
+        $next = 1
+        foreach ($n in $names) { if ([int]$n -ge $next) { $next = [int]$n + 1 } }
+        foreach ($o in $origins) {
+          if ($o -and ($have -notcontains $o)) {
+            New-ItemProperty -Path $key -Name "$next" -Value $o -PropertyType String -Force | Out-Null
+            $next++
+          }
+        }
+      } catch { }
+    }
+  }
+}
+
 Write-Host "Installing $APP..."
 
 $isAdmin = ([Security.Principal.WindowsPrincipal] `
@@ -220,6 +249,9 @@ try {
     Info "NOTE: couldn't add a firewall rule (needs admin). Live view may show the"
     Info "Windows firewall prompt once on a per-user install; re-run elevated to avoid it."
   }
+
+  # ── 4c. Let the browser reach the agent (shared-PC pairing) ─────────────────
+  Grant-NexusLoopback (@('https://nexus.greensglobal.com', 'https://dev.nexus.greensglobal.com', $WebBase.TrimEnd('/'))) $(if ($isAdmin) { 'HKLM' } else { 'HKCU' })
 
   # ── 5. Register + start ────────────────────────────────────────────────────
   if ($mode -eq 'service') {
