@@ -40,6 +40,7 @@ from routers.task_util import (
     split_people, note_dropped_people, require_task_creator,
 )
 from task_notify import notify_task_event
+import item_due
 import task_due
 import task_automation
 import task_schedule
@@ -2872,7 +2873,8 @@ def person_profile(email: str, user: dict = Depends(get_current_user), db: Sessi
         # How they do against deadlines (task_due.person_record). Only for a
         # manager or the person themselves - a colleague's lateness is not
         # something every peer should be able to read.
-        "deadlineRecord": task_due.person_record(assigned, email) if (manager or me == email) else None,
+        "deadlineRecord": (task_due.person_record(assigned, email, tz=item_due.zone_for(db, email))
+                           if (manager or me == email) else None),
     }
 
 
