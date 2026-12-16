@@ -15,6 +15,7 @@ import { fluxSpan } from './CloseWidgets';
 import { DrillFigure, useLineDrill } from './LineDrill';
 import { WarnMark } from '../warnMark';
 import { dialog } from '../../../ui/dialog';
+import { EdgeTable } from '../columnEdges';
 
 // Close tab: pace against the target day, the shared checklist, account
 // reconciliations, balance-sheet flux with explanations, intercompany, bank
@@ -118,7 +119,7 @@ export default function CloseTab({ canEdit, meName = '' }) {
             {isLoading || !state ? <LoadingBox failed={failed} /> : !state.n ? <EmptyBox title="No tasks" style={{ margin: 16 }} /> :!state.rows.some(showRow) ? (
               <EmptyBox style={{ margin: 16 }} title={view === 'overdue' ? 'Nothing overdue' : view === 'mine' && !pickedRole ? 'Pick who you are' : 'No tasks for you this month'} body={view === 'mine' && !pickedRole ? 'Choose your role (Bookkeeper, Controller...) in the box above and My Tasks lists what is yours.' : undefined} />
             ) : (
-              <div className="req-table-wrapper"><table className="req-table">
+              <div className="req-table-wrapper"><EdgeTable edges="close-tab-1" className="req-table">
                 <thead><tr><th style={{ width: 32 }} /><th>Task</th><th>Owner</th><th>Due</th><th>Status</th></tr></thead>
                 <tbody>
                   {state.phases.filter((p) => p.rows.some(showRow)).map((p) => (
@@ -135,7 +136,7 @@ export default function CloseTab({ canEdit, meName = '' }) {
                     </PhaseRows>
                   ))}
                 </tbody>
-              </table></div>
+              </EdgeTable></div>
             )}
           </Panel>
         </div>
@@ -146,7 +147,7 @@ export default function CloseTab({ canEdit, meName = '' }) {
       {section === 'flux' ? (
         <Panel title="Balance Sheet Flux - Explain Changes Over $25K or 10%" sub={loading ? 'Loading...' : hasPrior ? `${explained} of ${flux.length} explained` : 'No prior month to compare'} bodyStyle={{ padding: 0 }} onOpenReport={() => nav('rpt-balance-sheet')}>
           {loading ? <div style={{ padding: 16 }}><LoadingBox /></div> : !hasPrior ? <EmptyBox title="No prior month to compare." style={{ margin: 16 }} /> : !flux.length ? <EmptyBox title="No material balance changes" style={{ margin: 16 }} /> : (
-            <div className="req-table-wrapper">{lines}<table className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
+            <div className="req-table-wrapper">{lines}<EdgeTable edges="close-tab-2" className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
               <thead><tr><RTh cols={fluxCols} id="account" label="Account" /><RTh cols={fluxCols} id="prior" label={mShort(prevKey)} style={num} /><RTh cols={fluxCols} id="balance" label={mShort(period)} style={num} /><RTh cols={fluxCols} id="change" label="Change" style={num} /><RTh cols={fluxCols} id="note" label="Explanation" style={{ width: '38%' }} /></tr></thead>
               <tbody>
                 {flux.map((r) => {
@@ -169,7 +170,7 @@ export default function CloseTab({ canEdit, meName = '' }) {
                   );
                 })}
               </tbody>
-            </table></div>
+            </EdgeTable></div>
           )}
         </Panel>
       ) : null}

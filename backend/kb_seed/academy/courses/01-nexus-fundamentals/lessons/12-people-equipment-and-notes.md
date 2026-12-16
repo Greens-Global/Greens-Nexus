@@ -16,7 +16,7 @@ Greens talks on Microsoft Teams, and Nexus deliberately has **no chat of its own
 
 ## Item Management
 
-Open **Item Management** from the left menu. It tracks every physical company item: tools, keys, laptops, monitors, ladders. Everyone has **My Stuff** (what you have and what waits on you, most urgent first) and **Borrow** (pick what you need and send one request).
+Open **Item Management** from the left menu. It tracks every physical company item: tools, keys, laptops, monitors, ladders. Everyone has **Overview** (what you have and what waits on you, most urgent first) and **Borrow** (pick what you need and send one request).
 
 - **Borrowed items** you use for a while and give back.
 - **Assigned items** are given to you to keep for your job, such as a laptop or keys.
@@ -36,7 +36,7 @@ The photo at each handover proves the item's condition at that moment. If a tool
 ### Borrow and Return
 
 ```figure
-{"kind": "screen", "title": "Item Management, My Stuff", "device": "phone", "module": "Item Management", "parts": [{"kind": "list", "title": "My Stuff", "items": [{"label": "Laser level (LL-02)", "note": "Approved: take it with a photo", "badge": "Take It", "n": 1}, {"label": "Ladder, 24 ft", "note": "Handed over by R. Chen", "badge": "Confirm Receipt", "n": 2}, {"label": "Laptop (LT-114)", "note": "Assigned to you", "badge": "Accept"}, {"label": "Dolly (DL-07)", "note": "Due back 11/12/2026", "badge": "Start Return", "n": 3}]}], "callouts": [{"n": 1, "text": "You take it, with a handover photo."}, {"n": 2, "text": "Someone handed it over; confirm with your photo."}, {"n": 3, "text": "Photo, condition, Confirm Return."}]}
+{"kind": "screen", "title": "Item Management, Overview", "device": "phone", "module": "Item Management", "parts": [{"kind": "list", "title": "My Items", "items": [{"label": "Laser level (LL-02)", "note": "Approved: take it with a photo", "badge": "Take It", "n": 1}, {"label": "Ladder, 24 ft", "note": "Handed over by R. Chen", "badge": "Confirm Receipt", "n": 2}, {"label": "Laptop (LT-114)", "note": "Assigned to you", "badge": "Accept"}, {"label": "Dolly (DL-07)", "note": "Due back 11/12/2026", "badge": "Start Return", "n": 3}]}], "callouts": [{"n": 1, "text": "You take it, with a handover photo."}, {"n": 2, "text": "Someone handed it over; confirm with your photo."}, {"n": 3, "text": "Photo, condition, Confirm Return."}]}
 ```
 
 1. Click **Borrow** (or the bolt in the header, then **Request**, then **Item**), find the item and click **Add**.

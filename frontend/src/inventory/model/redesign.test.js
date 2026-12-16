@@ -33,13 +33,17 @@ describe('tab routing and deep links', () => {
     expect(land('assignment-returns')).toBe('requests:returns');
     expect(land('checkouts-completed')).toBe('requests:done');
     expect(land('whohasit')).toBe('inventory:whohas');
-    expect(land('audit')).toBe('inventory:activity');
+    expect(land('audit')).toBe('activity');
+    // Activity is its own tab since 12/16/2026 - the old address still lands.
+    expect(land('inventory:activity')).toBe('activity');
+    expect(parseItemsSub('inventory:activity@abc')).toMatchObject({ tab: 'activity', itemId: 'abc' });
     expect(parseItemsSub('catalog').legacy).toBe(true);
   });
   it('access decides the tabs, and a tab you cannot open falls back', () => {
     expect(tabsFor({}).map(t => t.key)).toEqual(['mystuff', 'borrow']);
     expect(tabsFor({ isAllocator: true }).map(t => t.key)).toEqual(['mystuff', 'borrow', 'requests']);
-    expect(tabsFor({ isManager: true }).map(t => t.key)).toEqual(['mystuff', 'borrow', 'requests', 'inventory']);
+    expect(tabsFor({ isManager: true }).map(t => t.key)).toEqual(['mystuff', 'borrow', 'requests', 'inventory', 'activity']);
+    expect(resolveTab(parseItemsSub('activity'), { isAllocator: true })).toBe('borrow');
     expect(resolveTab(parseItemsSub('inventory'), {})).toBe('borrow');
     expect(resolveTab(parseItemsSub('requests'), {})).toBe('mystuff');
     expect(resolveTab(parseItemsSub('requests'), { isAllocator: true })).toBe('requests');
@@ -53,7 +57,7 @@ describe('review fixes (11/02/2026)', () => {
     expect(itemsRedirect('inventory', 'catalog@abc')).toEqual({ view: 'inventory', sub: 'borrow@abc' });
     expect(itemsRedirect('inventory', 'requests:approve')).toBeNull();
     expect(itemsRedirect('tasks', 'checkouts')).toBeNull();
-    expect(legacyItemsSub('audit')).toBe('inventory:activity');
+    expect(legacyItemsSub('audit')).toBe('activity');
   });
   it('overdue and due today come from the server (the borrower\'s today)', () => {
     // The viewer's clock says 11/02, the borrower's is already 11/03.
@@ -108,7 +112,7 @@ describe('one set of words', () => {
   });
 });
 
-describe('My Stuff - most urgent first, mine by email only', () => {
+describe('My Items - most urgent first, mine by email only', () => {
   const cos = [
     { id: 'w', itemId: 'a', status: 'pending', requestedByEmail: ME, createdAt: '2026-11-01' },
     { id: 'u', itemId: 'b', status: 'allocated', requestedByEmail: ME, dueDate: '2026-11-20', handedOverAt: '2026-11-01T00:00:00Z' },

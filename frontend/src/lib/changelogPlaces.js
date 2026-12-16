@@ -118,7 +118,7 @@ export const SITE = [
   S('marketing', 'Marketing', ['marketing']),
   S('bi', 'Insights', ['insights', 'business intelligence']),
   S('support', 'Help Center', ['help center', 'help', 'support'], [
-    P('kb', 'Knowledge Base', ['knowledge base', 'knowledge base and training', 'training', 'ask nexus', 'courses']),
+    P('kb', 'Knowledge Base', ['knowledge base', 'knowledge base and training', 'training', 'ask nexus', 'courses', 'academy', 'storage academy', 'learning paths']),
   ]),
   S('admin-console', 'Settings', ['settings', 'global settings', 'company settings', 'audit log'], [
     P('companies', 'Companies', ['companies', 'departments', 'company profile']),
@@ -243,6 +243,13 @@ export function placeOf(entry) {
   // "HR: Redesigned Org Chart" - the module names the section, the title the page.
   if (found && !found.page && found.section.pages.length) {
     found = { section: found.section, page: pageFromTitle(found.section, entry.title) };
+  }
+  // Nothing in the words names a place: the module most of the change's
+  // files are in (the Map's stamp), when it is one of the site's.
+  if (!found) {
+    const top = (entry.mapModules || []).filter((m) => m && m.key !== ACROSS && BY_KEY.has(m.key))
+      .sort((a, b) => (b.files || 0) - (a.files || 0))[0];
+    if (top) found = { section: BY_KEY.get(top.key), page: null };
   }
   const place = toPlace(found?.section || BY_KEY.get(ACROSS), found?.page || null);
   if (typeof entry === 'object') placeCache.set(entry, place);

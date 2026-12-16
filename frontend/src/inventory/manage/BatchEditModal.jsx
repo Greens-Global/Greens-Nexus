@@ -155,7 +155,7 @@ export function BatchEditModal({ selectedItems, usingSelection, onSwitchTab, onC
                       ? 'Pick a person from the list so they can be notified to accept.'
                       : assignSkip
                         ? 'The person is notified, but the items are theirs immediately - no acceptance step.'
-                        : 'Each person must accept their item (with a photo) from My Items.')}
+                        : 'Each person must accept their item (with a photo) from their Overview in Item Management.')}
               </p>
             </div>
           )}

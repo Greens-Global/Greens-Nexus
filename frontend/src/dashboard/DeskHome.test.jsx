@@ -106,7 +106,7 @@ describe('DeskHome greeting (Neil, 11/04/2026)', () => {
     expect(home).toBeTruthy();
     expect(home.textContent).toMatch(/^Home time: /);
     expect(home.querySelector('svg.dk-zone-home')).toBeTruthy();
-    expect(document.querySelector('.dk-zones').compareDocumentPosition(document.querySelector('.dk-clock')) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(document.querySelector('.dk-zones').compareDocumentPosition(document.querySelector('.dk-clock')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();   // above the big clock (Neil, 12/15/2026)
   });
 });
 

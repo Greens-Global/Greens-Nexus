@@ -59,26 +59,29 @@ export function useColumnWidths(tableKey, defaults = {}, { min = 60, max = 1200 
   const [prefs, setPrefs] = useAccountingPrefs();
   const [live, setLive] = useState(null);       // { key, w } while a drag is on
   const liveRef = useRef(null);
+  const startRef = useRef(null);
   const saved = useMemo(() => (prefs.colWidths && typeof prefs.colWidths === 'object' ? prefs.colWidths[tableKey] || {} : {}), [prefs.colWidths, tableKey]);
   const clamp = (w) => Math.min(max, Math.max(min, Math.round(Number(w) || 0)));
-  const save = (next) => setPrefs({ colWidths: { ...(prefs.colWidths || {}), [tableKey]: next } });
-  const setWidth = (key, w) => save({ ...saved, [key]: clamp(w) });
-  const reset = (key) => {
-    if (!key) { save({}); return; }
-    const next = { ...saved };
-    delete next[key];
-    save(next);
-  };
+  // Every write starts from the CURRENT copy, so several columns fitted at
+  // once (Shift + double-click, Fit Every Column) all land.
+  const change = (fn) => setPrefs((cur) => {
+    const all = cur.colWidths && typeof cur.colWidths === 'object' ? cur.colWidths : {};
+    const next = fn({ ...(all[tableKey] || {}) });
+    return { colWidths: { ...all, [tableKey]: next } };
+  });
+  const setWidth = (key, w) => change((t) => ({ ...t, [key]: clamp(w) }));
+  const reset = (key) => change((t) => { if (!key) return {}; delete t[key]; return t; });
   const width = (key) => (live?.key === key ? live.w : Number(saved[key]) || defaults[key] || undefined);
   const resizer = (key, name) => ({
     label: `Resize the ${name || key} column`,
+    onStart: (w) => { startRef.current = clamp(w); },
     onDrag: (w) => { liveRef.current = { key, w: clamp(w) }; setLive(liveRef.current); },
     onEnd: () => {
       const l = liveRef.current;
       liveRef.current = null;
       setLive(null);
-      // A press with no drag writes nothing (it used to save the same width again).
-      if (l && l.w !== (Number(saved[l.key]) || defaults[l.key])) setWidth(l.key, l.w);
+      // A press with no drag, or a drag put back with Escape, writes nothing.
+      if (l && l.w !== startRef.current) setWidth(l.key, l.w);
     },
     onFit: (w) => (w > 0 ? setWidth(key, w) : reset(key)),
   });

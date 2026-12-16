@@ -145,6 +145,23 @@ class EveryNMonths(unittest.TestCase):
         # Less than half the amount on the month it is due: Short, and no new period.
         self.assertEqual(marks(row(line(**self.L), {"2026-02": 68.40, "2026-05": 20.0}))[:8], ".P##s..M")
 
+    def test_a_bill_skipped_between_two_covered_periods_reads_missed(self):
+        # Every 4 months: paid May 2025 (May - Aug) and May 2026 (May - Aug); the
+        # September and January bills in between were never paid.
+        L = dict(frequency="custom", frequencyMonths=4, expectedAmount=100.0, startDate="2025-01-01")
+        r = row(line(**L), {"2025-05": 100.0, "2026-05": 100.0})
+        self.assertEqual(marks(r), "M...P###M...")                              # January skipped, May paid, September missed
+        self.assertEqual(r["monthsMissed"], 2)
+        r25 = row(line(**L), {"2025-05": 100.0, "2026-05": 100.0}, year=2025)
+        self.assertEqual(marks(r25)[4:], "P###M...")                            # September 2025 skipped
+
+    def test_a_bill_paid_a_little_late_is_not_counted_twice(self):
+        # Every 4 months: paid May (May - Aug), the next one paid in October,
+        # two months late - September is not Missed as well.
+        L = dict(frequency="custom", frequencyMonths=4, expectedAmount=100.0, startDate="2026-01-01")
+        r = row(line(**L), {"2026-05": 100.0, "2026-10": 100.0})
+        self.assertEqual(marks(r)[4:], "P###.P##")
+
     def test_an_extra_inside_a_period_reads_with_it_and_counts(self):
         r = row(line(**self.L), {"2026-02": 68.40, "2026-03": 20.0})
         self.assertEqual(marks(r)[:4], ".OO#")

@@ -184,6 +184,8 @@ def mre_candidates(lines: list[dict], today: date, months: int) -> list[tuple[di
         if accounting_mre.tenant_pays(l, today.year, today.month):
             continue        # 11/18/2026: the tenant pays it now - nothing posting is expected, never Possibly Ended
         win = mre_window(today, months, accounting_mre.step_months(l))
+        if any(accounting_mre.tenant_pays(l, int(m[:4]), int(m[5:7])) for m in win):
+            continue        # the tenant paid it in part of the window: those months expected nothing, so it is not quiet yet
         if in_force_since(l["startDate"], win):
             out.append((l, win))
     return out

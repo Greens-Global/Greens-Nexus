@@ -527,6 +527,20 @@ class PrReadingTests(unittest.TestCase):
         self.assertEqual((d["name"], d["email"], d["url"]),
                          ("Visesh Lodha", "visesh.lodha@greensglobal.com", "https://github.com/Vlow2k"))
 
+    def test_developers_are_people_only(self):
+        """Neil, 12/16/2026: "People only ... everyone uses Claude". GitHub
+        lists the assistant as a commit's co-author; an update names the
+        people. Updates already published are read out the same way."""
+        e = models.TaskChangelogEntry(id="y", payload={"title": "t", "developers": [
+            {"login": "neilkadakia", "name": "Neil Kadakia", "url": "https://github.com/neilkadakia"},
+            {"login": "claude", "name": "Claude", "url": "https://github.com/claude"},
+            {"login": "dependabot[bot]", "name": "dependabot"}]})
+        self.assertEqual([d["login"] for d in task_config.changelog_entry_to_dict(e)["developers"]], ["neilkadakia"])
+        # A new update never picks it up in the first place.
+        self.assertEqual(changelog_prs._login({"login": "claude"}), "")
+        self.assertEqual(changelog_prs._login({"login": "Claude"}), "")
+        self.assertEqual(changelog_prs._login({"login": "pranshuup"}), "pranshuup")
+
     def test_default_polish_model(self):
         self.assertEqual(changelog_prs.polish_model(), os.getenv("NEXUS_CHANGELOG_MODEL") or "claude-sonnet-5-5")
 

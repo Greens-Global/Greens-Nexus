@@ -1431,11 +1431,12 @@ function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSendForSi
     } else if (stage === 'rejected') toastOk(`${candName(c)} marked rejected.`);
     else toastOk(`${candName(c)} → ${STAGE_META[stage].label}.`);
   }
-  async function moveStage(c, stage, note) {
+  // `extra`: { skip_to: true } from the card's Skip To (HR++, 12/16/2026).
+  async function moveStage(c, stage, note, extra = {}) {
     if (busy) return;
     setBusy(true);
     try {
-      afterMove(c, stage, await api.updateCandidate(c.id, { stage, stage_note: note || '' }));
+      afterMove(c, stage, await api.updateCandidate(c.id, { stage, stage_note: note || '', ...extra }));
     } catch (err) { toastErr(err?.message || 'Could not update stage.'); }
     setBusy(false);
   }

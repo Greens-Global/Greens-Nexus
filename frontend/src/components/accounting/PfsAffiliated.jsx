@@ -6,6 +6,7 @@ import { EntityPicker, control } from './reportControls';
 import { pctText, rolesOf } from './pfsAffiliatedExport';
 import { isLockedError } from './PfsLock';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
+import { EdgeTable } from './columnEdges';
 
 // Accounting -> PFS -> Affiliated Entities (Charmi, 10/04): "list all entities
 // that are joint and several between the 2 borrowers - the banker wants
@@ -91,7 +92,7 @@ export default function PfsAffiliated({ profile, canEdit = false, onLocked }) {
         {!rows.length && <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>No affiliated entities listed yet.{canEdit ? ' Add Entity lists one; a name can be picked from the ledger.' : ''}</div>}
         {rows.length > 0 && (
           <div className="acct-lines-wrap" style={{ maxHeight: 'none' }}>
-            <table className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
+            <EdgeTable edges="pfs-affiliated" className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
               <thead>
                 <tr>
                   <th scope="col">Entity Name</th><th scope="col">Entity Type</th>
@@ -129,7 +130,7 @@ export default function PfsAffiliated({ profile, canEdit = false, onLocked }) {
                   );
                 })}
               </tbody>
-            </table>
+            </EdgeTable>
           </div>
         )}
       </div>

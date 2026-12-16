@@ -413,6 +413,19 @@ def _tname(db: Session, tid: str) -> str:
     return t.name if t else "A template that no longer exists"
 
 
+def _signer_lines(db: Session, s: HrPacketSetting, flow: list) -> list:
+    """ "HR - Charmi Desai (Gets A Copy)": a company's packet names who holds
+    each role today (Neil, 12/16/2026: "Who is getting a copy?"). A packet
+    for every company has no one person, so it keeps the role alone."""
+    import hr_packet_docs as hpd
+    ent = db.query(HrEntity).filter(HrEntity.id == s.entity_id).first() if s.entity_id else None
+    holders = hpd.role_holders(db, ent) if ent else {}
+    def who(f):
+        name = (holders.get(f["role"]) or {}).get("name")
+        return f"{f['roleLabel']} - {name}" if name else f["roleLabel"]
+    return [f"{who(f)} ({f['actionLabel']})" for f in flow]
+
+
 def ser_setting(db: Session, s: HrPacketSetting) -> dict:
     from models import NexusGroup
     role_ids = [r for r in (s.role_ids or []) if r]
@@ -436,7 +449,7 @@ def ser_setting(db: Session, s: HrPacketSetting) -> dict:
                 "roleIds": role_ids, "roleNames": [names.get(r, "a role that no longer exists") for r in role_ids],
                 "docTemplateIds": list(s.doc_template_ids or []), "docTemplates": docs,
                 "documents": [d["name"] for d in docs], "hasLetter": False,
-                "flow": flow, "signers": [f"{f['roleLabel']} ({f['actionLabel']})" for f in flow],
+                "flow": flow, "signers": _signer_lines(db, s, flow),
                 "verifyRole": s.verify_role or "hr", "verifyDistinct": bool(s.verify_distinct),
                 "letterheadId": s.letterhead_id or "", "payMode": s.pay_mode or "",
                 "emailMessage": s.email_message or "", "egnyteSubfolder": s.egnyte_subfolder or "",
@@ -628,7 +641,7 @@ def _hire_details(db: Session, cand: HrCandidate, inputs: dict) -> dict:
         raise PacketError("The offer expiry is not a valid date.")
     if d["offer_expires"] < _today():
         raise PacketError("The offer expiry must be today or later.")
-    if d["offer_expires"] > d["start_date"]:
+    if expires_after_start(d["start_date"], d["offer_expires"]):
         raise PacketError("The offer must expire on or before the start date.")
     if d["manager_email"]:
         # People pickers are the curated Nexus People list - never a free email.
@@ -1779,7 +1792,7 @@ def patch_values(db: Session, ev: HrLifeEvent, user: dict, body: dict, *, can_se
                 datetime.strptime(inputs.get(k, ""), "%Y-%m-%d")
             except ValueError:
                 raise PacketError(f"The {label} is not a valid date.")
-        if inputs["offer_expires"] > inputs["start_date"]:
+        if expires_after_start(inputs["start_date"], inputs["offer_expires"]):
             raise PacketError("The offer must expire on or before the start date.")
         ev.effective_date = inputs["start_date"]
     if "details" in (body or {}):
@@ -1913,18 +1926,18 @@ def sealed_copy_to(db: Session, req) -> list:
 
 
 # ── a document reworded for one candidate (Neil, 12/09/2026) ─────────────────
-# The job description that goes with an offer may differ for one person - a
+# The letter and job description of an offer may differ for one person - a
 # line on their hours, one duty more. The wording is kept on the offer
 # (inputs["own_wording"] = {template id: content}); the template in Documents
-# and every other candidate's job description stay as they are.
+# and every other candidate's documents stay as they are.
 
 def _own_wording_row(db: Session, ev: HrLifeEvent, document_id: str) -> tuple:
     import hr_packet_docs as hpd
     entry = next((e for e in (ev.documents or []) if e.get("documentId") == document_id), None)
     if entry is None:
         raise PacketError("That document is not part of this offer.", 404)
-    if entry.get("templateId") != hpd.own_wording_template(ev):
-        raise PacketError("Only the job description can be changed for one candidate - the other documents "
+    if entry.get("templateId") not in hpd.own_wording_templates(ev):
+        raise PacketError("Only an offer's documents can be changed for one candidate - the other packets "
                           "follow their templates in Documents.", 409)
     return entry, hpd
 
@@ -1959,20 +1972,21 @@ def own_wording_save(db: Session, ev: HrLifeEvent, user: dict, document_id: str,
             raise PacketError("That is not a document.")
         clean = as_pages(content)
         if len(json.dumps(clean)) > hpd.MAX_OWN_WORDING:
-            raise PacketError("That job description is too long to keep.", 413)
+            raise PacketError("That document is too long to keep.", 413)
         # Who signs it does not change with the wording: the same signature spots, no more, no fewer.
         snaps, _ = hpd.load_snaps(db, [tid])
         was = set(hpd.signed_snaps(setting, snaps)[0].signature_roles) if snaps else set()
         if set(signature_roles(clean)) != was:
-            raise PacketError("Keep the signature spot as it is - who signs the job description is set on the template.")
+            raise PacketError("Keep the signature spot as it is - who signs this document is set on the template.")
         own[tid] = clean
     ev.inputs = {**(ev.inputs or {}), "own_wording": own}      # reassigned, never mutated in place (JSON column)
     db.flush()
     p = hpd.event_plan(db, ev, setting, sender=ev.created_by or user["email"], can_see_pay=True)
     hpd.sync_documents(db, ev, setting, p, user["email"].lower())
     ev.updated_at = _now()
-    _stage_note(db, ev, ("Job description changed for this candidate only" if content is not None
-                         else "Job description put back to the role's own wording"), by=user["email"])
+    title = entry.get("title") or "The document"
+    _stage_note(db, ev, (f"{title} changed for this candidate only" if content is not None
+                         else f"{title} put back to its template's wording"), by=user["email"])
     db.commit()
 
 
@@ -2923,6 +2937,13 @@ _APPLY["promotion"] = _apply_promotion
 # Resignation / Job Abandonment since Charmi, Oct 20 2026); stored keys never
 # change, so a package sent before the rename still reads with the new label.
 SEPARATION_TYPES = dict(hr_checklist_seed.EXIT_TYPE_LABELS)
+
+
+def expires_after_start(start: str, expires: str) -> bool:
+    """An offer expires on or before the start date - except a start date that
+    has already passed (hired on paper; Neil, 12/16/2026: "You need to be able
+    to go backwards"), where only "today or later" holds."""
+    return expires > start and start >= _today()
 
 
 def _today() -> str:

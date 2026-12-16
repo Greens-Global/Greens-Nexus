@@ -7,6 +7,7 @@ import { formatDate, formatDateTime } from '../../lib/datetime';
 import { ValueStepper, control, fitSelect, widest } from './reportControls';
 import { EgnyteField } from './LoanDialogs';
 import { WarnMark } from './warnMark';
+import LoadingButton from '../../ui/LoadingButton';
 
 // What MRI (LeasingTab) and MRE (MreTab) share (Oct 22): the period control,
 // the frequencies, the Possibly Ended chip and the settings dialog - one copy,
@@ -85,14 +86,15 @@ export function frequencyLabel(line) {
 
 const monthText = (key) => (key ? `${MONTHS[Number(key.slice(5, 7)) - 1]} ${key.slice(0, 4)}` : '');
 
-/** The daily check's flag (Neil, Oct 21): nothing posted for N months - mark it inactive? */
+/** The daily check's flag (Neil, Oct 21): nothing posted for N months - mark it inactive?
+ *  Warn-colored words with the icon, never a pill (the 11/17 rule). */
 export function PossiblyEndedChip({ flag, kind = 'mre' }) {
   if (!flag) return null;
   const tip = `Nothing has posted for this ${kind === 'mri' ? 'source' : 'line'} recently${flag.lastPaid ? ` - the last posting was in ${monthText(flag.lastPaid)}` : ' - nothing in the last twelve months'}. `
     + `If it has ended, ${kind === 'mri' ? 'set its Status to Ended' : 'edit it and press End Today'}. Flagged ${formatDate(flag.since)}${flag.taskId ? '; an accounting task was opened' : ''}.`;
   return (
     <span title={tip} aria-label={`Possibly Ended. ${tip}`} data-testid="possibly-ended"
-      style={{ display: 'inline-flex', alignItems: 'center', gap: 3, marginLeft: 6, padding: '0 7px', borderRadius: 999, fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap', verticalAlign: 'middle', color: 'var(--warn-fg)', background: 'var(--warn-bg)', border: '1px solid color-mix(in srgb, var(--warn-fg) 35%, transparent)', flexShrink: 0 }}>
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 3, marginLeft: 6, fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap', verticalAlign: 'middle', color: 'var(--warn-fg)', flexShrink: 0 }}>
       <AlertTriangle size={10} /> Possibly Ended
     </span>
   );
@@ -186,10 +188,11 @@ function RecurringSettingsDialog({ onClose, recheck }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+  // The button carries its own answer (LoadingButton); the dialog stays open to show what happens next.
   const save = () => {
     setBusy('save');
     setError('');
-    api.saveRecurringSettings({ staleMonths: Number(s.staleMonths) || 3, egnyteRoot: s.egnyteRoot || '' })
+    return api.saveRecurringSettings({ staleMonths: Number(s.staleMonths) || 3, egnyteRoot: s.egnyteRoot || '' })
       .then((d) => {
         setS(d);
         if (d?.recheck) {
@@ -197,7 +200,7 @@ function RecurringSettingsDialog({ onClose, recheck }) {
           setDone(`Saved. Every Income Roll and Expense Roll line is being re-checked with ${d.staleMonths} ${d.staleMonths === 1 ? 'month' : 'months'} now; the Possibly Ended flags on this screen update by themselves when it is done.`);
         } else setDone('Saved.');
       })
-      .catch((e) => setError(e?.message || 'Could not save.'))
+      .catch((e) => { setError(e?.message || 'Could not save.'); throw e; })
       .finally(() => setBusy(''));
   };
   const check = () => {
@@ -217,7 +220,7 @@ function RecurringSettingsDialog({ onClose, recheck }) {
       <div className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label="Income Roll and Expense Roll settings" onClick={(e) => e.stopPropagation()}
         style={{ display: 'flex', flexDirection: 'column' }}>
         <div className="modal-header">
-          <h3 style={{ margin: 0 }}>MRI and MRE Settings</h3>
+          <h3 style={{ margin: 0 }}>Income Roll and Expense Roll Settings</h3>
           <button type="button" onClick={onClose} aria-label="Close" style={arrow}><X size={18} /></button>
         </div>
         <div className="nx-fill" style={{ padding: '14px 24px 6px', display: 'grid', gap: 16, overflowY: 'auto', alignContent: 'start' }}>
@@ -227,14 +230,14 @@ function RecurringSettingsDialog({ onClose, recheck }) {
                 <label style={lbl} htmlFor="rs-months">Possibly Ended After (Months)</label>
                 <input id="rs-months" type="number" min={1} max={24} step={1} value={s.staleMonths} onChange={(e) => setS({ ...s, staleMonths: e.target.value })} style={{ ...control, width: 120 }} />
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-                  Once a day, and right away when a new number is saved, an active line with nothing posted for a while is flagged Possibly Ended: on MRE a monthly line after this many months in a row, a quarterly, semi-annual or annual one after one cycle and a month (4, 7 or 13 months); on MRI a source after this many months (at least one full cycle of its frequency). One accounting task is opened for it - assigned to the entity&apos;s accountants in Ask My Accountant&apos;s settings. The task closes itself when money posts again or the line is ended. Nothing about the line is changed.
+                  Once a day, and right away when a new number is saved, an active line with nothing posted for a while is flagged Possibly Ended: on the Expense Roll a monthly line after this many months in a row, a quarterly, semi-annual or annual one after one cycle and a month (4, 7 or 13 months); on the Income Roll a source after this many months (at least one full cycle of its frequency). One accounting task is opened for it - assigned to the entity&apos;s accountants in Ask My Accountant&apos;s settings. The task closes itself when money posts again or the line is ended. Nothing about the line is changed.
                 </div>
                 <div data-testid="last-check" style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
                   {recheck.status === 'running' ? 'Checking now...' : lastCheckText(last)}
                 </div>
               </div>
               <EgnyteField id="rs-root" labelText="Vendor Folders Root (Egnyte)" value={s.egnyteRoot || ''} onChange={(v) => setS({ ...s, egnyteRoot: v })} />
-              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: -10 }}>Find Folder on an MRE line looks for the vendor&apos;s folder under here first, then searches Egnyte for the vendor&apos;s name.</div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: -10 }}>Find Folder on an Expense Roll line looks for the vendor&apos;s folder under here first, then searches Egnyte for the vendor&apos;s name.</div>
             </>
           )}
           {error && <div style={{ border: '1px solid var(--bad-fg, #dc2626)', color: 'var(--bad-fg, #dc2626)', borderRadius: 8, padding: '8px 12px', fontSize: 13 }}>{error}</div>}
@@ -244,7 +247,7 @@ function RecurringSettingsDialog({ onClose, recheck }) {
           <button type="button" className="secondary-btn" onClick={check} disabled={!!busy || recheck.status === 'running'} title="Run the daily Possibly Ended check now">{busy === 'check' || recheck.status === 'running' ? 'Checking...' : 'Check Now'}</button>
           <span style={{ flex: 1 }} />
           <button type="button" className="secondary-btn" onClick={onClose}>Close</button>
-          <button type="button" className="primary-btn" onClick={save} disabled={!s || !!busy}>{busy === 'save' ? 'Saving...' : 'Save'}</button>
+          <LoadingButton onClick={save} disabled={!s || busy === 'check'}>Save</LoadingButton>
         </div>
       </div>
     </div>

@@ -49,6 +49,19 @@ describe('placeOf', () => {
     expect(placeOf({ module: 'Time Sheet', title: 'x', screen: 'timeclock' }).label).toBe('Workday - Time Sheet');
   });
 
+  it('words that name no place: the module most of the change\'s files are in (Neil, 12/16/2026)', () => {
+    const files = [{ key: 'nexus', files: 30 }, { key: 'tasks', files: 2 }, { key: 'accounting', files: 9 }];
+    expect(placeOf({ module: 'fix', title: 'Three pull requests from dev', mapModules: files }).label).toBe('Accounting');
+    // Words that do name a place still win, and so does app-wide work named as such.
+    expect(placeOf({ module: 'Tickets', title: 'Something changed', mapModules: files }).label).toBe('Tickets');
+    expect(placeOf({ module: 'fix', title: 'Something changed', mapModules: [{ key: 'nexus', files: 4 }] }).label).toBe('Across Nexus');
+    expect(placeOf({ module: 'fix', title: 'Something changed', mapModules: [{ key: 'not-a-module', files: 4 }] }).label).toBe('Across Nexus');
+  });
+
+  it('the Academy is the Knowledge Base', () => {
+    expect(at('Academy', 'The storage courses take the package').label).toBe('Help Center - Knowledge Base');
+  });
+
   it('IT is a section only by its exact name', () => {
     expect(at('IT').label).toBe('IT');
     expect(at('General', 'Make it faster').label).toBe('Across Nexus');

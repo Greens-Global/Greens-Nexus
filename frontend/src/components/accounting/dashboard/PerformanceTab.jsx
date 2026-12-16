@@ -17,6 +17,7 @@ import {
 import { WidgetPanel } from './registry';
 import { WarnMark } from '../warnMark';
 import { dialog } from '../../../ui/dialog';
+import { EdgeTable } from '../columnEdges';
 
 // Performance tab: actuals against budget and prior year, ranked by what
 // matters, with the month's commentary shared with everyone. One section at
@@ -201,7 +202,7 @@ function BvaTable({ rows }) {
     );
   };
   return (
-    <div className="req-table-wrapper">{lines}{explainPanel}<table className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
+    <div className="req-table-wrapper">{lines}{explainPanel}<EdgeTable edges="performance-tab" className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
       <thead><tr>{[['line', 'Line'], ['actual', 'Actual'], ['budget', 'Budget'], ['var', 'Var $'], ['varPct', 'Var %'], ['py', 'Last Year'], ['yoy', 'YoY']].map(([id, label], i) => <RTh key={id} cols={cols} id={id} label={label} style={i ? num : undefined} />)}</tr></thead>
       <tbody>
         {sections.map(([g, label]) => {
@@ -227,7 +228,7 @@ function BvaTable({ rows }) {
         {totals('Net Income', rows, true)}
       </tbody>
       <tfoot><tr><td colSpan={7}><Footnote style={{ padding: '0 10px 10px' }}>Rows in gray are within threshold. Groups follow the chart of accounts sections.</Footnote></td></tr></tfoot>
-    </table></div>
+    </EdgeTable></div>
   );
 }
 

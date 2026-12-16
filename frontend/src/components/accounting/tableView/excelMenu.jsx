@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown01, ArrowDown10, ArrowDownAZ, ArrowDownZA, ArrowLeft, ArrowRight, CalendarArrowDown, CalendarArrowUp,
-  ChevronDown, ChevronRight, Eye, EyeOff, FunnelX, ListFilter, MoveHorizontal, Search, X,
+  ChevronDown, ChevronRight, Columns3, Eye, EyeOff, FoldHorizontal, FunnelX, ListFilter, MoveHorizontal, Search, X,
 } from 'lucide-react';
 import AnchoredMenu from '../../AnchoredMenu';
 import { DateField } from '../../../tasks/components';
 import { MAX_WIDTH, MIN_WIDTH, kindOf, opOf, opsFor } from './model';
+import { measureColumn, nextFit } from '../columnFit';
 
 // A column's menu, the way Excel's filter button works (Neil, 12/14/2026:
 // "the dropdown button similar to excel in the top right of a column ... add
@@ -256,6 +257,11 @@ export default function ExcelMenu({ view, col, anchor, ...menu }) {
             <button type="button" style={tool} disabled={!view.canMove(col.key, 1)} onClick={act(() => view.move(col.key, 1))} title="Move Right" aria-label="Move Right"><ArrowRight size={14} /> Right</button>
           </>
         )}
+        {/* Fit is the edge's double-click; Fit All its Shift + double-click (../columnFit). */}
+        <button type="button" style={tool} onClick={act(() => { const m = measureColumn(anchor?.current); if (m) view.setWidth(col.key, nextFit(Math.round(anchor.current.getBoundingClientRect().width), m)); })}
+          title="Fit the column to its contents" aria-label="Fit to Contents"><FoldHorizontal size={14} /> Fit</button>
+        <button type="button" style={tool} onClick={act(() => anchor?.current?.parentElement?.querySelectorAll(':scope > * > .acct-col-resizer').forEach((el) => el.dispatchEvent(new CustomEvent('acct-col-fit'))))}
+          title="Fit every column to its contents" aria-label="Fit Every Column"><Columns3 size={14} /> Fit All</button>
         <button type="button" style={tool} aria-expanded={widthOpen} onClick={() => setWidthOpen((v) => !v)} title="Manual Width" aria-label="Manual Width"><MoveHorizontal size={14} /> Width</button>
         {!col.fixed && <button type="button" style={tool} onClick={act(() => view.show(col.key, false))} title="Hide Column" aria-label="Hide Column"><EyeOff size={14} /> Hide</button>}
         {hidden.length > 0 && <button type="button" style={tool} aria-expanded={hiddenOpen} onClick={() => setHiddenOpen((v) => !v)} title="Show a hidden column" aria-label={`Show Hidden Column (${hidden.length})`}><Eye size={14} /> Hidden ({hidden.length})</button>}
@@ -265,7 +271,7 @@ export default function ExcelMenu({ view, col, anchor, ...menu }) {
           <input type="number" min={MIN_WIDTH} max={MAX_WIDTH} step={1} value={w} onChange={(e) => setW(e.target.value)} aria-label={`${col.label} width in pixels`} autoFocus className="num" style={{ ...field, width: 80 }} />
           <span style={hint}>px</span>
           <button type="submit" className="primary-btn" style={{ fontSize: 12, padding: '3px 10px' }}>Set</button>
-          {view.state.widths[col.key] && <button type="button" style={tool} onClick={act(() => view.setWidth(col.key, null))}>Auto</button>}
+          {view.state.widths[col.key] && <button type="button" style={tool} onClick={act(() => view.setWidth(col.key, null))}>Reset</button>}
         </form>
       )}
       {hiddenOpen && hidden.map((c) => <button key={c.key} type="button" style={{ ...row(), paddingLeft: 30 }} onClick={act(() => view.show(c.key, true))}>{c.label}</button>)}

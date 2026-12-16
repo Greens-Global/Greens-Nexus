@@ -383,6 +383,9 @@ export default function CandidateDetailModal({
     if (c.stage === 'decision' && c.decision !== 'hire' && !await dialog.confirm(
       c.decision === 'reject' ? 'The department head said No. Make the offer anyway?' : 'The department head has not made the final call yet. Make the offer anyway?',
       { title: 'Make Offer', confirmText: 'Continue' })) return;
+    await makeOfferNow();
+  }
+  async function makeOfferNow() {
     // The offer questions come up right here (Neil: "right when you click move
     // to offer, these questions should come up").
     if (!onMakeOffer) { move('offer'); return; }   // a screen with no offer flow
@@ -407,6 +410,19 @@ export default function CandidateDetailModal({
     const why = note.trim() || await dialog.prompt(`Mark ${candName(c)} hired without the hiring packet? Say why - for example "signed the offer on paper".`,
       { title: 'Mark Hired By Hand', confirmText: 'Mark Hired', required: true });
     if (why) onStage(c, 'hired', why);
+  }
+  // Skip To (Pranshu, 12/16/2026): HR for the company sends them to any stage at
+  // once. Offer opens Make An Offer and Hired is Mark Hired By Hand - each still
+  // asks what it needs; the rest move now, with a note for the record.
+  async function skipTo(stage) {
+    if (stage === 'offer') { await makeOfferNow(); return; }
+    if (stage === 'hired') { await markHiredByHand(); return; }
+    const label = STAGE_META[stage].label;
+    const why = await dialog.prompt(`Skip ${candName(c)} to ${label}? Add a note for the record (optional).`,
+      { title: `Skip To ${label}`, confirmText: `Skip To ${label}`, defaultValue: note.trim() });
+    if (why === null) return;
+    onStage(c, stage, why.trim() || `Skipped to ${label}`, { skip_to: true });
+    setNote(''); setNotesKey(k => k + 1);
   }
   async function removeFromBoard(inactive) {
     try { onUpdated?.(await api.updateCandidate(c.id, { inactive })); toastOk?.(inactive ? `${candName(c)} removed from the board - find them under Inactive.` : `${candName(c)} is back on the board.`); }
@@ -483,13 +499,21 @@ export default function CandidateDetailModal({
     c.stage === 'offer' && { key: 'round', label: 'Another Interview', icon: Undo2, run: scheduleOrSay, disabled: !!voidFirst, title: voidFirst },
     roomAllowed && { key: 'room', label: 'Interview Room', icon: ClipboardList, run: () => onOpenRoom(c) },
     // From any open stage (Neil, 12/15/2026: an offer made outside Nexus).
-    !closed && { key: 'hand', label: 'Mark Hired By Hand', icon: UserCheck, run: markHiredByHand, disabled: !!voidFirst, title: voidFirst },
+    // HR for the company only, like Skip To (Neil, 12/16/2026).
+    !closed && c.canSkip && { key: 'hand', label: 'Mark Hired By Hand', icon: UserCheck, run: markHiredByHand, disabled: !!voidFirst, title: voidFirst },
     // The hiring packet follows a signed offer (Pranshu, Oct 15): listed, but
     // not clickable, until the candidate has signed - it then goes out by itself.
     c.stage === 'offer' && packetWaiting && { key: 'packet', label: 'Send Hiring Packet', icon: FileText, disabled: true,
       title: `Goes out by itself once ${c.firstName || 'the candidate'} has signed the offer letter` },
     c.stage === 'rejected' && !c.inactive && { key: 'remove', label: 'Remove From Board', icon: XCircle, run: () => removeFromBoard(true) },
   ].filter(Boolean);
+
+  const offerClosed = c.stage === 'rejected' ? 'Reopen them first' : '';
+  const skipItems = c.canSkip && c.stage !== 'hired' ? STAGES.filter(s => s !== c.stage).map(s => ({
+    key: s, label: STAGE_META[s].label, run: () => skipTo(s),
+    disabled: !!voidFirst || (['offer', 'hired'].includes(s) && !!offerClosed),
+    title: voidFirst || (['offer', 'hired'].includes(s) ? offerClosed : '') || undefined,
+  })) : [];
 
   const TABS = [
     ['overview', 'Overview & Notes'],
@@ -613,6 +637,7 @@ export default function CandidateDetailModal({
             {[c.roleTitle, c.department, companyName].filter(Boolean).join(' · ')}
           </div>
         </div>
+        {skipItems.length > 0 && <MoreMenu items={skipItems} busy={busy} label="Skip To" menuLabel="Skip to a stage" />}
         {onEdit && canEditEmail && <button className="secondary-btn" onClick={() => onEdit(c, { emailOnly: !canEdit })}
           title={canEdit ? undefined : 'Only the email can change once the offer is out'}
           style={{ fontSize: 13, padding: '5px 12px', flexShrink: 0 }}>{canEdit ? 'Edit' : 'Edit Email'}</button>}
@@ -666,16 +691,16 @@ export default function CandidateDetailModal({
 }
 
 // The card's More menu: everything that is not the one next step.
-function MoreMenu({ items, busy }) {
+function MoreMenu({ items, busy, label = 'More', menuLabel = 'More actions' }) {
   const btn = useRef(null);
   const [open, setOpen] = useState(false);
   return (
     <>
       <button ref={btn} type="button" className="secondary-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)}
         style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-        More <ChevronDown size={14} />
+        {label} <ChevronDown size={14} />
       </button>
-      <AnchoredMenu anchorRef={btn} open={open} onClose={() => setOpen(false)} align="end" aria-label="More actions" minWidth={220}
+      <AnchoredMenu anchorRef={btn} open={open} onClose={() => setOpen(false)} align="end" aria-label={menuLabel} minWidth={220}
         style={{ padding: 6, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 12, boxShadow: 'var(--shadow-lg)' }}>
         {items.map(it => {
           const Icon = it.icon;

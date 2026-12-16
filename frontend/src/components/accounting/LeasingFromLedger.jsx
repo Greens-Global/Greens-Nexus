@@ -37,8 +37,8 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const monthLabel = (m) => (m ? `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}` : '');
 const bad = { border: '1px solid var(--bad-fg, #dc2626)', color: 'var(--bad-fg, #dc2626)', borderRadius: 8, padding: '8px 12px', fontSize: 13 };
 const num = { textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
-const chip = (tone) => ({ display: 'inline-block', padding: '1px 8px', borderRadius: 999, fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap',
-  color: tone === 'ok' ? 'var(--ok-fg, #15803d)' : 'var(--warn-fg)', background: tone === 'ok' ? 'rgba(21,128,61,0.10)' : 'var(--warn-bg)' });
+// A state is colored words in the row's own line, never a pill (the 11/17 rule).
+const stateWord = (tone) => ({ fontWeight: 600, whiteSpace: 'nowrap', color: tone === 'ok' ? 'var(--ok-fg, #15803d)' : 'var(--warn-fg)' });
 const notAvailable = (e) => e?.status === 503 || /not configured|not available/i.test(e?.message || '');
 const keyOf = (p) => `${p.entityCode}|${p.customerId}`;
 
@@ -133,7 +133,7 @@ export default function LeasingFromLedger({ onClose, onCreated, pollMs = POLL_MS
                         <td>{monthLabel(p.firstMonth)}</td>
                         <td style={num}>{p.postedMonths}</td>
                         <td style={num}><Amount value={p.received12} /></td>
-                        <td>{p.status === 'set_up' ? <span style={chip('ok')}>Set Up</span> : <span style={chip('wait')}>New</span>}</td>
+                        <td>{p.status === 'set_up' ? <span style={stateWord('ok')}>Set Up</span> : <span style={stateWord('wait')}>New</span>}</td>
                       </tr>
                     );
                   })}

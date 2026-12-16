@@ -941,6 +941,7 @@ class CandidateUpdate(BaseModel):
     expected_interview_on: Optional[str] = None
     inactive:       Optional[bool] = None  # Remove a rejected candidate from the board (True)
     skip_interview: Optional[bool] = None  # with stage="decision": Skip Interview (Neil, Oct 22)
+    skip_to:        Optional[bool] = None  # HR++ moves them to any open stage (12/16/2026)
     opening_id:     Optional[str] = None   # the job opening they are linked to; '' unlinks
 
 
@@ -953,6 +954,28 @@ def _is_inactive(c: HrCandidate) -> bool:
     since = (c.rejected_at or c.updated_at or "")[:10]
     cutoff = (datetime.now(timezone.utc) - timedelta(days=INACTIVE_AFTER_DAYS)).strftime("%Y-%m-%d")
     return bool(since) and since < cutoff
+
+
+# Skip To (Pranshu, 12/16/2026: "HR++ can just skip the step to any step they
+# want"): HR for the candidate's company moves them to any of these straight
+# away. Offer is still made with Make Offer and Hired with Mark Hired By Hand,
+# each with what it needs; Reject keeps its own button.
+SKIP_TO_STAGES = ("applied", "screening", "interview", "decision")
+
+
+def _may_skip(db: Session, user: dict, company: str) -> bool:
+    """HR or HR++ (Pranshu, 12/16/2026): the company's HR contact, an
+    administrator, or People write access - never the manager tier, which
+    reaches Hiring only for its own hires (`hiring_reach`), nor a stand-in.
+    The company itself is checked by the route's own scope (_cand_in_scope)."""
+    import auth
+    import hr_access
+    if hr_access.is_hr_for_company(db, user, company or ""):
+        return True
+    plain = {**user, "hiring_reach": False}
+    if auth.hr_team_limited(plain):
+        return False
+    return user.get("level", 0) >= auth._LEVELS["administrator"] or auth.people_level(plain, db) >= auth._MODULE_LEVEL_RANK["editor"]
 
 
 def _ser_candidate(c: HrCandidate) -> dict:
@@ -1199,8 +1222,12 @@ def list_candidates(user: dict = Depends(require_hr_read), db: Session = Depends
                 if st and offers.get(cid) != "signed":
                     offers[cid] = st
     out = []
+    skip_by_company: dict = {}
     for c in rows:
         d = _ser_candidate(c)
+        if c.company not in skip_by_company:
+            skip_by_company[c.company] = _may_skip(db, user, c.company)
+        d["canSkip"] = skip_by_company[c.company]
         d["stageSince"] = entered.get(c.id) or c.created_at or ""
         if c.stage == "offer":
             d["offerState"] = offers.get(c.id, "none")
@@ -1426,6 +1453,7 @@ def create_candidate(body: CandidateIn, background: BackgroundTasks = None, user
         from task_notify import notify_task_event
         background.add_task(notify_task_event, task.id, "assigned", user["email"])
     out = _ser_candidate(row)
+    out["canSkip"] = _may_skip(db, user, row.company)
     out["roleCreated"] = role_created     # the new role's name, '' when an existing one was used
     return out
 
@@ -1550,12 +1578,21 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
     if body.stage is not None and body.stage != row.stage:
         if body.stage not in _STAGES:
             raise HTTPException(400, f"stage must be one of {_STAGES}")
+        skip_to = bool(body.skip_to)
+        # Skipping and hiring by hand are HR's (Neil, 12/16/2026: "override, override,
+        # skip, and she gets added in" - HR++ only).
+        if (skip_to or body.stage == "hired") and not _may_skip(db, user, row.company):
+            raise HTTPException(403, "Only HR can skip steps or mark someone hired by hand.")
+        if skip_to and (row.stage == "hired" or body.stage not in SKIP_TO_STAGES):
+            raise HTTPException(409, "Skip To moves them to Applied, Screening, Interview or Decision - "
+                                     "make the offer with Make Offer, and mark them hired with Mark Hired By Hand.")
         # Skip Interview (Neil, Oct 22: "it could be the interview has already
         # happened") - straight to Decision from before Interview, on purpose only.
-        skip = bool(body.skip_interview)
+        # Skip To Decision from before Interview is the same thing.
+        skip = bool(body.skip_interview) or (skip_to and body.stage == "decision" and row.stage in ("applied", "screening"))
         if skip and not (body.stage == "decision" and row.stage in ("applied", "screening")):
             raise HTTPException(409, "Only a candidate who has not reached Interview can skip it.")
-        if not skip and body.stage not in _STAGE_MOVES.get(row.stage, set()):
+        if not (skip or skip_to) and body.stage not in _STAGE_MOVES.get(row.stage, set()):
             raise HTTPException(409, _STAGE_HINTS.get(body.stage)
                                 or f"A candidate in {row.stage} can't move to {body.stage}.")
         if row.stage == "offer" and body.stage != "hired" or body.stage == "rejected":
@@ -1707,6 +1744,7 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
         from task_notify import notify_task_event
         background.add_task(notify_task_event, decision_task.id, "assigned", user["email"])
     out = _ser_candidate(row)
+    out["canSkip"] = _may_skip(db, user, row.company)
     if created_employee:
         db.refresh(created_employee)
         out["createdEmployee"] = _pay_view(_serialize(created_employee, db=db), user, db)

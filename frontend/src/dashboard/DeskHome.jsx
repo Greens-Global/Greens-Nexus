@@ -201,18 +201,13 @@ export function DeskGreeting({ summary = null, right = null, menu = null }) {
       <div className="dk-head-right">
         {/* The viewer's own time, as big as the greeting, on the row ABOVE the
             controls - the 12px zones line under the toolbar was too small to
-            read (Neil, Oct 7). The other clocks (California when it differs,
-            the My Profile picks) sit small on the same baseline, before it,
-            so the right side is two rows like the left. On a phone the clock
+            read (Neil, Oct 7). On a phone the clock
             keeps the top-right corner beside the greeting (style.css regrids
             the header there); only the small zones hide. */}
-        <div className="dk-clock-row">
-          <div className="dk-clock">{formatTimeIn(now, clocks[0].tz)}</div>
-        </div>
-        {/* The other clocks on their own line UNDER the big one, the way a
-            phone's world clock reads (Neil, 11/13/2026: in Texas he did not
-            see California - small and faint BESIDE the big clock, it read as
-            decoration). Home comes first, with its house. */}
+        {/* The other clocks on their own line ABOVE the big one, quieter, like
+            the dateline across from it (Neil, 12/15/2026; under it before -
+            11/13/2026: in Texas he did not see California BESIDE the big
+            clock). Home comes first, with its house. */}
         {clocks.length > 1 && (
           <div className="dk-zones">
             {clocks.slice(1).map((c, i) => (
@@ -223,6 +218,9 @@ export function DeskGreeting({ summary = null, right = null, menu = null }) {
             ))}
           </div>
         )}
+        <div className="dk-clock-row">
+          <div className="dk-clock">{formatTimeIn(now, clocks[0].tz)}</div>
+        </div>
         {/* View picker + Customize, moved up here from their own title band
             (Neil, Sep 15) - repeating "Dashboard" under the tab strip plus a
             whole separate control row was pure clutter, stealing real estate

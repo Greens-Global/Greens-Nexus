@@ -124,7 +124,10 @@ export function useTableViewWith(store, tableKey, baseColumns, rows, { sort = nu
     [arranged, live],
   );
   const out = useMemo(() => applyView(rows || [], columns, state), [rows, columns, state]);
-  const dirty = !sameState(state, saved);
+  // A column's width is kept for the person by itself, the way Excel keeps
+  // it (Neil, 12/16/2026): it never makes the view read Unsaved. Update still
+  // writes the widths into the view picked, and Clear leaves them as they are.
+  const dirty = !sameState(state, saved, { widths: false });
   const count = filterCount(state, columns);
   const clamp = (w) => Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.round(Number(w) || 0)));
 
@@ -166,7 +169,14 @@ export function useTableViewWith(store, tableKey, baseColumns, rows, { sort = nu
       write((e) => { e.list = e.list.filter((v) => v.id !== id); if (e.active === id) { e.active = ''; delete e.draft; } });
     },
     /** Back to the view's saved filters, sort and columns. */
-    clear: () => { drop(); write((e) => { delete e.draft; }); },
+    clear: () => {
+      const widths = stateRef.current.widths;
+      drop();
+      write((e) => {
+        const back = savedOf(e);
+        if (sameState(back, { ...back, widths })) delete e.draft; else e.draft = { ...back, widths };
+      });
+    },
 
     sortBy: (key, dir) => setState({ sort: dir ? { col: key, dir } : null }),
     setWidth: (key, w) => setState((s) => {
