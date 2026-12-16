@@ -100,11 +100,13 @@ def _full(db: Session, cl: HrChecklist) -> dict:
     items = db.query(HrChecklistItem).filter(HrChecklistItem.checklist_id == cl.id).all()
     names = hc.name_map(db, [e for i in items for e in [*hc.owners_of(i), i.owner_role]])
     return hc.ser_checklist(cl, items, names, hc.comments_for(db, items), hc.role_people(db, cl),
-                            hc.task_info(db, cl))
+                            hc.task_info(db, cl), details=hc.step_details(db, cl, items))
 
 
 def _step_out(db: Session, it: HrChecklistItem) -> dict:
-    return hc.ser_item(it, hc.name_map(db, [*hc.owners_of(it), it.owner_role]), hc.comments_for(db, [it])[it.id])
+    out = hc.ser_item(it, hc.name_map(db, [*hc.owners_of(it), it.owner_role]), hc.comments_for(db, [it])[it.id])
+    cl = db.get(HrChecklist, it.checklist_id)
+    return {**out, "details": hc.step_details(db, cl, [it]).get(it.id, []) if cl is not None else []}
 
 
 # --- Meta ------------------------------------------------------------------
@@ -126,6 +128,7 @@ def meta(entity_id: str = "", role_id: str = "", user: dict = Depends(get_curren
         "exitTypes": [{"value": t, "label": hr_checklist_seed.EXIT_TYPE_LABELS[t]}
                       for t in hr_checklist_seed.EXIT_TYPES],
         "signals": [{"value": k, "label": v} for k, v in {**hc.SIGNAL_PRESETS, **hc.SIGNAL_LABELS}.items()],
+        "holds": [{"value": k, "label": v} for k, v in hc.HOLDS.items()],
     }
 
 
@@ -331,7 +334,7 @@ def my_steps(user: dict = Depends(get_current_user), db: Session = Depends(get_d
         if e is None:
             continue
         d = hc.ser_item(it)
-        d.update({"kind": cl.kind, "kindLabel": hc.KIND_LABELS.get(cl.kind, cl.kind),
+        d.update({"details": hc.detail_lines(db, it.signal, e), "kind": cl.kind, "kindLabel": hc.KIND_LABELS.get(cl.kind, cl.kind),
                   "employeeId": e.id, "employeeName": hc.full_name(e),
                   "employeeTitle": e.job_title or "", "anchorDate": cl.anchor_date})
         out.append(d)

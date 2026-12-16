@@ -123,6 +123,18 @@ def _tasks(db, emp, reader):
             "link": {"view": "tasks", "sub": ""}, "note": "Offboard hands these to the person you pick."}
 
 
+@holds("teams", "Task Teams")
+def _teams(db, emp, reader):
+    em = _email(emp)
+    rows = [t for t in db.query(models.TaskTeam).order_by(models.TaskTeam.name).all()
+            if em and em in {(m or "").strip().lower() for m in (t.member_emails or [])}]
+    return {"count": len(rows), "words": _n(len(rows), "task team", "task teams"),
+            # A personal team is its creator's alone: counted, never named.
+            "items": [{"title": t.name or "Team", "detail": "Task Team"} for t in rows
+                      if (t.approval_status or "approved") == "approved"],
+            "link": {"view": "tasks", "sub": ""}, "note": "Becoming Left takes them off every task team."}
+
+
 @holds("tickets", "Tickets")
 def _tickets(db, emp, reader):
     import property_links
@@ -142,14 +154,30 @@ def _training(db, emp, reader):
             "link": {"view": "sop", "sub": "compliance"}}
 
 
+def held_items(db: Session, email: str) -> list:
+    """Every item still with the person, by name: assigned to them (Return
+    Pending after Left included) or checked out and handed over. The ONE
+    "what equipment do they hold" rule - the Items row here and the
+    offboarding checklist's equipment steps both read it (12/14/2026).
+    [{name, serial, kind: assigned|checked_out}]"""
+    em = (email or "").strip().lower()
+    if not em:
+        return []
+    Item, Co = models.Item, models.ItemCheckout
+    kept = (db.query(Item.name, Item.serial_number)
+            .filter(func.lower(Item.assigned_to_email) == em, Item.deleted_at == "").order_by(Item.name).all())
+    out = (db.query(Item.name, Item.serial_number).join(Co, Co.item_id == Item.id)
+           .filter(func.lower(Co.requested_by_email) == em, Co.status.in_(("pending_receipt", "allocated")))
+           .order_by(Item.name).all())
+    return ([{"name": n or "Item", "serial": s or "", "kind": "assigned"} for n, s in kept]
+            + [{"name": n or "Item", "serial": s or "", "kind": "checked_out"} for n, s in out])
+
+
 @holds("items", "Items")
 def _items(db, emp, reader):
-    em = _email(emp)
-    Item, Co = models.Item, models.ItemCheckout
-    kept = (db.query(func.count(Item.id)).filter(func.lower(Item.assigned_to_email) == em,
-                                                 Item.deleted_at == "").scalar()) or 0
-    out = (db.query(func.count(Co.id)).filter(func.lower(Co.requested_by_email) == em,
-                                              Co.status.in_(("pending_receipt", "allocated"))).scalar()) or 0
+    held = held_items(db, _email(emp))
+    kept = sum(1 for h in held if h["kind"] == "assigned")
+    out = len(held) - kept
     parts = [p for p in (_n(kept, "item assigned to them", "items assigned to them") if kept else "",
                          _n(out, "item checked out", "items checked out") if out else "") if p]
     return {"count": kept + out, "words": ", ".join(parts), "link": {"view": "inventory", "sub": ""},

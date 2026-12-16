@@ -5153,6 +5153,21 @@ def _startup_seeds():
             db.close()
     except Exception as e:
         print(f"[startup] federal form signal backfill skipped: {e}")
+    # What they hold (Charmi, 12/14/2026): offboarding templates take the
+    # equipment / envelope conditions and No Equipment Confirmed, once
+    # (hr_checklists.backfill_holds).
+    try:
+        from database import SessionLocal
+        import hr_checklists
+        db = SessionLocal()
+        try:
+            n = hr_checklists.backfill_holds(db)
+            if n:
+                print(f"[startup] equipment / envelope conditions added to {n} offboarding template(s)")
+        finally:
+            db.close()
+    except Exception as e:
+        print(f"[startup] checklist holds backfill skipped: {e}")
     # Ask HR runs through Tickets (Neil, Oct 27 2026): every OPEN old Ask HR
     # request becomes a confidential HR ticket, once (hr_tickets.migrate_open
     # - a row that has its ticket_id is never moved again; resolved rows stay

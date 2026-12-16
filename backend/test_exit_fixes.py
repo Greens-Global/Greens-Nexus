@@ -90,8 +90,9 @@ class ExitFixTests(unittest.TestCase):
         self.calls = []
         self._saved = [(hr, n, getattr(hr, n)) for n in
                        ("_graph_token", "_graph_set_signin", "_graph_revoke_sessions", "_graph_remove_all_licenses",
-                        "_run_mailbox_export")]
+                        "_graph_find_user", "_run_mailbox_export")]
         hr._graph_token = lambda: "tok"
+        hr._graph_find_user = lambda t, em: ""      # never reach Graph from a test
         hr._graph_set_signin = lambda t, uid, en: self.calls.append(("signin", uid, en))
         hr._graph_revoke_sessions = lambda t, uid: self.calls.append(("revoke", uid))
         hr._graph_remove_all_licenses = lambda t, uid: (self.calls.append(("licenses", uid)), "1 released")[1]
