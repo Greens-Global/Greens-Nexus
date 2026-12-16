@@ -820,3 +820,40 @@ describe('typed cells in the list', () => {
     expect(updateTask).not.toHaveBeenCalled();
   });
 });
+
+// The list keeps how much of itself is drawn when a row comes or goes
+// (12/16/2026). Any change in the row count used to start the list over at
+// its first 60 rows: scrolled to row 200, adding a task, deleting one or a
+// colleague's new task arriving threw the page back to the top.
+describe('RichListView rows drawn', () => {
+  const many = (n) => Array.from({ length: n }, (_, i) => ({ ...mockTasks[0], id: `m${i}`, code: `M-${i}`, title: `Row ${String(i).padStart(3, '0')}` }));
+  const list = (rows) => (
+    <RichListView visible={rows} group="status" ctx={ctx} store={{ ...store, tasks: rows, taskById: {} }} people={[]}
+      selected={new Set()} setSelected={() => {}} toggleSel={() => {}} onOpen={() => {}} onSelectAll={() => {}}
+      lockedProjectId="" hidden={new Set()} setHidden={() => {}} />
+  );
+  const drawn = () => document.querySelectorAll('[data-task-row]').length;
+
+  it('stays where it was when one task is added or removed', () => {
+    __setTablePrefsCache({});
+    const { rerender } = render(list(many(130)));
+    expect(drawn()).toBe(60);
+    fireEvent.click(screen.getByText('Show all'));
+    expect(drawn()).toBe(130);
+    // The new row is offered by the "Showing 130 of 131" line, as any row
+    // past what is drawn - the 130 already on screen stay.
+    rerender(list(many(131)));
+    expect(drawn()).toBe(130);
+    rerender(list(many(129)));
+    expect(drawn()).toBe(129);
+  });
+
+  it('still starts over for a different list', () => {
+    __setTablePrefsCache({});
+    const { rerender } = render(list(many(130)));
+    fireEvent.click(screen.getByText('Show all'));
+    expect(drawn()).toBe(130);
+    rerender(list(many(250)));
+    expect(drawn()).toBe(60);
+  });
+});

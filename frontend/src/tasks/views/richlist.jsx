@@ -1452,7 +1452,17 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
   // than the array itself: `visible` is rebuilt upstream on every render, so
   // depending on its identity would reset the budget continuously and make
   // scrolling past the first batch impossible.
-  useEffect(() => { setRenderBudget(ROW_BATCH); }, [effGroup, visible.length]);
+  // A few rows more or fewer is the SAME list (12/16/2026): a task added,
+  // deleted or arriving from a colleague used to start the list over at its
+  // first batch, and someone scrolled to row 200 was thrown back to the top.
+  // Only a count that moves by a whole batch or more starts over.
+  const lastCount = useRef(visible.length);
+  useEffect(() => { setRenderBudget(ROW_BATCH); }, [effGroup, lockedProjectId]);
+  useEffect(() => {
+    const was = lastCount.current;
+    lastCount.current = visible.length;
+    if (Math.abs(visible.length - was) >= ROW_BATCH) setRenderBudget(ROW_BATCH);
+  }, [visible.length]);
   const groupBudgets = useMemo(() => {
     let left = renderBudget;
     return groups.map((g) => { const n = Math.max(0, Math.min(left, g.tasks.length)); left -= n; return n; });
