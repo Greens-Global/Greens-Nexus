@@ -48,21 +48,24 @@ const Outboard = ({ x, y = 44, tall = 22 }) => (
   </g>
 );
 // a dimension line with arrowheads at both ends
-const Dim = ({ x1, y1, x2, y2, color = ACCENT }) => {
+const Dim = ({ color = ACCENT, ...at }) => {
+  const x1 = Number(at.x1); const y1 = Number(at.y1); const x2 = Number(at.x2); const y2 = Number(at.y2);   // callers pass strings: "9" + 5 is "95"
   const dx = x2 - x1; const dy = y2 - y1; const len = Math.hypot(dx, dy) || 1; const ux = dx / len; const uy = dy / len;
   const head = (x, y, dir) => `M ${x} ${y} L ${x - dir * ux * 7 - uy * 3.5} ${y - dir * uy * 7 + ux * 3.5} L ${x - dir * ux * 7 + uy * 3.5} ${y - dir * uy * 7 - ux * 3.5} Z`;
   return (
     <g>
       <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={color} strokeWidth="2" />
       <path d={head(x1, y1, -1)} fill={color} /><path d={head(x2, y2, 1)} fill={color} />
-      <line x1={x1} y1={y1 - uy * 0 - ux * 0 - 6 * (uy ? 0 : 1)} x2={x1} y2={y1 + (uy ? 0 : 6)} stroke={color} strokeWidth="1.5" />
-      <line x1={x2} y1={y2 - (uy ? 0 : 6)} x2={x2} y2={y2 + (uy ? 0 : 6)} stroke={color} strokeWidth="1.5" />
+      <line x1={x1 - uy * 5} y1={y1 + ux * 5} x2={x1 + uy * 5} y2={y1 - ux * 5} stroke={color} strokeWidth="1.5" />
+      <line x1={x2 - uy * 5} y1={y2 + ux * 5} x2={x2 + uy * 5} y2={y2 - ux * 5} stroke={color} strokeWidth="1.5" />
     </g>
   );
 };
 
 // ── RVs (facing left) ───────────────────────────────────────────────────
-const TravelTrailerBody = ({ spare = false, ac = false, x1 = 40, x2 = 186 }) => (
+const TravelTrailerBody = ({ spare = false, ac = false, ...at }) => {
+  const x1 = Number(at.x1 ?? 40); const x2 = Number(at.x2 ?? 186);   // callers pass strings: "44" + 10 is "4410", which drew the measuring trailers with no windows, wheel or spare
+  return (
   <g>
     {ac && <rect x="96" y="12" width="26" height="9" rx="2" {...S} />}
     <path d={`M ${x1} 84 L ${x1} 30 Q ${x1} 20 ${x1 + 10} 20 L ${x2 - 10} 20 Q ${x2} 20 ${x2} 30 L ${x2} 84 Z`} {...S} />
@@ -73,7 +76,8 @@ const TravelTrailerBody = ({ spare = false, ac = false, x1 = 40, x2 = 186 }) => 
     {spare && <circle cx={x2 + 4} cy="58" r="9" fill={INK} stroke={CARD} strokeWidth="1.5" />}
     <Wheel x={(x1 + x2) / 2 + 6} />
   </g>
-);
+  );
+};
 
 const DRAW = {
   'rv-class-a': () => (
@@ -302,7 +306,7 @@ const DRAW = {
     <g>
       <TravelTrailerBody spare x1="44" x2="182" /><Tongue x="44" />
       <Ground />
-      <Dim x1="8" y1="106" x2="191" y2="106" />
+      <Dim x1="9" y1="103" x2="190" y2="103" />
     </g>
   ),
   'measure-height': () => (
@@ -310,8 +314,8 @@ const DRAW = {
       <TravelTrailerBody ac x1="60" x2="190" /><Tongue x="60" />
       <line x1="150" y1="12" x2="150" y2="4" {...L} /><circle cx="150" cy="4" r="1.8" fill={INK} />
       <Ground />
-      <Dim x1="22" y1="96" x2="22" y2="4" />
-      <line x1="22" y1="4" x2="150" y2="4" stroke={ACCENT} strokeWidth="1" strokeDasharray="3 3" />
+      <Dim x1="16" y1="95" x2="16" y2="5" />
+      <line x1="24" y1="4" x2="144" y2="4" stroke={ACCENT} strokeWidth="1" strokeDasharray="3 3" />
     </g>
   ),
 
@@ -486,6 +490,33 @@ const DRAW = {
   ),
 
   // ── the site ──────────────────────────────────────────────────────────
+  // a whole site from above: the street, the gate and keypad (accent), the office, rows of drive-up
+  // buildings with aisles between, the climate-controlled building, the vehicle lot along the back
+  'plan-site': () => (
+    <g>
+      <line x1="2" y1="98" x2="198" y2="98" stroke={INK} strokeWidth="2" strokeLinecap="round" />
+      <line x1="6" y1="105" x2="194" y2="105" stroke={DIM} strokeWidth="1.5" strokeDasharray="8 6" />
+      <path d="M 82 90 L 8 90 L 8 6 L 192 6 L 192 90 L 112 90" fill="none" stroke={INK} strokeWidth="1.75" strokeLinejoin="round" />
+      <line x1="82" y1="90" x2="112" y2="90" stroke={ACCENT} strokeWidth="3.5" strokeLinecap="round" />
+      <rect x="73" y="92" width="6" height="5" rx="1" fill={ACCENT} stroke={INK} strokeWidth="1" />
+      <rect x="118" y="72" width="30" height="14" rx="1.5" fill={GLASS} stroke={INK} strokeWidth="1.75" />
+      {[36, 52, 68].map((y) => (
+        <g key={y}>
+          <rect x="16" y={y} width="88" height="9" rx="1" fill={BODY} stroke={INK} strokeWidth="1.5" />
+          {[27, 38, 49, 60, 71, 82, 93].map((x) => <line key={x} x1={x} y1={y} x2={x} y2={y + 9} stroke={DIM} strokeWidth="1" />)}
+        </g>
+      ))}
+      <rect x="118" y="36" width="66" height="26" rx="1.5" fill={BODY} stroke={INK} strokeWidth="1.75" />
+      <line x1="124" y1="49" x2="178" y2="49" stroke={DIM} strokeWidth="1.25" />
+      {[136, 151, 166].map((x) => <line key={x} x1={x} y1="40" x2={x} y2="58" stroke={DIM} strokeWidth="1" />)}
+      <rect x="16" y="11" width="168" height="15" rx="1" fill="none" stroke={DIM} strokeWidth="1.25" />
+      {[30, 44, 58, 72, 86, 100, 114, 128, 142, 156, 170].map((x) => <line key={x} x1={x} y1="11" x2={x} y2="26" stroke={DIM} strokeWidth="1" />)}
+      <rect x="46" y="13" width="10" height="11" rx="2" fill={BODY} stroke={INK} strokeWidth="1.25" />
+      <rect x="102" y="13" width="10" height="11" rx="2" fill={BODY} stroke={INK} strokeWidth="1.25" />
+      <rect x="144" y="13" width="10" height="11" rx="2" fill={BODY} stroke={INK} strokeWidth="1.25" />
+      <path d="M 97 84 L 97 78 M 94 81 L 97 78 L 100 81" fill="none" stroke={DIM} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </g>
+  ),
   // the gate: a sliding gate between two runs of fence, the keypad pedestal (accent), the loop in the pavement
   'facility-gate': () => (
     <g>
@@ -571,12 +602,49 @@ const DRAW = {
 
 export const DRAWING_NAMES = Object.keys(DRAW);
 
-export default function Drawing({ name, title, className, style }) {
+// Numbered marks (12/16/2026): where each part of a drawing is, so a figure
+// can name the parts in a key beside it instead of in one caption line.
+// One row per mark, in the order the key reads: [mark x, mark y, part x,
+// part y]. The marks stand in a margin round the 200 x 110 canvas and a
+// thin line runs to the part. A figure shows as many marks as it has
+// `callouts`; a drawing with no row here shows none.
+export const DRAWING_MARKS = {
+  'door-roll-up': [[-10, 15, 31, 15], [-10, 48, 31, 48], [210, 38, 160, 38], [-10, 89, 38, 89], [210, 68, 169, 68]],
+  'unit-mesh-ceiling': [[210, 74, 151, 74], [-10, 10, 48, 30], [210, 2, 192, 8], [210, 30, 178, 23], [60, -2, 84, 13]],
+  hasp: [[96, -2, 96, 46], [210, 40, 139, 51], [210, 96, 169, 96]],
+  'hasp-overlock': [[-10, 86, 52, 86], [210, 88, 157, 88], [-10, 42, 14, 42]],
+  'lock-cylinder-core': [[-10, 61, 10, 61], [131, 28, 124, 50], [210, 40, 186, 55]],
+  'facility-gate': [[-10, 44, 32, 55], [100, -2, 100, 38], [210, 52, 190, 52], [210, 103, 131, 103]],
+  'plan-site': [[-10, 94, 73, 94], [210, 79, 148, 79], [-10, 48, 30, 48.5], [-10, 72, 16, 72], [210, 49, 184, 49], [210, 18, 184, 18], [100, -2, 100, 6]],
+  'measure-length': [[-10, 74, 9, 74], [210, 60, 187, 60]],
+  'measure-height': [[150, -3, 150, 4], [210, 96, 190, 96]],
+};
+export const marksFor = (name) => (DRAWING_MARKS[name] || []).length;
+
+function Marks({ name, count }) {
+  const rows = (DRAWING_MARKS[name] || []).slice(0, count);
+  return (
+    <g className="kb-drawing-marks">
+      {rows.map(([mx, my, px, py], i) => (
+        <g key={i}>
+          <line x1={mx} y1={my} x2={px} y2={py} stroke={INK} strokeWidth="1" />
+          <circle cx={px} cy={py} r="1.8" fill={INK} />
+          <circle cx={mx} cy={my} r="7" fill={INK} />
+          <text x={mx} y={my + 3} textAnchor="middle" fontSize="8.5" fontWeight="700" fill={CARD} style={{ fontFamily: 'Inter, sans-serif' }}>{i + 1}</text>
+        </g>
+      ))}
+    </g>
+  );
+}
+
+export default function Drawing({ name, title, className, style, marks = 0 }) {
   const Body = DRAW[name];
   if (!Body) return null;
+  const n = Math.min(Number(marks) || 0, marksFor(name));
   return (
-    <svg viewBox="0 0 200 110" className={`kb-drawing${className ? ` ${className}` : ''}`} style={style} role="img" aria-label={title || name} xmlns="http://www.w3.org/2000/svg">
+    <svg viewBox={n ? '-20 -11 240 128' : '0 0 200 110'} className={`kb-drawing${n ? ' marked' : ''}${className ? ` ${className}` : ''}`} style={style} role="img" aria-label={title || name} xmlns="http://www.w3.org/2000/svg">
       <Body />
+      {n > 0 && <Marks name={name} count={n} />}
     </svg>
   );
 }
