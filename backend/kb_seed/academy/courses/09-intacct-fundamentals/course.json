@@ -1,7 +1,7 @@
 {
  "slug": "intacct-fundamentals",
  "title": "Intacct Fundamentals at Greens",
- "description": "How Greens' ledger in Sage Intacct reaches you through Nexus Accounting: one ledger and two doors, entities, dimensions, journals and books, the reports and the drill-down, vendor and customer records, how Cubby money reaches the books, MRI, MRE and loans, AMA and the audit pages, the Dashboard and the close.",
+ "description": "How Greens' ledger in Sage Intacct reaches you through Nexus Accounting: one ledger and two doors, entities, dimensions, journals and books, the reports and the drill-down, vendor and customer records, how Cubby money reaches the books, the Income Roll, the Expense Roll and loans, AMA and the audit pages, the Dashboard and the close.",
  "overview": [
   "One ledger, two doors: Intacct and Nexus Accounting",
   "Entities, sub-entities and entity access",
@@ -10,7 +10,7 @@
   "The reports and the drill-down",
   "Vendor and customer records and change requests",
   "How Cubby money reaches the books",
-  "MRI, MRE, loans and management fees",
+  "The Income Roll, the Expense Roll, loans and management fees",
   "AMA, the reclass and the audit pages",
   "The Dashboard, the close, reconciliations and the tools"
  ],
@@ -65,7 +65,7 @@
      "answer": [
       0
      ],
-     "explanation": "True. Loan planning, vendor papers and MRI or MRE expectations are Nexus's own records. The ledger itself is only changed in Intacct.",
+     "explanation": "True. Loan planning, vendor papers and the Income Roll and Expense Roll expectations are Nexus's own records. The ledger itself is only changed in Intacct.",
      "lesson": "01-one-ledger-two-doors.md"
     },
     {
@@ -212,7 +212,7 @@
      "options": [
       "In Cubby",
       "In Intacct",
-      "In MRI",
+      "In the Income Roll",
       "In Records > Customers"
      ],
      "answer": [
@@ -236,7 +236,7 @@
     },
     {
      "type": "single",
-     "q": "Where is the actual on an MRI line taken from?",
+     "q": "Where is the actual on an Income Roll line taken from?",
      "options": [
       "What posted to its income accounts",
       "What the property manager types in each month",
@@ -246,7 +246,7 @@
      "answer": [
       0
      ],
-     "explanation": "MRI reads what posted to the line's income accounts for that customer. Only the expectation is kept in Nexus; nobody keys the actual.",
+     "explanation": "The Income Roll reads what posted to the line's income accounts for that customer. Only the expectation is kept in Nexus; nobody keys the actual.",
      "lesson": "08-the-recurring-picture-mri-mre-loans-and-fees.md"
     },
     {
@@ -774,7 +774,7 @@
     "answer": [
      0
     ],
-    "explanation": "True. Most storage tenants live only in Cubby, but a commercial lease tenant is an Intacct customer, and MRI reads their rent from the ledger.",
+    "explanation": "True. Most storage tenants live only in Cubby, but a commercial lease tenant is an Intacct customer, and the Income Roll reads their rent from the ledger.",
     "lesson": "06-vendors-customers-and-their-records.md"
    },
    {
@@ -829,7 +829,7 @@
      "Aged Receivables in Operations",
      "Records > Customers in Accounting",
      "The Trial Balance for the property",
-     "Monthly Recurring Income under Trackers"
+     "Income Roll under Trackers"
     ],
     "answer": [
      0
@@ -867,7 +867,7 @@
    },
    {
     "type": "single",
-    "q": "Fairfield's pest control line in MRE reads Missed for two months. What does it most likely mean?",
+    "q": "Fairfield's pest control line in the Expense Roll reads Missed for two months. What does it most likely mean?",
     "options": [
      "The contract lapsed or billing stopped",
      "The vendor was paid twice",
@@ -882,7 +882,7 @@
    },
    {
     "type": "single",
-    "q": "A commercial tenant's lease ends and a new tenant moves in. What happens in MRI?",
+    "q": "A commercial tenant's lease ends and a new tenant moves in. What happens in the Income Roll?",
     "options": [
      "End the old line; add a new one",
      "Overwrite the tenant's name",
@@ -897,7 +897,7 @@
    },
    {
     "type": "single",
-    "q": "An MRE line reads Over three months running. What should a manager suspect?",
+    "q": "An Expense Roll line reads Over three months running. What should a manager suspect?",
     "options": [
      "The vendor's price went up",
      "The contract lapsed last quarter",
@@ -912,7 +912,7 @@
    },
    {
     "type": "tf",
-    "q": "A monthly mortgage payment belongs on Financing > Loans, not in MRE.",
+    "q": "A monthly mortgage payment belongs on Financing > Loans, not in the Expense Roll.",
     "options": [
      "True",
      "False"
@@ -920,7 +920,7 @@
     "answer": [
      0
     ],
-    "explanation": "True. Debt service is Loans, which reads its payments from the ledger. MRE is vendors paid on a schedule.",
+    "explanation": "True. Debt service is Loans, which reads its payments from the ledger. The Expense Roll is vendors paid on a schedule.",
     "lesson": "08-the-recurring-picture-mri-mre-loans-and-fees.md"
    },
    {
@@ -928,7 +928,7 @@
     "q": "A lender asks how a rate rise would hit a property's loan payment and DSCR. Where do you look?",
     "options": [
      "Stress Test",
-     "MRE",
+     "Expense Roll",
      "Spend by Vendor",
      "Import Hub"
     ],
@@ -1048,7 +1048,7 @@
      "Account Reconciliations on Close",
      "Records > Journals",
      "Report Builder, bank filter",
-     "Monthly Recurring Expenses under Trackers"
+     "Expense Roll under Trackers"
     ],
     "answer": [
      0
