@@ -750,3 +750,73 @@ describe('RichListView range selection and folded groups', () => {
     expect([...latest].sort()).toEqual(['a', 'c']);
   });
 });
+
+// Typed cells save once (12/16/2026). A text or number column, and the Time
+// and Actual boxes, sent one save per key and showed whatever the row held -
+// so the answer to "a", landing after "b" was typed, put the box back to "a".
+// What is typed now stays in the box until the person leaves it or presses
+// Enter, and is saved then.
+describe('typed cells in the list', () => {
+  const fields = [
+    { id: 'f2', name: 'Notes', type: 'text' },
+    { id: 'f3', name: 'Units', type: 'number' },
+  ];
+  const rows = [{ ...mockTasks[1], customFieldValues: { f2: '', f3: 4 } }];
+  const open = () => {
+    __setTablePrefsCache({});   // nothing folded by an earlier test
+    const updateTask = vi.fn(() => Promise.resolve({}));
+    const cfStore = { ...store, tasks: rows, taskById: { t2: rows[0] }, customFields: fields, updateTask };
+    renderList({ visible: rows, store: cfStore, ctx: { ...ctx, customFields: fields } });
+    const row = document.querySelector('[data-row-id="t2"]');
+    return { updateTask, text: row.querySelector('input[type="text"]'), hours: within(row).getByPlaceholderText('hrs'), mins: within(row).getByPlaceholderText('min'), units: within(row).getByDisplayValue('4') };
+  };
+
+  it('keeps what is typed in a text column and saves it once, on leaving the box', () => {
+    const { updateTask, text } = open();
+    fireEvent.change(text, { target: { value: 'a' } });
+    fireEvent.change(text, { target: { value: 'ab' } });
+    // The row still holds the old value (no answer yet) - the box keeps the typing.
+    expect(text.value).toBe('ab');
+    expect(updateTask).not.toHaveBeenCalled();
+    fireEvent.blur(text);
+    expect(updateTask).toHaveBeenCalledTimes(1);
+    expect(updateTask).toHaveBeenCalledWith('t2', { customFieldValues: { f2: 'ab', f3: 4 } });
+  });
+
+  it('saves a number column as a number on Enter, and an emptied one as nothing', () => {
+    const { updateTask, units } = open();
+    fireEvent.change(units, { target: { value: '12' } });
+    expect(updateTask).not.toHaveBeenCalled();
+    units.focus();
+    fireEvent.keyDown(units, { key: 'Enter' });
+    expect(updateTask).toHaveBeenLastCalledWith('t2', { customFieldValues: { f2: '', f3: 12 } });
+    fireEvent.change(units, { target: { value: '' } });
+    fireEvent.blur(units);
+    expect(updateTask).toHaveBeenLastCalledWith('t2', { customFieldValues: { f2: '', f3: null } });
+  });
+
+  it('saves the Time boxes once each, not per key', () => {
+    const { updateTask, hours, mins } = open();
+    fireEvent.change(hours, { target: { value: '1' } });
+    fireEvent.change(hours, { target: { value: '12' } });
+    expect(hours.value).toBe('12');
+    expect(updateTask).not.toHaveBeenCalled();
+    fireEvent.blur(hours);
+    expect(updateTask).toHaveBeenCalledTimes(1);
+    expect(updateTask).toHaveBeenLastCalledWith('t2', { estimateHours: 12 });
+    fireEvent.change(mins, { target: { value: '30' } });
+    fireEvent.blur(mins);
+    expect(updateTask).toHaveBeenLastCalledWith('t2', { estimateHours: 2.5 });
+  });
+
+  it('Escape puts the saved value back, and a box left unchanged saves nothing', () => {
+    const { updateTask, text, units } = open();
+    fireEvent.change(text, { target: { value: 'oops' } });
+    fireEvent.keyDown(text, { key: 'Escape' });
+    expect(text.value).toBe('');
+    fireEvent.blur(text);
+    fireEvent.focus(units);
+    fireEvent.blur(units);
+    expect(updateTask).not.toHaveBeenCalled();
+  });
+});

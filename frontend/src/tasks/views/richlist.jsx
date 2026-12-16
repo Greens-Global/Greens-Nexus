@@ -314,6 +314,39 @@ function projOptsFor(options, projectId, store) {
   return [...options, { id: projectId, label: `${store.projectName(projectId) || projectId} (archived)` }];
 }
 
+// A typed cell (12/16/2026): a text or number column, Time, Actual. What is
+// being typed is the box's own until the person leaves it or presses Enter,
+// and is saved once then. Saving on every key sent one save per character,
+// and each answer put the row back as the server had it at that moment - so
+// the answer to "a", landing after "b" was typed, reset the box to "a".
+// Escape puts the saved value back. A box taken off the screen mid-typing (a
+// filter, the row moving to another group) saves what it holds.
+function TypedCell({ value, onCommit, ...rest }) {
+  const [draft, setDraft] = useState(null);   // null = nothing typed
+  const saved = value ?? '';
+  const live = useRef(null);
+  live.current = { draft, saved, onCommit };
+  const commit = () => {
+    const c = live.current;
+    if (c.draft === null) return;
+    live.current = { ...c, draft: null };
+    setDraft(null);
+    if (String(c.draft) !== String(c.saved)) c.onCommit(c.draft);
+  };
+  const commitRef = useRef(commit);
+  commitRef.current = commit;
+  useEffect(() => () => commitRef.current(), []);
+  return (
+    <input {...rest} value={draft ?? saved}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') { commit(); e.currentTarget.blur(); }
+        else if (e.key === 'Escape') setDraft(null);
+      }} />
+  );
+}
+
 function TaskRow({ t, cols, customFields = [], store, people, selected, toggleSel, onPick, onOpen, onMove = null, groupColor, onDragStartRow, onDragEndRow, onRowDragOver, onRowDrop, onRowDragLeave, dropEdge = null, band = false, personWidth = 120, projectOptions = [], formula = null }) {
   // Only a person-scoped list hands a subtask to this row; then its parent and
   // its parent's project are what the title/project cells show.
@@ -491,17 +524,17 @@ function TaskRow({ t, cols, customFields = [], store, people, selected, toggleSe
         // estimate
         estimate: (
         <div className="rl-cell" style={{ ...editCell, gap: 2 }} onClick={(e) => e.stopPropagation()}>
-          <input type="number" className="rl-num nx-inline-edit" min={0} value={estH} placeholder="hrs" onChange={(e) => setEst(e.target.value, estM)} style={{ width: 30, textAlign: 'right', border: 'none', fontSize: 12, color: NX.dim, fontFamily: FONT }} />
+          <TypedCell type="number" className="rl-num nx-inline-edit" min={0} value={estH} placeholder="hrs" onCommit={(v) => setEst(v, estM)} style={{ width: 30, textAlign: 'right', border: 'none', fontSize: 12, color: NX.dim, fontFamily: FONT }} />
           <span style={{ color: NX.faint, fontSize: 12 }}>:</span>
-          <input type="number" className="rl-num nx-inline-edit" min={0} max={59} step={5} value={estM} placeholder="min" onChange={(e) => setEst(estH, e.target.value)} style={{ width: 30, textAlign: 'left', border: 'none', fontSize: 12, color: NX.dim, fontFamily: FONT }} />
+          <TypedCell type="number" className="rl-num nx-inline-edit" min={0} max={59} step={5} value={estM} placeholder="min" onCommit={(v) => setEst(estH, v)} style={{ width: 30, textAlign: 'left', border: 'none', fontSize: 12, color: NX.dim, fontFamily: FONT }} />
         </div>
         ),
         // actual
         actual: (
         <div className="rl-cell" style={{ ...editCell, gap: 3 }} onClick={(e) => e.stopPropagation()}>
-          <input type="number" className="rl-num nx-inline-edit" min={0} value={t.actualHours ?? ''} placeholder="0"
+          <TypedCell type="number" className="rl-num nx-inline-edit" min={0} value={t.actualHours ?? ''} placeholder="0"
             readOnly={t.timeEntryCount > 0} title={t.timeEntryCount > 0 ? `From ${t.timeEntryCount} time ${t.timeEntryCount === 1 ? 'entry' : 'entries'} - edit them in the task` : undefined}
-            onChange={(e) => { if (t.timeEntryCount > 0) return; store.updateTask(t.id, { actualHours: e.target.value === '' ? null : Number(e.target.value) }); }}
+            onCommit={(v) => { if (t.timeEntryCount > 0) return; store.updateTask(t.id, { actualHours: v === '' ? null : Number(v) }); }}
             style={{ width: 34, textAlign: 'right', border: 'none', fontSize: 12, color: NX.dim, fontFamily: FONT, cursor: t.timeEntryCount > 0 ? 'default' : 'text' }} />
           <span style={{ color: NX.faint, fontSize: 12 }}>h</span>
         </div>
@@ -935,10 +968,10 @@ function FieldCell({ field, value, onChange, people = [] }) {
     return <DateField value={value || ''} onChange={onChange} color={NX.dim} compact style={{ fontSize: 12 }} />;
   }
   if (field.type === 'number') {
-    return <input type="number" className="rl-num nx-inline-edit" value={value ?? ''} onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))} placeholder="-"
+    return <TypedCell type="number" className="rl-num nx-inline-edit" value={value ?? ''} onCommit={(v) => onChange(v === '' ? null : Number(v))} placeholder="-"
       style={{ width: '100%', border: 'none', fontSize: 13, color: NX.dim, fontFamily: FONT, textAlign: 'center' }} />;
   }
-  return <input className="nx-inline-edit" type="text" value={value || ''} onChange={(e) => onChange(e.target.value)} placeholder="-"
+  return <TypedCell className="nx-inline-edit" type="text" value={value || ''} onCommit={onChange} placeholder="-"
     style={{ width: '100%', border: 'none', fontSize: 13, color: NX.dim, fontFamily: FONT, textAlign: 'center' }} />;
 }
 
