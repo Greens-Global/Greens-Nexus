@@ -1134,9 +1134,23 @@ def assert_person_on_task(db: Session, task, email: str) -> str:
     # scoped to explicit participation (no org-wide default, no private-
     # parent hop, their own projects only) - never a bare address.
     person = {"email": who, "external": (emp.identity_type or "internal") in ("guest", "external")}
-    if not task_is_visible(task, person, visible_project_ids(db, person), ParentSight(db, user=person)):
+    # The task's own grants first; the person's projects are read only when
+    # those have not already answered (the same answer either way).
+    parents = ParentSight(db, user=person)
+    if (not task_is_visible(task, person, set(), parents)
+            and not task_is_visible(task, person, visible_project_ids(db, person), parents)):
         raise HTTPException(422, "That person cannot see this task. Add them to the task or its project first.")
     return who
+
+
+def may_be_named_on_task(db: Session, task, email: str) -> bool:
+    """assert_person_on_task as a yes or no, for a name nobody picked from a
+    list - an @mention is any mailto link in a comment, and the editor makes
+    one of every email address typed (12/16/2026)."""
+    try:
+        return bool(assert_person_on_task(db, task, email))
+    except HTTPException:
+        return False
 
 
 def require_task_role(db: Session, user: dict, task, min_role: str, scope=_UNSET,
@@ -1414,7 +1428,10 @@ def create_comment(db: Session, task, *, actor_email: str, author_email: str = "
         # Mentions are their own event so the mail can say "X mentioned you"
         # instead of the generic comment FYI. The author is dropped - mentioning
         # yourself shouldn't email you.
-        mentioned = [e for e in extract_mentions(text) if e != actor and e != assignee]
+        # Only a Nexus person who can already open the task (12/16/2026): an
+        # outside address typed into a comment is a link, never a mention.
+        mentioned = [e for e in extract_mentions(text)
+                     if e != actor and e != assignee and may_be_named_on_task(db, task, e)]
         if mentioned:
             for who in mentioned:
                 task_notify(db, kind="task_activity", for_email=who, main_bell=True,

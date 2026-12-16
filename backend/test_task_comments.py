@@ -35,6 +35,9 @@ from routers.tasks import add_comment, CommentCreate
 ACTOR = {"email": "actor@greensglobal.com", "level": 1}
 ASSIGNEE = "assignee@greensglobal.com"
 FOLLOWER = "follower@greensglobal.com"
+STRANGER = "stranger@greensglobal.com"     # in People, on nothing
+LEFT = "left@greensglobal.com"             # in People, no longer working here
+VENDOR = "sales@some-vendor.com"           # an outside address, not in People
 
 
 class CreateCommentTests(unittest.TestCase):
@@ -50,8 +53,13 @@ class CreateCommentTests(unittest.TestCase):
     def setUp(self):
         self.db = database.SessionLocal()
         for m in (models.Task, models.TaskComment, models.TaskActivity,
-                  models.TaskNotification, models.NexusNotification):
-            self.db.query(m).delete()
+                  models.TaskNotification, models.NexusNotification, models.NexusEmployee):
+            self.db.query(m).execution_options(include_deleted=True).delete()
+        # The people a comment can name are Nexus People (12/16/2026).
+        for who in (ACTOR["email"], ASSIGNEE, FOLLOWER, STRANGER):
+            self.db.add(models.NexusEmployee(id=gen_id(), work_email=who, status="active",
+                                             first_name=who.split("@")[0]))
+        self.db.add(models.NexusEmployee(id=gen_id(), work_email=LEFT, status="offboarded", first_name="left"))
         self.db.commit()
         # No project - project_role_for treats a standalone task as unrestricted,
         # so these tests exercise the comment behavior, not the role check
@@ -108,6 +116,40 @@ class CreateCommentTests(unittest.TestCase):
         events = {a[1]: kw for a, kw in self.emailed}
         self.assertEqual(set(events), {"commented", "mentioned"})
         self.assertEqual(events["mentioned"]["mentioned"], [FOLLOWER])
+
+    def _mention(self, *emails):
+        return "<p>" + " ".join(f'<a href="mailto:{e}">@x</a>' for e in emails) + "</p>"
+
+    def test_an_outside_address_in_a_comment_is_not_a_mention(self):
+        """12/16/2026: the editor turns a typed email address into a mailto
+        link, which is also how a mention is written - so a vendor's address
+        in a comment was mailed "Mentioned You" with the comment and a link
+        to the task. Only a Nexus person who works here is a mention."""
+        create_comment(self.db, self.task, actor_email=ACTOR["email"],
+                       body=self._mention(VENDOR, LEFT, FOLLOWER))
+        events = {a[1]: kw for a, kw in self.emailed}
+        self.assertEqual(events["mentioned"]["mentioned"], [FOLLOWER])
+        belled = {b.for_email for b in self._bells() if b.title == "You Were Mentioned in a Comment"}
+        self.assertEqual(belled, {FOLLOWER})
+
+    def test_a_comment_naming_only_outside_addresses_raises_no_mention(self):
+        create_comment(self.db, self.task, actor_email=ACTOR["email"], body=self._mention(VENDOR))
+        self.assertEqual([a[1] for a, _ in self.emailed], ["commented"])
+        self.assertNotIn(VENDOR, {b.for_email for b in self._bells()})
+
+    def test_a_mention_reaches_only_someone_who_can_open_the_task(self):
+        """The same rule as assigning a comment (assert_person_on_task): being
+        named in a comment does not open a private task to anyone."""
+        create_comment(self.db, self.task, actor_email=ACTOR["email"], body=self._mention(STRANGER))
+        self.assertEqual({a[1]: kw for a, kw in self.emailed}["mentioned"]["mentioned"], [STRANGER])
+        self.emailed.clear()
+        had = len([b for b in self._bells() if b.for_email == STRANGER])
+        self.task.access_level = "restricted"
+        self.task.created_by = ACTOR["email"]
+        self.db.commit()
+        create_comment(self.db, self.task, actor_email=ACTOR["email"], body=self._mention(STRANGER, ASSIGNEE))
+        self.assertEqual({a[1]: kw for a, kw in self.emailed}["mentioned"]["mentioned"], [ASSIGNEE])
+        self.assertEqual(len([b for b in self._bells() if b.for_email == STRANGER]), had)
 
     # ── the silent path ──────────────────────────────────────────────────
     def test_notify_false_writes_the_comment_and_nothing_else(self):
