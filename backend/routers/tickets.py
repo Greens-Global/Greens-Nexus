@@ -2847,6 +2847,22 @@ def _blank_comment(text: str) -> bool:
     return not re.sub(r"<[^>]*>|&nbsp;|\s", "", text or "")
 
 
+def _mention_reaches(db: Session, t: models.TaskTicket, email: str) -> bool:
+    """Is this mailto link in a reply a mention of someone - or only an
+    address? (12/16/2026.) The editor makes a mailto link of EVERY email
+    address typed, and a mention puts its person on the ticket and tells
+    them: "call dispatch@vendor.com" made the vendor a collaborator and
+    mailed them the ticket's subject. A mention reaches someone already on
+    the ticket (they can open it, whoever they are), or a member of staff on
+    the Nexus People list - the people the reply box offers after "@", and
+    the same test an emailed reply's mentions pass
+    (ticket_inbound.unwrap_mailtos). Anyone else - an outside address, a
+    person who left, a guest not on the ticket - is a plain link: the words
+    stay as written, nobody is added and nobody is told."""
+    email = (email or "").strip().lower()
+    return bool(email) and (email in _ticket_participants(t) or _internal_person(db, email))
+
+
 def _record_ticket_comment(db: Session, t: models.TaskTicket, user: dict, text: str,
                            internal: bool, quiet: set | None = None) -> tuple:
     """Add one comment to a ticket: the row, the staleness clock, the activity
@@ -2896,7 +2912,7 @@ def _record_ticket_comment(db: Session, t: models.TaskTicket, user: dict, text: 
     # convention and the same parser the task comments use, so the two threads
     # can't drift (Sagar, Sept 2 2026: "@ should work here like it does on tasks").
     actor = (user["email"] or "").lower()
-    mentioned = [e for e in extract_mentions(text) if e != actor]
+    mentioned = [e for e in extract_mentions(text) if e != actor and _mention_reaches(db, t, e)]
     if internal:
         # An internal note is for the desk only: someone who could not read
         # it (the requester, a cc'd employee, a guest) is neither pulled onto
