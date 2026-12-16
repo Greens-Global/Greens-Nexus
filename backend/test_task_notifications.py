@@ -223,5 +223,55 @@ class BulkNotificationTests(unittest.TestCase):
         self.assertEqual(self._notifications_for(ASSIGNEE), [])
 
 
+class InterruptedRetryTests(unittest.TestCase):
+    """A row is committed as "retrying" BEFORE the send, so a restart in the
+    middle of one left it there for good: the retry pass only ever took
+    "failed" and stale "pending" rows (12/16/2026)."""
+    @classmethod
+    def setUpClass(cls):
+        models.Base.metadata.create_all(bind=database.engine)
+
+    def setUp(self):
+        self.db = database.SessionLocal()
+        for m in (models.Task, models.TaskEmailLog, models.NexusSetting, models.TaskActivity):
+            self.db.query(m).delete()
+        self.db.commit()
+        self.sent = []
+        self._real = task_notify.graph_mail.send_mail
+        task_notify.graph_mail.send_mail = lambda **kw: self.sent.append(kw) or {"messageId": "m-1"}
+
+    def tearDown(self):
+        task_notify.graph_mail.send_mail = self._real
+        self.db.close()
+
+    def _row(self, minutes_ago, attempts=1, event="digest"):
+        at = (datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)).isoformat()
+        row = models.TaskEmailLog(id=gen_id(), event_type=event, status="retrying", attempts=attempts,
+                                  recipient=ASSIGNEE, subject="Your Tasks", html="<p>3 tasks</p>",
+                                  idempotency_key=gen_id(), created_at=at, updated_at=at)
+        self.db.add(row)
+        self.db.commit()
+        return row
+
+    def test_a_send_cut_off_by_a_restart_is_tried_again(self):
+        row = self._row(minutes_ago=30)
+        task_notify._retry_failed_once(self.db)
+        self.db.refresh(row)
+        self.assertEqual((row.status, row.attempts, len(self.sent)), ("sent", 2, 1))
+
+    def test_a_send_that_may_still_be_under_way_is_left_alone(self):
+        row = self._row(minutes_ago=1)
+        task_notify._retry_failed_once(self.db)
+        self.db.refresh(row)
+        self.assertEqual((row.status, row.attempts, self.sent), ("retrying", 1, []))
+
+    def test_one_cut_off_on_its_last_try_is_closed_as_failed(self):
+        row = self._row(minutes_ago=30, attempts=task_notify.MAX_ATTEMPTS)
+        task_notify._retry_failed_once(self.db)
+        self.db.refresh(row)
+        self.assertEqual((row.status, row.attempts, self.sent), ("failed", task_notify.MAX_ATTEMPTS, []))
+        self.assertTrue(row.error)
+
+
 if __name__ == "__main__":
     unittest.main()

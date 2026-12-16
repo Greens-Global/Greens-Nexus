@@ -804,17 +804,27 @@ def _recurrence_once(db: Session) -> None:
 
 def _retry_failed_once(db: Session) -> None:
     cutoff = datetime.now(timezone.utc)
-    rows = (db.query(models.TaskEmailLog)
-            .filter(models.TaskEmailLog.status.in_(["failed", "pending"]),
-                    models.TaskEmailLog.attempts < MAX_ATTEMPTS).all())
+    # "retrying" too (12/16/2026): a row is committed as retrying BEFORE its
+    # send, so a restart in the middle of one left it there for good. It is
+    # read like a stale "pending" - only once the same window has passed.
+    L = models.TaskEmailLog
+    rows = (db.query(L).filter(L.status.in_(["failed", "pending", "retrying"]),
+                               (L.attempts < MAX_ATTEMPTS) | (L.status == "retrying")).all())
     for row in rows:
-        if row.status == "pending":
+        if row.status in ("pending", "retrying"):
             try:
                 started = datetime.fromisoformat(row.updated_at.replace("Z", "+00:00"))
             except (ValueError, AttributeError):
                 started = cutoff
             if (cutoff - started).total_seconds() < _STALE_PENDING_SEC:
                 continue
+        if (row.attempts or 0) >= MAX_ATTEMPTS:
+            # Cut off on its last try: closed, so it stops reading as in flight.
+            row.status = "failed"
+            row.error = row.error or "Interrupted while sending; no tries left"
+            row.updated_at = datetime.now(timezone.utc).isoformat()
+            db.commit()
+            continue
         if row.event_type in ("digest", "batch"):
             _retry_digest(db, row)
             continue
