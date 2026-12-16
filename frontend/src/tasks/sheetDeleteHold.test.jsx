@@ -14,7 +14,8 @@ vi.mock('../api', () => ({ api: new Proxy({}, { get: (_, k) => api[k] || (() => 
 vi.mock('../components/PersonHoverCard', () => ({ default: ({ children }) => children }));
 vi.mock('./TasksContext', () => ({ useTasks: () => ({ myEmail: 'me@x.com', nameOf: (e) => e, applyServerTask: vi.fn(), offerUndo: vi.fn() }) }));
 
-const { useCommentHandlers } = await import('./TaskDetailDrawer');
+const { useCommentHandlers, AttachmentsTab } = await import('./TaskDetailDrawer');
+const { VersionsModal } = await import('./attachmentParts');
 const { DialogHost } = await import('../ui/dialog');
 const { HOLD_RECORD_MS } = await import('../ui/HoldButton');
 
@@ -47,5 +48,47 @@ describe('Delete Comment', () => {
     expect(api.deleteTaskComment).toHaveBeenCalledWith('c1');
     await act(async () => { vi.advanceTimersByTime(700); });
     expect(reload).toHaveBeenCalled();
+  });
+});
+
+// A hold in the shared dialog: a short press does nothing, the full hold runs it.
+const holdIn = async (dlg, name, spy) => {
+  const hold = within(dlg).getByRole('button', { name: `${name}, press and hold` });
+  vi.useFakeTimers();
+  press(hold);
+  await act(async () => { vi.advanceTimersByTime(200); });
+  fireEvent.pointerUp(hold);
+  await act(async () => { vi.advanceTimersByTime(900); });
+  expect(spy).not.toHaveBeenCalled();
+  press(hold);
+  await act(async () => { vi.advanceTimersByTime(HOLD_RECORD_MS); });
+  await act(async () => { vi.advanceTimersByTime(900); });
+  vi.useRealTimers();
+};
+
+describe('removing a file from a task', () => {
+  const row = { id: 'a1', name: 'quote.pdf', url: 'https://x/quote.pdf', size: '2 KB', kind: 'other', addedBy: 'me@x.com' };
+
+  it('Remove is a press and hold', async () => {
+    api.getTaskAttachments.mockResolvedValue([row]);
+    api.deleteTaskAttachment.mockResolvedValue({});
+    render(<><DialogHost /><AttachmentsTab desk task={{ ...task, attachmentIds: ['a1'] }} refresh={() => {}} /></>);
+    const remove = await screen.findByLabelText('Remove quote.pdf');
+    await act(async () => { fireEvent.click(remove); });
+    await holdIn(await screen.findByRole('dialog'), 'Remove', api.deleteTaskAttachment);
+    expect(api.deleteTaskAttachment).toHaveBeenCalledTimes(1);
+    expect(api.deleteTaskAttachment).toHaveBeenCalledWith('a1');
+  });
+
+  it('Delete All Versions is a press and hold', async () => {
+    api.getTaskAttachmentVersions.mockResolvedValue([{ ...row, version: 2 }, { ...row, id: 'a0', version: 1 }]);
+    api.deleteTaskAttachmentVersions.mockResolvedValue({});
+    render(<><DialogHost /><VersionsModal att={row} onClose={() => {}} canRemoveAny myEmail="me@x.com" /></>);
+    const all = await screen.findByRole('button', { name: 'Delete All Versions' });
+    await act(async () => { fireEvent.click(all); });
+    const dlg = (await screen.findAllByRole('dialog')).find((d) => within(d).queryByRole('button', { name: /press and hold/ }));
+    expect(dlg).toBeTruthy();
+    await holdIn(dlg, 'Delete All Versions', api.deleteTaskAttachmentVersions);
+    expect(api.deleteTaskAttachmentVersions).toHaveBeenCalledWith('a1');
   });
 });

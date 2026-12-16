@@ -2625,14 +2625,15 @@ export function AttachmentsTab({ task, refresh, canAttach = true, canRemoveAny =
   const onFile = (e) => { const files = Array.from(e.target.files || []); e.target.value = ''; files.forEach(sendFile); };
   const onPaste = (e) => { if (!canAttach) return; const files = filesFromPaste(e); if (files.length) { e.preventDefault(); files.forEach(sendFile); } };
   // Asks first (a removed file is gone from the task for everyone) and says
-  // so when the server refuses, instead of quietly re-reading the list.
+  // so when the server refuses, instead of quietly re-reading the list. The
+  // file is gone for good, so the answer is a press and hold.
   const del = async (a) => {
     const versioned = (a.versionCount || 1) > 1;
     const ok = await dialog.confirm(
       versioned
         ? `Remove version ${a.version} of "${a.name}"? The version before it becomes the current one. To remove the whole file, use Versions > Delete All Versions.`
         : `Remove "${a.name}" from this task?`,
-      { title: versioned ? 'Remove Version' : 'Remove Attachment', confirmText: 'Remove', danger: true },
+      { title: versioned ? 'Remove Version' : 'Remove Attachment', confirmText: 'Remove', hold: true, holdMs: HOLD_RECORD_MS },
     );
     if (!ok) return;
     setDelError('');
