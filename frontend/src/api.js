@@ -4397,3 +4397,5 @@ api.tieLeaseProperties = (ties) => req('/leasing/property-ties', { method: 'POST
 // The place index is read again afterwards, so every screen sees the checked address.
 api.saveAssetMapLink = (id, link) => req(`/property-assets/${encodeURIComponent(id)}/map-link`, { method: 'POST', body: JSON.stringify({ link }) })
   .then((r) => { _getCache.delete('/property-assets/place-index'); return r; });
+// What's New > Builders (Neil, 12/16/2026): who built Nexus, counted from git by the API deploy. Administrators only.
+api.whatsNewBuilders = () => req('/whats-new/builders');

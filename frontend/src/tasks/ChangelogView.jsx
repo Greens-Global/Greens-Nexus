@@ -26,7 +26,7 @@ import {
   Link2, Maximize2, Minimize2, Pencil, Send, Bug, Flame, ShieldAlert, TrendingUp,
   Wrench, ArrowUpCircle, Upload, Eye, GitPullRequest, Trash2, AlertTriangle,
   RefreshCw, MessageSquare, Pin, Copy, Lightbulb, Server,
-  SlidersHorizontal, MoreHorizontal, ChevronLeft, Bell, BellRing, Waypoints, Activity,
+  SlidersHorizontal, MoreHorizontal, ChevronLeft, Bell, BellRing, Waypoints, Activity, Hammer, MapPin, Shapes, List,
 } from 'lucide-react';
 import { api } from '../api';
 import { useRole } from '../contexts/RoleContext';
@@ -48,19 +48,25 @@ import {
   HistoryList, FollowDialog, FollowButton, AudiencePicker, InsightsPanel, FeedbackList, WhatsNewExport, nextVersions, plural,
 } from './changelogExtras';
 import {
-  MyRequestsDialog, IssueChip, IssueBanner, IssueDialog, issueOf, DeprecationChip, DeprecationNotice, StageChip, stageOf,
+  MyRequestsDialog, IssueChip, IssueBanner, IssueDialog, issueOf, issueLook, daysUntil, DeprecationChip, DeprecationNotice, StageChip, stageOf,
   AttentionStrip, MediaEditor, AttachmentList, TourEditor, TakeTourButton, uploadWhatsNewFile, readAsDataUrl as readFileAsDataUrl,
 } from './changelogLifecycle';
 import { StatusSummary } from '../status/StatusNotice';
 import PageTrail, { useTrailCrumbs } from '../components/PageTrail';
+import ModuleTabs from '../components/ModuleTabs';
+import NewButton from '../components/NewButton';
+import { useStatus } from '../status/statusStore';
 import { dialog } from '../ui/dialog';
 import { HOLD_MAJOR_MS, HOLD_RECORD_MS } from '../ui/HoldButton';
 import WidgetBoundary from '../components/WidgetBoundary';
 const StatusTab = lazy(() => import('../status/StatusTab'));
+const StatusSheet = lazy(() => import('../status/StatusSheet'));
 
 // The Map (Neil, 12/09/2026) is its own lazy chunk: nobody pays for it until
 // they open the tab.
 const NexusMap = lazy(() => import('../nexusMap/NexusMap'));
+// Who built Nexus (Neil, 12/16/2026): Administrators only, its own chunk.
+const BuildersTab = lazy(() => import('../builders/BuildersTab'));
 
 // ── Change-type / environment / status metadata (ported from changelogMeta.ts) ──
 const CHANGE_TYPE_META = {
@@ -184,7 +190,7 @@ const TABS = [
   // it took over from Known Issues. Everyone inside reads it.
   { key: 'status', label: 'Status', icon: Activity, inside: true },
 ];
-const TAB_KEYS = new Set(TABS.map((t) => t.key));
+const TAB_KEYS = new Set([...TABS.map((t) => t.key), 'builders']);
 // The Map's own address keys, dropped when another tab is opened.
 const MAP_QUERY = { at: '', show: '', span: '', update: '', as: '' };
 // A Status bell opens /whats-new/status (the "Fixed" bell, the Down message).
@@ -212,12 +218,13 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
   const isMobile = useIsMobile();
   const nameOf = useNameResolver();
   const isAdmin = canEdit && !!can?.('manager');
+  const seesBuilders = !isExternal && (role.myLevel || 0) >= 4;
 
   const [entries, setEntries] = useState([]);
   const tabs = useMemo(() => TABS.filter((t) => !t.inside || !isExternal), [isExternal]);
   const [tabState, setTabState] = useState(() => { const t = readQuery().get('tab'); return activeSub === STATUS_SUB ? 'status' : TAB_KEYS.has(t) ? t : 'whats-new'; });
   useEffect(() => { if (activeSub === STATUS_SUB) setTabState('status'); }, [activeSub]);
-  const tab = tabs.some((t) => t.key === tabState) ? tabState : 'whats-new';
+  const tab = tabs.some((t) => t.key === tabState) || (tabState === 'builders' && seesBuilders) ? tabState : 'whats-new';
   const setTab = (t) => { setTabState(t); writeQuery({ tab: t === 'whats-new' ? '' : t, ...(t === 'map' ? null : MAP_QUERY) }); };
   // This reader: since when updates are new to them, and what they follow.
   const [me, setMe] = useState({ sinceAt: '', subscription: { modules: [], categories: [], digest: false } });
@@ -259,8 +266,9 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
       flash(on ? `Following ${label} - updates that touch it will come to your bell.` : `No longer following ${label}.`);
     } catch { flash('Could not save that.', true); }
   };
-  // Manage is a button, not a tab (Pranshu, Oct 16 2026): it swaps the page
-  // body for the admin screen; the page trail's WHAT'S NEW returns to the tabs.
+  // Manage swaps the page body for the admin screen. On a computer it is the
+  // header's last tab (Neil, 12/16/2026); a phone keeps it as a button
+  // (Pranshu, Oct 16 2026) and the page trail's What's New returns to the tabs.
   const [managing, setManaging] = useState(false);
   // Manage sits under What's New in the page trail; its module part leaves Manage.
   useTrailCrumbs([], () => setManaging(false));
@@ -425,10 +433,66 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
     [isAdmin, entries, me.sinceAt, myModules, isExternal]);
   const openOne = openId ? entries.find((x) => x.id === openId) : null;
 
+  const headerTabs = useMemo(() => [
+    ...tabs.map((t) => ({ key: t.key, label: t.label, Icon: t.icon })),
+    // Manage is a place, like Tickets' Reports: the last tab, for those who
+    // manage; what waits for review is a plain number, never a pill.
+    // Builders (Neil, 12/16/2026): who built Nexus - Administrators and
+    // above, before Manage (the server answers 403 to anyone else).
+    ...(seesBuilders ? [{ key: 'builders', label: 'Builders', Icon: Hammer }] : []),
+    ...(isAdmin ? [{ key: 'manage', label: 'Manage', Icon: ClipboardCheck, count: pendingCount || undefined, countTone: 'red' }] : []),
+  ], [tabs, isAdmin, pendingCount, seesBuilders]);
+  // ONE "+ New" for the module, the same on every tab: an update (for those
+  // who write them), a feature request (everyone), and what Status takes.
+  const { snap: statusSnap } = useStatus(!isExternal);
+  const [statusPlaces, setStatusPlaces] = useState(null);
+  useEffect(() => {
+    if (isExternal) return undefined;
+    let live = true;
+    Promise.resolve().then(() => api.statusPlaces?.()).then((r) => { if (live && r) setStatusPlaces(r); }).catch(() => {});
+    return () => { live = false; };
+  }, [isExternal]);
+  const [statusSheet, setStatusSheet] = useState(null);
+  const canPostStatus = !isExternal && !!statusSnap?.canPost;
+  const mayPostStatus = canPostStatus || (statusPlaces?.jobs || []).length > 0;
+  const newItems = [
+    ...(canEdit ? [{ key: 'update', label: 'Update', hint: isAdmin ? 'Tell everyone about a change' : 'Write an update for review', Icon: Sparkles }] : []),
+    { key: 'request', label: 'Feature Request', hint: 'Ask for something Nexus should do', Icon: Lightbulb },
+    ...(canPostStatus ? [{ key: 'incident', label: 'Incident', hint: 'Something in Nexus is broken or slow now', Icon: Activity, sep: true }] : []),
+    ...(mayPostStatus ? [
+      { key: 'place', label: 'Known Issue', hint: 'Internet, phones, a gate, power - at a location or a job', Icon: AlertTriangle, sep: !canPostStatus },
+      { key: 'planned', label: 'Planned Window', hint: 'Work that will interrupt Nexus, a location or a job', Icon: Wrench },
+    ] : []),
+  ];
+  const onNew = (k) => {
+    if (k === 'update') setAdding(true);
+    else if (k === 'request') setRequesting(true);
+    else if (k === 'place') setStatusSheet({ mode: 'new', kind: 'incident', scope: canPostStatus ? 'place' : 'job' });
+    else setStatusSheet({ mode: 'new', kind: k, scope: canPostStatus ? 'nexus' : 'job' });
+  };
+  const followingOn = (me.subscription?.modules?.length || 0) + (me.subscription?.categories?.length || 0) > 0 || !!me.subscription?.digest;
+  // The buttons that end every tab's first line on a computer.
+  const tabActions = isMobile ? null : (
+    <div data-wn-actions style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, marginLeft: 'auto' }}>
+      <button type="button" onClick={() => setFollowing(true)} aria-pressed={followingOn} style={{ ...btn('ghost'), color: followingOn ? NX.primaryInk : NX.dim, fontWeight: 600 }}>
+        {followingOn ? <BellRing size={15} /> : <Bell size={15} />}{followingOn ? 'Following' : 'Follow'}
+      </button>
+      <NewButton items={newItems} onPick={onNew} />
+    </div>
+  );
+
   return (
     <ChangelogActions.Provider value={actions}>
     <div className="nx-tasks" data-whats-new-view style={{ fontFamily: FONT, color: NX.ink, background: NX.canvas, display: 'flex', flexDirection: 'column', height: '100%' }}>
-      {/* Header */}
+      {/* A computer (Neil, 12/16/2026): the module's name and its tabs stand in
+          the top header like every other module's, Manage as the last tab,
+          and the page's buttons end each tab's own first line. A window
+          too narrow for the header's bar (900px and under) gets the same
+          tabs as the standard strip in the page. Phones keep their header
+          row and swipeable strip. */}
+      {!isMobile && <ModuleTabs tabs={headerTabs} active={managing ? 'manage' : tab}
+        onChange={(k) => { if (k === 'manage') setManaging(true); else { setManaging(false); setTab(k); } }} />}
+      {isMobile && (<>
       <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 10 : 12, padding: isMobile ? '10px 12px' : '14px 16px', borderBottom: `1px solid ${NX.border}`, background: NX.surface }}>
         <Sparkles size={isMobile ? 18 : 20} style={{ color: NX.blueInk, flexShrink: 0 }} />
         <div style={{ minWidth: 0 }}>
@@ -499,6 +563,8 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
         </div>
       )}
 
+      </>)}
+
       {/* Body */}
       <div className="nx-scroll" style={{ flex: 1, minHeight: 0, overflow: 'auto', background: NX.canvas, paddingBottom: isMobile ? 'env(safe-area-inset-bottom)' : undefined, display: 'flex', flexDirection: 'column' }}>
         <div style={{ flex: 1, minHeight: 0 }}>
@@ -507,27 +573,35 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
               <ErrorBanner message={loadError} onRetry={() => { setLoaded(false); reload(); }} />
             </div>
           )}
-          {!managing && tab === 'whats-new' && <WhatsNewTab entries={published} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin} onSetStatus={setStatus} onEdit={setEditing} loading={!loaded}
-            onOpenStatus={isExternal ? undefined : () => setTab('status')} />}
+          {!managing && tab === 'whats-new' && <WhatsNewTab entries={published} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin} onSetStatus={setStatus} onEdit={setEditing} loading={!loaded} actions={tabActions} isExternal={isExternal}
+            onOpenStatus={isExternal ? undefined : () => setTab('status')} onSeeAll={() => setTab('timeline')}
+            onOpenMap={isExternal ? undefined : () => { writeQuery({ show: 'changes' }); setTab('map'); }} />}
           {!managing && tab === 'status' && (
             <WidgetBoundary name="nexus-status" resetKey={tab} fallback={<ErrorBanner message="Status could not be drawn." onRetry={() => window.location.reload()} />}>
               <Suspense fallback={<LoadingState label="Loading Status" minHeight={320} />}>
-                <StatusTab />
+                <StatusTab actions={tabActions} />
               </Suspense>
             </WidgetBoundary>
           )}
-          {!managing && tab === 'timeline' && <TimelineTab entries={published} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin} onSetStatus={setStatus} onEdit={setEditing} loading={!loaded} />}
+          {!managing && tab === 'timeline' && <TimelineTab entries={published} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin} onSetStatus={setStatus} onEdit={setEditing} loading={!loaded} actions={tabActions} />}
+          {!managing && tab === 'builders' && (
+            <WidgetBoundary name="builders" resetKey={tab} fallback={<ErrorBanner message="Builders could not be drawn." onRetry={() => window.location.reload()} />}>
+              <Suspense fallback={<LoadingState label="Loading Builders" minHeight={320} />}>
+                <BuildersTab actions={tabActions} />
+              </Suspense>
+            </WidgetBoundary>
+          )}
           {!managing && tab === 'map' && (
             <WidgetBoundary name="nexus-map" resetKey={tab} fallback={<ErrorBanner message="The map could not be drawn." onRetry={() => window.location.reload()} />}>
               <Suspense fallback={<LoadingState label="Loading the map" minHeight={320} />}>
                 <NexusMap entries={published} whenOf={whenReleased} stageOf={stageOf} onOpenEntry={openEntry} onSeeAll={seeAllInTimeline}
                   query={MAP_LINKS} flash={flash} isMobile={isMobile} subscription={me.subscription} onFollow={followFromMap}
-                  focusUpdate={mapFocus} />
+                  focusUpdate={mapFocus} actions={tabActions} />
               </Suspense>
             </WidgetBoundary>
           )}
           {managing && (
-            <ManageTab entries={sorted} nameOf={nameOf} myEmail={myEmail} onSetStatus={setStatus} onEdit={setEditing} flash={flash}
+            <ManageTab entries={sorted} nameOf={nameOf} myEmail={myEmail} onSetStatus={setStatus} onEdit={setEditing} flash={flash} actions={tabActions}
               onGenerate={handleGenerate} onPublish={publishEntry} onPublishAll={publishAll} onBulk={bulk}
               onDelete={(id) => dialog.confirm('Delete this entry? This cannot be undone.', { title: 'Delete Entry?', hold: true, holdMs: HOLD_RECORD_MS, confirmText: 'Delete', doneText: 'Deleted', onConfirm: () => deleteEntry(id) })} />
           )}
@@ -553,6 +627,13 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
         <SlideOver entry={openOne} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin}
           onClose={closeEntry} onSetStatus={setStatus}
           onEdit={isAdmin ? () => { setEditing(openOne); closeEntry(); } : undefined} />
+      )}
+
+      {statusSheet && (
+        <Suspense fallback={null}>
+          <StatusSheet mode={statusSheet.mode} kind={statusSheet.kind} scope={statusSheet.scope} places={statusPlaces}
+            canNexus={canPostStatus} onClose={() => setStatusSheet(null)} />
+        </Suspense>
       )}
 
       {requesting && <MyRequestsDialog onClose={() => setRequesting(false)} onOpenEntry={openEntry} nameOf={nameOf} />}
@@ -662,7 +743,668 @@ function WhatsNewSkeleton({ isMobile }) {
   );
 }
 
-function WhatsNewTab({ entries: allPublished, nameOf, myEmail, isAdmin, onSetStatus, onEdit, loading = false, onOpenStatus }) {
+// A computer reads Latest as a register (Neil, 12/16/2026): the week in one
+// sentence, then the last seven days as plain rows under day headings. A
+// phone keeps its cards.
+function WhatsNewTab(props) {
+  const isMobile = useIsMobile();
+  return isMobile ? <WhatsNewPhone {...props} /> : <LatestRegister {...props} />;
+}
+
+const LATEST_DAYS = 7;
+const LATEST_FLOOR = 12;   // a quiet week still shows this many
+const DAY_SHOWS = 6;       // a long day opens on this many rows...
+const DAY_FOLDS_AT = 9;    // ...once it has this many
+const CHART_DAYS = 14;
+const quietToggle = (on) => ({
+  border: 'none', background: 'none', padding: '4px 0', cursor: 'pointer', fontFamily: FONT, fontSize: 13, fontWeight: 600,
+  display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap',
+  color: on ? NX.blueInk : NX.dim, textDecoration: on ? 'underline' : 'none', textUnderlineOffset: 4,
+});
+// A choice between a few ways to see the list is a CONTROL, drawn as one: the
+// Tasks module's segmented switch (a track, the picked one raised), never
+// words that run on from the sentence beside them (Neil, 12/16/2026: "easy to
+// get lost as they just follow the text"; "too texty and not clear enough").
+// options: [{ key, label, icon?, count?, title? }]
+function Seg({ label, value, onChange, options, show = false }) {
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+      {show && <span aria-hidden="true" style={{ fontSize: 13, fontWeight: 500, color: NX.dim, whiteSpace: 'nowrap' }}>{label}</span>}
+      <span role="radiogroup" aria-label={label} style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: 2, borderRadius: 9, background: 'color-mix(in srgb, var(--nx-ink) 8%, transparent)' }}>
+        {options.map((o) => {
+          const on = value === o.key;
+          const Icon = o.icon;
+          return (
+            <button key={o.key} type="button" role="radio" aria-checked={on} aria-label={o.title || o.label} title={o.title} onClick={() => onChange(o.key)}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 30, padding: '0 12px', border: 'none', borderRadius: 7, cursor: 'pointer', fontFamily: FONT,
+                fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', background: on ? NX.surface : 'transparent', color: on ? NX.ink : NX.dim,
+                boxShadow: on ? '0 1px 2px rgba(0,0,0,0.10)' : 'none' }}>
+              {Icon && <Icon size={14} aria-hidden="true" />}
+              {o.count != null && <span style={{ fontVariantNumeric: 'tabular-nums', color: on ? NX.ink : NX.blueInk }}>{o.count}</span>}
+              {o.label}
+            </button>
+          );
+        })}
+      </span>
+    </span>
+  );
+}
+const TYPE_WORDS = { 'Bug Fix': ['bug fix', 'bug fixes'], 'Performance': ['performance update', 'performance updates'], 'New Feature': ['new feature', 'new features'],
+  'Security Update': ['security update', 'security updates'], 'Hotfix': ['hotfix', 'hotfixes'], 'Maintenance': ['maintenance update', 'maintenance updates'], 'Improvement': ['improvement', 'improvements'] };
+const typeWords = (t, n) => (TYPE_WORDS[t] || ['update', 'updates'])[n === 1 ? 0 : 1];
+
+// The week in words: how many, and how many of each kind (most first).
+function weekSentence(entries) {
+  const week = entries.filter((e) => isWithinDays(releasedKey(e), LATEST_DAYS));
+  const by = new Map();
+  for (const e of week) by.set(e.type, (by.get(e.type) || 0) + 1);
+  return { n: week.length, parts: [...by.entries()].sort((a, b) => b[1] - a[1]).map(([type, n]) => ({ type, n, words: `${n} ${typeWords(type, n)}` })) };
+}
+
+const sayOf = (entry) => {
+  const said = String(entry.description || '').replace(/\s+/g, ' ').trim();
+  // A description that only repeats the title says nothing twice.
+  return said.replace(/\.$/, '') === String(entry.title || '').trim() ? '' : said;
+};
+const clamp = (lines) => ({ display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: lines, overflow: 'hidden' });
+const oneLine = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
+
+// What a card says with chips, a row says in words on its own line: an open
+// issue, something going away, the version. A version that is only the
+// release day written out ("12/15/2026") is left out: the day's heading
+// already says it.
+const versionWords = (entry) => { const v = String(entry?.version || '').trim(); return /^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(v) ? '' : v; };
+const hasWords = (entry) => !!(entry.breaking || issueLook(entry) || daysUntil(entry?.deprecation?.removeOn) !== null || versionWords(entry));
+function LatestWords({ entry }) {
+  const issue = issueLook(entry);
+  const left = daysUntil(entry?.deprecation?.removeOn);
+  const version = versionWords(entry);
+  return (<>
+    {entry.breaking && <span style={{ color: NX.redInk, fontWeight: 600 }}>Breaking Change</span>}
+    {issue && <span style={{ color: issue.color, fontWeight: 600 }}>{issue.label}</span>}
+    {left !== null && (
+      <span style={{ color: left < 0 ? NX.dim : 'var(--dk-amber-ink, #9a3412)', fontWeight: 600 }}>
+        {left < 0 ? 'Removed' : 'Going Away'} {formatFullDate(entry.deprecation.removeOn)}
+      </span>
+    )}
+    {version && <span style={{ fontVariantNumeric: 'tabular-nums' }}>{version}</span>}
+  </>);
+}
+// What the reader has to do, in the row's own line (never a boxed strip).
+function LatestAction({ entry }) {
+  if (!entry.actionRequired) return null;
+  return (
+    <div role="note" style={{ marginTop: 3, fontSize: 13, lineHeight: 1.45, color: NX.redInk }}>
+      <b style={{ fontWeight: 600 }}>Action Required:</b> {entry.actionRequired}
+    </div>
+  );
+}
+
+// ── What an update is, who built it, where it landed (Neil, 12/16/2026: "it
+// should say who the developer was", "put the PR number on it", "it should
+// start with what the change is - hotfix, improvement, new feature") ───────
+
+// The kind leads: its mark and its word, in the kind's color.
+function KindWord({ entry, size = 13, width }) {
+  const meta = typeMeta(entry.type);
+  const Icon = meta.icon;
+  return (
+    <span data-latest-kind style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0, width, fontSize: size, fontWeight: 600, lineHeight: 1.35, color: meta.color, whiteSpace: 'nowrap' }}>
+      <Icon size={size + 2} aria-hidden="true" style={{ flexShrink: 0 }} />{meta.label}
+    </span>
+  );
+}
+
+// Who built it: the pull request's developers as GitHub names them (the
+// server adds the Nexus email for our own, which brings the photo), else the
+// person who wrote the update by hand.
+function buildersOf(entry, nameOf) {
+  const devs = (entry.developers || []).filter((d) => d && (d.name || d.login))
+    .map((d) => ({ key: String(d.email || d.login || d.name).toLowerCase(), email: d.email || '', name: d.name || d.login }));
+  if (devs.length) return devs;
+  if (entry.authorId) return [{ key: String(entry.authorId).toLowerCase(), email: entry.authorId, name: nameOf ? nameOf(entry.authorId) : entry.authorId }];
+  return [];
+}
+const builderWords = (list) => (list.length <= 1 ? (list[0]?.name || '')
+  : list.length === 2 ? `${list[0].name} and ${list[1].name}` : `${list[0].name} and ${plural(list.length - 1, 'other')}`);
+function Builders({ entry, nameOf, size = 20 }) {
+  const list = buildersOf(entry, nameOf);
+  if (!list.length) return null;
+  return (
+    <span data-latest-who title={`Built by ${list.map((b) => b.name).join(', ')}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, minWidth: 0, maxWidth: '100%' }}>
+      <span style={{ display: 'inline-flex', flexShrink: 0 }}>
+        {list.slice(0, 3).map((b, i) => (
+          <span key={b.key} style={{ display: 'inline-flex', marginLeft: i ? -6 : 0, borderRadius: '50%', boxShadow: `0 0 0 2px ${NX.canvas}` }}>
+            <Avatar email={b.email} name={b.name} size={size} card={false} />
+          </span>
+        ))}
+      </span>
+      <span style={oneLine}>{builderWords(list)}</span>
+    </span>
+  );
+}
+
+const filesOf = (entry) => (entry.mapModules || []).reduce((a, m) => a + (Number(m?.files) || 0), 0);
+
+// A pull request's number, as a link out. Inside a row that opens the update,
+// the click stays on the link.
+function PrLink({ entry, size = 12 }) {
+  if (!entry.prRef) return null;
+  return <span data-latest-pr onClick={(e) => e.stopPropagation()} style={{ display: 'inline-flex', flexShrink: 0 }}><PrRef entry={entry} link quiet size={size} /></span>;
+}
+
+const titleButton = (size, weight) => ({ border: 'none', background: 'none', padding: 0, margin: 0, textAlign: 'left', cursor: 'pointer', fontFamily: FONT,
+  minWidth: 0, fontSize: size, fontWeight: weight, color: NX.ink });
+// New since the reader's last visit: one small mark, never a second word in color.
+const FreshMark = () => (
+  <span data-latest-new role="img" aria-label="New since your last visit" title="New since your last visit"
+    style={{ flexShrink: 0, alignSelf: 'center', width: 6, height: 6, borderRadius: 3, background: NX.blue }} />
+);
+
+// One update is one row, and the kind is the only color on it (Neil,
+// 12/16/2026: "it looks too busy"; "simplicity and clarity"). How it is laid
+// out follows the room the list has, not the window: 'cols' = a column each
+// for the kind, the update, where, who and the PR; 'compact' = the kind, then
+// the update with where, who and the PR on one line under it.
+const COLS_AT = 900;
+const KIND_W = 124;
+const rowGrid = (when) => `${KIND_W}px minmax(0, 1fr) 200px 200px ${when === 'date' ? '64px 86px' : '64px'}`;
+
+function LatestRow({ entry, fresh, onOpen, nameOf, mode = 'compact', when = 'time', last = false }) {
+  const stage = stageOf(entry);
+  const text = sayOf(entry);
+  const notLive = stage && stage.key !== 'Production';
+  const cols = mode !== 'compact';
+  const title = (
+    <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0 }}>
+      <button type="button" data-latest-open title={cols ? entry.title : undefined} onClick={(e) => { e.stopPropagation(); onOpen(); }}
+        style={{ ...titleButton(14, 600), lineHeight: 1.4, ...(cols ? oneLine : null) }}>{entry.title}</button>
+      {fresh && <FreshMark />}
+    </div>
+  );
+  const said = text && <div style={{ marginTop: 1, fontSize: 13, lineHeight: 1.45, color: NX.dim, ...oneLine }}>{text}</div>;
+  const words = (hasWords(entry) || notLive) && (<><LatestWords entry={entry} />{notLive && <span>{stage.label || stage.key}</span>}</>);
+  const shell = { cursor: 'pointer', fontFamily: FONT, borderBottom: last ? 'none' : `1px solid ${NX.border}`, padding: '11px 0' };
+  if (!cols) {
+    return (
+      <div data-latest-row className="wn-latest-row" onClick={onOpen} style={{ ...shell, display: 'flex', alignItems: 'flex-start', gap: 14 }}>
+        <KindWord entry={entry} width={KIND_W - 14} />
+        <div style={{ minWidth: 0, flex: 1 }}>
+          {title}
+          {said}
+          <div style={{ marginTop: 4, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 2, fontSize: 12, color: NX.dim }}>
+            <span data-latest-where>{placeOf(entry).label}</span>
+            {buildersOf(entry, nameOf).length > 0 && <><span aria-hidden="true" style={{ color: NX.faint }}>·</span><Builders entry={entry} nameOf={nameOf} size={18} /></>}
+            {entry.prRef && <><span aria-hidden="true" style={{ color: NX.faint }}>·</span><PrLink entry={entry} /></>}
+            {words}
+          </div>
+          <LatestAction entry={entry} />
+        </div>
+      </div>
+    );
+  }
+  const quiet = { minWidth: 0, fontSize: 13, lineHeight: 1.4, color: NX.dim };
+  return (
+    <div data-latest-row className="wn-latest-row" onClick={onOpen} style={{ ...shell, display: 'grid', gridTemplateColumns: rowGrid(when), columnGap: 24, alignItems: 'start' }}>
+      <KindWord entry={entry} />
+      <div style={{ minWidth: 0 }}>
+        {title}
+        {said}
+        {words && <div style={{ marginTop: 3, display: 'flex', flexWrap: 'wrap', columnGap: 8, fontSize: 12, color: NX.dim }}>{words}</div>}
+        <LatestAction entry={entry} />
+      </div>
+      <span data-latest-where title={placeOf(entry).label} style={{ ...quiet, ...oneLine }}>{placeOf(entry).label}</span>
+      <span style={{ ...quiet, overflow: 'hidden' }}><Builders entry={entry} nameOf={nameOf} size={20} /></span>
+      <span style={{ ...quiet, textAlign: when === 'date' ? 'left' : 'right', display: 'flex', justifyContent: when === 'date' ? 'flex-start' : 'flex-end' }}><PrLink entry={entry} size={13} /></span>
+      {when === 'date' && <span style={{ ...quiet, textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', color: NX.faint }}>{formatFullDate(releasedKey(entry))}</span>}
+    </div>
+  );
+}
+
+// A release that only carries other pull requests across ("prod copy of
+// #1502", "(dev)") is the record, not the news.
+const isRollup = (entry) => /\b(prod|production) copy\b|\(dev\)\s*$|pull requests? from dev\b/i.test(String(entry?.title || ''));
+
+// The week's biggest changes, by rule: new features first, then the changes
+// that touched the most files, the newest breaking a tie. Three at most.
+function headlinesOf(rows) {
+  const week = rows.filter((e) => isWithinDays(releasedKey(e), LATEST_DAYS));
+  const rank = (e) => (isRollup(e) ? 0 : e.type === 'New Feature' ? 2 : 1);
+  return [...(week.length ? week : rows.slice(0, 1))]
+    .sort((a, b) => rank(b) - rank(a) || filesOf(b) - filesOf(a) || newestFirst(a, b)).slice(0, 3);
+}
+
+// One of the week's biggest changes: three things and no more - what kind it
+// is, what it is called, who built it (with its pull request).
+function LatestStory({ entry, fresh, onOpen, nameOf, small = false }) {
+  return (
+    <div data-latest-story className="wn-latest-row" onClick={onOpen} style={{ cursor: 'pointer', fontFamily: FONT, minWidth: 0, height: '100%', boxSizing: 'border-box', padding: '16px 0 18px' }}>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}><KindWord entry={entry} />{fresh && <FreshMark />}</span>
+      <button type="button" data-latest-open onClick={(e) => { e.stopPropagation(); onOpen(); }}
+        style={{ ...titleButton(small ? 15 : 18, 700), display: 'block', marginTop: 8, lineHeight: 1.3 }}><span style={clamp(3)}>{entry.title}</span></button>
+      <LatestAction entry={entry} />
+      <div style={{ marginTop: 12, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, rowGap: 4, fontSize: 13, color: NX.dim }}>
+        <Builders entry={entry} nameOf={nameOf} size={20} />
+        {entry.prRef && <PrLink entry={entry} size={13} />}
+      </div>
+    </div>
+  );
+}
+
+// The rule under a heading is darker than the hairline between rows.
+const RULE = 'color-mix(in srgb, var(--nx-ink) 24%, transparent)';
+const RAIL_H = { margin: 0, display: 'flex', alignItems: 'baseline', gap: 8, paddingBottom: 9, borderBottom: `1px solid ${RULE}` };
+const railTitle = { fontSize: 15, fontWeight: 700, color: NX.ink };
+const railNote = { fontSize: 12, color: NX.faint, marginLeft: 'auto' };
+
+// Updates a day for the last two weeks. A day on the page takes you to it.
+function DaysChart({ entries, onDay, reachable }) {
+  const days = useMemo(() => {
+    const count = new Map();
+    for (const e of entries) { const k = localDayKey(releasedKey(e)); count.set(k, (count.get(k) || 0) + 1); }
+    const out = [];
+    const now = new Date();
+    for (let i = CHART_DAYS - 1; i >= 0; i -= 1) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i, 12);
+      const k = localDayKey(d.toISOString());
+      out.push({ key: k, iso: d.toISOString(), n: count.get(k) || 0, today: i === 0 });
+    }
+    return out;
+  }, [entries]);
+  const top = Math.max(1, ...days.map((d) => d.n));
+  const total = days.reduce((a, d) => a + d.n, 0);
+  return (
+    <section data-latest-chart aria-label={`Last ${CHART_DAYS} days`}>
+      <h3 style={RAIL_H}><span style={railTitle}>Last {CHART_DAYS} Days</span><span style={railNote}>{plural(total, 'update')}</span></h3>
+      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: 84, marginTop: 14 }}>
+        {days.map((d) => {
+          const can = d.n > 0 && reachable.has(d.key);
+          const words = `${formatFullDate(d.iso)} - ${d.n ? plural(d.n, 'update') : 'nothing published'}`;
+          const bar = { flex: 1, minWidth: 0, height: d.n ? `${Math.max(8, Math.round((d.n / top) * 100))}%` : 2, borderRadius: 2,
+            background: d.n ? NX.primary : NX.border, opacity: d.n && !d.today ? 0.55 : 1, border: 'none', padding: 0 };
+          return can
+            ? <button key={d.key} type="button" title={words} aria-label={words} onClick={() => onDay(d.key)} style={{ ...bar, cursor: 'pointer' }} />
+            : <span key={d.key} title={words} style={bar} />;
+        })}
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, fontSize: 12, color: NX.faint }}>
+        <span>{formatFullDate(days[0].iso)}</span><span>Today</span>
+      </div>
+    </section>
+  );
+}
+
+const railRow = { alignItems: 'center', columnGap: 10, width: '100%', textAlign: 'left', border: 'none', borderBottom: `1px solid ${NX.border}`,
+  background: 'transparent', padding: '9px 2px', cursor: 'pointer', fontFamily: FONT };
+// Who built the week's work, most first. A person narrows the list to theirs.
+function WeekBuilders({ entries, nameOf, picked, onPick }) {
+  const rows = useMemo(() => {
+    const by = new Map();
+    for (const e of entries) {
+      if (!isWithinDays(releasedKey(e), LATEST_DAYS)) continue;
+      for (const b of buildersOf(e, nameOf)) {
+        const row = by.get(b.key) || { ...b, n: 0 };
+        row.n += 1; by.set(b.key, row);
+      }
+    }
+    return [...by.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entries]);
+  if (!rows.length) return null;
+  return (
+    <section data-latest-builders aria-label="Who built it this week">
+      <h3 style={RAIL_H}><span style={railTitle}>Who Built It</span><span style={railNote}>This week</span></h3>
+      {rows.slice(0, 6).map((r) => {
+        const on = picked === r.key;
+        return (
+          <button key={r.key} type="button" aria-pressed={on} onClick={() => onPick(on ? '' : r.key)} title={on ? 'Show every developer' : `Show only what ${r.name} built`}
+            style={{ ...railRow, display: 'grid', gridTemplateColumns: '24px minmax(0, 1fr) auto' }}>
+            <Avatar email={r.email} name={r.name} size={24} card={false} />
+            <span style={{ fontSize: 13, fontWeight: on ? 700 : 500, color: on ? NX.blueInk : NX.ink, ...oneLine }}>{r.name}</span>
+            <span style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums', textAlign: 'right', fontWeight: 600, color: NX.ink }}>{r.n}</span>
+          </button>
+        );
+      })}
+    </section>
+  );
+}
+
+// Where the week's work went, most first. A place narrows the list to it.
+function WeekPlaces({ entries, picked, onPick }) {
+  const rows = useMemo(() => {
+    const by = new Map();
+    for (const e of entries) {
+      if (!isWithinDays(releasedKey(e), LATEST_DAYS)) continue;
+      const p = placeOf(e);
+      const row = by.get(p.sectionKey) || { key: p.sectionKey, label: p.sectionLabel, n: 0 };
+      row.n += 1; by.set(p.sectionKey, row);
+    }
+    return [...by.values()].sort((a, b) => b.n - a.n || a.label.localeCompare(b.label));
+  }, [entries]);
+  const [all, setAll] = useState(false);
+  if (!rows.length) return null;
+  const list = all ? rows : rows.slice(0, 5);
+  return (
+    <section data-latest-places aria-label="Where the work went this week">
+      <h3 style={RAIL_H}><span style={railTitle}>Where the Work Went</span><span style={railNote}>This week</span></h3>
+      {list.map((r) => {
+        const on = picked === r.key;
+        return (
+          <button key={r.key} type="button" aria-pressed={on} onClick={() => onPick(on ? '' : r.key)} title={on ? 'Show every place' : `Show only ${r.label}`}
+            style={{ ...railRow, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto' }}>
+            <span style={{ fontSize: 13, fontWeight: on ? 700 : 500, color: on ? NX.blueInk : NX.ink, ...oneLine }}>{r.label}</span>
+            <span style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums', textAlign: 'right', fontWeight: 600, color: NX.ink }}>{r.n}</span>
+          </button>
+        );
+      })}
+      {rows.length > 5 && (
+        <button type="button" onClick={() => setAll((v) => !v)} style={{ ...quietToggle(false), color: NX.blueInk, marginTop: 6 }}>
+          {all ? 'Show Fewer' : `Show All ${rows.length} Places`}
+        </button>
+      )}
+    </section>
+  );
+}
+
+// What is on its way: the pull requests open right now, as the Map tells it
+// (GET /nexus-map/pulls). No answer, or nothing open, and it is not drawn.
+function ComingNext({ onOpenMap }) {
+  const [pulls, setPulls] = useState(null);
+  useEffect(() => {
+    let live = true;
+    Promise.resolve().then(() => api.nexusMapPulls?.()).then((a) => { if (live && a?.enabled) setPulls(a.pulls || []); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
+  // A release to production is a batch of work already listed, not new work.
+  const built = useMemo(() => (pulls || []).filter((p) => p.base !== 'main'), [pulls]);
+  if (!built.length) return null;
+  return (
+    <section data-latest-coming aria-label="Coming next">
+      <h3 style={RAIL_H}><span style={railTitle}>Coming Next</span><span style={railNote}>{built.length} being built</span></h3>
+      {built.slice(0, 3).map((p) => (
+        <div key={p.number} style={{ padding: '9px 2px', borderBottom: `1px solid ${NX.border}` }}>
+          <div style={{ fontSize: 13, fontWeight: 500, lineHeight: 1.4, color: NX.ink, ...clamp(2) }}>{p.title}</div>
+          <div style={{ marginTop: 2, fontSize: 12, color: NX.faint }}>{[p.author, p.number ? `#${p.number}` : '', p.draft ? 'draft' : ''].filter(Boolean).join(' · ')}</div>
+        </div>
+      ))}
+      {onOpenMap && (
+        <button type="button" onClick={onOpenMap} style={{ ...quietToggle(false), color: NX.blueInk, marginTop: 6 }}>
+          See {built.length > 3 ? `All ${built.length}` : 'Them'} on the Map<ArrowRight size={14} aria-hidden="true" />
+        </button>
+      )}
+    </section>
+  );
+}
+
+// How the list is cut: by the day, or by what kind of change, where it
+// landed or who built it. Kept in this browser.
+const GROUPS = [{ key: 'day', label: 'Day', icon: CalendarDays }, { key: 'kind', label: 'Kind', icon: Shapes }, { key: 'place', label: 'Place', icon: MapPin }, { key: 'who', label: 'Developer', icon: User }];
+const KIND_ORDER = ['New Feature', 'Improvement', 'Bug Fix', 'Hotfix', 'Performance', 'Security Update', 'Maintenance'];
+const KIND_TITLES = { 'New Feature': 'New Features', 'Improvement': 'Improvements', 'Bug Fix': 'Bug Fixes', 'Hotfix': 'Hotfixes', 'Performance': 'Performance Updates',
+  'Security Update': 'Security Updates', 'Maintenance': 'Maintenance Updates' };
+const GROUP_KEY = 'nx-wn-latest-group';
+const readPref = (key) => { try { return window.localStorage.getItem(key) || ''; } catch { return ''; } };
+const writePref = (key, value) => { try { window.localStorage.setItem(key, value); } catch { /* storage blocked - it lasts this visit */ } };
+function sectionsOf(rows, group, nameOf) {
+  if (group === 'day') {
+    const out = [];
+    for (const e of rows) {
+      const k = localDayKey(releasedKey(e));
+      if (!out.length || out[out.length - 1].key !== k) {
+        const iso = releasedKey(e); const rel = relativeDayLabel(iso); const date = formatFullDate(iso);
+        out.push({ key: k, title: rel || date, sub: rel && rel !== date ? date : '', rows: [] });
+      }
+      out[out.length - 1].rows.push(e);
+    }
+    return out;
+  }
+  const by = new Map();
+  for (const e of rows) {
+    let key; let title; let who = null;
+    if (group === 'kind') { key = e.type || 'Update'; title = KIND_TITLES[key] || key; }
+    else if (group === 'place') { const p = placeOf(e); key = p.sectionKey; title = p.sectionLabel; }
+    else { who = buildersOf(e, nameOf)[0] || null; key = who?.key || 'unknown'; title = who?.name || 'Unknown'; }
+    if (!by.has(key)) by.set(key, { key, title, sub: '', who, rows: [] });
+    by.get(key).rows.push(e);
+  }
+  const out = [...by.values()];
+  const at = (k) => { const i = KIND_ORDER.indexOf(k); return i < 0 ? KIND_ORDER.length : i; };
+  return group === 'kind' ? out.sort((a, b) => at(a.key) - at(b.key)) : out.sort((a, b) => b.rows.length - a.rows.length || a.title.localeCompare(b.title));
+}
+
+// The width an element has, kept up as the window or the left menu changes.
+function useWidthOf(ref) {
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const read = () => setW(Math.round(el.getBoundingClientRect().width));
+    read();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return w;
+}
+
+function LatestRegister({ entries: allPublished, nameOf, myEmail, isAdmin, isExternal = false, onSetStatus, onEdit, loading = false, onOpenStatus, actions, onSeeAll, onOpenMap }) {
+  const { sinceAt, forYou, openEntry } = useContext(ChangelogActions);
+  const tight = useIsMobile('(max-width: 1279px)');     // no room beside the list: the side column goes under it
+  const roomy = !useIsMobile('(max-width: 1599px)');
+  const vast = !useIsMobile('(max-width: 2199px)');
+  const [mineOnly, setMineOnly] = useState(() => readQuery().get('for') === 'me');
+  const [newOnly, setNewOnly] = useState(false);
+  const [typeOnly, setTypeOnly] = useState('');
+  const [placeOnly, setPlaceOnly] = useState('');
+  const [whoOnly, setWhoOnly] = useState('');
+  const [group, setGroupState] = useState(() => (GROUPS.some((g) => g.key === readPref(GROUP_KEY)) ? readPref(GROUP_KEY) : 'day'));
+  const setGroup = (g) => { setGroupState(g); writePref(GROUP_KEY, g); };
+  const [openDays, setOpenDays] = useState(() => new Set());
+  const mainRef = useRef(null);
+  const mainW = useWidthOf(mainRef);
+  const fits = mainW >= COLS_AT ? 'cols' : 'compact';
+  const stacked = mainW > 0 && mainW < 640;              // the three biggest changes, one under another
+  const newCount = useMemo(() => allPublished.filter((e) => isNew(e, sinceAt)).length, [allPublished, sinceAt]);
+  // What the sentence, the chart and the side lists count: For You narrows them.
+  const base = useMemo(() => allPublished.filter((e) => !mineOnly || forYou(e)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [allPublished, mineOnly]);
+  const narrowed = !!(typeOnly || placeOnly || whoOnly || newOnly);
+  const entries = useMemo(() => base.filter((e) => (!newOnly || isNew(e, sinceAt))
+    && (!typeOnly || e.type === typeOnly) && (!placeOnly || placeOf(e).sectionKey === placeOnly)
+    && (!whoOnly || buildersOf(e, nameOf).some((b) => b.key === whoOnly))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [base, newOnly, typeOnly, placeOnly, whoOnly, sinceAt]);
+  const pinned = useMemo(() => entries.filter((e) => e.pinned).sort((a, b) => instant(b.pinnedAt) - instant(a.pinnedAt)), [entries]);
+  const shown = useMemo(() => {
+    const rest = entries.filter((e) => !e.pinned);
+    if (newOnly) return rest;
+    const week = rest.filter((e) => isWithinDays(releasedKey(e), LATEST_DAYS));
+    if (typeOnly || placeOnly || whoOnly) return week;
+    return week.length >= LATEST_FLOOR ? week : rest.slice(0, Math.max(week.length, LATEST_FLOOR));
+  }, [entries, newOnly, typeOnly, placeOnly, whoOnly]);
+  // The week's biggest changes lead the page; a narrowed list is just the list.
+  const headlines = useMemo(() => (narrowed || shown.length < 4 ? [] : headlinesOf(shown)), [narrowed, shown]);
+  const sections = useMemo(() => sectionsOf(shown, group, nameOf),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [shown, group]);
+  const reachable = useMemo(() => new Set(shown.map((e) => localDayKey(releasedKey(e)))), [shown]);
+  // Seen: what the page leads with - the pinned ones and the newest day,
+  // the same rule as the phone's cards.
+  useEffect(() => {
+    const newest = shown.length ? localDayKey(releasedKey(shown[0])) : '';
+    recordViews([...pinned, ...shown.filter((e) => localDayKey(releasedKey(e)) === newest)].map((e) => e.id));
+  }, [pinned, shown]);
+  const whoName = (key) => { for (const e of base) { const b = buildersOf(e, nameOf).find((x) => x.key === key); if (b) return b.name; } return 'This Developer'; };
+  const [opened, setDetails] = useState(null);
+  const say = useMemo(() => weekSentence(base), [base]);
+  const older = entries.length - pinned.length - shown.length;
+  const open = (e) => { recordViews([e.id]); setDetails(e); };
+  const when = group === 'day' ? 'time' : 'date';
+  const row = (e, i, all) => <LatestRow key={e.id} entry={e} fresh={isNew(e, sinceAt)} onOpen={() => open(e)} nameOf={nameOf} mode={fits} when={when} last={i === all.length - 1} />;
+  const toDay = (key) => {
+    if (group !== 'day') setGroup('day');
+    setOpenDays((s) => new Set(s).add(key));
+    setTimeout(() => {
+      const el = document.querySelector(`[data-latest-day="${key}"]`);
+      if (el?.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 0);
+  };
+  const clear = () => { setTypeOnly(''); setPlaceOnly(''); setWhoOnly(''); };
+  // All Updates, For You or what is new: one at a time. For You stays in the
+  // address so the view can be shared.
+  const setShow = (k) => { setNewOnly(k === 'new'); setMineOnly(k === 'mine'); writeQuery({ for: k === 'mine' ? 'me' : '' }); };
+  // What the list is narrowed to, each named with its own way out.
+  const picks = [
+    typeOnly && { key: 'kind', label: KIND_TITLES[typeOnly] || typeOnly, off: () => setTypeOnly('') },
+    placeOnly && { key: 'place', label: placeLabel(placeOnly) || placeOnly, off: () => setPlaceOnly('') },
+    whoOnly && { key: 'who', label: whoName(whoOnly), off: () => setWhoOnly('') },
+  ].filter(Boolean);
+  // Three weights, so the page reads as parts (Neil, 12/16/2026: "the sections
+  // are somewhat blending together"): a part's name is large with a wide gap
+  // over it; a group inside it is smaller over a darker rule; rows are parted
+  // by the faintest line.
+  const PART = { display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12, rowGap: 4, margin: '44px 0 0', scrollMarginTop: 12 };
+  const partTitle = { fontSize: 18, fontWeight: 700, color: NX.ink, letterSpacing: '-0.01em' };
+  const H = { display: 'flex', alignItems: 'baseline', gap: 8, margin: '30px 0 0', paddingBottom: 9, borderBottom: `1px solid ${RULE}`, scrollMarginTop: 12 };
+  const phrase = (on) => ({ border: 'none', background: 'none', padding: 0, cursor: 'pointer', fontFamily: FONT, fontSize: 14,
+    color: on ? NX.blueInk : NX.dim, fontWeight: on ? 700 : 400, textDecoration: on ? 'underline' : 'none', textUnderlineOffset: 4 });
+  const railW = vast ? 340 : roomy ? 300 : 264;
+  const side = !loading && allPublished.length > 0 && (<>
+    <DaysChart entries={base} onDay={toDay} reachable={reachable} />
+    <WeekBuilders entries={base} nameOf={nameOf} picked={whoOnly} onPick={setWhoOnly} />
+    <WeekPlaces entries={base} picked={placeOnly} onPick={setPlaceOnly} />
+    {!isExternal && <ComingNext onOpenMap={onOpenMap} />}
+  </>);
+  return (
+    <div style={{ padding: '14px 24px 28px' }}>
+      {/* One line under the tabs: the week in a sentence whose phrases narrow
+          the list, the two other ways to narrow it, and the module's buttons. */}
+      <div data-wn-first-line style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 18, rowGap: 6, minHeight: 36 }}>
+        <span data-wn-sentence style={{ flex: '1 1 320px', minWidth: 0, fontSize: 14, lineHeight: 1.5, color: NX.ink }}>
+          {!say.n ? 'Nothing new this week.' : (<>
+            <b style={{ fontWeight: 700 }}>{plural(say.n, 'update')} this week</b>
+            <span style={{ color: NX.dim }}> - </span>
+            {say.parts.map((p, i) => (
+              <span key={p.type}>
+                {i > 0 && <span style={{ color: NX.dim }}>, </span>}
+                <button type="button" aria-pressed={typeOnly === p.type} title={typeOnly === p.type ? 'Show every kind' : `Show only the ${typeWords(p.type, 2)}`}
+                  onClick={() => setTypeOnly((t) => (t === p.type ? '' : p.type))} style={phrase(typeOnly === p.type)}>{p.words}</button>
+              </span>
+            ))}
+          </>)}
+        </span>
+        {/* Whose updates: everything, the ones about the modules you use, or
+            what came since you last looked - one switch, set apart from the
+            sentence, beside the module's buttons. */}
+        <span data-latest-show style={{ marginLeft: 'auto', display: 'inline-flex' }}>
+          <Seg label="Show" value={newOnly ? 'new' : mineOnly ? 'mine' : 'all'} onChange={setShow} options={[
+            { key: 'all', label: 'All Updates', icon: List },
+            { key: 'mine', label: 'For You', icon: User, title: 'For You: the modules you use and the updates you follow' },
+            ...(newCount > 0 || newOnly ? [{ key: 'new', label: 'New', count: newCount, title: `${newCount} New Since Your Last Visit` }] : []),
+          ]} />
+        </span>
+        {actions}
+      </div>
+
+      <div style={{ marginTop: 10, maxWidth: 1180 }}>
+        <StatusSummary onOpen={onOpenStatus} />
+        <AttentionStrip entries={allPublished} onOpen={openEntry} />
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'stretch', gap: roomy ? 40 : 32 }}>
+      <div ref={mainRef} style={{ flex: '1 1 0', minWidth: 0 }}>
+      {loading ? <WhatsNewSkeleton isMobile={false} /> : (shown.length > 0 || pinned.length > 0) ? (<>
+        {headlines.length > 0 && (
+          <section data-latest-headlines aria-label="The week's biggest changes">
+            <div style={{ ...PART, marginTop: 18, paddingBottom: 9, borderBottom: `1px solid ${RULE}` }}>
+              <span style={partTitle} title="New features first, then the changes that touched the most files">The Week&apos;s Biggest Changes</span>
+            </div>
+            <div style={stacked ? undefined : { display: 'grid', gridTemplateColumns: `repeat(${headlines.length}, minmax(0, 1fr))` }}>
+              {headlines.map((e, i) => (
+                <div key={e.id} style={stacked ? { borderTop: i ? `1px solid ${NX.border}` : 'none' }
+                  : { minWidth: 0, paddingLeft: i ? 28 : 0, paddingRight: i < headlines.length - 1 ? 28 : 0, borderLeft: i ? `1px solid ${NX.border}` : 'none' }}>
+                  <LatestStory entry={e} fresh={isNew(e, sinceAt)} onOpen={() => open(e)} nameOf={nameOf} small={fits === 'compact'} />
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+        {pinned.length > 0 && (
+          <section data-whats-new-pinned>
+            <div style={{ ...PART, ...(headlines.length ? null : { marginTop: 18 }) }}><span style={partTitle}>Pinned</span></div>
+            <div style={{ marginTop: 10, borderTop: `1px solid ${RULE}` }}>{pinned.map(row)}</div>
+          </section>
+        )}
+        {/* The record: every update, one row each, the kind first. */}
+        <div data-latest-tools style={{ ...PART, alignItems: 'center', ...(headlines.length || pinned.length ? null : { marginTop: 18 }) }}>
+          <span style={partTitle}>{picks.length ? 'Matching Updates' : newOnly ? 'New Since Your Last Visit' : mineOnly ? 'For You' : 'Every Update'}</span>
+          <span style={{ fontSize: 13, color: NX.dim }}>{plural(shown.length, 'update')}</span>
+          {picks.map((f) => (
+            <button key={f.key} type="button" data-latest-pick={f.key} onClick={f.off} title={`Stop showing only ${f.label}`} aria-label={`Only ${f.label} - remove`}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 28, padding: '0 8px 0 10px', borderRadius: 7, border: `1px solid ${NX.border}`, background: NX.surface,
+                cursor: 'pointer', fontFamily: FONT, fontSize: 13, fontWeight: 600, color: NX.ink, whiteSpace: 'nowrap' }}>
+              {f.label}<X size={13} aria-hidden="true" style={{ color: NX.dim }} />
+            </button>
+          ))}
+          {picks.length > 0 && <button type="button" data-latest-clear onClick={clear} style={{ ...quietToggle(false), color: NX.blueInk }}>Show Everything</button>}
+          <span style={{ marginLeft: 'auto', display: 'inline-flex' }}><Seg show label="Group by" value={group} onChange={setGroup} options={GROUPS} /></span>
+        </div>
+        {sections.map((d, si) => {
+          const folds = !narrowed && !openDays.has(d.key) && d.rows.length >= DAY_FOLDS_AT;
+          const rows = folds ? d.rows.slice(0, DAY_SHOWS) : d.rows;
+          return (
+            <section key={d.key} data-latest-section={d.key} {...(group === 'day' ? { 'data-latest-day': d.key } : {})}>
+              <div style={{ ...H, marginTop: si === 0 ? 16 : 30 }}>
+                {d.who && <span style={{ alignSelf: 'center', display: 'inline-flex' }}><Avatar email={d.who.email} name={d.who.name} size={22} card={false} /></span>}
+                <span style={{ fontSize: 14, fontWeight: 700, color: NX.ink }}>{d.title}</span>
+                {d.sub && <span style={{ fontSize: 13, color: NX.dim }}>{d.sub}</span>}
+                <span style={{ marginLeft: 'auto', fontSize: 12, color: NX.faint }}>{plural(d.rows.length, 'update')}</span>
+              </div>
+              {rows.map(row)}
+              {folds && (
+                <button type="button" data-latest-more aria-expanded="false" onClick={() => setOpenDays((s) => new Set(s).add(d.key))}
+                  style={{ ...quietToggle(false), color: NX.blueInk, display: 'flex', width: '100%', padding: '10px 0', borderTop: `1px solid ${NX.border}` }}>
+                  Show {d.rows.length - rows.length} More From {d.title}
+                </button>
+              )}
+            </section>
+          );
+        })}
+        {older > 0 && onSeeAll && (
+          <button type="button" data-latest-older onClick={onSeeAll} style={{ ...quietToggle(false), color: NX.blueInk, marginTop: 18 }}>
+            See {plural(older, 'Older Update')} in the Timeline<ArrowRight size={14} />
+          </button>
+        )}
+      </>) : (
+        <p style={{ margin: '48px 0', fontSize: 13, color: NX.dim }}>
+          {mineOnly || narrowed ? 'Nothing here with these filters.' : 'No updates published yet.'}
+        </p>
+      )}
+      {/* No room beside the list: the same side lists stand under it. */}
+      {tight && side && (
+        <aside data-latest-rail aria-label="This week at a glance" style={{ marginTop: 44, paddingTop: 28, borderTop: `1px solid ${RULE}`, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', columnGap: 40, rowGap: 32 }}>{side}</aside>
+      )}
+      </div>
+
+      {/* Beside the list: the fortnight as a picture, who built the week's
+          work, where it went, and what is being built now. */}
+      {!tight && side && (
+        <aside data-latest-rail aria-label="This week at a glance" style={{ flex: `0 0 ${railW}px`, minWidth: 0, boxSizing: 'content-box', marginTop: 18, paddingLeft: roomy ? 40 : 32, borderLeft: `1px solid ${NX.border}`, display: 'flex', flexDirection: 'column', gap: 36 }}>{side}</aside>
+      )}
+      </div>
+
+      {opened && (
+        <SlideOver entry={entries.find((x) => x.id === opened.id) || allPublished.find((x) => x.id === opened.id) || opened} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin}
+          onClose={() => setDetails(null)} onSetStatus={onSetStatus}
+          onEdit={isAdmin ? () => { onEdit(opened); setDetails(null); } : undefined} />
+      )}
+    </div>
+  );
+}
+
+function WhatsNewPhone({ entries: allPublished, nameOf, myEmail, isAdmin, onSetStatus, onEdit, loading = false, onOpenStatus }) {
   const { sinceAt, forYou, openEntry } = useContext(ChangelogActions);
   // For You (the modules you use) and New Since Your Last Visit (Oct 16 2026).
   const [mineOnly, setMineOnly] = useState(() => readQuery().get('for') === 'me');
@@ -1050,7 +1792,8 @@ function PaneDivider({ value, onChange, containerRef }) {
   );
 }
 
-function TimelineTab({ entries, nameOf, myEmail, isAdmin, onSetStatus, onEdit, loading = false }) {
+function TimelineTab({ entries, nameOf, myEmail, isAdmin, onSetStatus, onEdit, loading = false, actions = null }) {
+  const [moreOpen, setMoreOpen] = useState(false);
   const { forYou, flash } = useContext(ChangelogActions);
   // Every filter starts from the address bar and writes back to it, so a
   // filtered Timeline is a link you can share (Oct 16 2026).
@@ -1295,11 +2038,12 @@ function TimelineTab({ entries, nameOf, myEmail, isAdmin, onSetStatus, onEdit, l
     );
   }
 
+  const moreActive = [envFilter !== ALL, versionFilter !== ALL, !!fromDate || !!toDate, comparing, !!breakingOnly, !!mineOnly].filter(Boolean).length;
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', padding: isMobile ? '14px 12px' : '20px 16px', height: isMobile ? 'auto' : '100%' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', padding: isMobile ? '14px 12px' : '14px 24px 16px', height: isMobile ? 'auto' : '100%' }}>
       {/* Filters */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: isMobile ? 12 : 16 }}>
-        <div style={{ position: 'relative', flex: '1 1 240px', minWidth: isMobile ? '100%' : 200 }}>
+      <div data-wn-first-line style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: isMobile ? 12 : 16 }}>
+        <div style={{ position: 'relative', flex: isMobile ? '1 1 240px' : '0 1 300px', minWidth: isMobile ? '100%' : 200 }}>
           <Search size={15} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: NX.faint, pointerEvents: 'none' }} />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search updates, tags, work items…" style={{ ...inputStyle, paddingLeft: 30 }} />
         </div>
@@ -1313,6 +2057,7 @@ function TimelineTab({ entries, nameOf, myEmail, isAdmin, onSetStatus, onEdit, l
             <option value={ALL}>All Categories</option>
             {CHANGE_TYPES.map((t) => <option key={t} value={t}>{CHANGE_TYPE_META[t].label}</option>)}
           </FilterSelect>
+          {isMobile && (<>
           <FilterSelect className="" value={envFilter} allValue={ALL} onChange={setEnvFilter} style={selStyle} label="Environment">
             <option value={ALL}>All Environments</option>
             {/* Live in Production (Oct 18 2026): a merge on the dev site counts as Staging until it reaches main. */}
@@ -1322,10 +2067,32 @@ function TimelineTab({ entries, nameOf, myEmail, isAdmin, onSetStatus, onEdit, l
             <option value={ALL}>All Versions</option>
             {versions.map((v) => <option key={v} value={v}>{v}</option>)}
           </FilterSelect>
+          </>)}
         </div>
+        {/* A computer: the less used filters wait behind one button, and the
+            count and the module's buttons end this same line. */}
+        {!isMobile && (<>
+          <button type="button" data-wn-more-filters aria-expanded={moreOpen || moreActive} onClick={() => setMoreOpen((v) => !v)}
+            style={{ ...btn('outline'), ...(moreActive ? { borderColor: NX.blue, color: NX.blueInk } : null) }}>
+            <SlidersHorizontal size={14} />More Filters{moreActive ? ` (${moreActive})` : ''}
+          </button>
+          <span style={{ marginLeft: 4 }}><FilterCount shown={filtered.length} total={entries.length} one="update" many="updates" filtered={!!anyFilter} onClear={clearAll} /></span>
+          {actions}
+        </>)}
       </div>
       {/* Date range, version comparison, quick toggles, and the link to this view */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: isMobile ? -4 : -8, marginBottom: isMobile ? 12 : 14, fontSize: 13, color: NX.dim }}>
+      {(isMobile || moreOpen || moreActive > 0) && <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: isMobile ? -4 : -8, marginBottom: isMobile ? 12 : 14, fontSize: 13, color: NX.dim }}>
+        {!isMobile && (<>
+        <FilterSelect className="" value={envFilter} allValue={ALL} onChange={setEnvFilter} style={selStyle} label="Environment">
+          <option value={ALL}>All Environments</option>
+            {/* Live in Production (Oct 18 2026): a merge on the dev site counts as Staging until it reaches main. */}
+            {ENVIRONMENTS.map((e2) => <option key={e2} value={e2}>{envLabel(e2)}</option>)}
+        </FilterSelect>
+        <FilterSelect className="" value={versionFilter} allValue={ALL} onChange={setVersionFilter} style={selStyle} label="Version">
+          <option value={ALL}>All Versions</option>
+            {versions.map((v) => <option key={v} value={v}>{v}</option>)}
+        </FilterSelect>
+        </>)}
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>From
           {/* The app's own calendar, MM/DD/YYYY whatever the computer's locale (a native date box said dd-mm-yyyy). */}
           <DateField value={fromDate || null} onChange={(v) => setFromDate(v || '')} placeholder="MM/DD/YYYY" title="From date" style={{ ...inputStyle, width: 'auto', minWidth: 132, padding: '6px 10px', display: 'inline-flex' }} />
@@ -1362,19 +2129,14 @@ function TimelineTab({ entries, nameOf, myEmail, isAdmin, onSetStatus, onEdit, l
         </label>
         <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 12 }}>
           {/* The count follows the filters (Neil, 12/10/2026): "8 of 120 updates". */}
-          <FilterCount shown={filtered.length} total={entries.length} one="update" many="updates" filtered={!!anyFilter} onClear={clearAll} />
+          {isMobile && <FilterCount shown={filtered.length} total={entries.length} one="update" many="updates" filtered={!!anyFilter} onClear={clearAll} />}
           <button type="button" onClick={async () => {
             let ok = false;
             try { await navigator.clipboard.writeText(window.location.href); ok = true; } catch { ok = false; }
             flash(ok ? 'Link to this view copied.' : 'Could not copy the link.', !ok);
           }} style={{ ...btn('ghost'), padding: 0, fontSize: 13, color: NX.blueInk }}><Copy size={13} />Copy Link to This View</button>
         </span>
-      </div>
-
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-        <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: NX.ink }}>Activity Timeline</h2>
-        <span style={{ fontSize: 12, fontWeight: 600, color: NX.dim }}>{plural(filtered.length, 'entry', 'entries')}</span>
-      </div>
+      </div>}
 
       {/* The list and the detail, with a bar between them to drag (Neil,
           11/04/2026): each person's split is kept in this browser. */}
@@ -1386,7 +2148,7 @@ function TimelineTab({ entries, nameOf, myEmail, isAdmin, onSetStatus, onEdit, l
           {groups.map(([k, group]) => (
             <div key={k}>
               <DayHeader group={group} />
-              <div style={{ ...card, overflow: 'hidden' }}>
+              <div style={isMobile ? { ...card, overflow: 'hidden' } : { borderTop: `1px solid ${NX.border}` }}>
                 {group.map((entry) => (
                   <TimelineRow key={entry.id} entry={entry} nameOf={nameOf} compact={compactRows} selected={!isMobile && entry.id === selectedId}
                     onClick={() => (isMobile ? setSheet(entry) : setSelectedId(entry.id))} />
@@ -1406,7 +2168,7 @@ function TimelineTab({ entries, nameOf, myEmail, isAdmin, onSetStatus, onEdit, l
         {/* Detail pane (wider screens; a phone opens the sheet below) */}
         {!isMobile && <div style={{ minHeight: 0 }}>
           {selected && !expanded ? (
-            <div style={{ height: '100%', overflow: 'hidden', borderRadius: 12, border: `1px solid ${NX.border}` }}>
+            <div style={{ height: '100%', overflow: 'hidden', borderLeft: `1px solid ${NX.border}` }}>
               <DetailCard entry={selected} nameOf={nameOf} myEmail={myEmail} isAdmin={isAdmin}
                 expanded={false} onToggleExpand={() => setExpanded(true)} onSetStatus={onSetStatus}
                 onEdit={isAdmin ? () => onEdit(selected) : undefined} />
@@ -1439,13 +2201,13 @@ function TimelineTab({ entries, nameOf, myEmail, isAdmin, onSetStatus, onEdit, l
 // The pull request an update came from (Neil, 11/04/2026: "make sure the PR
 // number is listed"): "#1002" on every Timeline row and in the detail, where
 // it links to the pull request. Inside a row (itself a button) it is text.
-function PrRef({ entry, link = false, size = 12 }) {
+function PrRef({ entry, link = false, size = 12, quiet = false }) {
   const body = (<><GitPullRequest size={size} style={{ color: NX.faint, flexShrink: 0 }} />{entry.prRef}</>);
   const style = { display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0, fontVariantNumeric: 'tabular-nums' };
   if (link && entry.prUrl && /^https:\/\/github\.com\//.test(entry.prUrl)) {
     return (
       <a href={entry.prUrl} target="_blank" rel="noopener noreferrer" title={`Open pull request ${entry.prRef}`}
-        style={{ ...style, color: NX.blueInk, textDecoration: 'none' }}>{body}</a>
+        className={quiet ? 'wn-pr-quiet' : undefined} style={{ ...style, color: quiet ? undefined : NX.blueInk, textDecoration: 'none' }}>{body}</a>
     );
   }
   return <span style={style} title={`Pull request ${entry.prRef}`}>{body}</span>;
@@ -1492,7 +2254,7 @@ function TimelineRow({ entry, nameOf, selected, onClick, compact = false }) {
     <button onClick={onClick} aria-current={selected ? 'true' : undefined} style={{
       display: 'flex', alignItems: 'flex-start', gap: 12, width: '100%', textAlign: 'left', cursor: 'pointer',
       border: 'none', borderBottom: `1px solid ${NX.border}`, padding: compact ? '12px 14px' : '14px 16px', minHeight: 56,
-      background: selected ? 'rgba(37,99,235,0.08)' : 'transparent', boxShadow: selected ? `inset 3px 0 0 ${NX.blue}` : 'none', fontFamily: FONT,
+      background: selected ? 'rgba(37,99,235,0.08)' : 'transparent', fontFamily: FONT,
     }}>
       {/* card={false}: the row is itself a button. */}
       <span data-row-author title={authorTitle} aria-label={authorTitle || undefined}
@@ -1746,7 +2508,7 @@ function AutoDraftStatus({ refreshKey }) {
 // Manage (admin, opened from the header's Manage button) - the publish queue,
 // reach and response, and every update
 // ═══════════════════════════════════════════════════════════════════════════
-function ManageTab({ entries, nameOf, myEmail, onSetStatus, onEdit, onGenerate, onPublish, onPublishAll, onDelete, onBulk, flash }) {
+function ManageTab({ entries, nameOf, myEmail, onSetStatus, onEdit, onGenerate, onPublish, onPublishAll, onDelete, onBulk, flash, actions = null }) {
   const { openEntry } = useContext(ChangelogActions);
   // Read rate, weekly trends, most reacted, helpful votes (changelog_extras.insights).
   const [insights, setInsights] = useState(null);
@@ -1805,7 +2567,8 @@ function ManageTab({ entries, nameOf, myEmail, onSetStatus, onEdit, onGenerate, 
   ];
 
   return (
-    <div style={{ padding: isMobile ? '14px 12px' : '20px 16px' }}>
+    <div style={{ padding: isMobile ? '14px 12px' : '14px 24px 24px' }}>
+      {isMobile ? (<>
       {/* Phones: the title, then the two actions sharing a full-width row. */}
       <div style={{ display: 'flex', flexWrap: isMobile ? 'wrap' : 'nowrap', alignItems: 'center', justifyContent: 'space-between', gap: isMobile ? 10 : 8, marginBottom: isMobile ? 10 : 4 }}>
         <div style={{ minWidth: 0 }}>
@@ -1847,7 +2610,37 @@ function ManageTab({ entries, nameOf, myEmail, onSetStatus, onEdit, onGenerate, 
         ))}
       </div>
 
-      <InsightsPanel insights={insights} onOpen={(id) => openEntry(id)} />
+      </>) : (<>
+        {/* A computer: what Manage has to say is one sentence, its tools and
+            the module's buttons end that line, and how publishing works is
+            one quiet line under it - no title, no tiles (11/17/2026). */}
+        <div data-wn-first-line style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 14, rowGap: 6, minHeight: 36 }}>
+          <span data-whats-new-analytics style={{ fontSize: 14, color: NX.ink }}>
+            <b style={{ fontWeight: 700 }}>{plural(publishedCount, 'update')} published</b>
+            <span style={{ color: NX.dim }}>{totals ? ` - seen by ${plural(totals.peopleReached ?? 0, 'person', 'people')} in ${plural(totals.views ?? 0, 'view')}, ${plural(totals.reactions ?? 0, 'reaction')}, ${plural(totals.comments ?? 0, 'comment')}` : ''}</span>
+          </span>
+          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
+            {onGenerate && (
+              <button style={{ ...btn('outline'), opacity: generating ? 0.6 : 1 }} disabled={generating} onClick={generate}>
+                <GitBranch size={15} style={generating ? { animation: 'spin 0.9s linear infinite' } : undefined} />
+                {generating ? 'Checking…' : 'Check for Updates'}
+              </button>
+            )}
+            <button type="button" style={{ ...btn('outline'), opacity: checkingProd ? 0.6 : 1 }} disabled={checkingProd} onClick={checkProduction}
+              title="Which merged updates have reached production">
+              <Server size={15} />{checkingProd ? 'Checking…' : 'Check Production'}
+            </button>
+            <WhatsNewExport entries={entries} analytics={analytics} insights={insights} statusOf={statusOf} />
+            {actions && <div style={{ display: 'contents' }}>{actions}</div>}
+          </div>
+        </div>
+        <p style={{ margin: '6px 0 18px', maxWidth: 900, fontSize: 13, lineHeight: 1.5, color: NX.dim }}>
+          Everything merged publishes itself a few minutes after it lands; Check for Updates runs that now. Updates you add publish at once, and a teammate&apos;s wait in Pending Review.
+        </p>
+        <AutoDraftStatus refreshKey={statusKey} />
+      </>)}
+
+      <InsightsPanel insights={insights} onOpen={(id) => openEntry(id)} plain={!isMobile} />
 
       {/* Pending Review shows only while something waits (Oct 16 2026): merges
           publish themselves, so an empty box here was the usual sight. The
@@ -1918,7 +2711,7 @@ function ManageTab({ entries, nameOf, myEmail, onSetStatus, onEdit, onGenerate, 
           <button type="button" onClick={() => setPicked(new Set())} style={{ ...btn('ghost'), padding: '4px 6px', marginLeft: 'auto', color: NX.dim }}>Clear</button>
         </div>
       )}
-      <div style={{ ...card, overflow: 'hidden' }}>
+      <div style={isMobile ? { ...card, overflow: 'hidden' } : { borderTop: `1px solid ${NX.border}` }}>
         {rest.map(({ entry, status }) => {
           const meta = typeMeta(entry.type);
           const sm = STATUS_META[status] || { color: NX.dim, tint: NX.border2 };
@@ -1940,7 +2733,7 @@ function ManageTab({ entries, nameOf, myEmail, onSetStatus, onEdit, onGenerate, 
           // and 40px icon targets.
           const iconBtn = { ...btn('ghost'), padding: 6, color: NX.faint, flexShrink: 0, ...(isMobile ? { width: 40, height: 40, justifyContent: 'center' } : null) };
           const again = status === 'Released';
-          const actions = (<>
+          const rowActions = (<>
             <button onClick={() => onEdit(entry)} title="Edit" aria-label={`Edit ${entry.title}`} style={iconBtn}><Pencil size={isMobile ? 16 : 14} /></button>
             {onPublish && (
               <button onClick={() => onPublish(entry)} title={again ? 'Re-publish' : 'Publish'} aria-label={`${again ? 'Re-publish' : 'Publish'} ${entry.title}`} style={iconBtn}>
@@ -1972,18 +2765,18 @@ function ManageTab({ entries, nameOf, myEmail, onSetStatus, onEdit, onGenerate, 
                   {numbers}
                 </div>
               </button>
-              {actions}
+              {rowActions}
             </div>
           ) : (
-            <div key={entry.id} style={{ display: 'flex', alignItems: 'center', gap: 12, borderBottom: `1px solid ${NX.border2}`, padding: '10px 16px' }}>
+            <div key={entry.id} style={{ display: 'flex', alignItems: 'center', gap: 12, borderBottom: `1px solid ${NX.border2}`, padding: '10px 2px' }}>
               {tick}
-              <span style={chip(meta.color, meta.tint)}>{meta.label}</span>
+              <span style={{ flexShrink: 0, width: 108, fontSize: 12, fontWeight: 700, color: meta.color }}>{meta.label}</span>
               <button onClick={() => setReviewing(entry)} style={{ minWidth: 0, flex: 1, textAlign: 'left', border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', fontFamily: FONT, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13, fontWeight: 600, color: NX.ink }}>{entry.title}</button>
               <span style={{ flexShrink: 0, fontSize: 12, color: NX.faint }}>{entry.module}</span>
               {flags}
               {numbers}
-              <Badge label={status} color={sm.color} tint={sm.tint} />
-              {actions}
+              <span style={{ flexShrink: 0, fontSize: 12, fontWeight: 700, color: sm.color }}>{status}</span>
+              {rowActions}
             </div>
           );
         })}
@@ -2040,7 +2833,9 @@ function DetailCard({ entry, nameOf, myEmail, isAdmin, onClose, expanded, onTogg
 
   const changeStatus = (next) => { setStatusLocal(next); setStatusOpen(false); onSetStatus?.(entry, next); };
 
-  const label11 = { fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4, color: NX.faint };
+  const label11 = { fontSize: 12, fontWeight: 700, color: NX.dim };
+  // A state is a word in its color, never a pill (11/17/2026).
+  const word = (color) => ({ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 700, color, whiteSpace: 'nowrap' });
   const isMobile = useIsMobile();
   const padX = isMobile ? 16 : 24;
   // Phones: the admin actions live in one sheet behind More.
@@ -2097,7 +2892,7 @@ function DetailCard({ entry, nameOf, myEmail, isAdmin, onClose, expanded, onTogg
         </div>
       ) : (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: isMobile ? `calc(12px + env(safe-area-inset-top)) ${padX}px 0` : `18px ${padX}px 0` }}>
-        <span style={chip(meta.color, meta.tint)}>{meta.label}</span>
+        <span style={word(meta.color)}>{meta.label}</span>
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 8 }}>
           {onPin && status === 'Released' && (
             <button type="button" onClick={() => onPin(entry)} aria-pressed={!!entry.pinned} style={{ ...btn('outline'), ...(entry.pinned ? { color: NX.blueInk, borderColor: NX.blue } : null) }}>
@@ -2112,7 +2907,7 @@ function DetailCard({ entry, nameOf, myEmail, isAdmin, onClose, expanded, onTogg
           {onEdit && <button onClick={onEdit} style={btn('outline')}><Pencil size={13} />Edit</button>}
           {isAdmin ? (
             <div ref={statusRef} style={{ position: 'relative' }}>
-              <button onClick={() => setStatusOpen((o) => !o)} style={{ ...chip(statusMeta.color, statusMeta.tint), border: 'none', cursor: 'pointer', padding: '5px 11px' }}>
+              <button onClick={() => setStatusOpen((o) => !o)} style={{ ...word(statusMeta.color), border: 'none', background: 'none', cursor: 'pointer', padding: '5px 0', fontFamily: FONT }}>
                 {status}<ChevronDown size={13} />
               </button>
               {statusOpen && (
@@ -2124,7 +2919,7 @@ function DetailCard({ entry, nameOf, myEmail, isAdmin, onClose, expanded, onTogg
               )}
             </div>
           ) : (
-            <span style={chip(statusMeta.color, statusMeta.tint)}>{status}</span>
+            <span style={word(statusMeta.color)}>{status}</span>
           )}
           {onToggleExpand && !isMobile && (
             <button onClick={onToggleExpand} title={expanded ? 'Collapse' : 'Expand to full page'} style={{ ...btn('ghost'), padding: 6, color: NX.dim }}>
@@ -2140,9 +2935,9 @@ function DetailCard({ entry, nameOf, myEmail, isAdmin, onClose, expanded, onTogg
       <div style={{ padding: `8px ${padX}px ${isMobile ? 12 : 16}px` }}>
         {isMobile && (
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: 8 }}>
-            <span style={chip(meta.color, meta.tint)}>{meta.label}</span>
-            {status !== 'Released' && <span style={chip(statusMeta.color, statusMeta.tint)}>{status}</span>}
-            {entry.pinned && <span style={chip(NX.blue, 'rgba(37,99,235,0.10)')}><Pin size={11} />Pinned</span>}
+            <span style={word(meta.color)}>{meta.label}</span>
+            {status !== 'Released' && <span style={word(statusMeta.color)}>{status}</span>}
+            {entry.pinned && <span style={word(NX.blueInk)}><Pin size={11} />Pinned</span>}
           </div>
         )}
         <h2 style={{ margin: 0, fontSize: 24, lineHeight: 1.3, fontWeight: 700, color: NX.ink }}>{entry.title}</h2>

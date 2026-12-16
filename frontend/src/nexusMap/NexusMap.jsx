@@ -22,7 +22,7 @@ import { useNexusMap, useMapServer } from './useNexusMap';
 import { buildModel, changesSentence, find, followKey, leansSentence, rippleOf, sizeSentence, stampWords, stripCounts } from './model';
 import MapCanvas, { NodeDot } from './MapCanvas';
 import MapList from './MapList';
-import { NodeDetails, Overview } from './MapPanel';
+import { NodeDetails, Overview, ChangeLists } from './MapPanel';
 import Term from './Term';
 import { TOUR } from './tour';
 import './nexusMap.css';
@@ -46,7 +46,7 @@ const seg = (on) => ({
 });
 
 export default function NexusMap({
-  entries = [], whenOf, stageOf, onOpenEntry, onSeeAll, query, flash, isMobile = false, subscription = null, onFollow, focusUpdate = '',
+  entries = [], whenOf, stageOf, onOpenEntry, onSeeAll, query, flash, isMobile = false, subscription = null, onFollow, focusUpdate = '', actions = null,
 }) {
   const { status, map, retry } = useNexusMap();
   const server = useMapServer();
@@ -68,6 +68,7 @@ export default function NexusMap({
   const [text, setText] = useState('');
   const [sheet, setSheet] = useState(null);       // phone: 'details' | 'help'
   const [menu, setMenu] = useState(false);
+  const [help, setHelp] = useState(false);   // a computer: How to Read This Map, on request
   const [drawing, setDrawing] = useState(false);
   const menuRef = useRef(null);
   const pictureRef = useRef(null);
@@ -100,6 +101,8 @@ export default function NexusMap({
     setOfferTour(false);
     markTourOffered();
     if (asList) setAsList(false);
+    // The tour points at the side panel, which a computer shows only on request.
+    if (!isMobile) setHelp(true);
     window.dispatchEvent(new CustomEvent(TOUR_EVENT, { detail: { tour: TOUR } }));
   };
   const skipTour = () => { setOfferTour(false); markTourOffered(); };
@@ -179,7 +182,7 @@ export default function NexusMap({
   );
 
   const tools = (
-    <div data-nxmap-tools style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, margin: isMobile ? '8px 0 0' : '16px 0 0' }}>
+    <div data-nxmap-tools style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, margin: isMobile ? '8px 0 0' : 0, minHeight: isMobile ? undefined : 36 }}>
       <label style={{ position: 'relative', flex: isMobile ? '1 1 100%' : '1 1 180px', maxWidth: isMobile ? undefined : 280, minWidth: 0 }}>
         <Search size={15} aria-hidden="true" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: NX.faint, pointerEvents: 'none' }} />
         <input type="search" value={text} onChange={(e) => setText(e.target.value)} aria-label="Find on the Map"
@@ -199,7 +202,7 @@ export default function NexusMap({
           ))}
         </div>
       )}
-      <div ref={menuRef} style={{ position: 'relative', marginLeft: 'auto' }}>
+      <div ref={menuRef} style={{ position: 'relative', marginLeft: isMobile ? 'auto' : 0 }}>
         <button type="button" aria-label="More" aria-haspopup="menu" aria-expanded={menu} title="More"
           style={{ ...btn('ghost'), width: 36, height: 32, padding: 0, justifyContent: 'center' }} onClick={() => setMenu((v) => !v)}>
           <MoreHorizontal size={18} aria-hidden="true" />
@@ -228,17 +231,22 @@ export default function NexusMap({
           </div>
         )}
       </div>
+      {!isMobile && actions}
     </div>
   );
 
   const picture = (
-    <div ref={pictureRef} style={{ padding: isMobile ? '14px 12px 28px' : '20px 24px 44px' }}>
-      <p data-nxmap-size style={{ margin: 0, maxWidth: 780, fontSize: FS.read, lineHeight: 1.55, color: NX.ink }}>{sizeSentence(model, { short: isMobile })}</p>
-      {isMobile
-        ? <button type="button" data-nxmap-tools className="nxmap-text-btn" style={{ marginTop: 2 }} onClick={() => setSheet('help')}>How to Read This Map</button>
-        : <p style={{ margin: '6px 0 0', fontSize: FS.label, color: NX.dim }}>{stampWords(map)}</p>}
-      {tools}
-      {lens === 'links' && !hits && !ripple && (
+    <div ref={pictureRef} style={{ padding: isMobile ? '14px 12px 28px' : '14px 24px 28px' }}>
+      {/* A computer: the tools and the module's buttons are the first line
+          under the tabs; what the map says is one sentence under them. */}
+      {!isMobile && tools}
+      <p data-nxmap-size style={{ margin: isMobile ? 0 : '12px 0 0', maxWidth: isMobile ? 780 : 980, fontSize: FS.read, lineHeight: 1.55, color: NX.ink }}>
+        {sizeSentence(model, { short: isMobile })}
+        {!isMobile && lens === 'links' && !hits && !ripple && <span data-nxmap-leans style={{ color: NX.dim }}> {leansSentence(model)}</span>}
+      </p>
+      {isMobile && <button type="button" data-nxmap-tools className="nxmap-text-btn" style={{ marginTop: 2 }} onClick={() => setSheet('help')}>How to Read This Map</button>}
+      {isMobile && tools}
+      {isMobile && lens === 'links' && !hits && !ripple && (
         <p data-nxmap-leans style={{ margin: '12px 0 0', maxWidth: 780, fontSize: FS.body, color: NX.dim }}>{leansSentence(model)}</p>
       )}
       {lens === 'changes' && !hits && (
@@ -272,8 +280,22 @@ export default function NexusMap({
       <div style={{ marginTop: 18 }}>
         {asList
           ? <MapList model={model} picked={pickedKey} onPick={pick} lens={lens} days={days} hits={hits} now={now} ripple={ripple} />
-          : <MapCanvas model={model} picked={pickedKey} onPick={pick} lens={lens} days={days} hits={hits} now={now} ripple={ripple} />}
+          : <MapCanvas model={model} picked={pickedKey} onPick={pick} lens={lens} days={days} hits={hits} now={now} ripple={ripple} wheel={!isMobile} />}
       </div>
+      {/* A computer keeps the whole width for the map, so what is changing
+          is listed under it; a phone reads it in How to Read This Map. */}
+      {!isMobile && lens === 'changes' && !hits && !ripple && (
+        <ChangeLists model={model} now={now} onOpenEntry={onOpenEntry} building={canBuild} columns />
+      )}
+      {!isMobile && !asList && (
+        <p data-nxmap-legend data-nxmap-tools style={{ margin: '14px 0 0', fontSize: FS.label, color: NX.dim, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 18px' }}>
+          <span>A bigger circle is a bigger module</span>
+          <span>A thicker line is a stronger tie</span>
+          <span>A dashed circle is an outside system</span>
+          <button type="button" className="nxmap-text-btn" style={{ fontSize: FS.label }} aria-expanded={help} onClick={() => { pick(null); setHelp((v) => !v); }}>How to Read This Map</button>
+          <span style={{ marginLeft: 'auto' }}>{stampWords(map)}</span>
+        </p>
+      )}
     </div>
   );
 
@@ -317,7 +339,7 @@ export default function NexusMap({
   return (
     <div data-nxmap style={{ display: 'flex', height: '100%', minHeight: 0, fontFamily: FONT, color: NX.ink }}>
       <div className="nx-scroll" style={{ flex: 1, minWidth: 0, overflow: 'auto' }}>{picture}</div>
-      <aside aria-label={node ? node.label : 'How to Read This Map'} style={{
+      {(node || help) && <aside aria-label={node ? node.label : 'How to Read This Map'} style={{
         width: 372, flexShrink: 0, overflow: 'auto', boxSizing: 'border-box', padding: '20px 20px 44px',
         background: NX.surface, borderLeft: `1px solid ${NX.border}`,
       }} className="nx-scroll">
@@ -332,8 +354,17 @@ export default function NexusMap({
             </div>
             <div key={pickedKey} style={{ paddingRight: 0 }}>{details(true)}</div>
           </>
-        ) : <Overview model={model} now={now} onOpenEntry={onOpenEntry} building={canBuild} onTour={startTour} />}
-      </aside>
+        ) : (<>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', height: 0 }}>
+            <button type="button" aria-label="Close" title="Close" onClick={() => setHelp(false)}
+              style={{ ...btn('ghost'), width: 32, height: 32, padding: 0, justifyContent: 'center', marginTop: -4, marginRight: -6 }}>
+              <X size={17} aria-hidden="true" />
+            </button>
+          </div>
+          {/* The guide alone: on a computer what is changing is listed under the map, in Changes. */}
+          <Overview model={model} now={now} onOpenEntry={onOpenEntry} building={canBuild} onTour={startTour} lists={false} />
+        </>)}
+      </aside>}
     </div>
   );
 }

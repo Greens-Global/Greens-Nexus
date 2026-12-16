@@ -1144,9 +1144,10 @@ keep the diff minimal.
   gets from b), the panel says **Gets From** / **Gives To** in the words of
   what the giving module keeps (`about.js KEEPS`, one phrase per module,
   enforced by `reader.test.js` like `ABOUT`), and a picked module draws its
-  six strongest flows each way with arrowheads (`LINES_EACH_WAY`). Nothing
-  is drawn at rest (Neil's decision) - one sentence says what most of Nexus
-  leans on (`leansOn`, flows weighed). An update made from a change is
+  six strongest flows each way with arrowheads (`LINES_EACH_WAY`). At rest
+  one sentence says what most of Nexus leans on (`leansOn`, flows weighed);
+  what is DRAWN at rest is the 12/16/2026 rule below (it replaces "nothing
+  is drawn at rest"). An update made from a change is
   stamped when What's New publishes it (`nexus_map.stamp` in
   `generate_changelog_from_commits`): `mapModules` (its files through
   `home_of`, no extra GitHub call) and `mapChanges` (the map note's own
@@ -1165,6 +1166,90 @@ keep the diff minimal.
   (`nexusMap/tour.js`, offered once a browser) run by What's New's
   `TourHost`, which takes a whole tour in the event and records nothing for
   one marked `local`.
+  **The wheel (Neil, 12/16/2026: "still gimmicky and not graphically sexy.
+  Let's get it really good and clear"; he approved the pictures).** On a
+  computer (760px of map and up) the map is a WHEEL (`layout.js layoutWheel`,
+  `wheelCurve`): the left menu's groups down two arcs with names on the
+  outside, Under Every Module as a short list in the middle, the outside
+  systems in rows beneath - still worked out from the width alone. A tie is
+  a curve INSIDE the wheel, so no line runs through a name. At rest every
+  module tie is drawn FAINT with no arrowhead (`.nxmap-line.is-rest`); a pick
+  or hover draws that module's flows strong, with arrowheads, as before. The
+  map has the whole width: the side panel is there only for a picked module
+  or when How to Read This Map (the legend line under the map) is pressed,
+  and on a computer that panel is the guide alone. What is changing (Being
+  Built Now, Testing on the Dev Site, How the Map Changed, Changed Lately)
+  is listed UNDER the map in Changes (`MapPanel.jsx ChangeLists`), never in
+  Connections. The tools are the first line under the tabs, ending in the
+  module's buttons. A phone keeps its columns, List view and sheet.
+- **What's New is in the top bar (Neil, 12/16/2026: "What's new doesn't have
+  it's navigation in the top navigation bar"; "Give this UI and UX a full
+  pass"; `tasks/ChangelogView.jsx`).** On a computer the header carries the
+  tabs - Latest, Timeline, Map, Status, and for those who manage updates
+  Manage LAST with the waiting count as a plain number (it replaces Pranshu's
+  10/16/2026 "Manage is a button", which a phone keeps) - and the page never
+  repeats "What's New". Every tab's first line ends in Follow and ONE "+ New"
+  (Update, Feature Request, Incident, Known Issue, Planned Window - each row
+  only for someone who may make it; a reader gets New Feature Request);
+  Status has no "+ New" of its own. LATEST is a front page
+  (`LatestRegister`), not cards: the week in one sentence whose phrases
+  narrow the list ("12 updates this week - 7 bug fixes, 3 new features"),
+  then - set apart from the sentence, beside the module's buttons - ONE Show
+  switch: All Updates, For You, and "2 New" (since your last visit) when
+  there is any (Neil, 12/16/2026: "easy to get lost as they just follow the
+  text"). A choice between ways to see the list is drawn as a control (`Seg`,
+  the Tasks module's segmented switch), never as words running on from the
+  line; Group by is the same switch, and what the list is narrowed to is
+  named beside the list's title, each with its own way out. Then The Week's
+  Biggest Changes (three at most, by rule - `headlinesOf`: new features
+  first, then the most files changed, never a copy to production), then
+  Every Update. Neil's second pass (12/16/2026: "it should say who the
+  developer was", "put the PR number on it", "it should start with what the
+  change is", then "too busy ... simplicity and clarity"): ONE UPDATE IS ONE
+  ROW that STARTS with its kind (`KindWord`) - the kind is the only color on
+  the row - then the title and one line of what it is, then where it landed,
+  who built it (`Builders`) and the PR number (opens GitHub), each one quiet
+  line. Never bring back on a row: the change list, "Also <modules>", the
+  time, a column headings row, bars in the side lists. The list is cut by
+  Day (the default), Kind, Place or Developer (`sectionsOf`, kept in this
+  browser); a group of 9 or more opens on 6 with Show N More. The page reads
+  as parts: a part's name is large with a wide gap over it, a day sits over
+  a darker rule, rows are parted by the faintest line, and the side column
+  stands behind a line of its own. Beside the list (under it when there is
+  no room): Last 14 Days (a small column chart whose days jump to that day),
+  Who Built It (a name narrows the list to theirs), Where the Work Went (a
+  place narrows the list) and Coming Next (the Map's open pull requests into
+  `dev`, never for a guest) - each a name and a number. A row says in WORDS
+  what a card said with chips (Breaking Change, an issue's state, Going
+  Away, the version, "Action Required: ..." in red) and opens the update,
+  where the change list, reactions and comments live. WHO BUILT IT IS PEOPLE
+  ONLY (Neil, 12/16/2026: "People only ... everyone uses Claude"): the
+  assistant GitHub lists as a co-author is never a developer on an update -
+  ONE rule on the server, `changelog_prs.people_only` (when an update is
+  drafted and whenever one is read), so Latest, the Timeline and the opened
+  update all say the same. WHERE an update landed is `placeOf`; when its
+  words name no place it is the module most of its files are in
+  (`mapModules`), and only then Across Nexus (Neil, 12/16/2026). Timeline is one filter line with the
+  rest under More Filters and one count ("3 of 5 updates"). Manage's
+  numbers are one sentence, never tiles. STATUS keeps every module's row
+  with its 90-day marks - Neil, 12/16/2026: "the graphical UI looks better
+  and more professional" - never fold the quiet modules away. Phones keep
+  their cards and their own header (a follow-up). Tests that need the phone
+  layout call `changelogTestWindow.onPhone()`.
+- **What's New > Builders (Neil, 12/16/2026: "Administrators", "its own" tab,
+  keep Written With Claude; `builders/BuildersTab.jsx`,
+  `routers/builders.py`).** Who built Nexus: share of the code in Nexus
+  today (git blame), lines added, commits and pull requests (All Time / 90 /
+  30 days), Written With Claude, the last 12 weeks and who built each module.
+  Its own tab before Manage, for Administrators and Super Administrators only
+  (`GET /whats-new/builders`, a 403 for anyone else, never a guest). Counted
+  by both API deploys (`frontend/scripts/builders/count.mjs`, full history,
+  the pull requests' authors through the workflow's own token) into
+  `backend/builders_stats.json` - gitignored, never in the website, and a
+  count that fails never fails a deploy. Claude's own commits are credited to
+  whoever opened the pull request they shipped in. A new developer is one
+  line in `count.mjs PEOPLE` and one in `changelog_prs.GITHUB_PEOPLE`. The
+  11/17 look: sentences and a register, no tiles, pills or medals.
 
 ## Domain rules
 

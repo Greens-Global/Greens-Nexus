@@ -26,6 +26,10 @@ vi.mock('../contexts/RoleContext', () => ({
 import { api } from '../api';
 import Changelog from './ChangelogView';
 import { embedOf, nextVersions, WhatsNewHint } from './changelogExtras';
+import { onPhone, onComputer } from './changelogTestWindow';
+
+// How many the Timeline holds, as its one count line says it.
+const timelineCount = () => document.querySelector('.nx-filt-count').textContent.replace('Clear Filters', '');
 
 const at = (h, day = 15) => new Date(2026, 9, day, h, 0).toISOString();
 const rel = (id, title, extra = {}) => ({
@@ -35,6 +39,7 @@ const rel = (id, title, extra = {}) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  onComputer();
   window.history.replaceState(null, '', '/whats-new');
   api.getTaskChangelog.mockResolvedValue([
     rel('t1', 'Ticket Fix'),
@@ -67,7 +72,7 @@ describe('Latest tab', () => {
     const pinned = await screen.findByText('Pinned Notice');
     expect(pinned.closest('[data-whats-new-pinned]')).not.toBeNull();
     expect(screen.getAllByText('New').length).toBeGreaterThan(0);                 // released after sinceAt
-    fireEvent.click(screen.getByRole('button', { name: /New Updates? Since Your Last Visit/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /New Since Your Last Visit/ }));       // the Show switch
     expect(await screen.findByText('Breaking Thing')).toBeTruthy();
     expect(screen.getByRole('note').textContent).toContain('Re-sign your timecards');
     expect(screen.queryByText('Old Thing')).toBeNull();
@@ -76,7 +81,7 @@ describe('Latest tab', () => {
   it('For You keeps the modules you use', async () => {
     render(<Changelog />);
     await screen.findByText('Tasks Fix');
-    fireEvent.click(screen.getByRole('button', { name: /For You/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /For You/ }));
     expect(screen.queryByText('Tasks Fix')).toBeNull();
     expect(screen.getByText('Ticket Fix')).toBeTruthy();
     expect(window.location.search).toContain('for=me');                          // shareable
@@ -92,33 +97,35 @@ describe('Latest tab', () => {
 describe('Timeline', () => {
   const open = async () => {
     render(<Changelog />);
-    await screen.findByText('Ticket Fix');
-    fireEvent.click(screen.getByRole('tab', { name: 'Timeline' }));
+    await screen.findAllByText('Ticket Fix');           // on Latest a title may also be one of the week's biggest changes
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
   };
   it('filters by a date range shown as MM/DD/YYYY, from a shared link, and clears', async () => {
     window.history.replaceState(null, '', '/whats-new?tab=timeline&from=2026-10-10');
     render(<Changelog />);
     await screen.findByText('Ticket Fix');
-    expect(screen.getByText(/^\d+ entr/).textContent).toBe('3 entries');     // t1, k1, b1
+    expect(timelineCount()).toBe('3 of 5 updates');                         // t1, k1, b1
     const from = screen.getByTitle('From date');
     expect(from.textContent).toBe('10/10/2026');                            // never dd-mm-yyyy
     expect(screen.getByTitle('To date').textContent).toBe('MM/DD/YYYY');
     fireEvent.click(from);
     fireEvent.click(await screen.findByRole('button', { name: 'Clear' }));
-    expect(screen.getByText(/^\d+ entr/).textContent).toBe('5 entries');
+    expect(timelineCount()).toBe('5 updates');
     expect(window.location.search).not.toContain('from=');
   });
   it('compares two versions and shows only breaking changes on request', async () => {
     await open();
+    // The less used filters wait behind More Filters (Neil, 12/16/2026).
+    fireEvent.click(screen.getByRole('button', { name: /More Filters/ }));
     fireEvent.click(screen.getByRole('button', { name: /Compare Versions/ }));
     fireEvent.change(screen.getByLabelText('Compare from version'), { target: { value: 'v1.0.0' } });
     fireEvent.change(screen.getByLabelText('Compare to version'), { target: { value: 'v2.0.0' } });
-    expect(screen.getByText('1 entry')).toBeTruthy();                             // after v1.0.0, up to v2.0.0: b1
+    expect(timelineCount()).toBe('1 of 5 updates');                               // after v1.0.0, up to v2.0.0: b1
     fireEvent.click(screen.getByRole('button', { name: /Compare Versions/ }));
     fireEvent.click(screen.getByLabelText(/Breaking \/ Action Required/));
-    expect(screen.getByText('1 entry')).toBeTruthy();
+    expect(timelineCount()).toBe('1 of 5 updates');
     fireEvent.click(screen.getByRole('button', { name: /Clear Filters/ }));
-    expect(screen.getByText('5 entries')).toBeTruthy();
+    expect(timelineCount()).toBe('5 updates');
   });
 });
 
@@ -130,6 +137,7 @@ describe('Comments', () => {
       { id: 'x2', authorId: 'admin@greensglobal.com', body: 'Answer', parentId: 'x1', createdAt: at(10) },
     ]);
     api.addTaskChangelogComment.mockResolvedValue({ id: 'x3' });
+    onPhone();   // the thread on the card is the phone's; a computer opens the update
     render(<Changelog />);
     fireEvent.click(await screen.findByRole('button', { name: '2 comments' }));
     const answer = await screen.findByText('Answer');
@@ -174,7 +182,9 @@ describe('Manage', () => {
     try {
     api.createTaskChangelog.mockImplementation(async ({ payload }) => ({ id: 'n1', ...payload }));
     render(<Changelog />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Add New Update' }));
+    // One "+ New" for the module (Neil, 11/13/2026): Update is its first row.
+    fireEvent.click(await screen.findByRole('button', { name: 'New' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Update/ }));
     fireEvent.change(screen.getByPlaceholderText('e.g. Fixed leave balance calculation'), { target: { value: 'Coming Soon' } });
     fireEvent.change(screen.getByPlaceholderText('What changed, and why it matters to the people using it.'), { target: { value: '**Big** news' } });
     fireEvent.change(screen.getByPlaceholderText('e.g. Workday - Time Sheet'), { target: { value: 'Tickets' } });
@@ -243,22 +253,32 @@ describe('Helpers', () => {
 });
 
 describe('Latest layout', () => {
-  it('pinned updates sit in the left column, so the summary starts beside the first card', async () => {
+  it('pinned updates lead the list, and the side column stands beside it', async () => {
+    render(<Changelog />);
+    await screen.findByText('Pinned Notice');
+    const pinned = document.querySelector('[data-whats-new-pinned]');
+    const firstDay = document.querySelector('[data-latest-day]');
+    expect(pinned.compareDocumentPosition(firstDay) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const rail = document.querySelector('[data-latest-rail]');
+    expect(rail.textContent).toContain('Last 14 Days');
+    expect(rail.parentElement.contains(pinned)).toBe(true);                  // one row, two columns
+  });
+
+  it('on a phone, pinned updates sit in the first column with the summary after', async () => {
+    onPhone();
     render(<Changelog />);
     await screen.findByText('Pinned Notice');
     const row = document.querySelector('[data-whats-new-row]');
     const [left, right] = row.children;
     expect(left.contains(document.querySelector('[data-whats-new-pinned]'))).toBe(true);
     expect(right.textContent).toContain('Activity Summary');
-    // the Pinned label opens the left column; the count line the right one
-    expect(left.querySelector('[data-col-label]').textContent).toBe('Pinned');
-    expect(left.querySelector('[data-col-label]').style.height).toBe(right.firstElementChild.style.height);
   });
 });
 
 describe('Pin from the card', () => {
   it('an admin pins and unpins in one click', async () => {
     api.bulkTaskChangelog.mockResolvedValueOnce({ done: 1, entries: [rel('t1', 'Ticket Fix', { pinned: true, pinnedAt: at(11) })] });
+    onPhone();
     render(<Changelog />);
     fireEvent.click(await screen.findByRole('button', { name: 'Pin Ticket Fix' }));
     await waitFor(() => expect(api.bulkTaskChangelog).toHaveBeenCalledWith({ ids: ['t1'], action: 'pin' }));
