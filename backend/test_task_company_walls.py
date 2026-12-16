@@ -117,6 +117,27 @@ class WallsBase(unittest.TestCase):
 
 
 class TaskWallTests(WallsBase):
+    def test_a_comment_on_a_binned_task_still_answers_to_the_wall(self):
+        # The task was looked up without the Trash (12/16/2026), so a binned
+        # task read as "no task" and the wall was never asked.
+        b = self.task(COB, created_by=BEMP["email"])
+        kept, mine = (models.TaskComment(id=gen_id(), task_id=b.id, author_email=BEMP["email"],
+                                         body="Vendor quote is in.", created_at=now_iso()) for _ in range(2))
+        self.db.add_all([kept, mine])
+        b.comment_ids = [kept.id, mine.id]
+        self.db.commit()
+        T.delete_task(b.id, BackgroundTasks(), user=BEMP, db=self.db)
+        self.arm()
+        self.assertEqual(self.code(lambda: T.delete_comment(kept.id, user=AMGR, db=self.db)), 404)
+        self.db.rollback()
+        self.assertEqual(self.db.query(models.TaskComment).count(), 2)
+        # Its author still may, and the task's own list no longer names it.
+        T.delete_comment(mine.id, user=BEMP, db=self.db)
+        row = (self.db.query(models.Task).execution_options(include_deleted=True)
+               .filter(models.Task.id == b.id).first())
+        self.assertEqual(row.comment_ids, [kept.id])
+        self.assertTrue(row.deleted_at)                      # still in the Trash
+
     def test_bulk_refuses_any_id_over_the_wall_and_changes_nothing(self):
         a, b = self.task(COA), self.task(COB)
         self.arm()

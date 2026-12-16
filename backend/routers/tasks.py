@@ -5285,7 +5285,11 @@ def delete_comment(comment_id: str, user: dict = Depends(get_current_user),
     c = db.query(models.TaskComment).filter(models.TaskComment.id == comment_id).first()
     if not c:
         raise HTTPException(404, "Comment not found")
-    t = db.query(models.Task).filter(models.Task.id == c.task_id).first()
+    # The task even when it is in the Trash, as delete_attachment reads it
+    # (12/16/2026): the default query hides a trashed task, so the wall and
+    # sight checks below were skipped for it and its comment list kept the id.
+    t = (db.query(models.Task).execution_options(include_deleted=True)
+         .filter(models.Task.id == c.task_id).first())
     if t is not None:
         assert_task_wall(db, user, t)   # company wall first (Oct 21 2026)
     if (c.author_email or "").lower() != (user["email"] or "").lower():
