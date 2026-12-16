@@ -144,7 +144,7 @@ function ModuleRow({ c, snap, phone }) {
   );
 }
 
-export default function StatusTab({ focusId = '' }) {
+export default function StatusTab({ focusId = '', actions = null }) {
   const phone = useIsMobile();
   const { status, snap } = useStatus(true);
   const [sheet, setSheet] = useState(null);   // { mode, kind?, post? }
@@ -168,11 +168,12 @@ export default function StatusTab({ focusId = '' }) {
   const recent = snap.recent || [];
 
   return (
-    <div style={{ maxWidth: 980, margin: '0 auto', padding: phone ? '14px 14px 32px' : '20px 24px 40px' }}>
+    <div style={{ maxWidth: actions ? 'none' : 980, margin: actions ? 0 : '0 auto', padding: phone ? '14px 14px 32px' : (actions ? '14px 24px 40px' : '20px 24px 40px') }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <HeadIcon size={20} aria-hidden="true" style={{ color: LEVELS[head.level].color, flexShrink: 0 }} />
         <p style={{ margin: 0, fontSize: phone ? 15 : 18, fontWeight: 700, color: 'var(--ink)', flex: 1, minWidth: 200 }}>{head.text}</p>
-        {mayPost && (
+        {/* What's New hands its own buttons in: ONE + New for the module. */}
+        {actions || (mayPost && (
           <NewButton
             items={[
               ...(snap.canPost ? [{ key: 'incident', label: 'Incident', hint: 'Something in Nexus is broken or slow now' }] : []),
@@ -182,8 +183,9 @@ export default function StatusTab({ focusId = '' }) {
             onPick={(k) => setSheet(k === 'place'
               ? { mode: 'new', kind: 'incident', scope: snap.canPost ? 'place' : 'job' }
               : { mode: 'new', kind: k, scope: snap.canPost ? 'nexus' : 'job' })} />
-        )}
+        ))}
       </div>
+      <div style={actions ? { maxWidth: 1180 } : undefined}>
       <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
         What IT, Maintenance and the job sites are working on, and what is planned. Something here already? Press Me Too instead of filing a ticket - you get one bell when it is fixed.
       </p>
@@ -225,6 +227,7 @@ export default function StatusTab({ focusId = '' }) {
         {past && recent.map((p) => <Post key={p.id} post={p} snap={snap} focus={p.id === focusId}
           onUpdate={() => {}} onEdit={() => {}} />)}
       </section>
+      </div>
 
       {sheet && <StatusSheet mode={sheet.mode} kind={sheet.kind} post={sheet.post} scope={sheet.scope} places={places}
         canNexus={!!snap.canPost} onClose={() => setSheet(null)} />}

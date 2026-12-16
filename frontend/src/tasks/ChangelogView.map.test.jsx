@@ -44,18 +44,23 @@ beforeEach(() => {
 });
 afterEach(() => { setUrl(''); });
 
+// The module's tabs as the page strip draws them where there is no top bar
+// (a test, a narrow window); the lit one carries `active`.
+const tabNames = () => [...document.querySelectorAll('.module-tabs-inline button')].map((b) => b.textContent.trim());
+const litTab = () => document.querySelector('.module-tabs-inline button.active')?.textContent.trim();
+
 describe("What's New > Map", () => {
   it('is the third tab for everyone inside the company and keeps its place in the address', async () => {
     render(<Changelog />);
     await screen.findByText('Whose Move Is It');
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Latest', 'Timeline', 'Map', 'Status']);
-    fireEvent.click(screen.getByRole('tab', { name: 'Map' }));
+    expect(tabNames()).toEqual(['Latest', 'Timeline', 'Map', 'Status']);
+    fireEvent.click(screen.getByRole('button', { name: 'Map' }));
     expect(await screen.findByRole('group', { name: 'Map of Nexus' }, { timeout: 8000 })).toBeTruthy();
     expect(new URLSearchParams(window.location.search).get('tab')).toBe('map');
     fireEvent.click(document.querySelector('[data-node="tickets"]'));
     expect(new URLSearchParams(window.location.search).get('at')).toBe('tickets');
     // Another tab drops the map's own keys from the address.
-    fireEvent.click(screen.getByRole('tab', { name: 'Latest' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Latest' }));
     expect(window.location.search).toBe('');
   });
 
@@ -63,7 +68,7 @@ describe("What's New > Map", () => {
     setUrl('?tab=map&at=tasks');
     render(<Changelog />);
     expect(await screen.findByRole('complementary', { name: 'Tasks' }, { timeout: 8000 })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'Map' }).getAttribute('aria-selected')).toBe('true');
+    expect(litTab()).toBe('Map');
   });
 
   it('is not shown to an outside guest, even from a link', async () => {
@@ -71,8 +76,8 @@ describe("What's New > Map", () => {
     setUrl('?tab=map');
     render(<Changelog />);
     await screen.findByText('Whose Move Is It');
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Latest', 'Timeline']);
-    expect(screen.getByRole('tab', { name: 'Latest' }).getAttribute('aria-selected')).toBe('true');
+    expect(tabNames()).toEqual(['Latest', 'Timeline']);
+    expect(litTab()).toBe('Latest');
     expect(globalThis.fetch).not.toHaveBeenCalledWith('/nexus-map.json', expect.anything());
   });
 
@@ -82,7 +87,7 @@ describe("What's New > Map", () => {
     const panel = await screen.findByRole('complementary', { name: 'Tickets' }, { timeout: 8000 });
     await waitFor(() => expect(panel.textContent).toContain('Whose Move Is It'));
     fireEvent.click(screen.getByRole('button', { name: /See All .*in the Timeline/ }));
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'Timeline' }).getAttribute('aria-selected')).toBe('true'));
+    await waitFor(() => expect(litTab()).toBe('Timeline'));
     const q = new URLSearchParams(window.location.search);
     expect(q.get('tab')).toBe('timeline');
     expect(q.get('module')).toBe('tickets');

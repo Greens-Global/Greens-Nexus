@@ -80,7 +80,27 @@
 .nxmap-node.is-changed:not(.is-dim) .nxmap-meta, .nxmap-meta.is-hit { color: var(--wk-brand-ink); }
 
 .nxmap-line { fill: none; stroke-linecap: round; }
-.nxmap-line.is-rest { stroke: var(--nx-dim); opacity: 0.22; }
+.nxmap-line.is-rest { stroke: var(--nx-dim); opacity: 0.2; }
+.nxmap-rest { transition: opacity 200ms ease-out; }
+.nxmap-rim { fill: none; stroke: var(--nx-border2); stroke-width: 1.5; stroke-linecap: round; }
+.nxmap-node.is-arc .nxmap-dot { border-color: var(--nx-faint); color: var(--nx-ink); box-shadow: 0 0 0 3px var(--nx-canvas); }
+.nxmap-node.is-arc.is-dim .nxmap-dot { border-color: color-mix(in srgb, var(--nx-border2) 55%, var(--nx-canvas)); color: color-mix(in srgb, var(--nx-dim) 38%, var(--nx-surface)); }
+.nxmap-node.is-arc .nxmap-name { font-size: var(--fs-read); }
+.nxmap-rest.is-back { opacity: 0.3; }
+
+/* The wheel (Neil, 12/16/2026): names stand outside the arcs, the circle on
+   the arc itself, so a tie never runs through a name. */
+.nxmap-title.is-plain { border-bottom: none; padding-bottom: 0; align-items: center; font-size: var(--fs-label); font-weight: 600; color: var(--nx-faint); }
+.nxmap-title.is-left { justify-content: flex-end; }
+.nxmap-title.is-mid { justify-content: center; }
+.nxmap-node.is-arc { border-radius: 18px; }
+.nxmap-node.is-left { padding: 0 44px 0 2px; align-items: flex-end; text-align: right; }
+.nxmap-node.is-right { padding: 0 2px 0 44px; }
+.nxmap-node.is-left .nxmap-name, .nxmap-node.is-left .nxmap-meta { margin-left: 0; margin-right: -4px; }
+.nxmap-node.is-hub, .nxmap-node.is-below { padding-left: 40px; }
+.nxmap-node.is-hub .nxmap-name { font-weight: 500; font-size: var(--fs-label); }
+.nxmap-node.is-hub .nxmap-meta { display: none; }
+.nxmap-node.is-arc .nxmap-meta, .nxmap-node.is-below .nxmap-meta { line-height: 1.2; }
 .nxmap-line.is-tie { stroke: var(--nx-primary); opacity: 0.8; stroke-dasharray: 1; stroke-dashoffset: 0; animation: nxmap-draw 320ms ease-out both; }
 .nxmap-arrowhead { fill: var(--nx-primary); }
 .nxmap-line.is-out { stroke: var(--nx-dim); opacity: 0.7; stroke-dasharray: 3 4; animation: nxmap-fade 240ms ease-out both; }

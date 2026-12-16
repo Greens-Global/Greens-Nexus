@@ -35,13 +35,15 @@ describe("What's New for a reader without edit permission", () => {
   it('shows every update but no Add, no Manage', async () => {
     render(<Changelog />);
     expect(await screen.findByText('Faster lists')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Add New Update' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Manage' })).toBeNull();
+    // The one "+ New" starts a feature request for them and nothing else.
+    expect(screen.getByRole('button', { name: 'New Feature Request' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: /^Update/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Manage/ })).toBeNull();
   });
 
   it('reads the comments, without a box to post one', async () => {
     render(<Changelog />);
-    fireEvent.click(await screen.findByRole('button', { name: /View Full Details/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Faster lists/ }));   // a row opens the full update
     fireEvent.click(await screen.findByRole('button', { name: /^Comments/ }));
     expect(await screen.findByText('Shipped today')).toBeTruthy();
     expect(screen.queryByPlaceholderText('Add a comment…')).toBeNull();

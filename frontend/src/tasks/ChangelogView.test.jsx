@@ -26,6 +26,7 @@ vi.mock('../contexts/RoleContext', () => ({
 
 import { api } from '../api';
 import Changelog from './ChangelogView';
+import { onPhone, onComputer } from './changelogTestWindow';
 
 const healthy = {
   enabled: true, branch: 'dev', model: 'claude-opus-5', nextRunAt: '2026-10-08T10:00:00Z',
@@ -34,6 +35,7 @@ const healthy = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  onComputer();
   api.getTaskChangelog.mockResolvedValue([]);
   api.getRolesDirectory.mockResolvedValue([]);
   api.getPeopleDirectory.mockResolvedValue([]);
@@ -42,7 +44,7 @@ beforeEach(() => {
 
 async function openManage() {
   render(<Changelog />);
-  // Manage is a header button, not a tab (Pranshu, Oct 16 2026).
+  // Manage is the module's last tab (Neil, 12/16/2026).
   fireEvent.click(await screen.findByRole('button', { name: 'Manage' }));
 }
 
@@ -84,6 +86,7 @@ describe("What's New automatic publishing status", () => {
       developers: [{ login: 'neilkadakia', name: 'Neil Kadakia', url: 'https://github.com/neilkadakia' },
         { login: 'pranshuup', name: 'pranshuup', url: 'https://github.com/pranshuup' }],
     }]);
+    onPhone();   // the card is the phone's; a computer names them in the opened update
     render(<Changelog />);
     expect(await screen.findByText('Neil Kadakia, pranshuup')).toBeTruthy();
     expect(screen.queryByText('Unknown')).toBeNull();
@@ -96,6 +99,7 @@ describe("What's New automatic publishing status", () => {
       status: 'Released', origin: 'pr', releasedAt: '2026-10-09T10:00:00Z', authorId: '',
       developers: [{ login: 'pranshuup', name: 'Pranshu Pandey', email: 'pranshu.pandey@greensglobal.com', url: 'https://github.com/pranshuup' }],
     }]);
+    onPhone();
     render(<Changelog />);
     expect(await screen.findByText('Pranshu Pandey')).toBeTruthy();
     expect(screen.getByAltText('Pranshu Pandey').getAttribute('src')).toBe('https://example.test/pranshu.jpg');
@@ -104,7 +108,7 @@ describe("What's New automatic publishing status", () => {
   it('is a page in the app: in the render tree, nothing to close, never a dialog backdrop', async () => {
     api.getTaskChangelogAutoStatus.mockResolvedValue(healthy);
     const { container } = render(<Changelog />);
-    await screen.findAllByText("What's New");
+    await screen.findByRole('button', { name: 'Latest' });
     const root = container.querySelector('[data-whats-new-view]');
     expect(root).not.toBeNull();                                    // not portaled over the app
     expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
@@ -114,35 +118,14 @@ describe("What's New automatic publishing status", () => {
     expect(root.closest('.nx-tasks-portal, .modal-overlay')).toBeNull();
   });
 
-  it('starts the first card and the Activity Summary on the same line', async () => {
-    api.getTaskChangelogAutoStatus.mockResolvedValue(healthy);
-    api.getTaskChangelog.mockResolvedValue([{
-      id: 'e3', title: 'One update', description: 'Plain words.', type: 'Bug Fix', module: 'Tasks',
-      status: 'Released', releasedAt: '2026-10-09T10:00:00Z', authorId: 'admin@greensglobal.com',
-    }]);
-    render(<Changelog />);
-    expect(await screen.findByText('One update')).toBeTruthy();
-    // The row holds exactly the two columns, and each starts with the same
-    // 20px line - the day label on the left, the count on the right (Oct 16
-    // 2026: pinned updates live in the left column too, so the summary is not
-    // pushed below them). The first card and the summary start level.
-    const row = document.querySelector('[data-whats-new-row]');
-    expect(row.children.length).toBe(2);
-    const [left, right] = row.children;
-    expect(left.firstElementChild.hasAttribute('data-col-label')).toBe(true);
-    expect(right.firstElementChild.hasAttribute('data-col-label')).toBe(true);
-    expect(left.firstElementChild.style.height).toBe(right.firstElementChild.style.height);
-    expect(right.firstElementChild.textContent).toBe('1 Update');
-    expect(right.children[1].textContent).toMatch(/^Activity Summary/);
-  });
-
-  it("What's New shows the whole latest release day, so a hand-written note isn't pushed off", async () => {
+  it("on a phone, What's New shows the whole latest release day, so a hand-written note isn't pushed off", async () => {
     const at = (h, day = 9) => new Date(2026, 9, day, h, 0).toISOString();
     api.getTaskChangelog.mockResolvedValue([
       { id: 'a', title: 'Tickets Module Live', description: 'Manual.', type: 'New Feature', module: 'Tickets', status: 'Released', releasedAt: at(9) },
       { id: 'b', title: 'Ledger Operators', description: 'PR.', type: 'Bug Fix', module: 'Accounting', status: 'Released', origin: 'pr', releasedAt: at(15) },
       { id: 'c', title: 'Older Change', description: 'Old.', type: 'Improvement', module: 'HR', status: 'Released', releasedAt: at(10, 7) },
     ]);
+    onPhone();
     render(<Changelog />);
     expect(await screen.findByText('Ledger Operators')).toBeTruthy();
     expect(screen.getByText('Tickets Module Live')).toBeTruthy();

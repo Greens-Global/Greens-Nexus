@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { orderNav, railSections, KICKERS } from '../components/navOrder';
 import { MAP, NAV, SITE, placeOf } from './mapFixture';
 import { buildModel } from './model';
-import { layoutMap, curve, strokeOf, radiusOf, CELL_H } from './layout';
+import { layoutMap, layoutWheel, wheelCurve, curve, strokeOf, radiusOf, CELL_H } from './layout';
 
 // Where things sit on the Nexus Map is worked out from the width, never stored.
 const rail = railSections(orderNav(NAV), KICKERS);
@@ -85,5 +85,81 @@ describe('the lines and circles', () => {
     expect(strokeOf(100, 100)).toBeGreaterThan(strokeOf(10, 100));
     expect(strokeOf(100, 100)).toBeLessThanOrEqual(3.2);
     expect(strokeOf(0, 0)).toBe(1);
+  });
+});
+
+// A computer draws the map as a wheel (Neil, 12/16/2026): the menu's groups
+// down two arcs, what every module stands on in the middle, the outside
+// systems in rows beneath. Still worked out from the width alone.
+describe.each([900, 1180, 1440, 1900])('the wheel at %i wide', (width) => {
+  const lay = layoutWheel(model, width);
+  const cells = [...lay.cells.values()];
+  const on = (at) => cells.filter((c) => c.at === at);
+
+  it('places every node once, inside the drawing', () => {
+    expect(lay.wheel).toBe(true);
+    expect(cells.map((c) => c.key).sort()).toEqual([...model.nodes.keys()].sort());
+    for (const c of cells) {
+      expect(c.x, c.key).toBeGreaterThanOrEqual(0);
+      expect(c.x + c.w, c.key).toBeLessThanOrEqual(lay.width + 0.5);
+      expect(c.y + c.h, c.key).toBeLessThanOrEqual(lay.height + 0.5);
+    }
+  });
+
+  it('never lays one name over another', () => {
+    for (let i = 0; i < cells.length; i += 1) {
+      for (let j = i + 1; j < cells.length; j += 1) expect(overlap(cells[i], cells[j]), `${cells[i].key} over ${cells[j].key}`).toBe(false);
+    }
+  });
+
+  it('puts the modules on two arcs, a side each, names on the outside', () => {
+    const modules = [...model.nodes.values()].filter((n) => n.kind === 'module' && !model.foundation.includes(n.key)).map((n) => n.key);
+    for (const key of modules) expect(lay.cells.get(key).at, key).toBe('arc');
+    const left = on('arc').filter((c) => c.side < 0); const right = on('arc').filter((c) => c.side > 0);
+    expect(left.length).toBeGreaterThan(0);
+    expect(right.length).toBeGreaterThan(0);
+    for (const c of left) expect(c.cx).toBeLessThan(lay.center.x);
+    for (const c of right) expect(c.cx).toBeGreaterThan(lay.center.x);
+    // A group stays together, in the menu's order, on one side.
+    for (const g of model.groups) {
+      const sides = new Set(g.keys.filter((k) => lay.cells.get(k)?.at === 'arc').map((k) => lay.cells.get(k).side));
+      expect(sides.size, g.label).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('keeps what every module stands on in the middle and the outside systems beneath', () => {
+    for (const key of model.foundation) {
+      const c = lay.cells.get(key);
+      expect(c.at, key).toBe('hub');
+      expect(c.x).toBeGreaterThan(Math.max(...on('arc').filter((a) => a.side < 0).map((a) => a.cx)));
+      expect(c.x + c.w).toBeLessThan(Math.min(...on('arc').filter((a) => a.side > 0).map((a) => a.cx)));
+    }
+    for (const key of model.systems) expect(lay.cells.get(key).y, key).toBeGreaterThan(lay.arcH);
+  });
+
+  it('is the same picture for the same model and width', () => {
+    const again = layoutWheel(model, width);
+    expect([...again.cells.values()]).toEqual(cells);
+    expect(again.titles).toEqual(lay.titles);
+  });
+
+  it('draws a tie inside the wheel, never through a name', () => {
+    const left = on('arc').filter((c) => c.side < 0); const right = on('arc').filter((c) => c.side > 0);
+    const xs = (d) => [...d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => Number(m[1]));
+    // Two modules on one arc: a bow toward the middle.
+    if (left.length > 1) {
+      const d = wheelCurve(left[0], left[left.length - 1], lay);
+      expect(d).toMatch(/^M [\d.]+ [\d.]+ C /);
+      for (const x of xs(d)) expect(x).toBeGreaterThan(Math.min(left[0].cx, left[left.length - 1].cx));
+    }
+    // One on each arc: every point stays between the two arcs.
+    const across = wheelCurve(left[0], right[0], lay);
+    for (const x of xs(across)) { expect(x).toBeGreaterThan(left[0].cx); expect(x).toBeLessThan(right[0].cx); }
+    // A module and an outside system: down to the line over the systems.
+    const sys = on('below')[0];
+    const down = wheelCurve(left[0], sys, lay);
+    expect(down).toBe(wheelCurve(sys, left[0], lay));
+    expect(down.endsWith(` ${lay.sysLine}`)).toBe(true);
+    expect(wheelCurve(left[0], null, lay)).toBe('');
   });
 });

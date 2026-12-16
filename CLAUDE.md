@@ -1144,9 +1144,10 @@ keep the diff minimal.
   gets from b), the panel says **Gets From** / **Gives To** in the words of
   what the giving module keeps (`about.js KEEPS`, one phrase per module,
   enforced by `reader.test.js` like `ABOUT`), and a picked module draws its
-  six strongest flows each way with arrowheads (`LINES_EACH_WAY`). Nothing
-  is drawn at rest (Neil's decision) - one sentence says what most of Nexus
-  leans on (`leansOn`, flows weighed). An update made from a change is
+  six strongest flows each way with arrowheads (`LINES_EACH_WAY`). At rest
+  one sentence says what most of Nexus leans on (`leansOn`, flows weighed);
+  what is DRAWN at rest is the 12/16/2026 rule below (it replaces "nothing
+  is drawn at rest"). An update made from a change is
   stamped when What's New publishes it (`nexus_map.stamp` in
   `generate_changelog_from_commits`): `mapModules` (its files through
   `home_of`, no extra GitHub call) and `mapChanges` (the map note's own
@@ -1165,6 +1166,50 @@ keep the diff minimal.
   (`nexusMap/tour.js`, offered once a browser) run by What's New's
   `TourHost`, which takes a whole tour in the event and records nothing for
   one marked `local`.
+  **The wheel (Neil, 12/16/2026: "still gimmicky and not graphically sexy.
+  Let's get it really good and clear"; he approved the pictures).** On a
+  computer (760px of map and up) the map is a WHEEL (`layout.js layoutWheel`,
+  `wheelCurve`): the left menu's groups down two arcs with names on the
+  outside, Under Every Module as a short list in the middle, the outside
+  systems in rows beneath - still worked out from the width alone. A tie is
+  a curve INSIDE the wheel, so no line runs through a name. At rest every
+  module tie is drawn FAINT with no arrowhead (`.nxmap-line.is-rest`); a pick
+  or hover draws that module's flows strong, with arrowheads, as before. The
+  map has the whole width: the side panel is there only for a picked module
+  or when How to Read This Map (the legend line under the map) is pressed,
+  and on a computer that panel is the guide alone. What is changing (Being
+  Built Now, Testing on the Dev Site, How the Map Changed, Changed Lately)
+  is listed UNDER the map in Changes (`MapPanel.jsx ChangeLists`), never in
+  Connections. The tools are the first line under the tabs, ending in the
+  module's buttons. A phone keeps its columns, List view and sheet.
+- **What's New is in the top bar (Neil, 12/16/2026: "What's new doesn't have
+  it's navigation in the top navigation bar"; "Give this UI and UX a full
+  pass"; `tasks/ChangelogView.jsx`).** On a computer the header carries the
+  tabs - Latest, Timeline, Map, Status, and for those who manage updates
+  Manage LAST with the waiting count as a plain number (it replaces Pranshu's
+  10/16/2026 "Manage is a button", which a phone keeps) - and the page never
+  repeats "What's New". Every tab's first line ends in Follow and ONE "+ New"
+  (Update, Feature Request, Incident, Known Issue, Planned Window - each row
+  only for someone who may make it; a reader gets New Feature Request);
+  Status has no "+ New" of its own. LATEST is a front page
+  (`LatestRegister`), not cards: the week in one sentence whose phrases
+  narrow the list ("12 updates this week - 7 bug fixes, 3 new features"),
+  For You and New Since Your Last Visit as quiet words, a LEAD story by rule
+  (the newest New Feature of the week, else the newest update), then days
+  as titled lists over hairlines (a day of 9 or more opens on 6 with Show N
+  More), and beside them on a wide window (1280px and up) Last 14 Days (a
+  small column chart whose days jump to that day), Where the Work Went
+  (places of the week; a place narrows the list) and Coming Next (the Map's
+  open pull requests into `dev`, never for a guest). A row says in WORDS
+  what a card said with chips (Breaking Change, an issue's state, Going
+  Away, the version, "Action Required: ..." in red) and opens the update,
+  where reactions and comments live. Timeline is one filter line with the
+  rest under More Filters and one count ("3 of 5 updates"). Manage's
+  numbers are one sentence, never tiles. STATUS keeps every module's row
+  with its 90-day marks - Neil, 12/16/2026: "the graphical UI looks better
+  and more professional" - never fold the quiet modules away. Phones keep
+  their cards and their own header (a follow-up). Tests that need the phone
+  layout call `changelogTestWindow.onPhone()`.
 
 ## Domain rules
 

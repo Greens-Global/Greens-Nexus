@@ -130,6 +130,7 @@ describe('Timeline places', () => {
       ]);
       render(<Changelog />);
       await screen.findAllByText('Old Thing');
+      fireEvent.click(screen.getByRole('button', { name: /More Filters/ }));    // the day buttons wait there
       const today = screen.getByRole('button', { name: 'Today' });
       fireEvent.click(today);
       expect(today.getAttribute('aria-pressed')).toBe('true');
