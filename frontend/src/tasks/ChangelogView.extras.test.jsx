@@ -72,7 +72,7 @@ describe('Latest tab', () => {
     const pinned = await screen.findByText('Pinned Notice');
     expect(pinned.closest('[data-whats-new-pinned]')).not.toBeNull();
     expect(screen.getAllByText('New').length).toBeGreaterThan(0);                 // released after sinceAt
-    fireEvent.click(screen.getByRole('button', { name: /New Since Your Last Visit/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /New Since Your Last Visit/ }));       // the Show switch
     expect(await screen.findByText('Breaking Thing')).toBeTruthy();
     expect(screen.getByRole('note').textContent).toContain('Re-sign your timecards');
     expect(screen.queryByText('Old Thing')).toBeNull();
@@ -81,7 +81,7 @@ describe('Latest tab', () => {
   it('For You keeps the modules you use', async () => {
     render(<Changelog />);
     await screen.findByText('Tasks Fix');
-    fireEvent.click(screen.getByRole('button', { name: /For You/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /For You/ }));
     expect(screen.queryByText('Tasks Fix')).toBeNull();
     expect(screen.getByText('Ticket Fix')).toBeTruthy();
     expect(window.location.search).toContain('for=me');                          // shareable
@@ -97,7 +97,7 @@ describe('Latest tab', () => {
 describe('Timeline', () => {
   const open = async () => {
     render(<Changelog />);
-    await screen.findByText('Ticket Fix');
+    await screen.findAllByText('Ticket Fix');           // on Latest a title may also be one of the week's biggest changes
     fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
   };
   it('filters by a date range shown as MM/DD/YYYY, from a shared link, and clears', async () => {

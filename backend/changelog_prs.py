@@ -240,9 +240,28 @@ def _group_pushes(refs: list[dict]) -> list[dict]:
     return out
 
 
+# Accounts that are a tool, not a person (Neil, 12/16/2026: "People only ...
+# everyone uses Claude"). GitHub lists the assistant as a commit's co-author,
+# so it stood beside the developer on a third of the updates. An update names
+# the PEOPLE who built it - one rule, used when an update is drafted and
+# whenever one is read, so the updates already published say the same.
+TOOL_LOGINS = {"claude"}
+
+
+def is_person(login: str) -> bool:
+    login = (login or "").strip().lower()
+    return bool(login) and not login.endswith("[bot]") and login not in TOOL_LOGINS
+
+
+def people_only(developers) -> list:
+    """The developers that are people, in order. Anything that is not a
+    developer entry with a login is kept as it is."""
+    return [d for d in (developers or []) if not isinstance(d, dict) or not d.get("login") or is_person(d.get("login"))]
+
+
 def _login(user) -> str:
     login = (user or {}).get("login") or ""
-    return "" if login.endswith("[bot]") else login
+    return login if is_person(login) else ""
 
 
 # The Nexus developers' GitHub accounts, and who each one is in Nexus (Neil,
