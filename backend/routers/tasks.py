@@ -1383,8 +1383,29 @@ def _is_starting(prev_status: str, new_status: str) -> bool:
     return prev_status == "not_started" and new_status != "not_started"
 
 
-def _autostamp_start(t: models.Task, prev_status: str, new_status: str) -> bool:
+def _today_for(db: Session, email: str, at: str = "") -> str:
+    """The date (YYYY-MM-DD) on this person's own clock - now, or at the stored
+    UTC instant `at`. The zone is item_due.zone_for's (the one they set, else
+    their shift's, else their company's, else California), read once a
+    request. A start date and a "30 days after it was finished" are days a
+    person reads off their own calendar: the UTC date is tomorrow's from
+    4:00 PM in California (12/16/2026)."""
+    import item_due
+    import request_memo
+    em = (email or "").strip().lower()
+    tz = request_memo.get(db, f"task_zone:{em}", lambda: item_due.zone_for(db, em))
+    when = None
+    if at:
+        try:
+            when = datetime.fromisoformat(str(at).replace("Z", "+00:00"))
+        except ValueError:
+            when = None
+    return item_due.local_today(tz, when).isoformat()
+
+
+def _autostamp_start(t: models.Task, prev_status: str, new_status: str, today) -> bool:
     """Stamp today as the start date the first time a task leaves Not Started.
+    `today` is asked for the date only when one is written (_today_for).
 
     The Timeline column is a start->due range, but until now the ONLY way to get
     a start date was to open that cell and type one, so in practice nothing had
@@ -1403,14 +1424,13 @@ def _autostamp_start(t: models.Task, prev_status: str, new_status: str) -> bool:
     board drag and a checkbox are the same event to the person doing it."""
     if t.start_on or not _is_starting(prev_status, new_status):
         return False
-    # UTC, from the same clock as created_at/modified_at and every other stored
-    # timestamp - NOT date.today(), which is server-LOCAL. On Azure the two are
-    # the same and the choice looks academic; on a laptop east of UTC they are
-    # different days for hours at a time, and this stamp has to agree with the
-    # one create_task writes (which derives from now_iso()) or a task created
-    # In Progress and a task moved to In Progress a second apart get different
-    # start dates. Caught exactly that way, at 02:52 IST on 2026-09-08.
-    t.start_on = now_iso()[:10]
+    # The day on the clock of the person who moved it (_today_for) - NOT
+    # date.today(), which is server-LOCAL, and not the UTC date, which is
+    # already tomorrow's from 4:00 PM in California. create_task writes the
+    # same day the same way, so a task created In Progress and a task moved to
+    # In Progress a second apart get one start date (caught at 02:52 IST on
+    # 2026-09-08, when the two used different clocks).
+    t.start_on = today()
     return True
 
 
@@ -1716,12 +1736,13 @@ def _spawn_next_occurrence(db: Session, t: models.Task, user: dict,
         # Any whole number of days (presets to 240 plus "Other" in the UI);
         # capped at ten years so a typo cannot push a date out of range.
         days = min(3650, max(1, int(rec.get("daysAfterCompletion") or 1)))
-        base = datetime.strptime((t.completed_at or now_iso())[:10], "%Y-%m-%d").date()
+        # The day it was finished on the clock of whoever finished it.
+        base = date.fromisoformat(_today_for(db, (user or {}).get("email"), t.completed_at))
         next_due = (base + timedelta(days=days)).isoformat()
     elif next_due_override:
         next_due = next_due_override
     else:
-        base_iso = t.due_on or (t.completed_at or now_iso())[:10]
+        base_iso = t.due_on or _today_for(db, (user or {}).get("email"), t.completed_at)
         next_due = _next_due(base_iso, rec)
     until = rec.get("until")
     if until and next_due > until:
@@ -2891,7 +2912,7 @@ def person_profile(email: str, user: dict = Depends(get_current_user), db: Sessi
     collaborating = ([] if me == email else
                      [t for t in rows if on_it(t, email) and on_it(t, me)])
 
-    today = date.today().isoformat()
+    today = _today_for(db, email)     # overdue on the person's own day, not the server's
     open_assigned = [t for t in assigned if not t.completed]
     projects = [p for p in walled_projects
                 if (manager or p.id in visible) and not p.archived
@@ -3126,7 +3147,10 @@ def _new_task_row(db: Session, body: TaskCreate, *, tid: str, code: str, company
         # `completed` just below: the group a task is added to states its
         # status, and the fields that follow from that status have to be set
         # here or nothing ever sets them. An explicit start_on still wins.
-        start_on=body.start_on or ("" if (body.status or "not_started") == "not_started" else now[:10]),
+        # The created day on the creator's own clock, as a move off Not
+        # Started stamps it (_today_for).
+        start_on=body.start_on or ("" if (body.status or "not_started") == "not_started"
+                                   else _today_for(db, (user or {}).get("email"), now)),
         due_on=body.due_on or "",
         estimate_hours=body.estimate_hours,
         actual_hours=body.actual_hours,
@@ -3588,7 +3612,7 @@ def update_task(task_id: str, upd: TaskUpdate, background_tasks: BackgroundTasks
 
     # After the field loop, so a start_on sent in this same PATCH wins over the
     # stamp - the caller stating a date is better information than "today".
-    _autostamp_start(t, prev_status, t.status or "")
+    _autostamp_start(t, prev_status, t.status or "", lambda: _today_for(db, user.get("email")))
 
     # Keeps `completed`, its timestamp and `status` in step regardless of which
     # one the caller actually sent.
@@ -4817,7 +4841,7 @@ def bulk_update(body: BulkUpdate, user: dict = Depends(get_current_user), db: Se
         # pass through the Timeline cell to say so. After the approval hold,
         # as there: a start held with the due date is put back first, so a
         # task with no start of its own is stamped today (Oct 22 2026).
-        _autostamp_start(t, prev_status, t.status or "")
+        _autostamp_start(t, prev_status, t.status or "", lambda: _today_for(db, user.get("email")))
         # Same engine pass update_task makes, per row - a rule on "status
         # changes to X" fires whether twenty cards were dragged or one.
         auto = task_automation.run_for_change(

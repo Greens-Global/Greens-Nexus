@@ -295,6 +295,23 @@ class PersonPageTests(Base):
         both = T.person_profile(OUTSIDER["email"], user=BOSS, db=self.db)
         self.assertEqual({r["id"] for r in both["tasks"]["assigned"]}, {self.sub.id})
 
+    def test_overdue_is_counted_on_the_persons_own_day(self):
+        from datetime import datetime, timedelta, timezone
+        import item_due
+        # Fourteen hours ahead in the second half of the UTC day, eleven
+        # behind in the first: their day is never the server's while this runs.
+        zone = "Pacific/Kiritimati" if datetime.now(timezone.utc).hour >= 12 else "Pacific/Pago_Pago"
+        far = "far@greensglobal.com"
+        self.db.add(models.NexusEmployee(id=gen_id(), work_email=far, status="active", first_name="Far",
+                                         company=COA, time_zone=zone))
+        self.db.commit()
+        today = item_due.local_today(zone)
+        self.task("Due today", assignee_emails=[far], due_on=today.isoformat())
+        self.task("Due yesterday", assignee_emails=[far], due_on=(today - timedelta(days=1)).isoformat())
+        page = T.person_profile(far, user=BOSS, db=self.db)
+        self.assertEqual(page["stats"]["open"], 2)
+        self.assertEqual(page["stats"]["overdue"], 1)   # a task due today is not late yet
+
     def test_the_page_builds_only_that_persons_rows(self):
         n = self.built(lambda: T.person_profile(OUTSIDER["email"], user=BOSS, db=self.db))
         self.assertLessEqual(n, 2)   # the one task they hold (and its parent at most)

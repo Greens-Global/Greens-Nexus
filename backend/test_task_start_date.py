@@ -30,6 +30,7 @@ os.environ["DATABASE_URL"] = f"sqlite:///{_tmp_db.name}"
 from fastapi import BackgroundTasks
 
 import database
+import item_due
 import models
 import task_notify
 from routers.task_util import gen_id, now_iso
@@ -57,12 +58,21 @@ def _assert_isolated():
 _assert_isolated()
 
 ACTOR = {"email": "actor@greensglobal.com", "level": 1}
-# UTC, exactly as the code derives it. date.today() is server-LOCAL, and these
-# two tests went red at 02:52 IST on 2026-09-08 - the local clock had rolled
-# over and UTC had not, so the test was asserting a different day's date than
-# the one being written. That mismatch was real in the CODE too (create used
-# UTC, the transition used local), which is what the failure actually found.
-TODAY = datetime.now(timezone.utc).isoformat()[:10]
+# The day on the ACTOR's own clock, exactly as the code derives it
+# (routers.tasks._today_for; with no People row and no saved zone that is
+# California). date.today() is server-LOCAL, and these two tests went red at
+# 02:52 IST on 2026-09-08 - the local clock had rolled over and UTC had not, so
+# the test was asserting a different day's date than the one being written.
+# That mismatch was real in the CODE too (create used UTC, the transition used
+# local), which is what the failure actually found. It was UTC until
+# 12/16/2026: from 4:00 PM in California the UTC date is already tomorrow's.
+TODAY = item_due.local_today(item_due.DEFAULT_TZ).isoformat()
+
+# Someone whose own day is never the UTC day at the moment the test runs:
+# fourteen hours ahead in the second half of the UTC day, eleven behind in
+# the first.
+FAR = {"email": "far@greensglobal.com", "level": 1}
+FAR_ZONE = "Pacific/Kiritimati" if datetime.now(timezone.utc).hour >= 12 else "Pacific/Pago_Pago"
 
 
 class _StartDateCase(unittest.TestCase):
@@ -85,8 +95,10 @@ class _StartDateCase(unittest.TestCase):
 
     def setUp(self):
         self.db = database.SessionLocal()
-        for m in (models.Task, models.TaskActivity, models.TaskNotification):
+        for m in (models.Task, models.TaskActivity, models.TaskNotification, models.NexusEmployee):
             self.db.query(m).delete()
+        self.db.add(models.NexusEmployee(id=gen_id(), work_email=FAR["email"], status="active",
+                                         first_name="Far", time_zone=FAR_ZONE))
         self.db.commit()
         # Asana push and mail are network; this is about the column.
         self._notify = task_notify.notify_task_event
@@ -155,6 +167,27 @@ class StartDateStampTests(_StartDateCase):
         t = self._task(status="in_progress")
         self.assertEqual(self._patch(t, status="completed").start_on, "")
 
+    # ── whose day ─────────────────────────────────────────────────────────
+    def test_the_stamp_is_the_day_on_the_movers_own_clock(self):
+        # 5:00 PM in California is already tomorrow in UTC; the start date a
+        # person reads is the day it was for them.
+        far_day = item_due.local_today(FAR_ZONE).isoformat()
+        self.assertNotEqual(far_day, datetime.now(timezone.utc).isoformat()[:10])
+        t = self._task()
+        update_task(t.id, TaskUpdate(status="in_progress"), BackgroundTasks(), user=FAR, db=self.db)
+        self.db.refresh(t)
+        self.assertEqual(t.start_on, far_day)
+
+    def test_a_bulk_move_and_a_new_task_use_the_same_day(self):
+        far_day = item_due.local_today(FAR_ZONE).isoformat()
+        t = self._task()
+        bulk_update(BulkUpdate(ids=[t.id], patch={"status": "in_progress"}), user=FAR, db=self.db)
+        self.db.refresh(t)
+        self.assertEqual(t.start_on, far_day)
+        born = create_task(TaskCreate(title="Born in progress", status="in_progress"),
+                           BackgroundTasks(), user=FAR, db=self.db)
+        self.assertEqual(born["startOn"], far_day)
+
     # ── the other write path ──────────────────────────────────────────────
     def test_bulk_status_change_stamps_every_row_the_same_way(self):
         fresh, dated, running = self._task(), self._task(start_on="2026-01-15"), self._task(status="in_progress")
@@ -198,8 +231,10 @@ class CreatedIntoAStartedColumnTests(_StartDateCase):
     def test_the_start_date_matches_the_task_own_created_date(self):
         # Both come from the same now_iso(), so they can never disagree - the
         # point of deriving one from the other rather than calling date.today().
+        # The start date is that instant's day on the creator's own clock.
         row = self._create(status="in_progress")
-        self.assertEqual(row["startOn"], row["createdAt"][:10])
+        made = datetime.fromisoformat(row["createdAt"].replace("Z", "+00:00"))
+        self.assertEqual(row["startOn"], item_due.local_today(item_due.DEFAULT_TZ, made).isoformat())
 
 
 if __name__ == "__main__":
