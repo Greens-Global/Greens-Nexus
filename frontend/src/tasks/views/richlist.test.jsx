@@ -868,3 +868,22 @@ describe('RichListView rows drawn', () => {
     expect(drawn()).toBe(60);
   });
 });
+
+describe('the Timeline cell', () => {
+  const rows = [{ ...mockTasks[1], startOn: '2026-08-29', dueOn: '2026-09-01' }];
+  const open = () => {
+    __setTablePrefsCache({});
+    renderList({ visible: rows, store: { ...store, tasks: rows, taskById: { t2: rows[0] } } });
+    return within(document.querySelector('[data-row-id="t2"]')).getByTitle('Set Timeline');
+  };
+
+  it('reads its dates in the order the person picked', async () => {
+    const { setDateFormat } = await import('../../lib/datetime');
+    expect(open().textContent).toBe('Aug 29 – Sep 1');
+    document.body.innerHTML = '';
+    setDateFormat('DD/MM/YYYY');
+    try {
+      expect(open().textContent).toBe('29 Aug – 1 Sep');
+    } finally { setDateFormat('MM/DD/YYYY'); }
+  });
+});
