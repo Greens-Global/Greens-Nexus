@@ -43,7 +43,7 @@ Staff never drive or move a tenant's vehicle.
 
 - **Administration Fee** at move-in.
 - **Vehicle Lien Fee**, posted with the 61st day task.
-- **Non-Operational Vehicle Deposit**, when the manager approves a vehicle that does not run.
+- **Non-Operational Vehicle Deposit**, when the manager approves a vehicle that does not run or is on PNO.
 
 The amounts are on Greens by the Numbers; every other fee is on Greens Fees and Charges.
 

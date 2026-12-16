@@ -35,14 +35,39 @@ A diagram drawn from data, never an image. A fenced block in a lesson or page:
 Kinds and their keys (`kb_blocks.FIGURE_KINDS`, drawn by
 `frontend/src/kb/components/Figure.jsx`): `steps` (items: label, note),
 `timeline` (items: at, label, note, tone), `compare` (columns: name, note,
-facts), `sizes` (unit, items: name, w, h, note - rectangles to scale), `bars`
+facts), `sizes` (unit, items: name, w, h, note - floors to scale, one row each with the name and note beside it, so a note may say what fits), `bars`
 (unit, max, items: label, value, low, text, tone), `stats` (items: value,
 label, note), `layout` (cols, rows, regions: label, note, x, y, w, h, tone),
-`cycle` (items: label, note), `drawing` (draw, label, note - one line drawing, large), `drawings` (items: draw, label, note - a gallery) and `screen` (a REALISTIC Nexus screen drawn from data, never a real screenshot: `device` computer | phone, `module`, `sub` (the back line), `tabs` + `tab`, `actions` (header buttons), `badge` (the bell count), `parts` in order - each `{kind, ...}` with kind tiles (items: label, value) | card (title, note, rows: label, value, tone; buttons) | clock (state in | out | break, label, value, tabs, buttons) | table (columns, rows of cells) | form (title, fields: label, value, hint, kind text | select | textarea | check; buttons) | list (items: label, note, badge, tone) | banner (tone, text, buttons) | dialog or sheet (title, text, fields, buttons) | bell (text, items, buttons) | toast (text, buttons) | text (text) - a button is a string or `{label, primary}`; any part, row, item or button may carry `n` to show a numbered badge, explained in `callouts` (n, text)). A `draw` names one of `kb_blocks.DRAWING_NAMES` (RVs, boats, spaces, measuring, locks, unit types, the site's parts - fence, gate, buildings, inside a unit, the roll-up door, the hasp, the cylinder core - and the shapes of space from above; drawn by `components/drawings.jsx`). `tone` is ok | live | warn | bad. Every
+`cycle` (items: label, note), `drawing` (draw, label, note - one line drawing, large; or draw + `callouts`: [{label, note}] to NUMBER its parts and name each in a key - the order and how many are the drawing's own, `DRAWING_MARKS` in `frontend/src/kb/components/drawings.jsx`), `drawings` (items: draw, label, note - a gallery) and `screen` (a REALISTIC Nexus screen drawn from data, never a real screenshot: `device` computer | phone, `module`, `sub` (the back line), `tabs` + `tab`, `actions` (header buttons), `badge` (the bell count), `parts` in order - each `{kind, ...}` with kind tiles (items: label, value) | card (title, note, rows: label, value, tone; buttons) | clock (state in | out | break, label, value, tabs, buttons) | table (columns, rows of cells) | form (title, fields: label, value, hint, kind text | select | textarea | check; buttons) | list (items: label, note, badge, tone) | banner (tone, text, buttons) | dialog or sheet (title, text, fields, buttons) | bell (text, items, buttons) | toast (text, buttons) | text (text) - a button is a string or `{label, primary}`; any part, row, item or button may carry `n` to show a numbered badge, explained in `callouts` (n, text)). A `draw` names one of `kb_blocks.DRAWING_NAMES` (RVs, boats, spaces, measuring, locks, unit types, the site's parts - fence, gate, buildings, inside a unit, the roll-up door, the hasp, the cylinder core - and the shapes of space from above; drawn by `components/drawings.jsx`). `tone` is ok | live | warn | bad. Every
 figure may carry a `title` and a `caption`. Put the figure right under the
 heading it illustrates, and only where it says something the prose cannot
 say as fast: a sequence, a ladder of days, things to scale, numbers side by
 side. The content test checks a figure's words like any other copy.
+
+## The shape of a lesson (12/16/2026)
+Neil: the self-storage and RV courses "still look bad from a layout and
+content perspective". Every lesson in those two courses now reads one way,
+and a new lesson follows it:
+
+- `summary:` is ONE sentence, 25 words at most (it stands under the title).
+- The body opens with one short paragraph and NO heading: what the lesson is
+  and why it matters on the job. Never a scenario heading ("The Moment").
+- 3 to 5 teaching sections with plain headings that name their subject, then
+  one closing `## Key Points` (4 to 6 bullets). Six `##` at most. No
+  separate "At Greens", "Common Mistakes" or "Sources" sections: a mistake is
+  a sentence or one WARNING callout where it belongs, a Greens fact and a
+  cited law are inline.
+- At least one figure, where a picture teaches faster. Never the same facts
+  as a figure AND a table. Not `stats`, `cycle`, `layout` or `screen` in
+  these two courses.
+- A table only when the reader looks things up in it: 3 or more rows of the
+  same kind, 4 columns at most, short cells. The first column is shown bold.
+- One cross-reference to another lesson at most, as a plain sentence. Two
+  callouts at most.
+
+The reader draws a lesson in one column: words, tables and figures share
+both edges. A figure has no box; a callout is an icon and words between two
+hairlines.
 
 ## Add a shared page
 `pages/<slug>.md` with front matter `title`, `summary`, `page_type`

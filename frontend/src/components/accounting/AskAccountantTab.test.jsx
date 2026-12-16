@@ -104,7 +104,8 @@ describe('AskAccountantTab', () => {
     expect(screen.queryByText('Capitalize?')).toBeNull();
     counted('Open', 2);
     counted('Answered', 1);
-    expect(screen.getByText(/AMA account: 99999 Ask My Accountant \(found by title\)/)).toBeTruthy();
+    expect(screen.getByText('99999 Ask My Accountant')).toBeTruthy();
+    expect(screen.getByText('(found by title)')).toBeTruthy();
     // CR-13: Other Side in place of the always-AMA Account column, Notes and GL Reclass.
     // 12/02/2026: every field of the line is a column; Notes is the Nexus Note.
     for (const h of ['Date', 'Memo', 'Entity', 'Entry', 'Other Side', 'Description', 'Department', 'Vendor', 'Customer', 'Employee', 'Custom', 'Amount', 'Nexus Note', 'Proposed Change', 'Question', 'Asked By', 'Accountant', 'Status', 'Last Reply']) {

@@ -7,7 +7,7 @@ tags: protection, coverage, move-in, greens-policy
 
 ## How Cubby Records It
 
-Greens' property insurance does not cover a tenant's belongings, so every move-in leaves with protection: Greens' plan or the tenant's own policy. Cubby calls this **Coverage** and records one of three choices on each lease. The lesson Tenant Protection and Insurance teaches why; this page is the reference.
+Greens' property insurance does not cover a tenant's belongings, so protection is offered at every move-in and the goal is that every tenant is covered, by Greens' plan or by their own policy. Cubby calls this **Coverage** and records one of three choices on each lease. The lesson Tenant Protection and Insurance teaches why; this page is the reference.
 
 | Cubby choice | What it means |
 |---|---|
