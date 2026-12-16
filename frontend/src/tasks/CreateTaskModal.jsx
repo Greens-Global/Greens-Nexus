@@ -148,6 +148,10 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
   const knownLabels = useMemo(() => labelsInUse(tasks), [tasks]);
   const [subtaskInput, setSubtaskInput] = useState('');
   const [subtasks, setSubtasks] = useState(() => editing ? tasks.filter((t) => t.parentTaskId === editing.id).map((t) => ({ id: t.id, title: t.title })) : []);
+  // The subtasks the form listed when it opened. Save deletes only one of
+  // THESE that the person took off the list - never one a teammate added
+  // since, which the form never showed.
+  const [listedSubtaskIds] = useState(() => new Set(subtasks.map((s) => s.id)));
   // New files only (File objects); quick create's Full Details hands its picks over.
   const [attachments, setAttachments] = useState(() => (editing ? [] : defaults.files || []));
   const [busy, setBusy] = useState(false);
@@ -319,7 +323,7 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
         // and once more from the store.
         await updateTask(taskId, core, { quiet: true });
         const kept = subtasks.filter((s) => s.id).map((s) => s.id);
-        for (const t of tasks.filter((t) => t.parentTaskId === taskId)) if (!kept.includes(t.id)) await deleteTask(t.id).catch(() => {});
+        for (const t of tasks.filter((t) => t.parentTaskId === taskId)) if (listedSubtaskIds.has(t.id) && !kept.includes(t.id)) await deleteTask(t.id).catch(() => {});
         for (const s of subtasks) if (s.id) { if (store.taskById[s.id]?.title !== s.title) await updateTask(s.id, { title: s.title }).catch(() => {}); }
       } else {
         // Made from another record (a form entry, a recurring expense): its From line.
