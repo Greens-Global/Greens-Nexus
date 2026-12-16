@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { LayerLift } from '../lib/layerLift';
 import { createPortal } from 'react-dom';
 import { MOTION, usePresence } from '../lib/motion';
 import { rootZoom } from '../lib/utils';
@@ -49,6 +50,7 @@ const cssLen = (v) => (typeof v === 'number' ? `${v}px` : v);
 export default function AnchoredMenu({
   anchorRef, open, onClose, children, align = 'start', side = null, minWidth, style, className, role = 'menu', ...rest
 }) {
+  const lift = useContext(LayerLift);   // above a lifted screen's popups too
   const ref = useRef(null);
   const [pos, setPos] = useState(null);
   // Stays mounted for the exit (lib/motion.js): `closing` puts .is-closing on.
@@ -175,7 +177,7 @@ export default function AnchoredMenu({
         maxHeight: pos && (style?.maxHeight != null ? `min(${cssLen(style.maxHeight)}, ${pos.maxHeight}px)` : pos.maxHeight),
         maxWidth: pos && (style?.maxWidth != null ? `min(${cssLen(style.maxWidth)}, ${pos.maxWidth}px)` : pos.maxWidth),
         overflowY: 'auto',
-        zIndex: MENU_Z,
+        zIndex: MENU_Z + lift,
         // First frame is measured, not shown. Opacity rather than
         // visibility: a visibility-hidden subtree can't take focus, which
         // silently broke autoFocus on a menu's search box.
