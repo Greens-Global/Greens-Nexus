@@ -380,9 +380,11 @@ def _visible(leases: list, reach: Optional[set]) -> list:
     return leases if reach is None else [l for l in leases if (l.entity_code or "") in reach]
 
 
-def _lease_places(db, leases: list) -> dict:
+def _lease_places(db, leases: list, user: Optional[dict] = None) -> dict:
     """{property id: (name, address parts)} for the properties the leases are
-    tied to - one read for the whole list, and one more for their leads."""
+    tied to - one read for the whole list, and one more for their leads. With
+    the reader, only the properties their Asset Management scope opens: a
+    property outside it keeps the name the lease was saved with."""
     import place_links
     import property_links
     ids = {(l.property_asset_id or "").strip() for l in leases} - {""}
@@ -391,11 +393,14 @@ def _lease_places(db, leases: list) -> dict:
     props = {p.id: p for p in db.query(models.PropertyAsset).filter(models.PropertyAsset.id.in_(ids)).all()}
     lead_ids = {place_links.lead_id(p) for p in props.values()} - {""} - set(props)
     leads = {p.id: p for p in db.query(models.PropertyAsset).filter(models.PropertyAsset.id.in_(lead_ids)).all()} if lead_ids else {}
+    allowed = property_links.asset_scope(db, user) if user else None
     out = {}
     for pid, p in props.items():
         pl = p.payload or {}
         # A private property's name on a lease stays as the person who could open it saved it; a deleted one too.
         if pl.get("private") or pl.get("deleted") or property_links.asset_kind(p) != "property":
+            continue
+        if not property_links.in_scope(p, allowed):
             continue
         lead = props.get(place_links.lead_id(p)) or leads.get(place_links.lead_id(p))
         if lead is not None and (lead.payload or {}).get("private"):
@@ -425,9 +430,10 @@ def _load_all() -> tuple[list, dict, dict]:
     return leases, rates, months
 
 
-def _load_all_named() -> tuple[list, dict, dict, dict]:
+def _load_all_named(user: Optional[dict] = None) -> tuple[list, dict, dict, dict]:
     """The leases, their rents and months, and the names of the people who
-    wrote the team notes (email -> display name)."""
+    wrote the team notes (email -> display name). With the reader, a tied
+    lease follows only the properties they may open (_lease_places)."""
     db = SessionLocal()
     try:
         leases = db.query(models.Lease).order_by(models.Lease.property_name, models.Lease.lease_start).all()
@@ -436,7 +442,7 @@ def _load_all_named() -> tuple[list, dict, dict, dict]:
             rates.setdefault(r.lease_id, []).append(r)
         months = {m.id: {"adjustment": _r2(m.adjustment), "note": m.note or ""} for m in db.query(models.LeaseMonth).all()}
         names = {e: accounting._display_name(e, db) for e in {l.team_note_by for l in leases if l.team_note_by}}
-        places = _lease_places(db, leases)
+        places = _lease_places(db, leases, user)
         db.expunge_all()
         _follow_places(leases, places)
         return leases, rates, months, names
@@ -810,17 +816,21 @@ def move_to_payment(lease: dict, bases: list, received: list[float], due: list[b
         due[to - 1], due[anchor - 1] = True, False
 
 
-def rent_roll(leases: list[dict], months: dict, receipts: dict, year: int, today: date) -> dict:
+def rent_roll(leases: list[dict], months: dict, receipts: dict, year: int, today: date, context: Optional[list[dict]] = None) -> dict:
     """The year, lease by lease and month by month. `receipts` is
     {(customer_id, 'YYYY-MM'): {gl_code: credit - debit}} for a tenant read
     consolidated, {(entity_code, customer_id, 'YYYY-MM'): ...} for one read per
-    entity (see _receipts); `months` is {'<lease_id>:<YYYY-MM>': {adjustment, note}}."""
+    entity (see _receipts); `months` is {'<lease_id>:<YYYY-MM>': {adjustment, note}}.
+    `context` is every lease at those entities when `leases` is narrowed (a
+    tenant filter): who else is live there decides whether rent posted with
+    no customer can be a lease's (untagged_rent), never the filter."""
     rows = []
     totals = [{"month": f"{year}-{m:02d}", "expected": 0.0, "received": 0.0} for m in range(1, 13)]
-    bases_of = {id(lease): [expected_for_month(lease, year, m) for m in range(1, 13)] for lease in leases}
+    context = leases if context is None else context
+    bases_of = {id(lease): [expected_for_month(lease, year, m) for m in range(1, 13)] for lease in [*leases, *context]}
     live_at: dict = {}
     customers_at: dict = {}
-    for lease in leases:
+    for lease in {id(x): x for x in [*leases, *context]}.values():
         ec = lease.get("entityCode", "")
         if not ec:
             continue
@@ -1152,7 +1162,7 @@ async def _shared_receipts(scope: dict, shown: list[dict], every: list[dict], ye
 # ── Endpoints ────────────────────────────────────────────────────────────────
 @router.get("/leases")
 async def list_leases(scope: dict = Depends(entity_scope)):
-    leases, rates, _, names = await asyncio.to_thread(_load_all_named)
+    leases, rates, _, names = await asyncio.to_thread(_load_all_named, scope["user"])
     reach = await _reach(scope)
     return [_lease_out(l, rates.get(l.id, []), names) for l in _visible(leases, reach)]
 
@@ -1176,7 +1186,7 @@ async def get_rent_roll(year: Optional[int] = None, entities: Optional[str] = No
     year = year or today.year
     if not 2000 <= year <= today.year + 1:
         raise HTTPException(status_code=400, detail="Pick a year up to next year.")
-    leases, rates, months, names = await asyncio.to_thread(_load_all_named)
+    leases, rates, months, names = await asyncio.to_thread(_load_all_named, scope["user"])
     reach = await _reach(scope)
     shown = [_lease_out(l, rates.get(l.id, []), names) for l in _visible(leases, reach)]
     asked = _csv(entities)
@@ -1186,6 +1196,7 @@ async def get_rent_roll(year: Optional[int] = None, entities: Optional[str] = No
         shown = [l for l in shown if l["entityCode"] in within]
     directory = await customer_directory()
     linked = await autolink(shown, directory)
+    around = shown           # every lease at those entities: the tenant filter only narrows the rows
     picked = set(_csv(customers))
     if picked:
         shown = [l for l in shown if l["customerId"] in picked]
@@ -1202,7 +1213,7 @@ async def get_rent_roll(year: Optional[int] = None, entities: Optional[str] = No
         # The leases and what they expect are Nexus's own; the ledger being
         # unreachable must not blank the screen. Say so, and show zero received.
         receipts, warning = {}, f"Payments could not be read from the ledger ({e.detail}). Expected rent is shown; received is not."
-    out = rent_roll(shown, months, receipts, year, today)
+    out = rent_roll(shown, months, receipts, year, today, context=around)
     for r in out["rows"]:
         c = directory.get(r["lease"]["customerId"]) if r["lease"]["customerId"] else None
         r["customer"] = c
@@ -1267,7 +1278,7 @@ async def customer_detail(code: str, scope: dict = Depends(entity_scope)):
     leases the caller may read. A person limited to certain entities reads
     only the customers of their own leases."""
     code = (code or "").strip()
-    leases, rates, _, names = await asyncio.to_thread(_load_all_named)
+    leases, rates, _, names = await asyncio.to_thread(_load_all_named, scope["user"])
     reach = await _reach(scope)
     mine = [_lease_out(l, rates.get(l.id, []), names) for l in _visible(leases, reach) if (l.customer_id or "") == code]
     if reach is not None and not mine:
@@ -1334,7 +1345,11 @@ def _save_lease(lease_id: Optional[str], fields: dict, rates: Optional[list[dict
         # (not private to them, inside their asset scope); one already on the
         # lease is kept as it is.
         picked = fields.get("property_asset_id")
-        if picked and picked != (getattr(row, "property_asset_id", "") or ""):
+        had = getattr(row, "property_asset_id", "") or ""
+        if replaces and not lease_id:      # a new tenant in the same space keeps the property the space is in
+            old = db.query(models.Lease).filter(models.Lease.id == replaces).first()
+            had = (old.property_asset_id or "") if old else ""
+        if picked and picked != had:
             import property_links
             property_links.require_linkable(db, picked, user)
         for k, v in fields.items():
