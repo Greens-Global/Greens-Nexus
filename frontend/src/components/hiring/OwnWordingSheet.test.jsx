@@ -32,19 +32,19 @@ describe('the wording of one offer', () => {
   });
 
   it('opens on the candidate\'s job description and saves nothing until something changed', async () => {
-    render(<OwnWordingSheet eventId="e1" doc={{ documentId: 'd1' }} firstName="Jane" onSaved={() => {}} onClose={() => {}} />);
+    render(<OwnWordingSheet eventId="e1" doc={{ documentId: 'd1', title: 'Job Description' }} firstName="Jane" onSaved={() => {}} onClose={() => {}} />);
     expect(await screen.findByText('Opens the site at 9:00 AM.')).toBeTruthy();
     expect(screen.getByText('Job Description For Jane')).toBeTruthy();
-    expect(screen.getByText(/The role's job description in Documents\s+stays as it is/)).toBeTruthy();
+    expect(screen.getByText(/The template in Documents\s+stays as it is/)).toBeTruthy();
     expect(screen.getByRole('button', { name: /Save For This Candidate/ }).disabled).toBe(true);
-    expect(screen.queryByText(/Use The Role's Wording/)).toBeNull();         // nothing reworded yet
+    expect(screen.queryByText(/Use The Template's Wording/)).toBeNull();         // nothing reworded yet
   });
 
   it('a reworded one can be put back to the role\'s own wording', async () => {
     ctl.reworded = true;
     const onSaved = vi.fn();
     render(<OwnWordingSheet eventId="e1" doc={{ documentId: 'd1' }} firstName="Jane" onSaved={onSaved} onClose={() => {}} toastOk={() => {}} />);
-    fireEvent.click(await screen.findByRole('button', { name: /Use The Role's Wording/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Use The Template's Wording/ }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(saveOwnWording).toHaveBeenCalledWith('e1', 'd1', null);
   });

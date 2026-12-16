@@ -112,8 +112,8 @@ describe('PacketReview', () => {
     expect(screen.getByRole('button', { name: /Verify And Send/ })).toBeTruthy();
   });
 
-  // Neil, 12/09/2026: the job description - and only it - may be reworded for this candidate.
-  it('offers Edit on the job description only, and says when it was reworded', async () => {
+  // Neil, 12/09/2026: an offer's document may be reworded for this candidate (the server says which).
+  it('offers Edit only where the server allows it, and says when it was reworded', async () => {
     review = { ...base, canVerify: true, isVerifier: true, documents: [
       { ...base.documents[0], canReword: false },
       { ...base.documents[0], documentId: 'd2', title: 'Job Description - Jane Doe', templateName: 'Job Description', canReword: true, reworded: true }] };

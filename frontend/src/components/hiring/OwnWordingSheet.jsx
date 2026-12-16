@@ -1,8 +1,8 @@
-// The job description of ONE offer, reworded for this candidate alone (Neil,
-// 12/09/2026: "you should have an option to edit that specific job description
-// at the time of sending out ... you've hired someone, but you're asking them
-// to do something slightly different"). The role's job description in
-// Documents is never touched: the wording is kept on the offer.
+// A document of ONE offer - the letter or its job description - reworded for
+// this candidate alone (Neil, 12/09/2026: "you should have an option to edit
+// that specific job description at the time of sending out"; the letter too,
+// 12/16/2026). The template in Documents is never touched: the wording is
+// kept on the offer.
 //
 // The editor is the Documents one - the same schema (lib/docBuilderSchema.js),
 // so every variable, table and signature spot comes back exactly as it went
@@ -48,7 +48,7 @@ export default function OwnWordingSheet({ eventId, doc, firstName, onSaved, onCl
   useEffect(() => {
     api.getOwnWording(eventId, doc.documentId)
       .then((d) => { setData(d); setPages(pagesOf(d.content)); })
-      .catch((e) => { toastErr?.(e?.message || 'Could not open the job description.'); onClose(); });
+      .catch((e) => { toastErr?.(e?.message || 'Could not open the document.'); onClose(); });
   }, [eventId, doc.documentId]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = (fn) => () => { const ed = active.current; if (ed) fn(ed.chain().focus()).run(); };
@@ -62,25 +62,25 @@ export default function OwnWordingSheet({ eventId, doc, firstName, onSaved, onCl
   }
 
   return (
-    <Modal title={`Job Description For ${who}`} onClose={onClose} zIndex={4300} isDirty={dirty && !busy} saveText={null}
-      confirmText="Your changes to this job description are not saved yet. Closing now will discard them."
+    <Modal title={`${doc.templateName || doc.title || 'Document'} For ${who}`} onClose={onClose} zIndex={4300} isDirty={dirty && !busy} saveText={null}
+      confirmText="Your changes to this document are not saved yet. Closing now will discard them."
       footer={(exit) => (<>
         {data?.reworded && (
           <button type="button" className="secondary-btn" disabled={!!busy} style={{ marginRight: 'auto' }}
-            onClick={() => save(null, 'The role\'s own job description is back on this offer.')}>
-            {busy === 'reset' ? <Spinner size={13} /> : null} Use The Role&apos;s Wording
+            onClick={() => save(null, 'The template\'s wording is back on this offer.')}>
+            {busy === 'reset' ? <Spinner size={13} /> : null} Use The Template&apos;s Wording
           </button>
         )}
         <button type="button" className="secondary-btn" onClick={exit} disabled={!!busy}>Cancel</button>
         <button type="button" className="primary-btn" disabled={!!busy || !dirty || !pages}
-          onClick={() => save(withPages(data.content, pages), `Saved - only ${who}'s job description changed.`)}
+          onClick={() => save(withPages(data.content, pages), `Saved - changed for ${who} only.`)}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           {busy === 'save' ? <Spinner size={13} /> : null} Save For This Candidate
         </button>
       </>)}>
       <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 12, lineHeight: 1.5 }}>
-        Change the wording for {who} only - add a line, take one out, rewrite a duty. The role&apos;s job description in Documents
-        stays as it is, and so does every other candidate&apos;s.
+        Change the wording for {who} only - add a line, take one out, rewrite a duty. The template in Documents
+        stays as it is, and so does every other candidate&apos;s offer.
       </div>
       {!pages ? <LoadingState /> : (
         <>
@@ -94,7 +94,7 @@ export default function OwnWordingSheet({ eventId, doc, firstName, onSaved, onCl
           </div>
           <div className="nx-fill" style={{ overflowY: 'auto', paddingTop: 12 }}>
             {pages.map((json, i) => (
-              <Page key={i} json={json} label={pages.length > 1 ? `Job description, page ${i + 1}` : 'Job description'}
+              <Page key={i} json={json} label={pages.length > 1 ? `${doc.title || 'Document'}, page ${i + 1}` : (doc.title || 'Document')}
                 onFocus={(ed) => { active.current = ed; }}
                 onChange={(next) => { setPages((list) => list.map((p, j) => (j === i ? next : p))); setDirty(true); }} />
             ))}

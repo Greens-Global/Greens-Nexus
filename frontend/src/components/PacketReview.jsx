@@ -239,7 +239,7 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
                   {doc.unresolved?.length > 0 && <Chip tone="orange">{doc.unresolved.length} Unfilled</Chip>}
                 </div>
               )}
-              {doc.reworded && <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 5 }}>Reworded for {first} only - the role&apos;s own job description is unchanged.</div>}
+              {doc.reworded && <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 5 }}>Reworded for {first} only - the template in Documents is unchanged.</div>}
               {/* Not on the intake form: the new hire types these in the document while signing (Nov 3 2026). */}
               {doc.atSigning?.length > 0 && (
                 <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 5 }} data-testid={`at-signing-${doc.documentId}`}>
@@ -249,7 +249,7 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
             </div>
             {doc.canReword && doc.canOpen && (
               <button type="button" className="secondary-btn" onClick={() => setRewording(doc)} disabled={!!busy || !!editing}
-                title={`Change the job description for ${first} only`} style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                title={`Change the wording for ${first} only`} style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <Pencil size={13} /> Edit For {first}
               </button>
             )}
@@ -352,7 +352,7 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
           {(data.recipients || []).map(r => (
             <div key={`${r.order}-${r.email}`} style={{ fontSize: 13, padding: '4px 0', display: 'flex', gap: 10 }}>
               <span style={{ width: 20, color: 'var(--muted)', fontWeight: 700 }}>{r.order}</span>
-              <span style={{ flex: 1 }}>{r.name} <span style={{ color: 'var(--muted)' }}>- {r.isSubject ? 'the person, no login needed' : r.roleLabel} - {r.actionLabel}</span></span>
+              <span style={{ flex: 1 }}>{r.name} <span style={{ color: 'var(--muted)' }}>- {r.isSubject ? 'the person, no login needed' : r.roleLabel} - {r.action === 'copy' ? `gets a copy after ${first} signs` : r.actionLabel}</span></span>
             </div>
           ))}
           <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 8 }}>
