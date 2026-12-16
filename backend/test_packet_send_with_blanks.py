@@ -2,7 +2,7 @@
 and send"): HR ticks to send it anyway and the new hire fills what is left
 while signing. Pay is never left for them, nor a standard detail the person
 left empty (that still stops the packet, Neil 10/22); without the tick
-nothing changes.
+nothing changes. An offer works the same way (Pranshu, 12/16/2026).
 
 Binds its own throwaway SQLite. Run ONE file per process:
     python -m pytest test_packet_send_with_blanks.py -q
@@ -21,6 +21,7 @@ import hr_packet_docs as hpd  # noqa: E402
 
 HIRE = SimpleNamespace(event="hire")
 OFFER = SimpleNamespace(event="offer")
+PROMOTION = SimpleNamespace(event="promotion")
 SNAP = SimpleNamespace(tokens={"freelancer.phone", "start_date", "salary", "phone", "bank_name"}, defs={})
 
 
@@ -41,8 +42,13 @@ class SendWithBlanksTests(unittest.TestCase):
         self.assertFalse(hpd.left_for_them("base_pay"))
         self.assertFalse(hpd.left_for_them("custom", {"custom": {"type": "currency"}}))
 
-    def test_only_a_hiring_packet(self):
-        self.assertEqual(hpd.signing_blanks(OFFER, SNAP, {}, any_left=True), {})
+    def test_an_offer_can_leave_details_for_the_candidate_too(self):
+        # Pranshu, 12/16/2026: an offer with unfilled details still goes out, with a warning.
+        self.assertEqual(set(hpd.signing_blanks(OFFER, SNAP, {}, any_left=True)),
+                         {"bank_name", "freelancer.phone", "start_date"})
+
+    def test_only_a_hiring_packet_or_an_offer(self):
+        self.assertEqual(hpd.signing_blanks(PROMOTION, SNAP, {}, any_left=True), {})
 
 
 if __name__ == "__main__":
