@@ -3,6 +3,7 @@ import { Pencil, Check, X, ListPlus, Lock, Eye } from 'lucide-react';
 import { api } from '../api';
 import { SkeletonBlocks, Spinner } from './AsyncState';
 import { DateField } from '../tasks/components';
+import { OvSection, QuietButton } from '../people/shared';
 import { changedValues, fieldError, formValue, formatFieldValue, VISIBILITY_LABEL } from '../lib/employeeCustomFields';
 
 // More Details (Neil, Oct 27 2026): the custom fields HR defines in
@@ -51,7 +52,7 @@ export function FieldInput({ field, value, onChange, error, id }) {
 
 // The shared body: rows to read, an Edit that turns the editable ones into
 // boxes. `load` / `save` are the two calls (People or My HR).
-function MoreDetailsBody({ load, save, readOnly = false, showVisibility = false, emptyText, onEmpty, toastOk, toastErr, reloadKey }) {
+function MoreDetailsBody({ load, save, readOnly = false, showVisibility = false, emptyText, onEmpty, toastOk, toastErr, reloadKey, facts = false }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
   const [editing, setEditing] = useState(false);
@@ -101,6 +102,57 @@ function MoreDetailsBody({ load, save, readOnly = false, showVisibility = false,
     }
     setSaving(false);
   };
+
+  // On the person record's Overview (12/16/2026) the fields read like the
+  // sections above them: a title over a hairline with a quiet Edit, then
+  // label-over-value cells, the inputs in the same places.
+  if (facts) {
+    const label = (f, live) => (
+      <label htmlFor={live ? `cf-${f.fieldKey}` : undefined} className="pr-fact-label" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+        {f.label}{f.required && <span aria-hidden="true" style={{ color: 'hsl(var(--color-red))' }}>*</span>}
+        {showVisibility && f.visibility === 'hr_only' && <Lock size={10} aria-label="HR Only" title="HR Only - the employee and their manager never see it" />}
+        {showVisibility && f.visibility !== 'hr_only' && <Eye size={10} aria-label={VISIBILITY_LABEL[f.visibility]} title={VISIBILITY_LABEL[f.visibility]} />}
+      </label>
+    );
+    return (
+      <OvSection title="More Details" aside={data && !err && fields.length > 0 && canEdit && !editing && <QuietButton icon={Pencil} onClick={startEdit}>Edit</QuietButton>}>
+        {!data ? <SkeletonBlocks count={2} height={30} />
+          : err ? <div style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{err}</div>
+            : !fields.length ? <div style={{ fontSize: 13, color: 'var(--muted)' }}>{emptyText}</div>
+              : (
+                <div className="pr-facts">
+                  {fields.map((f) => {
+                    const live = editing && f.editable;
+                    const shown = formatFieldValue(f, values[f.fieldKey]);
+                    return (
+                      <div key={f.fieldKey} className={f.fieldType === 'text' ? 'pr-fact is-all' : 'pr-fact'}>
+                        {label(f, live)}
+                        <div className="pr-fact-value">
+                          {live ? (
+                            <>
+                              <FieldInput field={f} id={`cf-${f.fieldKey}`} value={form[f.fieldKey]} error={errors[f.fieldKey]}
+                                onChange={(v) => { setForm((m) => ({ ...m, [f.fieldKey]: v })); setErrors((m) => ({ ...m, [f.fieldKey]: '' })); }} />
+                              {errors[f.fieldKey] && <div role="alert" style={{ fontSize: 12, color: 'hsl(var(--color-red))', marginTop: 4 }}>{errors[f.fieldKey]}</div>}
+                            </>
+                          ) : (shown || <span style={{ color: 'var(--muted)' }}>Not set</span>)}
+                        </div>
+                        {editing && !f.editable && <div className="pr-fact-note">HR changes this</div>}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+        {editing && (
+          <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+            <button className="primary-btn" onClick={doSave} disabled={saving}>
+              {saving ? <><Spinner size={13} /> Saving…</> : <><Check size={13} /> Save</>}
+            </button>
+            <button className="secondary-btn" onClick={() => setEditing(false)} disabled={saving}><X size={13} /> Cancel</button>
+          </div>
+        )}
+      </OvSection>
+    );
+  }
 
   if (!data) return <SkeletonBlocks count={3} height={34} />;
   if (err) return <div style={{ fontSize: 13, color: 'hsl(var(--color-red))', padding: '8px 0' }}>{err}</div>;
@@ -154,14 +206,14 @@ function MoreDetailsBody({ load, save, readOnly = false, showVisibility = false,
 }
 
 // People profile tab. `readOnly` for the manager tier and removed people.
-export function EmployeeMoreDetails({ employee, readOnly = false, toastOk, toastErr }) {
+export function EmployeeMoreDetails({ employee, readOnly = false, toastOk, toastErr, facts = false }) {
   const eid = employee?.id;
   const load = useCallback(() => api.hrEmployeeCustomFields(eid), [eid]);
   const save = useCallback((changes) => api.hrEmployeeCustomFieldsSave(eid, changes), [eid]);
   return (
     <div>
       {/* One quiet line when the company has no extra fields (11/08/2026). */}
-      <MoreDetailsBody load={load} save={save} readOnly={readOnly} showVisibility
+      <MoreDetailsBody load={load} save={save} readOnly={readOnly} showVisibility facts={facts}
         emptyText={`No extra fields for ${employee?.firstName || 'this person'}'s company. HR sets them up in Settings > People & Access.`}
         toastOk={toastOk} toastErr={toastErr} />
     </div>

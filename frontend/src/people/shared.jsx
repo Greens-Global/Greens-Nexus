@@ -13,16 +13,17 @@ const PHONE = /^\+?[\d\s().-]{7,}$/;
 // One read row: label, value. `children` in place of `value` puts a control
 // in the value cell (a section being edited in place). An empty value says
 // "Not set" - every field still reads on the main screen (Neil, Oct 12).
+function shownValue(label, value) {
+  if (value != null && typeof value === 'object') return value; // an element, as is
+  const v = value == null ? '' : String(value);
+  if (!v.trim()) return <span style={{ color: 'var(--muted)' }}>Not set</span>;
+  if (EMAIL.test(v.trim())) return <a href={`mailto:${v.trim()}`} className="pr-link">{v}</a>;
+  if (/phone|mobile/i.test(String(label)) && PHONE.test(v.trim())) return <a href={`tel:${v.replace(/[^\d+]/g, '')}`} className="pr-link">{v}</a>;
+  return v;
+}
+
 export function Row({ label, value, children, htmlFor }) {
-  let shown = children;
-  if (shown == null && value != null && typeof value === 'object') shown = value; // an element, as is
-  else if (shown == null) {
-    const v = value == null ? '' : String(value);
-    if (!v.trim()) shown = <span style={{ color: 'var(--muted)' }}>Not set</span>;
-    else if (EMAIL.test(v.trim())) shown = <a href={`mailto:${v.trim()}`} className="pr-link">{v}</a>;
-    else if (/phone|mobile/i.test(String(label)) && PHONE.test(v.trim())) shown = <a href={`tel:${v.replace(/[^\d+]/g, '')}`} className="pr-link">{v}</a>;
-    else shown = v;
-  }
+  const shown = children ?? shownValue(label, value);
   const Label = htmlFor ? 'label' : 'span';
   return (
     <div className="pr-row">
@@ -69,6 +70,43 @@ export function EditButton({ onClick, label = 'Edit' }) {
     <button type="button" className="secondary-btn" onClick={onClick}
       style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, padding: '5px 11px' }}>
       <Pencil size={13} /> {label}
+    </button>
+  );
+}
+
+// Overview's look (Neil, 12/16/2026: "still disjointed"): every section is
+// a title over one hairline with ONE quiet Edit at its end, and its facts are
+// a grid of label-over-value cells - read and edit in the same places.
+export function OvSection({ title, aside, children, label }) {
+  return (
+    <section className="pr-ov-sec" aria-label={label || title}>
+      <div className="pr-ov-head">
+        <h3>{title}</h3>
+        {aside}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+// One fact: the label above, the value under it. `span` 2 or 'all' widens it.
+export function Fact({ label, value, children, htmlFor, span, note }) {
+  const Label = htmlFor ? 'label' : 'span';
+  const cls = span === 'all' ? 'pr-fact is-all' : span === 2 ? 'pr-fact is-2' : 'pr-fact';
+  return (
+    <div className={cls}>
+      <Label htmlFor={htmlFor} className="pr-fact-label">{label}</Label>
+      <div className="pr-fact-value">{children ?? shownValue(label, value)}</div>
+      {note && <div className="pr-fact-note">{note}</div>}
+    </div>
+  );
+}
+
+// The quiet button a section head ends in (Edit, Sync Now): words, no box.
+export function QuietButton({ onClick, children, disabled, title, icon: Icon }) {
+  return (
+    <button type="button" className="pr-quiet" onClick={onClick} disabled={disabled} title={title}>
+      {Icon && <Icon size={13} aria-hidden="true" />}{children}
     </button>
   );
 }

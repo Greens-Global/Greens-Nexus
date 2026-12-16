@@ -71,7 +71,7 @@ describe('ProbationCard', () => {
     expect(await screen.findByText('In Probation')).toBeTruthy();
     expect(screen.getByText('03/31/2030')).toBeTruthy();
     expect(screen.getByText('(in 9 days)')).toBeTruthy();
-    expect(screen.getByText('Probation Ending')).toBeTruthy();
+    expect(screen.getByText('(in 9 days)').style.color).toBeTruthy();   // ending soon: the days in color, no badge
     expect(screen.getByText(/started tracking/)).toBeTruthy();
     fireEvent.click(screen.getByText('Decide'));
     fireEvent.click(screen.getByRole('radio', { name: /Extend/ }));

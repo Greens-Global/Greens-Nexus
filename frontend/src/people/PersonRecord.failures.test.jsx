@@ -101,8 +101,8 @@ describe('Person record - failed reads and deletes', () => {
 
   it('Change Status: Offboard Instead opens Offboard', async () => {
     await openLeo();
-    tab('Job');
-    fireEvent.click(screen.getByRole('button', { name: 'Change Status' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Actions/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Change Status' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Offboard Instead' }));
     expect(await screen.findByText('Offboard - Leo Low')).toBeTruthy();
   }, 30000);

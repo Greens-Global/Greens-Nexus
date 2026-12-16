@@ -480,7 +480,9 @@ def records_audit(entity_id: Optional[str] = None, user: dict = Depends(require_
     scope = hr_scope(user, db)
     if entity_id and scope is not None and not is_team_scope(scope) and entity_id not in scope:
         raise HTTPException(404, "Company not found")
-    return {"people": hr_record_audit.company_report(db, entity_id or None, scope)}
+    checked = []
+    people = hr_record_audit.company_report(db, entity_id or None, scope, checked)
+    return {"people": people, "checked": checked[0] if checked else 0, "kinds": hr_record_audit.KINDS}
 
 
 class AuditIn(BaseModel):

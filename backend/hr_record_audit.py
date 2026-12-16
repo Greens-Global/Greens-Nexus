@@ -43,6 +43,23 @@ def _expired(d: str, today: str) -> bool:
 
 def gaps(db, emp: NexusEmployee, docs: list = None) -> list:
     """What is missing or expired on this person's record, as HR reads it."""
+    return [words for _, words in gap_items(db, emp, docs)]
+
+
+# Each gap's kind (People > Tools > Records Audit, Neil 12/16/2026: counts by
+# kind, a filter per kind and a way to the tab that fixes it). The words are
+# the bell's, unchanged.
+KINDS = {
+    "manager": "No manager", "start_date": "No start date", "worker_type": "No worker type",
+    "personal_email": "No personal email", "emergency": "No emergency contact",
+    "picture_id": "No picture ID on file", "picture_id_expired": "Picture ID expired",
+    "work_auth_expired": "Work authorization expired", "work_auth": "Work authorization not verified",
+    "certification": "Certification expired", "document": "Document expired", "contract": "Contract ended",
+}
+
+
+def gap_items(db, emp: NexusEmployee, docs: list = None) -> list:
+    """[(kind, words)] - gaps() with each gap's KINDS key."""
     today = _today().isoformat()
     docs = docs if docs is not None else db.query(HrDocument).filter(HrDocument.employee_id == emp.id).all()
     out = []
@@ -50,28 +67,28 @@ def gaps(db, emp: NexusEmployee, docs: list = None) -> list:
     if not emp.manager_email and not (emp.work_email and db.query(NexusEmployee.id).filter(
             NexusEmployee.status.in_(STATUSES),
             func.lower(NexusEmployee.manager_email) == emp.work_email.lower()).first()):
-        out.append("No manager")
+        out.append(("manager", "No manager"))
     if not emp.start_date:
-        out.append("No start date")
+        out.append(("start_date", "No start date"))
     if not emp.employment_type:
-        out.append("No worker type")
+        out.append(("worker_type", "No worker type"))
     if not emp.personal_email:
-        out.append("No personal email")
+        out.append(("personal_email", "No personal email"))
     if not hc._sig_personal_details(db, emp, ""):
-        out.append("No emergency contact")
+        out.append(("emergency", "No emergency contact"))
     ids = [d for d in docs if d.kind == "id"]
     if not ids:
-        out.append("No picture ID on file")
+        out.append(("picture_id", "No picture ID on file"))
     elif all(_expired(d.expires_on or "", today) for d in ids):
         last = max(d.expires_on for d in ids)
-        out.append(f"Picture ID expired {hc.us_date(last)}")
+        out.append(("picture_id_expired", f"Picture ID expired {hc.us_date(last)}"))
     c = emp.compliance or {}
     exp = str(c.get("expiryDate") or "")[:10]
     if _expired(exp, today):
-        out.append(f"Work authorization expired {hc.us_date(exp)}")
+        out.append(("work_auth_expired", f"Work authorization expired {hc.us_date(exp)}"))
     elif (hc.person_country(db, emp) == "US" and c.get("status") != "verified"
           and (emp.employment_type or "") != "contractor"):   # no I-9 for an independent contractor
-        out.append("Work authorization not verified")
+        out.append(("work_auth", "Work authorization not verified"))
     # Any other dated document: expired unless a newer one of the same kind
     # (other than "other", which is per file) is still good. A certification
     # is matched by its NAME, not its kind (12/10/2026, hr_certifications):
@@ -83,21 +100,22 @@ def gaps(db, emp: NexusEmployee, docs: list = None) -> list:
             continue
         if d.kind == hr_certifications.KIND:
             if d.id not in replaced:
-                out.append(f"Certification \"{hr_certifications.name_of(d)}\" expired {hc.us_date(d.expires_on)}")
+                out.append(("certification", f"Certification \"{hr_certifications.name_of(d)}\" expired {hc.us_date(d.expires_on)}"))
             continue
         if d.kind != "other" and any(x is not d and x.kind == d.kind and (x.created_at or "") > (d.created_at or "")
                                      and not _expired(x.expires_on or "", today) for x in docs):
             continue
-        out.append(f"{_KIND_NAMES.get(d.kind) or 'Document'} \"{d.file_name}\" expired {hc.us_date(d.expires_on)}")
+        out.append(("document", f"{_KIND_NAMES.get(d.kind) or 'Document'} \"{d.file_name}\" expired {hc.us_date(d.expires_on)}"))
     end = str((emp.contractor or {}).get("contract_end") or "")[:10]
     if _expired(end, today):
-        out.append(f"Contract ended {hc.us_date(end)}")
+        out.append(("contract", f"Contract ended {hc.us_date(end)}"))
     return out
 
 
-def company_report(db, entity_id: str = None, scope=None) -> list:
-    """[{id, name, company, gaps}] for everyone with a gap, by company then
-    name. `scope` is hr_scope(): None = every company."""
+def company_report(db, entity_id: str = None, scope=None, checked: list = None) -> list:
+    """[{id, name, company, gaps, items}] for everyone with a gap, by company
+    then name. `scope` is hr_scope(): None = every company. `checked`, when
+    given, is filled with how many people were checked (the page's "of N")."""
     from routers.hr import _scoped
     from sqlalchemy import or_
     q = db.query(NexusEmployee).filter(NexusEmployee.status.in_(STATUSES))
@@ -108,16 +126,19 @@ def company_report(db, entity_id: str = None, scope=None) -> list:
     if entity_id is not None:
         q = q.filter(NexusEmployee.company == entity_id)
     people = _scoped(q, scope).all()
+    if checked is not None:
+        checked.append(len(people))
     docs = {}
     if people:
         for d in db.query(HrDocument).filter(HrDocument.employee_id.in_([p.id for p in people])).all():
             docs.setdefault(d.employee_id, []).append(d)
     out = []
     for p in people:
-        g = gaps(db, p, docs.get(p.id, []))
+        g = gap_items(db, p, docs.get(p.id, []))
         if g:
             out.append({"id": p.id, "name": hc.full_name(p), "company": p.company or "",
-                        "jobTitle": p.job_title or "", "gaps": g})
+                        "jobTitle": p.job_title or "", "gaps": [w for _, w in g],
+                        "items": [{"kind": k, "words": w} for k, w in g]})
     out.sort(key=lambda x: (x["company"], x["name"].lower()))
     return out
 

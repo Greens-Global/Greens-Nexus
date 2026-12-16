@@ -69,12 +69,12 @@ const tab = (name) => fireEvent.click(screen.getByRole('button', { name }));
 describe('Person record - HR', () => {
   it('shows the tabs in the new order, with no More Details or Work Mode tab', async () => {
     await openLeo();
-    // Neil, 12/10/2026: Pay before Time, Performance out of Overview into its own tab, Documents last.
-    expect(tabNames()).toEqual(['Overview', 'Job', 'Pay', 'Time & Scheduling', 'Access', 'Performance', 'Assets', 'Documents']);
-    // More Details is Overview's last section now; the header has no Edit popup.
-    expect(screen.getByText('More Details')).toBeTruthy();
-    expect(screen.queryByText('Office & contact')).toBeNull();
-    expect(screen.getByText('Office & Contact')).toBeTruthy();
+    // Neil, 12/10/2026: Pay before Time, Performance its own tab, Documents last.
+    // Neil, 12/16/2026: Job is part of Overview; Work Logs and Checklists are tabs of their own.
+    expect(tabNames()).toEqual(['Overview', 'Pay', 'Time & Scheduling', 'Work Logs', 'Access', 'Performance', 'Assets', 'Checklists', 'Documents']);
+    // One page: Job, Contact, Personal Details and More Details.
+    for (const t of ['Job', 'Contact', 'Personal Details', 'More Details']) expect(screen.getByRole('heading', { name: t })).toBeTruthy();
+    expect(screen.queryByText('Office & Contact')).toBeNull();
   }, 30000);
 
   it('opens Performance as its own tab, a refusal reading as one plain line (Neil, 12/10/2026)', async () => {
@@ -85,17 +85,16 @@ describe('Person record - HR', () => {
 
   it("the module's top bar reads People, Time, Hiring, Incidents, Exits, Checklists, Analytics, Reports (Neil, 12/10/2026)", async () => {
     await openLeo();
-    const order = ['People', 'Time', 'Hiring', 'Incidents', 'Exits', 'Checklists', 'Analytics', 'Reports'];
+    const order = ['People', 'Time', 'Hiring', 'Incidents', 'Exits', 'Checklists', 'Analytics', 'Reports', 'Tools'];
     const seen = screen.getAllByRole('button').map(b => b.textContent.trim()).filter(x => order.includes(x));
     expect([...new Set(seen)]).toEqual(order);
   }, 30000);
 
   it('Job: Edit, change a field, Save calls the update once with only that field', async () => {
     await openLeo();
-    tab('Job');
-    expect(screen.getByRole('button', { name: 'Change Status' })).toBeTruthy();   // status is read, not typed
-    expect(screen.queryByLabelText('Status')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /^Edit$/ }));
+    expect(screen.queryByLabelText('Status')).toBeNull();   // status is the header's Change Status, never typed
+    // Overview edits per section: the first Edit is Job's.
+    fireEvent.click(screen.getAllByRole('button', { name: /^Edit$/ })[0]);
     expect(screen.getByRole('button', { name: /^Save$/ })).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Job Title'), { target: { value: 'Senior Tech' } });
     fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
@@ -106,8 +105,8 @@ describe('Person record - HR', () => {
 
   it('Discard Changes puts the record back and saves nothing', async () => {
     await openLeo();
-    // Overview edits per section (11/08/2026): the first Edit is Profile's.
-    fireEvent.click(screen.getAllByRole('button', { name: /^Edit$/ })[0]);
+    // Overview edits per section: Job, Contact, Personal Details.
+    fireEvent.click(screen.getAllByRole('button', { name: /^Edit$/ })[1]);
     fireEvent.change(screen.getByLabelText('Personal Email'), { target: { value: 'leo.new@gmail.com' } });
     fireEvent.click(screen.getByRole('button', { name: 'Discard Changes' }));
     expect(screen.queryByLabelText('Personal Email')).toBeNull();
@@ -117,13 +116,12 @@ describe('Person record - HR', () => {
 
   it('asks before leaving a tab with unsaved edits, and stays when told to', async () => {
     await openLeo();
-    tab('Job');
-    fireEvent.click(screen.getByRole('button', { name: /^Edit$/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: /^Edit$/ })[0]);
     fireEvent.change(screen.getByLabelText('Designation'), { target: { value: 'Field' } });
     confirm.mockImplementation(() => Promise.resolve(false));
-    tab('Overview');
+    tab('Pay');
     await waitFor(() => expect(confirm).toHaveBeenCalled());
-    expect(confirm.mock.calls[0][0]).toMatch(/unsaved changes on Job/);
+    expect(confirm.mock.calls[0][0]).toMatch(/unsaved changes on Overview/);
     expect(screen.getByLabelText('Designation').value).toBe('Field');
   }, 30000);
 
@@ -188,10 +186,9 @@ describe('Person record - a manager on their team', () => {
   it('sees the same read-only strip, Job read only, the switch off limits', async () => {
     role.team = true;
     await openLeo();
-    expect(tabNames()).toEqual(['Overview', 'Job', 'Time & Scheduling', 'Access', 'Performance', 'Assets']);
+    expect(tabNames()).toEqual(['Overview', 'Time & Scheduling', 'Work Logs', 'Access', 'Performance', 'Assets']);
     expect(screen.queryByRole('button', { name: /^Edit$/ })).toBeNull();
-    tab('Job');
-    expect(screen.getAllByText('Tech').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Tech').length).toBeGreaterThan(0);   // the job reads on Overview
     expect(screen.queryByRole('button', { name: /^Edit$/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Change Status' })).toBeNull();
     tab('Time & Scheduling');
