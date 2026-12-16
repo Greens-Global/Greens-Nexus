@@ -136,7 +136,9 @@ export default function TasksWorkspace({ lockedProjectId = null, mine = false, t
   // this, and the user can then clear or widen it like any other filter.
   const [filters, setFilters] = useState(initialFilters || EMPTY_FILTER);
   const [sort, setSort] = useTableValue('richlist', 'sort', WS_DEFAULT_SORT);
-  const [selected, setSelected] = useState(new Set());
+  // What was ticked. The batch itself (`selected`, below `visible`) is only
+  // the ticked rows still in the list.
+  const [picked, setSelected] = useState(new Set());
   // The Import wizard, and the tasks it just made (View Imported Tasks
   // narrows the list to them until Show All Tasks).
   const [importing, setImporting] = useState(false);
@@ -193,6 +195,15 @@ export default function TasksWorkspace({ lockedProjectId = null, mine = false, t
       { nameOf, projectName, teamName, formulaSortValue: formulas.formulaSortValue }),
     [tasks, search, filters, sort, lockedProjectId, mine, myEmail, activeFields, store.taskById, nameOf, projectName, teamName, formulas, importedIds],
   );
+  // Only rows still in the list count (12/16/2026), as on My Tasks: a search
+  // or a filter that hides a ticked row takes it out of the batch, so the
+  // bulk bar never deletes or changes a task the person can no longer see.
+  // It comes back, still ticked, when the row does.
+  const selected = useMemo(() => {
+    const inList = new Set(visible.map((t) => t.id));
+    const kept = [...picked].filter((id) => inList.has(id));
+    return kept.length === picked.size ? picked : new Set(kept);
+  }, [picked, visible]);
 
   // The Board / Timeline with Show Subtasks on: every subtask that passes the
   // same filter joins the view's rows (lib.withSubtasks).
