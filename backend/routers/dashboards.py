@@ -285,14 +285,14 @@ def kpis(scope: str = "self", tz_offset_min: int = 0, user: dict = Depends(get_c
         safe("warranties_expiring", warranties)
 
         def clocked_in():
-            today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-            rows = (db.query(M.TimePunch)
-                    .filter(M.TimePunch.local_date == today)
-                    .order_by(M.TimePunch.at).all())
-            latest: dict[str, str] = {}
-            for p in rows:
-                latest[p.employee_email] = p.kind
-            return sum(1 for k in latest.values() if k != "out")
+            # The caller's TEAM on the clock right now, by My Team's own rule
+            # (Neil, 12/16/2026) - the number is the list the tile opens. It
+            # used to count every company's punches stamped with today's UTC
+            # date: people already clocked out were counted whenever their
+            # shift crossed that date line (20 shown, 14 really in), and it
+            # went back to 0 at 4:00 PM Pacific.
+            from routers import my_team
+            return my_team.on_the_clock(db, user)
         if team:
             safe("clocked_in_now", clocked_in)
             safe("time_off_pending", lambda: _time_off_pending(db, user, email))

@@ -239,6 +239,59 @@ class TodayBucketTests(_Case):
         self.db.commit()
         self.assertEqual(self._today()["in"], [])
 
+    # ── Clocked In Now: the list the Dashboard opens (Neil, 12/16/2026) ──────
+    def _punch_at(self, email, at, status, site):
+        self.db.add(models.TimePunch(id=gen_id(), employee_email=email, kind="in", at=_stamp(at), local_date=TODAY,
+                                     created_at=_stamp(at), geo_status=status, work_site_name=site))
+        self.db.commit()
+
+    def test_a_row_names_the_site_the_person_clocked_in_at_and_their_job(self):
+        self.db.query(models.NexusEmployee).filter_by(work_email=AMY).update({"job_title": "Site Manager"})
+        self.db.commit()
+        self._punch_at(AMY, NOW - timedelta(hours=2), "in_fence", "GS Temecula")
+        row = self._today()["in"][0]
+        self.assertEqual(row["site"], "GS Temecula")
+        self.assertEqual(row["title"], "Site Manager")
+
+    def test_a_punch_outside_every_site_never_names_the_nearest_one(self):
+        # An out-of-location punch carries the NEAREST site's name for the
+        # Time Sheet's distance line - that is not where the person is.
+        self._punch_at(AMY, NOW - timedelta(hours=2), "out_of_fence", "GS Temecula")
+        self._punch_at(BOB, NOW - timedelta(hours=1), "no_location", "")
+        d = self._today()
+        self.assertEqual({r["email"]: r["site"] for r in d["in"]}, {AMY: "", BOB: ""})
+
+    def test_a_remote_person_reads_remote(self):
+        self._punch_at(AMY, NOW - timedelta(hours=2), "remote", "Remote")
+        self.assertEqual(self._today()["in"][0]["site"], "Remote")
+
+    def test_the_site_is_the_clock_ins_even_on_a_break(self):
+        self._punch_at(AMY, NOW - timedelta(hours=3), "in_fence", "GS Escondido")
+        self._punch(AMY, "break_start", NOW - timedelta(minutes=5))
+        row = self._today()["in"][0]
+        self.assertEqual((row["site"], row["onBreak"]), ("GS Escondido", True))
+
+    def test_the_tiles_number_is_the_number_of_names_on_the_list(self):
+        self._punch(AMY, "in", NOW - timedelta(hours=2))
+        # Clocked out since: the old count kept such a person whenever the
+        # clock-in was the last punch stamped with the UTC date.
+        self._punch(BOB, "in", NOW - timedelta(hours=5), local_date="2026-10-08")
+        self._punch(BOB, "out", NOW - timedelta(hours=1), local_date="2026-10-07")
+        # Somebody else's report is not this supervisor's to count.
+        self._punch(ZED, "in", NOW - timedelta(hours=1))
+        # A second-level report is a manager's, not a supervisor's.
+        self._punch(CARA, "in", NOW - timedelta(hours=1))
+        self.assertEqual(my_team.on_the_clock(self.db, self.user), 1)
+        self.assertEqual(len(self._today()["in"]), 1)
+        self.user = dict(MANAGER)
+        self.assertEqual(my_team.on_the_clock(self.db, self.user), 2)
+        self.assertEqual(len(self._today()["in"]), 2)
+
+    def test_nobody_reporting_is_zero_on_the_clock(self):
+        self.user = {"email": ZED, "role": "supervisor", "level": 2}
+        self._punch(AMY, "in", NOW - timedelta(hours=2))
+        self.assertEqual(my_team.on_the_clock(self.db, self.user), 0)
+
     def test_approved_leave_and_holiday_are_on_leave(self):
         self._leave(AMY, start="2026-10-07", end="2026-10-09")
         self._emp("ind@greensglobal.com", "Ind Ira", manager=SUP, country="IN")

@@ -14,6 +14,7 @@ vi.mock('../contexts/RoleContext', () => ({ useRole: () => role }));
 vi.mock('../contexts/NotificationContext.jsx', () => ({ useNotifications: () => ({ openPanel }) }));
 vi.mock('../lib/useTimeStatus', () => ({ useTimeStatus: () => ({ status: null, reload: vi.fn() }) }));
 vi.mock('./QuickActionModals.jsx', () => ({ default: () => null }));
+vi.mock('./essentials/ClockedInSheet.jsx', () => ({ default: ({ onClose }) => <div data-testid="who-is-in"><button onClick={onClose}>Close</button></div> }));
 
 import DeskHome, { AttentionGreeting } from './DeskHome';
 
@@ -56,6 +57,29 @@ describe('DeskHome attention queue', () => {
     // The band shares the left column with the queue (the rail starts level with it).
     expect(document.querySelector('.dk-main > .dk-col > .dk-hero + .dk-queue')).toBeTruthy();
     expect(screen.queryByText('newest first')).toBeNull();
+  });
+});
+
+describe('Team Pulse (Neil, 12/16/2026)', () => {
+  it('Clocked In Now opens who is on the clock in place - it never leaves the Dashboard', async () => {
+    const was = role.can;
+    role.can = () => true;
+    const nav = vi.fn();
+    window.addEventListener('nexus:navigate', nav);
+    try {
+      apiMock.dashKpis.mockResolvedValue({ kpis: { clocked_in_now: 14, pending_requisitions: 0, time_off_pending: 0 } });
+      render(<DeskHome notifications={[]} />);
+      const row = await screen.findByRole('button', { name: /Clocked In Now\s*14/ });
+      expect(screen.queryByTestId('who-is-in')).toBeNull();
+      fireEvent.click(row);
+      expect(await screen.findByTestId('who-is-in')).toBeTruthy();
+      expect(nav).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(screen.queryByTestId('who-is-in')).toBeNull();
+    } finally {
+      window.removeEventListener('nexus:navigate', nav);
+      role.can = was;
+    }
   });
 });
 

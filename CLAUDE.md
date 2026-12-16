@@ -277,6 +277,23 @@ keep the diff minimal.
   company's clock (Neil, Sep 28), still shows when it differs from both.
   The Dashboard's header right is ONE Customize menu (Edit Layout, the
   views, the view's own actions) - never a view picker or a "..." beside it.
+- **Clocked In Now is a list (Neil, 12/16/2026: "it takes us to a page that
+  doesn't show all the people clocked in ... Fix as this is not really that
+  helpful"; `dashboard/essentials/ClockedInSheet.jsx`).** Every Clocked In
+  Now count on the Dashboard - Home's Team Pulse row, the Team Clocked-In
+  tile, a stat tile or At a Glance row set to it - opens ONE sheet in place
+  (the full screen on a phone): everyone on the clock grouped by the work
+  site they clocked in at, the busiest first, each with their job title,
+  "Since 8:02 AM" and On Break in words, and one switch to the rest of the
+  team (Out, On Leave, Late). It never lands on the Time Clock or the Shift
+  Planner again. The number and the list are ONE rule, My Team's
+  (`routers/my_team.py`: `on_the_clock` for the count, `/me/team/today` for
+  the names - direct reports for a supervisor, the reporting line for a
+  manager and up) - never a second count; the old one read punches by a UTC
+  date for every company (20 shown, 14 really in). A site is named only when
+  the punch was INSIDE it (`my_team._site_of`; "Remote" for a remote person):
+  an out-of-location punch carries the nearest site's name and that is never
+  shown.
 - **Approval badge counts come from one place**: `approvals_inbox.collect`,
   read by `routers/action_counts.py`. A new approval kind registers an
   `@source` in `approvals_inbox.py` - never a separate count query, or the
