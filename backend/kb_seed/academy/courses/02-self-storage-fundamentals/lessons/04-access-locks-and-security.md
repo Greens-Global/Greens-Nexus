@@ -1,84 +1,89 @@
 ---
 title: Access, Locks and Security
-summary: The tenant's exclusive control of the unit, gate codes and the access log, gate hours versus office hours, which lock to recommend, overlocks, the only times a lock is ever cut, and cameras as evidence.
+summary: Answer any access question: who gets a gate code, which lock to recommend, when an overlock goes on, and when a lock may be cut.
 ---
 
-## "Can You Keep an Eye on My Stuff?"
-
-A new Escondido tenant asks you to hold a spare key "just in case." At Temecula a man says he is a tenant's brother and needs the gate code. Both requests sound reasonable and both are a firm no. This lesson teaches the rule behind every answer about access: the tenant alone controls the unit.
+A new Escondido tenant asks you to hold a spare key "just in case." At Temecula a man says he is a tenant's brother and needs the gate code. Both requests sound reasonable, and both are a firm no. One rule sits behind every answer about access: the tenant alone controls the unit.
 
 ## Exclusive Control
 
-The tenant supplies their own lock and keeps the only key. Greens does not hold a key, does not go into a rented unit and does not know what is inside. That is why the rental agreement says it creates **no bailment**: a bailment is when someone takes custody of your goods, like a valet with your car keys, and becomes responsible for them. Greens rents space; it never takes custody. That is a big reason the tenant needs their own protection (see the lesson Tenant Protection and Insurance).
+The tenant has **exclusive control** of the unit: they supply their own lock and keep the only key. Greens does not hold a key, does not go into a rented unit and does not know what is inside.
 
-So you never ask for or keep a copy of a tenant's key, never go into a rented unit "to check," never ask what is inside, and never open a unit for anyone who is not the tenant or an authorized person on the account.
+That is why the rental agreement says it creates **no bailment**. A bailment is when someone takes custody of your goods, like a valet with your car keys, and becomes responsible for them. Greens rents space; it never takes custody. It is also a big reason the tenant needs their own protection.
 
-> [!TIP]
-> "We watch the property with cameras and gate controls, and only you have the key to your unit. That's why we recommend protection for your belongings."
+So there are four things you never do:
 
-## Gate Codes and the Access Log
+- Ask for or keep a copy of a tenant's key, even "to help." Logging a spare key does not make holding it right.
+- Go into a rented unit "to check."
+- Ask what is inside.
+- Open a unit for anyone who is not the tenant or an authorized person on the account.
 
-Every tenant has their own gate code, kept on their lease in Cubby.
+When a tenant asks you to keep an eye on their things, say: "We watch the property with cameras and gate controls, and only you have the key to your unit. That's why we recommend protection for your belongings."
 
-- One code per tenant, never shared or reused: the log ties each entry to one account.
-- A gate code is a password. Never read one to an unverified caller or write one where others can see.
-- Never let a tenant or vendor in on your own code; your code is logged as you.
-- When staff leave, the codes they knew are changed.
+## Gate Codes and Gate Hours
 
-The gate records each code use. At Greens only Fairfield's gate reports into Cubby today, where each try shows as allowed, master code, unknown code or outside of hours. The log is evidence after a break-in or a dispute; never edit or share it outside the process (see the lesson Privacy and Compliance).
+```figure
+{"kind": "drawing", "title": "At the Gate", "draw": "facility-gate", "callouts": [{"label": "Keypad", "note": "Each tenant keys their own code. Every use is recorded."}, {"label": "Gate", "note": "Opens on a tenant's code during gate hours."}]}
+```
 
-**Gate hours** (when tenants can get in) are longer than **office hours** (when staff are there). Customers mix them up, so tell every new tenant both. Each site's hours are on Greens Site Hours and Access. A code refused outside gate hours is not a broken code.
+Every tenant has their own gate code, kept on their lease in Cubby. Treat it as a password.
 
-A delinquent tenant's gate code is changed by Cubby at a set step of the ladder; the steps are taught in the lesson Delinquency and the Lien Process.
+- **One code per tenant,** never shared or reused. The log ties each entry to one account.
+- **Never read a code to an unverified caller,** or write one where others can see it.
+- **Never let a tenant or vendor in on your own code.** Your code is logged as you.
+- **When staff leave,** the codes they knew are changed.
+
+The "brother" at Temecula is not on the account, so he gets no code, and no confirmation that anyone rents at Greens. Cubby changes a delinquent tenant's code by itself at a set step of the delinquency ladder.
+
+**Gate hours** are when tenants can get in. **Office hours** are when staff are there. Gate hours are longer, and customers mix the two up, so tell every new tenant both. Each site's hours are on Greens Site Hours and Access. A code refused outside gate hours is not a broken code.
 
 ## Which Lock to Recommend
 
-| Lock | Strength |
-|---|---|
-| **Disc lock** | A round body that hides the shackle; bolt cutters cannot get a grip. The standard recommendation |
-| **Cylinder lock** | A barrel that sits inside the latch; nothing exposed at all. Works only with a latch made for it |
-| **Padlock** | An exposed shackle; easy to cut. The weakest |
+```figure
+{"kind": "drawings", "title": "Three Kinds of Lock", "items": [{"draw": "lock-disc", "label": "Disc lock", "note": "A round body that hides the shackle, so bolt cutters cannot get a grip. The standard recommendation."}, {"draw": "lock-cylinder", "label": "Cylinder lock", "note": "A barrel that sits inside the latch, with nothing exposed at all. Works only with a latch made for it."}, {"draw": "lock-padlock", "label": "Padlock", "note": "An exposed shackle that is easy to cut. The weakest."}]}
+```
 
-"Most tenants use a disc lock. The shackle is covered, so bolt cutters can't get a grip. We sell them here." It is honest, it helps the tenant and it is a sale. How the latch, hasp and cylinder core work is in the lesson Locks Up Close: Hasp, Latch and Cylinder.
+When a new tenant asks which lock to buy, recommend a **disc lock**: "Most tenants use a disc lock. The shackle is covered, so bolt cutters can't get a grip. We sell them here." It is honest, it helps the tenant and it is a sale. Locks Up Close shows how the latch, the hasp and the cylinder core work.
 
-## Overlocks
+## Overlocks and Lock Cuts
 
-An **overlock** is the facility's own lock, added beside the tenant's (never in place of it) so the door cannot open. It goes on:
+An **overlock** is the facility's own lock, added beside the tenant's lock, never in place of it, so the door cannot open. It goes on three kinds of unit:
 
 - a **delinquent** unit, only when Cubby flags Overlock Needed;
 - a **vacant** unit, so nobody moves in without renting;
 - a rented unit **found unlocked**, until the tenant comes to put their own lock on.
 
-The rules: record every overlock in Cubby the same day; check the unit number twice; never overlock a paid-up unit; remove it promptly when the tenant pays and check their gate code works; the tenant never removes an overlock. A paid tenant who finds an overlock is one of the industry's top complaints.
+At Escondido you find unit 1142 closed with no lock, and Cubby shows it rented and paid. You put a facility lock on, note it in Cubby and call the tenant. You do not open the door to look.
 
-## Cutting a Lock
+Every overlock follows the same rules. Check the unit number twice. Record it in Cubby the same day. Never overlock a paid-up unit. When the tenant pays, remove it promptly and check that their gate code works; the tenant never removes an overlock. At Valley Center a tenant pays in full at 10:00 AM. You take her overlock off that morning, record it, and check her gate code before she leaves.
 
-A tenant's lock is cut only under an authorized, documented process: a step in the lien process that allows it, a court order or search warrant, a tenant who lost their key, proves who they are and signs an authorization (a fee applies), or a real emergency handled by the manager. Every cut has the authorization, a witness, photos before and after, an inventory where the process requires one, and a new facility lock. Your manager decides; you never cut a lock on your own.
+> [!WARNING]
+> A paid tenant who finds an overlock is one of the industry's top complaints. Never leave one on after payment, and never put one on the wrong unit.
 
-## Cameras
+### When a Lock Is Cut
 
-Cameras cover the gate, office, aisles and halls. After any incident, tell your manager right away so the footage is **saved** before the system overwrites it. Never show footage to the public, another tenant or a customer; police get it through legal process.
+A tenant's lock is cut only under an authorized, documented process:
 
-## At Greens
+- a step in the lien process that allows it;
+- a court order or search warrant;
+- a tenant who lost their key, proves who they are and signs an authorization (a fee applies);
+- a real emergency handled by the manager.
 
-**Escondido.** Unit 1142 is closed with no lock; Cubby shows it rented and paid. You put a facility lock on, note it in Cubby and call the tenant. You do not open the door to look.
+Every cut has the authorization, a witness, photos before and after, an inventory where the process requires one, and a new facility lock afterward. Your manager decides. You never cut a lock on your own.
 
-**Valley Center.** A tenant pays in full at 10:00 AM. You take her overlock off that morning, record it, and check her gate code before she leaves.
+## Cameras and the Access Log
 
-**Temecula.** The "brother" gets no code, and no confirmation that anyone rents at Greens.
+After a break-in or a dispute, two records show what happened. Both are evidence.
 
-## Common Mistakes
+**The access log.** The gate records each code use. At Greens only Fairfield's gate reports into Cubby today, where each try shows as allowed, master code, unknown code or outside of hours. Never edit the log or share it outside the process.
 
-- **Keeping a spare key** "to help."
-- **Reading a gate code** to someone you have not verified.
-- **Leaving an overlock on** after payment, or putting one on the wrong unit.
-- **Letting footage be overwritten** after an incident.
+**The cameras.** They cover the gate, office, aisles and halls. After any incident, tell your manager right away so the footage is **saved** before the system overwrites it. Never show footage to the public, another tenant or a customer. Police get it through legal process.
 
 ## Key Points
 
-- The tenant has exclusive control and the only key; storage creates no bailment.
-- One gate code per tenant; codes are passwords; the access log is evidence.
-- Tell new tenants both gate hours and office hours.
-- Recommend a disc lock; padlocks are the weakest.
-- Overlocks only where Cubby flags them, recorded, never on a paid unit, off promptly when paid.
-- A lock is cut only with authorization, a witness and photos.
+- Never hold a tenant's key or go into a rented unit. The tenant has exclusive control, and storage creates no bailment.
+- Treat a gate code as a password: one per tenant, and never read to anyone you have not verified.
+- Tell every new tenant both gate hours and office hours, and recommend a disc lock.
+- Overlock only a unit Cubby flags, a vacant unit or a rented unit found unlocked. Record it, and remove it promptly when the tenant pays.
+- Never cut a lock on your own. Every cut has authorization, a witness and photos.
+- After an incident, get the footage saved before it is overwritten.
