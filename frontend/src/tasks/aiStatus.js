@@ -11,7 +11,11 @@ let asked = null;
 
 export function taskAiOn() {
   if (!asked) {
-    asked = api.taskAiStatus()
+    // Asked inside the chain: a read that cannot even start (an older api, a
+    // stand-in with no such call) is a "no" like any other failed read - the
+    // editor never breaks over a button it would not have drawn.
+    asked = Promise.resolve()
+      .then(() => api.taskAiStatus())
       .then((r) => !!r?.rephrase)
       .catch(() => { asked = null; return false; });
   }

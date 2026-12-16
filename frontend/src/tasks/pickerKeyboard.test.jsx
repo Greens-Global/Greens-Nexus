@@ -176,6 +176,16 @@ describe('Rephrase with AI', () => {
     expect(screen.queryByLabelText('Rephrase with AI')).toBeNull();
   });
 
+  it('never breaks the editor when the question cannot even be asked', async () => {
+    // A screen's test that stands in for the api without this call (and an
+    // older build's api) used to crash the editor as it opened.
+    vi.spyOn(api, 'taskAiStatus').mockImplementation(() => { throw new TypeError('api.taskAiStatus is not a function'); });
+    render(<RichDescription value="" onChange={() => {}} />);
+    await screen.findByLabelText('Bold');
+    await Promise.resolve();
+    expect(screen.queryByLabelText('Rephrase with AI')).toBeNull();
+  });
+
   it('is drawn, out of the Tab order, once the server says it works', async () => {
     vi.spyOn(api, 'taskAiStatus').mockResolvedValue({ rephrase: true });
     render(<RichDescription value="" onChange={() => {}} />);
