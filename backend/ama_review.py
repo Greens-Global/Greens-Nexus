@@ -291,6 +291,9 @@ def line_value(ln: dict, field: str) -> str:
     return str(v or "").strip()
 
 
+HISTORY_TAG = "Nexus AMA"
+
+
 def target_account(rv: dict) -> str:
     """Where the line ends up: the picked GL, else (a memo change alone) where it is."""
     return rv.get("toAccount") or rv["accountNo"]
@@ -325,9 +328,8 @@ def edit_update(batch: dict, targets: list[tuple[int, dict]], by: str) -> dict:
                 carry[f] = v["id"]
         lines.append(carry)
     header = dict(batch.get("carry") or {})
-    refs = ", ".join(f"{rv['reclassRef']} line {batch['lines'][i].get('lineNo') or i + 1} {change_words(rv)}" for i, rv in targets)
     out = {"recordNo": batch["recordNo"], "header": header, "state": batch.get("state") or "",
-           "historyComment": f"{assumptions.AMA_RECLASS_TAG}: {refs}. Approved in Nexus by {by}.", "lines": lines}
+           "historyComment": history_comment(targets, by), "lines": lines}
     # Neil, 12/17/2026 ("we want to be able to edit reconciled entries"): each
     # line goes back with its own Intacct record number, so Intacct updates
     # the lines in place rather than deleting and writing them again - a
@@ -337,6 +339,14 @@ def edit_update(batch: dict, targets: list[tuple[int, dict]], by: str) -> dict:
     if assumptions.AMA_KEEP_LINE_IDS and batch.get("source") != "ledger" and all(i.isdigit() for i in ids):
         out["lineRecords"] = ids
     return out
+
+
+def history_comment(targets: list[tuple[int, dict]], by: str) -> str:
+    """The short line Intacct's History tab keeps (Charmi, 12/16/2026: "you can
+    shorten the comment"): 'Nexus AMA: R-c3ffbeff, 63501 to 63106. Approved by
+    Charmi Desai.' Several reclasses on one entry are parted by '; '."""
+    refs = "; ".join(f"{rv['reclassRef']}, {change_words(rv)}" for _, rv in targets)
+    return f"{HISTORY_TAG}: {refs}. Approved by {by}."
 
 
 def change_words(rv: dict) -> str:

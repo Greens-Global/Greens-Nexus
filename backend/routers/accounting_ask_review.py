@@ -625,6 +625,15 @@ async def _read_one(rv: dict, use_intacct: bool) -> tuple[dict, Optional[int]]:
     return batch, ama_review.find_line(batch, rv, rec)
 
 
+def _display_name(me: str) -> str:
+    """The approver's name for Intacct's History comment (their address when People has none)."""
+    db = SessionLocal()
+    try:
+        return _names(db, [me]).get(me) or me
+    finally:
+        db.close()
+
+
 async def _plan(rvs: list[dict], use_intacct: bool, closed: str, me: str) -> list[dict]:
     """Each entry the lines sit on, read, checked, with its one update."""
     groups: dict[str, dict] = {}
@@ -645,10 +654,11 @@ async def _plan(rvs: list[dict], use_intacct: bool, closed: str, me: str) -> lis
             g["targets"].append((idx, rv))
             if done:
                 g["done"].append(rv["id"])
+    by = await asyncio.to_thread(_display_name, me) if any(g["targets"] for g in groups.values()) else me
     out = []
     for g in groups.values():
         b = g["batch"]
-        update = ama_review.edit_update(b, g["targets"], me) if g["targets"] else {}
+        update = ama_review.edit_update(b, g["targets"], by) if g["targets"] else {}
         memo_lines = ama_review.memo_lines_of(g["targets"])
         changed = ama_review.changed_fields_of(g["targets"])
         if update and not ama_review.amounts_unchanged(b, update, memo_lines, changed):
