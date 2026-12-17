@@ -334,6 +334,7 @@ def create_walkthrough(body: WalkthroughBody, background_tasks: BackgroundTasks,
     desk_list = list(T._it_admins(db, company_id))
     # The walker and requester watch (as on any ticket). The asset manager is
     # told once (_bells) and NOT made a watcher - property_links rule 6.
+    T.require_collaborators(db, body.watcher_emails, on_already=(me, requester))
     watchers = T._with_creator(body.watcher_emails, requester, me)
     service_areas = {c["application"]: T.service_area_for(db, c["application"]) for c in clean}
     # Honest SLA: the targets per priority, read before the lock (ticket_sla.start below).

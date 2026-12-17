@@ -1482,6 +1482,17 @@ keep the diff minimal.
   "@", the same test an emailed reply passes. Anyone else (a vendor's
   address, a person who left, a guest not on the ticket) stays a plain
   link: nobody is added and nobody is told.
+  **A collaborator is staff on the People list** (Neil, 12/16/2026: "Fix
+  the Collaborators field too"; `routers.tickets.require_collaborators`,
+  `test_ticket_collaborators.py`): the same test, asked by the server
+  wherever a person names collaborators - a new ticket (`_clean_intake`),
+  an edit (`update_ticket`, an Ask HR ticket too) and a walkthrough. Only a
+  NEWLY added name is asked about, so a ticket that already carries someone
+  still saves and they can still be taken off; you may always add yourself.
+  One name that is not staff refuses the save (a 400) - nothing is dropped
+  silently. A ticket made from a task leaves the task's outside
+  collaborators behind (`CreateTicketModal`). Names the server adds itself
+  (the filer, a mention, Follow on a property) keep their own rules.
 - **Boards are notes** (Neil, 11/02/2026): a whiteboard is a `nexus_notes`
   row with `kind='board'`, its drawing JSON in `scene` (2 MB cap, type
   `nexus-board`, never through the HTML sanitizer), a PNG `thumb_url`, and an
