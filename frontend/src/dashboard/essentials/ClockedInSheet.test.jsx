@@ -50,7 +50,7 @@ describe('Clocked In Now sheet', () => {
   it('lists everyone on the clock under the site they clocked in at', async () => {
     render(<ClockedInSheet onClose={() => {}} />);
     const sheet = await screen.findByTestId('clocked-in-sheet');
-    expect(within(sheet).getByText(/4 of your 6 people are on the clock/)).toBeTruthy();
+    expect(await within(sheet).findByText(/4 of your 6 people are on the clock/)).toBeTruthy();
     const groups = [...sheet.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'));
     expect(groups).toEqual(['GS Temecula', 'GS Escondido', NO_SITE]);
     // The number that was tapped is the number of names.
@@ -66,7 +66,7 @@ describe('Clocked In Now sheet', () => {
   it('the switch shows the rest of the team; an empty group is not offered', async () => {
     render(<ClockedInSheet onClose={() => {}} />);
     const sheet = await screen.findByTestId('clocked-in-sheet');
-    const names = within(sheet).getAllByRole('radio').map((r) => r.getAttribute('aria-label'));
+    const names = (await within(sheet).findAllByRole('radio')).map((r) => r.getAttribute('aria-label'));
     expect(names).toEqual(['Clocked In: 4', 'Out: 1', 'Late: 1']);
     fireEvent.click(within(sheet).getByRole('radio', { name: 'Out: 1' }));
     expect(within(sheet).getAllByTestId('clock-row')).toHaveLength(1);

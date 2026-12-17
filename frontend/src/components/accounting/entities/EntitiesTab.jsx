@@ -9,6 +9,8 @@ import { useColumnWidths } from '../tableHooks';
 import { requestStatement } from '../drill';
 import StructureChart from './StructureChart';
 import { wholeGraph } from './structureModel';
+import { isPerson, lookLikePerson, stateName } from './entityWords';
+import PeopleReviewSheet from './PeopleReviewSheet';
 
 // Accounting > Entities (Neil, 11/17/2026, plan https://claude.ai/artifact/JZmUfATX7NvH2Qq4kAkJb1).
 // The list: one row per legal entity with its locations folded under it -
@@ -18,20 +20,35 @@ import { wholeGraph } from './structureModel';
 // top owners down. A row or a shape opens the entity (`entity-<code>`); a
 // figure opens that entity's Balance Sheet on the same day, where every line
 // drills on to its ledger lines (Neil, 12/10/2026).
+//
+// People and companies (Neil, 12/17/2026): a person or a married couple whose
+// own books are in Intacct is an entity too - People stands as its own section
+// above Companies, with who they are and the state they live in, and a name that
+// reads as a person with no type yet is OFFERED once (Review Them), never marked
+// by itself. A row leads with its name; the code is the quiet line under it.
 
 export const ENTITY_SUB = 'entity-';
 const NARROW = { type: 84, formed: 84, owned: 96, deal: 76 };
 const STATUS_WORDS = { active: 'Active', inactive: 'Inactive', dissolved: 'Dissolved', sold: 'Sold' };
+const FIGS = [
+  { key: 'cash', label: 'Cash', width: 130, num: true },
+  { key: 'liabilities', label: 'Liabilities', width: 140, num: true },
+  { key: 'equity', label: 'Book Equity', width: 140, num: true },
+];
 const COLS = [
-  { key: 'code', label: 'Entity', width: 100 },
-  { key: 'name', label: 'Legal Name', width: 260 },
+  { key: 'name', label: 'Name', width: 300 },
   { key: 'type', label: 'Type', width: 230 },
   { key: 'formed', label: 'Formed', width: 130 },
   { key: 'owned', label: 'Owned By', width: 200 },
   { key: 'deal', label: 'Deal', width: 150 },
-  { key: 'cash', label: 'Cash', width: 130, num: true },
-  { key: 'liabilities', label: 'Liabilities', width: 140, num: true },
-  { key: 'equity', label: 'Book Equity', width: 140, num: true },
+  ...FIGS,
+];
+const PEOPLE_COLS = [
+  { key: 'name', label: 'Name', width: 300 },
+  { key: 'who', label: 'Who', width: 300 },
+  { key: 'home', label: 'Lives In', width: 100 },
+  { key: 'owns', label: 'Owns', width: 130 },
+  ...FIGS,
 ];
 
 const matches = (r, words) => {
@@ -51,13 +68,16 @@ export default function EntitiesTab({ onOpen }) {
   const [showLocations, setShowLocations] = useState(false);
   const [showEnded, setShowEnded] = useState(false);
   const [top, setTop] = useState('');
-  const cols = useColumnWidths('entities-list', Object.fromEntries(COLS.map((c) => [c.key, c.width])), { min: 70 });
+  const [reviewing, setReviewing] = useState(false);
+  const [tick, setTick] = useState(0);
+  const cols = useColumnWidths('entities-list-v2', Object.fromEntries(COLS.map((c) => [c.key, c.width])), { min: 70 });
+  const pcols = useColumnWidths('entities-people', Object.fromEntries(PEOPLE_COLS.map((c) => [c.key, c.width])), { min: 70 });
 
   useEffect(() => {
     let alive = true;
     api.getLegalEntities().then((d) => { if (alive) setData(d); }).catch((e) => { if (alive) setError(e?.message || 'Could not read the entities.'); });
     return () => { alive = false; };
-  }, []);
+  }, [tick]);
   useEffect(() => {
     if (view !== 'structure' || graph) return undefined;
     let alive = true;
@@ -67,6 +87,9 @@ export default function EntitiesTab({ onOpen }) {
 
   const rows = useMemo(() => data?.entities || [], [data]);
   const legal = useMemo(() => rows.filter((r) => r.kind === 'entity'), [rows]);
+  // Names that read as a person, with no type recorded yet - offered, never marked by themselves.
+  const maybePeople = useMemo(() => legal.filter((r) => !r.entityType && lookLikePerson(r.booksName || r.name))
+    .map((r) => ({ ...r, suggested: lookLikePerson(r.booksName || r.name) })), [legal]);
   // 12/10/2026 (UI/UX pass, step 5): a column with nothing in it yet starts at
   // its heading's width. Type, Formed, Owned By and Deal were empty on all 257
   // entities and pushed Cash, Liabilities and Book Equity off the right edge.
@@ -76,6 +99,7 @@ export default function EntitiesTab({ onOpen }) {
     owned: !legal.some((r) => r.ownedBy), deal: !legal.some((r) => r.deal),
   }), [legal]);
   const widthOf = (c) => { const w = cols.width(c.key); return blank[c.key] && w === c.width ? NARROW[c.key] : w; };
+  const pwidthOf = (c) => pcols.width(c.key);
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const shown = useMemo(() => {
     const ended = (r) => ['dissolved', 'sold'].includes(r.status);
@@ -116,6 +140,8 @@ export default function EntitiesTab({ onOpen }) {
   const ended = legal.filter((r) => ['dissolved', 'sold'].includes(r.status)).length;
   const deals = legal.filter((r) => r.deal).length;
   const notRecorded = legal.filter((r) => !r.recorded).length;
+  const people = legal.filter((r) => isPerson(r.person || r.entityType));
+  const couples = people.filter((r) => (r.person || r.entityType) === 'joint').length;
   const locCount = rows.length - legal.length;
   const open = (code) => onOpen?.(code);
   const balanceSheet = (ev, code) => {
@@ -124,6 +150,88 @@ export default function EntitiesTab({ onOpen }) {
     requestStatement({ entities: [code], from: `${to.slice(0, 4)}-01-01`, to, report: 'balance-sheet' });
   };
   const FIG_WORDS = { cash: 'cash', liabilities: 'liabilities', bookEquity: 'book equity' };
+  const shownPeople = shown.filter((r) => isPerson(r.person || r.entityType) || (r.kind === 'location' && people.some((p) => p.code === r.parentCode)));
+  const shownCompanies = shown.filter((r) => !shownPeople.includes(r));
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+  const nameCell = (r) => {
+    const loc = r.kind === 'location';
+    const endedRow = ['dissolved', 'sold'].includes(r.status);
+    return (
+      <td>
+        <span className="ent-name">{r.name || r.code}</span>
+        {endedRow && <span style={{ color: 'var(--text-secondary)' }}> - {STATUS_WORDS[r.status]}</span>}
+        <span className="ent-code">{loc ? `${r.code} - location of ${r.parentCode}` : r.code}</span>
+      </td>
+    );
+  };
+  const figCells = (r) => ['cash', 'liabilities', 'bookEquity'].map((k) => {
+    const f = figures[r.code];
+    return (
+      <td key={k} className="acct-num">
+        {r.kind === 'location' ? '' : f === undefined ? '' : f === null ? <span className="ent-muted">...</span> : f.error ? <span className="ent-muted" title={f.error}>Not read</span> : Math.abs(Number(f[k]) || 0) < 0.005 ? <Amount value={f[k]} zero="dash" />
+          : <button type="button" className="acct-drill" aria-label={`Balance Sheet behind the ${FIG_WORDS[k]} of ${r.name}`} title="Open the Balance Sheet"
+            onClick={(ev) => balanceSheet(ev, r.code)} onKeyDown={(ev) => ev.stopPropagation()}><Amount value={f[k]} zero="dash" /></button>}
+      </td>
+    );
+  });
+  const rowProps = (r) => ({ key: r.code, className: r.kind === 'location' ? 'ent-loc' : undefined, tabIndex: 0, onClick: () => open(r.code),
+    onKeyDown: (e) => { if (e.key === 'Enter') open(r.code); }, 'aria-label': `Open ${r.name}` });
+  const head = (list, width, widths) => (
+    <thead>
+      <tr>
+        {list.map((c) => (
+          <th key={c.key} scope="col" className={c.num ? 'acct-num' : undefined} style={{ width: width(c) }}>
+            {c.label}<ColumnResizer {...widths.resizer(c.key, c.label)} />
+          </th>
+        ))}
+      </tr>
+    </thead>
+  );
+  const peopleTable = (
+    <div className="ent-table-wrap">
+      <table className="ent-table" style={{ minWidth: PEOPLE_COLS.reduce((s, c) => s + pwidthOf(c), 0) }}>
+        {head(PEOPLE_COLS, pwidthOf, pcols)}
+        <tbody>
+          {shownPeople.map((r) => (r.kind === 'location' ? (
+            <tr {...rowProps(r)}>{nameCell(r)}<td /><td /><td />{figCells(r)}</tr>
+          ) : (
+            <tr {...rowProps(r)}>
+              {nameCell(r)}
+              <td>{r.person === 'joint' && (r.people || []).length ? r.people.join(' and ') : <span className="ent-muted">{r.person === 'joint' ? 'Married Couple' : 'Individual'}</span>}</td>
+              <td>{stateName(r.formedState)}</td>
+              <td>{r.owns ? plural(r.owns, 'entity', 'entities') : ''}</td>
+              {figCells(r)}
+            </tr>
+          )))}
+        </tbody>
+      </table>
+    </div>
+  );
+  const companyTable = (
+    <div className="ent-table-wrap">
+      <table className="ent-table" style={{ minWidth: COLS.reduce((s, c) => s + widthOf(c), 0) }}>
+        {head(COLS, widthOf, cols)}
+        <tbody>
+          {shownCompanies.map((r) => {
+            const loc = r.kind === 'location';
+            return (
+              <tr {...rowProps(r)}>
+                {nameCell(r)}
+                {/* The sentence over the table counts the entities with no legal record; a row says it with a dash. */}
+                <td className="ent-muted">{loc ? '' : r.typeLine || <span title="Not set yet">-</span>}</td>
+                <td>{[r.formedState, r.formedOn ? formatDate(r.formedOn) : ''].filter(Boolean).join(' ')}</td>
+                <td>{r.ownedBy}</td>
+                <td>{r.deal ? <span className="ent-green">{r.deal.name}</span> : ''}</td>
+                {figCells(r)}
+              </tr>
+            );
+          })}
+          {!shownCompanies.length && <tr><td colSpan={COLS.length} className="ent-muted" style={{ padding: 16 }}>{q ? 'No company matches that search.' : 'No companies.'}</td></tr>}
+        </tbody>
+      </table>
+    </div>
+  );
 
   return (
     <div className="ent-page">
@@ -151,58 +259,32 @@ export default function EntitiesTab({ onOpen }) {
         <span style={{ marginLeft: 'auto', display: 'inline-flex' }}><BarSearchSlot /></span>
       </div>
       <p className="ent-summary">
-        {legal.length} legal {legal.length === 1 ? 'entity' : 'entities'}
-        {locCount > 0 && ` with ${locCount} ${locCount === 1 ? 'location' : 'locations'} under them`}
+        {people.length > 0
+          ? [plural(legal.length - people.length, 'company', 'companies'), people.length - couples ? plural(people.length - couples, 'person', 'people') : '',
+            couples ? plural(couples, 'married couple', 'married couples') : ''].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1')
+          : plural(legal.length, 'legal entity', 'legal entities')}
+        {locCount > 0 && `, with ${plural(locCount, 'location', 'locations')} under them`}
         {deals > 0 && ` - ${deals} ${deals === 1 ? 'is a deal' : 'are deals'} in Investor Relations`}
         {notRecorded > 0 && ` - ${notRecorded} without a legal record yet`}
         {data.limited && ' - only the entities your accounting access includes'}
       </p>
+      {maybePeople.length > 0 && data.canEdit && (
+        <p className="ent-summary" style={{ marginTop: -4 }}>
+          <span style={{ color: 'var(--text-primary)' }}>{plural(maybePeople.length, 'entity looks', 'entities look')} like {maybePeople.length === 1 ? 'a person' : 'people'}</span>
+          {' '}- {maybePeople.slice(0, 4).map((r) => r.name).join(', ')}{maybePeople.length > 4 ? ` and ${maybePeople.length - 4} more` : ''}.{' '}
+          <button type="button" className="ent-link" onClick={() => setReviewing(true)}>Review Them</button>
+        </p>
+      )}
 
       {view === 'list' ? (
-        <div className="ent-table-wrap">
-          <table className="ent-table" style={{ minWidth: COLS.reduce((s, c) => s + widthOf(c), 0) }}>
-            <thead>
-              <tr>
-                {COLS.map((c) => (
-                  <th key={c.key} scope="col" className={c.num ? 'acct-num' : undefined} style={{ width: widthOf(c) }}>
-                    {c.label}<ColumnResizer {...cols.resizer(c.key, c.label)} />
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((r) => {
-                const f = figures[r.code];
-                const loc = r.kind === 'location';
-                const endedRow = ['dissolved', 'sold'].includes(r.status);
-                return (
-                  <tr key={r.code} className={loc ? 'ent-loc' : undefined} tabIndex={0} onClick={() => open(r.code)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') open(r.code); }} aria-label={`Open ${r.name}`}>
-                    <td>{r.code}</td>
-                    <td>
-                      {loc ? <span className="ent-muted">Location of {r.parentCode}</span> : r.name}
-                      {loc && r.name && <span className="ent-muted"> - {r.name}</span>}
-                      {endedRow && <span style={{ color: 'var(--text-secondary)' }}> - {STATUS_WORDS[r.status]}</span>}
-                    </td>
-                    {/* The sentence over the table counts the entities with no legal record; a row says it with a dash. */}
-                    <td className="ent-muted">{loc ? '' : r.typeLine || <span title="Not set yet">-</span>}</td>
-                    <td>{[r.formedState, r.formedOn ? formatDate(r.formedOn) : ''].filter(Boolean).join(' ')}</td>
-                    <td>{r.ownedBy}</td>
-                    <td>{r.deal ? <span className="ent-green">{r.deal.name}</span> : ''}</td>
-                    {['cash', 'liabilities', 'bookEquity'].map((k) => (
-                      <td key={k} className="acct-num">
-                        {loc ? '' : f === undefined ? '' : f === null ? <span className="ent-muted">...</span> : f.error ? <span className="ent-muted" title={f.error}>Not read</span> : Math.abs(Number(f[k]) || 0) < 0.005 ? <Amount value={f[k]} zero="dash" />
-                          : <button type="button" className="acct-drill" aria-label={`Balance Sheet behind the ${FIG_WORDS[k]} of ${r.name}`} title="Open the Balance Sheet"
-                            onClick={(ev) => balanceSheet(ev, r.code)} onKeyDown={(ev) => ev.stopPropagation()}><Amount value={f[k]} zero="dash" /></button>}
-                      </td>
-                    ))}
-                  </tr>
-                );
-              })}
-              {!shown.length && <tr><td colSpan={COLS.length} className="ent-muted" style={{ padding: 16 }}>No entity matches that search.</td></tr>}
-            </tbody>
-          </table>
-        </div>
+        shownPeople.length > 0 ? (
+          <>
+            <h3 className="ent-section">People</h3>
+            {peopleTable}
+            <h3 className="ent-section" style={{ marginTop: 26 }}>Companies</h3>
+            {companyTable}
+          </>
+        ) : companyTable
       ) : !graph ? <SkeletonBlocks count={3} /> : graph.error ? <p role="alert" className="ent-muted">{graph.error}</p> : (
         <>
           <p className="ent-muted" style={{ fontSize: FS.body, margin: '0 0 8px' }}>
@@ -224,6 +306,7 @@ export default function EntitiesTab({ onOpen }) {
           )}
         </>
       )}
+      {reviewing && <PeopleReviewSheet rows={maybePeople} entities={legal} onClose={() => setReviewing(false)} onSaved={() => { setReviewing(false); setTick((t) => t + 1); }} />}
     </div>
   );
 }

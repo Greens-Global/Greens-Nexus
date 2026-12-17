@@ -62,6 +62,7 @@ vi.mock('../LinesPanel', () => ({ default: (p) => <div role="dialog" aria-label=
 import EntitiesTab from './EntitiesTab';
 import { requestStatement } from '../drill';
 import EntityPage from './EntityPage';
+import PeopleReviewSheet from './PeopleReviewSheet';
 import { api } from '../../../api';
 
 beforeEach(() => { vi.clearAllMocks(); });
@@ -71,11 +72,11 @@ describe('Entities list', () => {
     const onOpen = vi.fn();
     render(<EntitiesTab onOpen={onOpen} />);
     expect(await screen.findByText('Greens Austin, LLC')).toBeTruthy();
-    expect(screen.queryByText(/Location of 15001/)).toBeNull();
-    expect(screen.getByText(/2 legal entities with 1 location under them/)).toBeTruthy();
+    expect(screen.queryByText(/location of 15001/)).toBeNull();
+    expect(screen.getByText(/2 legal entities, with 1 location under them/)).toBeTruthy();
     await waitFor(() => expect(api.getLegalEntityFigures).toHaveBeenCalled());
     fireEvent.click(screen.getByLabelText('Show Locations'));
-    expect(screen.getByText(/Location of 15001/)).toBeTruthy();
+    expect(screen.getByText(/location of 15001/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Search entities'), { target: { value: 'austin' } });
     expect(screen.queryByText('Greens Global Inv 1, LLC')).toBeNull();
     fireEvent.click(screen.getByLabelText('Open Greens Austin, LLC'));
@@ -129,5 +130,55 @@ describe('Drill-downs (Neil, 12/10/2026)', () => {
     expect(requestStatement).toHaveBeenCalledTimes(2);
     fireEvent.click(await screen.findByText('$5,900,000'));
     expect(screen.getByRole('dialog', { name: 'Debt - Greens Austin, LLC' }).textContent).toBe('Loan accounts through 11/17/2026|1');
+  });
+});
+
+// People are entities too (Neil, 12/17/2026).
+const PEOPLE_ROWS = [
+  { code: '10000', kind: 'entity', name: 'Rajesh & Darshana Kadakia', booksName: 'Rajesh & Darshana Kadakia', entityType: '', status: 'active', recorded: false, rev: 0, signerNames: [] },
+  { code: '11000', kind: 'entity', name: 'Rajesh Kadakia', booksName: 'Rajesh Kadakia', entityType: '', status: 'active', recorded: false, rev: 0, signerNames: [] },
+  { code: '30000', kind: 'entity', name: 'Neil & Archana Kadakia', booksName: 'Neil & Archana Kadakia', entityType: 'joint', person: 'joint', people: ['Neil Kadakia', 'Archana Kadakia'], formedState: 'CA', status: 'active', recorded: true, owns: 2 },
+  { code: '12000', kind: 'entity', name: 'Greens Global, Inc', typeLine: 'C Corporation', status: 'active', recorded: true },
+];
+const COUPLE = {
+  ...ENTITY, code: '30000', name: 'Neil & Archana Kadakia', booksName: 'Neil & Archana Kadakia', legalName: '', entityType: 'joint', taxClass: 'individual',
+  typeLine: 'Married Couple', shape: 'couple', person: 'joint', formedState: 'CA', formedOn: '', hasEin: false, einMasked: '', einLast4: '',
+  people: [{ name: 'Neil Kadakia', code: '' }, { name: 'Archana Kadakia', code: '' }], partOf: [], signers: [{ name: 'Neil Kadakia' }, { name: 'Archana Kadakia' }],
+  deal: null, ownersHome: 'entity', owners: [], lookThrough: [],
+  owned: [{ id: 'e:61000', kind: 'entity', code: '61000', label: 'Greens Family Limited Partnership', pct: 49 }],
+  locations: [{ code: '30100', name: 'Business - NRKANK', parentCode: '30000' }],
+};
+
+describe('People and married couples', () => {
+  it('lists people apart from companies and offers to mark the ones that read as people', async () => {
+    api.getLegalEntities.mockResolvedValueOnce({ entities: PEOPLE_ROWS, canEdit: true, canFull: true, limited: false });
+    render(<EntitiesTab onOpen={() => {}} />);
+    expect(await screen.findByRole('heading', { name: 'People' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Companies' })).toBeTruthy();
+    expect(screen.getByText('Neil Kadakia and Archana Kadakia')).toBeTruthy();
+    expect(screen.getByText(/2 entities look like people/)).toBeTruthy();
+  });
+
+  it('marks the ticked ones, naming each couple\'s people and linking a person\'s own entity', async () => {
+    api.saveLegalEntity = vi.fn(async () => ({}));
+    const onSaved = vi.fn();
+    render(<PeopleReviewSheet rows={PEOPLE_ROWS.slice(0, 2).map((r) => ({ ...r, suggested: r.code === '10000' ? 'joint' : 'individual' }))} entities={[]} onClose={() => {}} onSaved={onSaved} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Mark 2 as People' }));
+    await waitFor(() => expect(api.saveLegalEntity).toHaveBeenCalledTimes(2));
+    expect(api.saveLegalEntity).toHaveBeenCalledWith('10000', { rev: 0, entityType: 'joint', signers: [
+      { name: 'Rajesh Kadakia', title: '', email: '', code: '11000' }, { name: 'Darshana Kadakia', title: '', email: '' }] });
+    expect(api.saveLegalEntity).toHaveBeenCalledWith('11000', { rev: 0, entityType: 'individual', signers: [{ name: 'Rajesh Kadakia', title: '', email: '' }] });
+  });
+
+  it('a couple\'s page says who they are and what they own, never a company\'s facts', async () => {
+    api.getLegalEntity.mockResolvedValueOnce(COUPLE);
+    render(<EntityPage code="30000" onSubChange={() => {}} />);
+    expect(await screen.findByRole('heading', { name: 'Who They Are' })).toBeTruthy();
+    expect(screen.getByText('California')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'What They Own' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Greens Family Limited Partnership' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'In the Books' })).toBeTruthy();
+    expect(screen.queryByText('Registered Agent')).toBeNull();
+    expect(screen.queryByText(/Not recorded yet/)).toBeNull();
   });
 });
