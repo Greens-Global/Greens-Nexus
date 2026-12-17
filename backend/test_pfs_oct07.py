@@ -187,8 +187,9 @@ class Oct07Tests(unittest.TestCase):
         aff = self._affiliate(pid, ownership={"primary": 10, "co": 10}, ledgerEntity="67001")
         follow = self._line(pid, section="asset", category="bank", label="GA - OP - FSB - 1485", source="ledger", ledgerEntity="67001",
                             ledgerAccounts=["11222"], ownershipPct=100, details={"shareFrom": "affiliated"})
+        # Another account of the entity (12/17/2026: one account is counted once on the statement).
         typed = self._line(pid, section="asset", category="bank", label="GA typed", source="ledger", ledgerEntity="67001",
-                           ledgerAccounts=["11222"], ownershipPct=50, details={"shareFrom": "manual"})
+                           ledgerAccounts=["10000"], ownershipPct=50, details={"shareFrom": "manual"})
         st = self._statement(pid)
         rows = {r["id"]: r for g in st["assets"] for r in g["rows"]}
         self.assertEqual((rows[follow["id"]]["ownershipPct"], rows[follow["id"]]["adjusted"]), (20.0, 2000.0))
@@ -201,7 +202,7 @@ class Oct07Tests(unittest.TestCase):
         st = self._statement(pid)
         row = next(r for g in st["assets"] for r in g["rows"] if r["id"] == follow["id"])
         self.assertEqual((row["ownershipPct"], row["affiliatedShare"]["basis"]), (15.0, "beneficial"))
-        self.assertEqual(st["totals"]["assets"], 1500.0 + 5000.0)
+        self.assertEqual(st["totals"]["assets"], 1500.0 + 250.0)
         # GET /profiles reads the same.
         line = next(x for x in self.client.get(f"/pfs/profiles/{pid}").json()["lines"] if x["id"] == follow["id"])
         self.assertEqual((line["ownershipPct"], line["shareFrom"], line["storedOwnershipPct"]), (15.0, "affiliated", 100.0))

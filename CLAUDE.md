@@ -1983,6 +1983,18 @@ keep the diff minimal.
   sensitive records in Nexus: owners and the explicit `pfs` grant only
   (`bypass_level="owner"` - an administrator's role does NOT open them). Never
   store a full Social Security number, never log a figure, keep the audit rows.
+  **One ledger account is counted once (Neil, 12/17/2026: a home's loan was
+  entered on the property AND as a liability line - "build around it so these
+  things can't happen again").** A property's loan IS a liability: it is in
+  total liabilities from the property and listed, read-only, at the top of the
+  Liabilities tab. ONE rule, `pfs.ledger_claims`: an account (entity + GL
+  code) adds to its side once - the property's value and loan first, then the
+  other lines in order; a line whose accounts are all counted elsewhere leaves
+  its group (`countedElsewhere`, "Counted once, as the loan on ..."). Every save
+  asks the same rule (`counted_elsewhere` -> a 409; Add From the Ledger skips
+  and says so; the picker greys the account out, `pfsCountedOnce.js`). A loan
+  kept by hand that carries a property's name is only SAID (a second loan on
+  one house is real). Never a second "is this counted twice" test.
 - Leasing (`routers/leasing.py`, Sep 2026): a tenant is an Intacct customer;
   rent received is what posted to the lease's income accounts for that
   customer in that month - never key a payment into Nexus. A tenant who leaves
