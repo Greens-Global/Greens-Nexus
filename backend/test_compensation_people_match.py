@@ -59,7 +59,10 @@ class OvertimeLineTests(unittest.TestCase):
     def test_overtime_counts_in_payroll_and_net_pay(self):
         v = with_totals({"payroll": 1000, "overtime": 150})
         self.assertEqual(v["totalPayroll"], 1150)
-        self.assertEqual(v["netPay"], 1150)
+        self.assertIsNone(v["netPay"], "payroll with no payroll journal behind it: Net Pay is not known (12/17/2026)")
+        # Net Pay is the payroll journal's: the gross it paid, overtime included.
+        v = with_totals({"payroll": 1000, "overtime": 150, "pjGross": 1150, "netPayBooked": 1150}, paycheck=True)
+        self.assertEqual((v["netPay"], v["netPayGap"]), (1150, 0))
 
 
 if __name__ == "__main__":

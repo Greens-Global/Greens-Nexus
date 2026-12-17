@@ -82,6 +82,50 @@ employer-tax liabilities are not compensation. Health insurance is split by
 side: the company's premium is the debit, the employee's share deducted from
 pay is the credit the payroll file posts to the same account (61903). Income
 accounts never count.
+
+THE 12/17/2026 PASS (Neil: "see an individual employee in a very clear manner
+... how much of a bonus we want to give and what they've earned to date as
+well as what may have been spent on their behalf"). Checked against the 2026
+ledger in production; the rules are written for what is really booked.
+
+  Two readings of the same lines. The INTACCT LAYOUT is unchanged: every
+  other cost line carrying the person is Other Benefits (item 12) and Total
+  Employer Expenses adds them, so the layout still ties to Intacct's own
+  report. Beside it every cost line also has a KIND, and with_totals adds the
+  kinds up ONCE, here, so no screen works a figure out:
+      paid      what went TO the person: wages (regular, sick 61906, vacation
+                61907, overtime, bonus) and FEES booked to them (professional
+                services, subcontractors - a contractor's pay; Neil,
+                12/17/2026: fees paid through another vendor count, naming the
+                vendor)
+      onTop     what the company paid on top: benefits, employer payroll
+                taxes, workers' comp
+      support   spent in support of their work (fuel, materials, software ...)
+      allIn     paid + onTop + support
+      advances  cash advances (63306): given less repaid. SHOWN, never counted
+                as cost - it is money owed back, not pay.
+
+  The employee's side comes from the PAYROLL JOURNAL alone (PAYROLL_JOURNALS,
+  a second buckets read). Read from every journal, the remittances paying the
+  withholding over (general journal debits to 238xx) netted against what was
+  withheld and the 23813 debits counted as pay: Net Pay read 912,688 for 2026
+  against the 861,416 payroll paid. Net Pay is now the person's own paycheck
+  lines - gross, less deductions and taxes withheld, with whatever else rode
+  the paycheck (an advance repaid, a fuel reimbursement) - and `netPayBooked`
+  is what the payroll journal credited to Payroll Liability (23700) for them.
+  The two agree unless a payroll entry's net pay line is tagged to somebody
+  else (3 people in 2026); `netPayGap` says so and the screen shows it. With
+  payroll and no payroll-journal lines (per-person payroll starts in 2024)
+  Net Pay is None: not known, never a wrong figure.
+
+  LIKE FOR LIKE: a period still running is read through today (Pacific) and
+  its prior period through the same day a year before (`through`). People
+  with something only in the prior period are rows too (`priorOnly`), so the
+  prior total is everybody's.
+
+  NOT CHANGED, on purpose (Neil, 12/17/2026: confirm with Charmi first):
+  Health Insurance (Company) is still the debits on 61903 and the 401(k)
+  company contribution still every line on its account.
 """
 import asyncio
 import re
@@ -135,7 +179,7 @@ def _r2(v) -> float:
 def month_list(from_: str, to: str) -> list[str]:
     """Every "YYYY-MM" from `from_` to `to`, inclusive (at most 12)."""
     for v, what in ((from_, "from"), (to, "to")):
-        if not v or not _MONTH.match(v) or not 1 <= int(v[5:7]) <= 12:
+        if not v or not _MONTH.match(v) or not 1 <= int(v[5:7]) <= 12 or not 1990 <= int(v[:4]) <= 2100:
             raise HTTPException(status_code=400, detail=f"{what} must be YYYY-MM")
     if from_ > to:
         raise HTTPException(status_code=400, detail="from must be on or before to")
@@ -335,7 +379,17 @@ OTHER_LINES = ("otherBenefits",)
 TAX_LINES = ("futa", "medicare", "socsec", "suta", "ett", "otherTaxes")
 DEDUCTION_LINES = ("dedHealth", "ded401k", "dedOther")
 WITHHELD_LINES = ("fedWh", "medicareWh", "socsecWh", "sdi", "stateWh")
-LEDGER_LINES = PAYROLL_LINES + BENEFIT_LINES + TAX_LINES + OTHER_LINES + DEDUCTION_LINES + WITHHELD_LINES
+COST_LINES = PAYROLL_LINES + BENEFIT_LINES + TAX_LINES + OTHER_LINES
+EMPLOYEE_LINES = DEDUCTION_LINES + WITHHELD_LINES
+LEDGER_LINES = COST_LINES + EMPLOYEE_LINES
+# Parts of a line (the 12/17/2026 pass): sick and vacation are part of
+# Payroll; fees, support and advances are what Other Benefits is made of.
+PAYROLL_PARTS = ("sick", "vacation")
+OTHER_PARTS = ("fees", "support", "advances")
+PART_LINES = PAYROLL_PARTS + OTHER_PARTS + ("advancesGiven", "advancesRepaid")
+# What only the payroll journal says: the gross it paid, what else rode the
+# paycheck, and what it credited to Payroll Liability for the person.
+PAYCHECK_LINES = ("pjGross", "paycheckOther", "netPayBooked")
 
 # The accounts the payroll file posts to (payrollConvert.js DEFAULT_PAYROLL_MAPPING).
 ACCOUNT_LINES = {
@@ -344,17 +398,43 @@ ACCOUNT_LINES = {
     "61903": "health",
     "62101": "futa", "62102": "medicare", "62104": "socsec", "62105": "suta", "62106": "ett",
     "23801": "fedWh", "23804": "medicareWh", "23807": "socsecWh", "23806": "sdi", "23811": "stateWh",
-    "23101": "ded401k",
+    "23101": "ded401k", "23812": "dedOther", "23813": "dedHealth",
 }
-# Net pay owed and the employer-tax liabilities: the expense side of each is what counts.
-NOT_PAY_ACCOUNTS = frozenset({"23700", "23802", "23803", "23805", "23808", "23810"})
+# The part of its line an account is, by number (the chart of 12/17/2026);
+# any other account goes by its title (_part below).
+ACCOUNT_PARTS = {
+    "61906": "sick", "61907": "vacation",
+    "61101": "fees", "61103": "fees", "61107": "fees", "61108": "fees", "61109": "fees", "50303": "fees",
+    "63306": "advances",
+}
+# The employer-tax liabilities: the expense side of each is what counts.
+NOT_PAY_ACCOUNTS = frozenset({"23802", "23803", "23805", "23808", "23810"})
+# Net pay owed (payrollConvert.js DEFAULT_PAYROLL_SETTINGS.netPayAccount).
+NET_PAY_ACCOUNTS = frozenset({"23700"})
+# The journal the payroll file posts to (DEFAULT_PAYROLL_SETTINGS.journal).
+PAYROLL_JOURNALS = ("PYRJ",)
 
-_PAY_TAX = re.compile(r"payroll tax|employer tax|\bfica\b|\bfuta\b|\bsuta\b|\bsui\b|medicare|social security|unemployment|training tax|\bett\b", re.I)
-_BONUS = re.compile(r"\bbonus", re.I)
-_K401 = re.compile(r"401\s*\(?k|retirement|pension", re.I)
-_HEALTH = re.compile(r"health|medical|dental|vision", re.I)
-_OVERTIME = re.compile(r"overtime|double\s*time", re.I)
-_WAGE = re.compile(r"payroll|salar|wage|commission|overtime|hourly|holiday|\bpto\b|vacation|\bsick", re.I)
+# Whole words only: "Meals & Incidentals" is not dental, "Supervision Fees"
+# not vision, "Water & Sewage" not a wage, "Suspension Repair" not a pension
+# and "Bonus Depreciation" not a bonus (the 12/17/2026 review).
+_PAY_TAX = re.compile(r"payroll tax|employer tax|\bfica\b|\bfuta\b|\bsuta\b|\bsui\b|\bmedicare\b|social security|unemployment|training tax|\bett\b", re.I)
+_BONUS = re.compile(r"\bbonus(es)?\b(?!\s+depreciation)", re.I)
+_K401 = re.compile(r"401\s*\(?k|\bretirement\b|\bpension\b", re.I)
+_HEALTH = re.compile(r"\b(health|medical|dental|vision)\b", re.I)
+_OVERTIME = re.compile(r"\bovertime\b|\bdouble\s*time\b", re.I)
+_WAGE = re.compile(r"\bpayroll\b|\bsalar(y|ies|ied)\b|\bwages?\b|\bcommissions?\b|\bovertime\b|\bhourly\b|\bholiday pay\b|\bpto\b"
+                   r"|\bvacation\b|\bsick\b", re.I)
+# A wage word in the name of something that is not a wage: a contractor's
+# account, the payroll service's bill, a broker's commission.
+_NOT_WAGE = re.compile(r"contract|processing|\bfees?\b|\bservices?\b|leasing|broker|\bloan\b|real estate|\bparty\b", re.I)
+_FEES = re.compile(r"professional (services|fees)|subcontract|\bconsult|contract labor|\bcontractors?\b", re.I)
+_ADVANCE = re.compile(r"\badvances?\b", re.I)
+_SICK = re.compile(r"\bsick\b", re.I)
+_VACATION = re.compile(r"\bvacation\b|\bpto\b", re.I)
+_NET_PAY = re.compile(r"net pay|payroll liabilit|(wages|salaries|payroll) payable|accrued (payroll|wages|salaries)", re.I)
+# Balance-sheet sections where an employee's withholding can sit. A prepaid
+# or a receivable is never the employee's side of pay.
+_ASSET_OR_EQUITY = re.compile(r"asset|equity", re.I)
 
 
 def _tax_line(title: str) -> str:
@@ -366,9 +446,9 @@ def _tax_line(title: str) -> str:
 
 
 def _withheld_line(title: str) -> Optional[str]:
-    """A balance-sheet account: the employee's side of pay, or None."""
+    """A liability account: the employee's side of pay, or None."""
     t = title or ""
-    if re.search(r"compan|employer|net pay", t, re.I):
+    if re.search(r"compan|employer|net pay|prepaid|receivable", t, re.I):
         return None
     if re.search(r"federal|\bfit\b", t, re.I) and re.search(r"withh|income tax|\bfit\b", t, re.I):
         return "fedWh"
@@ -389,12 +469,14 @@ def comp_line(section: str, account_no: str, title: str) -> Optional[str]:
     """The report line an employee's ledger line belongs to, or None when it is
     not compensation (LEDGER LINES above). Pure."""
     code = str(account_no or "").strip()
-    if code in NOT_PAY_ACCOUNTS:
+    if code in NOT_PAY_ACCOUNTS or code in NET_PAY_ACCOUNTS:
         return None
     if code in ACCOUNT_LINES:
         return ACCOUNT_LINES[code]
     t = title or ""
     if section in _COSTS:
+        if code in ACCOUNT_PARTS:
+            return "payroll" if ACCOUNT_PARTS[code] in PAYROLL_PARTS else "otherBenefits"
         if _PAY_TAX.search(t):
             return _tax_line(t)
         if _BONUS.search(t):
@@ -405,12 +487,39 @@ def comp_line(section: str, account_no: str, title: str) -> Optional[str]:
             return "k401"
         if _HEALTH.search(t):
             return "health"
-        if _WAGE.search(t) and not re.search(r"contract", t, re.I):
+        if _WAGE.search(t) and not _NOT_WAGE.search(t):
             return "payroll"
         return "otherBenefits"
-    if not section or section in _INCOME:
+    if not section or section in _INCOME or _ASSET_OR_EQUITY.search(section):
         return None
     return _withheld_line(t)
+
+
+def comp_part(line: Optional[str], account_no: str, title: str) -> str:
+    """The part of its line a cost account is: "sick" / "vacation" inside
+    Payroll; "fees" (paid to the person), "advances" (owed back, never a
+    cost) or "support" (spent in support of their work) inside Other
+    Benefits; "" for every other line. Pure."""
+    code = str(account_no or "").strip()
+    t = title or ""
+    if line == "payroll":
+        if code in ACCOUNT_PARTS:
+            return ACCOUNT_PARTS[code] if ACCOUNT_PARTS[code] in PAYROLL_PARTS else ""
+        return "sick" if _SICK.search(t) else "vacation" if _VACATION.search(t) else ""
+    if line == "otherBenefits":
+        if code in ACCOUNT_PARTS:
+            return ACCOUNT_PARTS[code] if ACCOUNT_PARTS[code] in OTHER_PARTS else "support"
+        return "advances" if _ADVANCE.search(t) else "fees" if _FEES.search(t) else "support"
+    return ""
+
+
+def is_net_pay(section: str, account_no: str, title: str) -> bool:
+    """The account the payroll journal credits a person's net pay to."""
+    code = str(account_no or "").strip()
+    if code in NET_PAY_ACCOUNTS:
+        return True
+    return bool(code not in ACCOUNT_LINES and code not in NOT_PAY_ACCOUNTS and section not in _COSTS and section not in _INCOME
+                and section and not _ASSET_OR_EQUITY.search(section) and _NET_PAY.search(title or ""))
 
 
 def employee_code(bucket) -> str:
@@ -418,20 +527,63 @@ def employee_code(bucket) -> str:
     return str(bucket or "").split("--")[0].strip()
 
 
-def _add_account(accounts: dict, line: str, acct: str, title: str, side: str, amount: float):
+def _add_account(accounts: dict, line: str, acct: str, title: str, side: str, amount: float, part: str = ""):
     rows = accounts.setdefault(line, [])
     hit = next((a for a in rows if a["account"] == acct and a["side"] == side), None)
     if hit:
         hit["amount"] = _r2(hit["amount"] + amount)
     else:
-        rows.append({"account": acct, "title": title, "side": side, "amount": amount})
+        rows.append({"account": acct, "title": title, "side": side, "amount": amount, **({"part": part} if part else {})})
+
+
+def _own_name(bucket, labels: dict) -> str:
+    b = str(bucket or "")
+    own = b.split("--", 1)[1] if "--" in b else ""   # "E-0084--Valinda Cranfill"
+    return str(labels.get(bucket) or labels.get(employee_code(bucket)) or own).strip()
 
 
 def ledger_people(rows: list[dict], labels: dict) -> dict[str, dict]:
     """Buckets by employee (one row per account per employee) -> per employee
-    code: the name the ledger knows, each line's amount and the accounts behind
-    it ({account, title, side, amount}; side "d" / "c" = only the debits /
-    credits, the health split). Lines with no employee are left out. Pure."""
+    code: the name the ledger knows, each COST line's amount, the parts of
+    Payroll and Other Benefits (comp_part) and the accounts behind each line
+    ({account, title, side, amount, part}; side "d" = only the debits - the
+    company's health premium). The employee's side of pay is not read here
+    (paycheck_people). Lines with no employee are left out. Pure."""
+    out: dict[str, dict] = {}
+    for r in rows or []:
+        code = employee_code(r.get("bucket"))
+        if not code:
+            continue
+        acct = str(r.get("account_no") or "").strip()
+        title = r.get("title") or ""
+        line = comp_line(r.get("section") or "", acct, title)
+        if line not in COST_LINES:
+            continue
+        debit, credit = _r2(r.get("debit")), _r2(r.get("credit"))
+        # The company's premium is the debit (the credit is the employee's share, off the paycheck).
+        side, amt = ("d", debit) if line == "health" else ("", _r2(debit - credit))
+        part = comp_part(line, acct, title)
+        p = out.setdefault(code, {"code": code, "name": _own_name(r.get("bucket"), labels), "lines": {}, "accounts": {}})
+        adds = [(line, amt)] + ([(part, amt)] if part else [])
+        if part == "advances":
+            adds += [("advancesGiven", debit), ("advancesRepaid", credit)]
+        for key, v in adds:
+            if v:
+                p["lines"][key] = _r2(p["lines"].get(key, 0) + v)
+        if amt:
+            _add_account(p["accounts"], line, acct, title, side, amt, part)
+    return out
+
+
+def paycheck_people(rows: list[dict], labels: dict) -> dict[str, dict]:
+    """The PAYROLL JOURNAL's buckets by employee -> per employee code, the
+    employee's side of pay: the gross the journal paid (pjGross), what was
+    deducted and withheld (negative, as they come off the pay), whatever else
+    rode the paycheck on a cost account (paycheckOther: an advance repaid is
+    negative, a reimbursement paid with the wages positive) and what the
+    journal credited to Payroll Liability for the person (netPayBooked). The
+    company's benefits and payroll taxes in the same journal are not the
+    employee's side and are left to ledger_people. Pure."""
     out: dict[str, dict] = {}
     for r in rows or []:
         code = employee_code(r.get("bucket"))
@@ -440,36 +592,60 @@ def ledger_people(rows: list[dict], labels: dict) -> dict[str, dict]:
         section = r.get("section") or ""
         acct = str(r.get("account_no") or "").strip()
         title = r.get("title") or ""
-        line = comp_line(section, acct, title)
-        if not line:
-            continue
         debit, credit = _r2(r.get("debit")), _r2(r.get("credit"))
-        # The company's premium is the debit; the employee's share, deducted from pay, the credit.
-        parts = [("health", "d", debit), ("dedHealth", "c", -credit)] if line == "health" else [(line, "", _r2(debit - credit))]
-        bucket = str(r.get("bucket") or "")
-        own = bucket.split("--", 1)[1] if "--" in bucket else ""   # "E-0084--Valinda Cranfill"
-        p = out.setdefault(code, {"code": code, "name": str(labels.get(r.get("bucket")) or labels.get(code) or own).strip(), "lines": {}, "accounts": {}})
-        for key, side, amt in parts:
-            if not amt:
+        side = ""
+        if is_net_pay(section, acct, title):
+            key, amt = "netPayBooked", _r2(credit - debit)
+        else:
+            line = comp_line(section, acct, title)
+            if line in PAYROLL_LINES:
+                key, amt = "pjGross", _r2(debit - credit)
+            elif line == "health":
+                key, side, amt = "dedHealth", "c", -credit
+            elif line == "otherBenefits":
+                key, amt = "paycheckOther", _r2(debit - credit)
+            elif line in EMPLOYEE_LINES:
+                key, amt = line, _r2(debit - credit)
+            else:
                 continue
+        p = out.setdefault(code, {"code": code, "name": _own_name(r.get("bucket"), labels), "lines": {}, "accounts": {}})
+        if amt:
             p["lines"][key] = _r2(p["lines"].get(key, 0) + amt)
-            _add_account(p["accounts"], key, acct, title, side, amt)
+            if key != "pjGross":
+                _add_account(p["accounts"], key, acct, title, side, amt)
     return out
 
 
-def with_totals(lines: dict, workers_comp: float = 0.0) -> dict:
-    """Every line and Intacct's totals. Deductions and taxes withheld are
-    negative (taken out of pay), so Net Pay is their sum with the payroll."""
-    v = {k: _r2(lines.get(k)) for k in LEDGER_LINES}
+def with_totals(lines: dict, workers_comp: float = 0.0, paycheck: Optional[bool] = None) -> dict:
+    """Every line, Intacct's totals and the one place the 12/17/2026 sums are
+    worked out (paid / onTop / support / allIn; advances beside them, never in
+    them). Deductions and taxes withheld are negative (taken out of pay).
+    `paycheck` = whether the payroll journal carried lines for the person in
+    this period: without them Net Pay is None when there was payroll (not
+    known), 0 when there was none. Pure."""
+    v = {k: _r2(lines.get(k)) for k in LEDGER_LINES + PART_LINES + PAYCHECK_LINES}
     v["workersComp"] = _r2(workers_comp)
+    v["regular"] = _r2(v["payroll"] - v["sick"] - v["vacation"])
     v["totalPayroll"] = _r2(sum(v[k] for k in PAYROLL_LINES))
     v["totalBenefits"] = _r2(sum(v[k] for k in BENEFIT_LINES))
     v["totalTaxes"] = _r2(sum(v[k] for k in TAX_LINES))
     v["totalEmployer"] = _r2(v["totalPayroll"] + v["totalBenefits"] + v["totalTaxes"] + v["otherBenefits"] + v["workersComp"])
+    v["paid"] = _r2(v["totalPayroll"] + v["fees"])
+    v["onTop"] = _r2(v["totalBenefits"] + v["totalTaxes"] + v["workersComp"])
+    v["allIn"] = _r2(v["paid"] + v["onTop"] + v["support"])
     v["totalDeductions"] = _r2(sum(v[k] for k in DEDUCTION_LINES))
     v["totalWithheld"] = _r2(sum(v[k] for k in WITHHELD_LINES))
-    v["netPay"] = _r2(v["totalPayroll"] + v["totalDeductions"] + v["totalWithheld"])
+    v["netPayGap"] = 0.0
+    if paycheck:
+        v["netPay"] = _r2(v["pjGross"] + v["totalDeductions"] + v["totalWithheld"] + v["paycheckOther"])
+        v["netPayGap"] = _r2(v["netPayBooked"] - v["netPay"])
+    else:
+        v["netPay"] = None if v["totalPayroll"] else 0.0
     return v
+
+
+def has_activity(v: dict) -> bool:
+    return any(x for x in v.values() if isinstance(x, (int, float)))
 
 
 def rate_in_force(entries: list[tuple], year: int) -> Optional[tuple]:
@@ -496,44 +672,73 @@ def year_slices(months: list[str]) -> list[tuple[int, str, str]]:
     return out
 
 
-def build_report(slices: list[tuple[str, int, dict]], rates: dict, people: dict) -> list[dict]:
-    """`slices` = [(period "cur" | "prior", year, buckets answer)], `rates` =
+def _blank() -> dict:
+    return {"lines": {}, "accounts": {}, "gross": [], "pj": False}
+
+
+def _fold(t: dict, p: dict):
+    for k, amt in p["lines"].items():
+        t["lines"][k] = _r2(t["lines"].get(k, 0) + amt)
+    for k, accts in p["accounts"].items():
+        for a in accts:
+            _add_account(t["accounts"], k, a["account"], a["title"], a["side"], a["amount"], a.get("part", ""))
+
+
+def workers_comp(grosses: list, entries: list) -> list[dict]:
+    """[(year, gross)] at the rate in force each year -> the worked-out lines."""
+    out = []
+    for year, gross in grosses:
+        hit = rate_in_force(entries or [], year)
+        if hit and gross:
+            out.append({"year": year, "ratePct": hit[0], "rateYear": hit[1], "gross": gross, "amount": _r2(gross * hit[0] / 100),
+                        **({"classCode": hit[2]} if len(hit) > 2 and hit[2] else {})})
+    return out
+
+
+def build_report(slices: list[tuple], rates: dict, people: dict) -> list[dict]:
+    """`slices` = [(period "cur" | "prior", year, buckets answer[, the payroll
+    journal's buckets answer or None when it could not be read])], `rates` =
     employee code -> [(effective_year, rate_pct, set_at)], `people` = employee
     code -> the Nexus People record. One row per employee with something in
-    the current period: both periods' lines with totals, the accounts behind
-    each line and the workers' comp worked out per year. Pure."""
+    EITHER period (`priorOnly` when only in the prior one, so the prior total
+    is like for like): both periods' lines with totals, the accounts behind
+    each line and the workers' comp worked out per year - at the rate of the
+    person the ledger NAMES (a code that People gives to somebody else prices
+    nothing). Pure."""
     per: dict[str, dict] = {}
-    for key, year, data in slices:
+
+    def entry(code: str, name: str) -> dict:
+        e = per.setdefault(code.upper(), {"code": code, "name": "", "cur": _blank(), "prior": _blank()})
+        e["name"] = e["name"] or name
+        return e
+
+    for key, year, data, *rest in slices:
         for code, p in ledger_people(data.get("rows") or [], data.get("labels") or {}).items():
-            e = per.setdefault(code.upper(), {"code": code, "name": "", "cur": {"lines": {}, "accounts": {}, "wc": []},
-                                              "prior": {"lines": {}, "accounts": {}, "wc": []}})
-            e["name"] = e["name"] or p["name"]
-            t = e[key]
-            for k, amt in p["lines"].items():
-                t["lines"][k] = _r2(t["lines"].get(k, 0) + amt)
-            for k, accts in p["accounts"].items():
-                for a in accts:
-                    _add_account(t["accounts"], k, a["account"], a["title"], a["side"], a["amount"])
-            gross = _r2(sum(p["lines"].get(k, 0) for k in PAYROLL_LINES))
-            hit = rate_in_force(rates.get(code.upper()) or [], year)
-            if hit and gross:
-                t["wc"].append({"year": year, "ratePct": hit[0], "rateYear": hit[1], "gross": gross, "amount": _r2(gross * hit[0] / 100),
-                                **({"classCode": hit[2]} if len(hit) > 2 and hit[2] else {})})
+            t = entry(code, p["name"])[key]
+            _fold(t, p)
+            t["gross"].append((year, _r2(sum(p["lines"].get(k, 0) for k in PAYROLL_LINES))))
+        pj = rest[0] if rest else None
+        for code, p in paycheck_people((pj or {}).get("rows") or [], (pj or {}).get("labels") or {}).items():
+            t = entry(code, p["name"])[key]
+            _fold(t, p)
+            t["pj"] = True
     rows = []
     for code_u, e in per.items():
-        cur = with_totals(e["cur"]["lines"], sum(w["amount"] for w in e["cur"]["wc"]))
-        if not any(cur.values()):
-            continue
         info = match_person(people, code_u, e["name"])
+        entries = [] if info.get("mismatch") else rates.get(code_u) or []
+        wc = {k: workers_comp(e[k]["gross"], entries) for k in ("cur", "prior")}
+        cur, prior = (with_totals(e[k]["lines"], sum(w["amount"] for w in wc[k]), e[k]["pj"]) for k in ("cur", "prior"))
+        if not has_activity(cur) and not has_activity(prior):
+            continue
         rows.append({
             "code": e["code"], "name": info.get("name") or e["name"] or e["code"], "email": info.get("email") or "",
             "company": info.get("company") or "", "companyName": info.get("companyName") or "",
-            "department": info.get("department") or "", "title": info.get("title") or "", "inPeople": bool(info),
+            "department": info.get("department") or "", "title": info.get("title") or "", "inPeople": bool(info.get("email") or info.get("name")),
             "active": info.get("active", True), "nameMismatch": info.get("mismatch") or "",
-            "hasRate": bool(rates.get(code_u)),
-            "cur": cur, "prior": with_totals(e["prior"]["lines"], sum(w["amount"] for w in e["prior"]["wc"])),
+            "hasRate": bool(entries), "priorOnly": not has_activity(cur),
+            "cur": cur, "prior": prior,
             "accounts": {"cur": e["cur"]["accounts"], "prior": e["prior"]["accounts"]},
-            "workersComp": {"cur": e["cur"]["wc"], "prior": e["prior"]["wc"]},
+            "workersComp": wc,
         })
     rows.sort(key=lambda r: (r["companyName"].lower(), r["department"].lower(), r["name"].lower()))
     return rows
@@ -579,6 +784,8 @@ def match_person(people: dict, code_u: str, ledger_name: str) -> dict:
         return by_code
     key = _name_key(ledger_name)
     hits = (people.get("__by_name__") or {}).get(key) or []
+    if key and len(hits) > 1:   # a rehire: two People rows, one name - the one working here now
+        hits = [h for h in hits if h.get("active")]
     return hits[0] if key and len(hits) == 1 else {}
 
 
@@ -595,11 +802,12 @@ def _people_and_rates() -> tuple[dict, dict]:
         # removed from People but still on the ledger) - as inactive, so
         # Show Inactive Employees decides whether they show.
         everyone = db.query(models.NexusEmployee).execution_options(include_deleted=True).all()
-        for e in sorted(everyone, key=lambda e: (e.status == "active" and not (e.deleted_at or ""))):
+        for e in sorted(everyone, key=lambda e: ((e.status or "active") in ("active", "onboarding") and not (e.deleted_at or ""))):
             info = {"name": (e.display_name or f"{e.first_name or ''} {e.last_name or ''}").strip(), "email": (e.work_email or "").lower(),
                     "company": e.company or "", "companyName": companies.get(e.company or "", ""),
                     "department": e.department or "", "title": e.job_title or e.designation or "",
-                    "active": (e.status or "active") == "active" and not (e.deleted_at or "")}
+                    # Someone still onboarding works here (the 12/17/2026 review: they read as inactive).
+                    "active": (e.status or "active") in ("active", "onboarding") and not (e.deleted_at or "")}
             for k in {_name_key(info["name"]), _name_key(f"{e.first_name or ''} {e.last_name or ''}")} - {""}:
                 by_name.setdefault(k, []).append(info)
             code = (e.employee_code or "").strip().upper()
@@ -622,23 +830,269 @@ def _year_back(month: str) -> str:
     return f"{int(month[:4]) - 1:04d}{month[4:]}"
 
 
+def _day_year_back(day: str) -> str:
+    """The same day a year before (02/29 -> 02/28)."""
+    d = date.fromisoformat(day)
+    try:
+        return d.replace(year=d.year - 1).isoformat()
+    except ValueError:
+        return d.replace(year=d.year - 1, day=28).isoformat()
+
+
+def pacific_today() -> str:
+    from company_time import PACIFIC
+    return datetime.now(PACIFIC).date().isoformat()
+
+
+def like_for_like(months: list[str], today: str) -> tuple[list, list, str, str]:
+    """(current slices, prior slices, through, prior through) - each slice
+    (year, first day, last day). A period that has not ended is read through
+    `today` and its prior period through the same day a year before, so a
+    year in progress is never set against a whole year. Pure."""
+    end = month_end(months[-1])
+    through = min(end, today)
+    prior_months = [_year_back(m) for m in months]
+    prior_through = _day_year_back(through) if through < end else month_end(prior_months[-1])
+
+    def cut(slices, cap):
+        return [(y, f, min(t, cap)) for (y, f, t) in slices if f <= cap]
+    return cut(year_slices(months), through), cut(year_slices(prior_months), prior_through), through, prior_through
+
+
+async def _buckets(scope_loc, f: str, t: str, by: str, payroll: bool = False, employee: str = "") -> dict:
+    location, locs = scope_loc
+    params = {"from": f, "to": t, "by": by, "location": location, "locations": locs}
+    if employee:
+        params["employee"] = employee
+    if payroll:
+        params["journals"] = ",".join(PAYROLL_JOURNALS)
+    return await accounting._acct_get("/api/internal/reports/buckets", params)
+
+
+def _or_none(answer):
+    """A read gathered with return_exceptions: its answer, or None when it failed."""
+    return None if isinstance(answer, BaseException) else answer
+
+
 @router.get("/report")
 async def compensation_report(from_: str = Query(alias="from"), to: str = Query(...),
                               scope: dict = Depends(comp_scope), _su: dict = Depends(require_stepup)):
     """Intacct's Employee Compensation Report for every employee on the ledger:
     the months [from, to] (YYYY-MM, at most 12) and the same months a year
-    before. One buckets read per calendar year in each period, side by side."""
+    before, like for like (like_for_like). Per calendar year in each period:
+    one buckets read of every journal for what the person cost and one of the
+    payroll journal for their side of pay, all side by side. A payroll-journal
+    read that fails leaves Net Pay not known (`paycheckRead` false) - the
+    cost side still shows."""
     months = month_list(from_, to)
-    prior = [_year_back(m) for m in months]
-    location, locs = await _limit(scope, None, None)
-    slices = [(key, y, f, t) for key, ms in (("cur", months), ("prior", prior)) for (y, f, t) in year_slices(ms)]
-    answers = await asyncio.gather(*[accounting._acct_get("/api/internal/reports/buckets", {
-        "from": f, "to": t, "by": "employee", "location": location, "locations": locs}) for (_k, _y, f, t) in slices])
+    cur, prior, through, prior_through = like_for_like(months, pacific_today())
+    slices = [("cur", *x) for x in cur] + [("prior", *x) for x in prior]
+    where = await _limit(scope, None, None)
+    answers = await asyncio.gather(
+        *[_buckets(where, f, t, "employee") for (_k, _y, f, t) in slices],
+        *[_buckets(where, f, t, "employee", payroll=True) for (_k, _y, f, t) in slices], return_exceptions=True)
+    full, pj = answers[:len(slices)], [_or_none(a) for a in answers[len(slices):]]
+    for a in full:
+        if isinstance(a, BaseException):
+            raise a
     people, rates = await asyncio.to_thread(_people_and_rates)
-    rows = build_report([(k, y, a) for (k, y, _f, _t), a in zip(slices, answers)], rates, people)
-    return {"from": f"{months[0]}-01", "to": month_end(months[-1]), "months": months,
-            "prior": {"from": f"{prior[0]}-01", "to": month_end(prior[-1])}, "people": rows,
-            "notInPeople": sum(1 for r in rows if not r["inPeople"])}
+    rows = build_report([(k, y, a, j) for (k, y, _f, _t), a, j in zip(slices, full, pj)], rates, people)
+    prior_first = f"{_year_back(months[0])}-01"
+    return {"from": f"{months[0]}-01", "to": month_end(months[-1]), "through": through, "months": months,
+            "prior": {"from": prior_first, "to": month_end(_year_back(months[-1])), "through": prior_through}, "people": rows,
+            "paycheckRead": all(j is not None for j in pj), "payrollJournals": list(PAYROLL_JOURNALS),
+            "notInPeople": sum(1 for r in rows if not r["inPeople"] and not r["priorOnly"])}
+
+
+# ── One person (Neil, 12/17/2026) ────────────────────────────────────────────
+# "See an individual employee in a very clear manner ... everything as it
+# relates to our relationship financially": the same lines, for one employee
+# code, by year since the first one the ledger has, by month for the period,
+# and by vendor for what was paid through somebody else - plus what People
+# and the other modules hold open with them. The ledger reads take the
+# accounting app's own `employee` filter (the one Reports uses).
+FIRST_LEDGER_DAY = "1990-01-01"
+
+
+def by_period(full: dict, pj: Optional[dict], entries: list) -> list[dict]:
+    """Buckets by year or month for ONE employee -> [{key, values, accounts,
+    workersComp}], oldest first. Pure."""
+    per: dict[str, dict] = {}
+    for key, p in ledger_people(full.get("rows") or [], {}).items():
+        t = per.setdefault(key, _blank())
+        _fold(t, p)
+        t["gross"].append((int(key[:4]), _r2(sum(p["lines"].get(k, 0) for k in PAYROLL_LINES))))
+    for key, p in paycheck_people((pj or {}).get("rows") or [], {}).items():
+        t = per.setdefault(key, _blank())
+        _fold(t, p)
+        t["pj"] = True
+    out = []
+    for key in sorted(per):
+        t = per[key]
+        wc = workers_comp(t["gross"], entries)
+        v = with_totals(t["lines"], sum(w["amount"] for w in wc), t["pj"])
+        if has_activity(v):
+            out.append({"key": key, "values": v, "accounts": t["accounts"], "workersComp": wc})
+    return out
+
+
+def by_vendor(answer: dict) -> list[dict]:
+    """Buckets by vendor for ONE employee -> what was paid THROUGH each vendor
+    on the accounts that are fees, support or advances: [{vendor, name, part,
+    amount, accounts}], the largest first. A line with no vendor is left out
+    (it is on the person's own lines). Pure."""
+    labels = answer.get("labels") or {}
+    out: dict[tuple, dict] = {}
+    for r in answer.get("rows") or []:
+        vendor = str(r.get("bucket") or "").strip()
+        acct = str(r.get("account_no") or "").strip()
+        title = r.get("title") or ""
+        line = comp_line(r.get("section") or "", acct, title)
+        part = comp_part(line, acct, title)
+        amt = _r2(_r2(r.get("debit")) - _r2(r.get("credit")))
+        if not vendor or part not in OTHER_PARTS or not amt:
+            continue
+        v = out.setdefault((vendor, part), {"vendor": vendor, "name": str(labels.get(vendor) or vendor), "part": part, "amount": 0.0, "accounts": []})
+        v["amount"] = _r2(v["amount"] + amt)
+        v["accounts"].append({"account": acct, "title": title, "side": "", "amount": amt, "part": part})
+    return sorted(out.values(), key=lambda v: -abs(v["amount"]))
+
+
+def _open_with(db: Session, email: str) -> tuple[dict, list]:
+    """What Nexus holds open with one person, each from its own module, and
+    the sources that could not be read. Shown beside the figures, never added
+    to them (Neil, 12/17/2026: for whoever opens this report, no new grant).
+    No figure is logged."""
+    out: dict = {"bonuses": [], "advances": [], "leave": None, "reimbursements": [], "equipment": []}
+    failed: list[str] = []
+    if not email:
+        return out, failed
+
+    def read(name: str, fn):
+        try:
+            out[name] = fn()
+        except Exception:   # one module that cannot be read never takes the page down
+            db.rollback()
+            failed.append(name)
+
+    def bonuses():
+        names = {}
+        rows = (db.query(models.TimecardBonus).filter(models.TimecardBonus.employee_email == email, models.TimecardBonus.removed_at == "")
+                .order_by(models.TimecardBonus.date.desc()).all())
+        for r in rows:
+            by = (r.created_by or "").lower()
+            if by and by not in names:
+                e = db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == by).first()
+                names[by] = (e.display_name or f"{e.first_name or ''} {e.last_name or ''}").strip() if e else by
+        return [{"date": r.date or "", "description": r.description or "", "amount": _r2(r.amount), "by": names.get((r.created_by or "").lower(), "")}
+                for r in rows]
+
+    def advances():
+        import salary_advance
+        return [{"amount": a["amount"], "currency": a["currency"], "repaid": a["repaid"], "balance": a["balance"], "paidOn": a["paidOn"]}
+                for a in salary_advance.outstanding(db, email)]
+
+    def leave():
+        import leave_balances
+        b = leave_balances.balances(db, email)
+        if not b.get("live"):
+            return None
+        return {k: round(float((b.get(k) or {}).get("available") or 0), 2) for k in ("vacation", "sick")}
+
+    def reimbursements():
+        rows = (db.query(models.ExpenseReimbursement)
+                .filter(models.ExpenseReimbursement.employee_email == email,
+                        models.ExpenseReimbursement.status.in_(("submitted", "approver_approved", "hr_approved"))).all())
+        return [{"item": r.item or "", "amount": _r2(r.amount), "currency": r.currency or "USD", "status": r.status, "date": r.purchase_date or ""}
+                for r in rows]
+
+    def equipment():
+        rows = (db.query(models.Item).filter(models.Item.assigned_to_email == email, models.Item.status == "permanently_assigned").all())
+        return [{"name": i.name or "", "type": i.item_type or "", "value": _r2(i.asset_value), "since": (i.assigned_at or "")[:10]}
+                for i in sorted(rows, key=lambda i: -(i.asset_value or 0))]
+
+    for name, fn in (("bonuses", bonuses), ("advances", advances), ("leave", leave), ("reimbursements", reimbursements), ("equipment", equipment)):
+        read(name, fn)
+    return out, failed
+
+
+def _person_side(code_u: str, ledger_name: str) -> tuple[dict, list, dict, list]:
+    """(the People record, the workers' comp rates, what is open with them,
+    the sources that failed). Its own session: called through to_thread."""
+    people, rates = _people_and_rates()
+    info = match_person(people, code_u, ledger_name)
+    entries = [] if info.get("mismatch") else rates.get(code_u) or []
+    db = database.SessionLocal()
+    try:
+        held, failed = _open_with(db, info.get("email") or "")
+    finally:
+        db.close()
+    return info, entries, held, failed
+
+
+NOT_ONE_PERSON = ("The ledger answered with more than this one employee's lines, so nothing is shown rather than "
+                  "somebody else's figures. Run it again; if it says this again, tell IT.")
+
+
+def only_them(whole: dict, years: dict, code: str):
+    """Refuse (424) unless the reads are this employee's alone: every bucket
+    of the by-employee read is this code, and the by-year read adds up to the
+    same debits and credits. Never show a sum that might be everybody's."""
+    rows = whole.get("rows") or []
+    if any(employee_code(r.get("bucket")).upper() != code.upper() for r in rows):
+        raise HTTPException(status_code=424, detail=NOT_ONE_PERSON)
+    for k in ("debit", "credit"):
+        if abs(sum(_r2(r.get(k)) for r in rows) - sum(_r2(r.get(k)) for r in years.get("rows") or [])) > 0.05:
+            raise HTTPException(status_code=424, detail=NOT_ONE_PERSON)
+
+
+@router.get("/person")
+async def compensation_person(code: str = Query(...), from_: str = Query(alias="from"), to: str = Query(...),
+                              scope: dict = Depends(comp_scope), _su: dict = Depends(require_stepup)):
+    """Everything the ledger carries for ONE employee code: by year since the
+    first year on the books, by month for the months [from, to] and by vendor
+    for the same months - each with the accounts behind it, so every posted
+    figure opens its lines - and what Nexus holds open with the person."""
+    code = code.strip()
+    if not _EMP.match(code):
+        raise HTTPException(status_code=400, detail="code must be an employee ID")
+    months = month_list(from_, to)
+    today = pacific_today()
+    first, through = f"{months[0]}-01", min(month_end(months[-1]), today)
+    where = await _limit(scope, None, None)
+    period = first <= through
+    reads = [_buckets(where, FIRST_LEDGER_DAY, today, "employee", employee=code),
+             _buckets(where, FIRST_LEDGER_DAY, today, "year", employee=code),
+             _buckets(where, FIRST_LEDGER_DAY, today, "year", payroll=True, employee=code)]
+    if period:
+        reads += [_buckets(where, first, through, "month", employee=code),
+                  _buckets(where, first, through, "month", payroll=True, employee=code),
+                  _buckets(where, first, through, "vendor", employee=code)]
+    answers = await asyncio.gather(*reads, return_exceptions=True)
+    for a in answers[:2]:
+        if isinstance(a, BaseException):
+            raise a
+    whole, years = answers[0], answers[1]
+    only_them(whole, years, code)
+    got = [_or_none(a) for a in answers[2:]] + [None] * 3
+    pj_years, by_month, pj_months, vendors = got[0], got[1], got[2], got[3]
+    labels = whole.get("labels") or {}
+    ledger_name = next((_own_name(r.get("bucket"), labels) for r in whole.get("rows") or [] if _own_name(r.get("bucket"), labels)), "")
+    info, entries, held, failed = await asyncio.to_thread(_person_side, code.upper(), ledger_name)
+    if pj_years is None or (period and pj_months is None):
+        failed.append("payroll journal")
+    if period and (by_month is None or vendors is None):
+        failed.append("months" if by_month is None else "vendors")
+    return {
+        "code": code, "name": info.get("name") or ledger_name or code, "email": info.get("email") or "",
+        "companyName": info.get("companyName") or "", "department": info.get("department") or "", "title": info.get("title") or "",
+        "inPeople": bool(info.get("email") or info.get("name")), "active": info.get("active", True), "nameMismatch": info.get("mismatch") or "",
+        "hasRate": bool(entries), "from": first, "to": month_end(months[-1]), "through": through, "today": today,
+        "years": by_period(years, pj_years, entries),
+        "months": by_period(by_month or {}, pj_months, entries),
+        "vendors": by_vendor(vendors or {}),
+        "openWith": held, "failed": failed, "payrollJournals": list(PAYROLL_JOURNALS),
+    }
 
 
 _SPEC = re.compile(r"^[A-Za-z0-9._-]{1,24}(:[dc])?$")
@@ -672,11 +1126,14 @@ def drill_line(x: dict, side: str) -> dict:
 
 @router.get("/lines")
 async def compensation_lines(from_: str = Query(alias="from"), to: str = Query(...), employees: str = Query(...), accounts: str = Query(...),
+                             payroll: bool = False, vendor: str = "",
                              scope: dict = Depends(comp_scope), _su: dict = Depends(require_stepup)):
     """The ledger lines behind one figure (10/27 call, item 17): the employees'
     lines on those accounts between two ISO dates. Each account may say
     `:d` / `:c` - only its debits / credits (the health split). Sorted by date;
-    `truncated` when an account had more than DRILL_PAGE lines."""
+    `truncated` when an account had more than DRILL_PAGE lines. `payroll` =
+    only the payroll journal's lines (the employee's side of pay is read from
+    it alone); `vendor` = only the lines paid through that vendor."""
     for v, what in ((from_, "from"), (to, "to")):
         try:
             date.fromisoformat(v)
@@ -688,12 +1145,18 @@ async def compensation_lines(from_: str = Query(alias="from"), to: str = Query(.
         raise HTTPException(status_code=400, detail=f"employees must be 1 to {MAX_DRILL_PEOPLE} employee IDs")
     if not specs or len(specs) > MAX_DRILL_ACCOUNTS or not all(_SPEC.match(a) for a in specs):
         raise HTTPException(status_code=400, detail=f"accounts must be 1 to {MAX_DRILL_ACCOUNTS} account numbers")
+    if vendor and not _EMP.match(vendor):
+        raise HTTPException(status_code=400, detail="vendor must be a vendor ID")
     location, locs = await _limit(scope, None, None)
 
     async def one(spec: str):
         acct, _, side = spec.partition(":")
         params = {"from": from_, "to": to, "account": acct, "employee": ",".join(codes), "location": location, "locations": locs,
                   "offset": 0, "limit": DRILL_PAGE}
+        if payroll:
+            params["journals"] = ",".join(PAYROLL_JOURNALS)
+        if vendor:
+            params["vendor"] = vendor
         if side == "d":
             params.update(debit_op="gt", debit_v=0)
         elif side == "c":
@@ -743,7 +1206,7 @@ def pay_changes(history: list) -> list:
     out, prev = [], None
     for h in reversed(history or []):
         e = {"effectiveDate": _day(h.get("effectiveDate")), "payType": "salary" if h.get("payBasis") == "salary" else "hourly",
-             "rate": _r2(h.get("base")), "currency": h.get("currency") or "USD", "changedBy": h.get("changedBy") or "",
+             "rate": round(float(h.get("base") or 0), 4), "currency": h.get("currency") or "USD", "changedBy": h.get("changedBy") or "",
              "changedAt": h.get("changedAt") or "", "previous": None, "change": None, "pct": None, "note": ""}
         if prev is not None:
             if prev["payType"] != e["payType"]:
@@ -753,7 +1216,7 @@ def pay_changes(history: list) -> list:
             elif prev["rate"] == e["rate"]:
                 e["note"] = RULE_CHANGED   # a row is only added when something changed; the pay did not
             else:
-                e["previous"], e["change"] = prev["rate"], _r2(e["rate"] - prev["rate"])
+                e["previous"], e["change"] = prev["rate"], round(e["rate"] - prev["rate"], 4)
                 e["pct"] = round(e["change"] / prev["rate"] * 100, 2) if prev["rate"] else None
         out.append(e)
         prev = e
@@ -810,15 +1273,18 @@ def _pay_sync(db: Session, today: str) -> dict:
     people: dict[str, dict] = {}
     no_start, no_rate, first_dated = [], [], ""
     # As _people_and_rates: an active record wins over an old one with the same email.
-    for e in sorted(everyone, key=lambda e: (e.status == "active" and not (e.deleted_at or ""))):
+    for e in sorted(everyone, key=lambda e: ((e.status or "active") in ("active", "onboarding") and not (e.deleted_at or ""))):
         em = (e.work_email or "").lower()
-        active = (e.status or "active") == "active" and not (e.deleted_at or "")
+        active = (e.status or "active") in ("active", "onboarding") and not (e.deleted_at or "")
         rows = sorted(hist.get(em, []), key=lambda r: ((r.effective_date or ""), (r.created_at or ""))) if em else []
         changes = pay_changes(hr.rate_history_list(rows, rates.get(em) if em else None))
+        own_first = ""   # the first day Nexus has a dated pay entry for THIS person
         for c in changes:
             c["changedBy"] = names.get(c["changedBy"].lower(), c["changedBy"])
-            if c["effectiveDate"] and (not first_dated or c["effectiveDate"] < first_dated):
-                first_dated = c["effectiveDate"]
+            if c["effectiveDate"] and (not own_first or c["effectiveDate"] < own_first):
+                own_first = c["effectiveDate"]
+        if own_first and (not first_dated or own_first < first_dated):
+            first_dated = own_first
         start = _day(e.start_date)
         name = (e.display_name or f"{e.first_name or ''} {e.last_name or ''}").strip()
         people[em or f"id:{e.id}"] = {
@@ -826,7 +1292,7 @@ def _pay_sync(db: Session, today: str) -> dict:
             "companyName": companies.get(e.company or "", ""), "department": e.department or "",
             "title": e.job_title or e.designation or "", "employmentType": e.employment_type or "", "active": active,
             "internal": (e.identity_type or "internal") == "internal", "startDate": start,
-            "tenureMonths": tenure_months(start, today) if active else None,
+            "tenureMonths": tenure_months(start, today) if active else None, "historyFrom": own_first,
             **pay_summary(changes, today), "history": list(reversed(changes)),
         }
     for p in people.values():
@@ -922,7 +1388,7 @@ def plan_pay_history(db: Session, rows: list, user: dict, today: str) -> dict:
     from routers import hr, timeclock
     everyone = db.query(models.NexusEmployee).execution_options(include_deleted=True).all()
     by_code, by_email = {}, {}
-    for e in sorted(everyone, key=lambda e: (e.status == "active" and not (e.deleted_at or ""))):
+    for e in sorted(everyone, key=lambda e: ((e.status or "active") in ("active", "onboarding") and not (e.deleted_at or ""))):
         if e.employee_code:
             by_code[e.employee_code.strip().upper()] = e
         if e.work_email:
@@ -947,7 +1413,10 @@ def plan_pay_history(db: Session, rows: list, user: dict, today: str) -> dict:
             ans["reason"] = "Rate must be a number above zero - the hourly rate, or the salary per month."
         if emp is not None:
             ans["name"] = (emp.display_name or f"{emp.first_name or ''} {emp.last_name or ''}").strip()
-            groups.setdefault(emp.id, {"emp": emp, "rows": []})["rows"].append((ans, day, kind, rate))
+            # Pay is kept by work email: a rehire's two People rows are one person here.
+            em_key = (emp.work_email or "").strip().lower()
+            emp = by_email.get(em_key, emp)
+            groups.setdefault(em_key or emp.id, {"emp": emp, "rows": []})["rows"].append((ans, day, kind, rate))
     ops = {}
     for g in groups.values():
         emp, items = g["emp"], g["rows"]
@@ -987,6 +1456,9 @@ def plan_pay_history(db: Session, rows: list, user: dict, today: str) -> dict:
         first_punch = (db.query(models.TimePunch.local_date).filter(models.TimePunch.employee_email == em, models.TimePunch.local_date != "")
                        .order_by(models.TimePunch.local_date.asc()).first())
         floor = min([d for d in (today, _day(emp.created_at), first_punch[0] if first_punch else "", min(dated) if dated else "") if d])
+        # Fixed pay is priced by the calendar day, so the whole month of the first punch is already priced.
+        if first_punch and timeclock._rate_on(db, em, floor, hist=hist, rate_row=rate_row)["payType"] == "fixed":
+            floor = min(floor, f"{first_punch[0][:7]}-01")
         late = [a for a, d, *_ in items if d >= floor]
         if late:
             refuse(f"Must be before {_us(floor)}, the first day Nexus has on record for {name}. A change from that day on is made in People > Pay & Benefits.", only=late)
@@ -996,7 +1468,7 @@ def plan_pay_history(db: Session, rows: list, user: dict, today: str) -> dict:
         ordered = sorted(items, key=lambda it: it[1])
         _a, _d, last_kind, last_rate = ordered[-1]
         now_rate = now["monthlySalary"] if now["payType"] == "fixed" else now["hourlyRate"]
-        if (not dated or floor < min(dated)) and (last_kind != now["payType"] or round(last_rate, 2) != round(float(now_rate or 0), 2)):
+        if (not dated or floor < min(dated)) and (last_kind != now["payType"] or abs(last_rate - float(now_rate or 0)) > 0.00005):
             refuse(f"The last rate in the file must be the one Nexus has from {_us(floor)}: {_pay_words(now['payType'], now_rate)}. "
                    f"The file ends at {_pay_words(last_kind, last_rate)}. Add the row for that rate, or fix it.")
             continue
