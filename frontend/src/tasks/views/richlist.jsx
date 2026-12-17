@@ -31,6 +31,7 @@ import { totalKind, aggsFor, aggLabel, totalFor, formatTotal, useColumnTotals } 
 import { emailToName, rootZoom } from '../../lib/utils';
 import { matchPeople } from '../../lib/peopleSearch';
 import { useListNav } from '../../lib/listNav';
+import { searchOptions } from '../entityCodes';
 import { AddSectionButton, SectionMenu } from '../SectionControls';
 import DueBadge from '../DueBadge';
 import TaskTitle from '../TaskTitle';
@@ -207,12 +208,20 @@ const dueColor = (iso, completed) => {
 // priority signal (components/StatusLabel.jsx) - the monday.com-style solid
 // cell fills were retired (Neil, Oct 14 2026).
 // Exported for Manage > Data Quality, whose table is this one's (Oct 14 2026).
-export function PillSelect({ label, color, tint, icon, options, currentKey, onSelect, center, variant }) {
+// `search`: a box over the list - words find a name, digits an option's
+// entity number (entityCodes.js) - with Up / Down / Enter.
+const SEARCH_FROM = 8;
+export function PillSelect({ label, color, tint, icon, options, currentKey, onSelect, center, variant, search = false }) {
   const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
   const ref = useRef(null);
   const panelRef = useRef(null);
-  const close = () => setOpen(false);
+  const close = () => { setOpen(false); setQ(''); };
   useClickOutside([ref, panelRef], close, open);
+  const typed = search && q.trim() !== '';
+  const shown = typed ? searchOptions(options.filter((o) => o.key !== ''), q) : options;
+  const nav = useListNav(shown, { open: open && search, query: q, onPick: (o) => { onSelect(o.key); close(); },
+    startAt: shown.findIndex((o) => o.key === currentKey) });
   return (
     <div ref={ref} style={{ position: 'relative', display: 'flex', justifyContent: center ? 'center' : 'flex-start', minWidth: 0, maxWidth: '100%', ...(variant ? { width: '100%', alignSelf: 'stretch' } : {}) }}>
       <button onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }} style={variant ? {
@@ -230,16 +239,24 @@ export function PillSelect({ label, color, tint, icon, options, currentKey, onSe
         {!variant && <ChevronDown size={12} className="rl-chevron" style={{ flexShrink: 0 }} />}
       </button>
       {open && (
-        <PortalDropdown anchorRef={ref} panelRef={panelRef} align={center ? 'left' : 'left'} width={168}>
+        <PortalDropdown anchorRef={ref} panelRef={panelRef} align={center ? 'left' : 'left'} width={search ? 300 : 168}>
+          {search && (
+            <input className="nx-inline-edit" autoFocus value={q} onChange={(e) => setQ(e.target.value)}
+              placeholder={options.some((o) => o.code) ? 'Type a name or entity number' : 'Search'}
+              {...nav.inputProps} onKeyDown={nav.onKeyDown}
+              style={{ width: '100%', border: 'none', borderBottom: `1px solid ${NX.border}`, padding: '9px 12px', fontSize: 13, fontFamily: FONT, boxSizing: 'border-box', color: NX.ink }} />
+          )}
           <div style={{ maxHeight: 256, overflowY: 'auto', padding: 4 }}>
-            {options.map((o) => (
-              <button key={o.key} className="nx-menu-row" onClick={() => { onSelect(o.key); close(); }} style={{
+            {typed && !shown.length && <div style={{ padding: '8px', fontSize: 13, color: NX.faint }}>No match for “{q.trim()}”.</div>}
+            {shown.map((o, i) => (
+              <button key={o.key} className="nx-menu-row" {...(search ? nav.optionProps(i) : null)} onClick={() => { onSelect(o.key); close(); }} style={{
                 display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '6px 8px', borderRadius: 6, border: 'none',
                 background: o.key === currentKey ? NX.hover : 'transparent', cursor: 'pointer', fontSize: 13, color: NX.ink, textAlign: 'left', fontFamily: FONT,
               }}>
                 {variant === 'priority'
                   ? <PriorityMark priority={o.key} color={o.color} />
                   : <span style={{ width: 10, height: 10, borderRadius: '50%', background: o.color || NX.faint, flexShrink: 0, border: '1px solid rgba(0,0,0,0.05)' }} />}
+                {o.code ? <span style={{ fontSize: 12, color: NX.faint, fontVariantNumeric: 'tabular-nums', minWidth: 44 }}>{o.code}</span> : null}
                 <span style={{ flex: 1 }}>{o.label}</span>
                 {o.key === currentKey && <Check size={13} style={{ color: NX.blueInk }} />}
               </button>
@@ -915,7 +932,7 @@ function MultiPillSelect({ options, picked, onToggle, placeholder = '-' }) {
 const fieldOpts = (field) =>
   (field.options || []).map((o, i) => (typeof o === 'string'
     ? { key: o, label: o, color: FIELD_PALETTE[i % FIELD_PALETTE.length] }
-    : { key: o.id, label: o.label, color: o.color || FIELD_PALETTE[i % FIELD_PALETTE.length] }));
+    : { key: o.id, label: o.label, color: o.color || FIELD_PALETTE[i % FIELD_PALETTE.length], code: o.code || '' }));
 
 // Value editor for one custom-field cell, keyed by type.
 function FieldCell({ field, value, onChange, people = [] }) {
@@ -960,9 +977,12 @@ function FieldCell({ field, value, onChange, people = [] }) {
   if (field.type === 'select') {
     const opts = fieldOpts(field);
     const cur = opts.find((o) => o.key === value);
+    // A long list (an Entities field) takes a search box, and an option with
+    // an Intacct entity number is found by typing it (Neil, 12/17/2026).
     return (
       <PillSelect center label={cur ? cur.label : '-'} color={cur ? cur.color : NX.faint} tint={cur ? `${cur.color}1a` : 'transparent'}
-        currentKey={value || ''} options={[{ key: '', label: 'None', color: NX.faint }, ...opts]} onSelect={onChange} />
+        currentKey={value || ''} options={[{ key: '', label: 'None', color: NX.faint }, ...opts]} onSelect={onChange}
+        search={opts.length > SEARCH_FROM || opts.some((o) => o.code)} />
     );
   }
   if (field.type === 'date') {

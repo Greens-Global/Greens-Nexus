@@ -1669,7 +1669,7 @@ export function EmptyMark({ icon: Icon, size = 24 }) {
 export function SearchSelect({
   options, onPick, placeholder = 'Select...', searchPlaceholder = 'Search...',
   emptyText = 'Nothing to choose from.', buttonStyle, renderOption, menuMinWidth = 260,
-  value, lead = null,
+  value, lead = null, filter = null,
 }) {
   const [open, setOpen] = useState(false);
   const isMobile = useIsMobile();
@@ -1680,7 +1680,10 @@ export function SearchSelect({
   // A search ranks a label that starts with it, then one with a word that
   // starts with it, then any other match - "sai" finds Sai before Charmi
   // Desai (Oct 25 2026, the same order every people picker uses).
-  const shown = query
+  // `filter(options, typed)`: the caller's own search (an Entities field finds
+  // an option by its Intacct number - entityCodes.searchOptions).
+  const shown = query && filter ? filter(options, q)
+    : query
     ? rankOptions(options.filter((o) => !o.header && `${o.label || ''} ${o.keywords || ''}`.toLowerCase().includes(query)), query)
     : options;
   const triggerRef = useRef(null);
