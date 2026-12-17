@@ -68,7 +68,7 @@ describe('ManagementFeesTab', () => {
     render(<ManagementFeesTab canEdit />);
     // No heading of its own (as AMA, picture 1): the Accounting page line names the page.
     expect(screen.queryByRole('heading', { name: 'Management Fees' })).toBeNull();
-    const name = await screen.findByText('15000 Greens Escondido, LLC.');
+    const name = await screen.findByText('Greens Escondido, LLC.');
     const tr = name.closest('tr');
     // 12/16/2026: who manages it, the status, the next billing and the agreement link wait in Columns...
     for (const l of ['Property', 'Fee', 'Gross Revenue', 'Calculated Fee', 'Expected YTD', 'Paid YTD', 'Difference']) expect(screen.getByRole('columnheader', { name: l })).toBeTruthy();
@@ -79,7 +79,7 @@ describe('ManagementFeesTab', () => {
     expect(within(tr).getByText('1,000.00')).toBeTruthy();
     expect(within(tr).getByText('(2,500.00)')).toBeTruthy();
     expect(within(tr).getByRole('link', { name: 'View the agreement of 15000 Greens Escondido, LLC.' }).getAttribute('target')).toBe('_blank');
-    const other = screen.getByText('56000 MCD Services, Inc.').closest('tr');
+    const other = screen.getByText('MCD Services, Inc.').closest('tr');
     expect(within(other).getByText('$2,500.00 Quarterly')).toBeTruthy();
     expect(within(other).getByText('Pending Review')).toBeTruthy();      // a status that is not Active still shows on its row
     expect(within(other).getByText('Not Read').getAttribute('title')).toMatch(/did not answer/);
@@ -88,7 +88,7 @@ describe('ManagementFeesTab', () => {
   // Neil, 12/16/2026: Expected stops at the last finished month, and what the property posted reads "Paid".
   it('says what the rows add up to in one sentence: expected through the last finished month, paid, still to be paid', async () => {
     render(<ManagementFeesTab canEdit />);
-    await screen.findByText('15000 Greens Escondido, LLC.');
+    await screen.findByText('Greens Escondido, LLC.');
     const words = screen.getByTestId('mgmt-fees-summary').textContent.replace(/\s+/g, ' ');
     expect(words).toContain('2 agreements.');
     expect(words).toContain('3,500.00 expected through 09/30/2026, 1,000.00 paid, 2,500.00 still to be paid.');
@@ -98,7 +98,7 @@ describe('ManagementFeesTab', () => {
   it('in January nothing is expected yet, and the sentence says so', async () => {
     api.getAmaSummary.mockImplementation(async () => ({ ...summary, expectedThrough: null, rows: [row({ expectedThrough: null, expectedYtd: 0, difference: 1000 })] }));
     render(<ManagementFeesTab canEdit />);
-    await screen.findByText('15000 Greens Escondido, LLC.');
+    await screen.findByText('Greens Escondido, LLC.');
     expect(screen.getByTestId('mgmt-fees-summary').textContent.replace(/\s+/g, ' ')).toContain('Nothing is expected yet this year, 1,000.00 paid.');
     expect(feeExplain(row({ expectedThrough: null, expectedYtd: 0, expectedTier: null }), 'expected', 'X', 2026).lead).toMatch(/Nothing is expected yet/);
   });
@@ -107,7 +107,7 @@ describe('ManagementFeesTab', () => {
   it('names a fee account that holds nothing, on the row and in the sentence', async () => {
     api.getAmaSummary.mockImplementation(async () => ({ ...summary, rows: [row({ billedYtd: 0, billedFound: false, difference: -3500 })] }));
     render(<ManagementFeesTab canEdit />);
-    const tr = (await screen.findByText('15000 Greens Escondido, LLC.')).closest('tr');
+    const tr = (await screen.findByText('Greens Escondido, LLC.')).closest('tr');
     expect(screen.getByTestId('mgmt-fees-summary').textContent).toContain('1 agreement has nothing posted on its fee account this year - Paid YTD is empty there.');
     fireEvent.click(within(tr).getByRole('button', { name: 'Nothing on 40500' }));
     expect(await screen.findByRole('dialog', { name: 'Change Agreement' })).toBeTruthy();
@@ -119,7 +119,7 @@ describe('ManagementFeesTab', () => {
 
   it('has the standard table view: a value list narrows the agreements and the totals follow (10/23, item 01)', async () => {
     render(<ManagementFeesTab canEdit />);
-    await screen.findByText('15000 Greens Escondido, LLC.');
+    await screen.findByText('Greens Escondido, LLC.');
     const total = () => screen.getByText('Total').closest('tr');
     // Both agreements: 3,500.00 + 3,500.00 calculated.
     expect(within(total()).getByText('7,000.00')).toBeTruthy();
@@ -127,7 +127,7 @@ describe('ManagementFeesTab', () => {
     const list = await screen.findByRole('dialog', { name: 'Property column' });
     fireEvent.click(within(list).getByRole('checkbox', { name: /MCD Services/ }));
     fireEvent.click(within(list).getByRole('button', { name: 'OK' }));
-    expect(screen.queryByText('56000 MCD Services, Inc.')).toBeNull();
+    expect(screen.queryByText('MCD Services, Inc.')).toBeNull();
     expect(within(total()).queryByText('7,000.00')).toBeNull();
     expect(within(total()).getAllByText('3,500.00')).toHaveLength(2);     // Calculated Fee and Expected YTD of the one left
     expect(screen.getByText('Unsaved')).toBeTruthy();
@@ -143,7 +143,7 @@ describe('ManagementFeesTab', () => {
     globalThis.URL.createObjectURL = vi.fn(() => 'blob:x');
     globalThis.URL.revokeObjectURL = vi.fn();
     render(<ManagementFeesTab canEdit />);
-    await screen.findByText('15000 Greens Escondido, LLC.');
+    await screen.findByText('Greens Escondido, LLC.');
     const table = document.querySelector('table.acct-ama');
     expect(table.className).toContain('acct-sticky-head');
     const head = table.querySelector('thead');
@@ -151,8 +151,8 @@ describe('ManagementFeesTab', () => {
     for (const l of ['Gross Revenue', 'Calculated Fee', 'Expected YTD', 'Paid YTD', 'Difference']) expect(screen.getByRole('combobox', { name: `Operator for ${l}` })).toBeTruthy();
     expect(screen.queryByRole('textbox', { name: 'Filter Actions' })).toBeNull();
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter Property' }), { target: { value: 'mcd' } });
-    expect(screen.queryByText('15000 Greens Escondido, LLC.')).toBeNull();
-    expect(screen.getByText('56000 MCD Services, Inc.')).toBeTruthy();
+    expect(screen.queryByText('Greens Escondido, LLC.')).toBeNull();
+    expect(screen.getByText('MCD Services, Inc.')).toBeTruthy();
     expect(within(screen.getByText('Total').closest('tr')).getByText('3,500.00')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Export/ }));
     fireEvent.click(screen.getByRole('menuitem', { name: /CSV/ }));
@@ -168,8 +168,8 @@ describe('ManagementFeesTab', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter Paid YTD' }), { target: { value: '500' } });
     expect(screen.getByText(/No agreement matches these column filters/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Clear Column Filters' }));
-    expect(screen.getByText('15000 Greens Escondido, LLC.')).toBeTruthy();
-    expect(screen.getByText('56000 MCD Services, Inc.')).toBeTruthy();
+    expect(screen.getByText('Greens Escondido, LLC.')).toBeTruthy();
+    expect(screen.getByText('MCD Services, Inc.')).toBeTruthy();
   });
 
   it('opens the ledger lines behind Paid YTD, in place - in the property\'s own books', async () => {
@@ -217,7 +217,7 @@ describe('ManagementFeesTab', () => {
 
   it('validates inline and saves a new agreement', async () => {
     render(<ManagementFeesTab canEdit />);
-    await screen.findByText('15000 Greens Escondido, LLC.');
+    await screen.findByText('Greens Escondido, LLC.');
     fireEvent.click(screen.getByRole('button', { name: 'New Agreement' }));
     const dialog = await screen.findByRole('dialog', { name: 'New Agreement' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add Agreement' }));
@@ -291,7 +291,7 @@ describe('ManagementFeesTab', () => {
         testGross: 30000, thresholdUsed: 100000, thresholdBasisUsed: 'annual', periodBillings: 3 })],
     }));
     render(<ManagementFeesTab canEdit />);
-    const tr = (await screen.findByText('15000 Greens Escondido, LLC.')).closest('tr');
+    const tr = (await screen.findByText('Greens Escondido, LLC.')).closest('tr');
     expect(within(tr).getByText('30,000.00')).toBeTruthy();
     const fee = within(tr).getByText('750.00').closest('td');
     expect(within(fee).getByText('Flat')).toBeTruthy();
@@ -302,7 +302,7 @@ describe('ManagementFeesTab', () => {
 
   it('reads the summary for the picked period', async () => {
     render(<ManagementFeesTab />);
-    await screen.findByText('15000 Greens Escondido, LLC.');
+    await screen.findByText('Greens Escondido, LLC.');
     const year = new Date().getFullYear();
     expect(api.getAmaSummary).toHaveBeenLastCalledWith(year, 'ytd');
     fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'q1' } });
@@ -311,7 +311,7 @@ describe('ManagementFeesTab', () => {
 
   it('saves a Percent or Flat agreement with the threshold and a searched fee GL account', async () => {
     render(<ManagementFeesTab canEdit />);
-    await screen.findByText('15000 Greens Escondido, LLC.');
+    await screen.findByText('Greens Escondido, LLC.');
     fireEvent.click(screen.getByRole('button', { name: 'New Agreement' }));
     const dialog = await screen.findByRole('dialog', { name: 'New Agreement' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Property' }));
@@ -338,7 +338,7 @@ describe('ManagementFeesTab', () => {
 
   it('takes a typed GL code that has no activity yet', async () => {
     render(<ManagementFeesTab canEdit />);
-    await screen.findByText('15000 Greens Escondido, LLC.');
+    await screen.findByText('Greens Escondido, LLC.');
     fireEvent.click(screen.getByRole('button', { name: 'Edit the agreement of 15000 Greens Escondido, LLC.' }));
     const dialog = await screen.findByRole('dialog', { name: 'Change Agreement' });
     expect(within(dialog).getByRole('button', { name: 'Fee Account' }).textContent).toMatch(/40500/);
@@ -354,7 +354,7 @@ describe('ManagementFeesTab', () => {
   // ── CR-03 team answer (23 Oct): 3% of gross or $3,000/month, whichever is higher
   it('starts a new agreement on Greater Of with 3% and $3,000 a month, and saves it', async () => {
     render(<ManagementFeesTab canEdit />);
-    await screen.findByText('15000 Greens Escondido, LLC.');
+    await screen.findByText('Greens Escondido, LLC.');
     fireEvent.click(screen.getByRole('button', { name: 'New Agreement' }));
     const dialog = await screen.findByRole('dialog', { name: 'New Agreement' });
     expect(within(dialog).getByLabelText('How It Is Worked Out').value).toBe('greater_of');
@@ -377,7 +377,7 @@ describe('ManagementFeesTab', () => {
         minimumUsed: 3000, minimumMonths: 1, percentMonths: 2, compareBy: 'month' })],
     }));
     render(<ManagementFeesTab canEdit />);
-    const tr = (await screen.findByText('15000 Greens Escondido, LLC.')).closest('tr');
+    const tr = (await screen.findByText('Greens Escondido, LLC.')).closest('tr');
     expect(within(tr).getByText('3% of gross or $3,000.00 a month').getAttribute('title')).toBe('3% of gross or $3,000.00 a month, whichever is higher');
     const fee = within(tr).getByText('12,000.00').closest('td');
     expect(within(fee).getByText('Mixed')).toBeTruthy();
@@ -400,7 +400,7 @@ describe('ManagementFeesTab', () => {
 describe('ManagementFeesTab, Sync and the scroll box', () => {
   it('Refresh reads the agreements again, fresh, and leaves the filter and an open dialog as they were', async () => {
     render(<ManagementFeesTab canEdit />);
-    await screen.findByText('15000 Greens Escondido, LLC.');
+    await screen.findByText('Greens Escondido, LLC.');
     expect(screen.getByTestId('mgmt-fees-box').className).toContain('acct-scroll-box');
     expect(screen.getByTestId('mgmt-fees-box').querySelector('table').classList.contains('acct-sticky-head')).toBe(true);   // headings pinned (round 3)
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter agreements' }), { target: { value: 'Escondido' } });
@@ -411,7 +411,7 @@ describe('ManagementFeesTab, Sync and the scroll box', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(withFreshReads).toHaveBeenCalledTimes(1);
     // While it reads, the rows on screen stay (no skeleton), and so does the dialog.
-    expect(screen.getByText('15000 Greens Escondido, LLC.')).toBeTruthy();
+    expect(screen.getByText('Greens Escondido, LLC.')).toBeTruthy();
     expect(screen.getByRole('dialog', { name: 'New Agreement' })).toBeTruthy();
     release();
     expect((await screen.findAllByText('2,000.00')).length).toBeGreaterThan(0);

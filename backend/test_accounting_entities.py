@@ -19,7 +19,11 @@ Pins:
   * the chart climbs through an investor profile that IS one of our
     entities, and without the Investor Relations read gate a deal's members
     are a count, never names;
-  * a deal's Legal line carries no figure.
+  * a deal's Legal line carries no figure;
+  * people are entities too (Neil, 12/17/2026): an individual or a married
+    couple is drawn as a person, names its people (each with their own entity
+    when they have one, the two pages pointing at each other), holds no
+    company-only fact, is one or two people, and is owned by nobody.
 
 The accounting app is replaced by a recorder - nothing leaves the machine.
 
@@ -224,6 +228,40 @@ class EntityTests(unittest.TestCase):
         self.assertEqual(self.db.query(models.LegalEntityOwner).filter_by(entity_code="10000").count(), 1)   # kept
         got = run(R.get_entity("10000", self.ctx()))
         self.assertEqual((got["owners"], got["ownerHistory"][0]["label"]), ([], "Neil Kadakia"))
+
+    # ── people ───────────────────────────────────────────────────────────────
+    def test_people_are_entities(self):
+        self.assertEqual((L.shape_of("joint"), L.shape_of("individual"), L.type_line("joint"), L.type_line("individual")),
+                         ("couple", "individual", "Married Couple", "Individual"))
+        self.assertTrue(L.is_person("joint") and L.is_person("individual") and not L.is_person("llc_multi"))
+        self.save("15000", {"entityType": "individual", "formedState": "CA", "signers": [{"name": "Rajesh Kadakia"}]})
+        self.save("70000", {"entityType": "joint", "formedState": "CA",
+                            "signers": [{"name": "Rajesh Kadakia", "code": "15000"}, {"name": "Darshana Kadakia"}]})
+        couple = run(R.get_entity("70000", self.ctx()))
+        self.assertEqual((couple["person"], couple["shape"], couple["typeLine"], couple["taxClass"]), ("joint", "couple", "Married Couple", "individual"))
+        self.assertEqual([(p["name"], p["code"]) for p in couple["people"]], [("Rajesh Kadakia", "15000"), ("Darshana Kadakia", "")])
+        self.assertEqual([x["code"] for x in run(R.get_entity("15000", self.ctx()))["partOf"]], ["70000"])
+        rows = {e["code"]: e for e in run(R.list_entities(self.ctx()))["entities"]}
+        self.assertEqual((rows["70000"]["person"], rows["70000"]["people"]), ("joint", ["Rajesh Kadakia", "Darshana Kadakia"]))
+        # A company's facts, a third person, an ended status or an unknown own entity are refused.
+        for body, words in (({"registeredAgent": "CT Corp"}, "Registered Agent"), ({"status": "dissolved"}, "never Dissolved"),
+                            ({"signers": [{"name": "A"}, {"name": "B"}, {"name": "C"}]}, "two people"),
+                            ({"signers": [{"name": "A", "code": "99000"}]}, "own entity"), ({"taxClass": "partnership"}, "files as an individual")):
+            rev = self.db.query(models.LegalEntity).filter_by(code="70000").first().rev
+            self.db.expire_all()
+            with self.assertRaises(HTTPException) as e:
+                self.save("70000", {**body, "rev": rev})
+            self.assertEqual(e.exception.status_code, 422, body)
+            self.assertIn(words, e.exception.detail)
+        with self.assertRaises(HTTPException) as e:
+            self.save("67000", {"entityType": "llc_multi", "taxClass": "individual"})
+        self.assertEqual(e.exception.status_code, 422)
+        # A person owns entities and is owned by no one.
+        run(R.add_owner("67000", R.OwnerIn(ownerKind="entity", ownerCode="70000", pct=50), self.ctx()))
+        self.assertEqual([o["code"] for o in run(R.get_entity("70000", self.ctx()))["owned"]], ["67000"])
+        with self.assertRaises(HTTPException) as e:
+            run(R.add_owner("70000", R.OwnerIn(ownerKind="person", ownerName="Someone", pct=10), self.ctx()))
+        self.assertEqual(e.exception.status_code, 409)
 
     def test_chart_climbs_through_our_own_entity(self):
         f = self.deal("67000")

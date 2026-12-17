@@ -1961,6 +1961,19 @@ keep the diff minimal.
   `locations` only when there are several. Anything that only exists
   consolidated (the dashboard tabs, the accounting app) takes
   `require_unlimited`.
+- **People are entities too (Neil, 12/17/2026: "Entities in accounting can
+  also sometimes be people or a husband/wife").** An entity in Accounting >
+  Entities may be an Individual or a Married Couple (`legal_entities.PERSON_TYPES`,
+  `entityWords.js`): it names its people (each with their own entity's code
+  when they keep books of their own - the two pages point at each other),
+  lives in a state, holds no company-only fact (`COMPANY_ONLY`, refused by
+  `_check_person`), is never Dissolved or Sold and is owned by nobody - what
+  it owns is recorded on each entity it owns. No Social Security number,
+  ever - an employer EIN only. Names that read as people are only OFFERED
+  (Review Them); nothing is marked by itself. Who may read a person's books
+  is unchanged (the entity access rule above) until Neil decides otherwise.
+  An entity's number is a quiet line under its name, never the lead (Entities
+  and Management Fees).
 - **Investor Relations reads Intacct live** (Neil, 11/11/2026,
   `investor_books.py`, `routers/investor_books.py`, `investor/Books.jsx`): a
   deal IS an Intacct entity (`ir_funds.intacct_entity`, e.g. 67000 Greens

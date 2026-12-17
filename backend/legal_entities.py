@@ -15,7 +15,21 @@ the entity's TAX classification (what the IRS sees it as):
     disregarded  rectangle + oval     (single-member LLC)
     trust        octagon
     individual   circle               (a person, an IRA)
+    couple       two circles          (a married couple who keep their books together)
     unknown      dashed rectangle     (not set yet)
+
+People are entities too (Neil, 12/17/2026: "Entities in accounting can also
+sometimes be people or a husband/wife"). The books carry a family's own
+codes - Rajesh & Darshana Kadakia, Neil & Archana Kadakia, Vani Kadakia -
+with their homes, their business and payroll and their investments as
+locations under them. Such an entity is an `individual` or a `joint`
+(married couple) type: it has no formation, registered agent, manager or
+dissolution; its `formed_state` is the state the person lives in; its
+`signers` are THE PEOPLE (one for an individual, two for a couple), each with
+the code of their own entity when they have one; it is owned by nobody (a
+person is where ownership ends) and owns what records name it as owner.
+Nexus never keeps a Social Security number - the EIN box takes only an EIN
+the IRS gave the person (as an employer).
 
 `shape_of` is the ONE place that decides it; the frontend's legend and
 diagrams read the shape key, never the type.
@@ -34,16 +48,25 @@ ENTITY_TYPES = {
     "s_corp": "S Corporation",
     "trust": "Trust",
     "other": "Other",
+    "individual": "Individual",
+    "joint": "Married Couple",
 }
+PERSON_TYPES = ("individual", "joint")
+# What a person or a couple does not have: the screen hides these and the save refuses them.
+COMPANY_ONLY = {"formedOn": "Date Formed", "registeredAgent": "Registered Agent", "agentRenewsOn": "Agent Renews On",
+                "foreignStates": "Also Registered In", "management": "Managed By", "managerCode": "Manager",
+                "managerName": "Manager", "dba": "Doing Business As", "companyId": "Nexus Company",
+                "fiscalYearEnd": "Fiscal Year Ends"}
 TAX_CLASSES = {
     "disregarded": "Disregarded Entity",
     "partnership": "Partnership",
     "s_corp": "S Corporation",
     "c_corp": "C Corporation",
     "trust": "Trust",
+    "individual": "Individual",
 }
 _TYPE_TAX = {"llc_single": "disregarded", "llc_multi": "partnership", "lp": "partnership", "gp": "partnership",
-             "c_corp": "c_corp", "s_corp": "s_corp", "trust": "trust"}
+             "c_corp": "c_corp", "s_corp": "s_corp", "trust": "trust", "individual": "individual", "joint": "individual"}
 STATUSES = {"active": "Active", "inactive": "Inactive", "dissolved": "Dissolved", "sold": "Sold"}
 ENDED = ("dissolved", "sold")
 MANAGEMENT = {"member": "Member-Managed", "manager": "Manager-Managed", "board": "Board of Directors", "trustee": "Trustee"}
@@ -110,6 +133,16 @@ def kind_of(code: str, stored: str = "") -> str:
     return "entity" if is_main_code(code) else "location"
 
 
+def is_person(entity_type: str) -> bool:
+    """An individual or a married couple - not a company."""
+    return (entity_type or "") in PERSON_TYPES
+
+
+def people_count_ok(entity_type: str, n: int) -> bool:
+    """One person for an individual, at most two for a couple."""
+    return n <= (1 if entity_type == "individual" else 2 if entity_type == "joint" else 20)
+
+
 def tax_class_of(entity_type: str, tax_class: str = "") -> str:
     """The tax classification: typed, else the one the type has by default
     ('' when neither says)."""
@@ -119,7 +152,11 @@ def tax_class_of(entity_type: str, tax_class: str = "") -> str:
 
 
 def shape_of(entity_type: str, tax_class: str = "") -> str:
+    if entity_type == "joint":
+        return "couple"
     t = tax_class_of(entity_type, tax_class)
+    if t == "individual":
+        return "individual"
     if t in ("c_corp", "s_corp"):
         return "corporation"
     if t in ("partnership", "disregarded", "trust"):
@@ -134,6 +171,8 @@ def investor_shape(investor_type: str) -> str:
 def type_line(entity_type: str, tax_class: str = "") -> str:
     """'Multi-Member LLC, taxed as a partnership' - the words the page shows."""
     t = ENTITY_TYPES.get(entity_type or "", "")
+    if is_person(entity_type):
+        return t
     tc = tax_class_of(entity_type, tax_class)
     if not tc:
         return t
@@ -144,7 +183,7 @@ def type_line(entity_type: str, tax_class: str = "") -> str:
     return f"{t}, " + ("disregarded for tax" if tc == "disregarded" else f"taxed as {_TAX_PHRASE[tc]}")
 
 
-_TAX_PHRASE = {"disregarded": "a disregarded entity", "partnership": "a partnership", "s_corp": "an S corporation",
+_TAX_PHRASE = {"individual": "an individual", "disregarded": "a disregarded entity", "partnership": "a partnership", "s_corp": "an S corporation",
                "c_corp": "a C corporation", "trust": "a trust"}
 
 

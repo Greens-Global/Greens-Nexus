@@ -18,6 +18,7 @@ export const SHAPES = [
   { key: 'disregarded', label: 'Disregarded Entity', note: 'Single-member LLC - its owner reports it' },
   { key: 'trust', label: 'Trust', note: '' },
   { key: 'individual', label: 'Individual', note: 'A person or an IRA' },
+  { key: 'couple', label: 'Married Couple', note: 'Two people who keep their books together' },
   { key: 'group', label: 'Investors', note: 'Outside investors in a deal, counted together' },
   { key: 'property', label: 'Property', note: 'Held in Asset Management' },
   { key: 'lender', label: 'Lender', note: 'From Loans' },
