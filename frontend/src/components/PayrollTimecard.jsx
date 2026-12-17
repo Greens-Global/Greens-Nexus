@@ -1818,13 +1818,18 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
   // folds into the picker, which then carries its filter and review words.
   const narrow = useIsMobile(NARROW_QUERY);
   const showRail = !self && !phone && !narrow;
+  // A window too narrow for the named list still keeps the PICTURES on People
+  // > Time (Charmi, 12/17/2026: "Do not see the employee list for payroll
+  // here" - her laptop is under 1480px). The folded list is about 60px, so it
+  // fits; it stays folded there and the toolbar keeps its Search by name.
   // The list folds to pictures (Neil, 12/10/2026): picking a name folds it so
   // the Time Sheet gets the room, Show Names opens it again. People > Time's
   // desk layout only - there the period and filters ride the toolbar, so
   // nothing but the list goes away. Remembered in this browser.
   const [railFolded, setRailFoldedNow] = useState(readRailFolded);
   const setRailFolded = (v) => { setRailFoldedNow(v); saveRailFolded(v); };
-  const folded = desk && railFolded;
+  const faceRail = desk && !self && !phone && narrow;
+  const folded = desk && (railFolded || faceRail);
   // A name picked from the open list folds it ("it should collapse after
   // being clicked into"); the search is done with, so it is emptied.
   const pickFromRail = (p) => {
@@ -1927,13 +1932,13 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
       {iifButton}
     </div>
   ) : null;
-  const employeeSidebar = showRail ? (
+  const employeeSidebar = (showRail || faceRail) ? (
     // As tall as the Time Sheet beside it (Neil, 11/06/2026): the rail stretches
     // with the row and its list scrolls inside, so the list never sets the height.
     <div data-tour="pr-sidebar" style={{ flexShrink: 0, alignSelf: 'stretch', minHeight: 420, display: 'flex', flexDirection: 'column', border: '1px solid var(--wk-line2)', borderRadius: 14, background: 'var(--card)', boxShadow: 'var(--wk-shadow)' }}
       className={`pr-sidebar ts-rail${folded ? ' is-folded' : ''}`}>
       {folded ? (
-        <FoldedRail people={sidebar} email={email} onPick={p => setEmail(p.email)} onExpand={() => setRailFolded(false)}
+        <FoldedRail people={sidebar} email={email} onPick={p => setEmail(p.email)} onExpand={faceRail ? null : () => setRailFolded(false)}
           avatar={(p, size) => <SideAvatar name={p.name} email={p.email} photos={photos} size={size} />} />
       ) : (<>
         {!desk && (
