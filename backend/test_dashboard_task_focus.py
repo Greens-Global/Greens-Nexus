@@ -164,6 +164,16 @@ class EndpointTests(unittest.TestCase):
         k = self.kpis(scope="team", user={"level": 3})
         self.assertEqual(k["open_tasks"], 2)
 
+    def test_clocked_in_now_is_my_teams_list_not_a_count_of_its_own(self):
+        """Neil, 12/16/2026: the tile said 20 while 14 people were on the
+        clock. The number is the list the tile opens - My Team's own rule."""
+        from routers import my_team
+        with mock.patch.object(my_team, "on_the_clock", return_value=14) as rule:
+            k = self.kpis(scope="team", user={"level": 2})
+        self.assertEqual(k["clocked_in_now"], 14)
+        rule.assert_called_once()
+        self.assertNotIn("clocked_in_now", self.kpis())     # an employee has no team figure
+
 
 if __name__ == "__main__":
     unittest.main()

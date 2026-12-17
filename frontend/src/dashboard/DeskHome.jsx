@@ -12,7 +12,7 @@ row.
 FORM: category standard played straight at full fidelity (user's canon call,
 Jul 28); craft bar monday.com.
 */
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useMsal } from '@azure/msal-react';
 import {
   ArrowUpRight, CheckCircle2, CheckSquare, ChevronRight, House,
@@ -29,6 +29,10 @@ import { LoadingState, CountSkeleton } from '../components/AsyncState';
 import { useNotifications } from '../contexts/NotificationContext.jsx';
 import { useActionCounts, tabCount } from '../lib/useActionCounts';
 import { MoreRow } from './listParts.jsx';
+
+// Who is on the clock, opened in place from Team Pulse (Neil, 12/16/2026) -
+// its own chunk, loaded on the first tap.
+const ClockedInSheet = lazy(() => import('./essentials/ClockedInSheet.jsx'));
 import { useFavoriteLinks, openFavorite, FavoriteTileGrid } from './favoriteLinks.jsx';
 // The same composer the customizable dashboard's Quick Actions widget uses -
 // it brings its own TasksProvider, so the modal works outside the Tasks view.
@@ -346,6 +350,7 @@ export default function DeskHome({ kpis = {}, kpisError = null, onRetryKpis, not
   const { sigs, sigsFailed, loadSigs, countsFailed, approvalsWaiting, allActionable, pendingSigs, attentionTotal, summary } =
     useAttention({ kpis, kpisError, notifications });
   const [teamKpis, setTeamKpis] = useState(null);
+  const [whoIn, setWhoIn] = useState(false);   // the Clocked In Now sheet
   useEffect(() => {
     if (can('supervisor')) api.dashKpis('team').then(r => setTeamKpis(r?.kpis || null)).catch(() => {});
   }, [can]);
@@ -461,7 +466,9 @@ export default function DeskHome({ kpis = {}, kpisError = null, onRetryKpis, not
           {can('supervisor') && teamKpis && (
             <div className="dk-card dk-rise" style={{ '--i': 3 }}>
               <div className="dk-pane-head">Team Pulse</div>
-              <button className="dk-team-row" onClick={() => navTo('timeclock')}>
+              {/* Opens the list of who is on the clock, in place - it used to
+                  land on the person's own Time Clock (Neil, 12/16/2026). */}
+              <button className="dk-team-row" onClick={() => setWhoIn(true)} aria-haspopup="dialog">
                 <span className="dk-dot dk-dot--up" /> Clocked In Now
                 <b>{teamKpis.clocked_in_now ?? 0}</b>
               </button>
@@ -475,6 +482,7 @@ export default function DeskHome({ kpis = {}, kpisError = null, onRetryKpis, not
               </button>
             </div>
           )}
+          {whoIn && <Suspense fallback={null}><ClockedInSheet onClose={() => setWhoIn(false)} /></Suspense>}
 
           {/* My hours - last 7 days from the timeStatus call already made above.
               Today's bar is solid brand; earlier days a lighter cobalt. */}

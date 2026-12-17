@@ -172,8 +172,32 @@ def _open_shifts(db: Session, emails: list, now: datetime) -> dict:
         if not t or (now - t).total_seconds() > _MAX_SHIFT_MIN * 60:
             continue   # stale open shift - the timesheet already shows it as Missing
         opened = next((p for p in reversed(punches) if p.kind == "in"), last)
-        out[em] = {"since": _iso_z(opened.at), "onBreak": last.kind == "break_start"}
+        out[em] = {"since": _iso_z(opened.at), "onBreak": last.kind == "break_start",
+                   "site": _site_of(opened)}
     return out
+
+
+def _site_of(punch) -> str:
+    """Where a clock-in was made, as a name: the work site it was INSIDE, or
+    "Remote" for a person tagged remote. A punch outside every site carries
+    the NEAREST site's name for the Time Sheet's distance line - that is not
+    where the person is, so it is never named here (the Locations list's
+    rule: "Out of Location", never a site's name)."""
+    status = punch.geo_status or ""
+    if status == "in_fence":
+        return (punch.work_site_name or "").strip()
+    if status == "remote":
+        return "Remote"
+    return ""
+
+
+def on_the_clock(db: Session, user: dict) -> int:
+    """How many of the caller's team are on the clock right now - the number
+    on the Dashboard's Clocked In Now (Neil, 12/16/2026). The SAME people the
+    list under it names (`/me/team/today`'s `in`), so the count and the list
+    can never disagree."""
+    emails = sorted(team_members(db, user))
+    return len(_open_shifts(db, emails, _utcnow())) if emails else 0
 
 
 def _punched_in_today(db: Session, emails: list, today: str) -> dict:
@@ -225,7 +249,8 @@ def _holidays_today(db: Session, people: dict, today: str) -> dict:
 
 
 def _person(e: models.NexusEmployee, since: str = "", detail: str = "", **extra) -> dict:
-    row = {"email": (e.work_email or "").lower(), "name": _name(e), "since": since or "", "detail": detail or ""}
+    row = {"email": (e.work_email or "").lower(), "name": _name(e), "since": since or "", "detail": detail or "",
+           "title": (e.job_title or "").strip()}
     row.update(extra)
     return row
 
@@ -252,7 +277,7 @@ def my_team_today(tz_offset_min: Optional[int] = None,
             if em in open_now:
                 out["in"].append(_person(e, open_now[em]["since"],
                                          "On break" if open_now[em]["onBreak"] else "Clocked in",
-                                         onBreak=open_now[em]["onBreak"]))
+                                         onBreak=open_now[em]["onBreak"], site=open_now[em]["site"]))
                 continue
             exp = expected.get(em)
             start = shift_expect.start_utc(day, exp)
