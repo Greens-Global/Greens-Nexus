@@ -293,10 +293,12 @@ def _recipients_for(db: Session, t: models.Task, event_type: str, actor_email: s
 # ── Idempotency + delivery ─────────────────────────────────────────────────
 
 def _next_event_version(db: Session, task_id: str, event_type: str) -> int:
-    last = (db.query(models.TaskEmailLog)
-            .filter(models.TaskEmailLog.task_id == task_id, models.TaskEmailLog.event_type == event_type)
-            .order_by(models.TaskEmailLog.event_version.desc()).first())
-    return (last.event_version + 1) if last else 1
+    # A row written before 12/16/2026 stored 0 but was keyed ":1:" - it counts
+    # as 1, or the next email of that kind reuses its key and is dropped as
+    # already sent (the 12/17/2026 review).
+    L = models.TaskEmailLog
+    last = db.query(func.max(L.event_version)).filter(L.task_id == task_id, L.event_type == event_type).scalar()
+    return 1 if last is None else max(int(last), 1) + 1
 
 
 def _send_one(db: Session, *, task_id: str, task_code: str, event_type: str, idem_suffix: str,

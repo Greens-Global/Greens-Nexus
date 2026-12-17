@@ -700,6 +700,15 @@ def check_row(db, batch: "Batch", pid: str, existing, payload: dict):
     never re-checked. A changed one must name a real facility / work site that
     no other property holds."""
     had = (existing.payload or {}) if existing is not None else {}
+    # A books location is one under the entity it was confirmed for: a row
+    # moved to another entity with its old location sent back unchanged
+    # drops it (the 12/17/2026 review - "In the books as 66001-2" on a 67000
+    # property, and 66001-2 never offered to 66000's places again).
+    new_ent = str(payload.get(ENTITY_KEY) or "").strip() if ENTITY_KEY in payload else ""
+    had_loc = str(had.get(LOCATION_KEY) or "").strip()
+    if (new_ent and had_loc and existing is not None and new_ent != entity_code(db, existing)
+            and str(payload.get(LOCATION_KEY) or "").strip() == had_loc):
+        payload[LOCATION_KEY] = ""
     had_fid = str(had.get(FACILITY_KEY) or "").strip()
     had_sites = site_ids(existing) if existing is not None else []
 

@@ -14,7 +14,7 @@ from auth import get_current_user
 from database import get_db
 from models import TimesheetReview
 from routers.esign import _client_meta
-from routers.timeclock import _visible_emails, require_approval_read, require_approval_write
+from routers.timeclock import _visible_emails, _with_delegations, require_approval_read, require_approval_write, require_team_write
 
 router = APIRouter(prefix="/timesheet-review", tags=["Timesheet review"],
                    dependencies=[Depends(get_current_user)])
@@ -358,6 +358,10 @@ def close_early(body: CloseEarlyIn, request: Request, user: dict = Depends(get_c
     if me == email:
         raise HTTPException(403, "You can't close your own time sheet.")
     if not tsr.is_hr(db, me, email):      # HR for the person, else their manager side
+        # Review & Approve's own gate (require_approval_write): Manager and up,
+        # or an HR editor grant - a Supervisor who is the manager on file
+        # approves nothing (the 12/17/2026 review).
+        user = _with_delegations(require_team_write(user=user, db=db), db)
         me = _reviewer_of(db, user, email, tsr.manager_of(db, email))
     ip, ua = _client_meta(request)
     r = tsr.close_early(db, email, (body.start or "").strip(), me, through=(body.through or "").strip(),

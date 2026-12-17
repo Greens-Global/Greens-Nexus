@@ -73,6 +73,17 @@ class EmailVersions(unittest.TestCase):
                                   subject="s", html="<p>h</p>", cfg={}, event_version=1)
         self.assertEqual(self.sent.call_count, 1)
 
+    def test_an_email_sent_before_the_fix_does_not_swallow_the_next(self):
+        """The 12/17/2026 review: a row from before 12/16/2026 stored 0 but was
+        keyed ":1:", so the next email of that kind read version 1 again, took
+        the old key and was dropped as already sent - every time."""
+        task_notify._send_one(self.db, task_id="t1", task_code="TASK-1", event_type="reopened",
+                              idem_suffix="1", recipient=WHO, role="assignee",
+                              subject="s", html="<p>h</p>", cfg={})          # stored as version 0
+        self.sent.reset_mock()
+        self.assertEqual([self._event(), self._event()], [2, 3])
+        self.assertEqual(self.sent.call_count, 2)
+
     def test_a_reminder_keyed_on_the_day_keeps_version_zero(self):
         task_notify._send_one(self.db, task_id="t1", task_code="TASK-1", event_type="overdue",
                               idem_suffix="2026-12-16", recipient=WHO, role="assignee",

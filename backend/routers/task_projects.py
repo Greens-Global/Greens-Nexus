@@ -135,7 +135,7 @@ def _color_rules_of(p: models.TaskProject) -> list:
 def portfolio_to_dict(p: models.TaskPortfolio, project_ids: Optional[list] = None) -> dict:
     return {
         "id": p.id, "name": p.name, "description": p.description or "", "color": _nz(p.color),
-        "ownerId": _nz(p.owner_email), "parentId": p.parent_id or "",
+        "ownerId": _nz(p.owner_email), "createdBy": _nz(p.created_by), "parentId": p.parent_id or "",
         "projectIds": (p.project_ids or []) if project_ids is None else project_ids,
         "archived": bool(p.archived), "createdAt": p.created_at or "", "modifiedAt": p.modified_at or "",
     }
