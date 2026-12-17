@@ -139,6 +139,33 @@ class T(unittest.TestCase):
         c.put("/task-prefs/nav", json={"motion": "subtle", "wallpaper": "stars"})
         self.assertEqual(c.get("/task-prefs").json()["prefs"]["nav"], {"motion": "subtle"})
 
+    def test_full_width_follows_the_account(self):
+        # Neil, 12/14/2026: each module's Full Width choice is kept with the
+        # account. The screen sends {"<module>": true / false}; every one was
+        # dropped and the table stored as {} (found 12/16/2026).
+        c.delete("/task-prefs")
+        r = c.put("/task-prefs/view-size", json={"accounting": False})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(c.get("/task-prefs").json()["prefs"]["view-size"], {"accounting": False})
+        # One module's switch never wipes another's, and a choice can be changed.
+        c.put("/task-prefs/view-size", json={"workflows": True})
+        c.put("/task-prefs/view-size", json={"documents-sheet": True})
+        c.put("/task-prefs/view-size", json={"accounting": True})
+        self.assertEqual(c.get("/task-prefs").json()["prefs"]["view-size"],
+                         {"accounting": True, "workflows": True, "documents-sheet": True})
+
+    def test_full_width_keeps_only_a_real_true_or_false(self):
+        c.delete("/task-prefs")
+        c.put("/task-prefs/view-size", json={"accounting": True, "operations": "yes", "hr": 1, "notes": None,
+                                             "Bad Name": True, "<script>": True, "x" * 40: True})
+        self.assertEqual(c.get("/task-prefs").json()["prefs"]["view-size"], {"accounting": True})
+
+    def test_a_switch_is_kept_for_full_width_only(self):
+        # Every other table still drops a name it does not know.
+        c.delete("/task-prefs")
+        c.put("/task-prefs/richlist", json={"accounting": True, "order": ["task"]})
+        self.assertEqual(c.get("/task-prefs").json()["prefs"]["richlist"], {"order": ["task"]})
+
     def test_a_bad_sort_direction_is_dropped_not_stored(self):
         c.delete("/task-prefs")
         c.put("/task-prefs/mytasks", json={"sort": {"key": "dueOn", "dir": "sideways"}})

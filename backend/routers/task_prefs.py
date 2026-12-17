@@ -19,7 +19,7 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
 from auth import get_current_user
@@ -58,6 +58,13 @@ SUBTASK_VIEWS = ("board", "timeline")
 # The table key the Tasks module keeps row-color settings under
 # (frontend/src/tasks/rowColorState.js useRowColorPrefs).
 ROW_COLORS_TABLE = "rowColors"
+# Full Width, one true / false per module (Neil, 12/14/2026: the choice
+# follows the ACCOUNT; frontend/src/components/FullScreenButton.jsx). The
+# screen sends {"accounting": true} - a name this file did not know, so every
+# choice was dropped and the table stored as {} (found 12/16/2026: Accounting
+# opened wide on dev and narrow on production for the same person).
+VIEW_SIZE_TABLE = "view-size"
+MAX_SWITCHES = 60
 
 
 def _now() -> str:
@@ -75,6 +82,11 @@ def _row(db: Session, email: str, create: bool = False) -> TaskTablePref | None:
 
 
 class TablePrefIn(BaseModel):
+    # Names this model does not list are KEPT on the body (and still dropped
+    # by `_clean`) so the one table whose names are the client's own - Full
+    # Width's module switches - can read them (`_clean_switches`).
+    model_config = ConfigDict(extra="allow")
+
     order:     list[str] | None = None
     widths:    dict[str, int] | None = None
     hidden:    list[str] | None = None   # columns this person has hidden
@@ -138,6 +150,18 @@ def _clean_totals(raw: dict) -> dict:
         show = bool(spec.get("show"))
         if show or cols:
             out[k] = {"show": show, "cols": cols}
+    return out
+
+
+def _clean_switches(raw: dict | None) -> dict:
+    """Full Width's switches: a module's name (one lowercase word) and a real
+    true or false. Anything else is dropped, like everywhere else here."""
+    out: dict = {}
+    for key, val in (raw or {}).items():
+        if isinstance(key, str) and _WORD.fullmatch(key) and isinstance(val, bool):
+            out[key] = val
+        if len(out) >= MAX_SWITCHES:
+            break
     return out
 
 
@@ -243,6 +267,8 @@ def set_table_prefs(table: str, body: TablePrefIn,
     if table == ROW_COLORS_TABLE and "data" in clean:
         from task_color_rules import clean_personal_settings
         clean["data"] = clean_personal_settings(db, user, clean["data"], (prefs.get(table) or {}).get("data"))
+    if table == VIEW_SIZE_TABLE:
+        clean.update(_clean_switches(body.model_extra))
     # Merged, not replaced: the width save and the order save are separate
     # calls, and a width write must not wipe the order the user just set.
     prefs[table] = {**prefs.get(table, {}), **clean}
