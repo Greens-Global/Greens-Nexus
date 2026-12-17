@@ -60,7 +60,12 @@ the MCP endpoint's 401 points to `/.well-known/oauth-protected-resource`;
 registration stores nothing (the client id is signed) and accepts only
 Claude's return addresses (`https://claude.ai/api/mcp/auth_callback`,
 `https://claude.com/...`) and `http://localhost` / `127.0.0.1` - add exact
-others with `NEXUS_MCP_OAUTH_REDIRECTS`; authorize sends the browser to the
+others with `NEXUS_MCP_OAUTH_REDIRECTS`. ChatGPT (12/17/2026) connects only
+while `NEXUS_MCP_CHATGPT=true` on the server - its fixed address
+`https://chatgpt.com/connector_platform_oauth_redirect` and its per-connector
+`https://chatgpt.com/connector/oauth/<id>` ones; off on production until Neil
+decides, because what ChatGPT reads goes to OpenAI. Every reply that sends the
+browser back carries `iss` (RFC 9207), which ChatGPT expects; authorize sends the browser to the
 app's `/connect-ai` page; the code is one-use, five minutes, PKCE S256 only;
 a grant (`nexus_mcp_grants`, RLS by the startup sweep - check `get_advisors`
 on dev and prod) keeps a refresh token's hash only, rotated on every use,
