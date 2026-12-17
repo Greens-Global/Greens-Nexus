@@ -1060,7 +1060,13 @@ keep the diff minimal.
   - `useFullScreen('<module>')` folds the left navigation away and trims the
   page margins (`html.nx-fullscreen` in style.css), remembered per module in
   this browser, computers only. The header stays (it carries the module's
-  tabs). Give another module the same button, never a second mode.
+  tabs). Give another module the same button, never a second mode. The choice
+  follows the ACCOUNT (Neil, 12/14/2026): profile prefs table `view-size`, one
+  true / false per module, which `routers/task_prefs.py` keeps for that table
+  alone (`_clean_switches`; 12/16/2026 - it used to drop every one, so a
+  choice lived only in the browser it was made in). A new per-person choice
+  that is not a column arrangement uses a name the route already knows
+  (`view`, `layout`, `data`) - any other name is dropped without a word.
 - **Live accent (Neil, 11/02/2026, DESIGN.md "Live accent"):** green stays
   the brand (primary buttons, active nav, links, the N tile, anything done);
   orange means "in progress / now" only - a running shift, progress still
