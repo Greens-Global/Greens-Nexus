@@ -560,7 +560,8 @@ test.describe('2-3. redaction', () => {
     await group(page, 'Fill & Protect');
     await page.click('#protectBtn');
     await page.locator('.modal-overlay [data-k="user"]').fill('open-sesame');
-    const { buf, name } = await download(page, () => page.getByRole('button', { name: 'Encrypt & Save' }).click(), { confirm: false });
+    await page.locator('.modal-overlay [data-k="user2"]').fill('open-sesame');
+    const { buf, name } = await download(page, () => page.getByRole('button', { name: 'Protect and Save' }).click(), { confirm: false });
     expect(name).toBe('secret_protected.pdf');
     assertNoSecrets(buf, 'protected');
     const r = await inspect(v, buf, { password: 'open-sesame' });
@@ -705,7 +706,8 @@ test.describe('3. one pipeline: markups', () => {
     await group(page, 'Fill & Protect');
     await page.click('#protectBtn');
     await page.locator('.modal-overlay [data-k="user"]').fill('pw1');
-    d = await download(page, () => page.getByRole('button', { name: 'Encrypt & Save' }).click(), { confirm: false });
+    await page.locator('.modal-overlay [data-k="user2"]').fill('pw1');
+    d = await download(page, () => page.getByRole('button', { name: 'Protect and Save' }).click(), { confirm: false });
     expectMark(await colorBox(v, d.buf, 1, RED, { password: 'pw1' }), 'protect');
 
     d = await download(page, () => saveMenuItem(page, 'Flattened', { other: true }), { confirm: false });
@@ -1071,7 +1073,7 @@ test.describe('6. encrypted PDFs', () => {
     await page.click('#protectBtn');
     await page.locator('.modal-overlay [data-k="owner"]').fill('boss');
     await page.locator('.modal-overlay [data-k="noCopy"]').check();
-    const { buf } = await download(page, () => page.getByRole('button', { name: 'Encrypt & Save' }).click(), { confirm: false });
+    const { buf } = await download(page, () => page.getByRole('button', { name: 'Protect and Save' }).click(), { confirm: false });
     expect(await opensWithout(v, buf)).toBe('opened');
     await expectPages(v, buf, [['OWNER-ONLY', REDHEX]]);
     expect((await encryptFlags(buf)) & 16).toBe(0);
@@ -1617,21 +1619,39 @@ test.describe('11. forms', () => {
       fruit: f.getOptionList('fruit').getSelected(),
     };
   };
-  const inField = (page, i) => page.locator(`.modal-overlay [data-k="f${i}"]`);
-
-  test('every field type renders an input and its value lands in the saved file', async ({ browser }) => {
-    const v = await verifier(browser);
-    const page = await openEngine(browser, await formPdf(), 'form.pdf', { query: HOOKS });
+  // The form is filled ON THE PAGE: one box over each field, where the form has it.
+  const inField = (page, name) => page.locator(`.pdf-field[data-field="${name}"]`);
+  const startFill = async (page) => {
     await group(page, 'Fill & Protect');
     await page.click('#formsBtn');
-    await expect(page.getByText('5 field(s) found')).toBeVisible();
-    await inField(page, 0).fill('Jane Tester');
-    await inField(page, 1).check();
-    await inField(page, 2).selectOption('Blue');
-    await inField(page, 3).selectOption('NY');
-    await inField(page, 4).selectOption('Pear');
-    await clickOk(page);
+    await expect(page.locator('#formFillBar')).toBeVisible();
+  };
+  const fillDone = (page) => page.locator('#formFillBar [data-act="done"]').click();
+
+  test('every field type gets a box on the page and its value lands in the saved file', async ({ browser }) => {
+    const v = await verifier(browser);
+    const page = await openEngine(browser, await formPdf(), 'form.pdf', { query: HOOKS });
+    await startFill(page);
+    await expect(page.locator('#formFillBar')).toContainText('5 fields on page 1');
+    // Each box stands where the form draws its field (a point is 1/72 inch).
+    const at = await page.evaluate(() => {
+      const c = document.getElementById('pdfCanvas').getBoundingClientRect();
+      const f = document.querySelector('.pdf-field[data-field="full.name"]').getBoundingClientRect();
+      return { left: (f.left - c.left) / c.width, top: (f.top - c.top) / c.height, w: f.width / c.width };
+    });
+    expect(at.left).toBeCloseTo(72 / 612, 2);
+    expect(at.top).toBeCloseTo((792 - 724) / 792, 2);
+    expect(at.w).toBeCloseTo(300 / 612, 2);
+
+    await inField(page, 'full.name').fill('Jane Tester');
+    expect(await isDirty(page)).toBe(true);
+    await inField(page, 'agree').check();
+    await inField(page, 'color').nth(1).check();
+    await inField(page, 'state').selectOption('NY');
+    await inField(page, 'fruit').selectOption('Pear');
+    await fillDone(page);
     await expect(page.locator('.toast')).toContainText('Form filled');
+    await expect(page.locator('.pdf-field')).toHaveCount(0);
     expect(await isDirty(page)).toBe(true);
     await waitIdle(page);
     const { buf } = await saved(page);
@@ -1641,15 +1661,16 @@ test.describe('11. forms', () => {
     expect(text.numPages).toBe(1);
     expect((await colorBox(v, buf, 1, BLACK, { scale: 2 })).n).toBeGreaterThan(50);
 
-    // The dialog shows the values back, and clearing works.
-    await page.click('#formsBtn');
-    await expect(inField(page, 0)).toHaveValue('Jane Tester');
-    await expect(inField(page, 1)).toBeChecked();
-    await expect(inField(page, 3)).toHaveValue('NY');
-    await inField(page, 0).fill('');
-    await inField(page, 1).uncheck();
-    await inField(page, 3).selectOption('');
-    await clickOk(page);
+    // The boxes show the values back, and clearing works.
+    await startFill(page);
+    await expect(inField(page, 'full.name')).toHaveValue('Jane Tester');
+    await expect(inField(page, 'agree')).toBeChecked();
+    await expect(inField(page, 'color').nth(1)).toBeChecked();
+    await expect(inField(page, 'state')).toHaveValue('NY');
+    await inField(page, 'full.name').fill('');
+    await inField(page, 'agree').uncheck();
+    await inField(page, 'state').selectOption('');
+    await fillDone(page);
     await waitIdle(page);
     const cleared = await saved(page);
     expect(await formFields(cleared.buf)).toMatchObject({ name: undefined, agree: false, state: [] });
@@ -1657,11 +1678,10 @@ test.describe('11. forms', () => {
 
   test('a character the form font cannot show is refused by name; the other fields still fill', async ({ browser }) => {
     const page = await openEngine(browser, await formPdf(), 'form.pdf', { query: HOOKS });
-    await group(page, 'Fill & Protect');
-    await page.click('#formsBtn');
-    await inField(page, 0).fill('Rs ₹500');
-    await inField(page, 1).check();
-    await clickOk(page);
+    await startFill(page);
+    await inField(page, 'full.name').fill('Rs ₹500');
+    await inField(page, 'agree').check();
+    await fillDone(page);
     await expect(page.locator('.toast')).toContainText('could not fill full.name');
     await waitIdle(page);
     const { buf } = await saved(page);
@@ -1673,10 +1693,9 @@ test.describe('11. forms', () => {
     const page = await openEngine(browser, await formPdf(), 'form.pdf', { query: HOOKS });
     await editView(page);
     await addRect(page, [0.5, 0.5, 0.7, 0.7], REDHEX);
-    await group(page, 'Fill & Protect');
-    await page.click('#formsBtn');
-    await inField(page, 0).fill('Keeps The Box');
-    await clickOk(page);
+    await startFill(page);
+    await inField(page, 'full.name').fill('Keeps The Box');
+    await fillDone(page);
     await expect(page.locator('.toast')).toContainText('Form filled');
     await waitIdle(page);
     const { buf } = await saved(page);
@@ -1687,6 +1706,35 @@ test.describe('11. forms', () => {
     await group(plain, 'Fill & Protect');
     await plain.click('#formsBtn');
     await expect(plain.locator('.toast')).toContainText('no fillable form fields');
+    await expect(plain.locator('#formFillBar')).toHaveCount(0);
+  });
+
+  test('a Save pressed before Done keeps what was typed; Cancel keeps nothing; page tools wait', async ({ browser }) => {
+    const page = await openEngine(browser, await formPdf(), 'form.pdf', { query: HOOKS });
+    await startFill(page);
+    await inField(page, 'full.name').fill('Typed Then Saved');
+    // The zoom redraws the boxes; what was typed stays in them.
+    await page.click('#zoomIn');
+    await expect(inField(page, 'full.name')).toHaveValue('Typed Then Saved');
+    // A page tool would rebuild the file under the answers: it waits.
+    await group(page, 'Organize Pages');
+    await page.click('#rotateBtn');
+    await expect(page.locator('.toast')).toContainText('Finish the form first');
+    await expect(page.locator('#formFillBar')).toBeVisible();
+    const { buf } = await saved(page);
+    expect((await formFields(buf)).name).toBe('Typed Then Saved');
+    await expect(page.locator('#formFillBar')).toHaveCount(0);
+
+    await waitIdle(page);
+    await page.evaluate(() => window.__pdfEngine.markSaved());
+    await startFill(page);
+    await inField(page, 'full.name').fill('Never Kept');
+    expect(await isDirty(page)).toBe(true);
+    await page.locator('#formFillBar [data-act="cancel"]').click();
+    await expect(page.locator('.pdf-field')).toHaveCount(0);
+    expect(await isDirty(page)).toBe(false);
+    const after = await saved(page);
+    expect((await formFields(after.buf)).name).toBe('Typed Then Saved');
   });
 });
 
@@ -1791,7 +1839,7 @@ test.describe('13. dirty tracking', () => {
     await group(page, 'Optimize');
     await page.click('#ocrBtn');
     await clickOk(page);
-    await page.waitForFunction(() => /OCR completed/.test(document.getElementById('statusText').textContent), null, { timeout: 200_000 });
+    await page.waitForFunction(() => /made searchable/.test(document.getElementById('statusText').textContent), null, { timeout: 200_000 });
     expect(await isDirty(page)).toBe(true);
     await waitIdle(page);
     const { buf } = await saved(page);
@@ -1827,9 +1875,9 @@ test.describe('14. window.__pdfEngine', () => {
 
   test('openBytes, info, isDirty, markSaved and the state events', async ({ browser }) => {
     const page = await openEngine(browser, null, undefined, { query: HOOKS });
-    expect(await page.evaluate(() => window.__pdfEngine.info())).toEqual({ hasDoc: false, name: '', pages: 0, redacted: false });
+    expect(await page.evaluate(() => window.__pdfEngine.info())).toEqual({ hasDoc: false, name: '', pages: 0, redacted: false, editedText: false });
     await openVia(page, await simplePdf(['ONE', 'TWO']), 'bridge.pdf');
-    expect(await page.evaluate(() => window.__pdfEngine.info())).toEqual({ hasDoc: true, name: 'bridge.pdf', pages: 2, redacted: false });
+    expect(await page.evaluate(() => window.__pdfEngine.info())).toEqual({ hasDoc: true, name: 'bridge.pdf', pages: 2, redacted: false, editedText: false });
     expect(await isDirty(page)).toBe(false);
     expect((await states(page)).at(-1)).toEqual({ hasDoc: true, dirty: false, name: 'bridge.pdf', pages: 2 });
     expect((await posts(page)).at(-1)).toEqual({ type: 'pdf-editor:doc-state', hasDoc: true, dirty: false });
@@ -1891,7 +1939,8 @@ test.describe('14. window.__pdfEngine', () => {
     await group(page, 'Fill & Protect');
     await page.click('#protectBtn');
     await page.locator('.modal-overlay [data-k="user"]').fill('pw');
-    await download(page, () => page.getByRole('button', { name: 'Encrypt & Save' }).click(), { confirm: false });
+    await page.locator('.modal-overlay [data-k="user2"]').fill('pw');
+    await download(page, () => page.getByRole('button', { name: 'Protect and Save' }).click(), { confirm: false });
     expect(await last()).toEqual({ action: 'protect', name: 'pages_protected.pdf', pages: 2 });
 
     await download(page, () => saveMenuItem(page, 'All text', { other: true }), { confirm: false });
@@ -1966,5 +2015,324 @@ test.describe('a page that renders slowly', () => {
     const { buf } = await saveAll(page);
     assertNoSecrets(buf, 'slow page');
     expect(await fillOf(v, buf, 1, BLACK, [0.09, 0.09, 0.61, 0.13])).toBeGreaterThan(0.98);
+  });
+});
+
+// ═════════════════════════════════════════════════════════════════════════════
+// 15. The 12/16/2026 review: one test per fix
+// ═════════════════════════════════════════════════════════════════════════════
+test.describe('15. the 12/16/2026 review', () => {
+  const rects = (page) => page.evaluate(() => window.__hooks.fabric().getObjects().filter((o) => o.type === 'rect').length);
+  const shown = (page) => page.locator('.modal-overlay:visible');
+  const opensWithout = (v, buf) => v.page.evaluate(async (b64) => {
+    try { const d = await window.__open(b64); await d.destroy(); return 'opened'; } catch (e) { return e.name; }
+  }, buf.toString('base64'));
+
+  test('Undo after a deleted page was brought back takes ONE markup away, not the page\'s markups', async ({ browser }) => {
+    const page = await markedPages(browser, {}, ['P1', 'P2', 'P3', 'P4']);
+    await toPage(page, 2);
+    await settle(page);
+    await addRect(page, [0.1, 0.5, 0.3, 0.6], REDHEX);
+    await addRect(page, [0.4, 0.5, 0.6, 0.6], REDHEX);
+    await addRect(page, [0.7, 0.5, 0.9, 0.6], REDHEX);
+    expect(await rects(page)).toBe(3);
+    await page.locator('.thumb-btn.delete-btn').nth(3).click();
+    await expect(page.locator('#totalPages')).toHaveText('3');
+    await waitIdle(page);
+    await page.click('#undoBtn');
+    await expect(page.locator('#totalPages')).toHaveText('4');
+    await waitIdle(page, 1200);
+    await toPage(page, 2);
+    await settle(page);
+    expect(await rects(page), 'the page keeps its markups through the page undo').toBe(3);
+    await addRect(page, [0.4, 0.7, 0.6, 0.8], REDHEX);
+    expect(await rects(page)).toBe(4);
+    await page.click('#undoBtn');
+    await waitIdle(page);
+    expect(await rects(page), 'one Undo takes the last box only').toBe(3);
+  });
+
+  test('Keep Original - Add a Cropped Copy: the copy carries the redaction, the secret is in neither page', async ({ browser }) => {
+    const page = await openEngine(browser, await secretPdf(), 'secret.pdf', { query: HOOKS });
+    await redactBox(page, REDACT_A, REDACT_B);
+    await page.keyboard.press('Escape');
+    await group(page, 'Edit & Mark Up');
+    await page.click('#cropTool');
+    await settle(page);
+    await drag(page, [0.05, 0.3], [0.95, 0.9]);   // the redacted line stays OUTSIDE the crop
+    await page.click('#cropApply');
+    await shown(page).locator('[data-k="mode"]').selectOption('dup');
+    await shown(page).locator('[data-act="ok"]').click();
+    await expect(page.locator('#totalPages')).toHaveText('4');
+    await waitIdle(page, 1200);
+    const { buf } = await saveAll(page);
+    // Cropping only narrows the page box: without the box on the copy the secret
+    // would sit in the file a second time, one click away.
+    assertNoSecrets(buf, 'cropped copy', [SECRETS.text, SECRETS.form, SECRETS.shared]);
+    const d = await PDFDocument.load(buf);
+    expect(d.getPageCount()).toBe(4);
+  });
+
+  test('moving a page keeps the form fields and the title', async ({ browser }) => {
+    const d = await PDFDocument.create();
+    d.setTitle('Storage Lease Form');
+    const font = await d.embedFont(StandardFonts.Helvetica);
+    const pages = [1, 2, 3].map((n) => { const p = d.addPage([612, 792]); p.drawText('FORM-PAGE-' + n, { x: 72, y: 700, size: 14, font }); return p; });
+    const form = d.getForm();
+    form.createTextField('tenant').addToPage(pages[0], { x: 72, y: 600, width: 200, height: 24 });
+    form.createTextField('unit').addToPage(pages[1], { x: 72, y: 600, width: 200, height: 24 });
+    form.createCheckBox('agree').addToPage(pages[2], { x: 72, y: 600, width: 20, height: 20 });
+    const page = await openEngine(browser, Buffer.from(await d.save()), 'form3.pdf', { query: HOOKS });
+    await editView(page);
+    await page.evaluate(() => window.__hooks.movePage(2, 3));
+    await waitIdle(page, 1500);
+    const { buf } = await saved(page);
+    const after = await PDFDocument.load(buf);
+    expect(after.getTitle()).toBe('Storage Lease Form');
+    expect(after.getForm().getFields().map((f) => f.getName()).sort()).toEqual(['agree', 'tenant', 'unit']);
+    // The page really moved: "unit" now sits on the last page.
+    const widgetPage = (name) => { const w = after.getForm().getField(name).acroField.getWidgets()[0]; return after.getPages().findIndex((p) => p.ref === w.P()) + 1; };
+    expect(widgetPage('unit')).toBe(3);
+    expect(widgetPage('agree')).toBe(2);
+  });
+
+  test('a deleted page reached only through the tag tree is not in the saved file', async ({ browser }) => {
+    const d = await PDFDocument.create();
+    const ctx = d.context;
+    const font = await d.embedFont(StandardFonts.Helvetica);
+    const p1 = d.addPage([612, 792]), p2 = d.addPage([612, 792]);
+    p1.drawText('KEPT-PAGE-ONE', { x: 72, y: 700, size: 14, font });
+    p2.drawText('TAGGED-PAGE-TWO-SECRET', { x: 72, y: 700, size: 14, font });
+    // A tagged PDF: the structure tree points at page 2 through /Pg.
+    const rootRef = ctx.nextRef();
+    const elem = ctx.register(ctx.obj({ Type: 'StructElem', S: 'P', P: rootRef, Pg: p2.ref, K: 0 }));
+    ctx.assign(rootRef, ctx.obj({ Type: 'StructTreeRoot', K: [elem] }));
+    d.catalog.set(PDFName.of('StructTreeRoot'), rootRef);
+    d.catalog.set(PDFName.of('MarkInfo'), ctx.obj({ Marked: true }));
+    const src = Buffer.from(await d.save());
+    expect(deepText(src).includes('TAGGED-PAGE-TWO-SECRET'), 'the fixture holds the text').toBe(true);
+
+    const page = await openEngine(browser, src, 'tagged.pdf', { query: HOOKS });
+    await page.locator('.thumb-btn.delete-btn').nth(1).click();
+    await expect(page.locator('#totalPages')).toHaveText('1');
+    await waitIdle(page);
+    const { buf } = await saved(page);
+    const all = deepText(buf);
+    expect(all.includes('KEPT-PAGE-ONE')).toBe(true);
+    expect(all.includes('TAGGED-PAGE-TWO-SECRET'), 'the deleted page is gone from the file').toBe(false);
+  });
+
+  test('Edit Text: a click that changes nothing leaves nothing; a Save says edited words are still inside', async ({ browser }) => {
+    const page = await openEngine(browser, await simplePdf(['OLD WORDS HERE']), 'edit.pdf', { query: HOOKS });
+    await group(page, 'Edit & Mark Up');
+    await page.locator('[data-tool="edittext"]').click();
+    await page.waitForFunction(() => !window.isScrollMode());
+    await fitPage(page);
+    const all = () => page.evaluate(() => window.__hooks.fabric().getObjects().length);
+    const line = [0.2, 0.108];   // the one line of text: 14pt at 72,702 on a letter page
+    const [x, y] = await canvasPoint(page, ...line);
+    await page.mouse.click(x, y);
+    await settle(page, 700);
+    expect(await all(), 'the line opened for editing').toBeGreaterThan(0);
+    await page.keyboard.press('Escape');
+    await settle(page, 400);
+    expect(await all(), 'nothing typed: no patch, no text left behind').toBe(0);
+    expect(await isDirty(page)).toBe(false);
+    expect(await page.evaluate(() => window.__pdfEngine.info().editedText)).toBe(false);
+
+    await page.mouse.click(x, y);
+    await settle(page, 700);
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('NEW WORDS');
+    await page.keyboard.press('Escape');
+    await settle(page, 400);
+    expect(await page.evaluate(() => window.__pdfEngine.info().editedText)).toBe(true);
+    // The Save names the limit before the file goes out.
+    const wait = page.waitForEvent('download', { timeout: 60_000 });
+    await saveMenuItem(page, 'all pages');
+    await expect(shown(page)).toContainText('Painted Over, Not Removed');
+    await shown(page).locator('[data-choice="go"]').click();
+    const file = await wait;
+    const buf = fs.readFileSync(await file.path());
+    const text = deepText(buf);
+    expect(text.includes('NEW WORDS')).toBe(true);
+    // By design the old words are covered, not removed - which is what the warning says.
+    expect(text.includes('OLD WORDS HERE')).toBe(true);
+  });
+
+  test('a measuring scale does not follow you into the next file', async ({ browser }) => {
+    const page = await openEngine(browser, await simplePdf(['PLAN A']), 'plan-a.pdf', { query: HOOKS });
+    await editView(page);
+    await page.evaluate(() => window.setMeasureScaleDirect(1, 'in', 10, 'ft'));
+    await settle(page);
+    expect((await page.evaluate(() => window.__hooks.scaleState())).scale).toBeGreaterThan(0);
+    await page.setInputFiles('#fileInput', { name: 'plan-b.pdf', mimeType: 'application/pdf', buffer: await simplePdf(['PLAN B']) });
+    await shown(page).locator('[data-choice="new"]').click({ timeout: 5000 }).catch(() => {});
+    await expect(page.locator('.header-doc-title')).toContainText('plan-b.pdf');
+    await waitIdle(page, 1200);
+    const s = await page.evaluate(() => window.__hooks.scaleState());
+    expect(s.scale).toBe(null);
+    expect(s.stored).toEqual({});
+    await expect(page.locator('#scaleChip')).toBeHidden();
+  });
+
+  test('a page range that names no page is refused before anything changes', async ({ browser }) => {
+    const page = await openEngine(browser, await simplePdf(['ONE', 'TWO']), 'range.pdf', { query: HOOKS });
+    await group(page, 'Organize Pages');
+    for (const id of ['#pageNumBtn', '#watermarkBtn']) {
+      await page.click(id);
+      const scope = shown(page).locator('[data-k="scope"]');
+      if (await scope.count()) await scope.selectOption('range');
+      await shown(page).locator('[data-k="range"]').fill('5-');
+      await shown(page).locator('[data-act="ok"]').click();
+      await expect(page.locator('.toast')).toContainText(/page/i);
+      await waitIdle(page);
+      expect(await isDirty(page), `${id} changed nothing`).toBe(false);
+      expect(await page.locator('#undoBtn').isDisabled(), `${id} left no undo step`).toBe(true);
+      await shown(page).locator('[data-act="cancel"]').click({ timeout: 500 }).catch(() => {});
+    }
+  });
+
+  test('a dialog takes the focus, and Enter on Cancel cancels', async ({ browser }) => {
+    const page = await openEngine(browser, await simplePdf(['ONE']), 'focus.pdf', { query: HOOKS });
+    await group(page, 'Optimize');
+    await page.click('#sanitizeBtn');
+    await expect(shown(page)).toBeVisible();
+    expect(await page.evaluate(() => !!document.activeElement.closest('.modal-overlay')), 'focus is inside the dialog').toBe(true);
+    await shown(page).locator('[data-act="cancel"]').focus();
+    await page.keyboard.press('Enter');
+    await expect(shown(page)).toHaveCount(0);
+    await waitIdle(page);
+    expect(await isDirty(page)).toBe(false);
+  });
+
+  test('Sanitize with nothing to remove says so and changes nothing', async ({ browser }) => {
+    const page = await openEngine(browser, await simplePdf(['CLEAN']), 'clean.pdf', { query: HOOKS });
+    await group(page, 'Optimize');
+    await page.click('#sanitizeBtn');
+    await clickOk(page);
+    await expect(page.locator('.toast')).toContainText('Nothing was changed');
+    expect(await isDirty(page)).toBe(false);
+    expect(await page.locator('#undoBtn').isDisabled()).toBe(true);
+  });
+
+  test('Add Password asks twice: a mismatch keeps the dialog and what was typed', async ({ browser }) => {
+    const v = await verifier(browser);
+    const page = await openEngine(browser, await simplePdf(['LOCK ME']), 'lock.pdf', { query: HOOKS });
+    await group(page, 'Fill & Protect');
+    await page.click('#protectBtn');
+    await shown(page).locator('[data-k="user"]').fill('open-sesame');
+    await shown(page).locator('[data-k="user2"]').fill('open-sesane');
+    await clickOk(page);
+    await expect(shown(page).locator('.modal-problem')).toContainText('do not match');
+    await expect(shown(page).locator('[data-k="user"]')).toHaveValue('open-sesame');
+    await shown(page).locator('[data-k="user2"]').fill('open-sesame');
+    const { buf } = await download(page, () => clickOk(page), { confirm: false });
+    expect(await opensWithout(v, buf)).not.toBe('opened');
+    expect((await inspect(v, buf, { password: 'open-sesame' })).numPages).toBe(1);
+  });
+
+  test('a locked file asks for its password in a hidden box and says the engine is asking', async ({ browser }) => {
+    const page = await startEngine(browser, HOOKS);
+    await page.evaluate(() => { window.__asking = []; window.addEventListener('pdf-engine:asking', (e) => window.__asking.push(e.detail.open)); });
+    // Protect a file with the engine itself, then open the result.
+    await loadInto(page, await simplePdf(['LOCKED']), 'plain.pdf');
+    await group(page, 'Fill & Protect');
+    await page.click('#protectBtn');
+    await shown(page).locator('[data-k="user"]').fill('pw1');
+    await shown(page).locator('[data-k="user2"]').fill('pw1');
+    const { buf } = await download(page, () => clickOk(page), { confirm: false });
+    await page.evaluate(() => window.__pdfEngine.markSaved());
+    page.evaluate((b64) => window.__pdfEngine.openBytes(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), 'locked.pdf'), buf.toString('base64')).catch(() => {});
+    const box = shown(page).locator('input');
+    await expect(box).toBeVisible();
+    expect(await box.getAttribute('type')).toBe('password');
+    expect(await page.evaluate(() => window.__asking)).toEqual([true]);
+    await box.fill('pw1');
+    await shown(page).locator('[data-act="ok"]').click();
+    await expect(page.locator('.header-doc-title')).toContainText('locked.pdf');
+    expect(await page.evaluate(() => window.__asking)).toEqual([true, false]);
+  });
+
+  test('a picture picked with a document open asks before it replaces the document', async ({ browser }) => {
+    const page = await openEngine(browser, await simplePdf(['ONE', 'TWO']), 'two.pdf', { query: HOOKS });
+    await page.setInputFiles('#fileInput', { name: 'photo.png', mimeType: 'image/png', buffer: solidPng(40, 30, [255, 0, 0]) });
+    await expect(shown(page)).toContainText('A document is already open');
+    await shown(page).locator('[data-choice]').first().click();   // Add as a New Page
+    await expect(page.locator('#totalPages')).toHaveText('3');
+    await expect(page.locator('.header-doc-title')).toContainText('two.pdf');
+  });
+
+  test('N-up keeps a turned page in proportion and a cropped page cropped', async ({ browser }) => {
+    const v = await verifier(browser);
+    const d = await PDFDocument.create();
+    const a = d.addPage([612, 792]);
+    a.drawRectangle({ x: 100, y: 300, width: 400, height: 100, color: rgb(1, 0, 0) });   // 4 : 1 as stored
+    a.setRotation(degrees(90));                                                          // read as 1 : 4
+    const b = d.addPage([612, 792]);
+    b.drawRectangle({ x: 100, y: 500, width: 200, height: 200, color: rgb(0, 0, 1) });   // inside the crop
+    b.drawRectangle({ x: 100, y: 100, width: 200, height: 200, color: rgb(0, 1, 0) });   // cropped away
+    b.setCropBox(0, 396, 612, 396);
+    const page = await openEngine(browser, Buffer.from(await d.save()), 'nup.pdf', { query: HOOKS });
+    await group(page, 'Organize Pages');
+    await page.click('#nupBtn');
+    await clickOk(page);   // 2 per sheet
+    await expect(page.locator('#totalPages')).toHaveText('1');
+    await waitIdle(page, 1200);
+    const { buf } = await saved(page);
+    const red = await colorBox(v, buf, 1, RED, { scale: 2 });
+    const w = (red.x1 - red.x0) * red.W, h = (red.y1 - red.y0) * red.H;
+    expect(h / w, 'the turned page is drawn turned, not stretched').toBeGreaterThan(3.6);
+    expect(h / w).toBeLessThan(4.4);
+    expect((await colorBox(v, buf, 1, '(r,g,b)=>b>200&&r<70&&g<70', { scale: 2 })).n).toBeGreaterThan(200);
+    expect((await colorBox(v, buf, 1, '(r,g,b)=>g>200&&r<70&&b<70', { scale: 2 })).n, 'what the crop hid stays hidden').toBe(0);
+  });
+
+  test('typed signature styles are fonts that ship with the editor; picking one never moves the page', async ({ browser }) => {
+    const page = await openEngine(browser, await simplePdf(['SIGN HERE']), 'sign.pdf', { query: HOOKS });
+    const outside = [];
+    page.on('request', (r) => { if (!r.url().startsWith(BASE) && !/^(data|blob):/.test(r.url())) outside.push(r.url()); });
+    await editView(page);
+    await group(page, 'Fill & Protect');
+    const top = () => page.evaluate(() => Math.round(document.querySelector('.main-container').getBoundingClientRect().top));
+    const before = await top();
+    await page.click('#signatureBtn');
+    await page.fill('#signatureName', 'Jordan Avery');
+    await expect(page.locator('.signature-style-option')).toHaveCount(6);
+    await page.waitForFunction(() => document.fonts.check("26px 'Nx Great Vibes'") && document.fonts.check("26px 'Nx Caveat'"));
+    await page.locator('.signature-style-option').nth(1).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.signature-style-option').nth(1)).toHaveAttribute('aria-checked', 'true');
+    await page.click('#signatureInsert');
+    await page.waitForFunction(() => window.__hooks.fabric().getObjects().some((o) => o._isSignature));
+    await expect(page.locator('#imageEditBar')).toBeVisible();
+    expect(await top(), 'the picture bar takes the free band; the page stays where it was').toBe(before);
+    expect(outside, 'no font or script from outside').toEqual([]);
+  });
+
+  test('Close File asks in the editor, and only when there is something to lose', async ({ browser }) => {
+    const page = await markedPages(browser, { 1: REDHEX }, ['KEEP ME']);
+    let native = 0;
+    page.on('dialog', () => { native++; });
+    await page.getByRole('button', { name: 'Close File' }).click();
+    await expect(shown(page)).toContainText('changes that are not saved');
+    await shown(page).locator('[data-choice=""]').click();   // Cancel
+    await expect(page.locator('#totalPages')).toHaveText('1');
+    expect(await isDirty(page)).toBe(true);
+    expect(native).toBe(0);
+  });
+
+  test('Ctrl+S saves while a text box is being typed in, with the words in it', async ({ browser }) => {
+    const page = await openEngine(browser, await simplePdf(['TYPE ON ME']), 'typing.pdf', { query: HOOKS });
+    await editView(page);
+    await page.evaluate(() => {
+      const h = window.__hooks, f = h.fabric();
+      const t = h.itext('TYPED-AND-SAVED', { left: 0.2 * f.width, top: 0.5 * f.height, fontSize: 24, fill: '#000000', fontFamily: 'Helvetica' });
+      h.addObj(t); f.setActiveObject(t); t.enterEditing();
+    });
+    const wait = page.waitForEvent('download', { timeout: 60_000 });
+    await page.keyboard.press('Control+s');
+    const file = await wait;
+    expect(deepText(fs.readFileSync(await file.path())).includes('TYPED-AND-SAVED')).toBe(true);
   });
 });

@@ -223,7 +223,7 @@
       e.target.value = '';
     });
     document.body.appendChild(docxInput);
-    mk('Word → PDF', 'Convert a Word (.docx) file to PDF and open it here', () => docxInput.click());
+    mk('Word to PDF', 'Convert a Word (.docx) file to PDF and open it here', () => docxInput.click());
 
     // Image → PDF (multi-select; one page per image)
     imgPicker = document.createElement('input');
@@ -237,14 +237,14 @@
       e.target.value = '';
     });
     document.body.appendChild(imgPdfInput);
-    mk('Image → PDF', 'Combine PNG/JPG images into a PDF (one page per image)', () => window.imageToPdfDialog ? window.imageToPdfDialog() : imgPdfInput.click());
+    mk('Image to PDF', 'Combine PNG/JPG images into a PDF (one page per image)', () => window.imageToPdfDialog ? window.imageToPdfDialog() : imgPdfInput.click());
 
-    mk('PDF → Word', 'Editable Word file - font sizes and bold are kept; scanned pages are included as exact images',
+    mk('PDF to Word', 'Editable Word file - font sizes and bold are kept; scanned pages are included as exact images',
       () => { if (!needDoc()) window.exportWordSmart && window.exportWordSmart(); }, 'word');
-    mk('PDF → Excel', 'Extract the text into an Excel spreadsheet', () => clickExport('excel'), 'excel');
+    mk('PDF to Excel', 'Extract the text into an Excel spreadsheet', () => clickExport('excel'), 'excel');
 
     // PDF → Image with a type submenu
-    const imgBtn = mk('PDF → Image ▾', 'Export pages as PNG, JPEG or TIFF images', () => {
+    const imgBtn = mk('PDF to Image ▾', 'Export pages as PNG, JPEG or TIFF images', () => {
       const r = imgBtn.getBoundingClientRect();
       imgMenu.style.top = r.bottom + 4 + 'px';
       imgMenu.style.left = r.left + 'px';
@@ -590,10 +590,9 @@
       del.title = 'Delete this layer and its markups';
       del.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (window.confirm(`Delete layer "${l.name}" and all its markups?`)) {
-          window.pdfLayers.remove(l.id);
-          renderLayers();
-        }
+        const name = String(l.name).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+        window.askChoice('Delete Layer', `Delete the layer "${name}" and every markup on it?`, [{ key: 'go', label: 'Delete Layer' }])
+          .then((c) => { if (c === 'go') { window.pdfLayers.remove(l.id); renderLayers(); } });
       });
       row.append(dot, nm, mv, eye, del);
       row.addEventListener('click', () => { window.pdfLayers.setActive(l.id); renderLayers(); });
@@ -1020,18 +1019,18 @@
         ['Merge PDF',     'Combine files into one',        '#e8734a', IC.merge,    () => pickPdfThen(() => revealTool('organize', '#mergeBtn'))],
       ]},
       { title: 'Convert', cards: [
-        ['Word ⇄ PDF',   'Convert either direction',      '#2b7cd3', IC.word, (card) => directionPick(card, [
-          ['PDF → Word', () => pickPdfThen(() => revealExport('word'))],
-          ['Word → PDF', () => docxPicker && docxPicker.click()],
+        ['Word and PDF',   'Convert either direction',      '#2b7cd3', IC.word, (card) => directionPick(card, [
+          ['PDF to Word', () => pickPdfThen(() => revealExport('word'))],
+          ['Word to PDF', () => docxPicker && docxPicker.click()],
         ]), true],
-        ['Excel ⇄ PDF',  'Export tables to a spreadsheet','#1d7044', IC.excel, (card) => directionPick(card, [
-          ['PDF → Excel', () => pickPdfThen(() => revealExport('excel'))],
+        ['Excel and PDF',  'Export tables to a spreadsheet','#1d7044', IC.excel, (card) => directionPick(card, [
+          ['PDF to Excel', () => pickPdfThen(() => revealExport('excel'))],
         ]), true],
-        ['JPG ⇄ PDF',    'Convert either direction',      '#c2588f', IC.image, (card) => directionPick(card, [
-          ['PDF → JPG', () => pickPdfThen(() => revealExport('image'))],
-          ['JPG → PDF', () => window.imageToPdfDialog && window.imageToPdfDialog()],
+        ['JPG and PDF',    'Convert either direction',      '#c2588f', IC.image, (card) => directionPick(card, [
+          ['PDF to JPG', () => pickPdfThen(() => revealExport('image'))],
+          ['JPG to PDF', () => window.imageToPdfDialog && window.imageToPdfDialog()],
         ]), true],
-        ['PDF → Markdown','Export text as a .md file',     '#3b6ea5', IC.markdown,  () => pickPdfThen(() => window.exportMarkdownTool && window.exportMarkdownTool())],
+        ['PDF to Markdown','Export text as a .md file',     '#3b6ea5', IC.markdown,  () => pickPdfThen(() => window.exportMarkdownTool && window.exportMarkdownTool())],
       ]},
       { title: 'Optimize', cards: [
         ['Compress PDF',  'Reduce the file size',          '#5c9e57', IC.compress,  () => pickPdfThen(() => revealTool('optimize', '#compressBtn'))],
@@ -1311,7 +1310,6 @@
   window.toggleOutline = toggleOutline;
   // Bind the bookmarks button here (was an inline onclick=, removed so the CSP
   // can use script-src 'self' without 'unsafe-inline').
-  el('#bookmarksBtn')?.addEventListener('click', () => toggleOutline());
 
   // ── Close document: obvious way back to the welcome screen ─────────────────
   // A full reload is the one reliable way to reset every bit of app.js state
@@ -1323,8 +1321,9 @@
     '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg><span>Close File</span>';
   closeDoc.style.display = 'none';
   closeDoc.addEventListener('click', () => {
-    if (!window.confirm('Close this document? Unsaved changes will be lost.')) return;
-    location.reload();
+    // app.js asks only when there are unsaved changes.
+    if (typeof window.closeDocument === 'function') window.closeDocument();
+    else location.reload();
   });
   const openBtn = el('#openFileBtn');
   if (openBtn) openBtn.after(closeDoc);
