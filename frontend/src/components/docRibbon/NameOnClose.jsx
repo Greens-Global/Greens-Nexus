@@ -30,6 +30,8 @@ export default function NameOnClose({ kind = 'document', suggestion = '', catego
             <span className="doc-dlg-label">Category</span>
             <select className="form-input" value={cat} onChange={(e) => setCat(e.target.value)} aria-label="Template category">
               {TEMPLATE_CATEGORIES.filter(([v]) => v !== 'letterhead').map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              {/* A category HR added (12/17/2026) stays what it is. */}
+              {!TEMPLATE_CATEGORIES.some(([v]) => v === cat) && <option value={cat}>{cat}</option>}
             </select>
           </label>
         )}

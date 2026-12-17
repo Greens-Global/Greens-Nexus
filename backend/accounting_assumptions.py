@@ -306,6 +306,12 @@ AMA_EDIT_MODULES = ("2.GL", "GL", "")
 # come back with new Intacct record numbers is flagged Check In Intacct.
 AMA_EDIT_BANK_SOURCE = _flag("NEXUS_AMA_EDIT_BANK_SOURCE", False)
 
+# Neil, 12/17/2026 (entry 92764: "You cannot delete a reconciled journal
+# entry"): a push sends each line with its Intacct RECORDNO so the lines are
+# updated in place, not deleted and made again. NEXUS_AMA_KEEP_LINE_IDS=false
+# goes back to sending the lines without them.
+AMA_KEEP_LINE_IDS = _flag("NEXUS_AMA_KEEP_LINE_IDS", True)
+
 # CR-13 (confirmed by team, 23 Oct): whether Push really writes to Intacct.
 # OFF by default (NEXUS_AMA_INTACCT_PUSH=true turns it on, with the INTACCT_*
 # settings of intacct_client.py). While off, Push runs every check, records

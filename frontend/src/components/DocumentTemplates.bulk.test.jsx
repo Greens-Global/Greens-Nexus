@@ -9,7 +9,7 @@ vi.mock('./DocumentBuilder', () => ({ default: () => <div>builder</div> }));
 vi.mock('./EgnyteBrowser', () => ({ default: () => <div>egnyte</div> }));
 vi.mock('./WordTemplateWizard', () => ({ default: () => <div>word wizard</div> }));
 vi.mock('../contexts/RoleContext', () => ({ useRole: () => ({ can: () => true }) }));
-vi.mock('../ui/dialog', () => ({ dialog: { confirm: async (_m, o) => { await o?.onConfirm?.(); return true; } } }));
+vi.mock('../ui/dialog', () => ({ dialog: { confirm: async (_m, o) => { await o?.onConfirm?.(); return true; }, prompt: async () => '  onboarding  ' } }));
 
 const { default: DocumentTemplates } = await import('./DocumentTemplates');
 const tpl = (id, name, extra = {}) => ({ id, name, category: 'hr', status: 'active', state: 'published', department: '', publishedVersion: 1, ...extra });
@@ -56,5 +56,19 @@ describe('Templates - several at once', () => {
     const pick = await screen.findByLabelText('Category');
     fireEvent.change(pick, { target: { value: 'legal' } });
     await waitFor(() => expect(calls.updateDocTemplate).toHaveBeenCalledWith('t3', { category: 'legal' }));
+  });
+
+  it('moves the ticked templates to a category, a new one named on the spot (12/17/2026)', async () => {
+    calls.getDocTemplates.mockResolvedValue([tpl('t1', 'Joining Letter'), tpl('t2', 'Relieving Letter'),
+      tpl('t3', 'Visa NOC'), tpl('t4', 'Badge Form', { category: 'Onboarding' })]);
+    await openHr();
+    fireEvent.click(screen.getByLabelText('Select Joining Letter'));
+    fireEvent.click(screen.getByLabelText('Select Visa NOC'));
+    const move = screen.getByLabelText('Move to category');
+    expect([...move.options].map((o) => o.text)).toEqual(expect.arrayContaining(['Legal', 'Onboarding', 'New Category...']));
+    fireEvent.change(move, { target: { value: '__new__' } });       // typed "  onboarding  " joins Onboarding
+    await waitFor(() => expect(calls.updateDocTemplate).toHaveBeenCalledTimes(2));
+    expect(calls.updateDocTemplate.mock.calls).toEqual([['t1', { category: 'Onboarding' }], ['t3', { category: 'Onboarding' }]]);
+    await waitFor(() => expect(toastOk).toHaveBeenCalledWith('Moved 2 templates to Onboarding'));
   });
 });

@@ -508,6 +508,7 @@ class FakeIntacct:
 
     def __init__(self):
         self.calls, self.fail_update, self.ignore_update = [], "", False
+        self.renumber = False      # True = Intacct makes new lines whatever RECORDNO it is sent
         self.batches = {"5001": {
             "head": {"RECORDNO": "5001", "BATCHNO": "1294340", "JOURNAL": "IA", "BATCH_DATE": "09/30/2026", "BATCH_TITLE": "DDA Withdrawal",
                      "STATE": "Posted", "MODULE": "2.GL", "WHENMODIFIED": "10/01/2026 09:00:00", "CREATEDBY": "system"},
@@ -564,7 +565,8 @@ class FakeIntacct:
                 new = []
                 for n, g in enumerate(_re.findall(r"<GLENTRY>(.*?)</GLENTRY>", fn), start=1):
                     fields = dict(_re.findall(r"<(\w+)>([^<]*)</\1>", g))
-                    new.append({"RECORDNO": str(9900 + n), "BATCHNO": key, "LINE_NO": str(n), **fields})
+                    new.append({"RECORDNO": str(9900 + n), "BATCHNO": key, "LINE_NO": str(n), **fields,
+                                **({"RECORDNO": str(9900 + n)} if self.renumber else {})})
                 b["lines"] = new
                 b["head"]["WHENMODIFIED"] = "10/23/2026 12:00:00"
             return httpx.Response(200, text=self._ok(f"<data><glbatch><RECORDNO>{key}</RECORDNO></glbatch></data>"))
@@ -626,6 +628,31 @@ class EditOriginalTests(_Base):
             return db.query(models.AccountingAmaLineReview).filter(models.AccountingAmaLineReview.id == rid).first()
         finally:
             db.close()
+
+    def test_each_line_goes_back_with_its_own_record_number(self):
+        # Neil, 12/17/2026 (entry 92764): Intacct refused to DELETE a reconciled
+        # line - the lines are updated in place, each by its own RECORDNO.
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        rv = self._propose()
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+        self.assertEqual(pv["entries"][0]["update"]["lineRecords"], ["9001", "9002"])
+        r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": [rv["id"]]})
+        self.assertEqual(r.json()["results"][0]["outcome"], "edited", r.text)
+        sent = self.fake.updates()[0]
+        self.assertIn("<GLENTRY><RECORDNO>9001</RECORDNO><ACCOUNTNO>61000</ACCOUNTNO>", sent)
+        self.assertIn("<GLENTRY><RECORDNO>9002</RECORDNO><ACCOUNTNO>11000</ACCOUNTNO>", sent)
+        self.assertEqual([x["RECORDNO"] for x in self.fake.batches["5001"]["lines"]], ["9001", "9002"])
+
+    def test_line_record_numbers_can_be_switched_off(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        assumptions.AMA_KEEP_LINE_IDS = False
+        try:
+            rv = self._propose()
+            pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+            self.assertNotIn("lineRecords", pv["entries"][0]["update"])
+            self.assertNotIn("<GLENTRY><RECORDNO>", intacct_client.glbatch_update_xml(pv["entries"][0]["update"]))
+        finally:
+            assumptions.AMA_KEEP_LINE_IDS = True
 
     def test_preview_shows_exactly_what_the_push_sends_and_the_original_is_edited(self):
         assumptions.AMA_PUSH_TO_INTACCT = True
@@ -1005,6 +1032,7 @@ class EditOriginalTests(_Base):
         # Switched on, the push may try; lines that come back with new record
         # numbers (the fake makes new ones) are flagged, never marked Pushed.
         assumptions.AMA_EDIT_BANK_SOURCE = True
+        self.fake.renumber = True
         try:
             pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
             self.assertTrue(pv["ok"], pv)
