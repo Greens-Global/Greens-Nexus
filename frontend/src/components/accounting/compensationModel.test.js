@@ -233,6 +233,12 @@ describe('compensationModel', () => {
     expect(t.title).toBe('Employee Compensation Report - Valinda Cranfill (E-0084)');
   });
 
+  it('leaves Net Pay blank on paper when it is not known, never 0.00 (the 12/17/2026 review)', () => {
+    const unknown = { ...valinda, cur: { ...valinda.cur, netPay: null } };
+    expect(statementRows(unknown).find((r) => r.kind === 'total' && r.key === 'netPay')).toMatchObject({ cur: null, prior: 60676.84 });
+    expect(statementTable(unknown, { name: 'Valinda Cranfill (E-0084)' }).rows.at(-1)).toEqual(['Employee Net Pay', 60676.84, '']);
+  });
+
   it('says why a report is empty and what a failed Time Clock read means', () => {
     expect(emptyReason()).toMatch(/carries an employee/);
     expect(buildingHint(9)).toBe('Building 9 months of payroll cards for every employee. This can take up to a minute.');

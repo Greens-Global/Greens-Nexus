@@ -190,6 +190,9 @@ class LedgerReportTests(unittest.TestCase):
         self.assertEqual(comp_line("expense", "79999", "Holiday Pay"), "payroll")
         self.assertEqual(comp_line("expense", "79999", "Vision Insurance"), "health")
         self.assertEqual(comp_line("expense", "79999", "Pension Plan"), "k401")
+        # Whole words, with their plurals and compounds (the 12/17/2026 review).
+        self.assertEqual(comp_line("expense", "79999", "Employee Healthcare"), "health")
+        self.assertEqual(comp_line("expense", "79999", "Pensions"), "k401")
         self.assertEqual(comp_line("expense", "79999", "Year-End Bonuses"), "bonus")
 
     def test_parts_of_a_line(self):
@@ -300,6 +303,21 @@ class LedgerReportTests(unittest.TestCase):
         self.assertEqual((cur, through), ([(2027, "2027-11-01", "2027-12-31"), (2028, "2028-01-01", "2028-02-29")], "2028-02-29"))
         self.assertEqual((prior, prior_through), ([(2026, "2026-11-01", "2026-12-31"), (2027, "2027-01-01", "2027-02-28")], "2027-02-28"))
         self.assertEqual(like_for_like(["2027-01"], "2026-12-17")[0], [], "a period that has not started reads nothing")
+
+    def test_net_pay_is_not_known_when_one_year_of_the_period_was_not_read(self):
+        """The 12/17/2026 review: Last 12 Months spans two calendar years, read
+        one at a time. When one year's payroll-journal read fails, Net Pay from
+        the other year alone would be part of the period shown as all of it."""
+        full = {"rows": valinda_rows(), "labels": {}}
+        pj = {"rows": valinda_payroll(), "labels": {}}
+        both = build_report([("cur", 2025, full, pj), ("cur", 2026, full, pj)], {}, {})
+        self.assertIsNotNone(both[0]["cur"]["netPay"])
+        one = build_report([("cur", 2025, full, None), ("cur", 2026, full, pj)], {}, {})
+        self.assertIsNone(one[0]["cur"]["netPay"], "a year not read: not known, never a part-period sum")
+        self.assertEqual(one[0]["cur"]["totalPayroll"], both[0]["cur"]["totalPayroll"], "the cost side still shows")
+        prior_failed = build_report([("cur", 2026, full, pj), ("prior", 2025, full, None)], {}, {})
+        self.assertIsNotNone(prior_failed[0]["cur"]["netPay"], "only the period whose read failed is not known")
+        self.assertIsNone(prior_failed[0]["prior"]["netPay"])
 
     def test_one_person_by_period_and_by_vendor(self):
         def row(bucket, acct, title, debit=0.0, credit=0.0, section="expense"):

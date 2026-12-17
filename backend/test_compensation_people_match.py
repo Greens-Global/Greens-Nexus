@@ -34,6 +34,17 @@ class MatchPersonTests(unittest.TestCase):
         self.assertEqual(match_person(_people(), "E-0098", "Sam Roe"), {})   # two Sam Roes: no guess
         self.assertEqual(match_person(_people(), "E-0097", "Nobody Here"), {})
 
+    def test_a_rehire_is_one_email_two_people_with_a_name_are_no_guess(self):
+        """The 12/17/2026 review: two People rows with one name are one person
+        only when they carry one work email (a rehire) - then the one working
+        here now. Two different people who share a name are no guess."""
+        old = {"name": "John Smith", "email": "john@x.com", "active": False}
+        new = {"name": "John Smith", "email": "john@x.com", "active": True}
+        self.assertIs(match_person({"__by_name__": {"john smith": [old, new]}}, "E-0150", "John Smith"), new)
+        other = {"name": "John Smith", "email": "jsmith@x.com", "active": True}
+        self.assertEqual(match_person({"__by_name__": {"john smith": [old, other]}}, "E-0150", "John Smith"), {})
+        self.assertEqual(match_person({"__by_name__": {"john smith": [{**old, "email": ""}, other]}}, "E-0150", "John Smith"), {})
+
     def test_report_row_says_why_and_keeps_the_ledger_name(self):
         data = {"rows": [{"bucket": "E-0047--Nishita Shah", "section": "expense", "account_no": "61904",
                           "title": "Salaries", "debit": 7700, "credit": 0}], "labels": {"E-0047--Nishita Shah": "Nishita Shah"}}
