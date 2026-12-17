@@ -1630,8 +1630,16 @@ def _ama_reclasses(db: Session, user: dict, ctx: dict) -> list:
     from auth import require_module_grant
     from routers.accounting import entity_scope
     from routers.accounting_ask_review import reclass_action
-    if not ama_review.is_bookkeeper(db, _me(user)):
+    me = _me(user)
+    if not ama_review.may_push(db, me):
         return []
+    # Neil, 12/17/2026: "We don't need accountants approving other
+    # accountants." A change proposed by someone who may push is theirs to
+    # push and never stands here; one proposed by anyone else waits on the
+    # bookkeepers. Check In Intacct stands for the bookkeepers when the
+    # change needed review, else for whoever pushed it.
+    keeper = ama_review.is_bookkeeper(db, me)
+    who_push = ama_review.pushers(db)
     scope = entity_scope(user=require_module_grant("accounting", "viewer")(user={**user}, db=db), db=db)
     if scope["allowed"] is not None:
         return []
@@ -1639,6 +1647,12 @@ def _ama_reclasses(db: Session, user: dict, ctx: dict) -> list:
     out = []
     for r in (db.query(R).filter(R.reclass_status.in_((ama_review.AWAITING, ama_review.CHECK)))
               .order_by(R.proposed_at).limit(500).all()):
+        reviewed = ama_review.needs_review(r.proposed_by, who_push)
+        if r.reclass_status == ama_review.CHECK:
+            if not ((keeper and reviewed) or (r.approved_by or "").lower() == me):
+                continue
+        elif not (keeper and reviewed):
+            continue
         rv = {"accountNo": r.account_no or "", "toAccount": r.to_account or "", "newMemo": r.new_memo or "",
               "partyKind": r.party_kind or "", "partyId": r.party_id or "", "fields": dict(r.field_changes or {})}
         what = ama_review.change_words(rv)

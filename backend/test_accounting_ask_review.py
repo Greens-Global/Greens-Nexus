@@ -1036,7 +1036,11 @@ class EditOriginalTests(_Base):
             self.assertEqual(self.client.post(f"/accounting/ask/reviews/{rv['id']}/push").status_code, 403)
 
     def test_the_teams_names_seed_the_bookkeepers_until_a_list_is_saved(self):
-        self.assertEqual(set(assumptions.AMA_BOOKKEEPER_SEED_NAMES) >= {"Charmi Desai", "Neil Kadakia", "Urmi", "Priyanka", "Vinod"}, True)
+        self.assertEqual(set(assumptions.AMA_BOOKKEEPER_SEED_NAMES), {"Charmi Desai", "Urmi", "Priyanka", "Vinod"})
+        self.assertEqual(assumptions.AMA_ALSO_PUSH_NAMES, ("Neil Kadakia",))
+        import ama_review
+        self.assertTrue(ama_review.needs_review("someone@x.com", ["book@x.com"]))
+        self.assertFalse(ama_review.needs_review("Book@X.com", ["book@x.com"]))
         _as(EDITOR)
         self.client.put("/accounting/ask/settings", json={"bookkeepers": []})
         keep = assumptions.AMA_BOOKKEEPER_SEED_NAMES

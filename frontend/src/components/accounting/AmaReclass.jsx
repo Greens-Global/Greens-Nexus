@@ -45,6 +45,9 @@ const UUID = /^[0-9a-f-]{36}$/i;
 export function reclassLabel(rv) {
   if (!rv?.status) return '';
   if (rv.status === 'Pushed') return rv.pushMode === 'edit' ? 'Edited In Intacct' : rv.pushMode === 'intacct' ? 'Pushed To Intacct' : 'Approved For Import';
+  // A bookkeeper's own change needs no approval (Neil, 12/17/2026): the
+  // server says so with readyToPush; the status underneath is unchanged.
+  if (rv.status === AWAITING && rv.readyToPush) return 'Ready to Push';
   return rv.status;
 }
 
@@ -762,8 +765,8 @@ export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassM
             <h3 style={{ margin: 0 }}>Change This Line</h3>
             <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>
               {editMode
-                ? 'Pick what this line should say in Intacct. A bookkeeper reviews it, previews the change and makes it on the original entry - the amount and the date never change. The Nexus Note stays in Nexus.'
-                : 'Pick where this line belongs. A bookkeeper reviews it and pushes a new reclass entry - the original entry is never changed.'}
+                ? `Pick what this line should say in Intacct. ${isBookkeeper ? 'No approval needed - you preview the change and make it' : 'A bookkeeper reviews it, previews the change and makes it'} on the original entry - the amount and the date never change. The Nexus Note stays in Nexus.`
+                : `Pick where this line belongs. ${isBookkeeper ? 'No approval needed - you push' : 'A bookkeeper reviews it and pushes'} a new reclass entry - the original entry is never changed.`}
               {status && !afresh && <span style={{ color: status === 'Sent Back' || status === CHECK ? 'var(--bad-fg, #dc2626)' : 'var(--text-primary)', fontWeight: 600 }}> {reclassLabel(rv)}.</span>}
             </div>
           </div>
@@ -825,7 +828,9 @@ export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassM
               {rv.newMemo && <div><strong>Memo:</strong> {row.memo && rv.status !== 'Pushed' ? `${row.memo} -> ` : ''}{rv.newMemo}</div>}
               {Object.entries(shownPicks).map(([k, v]) => <div key={k}><strong>{FIELD_LABEL[k]}:</strong> {current[k] && rv.status !== 'Pushed' ? `${current[k]} -> ` : ''}{idName(v)}</div>)}
               {rv.reclassMemo && <div><strong>Memo On The Reclass:</strong> {rv.reclassMemo}</div>}
-              {status === AWAITING && <div style={{ color: 'var(--text-secondary)' }}>This change is with the bookkeeper. Only a bookkeeper can change it or push it to Intacct.</div>}
+              {status === AWAITING && <div style={{ color: 'var(--text-secondary)' }}>{rv.readyToPush
+                ? `${rv.proposedByName || 'A bookkeeper'} made this change - no approval needed. Preview it and push it to Intacct.`
+                : 'This change is with the bookkeeper. Only a bookkeeper can change it or push it to Intacct.'}</div>}
             </div>
           )}
 
@@ -863,7 +868,7 @@ export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassM
           <button type="button" className="secondary-btn" onClick={onClose} style={small}>Close</button>
           {editable && (
             <button type="button" className={isBookkeeper ? 'secondary-btn' : 'primary-btn'} disabled={!!busy || !changed || (!dirty && status === AWAITING)} onClick={save} style={small}>
-              {busy === 'save' ? 'Saving...' : isBookkeeper && status === AWAITING ? 'Save Changes' : 'Send To Bookkeeper'}
+              {busy === 'save' ? 'Saving...' : isBookkeeper && status === AWAITING ? 'Save Changes' : isBookkeeper ? 'Save Change' : 'Send To Bookkeeper'}
             </button>
           )}
           {canPreview && (

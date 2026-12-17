@@ -99,6 +99,7 @@ describe('the other side (pure)', () => {
   it('builds the line the server keys and the status label', () => {
     expect(lineBody(line({ departmentId: '', department: '4300 Real Estate' }))).toMatchObject({ entityCode: '12001', lineId: 'L1', amount: 3000, departmentId: '4300', description: 'DDA Withdrawal' });
     expect(reclassLabel(review())).toBe('Awaiting Bookkeeper');
+    expect(reclassLabel(review({ readyToPush: true }))).toBe('Ready to Push');   // a bookkeeper's own change (Neil, 12/17/2026)
     expect(reclassLabel(review({ status: 'Pushed', pushMode: 'intacct' }))).toBe('Pushed To Intacct');
     expect(reclassLabel(review({ status: 'Pushed', pushMode: 'import' }))).toBe('Approved For Import');
     expect(reclassLabel(review({ status: 'Pushed', pushMode: 'edit' }))).toBe('Edited In Intacct');

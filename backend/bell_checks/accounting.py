@@ -116,6 +116,10 @@ def _ama_reclass(db, row, memo):
             return False                   # picked again, or pushed
         return True if row.recipient == (r.proposed_by or "").lower() else None
     if status == ama_review.AWAITING:
+        # A change proposed by someone who may push needs nobody's approval
+        # (Neil, 12/17/2026) - its bells are settled for every bookkeeper.
+        if not ama_review.needs_review(r.proposed_by, _memo(memo, "ama_pushers", lambda: ama_review.pushers(db))):
+            return False
         keepers = _memo(memo, "bookkeepers", lambda: {e.lower() for e in ama_review.bookkeepers(db)})
         return True if row.recipient in keepers else None
     if status in (ama_review.PUSHING, ama_review.CHECK):

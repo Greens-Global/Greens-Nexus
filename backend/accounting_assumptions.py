@@ -237,7 +237,14 @@ MANUAL_JE_CACHE_SECONDS = _env_int("NEXUS_MANUAL_JE_CACHE_SECONDS", 300)
 # here. Saving the Bookkeepers list in AMA Settings replaces this seed.
 AMA_BOOKKEEPERS_ENV = "NEXUS_AMA_BOOKKEEPERS"
 AMA_BOOKKEEPERS_FALLBACK = _emails(AMA_BOOKKEEPERS_ENV)
-AMA_BOOKKEEPER_SEED_NAMES = ("Charmi Desai", "Neil Kadakia", "Urmi", "Priyanka", "Vinod")
+AMA_BOOKKEEPER_SEED_NAMES = ("Charmi Desai", "Urmi", "Priyanka", "Vinod")
+# Neil, 12/17/2026: "bookkeepers are Charmi, Priyanka, Urmi, Vinod right now.
+# Neil is the managing principal but should be allowed to push changes if he
+# wants." People who may PUSH as a bookkeeper does (their own changes need no
+# approval, and they may push anyone's) without being a bookkeeper: nothing
+# is belled to them and nothing waits on them in Approvals. Matched to the
+# People list like the seed above - names only, never an email.
+AMA_ALSO_PUSH_NAMES = ("Neil Kadakia",)
 
 # CR-13 (assumption, Charmi to confirm): may a bookkeeper approve and push a
 # reclass they proposed themselves? Chosen: yes - the bookkeeper IS the

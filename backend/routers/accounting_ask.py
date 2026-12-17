@@ -671,7 +671,7 @@ async def list_items(entity: Optional[str] = None, from_: Optional[str] = Query(
 def _reviews_and_role(reach: Optional[set], email: str) -> tuple[list[dict], bool]:
     db = SessionLocal()
     try:
-        return ama_review.load_reviews(db, reach, _names), ama_review.is_bookkeeper(db, email)
+        return ama_review.load_reviews(db, reach, _names), ama_review.may_push(db, email)
     finally:
         db.close()
 

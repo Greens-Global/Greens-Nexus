@@ -191,7 +191,7 @@ def _commit(db: Session) -> None:
 
 
 def _detail(db: Session, r: models.AccountingAmaLineReview) -> dict:
-    return ama_review.review_out(r, _names(db, ama_review.review_names(r)))
+    return ama_review.review_out(r, _names(db, ama_review.review_names(r)), ama_review.pushers(db))
 
 
 def _get_review(db: Session, review_id: str, reach: Optional[set], lock: bool = False) -> models.AccountingAmaLineReview:
@@ -361,7 +361,7 @@ async def propose(body: ReclassBody, who: dict = Depends(caller)):
     def work():
         db = SessionLocal()
         try:
-            keeper = ama_review.is_bookkeeper(db, me)
+            keeper = ama_review.may_push(db, me)
             r = _get_or_new(db, fields)
             status = r.reclass_status or ""
             # A memo change pushed by itself left the line where it was: a
@@ -396,7 +396,9 @@ async def propose(body: ReclassBody, who: dict = Depends(caller)):
                 ama_review.log(r, me, f"Proposed {what}", now)
                 pick = f"GL {to}{(' ' + title) if title else ''}{party_txt}" if to else ""
                 said = ", ".join(x for x in (pick or party_txt.lstrip(", "), "a new memo" if memo_to else "", pick_txt) if x)
-                for k in ama_review.bookkeepers(db):
+                # A bookkeeper's own change needs no approval (Neil,
+                # 12/17/2026): it is theirs to push - nobody is belled.
+                for k in (ama_review.bookkeepers(db) if not keeper else ()):
                     _notify(db, r, k, f"AMA Change Awaiting Bookkeeper: {_label(r)}",
                             f"{name} picked {said}. Review and push it to Intacct.", me)
             _commit(db)
@@ -407,7 +409,7 @@ async def propose(body: ReclassBody, who: dict = Depends(caller)):
 
 
 def _must_keep(db: Session, me: str) -> None:
-    if not ama_review.is_bookkeeper(db, me):
+    if not ama_review.may_push(db, me):
         raise HTTPException(status_code=403, detail="Only a bookkeeper can approve, send back or push a reclass.")
 
 
