@@ -77,3 +77,10 @@ export function searchOptions(options, query) {
 
 /** True when some option of the field carries an entity number. */
 export const hasCodes = (field) => (field?.options || []).some((o) => o && typeof o === 'object' && o.code);
+
+/** The Intacct entity with exactly this number, or null. */
+export function entityByCode(entities, code) {
+  const c = cleanCode(code);
+  if (!c) return null;
+  return (entities || []).find((e) => e && String(e.code) === c && e.name) || null;
+}

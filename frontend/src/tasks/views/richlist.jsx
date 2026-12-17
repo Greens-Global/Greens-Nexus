@@ -211,7 +211,7 @@ const dueColor = (iso, completed) => {
 // `search`: a box over the list - words find a name, digits an option's
 // entity number (entityCodes.js) - with Up / Down / Enter.
 const SEARCH_FROM = 8;
-export function PillSelect({ label, color, tint, icon, options, currentKey, onSelect, center, variant, search = false }) {
+export function PillSelect({ label, color, tint, icon, options, currentKey, onSelect, center, variant, search = false, hint }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const ref = useRef(null);
@@ -224,7 +224,7 @@ export function PillSelect({ label, color, tint, icon, options, currentKey, onSe
     startAt: shown.findIndex((o) => o.key === currentKey) });
   return (
     <div ref={ref} style={{ position: 'relative', display: 'flex', justifyContent: center ? 'center' : 'flex-start', minWidth: 0, maxWidth: '100%', ...(variant ? { width: '100%', alignSelf: 'stretch' } : {}) }}>
-      <button onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }} style={variant ? {
+      <button title={hint} onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }} style={variant ? {
         display: 'flex', alignItems: 'center', justifyContent: center ? 'center' : 'flex-start', gap: 4, minWidth: 0, width: '100%', padding: 0,
         background: 'none', border: 'none', cursor: 'pointer', fontFamily: FONT, color: NX.dim,
       } : {
@@ -982,7 +982,7 @@ function FieldCell({ field, value, onChange, people = [] }) {
     return (
       <PillSelect center label={cur ? cur.label : '-'} color={cur ? cur.color : NX.faint} tint={cur ? `${cur.color}1a` : 'transparent'}
         currentKey={value || ''} options={[{ key: '', label: 'None', color: NX.faint }, ...opts]} onSelect={onChange}
-        search={opts.length > SEARCH_FROM || opts.some((o) => o.code)} />
+        search={opts.length > SEARCH_FROM || opts.some((o) => o.code)} hint={cur?.code ? `${cur.code} ${cur.label}` : undefined} />
     );
   }
   if (field.type === 'date') {

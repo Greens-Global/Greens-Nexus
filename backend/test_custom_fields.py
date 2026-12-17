@@ -41,6 +41,18 @@ class NormalizeOptionsTests(unittest.TestCase):
         self.assertTrue(all(o["color"].startswith("#") for o in out))
         self.assertNotEqual(out[0]["color"], out[1]["color"])
 
+    def test_an_intacct_entity_number_is_kept_beside_the_name(self):
+        """Neil, 12/17/2026: type the entity's number to pick it. A clean number
+        is kept; anything else is dropped, never stored half-right."""
+        out = normalize_field_options([
+            {"label": "MCD Service Inc.", "code": " 56000 "},
+            {"label": "Sub", "code": "12000-1"},
+            {"label": "Bad", "code": "56a"},
+            {"label": "None"},
+        ])
+        self.assertEqual([o.get("code") for o in out], ["56000", "12000-1", None, None])
+        self.assertEqual(out[0]["id"], "MCD Service Inc.")   # the stored value stays the name
+
     def test_blank_options_are_dropped(self):
         self.assertEqual(normalize_field_options(["", "  ", {"label": ""}, None]), [])
 

@@ -28,7 +28,7 @@ import TasksWorkspace from './TasksWorkspace';
 import { FormulaEditor } from './FormulaColumn';
 import { checkFormula, normalizeFormat, formulaContext, previewRows, fieldNameProblem, formulaNameProblem, builtinNameHint, formulasUsing } from './formula';
 import { groupFieldChanges, foldBulkChanges } from './fieldHistory';
-import { cleanCode, matchEntityCodes } from './entityCodes';
+import { cleanCode, entityByCode, matchEntityCodes } from './entityCodes';
 import AnchoredMenu from '../components/AnchoredMenu';
 import { TeamModal, deptIcon } from './TeamsView';
 import HoldButton, { HOLD_MAJOR_MS, HOLD_RECORD_MS } from '../ui/HoldButton';
@@ -1039,11 +1039,36 @@ export function FieldModal({ projects = [], field = null, onClose, onSave, store
   const [codesOn, setCodesOn] = useState(() => (field?.options || []).some((o) => o && o.code));
   const [matchNote, setMatchNote] = useState(null);
   const [matching, setMatching] = useState(false);
+  // Intacct's entities, read once (Match, or the first number typed on a
+  // row with no name). null = not read yet; [] = could not be read.
+  const entitiesRef = useRef(null);
+  const loadEntities = async () => {
+    if (entitiesRef.current) return entitiesRef.current;
+    const r = await api.getAccountingLocations();
+    entitiesRef.current = r?.entities || [];
+    return entitiesRef.current;
+  };
+  // A number typed on a row whose name is still blank fills the name from
+  // Intacct (Neil, 12/17/2026: "Make it easy so that we can type it in") -
+  // a typed name is never replaced.
+  const typeCode = (i, raw) => {
+    const code = raw.replace(/[^\d-]/g, '');
+    setOpt(i, { code });
+    if (!cleanCode(code) || options[i]?.label.trim()) return;
+    loadEntities().then((list) => {
+      const hit = entityByCode(list, code);
+      if (!hit) return;
+      setOptions((prev) => prev.map((o, idx) => (idx === i && o.code === code && !o.label.trim() ? { ...o, label: hit.name } : o)));
+    }).catch(() => { entitiesRef.current = []; });
+  };
+  const addByNumber = () => {
+    setCodesOn(true);
+    setOptions((prev) => [...prev, { label: '', code: '', color: FIELD_OPTION_COLORS[prev.length % FIELD_OPTION_COLORS.length] }]);
+  };
   const matchIntacct = async () => {
     setMatching(true);
     try {
-      const r = await api.getAccountingLocations();
-      const found = matchEntityCodes(options.map((o) => ({ id: o.label, label: o.label })), r?.entities || []);
+      const found = matchEntityCodes(options.map((o) => ({ id: o.label, label: o.label })), await loadEntities());
       const named = options.filter((o) => o.label.trim());
       const filled = named.filter((o) => !o.code && found[o.label]).length;
       const none = named.filter((o) => !o.code && !found[o.label]).map((o) => o.label.trim());
@@ -1052,6 +1077,7 @@ export function FieldModal({ projects = [], field = null, onClose, onSave, store
       setMatchNote({ text: `Filled in ${filled} entity number${filled === 1 ? '' : 's'} from Intacct.`
         + (none.length ? ` No Intacct entity has the name of ${none.join(', ')} - type the number if it has one.` : '') });
     } catch {
+      entitiesRef.current = null;
       setMatchNote({ text: "Couldn't read Intacct's entities - this needs Accounting access. You can still type the numbers.", warn: true });
       setCodesOn(true);
     } finally {
@@ -1136,7 +1162,7 @@ export function FieldModal({ projects = [], field = null, onClose, onSave, store
             {options.map((o, i) => (
               <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 {codesOn && (
-                  <input value={o.code || ''} onChange={(e) => setOpt(i, { code: e.target.value.replace(/[^\d-]/g, '') })} inputMode="numeric"
+                  <input value={o.code || ''} onChange={(e) => typeCode(i, e.target.value)} inputMode="numeric"
                     placeholder="Entity #" aria-label={`Intacct entity number for ${o.label || `option ${i + 1}`}`}
                     style={{ ...inputStyle, width: 88, flex: 'none', fontVariantNumeric: 'tabular-nums' }} />
                 )}
@@ -1159,9 +1185,17 @@ export function FieldModal({ projects = [], field = null, onClose, onSave, store
             <Plus size={14} />Add Option
           </button>
           {type === 'select' && (
-            <button type="button" style={{ ...btn('ghost'), marginTop: 8, marginLeft: 6 }} disabled={matching} onClick={matchIntacct}>
-              {matching ? 'Reading Intacct...' : 'Match to Intacct Entities'}
-            </button>
+            <>
+              <button type="button" style={{ ...btn('ghost'), marginTop: 8, marginLeft: 6 }} onClick={addByNumber}>
+                <Plus size={14} />Add by Entity Number
+              </button>
+              <button type="button" style={{ ...btn('ghost'), marginTop: 8, marginLeft: 6 }} disabled={matching} onClick={matchIntacct}>
+                {matching ? 'Reading Intacct...' : 'Match to Intacct Entities'}
+              </button>
+            </>
+          )}
+          {type === 'select' && codesOn && !matchNote && (
+            <div style={{ fontSize: 12, marginTop: 6, color: NX.dim }}>Type an entity number on a row with no name and the name fills in from Intacct.</div>
           )}
           {matchNote && <div role="status" style={{ fontSize: 12, marginTop: 6, color: matchNote.warn ? NX.redInk : NX.dim }}>{matchNote.text}</div>}
         </div>
