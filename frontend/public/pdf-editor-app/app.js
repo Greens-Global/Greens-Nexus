@@ -912,7 +912,9 @@
                 const step = e.shiftKey ? 10 : 1;
                 const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
                 const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+                _followStart(sel);
                 sel.forEach(o => { o.set({ left: (o.left || 0) + dx, top: (o.top || 0) + dy }); o.setCoords(); });
+                _followStep(sel);
                 fabricCanvas.requestRenderAll();
                 // A held arrow is ONE move: the step is recorded when the keys rest,
                 // not once per repeat (a second of holding used to fill the history).
@@ -934,6 +936,7 @@
             // stopImmediatePropagation covers the case where both handlers sit on
             // the same target and registration order would otherwise decide.
             e.stopImmediatePropagation();
+            try { measureCancel(); } catch (_) {}   // a picked cutout area, a stray point
             document.getElementById('measureTool')?.classList.remove('active');
             shapeKind = 'rect';                // leave the measure engine
             state.activeTool = 'select';
@@ -1251,7 +1254,7 @@
             // Nothing measured, counted or found in the last document belongs to
             // this one: a scale left over would put wrong lengths on a new drawing.
             Object.keys(_pageScales).forEach((k) => delete _pageScales[k]);
-            measureScale = null; _scaleLocked = false; _countSeq = 0;
+            measureScale = null; _scaleLocked = false;
             _endFormFill();   // answers typed on the last file's form do not follow
             _suppressCoverWarn = false;
             _searchGen++; searchResults = []; searchCurrentIdx = -1; clearSearchHighlights();
@@ -1358,15 +1361,27 @@
         // Save state on object modifications
         fabricCanvas.on('object:modified', (e) => {
             if (e && e.target && e.target.excludeFromExport) return; // crop box etc.
-            // Reshaping/moving a measurement must recompute its value (M3).
-            if (e && e.target && e.target._measure && typeof _remeasureShape === 'function') {
-                _remeasureShape(e.target);
-            }
+            // A measurement that was moved, stretched or turned - by itself or
+            // among several picked together - takes its label, arc, circle and
+            // cutouts along, and reads its value again from where it is now (M3).
+            const moved = _transformTargets(e && e.target);
+            _followStep(moved);
+            moved.forEach((o) => {
+                if (o._measure) { _remeasureShape(o); _redrawDecor(o); }
+                // A cutout moved or reshaped changes the area it was cut from.
+                else if (o._cutoutFor) { const area = _findMeasureShape(o._cutoutFor); if (area) _remeasureShape(area); }
+            });
             // A dragged caption gets/updates its leader line back to the anchor (M22).
             if (e && e.target && e.target._measureCaption && typeof _updateLeaderFor === 'function') {
                 _updateLeaderFor(e.target);
             }
             saveAnnotationState();
+        });
+        // Where each measurement stood when the drag began, so its label and the
+        // rest can be moved by exactly as much as it has moved.
+        fabricCanvas.on('before:transform', (e) => { _followStart(_transformTargets(e && e.transform && e.transform.target)); });
+        ['object:moving', 'object:scaling', 'object:rotating', 'object:skewing'].forEach((ev) => {
+            fabricCanvas.on(ev, (e) => { _followStep(_transformTargets(e && e.target)); });
         });
         // Live leader while dragging a caption.
         fabricCanvas.on('object:moving', (e) => {
@@ -1413,6 +1428,8 @@
             // Edited text that is deleted takes its patch along: the original
             // words show again, instead of a blank patch nobody can pick up.
             const gone = e && e.target;
+            // A cutout that is deleted gives its area back to the measurement.
+            if (!_isRestoring && gone && gone._cutoutFor) _cutoutChanged(gone);
             if (!_isRestoring && gone && gone._isTextEdit && gone._editId) {
                 const cover = fabricCanvas.getObjects().find(o => o._isTextCover && o._editId === gone._editId);
                 if (cover) { _isRestoring = true; fabricCanvas.remove(cover); _isRestoring = false; fabricCanvas.requestRenderAll(); }
@@ -1492,14 +1509,11 @@
         fabricCanvas.on('mouse:move', polyMove);
         fabricCanvas.on('mouse:dblclick', polyFinish);
 
-        // Count tool: each click drops a numbered marker.
-        fabricCanvas.on('mouse:down', handleCountClick);
-
         // Measurement / dimension tools (calibrate, length, perimeter, area).
         fabricCanvas.on('mouse:down', handleMeasureClick);
         fabricCanvas.on('mouse:move', handleMeasureMove);
         fabricCanvas.on('mouse:up', handleMeasureUp);
-        fabricCanvas.on('mouse:dblclick', measureFinish);
+        fabricCanvas.on('mouse:dblclick', handleMeasureDbl);
 
         // Text-snap highlight / underline / strikethrough
         fabricCanvas.on('mouse:down', handleHilightStart);
@@ -1598,7 +1612,7 @@
     async function _renderPageNow(pageNum, gen) {
         state.currentPage = pageNum;
         dom.pageInput.value = pageNum;
-        // Each sheet can carry its own stored scale (Store Scale in Page).
+        // Each sheet carries its own scale.
         _applyStoredScaleForPage(pageNum);
 
         setStatus(`Rendering page ${pageNum}...`);
@@ -1775,7 +1789,8 @@
         // that are going away: its points mean nothing on the new canvas (the
         // length or area would come out wrong) - it is called off, and said so.
         try {
-            if (measurePts.length) { measureCancel(); setStatus('Measurement canceled - the page or zoom changed. Start it again.'); }
+            if (measurePts.length || measureKind || _cutoutTarget) { measureCancel(); showToast('Measurement canceled - the page or zoom changed. Start it again.'); }
+            if (polyPts.length || polyKind) { polyCancel(); showToast('Shape canceled - the page or zoom changed. Start it again.'); }
         } catch (_) {}
         // Anything added since the last save belongs to the page the canvas holds.
         saveCurrentAnnotations();
@@ -2155,6 +2170,9 @@
             if (o.strokeWidth && (o.strokeUniform || o.type === 'i-text' || o.type === 'text' || o.type === 'textbox')) {
                 o.strokeWidth = o.strokeWidth * ratio;
             }
+            // Where a measurement's label belongs is a place on the page as well:
+            // left at the old zoom, its leader ran off to nowhere after a zoom.
+            if (o._anchor) o._anchor = { x: o._anchor.x * ratio, y: o._anchor.y * ratio };
             o.setCoords();
         });
         fabricCanvas.renderAll();
@@ -2357,7 +2375,7 @@
             // An Edit Text patch and a measurement's arc or circle are not things
             // to pick up by themselves: dragged away, the patch uncovers the old
             // words and the arc leaves its measurement. They go with their owner.
-            const inert = !!(obj._isTextCover || obj._measureDecor);
+            const inert = !!(obj._isTextCover || obj._measureDecor || _isCountNumber(obj));
             obj.selectable = !inert;
             obj.evented = !inert;
         });
@@ -2374,7 +2392,7 @@
                     // Existing text stays editable so you can click it to re-edit
                     // (text was write-once before); everything else is inert so a
                     // click on empty canvas creates a new box.
-                    const isText = obj.type === 'i-text' || obj.type === 'text' || obj.type === 'textbox';
+                    const isText = (obj.type === 'i-text' || obj.type === 'text' || obj.type === 'textbox') && !_isCountNumber(obj);
                     obj.selectable = isText;
                     obj.evented = isText;
                 });
@@ -2576,7 +2594,9 @@
         // Switching tools (or re-picking one) must abandon any half-drawn
         // measurement - otherwise the leftover points + preview leak into the
         // next tool and it finishes a bogus shape from the old anchor.
-        if (k !== shapeKind) { try { measureCancel(); } catch (_) {} }
+        // Re-picking the SAME tool does too: a stray first click of Calibrate
+        // used to wait, unseen, to be the start of the next line.
+        try { measureCancel(); } catch (_) {}
         shapeKind = k;
         // One-line hint per measure tool so the click sequence + snapping is discoverable.
         const hints = {
@@ -2655,6 +2675,8 @@
         polyPreview = (polyKind === 'polygon')
             ? new fabric.Polygon(pts, base)
             : new fabric.Polyline(pts, { ...base, fill: '' });
+        // A guide, like the measuring rubber band: never banked or saved.
+        polyPreview.excludeFromExport = true;
         _isRestoring = true;
         fabricCanvas.add(polyPreview);
         _isRestoring = false;
@@ -2699,27 +2721,6 @@
         fabricCanvas.renderAll();
     }
 
-    // ── Count tool ─────────────────────────────────────────────────────────────
-    // When the 'count' shape kind is active, each click drops a numbered marker.
-    // The number auto-increments across clicks so you can tally items on a plan.
-    // The count is per current session/page; markers carry _countMark so a live
-    // total can be read from the canvas.
-    let countNext = 1;
-    function countNextNumber() {
-        // Resume numbering after the highest existing count marker on this page.
-        let max = 0;
-        if (fabricCanvas) fabricCanvas.forEachObject((o) => { if (o._countMark && o._countNum > max) max = o._countNum; });
-        return max + 1;
-    }
-    function handleCountClick(opt) {
-        if (state.activeTool !== 'shape' || shapeKind !== 'count') return;
-        // S2: the old Shapes Count is unified with Measure > Count so there's ONE
-        // tally in the Markups list. Delegate to the measure count engine.
-        if (opt.target && (opt.target._countMark || opt.target._measurePt)) return;
-        const p = fabricCanvas.getPointer(opt.e);
-        placeCountMarker(p);
-    }
-
     // ── Measurement / Dimension (Bluebeam-style, with scale calibration) ────────
     // measureScale = real-world units per PAGE pixel (i.e. at zoom 1). Set once by
     // calibrating against a known distance; then length/area/perimeter read out in
@@ -2727,9 +2728,8 @@
     let measureScale = null;   // number (units per page-pixel) | null = uncalibrated
     let measureUnit = 'ft';    // display unit label
     let _scaleLocked = false;  // when true, Calibrate/Set Scale are blocked
-    // Per-page stored scales: page number -> { scale, unit }. "Store Scale in
-    // Page" saves here so each sheet keeps its own calibration across page
-    // switches, save, and reload.
+    // Per-page scales: page number -> { scale, unit }. Every scale change is
+    // kept here, so each sheet keeps its own calibration while the file is open.
     const _pageScales = {};
     // Live-scale chip updater; reassigned to the real implementation below. A
     // let-with-stub avoids a temporal-dead-zone error from callers that run
@@ -2782,13 +2782,6 @@
         _updateScaleChip();
         return _scaleLocked;
     };
-    window.storeScaleInPage = function () {
-        if (!measureScale) { showToast('Set a scale first, then store it'); return; }
-        _pageScales[state.currentPage] = { scale: measureScale, unit: measureUnit };
-        showToast('Scale stored on page ' + state.currentPage + ' - it will reload with this sheet');
-        setStatus('Scale stored in page ' + state.currentPage);
-        _updateScaleChip();
-    };
     // ISO 32000 defines a page /VP viewport with a /Measure dict (the "embedded
     // scale"). Read it via pdf-lib if present so a drawing that already carries a
     // scale can be used without re-calibrating.
@@ -2800,10 +2793,9 @@
             const vp = page.node.lookup(PDFLib.PDFName.of('VP'));
             const found = _readEmbeddedMeasure(vp);
             if (!found) { showToast('No embedded scale found in this PDF - use Calibrate or Set Scale'); return; }
-            measureScale = found.scale; measureUnit = found.unit;
-            _pageScales[state.currentPage] = { scale: measureScale, unit: measureUnit };
-            showToast('Using the PDF\'s embedded scale - measurements show in ' + measureUnit);
-            setStatus('Embedded scale loaded: measurements in ' + measureUnit);
+            // The one path every scale change takes: the scale line updates and
+            // measurements already on the page are offered a recalculation.
+            await _applyScaleChange(found.scale, _normUnit(found.unit) || found.unit, 'Embedded scale loaded');
         } catch (e) { console.warn(e); showToast('Could not read an embedded scale from this PDF'); }
     };
     // Parse a /VP array's first /Measure /RL (ratio) into units-per-page-pixel.
@@ -2833,7 +2825,6 @@
     let measurePts = [];       // active measurement points (canvas px)
     let measurePreview = null; // live fabric preview
     let measureKind = null;    // 'mlength' | 'mperim' | 'marea' while collecting
-    let pendingCalib = null;   // {p1, p2} awaiting the real-length prompt
     let _cutoutTarget = null;  // the area shape a cutout is being subtracted from
     // Measurements keep their OWN color, independent of the last drawing tool
     // (M16). Defaults to a blueprint blue; the Edit dialog and a measure color
@@ -2911,18 +2902,23 @@
     _loadToolChest();
     // Global show/hide for all measurement captions on the plan (M21).
     let _measureLabelsHidden = false;
+    // A measurement's label, or the leader drawn to one.
+    function _isMeasureLabel(o) { return !!o && ((o._midLink && o.type === 'text') || !!o._isLeader); }
+    // Hidden labels: every label while they are switched off, and the label of a
+    // measurement whose own "Hide the label" is ticked. A hidden label is hidden
+    // on the page AND left out of the saved file - what you see is what you save,
+    // as with a hidden layer.
+    function _labelOff(o) { return _isMeasureLabel(o) && (_measureLabelsHidden || !!o._labelHidden); }
     window.toggleMeasureLabels = function () {
         _measureLabelsHidden = !_measureLabelsHidden;
         if (fabricCanvas) {
-            fabricCanvas.forEachObject((o) => {
-                if (o._midLink && o.type === 'text') o.set({ visible: !_measureLabelsHidden });
-            });
-            fabricCanvas.requestRenderAll(); saveCurrentAnnotations();
+            applyLayerVisibility(); saveCurrentAnnotations();
+            markDirty();   // it changes what the saved file holds
         }
         showToast(_measureLabelsHidden ? 'Measurement labels hidden' : 'Measurement labels shown');
         return _measureLabelsHidden;
     };
-    window.setMeasurePrecision = function (n) { _measurePrecision = Math.max(0, Math.min(6, n | 0)); if (window.renderMeasureList) window.renderMeasureList(); };
+    window.setMeasurePrecision = function (n) { _measurePrecision = Math.max(0, Math.min(6, n | 0)); _relabelAllOnPage(); };
 
     // Canvas px -> page px (undo the zoom) so measurements are zoom-independent.
     const toPagePx = (d) => d / (state.zoom || 1);
@@ -2947,14 +2943,13 @@
         let best = null, bestD = SNAP_PX;
         fabricCanvas.forEachObject((o) => {
             if (!o._measure && !o._measurePt) return;
-            const verts = [];
-            if (o.type === 'line') { verts.push({ x: o.x1, y: o.y1 }, { x: o.x2, y: o.y2 }); }
-            else if (o.points && o.points.length) {
-                // Polyline/Polygon points are relative to the object's own origin.
-                const ox = o.left, oy = o.top;
-                const px0 = o.pathOffset ? o.pathOffset.x : 0, py0 = o.pathOffset ? o.pathOffset.y : 0;
-                o.points.forEach(pt => verts.push({ x: ox + (pt.x - px0), y: oy + (pt.y - py0) }));
-            } else if (o._measurePt) { verts.push({ x: o.left, y: o.top }); }
+            // Where the ends and corners really are on the page now. (The old sums
+            // put a polygon's corners half its width up and left of the truth, and
+            // a line's ends at its middle after any zoom or page change.)
+            let verts = [];
+            if (o.type === 'line') verts = _measureEnds(o);
+            else if (o.points && o.points.length) verts = _absVerts(o);
+            else if (o._measurePt) verts = [{ x: o.left, y: o.top }];
             for (const v of verts) {
                 const d = Math.hypot(v.x - p.x, v.y - p.y);
                 if (d < bestD) { bestD = d; best = v; }
@@ -3115,16 +3110,6 @@
     }
     window.setMeasureScaleDirect = setScaleDirect;
 
-    function fmtMeasure(pagePixels, kind) {
-        if (!measureScale) return '(set scale first)';
-        if (kind === 'area') {
-            const val = pagePixels * measureScale * measureScale; // px^2 -> unit^2
-            return _fmtNum(val) + ' ' + measureUnit + '²';
-        }
-        const val = pagePixels * measureScale;
-        return _fmtNum(val) + ' ' + measureUnit;
-    }
-
     function measureStyleBase() {
         const sw = parseInt(dom.sizePicker.value, 10) || 2;
         // Measurements use their own color state, NOT the last drawing tool's (M16).
@@ -3147,6 +3132,135 @@
             a += pts[i].x * pts[j].y - pts[j].x * pts[i].y;
         }
         return Math.abs(a) / 2;
+    }
+
+    // The two ends of a measured line, where they are on the canvas now.
+    function _measureEnds(o) {
+        const mtx = o.calcTransformMatrix(); const c = o.calcLinePoints();
+        return [fabric.util.transformPoint({ x: c.x1, y: c.y1 }, mtx),
+                fabric.util.transformPoint({ x: c.x2, y: c.y2 }, mtx)];
+    }
+    // Where a measurement's label belongs, worked out from where the shape is.
+    function _measureAnchor(o) {
+        const m = o && o._measure; if (!m) return null;
+        if (o.type === 'line') { const [a, b] = _measureEnds(o); return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - 12 }; }
+        if (o.points && o.points.length) {
+            const v = _absVerts(o);
+            if (m.kind === 'mangle') return v[1] ? { x: v[1].x + 14, y: v[1].y - 14 } : null;
+            if (m.area || m.cubic) return { x: v.reduce((t, q) => t + q.x, 0) / v.length, y: v.reduce((t, q) => t + q.y, 0) / v.length };
+            return { x: v[0].x, y: v[0].y - 14 };
+        }
+        // A count dot or a filled room: from its middle (true inside a selection too).
+        const c = fabric.util.transformPoint({ x: 0, y: 0 }, o.calcTransformMatrix());
+        return m.kind === 'mcount' ? { x: c.x, y: c.y - 16 } : c;
+    }
+    // A count's number: text tied to its dot, not a caption of its own.
+    function _isCountNumber(o) { return !!(o && o._midLink && o.type === 'text' && !o._measureCaption); }
+    // What belongs to a measurement besides its shape: its label (a count's
+    // number), the arc or circle drawn for it, a leader, an area's cutouts.
+    function _measureFollowers(mid) {
+        const out = [];
+        if (!mid || !fabricCanvas) return out;
+        fabricCanvas.forEachObject((o) => {
+            if (o._measure) return;
+            if (o._midLink === mid || o._cutoutFor === mid || (o._measureDecor && o._decorFor === mid)) out.push(o);
+        });
+        return out;
+    }
+    function _shiftFollowers(shape, dx, dy) {
+        if (!shape || !shape._measure || (!dx && !dy)) return;
+        _measureFollowers(shape._measure._mid).forEach((o) => {
+            if (o._anchor) o._anchor = { x: o._anchor.x + dx, y: o._anchor.y + dy };
+            // Picked up together with its measurement, it has moved already.
+            if (o.group && o.group === shape.group) return;
+            o.set({ left: (o.left || 0) + dx, top: (o.top || 0) + dy });
+            o.setCoords();
+        });
+    }
+    // The markups a drag, a stretch or a nudge is acting on.
+    function _transformTargets(t) {
+        if (!t) return [];
+        if (Array.isArray(t)) return t;
+        return t.type === 'activeSelection' && t.getObjects ? t.getObjects() : [t];
+    }
+    // Following works by difference: where each measurement's label belonged
+    // when the move began, against where it belongs now.
+    let _followFrom = new Map();
+    function _followStart(targets) {
+        _followFrom = new Map();
+        _transformTargets(targets).forEach((o) => {
+            if (!o || !o._measure) return;
+            const a = _measureAnchor(o); if (a) _followFrom.set(o, a);
+        });
+    }
+    function _followStep(targets) {
+        _transformTargets(targets).forEach((o) => {
+            if (!o || !o._measure) return;
+            const was = _followFrom.get(o), now = _measureAnchor(o);
+            if (was && now) _shiftFollowers(o, now.x - was.x, now.y - was.y);
+            if (now) _followFrom.set(o, now);
+        });
+    }
+    // An angle's arc and a radius's circle are drawn from the shape: after it is
+    // stretched or turned they are drawn again, so they fit it.
+    function _redrawDecor(shape) {
+        const m = shape && shape._measure;
+        if (!m || (m.kind !== 'mangle' && m.kind !== 'mradius')) return;
+        const old = fabricCanvas.getObjects().filter(o => o._measureDecor && !o._isLeader && o._decorFor === m._mid);
+        _isRestoring = true; old.forEach(o => fabricCanvas.remove(o)); _isRestoring = false;
+        const color = shape.stroke || m.color;
+        if (m.kind === 'mangle') {
+            const v = _absVerts(shape);
+            if (v.length >= 3) drawAngleArc([v[0], v[1], v[2]], color, m._mid, shape._layerId);
+        } else if (shape.type === 'line') {
+            const [a, b] = _measureEnds(shape);
+            drawRadiusCircle(a, Math.hypot(b.x - a.x, b.y - a.y), color, m._mid, shape._layerId);
+        }
+        // Under its measurement, where it was drawn first.
+        const at = fabricCanvas.getObjects().indexOf(shape);
+        fabricCanvas.getObjects().filter(o => o._measureDecor && !o._isLeader && o._decorFor === m._mid)
+            .forEach((o) => { _isRestoring = true; o.moveTo(Math.max(0, at)); _isRestoring = false; });
+    }
+    // Everything a measurement is made of goes onto the page as ONE change: its
+    // shape, its label and its arc or circle used to be three, so one Undo took
+    // the label off and left a line with no value. While a tool is still in hand
+    // the new pieces cannot be grabbed either: the next click starts a point.
+    function _addMeasureParts(...objs) {
+        const armed = state.activeTool !== 'select';
+        _isRestoring = true;
+        objs.forEach((o) => {
+            if (!o) return;
+            if (o._layerId === undefined) o._layerId = state.activeLayer;
+            if (armed) { o.selectable = false; o.evented = false; }
+            fabricCanvas.add(o);
+        });
+        _isRestoring = false;
+    }
+    // The area, in page px squared, of the cutouts still drawn for a measurement.
+    function _cutoutAreaPx(mid) {
+        let a = 0;
+        fabricCanvas.forEachObject((o) => {
+            if (o._cutoutFor === mid && o.points) a += toPagePx(toPagePx(polyAreaPx(_absVerts(o))));
+        });
+        return a;
+    }
+    // A cutout was drawn, moved, copied or deleted: its area is measured again.
+    function _cutoutChanged(voidShape) {
+        const area = voidShape && voidShape._cutoutFor ? _findMeasureShape(voidShape._cutoutFor) : null;
+        if (area) { _remeasureShape(area); fabricCanvas.requestRenderAll(); }
+    }
+    // The six units a scale can be in, from whatever was typed: 10 feet, 10 FT, 10'.
+    function _normUnit(u) {
+        const k = String(u == null ? '' : u).trim().toLowerCase().replace(/\.$/, '');
+        const names = {
+            mm: 'mm', millimeter: 'mm', millimeters: 'mm', millimetre: 'mm', millimetres: 'mm',
+            cm: 'cm', centimeter: 'cm', centimeters: 'cm', centimetre: 'cm', centimetres: 'cm',
+            m: 'm', meter: 'm', meters: 'm', metre: 'm', metres: 'm',
+            in: 'in', inch: 'in', inches: 'in', '"': 'in', "''": 'in',
+            ft: 'ft', foot: 'ft', feet: 'ft', "'": 'ft',
+            yd: 'yd', yds: 'yd', yard: 'yd', yards: 'yd',
+        };
+        return names[k] || null;
     }
 
     function measureLabel(text, x, y) {
@@ -3215,7 +3329,7 @@
 
     // Decorative angle arc + short extension marks at the vertex (M25). Tagged
     // _measureDecor so it is cleaned up with its parent measurement.
-    function drawAngleArc(pts, color, mid) {
+    function drawAngleArc(pts, color, mid, layerId) {
         const [a, b, c] = pts;
         const r = Math.min(28, Math.hypot(a.x - b.x, a.y - b.y) * 0.4, Math.hypot(c.x - b.x, c.y - b.y) * 0.4) || 20;
         let a1 = Math.atan2(a.y - b.y, a.x - b.x);
@@ -3229,17 +3343,17 @@
             path.push({ x: b.x + Math.cos(ang) * r, y: b.y + Math.sin(ang) * r });
         }
         const arc = new fabric.Polyline(path, { stroke: color, strokeWidth: 1.5, fill: '', selectable: false, evented: false, objectCaching: false });
-        arc._measureDecor = true; arc._decorFor = mid; arc._layerId = state.activeLayer;
+        arc._measureDecor = true; arc._decorFor = mid; arc._layerId = layerId !== undefined ? layerId : state.activeLayer;
         _isRestoring = true; fabricCanvas.add(arc); _isRestoring = false;
     }
 
     // Decorative circle for a radius measurement (M26). center in canvas px,
     // radiusPx the drawn radius in canvas px.
-    function drawRadiusCircle(center, radiusPx, color, mid) {
+    function drawRadiusCircle(center, radiusPx, color, mid, layerId) {
         const circ = new fabric.Circle({ left: center.x, top: center.y, radius: radiusPx,
             originX: 'center', originY: 'center', stroke: color, strokeWidth: 1.2,
             fill: '', strokeDashArray: [4, 3], selectable: false, evented: false, objectCaching: false });
-        circ._measureDecor = true; circ._decorFor = mid; circ._layerId = state.activeLayer;
+        circ._measureDecor = true; circ._decorFor = mid; circ._layerId = layerId !== undefined ? layerId : state.activeLayer;
         _isRestoring = true; fabricCanvas.add(circ); _isRestoring = false;
     }
 
@@ -3297,6 +3411,10 @@
         if (m.kind === 'mangle' || m.kind === 'mcount') return;   // scale-free
         if (!measureScale) return;
         if (m.kind === 'mvolume') {
+            // The depth was typed in the unit of the day: it changes unit with the rest.
+            if (m.depth && m.unit && m.unit !== measureUnit && UNIT_MM[m.unit] && UNIT_MM[measureUnit]) {
+                m.depth = +(m.depth * UNIT_MM[m.unit] / UNIT_MM[measureUnit]).toPrecision(10);
+            }
             const areaNow = m.geomPx * measureScale * measureScale;   // geomPx here = area px^2
             m.baseArea = areaNow;
             m.value = areaNow * (m.depth || 1);
@@ -3328,8 +3446,12 @@
             m.geomPx = toPagePx(Math.hypot(b.x - a.x, b.y - a.y));
         } else if (shape.points) {
             const v = _absVerts(shape);
-            if (m.area || m.cubic) m.geomPx = toPagePx(toPagePx(polyAreaPx(v)));
-            else m.geomPx = toPagePx(polyLenPx(v, m.kind === 'mperim'));
+            if (m.area || m.cubic) {
+                // The outline, less the cutouts still drawn for it. (Moving an area
+                // used to put its cutouts' area back; deleting a cutout never did.)
+                m.cutoutPx = _cutoutAreaPx(m._mid);
+                m.geomPx = Math.max(0, toPagePx(toPagePx(polyAreaPx(v))) - m.cutoutPx);
+            } else m.geomPx = toPagePx(polyLenPx(v, m.kind === 'mperim'));
         }
         _recomputeMeasure(m);
         _relabelMeasure(m, shape);
@@ -3345,7 +3467,7 @@
     }
     // The default on-plan caption for a measurement (² / ³ / ° rendered right).
     function _autoLabelText(m) {
-        if (m.kind === 'mcount') return String(m.value);
+        if (m.kind === 'mcount') return String(m.num || m.value);
         if (m.kind === 'mangle') return _fmtNum(m.value) + '°';
         if (m.kind === 'mradius') return 'R ' + _fmtNum(m.value) + ' ' + m.unit
             + '  (Ø ' + _fmtNum(m.diameter || m.value * 2) + ' ' + m.unit + ')';
@@ -3370,7 +3492,17 @@
         return n;
     }
 
-    let _countSeq = 0;
+    // Write every label on the page again as its measurement reads NOW - for a
+    // change of decimal places. Nothing is recalculated: a value "kept as taken"
+    // under an older scale stays as taken.
+    function _relabelAllOnPage() {
+        if (!fabricCanvas) return;
+        fabricCanvas.forEachObject((o) => { if (o._measure) _relabelMeasure(o._measure, o); });
+        fabricCanvas.requestRenderAll();
+        saveCurrentAnnotations();
+        if (window.renderMeasureList) window.renderMeasureList();
+    }
+
     let _countGroup = 'Count';   // the subject the current count session drops into (M27)
     window.setCountGroup = function (name) { _countGroup = (name || 'Count').trim() || 'Count'; };
     // A15: name + color the current count group, so counts of different kinds
@@ -3393,24 +3525,39 @@
         setStatus('Count "' + _countGroup + '": click to drop markers under this group');
         showToast('Counting "' + _countGroup + '"');
     };
-    function placeCountMarker(p) {
-        const color = _measureColor();
+    // The next number in a count group on this page: each group counts from 1
+    // on each sheet. (One counter used to run across every group, page and file,
+    // so a new group "Windows" began at 6.)
+    function _nextCountNumber(group) {
+        let max = 0, n = 0;
+        fabricCanvas.forEachObject((o) => {
+            const m = o._measure;
+            if (!m || m.kind !== 'mcount' || (m.subject || 'Count') !== group) return;
+            n += 1;
+            if (m.num > max) max = m.num;
+        });
+        return Math.max(max, n) + 1;
+    }
+    function placeCountMarker(p, group, color) {
+        group = group || _countGroup;
+        color = color || _measureColor();
+        const n = _nextCountNumber(group);
         const dot = new fabric.Circle({ left: p.x, top: p.y, radius: 6, fill: color,
             stroke: '#fff', strokeWidth: 1.5, originX: 'center', originY: 'center', selectable: true });
-        _countSeq += 1;
-        const num = new fabric.Text(String(_countSeq), { left: p.x, top: p.y - 16, fontSize: 12,
+        const num = new fabric.Text(String(n), { left: p.x, top: p.y - 16, fontSize: 12,
             fill: '#fff', backgroundColor: color, fontFamily: 'sans-serif', padding: 2,
-            originX: 'center', originY: 'center', selectable: false });
+            originX: 'center', originY: 'center', selectable: false, evented: false });
         dot._measurePt = true;   // so endpoint-snap can see it
         dot._measure = _tagMeasure(dot, { kind: 'mcount', type: 'Count', value: 1, unit: '', area: false,
-                         page: state.currentPage, label: '', subject: _countGroup });
+                         page: state.currentPage, label: '', subject: group, num: n });
         dot._measure.color = color;   // fill color, so the list swatch isn't empty (M27)
-        num._measureLabelFor = dot._measure;
         num._midLink = dot._measure._mid;
-        fabricCanvas.add(dot); fabricCanvas.add(num);
+        _addMeasureParts(dot, num);
+        num.selectable = false; num.evented = false;
         saveAnnotationState(); saveCurrentAnnotations();
         if (window.renderMeasureList) window.renderMeasureList();
-        setStatus('Count "' + _countGroup + '": ' + _countSeq + ' - click to add more, switch tools when done');
+        setStatus('Count "' + group + '": ' + n + ' - click to add more, switch tools when done');
+        return dot;
     }
 
     // Set Scale dialog (Bluebeam-style): type the scale directly, e.g. 1 in =
@@ -3471,33 +3618,38 @@
                     overlay.querySelector('[data-k="realVal"]').value = rv;
                     overlay.querySelector('[data-k="realUnit"]').value = ru;
                 });
-            });
+            },
+            // A scale needs a number above zero on both sides: said in the dialog,
+            // which stays open with what was typed.
+            (vals) => (parseFloat(vals.pageVal) > 0 && parseFloat(vals.realVal) > 0) ? ''
+                : 'Enter a number above zero on both sides of the scale.');
         if (!v) return;
         const pv = parseFloat(v.pageVal), rv = parseFloat(v.realVal);
         if (!(pv > 0) || !(rv > 0)) { showToast('Enter valid numbers on both sides'); return; }
-        // Apply precision immediately and re-render (N3). Parse carefully: "0 dp"
-        // is a valid choice, so `parseInt(...) || 2` would WRONGLY snap 0 back to
-        // 2 (0 is falsy). Use the parsed value whenever it's a real number.
+        // Decimal places first. Parse carefully: "0 dp" is a valid choice, so
+        // `parseInt(...) || 2` would WRONGLY snap 0 back to 2 (0 is falsy). The
+        // labels are written again at the new precision and NOTHING is
+        // recalculated: a value kept as taken under an older scale stays as taken.
+        let precisionChanged = false;
         if (v.precision !== undefined) {
             const pp = parseInt(v.precision, 10);
-            _measurePrecision = Number.isFinite(pp) ? Math.max(0, Math.min(6, pp)) : _measurePrecision;
-            _recomputeAllOnPage();   // relabels every measurement at the new precision
+            const next = Number.isFinite(pp) ? Math.max(0, Math.min(6, pp)) : _measurePrecision;
+            precisionChanged = next !== _measurePrecision;
+            _measurePrecision = next;
+            if (precisionChanged) _relabelAllOnPage();
         }
         const newScale = (1 / PT_PER_MM / UNIT_MM[v.pageUnit]) * (rv / pv);
-        // N2: if the scale value is unchanged (e.g. the user only touched
-        // precision), don't fire the "scale changed - recalculate?" prompt.
-        const scaleUnchanged = measureScale != null && v.realUnit === measureUnit
-            && Math.abs(newScale - measureScale) < 1e-9;
-        if (scaleUnchanged) { _updateScaleChip(); showToast('Updated'); return; }
-        if (v.scope === 'all') {
-            // Set the same scale on every page (M6 "apply to all").
-            for (let i = 1; i <= (state.totalPages || 1); i++) _pageScales[i] = { scale: newScale, unit: v.realUnit };
-            measureScale = newScale; measureUnit = v.realUnit;
-            _recomputeAllOnPage(); _updateScaleChip();
-            showToast('Scale applied to all ' + (state.totalPages || 1) + ' pages');
-        } else {
-            await setScaleDirect(pv, v.pageUnit, rv, v.realUnit);
+        const allPages = v.scope === 'all';
+        // N2: if the scale is what it already was (only the precision was
+        // touched), don't ask "scale changed - recalculate?".
+        const same = (sc) => !!sc && sc.unit === v.realUnit && _sameScale(sc.scale, newScale);
+        let unchanged = measureScale != null && same({ scale: measureScale, unit: measureUnit });
+        if (unchanged && allPages) {
+            for (let i = 1; i <= (state.totalPages || 1); i++) if (!same(_pageScales[i])) { unchanged = false; break; }
         }
+        if (unchanged) { _updateScaleChip(); showToast(precisionChanged ? 'Decimal places updated' : 'The scale is unchanged'); return; }
+        await _applyScaleChange(newScale, v.realUnit,
+            'Scale set: ' + pv + ' ' + v.pageUnit + ' = ' + rv + ' ' + v.realUnit, allPages);
     }
     window.openSetScaleDialog = openSetScaleDialog;
 
@@ -3513,9 +3665,15 @@
                 'Enter the real length of the line you drew (number + unit), e.g. 10 ft, 5 m, 24 in:',
                 'e.g. 10 ft', realLen == null ? '10 ft' : '');
             if (!ans) { setStatus('Calibration canceled - scale unchanged'); return; }
-            const m = ans.trim().match(/^([\d.]+)\s*([a-zA-Z"']+)?$/);
-            if (m && parseFloat(m[1]) > 0) { realLen = parseFloat(m[1]); unit = m[2] || measureUnit; break; }
-            showToast('Could not read that - try like "10 ft". Enter again or Cancel.');
+            const m = ans.trim().match(/^([\d.]+)\s*([a-zA-Z"'.]+)?$/);
+            // The unit as typed: feet, FT and ' are all ft. One that is not a unit
+            // here is asked for again - it used to pass as "feet" and then read as
+            // millimeters the next time the scale was opened.
+            const typed = m && m[2] ? _normUnit(m[2]) : (measureUnit || 'ft');
+            if (m && parseFloat(m[1]) > 0 && typed) { realLen = parseFloat(m[1]); unit = typed; break; }
+            showToast(m && m[2] && !typed
+                ? 'Use one of these units: mm, cm, m, in, ft, yd. Enter again or Cancel.'
+                : 'Could not read that - try like "10 ft". Enter again or Cancel.');
         }
         const pagePx = toPagePx(px);
         const newScale = realLen / pagePx;   // units per page-pixel
@@ -3539,38 +3697,68 @@
                  { key: 'page', label: 'This Page Only' }]);
             if (!scope) { setStatus('Calibration canceled - scale unchanged'); return; }
         }
-        if (scope === 'all') {
-            for (let i = 1; i <= (state.totalPages || 1); i++) _pageScales[i] = { scale: newScale, unit };
-        }
-        await _applyScaleChange(newScale, unit, 'Calibrated: ' + realLen + ' ' + unit);
-        if (scope === 'all') showToast('Scale applied to all ' + (state.totalPages || 1) + ' pages');
+        await _applyScaleChange(newScale, unit, 'Calibrated: ' + realLen + ' ' + unit,
+            scope === 'all' && (state.totalPages || 1) > 1);
     }
 
-    // Central scale-change path (M1/M12). Sets the scale, stores it on the page,
-    // and - if measurements already exist on this page - offers to recompute them
-    // so the totals never silently mix scales.
-    async function _applyScaleChange(newScale, newUnit, desc) {
-        const existing = fabricCanvas ? fabricCanvas.getObjects().filter(o =>
-            o._measure && o._measure.geomPx != null &&
-            o._measure.kind !== 'mangle' && o._measure.kind !== 'mcount') : [];
+    // Two scales are the same scale when they agree to about a millionth.
+    function _sameScale(a, b) {
+        return a != null && b != null && Math.abs(a - b) <= 1e-6 * Math.max(Math.abs(a), Math.abs(b), 1e-12);
+    }
+    // A measurement the scale decides (an angle and a count do not depend on it).
+    function _scaled(m) { return !!m && m.geomPx != null && m.kind !== 'mangle' && m.kind !== 'mcount'; }
+    // The measurements banked on the pages that are not on screen.
+    function _storedMeasures(eachPage) {
+        Object.keys(state.annotations || {}).forEach((pg) => {
+            if (+pg === state.currentPage) return;
+            const objs = _entryObjects(state.annotations[pg]) || [];
+            eachPage(objs.filter(o => _scaled(o._measure)), objs, +pg);
+        });
+    }
+    // Central scale-change path (M1/M12) - Set Scale, Calibrate and the PDF's own
+    // scale all end here. Sets the scale, keeps it for the page (or every page),
+    // and when measurements were already taken under another scale, asks ONCE
+    // whether to recalculate them - on every page the change reaches - so the
+    // totals never silently mix scales.
+    async function _applyScaleChange(newScale, newUnit, desc, allPages) {
+        const total = state.totalPages || 1;
+        const here = fabricCanvas ? fabricCanvas.getObjects().filter(o => _scaled(o._measure)) : [];
+        let elsewhere = 0;
+        if (allPages) _storedMeasures((list) => { elsewhere += list.length; });
         measureScale = newScale; measureUnit = newUnit;
-        _pageScales[state.currentPage] = { scale: measureScale, unit: measureUnit };
-        if (existing.length) {
+        if (allPages) for (let i = 1; i <= total; i++) _pageScales[i] = { scale: newScale, unit: newUnit };
+        else _pageScales[state.currentPage] = { scale: newScale, unit: newUnit };
+        const n = here.length + elsewhere;
+        const where = allPages && total > 1 ? ' on all ' + total + ' pages' : '';
+        if (n) {
             const choice = await _choiceModal('Scale Changed',
-                'You changed the scale with ' + existing.length + ' measurement' +
-                (existing.length > 1 ? 's' : '') + ' already on this page. Recalculate ' +
-                (existing.length > 1 ? 'them' : 'it') + ' to the new scale, or keep the values as originally taken?',
+                'You changed the scale with ' + n + ' measurement' + (n > 1 ? 's' : '') + ' already ' +
+                (elsewhere ? 'in this document' : 'on this page') + '. Recalculate ' +
+                (n > 1 ? 'them' : 'it') + ' to the new scale, or keep the values as originally taken?',
                 [{ key: 'recalc', label: 'Recalculate' }, { key: 'keep', label: 'Keep as Taken' }]);
             if (choice === 'recalc') {
-                const n = _recomputeAllOnPage();
-                showToast('Scale set (' + newUnit + ') - recalculated ' + n + ' measurement' + (n > 1 ? 's' : ''));
+                _recomputeAllOnPage();
+                if (elsewhere) {
+                    // The pages that are not on screen: the same sums on their
+                    // banked measurements, and their labels written to match.
+                    _storedMeasures((list, objs) => {
+                        list.forEach((o) => {
+                            _recomputeMeasure(o._measure);
+                            const lbl = objs.find(t => t._midLink === o._measure._mid && t.type === 'text');
+                            if (lbl) lbl.text = o._measure.label || _autoLabelText(o._measure);
+                        });
+                    });
+                    markDirty();
+                    if (window.renderMeasureList) window.renderMeasureList();
+                }
+                showToast('Scale set' + where + ' (' + newUnit + ') - recalculated ' + n + ' measurement' + (n > 1 ? 's' : ''));
             } else {
                 // Leave old values but mark them so mixed-scale totals can be flagged.
                 if (window.renderMeasureList) window.renderMeasureList();
-                showToast('Scale set (' + newUnit + ') - existing measurements kept as taken');
+                showToast('Scale set' + where + ' (' + newUnit + ') - existing measurements kept as taken');
             }
         } else {
-            showToast('Scale set - measurements will show in ' + newUnit);
+            showToast('Scale set' + where + ' - measurements will show in ' + newUnit);
         }
         setStatus(desc + ' - measurements in ' + newUnit);
         _updateScaleChip();
@@ -3631,11 +3819,10 @@
         // scale-recompute keeps working.
         rect._measure = _tagMeasure(rect, { kind: 'marea', type: 'Area', value: realArea, unit: measureUnit,
             area: true, page: state.currentPage, label: '', dynamicFill: true }, pageAreaPx2);
-        fabricCanvas.add(rect);
         const cx = rx + rw / 2, cy = ry + rh / 2;
         const lbl = measureLabel(_autoLabelText(rect._measure), cx, cy);
-        lbl.selectable = true; lbl._midLink = rect._measure._mid; lbl._measureLabelFor = rect._measure;
-        fabricCanvas.add(lbl);
+        lbl.selectable = true; lbl._midLink = rect._measure._mid;
+        _addMeasureParts(rect, lbl);
         fabricCanvas.requestRenderAll();
         saveAnnotationState(); saveCurrentAnnotations();
         if (window.renderMeasureList) window.renderMeasureList();
@@ -3681,9 +3868,7 @@
         // tool (the reviewer flagged the click-only gesture as inconsistent).
         if (shapeKind === 'mcalibrate') {
             const px = polyLenPx([measurePts[0], p], false);
-            if (measurePreview) { _isRestoring = true; fabricCanvas.remove(measurePreview); _isRestoring = false; measurePreview = null; }
-            measurePts = [];
-            fabricCanvas.renderAll();
+            measureCancel();
             if (toPagePx(px) < 4) {
                 setStatus('That line is too short to calibrate from - draw a longer one');
                 showToast('That line is too short to calibrate from - draw a longer one');
@@ -3702,23 +3887,36 @@
         const raw = fabricCanvas.getPointer(opt.e);
         _measDownPt = { x: raw.x, y: raw.y };
         const anchor = measurePts.length ? measurePts[measurePts.length - 1] : null;
-        const p = _snapPoint(raw, anchor);
+        // A count marker and a fill go exactly where the click is: snapping pulled
+        // a marker onto the one before it, and the two then read as one.
+        const free = shapeKind === 'mcount' || shapeKind === 'mdynfill';
+        const p = free ? raw : _snapPoint(raw, anchor);
+        // A second click on the spot of the last point is the other half of a
+        // double-click, or a slip: never a point. (It used to make a length of
+        // 0.00 and an area with a corner counted twice.)
+        if (anchor && !free && Math.hypot(p.x - anchor.x, p.y - anchor.y) < 3) return;
 
         // Count: each click drops a numbered marker; no scale required.
-        if (shapeKind === 'mcount') { placeCountMarker(p); return; }
+        if (shapeKind === 'mcount') {
+            const onOne = fabricCanvas.getObjects().some(o => o._measure && o._measure.kind === 'mcount'
+                && Math.hypot(o.left - p.x, o.top - p.y) < 3);
+            if (!onOne) placeCountMarker(p);
+            return;
+        }
 
         // Dynamic fill: one click inside a room auto-detects the area.
         if (shapeKind === 'mdynfill') { dynamicFillAt(p); return; }
 
         if (shapeKind === 'mcalibrate') {
-            // Two clicks define a known distance, then ask its real length.
+            // Two clicks define a known distance, then ask its real length. It is
+            // a measurement in hand like any other: the line follows the pointer,
+            // and Escape or picking the tool again lets go of the first click.
+            measureKind = 'mcalibrate';
             measurePts.push({ x: p.x, y: p.y });
             measureRedraw();
             if (measurePts.length === 2) {
                 const px = polyLenPx(measurePts, false);
-                if (measurePreview) { _isRestoring = true; fabricCanvas.remove(measurePreview); _isRestoring = false; measurePreview = null; }
-                measurePts = [];
-                fabricCanvas.renderAll();
+                measureCancel();
                 // C2: reject a degenerate (zero/near-zero) calibration line before
                 // it can divide-by-~0 into an Infinity scale that poisons every
                 // measurement and the Excel export.
@@ -3731,7 +3929,7 @@
                 // silently drop inside an iframe) so the scale entry always shows.
                 _finishCalibration(px);
             } else {
-                setStatus('Calibrate: click the second end of a KNOWN distance');
+                setStatus('Calibrate: click the second end of a known distance');
             }
             return;
         }
@@ -3803,7 +4001,10 @@
         const prev = measurePts[measurePts.length - 1];
         const dx = toPagePx(Math.abs(p.x - prev.x)), dy = toPagePx(Math.abs(p.y - prev.y));
         const P = _mPrecision();
-        if (measureKind === 'mangle' && pts.length >= 3) {
+        if (measureKind === 'mcalibrate') {
+            // No scale yet, so the one thing that can be said: how long it is on paper.
+            txt = (toPagePx(polyLenPx([prev, p], false)) / 72).toFixed(2) + ' in on the page';
+        } else if (measureKind === 'mangle' && pts.length >= 3) {
             txt = angleDeg([pts[0], pts[1], pts[2]]).toFixed(P) + '°';
         } else if (measureKind === 'marea' || measureKind === 'mvolume' || measureKind === 'mcutout') {
             if (measureScale && pts.length >= 3) txt = 'A ' + (toPagePx(toPagePx(polyAreaPx(pts))) * measureScale * measureScale).toFixed(P) + ' ' + measureUnit + '²';
@@ -3814,7 +4015,7 @@
             const seg = toPagePx(polyLenPx([prev, p], false)) * measureScale;
             txt = total.toFixed(P) + ' ' + measureUnit + (pts.length > 2 ? '  (seg ' + seg.toFixed(P) + ')' : '');
         }
-        if (measureScale && txt && measureKind !== 'mangle') {
+        if (measureScale && txt && measureKind !== 'mangle' && measureKind !== 'mcalibrate') {
             txt += '   Δx ' + (dx * measureScale).toFixed(P) + '  Δy ' + (dy * measureScale).toFixed(P);
         }
         if (!txt) { _clearLiveReadout(); return; }
@@ -3837,144 +4038,129 @@
         const m = Math.hypot(v1.x, v1.y) * Math.hypot(v2.x, v2.y) || 1;
         return Math.acos(Math.max(-1, Math.min(1, dot / m))) * 180 / Math.PI;
     }
+    // A double-click ends the tools that take any number of points. For a
+    // length, a radius, an angle or a known distance it means nothing: those end
+    // by themselves on their last point.
+    function handleMeasureDbl() {
+        if (!measureKind) return;
+        if (measureKind === 'mlength' || measureKind === 'mradius' || measureKind === 'mangle' || measureKind === 'mcalibrate') return;
+        measureFinish();
+    }
     function measureFinish() {
         if (!measureKind) return;
+        if (measureKind === 'mcalibrate') return;   // a known distance is its two clicks
+        const pts = measurePts;
+        // An angle, an area, a perimeter, a volume and a cutout need 3 points; a
+        // length, a radius and a polyline need 2.
+        const need = (measureKind === 'mlength' || measureKind === 'mradius' || measureKind === 'mpolylen') ? 2 : 3;
+        if (pts.length < need) {
+            // Not a measurement yet. What is drawn stays in hand - it used to
+            // vanish without a word.
+            const noun = { marea: 'An area', mvolume: 'A volume', mperim: 'A perimeter', mcutout: 'A cutout',
+                mangle: 'An angle', mpolylen: 'A polyline', mlength: 'A length', mradius: 'A radius' }[measureKind] || 'This';
+            setStatus(noun + ' needs ' + need + ' points - keep clicking, or press Esc to cancel');
+            return;
+        }
         _clearLiveReadout();
         if (measurePreview) { _isRestoring = true; fabricCanvas.remove(measurePreview); _isRestoring = false; measurePreview = null; }
-        const pts = measurePts;
-        // Angle needs 3 pts; area/volume need 3; radius/length need 2.
-        const need = (measureKind === 'marea' || measureKind === 'mvolume' || measureKind === 'mangle') ? 3 : 2;
+        // The label sits where its shape says it belongs, so it can follow the
+        // shape later by the same rule.
+        const labelFor = (shape) => {
+            const at = _measureAnchor(shape);
+            const lbl = measureLabel(_autoLabelText(shape._measure), at.x, at.y);
+            lbl.selectable = true; lbl._midLink = shape._measure._mid;
+            return lbl;
+        };
+        const done = (text) => {
+            saveAnnotationState(); saveCurrentAnnotations();
+            if (window.renderMeasureList) window.renderMeasureList();
+            measurePts = []; measureKind = null; _cutoutTarget = null;
+            fabricCanvas.renderAll(); setStatus(text || 'Ready');
+        };
 
         // Angle: report degrees, no scale needed.
         if (measureKind === 'mangle') {
-            if (pts.length >= 3) {
-                const base = measureStyleBase(); base.selectable = true; base.fill = '';
-                const shape = new fabric.Polyline([pts[0], pts[1], pts[2]], base);
-                fabricCanvas.add(shape);
-                const deg = angleDeg(pts);
-                shape._measure = _tagMeasure(shape, { kind: 'mangle', type: 'Angle', value: deg, unit: '°',
-                                   area: false, page: state.currentPage, label: '' }, null);
-                drawAngleArc(pts, shape._measure.color, shape._measure._mid);   // arc (M25)
-                const lbl = measureLabel(deg.toFixed(_mPrecision()) + '°', pts[1].x + 14, pts[1].y - 14);
-                lbl.selectable = true; lbl._measureLabelFor = shape._measure; lbl._midLink = shape._measure._mid;
-                fabricCanvas.add(lbl);
-                saveAnnotationState(); saveCurrentAnnotations();
-                if (window.renderMeasureList) window.renderMeasureList();
-            }
-            measurePts = []; measureKind = null; fabricCanvas.renderAll(); setStatus('Ready'); return;
+            const base = measureStyleBase(); base.selectable = true; base.fill = '';
+            const shape = new fabric.Polyline([pts[0], pts[1], pts[2]], base);
+            shape._measure = _tagMeasure(shape, { kind: 'mangle', type: 'Angle', value: angleDeg(pts), unit: '°',
+                               area: false, page: state.currentPage, label: '' }, null);
+            _addMeasureParts(shape);
+            drawAngleArc(pts, shape._measure.color, shape._measure._mid);   // arc (M25)
+            _addMeasureParts(labelFor(shape));
+            return done();
         }
 
         // Radius / diameter: two clicks = center + edge (radius) OR edge-to-edge.
         // We treat it as a straight distance and report both radius and diameter.
         if (measureKind === 'mradius') {
-            if (pts.length >= 2 && measureScale) {
-                const base = measureStyleBase(); base.selectable = true;
-                const shape = new fabric.Line([pts[0].x, pts[0].y, pts[1].x, pts[1].y], base);
-                fabricCanvas.add(shape);
-                const radiusPx = toPagePx(polyLenPx(pts, false));   // page-px, scale-free
-                const dist = radiusPx * measureScale;               // real radius
-                shape._measure = _tagMeasure(shape, { kind: 'mradius', type: 'Radius', value: dist, unit: measureUnit,
-                                   area: false, page: state.currentPage, label: '',
-                                   diameter: dist * 2 }, radiusPx);
-                // Draw the actual circle (center = pts[0], through pts[1]) - M26.
-                drawRadiusCircle(pts[0], polyLenPx(pts, false), shape._measure.color, shape._measure._mid);
-                const cx = (pts[0].x + pts[1].x) / 2, cy = (pts[0].y + pts[1].y) / 2 - 12;
-                const lbl = measureLabel(_autoLabelText(shape._measure), cx, cy);
-                lbl.selectable = true; lbl._measureLabelFor = shape._measure; lbl._midLink = shape._measure._mid;
-                fabricCanvas.add(lbl);
-                saveAnnotationState(); saveCurrentAnnotations();
-                if (window.renderMeasureList) window.renderMeasureList();
-            } else if (!measureScale) {
-                showToast('Set the scale first');
-            }
-            measurePts = []; measureKind = null; fabricCanvas.renderAll(); setStatus('Ready'); return;
+            const base = measureStyleBase(); base.selectable = true;
+            const shape = new fabric.Line([pts[0].x, pts[0].y, pts[1].x, pts[1].y], base);
+            const radiusPx = toPagePx(polyLenPx(pts, false));   // page-px, scale-free
+            const dist = radiusPx * measureScale;               // real radius
+            shape._measure = _tagMeasure(shape, { kind: 'mradius', type: 'Radius', value: dist, unit: measureUnit,
+                               area: false, page: state.currentPage, label: '',
+                               diameter: dist * 2 }, radiusPx);
+            _addMeasureParts(shape);
+            // Draw the actual circle (center = pts[0], through pts[1]) - M26.
+            drawRadiusCircle(pts[0], polyLenPx(pts, false), shape._measure.color, shape._measure._mid);
+            _addMeasureParts(labelFor(shape));
+            return done();
         }
 
         // Volume: draw the area polygon, then ask for a depth and multiply.
         if (measureKind === 'mvolume') {
-            if (pts.length >= 3 && measureScale) { finishVolume([...pts]); }
-            else if (!measureScale) { showToast('Set the scale first'); }
+            finishVolume([...pts]);
             measurePts = []; measureKind = null; fabricCanvas.renderAll(); setStatus('Ready'); return;
         }
 
-        // Area cutout: subtract the void polygon's area from the target area's
-        // value, draw the void outline, and record it on the target for export.
+        // Area cutout: draw the void, and the area is measured again as its
+        // outline less every cutout drawn for it.
         if (measureKind === 'mcutout') {
-            if (pts.length >= 3 && _cutoutTarget && _cutoutTarget._measure) {
-                const voidAreaPx = toPagePx(toPagePx(polyAreaPx(pts)));   // page-px^2, scale-free
-                const tm = _cutoutTarget._measure;
-                // Track cutout area in page-px^2 so it survives scale changes, and
-                // reduce the stored geomPx so recompute stays correct.
-                tm.cutoutPx = (tm.cutoutPx || 0) + voidAreaPx;
-                tm.geomPx = Math.max(0, (tm.geomPx || 0) - voidAreaPx);
-                _recomputeMeasure(tm);
-                const base = measureStyleBase(); base.selectable = true;
-                // Diagonal hatch fill so a cutout reads as a void (M13).
-                const voidShape = new fabric.Polygon(pts, { ...base, fill: 'rgba(224,49,49,0.18)', stroke: '#e03131', strokeDashArray: [5, 3] });
-                voidShape._cutoutFor = tm._mid;
-                fabricCanvas.add(voidShape);
-                _relabelMeasure(tm);   // renders ² correctly on the plan (M13)
-                saveAnnotationState(); saveCurrentAnnotations();
-                if (window.renderMeasureList) window.renderMeasureList();
-                setStatus('Cutout subtracted - area is now ' + tm.value.toFixed(_mPrecision()) + ' ' + tm.unit + '²');
-            } else if (!_cutoutTarget) {
-                showToast('Pick an area to cut from first');
-            }
-            measurePts = []; measureKind = null; _cutoutTarget = null;
-            fabricCanvas.renderAll(); return;
+            const target = _cutoutTarget;
+            if (!target || !target._measure) { measureCancel(); showToast('Pick an area to cut from first'); return; }
+            const tm = target._measure;
+            const base = measureStyleBase(); base.selectable = true;
+            const voidShape = new fabric.Polygon(pts, { ...base, fill: 'rgba(224,49,49,0.18)', stroke: '#e03131', strokeDashArray: [5, 3] });
+            voidShape._cutoutFor = tm._mid;
+            voidShape._layerId = target._layerId;   // it shows, hides and saves with its area
+            _addMeasureParts(voidShape);
+            _remeasureShape(target);
+            return done('Cutout subtracted - area is now ' + _fmtVal(tm));
         }
 
-        if (pts.length >= need) {
-            const base = measureStyleBase(); base.selectable = true;
-            let cx, cy, geomPx, mKindLabel, isArea = false;
-            let shape;
-            if (measureKind === 'mlength') {
-                shape = new fabric.Line([pts[0].x, pts[0].y, pts[1].x, pts[1].y], base);
-                fabricCanvas.add(shape);
-                geomPx = toPagePx(polyLenPx(pts, false));   // length in page-px
-                mKindLabel = 'Length';
-                cx = (pts[0].x + pts[1].x) / 2; cy = (pts[0].y + pts[1].y) / 2 - 12;
-            } else if (measureKind === 'mpolylen') {
-                shape = new fabric.Polyline(pts, { ...base, fill: '' });
-                fabricCanvas.add(shape);
-                geomPx = toPagePx(polyLenPx(pts, false));   // open path
-                mKindLabel = 'Polyline';
-                cx = pts[0].x; cy = pts[0].y - 14;
-            } else if (measureKind === 'mperim') {
-                // Close the outline so the counted closing side is actually drawn (M24).
-                shape = new fabric.Polygon(pts, { ...base, fill: '' });
-                fabricCanvas.add(shape);
-                geomPx = toPagePx(polyLenPx(pts, true));
-                mKindLabel = 'Perimeter';
-                cx = pts[0].x; cy = pts[0].y - 14;
-            } else { // marea
-                shape = new fabric.Polygon(pts, { ...base, fill: 'rgba(25,113,194,0.12)' });
-                fabricCanvas.add(shape);
-                geomPx = toPagePx(toPagePx(polyAreaPx(pts))); // area in page-px^2
-                mKindLabel = 'Area'; isArea = true;
-                cx = pts.reduce((s,p)=>s+p.x,0)/pts.length; cy = pts.reduce((s,p)=>s+p.y,0)/pts.length;
-            }
-            const val = geomPx * Math.pow(measureScale, isArea ? 2 : 1);
-            shape._measure = _tagMeasure(shape, {
-                kind: measureKind,
-                type: mKindLabel,
-                value: val,
-                unit: measureUnit,
-                area: isArea,
-                page: state.currentPage,
-                label: '',
-            }, geomPx);
-            const lbl = measureLabel(_autoLabelText(shape._measure), cx, cy);
-            lbl.selectable = true;
-            lbl._measureLabelFor = shape._measure;
-            lbl._midLink = shape._measure._mid;
-            fabricCanvas.add(lbl);
-            saveAnnotationState(); saveCurrentAnnotations();
-            if (window.renderMeasureList) window.renderMeasureList();
+        const base = measureStyleBase(); base.selectable = true;
+        let geomPx, mKindLabel, isArea = false;
+        let shape;
+        if (measureKind === 'mlength') {
+            shape = new fabric.Line([pts[0].x, pts[0].y, pts[1].x, pts[1].y], base);
+            geomPx = toPagePx(polyLenPx(pts, false));   // length in page-px
+            mKindLabel = 'Length';
+        } else if (measureKind === 'mpolylen') {
+            shape = new fabric.Polyline(pts, { ...base, fill: '' });
+            geomPx = toPagePx(polyLenPx(pts, false));   // open path
+            mKindLabel = 'Polyline';
+        } else if (measureKind === 'mperim') {
+            // Close the outline so the counted closing side is actually drawn (M24).
+            shape = new fabric.Polygon(pts, { ...base, fill: '' });
+            geomPx = toPagePx(polyLenPx(pts, true));
+            mKindLabel = 'Perimeter';
+        } else { // marea
+            shape = new fabric.Polygon(pts, { ...base, fill: 'rgba(25,113,194,0.12)' });
+            geomPx = toPagePx(toPagePx(polyAreaPx(pts))); // area in page-px^2
+            mKindLabel = 'Area'; isArea = true;
         }
-        measurePts = []; measureKind = null;
-        fabricCanvas.renderAll();
-        setStatus('Ready');
+        const val = geomPx * Math.pow(measureScale, isArea ? 2 : 1);
+        shape._measure = _tagMeasure(shape, {
+            kind: measureKind,
+            type: mKindLabel,
+            value: val,
+            unit: measureUnit,
+            area: isArea,
+            page: state.currentPage,
+            label: '',
+        }, geomPx);
+        _addMeasureParts(shape, labelFor(shape));
+        done();
     }
     function measureCancel() {
         if (measurePreview) { _isRestoring = true; fabricCanvas.remove(measurePreview); _isRestoring = false; measurePreview = null; }
@@ -3988,24 +4174,27 @@
     async function finishVolume(pts) {
         const base = measureStyleBase(); base.selectable = true;
         const shape = new fabric.Polygon(pts, { ...base, fill: 'rgba(25,113,194,0.12)' });
-        fabricCanvas.add(shape); fabricCanvas.renderAll();
+        // Shown while the depth is asked for, but not a change yet: canceling the
+        // question leaves nothing behind to undo.
+        _addMeasureParts(shape); fabricCanvas.renderAll();
+        const quit = () => { _isRestoring = true; fabricCanvas.remove(shape); _isRestoring = false; fabricCanvas.renderAll(); };
         const areaPagePx = toPagePx(toPagePx(polyAreaPx(pts)));      // page-px^2, scale-free
         const area = areaPagePx * measureScale * measureScale;      // real area
         const ans = await customPrompt(
             'Enter the depth / thickness in ' + measureUnit + ' (e.g. 0.5):',
             'depth in ' + measureUnit, '1');
-        if (!ans) { fabricCanvas.remove(shape); fabricCanvas.renderAll(); setStatus('Volume canceled'); return; }
+        if (!ans) { quit(); setStatus('Volume canceled'); return; }
         const depth = parseFloat(ans);
-        if (!(depth > 0)) { fabricCanvas.remove(shape); showToast('Enter a valid depth'); return; }
+        if (!(depth > 0)) { quit(); showToast('Enter a valid depth'); return; }
         const vol = area * depth;
         shape._measure = _tagMeasure(shape, { kind: 'mvolume', type: 'Volume', value: vol, unit: measureUnit,
                            area: false, cubic: true, page: state.currentPage, label: '',
                            baseArea: area, depth: depth }, areaPagePx);
-        const cx = pts.reduce((s,p)=>s+p.x,0)/pts.length, cy = pts.reduce((s,p)=>s+p.y,0)/pts.length;
         // Label shows the depth so it's not hidden (M23).
-        const lbl = measureLabel(vol.toFixed(_mPrecision()) + ' ' + measureUnit + '³  (d ' + depth + ' ' + measureUnit + ')', cx, cy);
-        lbl.selectable = true; lbl._measureLabelFor = shape._measure; lbl._midLink = shape._measure._mid;
-        fabricCanvas.add(lbl);
+        const at = _measureAnchor(shape);
+        const lbl = measureLabel(_autoLabelText(shape._measure), at.x, at.y);
+        lbl.selectable = true; lbl._midLink = shape._measure._mid;
+        _addMeasureParts(lbl);
         saveAnnotationState(); saveCurrentAnnotations();
         if (window.renderMeasureList) window.renderMeasureList();
         setStatus('Volume: ' + vol.toFixed(_mPrecision()) + ' ' + measureUnit + '³');
@@ -4081,6 +4270,15 @@
         return String(s).replace(/\s+/g, ' ').trim().slice(0, 40);
     }
 
+    // Taken under a scale that is no longer its page's scale ("kept as taken").
+    // Judged against the scale of the page the measurement is ON: a sheet at
+    // another scale than the one on screen is not a mistake.
+    function _staleScale(m) {
+        if (!m || m.scaleAt == null) return false;
+        const ps = _pageScales[m.page];
+        const now = ps ? ps.scale : (m.page === state.currentPage ? measureScale : null);
+        return now != null && !_sameScale(m.scaleAt, now);
+    }
     function _unitSuffix(m) {
         if (m.cubic) return '³';
         if (m.area) return '²';
@@ -4136,11 +4334,11 @@
             const uSuf = m.unit + _unitSuffix(m);
             const key = grp + '|' + m.type + '|' + uSuf;
             totals[key] = totals[key] || { subject: grp, type: m.type, unit: uSuf, sum: 0, count: 0,
-                                           kind: m.kind, min: Infinity, max: -Infinity, scales: new Set(), cost: 0, hasCost: false };
+                                           kind: m.kind, min: Infinity, max: -Infinity, stale: false, cost: 0, hasCost: false };
             const t = totals[key];
             t.sum += m.value; t.count++;
             t.min = Math.min(t.min, m.value); t.max = Math.max(t.max, m.value);
-            if (m.scaleAt != null) t.scales.add(+m.scaleAt.toFixed(6));
+            if (_staleScale(m)) t.stale = true;
             if (m.unitCost != null) { t.hasCost = true; t.cost += m.value * m.unitCost; }
         });
         // Per-page subtotals + sortable rows. Sort key from the panel (default page).
@@ -4183,8 +4381,8 @@
             const name = m.label ? escH(m.label) : escH(m.subject || m.type);
             const swColor = m.color || '#1971c2';
             const dot = `<span class="measure-swatch" style="background:${escH(swColor)}"></span>`;
-            const mixed = (m.scaleAt != null && measureScale != null && Math.abs(m.scaleAt - measureScale) > 1e-6)
-                ? ' <span class="measure-flag" title="Captured under a different scale than the current one"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span>' : '';
+            const mixed = _staleScale(m)
+                ? ' <span class="measure-flag" title="Taken under a different scale than this page has now"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span>' : '';
             html += `<div class="measure-row" data-mid="${escH(m._mid || '')}" data-i="${i}" title="Click to edit; right-click for more">
                 ${dot}<span class="measure-row-type">${name}${mixed}</span>
                 <span class="measure-row-page">p${m.page}</span>
@@ -4193,7 +4391,7 @@
         });
         html += '<div class="measure-totals-head">Totals</div>';
         Object.values(totals).forEach((t) => {
-            const mixed = t.scales.size > 1 ? ' <span class="measure-flag" title="This total mixes measurements taken at different scales"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> Mixed Scale</span>' : '';
+            const mixed = t.stale ? ' <span class="measure-flag" title="This total includes measurements kept as taken under an older scale"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> Mixed Scale</span>' : '';
             const label = t.subject === t.type ? t.type : t.subject + ' - ' + t.type;
             let val;
             if (t.kind === 'mcount') val = String(t.count);
@@ -4341,9 +4539,10 @@
                 const o = await customPrompt('Opacity % (5-100):', '60', String(Math.round((obj.opacity || 1) * 100)));
                 const n = parseInt(o, 10); if (n >= 5 && n <= 100) { obj.set({ opacity: n / 100 }); fabricCanvas.requestRenderAll(); saveAnnotationState(); saveCurrentAnnotations(); }
             } else if (act === 'dup') {
-                obj.clone((cl) => { cl.set({ left: (obj.left || 0) + 16, top: (obj.top || 0) + 16 }); fabricCanvas.add(cl); fabricCanvas.setActiveObject(cl); fabricCanvas.requestRenderAll(); saveAnnotationState(); saveCurrentAnnotations(); });
+                obj.clone((cl) => { cl.set({ left: (obj.left || 0) + 16, top: (obj.top || 0) + 16 }); _isRestoring = true; fabricCanvas.add(cl); _isRestoring = false; if (cl._layerId === undefined) cl._layerId = obj._layerId; if (cl._cutoutFor) _cutoutChanged(cl); fabricCanvas.setActiveObject(cl); fabricCanvas.requestRenderAll(); saveAnnotationState(); saveCurrentAnnotations(); });
             } else if (act === 'del') {
                 _isRestoring = true; fabricCanvas.remove(obj); _isRestoring = false;
+                if (obj._cutoutFor) _cutoutChanged(obj);
                 fabricCanvas.requestRenderAll(); saveAnnotationState(); saveCurrentAnnotations();
             }
         }));
@@ -4425,12 +4624,18 @@
             const d = parseFloat(v.depth);
             if (d > 0) { m.depth = d; _recomputeMeasure(m); }
         }
-        shape.set({ stroke: m.color, strokeWidth: m.thickness });
         const lbl = fabricCanvas.getObjects().find(o => o._midLink === mid && o.type === 'text');
-        if (lbl) {
-            lbl.set({ visible: !m.hideLabel });
-            _relabelMeasure(m, shape);
+        if (m.kind === 'mcount') {
+            // A count marker is a filled dot with a number: the color is the dot's
+            // fill and the number's ground. (It used to change the white rim.)
+            shape.set({ fill: m.color });
+            if (lbl) lbl.set({ backgroundColor: m.color });
+        } else {
+            shape.set({ stroke: m.color, strokeWidth: m.thickness });
+            _redrawDecor(shape);   // its arc or circle takes the color too
         }
+        if (lbl) _relabelMeasure(m, shape);
+        applyLayerVisibility();    // Hide the label: on the page now, and in the file
         fabricCanvas.requestRenderAll();
         saveAnnotationState(); saveCurrentAnnotations();
         if (window.renderMeasureList) window.renderMeasureList();
@@ -4465,19 +4670,33 @@
     }
     window.deleteMeasurement = deleteMeasurement;
 
-    // Duplicate a measurement, offset slightly, as a fresh independent markup.
+    // Duplicate a measurement, offset slightly, as a fresh independent markup:
+    // one change, its label where the copy is, measured as the copy stands.
     function duplicateMeasurement(mid) {
         const shape = _findMeasureShape(mid);
         if (!shape) return;
+        const m0 = shape._measure;
+        if (m0.kind === 'mcount') {
+            // A copy of a count marker is the next marker of its group.
+            const c = fabric.util.transformPoint({ x: 0, y: 0 }, shape.calcTransformMatrix());
+            placeCountMarker({ x: c.x + 16, y: c.y + 16 }, m0.subject || 'Count', m0.color);
+            setStatus('Measurement duplicated');
+            return;
+        }
         shape.clone((clone) => {
             clone.set({ left: (shape.left || 0) + 16, top: (shape.top || 0) + 16 });
-            const nm = { ...shape._measure }; nm._mid = _newMid();
-            clone._measure = nm;
-            fabricCanvas.add(clone);
-            const cx = clone.left, cy = (clone.top || 0) - 12;
-            const lbl = measureLabel(_autoLabelText(nm), cx, cy);
-            lbl.selectable = true; lbl._midLink = nm._mid; lbl._measureLabelFor = nm;
-            fabricCanvas.add(lbl);
+            clone.setCoords();
+            const nm = { ...m0, _mid: _newMid(), cutoutPx: 0 };
+            clone._measure = nm; clone._layerId = shape._layerId;
+            _addMeasureParts(clone);
+            const at = _measureAnchor(clone);
+            const lbl = measureLabel(nm.label || _autoLabelText(nm), at.x, at.y);
+            lbl.selectable = true; lbl._midLink = nm._mid; lbl._layerId = clone._layerId;
+            _addMeasureParts(lbl);
+            // The copy has no cutouts of its own: it is its whole outline.
+            _remeasureShape(clone);
+            _redrawDecor(clone);
+            applyLayerVisibility();
             fabricCanvas.requestRenderAll();
             saveAnnotationState(); saveCurrentAnnotations();
             if (window.renderMeasureList) window.renderMeasureList();
@@ -4506,16 +4725,25 @@
         rows.forEach((m) => {
             const grp = m.subject || m.type;
             const k = grp + '|' + m.type + '|' + uSuf(m);
-            tmap[k] = tmap[k] || { Subject: grp, Type: m.type, Unit: uSuf(m), Total: 0, Count: 0, kind: m.kind, Cost: 0, hasCost: false };
+            tmap[k] = tmap[k] || { Subject: grp, Type: m.type, Unit: uSuf(m), Total: 0, Count: 0, kind: m.kind, Cost: 0, hasCost: false, Min: Infinity, Max: -Infinity };
             tmap[k].Total += m.value; tmap[k].Count++;
+            tmap[k].Min = Math.min(tmap[k].Min, m.value); tmap[k].Max = Math.max(tmap[k].Max, m.value);
             if (m.unitCost != null) { tmap[k].hasCost = true; tmap[k].Cost += m.value * m.unitCost; }
         });
-        const totals = Object.values(tmap).map((t) => ({
-            Subject: t.Subject, Type: t.Type,
-            Total: t.kind === 'mcount' ? t.Count : +t.Total.toFixed(4),
-            Unit: t.Unit, Count: t.Count,
-            'Extended cost': t.hasCost ? +t.Cost.toFixed(2) : '',
-        }));
+        // An angle or a radius is never added up (the list on screen shows their
+        // range, M11): the sheet gets the same - no Total, and Min / Max / Average.
+        const totals = Object.values(tmap).map((t) => {
+            const ranged = t.kind === 'mangle' || t.kind === 'mradius';
+            return {
+                Subject: t.Subject, Type: t.Type,
+                Total: ranged ? '' : t.kind === 'mcount' ? t.Count : +t.Total.toFixed(4),
+                Unit: t.Unit, Count: t.Count,
+                Min: ranged ? +t.Min.toFixed(4) : '',
+                Max: ranged ? +t.Max.toFixed(4) : '',
+                Average: ranged ? +(t.Total / t.Count).toFixed(4) : '',
+                'Extended cost': t.hasCost ? +t.Cost.toFixed(2) : '',
+            };
+        });
         return { rows, detail, totals };
     }
 
@@ -4531,7 +4759,7 @@
             }
             const wb = XLSX.utils.book_new();
             const wsD = XLSX.utils.json_to_sheet(detail, { header: ['Type', 'Subject', 'Page', 'Value', 'Unit', 'Unit cost', 'Extended cost', 'Label'] });
-            const wsT = XLSX.utils.json_to_sheet(totals, { header: ['Subject', 'Type', 'Total', 'Unit', 'Count', 'Extended cost'] });
+            const wsT = XLSX.utils.json_to_sheet(totals, { header: ['Subject', 'Type', 'Total', 'Unit', 'Count', 'Min', 'Max', 'Average', 'Extended cost'] });
             XLSX.utils.book_append_sheet(wb, wsD, 'Measurements');
             XLSX.utils.book_append_sheet(wb, wsT, 'Totals');
             XLSX.writeFile(wb, base + '.xlsx');
@@ -4542,14 +4770,25 @@
         }
     };
 
-    function _exportMeasurementsCsv(detail, totals, base, n) {
-        const esc = (s) => '"' + String(s == null ? '' : s).replace(/"/g, '""') + '"';
-        let csv = 'Type,Subject,Page,Value,Unit,Unit cost,Extended cost,Label\n';
+    function _measureCsvText(detail, totals) {
+        // Words a person typed (a label, a subject) must open as words: a cell that
+        // starts like a formula gets a leading apostrophe, as spreadsheets expect.
+        const esc = (s) => {
+            let t = String(s == null ? '' : s);
+            if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
+            return '"' + t.replace(/"/g, '""') + '"';
+        };
+        // The byte-order mark makes Excel read the file as UTF-8 (ft², m³, °).
+        let csv = '\uFEFF' + 'Type,Subject,Page,Value,Unit,Unit cost,Extended cost,Label\n';
         detail.forEach((r) => { csv += [esc(r.Type), esc(r.Subject), r.Page, r.Value, esc(r.Unit), r['Unit cost'], r['Extended cost'], esc(r.Label)].join(',') + '\n'; });
-        csv += '\nTotals\nSubject,Type,Total,Unit,Count,Extended cost\n';
-        totals.forEach((t) => { csv += [esc(t.Subject), esc(t.Type), t.Total, esc(t.Unit), t.Count, t['Extended cost']].join(',') + '\n'; });
+        csv += '\nTotals\nSubject,Type,Total,Unit,Count,Min,Max,Average,Extended cost\n';
+        totals.forEach((t) => { csv += [esc(t.Subject), esc(t.Type), t.Total, esc(t.Unit), t.Count, t.Min, t.Max, t.Average, t['Extended cost']].join(',') + '\n'; });
+        return csv;
+    }
+    function _exportMeasurementsCsv(detail, totals, base, n) {
+        const csv = _measureCsvText(detail, totals);
         const a = document.createElement('a');
-        a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+        a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
         a.download = base + '.csv';
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 60000);
@@ -4625,8 +4864,6 @@
         if (state.activeTool !== 'shape') return;
         // Polyline/polygon are multi-click (handled by polyAddPoint), not drag.
         if (shapeKind === 'polyline' || shapeKind === 'polygon') return;
-        // Count is click-to-drop (handled by handleCountClick), not drag.
-        if (shapeKind === 'count') return;
         // Measurement tools are click-based (handled by handleMeasureClick).
         if (_MEASURE_KINDS.includes(shapeKind)) return;
         if (opt.target) return;
@@ -5300,12 +5537,17 @@
     function applyLayerVisibility() {
         if (!fabricCanvas) return;
         const hidden = new Set(state.layers.filter(l => !l.visible).map(l => l.id));
+        // The measurements whose own label is hidden (Edit Measurement).
+        const off = new Set();
+        fabricCanvas.forEachObject((o) => { if (o._measure && o._measure.hideLabel) off.add(o._measure._mid); });
         fabricCanvas.forEachObject((o) => {
             if (o.excludeFromExport) return;
             const layerHidden = o._layerId !== undefined && hidden.has(o._layerId);
-            // A measurement caption also stays hidden when labels are globally off.
-            const labelHidden = o._midLink && o.type === 'text' && _measureLabelsHidden;
-            o.visible = !layerHidden && !labelHidden;
+            // A label stays hidden while labels are off, or when its own
+            // measurement hides it - and its leader goes with it. The mark travels
+            // with the label, so every page and every save reads the same answer.
+            if (_isMeasureLabel(o)) o._labelHidden = off.has(o._midLink || o._decorFor) || undefined;
+            o.visible = !layerHidden && !_labelOff(o);
         });
         fabricCanvas.renderAll();
         if (window.renderMeasureList) window.renderMeasureList();   // list follows layer changes (M31)
@@ -6655,7 +6897,7 @@
             const f = thumbW / capVp.width;   // capture px -> thumb px
             const hidden = new Set(state.layers.filter(l => !l.visible).map(l => l.id));
             const drawable = objs.filter(o => !o.excludeFromExport && !o._isCommentMark &&
-                !(o._layerId !== undefined && hidden.has(o._layerId)));
+                !(o._layerId !== undefined && hidden.has(o._layerId)) && !_labelOff(o));
             if (!drawable.length) return;
             const insts = await new Promise((res) => fabric.util.enlivenObjects(drawable, res));
             const tmp = new fabric.StaticCanvas(null, { width: Math.max(2, Math.round(thumbW)), height: Math.max(2, Math.round(thumbH)) });
@@ -6981,7 +7223,8 @@
         return {
             isRedaction: (o) => !!o._isRedact && !deleted(o),
             isInk: (o) => !o.excludeFromExport && !o._isCommentMark && !deleted(o)
-                && !(o._layerId !== undefined && hidden.has(o._layerId)),
+                && !(o._layerId !== undefined && hidden.has(o._layerId))
+                && !_labelOff(o),   // a hidden measurement label is not written either
         };
     }
     function _hasRedactions(filter = _markupFilter()) {
@@ -7658,7 +7901,7 @@
         fabric.Object.prototype.toObject = function (props) {
             return orig.call(this, ['_pdfFontName', '_pdfWeight', '_pdfStyle', '_isTextCover', '_isCommentMark', '_isEraserPath',
                                     '_isSignature', '_isRedact', '_layerId', '_measure', '_measurePt', '_midLink',
-                                    '_measureDecor', '_decorFor', '_cutoutFor', '_measureCaption', '_anchor', '_isLeader',
+                                    '_measureDecor', '_decorFor', '_cutoutFor', '_measureCaption', '_anchor', '_isLeader', '_labelHidden',
                                     '_isStamp', '_isTextEdit', '_editId', 'selectable', 'evented'].concat(props || []));
         };
     })();
@@ -12612,6 +12855,7 @@
             fabric: () => fabricCanvas,
             contentSnap: (p) => _contentSnap(p),   // test probe for Snap to Content
             measures: () => fabricCanvas.getObjects().filter(o => o._measure).map(o => o._measure),
+            measureTables: () => { const t = _buildMeasureTables(); return { detail: t.detail, totals: t.totals, csv: _measureCsvText(t.detail, t.totals) }; },
             scaleState: () => ({ scale: measureScale, unit: measureUnit, locked: _scaleLocked, stored: { ..._pageScales } }),
             addObj: (o) => { fabricCanvas.add(o); fabricCanvas.renderAll(); },
             rect: (opts) => new fabric.Rect(opts),

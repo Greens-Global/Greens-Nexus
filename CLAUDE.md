@@ -2455,6 +2455,21 @@ keep the diff minimal.
   (`pdfTools/pdfToolsLook.test.js` fails capitals as decoration, an orange
   Save, an arrow in a button's name, a native confirm). Each fix has a test in
   section 15 of the engine spec.
+  The measuring pass (Neil, 12/16/2026: "Now do the measuring tools pass"):
+  a measurement is ONE thing - its line or outline, its label, its arc or
+  circle, its leader and its cutouts go on the page together
+  (`_addMeasureParts`), move together (`_followStart` / `_followStep`), and
+  are one Undo; a new one cannot be grabbed while a measuring tool is armed.
+  An area's figure is worked out from what is DRAWN (the outline less its
+  cutouts, `_cutoutAreaPx`), never from a number kept at the time, so moving,
+  resizing or deleting either one keeps it right. Every change of scale -
+  Set Scale, Calibrate, the scale a file carries - goes through
+  `_applyScaleChange`, which asks ONCE and counts every sheet it will touch;
+  each sheet keeps its own scale and a measurement is judged against its own
+  sheet's. A count numbers from 1 per group per sheet and a marker goes
+  exactly where it is clicked. A label that is hidden is left out of the
+  saved file too. Store Scale in This Page is gone (every scale change
+  already keeps the sheet's scale, and it wrote nothing to the file). Each fix has a test in section 16 of the engine spec.
 
 - **Nexus Sign: fewer steps, a fuller envelope (Neil, 12/01/2026, plan
   https://claude.ai/artifact/SrdhZmAKeoHdsiJGyXr4xR, `components/ESign.jsx`,

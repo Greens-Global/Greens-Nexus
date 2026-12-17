@@ -2336,3 +2336,433 @@ test.describe('15. the 12/16/2026 review', () => {
     expect(deepText(fs.readFileSync(await file.path())).includes('TYPED-AND-SAVED')).toBe(true);
   });
 });
+
+// ═════════════════════════════════════════════════════════════════════════════
+// 16. The measuring pass (12/16/2026): a measurement is one thing - its shape,
+//     its label, its arc or circle and its cutouts stay together, count as one
+//     change, and read the same on the page, in the list and in the file.
+// ═════════════════════════════════════════════════════════════════════════════
+test.describe('16. the measuring pass', () => {
+  const shown = (page) => page.locator('.modal-overlay:visible');
+  const DARK = '(r,g,b)=>r<130&&g<130&&b<130';
+  const arm = (page, kind, color = '#0000ff') => page.evaluate(([kind, color]) => {
+    window.setMeasureColor(color);
+    window.activateShapeToolForMeasure();
+    window.setShapeKind(kind);
+  }, [kind, color]);
+  const clickAt = async (page, x, y) => { const [px, py] = await canvasPoint(page, x, y); await page.mouse.click(px, py); await settle(page, 80); };
+  const selectTool = async (page) => { await page.evaluate(() => document.getElementById('selectTool').click()); await settle(page, 150); };
+  // 1 in on the page = 10 ft: a 612 x 792 pt page is 85 ft x 110 ft.
+  const setScale = async (page, per = 10, unit = 'ft') => { await page.evaluate(([per, unit]) => window.setMeasureScaleDirect(1, 'in', per, unit), [per, unit]); await settle(page, 150); };
+  async function plan(browser, texts = ['PLAN']) {
+    const page = await openEngine(browser, await simplePdf(texts), 'plan.pdf', { query: HOOKS });
+    await editView(page);
+    await setScale(page);
+    return page;
+  }
+  // Everything on the page that is part of the document, where it is now.
+  const parts = (page) => page.evaluate(() => {
+    const f = window.__hooks.fabric();
+    f.discardActiveObject();
+    return f.getObjects().filter((o) => !o.excludeFromExport).map((o) => {
+      const c = o.getCenterPoint();
+      return {
+        role: o._measure ? 'shape' : o._cutoutFor ? 'cutout' : o._isLeader ? 'leader' : o._measureDecor ? 'decor' : o._midLink ? 'label' : 'other',
+        mid: o._measure ? o._measure._mid : (o._midLink || o._cutoutFor || o._decorFor || null),
+        kind: o._measure ? o._measure.kind : null, value: o._measure ? o._measure.value : null,
+        num: o._measure ? o._measure.num : null, subject: o._measure ? o._measure.subject : null,
+        x: c.x, y: c.y, text: o.text || null, anchor: o._anchor || null,
+        selectable: o.selectable, evented: o.evented, visible: o.visible,
+        fill: o.fill, stroke: o.stroke, bg: o.backgroundColor || null,
+      };
+    });
+  });
+  const one = (list, role, mid) => list.find((o) => o.role === role && (!mid || o.mid === mid));
+  const status = (page) => page.locator('#statusText').textContent();
+  // A click lands on a whole pixel, so a measured figure is right to about 1%.
+  const about = (got, want, why) => expect(Math.abs(got - want) / Math.abs(want), `${why || ''} (${got} against ${want})`).toBeLessThan(0.015);
+
+  test('an area keeps its cutout when it is moved, and gets the area back when the cutout is deleted', async ({ browser }) => {
+    const page = await plan(browser);
+    await arm(page, 'marea');
+    for (const [x, y] of [[0.2, 0.3], [0.7, 0.3], [0.7, 0.6], [0.2, 0.6]]) await clickAt(page, x, y);
+    await page.keyboard.press('Enter');
+    const whole = one(await parts(page), 'shape').value;
+    about(whole, 1402.5, '42.5 ft x 33 ft');
+    await arm(page, 'mcutout');
+    await clickAt(page, 0.6, 0.55);   // the area to cut from
+    for (const [x, y] of [[0.3, 0.35], [0.4, 0.35], [0.4, 0.45], [0.3, 0.45]]) await clickAt(page, x, y);
+    await page.keyboard.press('Enter');
+    const before = await parts(page);
+    const cut = one(before, 'shape').value;
+    about(whole - cut, 93.5, 'less 8.5 ft x 11 ft');
+
+    // Moved: still less its cutout, and the cutout and the label came along.
+    await selectTool(page);
+    await drag(page, [0.65, 0.57], [0.75, 0.67]);
+    const after = await parts(page);
+    const dx = one(after, 'shape').x - one(before, 'shape').x, dy = one(after, 'shape').y - one(before, 'shape').y;
+    expect(Math.abs(dx), 'the area moved').toBeGreaterThan(20);
+    expect(one(after, 'shape').value, 'the cutout is still taken off').toBeCloseTo(cut, 0);
+    for (const role of ['cutout', 'label']) {
+      expect(one(after, role).x - one(before, role).x, `the ${role} followed across`).toBeCloseTo(dx, 0);
+      expect(one(after, role).y - one(before, role).y, `the ${role} followed down`).toBeCloseTo(dy, 0);
+    }
+    expect(one(after, 'label').text, 'the label says the same').toBe(one(before, 'label').text);
+
+    // The move is one change: one Undo puts all three back.
+    await page.click('#undoBtn');
+    await settle(page, 500);
+    const undone = await parts(page);
+    for (const role of ['shape', 'cutout', 'label']) expect(one(undone, role).x, `${role} is back`).toBeCloseTo(one(before, role).x, 0);
+    expect(one(undone, 'shape').value).toBeCloseTo(cut, 0);
+
+    // The cutout deleted: the area is whole again, on the page and in the list.
+    await page.evaluate(() => { const f = window.__hooks.fabric(); f.setActiveObject(f.getObjects().find((o) => o._cutoutFor)); f.requestRenderAll(); });
+    await page.keyboard.press('Delete');
+    await settle(page, 200);
+    const gone = await parts(page);
+    expect(one(gone, 'cutout')).toBeUndefined();
+    expect(one(gone, 'shape').value, 'the whole outline again').toBeCloseTo(whole, 0);
+    expect(one(gone, 'label').text).toContain(whole.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  });
+
+  test('a label, an arc and a count number go where their measurement goes - by mouse, by arrow keys, and after a zoom', async ({ browser }) => {
+    const page = await plan(browser);
+    await arm(page, 'mlength');
+    await clickAt(page, 0.2, 0.3); await clickAt(page, 0.5, 0.4);
+    await arm(page, 'mangle');
+    await clickAt(page, 0.15, 0.6); await clickAt(page, 0.25, 0.8); await clickAt(page, 0.45, 0.8);
+    await arm(page, 'mcount', '#ff8800');
+    await clickAt(page, 0.75, 0.25);
+    await selectTool(page);
+    const a = await parts(page);
+    const [line, angle, dot] = ['mlength', 'mangle', 'mcount'].map((k) => a.find((o) => o.kind === k));
+
+    // A count's number is part of its dot: it cannot be picked up by itself.
+    const number = one(a, 'label', dot.mid);
+    expect([number.selectable, number.evented]).toEqual([false, false]);
+    expect(number.text).toBe('1');
+
+    await drag(page, [0.46, 0.35], [0.56, 0.45]);    // the length
+    await drag(page, [0.4, 0.65], [0.5, 0.6]);       // the angle
+    await drag(page, [0.75, 0.25], [0.85, 0.35]);    // the count dot
+    const b = await parts(page);
+    const moved = (list0, list1, role, mid) => [one(list1, role, mid).x - one(list0, role, mid).x, one(list1, role, mid).y - one(list0, role, mid).y];
+    for (const m of [line, angle, dot]) {
+      const [sx, sy] = moved(a, b, 'shape', m.mid), [lx, ly] = moved(a, b, 'label', m.mid);
+      expect(Math.hypot(sx, sy), `${m.kind} moved`).toBeGreaterThan(20);
+      expect(lx, `${m.kind}: its label across`).toBeCloseTo(sx, 0);
+      expect(ly, `${m.kind}: its label down`).toBeCloseTo(sy, 0);
+    }
+    const [ax, ay] = moved(a, b, 'shape', angle.mid), [cx, cy] = moved(a, b, 'decor', angle.mid);
+    expect(cx, 'the arc across').toBeCloseTo(ax, 0);
+    expect(cy, 'the arc down').toBeCloseTo(ay, 0);
+    expect(b.filter((o) => o.role === 'leader'), 'a label that followed needs no leader').toEqual([]);
+
+    // The arrow keys move a measurement: its label moves with it.
+    await page.evaluate((mid) => { const f = window.__hooks.fabric(); f.setActiveObject(f.getObjects().find((o) => o._measure && o._measure._mid === mid)); f.requestRenderAll(); }, line.mid);
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
+    await settle(page, 200);
+    const c = await parts(page);
+    const [nx] = moved(b, c, 'shape', line.mid), [nlx] = moved(b, c, 'label', line.mid);
+    expect(nx, 'the nudge moved it').toBeGreaterThan(0);
+    expect(nlx).toBeCloseTo(nx, 0);
+
+    // After a zoom the label still knows where it belongs (its leader would
+    // otherwise point at the place it had before the zoom).
+    await page.click('#zoomIn');
+    await settle(page, 900);
+    const z = await parts(page);
+    const zl = one(z, 'shape', line.mid), zlabel = one(z, 'label', line.mid);
+    expect(Math.abs(zlabel.anchor.x - zl.x), 'the label belongs at the middle of its line').toBeLessThan(2);
+    expect(Math.abs(zlabel.anchor.y - (zl.y - 12)), 'just above it').toBeLessThan(6);
+  });
+
+  test('a measurement is one Undo, and cannot be grabbed while the tool is still in hand', async ({ browser }) => {
+    const page = await plan(browser);
+    await arm(page, 'mlength');
+    await clickAt(page, 0.2, 0.3); await clickAt(page, 0.5, 0.4);
+    const made = await parts(page);
+    expect(made.map((o) => o.role).sort()).toEqual(['label', 'shape']);
+    // The next click starts the next measurement; it must not pick this one up.
+    expect(made.map((o) => o.selectable)).toEqual([false, false]);
+    await page.click('#undoBtn');
+    await settle(page, 500);
+    expect(await parts(page), 'one press took the line AND its label').toEqual([]);
+
+    await arm(page, 'mangle');
+    await clickAt(page, 0.15, 0.6); await clickAt(page, 0.25, 0.8); await clickAt(page, 0.45, 0.8);
+    expect((await parts(page)).map((o) => o.role).sort()).toEqual(['decor', 'label', 'shape']);
+    await page.click('#undoBtn');
+    await settle(page, 500);
+    expect(await parts(page), 'one press took the angle, its arc and its label').toEqual([]);
+
+    // With Select in hand they are ordinary markups again.
+    await arm(page, 'mlength');
+    await clickAt(page, 0.2, 0.3); await clickAt(page, 0.5, 0.4);
+    await selectTool(page);
+    expect((await parts(page)).map((o) => o.selectable)).toEqual([true, true]);
+  });
+
+  test('Calibrate draws its line as the mouse moves, Escape lets go of it, and the unit typed is read', async ({ browser }) => {
+    const page = await openEngine(browser, await simplePdf(['PLAN']), 'plan.pdf', { query: HOOKS });
+    await editView(page);
+    const guides = () => page.evaluate(() => window.__hooks.fabric().getObjects().filter((o) => o.excludeFromExport).map((o) => o.type + ':' + (o.text || '')));
+    await arm(page, 'mcalibrate');
+    await clickAt(page, 0.2, 0.9);
+    const [mx, my] = await canvasPoint(page, 0.5, 0.9);
+    await page.mouse.move(mx, my, { steps: 4 });
+    await settle(page, 100);
+    const drawn = await guides();
+    expect(drawn.some((g) => g.startsWith('polyline')), 'the line follows the pointer').toBe(true);
+    expect(drawn.some((g) => g.includes('in on the page')), 'and says how long it is on paper').toBe(true);
+
+    await page.keyboard.press('Escape');
+    await settle(page, 100);
+    expect(await guides(), 'Escape let go of the first click').toEqual([]);
+
+    // Two inches on the page are 20 feet: 1 in = 10 ft, whatever way "feet" is typed.
+    await arm(page, 'mcalibrate');
+    await clickAt(page, 0.2, 0.9);
+    await clickAt(page, 0.2 + 144 / 612, 0.9);
+    await shown(page).locator('input').fill('20 cubits');
+    await clickOk(page);
+    await expect(page.locator('.toast')).toContainText('mm, cm, m, in, ft, yd');
+    await shown(page).locator('input').fill('20 feet');
+    await clickOk(page);
+    await settle(page, 200);
+    const s = await page.evaluate(() => window.__hooks.scaleState());
+    expect(s.unit).toBe('ft');
+    about(s.scale * 72, 10, '1 in = 10 ft');
+    await expect(page.locator('#scaleChip')).toContainText(/1 in = (9\.9|10\.[01])\d ft/);
+    expect(await guides(), 'nothing of the known line stays on the page').toEqual([]);
+  });
+
+  test('a double-click or too few points makes no measurement, and says so', async ({ browser }) => {
+    const page = await plan(browser);
+    await arm(page, 'mlength');
+    const [px, py] = await canvasPoint(page, 0.3, 0.3);
+    await page.mouse.dblclick(px, py);
+    await settle(page, 200);
+    expect((await parts(page)).length, 'no length of 0.00').toBe(0);
+    await page.keyboard.press('Escape');
+
+    await arm(page, 'marea');
+    await clickAt(page, 0.2, 0.5); await clickAt(page, 0.5, 0.5);
+    await page.keyboard.press('Enter');
+    expect((await parts(page)).length, 'two corners are not an area').toBe(0);
+    expect(await status(page)).toContain('needs 3 points');
+    // What was drawn is still in hand: a third corner finishes it.
+    await clickAt(page, 0.5, 0.7);
+    const [qx, qy] = await canvasPoint(page, 0.2, 0.7);
+    await page.mouse.dblclick(qx, qy);
+    await settle(page, 200);
+    const made = await parts(page);
+    expect(made.filter((o) => o.role === 'shape').length).toBe(1);
+    about(one(made, 'shape').value, 561, 'four corners, none counted twice: 25.5 ft x 22 ft');
+  });
+
+  test('count markers number by group, never land on top of each other, and take their color whole', async ({ browser }) => {
+    const page = await plan(browser);
+    await arm(page, 'mcount', '#ff8800');
+    const [px, py] = await canvasPoint(page, 0.3, 0.3);
+    await page.mouse.click(px, py); await settle(page, 80);
+    await page.mouse.click(px + 6, py); await settle(page, 80);   // inside the old snap radius
+    await page.mouse.dblclick(px + 60, py); await settle(page, 120);
+    await page.evaluate(() => window.setCountGroup('Windows'));
+    await clickAt(page, 0.6, 0.6);
+    const list = await parts(page);
+    const dots = list.filter((o) => o.kind === 'mcount');
+    expect(dots.map((d) => [d.subject, d.num]), 'a double-click is one marker; each group counts from 1').toEqual([['Count', 1], ['Count', 2], ['Count', 3], ['Windows', 1]]);
+    expect(dots[1].x - dots[0].x, 'the second marker is where it was clicked').toBeCloseTo(6, 0);
+    expect(dots.map((d) => one(list, 'label', d.mid).text)).toEqual(['1', '2', '3', '1']);
+
+    // Edit > Color: the dot and its number, not the white rim.
+    await page.evaluate((mid) => { window.editMeasurement(mid); }, dots[3].mid);
+    await shown(page).locator('[data-k="color"]').fill('#00cc00');
+    await clickOk(page);
+    await settle(page, 200);
+    const after = await parts(page);
+    const win = after.find((o) => o.subject === 'Windows');
+    expect([win.fill, win.stroke]).toEqual(['#00cc00', '#fff']);
+    expect(one(after, 'label', win.mid).bg).toBe('#00cc00');
+    expect(one(after, 'label', win.mid).text, 'still its number').toBe('1');
+  });
+
+  test('a hidden label is hidden in the saved file too', async ({ browser }) => {
+    const v = await verifier(browser);
+    const page = await plan(browser);
+    await arm(page, 'mlength', '#ff8800');
+    await clickAt(page, 0.2, 0.3); await clickAt(page, 0.6, 0.3);
+    await clickAt(page, 0.2, 0.7); await clickAt(page, 0.6, 0.7);
+    await selectTool(page);
+    const top = [0.3, 0.26, 0.5, 0.3], low = [0.3, 0.66, 0.5, 0.7];
+    const first = (await saved(page)).buf;
+    expect(await fillOf(v, first, 1, DARK, top, { scale: 2 }), 'both labels are in the file').toBeGreaterThan(0.08);
+    expect(await fillOf(v, first, 1, DARK, low, { scale: 2 })).toBeGreaterThan(0.08);
+
+    // One measurement hides its own label (Edit Measurement).
+    const mid = (await parts(page)).filter((o) => o.role === 'shape').sort((p, q) => p.y - q.y)[0].mid;
+    await page.evaluate((mid) => { window.editMeasurement(mid); }, mid);
+    await shown(page).locator('[data-k="hideLabel"]').check();
+    await clickOk(page);
+    await settle(page, 200);
+    expect(one(await parts(page), 'label', mid).visible).toBe(false);
+    const second = (await saved(page)).buf;
+    expect(await fillOf(v, second, 1, DARK, top, { scale: 2 }), 'its label is not written').toBeLessThan(0.01);
+    expect(await fillOf(v, second, 1, DARK, low, { scale: 2 }), 'the other one still is').toBeGreaterThan(0.08);
+    expect((await colorBox(v, second, 1, near('#ff8800'), { scale: 2 })).n, 'the lines themselves stay').toBeGreaterThan(100);
+
+    // Leaving the page and coming back does not bring it back.
+    await page.evaluate(() => window.__hooks.goto(1));
+    await settle(page, 700);
+    expect(one(await parts(page), 'label', mid).visible, 'still hidden after the page is drawn again').toBe(false);
+
+    // Every label off: none is written.
+    await page.evaluate(() => { window.toggleMeasureLabels(); });
+    const third = (await saved(page)).buf;
+    expect(await fillOf(v, third, 1, DARK, low, { scale: 2 })).toBeLessThan(0.01);
+  });
+
+  test('Set Scale: decimal places recalculate nothing, All Pages reaches every page, and a sheet at its own scale is not flagged', async ({ browser }) => {
+    const page = await plan(browser, ['SHEET 1', 'SHEET 2']);
+    const length = async () => { await arm(page, 'mlength'); await clickAt(page, 0.2, 0.5); await clickAt(page, 0.2 + 144 / 612, 0.5); await selectTool(page); };
+    await length();                                   // sheet 1: 2 in = 20 ft
+    await page.evaluate(() => window.__hooks.goto(2));
+    await settle(page, 700);
+    await setScale(page, 20);                         // sheet 2 has a scale of its own
+    await length();                                   // 2 in = 40 ft
+    await page.evaluate(() => window.toggleMeasureList());
+    await settle(page, 200);
+    expect(await page.locator('#measureListPanel .measure-flag').count(), 'two sheets, two scales, nothing wrong').toBe(0);
+
+    // Keep as Taken, then only the decimal places: the kept value stays kept.
+    await page.evaluate(() => { window.setMeasureScaleDirect(1, 'in', 5, 'ft'); });
+    await shown(page).locator('[data-choice="keep"]').click();
+    await settle(page, 200);
+    const taken = one(await parts(page), 'shape').value;
+    about(taken, 40, '2 in at 20 ft');
+    expect(await page.locator('#measureListPanel .measure-flag').count(), 'now it is flagged').toBeGreaterThan(0);
+    await page.evaluate(() => { window.openSetScaleDialog(); });
+    await shown(page).locator('[data-k="precision"]').selectOption('0');
+    await clickOk(page);
+    await settle(page, 300);
+    await expect(shown(page), 'no "recalculate?" for a change of decimal places').toHaveCount(0);
+    const kept = await parts(page);
+    expect(one(kept, 'shape').value, 'not recalculated behind your back').toBe(taken);
+    expect(one(kept, 'label').text).toBe(Math.round(taken) + ' ft');
+
+    // A scale needs numbers: the dialog says so and stays open.
+    await page.evaluate(() => { window.openSetScaleDialog(); });
+    await shown(page).locator('[data-k="realVal"]').fill('0');
+    await clickOk(page);
+    await expect(shown(page).locator('.modal-problem')).toContainText('above zero');
+
+    // All Pages asks once, about both sheets, and recalculates both.
+    await shown(page).locator('[data-k="realVal"]').fill('30');
+    await shown(page).locator('[data-k="scope"]').selectOption('all');
+    await clickOk(page);
+    await expect(shown(page)).toContainText('2 measurements already in this document');
+    await shown(page).locator('[data-choice="recalc"]').click();
+    await settle(page, 300);
+    about(one(await parts(page), 'shape').value, 60, 'this sheet: 2 in at 30 ft');
+    const other = await page.evaluate(() => window.__hooks.annotations()[1].fabricData.objects.map((o) => ({ value: o._measure && o._measure.value, text: o.text })));
+    const far = other.find((o) => o.value != null).value;
+    about(far, 60, 'the sheet that is not on screen');
+    expect(other.find((o) => o.text).text).toBe(Math.round(far) + ' ft');
+    expect(await page.locator('#measureListPanel .measure-flag').count()).toBe(0);
+    const s = await page.evaluate(() => window.__hooks.scaleState());
+    expect(Object.keys(s.stored).sort()).toEqual(['1', '2']);
+  });
+
+  test('a volume keeps its depth through a change of unit', async ({ browser }) => {
+    const page = await plan(browser);
+    await arm(page, 'mvolume');
+    for (const [x, y] of [[0.2, 0.3], [0.7, 0.3], [0.7, 0.6], [0.2, 0.6]]) await clickAt(page, x, y);
+    await page.keyboard.press('Enter');
+    await shown(page).locator('input').fill('0.5');
+    await clickOk(page);
+    await settle(page, 200);
+    const vol = one(await parts(page), 'shape').value;
+    about(vol, 701.25, '1,402.5 sq ft, half a foot deep');
+    // The same scale in inches: the depth is 6 in now, not "0.5 in".
+    await page.evaluate(() => { window.setMeasureScaleDirect(1, 'in', 120, 'in'); });
+    await shown(page).locator('[data-choice="recalc"]').click();
+    await settle(page, 200);
+    const m = (await page.evaluate(() => window.__hooks.measures()))[0];
+    expect(m.depth).toBeCloseTo(6, 6);
+    about(m.value, vol * 1728, 'the same volume, in cubic inches');
+    // One Undo for the volume: the outline, the label, all of it.
+    await page.click('#undoBtn'); await settle(page, 400);   // the recalculation
+    await page.click('#undoBtn'); await settle(page, 400);   // the volume
+    expect(await parts(page)).toEqual([]);
+  });
+
+  test("the PDF's own scale updates the scale line and offers to recalculate", async ({ browser }) => {
+    const d = await PDFDocument.create();
+    const p = d.addPage([612, 792]);
+    p.drawText('PLAN WITH A SCALE', { x: 72, y: 700, size: 14, font: await d.embedFont(StandardFonts.Helvetica) });
+    p.node.set(PDFName.of('VP'), d.context.obj([{
+      Type: 'Viewport', BBox: [0, 0, 612, 792],
+      Measure: { Type: 'Measure', Subtype: 'RL', R: PDFLib.PDFString.of('1 in = 10 ft'), X: [{ Type: 'NumberFormat', U: PDFLib.PDFString.of('ft'), C: 10 / 72, D: 100 }] },
+    }]));
+    const page = await openEngine(browser, Buffer.from(await d.save()), 'scaled.pdf', { query: HOOKS });
+    await editView(page);
+    await setScale(page, 20);
+    await arm(page, 'mlength');
+    await clickAt(page, 0.2, 0.5); await clickAt(page, 0.2 + 144 / 612, 0.5);
+    await selectTool(page);
+    const at20 = one(await parts(page), 'shape').value;
+    about(at20, 40);
+    await page.evaluate(() => { window.useEmbeddedScale(); });
+    await shown(page).locator('[data-choice="recalc"]').click();
+    await settle(page, 200);
+    await expect(page.locator('#scaleChip')).toContainText('1 in = 10.00 ft');
+    expect(one(await parts(page), 'shape').value, "at the file's own scale").toBeCloseTo(at20 / 2, 3);
+  });
+
+  test('the export never adds angles up, and a label cannot run as a formula', async ({ browser }) => {
+    const page = await plan(browser);
+    await arm(page, 'mangle');
+    await clickAt(page, 0.2, 0.3); await clickAt(page, 0.2, 0.5); await clickAt(page, 0.4, 0.5);   // 90
+    await clickAt(page, 0.6, 0.3); await clickAt(page, 0.6, 0.5); await clickAt(page, 0.6 + 0.2 * 792 / 612, 0.3);   // 45
+    await arm(page, 'mlength');
+    await clickAt(page, 0.2, 0.8); await clickAt(page, 0.2 + 144 / 612, 0.8);
+    await selectTool(page);
+    const t = await page.evaluate(() => {
+      const h = window.__hooks;
+      h.measures().find((m) => m.kind === 'mlength').label = '=SUM(A1:A9)';
+      return h.measureTables();
+    });
+    const angles = t.totals.find((r) => r.Type === 'Angle');
+    expect(angles.Total, 'two angles are not 135 degrees of anything').toBe('');
+    expect(angles.Count).toBe(2);
+    about(angles.Min, 45); about(angles.Max, 90);
+    expect(angles.Average, 'the middle of the two').toBeCloseTo((angles.Min + angles.Max) / 2, 3);
+    const lengths = t.totals.find((r) => r.Type === 'Length');
+    about(lengths.Total, 20);
+    expect(lengths.Min).toBe('');
+    expect(t.csv.charCodeAt(0), 'a byte-order mark, so the squared and cubed signs open right').toBe(0xFEFF);
+    expect(t.csv).toContain(`"'=SUM(A1:A9)"`);
+    expect(t.csv).not.toContain(',"=SUM');
+  });
+
+  test('a shape half drawn is let go when the zoom changes, and Store Scale in This Page is gone', async ({ browser }) => {
+    const page = await plan(browser);
+    await page.evaluate(() => { window.activateShapeToolForMeasure(); window.setShapeKind('polygon'); });
+    await clickAt(page, 0.2, 0.3); await clickAt(page, 0.5, 0.3);
+    const [mx, my] = await canvasPoint(page, 0.5, 0.5);
+    await page.mouse.move(mx, my, { steps: 3 });
+    await page.click('#zoomIn');
+    await settle(page, 900);
+    const left = await page.evaluate(() => window.__hooks.fabric().getObjects().length);
+    expect(left, 'no ghost of the half-drawn outline').toBe(0);
+    await expect(page.locator('.toast')).toContainText('Shape canceled');
+    const stored = await page.evaluate(() => Object.values(window.__hooks.annotations()).reduce((n, e) => n + ((e.fabricData || e).objects || []).length, 0));
+    expect(stored, 'and nothing of it banked with the page').toBe(0);
+    // The menu row did nothing: every scale is already kept for its page.
+    expect(await page.evaluate(() => typeof window.storeScaleInPage)).toBe('undefined');
+    expect(await page.locator('text=Store Scale in This Page').count()).toBe(0);
+  });
+});

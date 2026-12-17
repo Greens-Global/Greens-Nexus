@@ -363,7 +363,6 @@
       ['setscale',   'Set Scale Directly...', true],  // action, not a kind (label reflects live scale via updateMeasureMenuLabels)
       ['embedscale', 'Use Embedded Scale (From the PDF)', true],
       ['mcalibrate', 'Calibrate by Drawing a Known Line'],
-      ['storescale', 'Store Scale in This Page', true],
       ['lockscale',  'Lock / Unlock Scale', true],
       ['mlength',    'Measure Length'],
       ['mpolylen',   'Measure Polyline Length'],
@@ -393,7 +392,6 @@
           if (kind === 'setscale' && window.openSetScaleDialog) window.openSetScaleDialog();
           else if (kind === 'mlist' && window.toggleMeasureList) window.toggleMeasureList();
           else if (kind === 'embedscale' && window.useEmbeddedScale) window.useEmbeddedScale();
-          else if (kind === 'storescale' && window.storeScaleInPage) window.storeScaleInPage();
           else if (kind === 'lockscale' && window.toggleScaleLock) {
             const locked = window.toggleScaleLock();
             it.textContent = (locked ? 'Unlock Scale' : 'Lock Scale');
@@ -420,10 +418,10 @@
         // the active one - don't leave Shapes highlighted (N4).
         shapeToolForMeasure.classList.remove('active');
         // Only the draw-KIND rows get the "armed" checkmark. Action rows
-        // (setscale/embedscale/storescale/lockscale/snapcontent/hidelabels/mlist)
+        // (setscale/embedscale/lockscale/snapcontent/hidelabels/mlist)
         // own their own label/state, so leave them alone - otherwise the ✓ lands
         // on the wrong row once action items are interleaved in the menu.
-        const ACTION_KINDS = new Set(['setscale','embedscale','storescale','lockscale','snapcontent','hidelabels','mlist']);
+        const ACTION_KINDS = new Set(['setscale','embedscale','lockscale','snapcontent','hidelabels','mlist']);
         mMenu.querySelectorAll('.dropdown-item[data-kind]').forEach(x => {
           if (ACTION_KINDS.has(x.dataset.kind)) return;
           x.textContent = (x.dataset.kind === kind ? '✓ ' : '') + x.textContent.replace(/^✓ /, '');
