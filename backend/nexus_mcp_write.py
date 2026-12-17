@@ -577,7 +577,7 @@ def _post_to_teams(args, user, db, bg, go: bool):
              else f"the Teams chat {place['name']} ({place.get('type') or 'Chat'})")
     if not go:
         return _preview(user, "post_to_teams", args,
-                        f"Posts this in {where} as you, with a small \"Sent by Nexus\" line. Everyone there "
+                        f"Posts this in {where} as you, with a small \"(via AI assistant)\" line. Everyone there "
                         f"sees it and it cannot be unsent from here:\n\n{args['text'].strip()}", place=place)
     try:
         msg = tp.post(db, user["email"], place, tp.message_html(args["text"], MARK))

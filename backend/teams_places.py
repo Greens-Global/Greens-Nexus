@@ -191,7 +191,11 @@ def message_html(text: str, mark: str = "") -> str:
         if text_part:
             blocks.append("<p>" + "<br>".join(text_part) + "</p>")
     if mark:
-        blocks.append(f"<p><em>{html.escape(mark)}</em></p>")
+        # The mark IS the post's quiet line (Visesh, 12/17/2026: "remove sent by
+        # nexus just keep the assistant part"): drawn like teams_post's
+        # signature and carrying its marker, so "Sent by Nexus" is not added too.
+        blocks.append(f'<p data-nexus-sig="1"><span style="color:#8a8886;font-size:12px">'
+                      f'<em>{html.escape(mark)}</em></span></p>')
     return GAP.join(blocks)
 
 
