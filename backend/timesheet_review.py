@@ -1172,6 +1172,11 @@ def finalize_unsigned_blocker(db: Session, email: str, start: str, actor: str) -
         # paper comes back - no wait, and the period need not be over.
         if r.status not in ("approved", "signing"):
             return "This time sheet is not waiting for a signature."
+        # Time punched after it was closed (the 12/17/2026 review): the hours
+        # the manager approved are not the hours that would be finalized.
+        if r.agreed_fingerprint and fingerprint(db, email, s, e) != r.agreed_fingerprint:
+            return ("Time was added after this time sheet was closed early, so it is not what the manager "
+                    "approved. Unlock it to add the time, and the manager approves it again.")
         return hours_blocker(db, email, s, e)
     if not _has_left(db, email):
         if not r or r.status not in ("approved", "signing"):
@@ -1482,9 +1487,22 @@ def after_live_punch(db: Session, email: str, local_date: str) -> None:
     if not ce or local_date <= ce["through"] or ce.get("punchedAfter"):
         return
     r.closed_early = {**(r.closed_early or {}), "punchedAfter": local_date}
-    body = (f"{display_name(db, email)} clocked in on {us_date(local_date)}, after the last day worked on their "
-            f"time sheet for {_label(r)}, which was closed early. HR can unlock it to add the time.")
-    for who in {hr_of(db, email), (r.manager_email or "").lower()} - {"", email}:
+    told = {hr_of(db, email), (r.manager_email or "").lower()}
+    if r.status in ("approved", "signing"):
+        # Not final yet: a change after approval, like any other (the
+        # 12/17/2026 review - the hourly card counts every punch, so the hours
+        # approved were no longer the hours to be paid). The whole period is
+        # open again and goes back to the manager, who closes it again on the
+        # new last day worked or approves it as usual; reopen tells them.
+        r.closed_early = {**r.closed_early, "endedAt": _now(), "endedBy": email}
+        reopen(db, r, email, f"clocked in on {us_date(local_date)}, after the last day worked,")
+        told.discard((r.manager_email or "").lower())
+        body = (f"{display_name(db, email)} clocked in on {us_date(local_date)}, after the last day worked on their "
+                f"time sheet for {_label(r)}, which was closed early. It is open again and back with the manager.")
+    else:
+        body = (f"{display_name(db, email)} clocked in on {us_date(local_date)}, after the last day worked on their "
+                f"time sheet for {_label(r)}, which was closed early. HR can unlock it to add the time.")
+    for who in told - {"", email}:
         _tc()._hr_notify(db, who, "Time After a Closed Time Sheet", body, action=_reviewer_action(r))
 
 
