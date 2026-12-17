@@ -204,7 +204,7 @@ export function NoteCell({ row, onSaved }) {
     <input type="text" value={v} maxLength={4000} onChange={(e) => { setV(e.target.value); setState(''); }} onBlur={save}
       onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); }}
       aria-label={`Nexus Note for ${row.entryNo || row.accountNo || 'line'}`} placeholder="Add a Nexus Note" title={err || v || 'Stays in Nexus - not sent to Intacct'}
-      style={{ ...control, height: 26, width: 180, fontSize: 13, ...(err ? { borderColor: 'var(--bad-fg, #dc2626)' } : {}), ...(state === 'saving' ? { opacity: 0.6 } : {}) }} />
+      style={{ ...control, height: 26, width: '100%', minWidth: 180, boxSizing: 'border-box', fontSize: 13, ...(err ? { borderColor: 'var(--bad-fg, #dc2626)' } : {}), ...(state === 'saving' ? { opacity: 0.6 } : {}) }} />
   );
 }
 
@@ -224,17 +224,151 @@ export function ReclassCell({ row, onOpen, canMoveGl = true }) {
   );
 }
 
+/** The GL accounts a typed number or word finds: the account numbers that
+ *  START with what is typed first, then the rest that contain it, in chart
+ *  order. An AMA account and the line's own account are never offered. */
+export function glMatches(accounts, typed, { skip = new Set(), limit = AMA_GL_PICKER_LIMIT } = {}) {
+  const q = plain(String(typed || '').trim());
+  const list = (accounts || []).map((a) => ({ id: String(a.code), name: a.title || '' })).filter((o) => !skip.has(o.id) && matches(o, q));
+  if (!q) return list.slice(0, limit);
+  const lead = list.filter((o) => plain(o.id).startsWith(q));
+  const rest = list.filter((o) => !plain(o.id).startsWith(q));
+  return [...lead, ...rest].slice(0, limit);
+}
+
+/** May this person change the line's pick from the cell? The server's rule
+ *  (routers/accounting_ask_review.propose): nothing on its way to Intacct,
+ *  and a pick with the bookkeeper only by a bookkeeper. */
+export function cellEditable(rv, isBookkeeper) {
+  const status = rv?.status || '';
+  return !status || memoOnlyDone(rv) || status === 'Sent Back' || (status === AWAITING && !!isBookkeeper);
+}
+
+/** Pick GL Account, typed in the cell (Neil, 12/17/2026: "it should allow us
+ *  to type the GL account number and it should show the dropdown list within
+ *  the cell itself" - and a pick saves right away). The list drops from the
+ *  cell (drawn over the page, so the table's scroll box never cuts it off);
+ *  a pick is the same proposal the Change This Line sheet saves, keeping
+ *  whatever else the line's proposal already changes. The other fields stay
+ *  in the sheet, behind More. */
+export function GlCell({ row, isBookkeeper, reclassMode = AMA_RECLASS_MODE_DEFAULT, skip, onSaved, onMore }) {
+  const rv = row.reclass || null;
+  const fresh = memoOnlyDone(rv);
+  const current = rv && !fresh && rv.toAccount ? { id: rv.toAccount, name: rv.toAccountTitle || '' } : null;
+  const shownText = current ? `${current.id}${current.name ? ` ${current.name}` : ''}` : '';
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [box, setBox] = useState(null);
+  const [at, setAt] = useState(null);
+  // The chart is read the first time a cell opens, once for every cell.
+  const gl = useGlAccounts(open);
+  const skipSet = useMemo(() => new Set([...(skip || []), row.accountNo || '']), [skip, row.accountNo]);
+  const shown = useMemo(() => glMatches(gl?.accounts, q, { skip: skipSet }), [gl, q, skipSet]);
+  const place = () => {
+    if (!box) return;
+    const r = box.getBoundingClientRect();
+    const below = window.innerHeight - r.bottom;
+    const up = below < 240 && r.top > below;
+    const width = Math.min(Math.max(r.width, 300), window.innerWidth - 16);
+    // Kept inside the window: a cell near the right edge opens its list leftward.
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
+    setAt({ left, width, ...(up ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }) });
+  };
+  useEffect(() => {
+    if (!open) return undefined;
+    place();
+    // The table scrolls under the list: close it rather than leave it floating.
+    const close = (e) => { if (!(e?.target?.closest && e.target.closest('[data-gl-list]'))) setOpen(false); };
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => { window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, box]);
+  useEffect(() => { setHi(0); }, [q]);
+
+  const save = (o) => {
+    setOpen(false);
+    setQ('');
+    if (current?.id === o.id) return;
+    const picks = fresh ? {} : picksOf(rv);
+    let party = { partyKind: '', partyId: '', partyName: '' };
+    let fields = picks;
+    if (reclassMode === 'new_entry') {
+      const k = picks.vendor ? 'vendor' : picks.customer ? 'customer' : '';
+      party = { partyKind: k, partyId: k ? picks[k].id : '', partyName: k ? picks[k].name : '' };
+      fields = {};
+    }
+    setBusy(true);
+    setError('');
+    api.proposeAskReclass({
+      ...lineBody(row), toAccount: o.id, toAccountTitle: o.name || '', ...party, fields,
+      memo: fresh ? '' : (rv?.reclassMemo || ''), newMemo: fresh ? '' : (rv?.newMemo || ''),
+    })
+      .then((next) => onSaved?.(row, next))
+      .catch((e) => setError(e?.message || 'Could not save the GL account.'))
+      .finally(() => setBusy(false));
+  };
+  const keys = (e) => {
+    e.stopPropagation();
+    if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setHi((h) => Math.min(h + 1, shown.length - 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (open && shown[hi]) save(shown[hi]); }
+    else if (e.key === 'Escape') { setOpen(false); setQ(''); e.currentTarget.blur(); }
+  };
+  const label = rv?.status && !fresh ? reclassLabel(rv) : '';
+  const tone = rv?.status === 'Sent Back' || rv?.status === CHECK ? 'var(--bad-fg, #dc2626)' : rv?.status === 'Pushed' ? 'var(--ok-fg, #15803d)' : 'var(--text-secondary)';
+  const list = open && at && (
+    <div role="listbox" data-gl-list aria-label="GL account choices" onMouseDown={(e) => e.preventDefault()} onClick={(e) => e.stopPropagation()}
+      style={{ position: 'fixed', left: at.left, width: at.width, ...(at.top != null ? { top: at.top } : { bottom: at.bottom }), zIndex: 1200, maxHeight: 240, overflowY: 'auto',
+        background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 8, boxShadow: 'var(--shadow-md, 0 8px 24px rgba(15, 23, 42, 0.14))' }}>
+      {gl === null ? <div className="nx-skel" style={{ height: 30, margin: 8 }} />
+        : gl.error ? <div style={{ padding: 8, fontSize: 13, color: 'var(--text-secondary)' }}>{gl.error}</div>
+          : !shown.length ? <div style={{ padding: 8, fontSize: 13, color: 'var(--text-muted)' }}>No GL account matches {q.trim() ? `"${q.trim()}"` : ''}.</div>
+            : shown.map((o, i) => (
+              <div key={o.id} id={`gl-${row.id}-${o.id}`} role="option" aria-selected={i === hi} tabIndex={-1} onMouseEnter={() => setHi(i)} onClick={() => save(o)}
+                style={{ padding: '5px 10px', fontSize: 13, cursor: 'pointer', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', background: i === hi ? 'var(--bg-secondary)' : undefined }}>
+                <span className="acct-code">{o.id}</span>{o.name}
+              </div>
+            ))}
+    </div>
+  );
+  return (
+    <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }} onClick={(e) => e.stopPropagation()}>
+      <input ref={setBox} type="text" role="combobox" aria-expanded={!!open} aria-autocomplete="list" autoComplete="off" spellCheck={false}
+        aria-activedescendant={open && shown[hi] ? `gl-${row.id}-${shown[hi].id}` : undefined}
+        aria-label={`Pick GL Account for ${row.entryNo || row.accountNo || 'line'}`}
+        value={open ? q : shownText} placeholder="Type a GL number" disabled={busy}
+        title={error || (current ? shownText : 'Type a GL number or name, then pick it from the list')}
+        onFocus={() => { setQ(''); setOpen(true); }} onBlur={() => setTimeout(() => setOpen(false), 120)}
+        onChange={(e) => { setQ(e.target.value); setOpen(true); setError(''); }} onKeyDown={keys}
+        style={{ ...control, height: 26, fontSize: 13, flex: '1 1 auto', minWidth: 120, width: '100%',
+          ...(current && !open ? { fontWeight: 600 } : null), ...(error ? { borderColor: 'var(--bad-fg, #dc2626)' } : null), ...(busy ? { opacity: 0.6 } : null) }} />
+      {label && <span style={{ fontSize: 12, color: tone, whiteSpace: 'nowrap' }}>{label}</span>}
+      {error && <span role="alert" style={{ fontSize: 12, color: 'var(--bad-fg, #dc2626)', whiteSpace: 'nowrap' }} title={error}>Not Saved</span>}
+      {onMore && (
+        <button type="button" className="acct-note-why" onClick={(e) => { e.stopPropagation(); onMore(row); }} onKeyDown={(e) => e.stopPropagation()}
+          aria-label={`More changes to ${row.entryNo || 'line'}`} title="Change the location, department, memo or another field" style={{ whiteSpace: 'nowrap', fontSize: 12 }}>More</button>
+      )}
+      {typeof document !== 'undefined' && list ? createPortal(list, document.body) : null}
+    </span>
+  );
+}
+
 let glCache = null;
-function useGlAccounts() {
+function useGlAccounts(on = true) {
   const [state, setState] = useState(() => (glCache ? { accounts: glCache, error: '' } : null));
   useEffect(() => {
-    if (glCache) return undefined;
+    if (glCache || !on) return undefined;
     let alive = true;
     api.getAskGlAccounts().then((d) => { glCache = d?.accounts || []; if (alive) setState({ accounts: glCache, error: '' }); })
       .catch((e) => { if (alive) setState({ accounts: [], error: e?.message || 'Could not read the chart of accounts.' }); });
     return () => { alive = false; };
-  }, []);
-  return state;
+  }, [on]);
+  // The cache answers even when this box asked before the list came back.
+  return glCache ? { accounts: glCache, error: '' } : state;
 }
 
 /** Vendors or customers matching what is typed (Vendors & Customers' list). */
