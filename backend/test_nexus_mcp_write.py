@@ -374,7 +374,11 @@ def test_message_html_escapes_and_keeps_shape():
     out = TP.message_html("Hi <team>\nline two\n\n* one\n* two", "(mark)")
     gap = "<p>&nbsp;</p>"
     assert out == ("<p>Hi &lt;team&gt;<br>line two</p>" + gap + "<ul><li>one</li><li>two</li></ul>"
-                   + gap + "<p><em>(mark)</em></p>")
+                   + gap + '<p data-nexus-sig="1"><span style="color:#8a8886;font-size:12px">'
+                   '<em>(mark)</em></span></p>')
+    import teams_post
+    signed = teams_post.with_signature(out)                  # the mark stands in for "Sent by Nexus"
+    assert "Sent by Nexus" not in signed and signed.count("(mark)") == 1
 
 
 def test_message_html_keeps_a_blank_line_between_paragraphs():
