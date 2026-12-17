@@ -8,17 +8,20 @@
 // Convert to Subtask (Oct 22 2026): a line's "..." menu turns it into a
 // subtask of the task (one server call - the line goes, the subtask arrives
 // in the Subtasks list), with a toast whose Open steps into it.
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { CheckCircle2, Circle, ListTree, MoreHorizontal, Plus, X } from 'lucide-react';
 import { draftKey, useTaskDraft } from './taskDrafts';
+import { useTaskRows } from './useTaskRows';
 import { api } from '../api';
 import { dialog } from '../ui/dialog';
 import { HOLD_RECORD_MS } from '../ui/HoldButton';
 import { useTasks } from './TasksContext';
 import { NX, FONT, btn } from './theme';
-import { Avatar, PersonDot, SelectMenu } from './components';
+import { PersonDot, SelectMenu } from './components';
 import { itemsFromPaste } from './lib';
 import ReorderList from '../ui/ReorderList';
+
+const fetchChecklist = async (id) => api.getTaskChecklist(id);
 
 /** A line's "..." menu. Only rendered for the people who may convert it. */
 function ItemMenu({ item, onConvert }) {
@@ -54,9 +57,25 @@ function ItemMenu({ item, onConvert }) {
 // `desk` (the computer's task sheet, 12/11/2026): the heading carries the
 // count, so no progress bar here; a row's assign circle (when nobody has the
 // step) and its "..." show on hover; the add row is a plus and words.
-export default function Checklist({ task, people = [], canEdit = true, canConvert = false, onOpenTask = null, autoFocusAdd = false, desk = false }) {
+export default function Checklist(props) {
+  return <TaskChecklist key={props.task?.id} {...props} />;
+}
+
+// A reorder changes positions only. Keep current row contents and include
+// rows added since the move began.
+function inOrder(rows, ids) {
+  const byId = new Map(rows.map(row => [row.id, row]));
+  const result = [];
+  for (const id of ids) {
+    if (byId.has(id)) result.push(byId.get(id));
+    byId.delete(id);
+  }
+  return [...result, ...byId.values()];
+}
+
+function TaskChecklist({ task, people = [], canEdit = true, canConvert = false, onOpenTask = null, autoFocusAdd = false, desk = false }) {
   const { applyServerTask, nameOf, myEmail, convertChecklistItem, offerUndo } = useTasks();
-  const [items, setItems] = useState(null);
+
   // The line being typed is kept per task (taskDrafts.js): another tab or
   // closing the drawer used to wipe it.
   const [lineDraft, setLineDraft, clearLine] = useTaskDraft(draftKey(task?.id, 'checklist'), { taskId: task?.id, kind: 'checklist' });
@@ -71,22 +90,35 @@ export default function Checklist({ task, people = [], canEdit = true, canConver
   const [unsaved, setUnsaved] = useState(null);
   const taskId = task?.id;
 
-  useEffect(() => {
-    let alive = true;
-    api.getTaskChecklist(taskId).then((rows) => { if (alive) setItems(rows || []); }).catch(() => { if (alive) setItems([]); });
-    return () => { alive = false; };
-    // The counters move when someone else ticks or adds a line (the realtime
-    // ping refetches the task), and the rows here have to follow.
-  }, [taskId, task?.checklistTotal, task?.checklistDone]);
+  const revision = `${task?.checklistTotal}:${task?.checklistDone}`;
+  const { rows, commit: setItems, readFailed, reload } = useTaskRows(fetchChecklist, taskId, revision);
+  const [pending, setPending] = useState({});
+  const [order, setOrder] = useState(null);
+  const shown = rows?.filter(row => pending[row.id] !== null)
+    .map(row => ({ ...row, ...pending[row.id] }));
+  const items = order && shown ? inOrder(shown, order) : shown;
+  const stage = (id, patch) => setPending(prev => ({ ...prev, [id]: patch }));
+  const finish = (id) => setPending(prev => {
+    const next = { ...prev };
+    delete next[id];
+    return next;
+  });
+  const forget = (id) => setItems(prev => prev.filter(row => row.id !== id));
+  const retryNotice = readFailed && <div role="alert">Checklist could not be loaded. {rows?.length > 0 && 'Showing the last loaded steps. '}
+    <button type="button" onClick={reload} style={btn('outline')}>Retry</button></div>;
 
-  const fail = (e) => setError(e?.message || 'That did not save. Try again.');
+  const fail = (e) => {
+    setError(e?.message || 'That did not save. Try again.');
+    // A lost response can follow a committed write. Read back that outcome.
+    if (e?.isNetworkError || e?.status >= 500) reload();
+  };
   const takeTask = (res) => { if (res?.task) applyServerTask(res.task); };
 
   const send = async (list) => {
     setError('');
     try {
       const res = await api.addTaskChecklistItems(taskId, list.length === 1 ? { title: list[0] } : { title: '', titles: list });
-      setItems((prev) => [...(prev || []), ...(res.items || [])]);
+      setItems(prev => [...new Map([...prev, ...(res.items || [])].map(row => [row.id, row])).values()]);
       takeTask(res);
     } catch (e) {
       setUnsaved((u) => ({ list: [...(u?.list || []), ...list], why: e?.message || '' }));
@@ -102,19 +134,21 @@ export default function Checklist({ task, people = [], canEdit = true, canConver
   const tryAgain = () => { const list = unsaved?.list || []; setUnsaved(null); if (list.length) send(list); };
 
   const update = async (item, patch) => {
-    const before = items;
-    setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, ...patch } : i)));
+    stage(item.id, patch.assignee_email === undefined ? patch : { assigneeId: patch.assignee_email });
     try {
       const res = await api.updateTaskChecklistItem(item.id, patch);
       setItems((prev) => prev.map((i) => (i.id === item.id ? res.item : i)));
       takeTask(res);
-    } catch (e) { setItems(before); fail(e); }
+    } catch (e) { fail(e); } finally { finish(item.id); }
   };
 
   const remove = async (item) => {
-    const before = items;
-    setItems((prev) => prev.filter((i) => i.id !== item.id));
-    try { takeTask(await api.deleteTaskChecklistItem(item.id)); } catch (e) { setItems(before); fail(e); throw e; }
+    stage(item.id, null);
+    try {
+      const res = await api.deleteTaskChecklistItem(item.id);
+      forget(item.id);
+      takeTask(res);
+    } catch (e) { fail(e); throw e; } finally { finish(item.id); }
   };
   // A removed line is gone for good (no Trash, no Undo), so the X asks with a
   // press and hold (ui/HoldButton.jsx) - one stray click used to remove it.
@@ -124,24 +158,28 @@ export default function Checklist({ task, people = [], canEdit = true, canConver
   });
 
   const convert = async (item) => {
-    const before = items;
-    setItems((prev) => prev.filter((i) => i.id !== item.id));
+    stage(item.id, null);
     setError('');
     try {
       const r = await convertChecklistItem(item.id);
+      forget(item.id);
       const id = r?.subtask?.id;
       offerUndo?.('Converted to a subtask', id && onOpenTask ? () => onOpenTask(id) : null, 'Open');
     } catch (e) {
       // A line someone else already removed or converted (409) stays gone.
-      if (e?.status === 409) { setError(e.message || 'That item is no longer there.'); return; }
-      setItems(before);
+      if (e?.status === 409) { forget(item.id); setError(e.message || 'That item is no longer there.'); return; }
       fail(e);
-    }
+    } finally { finish(item.id); }
   };
 
   const reorder = async (next) => {
-    setItems(next);
-    try { setItems(await api.reorderTaskChecklist(taskId, next.map((i) => i.id))); } catch (e) { fail(e); }
+    const ids = next.map(row => row.id);
+    setOrder(ids);
+    setError('');
+    try {
+      const saved = await api.reorderTaskChecklist(taskId, ids);
+      setItems(prev => inOrder(prev, saved.map(row => row.id)));
+    } catch (e) { fail(e); } finally { setOrder(null); }
   };
 
   const commitRename = (item) => {
@@ -150,11 +188,12 @@ export default function Checklist({ task, people = [], canEdit = true, canConver
     if (v && v !== item.title) update(item, { title: v });
   };
 
-  if (items === null) return <div style={{ fontSize: 13, color: NX.faint, padding: '4px 0' }}>Loading checklist…</div>;
+  if (!items) return retryNotice || <div style={{ fontSize: 13, color: NX.faint, padding: '4px 0' }}>Loading checklist…</div>;
   const done = items.filter((i) => i.done).length;
 
   return (
     <div data-testid="checklist">
+      {retryNotice}
       {!desk && items.length > 0 && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
           <div style={{ flex: 1, height: 5, borderRadius: 999, background: NX.border2 || NX.border, overflow: 'hidden' }}>
@@ -163,12 +202,12 @@ export default function Checklist({ task, people = [], canEdit = true, canConver
           <span style={{ fontSize: 12, color: NX.faint, whiteSpace: 'nowrap' }}>{done}/{items.length}</span>
         </div>
       )}
-      <ReorderList items={items} getKey={(i) => i.id} onReorder={reorder} gap={1} label="checklist item" disabled={!canEdit}
+      <ReorderList items={items} getKey={(i) => i.id} onReorder={reorder} gap={1} label="checklist item" disabled={!canEdit} busy={!!order || Object.keys(pending).length > 0}
         renderItem={(item, handle) => {
           const mine = item.assigneeId && item.assigneeId === myEmail;
-          const canTick = canEdit || mine;
+          const canTick = !pending[item.id] && (canEdit || mine);
           return (
-            <div className={desk ? 'tsk-check-row' : undefined} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 4px', borderRadius: 7, background: 'transparent' }}
+            <div inert={!!pending[item.id]} aria-busy={!!pending[item.id]} className={desk ? 'tsk-check-row' : undefined} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 4px', borderRadius: 7, background: 'transparent' }}
               onMouseEnter={(e) => { e.currentTarget.style.background = NX.hover; e.currentTarget.querySelector('[data-x]')?.style.setProperty('opacity', '1'); }}
               onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.querySelector('[data-x]')?.style.setProperty('opacity', '0'); }}>
               {handle}
@@ -181,7 +220,7 @@ export default function Checklist({ task, people = [], canEdit = true, canConver
                   onKeyDown={(e) => { if (e.key === 'Enter') commitRename(item); if (e.key === 'Escape') setEditingId(null); }}
                   style={{ flex: 1, minWidth: 0, border: `1px solid ${NX.blue}`, borderRadius: 6, padding: '3px 6px', fontFamily: FONT, fontSize: 13 }} />
               ) : (
-                <span onClick={() => { if (canEdit) { setEditingId(item.id); setEditText(item.title); } }}
+                <span onClick={() => { if (canEdit && !pending[item.id]) { setEditingId(item.id); setEditText(item.title); } }}
                   title={item.done && item.doneBy ? `Done by ${nameOf(item.doneBy)}` : (canEdit ? 'Click to rename' : undefined)}
                   style={{ flex: 1, minWidth: 0, fontSize: 13, color: item.done ? NX.faint : NX.ink, textDecoration: item.done ? 'line-through' : 'none', cursor: canEdit ? 'text' : 'default', overflowWrap: 'anywhere' }}>
                   {item.title}
@@ -210,7 +249,7 @@ export default function Checklist({ task, people = [], canEdit = true, canConver
           {draft.trim() && <button type="button" onClick={() => add()} style={{ ...btn('primary'), padding: '5px 10px', fontSize: 12 }}>Add</button>}
         </div>
       )}
-      {!canEdit && items.length === 0 && <div style={{ fontSize: 13, color: NX.faint }}>No checklist on this task.</div>}
+      {!readFailed && !canEdit && items.length === 0 && <div style={{ fontSize: 13, color: NX.faint }}>No checklist on this task.</div>}
       {error && <div style={{ fontSize: 12, color: NX.redInk, marginTop: 6 }}>{error}</div>}
       {unsaved && (
         <div role="alert" data-testid="checklist-unsaved" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, fontSize: 12, color: NX.redInk, marginTop: 6 }}>
