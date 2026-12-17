@@ -9,7 +9,8 @@ import { railTip } from './railFold';
 // larger view of the time card and we can quickly swap"). The same people in
 // the same order as the open list, one picture each; a click swaps the Time
 // Sheet and the list stays folded. Hover or focus names the person beside the
-// picture; a small red dot is a missing punch. Show Names opens the list again.
+// picture; a small red dot is a missing punch. Show Names opens the list again
+// (not drawn on a window too narrow for the names - onExpand null).
 
 export default function FoldedRail({ people, email, onPick, onExpand, avatar }) {
   const listRef = useRef(null);
@@ -26,10 +27,13 @@ export default function FoldedRail({ people, email, onPick, onExpand, avatar }) 
   const hide = () => setTip(null);
   return (
     <div className="ts-rail-folded" data-testid="rail-folded">
-      <button type="button" className="ts-rail-toggle" onClick={onExpand}
-        aria-label="Show Names" title="Show Names">
-        <PanelLeftOpen size={16} aria-hidden="true" />
-      </button>
+      {/* No Show Names where the window has no room for the names (onExpand null). */}
+      {onExpand && (
+        <button type="button" className="ts-rail-toggle" onClick={onExpand}
+          aria-label="Show Names" title="Show Names">
+          <PanelLeftOpen size={16} aria-hidden="true" />
+        </button>
+      )}
       <div ref={listRef} className="ts-rail-faces nx-scroll" role="list" aria-label="People" onScroll={hide}>
         {!people.length && <div className="ts-rail-none">Nobody</div>}
         {people.map(p => {

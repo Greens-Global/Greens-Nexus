@@ -38,6 +38,14 @@ describe('FoldedRail', () => {
   });
 });
 
+describe('FoldedRail on a narrow window', () => {
+  it('draws no Show Names when there is no room for the names', () => {
+    render(<FoldedRail people={people} email="b@x.com" onPick={() => {}} onExpand={null} avatar={avatar} />);
+    expect(screen.queryByRole('button', { name: 'Show Names' })).toBeNull();
+    expect(screen.getAllByRole('listitem').length).toBe(people.length);
+  });
+});
+
 describe('railFold', () => {
   beforeEach(() => localStorage.clear());
   it('remembers folded in this browser', () => {
