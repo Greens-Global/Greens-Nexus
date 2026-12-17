@@ -5,11 +5,11 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 // pasted list, ticks, and hands the returned task back to the store so the
 // list rows' counters move.
 
-const calls = { add: vi.fn(), update: vi.fn(), del: vi.fn(), order: vi.fn() };
+const calls = { read: vi.fn(), add: vi.fn(), update: vi.fn(), del: vi.fn(), order: vi.fn() };
 let serverItems = [];
 vi.mock('../api', () => ({
   api: {
-    getTaskChecklist: () => Promise.resolve(serverItems),
+    getTaskChecklist: (...args) => calls.read(...args) ?? Promise.resolve(serverItems),
     addTaskChecklistItems: (...a) => calls.add(...a),
     updateTaskChecklistItem: (...a) => calls.update(...a),
     deleteTaskChecklistItem: (...a) => calls.del(...a),
@@ -63,6 +63,73 @@ describe('Checklist', () => {
     fireEvent.paste(box, { clipboardData: { getData: () => '- One\n- Two\n' } });
     await screen.findByText('Two');
     expect(calls.add).toHaveBeenCalledWith('t1', { title: '', titles: ['One', 'Two'] });
+  });
+
+  it('keeps another saved line when an earlier tick is refused', async () => {
+    serverItems = [{ id: 'a', title: 'First' }, { id: 'b', title: 'Second' }];
+    let rejectFirst;
+    calls.update.mockImplementationOnce(() => new Promise((_, reject) => { rejectFirst = reject; }))
+      .mockResolvedValueOnce({ item: { ...serverItems[1], done: true } });
+    render(<Checklist task={task} />);
+    await screen.findByText('First');
+    fireEvent.click(screen.getAllByLabelText('Mark done')[0]);
+    expect(screen.getByLabelText('Mark not done')).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('Mark done'));
+    await act(async () => rejectFirst(new Error('First tick refused')));
+    expect(screen.getByText('1/2')).toBeInTheDocument();
+    expect(screen.getByText('Second').parentElement.querySelector('[aria-label="Mark not done"]')).toBeTruthy();
+  });
+
+  it('reconciles an uncertain write even if another row saves during the refresh', async () => {
+    serverItems = [{ id: 'a', title: 'First' }, { id: 'b', title: 'Second' }];
+    let finishRefresh;
+    let saveSecond;
+    calls.update.mockRejectedValueOnce(Object.assign(new Error('Connection lost'), { isNetworkError: true }))
+      .mockImplementationOnce(() => new Promise(resolve => { saveSecond = resolve; }));
+    render(<Checklist task={task} />);
+    await screen.findByText('First');
+    calls.read.mockImplementationOnce(() => new Promise(resolve => { finishRefresh = resolve; }));
+    fireEvent.click(screen.getAllByLabelText('Mark done')[0]);
+    await screen.findByText('Connection lost');
+    fireEvent.click(screen.getAllByLabelText('Mark done')[1]);
+    serverItems = serverItems.map(item => ({ ...item, done: true }));
+    await act(async () => saveSecond({ item: serverItems[1] }));
+    await act(async () => finishRefresh([{ id: 'a', title: 'Stale response' }]));
+    expect(screen.getByText('2/2')).toBeInTheDocument();
+    expect(screen.queryByText('Stale response')).toBeNull();
+  });
+
+  it('restores confirmed order after a failed move and allows another move', async () => {
+    serverItems = [{ id: 'a', title: 'First' }, { id: 'b', title: 'Second' }];
+    calls.order.mockRejectedValueOnce(new Error('Move refused')).mockResolvedValueOnce([...serverItems].reverse());
+    render(<Checklist task={task} />);
+    await screen.findByText('First');
+    const move = () => fireEvent.keyDown(screen.getAllByLabelText('Drag to reorder checklist item')[0], { key: 'ArrowDown' });
+    const titles = () => screen.getAllByTitle('Click to rename').map(el => el.textContent);
+    const grip = screen.getAllByLabelText('Drag to reorder checklist item')[0];
+    grip.focus();
+    move();
+    await screen.findByText('Move refused');
+    expect(grip).toHaveFocus();
+    expect(titles()).toEqual(['First', 'Second']);
+    await act(async () => move());
+    expect(titles()).toEqual(['Second', 'First']);
+  });
+
+  it('distinguishes read failure, cached rows and an empty replacement task', async () => {
+    calls.read.mockRejectedValueOnce(new Error('offline'));
+    serverItems = [{ id: 'a', title: 'Confirmed step' }];
+    const { rerender } = render(<Checklist task={task} canEdit={false} />);
+    fireEvent.click(await screen.findByText('Retry'));
+    await screen.findByText('Confirmed step');
+    calls.read.mockRejectedValueOnce(new Error('offline'));
+    rerender(<Checklist task={{ ...task, checklistTotal: 1 }} canEdit={false} />);
+    await screen.findByText('Retry');
+    expect(screen.getByText('Confirmed step')).toBeInTheDocument();
+    serverItems = [];
+    rerender(<Checklist task={{ id: 'another' }} canEdit={false} />);
+    expect(screen.queryByText('Confirmed step')).toBeNull();
+    await screen.findByText('No checklist on this task.');
   });
 
   it('ticks a line optimistically and shows progress', async () => {

@@ -218,6 +218,20 @@ describe('BulkActionBar - Dates', () => {
     expect(clearSel).toHaveBeenCalled();
   });
 
+  it.each([-1, 1, 3650])('sends only the complete, valid shift (%s)', async (days) => {
+    const { store } = renderBar();
+    fireEvent.click(screen.getByText('Dates…'));
+    const field = screen.getByLabelText('Days');
+    for (const value of ['1.9', '-1.9', '', '3651']) {
+      fireEvent.change(field, { target: { value } });
+      expect(screen.getByText('Apply')).toBeDisabled();
+    }
+    expect(store.bulkDates).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: String(days) } });
+    await act(async () => fireEvent.click(screen.getByText('Apply')));
+    expect(store.bulkDates).toHaveBeenCalledWith(['a', 'b'], { op: 'shift', days, skip_weekends: false });
+  });
+
   it('a zero shift cannot be applied; Clear Due Date sends just the op', async () => {
     const { store } = renderBar();
     fireEvent.click(screen.getByText('Dates…'));
