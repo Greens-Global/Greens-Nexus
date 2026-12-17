@@ -66,7 +66,19 @@ export function lineBody(r) {
 export function pickOffsets(row, entry, display = AMA_OFFSET_DISPLAY) {
   if (!entry) return null;
   if (entry.error) return { error: entry.error, shown: [], all: [] };
-  const list = (entry.offsets || []).filter((o) => o.accountNo !== row.accountNo);
+  // The server nets per account AND entity; a card posted on lines in two
+  // entities came back twice ("22201 ...; 22201 ..."). One account, one name.
+  const byAcct = new Map();
+  for (const o of entry.offsets || []) {
+    if (o.accountNo === row.accountNo) continue;
+    const m = byAcct.get(o.accountNo);
+    if (!m) byAcct.set(o.accountNo, { ...o, amount: Number(o.amount) || 0 });
+    else {
+      m.amount = Math.round((m.amount + (Number(o.amount) || 0)) * 100) / 100;
+      if (o.entityCode && !String(m.entityCode || '').split(', ').includes(o.entityCode)) m.entityCode = m.entityCode ? `${m.entityCode}, ${o.entityCode}` : o.entityCode;
+    }
+  }
+  const list = [...byAcct.values()].filter((o) => o.amount).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
   const amt = Number(row.amount) || 0;
   const opposite = list.filter((o) => !amt || Math.sign(Number(o.amount) || 0) === -Math.sign(amt));
   const all = opposite.length ? opposite : list;
