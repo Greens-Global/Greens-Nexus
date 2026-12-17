@@ -88,7 +88,7 @@ _STATUS = {"working": "Working", "present": "Present", "late": "Late", "half": "
            "absent": "Absent", "sick": "Sick", "vacation": "Vacation", "personal": "Personal",
            "holiday": "Holiday", "holiday_half": "Half-Day Holiday", "holiday_half_worked": "Half-Day Holiday",
            "weekend": "Weekend", "weekend_worked": "Weekend OT", "upcoming": "Upcoming",
-           "holiday_worked": "Holiday Worked"}
+           "holiday_worked": "Holiday Worked", "after_last_day": "After Last Day"}
 # India Contractor policy (Oct 27 2026): a day's credit, as the card words it.
 _CREDIT = {"full": "Full Credit", "half": "Half Credit", "none": "No Credit", "pending": "Not Over Yet"}
 
