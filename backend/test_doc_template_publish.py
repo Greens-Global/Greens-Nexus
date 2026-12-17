@@ -182,5 +182,20 @@ class PublishTests(unittest.TestCase):
         self.assertTrue(all(f["required"] == (f["type"] == "sign") for f in out["fields"]))
 
 
+    def test_a_category_hr_names_is_kept_and_never_doubled(self):
+        # HR adds its own categories (12/17/2026): the name typed is stored,
+        # a built-in's name is that key, and a case-only twin joins the first.
+        a, b, c = self._create(), self._create(), self._create()
+        r = self.client.patch(f"/documents/templates/{a['id']}", json={"category": "  Onboarding   Forms "})
+        self.assertEqual(r.json()["category"], "Onboarding Forms")
+        r = self.client.patch(f"/documents/templates/{b['id']}", json={"category": "onboarding forms"})
+        self.assertEqual(r.json()["category"], "Onboarding Forms")
+        r = self.client.patch(f"/documents/templates/{c['id']}", json={"category": "Job Description"})
+        self.assertEqual(r.json()["category"], "job_description")
+        self.assertEqual(self.client.patch(f"/documents/templates/{c['id']}", json={"category": "  "}).status_code, 400)
+        r = self.client.post("/documents/templates", json={"name": "Badge Form", "category": "Onboarding forms",
+                                                          "status": "draft", "content": _content("Hi")})
+        self.assertEqual(r.json()["category"], "Onboarding Forms")
+
 if __name__ == "__main__":
     unittest.main()
