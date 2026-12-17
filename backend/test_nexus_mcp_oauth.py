@@ -201,3 +201,56 @@ def test_an_old_request_expires(monkeypatch):
     real = O.time.time
     monkeypatch.setattr(O.time, "time", lambda: real() + O.REQUEST_SEC + 5)
     assert client.get("/nexus-mcp/oauth/request", params={"req": req}).status_code == 410
+
+
+CHATGPT = "https://chatgpt.com/connector_platform_oauth_redirect"
+
+
+def test_chatgpt_only_while_its_switch_is_on(monkeypatch):
+    """Neil, 12/17/2026: ChatGPT connects only once he turns it on - what it reads goes to OpenAI."""
+    per_connector = "https://chatgpt.com/connector/oauth/abc_123-XY"
+    monkeypatch.delenv("NEXUS_MCP_CHATGPT", raising=False)
+    for uri in (CHATGPT, per_connector):
+        assert _register((uri,)).json()["error"] == "invalid_redirect_uri", uri
+    monkeypatch.setenv("NEXUS_MCP_CHATGPT", "true")
+    for uri in (CHATGPT, per_connector):
+        assert _register((uri,)).status_code == 201, uri
+    for bad in ("https://chatgpt.com.evil.test/connector_platform_oauth_redirect",
+                "http://chatgpt.com/connector_platform_oauth_redirect",
+                "https://chatgpt.com/connector/oauth/../../steal", "https://evil.test/connector/oauth/x"):
+        assert _register((bad,)).json()["error"] == "invalid_redirect_uri", bad
+    # A client registered while it was on stops working the moment it is off.
+    cid = _register((CHATGPT,)).json()["client_id"]
+    assert _req(cid, redirect=CHATGPT).status_code == 302
+    monkeypatch.delenv("NEXUS_MCP_CHATGPT")
+    assert _req(cid, redirect=CHATGPT).status_code == 400
+
+
+def test_chatgpt_whole_dance(monkeypatch):
+    monkeypatch.setenv("NEXUS_MCP_CHATGPT", "true")
+    cid = client.post("/nexus-mcp/oauth/register",
+                      json={"client_name": "ChatGPT", "redirect_uris": [CHATGPT]}).json()["client_id"]
+    req = parse_qs(urlparse(_req(cid, redirect=CHATGPT).headers["location"]).query)["req"][0]
+    CURRENT["user"] = {"email": ANA, "role": "employee", "level": 1}
+    shown = client.get("/nexus-mcp/oauth/request", params={"req": req}).json()
+    assert shown["client"] == "ChatGPT" and shown["returnsTo"] == "chatgpt.com"
+    back = client.post("/nexus-mcp/oauth/approve", json={"req": req, "allow": True}).json()["redirect"]
+    q = parse_qs(urlparse(back).query)
+    assert back.startswith(CHATGPT) and q["state"] == ["st8"]
+    token = client.post("/nexus-mcp/oauth/token", data={"grant_type": "authorization_code", "code": q["code"][0],
+                                                         "redirect_uri": CHATGPT, "code_verifier": VERIFIER})
+    assert token.status_code == 200 and token.json()["access_token"]
+
+
+def test_every_reply_names_this_server():
+    """RFC 9207: the issuer rides every redirect back, and the metadata says so (ChatGPT checks it)."""
+    meta = client.get("/.well-known/oauth-authorization-server").json()
+    assert meta["authorization_response_iss_parameter_supported"] is True
+    cid = _register().json()["client_id"]
+    req = parse_qs(urlparse(_req(cid).headers["location"]).query)["req"][0]
+    CURRENT["user"] = {"email": ANA, "role": "employee", "level": 1}
+    for allow in (True, False):
+        back = client.post("/nexus-mcp/oauth/approve", json={"req": req, "allow": allow}).json()["redirect"]
+        assert parse_qs(urlparse(back).query)["iss"] == [meta["issuer"]]
+    err = _req(cid, code_challenge_method="plain").headers["location"]
+    assert parse_qs(urlparse(err).query)["iss"] == [meta["issuer"]]
