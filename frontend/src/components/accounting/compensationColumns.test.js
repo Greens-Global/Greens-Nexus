@@ -88,6 +88,13 @@ describe('compensationColumns - By Person', () => {
     expect([by.startDate.value(stray), by.rate.value(stray), by.annualBase.value(stray)]).toEqual(['', '', '']);
   });
 
+  it('exports Net Pay that is not known as a blank, never 0.00 in the file or its total (the 12/17/2026 review)', () => {
+    const by = byKey(cols);
+    const unknown = { ...jordan, cur: { ...jordan.cur, netPay: null } };
+    expect([by.netPay.value(unknown), by.netPay.text(unknown)]).toEqual(['', '']);
+    expect(by.netPay.value({ ...jordan, cur: { ...jordan.cur, netPay: 0 } })).toBe(0);
+  });
+
   it('takes the pay setup from People, else Time Clock\'s for the period', () => {
     expect(payOf(jordan)).toBe(jordan.pay);
     expect(payOf({ pay: { rate: 0 }, payType: 'hourly', rate: 21, currency: 'USD' })).toEqual({ payType: 'hourly', rate: 21, currency: 'USD' });

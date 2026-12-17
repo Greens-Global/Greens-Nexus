@@ -319,7 +319,9 @@ const HOUR_SHORT = Object.fromEntries(HOUR_COLUMNS.map((c) => [c.key, c.short]))
 export function statementRows(subject) {
   const out = [];
   const val = (p, k) => Number(subject?.[p]?.[k]) || 0;
-  const money = (k) => ({ key: k, prior: val('prior', k), cur: val('cur', k) });
+  // Net Pay the payroll journal could not tell stays null (Not known on screen, blank on paper), never 0.
+  const known = (p, k) => (subject?.[p]?.[k] === null ? null : val(p, k));
+  const money = (k) => ({ key: k, prior: known('prior', k), cur: known('cur', k) });
   const hoursIn = subject?.hoursIn !== false;
   const hoursAt = (k) => (hoursIn ? hoursOf(subject?.[k]) : null);
   STATEMENT.forEach((s) => {

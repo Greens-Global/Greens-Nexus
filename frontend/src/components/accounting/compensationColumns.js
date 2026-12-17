@@ -27,7 +27,9 @@ const LEAD = new Set(['paid', 'bonus', 'onTop', 'support', 'allIn']);
 const personColumn = { key: 'name', label: 'Person', fixed: true, text: (r) => r.name || '', exportAs: [{ label: 'Person', width: 160, get: (r) => r.name }, { label: 'Employee ID', width: 80, get: (r) => r.code }] };
 const worksAsColumn = { key: 'worksAs', label: 'Works As', text: (r) => { const w = worksAs(r); return [w.main, w.sub].filter(Boolean).join(', '); } };
 const vsPriorColumn = (report) => ({ key: 'vsPrior', label: priorHeading(report), type: 'number', value: (r) => vsPrior(r).pct ?? '', text: (r) => vsPrior(r).text });
-const moneyColumn = (l) => ({ key: l.key, label: l.list || l.label, type: 'amount', total: true, off: !l.shown, value: (r) => Number(r.cur?.[l.key]) || 0, text: (r) => (r.cur?.[l.key] == null ? '' : formatAmount(r.cur[l.key] || 0)) });
+// A figure the server could not know (Net Pay with no payroll journal) is null: blank in an export, never 0.00 added to the total.
+const moneyColumn = (l) => ({ key: l.key, label: l.list || l.label, type: 'amount', total: true, off: !l.shown,
+  value: (r) => (r.cur?.[l.key] === null ? '' : Number(r.cur?.[l.key]) || 0), text: (r) => (r.cur?.[l.key] == null ? '' : formatAmount(r.cur[l.key] || 0)) });
 const hourColumns = () => HOUR_COLUMNS.map((c) => ({ key: c.key, label: c.label, type: 'number', total: true, off: true, value: (r) => hoursOf(r[c.key]), text: (r) => (r[c.key] ? formatHM(r[c.key]) : '') }));
 const workedColumns = () => INSIGHT_COLUMNS.map((c) => ({ key: c.key, label: c.label, type: c.type, off: true, value: (r) => insight(r)[c.key] ?? '', text: (r) => insightText(c, insight(r)[c.key]) }));
 

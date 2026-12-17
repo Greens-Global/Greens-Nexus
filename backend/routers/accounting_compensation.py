@@ -419,8 +419,8 @@ PAYROLL_JOURNALS = ("PYRJ",)
 # and "Bonus Depreciation" not a bonus (the 12/17/2026 review).
 _PAY_TAX = re.compile(r"payroll tax|employer tax|\bfica\b|\bfuta\b|\bsuta\b|\bsui\b|\bmedicare\b|social security|unemployment|training tax|\bett\b", re.I)
 _BONUS = re.compile(r"\bbonus(es)?\b(?!\s+depreciation)", re.I)
-_K401 = re.compile(r"401\s*\(?k|\bretirement\b|\bpension\b", re.I)
-_HEALTH = re.compile(r"\b(health|medical|dental|vision)\b", re.I)
+_K401 = re.compile(r"401\s*\(?k|\bretirement\b|\bpensions?\b", re.I)
+_HEALTH = re.compile(r"\b(health(care)?|medical|dental|vision)\b", re.I)
 _OVERTIME = re.compile(r"\bovertime\b|\bdouble\s*time\b", re.I)
 _WAGE = re.compile(r"\bpayroll\b|\bsalar(y|ies|ied)\b|\bwages?\b|\bcommissions?\b|\bovertime\b|\bhourly\b|\bholiday pay\b|\bpto\b"
                    r"|\bvacation\b|\bsick\b", re.I)
@@ -706,6 +706,10 @@ def build_report(slices: list[tuple], rates: dict, people: dict) -> list[dict]:
     person the ledger NAMES (a code that People gives to somebody else prices
     nothing). Pure."""
     per: dict[str, dict] = {}
+    # A period whose payroll-journal read failed for any of its years: Net
+    # Pay from the years that did answer would be part of the period shown
+    # as all of it, so it is not known.
+    pj_failed = {key for key, _year, _data, *rest in slices if rest and rest[0] is None}
 
     def entry(code: str, name: str) -> dict:
         e = per.setdefault(code.upper(), {"code": code, "name": "", "cur": _blank(), "prior": _blank()})
@@ -727,7 +731,7 @@ def build_report(slices: list[tuple], rates: dict, people: dict) -> list[dict]:
         info = match_person(people, code_u, e["name"])
         entries = [] if info.get("mismatch") else rates.get(code_u) or []
         wc = {k: workers_comp(e[k]["gross"], entries) for k in ("cur", "prior")}
-        cur, prior = (with_totals(e[k]["lines"], sum(w["amount"] for w in wc[k]), e[k]["pj"]) for k in ("cur", "prior"))
+        cur, prior = (with_totals(e[k]["lines"], sum(w["amount"] for w in wc[k]), e[k]["pj"] and k not in pj_failed) for k in ("cur", "prior"))
         if not has_activity(cur) and not has_activity(prior):
             continue
         rows.append({
@@ -784,7 +788,9 @@ def match_person(people: dict, code_u: str, ledger_name: str) -> dict:
         return by_code
     key = _name_key(ledger_name)
     hits = (people.get("__by_name__") or {}).get(key) or []
-    if key and len(hits) > 1:   # a rehire: two People rows, one name - the one working here now
+    # A rehire: two People rows, one name AND one work email - the one working
+    # here now. Two people who only share a name are no guess.
+    if key and len(hits) > 1 and all(h.get("email") for h in hits) and len({h["email"] for h in hits}) == 1:
         hits = [h for h in hits if h.get("active")]
     return hits[0] if key and len(hits) == 1 else {}
 
