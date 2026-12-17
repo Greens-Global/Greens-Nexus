@@ -85,6 +85,16 @@ describe('the other side (pure)', () => {
     expect(sideFor(line({ entryId: '' }), {})).toEqual({ error: '', shown: [], all: [] });
   });
 
+  it('names an account once when the entry has it in two entities', () => {
+    const entry = { offsets: [
+      { accountNo: '22201', accountTitle: 'Chase Reserve', entityCode: '100', amount: -60 },
+      { accountNo: '22201', accountTitle: 'Chase Reserve', entityCode: '200', amount: -40 },
+    ] };
+    const side = pickOffsets(line(), entry, 'all');
+    expect(side.all).toEqual([{ accountNo: '22201', accountTitle: 'Chase Reserve', entityCode: '100, 200', amount: -100 }]);
+    expect(otherSideText(side)).toBe('22201 Chase Reserve');
+  });
+
   it('builds the line the server keys and the status label', () => {
     expect(lineBody(line({ departmentId: '', department: '4300 Real Estate' }))).toMatchObject({ entityCode: '12001', lineId: 'L1', amount: 3000, departmentId: '4300', description: 'DDA Withdrawal' });
     expect(reclassLabel(review())).toBe('Awaiting Bookkeeper');
