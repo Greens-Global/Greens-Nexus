@@ -563,6 +563,9 @@ _FIELD_PALETTE = ["#2563eb", "#0d9488", "#16a34a", "#7c3aed", "#d97706",
                   "#dc2626", "#db2777", "#0891b2", "#4f46e5", "#475569"]
 
 
+_ENTITY_CODE = re.compile(r"^\d{1,10}(-\d{1,4})?$")
+
+
 def normalize_field_options(options, ) -> list:
     """Select options as [{id,label,color}].
 
@@ -579,8 +582,14 @@ def normalize_field_options(options, ) -> list:
             label = str(o.get("label") or o.get("id") or "").strip()
             if not label:
                 continue
-            out.append({"id": str(o.get("id") or label), "label": label,
-                        "color": o.get("color") or _FIELD_PALETTE[i % len(_FIELD_PALETTE)]})
+            opt = {"id": str(o.get("id") or label), "label": label,
+                   "color": o.get("color") or _FIELD_PALETTE[i % len(_FIELD_PALETTE)]}
+            # An Intacct entity number beside the name (Neil, 12/17/2026:
+            # type the entity's number to pick it - tasks/entityCodes.js).
+            code = str(o.get("code") or "").strip()
+            if _ENTITY_CODE.match(code):
+                opt["code"] = code
+            out.append(opt)
         else:
             label = str(o).strip()
             if label:

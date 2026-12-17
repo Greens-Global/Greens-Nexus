@@ -28,6 +28,7 @@ import TasksWorkspace from './TasksWorkspace';
 import { FormulaEditor } from './FormulaColumn';
 import { checkFormula, normalizeFormat, formulaContext, previewRows, fieldNameProblem, formulaNameProblem, builtinNameHint, formulasUsing } from './formula';
 import { groupFieldChanges, foldBulkChanges } from './fieldHistory';
+import { cleanCode, entityByCode, matchEntityCodes } from './entityCodes';
 import AnchoredMenu from '../components/AnchoredMenu';
 import { TeamModal, deptIcon } from './TeamsView';
 import HoldButton, { HOLD_MAJOR_MS, HOLD_RECORD_MS } from '../ui/HoldButton';
@@ -988,7 +989,7 @@ export function FieldModal({ projects = [], field = null, onClose, onSave, store
   const [options, setOptions] = useState(() => {
     const existing = (field?.options || []).map((o) => (typeof o === 'string'
       ? { label: o, color: FIELD_OPTION_COLORS[0] }
-      : { label: o.label || o.id || '', color: o.color || FIELD_OPTION_COLORS[0] }));
+      : { label: o.label || o.id || '', color: o.color || FIELD_OPTION_COLORS[0], code: o.code || '' }));
     return existing.length ? existing : [{ label: '', color: FIELD_OPTION_COLORS[0] }];
   });
   // Empty = the field applies to every project, which is how every field
@@ -1016,7 +1017,7 @@ export function FieldModal({ projects = [], field = null, onClose, onSave, store
     options: (() => {
       const existing = (field?.options || []).map((o) => (typeof o === 'string'
         ? { label: o, color: FIELD_OPTION_COLORS[0] }
-        : { label: o.label || o.id || '', color: o.color || FIELD_OPTION_COLORS[0] }));
+        : { label: o.label || o.id || '', color: o.color || FIELD_OPTION_COLORS[0], code: o.code || '' }));
       return existing.length ? existing : [{ label: '', color: FIELD_OPTION_COLORS[0] }];
     })(),
     projectIds: field?.projectIds || [], required: initialReq.required,
@@ -1032,6 +1033,57 @@ export function FieldModal({ projects = [], field = null, onClose, onSave, store
     || JSON.stringify(formulaFormat) !== JSON.stringify(normalizeFormat(field?.formulaFormat));
 
   const setOpt = (i, patch) => setOptions((prev) => prev.map((o, idx) => (idx === i ? { ...o, ...patch } : o)));
+  // Intacct entity numbers on the options (Neil, 12/17/2026): typed by hand,
+  // or offered by Match to Intacct (names Intacct has exactly once; a number
+  // already typed is never replaced). Nothing saves until Save Field.
+  const [codesOn, setCodesOn] = useState(() => (field?.options || []).some((o) => o && o.code));
+  const [matchNote, setMatchNote] = useState(null);
+  const [matching, setMatching] = useState(false);
+  // Intacct's entities, read once (Match, or the first number typed on a
+  // row with no name). null = not read yet; [] = could not be read.
+  const entitiesRef = useRef(null);
+  const loadEntities = async () => {
+    if (entitiesRef.current) return entitiesRef.current;
+    const r = await api.getAccountingLocations();
+    entitiesRef.current = r?.entities || [];
+    return entitiesRef.current;
+  };
+  // A number typed on a row whose name is still blank fills the name from
+  // Intacct (Neil, 12/17/2026: "Make it easy so that we can type it in") -
+  // a typed name is never replaced.
+  const typeCode = (i, raw) => {
+    const code = raw.replace(/[^\d-]/g, '');
+    setOpt(i, { code });
+    if (!cleanCode(code) || options[i]?.label.trim()) return;
+    loadEntities().then((list) => {
+      const hit = entityByCode(list, code);
+      if (!hit) return;
+      setOptions((prev) => prev.map((o, idx) => (idx === i && o.code === code && !o.label.trim() ? { ...o, label: hit.name } : o)));
+    }).catch(() => { entitiesRef.current = []; });
+  };
+  const addByNumber = () => {
+    setCodesOn(true);
+    setOptions((prev) => [...prev, { label: '', code: '', color: FIELD_OPTION_COLORS[prev.length % FIELD_OPTION_COLORS.length] }]);
+  };
+  const matchIntacct = async () => {
+    setMatching(true);
+    try {
+      const found = matchEntityCodes(options.map((o) => ({ id: o.label, label: o.label })), await loadEntities());
+      const named = options.filter((o) => o.label.trim());
+      const filled = named.filter((o) => !o.code && found[o.label]).length;
+      const none = named.filter((o) => !o.code && !found[o.label]).map((o) => o.label.trim());
+      setOptions((prev) => prev.map((o) => (o.code || !found[o.label] ? o : { ...o, code: found[o.label].code })));
+      setCodesOn(true);
+      setMatchNote({ text: `Filled in ${filled} entity number${filled === 1 ? '' : 's'} from Intacct.`
+        + (none.length ? ` No Intacct entity has the name of ${none.join(', ')} - type the number if it has one.` : '') });
+    } catch {
+      entitiesRef.current = null;
+      setMatchNote({ text: "Couldn't read Intacct's entities - this needs Accounting access. You can still type the numbers.", warn: true });
+      setCodesOn(true);
+    } finally {
+      setMatching(false);
+    }
+  };
   // At least one kind must stay checked - a field that applies to nothing
   // can't show up anywhere to be edited again.
   const toggleAppliesTo = (kind) => setAppliesTo((prev) => (prev.includes(kind)
@@ -1048,7 +1100,8 @@ export function FieldModal({ projects = [], field = null, onClose, onSave, store
       return;
     }
     const opts = OPTION_TYPES.includes(type)
-      ? options.filter((o) => o.label.trim()).map((o) => ({ id: o.label.trim(), label: o.label.trim(), color: o.color }))
+      ? options.filter((o) => o.label.trim()).map((o) => ({ id: o.label.trim(), label: o.label.trim(), color: o.color,
+          ...(cleanCode(o.code) ? { code: cleanCode(o.code) } : {}) }))
       : [];
     const taskSide = appliesTo.includes('task');
     const scoped = taskSide && projectIds.length > 0;
@@ -1108,6 +1161,11 @@ export function FieldModal({ projects = [], field = null, onClose, onSave, store
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {options.map((o, i) => (
               <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                {codesOn && (
+                  <input value={o.code || ''} onChange={(e) => typeCode(i, e.target.value)} inputMode="numeric"
+                    placeholder="Entity #" aria-label={`Intacct entity number for ${o.label || `option ${i + 1}`}`}
+                    style={{ ...inputStyle, width: 88, flex: 'none', fontVariantNumeric: 'tabular-nums' }} />
+                )}
                 <input value={o.label} onChange={(e) => setOpt(i, { label: e.target.value })} placeholder={`Option ${i + 1}`} style={{ ...inputStyle, flex: 1 }} />
                 {/* Colors are what make a select readable at a glance in the list
                     view - the same reason Asana colors its option chips. */}
@@ -1126,6 +1184,20 @@ export function FieldModal({ projects = [], field = null, onClose, onSave, store
             onClick={() => setOptions((prev) => [...prev, { label: '', color: FIELD_OPTION_COLORS[prev.length % FIELD_OPTION_COLORS.length] }])}>
             <Plus size={14} />Add Option
           </button>
+          {type === 'select' && (
+            <>
+              <button type="button" style={{ ...btn('ghost'), marginTop: 8, marginLeft: 6 }} onClick={addByNumber}>
+                <Plus size={14} />Add by Entity Number
+              </button>
+              <button type="button" style={{ ...btn('ghost'), marginTop: 8, marginLeft: 6 }} disabled={matching} onClick={matchIntacct}>
+                {matching ? 'Reading Intacct...' : 'Match to Intacct Entities'}
+              </button>
+            </>
+          )}
+          {type === 'select' && codesOn && !matchNote && (
+            <div style={{ fontSize: 12, marginTop: 6, color: NX.dim }}>Type an entity number on a row with no name and the name fills in from Intacct.</div>
+          )}
+          {matchNote && <div role="status" style={{ fontSize: 12, marginTop: 6, color: matchNote.warn ? NX.redInk : NX.dim }}>{matchNote.text}</div>}
         </div>
       )}
       {(isFormula || appliesTo.includes('task')) && (
