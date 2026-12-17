@@ -59,7 +59,12 @@ from routers.accounting_ask import (_GL, _ISO, NOTIFY_TYPE, _accounts, _chart, _
 router = APIRouter(prefix="/accounting/ask", tags=["Accounting"], dependencies=[Depends(require_module_grant("accounting", "viewer"))])
 
 _UUID = re.compile(r"^[0-9a-fA-F-]{36}$")
-_PARTY = re.compile(r"^[A-Za-z0-9._ -]{1,40}$")
+# An Intacct record ID as picked (a vendor, an item, a department...). Intacct's
+# own IDs carry more than letters and digits - its "Ask my Accountant" item is
+# "?" (Vinod, 12/17/2026: "Even after entered the Item, it is showing Pick the
+# Item"). Every ID is XML-escaped on its way to Intacct; only control
+# characters and angle brackets are refused here.
+_PARTY = re.compile(r"^[^\x00-\x1f\x7f<>]{1,40}$")
 _READS = 6            # entry reads in flight at once
 NOTIFY_ACTION = json.dumps({"view": "accounting", "sub": "ama", "label": "Open AMA"})
 
