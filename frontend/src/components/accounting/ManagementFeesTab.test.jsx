@@ -179,7 +179,10 @@ describe('ManagementFeesTab', () => {
     expect(api.searchAccountingLedger.mock.calls[0][0]).toMatchObject({ account: '40500', location: '15000', from: '2026-01-01', to: '2026-10-07' });
     const lines = billedLines(row({ billedSide: 'debit' }), 'X', 2026);
     expect(lines.title).toBe('X - Paid YTD');
-    expect(lines.caption).toMatch(/in the books of 15000, 01\/01\/2026 - 10\/07\/2026\. Paid is the debits less the credits\./);
+    expect(lines.caption).toMatch(/in the cash book of 15000, 01\/01\/2026 - 10\/07\/2026\. Paid is the debits less the credits\./);
+    // Paid YTD is read from the cash book (Neil, 12/17/2026), so the lines and Open in Reports are too.
+    expect(lines.queries[0].book).toBe('cash');
+    expect(lines.report.book).toBe('cash');
   });
 
   // 12/10/2026 (Neil: "It's critical we can drill down everything and see how these numbers are calculated").
