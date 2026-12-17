@@ -22,6 +22,11 @@ For any change someone will SEE (a screen, an email, a PDF), without being asked
    with a recommendation, at the end.
 4. **Build after he says go.** Then the usual checks, a PR, and the pictures
    again if anything changed.
+5. **Once he has said merge, never ask again** (Neil, 12/16/2026: "If I have
+   said merge you should never ask again"). A pull request he said to merge
+   goes into `dev` the moment its checks are green - no second question, and
+   no repeating the question in every update while the checks run. Say it
+   once it is done. Red checks are fixed first, never merged over.
 
 Keep the reply simple: what I found, what I propose, the pictures, the
 questions. No walls of text.
