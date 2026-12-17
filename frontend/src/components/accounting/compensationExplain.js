@@ -4,11 +4,16 @@
 // hourParts() / annualBaseTotals() in compensationModel.js - nothing is worked
 // out a second way:
 //   Cost Per Hour Worked      Total Employer Expenses / hours worked (Time Clock)
-//   Burden %                  employer cost above gross pay / Total Payroll Expenses
+//   Burden %                  what the company paid on top of gross pay / Total Payroll Expenses
 //   Overtime %                Overtime Payroll / Total Payroll Expenses
 //   Change From Prior Year %  Total Employer Expenses against the same months a year before
 //   Annualized base pay today the pay setup in People: hourly rate x the year's
 //                             hours or monthly salary x 12, one row a person
+//   All In against before     All In (paid to them, paid on top, spent in support)
+//                             against the same days a year before (12/17/2026)
+//   Employee Net Pay          the payroll journal's: gross paid less what came
+//                             out of it, beside what payroll credited to
+//                             Payroll Liability for the person (12/17/2026)
 // A posted input opens the screen's own ledger lines (`go.lines(key, period)`,
 // the same panel its amount opens in the table); hours open the person's days
 // (`go.hours(key)`, people view only). Pay shows only what the table already
@@ -16,7 +21,7 @@
 
 import { formatHM } from '../../lib/hoursText';
 import { formatAmount } from './Amount';
-import { hourParts, insight, lineLabel, payMoney, payUnit } from './compensationModel';
+import { hourParts, insight, lineLabel, payMoney, payUnit, vsPrior } from './compensationModel';
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const pct = (v) => (v == null ? '-' : `${Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 })}%`);
@@ -60,21 +65,20 @@ export function costPerHourExplain(r, name, curLabel, go) {
   };
 }
 
-/** Burden %: employer cost above gross pay, over gross pay. */
+/** Burden %: what the company paid on top of gross pay, over gross pay. */
 export function burdenExplain(r, name, curLabel, go) {
   const cur = r.cur || {};
   const gross = Number(cur.totalPayroll) || 0;
-  const employer = Number(cur.totalEmployer) || 0;
   return {
     title: `Burden % - ${name}`,
     caption: curLabel,
-    lead: 'Worked out: what the employer paid above gross pay - benefits, payroll taxes, other benefits and workers\' comp - divided by Total Payroll Expenses, times 100.',
+    lead: 'Worked out: what the company paid on top of gross pay - benefits, payroll taxes and workers\' comp - divided by Total Payroll Expenses, times 100. Spend in support of the job is not in it.',
     sections: [
       {
         key: 'above',
-        title: 'Above Gross Pay',
-        rows: ['totalBenefits', 'totalTaxes', 'otherBenefits', 'workersComp'].map((k) => linesRow(k, lineLabel(k), cur[k] || 0, r, go)),
-        total: { label: `${lineLabel('totalEmployer')} less ${lineLabel('totalPayroll')}`, amount: r2(employer - gross) },
+        title: 'On Top of Gross Pay',
+        rows: ['totalBenefits', 'totalTaxes', 'workersComp'].map((k) => linesRow(k, lineLabel(k), cur[k] || 0, r, go)),
+        total: { label: lineLabel('onTop'), amount: r2(cur.onTop) },
       },
       { key: 'gross', title: 'Divided by Gross Pay', rows: [linesRow('totalPayroll', lineLabel('totalPayroll'), gross, r, go)] },
     ],
@@ -151,5 +155,57 @@ export function annualBaseExplain(rows, annualHours = 2080, asOf = '') {
       rows: by.get(c).sort((a, b) => a.label.localeCompare(b.label)),
       total: { label: currencies.length > 1 ? `Total in ${c}` : 'Total', amount: r2(by.get(c).reduce((s, x) => s + x.amount, 0)) },
     })),
+  };
+}
+
+/** All In against the prior period (the list's last column): each side's three parts, then the change. */
+export function vsPriorExplain(r, name, curLabel, priorLabel, go) {
+  const side = (period, label) => ({
+    key: period,
+    title: label,
+    rows: ['paid', 'onTop', 'support'].map((k) => linesRow(k, lineLabel(k), r[period]?.[k] || 0, r, go, period)),
+    total: { label: lineLabel('allIn'), amount: r2(r[period]?.allIn) },
+  });
+  const now = Number(r.cur?.allIn) || 0;
+  const before = Number(r.prior?.allIn) || 0;
+  return {
+    title: `All In Against Before - ${name}`,
+    caption: priorLabel ? `${curLabel} compared with ${priorLabel}` : curLabel,
+    lead: 'Worked out: All In for these days less All In for the same days a year before, divided by the year before, times 100. All In is what was paid to them, what the company paid on top and what was spent in support.',
+    sections: [side('cur', curLabel || 'This Period'), side('prior', priorLabel || 'The Year Before'), { key: 'change', rows: [{ key: 'c', label: 'Change', amount: r2(now - before) }] }],
+    result: { label: 'Change', text: vsPrior(r).text || '-' },
+  };
+}
+
+/**
+ * Employee Net Pay (take-home), the payroll journal's alone: the gross the
+ * journal paid, less the person's own deductions and the taxes withheld, with
+ * whatever else rode the paycheck - and, beside it, what the journal credited
+ * to Payroll Liability for the person, with the difference when the two do
+ * not agree. `period` = 'cur' | 'prior'.
+ */
+export function netPayExplain(r, name, label, go, period = 'cur') {
+  const v = r[period] || {};
+  const row = (k, text) => linesRow(k, text || lineLabel(k), v[k] || 0, r, go, period);
+  const known = v.netPay != null;
+  const gap = Number(v.netPayGap) || 0;
+  const notes = [];
+  if (!known) notes.push('The payroll journal could not be read for this period, so take-home is not known. Refresh reads it again.');
+  if (known && Math.abs(gap) >= 0.005) {
+    notes.push(`Payroll credited ${formatAmount(v.netPayBooked)} to Payroll Liability for ${name}: ${formatAmount(Math.abs(gap))} ${gap > 0 ? 'more' : 'less'} than the lines above come to. A net pay line tagged to a different employee in Intacct reads this way.`);
+  }
+  if (v.netPayUnknown) notes.push(`${v.netPayUnknown === 1 ? 'One person is' : `${v.netPayUnknown} people are`} left out: their payroll journal lines could not be read.`);
+  return {
+    title: `Employee Net Pay - ${name}`,
+    caption: label,
+    lead: 'From the payroll journal alone: the gross pay it paid, less what came out of the paycheck. An adjustment booked in another journal is not take-home.',
+    sections: [
+      { key: 'gross', rows: [{ ...row('pjGross', 'Gross pay in the payroll journal'), open: Number(v.pjGross) && go?.gross ? { kind: 'run', label: 'Open the ledger lines', run: () => go.gross(period) } : undefined }] },
+      { key: 'ded', title: 'The Person\'s Own Deductions', rows: ['dedHealth', 'ded401k', 'dedOther'].filter((k) => k !== 'dedOther' || v[k]).map((k) => row(k)), total: { label: lineLabel('totalDeductions'), amount: r2(v.totalDeductions) } },
+      { key: 'wh', title: 'Taxes Withheld', rows: ['fedWh', 'medicareWh', 'socsecWh', 'sdi', 'stateWh'].map((k) => row(k)), total: { label: lineLabel('totalWithheld'), amount: r2(v.totalWithheld) } },
+      ...(Number(v.paycheckOther) ? [{ key: 'other', title: 'Also on the Paycheck', rows: [row('paycheckOther', 'An advance repaid, a reimbursement paid with the wages')] }] : []),
+    ],
+    result: { label: lineLabel('netPay'), ...(known ? { amount: r2(v.netPay) } : { text: 'Not known' }) },
+    notes,
   };
 }
