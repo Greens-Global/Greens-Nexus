@@ -104,7 +104,7 @@ export default function DataTab({ only = null, exclude = null }) {
         </div>
       </div>
       {seedProblem ? <div role="alert" style={{ fontSize: 12, color: 'var(--bad-fg, #dc2626)' }}>{seedProblem}</div> : null}
-      {grids.length > 1 && <TableNote key={def.id} how={how} style={{ margin: 0 }}>{what}</TableNote>}
+      {grids.length > 1 && <TableNote key={`note-${def.id}`} how={how} style={{ margin: 0 }}>{what}</TableNote>}
       {/* A failed read is never an empty grid to fill in (11/12/2026). */}
       {tablesLoading ? <div style={{ ...card, padding: 12 }}><SkeletonBlocks count={5} /></div> : tablesDown ? <EmptyBox title="Could not load" body="The reference data could not be read. Refresh to try again." />
         : <Grid key={def.id} def={def} rows={tables?.[def.key] ?? []} act={act} ix={ix} adding={adding} setAdding={setAdding} canSeed={!only} onLines={setLines} />}
