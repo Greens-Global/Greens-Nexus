@@ -55,7 +55,7 @@
                     <button class="dropdown-item" data-export="jpeg">JPEG Image</button>
                     <button class="dropdown-item" data-export="tiff">TIFF Image</button>
                     <div class="dropdown-divider"></div>
-                    <div class="dropdown-group-label">All Pages → ZIP</div>
+                    <div class="dropdown-group-label">All Pages in a ZIP File</div>
                     <button class="dropdown-item" data-export="all-png">All Pages as PNG</button>
                     <button class="dropdown-item" data-export="all-jpeg">All Pages as JPEG</button>
                     <div class="dropdown-divider"></div>
@@ -586,7 +586,7 @@
                 <input type="text" id="signatureName" placeholder="Your Name" class="modal-input" maxlength="40" autocomplete="off">
 
                 <label style="margin-top:12px;">Choose a Signature Style:</label>
-                <div id="signatureStyleList" class="signature-style-list"></div>
+                <div id="signatureStyleList" class="signature-style-list" role="radiogroup" aria-label="Signature style"></div>
 
                 <label style="margin-top:12px;">Signature Color:</label>
                 <div class="signature-color-row">

@@ -342,13 +342,16 @@
     // ── Signature feature: type your name, pick a handwriting style, drop it on the page ──
     // The signature is rasterized to a transparent PNG and added as a Fabric image, so the
     // chosen font is preserved exactly when the PDF is exported (via drawImageOnPDF).
+    // The six styles are fonts that ship with the editor (fonts/, open licenses
+    // beside each file): a name signed on a Windows laptop looks the same as on
+    // a Mac. The system fonts after each are only the fallback.
     const SIGNATURE_FONTS = [
-        { label: 'Classic',   font: "'Snell Roundhand', 'Savoye LET', cursive" },
-        { label: 'Casual',    font: "'Bradley Hand', 'Segoe Script', cursive" },
-        { label: 'Brush',     font: "'Brush Script MT', 'Snell Roundhand', cursive" },
-        { label: 'Marker',    font: "'SignPainter', 'Bradley Hand', cursive" },
-        { label: 'Elegant',   font: "'Savoye LET', 'Snell Roundhand', cursive" },
-        { label: 'Formal',    font: "'Zapfino', 'Snell Roundhand', cursive" },
+        { label: 'Classic',   font: "'Nx Great Vibes', 'Snell Roundhand', cursive" },
+        { label: 'Casual',    font: "'Nx Caveat', 'Bradley Hand', 'Segoe Script', cursive" },
+        { label: 'Brush',     font: "'Nx Kaushan Script', 'Brush Script MT', cursive" },
+        { label: 'Marker',    font: "'Nx Permanent Marker', 'SignPainter', cursive" },
+        { label: 'Elegant',   font: "'Nx Allura', 'Savoye LET', cursive" },
+        { label: 'Formal',    font: "'Nx Dancing Script', 'Zapfino', cursive" },
     ];
 
     function setupSignature() {
@@ -370,11 +373,20 @@
             opt.className = 'signature-style-option' + (idx === 0 ? ' selected' : '');
             opt.dataset.font = s.font;
             opt.innerHTML = `<span class="sig-preview" style="font-family:${s.font}"></span>`;
-            opt.addEventListener('click', () => {
+            // Reachable and choosable from the keyboard, and named for a screen reader.
+            opt.tabIndex = 0;
+            opt.setAttribute('role', 'radio');
+            opt.setAttribute('aria-label', s.label + ' style');
+            opt.setAttribute('aria-checked', idx === 0 ? 'true' : 'false');
+            const pick = () => {
                 selectedFont = s.font;
-                styleList.querySelectorAll('.signature-style-option')
-                    .forEach((o) => o.classList.toggle('selected', o === opt));
-            });
+                styleList.querySelectorAll('.signature-style-option').forEach((o) => {
+                    o.classList.toggle('selected', o === opt);
+                    o.setAttribute('aria-checked', o === opt ? 'true' : 'false');
+                });
+            };
+            opt.addEventListener('click', pick);
+            opt.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
             styleList.appendChild(opt);
         });
 
@@ -426,6 +438,10 @@
         await _exitScrollForOp();      // the signature lands on the visible, live page
         const fontSize = 96;           // render large for crispness, then scale down
         const pad = 24;
+
+        // A canvas draws with whatever font is ready NOW: wait for the chosen one,
+        // or the first signature of a session comes out in the fallback.
+        try { await document.fonts.load(`${fontSize}px ${fontFamily}`, name); } catch (_) {}
 
         // Measure text width at the target font
         const measureCanvas = document.createElement('canvas');
@@ -530,7 +546,6 @@
                 btn.setAttribute('aria-label', collapsed ? 'Show toolbar' : 'Hide toolbar');
             }
         });
-        document.getElementById('printBtn')?.addEventListener('click', printPdf);
 
         // Tools
         document.querySelectorAll('[data-tool]').forEach((btn) => {
@@ -847,7 +862,9 @@
         // whole screen are never what was meant.
         if (ctrl && !e.altKey && (key === 's' || key === 'p')) {
             e.preventDefault();
-            if (document.querySelector('.modal-overlay')) return;   // a question is open: answer it first
+            // A question is open: answer it first. (The page keeps its own dialogs
+            // in the document, hidden, so only one on screen counts.)
+            if ([...document.querySelectorAll('.modal-overlay')].some((m) => getComputedStyle(m).display !== 'none')) return;
             if (editingObj && editingObj.isEditing) { editingObj.exitEditing(); fabricCanvas.requestRenderAll(); }
             if (key === 's') downloadPDF(); else printPdf();
             return;
@@ -1235,6 +1252,7 @@
             // this one: a scale left over would put wrong lengths on a new drawing.
             Object.keys(_pageScales).forEach((k) => delete _pageScales[k]);
             measureScale = null; _scaleLocked = false; _countSeq = 0;
+            _endFormFill();   // answers typed on the last file's form do not follow
             _suppressCoverWarn = false;
             _searchGen++; searchResults = []; searchCurrentIdx = -1; clearSearchHighlights();
             if (dom.searchInfo) dom.searchInfo.textContent = '0/0';
@@ -1976,7 +1994,6 @@
     const _undoOrder = [];   // chronological page log - the single global timeline (A5)
     const _redoOrder = [];   // pages available to redo, in reverse-chronological order
 
-    let _undoNavigating = false;   // suppress order-mutation during an undo-jump
     function undo(_forcedPage) {
         // The canvas behind the continuous view is not on screen: undo on the page.
         if (window.isScrollMode && window.isScrollMode() && (_undoOrder.length || _docUndoStack.length)) {
@@ -2004,10 +2021,9 @@
             return;
         }
         if (targetPage !== state.currentPage) {
-            _undoNavigating = true;
             goToPage(targetPage);
             // Finish the SAME undo after the page renders - one press, jump bundled.
-            _canvasReady().then(() => { _undoNavigating = false; undo(targetPage); });
+            _canvasReady().then(() => undo(targetPage));
             return;
         }
         const page = targetPage;
@@ -2160,7 +2176,6 @@
         renderPage(state.currentPage);
     }
 
-    function _maybeScrollZoom() { if (window.isScrollMode && window.isScrollMode()) { window.rerenderScrollForZoom(); return true; } return false; }
     // Apply a freshly computed zoom to whichever view is active. In continuous
     // scroll the single-page canvas is frozen, so renderPage() would do nothing
     // (that was the "Fit does nothing" bug) - re-render the scroll view instead.
@@ -2289,6 +2304,9 @@
             document.querySelectorAll('.dropdown-menu.open').forEach(m => { if (m.id !== own) m.classList.remove('open'); });
         }, 0);
         dom.mainContainer.classList.toggle('with-paint-bar', isPaintTool);
+        // The scale shows while a measuring tool is in hand, set or not: after the
+        // click settles, since the measure kind is chosen around this call.
+        setTimeout(() => { try { _updateScaleChip(); } catch (_) {} }, 0);
 
         // Edit Text and the Eraser only paint over the page: say so while they are armed.
         const toolNote = document.getElementById('toolNote');
@@ -2727,10 +2745,10 @@
     // lock, for the toolbar chip (M6). measureScale is real-units per page-pixel;
     // page-pixels are PDF points, so 1 inch = 72 px.
     function _scaleChipText() {
-        if (!measureScale) return 'No scale - click to set';
+        if (!measureScale) return 'No scale yet - click to set one';
         const perInch = measureScale * 72;   // real units represented by 1 inch on the page
         const shown = perInch >= 100 ? perInch.toFixed(0) : perInch.toFixed(2);
-        return '1 in = ' + shown + ' ' + measureUnit + '  ·  ' + measureUnit + '  ·  ' + _mPrecision() + 'dp' + (_scaleLocked ? '  ·  Locked' : '');
+        return 'Scale: 1 in = ' + shown + ' ' + measureUnit + (_scaleLocked ? ', locked' : '');
     }
     _updateScaleChip = function () {
         const chip = document.getElementById('scaleChip');
@@ -2885,7 +2903,8 @@
             chip.addEventListener('click', () => { window.applyToolPreset(name); window.renderToolChest(); });
             chip.addEventListener('contextmenu', (e) => {
                 e.preventDefault();
-                if (confirm('Delete preset "' + name + '"?')) window.deleteToolPreset(name);
+                _choiceModal('Delete Preset', 'Delete the preset "' + escH(name) + '"?', [{ key: 'go', label: 'Delete Preset' }])
+                    .then((c) => { if (c === 'go') window.deleteToolPreset(name); });
             });
         });
     };
@@ -3635,6 +3654,8 @@
     window.isEditorMarkupActive = _isMarkupModeActive;
     // In-page confirm for arming Redact (S1) - window.confirm can be dropped in an
     // iframe, so use the styled choice modal.
+    // The editor's own question, for the chrome built in adobe-ui.js.
+    window.askChoice = (title, message, options) => _choiceModal(title, message, options);
     window.confirmRedact = async function () {
         const choice = await _choiceModal('Redact Content',
             'Redaction permanently removes the content under each box when you save the PDF. This cannot be undone after download. Draw the boxes, then Save to apply. Continue?',
@@ -4153,7 +4174,7 @@
                 const tally = filteredRows.filter(r => r.kind === 'mcount' && (r.subject || 'Count') === (m.subject || 'Count') && r.page === m.page).length;
                 const swColor = m.color || '#e8590c';
                 html += `<div class="measure-row" data-mid="${escH(m._mid || '')}" data-i="${i}" title="Count group - right-click a marker on the plan to edit">
-                    <span class="measure-swatch" style="background:${escH(swColor)}"></span><span class="measure-row-type">${escH(m.subject || 'Count')} <span class="markup-kind">count</span></span>
+                    <span class="measure-swatch" style="background:${escH(swColor)}"></span><span class="measure-row-type">${escH(m.subject || 'Count')} <span class="markup-kind">Count</span></span>
                     <span class="measure-row-page">p${m.page}</span>
                     <span class="measure-row-val">${tally}</span>
                 </div>`;
@@ -4224,7 +4245,7 @@
             }
             const lbl = r.label ? escH(r.label) : escH(r.kind);
             h += `<div class="measure-row markup-row" data-mpage="${r.page}" data-midx="${r._idx}" title="Go to this markup">
-                <span class="markup-kind">${escH(r.kind)}</span>
+                ${lbl !== escH(r.kind) ? `<span class="markup-kind">${escH(r.kind)}</span>` : ''}
                 <span class="measure-row-type">${lbl}</span>
                 <span class="measure-row-page">p${r.page}</span>
             </div>`;
@@ -5477,7 +5498,7 @@
             '<div class="modal-header"><span>Keyboard Shortcuts</span>' +
             '<button class="icon-btn" data-x="1"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div><div class="modal-body">' +
             ROWS.map(([g, rows]) =>
-                '<div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-secondary);margin:10px 0 6px;">' + g + '</div>' +
+                '<div style="font-size:12px;font-weight:700;color:var(--text-secondary);margin:12px 0 6px;">' + g + '</div>' +
                 rows.map(([k, d]) => '<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12.5px;">' +
                     '<span>' + d + '</span><kbd style="background:var(--bg-tertiary);border:1px solid var(--border);' +
                     'border-radius:5px;padding:1px 8px;font-size:11px;">' + k + '</kbd></div>').join('')
@@ -5664,6 +5685,7 @@
         updateUndoRedoButtons();
     }
     async function undoDocChange() {
+        if (_fill) { _undoOrder.push('doc'); showToast('Finish the form first - press Done or Cancel.'); return false; }
         const snap = _docUndoStack.pop();
         if (!snap) return false;
         await _reloadFromBytes(new Uint8Array(snap.bytes), snap.label + ' undone', {
@@ -6524,7 +6546,7 @@
             });
 
             setStatus('Page deleted');
-            showToast('Page ' + pageNum + ' deleted');
+            showToast('Page ' + pageNum + ' deleted - Undo brings it back');
         } catch (err) { _abandonSnapshot();
             console.error(err);
             setStatus('Delete failed: ' + err.message);
@@ -6823,9 +6845,8 @@
             delBtn.draggable = false;
             delBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                if (confirm('Delete page ' + i + '?')) {
-                    deletePage(i);
-                }
+                // No question first: Undo brings the page back, markups and all.
+                deletePage(i);
             });
             actions.appendChild(delBtn);
 
@@ -7445,6 +7466,9 @@
     // The true current document: the working bytes with every markup burned in,
     // redactions applied, and nothing left over from what was removed.
     async function _buildTrueDocument() {
+        // A form being filled on the page: what was typed goes in first, so a
+        // Save pressed before Done never leaves the answers out.
+        if (_fill) await _applyFormFill();
         if (state.saveBlocked) throw new Error(state.saveBlocked);
         if (!state.pdfDoc || !state.pdfBytes) throw new Error('No document is open');
         saveCurrentAnnotations();
@@ -7869,81 +7893,6 @@
             });
         } catch (e) { _exportFailures++;
             console.warn('Shape export fallback failed:', e); }
-    }
-
-    // For complex paths (freehand drawing), render via a temp canvas and embed as image
-    async function drawPathAsImage(pdfLibDoc, pdfPage, obj, scaleX, scaleY, pageHeight) {
-        try {
-            const bounds = getBoundsFromPath(obj);
-            const padding = 10;
-            // Supersample factor for a crisp embedded stroke. The temp canvas is SS×
-            // the natural size, so the path object must ALSO be scaled by SS and
-            // offset by padding*SS — otherwise the ink renders at 1/SS size in the
-            // top-left corner and appears shrunk/shifted in the exported PDF.
-            const SS = 2;
-            const canvasW = Math.max((bounds.width + padding * 2) * SS, 4);
-            const canvasH = Math.max((bounds.height + padding * 2) * SS, 4);
-
-            const tempCanvasEl = document.createElement('canvas');
-            tempCanvasEl.width = canvasW;
-            tempCanvasEl.height = canvasH;
-
-            const tempCanvas = new fabric.StaticCanvas(tempCanvasEl, {
-                width: canvasW,
-                height: canvasH,
-                enableRetinaScaling: false,
-            });
-
-            // Deep-clone the object data and reposition to origin
-            const pathCopy = JSON.parse(JSON.stringify(obj));
-
-            await new Promise((resolve, reject) => {
-                try {
-                    fabric.util.enlivenObjects([pathCopy], (objects) => {
-                        objects.forEach((o) => {
-                            o.set({
-                                left: padding * SS,
-                                top: padding * SS,
-                                scaleX: (o.scaleX || 1) * SS,
-                                scaleY: (o.scaleY || 1) * SS,
-                            });
-                            tempCanvas.add(o);
-                        });
-                        tempCanvas.renderAll();
-                        resolve();
-                    });
-                } catch (e) {
-                    reject(e);
-                }
-            });
-
-            const dataUrl = tempCanvasEl.toDataURL('image/png');
-            // Convert data URL to ArrayBuffer without fetch (works offline in Electron)
-            const base64 = dataUrl.split(',')[1];
-            const binaryStr = atob(base64);
-            const pngBytes = new Uint8Array(binaryStr.length);
-            for (let i = 0; i < binaryStr.length; i++) {
-                pngBytes[i] = binaryStr.charCodeAt(i);
-            }
-            const pngImage = await pdfLibDoc.embedPng(pngBytes);
-
-            const x = (obj.left || 0) * scaleX - padding * scaleX;
-            const w = (bounds.width + padding * 2) * scaleX;
-            const h = (bounds.height + padding * 2) * scaleY;
-            const y = pageHeight - (obj.top || 0) * scaleY - h + padding * scaleY;
-
-            pdfPage.drawImage(pngImage, { x, y, width: w, height: h });
-            tempCanvas.dispose();
-        } catch (err) {
-            _exportFailures++;
-            console.warn('Could not embed path:', err);
-        }
-    }
-
-    function getBoundsFromPath(obj) {
-        const w = (obj.width || 100) * (obj.scaleX || 1);
-        const h = (obj.height || 100) * (obj.scaleY || 1);
-        return { width: w, height: h };
     }
 
     async function drawImageOnPDF(pdfLibDoc, pdfPage, obj, scaleX, scaleY, pageHeight) {
@@ -9617,18 +9566,19 @@
             } else if (!ocrCanceled) {
                 // Save the searchable PDF
                 const newBytes = await pdfLibDoc.save();
-                pushDocSnapshot('OCR');
-                await _reloadFromBytes(newBytes);
-
-                dom.ocrProgressBar.style.width = '100%';
-                dom.ocrStatus.textContent = 'OCR complete';
                 const read = pagesRead + ' page' + (pagesRead === 1 ? '' : 's') + ' made searchable';
                 const notes = [];
                 if (pagesHadText) notes.push(pagesHadText + ' already had text and ' + (pagesHadText === 1 ? 'was' : 'were') + ' left alone');
                 if (wordsLost) notes.push(wordsLost + ' word' + (wordsLost === 1 ? '' : 's') + ' in another script could not be stored');
                 const said = read + (notes.length ? ' - ' + notes.join(', ') : '');
+                pushDocSnapshot('OCR');
+                // The reload says it once the page is back on screen (a status set
+                // here would be overwritten by "Page 1 of 3").
+                await _reloadFromBytes(newBytes, said);
+
+                dom.ocrProgressBar.style.width = '100%';
+                dom.ocrStatus.textContent = 'OCR complete';
                 showToast(said);
-                setStatus(said);
 
                 setTimeout(() => {
                     dom.ocrProgress.style.display = 'none';
@@ -9716,6 +9666,12 @@
     // Guard the entry of any structural op. Returns true if the op must abort
     // (locked doc) - callers `if (_guardStructural()) return;` before mutating.
     function _guardStructural() {
+        // Typed answers are held on the page until Done: a page tool run now
+        // would rebuild the file underneath them.
+        if (_fill) {
+            showToast('Finish the form first - press Done or Cancel.');
+            return true;
+        }
         if (state.organizeLocked) {
             setStatus('Structural editing is disabled on this protected PDF');
             showToast('This PDF is protected - page editing is disabled');
@@ -10174,61 +10130,104 @@
     }
 
     // ── Form filling (AcroForm): typed on the page itself ──
-    // PROTOTYPE for review: the boxes stand on the page where the form has them,
-    // so nobody has to guess a field from its internal name. Values are kept
-    // while pages turn and are written by Done through the one fill path.
+    // The boxes stand on the page where the form has them, so nobody has to
+    // guess a field from its internal name. What is typed is kept while pages
+    // turn and the zoom changes, and is written by Done (or by a Save) through
+    // the one fill path. While it is open the page tools wait (_guardStructural).
     let _fill = null;
     function _endFormFill() {
+        const was = _fill;
         _fill = null;
         document.querySelectorAll('.pdf-field').forEach(el => el.remove());
         const bar = document.getElementById('formFillBar'); if (bar) bar.remove();
+        return was;
+    }
+    function _cancelFormFill() {
+        const was = _endFormFill();
+        // Typing made the file "unsaved"; nothing was kept, so it is as it was.
+        if (was && was.touched && !was.wasDirty) markDirty(false);
+        setStatus('Ready');
+    }
+    function _fillTouched(it) {
+        it.touched = true;
+        if (_fill && !_fill.touched) { _fill.touched = true; markDirty(); }
+    }
+    // "topmostSubform[0].Page1[0].f1_01[0]" -> "f1_01"; a form's own tooltip wins.
+    function _fieldLabel(f) {
+        try {
+            const tu = f.acroField.dict.lookup(PDFLib.PDFName.of('TU'));
+            const said = tu && tu.decodeText ? String(tu.decodeText()).trim() : '';
+            if (said) return said;
+        } catch (_) {}
+        let name = '';
+        try { name = f.getName() || ''; } catch (_) {}
+        const parts = name.split('.').map(x => x.replace(/\[\d+\]$/, '')).filter(Boolean);
+        const subform = /^(topmostSubform|form\d*|Page\d+|#subform)$/i;
+        const plain = parts.filter(x => !subform.test(x));
+        return (plain.length ? plain.join('.') : name) || 'Form field';
     }
     async function _renderFormFill(pageNum) {
+        // The box being typed in keeps the caret through a zoom or a redraw.
+        const held = document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('pdf-field')
+            ? { key: document.activeElement.dataset.key, at: document.activeElement.selectionStart } : null;
         document.querySelectorAll('.pdf-field').forEach(el => el.remove());
         if (!_fill || !state.pdfDoc) return;
         const pg = await state.pdfDoc.getPage(pageNum);
         if (!_fill || state.currentPage !== pageNum) return;
+        document.querySelectorAll('.pdf-field').forEach(el => el.remove());
         const viewport = pg.getViewport({ scale: state.zoom });
         const wrap = document.getElementById('canvasWrapper');
-        _fill.items.forEach((it) => {
-            it.widgets.forEach((w, wi) => {
-                if (w.page !== pageNum) return;
-                const [ax, ay] = viewport.convertToViewportPoint(w.x, w.y + w.h);
-                const [bx, by] = viewport.convertToViewportPoint(w.x + w.w, w.y);
-                const left = Math.min(ax, bx), top = Math.min(ay, by), width = Math.abs(bx - ax), height = Math.abs(by - ay);
-                let el;
-                if (it.kind === 'text') {
-                    el = document.createElement(it.multiline ? 'textarea' : 'input');
-                    if (!it.multiline) el.type = 'text';
-                    el.value = it.value;
-                    el.addEventListener('input', () => { it.value = el.value; it.touched = true; });
-                    el.style.fontSize = Math.max(9, Math.min(15, height * 0.62)) + 'px';
-                } else if (it.kind === 'check') {
-                    el = document.createElement('input'); el.type = 'checkbox'; el.checked = !!it.value;
-                    el.addEventListener('change', () => { it.value = el.checked; it.touched = true; });
-                } else if (it.kind === 'radio') {
-                    el = document.createElement('input'); el.type = 'radio'; el.name = 'pdf-field-' + it.i;
-                    el.checked = it.value === it.options[wi];
-                    el.addEventListener('change', () => { if (el.checked) { it.value = it.options[wi]; it.touched = true; } });
-                } else {
-                    el = document.createElement('select');
-                    el.innerHTML = '<option value=""></option>';
-                    it.options.forEach((o) => { const op = document.createElement('option'); op.value = o; op.textContent = o; if (o === it.value) op.selected = true; el.appendChild(op); });
-                    el.addEventListener('change', () => { it.value = el.value; it.touched = true; });
-                }
-                el.className = 'pdf-field pdf-field-' + it.kind;
-                el.setAttribute('aria-label', it.label);
-                el.title = it.label;
-                el.style.left = left + 'px'; el.style.top = top + 'px'; el.style.width = width + 'px'; el.style.height = height + 'px';
-                wrap.appendChild(el);
-            });
+        // Top to bottom, then left to right: Tab walks the form the way it reads.
+        const onPage = [];
+        _fill.items.forEach((it) => it.widgets.forEach((w, wi) => {
+            if (w.page !== pageNum) return;
+            const [ax, ay] = viewport.convertToViewportPoint(w.x, w.y + w.h);
+            const [bx, by] = viewport.convertToViewportPoint(w.x + w.w, w.y);
+            onPage.push({ it, wi, left: Math.min(ax, bx), top: Math.min(ay, by), width: Math.abs(bx - ax), height: Math.abs(by - ay) });
+        }));
+        onPage.sort((p, q) => (Math.abs(p.top - q.top) > Math.min(p.height, q.height) / 2 ? p.top - q.top : p.left - q.left));
+        onPage.forEach(({ it, wi, left, top, width, height }) => {
+            let el;
+            if (it.kind === 'text') {
+                el = document.createElement(it.multiline ? 'textarea' : 'input');
+                if (!it.multiline) el.type = it.secret ? 'password' : 'text';
+                if (it.max > 0) el.maxLength = it.max;
+                el.value = it.value;
+                el.autocomplete = 'off'; el.spellcheck = false;
+                el.addEventListener('input', () => { it.value = el.value; _fillTouched(it); });
+                el.style.fontSize = Math.max(9, Math.min(15, (it.multiline ? 16 : height) * 0.62)) + 'px';
+            } else if (it.kind === 'check') {
+                el = document.createElement('input'); el.type = 'checkbox'; el.checked = !!it.value;
+                el.addEventListener('change', () => { it.value = el.checked; _fillTouched(it); });
+            } else if (it.kind === 'radio') {
+                el = document.createElement('input'); el.type = 'radio'; el.name = 'pdf-field-' + it.i;
+                el.checked = it.value === it.options[wi];
+                el.addEventListener('change', () => { if (el.checked) { it.value = it.options[wi]; _fillTouched(it); } });
+            } else {
+                el = document.createElement('select');
+                el.innerHTML = '<option value=""></option>';
+                it.options.forEach((o) => { const op = document.createElement('option'); op.value = o; op.textContent = o; if (o === it.value) op.selected = true; el.appendChild(op); });
+                el.addEventListener('change', () => { it.value = el.value; _fillTouched(it); });
+            }
+            el.className = 'pdf-field pdf-field-' + it.kind;
+            el.dataset.key = it.i + ':' + wi;
+            el.dataset.field = it.name;
+            const label = it.kind === 'radio' && it.options[wi] ? it.label + ' - ' + it.options[wi] : it.label;
+            el.setAttribute('aria-label', label);
+            el.title = label;
+            el.style.left = left + 'px'; el.style.top = top + 'px'; el.style.width = width + 'px'; el.style.height = height + 'px';
+            wrap.appendChild(el);
         });
+        if (held) {
+            const again = [...document.querySelectorAll('.pdf-field')].find(el => el.dataset.key === held.key);
+            if (again) { again.focus(); try { if (held.at != null) again.setSelectionRange(held.at, held.at); } catch (_) {} }
+        }
     }
     async function fillFormsTool() {
         if (!state.pdfBytes) { showToast('Open a PDF first'); return; }
-        if (_guardStructural()) return;
         if (_fill) return;
-        const { PDFTextField, PDFCheckBox, PDFDropdown, PDFRadioGroup, PDFOptionList, PDFName } = PDFLib;
+        if (_guardStructural()) return;
+        const { PDFTextField, PDFCheckBox, PDFDropdown, PDFRadioGroup, PDFOptionList } = PDFLib;
         const firstOf = (x) => (Array.isArray(x) ? x[0] : x) || '';
         let doc, fields;
         try {
@@ -10238,54 +10237,73 @@
         if (!fields.length) { showToast('This PDF has no fillable form fields'); return; }
         const pages = doc.getPages();
         const items = [];
+        let locked = 0;
         fields.forEach((f, i) => {
             let kind = '';
             if (f instanceof PDFTextField) kind = 'text';
             else if (f instanceof PDFCheckBox) kind = 'check';
             else if (f instanceof PDFRadioGroup) kind = 'radio';
             else if (f instanceof PDFDropdown || f instanceof PDFOptionList) kind = 'pick';
-            if (!kind) return;
+            if (!kind) return;   // a signature box or a button is not typed into
             let ro = false; try { ro = f.isReadOnly(); } catch (_) {}
-            if (ro) return;
-            const it = { i, f, kind, widgets: [], options: [], value: '', touched: false, multiline: false, label: '' };
+            if (ro) { locked++; return; }
+            const it = { i, f, kind, widgets: [], options: [], value: '', touched: false, multiline: false, secret: false, max: 0, label: _fieldLabel(f), name: '' };
+            try { it.name = f.getName() || ''; } catch (_) {}
             try {
-                if (kind === 'text') { it.value = f.getText() || ''; it.multiline = f.isMultiline(); }
+                if (kind === 'text') {
+                    it.value = f.getText() || ''; it.multiline = f.isMultiline();
+                    try { it.secret = f.isPassword(); } catch (_) {}
+                    try { it.max = f.getMaxLength() || 0; } catch (_) {}
+                }
                 else if (kind === 'check') it.value = f.isChecked();
                 else { it.options = f.getOptions(); it.value = firstOf(f.getSelected()); }
             } catch (_) {}
-            try { const tu = f.acroField.dict.lookup(PDFName.of('TU')); it.label = tu ? tu.decodeText() : ''; } catch (_) {}
-            if (!it.label) it.label = kind === 'check' ? 'Check box' : 'Form field';
             for (const w of f.acroField.getWidgets()) {
-                const page = pages.findIndex(p => p.ref === w.P()) + 1;
+                let page = pages.findIndex(p => p.ref === w.P()) + 1;
+                // A widget that does not name its page is looked up on each page.
+                if (page <= 0) {
+                    let ref = null;
+                    try { ref = doc.context.getObjectRef(w.dict); } catch (_) {}
+                    if (ref) page = pages.findIndex(p => { try { return (p.node.Annots() ? p.node.Annots().asArray() : []).some(a => a === ref); } catch (_) { return false; } }) + 1;
+                }
+                let hidden = false;
+                try { const flags = w.getFlags ? w.getFlags() : 0; hidden = !!(flags & 2) || !!(flags & 32); } catch (_) {}
                 const r = w.getRectangle();
-                if (page > 0 && r.width > 0 && r.height > 0) it.widgets.push({ page, x: r.x, y: r.y, w: r.width, h: r.height });
+                if (page > 0 && !hidden && r.width > 0 && r.height > 0) it.widgets.push({ page, x: r.x, y: r.y, w: r.width, h: r.height });
             }
             if (it.widgets.length) items.push(it);
         });
-        if (!items.length) { showToast('This PDF has no form fields that can be typed into'); return; }
+        if (!items.length) {
+            showToast(locked ? 'Every field on this form is locked - nothing can be typed into it' : 'This PDF has no form fields that can be typed into');
+            return;
+        }
         await _exitScrollForOp();
         setActiveTool('select');
-        _fill = { doc, items };
+        _fill = { doc, items, touched: false, wasDirty: !!_isDirty };
         const fieldPages = [...new Set(items.flatMap(it => it.widgets.map(w => w.page)))].sort((a, b) => a - b);
         const bar = document.createElement('div');
         bar.id = 'formFillBar';
         bar.className = 'crop-confirm-bar';
-        bar.innerHTML = '<span>Type on the form. ' + items.length + ' fields on ' +
+        const count = items.length === 1 ? '1 field' : items.length + ' fields';
+        bar.innerHTML = '<span>Type on the form. ' + count + ' on ' +
             (fieldPages.length === 1 ? 'page ' + fieldPages[0] : fieldPages.length + ' pages') + '.</span>' +
             '<button class="crop-btn apply" data-act="done">Done</button>' +
             '<button class="crop-btn cancel" data-act="cancel">Cancel</button>';
         document.body.appendChild(bar);
-        bar.querySelector('[data-act="cancel"]').addEventListener('click', () => { _endFormFill(); setStatus('Ready'); });
-        bar.querySelector('[data-act="done"]').addEventListener('click', _applyFormFill);
+        bar.querySelector('[data-act="cancel"]').addEventListener('click', _cancelFormFill);
+        bar.querySelector('[data-act="done"]').addEventListener('click', () => _applyFormFill());
         if (!fieldPages.includes(state.currentPage)) await goToPage(fieldPages[0]);
         else await _renderFormFill(state.currentPage);
         setStatus('Fill the form on the page, then press Done');
+        const first = document.querySelector('.pdf-field');
+        if (first) first.focus();
     }
     async function _applyFormFill() {
         if (!_fill) return;
-        const { doc, items } = _fill;
+        const { doc, items, wasDirty } = _fill;
         const firstOf = (x) => (Array.isArray(x) ? x[0] : x) || '';
         setStatus('Filling form...');
+        let snapped = false;
         try {
             // The appearance of a typed value is drawn with Helvetica: a character it
             // cannot encode would make the whole save fail, so that field is left
@@ -10311,21 +10329,28 @@
                         if (it.value) f.select(String(it.value)); else f.clear();
                     }
                     changed++;
-                } catch (e) { console.warn('field', f.getName(), e); refused.push(it.label); }
+                } catch (e) { console.warn('field', it.name, e); refused.push(it.label); }
             });
             _endFormFill();
+            const cannot = refused.length ? 'Could not fill ' + refused.join(', ') + ': the form font cannot show those characters' : '';
             if (!changed) {
+                if (!wasDirty) markDirty(false);
                 setStatus('Ready');
-                showToast(refused.length ? 'Could not fill: ' + refused.join(', ') : 'No form values were changed');
+                showToast(cannot || 'No form values were changed');
                 return;
             }
             doc.getForm().updateFieldAppearances(helvetica);
-            pushDocSnapshot('Fill form');
-            await _reloadFromBytes(await doc.save(), null);
-            const note = refused.length ? ' - could not fill ' + refused.join(', ') + ': the form font cannot show those characters' : '';
+            const bytes = await doc.save();
+            pushDocSnapshot('Fill form'); snapped = true;
+            await _reloadFromBytes(bytes, null);
+            const note = cannot ? ' - ' + cannot.charAt(0).toLowerCase() + cannot.slice(1) : '';
             setStatus('Form filled' + note);
             showToast('Form filled' + note);
-        } catch (err) { _abandonSnapshot(); console.error(err); _endFormFill(); showToast('Form filling failed: ' + err.message); }
+        } catch (err) {
+            if (snapped) _abandonSnapshot();
+            console.error(err); _endFormFill();
+            showToast('The form could not be filled: ' + err.message);
+        }
     }
 
     // ── Save Flattened: rasterize every page into an uneditable PDF ──
@@ -11554,7 +11579,7 @@
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
                   '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>' +
               '</div>' +
-              '<div class="cs-badge">Coming soon</div>' +
+              '<div class="cs-badge">Coming Soon</div>' +
               '<h3 class="cs-title">' + escapeHtml(feature) + ' is on the way</h3>' +
               '<p class="cs-blurb">' + escapeHtml(blurb || '') + '</p>' +
               '<p class="cs-note">We’re putting the finishing touches on this feature so it works flawlessly. It’ll be available here shortly - thanks for your patience!</p>' +
@@ -11801,7 +11826,7 @@
         .replace(/[–—]/g, '-').replace(/…/g, '...')
         .replace(/\t/g, '    ').replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
         .replace(/[\u200B-\u200F\u2028\u2029\u2060\uFEFF\u00AD]/g, '')
-        .replace(/[\u0000-\u0009\u000B-\u001F\u007F-\u009F]/g, '')
+        .replace(/[^\n -\uFFFF]|[\u007F-\u009F]/g, '')   // control characters, a line break aside
         .replace(/[\u0100-\uFFFF]/g, (ch) => ('€ƒ†‡ˆ‰Š‹ŒŽ•˜™š›œžŸ'.includes(ch) ? ch : '?'));
 
     // Inline nodes → styled runs [{text, bold, italic}]; lists/tables/images
@@ -12137,8 +12162,8 @@
             const name = list.length === 1
                 ? list[0].name.replace(/\.(png|jpe?g)$/i, '') + '.pdf' : 'images.pdf';
             await loadPDF(new File([bytes], name, { type: 'application/pdf' }));
-            setStatus('Images converted - use Organize ▸ "Add Images" to add more, then "Save"');
-            showToast('Converted - add more via Organize ▸ Add Images');
+            setStatus('Images converted - Add Images under Organize Pages adds more; Save keeps the file');
+            showToast('Converted - add more with Add Images under Organize Pages');
         } catch (err) {
             console.error(err);
             showToast('Could not convert those images');
@@ -12156,7 +12181,7 @@
         ov.innerHTML =
             '<div class="i2p-modal" role="dialog" aria-modal="true">' +
               '<div class="i2p-head">' +
-                '<span class="i2p-title">Image → PDF</span>' +
+                '<span class="i2p-title">Images to PDF</span>' +
                 '<button class="i2p-x" title="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>' +
               '</div>' +
               '<div class="i2p-body">' +
@@ -12578,7 +12603,6 @@
     // Expose downloadPDF globally so the menu can call it
     window.downloadPDF = downloadPDF;
     // Expose loadPDF so the landing page's Recent Files can reopen documents
-    window.loadPdfFile = loadPDF;
 
     // Test hooks — exposed ONLY when the window is loaded with ?testhooks
     // (the automated suite in tests/ uses them; never active for users).

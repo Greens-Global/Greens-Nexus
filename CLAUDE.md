@@ -2398,6 +2398,24 @@ keep the diff minimal.
   second popstate listener, because Chrome runs a window's listeners in the
   order they were added, capture or not, and jsdom does not. Engine tests are
   `e2e/tests/pdf-tools.spec.mjs` (their own CI job, real browser, real files).
+  The 12/16/2026 review (Neil: "Do it all as one big PR"; review
+  https://claude.ai/artifact/9ZfWsn7kwajuBtizfDFDuZ): a form is filled ON THE
+  PAGE, one box over each field (`_fill`, `_renderFormFill`), never a list of
+  field names - a Save pressed before Done writes the answers first and the
+  page tools wait (`_guardStructural`). Edit Text and Whiteout PAINT OVER the
+  old words and say so (the tool note, and a question at Save); only Redact
+  removes. Every page tool takes ONE undo step and gives it back when it fails
+  (`pushDocSnapshot` / `_abandonSnapshot`); a page's own history is reseeded
+  whenever its markups move (`_reseedUndo`). One page-range reader
+  (`_pageRangeProblem` + `parsePageRange`). A dialog that must refuse an answer
+  stays open and says why (`_toolModal`'s `check`). The engine tells the bridge
+  what happened (`pdf-engine:opened`, `pdf-engine:asking`) - the bridge never
+  guesses from clicks. The six signature styles are fonts in
+  `pdf-editor-app/fonts/` with their licenses beside them, never a system font
+  alone and never a web font. The engine's look follows the 11/17 rule
+  (`pdfTools/pdfToolsLook.test.js` fails capitals as decoration, an orange
+  Save, an arrow in a button's name, a native confirm). Each fix has a test in
+  section 15 of the engine spec.
 
 - **Nexus Sign: fewer steps, a fuller envelope (Neil, 12/01/2026, plan
   https://claude.ai/artifact/SrdhZmAKeoHdsiJGyXr4xR, `components/ESign.jsx`,
