@@ -144,6 +144,22 @@ class EntityPlacesTests(unittest.TestCase):
         self.places("66000", {"link": ["bend"]})
         self.assertEqual(self.payload("bend").get("ledgerLocation"), "66001-1")
 
+    def test_one_books_location_is_one_property(self):
+        """Neil, 12/17/2026: "Yes" - a books location confirmed for one
+        property is refused for a second, naming the one that holds it."""
+        self.assertEqual(self.places("66000", {"link": ["bend-lot"]})["saved"], 1)
+        self.assertEqual(self.places("66000", {"locations": {"bend": "66001-2"}})["saved"], 1)
+        out = self.places("66000", {"locations": {"bend-lot": "66001-2"}})
+        self.assertEqual(out["saved"], 0)
+        self.assertEqual(out["refused"][0]["message"],
+                         "Books location 66001-2 is already confirmed for Greens Storage Bend - take it off there first.")
+        self.assertEqual((self.payload("bend")["ledgerLocation"], self.payload("bend-lot").get("ledgerLocation", "")), ("66001-2", ""))
+        # Taken off the first, it is free for the second; saving the holder again is no change.
+        self.assertEqual(self.places("66000", {"locations": {"bend": "66001-1"}})["saved"], 1)
+        self.assertEqual(self.places("66000", {"locations": {"bend-lot": "66001-2"}})["saved"], 1)
+        self.assertEqual(self.places("66000", {"locations": {"bend-lot": "66001-2"}})["refused"], [])
+        self.assertEqual(self.places("66000", {"link": ["bend"]})["refused"], [])
+
     def test_linking_takes_editor_on_both_modules(self):
         with self.assertRaises(HTTPException) as e:
             self.places("55000", {"link": ["chipotle"]}, self.ctx(edit=False))

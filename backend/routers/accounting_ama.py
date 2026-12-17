@@ -29,8 +29,11 @@ Expected stop at the last finished month?" - `expected_through`). Fees are
 paid about a month behind, and counting the month under way in full made
 every property read a month short on any day of the month. What was paid
 still runs through the period's end, so a payment made this month counts.
-The screen calls the posted figure "Paid YTD" (Neil, the same day: it is read
-from the cash book, so it is what was paid); the field stays `billedYtd`.
+The screen calls the posted figure "Paid YTD" (Neil, the same day: it is what
+was paid); the field stays `billedYtd`. It is read from the CASH book (Neil,
+12/17/2026: "Cash" - until then `_billed` asked for no book and the
+accounting app read accrual, so a fee accrued and not yet paid counted as
+paid). Only Paid YTD: the gross revenue and Expected stay on accrual.
 
 Access: the Accounting grant (viewer reads, editor writes); a person limited
 to certain entities sees and edits only the agreements of those.
@@ -545,11 +548,17 @@ async def _visible(scope: dict) -> list[dict]:
 
 
 # ── Ledger reads (every one through _limit) ──────────────────────────────────
+# Paid YTD is read from this book, and its drill-down opens the same one
+# (mgmtFeesExplain.billedLines).
+PAID_BOOK = "cash"
+
+
 async def _billed(scope: dict, entity: str, gl: str, from_: str, to: str) -> dict:
-    """billed_read of the fee GL account in one entity's books."""
+    """billed_read of the fee GL account in one entity's CASH book - what
+    was paid (Neil, 12/17/2026)."""
     location, _ = await _limit(scope, entity, None)
     async with _sem():
-        data = await accounting._acct_get("/api/internal/reports/buckets", {"from": from_, "to": to, "by": "total", "location": location})
+        data = await accounting._acct_get("/api/internal/reports/buckets", {"from": from_, "to": to, "by": "total", "location": location, "book": PAID_BOOK})
     return billed_read(data, gl)
 
 

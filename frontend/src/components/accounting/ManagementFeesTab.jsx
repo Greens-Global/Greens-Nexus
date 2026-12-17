@@ -415,7 +415,7 @@ export function AgreementDialog({ agreement = null, entities, showHistorical = f
         </div>
       </Part>
 
-      <Part title="Where the Fee Posts" note={`Paid YTD is read from this account in ${property ? `${property.replace(/\.$/, '')}'s` : 'the property\'s'} own books.`}>
+      <Part title="Where the Fee Posts" note={`Paid YTD is read from this account in ${property ? `${property.replace(/\.$/, '')}'s` : 'the property\'s'} own cash book.`}>
         <div>
           <span style={label} id="ama-gl-label">Fee Account</span>
           <GlAccountPicker value={d.feeGlAccount} onChange={(code) => set({ feeGlAccount: code.slice(0, 40) })} load={loadAccounts} name={accountName}
