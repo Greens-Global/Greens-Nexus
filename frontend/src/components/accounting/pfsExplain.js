@@ -49,7 +49,9 @@ function accountRows(parts, entity, asOf) {
   return (parts || []).map((p) => ({
     key: `acct-${p.code}`,
     label: `${p.code}${p.title ? ` ${p.title}` : ''}`,
-    sub: p.found === false ? `No balance in entity ${entity} on ${formatDate(asOf)} - adds nothing.` : null,
+    // 12/17/2026: an account another line already counts adds nothing here (routers/pfs.py ledger_claims).
+    sub: p.countedWith ? `Counted once, as ${p.countedWith.words} - adds nothing here.`
+      : p.found === false ? `No balance in entity ${entity} on ${formatDate(asOf)} - adds nothing.` : null,
     amount: r2(p.amount),
     open: p.found === false ? null : {
       kind: 'lines', title: `${p.code}${p.title ? ` ${p.title}` : ''}`, entity, account: p.code, from: '', to: asOf,

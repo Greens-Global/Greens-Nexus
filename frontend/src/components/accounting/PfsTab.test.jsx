@@ -598,9 +598,11 @@ describe('PfsTab', () => {
     await within(dialog).findByText(/GL group 113xx/);
     const all = within(dialog).getByRole('checkbox', { name: 'Select All' });
     fireEvent.click(all);
-    expect(within(dialog).getByText(/5 picked/)).toBeTruthy();
+    // 10100 is already the Operating Account line (12/17/2026: counted once - it cannot be picked again).
+    expect(within(dialog).getByLabelText('10100 Operating Chkg -7546').disabled).toBe(true);
+    expect(within(dialog).getByText(/4 picked/)).toBeTruthy();
     expect(all.checked).toBe(true);
-    fireEvent.click(within(dialog).getByLabelText('10100 Operating Chkg -7546'));
+    fireEvent.click(within(dialog).getByLabelText('11301 NRK & ANK - F&M - 6870'));
     expect(all.indeterminate).toBe(true);
     fireEvent.click(all);
     fireEvent.click(all);
@@ -1036,5 +1038,49 @@ describe('PfsTab drill-downs', () => {
     expect(api.getPfsSavedStatement).toHaveBeenCalledWith('s1');
     expect(within(side).getByText(/exactly as they were when this statement was produced/)).toBeTruthy();
     expect(within(side).getByTestId('pfs-explain-result').textContent).toBe('695,000.00');
+  });
+});
+
+// 12/17/2026 (Neil): "the loan was entered on the asset side and ALSO on the
+// liabilities side ... build around it so these things can't happen again".
+describe('PfsTab - a property loan is counted once', () => {
+  it('lists each property loan on Liabilities, read-only, as already counted', async () => {
+    render(<PfsTab canEdit />);
+    await loaded();
+    tab('Liabilities');
+    const block = screen.getByRole('region', { name: 'Real Estate Loans' });
+    expect(within(block).getByText(/Counted here from the Real Estate tab/)).toBeTruthy();
+    const r = within(block).getByRole('button', { name: 'Storage Property' }).closest('tr');
+    expect(r.textContent).toContain('Ledger · 15000');
+    expect(within(block).getByText('Total Real Estate Loans').closest('tr').textContent).toContain('1,000,000.00');
+    // Adding a liability says the property loans are already counted.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add' })[0]);
+    expect(within(screen.getByRole('dialog')).getByText(/The loan on Storage Property is already counted in liabilities/)).toBeTruthy();
+  });
+
+  it('shows a line saved twice as counted with the property, not added again', async () => {
+    const dup = { id: 'l6', section: 'liability', category: 'residential_loan', label: 'BMO - Storage Property', institution: '', accountRef: '', ownershipPct: 100, source: 'ledger', ledgerEntity: '15000', ledgerAccounts: ['25100'], manualValue: 0, manualAsOf: '', details: {}, notes: '' };
+    api.getPfsProfile.mockResolvedValue({ ...profile, lines: [...profile.lines, dup] });
+    api.getPfsStatement.mockResolvedValue({ ...statement, countedElsewhere: [{ ...row(dup, 0), category: 'residential_loan', countedElsewhere: true,
+      countedWith: [{ id: 'l3', label: 'Storage Property', words: 'the loan on Storage Property' }] }] });
+    render(<PfsTab canEdit />);
+    await loaded();
+    tab('Liabilities');
+    const r = screen.getByText('BMO - Storage Property').closest('tr');
+    expect(within(r).getByText(/Counted once, as the loan on Storage Property - not added again/)).toBeTruthy();
+  });
+
+  it('the ledger picker cannot pick a property loan again', async () => {
+    api.getPfsLedgerEntities.mockResolvedValueOnce({ entities: [...ENTITIES, { code: '15000', name: 'Escondido' }] });
+    render(<PfsTab canEdit />);
+    await loaded();
+    tab('Liabilities');
+    fireEvent.click(screen.getByRole('button', { name: /Add From the Ledger/ }));
+    const sheet = screen.getByRole('dialog', { name: 'Add from the ledger' });
+    await pickEntity(sheet, 'Entity', '15000');
+    const box = await within(sheet).findByRole('checkbox', { name: '25100 Mortgage - Escondido' });
+    expect(box.disabled).toBe(true);
+    expect(within(box.closest('tr')).getByText('Already counted as the loan on Storage Property')).toBeTruthy();
+    expect(within(sheet).getByRole('checkbox', { name: '25000 Loan Payable' }).disabled).toBe(false);
   });
 });
