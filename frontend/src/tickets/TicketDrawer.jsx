@@ -17,7 +17,7 @@ import { useTasks } from '../tasks/TasksContext';
 import { useRole } from '../contexts/RoleContext';
 import LiveView from '../components/LiveView';
 import { externalizeInlineImages } from '../tasks/lib';
-import RichDescription, { isEmptyDoc } from '../tasks/RichDescription';
+import RichDescription from '../tasks/RichDescription';
 import { setOpenTicketId, clearOpenTicketId } from './recordingDraft';
 import { useTicketReplyDraft, draftOwner, noteHeld, clearHeld, leaveQuestion, toLane, afterSent, hasParked } from './ticketDrafts';
 import { NX, FONT, chip, btn, input as inputStyle, PRIORITY_META } from '../tasks/theme';
@@ -194,7 +194,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   const [reply, setReply] = useTicketReplyDraft(ticketId, draftOwner({ myEmail, realEmail, actingAs }));
   // A reply left unsent on an earlier visit opens the ticket on it: Done
   // sends whatever is held, so the words are in front of the person first.
-  const [tab, setTab] = useState(initialTab || (phone || !isEmptyDoc(reply.body) ? 'conversation' : 'overview'));
+  const [tab, setTab] = useState(initialTab || (phone || hasRichText(reply.body) ? 'conversation' : 'overview'));
   // The phone card sends a reply without closing; this re-reads the thread.
   const [threadKey, setThreadKey] = useState(0);
   // In the side pane the drawer stays mounted while the SAME ticket's Latest
@@ -219,7 +219,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   // was an internal note opens as one; `initialMode` wins, and takes the
   // cursor. Which modes this person may use is decided below, where the
   // permissions are - a mode they may not use falls back to Reply.
-  const [modeState, setModeState] = useState(() => (initialMode ? startMode(initialMode) : reply.internal && !isEmptyDoc(reply.body) ? 'note' : 'reply'));
+  const [modeState, setModeState] = useState(() => (initialMode ? startMode(initialMode) : reply.internal && hasRichText(reply.body) ? 'note' : 'reply'));
   const [focusAsk, setFocusAsk] = useState(initialMode ? 1 : 0);
   const [seenInitialMode, setSeenInitialMode] = useState(initialMode);
   if (initialMode !== seenInitialMode) {
@@ -383,7 +383,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   const editDirty = !phone && editing && !!draft && !!t
     && ((draft.subject ?? t.subject ?? '') !== (t.subject || '') || (draft.description ?? t.description ?? '') !== (t.description || ''));
   const heldEdits = Object.keys(pending).length > 0 || editDirty;
-  const heldReply = !isEmptyDoc(reply.body);
+  const heldReply = hasRichText(reply.body);
   const dirtyNow = heldEdits || heldReply;
   useEffect(() => {
     if (!dirtyRef) return undefined;
@@ -671,7 +671,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   };
   // A field edit: held for Send / Done on a phone, saved at once on a computer.
   const edit = phone ? stage : saveField;
-  const hasReply = !isEmptyDoc(reply.body);
+  const hasReply = hasRichText(reply.body);
   const dirty = Object.keys(pending).length > 0 || hasReply;
   // A screenshot pasted into a reply or the description is stored in the
   // private ticket-evidence bucket before it goes out (see commit).
@@ -712,7 +712,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
     let replyBody = reply.body;
     if (hasReply) {
       replyBody = await externalizeInlineImages(reply.body, upload);
-      if (replyBody !== reply.body) setReply((r) => ({ ...r, body: replyBody }));
+      if (replyBody !== reply.body) setReply((r) => r.body === reply.body ? { ...r, body: replyBody } : r);
     }
     let description = pending.description;
     if (description) {
@@ -742,7 +742,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
       }
       return next;
     });
-    setReply((r) => (sentBodies.has(r.body) || isEmptyDoc(r.body) ? afterSent(r) : r));
+    setReply((r) => (sentBodies.has(r.body) || !hasRichText(r.body) ? afterSent(r) : r));
     return true;
   };
   // The held fields someone else changed since this visit started (or since
@@ -1165,7 +1165,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
     savedReplies: canSavedReplies,
     ticket: t, myEmail,
   };
-  const attachmentsBody = <TicketAttachments ticketId={t.id} ticketType={t.type} canDelete={deskAccess.canDelete && !confidential}
+  const attachmentsBody = <TicketAttachments key={t.id} ticketId={t.id} ticketType={t.type} canDelete={deskAccess.canDelete && !confidential}
     markupSource={{ kind: 'ticket', id: t.id, label: [ticketNo(t.code), t.subject].filter(Boolean).join(' ').slice(0, 200) || 'Ticket', url: `/tickets?ticket=${encodeURIComponent(t.id)}` }} />;
   const activityBody = <TicketActivity ticketId={t.id} nameOf={nameOf} companies={companies} allDepts={allDepts} plain={!phone} />;
 
@@ -1231,13 +1231,13 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
     const words = shown.body;
     await crisisCheck(textOf(words));
     const body = await externalizeInlineImages(words, uploadPasted);
-    if (body !== words) setComposerReply((r) => ({ ...r, body }));
+    if (body !== words) setComposerReply((r) => r.body === words ? { ...r, body } : r);
     const sent = new Set([words, body]);
     await updateTicket(t.id, { comment: body, comment_internal: !!internal });
     fileStoredImages();
     // Sent: nothing left on this side (the box keeps its mode through
     // `modeState`); words waiting on the other side stay where they are.
-    setReply((r) => { const v = toLane(r, noteMode); return sent.has(v.body) || isEmptyDoc(v.body) ? afterSent(v) : r; });
+    setReply((r) => { const v = toLane(r, noteMode); return sent.has(v.body) || !hasRichText(v.body) ? afterSent(v) : r; });
     setThreadKey((k) => k + 1);
   };
   const runBusy = async (fn) => {
@@ -1328,7 +1328,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
           titleBlock={editorBlock} editing={editing && canEditText} canEditText={canEditText} startEdit={startEdit} confidential={confidential}
           overviewBody={overviewBody(true)} attachmentsBody={attachmentsBody} activityBody={activityBody}
           conversationProps={{ ...conversationProps,
-            render: ({ lead }) => <TicketConversation {...conversationProps} onDone={send} composer={false} lead={lead} reloadKey={threadKey} /> }}
+            render: ({ lead }) => <TicketConversation key={t.id} {...conversationProps} onDone={send} composer={false} lead={lead} reloadKey={threadKey} /> }}
           approvalPanel={<ApprovalPanel ticket={t} myEmail={myEmail} nameOf={nameOf} onDecided={onDecided} />}
           aiSummary={<TicketAiSummary ticketId={t.id} canWorkQueue={deskAccess.canWorkQueue && !confidential} />}
           tab={tab} setTab={setTab} newReplies={newReplies} clearNewReplies={() => setNewReplies(0)}
@@ -1662,7 +1662,7 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
       <ModeKeys target={modeKeyRef} run={(m) => { if (!setMode(m)) return false; focusComposer(); return true; }} />
       <div className="tks-body">
         <div className="tks-thread">
-          <TicketThread ticket={t} description={v.description} nameOf={nameOf} myEmail={myEmail}
+          <TicketThread key={t.id} ticket={t} description={v.description} nameOf={nameOf} myEmail={myEmail}
             canDelete={deskAccess.canDelete && !confidential} seenAt={seenAtOpen} reloadKey={threadKey}
             lead={lead} requestExtra={requestExtra} after={sentLine} tail={resolutionTail}>
             {editing && canEditText ? editorBlock : null}

@@ -1,16 +1,17 @@
 // TicketAttachments - split out of TicketsView.jsx (Oct 2026); the code below
 // moved verbatim, see TicketsView.jsx for the module overview.
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Paperclip, X, Download, ShieldAlert, Play, AudioLines } from 'lucide-react';
 import { api } from '../api';
 import { filesFromPaste } from '../tasks/lib';
-import { NX } from '../tasks/theme';
+import { NX, btn } from '../tasks/theme';
 import { useIsMobile, AttachmentViewer } from '../tasks/components';
 import { dialog as appDialog } from '../ui/dialog';
 import { NO_RECORDING_TYPES } from './ticketMeta';
 import { SkeletonBlocks, Spinner } from '../components/AsyncState';
 import { toDownloadUrl } from '../lib/storageView';
 import { uploadTicketEvidence } from './evidenceUpload';
+import { useTaskRows } from '../tasks/useTaskRows';
 import { attachmentKindOf, attachFailed, returnToTicketAfterRecording } from './ticketViewShared';
 import { RecordUploadButtons } from './TicketEvidence';
 
@@ -27,9 +28,11 @@ import { RecordUploadButtons } from './TicketEvidence';
 const ATT_CARD_W = 138;
 const ATT_THUMB_H = 84;
 
-// `markupSource` (11/02/2026): the ticket as the place a markup board goes back to.
+const fetchAttachments = async (id) => api.getTicketAttachments(id);
+
+// `markupSource`: the ticket as the place a markup board goes back to.
 function TicketAttachments({ ticketId, ticketType, canDelete = false, markupSource = null }) {
-  const [rows, setRows] = useState(null);
+  const { rows, readFailed, reload } = useTaskRows(fetchAttachments, ticketId);
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState(null);   // attachment open in the in-app viewer
   const [hoverId, setHoverId] = useState(null);
@@ -37,9 +40,6 @@ function TicketAttachments({ ticketId, ticketType, canDelete = false, markupSour
   // No hover on touch - actions stay visible instead. A tablet or a phone on
   // its side is wider than the phone breakpoint, so ask about hover itself.
   const noHover = useIsMobile('(hover: none)');
-  const reload = () => api.getTicketAttachments(ticketId).then(setRows).catch(() => setRows([]));
-  useEffect(() => { reload(); /* eslint-disable-next-line */ }, [ticketId]);
-
   const sendFile = async (f) => {
     setBusy(true);
     const size = `${Math.max(1, Math.round(f.size / 1024))} KB`;
@@ -85,7 +85,11 @@ function TicketAttachments({ ticketId, ticketType, canDelete = false, markupSour
         {busy && <Spinner size={14} />}
         <span style={{ fontSize: 11, color: NX.faint }}>or press Ctrl+V to paste a screenshot</span>
       </div>
-      {rows === null ? (
+      {readFailed && <div role="alert">
+        Attachments could not be loaded. {rows?.length > 0 && 'Showing the last loaded files. '}
+        <button type="button" onClick={reload} style={btn('outline')}>Retry</button>
+      </div>}
+      {readFailed && !rows?.length ? null : rows === null ? (
         <div style={{ padding: '6px 0' }}>
           <SkeletonBlocks count={4} height={ATT_THUMB_H + 40} borderRadius={12}
             gridTemplateColumns={`repeat(auto-fill, minmax(${ATT_CARD_W}px, ${ATT_CARD_W}px))`} />

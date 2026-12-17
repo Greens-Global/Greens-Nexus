@@ -586,3 +586,71 @@ describe('the side pane (inline)', () => {
     expect(within(pane).getByTestId('ticket-sentence')).toBeTruthy();
   });
 });
+
+describe('ticket reply and resolution regressions', () => {
+  it('keeps a screenshot-only draft after a rejected save and clears it on success', async () => {
+    vi.spyOn(dialog, 'alert').mockResolvedValue(undefined);
+    await open();
+    const body = '<p><img src="/files/view/example.jpg"></p>';
+    type(body);
+    updateTicket.mockRejectedValueOnce(new Error('Save failed'));
+    await act(async () => fireEvent.click(modeButton('Send')));
+    expect(box().value).toBe(body);
+    await act(async () => fireEvent.click(modeButton('Send')));
+    expect(updateTicket).toHaveBeenLastCalledWith('t1', { comment: body, comment_internal: false });
+    expect(box().value).toBe('');
+  });
+
+  it.each([false, true])('sends only edited vendor details when resolving (pick replacement: %s)', async (replace) => {
+    store.tickets = [{ ...BASE, propertyAssetId: 'site', maintenanceVendor: 'Acme', maintenanceVendorId: 'ACME' }];
+    apiMock.vendorBookMe = vi.fn().mockResolvedValue({ mayPick: true });
+    apiMock.findVendors = vi.fn().mockResolvedValue({ vendors: [{ id: 'NEW', name: 'New Plumbing' }] });
+    await open();
+    fireEvent.click(modeButton('Resolve'));
+    fireEvent.change(composer().querySelector('textarea'), { target: { value: 'Repaired the latch.' } });
+    if (replace) {
+      fireEvent.change(within(composer()).getByLabelText('Vendor'), { target: { value: 'New' } });
+      fireEvent.click(await within(composer()).findByText('New Plumbing'));
+    }
+    const action = within(composer()).getAllByRole('button', { name: 'Resolve' }).find(b => !b.hasAttribute('aria-pressed'));
+    await act(async () => fireEvent.click(action));
+    const patch = updateTicket.mock.calls.at(-1)[1];
+    if (replace) expect(patch).toMatchObject({ maintenanceVendor: 'New Plumbing', maintenanceVendorId: 'NEW' });
+    else {
+      expect(patch).not.toHaveProperty('maintenanceVendor');
+      expect(patch).not.toHaveProperty('maintenanceVendorId');
+    }
+  });
+
+  it('ignores a superseded conversation read after a live update', async () => {
+    let finishOld;
+    apiMock.getTicketComments.mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve; }));
+    const props = { ticketId: 't1', onClose: vi.fn() };
+    const view = render(<TicketDrawer {...props} />);
+    await waitFor(() => expect(finishOld).toBeDefined());
+    store.tickets = [{ ...BASE, lastCommentAt: '2026-12-04T15:01:00Z' }];
+    view.rerender(<TicketDrawer {...props} />);
+    await screen.findByText('Still jams on tray 2');
+    await act(async () => finishOld(COMMENTS.slice(0, 1)));
+    expect(screen.getByText('Still jams on tray 2')).toBeInTheDocument();
+  });
+
+  it('offers attachment retry, preserves known rows, and recognizes a successful empty list', async () => {
+    const { TicketAttachments } = await import('./TicketAttachments');
+    const file = { id: 'a', name: 'Invoice.pdf', kind: 'file', url: '/files/view/invoice' };
+    apiMock.getTicketAttachments = vi.fn().mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce([file]).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([]);
+    vi.spyOn(dialog, 'confirm').mockResolvedValue(true);
+    render(<TicketAttachments ticketId="t1" ticketType="incident" canDelete />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    await screen.findByText(file.name);
+    fireEvent.mouseEnter(screen.getByTitle('View Invoice.pdf'));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Invoice.pdf' }));
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(screen.getByText(file.name)).toBeInTheDocument();
+    expect(screen.queryByText('No attachments yet.')).toBeNull();
+    fireEvent.click(retry);
+    await screen.findByText('No attachments yet.');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});

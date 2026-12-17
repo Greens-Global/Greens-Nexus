@@ -111,6 +111,27 @@ class DoneBatchTests(unittest.TestCase):
         self.assertTrue(self._comments()[0].internal)
         self.assertEqual((emails, dms), ([], []))
 
+    def test_patch_records_an_image_only_reply_and_internal_note(self):
+        body = '<p><img src="/files/view/example.jpg"></p>'
+        for internal in (False, True):
+            self._save(AGENT, comment=body, comment_internal=internal)
+        comments = self._comments()
+        self.assertEqual(len(comments), 2)
+        self.assertTrue(all(c.body == body for c in comments))
+        self.assertEqual({bool(c.internal) for c in comments}, {False, True})
+
+    def test_echoing_the_vendor_name_keeps_its_link_and_replacing_the_name_clears_it(self):
+        ticket = self.db.get(models.TaskTicket, "t1")
+        ticket.maintenance_vendor = "Acme"
+        ticket.maintenance_vendor_id = "ACME"
+        self.db.commit()
+        self._save(AGENT, maintenance_vendor="Acme")
+        self.db.refresh(ticket)
+        self.assertEqual(ticket.maintenance_vendor_id, "ACME")
+        self._save(AGENT, maintenance_vendor="Other Plumbing")
+        self.db.refresh(ticket)
+        self.assertEqual(ticket.maintenance_vendor_id, "")
+
     def test_an_empty_editor_is_not_a_reply(self):
         emails, dms = self._save(AGENT, comment="<p></p>")
         self.assertEqual(self._comments(), [])

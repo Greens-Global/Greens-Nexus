@@ -1,11 +1,12 @@
 // TicketConversation - split out of TicketsView.jsx (Oct 2026); the code below
 // moved verbatim, see TicketsView.jsx for the module overview.
-import { useEffect, useRef, useState } from 'react';
+import { useTicketComments } from './useTicketComments';
+import { useState } from 'react';
 import { X, MessageSquare, MessageSquareText, Lock } from 'lucide-react';
 import { api } from '../api';
 import { useTasks } from '../tasks/TasksContext';
 import { richBodyHtml } from '../tasks/lib';
-import RichDescription, { isEmptyDoc } from '../tasks/RichDescription';
+import RichDescription from '../tasks/RichDescription';
 import { formatDateTime } from '../lib/datetime';
 import { NX, chip, btn } from '../tasks/theme';
 import { Avatar, usePeople, useImageZoom } from '../tasks/components';
@@ -15,6 +16,7 @@ import { SkeletonBlocks, Spinner } from '../components/AsyncState';
 import { uploadTicketEvidence } from './evidenceUpload';
 import SavedReplyPicker from './SavedReplyPicker';
 import {
+  hasRichText,
   attachmentKindOf,
   attachFailed,
   escapeHtml,
@@ -57,7 +59,7 @@ export function useReplyAttach(ticketId, onReplyChange) {
     const text = recording ? 'Screen recording' : kind === 'audio' ? 'Voice note' : f.name;
     const what = recording ? 'Attached a screen recording' : kind === 'audio' ? 'Attached a voice note' : 'Attached';
     const link = `<p>${what}: <a href="${escapeHtml(url)}">${escapeHtml(text)}</a></p>`;
-    onReplyChange((r) => ({ ...r, body: isEmptyDoc(r.body) ? link : `${r.body || ''}${link}` }));
+    onReplyChange((r) => ({ ...r, body: !hasRichText(r.body) ? link : `${r.body || ''}${link}` }));
   };
   return { attaching, attach };
 }
@@ -67,12 +69,12 @@ export function useReplyAttach(ticketId, onReplyChange) {
 // comment (the phone card puts the description there). `reloadKey`: a change
 // re-reads the thread (the phone card sends a reply without closing).
 function TicketConversation({ ticketId, ticketType, nameOf, canInternal = true, canDelete = false, newSince, reply, onReplyChange, onDone, onVoiceRecordingChange, savedReplies = false, ticket = null, myEmail = '', composer = true, lead = null, reloadKey = 0 }) {
-  const [rows, setRows] = useState(null);
+  const { comments: rows, reload } = useTicketComments(ticketId, reloadKey, ticket?.lastCommentAt);
   const { attaching, attach } = useReplyAttach(ticketId, onReplyChange);
   const [pickingReply, setPickingReply] = useState(false);
   // A saved reply lands in the composer, filled in, for editing - added after
   // whatever is already written, never sent on its own.
-  const insertSaved = (html) => onReplyChange((r) => ({ ...r, body: isEmptyDoc(r.body) ? html : `${r.body || ''}${html}` }));
+  const insertSaved = (html) => onReplyChange((r) => ({ ...r, body: !hasRichText(r.body) ? html : `${r.body || ''}${html}` }));
   const { body, internal } = reply;
   const setBody = (b) => onReplyChange((r) => ({ ...r, body: b }));
   // A [[ record link is for internal notes only (11/07/2026): switched to a
@@ -91,18 +93,6 @@ function TicketConversation({ ticketId, ticketType, nameOf, canInternal = true, 
   // drawer (and every list/board cell showing this ticket) picks up the new
   // value.
   const { reloadTickets } = useTasks();
-  // A failed re-read of the SAME ticket keeps the thread on screen (it
-  // re-reads on its own now); a first read that fails still shows it empty.
-  const shownFor = useRef(null);
-  const reload = () => api.getTicketComments(ticketId)
-    .then((list) => { shownFor.current = ticketId; setRows(list); })
-    .catch(() => setRows((r) => (r && shownFor.current === ticketId ? r : [])));
-  // ticket.lastCommentAt: the ticket list is live (11/13/2026 - a ticket ping
-  // refetches it, TasksContext), so a reply from someone else moves this stamp
-  // on the row within a second and the open thread re-reads itself, instead
-  // of the list showing a comment the conversation does not.
-  useEffect(() => { reload(); /* eslint-disable-next-line */ }, [ticketId, reloadKey, ticket?.lastCommentAt]);
-
   const del = async (c) => {
     const ok = await appDialog.confirm(`Delete this ${c.internal ? 'internal note' : 'comment'}? It cannot be brought back. Pictures it showed are kept with the ticket's records.`,
       { title: c.internal ? 'Delete Internal Note' : 'Delete Comment', confirmText: 'Delete', danger: true });
@@ -181,7 +171,7 @@ function TicketConversation({ ticketId, ticketType, nameOf, canInternal = true, 
         <span style={{ fontSize: 11, color: NX.faint }}>Saved to Attachments and linked in your reply. Ctrl+V pastes a screenshot straight into the reply.</span>
       </div>
       <div style={{ fontSize: 11, color: NX.faint, marginTop: 8 }}>
-        {isEmptyDoc(body) ? (
+        {!hasRichText(body) ? (
           <>Type <b>@</b> to mention someone - they'll be added to the ticket and told.</>
         ) : (
           <span style={{ color: NX.amber, fontWeight: 600 }}>
