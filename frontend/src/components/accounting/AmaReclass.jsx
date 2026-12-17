@@ -272,7 +272,10 @@ export function GlCell({ row, isBookkeeper, reclassMode = AMA_RECLASS_MODE_DEFAU
     const r = box.getBoundingClientRect();
     const below = window.innerHeight - r.bottom;
     const up = below < 240 && r.top > below;
-    setAt({ left: r.left, width: Math.max(r.width, 300), ...(up ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }) });
+    const width = Math.min(Math.max(r.width, 300), window.innerWidth - 16);
+    // Kept inside the window: a cell near the right edge opens its list leftward.
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
+    setAt({ left, width, ...(up ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }) });
   };
   useEffect(() => {
     if (!open) return undefined;
