@@ -991,10 +991,10 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
         </div>
       )}
 
-      {open && <ThreadPanel key={open.id} row={all.find((r) => r.id === open.id) || open} me={me} canEdit={editor} onClose={() => setOpen(null)} onChanged={load} onAsk={(r) => setAsking(r)}
+      {open && <ThreadPanel key={`thread:${open.id}`} row={all.find((r) => r.id === open.id) || open} me={me} canEdit={editor} onClose={() => setOpen(null)} onChanged={load} onAsk={(r) => setAsking(r)}
         onReclass={changeOf(open)} canMoveGl={amaCodes.has(open.accountNo)} />}
       {reclassing && (
-        <ReclassDialog key={reclassing.id} row={all.find((r) => r.id === reclassing.id) || reclassing} side={(all.find((r) => r.id === reclassing.id) || reclassing).otherSide}
+        <ReclassDialog key={`reclass:${reclassing.id}`} row={all.find((r) => r.id === reclassing.id) || reclassing} side={(all.find((r) => r.id === reclassing.id) || reclassing).otherSide}
           isBookkeeper={bookkeeper} pushToIntacct={!!data?.pushToIntacct} reclassMode={reclassMode} canMoveGl={amaCodes.has(reclassing.accountNo)} onClose={() => setReclassing(null)} onSaved={(rv) => reclassSaved(reclassing, rv)} />
       )}
       {pushing && (
