@@ -863,6 +863,10 @@ def _head(db: Session, user: dict, scopes) -> None:
 # own department or one they head - never someone else's, so a login cannot
 # land in the wrong place. An edit keeps whatever the login already has; only
 # what it ADDS is checked.
+# A department is the WORK, not the company that employs the person (Neil,
+# 12/18/2026: Priyanka, GGCon > Accounting, could only file a Greens Global
+# login under GGCon): the same department at any company that has one, inside
+# the caller's company scope, is theirs to file under too.
 NOT_YOUR_DEPT = "You can file a login under your own department only. An administrator can file it under another one."
 NO_DEPT_YET = "Your profile has no department yet - ask an administrator to set it in People, then add the login."
 
@@ -873,9 +877,16 @@ def _dept_reach(db: Session, user: dict):
         return None
     me = VA.person_ctx(db, user["email"])
     reach = {(me["company"], me["dept"])} if me["dept"] else set()
-    for d in db.query(models.HrDepartment).all():
-        if user["email"] in ((d.lead_email or "").strip().lower(), (d.backup_email or "").strip().lower()):
-            reach.add((d.company_id or "", (d.name or "").strip().lower()))
+    email = user["email"].lower()
+    rows = db.query(models.HrDepartment).all()
+    names = {me["dept"]} - {""}
+    names |= {(d.name or "").strip().lower() for d in rows
+              if email in ((d.lead_email or "").strip().lower(), (d.backup_email or "").strip().lower())}
+    scope = company_scope(user, db)
+    for d in rows:
+        name = (d.name or "").strip().lower()
+        if name in names and company_ok(d.company_id or "", scope):
+            reach.add((d.company_id or "", name))
     return reach
 
 
