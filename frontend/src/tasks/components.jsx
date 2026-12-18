@@ -807,7 +807,7 @@ export function DateField({ value, onChange, placeholder = '-', color, style, ti
               if (e.key === 'Enter') { e.preventDefault(); commit(); }
               else if (e.key === 'Escape' && draft !== null) { e.stopPropagation(); setDraft(null); setBad(false); }
             }}
-            style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', padding: 0, margin: 0,
+            style={{ flex: 1, minWidth: 0, border: 'none', background: 'transparent', padding: 0, margin: 0,
               fontFamily: FONT, fontSize: 'inherit', fontWeight: 'inherit', color: bad ? NX.red : (color || NX.ink) }} />
           <button ref={btnRef} type="button" title="Pick from a calendar" aria-label="Pick from a calendar" disabled={disabled}
             onClick={toggle} onKeyDown={onKeyDown} onPointerDown={onPointerDown}
