@@ -297,6 +297,26 @@ class AmaReclassTests(AmaBase):
         self.assertEqual(self.as_(BOOK).post(f"/accounting/ask/reviews/{rid}/push").status_code, 200)
         self.assertFalse(self.is_open(q))
 
+    def test_a_bookkeepers_own_change_rings_nobody(self):
+        """Neil, 12/17/2026: "We don't need accountants approving other
+        accountants." A bookkeeper's own change is theirs to push."""
+        rid = self.propose(who=BOOK)
+        self.assertEqual([n for n in self.bells(type=BA.AMA) if (n.title or "").startswith(BA.AMA_AWAITING)], [])
+        got = self.as_(BOOK).get("/accounting/ask/reviews/export.csv")
+        self.assertEqual(got.status_code, 200, got.text)
+        self.assertEqual(self.as_(BOOK2).post(f"/accounting/ask/reviews/{rid}/push").status_code, 200)
+
+    def test_the_pass_settles_bells_for_a_bookkeepers_own_change(self):
+        """The bells rung before the rule (12/17/2026): the pass settles them."""
+        rid = self.propose()
+        asks = [self.mine(k, BA.AMA_AWAITING).id for k in (BOOK, BOOK2)]
+        db = self.db()
+        db.query(models.AccountingAmaLineReview).filter(models.AccountingAmaLineReview.id == rid).update({"proposed_by": BOOK})
+        db.commit()
+        self.assertEqual([self.owed(BA._ama_reclass, a) for a in asks], [False, False])
+        self.reconcile()
+        self.assertEqual([self.is_open(a) for a in asks], [False, False])
+
     def test_the_pass(self):
         rid = self.propose()
         asks = [self.mine(k, BA.AMA_AWAITING).id for k in (BOOK, BOOK2)]

@@ -718,7 +718,8 @@ class EditOriginalTests(_Base):
         self.assertIn("<VENDORID>V05126</VENDORID>", sent)
         self.assertIn("<ACCOUNTNO>11000</ACCOUNTNO>", sent)               # the other line goes back as it was
         self.assertEqual(sent.count("<TRX_AMOUNT>3000.00</TRX_AMOUNT>"), 2)
-        self.assertIn("<HISTORY_COMMENT>Nexus AMA reclass: ", sent)
+        self.assertIn("<HISTORY_COMMENT>Nexus AMA: R-", sent)
+        self.assertNotIn("Approved in Nexus", sent)
         lines = self.fake.batches["5001"]["lines"]
         self.assertEqual([(x["ACCOUNTNO"], x["TR_TYPE"], x["TRX_AMOUNT"]) for x in lines], [("61000", "1", "3000.00"), ("11000", "-1", "3000.00")])
         # Logged before and after, with what Intacct answered.
@@ -1158,7 +1159,11 @@ class EditOriginalTests(_Base):
             self.assertEqual(self.client.post(f"/accounting/ask/reviews/{rv['id']}/push").status_code, 403)
 
     def test_the_teams_names_seed_the_bookkeepers_until_a_list_is_saved(self):
-        self.assertEqual(set(assumptions.AMA_BOOKKEEPER_SEED_NAMES) >= {"Charmi Desai", "Neil Kadakia", "Urmi", "Priyanka", "Vinod"}, True)
+        self.assertEqual(set(assumptions.AMA_BOOKKEEPER_SEED_NAMES), {"Charmi Desai", "Urmi", "Priyanka", "Vinod"})
+        self.assertEqual(assumptions.AMA_ALSO_PUSH_NAMES, ("Neil Kadakia",))
+        import ama_review
+        self.assertTrue(ama_review.needs_review("someone@x.com", ["book@x.com"]))
+        self.assertFalse(ama_review.needs_review("Book@X.com", ["book@x.com"]))
         _as(EDITOR)
         self.client.put("/accounting/ask/settings", json={"bookkeepers": []})
         keep = assumptions.AMA_BOOKKEEPER_SEED_NAMES
