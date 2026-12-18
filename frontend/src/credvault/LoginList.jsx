@@ -8,7 +8,8 @@
 //     locations, types and tiers that match are offered under the box with
 //     their counts (Ankush, 12/08/2026: "filters are hard to find"); picking
 //     one narrows the list to exactly that value and says so beside the
-//     sentence, with Clear. Still no filter dropdown - it is the search.
+//     sentence, with Clear. Department also stands on the first line as its one
+//     picker (Neil, 12/18/2026: "it's weird to hide it all in the ...").
 //   - The sentence is the menu, on every width: its phrases are the old
 //     collections; a click filters the list, a phrase at zero is not shown.
 //     No rail of views or departments beside the list, no Personal button or
@@ -40,8 +41,9 @@
 // file lays the list out.
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Search, X, Star, Copy, Check, KeyRound, ExternalLink, ChevronDown, ChevronRight, Send, ShieldCheck, Trash2, User, Lock, Pencil, Plus } from "lucide-react";
-import { ACCESS_LABEL, FACET_LABEL, flagWords, healthFlags, listLogins, sentenceCounts, siteOf, suggestFacets, timeLeft, SORTS } from "./vaultModel";
+import { ACCESS_LABEL, FACET_LABEL, deptCounts, flagWords, healthFlags, listLogins, sentenceCounts, siteOf, suggestFacets, timeLeft, SORTS } from "./vaultModel";
 import { Face, SiteIcon } from "./vaultCards";
+import { SearchSelect } from "../tasks/components";
 
 export { SiteIcon };
 
@@ -229,6 +231,7 @@ export default function LoginList({
   const selectMode = selecting || checked.size > 0;
   const allChecked = editable.length > 0 && editable.every((c) => checked.has(c.id));
   const hiddenTicks = checked.size - editable.filter((c) => checked.has(c.id)).length;
+  const deptChoices = useMemo(() => (personal || view === "trash" ? [] : deptCounts(rows)), [rows, personal, view]);
   const suggestions = useMemo(() => (personal || view === "trash" ? [] : suggestFacets(rows, query, nameOf)
     .filter((f) => !(facet && f.kind === facet.kind && f.value === facet.value))), [rows, query, nameOf, facet, personal, view]);
   const suggesting = focused && suggestions.length > 0;
@@ -294,6 +297,22 @@ export default function LoginList({
           ))}
         </ul>
       </div>
+      {/* Department, in sight (Neil, 12/18/2026: "it's weird to hide it all in the ..."):
+          the same pick as a department offered under the search box. */}
+      {deptChoices.length > 1 && (
+        <div className="cv-dept-pick" data-dept-pick="">
+          <SearchSelect value={facet?.kind === "dept" ? facet.value : ""} placeholder="All Departments" searchPlaceholder="Search departments..." menuMinWidth={240}
+            options={[{ id: "", label: "All Departments" }, ...deptChoices.map((d) => ({ id: d.value, label: d.value, count: d.count }))]}
+            renderOption={(o) => (
+              <span style={{ flex: 1, minWidth: 0, display: "flex", gap: 8, justifyContent: "space-between" }}>
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{o.label}</span>
+                {o.id && <span className="cv-dept-n">{o.count}</span>}
+              </span>
+            )}
+            onPick={(id) => onFacet(id ? { kind: "dept", value: id, label: id } : null)}
+            buttonStyle={{ width: "100%" }} />
+        </div>
+      )}
       {actions && <div className="cv-top-actions">{actions}</div>}
       </div>
 

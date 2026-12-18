@@ -863,6 +863,10 @@ def _head(db: Session, user: dict, scopes) -> None:
 # own department or one they head - never someone else's, so a login cannot
 # land in the wrong place. An edit keeps whatever the login already has; only
 # what it ADDS is checked.
+# A department is the WORK, not the company that employs the person (Neil,
+# 12/18/2026: Priyanka, GGCon > Accounting, could only file a Greens Global
+# login under GGCon): the same department at any company that has one, inside
+# the caller's company scope, is theirs to file under too.
 NOT_YOUR_DEPT = "You can file a login under your own department only. An administrator can file it under another one."
 NO_DEPT_YET = "Your profile has no department yet - ask an administrator to set it in People, then add the login."
 
@@ -873,9 +877,16 @@ def _dept_reach(db: Session, user: dict):
         return None
     me = VA.person_ctx(db, user["email"])
     reach = {(me["company"], me["dept"])} if me["dept"] else set()
-    for d in db.query(models.HrDepartment).all():
-        if user["email"] in ((d.lead_email or "").strip().lower(), (d.backup_email or "").strip().lower()):
-            reach.add((d.company_id or "", (d.name or "").strip().lower()))
+    email = user["email"].lower()
+    rows = db.query(models.HrDepartment).all()
+    names = {me["dept"]} - {""}
+    names |= {(d.name or "").strip().lower() for d in rows
+              if email in ((d.lead_email or "").strip().lower(), (d.backup_email or "").strip().lower())}
+    scope = company_scope(user, db)
+    for d in rows:
+        name = (d.name or "").strip().lower()
+        if name in names and company_ok(d.company_id or "", scope):
+            reach.add((d.company_id or "", name))
     return reach
 
 
@@ -1047,7 +1058,9 @@ def create_credential(body: CredentialIn, user: dict = Depends(get_current_user)
     company = _clean_company(db, user, body.companyId) or company_of(user["email"], db)
     backup = _clean_backup(db, body.backupOwner, user["email"])
     _require_reach(db, user, company, body.dept, VA.clean(body.audiences), need_dept=True)
-    _head(db, user, [VH.scope(company, body.dept)])
+    # No head's code to ADD a login (Neil, 12/18/2026: "that should only be to
+    # access or change"): a new login exposes nothing. Changing, sharing,
+    # handing over and removing one still ask (vault_head).
     row = models.VaultCredential(
         id=str(uuid.uuid4()),
         name=body.name.strip(),
@@ -1658,7 +1671,7 @@ def import_credentials(body: ImportIn, user: dict = Depends(get_current_user), d
             refused.append({"name": name, "reason": "not your department" if dept else "no department - file it under yours"})
             continue
         rows_in.append(r)
-    _head(db, user, [VH.scope((r.get("companyId") or "").strip() or my_co, r.get("department") or "") for r in rows_in])
+    # Importing is adding: no head's code (Neil, 12/18/2026), as on the form.
     live = {(c.name.strip().lower(), (c.username or "").strip().lower()) for c in db.query(models.VaultCredential)
             .filter(models.VaultCredential.deleted_at == "").all()}
     known = {e for (e,) in db.query(models.NexusEmployee.work_email).all() if e}

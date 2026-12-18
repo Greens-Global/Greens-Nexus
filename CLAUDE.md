@@ -918,7 +918,7 @@ keep the diff minimal.
   The screen is a search box, one sentence and one row per login
   (`LoginList.jsx`): search IS the filter (every word typed is looked for
   across name, username, site, department, location, company, type, tier,
-  owner and state - never add a filter dropdown); the sentence IS the menu
+  owner and state - the ONE exception is Department, below); the sentence IS the menu
   (its phrases are the old collections; a phrase at zero is not shown); one
   button a row (Open, or Copy with no site; User / Password / Code on hover,
   and always on a touch screen); a state is words on the row's own line; a
@@ -950,6 +950,12 @@ keep the diff minimal.
   pushes); a guest from outside the company lists only the logins open to
   them; every copied secret goes through the screen's `clip()` (wiped after
   30 seconds, retried when Nexus gets the focus back).
+  **Department stands on the first line** (Neil, 12/18/2026: "make the UI easy
+  to filter the departments at the top it's weird to hide it all in the ..."):
+  one Department picker after the search box (`LoginList.jsx` `data-dept-pick`,
+  `vaultModel.deptCounts`), every department in sight with its count, the SAME
+  pick as a department offered under the search; not on Personal or the Trash,
+  not with one department. It is the only picker - never add another.
   **Ankush's feedback (12/08/2026, built inside the rules above - no filter
   dropdown, no rail, no tiles):** search stays the one filter, and while you
   type it offers the departments, companies, owners, locations, types and
@@ -970,7 +976,10 @@ keep the diff minimal.
   Options. **Own department only** (`credvault._dept_reach`): an
   Administrator, a Super Administrator and a Full grant file a login under
   any department; everyone else only under their own or one they head - an
-  edit keeps what the login already has, and a company row is never a
+  edit keeps what the login already has. A department is read by NAME (Neil,
+  12/18/2026): the same department at any company that has one, inside the
+  caller's company scope, is theirs too (Priyanka, GGCon > Accounting, files
+  Greens Global logins under Greens Global > Accounting), and a company row is never a
   restricted person's to add. The department head's code still applies on
   top. **The audit export sends itself** (`vault_monthly.py`,
   `credvault.monthly_audit`, switch `credvault_monthly`): on the first daily
