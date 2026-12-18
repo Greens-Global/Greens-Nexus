@@ -2496,6 +2496,33 @@ keep the diff minimal.
   saved file too. Store Scale in This Page is gone (every scale change
   already keeps the sheet's scale, and it wrote nothing to the file). Each fix has a test in section 16 of the engine spec.
 
+- **PDF templates (Pranshu, 12/18/2026, `backend/pdf_templates.py`,
+  `components/PdfTemplateSheet.jsx`).** A PDF form (a W-4, a vendor form)
+  becomes a Documents template WITHOUT being retyped: Fields And Template in
+  PDF Tools (or Save > Save As Template) hands the engine's built PDF to the
+  field sheet, and the template's content is
+  `{type: 'nexus-pdf', file: {path, name, pages}, fields: [...]}` - the file
+  kept byte for byte (the format cannot break) and the boxes placed on it, in
+  page fractions exactly as Nexus Sign's own fields. A box is a signer's
+  field (text, a number or a date through the text box's `format`, checkbox,
+  dropdown, choice, signature, initials, name, date signed; `role` is the
+  signer key a signature block would name, `employee` = the person) or a
+  Variable (`type: 'merge'`, any template variable). `pdf_templates.py` is
+  the ONE reader of the shape: `signature_roles`, `content_tokens`,
+  `render_document` and `build_envelope` ask it, so a PDF template is picked
+  in an HR packet like any other, its variables follow the packet's Filled
+  By choices, one nothing fills becomes the person's text box (FillBox), and
+  the envelope carries the stored file itself. Saving is publishing (from
+  PDF Tools and from Edit Fields under Templates). The file path is the
+  SERVER's record only (`own_path`: what `store()` wrote, nothing else in
+  the bucket) - a template PATCH keeps the stored file, and a Document never
+  takes `nexus-pdf` content from a client (it would name any stored file).
+  A checkbox on a form that draws its own box carries `mark: 'x'` (an X when
+  ticked, nothing when not); every other envelope still prints `[x]` / `[ ]`.
+  Nobody types a document from a PDF template (409) and it has no Word
+  export. Not built: sending one by itself from Nexus Sign.
+  `test_pdf_templates.py` pins it.
+
 - **Nexus Sign: fewer steps, a fuller envelope (Neil, 12/01/2026, plan
   https://claude.ai/artifact/SrdhZmAKeoHdsiJGyXr4xR, `components/ESign.jsx`,
   `components/esign/`).** A document that arrives attached (from the Document

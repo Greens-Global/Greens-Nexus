@@ -9,7 +9,7 @@
 // Egnyte and Send For Signature in the Save menu. The buttons only ask; the
 // shell draws the dialogs and makes the calls.
 //
-//   Shell to bridge:  nexus:pdf-config { canSign, canDocuments, canSaveEgnyte, saveBack }
+//   Shell to bridge:  nexus:pdf-config { canSign, canDocuments, canSaveEgnyte, canTemplate, saveBack }
 //                     nexus:pdf-open { id, bytes: ArrayBuffer, name }
 //                     nexus:pdf-build { id }
 //                     nexus:pdf-mark-saved
@@ -40,7 +40,7 @@
     documents: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/>',
   };
 
-  var config = { canSign: false, canDocuments: false, canSaveEgnyte: false, saveBack: null };
+  var config = { canSign: false, canDocuments: false, canSaveEgnyte: false, canTemplate: false, saveBack: null };
 
   function post(msg, transfer) {
     try { parentWin.postMessage(msg, ORIGIN, transfer || []); } catch (_) { /* the shell is gone */ }
@@ -136,6 +136,7 @@
         canSign: !!d.canSign,
         canDocuments: !!d.canDocuments,
         canSaveEgnyte: !!d.canSaveEgnyte,
+        canTemplate: !!d.canTemplate,
         saveBack: d.saveBack && d.saveBack.folder ? { folder: String(d.saveBack.folder), name: String(d.saveBack.name || '') } : null,
       };
       mountAll();
@@ -310,6 +311,10 @@
     }
     if (config.canSaveEgnyte) group.appendChild(makeItem('Save To Egnyte...', 'save-egnyte', done));
     if (config.canSign) group.appendChild(makeItem('Send For Signature...', 'send-sign', done));
+    if (config.canTemplate) {
+      group.appendChild(makeItem('Save As Template...', 'save-template', done,
+        'Add fields for people to fill and keep this PDF as a template for HR packets'));
+    }
     if (group.childNodes.length) {
       var rule = document.createElement('div');
       rule.className = 'dropdown-divider';
@@ -322,10 +327,35 @@
     return true;
   }
 
+  // Fields And Template (12/18/2026): the last row of the engine's Tools list.
+  // It only asks: the shell opens the field sheet over the editor with the
+  // PDF as the engine builds it, so the pages are the ones on screen here.
+  function mountToolsRow() {
+    var panel = document.getElementById('adobeToolsPanel');
+    if (!panel) return false;
+    var row = document.getElementById('nxTemplateTool');
+    if (!config.canTemplate) { if (row) row.remove(); return true; }
+    if (row) return true;
+    row = document.createElement('button');
+    row.type = 'button';
+    row.id = 'nxTemplateTool';
+    row.className = 'adobe-tool-item';
+    row.title = 'Add fields for people to fill, then save this PDF as a template';
+    row.setAttribute('data-nx-action', 'save-template');
+    row.innerHTML = '<span class="adobe-tool-ic" style="background:#2e9e5722;color:#2e9e57">' +
+      '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h6"/><path d="M7 14h10"/></svg></span>' +
+      '<span class="adobe-tool-tx"><b>Fields And Template</b><small>Add fill-in fields, save as a template</small></span>';
+    row.addEventListener('click', function (e) { e.stopPropagation(); ask('save-template'); });
+    panel.appendChild(row);
+    return true;
+  }
+
   function mountAll() {
     injectStyle();
     var landing = mountLanding();
     var save = mountSaveMenu();
+    mountToolsRow();
     return landing && save;
   }
 

@@ -28,6 +28,7 @@ const SPEC = {
   passport:      { placeholder: 'Passport number', inputMode: 'text' },
   money:         { placeholder: '0.00', inputMode: 'decimal' },
   percent:       { placeholder: '%', inputMode: 'decimal' },
+  number:        { placeholder: 'Number', inputMode: 'decimal' },
 };
 
 export const FORMAT_KEYS = Object.keys(SPEC);
@@ -68,6 +69,12 @@ export function applyMask(format, raw) {
     if (rest.length) out += `.${rest.join('').slice(0, 2)}`;
     if (format === 'percent' && Number(out) > 100) return '100';
     return out;
+  }
+  if (format === 'number') {
+    // Digits, commas, one decimal point and a leading minus - nothing else.
+    const sign = text.trim().startsWith('-') ? '-' : '';
+    const [whole, ...rest] = text.replace(/[^0-9.,]/g, '').split('.');
+    return sign + whole + (rest.length ? `.${rest.join('').replace(/,/g, '')}` : '');
   }
   return text;
 }

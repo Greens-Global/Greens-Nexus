@@ -1939,6 +1939,14 @@ def _own_wording_row(db: Session, ev: HrLifeEvent, document_id: str) -> tuple:
     if entry.get("templateId") not in hpd.own_wording_templates(ev):
         raise PacketError("Only an offer's documents can be changed for one candidate - the other packets "
                           "follow their templates in Documents.", 409)
+    # A PDF template (12/18/2026) is a file with fields on it: there is no
+    # wording to change, and typed text must never take the form's place.
+    import pdf_templates
+    from models import Document
+    made = db.query(Document).filter(Document.id == document_id).first()
+    if made is not None and pdf_templates.is_pdf(made.content):
+        raise PacketError("This document is a PDF form - its page cannot be reworded. Change its fields under "
+                          "Documents > Templates.", 409)
     return entry, hpd
 
 

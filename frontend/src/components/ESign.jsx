@@ -1799,7 +1799,7 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
             </button>);
         }
         if (f.type === 'check' && mine) {
-          return <input key={f.id} ref={el => { fieldRefs.current[f.id] = el; }} type="checkbox" checked={!!values[f.id]} disabled={!payload.myTurn}
+          return <input key={f.id} ref={el => { fieldRefs.current[f.id] = el; }} type="checkbox" aria-label={f.label || 'Checkbox'} checked={!!values[f.id]} disabled={!payload.myTurn}
             onChange={e => setVal(f.id, e.target.checked)} style={{ ...st, accentColor: '#10b981', cursor: 'pointer' }} />;
         }
         if (f.type === 'text' && mine) {
@@ -1810,7 +1810,7 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
         }
         if (f.type === 'dropdown' && mine) {
           return (
-            <select key={f.id} ref={el => { fieldRefs.current[f.id] = el; }} value={values[f.id] || ''} disabled={!payload.myTurn}
+            <select key={f.id} ref={el => { fieldRefs.current[f.id] = el; }} aria-label={f.label || 'Choose one'} value={values[f.id] || ''} disabled={!payload.myTurn}
               onChange={e => setVal(f.id, e.target.value)}
               style={{ ...zoomSafe, border: `2.2px solid ${values[f.id] ? '#10b981' : '#fbbf24'}`, borderRadius: 6,
                 fontFamily: 'Inter,sans-serif', background: values[f.id] ? 'rgba(16,185,129,0.07)' : 'rgba(251,191,36,0.12)', cursor: 'pointer' }}>
@@ -3100,7 +3100,7 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
     const q = tplQuery.trim().toLowerCase();
     // A field form (an inspection, a Near Miss report) is filled from
     // Workday's Fill a Form, never sent for signature (B9, 12/10/2026).
-    const all = (docTemplates || []).filter(t => (t.docType || 'document') !== 'form');
+    const all = (docTemplates || []).filter(t => (t.docType || 'document') !== 'form' && !t.isPdf);
     if (!q) return all.slice(0, 12);       // the most-used handful, not all 60
     return all.filter(t => t.name.toLowerCase().includes(q)
                         || (t.department || '').toLowerCase().includes(q)
