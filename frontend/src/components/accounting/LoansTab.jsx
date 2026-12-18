@@ -13,7 +13,7 @@ import { requestReportDrill } from './drill';
 import LinesPanel from './LinesPanel';
 import NewButton from '../NewButton';
 import AnchoredMenu from '../AnchoredMenu';
-import { GROUPS, NEEDS, STATUSES, expectedPaid, groupLoans, maturityWords, missingTerms, needsOk, periodMonths, statusOk, summaryParts } from './loansView';
+import { GROUPS, NEEDS, STATUSES, expectedPaid, groupLoans, maturityWords, missingTerms, needsOk, owedTotal, owing, periodMonths, statusOk, summaryParts } from './loansView';
 import { downloadBlob, iso, presetRange } from './reportModel';
 import { useAccountingPrefs } from './prefs';
 import { linesFile } from './linesExport';
@@ -128,6 +128,7 @@ const MIN_WIDTH = { glCode: 76, monthly: 112, original: 124, balance: 136, princ
 const NAME_BAND = { lender: [180, 300], entity: [160, 260] };
 const dash = <span style={{ color: 'var(--text-muted)' }}>-</span>;
 const KIND = { external: 'External', intercompany: 'Intercompany', given: 'Loan Given' };
+const typeText = (r) => (r.kind === 'given' ? KIND.given : r.internal ? 'Internal' : 'External');
 
 // A loan with no lender typed, as the Lender filter lists it.
 const NO_LENDER = '(No Lender)';
@@ -140,10 +141,6 @@ const dscrText = (v) => (v == null ? '-' : `${v.toFixed(2)}x`);
 export const dscrCovenantText = (r) => (r.dscr == null ? '-' : r.belowCovenant ? `${dscrText(r.dscr)} - Below ${Number(r.covenantMin).toFixed(2)}x${r.covenantTyped === false ? ' (default)' : ''}` : dscrText(r.dscr));
 const rateText = (r) => (r.ratePct == null ? '' : `${Number(r.ratePct).toFixed(2)}%${r.rateType ? ` ${r.rateType === 'variable' ? 'variable' : 'fixed'}` : ''}`);
 const sumOf = (rows, k) => Math.round(rows.reduce((s, r) => s + (Number(r[k]) || 0), 0) * 100) / 100;
-/** What is owed (12/02/2026 review): a debit balance - the account went the
- *  wrong way, an overpayment or a misposting - is never added into a balance
- *  total; the screen names those loans on a line of their own. */
-export const owedTotal = (rows) => sumOf(rows.filter((r) => !r.debitBalance), 'balance');
 /** The vendor a loan's Principal Paid was read from (Oct 22 vendor wiring), or null. */
 export const loanVendor = (r) => (r.vendorId && !r.vendorUnread ? { kind: 'vendor', code: r.vendorId, name: r.vendorName || r.vendorId } : null);
 /** ... and its Interest Paid: only when the interest came from the vendor's lines. */
@@ -222,10 +219,10 @@ export function loansTable(rows, { from, to, entityLabel }) {
     subtitle: `${entityLabel} · ${formatDate(from)} - ${formatDate(to)} · balances as of ${formatDate(to)}`,
     columns: EXPORT_COLUMNS,
     rows: rows.map((r) => [r.lender, r.loanNo, r.glCode ?? r.glAccount ?? '', r.entityName, n(r.monthlyPayment), n(r.originalPrincipal), r.balance, n(r.principalPaid), n(r.interestPaid), n(r.debtService),
-      rateText(r), r.maturity ? formatDate(r.maturity) : '', dscrText(r.dscr), r.internal ? 'Internal' : 'External', r.glAccount || '', r.interestAccount || '',
+      rateText(r), r.maturity ? formatDate(r.maturity) : '', dscrText(r.dscr), typeText(r), r.glAccount || '', r.interestAccount || '',
       loanTypeLabel(r.loanType), r.vendorId ? `${r.vendorName || r.vendorId} (${r.vendorId})` : '', r.lineOfCredit ? n(r.draws) : '', r.docsPath || '', r.statementsPath || '']),
-    totals: ['Total', '', '', '', sumOf(rows, 'monthlyPayment'), sumOf(rows, 'originalPrincipal'), owedTotal(rows), sumOf(rows, 'principalPaid'), sumOf(rows, 'interestPaid'), sumOf(rows, 'debtService'), '', '', '', '', '', '',
-      '', '', sumOf(rows.filter((r) => r.lineOfCredit), 'draws'), '', ''],
+    totals: ['Total', '', '', '', sumOf(owing(rows), 'monthlyPayment'), sumOf(owing(rows), 'originalPrincipal'), owedTotal(rows), sumOf(owing(rows), 'principalPaid'), sumOf(owing(rows), 'interestPaid'), sumOf(owing(rows), 'debtService'), '', '', '', '', '', '',
+      '', '', sumOf(owing(rows).filter((r) => r.lineOfCredit), 'draws'), '', ''],
   };
 }
 
@@ -260,7 +257,7 @@ function loanColumns(canEdit) {
     money('original', 'Original Principal', 'originalPrincipal', later),
     money('principal', 'Principal Paid', 'principalPaid', later),
     money('interest', 'Interest Paid', 'interestPaid', later),
-    { key: 'type', label: 'Type', ...later, text: (r) => (r.internal ? 'Internal' : 'External'), exportAs: [{ label: 'Type', width: 80, get: (r) => (r.internal ? 'Internal' : 'External') }] },
+    { key: 'type', label: 'Type', ...later, text: typeText, exportAs: [{ label: 'Type', width: 80, get: typeText }] },
     { key: 'egnyte', label: 'Egnyte', off: true, text: (r) => [r.docsPath, r.statementsPath].filter(Boolean).map(folderName).join(' · '), exportAs: [] },
     { key: 'principalAccount', label: 'Principal Account', ...later, text: (r) => r.glAccount || '', exportAs: [{ label: 'Principal Account', width: 90, get: (r) => r.glAccount || '' }] },
     { key: 'interestAccount', label: 'Interest Account', ...later, text: (r) => r.interestAccount || '', exportAs: [{ label: 'Interest Account', width: 90, get: (r) => r.interestAccount || '' }] },
@@ -682,6 +679,11 @@ export default function LoansTab({ canEdit = false }) {
     // The Balance total is what is owed: debit balances stay out of it (12/02/2026), as on screen.
     const at = out.columns.findIndex((c) => c.label === 'Balance');
     if (out.totals && at >= 0) out.totals[at] = owedTotal(rows);
+    // Loans given out are listed, never in a total of what is owed and paid (as on screen).
+    if (out.totals && owing(rows).length < rows.length) {
+      const owe = viewTable(owing(rows), loanExportColumns(tv.columns, tv.allColumns), {}).totals || [];
+      out.totals = out.totals.map((v, i) => (i !== at && typeof v === 'number' ? owe[i] ?? v : v));
+    }
     return out;
   };
   const exportAs = async (format) => {
@@ -727,7 +729,7 @@ export default function LoansTab({ canEdit = false }) {
   // rate, the principal under Paid in Period, "in 7 months" under Maturity, "Below 1.25x" under DSCR.
   const loanRow = (r) => {
     const when = r.maturity && !r.closed ? maturityWords(r.maturity, asOf) : null;
-    const meta = [r.loanNo && `#${r.loanNo}`, r.glAccount && `GL ${r.glAccount}`, r.internal && 'Internal'].filter(Boolean).join(' · ');
+    const meta = [r.loanNo && `#${r.loanNo}`, r.glAccount && `GL ${r.glAccount}`, r.kind === 'given' ? KIND.given : r.internal && 'Internal'].filter(Boolean).join(' · ');
     return (
       <tbody key={r.id} className="loan">
         <tr className={`loan-row${r.closed ? ' closed' : ''}`} onClick={() => setOpenId(r.id)} style={loading ? { opacity: 0.6 } : undefined}>
@@ -775,7 +777,7 @@ export default function LoansTab({ canEdit = false }) {
                 style={{ color: r.belowCovenant ? 'var(--bad-fg, #dc2626)' : undefined, fontWeight: r.belowCovenant ? 600 : undefined }}>{dscrText(r.dscr)}</span>}
             {r.dscr != null && r.belowCovenant && <span className="loan-sub bad">{`Below ${Number(r.covenantMin).toFixed(2)}x${r.covenantTyped === false ? ' (default)' : ''}`}</span>}
           </td>,
-          type: <td style={cell('type', false, { color: r.internal ? 'var(--text-secondary)' : undefined })} title={r.kind === 'intercompany' ? 'Owed to another entity' : KIND[r.kind] || undefined}>{r.internal ? 'Internal' : 'External'}</td>,
+          type: <td style={cell('type', false, { color: r.internal ? 'var(--text-secondary)' : undefined })} title={r.kind === 'intercompany' ? 'Owed to another entity' : r.kind === 'given' ? 'Owed to this entity - not in the total owed' : KIND[r.kind] || undefined}>{typeText(r)}</td>,
           egnyte: <td onClick={stop} style={cell('egnyte', false)}>
             {r.docsUrl ? <a href={r.docsUrl} target="_blank" rel="noreferrer" aria-label={`Loan documents of ${r.lender}`} title={`Documents: ${folderName(r.docsPath) || 'Egnyte'}`} style={{ marginRight: 8, color: 'var(--wk-brand-ink, #2b45e1)' }}><FolderOpen size={14} /></a> : null}
             {r.statementsUrl ? <a href={r.statementsUrl} target="_blank" rel="noreferrer" aria-label={`Loan statements of ${r.lender}`} title={`Statements: ${folderName(r.statementsPath) || 'Egnyte'}`} style={{ color: 'var(--wk-brand-ink, #2b45e1)' }}><FileText size={14} /></a> : null}
@@ -794,7 +796,8 @@ export default function LoansTab({ canEdit = false }) {
       </tbody>
     );
   };
-  const totals = { monthly: sumOf(rows, 'monthlyPayment'), original: sumOf(rows, 'originalPrincipal'), balance: owedTotal(rows), principal: sumOf(rows, 'principalPaid'), interest: sumOf(rows, 'interestPaid'), ds: sumOf(rows, 'debtService') };
+  const owed = owing(rows);   // the total row is what is owed and paid: a loan given out is listed, never added
+  const totals = { monthly: sumOf(owed, 'monthlyPayment'), original: sumOf(owed, 'originalPrincipal'), balance: owedTotal(rows), principal: sumOf(owed, 'principalPaid'), interest: sumOf(owed, 'interestPaid'), ds: sumOf(owed, 'debtService') };
 
   return (
     <div style={{ display: 'grid', gap: 10 }}>
@@ -1000,7 +1003,7 @@ export default function LoansTab({ canEdit = false }) {
                           </button>
                           <span style={{ marginLeft: 8, fontWeight: 400, fontSize: 12, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{g.rows.length} {g.rows.length === 1 ? 'loan' : 'loans'}</span>
                         </td>,
-                        balance: <td style={num}>{totalCell(g.label, g.rows, 'balance', g.owed, '0.00')}</td>,
+                        balance: <td style={num}>{totalCell(g.label, owing(g.rows), 'balance', g.owed, '0.00')}</td>,
                         monthly: <td style={num}><Amount value={g.monthly} zero="dash" /></td>,
                         ds: <td style={num}>{totalCell(g.label, g.rows.filter((r) => r.kind !== 'given'), 'ds', g.paid)}</td>,
                       })}
@@ -1021,11 +1024,11 @@ export default function LoansTab({ canEdit = false }) {
                       ),
                       monthly: <td style={num}><Amount value={totals.monthly} zero="dash" /></td>,
                       original: <td style={num}><Amount value={totals.original} zero="dash" /></td>,
-                      balance: <td style={num}>{totalCell('All Loans', rows, 'balance', totals.balance, '0.00')}</td>,
-                      principal: <td style={num}>{totalCell('All Loans', rows, 'principal', totals.principal)}</td>,
-                      interest: <td style={num}>{totalCell('All Loans', rows, 'interest', totals.interest)}</td>,
-                      ds: <td style={num}>{totalCell('All Loans', rows, 'ds', totals.ds)}</td>,
-                      draws: <td style={num}>{totalCell('All Loans', rows.filter((r) => r.lineOfCredit), 'draws', sumOf(rows.filter((r) => r.lineOfCredit), 'draws'))}</td>,
+                      balance: <td style={num}>{totalCell('All Loans', owed, 'balance', totals.balance, '0.00')}</td>,
+                      principal: <td style={num}>{totalCell('All Loans', owed, 'principal', totals.principal)}</td>,
+                      interest: <td style={num}>{totalCell('All Loans', owed, 'interest', totals.interest)}</td>,
+                      ds: <td style={num}>{totalCell('All Loans', owed, 'ds', totals.ds)}</td>,
+                      draws: <td style={num}>{totalCell('All Loans', owed.filter((r) => r.lineOfCredit), 'draws', sumOf(owed.filter((r) => r.lineOfCredit), 'draws'))}</td>,
                     })}
                   </tr>
                 </tfoot>
