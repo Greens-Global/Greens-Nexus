@@ -14,7 +14,7 @@ all "not waiting on them". Never the day it went out, never twice a day.
             so yesterday's cannot be sent again; the email says so)
     sent    Nexus Sign's own invitation again - the same link
 
-Settings > Notifications > HR reminders: "hiringPacket" {enabled, text}.
+Settings > Emails & Reminders > Hiring Paperwork Reminders: "hiringPacket" {enabled, text}.
 A text also needs texting on for the company (Settings > Workflows) and the
 SMS key on the server; without either the email still goes.
 
