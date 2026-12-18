@@ -509,6 +509,7 @@ class FakeIntacct:
     def __init__(self):
         self.calls, self.fail_update, self.ignore_update = [], "", False
         self.renumber = False      # True = Intacct makes new lines whatever RECORDNO it is sent
+        self.cards = {}            # credit card transactions (CCTRANSACTION) by RECORDNO
         self.batches = {"5001": {
             "head": {"RECORDNO": "5001", "BATCHNO": "1294340", "JOURNAL": "IA", "BATCH_DATE": "09/30/2026", "BATCH_TITLE": "DDA Withdrawal",
                      "STATE": "Posted", "MODULE": "2.GL", "WHENMODIFIED": "10/01/2026 09:00:00", "CREATEDBY": "system"},
@@ -570,7 +571,40 @@ class FakeIntacct:
                 b["lines"] = new
                 b["head"]["WHENMODIFIED"] = "10/23/2026 12:00:00"
             return httpx.Response(200, text=self._ok(f"<data><glbatch><RECORDNO>{key}</RECORDNO></glbatch></data>"))
+        if fn.startswith("<readByQuery><object>CCTRANSACTION</object>"):
+            m = _re.search(r"(PRBATCHKEY|RECORDNO) = '(\d+)'", fn)
+            rows = [c["head"] for c in self.cards.values() if c["head"].get(m.group(1)) == m.group(2)]
+            return httpx.Response(200, text=self._ok(self._data("CCTRANSACTION", rows)))
+        if fn.startswith("<readByQuery><object>CCTRANSACTIONENTRY</object>"):
+            key = _re.search(r"RECORDKEY = '(\d+)'", fn).group(1)
+            return httpx.Response(200, text=self._ok(self._data("CCTRANSACTIONENTRY", self.cards[key]["lines"])))
+        if fn.startswith("<update><CCTRANSACTION>"):
+            key = _re.search(r"<RECORDNO>(\d+)</RECORDNO>", fn).group(1)
+            c = self.cards[key]
+            back = {"GLACCOUNTNO": "ACCOUNTNO", "PAYMENTAMOUNT": "TRX_AMOUNT"}
+            for old_line, item in zip(c["lines"], _re.findall(r"<CCPAYITEM>(.*?)</CCPAYITEM>", fn)):
+                for k, v in _re.findall(r"<(\w+)>([^<]*)</\1>", item):
+                    old_line[back.get(k, k)] = v
+            # Intacct makes the summary again from the card lines.
+            for gl in self.batches["5001"]["lines"]:
+                if gl["LINE_NO"] == "1":
+                    gl["ACCOUNTNO"] = c["lines"][0]["ACCOUNTNO"]
+            return httpx.Response(200, text=self._ok(f"<data><cctransaction><RECORDNO>{key}</RECORDNO></cctransaction></data>"))
         raise AssertionError(f"unexpected Intacct call: {fn[:80]}")
+
+    def card_summary(self):
+        """Entry 5001 as a credit card Batch Summary Entry (Cash Management),
+        made from card transaction 801 (entries 4520 / IA-911841, 12/17/2026)."""
+        self.batches["5001"]["head"].update({"MODULE": "11.CM", "PRBATCHKEY": "777", "PRBATCHRECTYPE": "cq"})
+        self.cards["801"] = {
+            "head": {"RECORDNO": "801", "RECORDID": "AMZ-1", "PRBATCHKEY": "777", "WHENCREATED": "09/30/2026", "STATE": "Posted",
+                     "FINANCIALENTITY": "22204", "DESCRIPTION": "Amazon"},
+            "lines": [
+                {"RECORDNO": "8011", "RECORDKEY": "801", "LINE_NO": "1", "ACCOUNTNO": "63501", "ACCOUNTTITLE": "? Ask My Accountant",
+                 "TRX_AMOUNT": "3000.00", "AMOUNT": "3000.00", "LOCATIONID": "15000", "DEPARTMENTID": "4100", "DESCRIPTION": "Knee brace"},
+                {"RECORDNO": "8012", "RECORDKEY": "801", "LINE_NO": "2", "ACCOUNTNO": "61000", "TRX_AMOUNT": "20.00", "AMOUNT": "20.00",
+                 "LOCATIONID": "15000", "DEPARTMENTID": "4100", "DESCRIPTION": "Tape"},
+            ]}
 
     def updates(self):
         return [c for c in self.calls if c.startswith("<update>")]
@@ -589,6 +623,8 @@ class EditOriginalTests(_Base):
         assumptions.AMA_RECLASS_MODE = "edit_original"
         assumptions.AMA_PUSH_BATCH_LIMIT = 1
         assumptions.AMA_BOOKS_CLOSED_THROUGH = ""
+        assumptions.AMA_CLOSED_PERIOD_ONLY = True
+        assumptions.AMA_EDIT_CARD = True
         self._env = {k: os.environ.get(k) for k in intacct_client.REQUIRED_ENV}
         for k in intacct_client.REQUIRED_ENV:
             os.environ[k] = f"{k.lower()}-value"
@@ -754,6 +790,10 @@ class EditOriginalTests(_Base):
         self.assertEqual(post(fields={"location": {"id": "99999"}}).status_code, 400)      # not a location on the ledger
         self.assertEqual(post(fields={"location": {"id": "15000"}}).status_code, 400)      # where the line already is
         self.assertEqual(post(fields={"vendor": {"id": "<bad>"}}).status_code, 400)
+        # Intacct's own "Ask my Accountant" item is "?" - a real ID, not a bad one.
+        r = post(fields={"item": {"id": "?", "name": "Ask my Accountant"}})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["fields"]["item"]["id"], "?")
         assumptions.AMA_RECLASS_MODE = "new_entry"
         r = post(newMemo="x")
         self.assertEqual(r.status_code, 400)
@@ -999,7 +1039,15 @@ class EditOriginalTests(_Base):
         self.client.put("/accounting/ask/settings", json={"closedThrough": ""})
         _as(BOOK)
         self.fake.batches["5001"]["lines"][1]["CLEARED"] = "Cleared"
-        self.assertIn("reconciled", " ".join(self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()["entries"][0]["problems"]))
+        # Neil, 12/17/2026: the closed period is the main control - a
+        # reconciled line is Intacct's to accept or refuse ...
+        self.assertTrue(self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()["ok"])
+        # ... and the older refusals come back with the switch off.
+        assumptions.AMA_CLOSED_PERIOD_ONLY = False
+        try:
+            self.assertIn("reconciled", " ".join(self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()["entries"][0]["problems"]))
+        finally:
+            assumptions.AMA_CLOSED_PERIOD_ONLY = True
         self.fake.batches["5001"]["lines"][1]["CLEARED"] = "F"
         self.fake.batches["5001"]["lines"][0]["TRX_AMOUNT"] = "2999.00"
         self.assertIn("amount", " ".join(self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()["entries"][0]["problems"]))
@@ -1026,6 +1074,8 @@ class EditOriginalTests(_Base):
         self.assertIn("SELECTFORPBE", " ".join(self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()["entries"][0]["problems"]))
         lines[0]["SELECTFORPBE"] = "false"
         head["TRANSACTIONSOURCE"] = "BANK"
+        self.assertTrue(self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()["ok"])   # closed period only
+        assumptions.AMA_CLOSED_PERIOD_ONLY = False
         pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
         self.assertFalse(pv["ok"])
         self.assertIn("bank transaction", " ".join(pv["entries"][0]["problems"]))
@@ -1044,6 +1094,50 @@ class EditOriginalTests(_Base):
             self.assertEqual(self._review(rv["id"]).reclass_status, "Check In Intacct")
         finally:
             assumptions.AMA_EDIT_BANK_SOURCE = False
+            assumptions.AMA_CLOSED_PERIOD_ONLY = True
+
+    # Neil, 12/17/2026 (entries 4520 and IA-1311170): a credit card summary
+    # entry is changed on its card transaction - every card line goes back as
+    # read, only the matched line's account changes, and Intacct is read back.
+    def test_a_card_summary_entry_is_changed_on_its_card_transaction(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        self.fake.card_summary()
+        rv = self._propose()
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+        self.assertTrue(pv["ok"], pv)
+        up = pv["entries"][0]["update"]
+        self.assertEqual((up["kind"], up["recordNo"], up["changed"]), ("card", "801", [0]))
+        self.assertEqual([(ln["GLACCOUNTNO"], ln["PAYMENTAMOUNT"]) for ln in up["lines"]], [("61000", "3000.00"), ("61000", "20.00")])
+        r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": [rv["id"]]})
+        self.assertEqual(r.status_code, 200, r.text)
+        sent = self.fake.updates()
+        self.assertEqual(len(sent), 1)
+        self.assertTrue(sent[0].startswith("<update><CCTRANSACTION><RECORDNO>801</RECORDNO>"), sent[0])
+        self.assertIn("<DESCRIPTION>Tape</DESCRIPTION><PAYMENTAMOUNT>20.00</PAYMENTAMOUNT>", sent[0])     # the other line as read
+        self.assertNotIn("GLBATCH", sent[0])
+        self.assertEqual(self._review(rv["id"]).reclass_status, "Pushed")
+        self.assertEqual(self._log()[-1][0], "edited")
+
+    def test_a_card_summary_line_that_matches_no_or_two_card_lines_is_refused(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        self.fake.card_summary()
+        rv = self._propose()
+        self.fake.cards["801"]["lines"][0]["TRX_AMOUNT"] = "2999.00"
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+        self.assertFalse(pv["ok"])
+        self.assertIn("No credit card transaction line matches", " ".join(pv["entries"][0]["problems"]))
+        self.fake.cards["801"]["lines"][0]["TRX_AMOUNT"] = "3000.00"
+        self.fake.cards["801"]["lines"][1].update({"ACCOUNTNO": "63501", "TRX_AMOUNT": "3000.00"})
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+        self.assertIn("2 credit card lines match", " ".join(pv["entries"][0]["problems"]))
+        self.fake.cards["801"]["lines"][1].update({"ACCOUNTNO": "61000", "TRX_AMOUNT": "20.00", "GLDIMFUND": "F-1"})
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+        self.assertIn("GLDIMFUND", " ".join(pv["entries"][0]["problems"]))
+        del self.fake.cards["801"]["lines"][1]["GLDIMFUND"]
+        assumptions.AMA_BOOKS_CLOSED_THROUGH = "2026-09-30"                  # the main control holds here too
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+        self.assertIn("closed period", " ".join(pv["entries"][0]["problems"]))
+        self.assertEqual(self.fake.updates(), [])
 
     def test_a_line_already_moved_in_intacct_is_marked_pushed_without_sending(self):
         assumptions.AMA_PUSH_TO_INTACCT = True

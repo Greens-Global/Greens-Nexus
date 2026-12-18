@@ -372,3 +372,23 @@ describe('Ask My Accountant, 12/17/2026', () => {
     }
   });
 });
+
+// Vinod, 12/17/2026: after Change This Line was closed, the line's sheet would
+// not close. The two sheets carried the same React key (the line's id), so
+// closing the top one mounted a second line sheet under the first - X closed
+// one and the other stayed.
+describe('the line sheet after Change This Line', () => {
+  it('closes with one press once Change This Line has been closed', async () => {
+    api.getAskItems.mockImplementation(async () => items({ canEdit: true, isBookkeeper: true }));
+    render(<AskAccountantTab />);
+    fireEvent.click((await screen.findByText('DDA Withdrawal')).closest('tr'));
+    const panel = await screen.findByRole('dialog', { name: 'Ask My Accountant Question' });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Pick GL Account for IA-1294340' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Change This Line' });
+    fireEvent.click(within(dlg).getAllByRole('button', { name: 'Close' })[0]);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Change This Line' })).toBeNull());
+    expect(screen.getAllByRole('dialog', { name: 'Ask My Accountant Question' })).toHaveLength(1);
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Ask My Accountant Question' })).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ask My Accountant Question' })).toBeNull());
+  });
+});

@@ -267,7 +267,7 @@ AMA_RECLASS_MODE = (os.getenv("NEXUS_AMA_RECLASS_MODE") or "edit_original").stri
 # push of more lines than this, whatever the screen sends.
 # Neil, 12/15/2026: "Let's do 1 then 5 then 10 ... Max it at 50" - the setting
 # moves 1 -> 5 -> 10 as pushes check out in Intacct, and never past 50.
-AMA_PUSH_BATCH_MAX = 50
+AMA_PUSH_BATCH_MAX = 100     # Neil, 12/18/2026: "I need 100 to test"
 AMA_PUSH_BATCH_LIMIT = min(AMA_PUSH_BATCH_MAX, max(1, _env_int("NEXUS_AMA_PUSH_BATCH_LIMIT", 1)))
 
 # CR-13 (assumption, Charmi to confirm): how long a preview stays good for a
@@ -311,6 +311,21 @@ AMA_EDIT_BANK_SOURCE = _flag("NEXUS_AMA_EDIT_BANK_SOURCE", False)
 # updated in place, not deleted and made again. NEXUS_AMA_KEEP_LINE_IDS=false
 # goes back to sending the lines without them.
 AMA_KEEP_LINE_IDS = _flag("NEXUS_AMA_KEEP_LINE_IDS", True)
+
+# Neil, 12/17/2026: "THE MAIN CONTROL should be on closed periods - if
+# something is closed, nexus should not be able to change it unless the
+# period is opened in intacct." With this on, an entry is refused only for a
+# closed period (Settings' date, and Intacct refuses its own closed periods),
+# a state other than Posted / Draft, or a field Nexus cannot send back (that
+# would erase it). Bank-made entries, reconciled lines, foreign currency and
+# entries other modules posted are left to Intacct to accept or refuse.
+# NEXUS_AMA_CLOSED_PERIOD_ONLY=false brings back every older refusal.
+AMA_CLOSED_PERIOD_ONLY = _flag("NEXUS_AMA_CLOSED_PERIOD_ONLY", True)
+
+# Neil, 12/17/2026 (entries 4520, IA-1311170): a credit card Batch Summary
+# Entry (Cash Management) is changed on its credit card transaction, never as
+# a new entry. NEXUS_AMA_EDIT_CARD=false refuses them again.
+AMA_EDIT_CARD = _flag("NEXUS_AMA_EDIT_CARD", True)
 
 # CR-13 (confirmed by team, 23 Oct): whether Push really writes to Intacct.
 # OFF by default (NEXUS_AMA_INTACCT_PUSH=true turns it on, with the INTACCT_*
