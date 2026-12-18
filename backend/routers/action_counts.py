@@ -166,7 +166,7 @@ def _action_counts(db: Session, user: dict) -> dict:
     # The approval counts: one pass over the Approvals registry (a source that
     # fails or that the caller cannot open counts 0 there, as _safe does).
     try:
-        inbox = approvals_inbox.collect(db, user)
+        inbox = approvals_inbox.collect(db, user, counts_only=True)
     except Exception:   # noqa: BLE001 - a badge is never worth a 500
         log.exception("approvals count failed")
         db.rollback()
