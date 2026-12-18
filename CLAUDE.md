@@ -970,7 +970,10 @@ keep the diff minimal.
   Options. **Own department only** (`credvault._dept_reach`): an
   Administrator, a Super Administrator and a Full grant file a login under
   any department; everyone else only under their own or one they head - an
-  edit keeps what the login already has, and a company row is never a
+  edit keeps what the login already has. A department is read by NAME (Neil,
+  12/18/2026): the same department at any company that has one, inside the
+  caller's company scope, is theirs too (Priyanka, GGCon > Accounting, files
+  Greens Global logins under Greens Global > Accounting), and a company row is never a
   restricted person's to add. The department head's code still applies on
   top. **The audit export sends itself** (`vault_monthly.py`,
   `credvault.monthly_audit`, switch `credvault_monthly`): on the first daily
