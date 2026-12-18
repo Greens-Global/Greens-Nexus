@@ -718,7 +718,8 @@ class EditOriginalTests(_Base):
         self.assertIn("<VENDORID>V05126</VENDORID>", sent)
         self.assertIn("<ACCOUNTNO>11000</ACCOUNTNO>", sent)               # the other line goes back as it was
         self.assertEqual(sent.count("<TRX_AMOUNT>3000.00</TRX_AMOUNT>"), 2)
-        self.assertIn("<HISTORY_COMMENT>Nexus AMA reclass: ", sent)
+        self.assertIn("<HISTORY_COMMENT>Nexus AMA: R-", sent)
+        self.assertNotIn("Approved in Nexus", sent)
         lines = self.fake.batches["5001"]["lines"]
         self.assertEqual([(x["ACCOUNTNO"], x["TR_TYPE"], x["TRX_AMOUNT"]) for x in lines], [("61000", "1", "3000.00"), ("11000", "-1", "3000.00")])
         # Logged before and after, with what Intacct answered.
