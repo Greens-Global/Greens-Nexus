@@ -151,6 +151,8 @@ const DELETED_F = '__deleted__';
 // "Probation Ending" (Oct 27 2026): people whose probation ends inside the
 // company's reminder window, or has passed undecided - a lens, not a status.
 const PROBATION_F = '__probation__';
+// "Paperwork Not Done" (Neil, 12/18/2026): everyone whose hiring paperwork is open or missing (hr_paperwork.py).
+const PAPERWORK_F = '__paperwork__';
 // Probation lenses by status (Neil, Oct 29 2026): On Probation is the open
 // ones only; Passed / Past (never tracked, past the window, derived) /
 // Removed From Probation. Sentinels like the ones above.
@@ -1146,7 +1148,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
         probationEnding(e.probation) && { key: 'probation', tone: 'warn', onClick: () => setTab('overview'),
           words: `Probation ${e.probation.daysLeft < 0 ? 'ended' : 'ends'} ${formatDate(e.probation.endDate)}` },
       ]} />
-      {!teamView && <PaperworkStatus employeeId={e.id} refreshKey={eventsKey} pendingOnly />}
+      {!teamView && <PaperworkStatus employeeId={e.id} refreshKey={eventsKey} pendingOnly email={e.workEmail} />}
       {!teamView && <PersonLifeEvents employeeId={e.id} workEmail={e.workEmail} refreshKey={eventsKey} onSignNow={setSignParty} onChanged={onReload} toastOk={toastOk} toastErr={toastErr} />}
       {roleAction === 'choose' && <RoleChangeModal employee={e} toastErr={toastErr}
         onClose={() => setRoleAction(null)} onPromote={() => setRoleAction('promotion')}
@@ -4005,6 +4007,7 @@ export default function HR({ activeSub, onSubChange }) {
     const inTab = (e) => showingDeleted || statusF !== 'All' || INACTIVE_STATUSES.has(e.status || 'active') === (listTab === 'inactive');
     const passes = (e) => {
       if (statusF === PROBATION_F && (!e.probation?.ending || INACTIVE_STATUSES.has(e.status || 'active'))) return false;
+      if (statusF === PAPERWORK_F && !e.paperwork) return false;
       if (PROBATION_LENS[statusF] && (!PROBATION_LENS[statusF](e.probation) || INACTIVE_STATUSES.has(e.status || 'active'))) return false;
       if (typeF === 'employee' && (isExtRow(e) || e.employmentType === 'contractor')) return false;
       if (typeF === 'contractor' && (isExtRow(e) || e.employmentType !== 'contractor')) return false;
@@ -4014,7 +4017,7 @@ export default function HR({ activeSub, onSubChange }) {
       if (cfField && !matchesFieldFilter(cfField, e.customFields?.[cfField.fieldKey], cfF)) return false;
       // Skipped while showing removed people - they keep their old status, so
       // matching on it here would filter the list down to nothing.
-      if (!showingDeleted && statusF !== 'All' && statusF !== PROBATION_F && !PROBATION_LENS[statusF] && e.status !== statusF) return false;
+      if (!showingDeleted && statusF !== 'All' && statusF !== PROBATION_F && statusF !== PAPERWORK_F && !PROBATION_LENS[statusF] && e.status !== statusF) return false;
       if (search.trim()) {
         const q = foldText(search.trim());
         return [fullName(e), e.workEmail, e.employeeCode, e.jobTitle, e.department, e.externalCompany].some(v => foldText(v).includes(q));
@@ -4355,6 +4358,7 @@ export default function HR({ activeSub, onSubChange }) {
                   <option value="All">All Statuses</option>
                   {Object.entries(STATUS_META).map(([v, m]) => <option key={v} value={v}>{m.label}</option>)}
                   <option value={PROBATION_F}>Probation Ending</option>
+                  <option value={PAPERWORK_F}>Paperwork Not Done</option>
                   {PROBATION_LENSES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
                   <option value={DELETED_F}>Deleted</option>
                 </FilterSelect>
@@ -4453,6 +4457,7 @@ export default function HR({ activeSub, onSubChange }) {
                           <span style={{ padding: '4px 11px', borderRadius: 6, fontSize: 13, fontWeight: 600, background: sm.bg, color: sm.fg, whiteSpace: 'nowrap' }}>{sm.label}</span>
                           {e.scheduledExit && <div style={{ marginTop: 4 }}><LeavingLine exit={e.scheduledExit} /></div>}
                           {e.probation?.ending && <div style={{ marginTop: 4 }}><ProbationBadge p={e.probation} /></div>}
+                          {e.paperwork && <div data-paperwork="" style={{ marginTop: 4, fontSize: 12, fontWeight: 600, color: 'hsl(var(--color-red))' }}>{e.paperwork}</div>}
                           {(clProgress[e.id] || []).map(p => <div key={p.checklistId} style={{ marginTop: 4 }}><ChecklistChip p={p} compact onClick={() => openChecklistOf(e.id)} /></div>)}
                         </td>
                         <td><ChevronRight size={14} style={{ color: 'var(--wk-faint)' }} /></td>
@@ -4498,6 +4503,7 @@ export default function HR({ activeSub, onSubChange }) {
                               </div>
                             )}
                             {e.probation?.ending && <div style={{ marginTop: 4 }}><ProbationBadge p={e.probation} /></div>}
+                          {e.paperwork && <div data-paperwork="" style={{ marginTop: 4, fontSize: 12, fontWeight: 600, color: 'hsl(var(--color-red))' }}>{e.paperwork}</div>}
                             {(clProgress[e.id] || []).length > 0 && (
                               <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
                                 {clProgress[e.id].map(p => <ChecklistChip key={p.checklistId} p={p} compact onClick={() => openChecklistOf(e.id)} />)}

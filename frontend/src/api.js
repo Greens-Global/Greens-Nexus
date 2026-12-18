@@ -2752,6 +2752,10 @@ export const api = {
   saveOwnWording:      (eid, did, content) => req(`/hr/life-events/${eid}/documents/${did}/wording`, { method: 'PUT', body: JSON.stringify({ content }) }),
   getAddedWording:     (eid, tid) => req(`/hr/life-events/${eid}/added/${encodeURIComponent(tid)}/wording`),
   saveAddedWording:    (eid, tid, content) => req(`/hr/life-events/${eid}/added/${encodeURIComponent(tid)}/wording`, { method: 'PUT', body: JSON.stringify({ content }) }),
+  // Hiring paperwork not done (12/18/2026, hr_paperwork.py): the person's own notice, HR's line on a Time Sheet.
+  getMyPaperwork:      () => req('/myhr/paperwork'),
+  getPaperworkOf:      (email) => req(`/hr/paperwork?email=${encodeURIComponent(email || '')}`),
+  setPaperworkOnFile:  (id, onFile = true) => req(`/hr/employees/${id}/paperwork-on-file`, { method: 'POST', body: JSON.stringify({ on_file: onFile }) }),
   regeneratePacket:    (eid) => req(`/hr/life-events/${eid}/regenerate`, { method: 'POST' }),
   packetDocumentPdf:   (eid, did) => reqBlob(`/hr/life-events/${eid}/documents/${did}/pdf`),
   // Print And Send (11/04/2026): signed in person - print it, then upload the signed copy.
