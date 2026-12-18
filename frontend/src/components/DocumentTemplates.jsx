@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Plus, FileText, Award, Star, FileUp, Sparkles, ArrowLeft, ChevronRight, Users, Scale, Receipt, Wrench, Handshake, Cpu, Briefcase, Mail } from 'lucide-react';
 import NewButton from './NewButton';
 import { TEMPLATE_CATEGORIES, categoriesOf, categoryFromName } from '../lib/templateCategories';
@@ -364,6 +364,9 @@ export default function DocumentTemplates({ employees = [], entities = [], toast
   // other ways to start one and the letterheads.
   const [makingTpl, setMakingTpl] = useState(false);
   const [wordOpen, setWordOpen] = useState(false);       // New template from a Word file (Oct 14)
+  // New template from a PDF file (12/18/2026): the file as it is, with fields placed on it.
+  const [pdfNew, setPdfNew] = useState(null);
+  const pdfInput = useRef(null);
   // Open In Documents from an HR packet (Oct 14) lands straight in the editor.
   // ?template=<id> opens one in a new tab (Make An Offer's Preview, Neil 11/04/2026).
   const [editingId, setEditingId] = useState(() => takePendingOpen('doc-template') || templateFromUrl());
@@ -505,12 +508,14 @@ export default function DocumentTemplates({ employees = [], entities = [], toast
             items={[
               { key: 'blank', label: 'Template', hint: 'A blank template, named on Close', Icon: FileText },
               { key: 'word', label: 'From a Word File...', hint: 'Nexus finds every blank and signature line', Icon: FileUp },
+              { key: 'pdf', label: 'From a PDF File...', hint: 'The PDF as it is - place the fields people fill', Icon: FileUp },
               ...(isAdmin && templates?.length > 0 ? [{ key: 'starters', label: 'Add Starter Templates', hint: 'Any starter the library does not have yet', Icon: Sparkles }] : []),
               { key: 'letterheads', label: 'Letterheads', hint: 'Under Settings > Branding & Email', Icon: Award, sep: true },
             ]}
             onPick={(k) => {
               if (k === 'blank') newTemplate();
               else if (k === 'word') setWordOpen(true);
+              else if (k === 'pdf') pdfInput.current?.click();
               else if (k === 'starters') seedStarters();
               else window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'admin-console', sub: 'branding:letterheads' } }));
             }} />
@@ -587,6 +592,19 @@ export default function DocumentTemplates({ employees = [], entities = [], toast
       {editingTpl?.isPdf && (
         <PdfTemplateSheet key={editingTpl.id} template={editingTpl} toastErr={toastErr} onClose={() => setEditingId(null)}
           onSaved={() => { toastOk?.('Fields saved'); load(); }} />
+      )}
+      <input ref={pdfInput} type="file" accept="application/pdf,.pdf" hidden aria-label="Choose a PDF for a new template"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (!f) return;
+          if (!/\.pdf$/i.test(f.name) && f.type !== 'application/pdf') { toastErr?.('Pick a PDF file.'); return; }
+          setPdfNew(f);
+        }} />
+      {pdfNew && (
+        <PdfTemplateSheet key={pdfNew.name + pdfNew.size} file={pdfNew} defaultName={pdfNew.name.replace(/\.pdf$/i, '')} toastErr={toastErr}
+          onClose={() => setPdfNew(null)}
+          onSaved={(t) => { toastOk?.(`Saved "${t.name}" - add it to a packet under Settings > Hiring & Onboarding`); load(); }} />
       )}
       {wordOpen && (
         <WordTemplateWizard categories={categories.filter(([v]) => v !== 'letterhead')} toastErr={toastErr}

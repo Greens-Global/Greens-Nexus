@@ -262,6 +262,46 @@ class InAHiringPacket(OfferCase):
         for want in ("Withholding Certificate", "Jane Doe", "12 Pine St, Irvine", "04/09/1990", "Night", "Medium", "X"):
             self.assertIn(want, text)
 
+    def test_an_offer_carries_it_too(self):
+        # A PDF form in the OFFER (Pranshu, 12/18/2026: "hiring packet or offer documents"): it goes out with
+        # the letter, the candidate fills it while accepting, and it is never reworded as typed text.
+        self.db.query(models.HrPacketSetting).filter_by(id="s-offer").update(
+            {"doc_template_ids": ["t-letter", self.tpl["id"]],
+             "field_sources": {"shirt_size": {"source": "hr", "required": True}}})
+        self.db.commit()
+        eid = self._offer(merge={"probation_period": "90 days", "shirt_size": "Large"}).json()["id"]
+        review = self._review(eid)
+        self.assertTrue(review["canVerify"], review["problems"])
+        mine = next(d for d in review["documents"] if d["templateId"] == self.tpl["id"])
+        self.assertFalse(mine["canReword"])
+        self.assertEqual(self.client.get(f"/hr/life-events/{eid}/documents/{mine['documentId']}/wording").status_code, 409)
+        self.assertEqual(self._verify(eid, review).status_code, 200)
+        req = self.db.query(models.HrSignRequest).filter_by(id=self._ev(eid).sign_request_id).first()
+        every = list(req.fields or []) + [f for d in (req.documents or []) for f in d.get("fields") or []]
+        printed = {f["merge"]: f.get("value") for f in every if f["type"] == "merge"}
+        self.assertEqual((printed["full_name"], printed["shirt_size"]), ("Jen Doe", "Large"))
+        party = self._party(req.id, CAND)
+        boxes = {f["label"]: f for f in every if f["type"] in ("text", "dropdown", "check") and f.get("role") == party.role_key}
+        self.assertTrue({"Home Address", "Date Of Birth", "Shift", "Single"} <= set(boxes))
+        c = self.client
+        c.post(f"/esign/public/{party.token}/consent", json={"agreed": True})
+        c.post(f"/esign/public/{party.token}/otp/request", json={"channel": "email"})
+        c.post(f"/esign/public/{party.token}/otp/verify", json={"code": self.codes[party.email]})
+        ticks = {f["id"]: True for f in every if f["type"] == "check" and f.get("role") == party.role_key}
+        r = c.post(f"/esign/public/{party.token}/sign", json={
+            "consent": True, "signature_kind": "typed", "signature_data": party.name,
+            "format_demonstrated": "pdf_rendered_in_session", "pages_viewed": 1, "pages_total": 1,
+            "field_values": {**ticks, boxes["Home Address"]["id"]: "5 Oak Ave", boxes["Date Of Birth"]["id"]: "01/02/1991",
+                             boxes["Shift"]["id"]: "Day"}})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.db.expire_all()
+        req = self.db.query(models.HrSignRequest).filter_by(id=req.id).first()
+        self.assertEqual(req.status, "completed")
+        sealed = esign._storage_fetch(esign._DOC_BUCKET, req.final_pdf_path).content
+        text = " ".join(" ".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(sealed)).pages).split())
+        for want in ("Withholding Certificate", "5 Oak Ave", "01/02/1991", "Large"):
+            self.assertIn(want, text)
+
 
 if __name__ == "__main__":
     unittest.main()
