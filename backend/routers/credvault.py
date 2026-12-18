@@ -1058,7 +1058,9 @@ def create_credential(body: CredentialIn, user: dict = Depends(get_current_user)
     company = _clean_company(db, user, body.companyId) or company_of(user["email"], db)
     backup = _clean_backup(db, body.backupOwner, user["email"])
     _require_reach(db, user, company, body.dept, VA.clean(body.audiences), need_dept=True)
-    _head(db, user, [VH.scope(company, body.dept)])
+    # No head's code to ADD a login (Neil, 12/18/2026: "that should only be to
+    # access or change"): a new login exposes nothing. Changing, sharing,
+    # handing over and removing one still ask (vault_head).
     row = models.VaultCredential(
         id=str(uuid.uuid4()),
         name=body.name.strip(),
@@ -1669,7 +1671,7 @@ def import_credentials(body: ImportIn, user: dict = Depends(get_current_user), d
             refused.append({"name": name, "reason": "not your department" if dept else "no department - file it under yours"})
             continue
         rows_in.append(r)
-    _head(db, user, [VH.scope((r.get("companyId") or "").strip() or my_co, r.get("department") or "") for r in rows_in])
+    # Importing is adding: no head's code (Neil, 12/18/2026), as on the form.
     live = {(c.name.strip().lower(), (c.username or "").strip().lower()) for c in db.query(models.VaultCredential)
             .filter(models.VaultCredential.deleted_at == "").all()}
     known = {e for (e,) in db.query(models.NexusEmployee.work_email).all() if e}
