@@ -2314,8 +2314,11 @@ def update_ticket(ticket_id: str, body: TicketUpdate, background_tasks: Backgrou
         data["maintenance_cost"] = property_links.normalize_cost(data["maintenance_cost"])
     if "maintenance_vendor" in data:
         data["maintenance_vendor"] = " ".join((data["maintenance_vendor"] or "").split())[:200]
-        from routers import vendor_book
-        data["maintenance_vendor_id"] = vendor_book.clean_pick(db, user, vendor_pick, data["maintenance_vendor"])
+        # Older resolution forms echo the existing name with no vendor ID.
+        # Only a new name or an explicit pick changes the link to the books.
+        if vendor_pick is not None or data["maintenance_vendor"] != (t.maintenance_vendor or ""):
+            from routers import vendor_book
+            data["maintenance_vendor_id"] = vendor_book.clean_pick(db, user, vendor_pick, data["maintenance_vendor"])
     prev_property = t.property_asset_id or ""
     prev_vendor, prev_cost = (t.maintenance_vendor or ""), (t.maintenance_cost or "")
     prev_status, prev_assignee, prev_priority = t.status, (t.assignee_email or "").strip().lower(), t.priority
@@ -2862,8 +2865,9 @@ def list_ticket_comments(ticket_id: str, user: dict = Depends(get_current_user),
 
 
 def _blank_comment(text: str) -> bool:
-    """True for a reply with no words in it - the rich editor's empty
-    document is `<p></p>`, which is not something to post."""
+    """A reply needs words or a pasted image with a source."""
+    if re.search(r"""<img\b[^>]*?\ssrc\s*=\s*(?:["']\s*)?[^"'\s>]""", text or "", re.I):
+        return False
     return not re.sub(r"<[^>]*>|&nbsp;|\s", "", text or "")
 
 

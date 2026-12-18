@@ -70,8 +70,12 @@ export function afterSent(r) {
   return other ? { body: '', internal: !!r.internal, other } : { body: '', internal: false };
 }
 
+// Does a (possibly rich) description say anything? An editor that was opened
+// and left empty saves "<p></p>"; a screenshot on its own still counts.
+export const hasRichText = (html) => !!html && (!isEmptyDoc(html) || /<img\b[^>]*?\ssrc\s*=\s*(?:["']\s*)?[^"'\s>]/i.test(html));
+
 /** True when words are waiting on the side that is not on screen. */
-export const hasParked = (r) => !isEmptyDoc(r?.other || '') || /<img\b/i.test(r?.other || '');
+export const hasParked = (r) => hasRichText(r?.other);
 
 /** The reply kept for this ticket and person: { body, internal }. */
 export function getReplyDraft(ticketId, owner) {
@@ -117,7 +121,7 @@ export function useTicketReplyDraft(ticketId, owner) {
   useEffect(() => {
     if (!kept) return undefined;
     if (expired(getDraft(key))) clearDraft(key);
-    return () => { const d = toReply(getDraft(key)); if (isEmptyDoc(d.body) && isEmptyDoc(d.other || '')) clearDraft(key); };
+    return () => { const d = toReply(getDraft(key)); if (!hasRichText(d.body) && !hasParked(d)) clearDraft(key); };
   }, [kept, key]);
   return [reply, setReply];
 }
