@@ -208,6 +208,8 @@ def find_line(batch: dict, rv: dict, intacct_record: str = "") -> Optional[int]:
 
 def entry_problems(batch: dict, closed_through: str) -> list[str]:
     """Why this entry may not be edited from Nexus at all ([] = it may)."""
+    if card_route(batch):
+        return card_problems(batch, closed_through)
     out = []
     lines = batch.get("lines") or []
     if len(lines) < 2:
@@ -221,6 +223,9 @@ def entry_problems(batch: dict, closed_through: str) -> list[str]:
         out.append(f"A line carries {', '.join(odd)}, which Nexus does not send back. Make this change in Intacct.")
     if batch.get("state") and batch["state"] not in assumptions.AMA_EDIT_STATES:
         out.append(f"The entry is {batch['state']} in Intacct; only {' or '.join(assumptions.AMA_EDIT_STATES)} entries are edited from Nexus.")
+    out += closed_problems(batch.get("date"), closed_through)
+    if assumptions.AMA_CLOSED_PERIOD_ONLY:
+        return out
     if str(batch.get("transactionSource") or "").upper() == "BANK" and not assumptions.AMA_EDIT_BANK_SOURCE:
         out.append("Intacct made this entry from a bank transaction. Editing it from Nexus could undo its bank match, "
                    "so it is held until that is tested. Make this change in Intacct.")
@@ -230,9 +235,134 @@ def entry_problems(batch: dict, closed_through: str) -> list[str]:
         out.append("The entry has a line in a foreign currency. Make this change in Intacct.")
     if assumptions.AMA_EDIT_REFUSE_CLEARED and any(str(ln.get("cleared") or "").strip().lower() not in _UNCLEARED for ln in lines):
         out.append("A line of the entry is reconciled (cleared). Make this change in Intacct so the reconciliation is not disturbed.")
-    day = str(batch.get("date") or "")[:10]
+    return out
+
+
+def _us(day: str) -> str:
+    return f"{day[5:7]}/{day[8:10]}/{day[:4]}"
+
+
+def closed_problems(day, closed_through: str, what: str = "The entry") -> list[str]:
+    """The main control (Neil, 12/17/2026): nothing dated in a closed period."""
+    day = str(day or "")[:10]
     if closed_through and day and day <= closed_through:
-        out.append(f"The entry is dated {day[5:7]}/{day[8:10]}/{day[:4]}, in a closed period (books closed through {closed_through[5:7]}/{closed_through[8:10]}/{closed_through[:4]}).")
+        return [f"{what} is dated {_us(day)}, in a closed period (books closed through {_us(closed_through)}). "
+                "Open the period in Intacct and in AMA Settings first."]
+    return []
+
+
+# ── A credit card summary entry (Neil, 12/17/2026) ──────────────────────────
+# The summary (Cash Management) is made from the credit card transaction, so
+# the change goes on the card transaction's line (intacct_client
+# read_card_transactions / update_card_transaction) and Intacct makes the
+# summary again. The summary line is matched to exactly ONE card line - same
+# account, same amount, and the same location and department where the
+# summary carries them - or nothing is sent.
+_CARD_FIELD = {"ACCOUNTNO": "GLACCOUNTNO", "DESCRIPTION": "DESCRIPTION", "LOCATION": "LOCATIONID", "DEPARTMENT": "DEPARTMENTID",
+               "VENDORID": "VENDORID", "CUSTOMERID": "CUSTOMERID", "EMPLOYEEID": "EMPLOYEEID", "PROJECTID": "PROJECTID", "ITEMID": "ITEMID"}
+
+
+def card_route(batch: dict) -> bool:
+    """A card summary read with its card transactions (batch["card"])."""
+    return "card" in batch
+
+
+def card_problems(batch: dict, closed_through: str) -> list[str]:
+    out = []
+    if not assumptions.AMA_EDIT_CARD:
+        return ["This is a credit card summary entry; changing its card transaction from Nexus is switched off. Make this change in Intacct."]
+    if not batch.get("card"):
+        out.append("Intacct has no credit card transaction behind this summary entry. Make this change in Intacct.")
+    out += closed_problems(batch.get("date"), closed_through)
+    for t in batch.get("card") or []:
+        out += closed_problems(t.get("date"), closed_through, f"Card transaction {t.get('recordId') or t.get('recordNo')}")
+        odd = sorted({f for ln in t.get("lines") or [] for f in ln.get("uncarried") or []})
+        if odd:
+            out.append(f"Card transaction {t.get('recordId') or t.get('recordNo')} has a line carrying {', '.join(odd)}, "
+                       "which Nexus does not send back. Make this change in Intacct.")
+        if any(not ln["write"].get("GLACCOUNTNO") or not ln["write"].get("PAYMENTAMOUNT") for ln in t.get("lines") or []):
+            out.append(f"A line of card transaction {t.get('recordId') or t.get('recordNo')} was read without its account or amount. Nothing was changed.")
+    return out
+
+
+def card_line_of(batch: dict, idx: int) -> tuple[Optional[tuple[int, int]], str]:
+    """((transaction index, line index), "") of the ONE card line behind
+    summary line `idx`, else (None, why)."""
+    ln = batch["lines"][idx]
+    loc, dept = str(ln.get("location") or "").strip(), str(ln.get("department") or "").strip()
+    hits = []
+    for ti, t in enumerate(batch.get("card") or []):
+        for li, c in enumerate(t.get("lines") or []):
+            w = c["write"]
+            if w.get("GLACCOUNTNO") != ln.get("accountNo") or abs(abs(_r2(w.get("PAYMENTAMOUNT"))) - _r2(ln.get("amount"))) >= 0.005:
+                continue
+            if loc and w.get("LOCATIONID") and w["LOCATIONID"] != loc:
+                continue
+            if dept and w.get("DEPARTMENTID") and w["DEPARTMENTID"] != dept:
+                continue
+            hits.append((ti, li))
+    if len(hits) == 1:
+        return hits[0], ""
+    if not hits:
+        return None, "No credit card transaction line matches this summary line (account and amount). Make this change in Intacct."
+    return None, f"{len(hits)} credit card lines match this summary line. Make this change in Intacct so the right one is changed."
+
+
+def card_update(batch: dict, targets: list[tuple[int, dict]]) -> tuple[dict, list[str]]:
+    """The one card transaction update for these summary lines, and why it
+    cannot be made. Every line of the card transaction goes back as read but
+    for the fields the proposal changes; amounts never change."""
+    picks, why = {}, []
+    for idx, rv in targets:
+        at, problem = card_line_of(batch, idx)
+        if problem:
+            why.append(f"{rv['reclassRef']}: {problem}")
+        elif at in picks:
+            why.append(f"{rv['reclassRef']}: another reclass is on the same card line.")
+        else:
+            picks[at] = rv
+    if why or not picks:
+        return {}, why
+    txns = {t for t, _ in picks}
+    if len(txns) != 1:
+        return {}, ["These lines are on different credit card transactions. Push them one at a time."]
+    ti = txns.pop()
+    t = batch["card"][ti]
+    lines = []
+    for li, c in enumerate(t["lines"]):
+        w = dict(c["write"])
+        rv = picks.get((ti, li))
+        if rv:
+            w["GLACCOUNTNO"] = target_account(rv)
+            if new_memo(rv):
+                w["DESCRIPTION"] = new_memo(rv)
+            for f, v in field_changes(rv).items():
+                if f in _CARD_FIELD:
+                    w[_CARD_FIELD[f]] = v["id"]
+                else:
+                    why.append(f"{rv['reclassRef']}: {f} is not a field of a card transaction line. Make this change in Intacct.")
+        lines.append(w)
+    for c, w in zip(t["lines"], lines):
+        if abs(_r2(c["write"].get("PAYMENTAMOUNT")) - _r2(w.get("PAYMENTAMOUNT"))) >= 0.005:
+            why.append("The change would alter an amount. Nothing was changed.")
+    return ({"kind": "card", "recordNo": t["recordNo"], "recordId": t.get("recordId") or "", "lines": lines,
+             "changed": sorted(li for (_, li) in picks)} if not why else {}), why
+
+
+def verify_card_after(update: dict, after: dict) -> list[str]:
+    """What does not match when the card transaction is read again."""
+    sent, got = update.get("lines") or [], after.get("lines") or []
+    if len(sent) != len(got):
+        return [f"Intacct shows {len(got)} lines on the card transaction, {len(sent)} were sent."]
+    out = []
+    for n, (s, g) in enumerate(zip(sent, got), start=1):
+        w = g.get("write") or {}
+        for f, v in s.items():
+            if f == "PAYMENTAMOUNT":
+                if abs(_r2(w.get(f)) - _r2(v)) >= 0.005:
+                    out.append(f"Line {n}: the amount differs from what was sent.")
+            elif str(w.get(f) or "").strip() != str(v or "").strip():
+                out.append(f"Line {n}: {f} {w.get(f) or '(none)'} in Intacct, {v or '(none)'} sent.")
     return out
 
 
