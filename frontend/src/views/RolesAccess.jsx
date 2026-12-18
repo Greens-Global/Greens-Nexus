@@ -1723,7 +1723,7 @@ export function AssignModal({ role, onClose, onAssigned, onErr }) {
 // to discard an in-progress edit with no warning - with isDirty set, those
 // three confirm first. A form's own Cancel button still discards straight
 // away, since that's a deliberate choice.
-// Every size but xl is .nx-popup: 60% of the screen (CLAUDE.md popup rule).
+// Every size but xl is .nx-popup: 72% of the screen (CLAUDE.md popup rule).
 // size="xl" (the job-role editor again, Neil, 10/06: "make the screen larger"):
 // nearly the whole screen, details beside a tall module list.
 // `closeRef` hands the caller requestClose (the Level Guide's Open in Matrix

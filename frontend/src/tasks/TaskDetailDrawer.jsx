@@ -1140,7 +1140,7 @@ export function ShareModal({ task, people, nameOf, patch, onClose, canKeepPrivat
       setKeeping(false);
     }
   };
-  // A phone gets the full-screen sheet; elsewhere the 60% popup (.nx-popup).
+  // A phone gets the full-screen sheet; elsewhere the 72% popup (.nx-popup).
   const isMobile = useIsMobile();
   const copy = () => { navigator.clipboard?.writeText(`${window.location.origin}${window.location.pathname}?task=${task.id}`); setCopied(true); setTimeout(() => setCopied(false), 1500); };
   const OPTS = [

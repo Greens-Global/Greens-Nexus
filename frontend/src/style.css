@@ -1278,7 +1278,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
   background: var(--card);
   border-radius: 14px;
   width: 100%;
-  /* Content forms (add/edit/details) default to ~60% of the viewport;
+  /* Content forms (add/edit/details) default to ~72% of the viewport;
      min() keeps it from overflowing narrow laptop windows and clamps a
      sane floor so it never shrinks below the old fixed size. A caller
      that sets its own inline maxWidth (small confirms/alerts) overrides
@@ -1408,7 +1408,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
   .nx-sheet-right[data-nx-under] { transform: none; opacity: 1; }
 }
 
-/* Popups cover 60% of the screen (Pranshu, Oct 15 2026): put .nx-popup on any
+/* Popups cover 72% of the screen (Neil, 12/18/2026; 60% from Pranshu, Oct 15 2026): put .nx-popup on any
    centered modal / dialog panel. Comes after .modal-content so it wins over
    that class's max-width; an inline width/maxWidth/minHeight/maxHeight on the
    panel still beats it, so drop those when adding the class. Phones keep
@@ -1426,7 +1426,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 @media (max-width: 640px) {
   .nx-popup.nx-popup { width: 100%; min-width: 0; min-height: 0; max-height: 92vh; max-height: 92dvh; }
 }
-/* The 60% is for the content, not for blank space under it (Pranshu, Oct 21
+/* The 72% is for the content, not for blank space under it (Pranshu, Oct 21
    2026). A popup body is a flex column; put .nx-fill on the one part that
    should take the rest of the height - the notes textarea, the list, the
    table, the preview - and it grows into the space the floor reserved.
@@ -8000,7 +8000,7 @@ body.sched-stretching, body.sched-stretching * { cursor: ew-resize !important; u
 
 /* Drill-down */
 .bi-scrim { position: fixed; inset: 0; background: rgba(15,23,42,0.45); z-index: 1400; display: flex; align-items: center; justify-content: center; padding: 16px; }
-/* The popup rule: 60% of the screen, the list taking the height (nx-fill). */
+/* The popup rule: 72% of the screen, the list taking the height (nx-fill). */
 .bi-modal { background: var(--card); border-radius: 16px; box-shadow: 0 24px 64px rgba(0,0,0,.25); width: max(420px, 72vw); max-width: 100%; min-height: 60vh; max-height: 85vh; display: flex; flex-direction: column; overflow: hidden; }
 .bi-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--line); }
 .bi-modal-body { padding: 16px 18px 18px; overflow: auto; flex: 1; min-height: 0; }

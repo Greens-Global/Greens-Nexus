@@ -1,6 +1,6 @@
 // Operations > Reports drill-down: click a tenant and see their units,
 // balance, payments and Cubby ledger; click a unit and see who has rented it.
-// One panel, 60% of the screen (CLAUDE.md popup rule), full screen on a phone.
+// One panel, 72% of the screen (CLAUDE.md popup rule), full screen on a phone.
 // A tenant's units open the unit, a unit's tenants open the tenant.
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ExternalLink, X } from 'lucide-react';

@@ -23,7 +23,7 @@ const KIND_WORDS = { created: 'created', submitted: 'submitted for review', publ
   sign_voided: 'canceled a signing request for', sign_expired: 'let a signing request expire for', course_created: 'created course', course_published: 'published course', course_completed: 'completed course', quiz_unlocked: 'unlocked the quiz on', migrated: 'ran the migration', edited: 'edited' };
 
 // Close a reader report or a page request with a word back to the person
-// (WP 4.3, Oct 29 2026) - a 60% popup, never the browser's prompt box.
+// (WP 4.3, Oct 29 2026) - a 72% popup, never the browser's prompt box.
 function NoteModal({ title, about, label, initial = '', confirm, onSave, onClose }) {
   const [note, setNote] = useState(initial);
   const [busy, setBusy] = useState(false);

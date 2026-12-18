@@ -81,7 +81,7 @@ export function ProbationBadge({ p, size = 'sm' }) {
 }
 
 // One popup shape for every probation dialog: a sheet from the right (the
-// shared Modal, 60% rule), the body a flex column. A question inside stays
+// shared Modal, 72% rule), the body a flex column. A question inside stays
 // dialog.confirm.
 function Popup({ title, sub, onClose, children, footer }) {
   return (

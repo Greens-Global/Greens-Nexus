@@ -386,7 +386,7 @@ function AddChartModal({ tasks, store, initial, onClose, onSave }) {
 
   const sel = { ...inputStyle, cursor: 'pointer', appearance: 'auto' };
   const lbl = { display: 'block', fontSize: 12, color: NX.dim, marginBottom: 4 };
-  // A phone gets the full-screen sheet; elsewhere the 60% popup (.nx-popup).
+  // A phone gets the full-screen sheet; elsewhere the 72% popup (.nx-popup).
   const isMobile = useIsMobile();
 
   const initialCfgRef = useRef(cfg);

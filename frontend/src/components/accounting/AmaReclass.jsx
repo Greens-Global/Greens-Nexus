@@ -669,7 +669,7 @@ function SearchPick({ id, source, label, value, onChange, placeholder, exclude =
 }
 
 // Neil, 12/14/2026: Change This Line and a question open at the standard
-// record width (72%, like a task or a ticket), not the small 60% sheet.
+// record width (72%, like a task or a ticket), capped like them.
 // A phone keeps its full-width sheet.
 export const amaSheetWidth = () => (typeof window !== 'undefined' && window.innerWidth <= 640 ? '100%' : RECORD_SHEET_WIDTH);
 

@@ -1,6 +1,6 @@
 // Item Management - the item record (Items redesign, Neil 11/02/2026).
 //
-// A sheet from the right (the 60% rule): the photo, where the item is right
+// A sheet from the right (the 72% rule): the photo, where the item is right
 // now ("With Amy Lee since 10/29/2026"), the In Use track from the handover to
 // the due date (orange while it runs, red once overdue, green once back), what
 // this person may do with it, and ONE timeline of its checkouts, assignments

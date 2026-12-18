@@ -3008,7 +3008,7 @@ function ManageMobileSheet({ m }) {
 
   return (
     <div className="modal-overlay links-manage-overlay" onClick={onClose}>
-      <div className="modal-content links-manage-sheet" onClick={e => e.stopPropagation()} aria-label="Manage Links">
+      <div className="modal-content links-manage-sheet nx-popup" onClick={e => e.stopPropagation()} aria-label="Manage Links">
         <div className="links-manage-head">
           <h3>Manage Links</h3>
           <button className="close-btn" onClick={onClose} aria-label="Close"><X size={18} /></button>

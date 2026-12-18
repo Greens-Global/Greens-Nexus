@@ -390,7 +390,7 @@ function LinksFolderTile({ link, color, onOpen, style }) {
 // LinksFolderTile so it's visually identical to the widget's own preview
 // tiles and to External Links' own folder popup. 72vw width + a single
 // horizontally-scrolling row instead of a wrapping grid (Aug 15 - "opening
-// the folder... it should open horizontally, and the popup should use 60%
+// the folder... it should open horizontally, and the popup should use 72%
 // of screen"), matching every other popup's width convention in this app.
 // Portaled straight to document.body (Aug 15, "when i click on the folder
 // present on dashboard, my screen starts flickering") - this modal was
