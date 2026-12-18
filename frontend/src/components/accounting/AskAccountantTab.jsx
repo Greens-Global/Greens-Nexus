@@ -100,7 +100,7 @@ const statusText = (r) => (r.reclassed && r.status !== 'Resolved' ? `${r.status}
  *  AMA report shows "Charge Card Transaction - GG - Amex - 1009: ... AMAZON
  *  MARKETPLACE", not the batch title "Credit card transactions(...): Batch
  *  Summary Entry"), else the entry's description. */
-export const lineText = (r) => r.memo || r.description || '';
+export const lineText = (r) => r.memo || r.cardMemo || r.description || '';
 
 // The grid's columns (Oct 22): each with its text for the cell, the filter
 // box under its header (Neil: "a search box at the top of every column,
@@ -151,7 +151,7 @@ export const GRID_COLUMNS = [
   { key: 'status', label: 'Status', text: statusText },
   { key: 'lastReply', label: 'Last Reply', text: (r) => (r.lastReplyAt ? formatDateTime(r.lastReplyAt) : '') },
   // Hidden until ticked under Columns.
-  { key: 'memo', label: 'Memo', text: (r) => r.memo || '', width: 280, off: true },
+  { key: 'memo', label: 'Memo', text: (r) => r.memo || r.cardMemo || '', width: 280, off: true },
   { key: 'entity', label: 'Entity', text: (r) => r.entityCode || '', off: true },
   { key: 'entry', label: 'Entry', text: (r) => r.entryNo || '', off: true },
   { key: 'docNo', label: 'Doc No', text: (r) => r.docNo || '', off: true },
@@ -246,7 +246,7 @@ export function visibleRows(rows, { status = 'Open', mine = 'all', me = '', text
   const q = text.trim().toLowerCase();
   return (rows || []).filter((r) => (status === 'All' || r.status === status)
     && (mine === 'all' || !MINE[mine] || MINE[mine](r, me))
-    && (!q || [r.entityCode, r.entryNo, r.accountNo, r.accountTitle, r.description, r.memo, r.party, r.department, r.vendor, r.customer, r.employee, r.item, r.project, r.docNo, r.journal, r.custom, r.question, r.askedByName, r.askedBy, r.accountantName, r.accountant, String(r.amount), r.note, otherSideText(r.otherSide)]
+    && (!q || [r.entityCode, r.entryNo, r.accountNo, r.accountTitle, r.description, r.memo, r.cardMemo, r.party, r.department, r.vendor, r.customer, r.employee, r.item, r.project, r.docNo, r.journal, r.custom, r.question, r.askedByName, r.askedBy, r.accountantName, r.accountant, String(r.amount), r.note, otherSideText(r.otherSide)]
       .some((v) => String(v || '').toLowerCase().includes(q))));
 }
 
@@ -883,6 +883,11 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
             <span style={{ color: 'var(--text-secondary)' }}>No Ask My Accountant account was found on the ledger - questions asked on ledger lines still show here.</span>
           )}
           {data.ledgerError && <span style={{ color: 'var(--bad-fg, #dc2626)' }}>The ledger could not be read: {data.ledgerError}</span>}
+          {data.cardMemosReading > 0 && (
+            <span>
+              Reading {data.cardMemosReading.toLocaleString('en-US')} credit card {data.cardMemosReading === 1 ? 'description' : 'descriptions'} from Intacct. Refresh in a few minutes to see them.
+            </span>
+          )}
           {outside && (
             <span role="note" style={{ color: 'var(--text-secondary)', display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
               <span>
@@ -957,7 +962,7 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
                         entry: <td style={w('entry', nowrap)}>{r.entryNo || dash}</td>,
                         account: <td style={w('account')} title={`${r.accountNo} ${r.accountTitle}`}><span className="acct-code">{r.accountNo}</span>{r.accountTitle}</td>,
                         otherSide: <td style={w('otherSide', { ...ellipsis, maxWidth: 220 })}><OtherSideCell side={r.otherSide} /></td>,
-                        memo: <td style={w('memo', { ...ellipsis, maxWidth: 340 })} title={r.memo || undefined}><MemoCell row={r} onOpen={changeOf(r)} /></td>,
+                        memo: <td style={w('memo', { ...ellipsis, maxWidth: 340 })} title={r.memo || r.cardMemo || undefined}><MemoCell row={r} onOpen={changeOf(r)} /></td>,
                         description: <td style={w('description', { ...ellipsis, maxWidth: 340 })} title={[lineText(r), r.description && r.description !== lineText(r) ? `Entry: ${r.description}` : ''].filter(Boolean).join('\n') || undefined}>{lineText(r) || dash}</td>,
                         docNo: <td style={w('docNo', nowrap)}>{r.docNo || dash}</td>,
                         customer: <td style={w('customer', { ...ellipsis, maxWidth: 200 })}><FieldCell row={r} kind="customer" text={r.customer || ''} onOpen={changeOf(r)} /></td>,
