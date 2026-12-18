@@ -18,7 +18,7 @@ import { linesFile } from './linesExport';
 import EntryDetail from './EntryDetail';
 import { takePendingOpen } from '../../lib/pendingOpen';
 import AskAccountantDialog, { LineFacts, PersonSelect, amountText, usePeople } from './AskAccountantDialog';
-import { AWAITING, FieldCell, amaSheetWidth, MemoCell, changeSummary, NoteCell, OtherSideCell, PushBatchDialog, ReclassCell, ReclassDialog, missingEntries, otherSideText, reclassLabel, sideFor, useOffsets } from './AmaReclass';
+import { AWAITING, FieldCell, GlCell, amaSheetWidth, cellEditable, MemoCell, changeSummary, NoteCell, OtherSideCell, PushBatchDialog, ReclassCell, ReclassDialog, missingEntries, otherSideText, reclassLabel, sideFor, useOffsets } from './AmaReclass';
 import { AMA_PUSH_BATCH_LIMIT_DEFAULT, AMA_RECLASS_MODE_DEFAULT, AMA_SHOW_ACCOUNT_COLUMN } from './assumptions';
 import { Avatar, DateField } from '../../tasks/components';
 import { dialog } from '../../ui/dialog';
@@ -192,6 +192,54 @@ const MINE = {
   asked: (r, me) => r.askedBy === me,
   awaiting: (r) => r.reclass?.status === AWAITING,    // CR-13: the bookkeeper's queue
 };
+
+// The filters live in the address (Neil, 12/17/2026: "If an entity is selected
+// and we refresh the page ... it loses the filters"; he took the address over
+// the profile): the entity, the status, whose, the filter box and the column
+// boxes, so a refresh, Back or a link sent to someone opens the same view. The
+// period stays the person's own, saved with their layout. A value at its
+// default is left out, and other screens' words in the address are kept.
+const URL_KEYS = ['entity', 'status', 'whose', 'q', 'cols'];
+
+/** The filters an address carries (anything unknown falls back to the default). */
+export function amaFiltersFrom(search) {
+  const p = new URLSearchParams(search || '');
+  const status = p.get('status') || '';
+  const whose = p.get('whose') || '';
+  let cols = {};
+  try {
+    const raw = JSON.parse(p.get('cols') || '{}');
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      cols = Object.fromEntries(Object.entries(raw).filter(([k, v]) => GRID_COLUMNS.some((c) => c.key === k)
+        && (typeof v === 'string' || (v && typeof v === 'object' && !Array.isArray(v)))));
+    }
+  } catch { cols = {}; }
+  return {
+    entity: (p.get('entity') || '').slice(0, 40),
+    status: STATUS_FILTERS.includes(status) ? status : 'Open',
+    mine: whose && MINE[whose] ? whose : 'all',
+    text: (p.get('q') || '').slice(0, 200),
+    cols,
+  };
+}
+
+/** The address's query for these filters, keeping every other word in it. */
+export function amaSearchFor(search, { entity = '', status = 'Open', mine = 'all', text = '', cols = {} } = {}) {
+  const p = new URLSearchParams(search || '');
+  URL_KEYS.forEach((k) => p.delete(k));
+  if (entity) p.set('entity', entity);
+  if (status && status !== 'Open') p.set('status', status);
+  if (mine && mine !== 'all') p.set('whose', mine);
+  if (text.trim()) p.set('q', text);
+  const set = Object.fromEntries(Object.entries(cols || {}).filter(([k, v]) => columnFilterSet(GRID_COLUMNS.find((c) => c.key === k), v)));
+  if (Object.keys(set).length) p.set('cols', JSON.stringify(set));
+  const out = p.toString();
+  return out ? `?${out}` : '';
+}
+
+// Only the Ask My Accountant page reads or writes the address's filters.
+const onAmaPage = () => typeof window !== 'undefined' && /\/ama\/?$/.test(window.location.pathname);
+const firstFilters = () => (onAmaPage() ? amaFiltersFrom(window.location.search) : amaFiltersFrom(''));
 
 /** The rows a status, a "mine" choice and the filter box let through. */
 export function visibleRows(rows, { status = 'Open', mine = 'all', me = '', text = '' } = {}) {
@@ -591,16 +639,17 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
   const custom = useCustomizePrefs(['density', 'pageSize', 'historicalEntities']);
   const py = DENSITIES.find((x) => x.key === custom.density)?.py || '5px';
   const [entities, setEntities] = useState([]);
-  const [entity, setEntity] = useState('');
+  const [start] = useState(firstFilters);
+  const [entity, setEntity] = useState(start.entity);
   // Items 04 and 05: the period and Full Width are the person's own, saved with their layout.
   const [prefs, setPrefs] = useAccountingPrefs();
   const period = periodRange(prefs.amaPeriod);
   const { from, to } = period;
   const setPeriod = (next) => setPrefs({ amaPeriod: next });
   const pickPeriod = (key) => setPeriod(key === 'custom' ? { key, from, to } : { key });
-  const [status, setStatus] = useState('Open');
-  const [mine, setMine] = useState('all');
-  const [text, setText] = useState('');
+  const [status, setStatus] = useState(start.status);
+  const [mine, setMine] = useState(start.mine);
+  const [text, setText] = useState(start.text);
   const [reloads, setReloads] = useState(0);
   const [res, setRes] = useState({ key: null, data: null, error: null });
   // The row in the side panel. The bell's "Open AMA" names a question
@@ -667,7 +716,14 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
   // view sorts otherwise.
   const shownLines = useMemo(() => visibleRows(all, { status: 'All', mine, me, text }), [all, mine, me, text]);
   // The column filters (Oct 22; columnFilters.jsx, shared with MRE).
-  const { typed, setFilter, clear: clearTyped, filtering, rows: boxed } = useColumnFilters(shownLines, GRID_COLUMNS);
+  const { typed, setFilter, clear: clearTyped, filtering, rows: boxed } = useColumnFilters(shownLines, GRID_COLUMNS, start.cols);
+  useEffect(() => {
+    if (!onAmaPage()) return;
+    try {
+      const url = `${window.location.pathname}${amaSearchFor(window.location.search, { entity, status, mine, text, cols: typed })}${window.location.hash}`;
+      if (url !== `${window.location.pathname}${window.location.search}${window.location.hash}`) window.history.replaceState(window.history.state, '', url);
+    } catch { /* not in a browser */ }
+  }, [entity, status, mine, text, typed]);
   // The 12/14/2026 order reaches everyone once (Neil: "Everyone's ask my
   // accountant should reset to the new default once"); saved views are kept.
   const view = useTableView('ama-questions', AMA_VIEW_COLUMNS, boxed, { sort: AMA_SORT, resetOnce: AMA_LAYOUT_RESET, ready: accountingPrefsLoaded() });
@@ -701,7 +757,7 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
   const editor = canEdit || !!data?.canEdit;
   const accountsText = (data?.accounts || []).map((a) => `${a.code}${a.title ? ` ${a.title}` : ''}`).join(', ');
 
-  const amaCodes = new Set((data?.accounts || []).map((a) => a.code));
+  const amaCodes = useMemo(() => new Set((data?.accounts || []).map((a) => a.code)), [data]);
   // Every field of a line can be proposed for change (Neil, 12/02/2026); only
   // a line on an Ask My Accountant account may move to another GL.
   const changeOf = (r) => (r.entryId || r.entryNo ? setReclassing : undefined);
@@ -916,7 +972,9 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
                         custom: <td style={w('custom')} title={r.custom || undefined}>{r.custom || dash}</td>,
                         amount: <td style={w('amount', num)}><Amount value={r.amount} /></td>,
                         notes: <td style={w('notes', {})}><NoteCell key={`${r.id}:${r.note}`} row={r} onSaved={noteSaved} /></td>,
-                        reclass: <td style={w('reclass', {})}>{amaCodes.has(r.accountNo) || r.reclass ? <ReclassCell row={r} canMoveGl={amaCodes.has(r.accountNo)} onOpen={setReclassing} /> : dash}</td>,
+                        reclass: <td style={w('reclass', { minWidth: 220 })}>{amaCodes.has(r.accountNo) && cellEditable(r.reclass, bookkeeper)
+                          ? <GlCell row={r} isBookkeeper={bookkeeper} reclassMode={reclassMode} skip={amaCodes} onSaved={reclassSaved} onMore={setReclassing} />
+                          : amaCodes.has(r.accountNo) || r.reclass ? <ReclassCell row={r} canMoveGl={amaCodes.has(r.accountNo)} onOpen={setReclassing} /> : dash}</td>,
                         question: <td style={w('question')} title={r.question}>{r.question || <span style={muted}>Not Asked Yet</span>}</td>,
                         askedBy: <td style={w('askedBy', nowrap)}>{person(r.askedByName, r.askedBy) || dash}</td>,
                         accountant: <td style={w('accountant', nowrap)}>{person(r.accountantName, r.accountant) || dash}</td>,

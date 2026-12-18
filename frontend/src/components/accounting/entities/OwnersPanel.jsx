@@ -6,22 +6,25 @@ import { formatDate } from '../../../lib/datetime';
 import { FS } from '../../../lib/typeScale';
 import { dialog } from '../../../ui/dialog';
 import { pctText } from './structureModel';
+import { isPerson } from './entityWords';
+import LoadingButton from '../../../ui/LoadingButton';
 
 // The owners of an entity that is NOT a deal (Neil, 11/17/2026): another of
 // our entities, an Investor Relations profile, or a person or outside party
 // by name. A deal's members are kept on the deal in Investor Relations - the
 // server refuses an owner row for a deal's entity, and this panel says where
 // to go instead. An owner who leaves is ended with a date and stays in the
-// history; nothing here deletes.
+// history; nothing here deletes. A person or a married couple whose books we
+// keep is an owner like any entity, listed first (Neil, 12/17/2026), and is
+// never owned by anyone itself.
 
-const KINDS = [['entity', 'One of Our Entities'], ['investor', 'An Investor in Investor Relations'], ['person', 'A Person or Outside Party']];
+const KINDS = [['entity', 'One of Our Entities or People'], ['investor', 'An Investor in Investor Relations'], ['person', 'A Person or Outside Party']];
 const blank = { ownerKind: 'entity', ownerCode: '', investorId: '', ownerName: '', pct: '', ownerClass: '', since: '' };
 
 export default function OwnersPanel({ entity, entities = [], onChanged, onOpenDeal }) {
   const [adding, setAdding] = useState(false);
   const [f, setF] = useState(blank);
   const [investors, setInvestors] = useState(null);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const set = (p) => setF((x) => ({ ...x, ...p }));
 
@@ -39,21 +42,27 @@ export default function OwnersPanel({ entity, entities = [], onChanged, onOpenDe
     );
   }
 
+  if (isPerson(entity.entityType)) {
+    return (
+      <p className="ent-muted" style={{ fontSize: FS.body }}>
+        {entity.entityType === 'joint' ? 'A married couple is' : 'A person is'} not owned by anyone. To record what {entity.name} {entity.entityType === 'joint' ? 'own' : 'owns'}, open each entity and add {entity.entityType === 'joint' ? 'them' : 'this person'} as an owner there.
+      </p>
+    );
+  }
+
   const others = entities.filter((x) => x.kind === 'entity' && x.code !== entity.code);
+  const people = others.filter((x) => x.person);
+  const companies = others.filter((x) => !x.person);
   const current = (entity.owners || []).filter((o) => o.source === 'entity');
   const add = async () => {
-    setBusy(true);
     setError('');
     try {
       await api.addLegalEntityOwner(entity.code, { ...f, pct: f.pct === '' ? null : Number(f.pct) });
-      setF(blank);
-      setAdding(false);
-      onChanged?.();
     } catch (e) {
       setError(e?.message || 'Could not add the owner.');
-    } finally {
-      setBusy(false);
+      throw e;
     }
+    return () => { setF(blank); setAdding(false); onChanged?.(); };
   };
   const end = async (o) => {
     const now = new Date();
@@ -104,7 +113,14 @@ export default function OwnersPanel({ entity, entities = [], onChanged, onOpenDe
               {f.ownerKind === 'entity' && (
                 <select className="form-input" value={f.ownerCode} onChange={(e) => set({ ownerCode: e.target.value })}>
                   <option value="">Pick an entity</option>
-                  {others.map((x) => <option key={x.code} value={x.code}>{x.name} ({x.code})</option>)}
+                  {people.length > 0 && (
+                    <optgroup label="People">
+                      {people.map((x) => <option key={x.code} value={x.code}>{x.name}</option>)}
+                    </optgroup>
+                  )}
+                  <optgroup label={people.length ? 'Companies' : 'Entities'}>
+                    {companies.map((x) => <option key={x.code} value={x.code}>{x.name}</option>)}
+                  </optgroup>
                 </select>
               )}
               {f.ownerKind === 'investor' && (
@@ -127,7 +143,7 @@ export default function OwnersPanel({ entity, entities = [], onChanged, onOpenDe
           </label>
           {error && <p role="alert" style={{ color: 'var(--danger, #dc2626)', fontSize: FS.body }}>{error}</p>}
           <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="primary-btn" disabled={busy} onClick={add}>Add Owner</button>
+            <LoadingButton onClick={add} busyLabel="Adding…" doneLabel="Added">Add Owner</LoadingButton>
             <button type="button" className="secondary-btn" onClick={() => { setAdding(false); setError(''); }}>Cancel</button>
           </div>
         </div>

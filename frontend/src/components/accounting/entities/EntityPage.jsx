@@ -10,7 +10,7 @@ import { lineQuery } from '../reportModel';
 import { requestStatement } from '../drill';
 import StructureChart from './StructureChart';
 import EntityEditSheet from './EntityEditSheet';
-import { MANAGEMENT } from './entityWords';
+import { MANAGEMENT, isPerson, lookLikePerson, stateName } from './entityWords';
 import OwnersPanel from './OwnersPanel';
 import OwnershipBar from './OwnershipBar';
 import LoadingButton from '../../../ui/LoadingButton';
@@ -61,6 +61,7 @@ export default function EntityPage({ code, onSubChange, onOpenEntity }) {
   const [loans, setLoans] = useState(null);
   const [agreements, setAgreements] = useState(null);
   const [editing, setEditing] = useState(false);
+  const [startAs, setStartAs] = useState('');
   const [matching, setMatching] = useState(false);
   const [ein, setEin] = useState('');
   const [lines, setLines] = useState(null);
@@ -172,11 +173,71 @@ export default function EntityPage({ code, onSubChange, onOpenEntity }) {
     ['Also Registered In', (e.foreignStates || []).map((s) => s.state).join(', ')],
     ['Signers', (e.signers || []).map((s) => [s.name, s.title].filter(Boolean).join(', ')).join('; ')],
     ['Steward', e.steward],
-    ['Locations', (e.locations || []).filter((l) => !placeBooks.has(l.code)).map((l) => `${l.code}${l.name ? ` ${l.name}` : ''}`).join(', ')],
     ['Reports Under', e.parentCode ? `${e.parentCode} ${e.parentName}`.trim() : ''],
     ['Egnyte Folder', e.egnyteFolder],
     ['Notes', e.notes],
   ];
+
+  // People are entities too (Neil, 12/17/2026): an individual or a married
+  // couple keeps its books here like any company. Its page says who they are,
+  // never a company's facts (no formation, agent or manager), and what they own.
+  const person = isPerson(e.entityType);
+  const mayBePerson = !e.entityType && !person && e.kind !== 'location' && lookLikePerson(e.booksName || e.name);
+  const personRows = [
+    [e.entityType === 'joint' ? 'The Two of Them' : 'Who', (e.people || []).length ? (
+      <span>{e.people.map((p, i) => (
+        <span key={`${p.name}-${i}`}>{i > 0 && ' and '}
+          {p.code ? <button type="button" className="ent-link" onClick={() => openEntity(p.code)}>{p.name}</button> : p.name}
+          {p.code && <span className="ent-muted" style={{ fontSize: FS.meta }}> ({p.code})</span>}
+        </span>
+      ))}</span>
+    ) : <span className="ent-muted">Not named yet</span>],
+    ['Part Of', (e.partOf || []).length ? (
+      <span>{e.partOf.map((x, i) => <span key={x.code}>{i > 0 && ', '}<button type="button" className="ent-link" onClick={() => openEntity(x.code)}>{x.name}</button></span>)}</span>
+    ) : ''],
+    ['Lives In', stateName(e.formedState)],
+    ['Address', e.address],
+    ['Employer EIN', e.hasEin ? (
+      <span>{ein || e.einMasked} {e.canFull && !ein && <button type="button" className="ent-link" onClick={showEin}>Show</button>}</span>
+    ) : ''],
+    ['Status', e.status && e.status !== 'active' ? STATUS_WORDS[e.status] : ''],
+    ['Reports Under', e.parentCode ? `${e.parentName || e.parentCode}` : ''],
+    ['Steward', e.steward],
+    ['Egnyte Folder', e.egnyteFolder],
+    ['Notes', e.notes],
+  ];
+  // A company's empty facts are one quiet line, not a column of "Not recorded".
+  const missing = person ? [] : [
+    !e.legalName && 'Legal Name', !e.typeLine && 'Type', !e.formedState && !e.formedOn && 'Where and When Formed', !e.hasEin && 'EIN',
+  ].filter(Boolean);
+  const companyRows = legalRows
+    .map((r) => {
+      if (r[0] === 'Legal Name' && !e.legalName) return null;
+      if (r[0] === 'Type' && !e.typeLine) return null;
+      if (r[0] === 'Formed' && !e.formedState && !e.formedOn) return null;
+      if (r[0] === 'EIN' && !e.hasEin) return null;
+      if (r[0] === 'Status' && e.status === 'active' && !e.endedOn) return null;
+      if (r[0] === 'Reports Under') return e.parentCode ? ['Reports Under', e.parentName || e.parentCode] : null;
+      return r;
+    });
+  const bookLocations = (e.locations || []).filter((l) => !placeBooks.has(l.code));
+  const locationStatement = (c) => requestStatement({ entities: [c], from: books?.yearFrom || `${(asOf || '').slice(0, 4)}-01-01`, to: asOf, report: 'pnl' });
+  const inTheBooks = bookLocations.length > 0 && (
+    <section style={{ marginTop: 22 }}>
+      <h3 className="ent-head3">In the Books</h3>
+      <p className="ent-muted" style={{ fontSize: FS.label, margin: '0 0 4px' }}>
+        {bookLocations.length === 1 ? 'One location keeps' : `${bookLocations.length} locations keep`} {person ? 'their' : 'its'} books under {e.name}. Select one to open its Income Statement.
+      </p>
+      <div className="ent-lines">
+        {bookLocations.map((l) => (
+          <div key={l.code} className="ent-line" style={{ display: 'block' }}>
+            <button type="button" className="ent-link" onClick={() => locationStatement(l.code)}>{l.name || l.code}</button>
+            <span className="ent-code">{l.code}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
 
   const placeName = (p) => (e.seesAssets
     ? <button type="button" className="ent-link" onClick={() => openAsset(p.id)}>{p.name}</button>
@@ -242,7 +303,17 @@ export default function EntityPage({ code, onSubChange, onOpenEntity }) {
     </div>
   );
 
-  const ownerLines = (
+  const ownedLines = (
+    <div className="ent-lines">
+      {(e.owned || []).length ? e.owned.map((o) => (
+        <div key={o.id} className="ent-line ent-line--split">
+          <button type="button" className="ent-link" onClick={() => openEntity(o.code)}>{o.label}</button>
+          <b>{pctText(o.pct)}</b>
+        </div>
+      )) : <div className="ent-line ent-muted">Nothing recorded yet - add {e.entityType === 'joint' ? 'them' : 'this person'} as an owner on each entity they own.</div>}
+    </div>
+  );
+  const ownerLines = person ? ownedLines : (
     <div className="ent-lines">
       {(e.owners || []).length ? (
         <>
@@ -289,10 +360,17 @@ export default function EntityPage({ code, onSubChange, onOpenEntity }) {
       <header className="ent-head">
         <h2 style={{ fontSize: FS.page, margin: 0 }}>{e.name}</h2>
         <p className="ent-muted" style={{ margin: '2px 0 0', fontSize: FS.body }}>
-          {[code, e.typeLine, STATUS_WORDS[e.status] && e.status !== 'active' ? STATUS_WORDS[e.status] : '', e.deal ? `Deal: ${e.deal.name}` : '', e.kind === 'location' ? 'Location' : ''].filter(Boolean).join(' - ')}
+          {[e.kind === 'location' ? 'Location' : e.typeLine, STATUS_WORDS[e.status] && e.status !== 'active' ? STATUS_WORDS[e.status] : '', e.deal ? `Deal: ${e.deal.name}` : '', code].filter(Boolean).join(' - ')}
         </p>
         {e.company && <p className="ent-muted" style={{ margin: '2px 0 0', fontSize: FS.label }}>Also the Nexus company {e.company.name}: its legal name, EIN, address and signatory come from Settings &gt; Companies.</p>}
-        {!e.recorded && e.canEdit && <p style={{ margin: '6px 0 0', fontSize: FS.body }}>No legal record yet. <button type="button" className="ent-link" onClick={() => setEditing(true)}>Add the legal facts</button></p>}
+        {mayBePerson && e.canEdit && (
+          <p style={{ margin: '6px 0 0', fontSize: FS.body }}>
+            This looks like {lookLikePerson(e.booksName || e.name) === 'joint' ? 'a married couple' : 'a person'}, not a company.{' '}
+            <button type="button" className="ent-link" onClick={() => { setStartAs(lookLikePerson(e.booksName || e.name)); setEditing(true); }}>
+              Mark It as {lookLikePerson(e.booksName || e.name) === 'joint' ? 'a Married Couple' : 'a Person'}
+            </button>
+          </p>
+        )}
       </header>
 
       <div className="scroll-tabs ent-tabs" role="tablist" aria-label="Entity sections">
@@ -302,10 +380,19 @@ export default function EntityPage({ code, onSubChange, onOpenEntity }) {
       {tab === 'overview' && (
         <>
           <div className="ent-two">
-            <section><h3 className="ent-head3">Legal</h3><Kv rows={legalRows} /></section>
+            <section>
+              <h3 className="ent-head3">{person ? 'Who They Are' : 'Legal'}</h3>
+              <Kv rows={person ? personRows : companyRows} />
+              {missing.length > 0 && (
+                <p className="ent-muted ent-missing">
+                  Not recorded yet: {missing.join(', ')}.{e.canEdit && <> <button type="button" className="ent-link" onClick={() => setEditing(true)}>Add Them</button></>}
+                </p>
+              )}
+              {inTheBooks}
+            </section>
             <section>
               <h3 className="ent-head3">The Books</h3>{booksLines}
-              <h3 className="ent-head3" style={{ marginTop: 22 }}>Ownership</h3>{ownerLines}
+              <h3 className="ent-head3" style={{ marginTop: 22 }}>{person ? 'What They Own' : 'Ownership'}</h3>{ownerLines}
             </section>
           </div>
           {(places.length > 0 || (e.editsAssets && e.canEdit)) && e.kind !== 'location' && (
@@ -332,7 +419,7 @@ export default function EntityPage({ code, onSubChange, onOpenEntity }) {
               <h3 className="ent-head3">Owners</h3>
               <OwnersPanel entity={e} entities={list} onChanged={reload} onOpenDeal={openDeal} />
             </section>
-            <section><h3 className="ent-head3">Through the Chain</h3>{ownerLines}</section>
+            <section><h3 className="ent-head3">{person ? 'What They Own' : 'Through the Chain'}</h3>{ownerLines}</section>
           </div>
         </>
       )}
@@ -409,8 +496,8 @@ export default function EntityPage({ code, onSubChange, onOpenEntity }) {
       {e.updatedAt && <p className="ent-muted" style={{ fontSize: FS.meta, marginTop: 28 }}>Legal record last saved {formatDateTime(e.updatedAt)}{e.updatedBy ? ` by ${e.updatedBy}` : ''}</p>}
 
       {editing && (
-        <EntityEditSheet entity={e} entities={list} canFull={e.canFull} onClose={() => setEditing(false)}
-          onSaved={() => { setEditing(false); reload(); }} />
+        <EntityEditSheet entity={e} entities={list} canFull={e.canFull} startAs={startAs} onClose={() => { setEditing(false); setStartAs(''); }}
+          onSaved={() => { setEditing(false); setStartAs(''); reload(); }} />
       )}
       {lines && <LinesPanel title={lines.title} caption={lines.caption} queries={lines.queries} report={lines.report} widthsKey="entity" onClose={() => setLines(null)} />}
     </div>

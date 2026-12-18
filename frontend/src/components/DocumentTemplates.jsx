@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Search, Plus, FileText, Award, Star, FileUp, Sparkles, ArrowLeft, ChevronRight, Users, Scale, Receipt, Wrench, Handshake, Cpu, Briefcase, Mail } from 'lucide-react';
 import NewButton from './NewButton';
-import { TEMPLATE_CATEGORIES } from '../lib/templateCategories';
+import { TEMPLATE_CATEGORIES, categoriesOf, categoryFromName } from '../lib/templateCategories';
 import { UNTITLED_TEMPLATE } from '../lib/untitled';
 import { api } from '../api';
 import { useRole } from '../contexts/RoleContext';
@@ -195,6 +195,22 @@ function DepartmentModal({ template, onClose, onSaved, toastErr }) {
 
 const categoryLabel = (key) => CATEGORIES.find(([v]) => v === key)?.[1] || key;
 
+// "New Category..." in a category picker (Pranshu, 12/17/2026): the name is
+// asked, and the category is there once a template is in it.
+const NEW_CATEGORY = '__new__';
+const CategoryOptions = ({ categories, current }) => (
+  <>
+    {categories.filter(([v]) => v !== 'letterhead' || current === 'letterhead').map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+    <option value={NEW_CATEGORY}>New Category...</option>
+  </>
+);
+async function chosenCategory(value, categories) {
+  if (value !== NEW_CATEGORY) return value;
+  const typed = await dialog.prompt('What should the new category be called?', {
+    title: 'New Category', placeholder: 'For example: Onboarding', confirmText: 'Create', required: true });
+  return typed ? categoryFromName(typed, categories) : '';
+}
+
 // The board (Pranshu, 11/13/2026, canvas https://claude.ai/artifact/TapZUK47Diz1k3jgFh5TNW):
 // one card per category that has a template; a category with none has no card.
 const CATEGORY_META = {
@@ -211,11 +227,11 @@ const CATEGORY_META = {
 };
 
 function CategoryCards({ templates, onOpen }) {
-  const cards = templateCards(templates, CATEGORIES);
+  const cards = templateCards(templates, categoriesOf(templates));
   return (
     <div className="nx-tc-grid">
       {cards.map((c) => {
-        const { blurb, Icon } = CATEGORY_META[c.key] || CATEGORY_META.general;
+        const { blurb, Icon } = CATEGORY_META[c.key] || { blurb: 'Added by your team', Icon: FileText };
         return (
           <button key={c.key} type="button" className="nx-tc" onClick={() => onOpen(c.key)} aria-label={`${c.label}, ${c.rows.length} template${c.rows.length === 1 ? '' : 's'}`}>
             <span className="nx-tc-top">
@@ -239,7 +255,7 @@ function CategoryCards({ templates, onOpen }) {
 }
 
 // The row a template opens beside the list: its page, one status and every action by name.
-function TemplatePanel({ template: t, onClose, onEdit, onUse, onDepartment, onChanged, toastOk, toastErr }) {
+function TemplatePanel({ template: t, categories, onClose, onEdit, onUse, onDepartment, onChanged, toastOk, toastErr }) {
   const [busy, setBusy] = useState('');
   const [versions, setVersions] = useState([]);
   useEffect(() => {
@@ -275,8 +291,11 @@ function TemplatePanel({ template: t, onClose, onEdit, onUse, onDepartment, onCh
         <div><dt>Category</dt><dd>
           {/* Any template, published too, changes category here (Pranshu, 12/06/2026); saves on change. */}
           <select className="form-input" aria-label="Category" value={t.category || 'general'} disabled={busy === 'cat'}
-            onChange={e => { const c = e.target.value; run('cat', () => api.updateDocTemplate(t.id, { category: c }), `Moved to ${categoryLabel(c)}`); }}>
-            {CATEGORIES.filter(([v]) => v !== 'letterhead' || t.category === 'letterhead').map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            onChange={async e => {
+              const c = await chosenCategory(e.target.value, categories);
+              if (c && c !== t.category) run('cat', () => api.updateDocTemplate(t.id, { category: c }), `Moved to ${categoryLabel(c)}`);
+            }}>
+            <CategoryOptions categories={categories} current={t.category} />
           </select>
         </dd></div>
         <div><dt>Maintained By</dt><dd>{t.department || 'Company-Wide'}</dd></div>
@@ -385,6 +404,19 @@ export default function DocumentTemplates({ employees = [], entities = [], toast
   }, [templates, search, statusFilter]);
   const visible = useMemo(() => (category ? current.filter(t => t.category === category) : current), [current, category]);
   const pickedRows = pickedAmong(visible, picked);
+  const categories = useMemo(() => categoriesOf(templates), [templates]);
+  // Move the ticked templates to one category (Pranshu, 12/17/2026), a new one
+  // too. Each is its own save, so one refused is named and the rest move.
+  const movePicked = async (value) => {
+    const c = await chosenCategory(value, categories);
+    if (!c) return;
+    const rows = pickedRows.filter(t => t.category !== c);
+    const { done, failed } = await settleEach(rows, t => api.updateDocTemplate(t.id, { category: c }));
+    setPicked(new Set());
+    await load();
+    if (done.length) toastOk?.(`Moved ${done.length} template${done.length === 1 ? '' : 's'} to ${categoryLabel(c)}`);
+    if (failed.length) toastErr?.(`Not moved - ${refusalText(failed, t => t.name)}`);
+  };
   // Delete the ticked templates at once (Pranshu, 12/06/2026). Each is its own
   // delete, so one in use (documents made from it, a packet) is named and kept.
   const deletePicked = () => {
@@ -504,6 +536,11 @@ export default function DocumentTemplates({ employees = [], entities = [], toast
             {pickedRows.length > 0 && (
               <div className="nx-dl-bulk" role="status">
                 <span>{pickedRows.length} selected</span>
+                <select className="form-input nx-dl-chip" aria-label="Move to category" value=""
+                  onChange={e => movePicked(e.target.value)}>
+                  <option value="" disabled>Move To...</option>
+                  <CategoryOptions categories={categories} current="" />
+                </select>
                 <button type="button" className="secondary-btn" onClick={deletePicked}>Delete</button>
                 <button type="button" className="nx-dl-bulk-clear" onClick={() => setPicked(new Set())}>Clear</button>
               </div>
@@ -533,12 +570,12 @@ export default function DocumentTemplates({ employees = [], entities = [], toast
       </div>
 
       {selected && (
-        <TemplatePanel key={selected.id} template={selected} toastOk={toastOk} toastErr={toastErr} onChanged={load}
+        <TemplatePanel key={selected.id} template={selected} categories={categories} toastOk={toastOk} toastErr={toastErr} onChanged={load}
           onClose={() => setSelectedId('')} onEdit={setEditingId} onUse={(t) => setUseId(t.id)} onDepartment={setDepartmentOf} />
       )}
 
       {wordOpen && (
-        <WordTemplateWizard categories={CATEGORIES.filter(([v]) => v !== 'letterhead')} toastErr={toastErr}
+        <WordTemplateWizard categories={categories.filter(([v]) => v !== 'letterhead')} toastErr={toastErr}
           onClose={() => { setWordOpen(false); load(); }}
           onOpen={(id) => { setWordOpen(false); load(); setEditingId(id); }} />
       )}

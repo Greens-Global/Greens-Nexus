@@ -172,6 +172,15 @@ export function entityName(entities, code) {
   return (entities || []).find((x) => x.code === code)?.name || code;
 }
 
+/** "Greens Escondido, LLC. 15000" - the name first, so a column sorts by name
+ *  and its filter still finds the number (Neil, 12/17/2026: the number is a
+ *  quiet line under the name, not the lead). */
+export function entityByName(entities, code) {
+  if (!code) return '';
+  const name = entityName(entities, code);
+  return name === code ? code : `${name} ${code}`;
+}
+
 /** The rows the filter lets through. */
 export function visibleRows(rows, entities, text = '') {
   const q = text.trim().toLowerCase();
@@ -406,7 +415,7 @@ export function AgreementDialog({ agreement = null, entities, showHistorical = f
         </div>
       </Part>
 
-      <Part title="Where the Fee Posts" note={`Paid YTD is read from this account in ${property ? `${property.replace(/\.$/, '')}'s` : 'the property\'s'} own books.`}>
+      <Part title="Where the Fee Posts" note={`Paid YTD is read from this account in ${property ? `${property.replace(/\.$/, '')}'s` : 'the property\'s'} own cash book.`}>
         <div>
           <span style={label} id="ama-gl-label">Fee Account</span>
           <GlAccountPicker value={d.feeGlAccount} onChange={(code) => set({ feeGlAccount: code.slice(0, 40) })} load={loadAccounts} name={accountName}
@@ -458,14 +467,14 @@ function feeColumns(entities, canEdit) {
     key, label, type: 'amount', total, value: (r) => (r[field] == null ? null : Number(r[field])), text: (r) => (r[field] == null ? '' : formatAmount(r[field])),
   });
   return [
-    { key: 'entity', label: 'Property', text: (r) => entityText(entities, r.entityCode) },
+    { key: 'entity', label: 'Property', text: (r) => entityByName(entities, r.entityCode) },
     { key: 'fee', label: 'Fee', text: (r) => feeText(r) },
     money('gross', 'Gross Revenue', 'grossRevenue'),
     money('calculated', 'Calculated Fee', 'calculatedFee', true),
     money('expected', 'Expected YTD', 'expectedYtd', true),
     money('billed', 'Paid YTD', 'billedYtd', true),
     money('difference', 'Difference', 'difference', true),
-    { key: 'manager', label: 'Managed By', off: true, text: (r) => entityText(entities, r.managerEntityCode) },
+    { key: 'manager', label: 'Managed By', off: true, text: (r) => entityByName(entities, r.managerEntityCode) },
     { key: 'status', label: 'Status', off: true, text: (r) => r.status || '' },
     { key: 'next', label: 'Next Billing', off: true, type: 'date', value: (r) => r.nextBilling || '', text: (r) => (r.nextBilling ? formatDate(r.nextBilling) : '') },
     { key: 'agreement', label: 'Agreement', off: true, text: (r) => r.agreementUrl || '' },
@@ -739,7 +748,8 @@ ${TABLE_CSS}`}</style>
                       // Step 3 of the 12/06/2026 plan: with no width dragged, the name
                       // keeps room (it wrapped onto four lines in 71 px while Fee took 380).
                       entity: <td className="acct-ama-one" style={cellStyle(w('entity'), w('entity') ? { fontWeight: 600 } : { fontWeight: 600, minWidth: 190 })} title={name}>
-                        {name}
+                        {entityName(entities, r.entityCode)}
+                        <div style={quiet}>{r.entityCode}</div>
                         {(manager || offStatus || failed) && (
                           <div style={quiet}>
                             {offStatus && <span style={{ color: STATUS_COLOR[offStatus] || 'var(--text-muted)', fontWeight: 600 }}>{offStatus}</span>}
@@ -787,7 +797,7 @@ ${TABLE_CSS}`}</style>
                         title={r.difference != null ? 'Paid less expected' : undefined}>
                         {r.difference == null ? dash : <ExplainFigure label={`Difference of ${name}`} onOpen={() => explain(differenceExplain(r, name, year))} style={{ color: 'inherit' }}><Amount value={r.difference} zero="dash" /></ExplainFigure>}
                       </td>,
-                      manager: <td style={cellStyle(w('manager'), w('manager') ? null : { minWidth: 170 })} title={entityText(entities, r.managerEntityCode) || undefined}>{r.managerEntityCode ? entityText(entities, r.managerEntityCode) : dash}</td>,
+                      manager: <td style={cellStyle(w('manager'), w('manager') ? null : { minWidth: 170 })} title={entityText(entities, r.managerEntityCode) || undefined}>{r.managerEntityCode ? <>{entityName(entities, r.managerEntityCode)}<div style={quiet}>{r.managerEntityCode}</div></> : dash}</td>,
                       status: <td style={cellStyle(w('status'))}><Chip tone={STATUS_TONE[r.status] || 'muted'}>{r.status}</Chip></td>,
                       next: <td style={cellStyle(w('next'))}>{r.nextBilling ? formatDate(r.nextBilling) : dash}</td>,
                       agreement: <td style={cellStyle(w('agreement'), { whiteSpace: 'nowrap' })}>

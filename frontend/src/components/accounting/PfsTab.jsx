@@ -27,6 +27,7 @@ import {
   keptNetWorthExplain, liabilitiesAndWorthExplain, lineExplain, netWorthExplain, propertyExplain, propertySideExplain, rowsExplain,
 } from './pfsExplain';
 import { EdgeTable } from './columnEdges';
+import { countedAccounts, countedWithWords, propertyLoans } from './pfsCountedOnce';
 
 // Accounting -> PFS: personal financial statements (Neil, Sep 25).
 //
@@ -245,6 +246,9 @@ export default function PfsTab({ canEdit = false }) {
   const figures = useMemo(() => {
     const m = new Map();
     [...(statement?.assets || []), ...(statement?.liabilities || []), ...(statement?.realEstate || [])].forEach((g) => g.rows.forEach((r) => m.set(r.id, r)));
+    // 12/17/2026: a line whose every account another line already counts (a
+    // property's loan entered again as a liability) - shown, never added.
+    (statement?.countedElsewhere || []).forEach((r) => m.set(r.id, r));
     return m;
   }, [statement]);
 
@@ -509,6 +513,7 @@ export default function PfsTab({ canEdit = false }) {
               {['asset', 'liability', 'real_estate'].includes(section) && (
                 <Lines section={section} profile={profile} categories={categories[section]} allCategories={allCategories} figures={figures} asOf={asOf} canEdit={canEdit}
                   investments={section === 'asset' ? statement?.investments || null : null} retired={section === 'liability' ? meta?.retiredCategories || [] : []}
+                  realEstate={section === 'liability' ? statement?.realEstate || [] : null}
                   onOpenRealEstate={() => setSection('real_estate')} onExplain={statement ? explainOpen : null} idx={rowIndex}
                   onBulk={() => setBulk({ section })} onMove={move} onReorder={reorder}
                   onAdd={(category) => setEditing({ section, category, label: '', institution: '', accountRef: '', ownershipPct: 100, source: 'manual', ledgerEntity: '', ledgerAccounts: [], manualValue: 0, manualAsOf: asOf, details: {}, notes: '' })}
@@ -527,12 +532,17 @@ export default function PfsTab({ canEdit = false }) {
         )}
       </div>
       {editing && (
-        <LineEditor line={editing} profileId={profile?.id} categories={categories[editing.section]} asOf={asOf} onClose={() => setEditing(null)}
+        <LineEditor line={editing} profileId={profile?.id} categories={categories[editing.section]} asOf={asOf} onClose={() => setEditing(null)} lines={profile?.lines || []}
           onSave={(body) => (editing.id ? api.updatePfsLine(profile.id, editing.id, body) : api.addPfsLine(profile.id, body)).then(() => { setEditing(null); return refresh(profile.id, asOf); })} />
       )}
       {bulk && (
-        <LedgerBulkAdd section={bulk.section} profileId={profile?.id} categories={categories[bulk.section]} asOf={asOf} onClose={() => setBulk(null)}
-          onSave={(body) => api.addPfsLinesBulk(profile.id, body).then((r) => { setBulk(null); setNote(`${r.added} ${r.added === 1 ? 'line' : 'lines'} added from the ledger.`); return refresh(profile.id, asOf); })} />
+        <LedgerBulkAdd section={bulk.section} profileId={profile?.id} categories={categories[bulk.section]} asOf={asOf} onClose={() => setBulk(null)} lines={profile?.lines || []}
+          onSave={(body) => api.addPfsLinesBulk(profile.id, body).then((r) => {
+            setBulk(null);
+            const skipped = r.skipped || [];
+            setNote(`${r.added} ${r.added === 1 ? 'line' : 'lines'} added from the ledger.${skipped.length ? ` ${skipped.length === 1 ? `${skipped[0].code} was` : `${skipped.length} accounts were`} skipped - already counted as ${skipped[0].countedAs}${skipped.length > 1 ? ' and more' : ''}.` : ''}`);
+            return refresh(profile.id, asOf);
+          })} />
       )}
       {sending && profile && (
         <SendReportDialog mode={sending} title={`Personal Financial Statement - ${profile.displayName || profile.name} - ${formatDate(asOf)}`}
@@ -1104,7 +1114,7 @@ function History({ profile, canEdit, onSave, onDirty }) {
 // drop target (Charmi: "the rows are not draggable"); Assets shows an
 // Investments group with real estate at equity; Liabilities lists lines of a
 // retired section (Contingent) read-only.
-function Lines({ section, profile, categories, allCategories = [], figures, asOf, canEdit, onAdd, onEdit, onDelete, onBulk, onMove, onReorder, investments = null, retired = [], onOpenRealEstate, onExplain = null, idx = null }) {
+function Lines({ section, profile, categories, allCategories = [], figures, asOf, canEdit, onAdd, onEdit, onDelete, onBulk, onMove, onReorder, investments = null, retired = [], realEstate = null, onOpenRealEstate, onExplain = null, idx = null }) {
   const [moving, setMoving] = useState('');     // the line whose "Move to..." is open
   const [dragging, setDragging] = useState(null);   // { id, category } of the row being dragged
   const [over, setOver] = useState('');
@@ -1173,7 +1183,10 @@ function Lines({ section, profile, categories, allCategories = [], figures, asOf
                       {canDrag && <span title="Drag the row to reorder" aria-hidden="true" style={{ display: 'inline-flex', color: 'var(--text-muted)', verticalAlign: 'middle' }}><GripVertical size={14} /></span>}
                     </td>
                   )}
-                  <td title={l.notes || undefined}>{l.label}{ref ? <span className="acct-code" style={{ marginLeft: 8 }}>{ref}</span> : null}</td>
+                  <td title={l.notes || undefined}>
+                    {l.label}{ref ? <span className="acct-code" style={{ marginLeft: 8 }}>{ref}</span> : null}
+                    {f?.countedWith?.length > 0 && !f.countedElsewhere && <span style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)' }}>Part {countedWithWords(f).charAt(0).toLowerCase()}{countedWithWords(f).slice(1)} - that part is not added here</span>}
+                  </td>
                   {/* Oct 6 (Charmi): the bank, from the bank account linked to the GL - the statement's own reading. */}
                   <td>
                     {real ? (l.details?.legal_owner || '')
@@ -1190,8 +1203,11 @@ function Lines({ section, profile, categories, allCategories = [], figures, asOf
                   {real ? <><td className="acct-num">{fig(f?.valueAdjusted, `${l.label} market value`, f && !readOnly ? () => propertySideExplain(f, 'value', where(l.id), asOf) : null)}</td>
                     <td className="acct-num">{fig(f?.loanAdjusted, `${l.label} loan balance`, f && !readOnly ? () => propertySideExplain(f, 'loan', where(l.id), asOf) : null)}</td>
                     <td className="acct-num">{fig(f?.equity, `${l.label} equity`, f && !readOnly ? () => propertyExplain(f, where(l.id), asOf) : null)}</td></>
-                    : <><td className="acct-num">{fig(f?.balance, `${l.label} balance`, f && !readOnly ? () => lineExplain(f, where(l.id), asOf) : null)}</td>
-                      <td className="acct-num">{fig(f?.adjusted, `${l.label} adjusted`, f && !readOnly ? () => lineExplain(f, where(l.id), asOf) : null)}</td></>}
+                    : f?.countedElsewhere
+                      // 12/17/2026: its accounts are already counted by another line - shown, never added.
+                      ? <td colSpan={2} style={{ textAlign: 'right', color: 'var(--warn-fg)', fontSize: 13 }}>{countedWithWords(f)} - not added again{editable ? '. Remove this line.' : '.'}</td>
+                      : <><td className="acct-num">{fig(f?.balance, `${l.label} balance`, f && !readOnly ? () => lineExplain(f, where(l.id), asOf) : null)}</td>
+                        <td className="acct-num">{fig(f?.adjusted, `${l.label} adjusted`, f && !readOnly ? () => lineExplain(f, where(l.id), asOf) : null)}</td></>}
                   <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                     {editable && (moving === l.id ? (
                       <select autoFocus value={`${l.section}:${l.category}`} aria-label={`Move ${l.label} to`} style={{ ...control, height: 26, fontSize: 12 }}
@@ -1281,6 +1297,42 @@ function Lines({ section, profile, categories, allCategories = [], figures, asOf
       <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{investments?.note || 'Real estate is shown here at equity; its market value and loans are counted once, in the totals.'}</div>
     </section>
   );
+  // 12/17/2026 (Neil): a property's loan is a liability - counted in total
+  // liabilities from the property and listed here, read-only, so nobody enters
+  // it a second time. It is changed on the property.
+  const reLoans = (realEstate || []).flatMap((g) => g.rows.filter((r) => r.loanSource === 'ledger' || r.loan).map((r) => ({ ...r, kindLabel: g.label })));
+  const reLoanTotal = reLoans.reduce((t, r) => t + (r.loanAdjusted || 0), 0);
+  const reLoanBlock = section === 'liability' && reLoans.length > 0 && (
+    <section key="re-loans" aria-label="Real Estate Loans" style={{ ...card, padding: 10 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
+        <div>
+          <strong style={{ fontSize: 14 }}>Real Estate Loans</strong>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>Counted here from the Real Estate tab. A property's loan is changed on the property - it needs no line of its own.</div>
+        </div>
+        <button type="button" className="acct-drill" onClick={onOpenRealEstate} style={{ fontSize: 12, flexShrink: 0 }}>Open Real Estate</button>
+      </div>
+      <EdgeTable edges="pfs-tab-11" className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
+        <thead><tr><th scope="col">Property</th><th scope="col">Figure From</th><th scope="col" className="acct-num">Owned</th><th scope="col" className="acct-num">Loan Balance</th><th scope="col" className="acct-num">Adjusted</th></tr></thead>
+        <tbody>
+          {reLoans.map((r) => {
+            const set = profile.lines.find((x) => x.id === r.id)?.details?.loan || {};
+            const from = r.loanSource === 'ledger' ? `Ledger · ${r.loanEntity || set.entity || ''} · ${(set.accounts || (r.loanParts || []).map((p) => p.code)).join(', ')}` : 'Kept by hand';
+            const open = idx?.get(r.id) ? () => propertySideExplain(idx.get(r.id).row, 'loan', idx.get(r.id), asOf) : null;
+            return (
+              <tr key={r.id}>
+                <td><button type="button" className="acct-drill" onClick={onOpenRealEstate}>{r.label}</button><span style={{ marginLeft: 8, fontSize: 12, color: 'var(--text-muted)' }}>{r.kindLabel}</span></td>
+                <td style={{ color: 'var(--text-secondary)' }} title={from}>{from}</td>
+                <td className="acct-num"><Figure text={pct(r.ownershipPct)} /></td>
+                <td className="acct-num">{fig(r.loan, `${r.label} loan balance`, open)}</td>
+                <td className="acct-num">{fig(r.loanAdjusted, `${r.label} loan at share`, open)}</td>
+              </tr>
+            );
+          })}
+          <tr className="acct-grand"><td colSpan={4}>Total Real Estate Loans</td><td className="acct-num"><Amount value={reLoanTotal} /></td></tr>
+        </tbody>
+      </EdgeTable>
+    </section>
+  );
   let investDone = false;
   return (
     <div style={{ display: 'grid', gap: 10 }}>
@@ -1292,6 +1344,7 @@ function Lines({ section, profile, categories, allCategories = [], figures, asOf
           <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{bulkHint}</span>
         </div>
       )}
+      {reLoanBlock}
       {categories.map((c) => {
         if (investCats.length && INVEST_KEYS.includes(c.key)) {
           if (investDone) return null;
@@ -1462,7 +1515,7 @@ const writeFull = (v) => { try { localStorage.setItem(FULL_KEY, v ? '1' : '0'); 
 // Oct 7: nearly full screen (Maximize for all of it, remembered), a Select
 // All box in the header, the module's entity picker, and Share Owned filled
 // from Affiliated Entities (items 16, 45, 7, 28).
-function LedgerBulkAdd({ section, profileId, categories, asOf, onClose, onSave }) {
+function LedgerBulkAdd({ section, profileId, categories, asOf, onClose, onSave, lines = [] }) {
   const real = section === 'real_estate';
   const [entities, setEntities] = useState(null);
   const [entity, setEntity] = useState('');
@@ -1481,6 +1534,9 @@ function LedgerBulkAdd({ section, profileId, categories, asOf, onClose, onSave }
   const share = fromAffiliated ? affShare.pct : typedShare;
   const accounts = useMemo(() => (all ? all.filter((a) => a.section === (real ? 'asset' : section)) : null), [all, real, section]);
   const loans = useMemo(() => (all || []).filter((a) => a.section === 'liability'), [all]);
+  // 12/17/2026: an account this statement already counts on this side (a
+  // property's loan, say) cannot be picked again - the server would skip it.
+  const counted = useMemo(() => countedAccounts(lines, section, entity), [lines, section, entity]);
   useEffect(() => {
     api.getPfsLedgerEntities().then((d) => setEntities(d?.entities || [])).catch((e) => { setEntities([]); setError(e?.message || 'Could not load the entities.'); });
   }, []);
@@ -1515,10 +1571,11 @@ function LedgerBulkAdd({ section, profileId, categories, asOf, onClose, onSave }
   const state = (a) => rows[a.code] || { on: false, category: suggestCategory(section, a.title, a.suggested, categories), pct: null, loan: real && a.suggested?.section === 'real_estate' ? firstLoan : '' };
   const pctOf = (st) => (st.pct == null ? share : st.pct);
   const setRow = (code, patch) => setRows((r) => ({ ...r, [code]: { ...state((accounts || []).find((x) => x.code === code) || { code, title: '' }), ...patch } }));
-  const setMany = (list, on) => setRows((r) => { const n = { ...r }; list.forEach((a) => { n[a.code] = { ...state(a), on }; }); return n; });
-  const toggleGroup = (list) => setMany(list, !list.every((a) => state(a).on));
-  const picked = (accounts || []).filter((a) => state(a).on);
-  const shownOn = shown.filter((a) => state(a).on).length;
+  const setMany = (list, on) => setRows((r) => { const n = { ...r }; list.forEach((a) => { n[a.code] = { ...state(a), on: on && !counted.has(a.code) }; }); return n; });
+  const free = (list) => list.filter((a) => !counted.has(a.code));
+  const toggleGroup = (list) => setMany(list, !free(list).every((a) => state(a).on));
+  const picked = (accounts || []).filter((a) => state(a).on && !counted.has(a.code));
+  const shownOn = free(shown).filter((a) => state(a).on).length;
   const total = picked.reduce((s, a) => s + a.amount * (Number(pctOf(state(a))) || 0) / 100, 0);
   const entityName = (entities || []).find((e) => e.code === entity)?.name || '';
   const typeShare = (v) => { setTyped(true); setShare(v); setRows((r) => Object.fromEntries(Object.entries(r).map(([k, x]) => [k, { ...x, pct: null }]))); };
@@ -1602,7 +1659,7 @@ function LedgerBulkAdd({ section, profileId, categories, asOf, onClose, onSave }
                   <EdgeTable edges="pfs-tab-10" className="acct-lines" style={{ width: '100%', tableLayout: 'auto' }}>
                     <thead>
                       <tr>
-                        <th scope="col" style={{ width: 30 }}><SelectAllCheckbox checked={shownOn} total={shown.length} onChange={(on) => setMany(shown, on)} label="Select All" /></th>
+                        <th scope="col" style={{ width: 30 }}><SelectAllCheckbox checked={shownOn} total={free(shown).length} onChange={(on) => setMany(shown, on)} label="Select All" /></th>
                         <th scope="col">Account</th><th scope="col" style={{ width: 190 }}>Listed Under</th>{real && <th scope="col" style={{ width: 230 }}>Mortgage Account</th>}
                         <th scope="col" className="acct-num" style={{ width: 96 }}>Share %</th><th scope="col" className="acct-num" style={{ width: 130 }}>Balance</th>
                       </tr>
@@ -1611,16 +1668,20 @@ function LedgerBulkAdd({ section, profileId, categories, asOf, onClose, onSave }
                       {groups.map(([g, list]) => (
                         <Fragment key={g}>
                           <tr className="acct-section" onClick={() => toggleGroup(list)} title="Click to pick or clear this GL group">
-                            <td><input type="checkbox" aria-label={`GL group ${g}`} checked={list.every((a) => state(a).on)} onChange={() => toggleGroup(list)} onClick={(e) => e.stopPropagation()} /></td>
+                            <td><input type="checkbox" aria-label={`GL group ${g}`} checked={free(list).length > 0 && free(list).every((a) => state(a).on)} onChange={() => toggleGroup(list)} onClick={(e) => e.stopPropagation()} /></td>
                             <td colSpan={real ? 4 : 3}>GL group {g}xx · {list.length} {list.length === 1 ? 'account' : 'accounts'}</td>
                             <td className="acct-num"><Amount value={list.reduce((s, a) => s + a.amount, 0)} /></td>
                           </tr>
                           {list.map((a) => {
                             const st = state(a);
+                            const already = counted.get(a.code);
                             return (
-                              <tr key={a.code}>
-                                <td><input type="checkbox" aria-label={`${a.code} ${a.title}`} checked={st.on} onChange={(e) => setRow(a.code, { on: e.target.checked })} /></td>
-                                <td><span className="acct-code">{a.code}</span>{a.title}{a.suggested && a.suggested.section !== section && <span style={{ marginLeft: 8, fontSize: 11, color: 'var(--text-muted)' }}>looks like {SECTION_LABEL[a.suggested.section]?.toLowerCase()}</span>}</td>
+                              <tr key={a.code} style={already ? { color: 'var(--text-muted)' } : undefined}>
+                                <td><input type="checkbox" aria-label={`${a.code} ${a.title}`} checked={st.on && !already} disabled={!!already} title={already ? `Already counted as ${already}` : undefined} onChange={(e) => setRow(a.code, { on: e.target.checked })} /></td>
+                                <td>
+                                  <span className="acct-code">{a.code}</span>{a.title}{a.suggested && a.suggested.section !== section && <span style={{ marginLeft: 8, fontSize: 11, color: 'var(--text-muted)' }}>looks like {SECTION_LABEL[a.suggested.section]?.toLowerCase()}</span>}
+                                  {already && <span style={{ display: 'block', fontSize: 11 }}>Already counted as {already}</span>}
+                                </td>
                                 <td>
                                   <select value={st.category} aria-label={`Category for ${a.code}`} onChange={(e) => setRow(a.code, { category: e.target.value, on: true })} style={{ ...control, height: 26, fontSize: 12, maxWidth: 180 }}>
                                     {categories.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
@@ -1647,7 +1708,7 @@ function LedgerBulkAdd({ section, profileId, categories, asOf, onClose, onSave }
               )}
               {picked.length > 0 && (
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>
-                  Listed under: {[...new Set(picked.map((a) => state(a).category))].map(catLabel).join(', ')}. An account already on this statement from the same entity is skipped.
+                  Listed under: {[...new Set(picked.map((a) => state(a).category))].map(catLabel).join(', ')}. An account this statement already counts is skipped - a property's loan is counted from the property.
                 </div>
               )}
             </div>
@@ -1663,7 +1724,7 @@ function LedgerBulkAdd({ section, profileId, categories, asOf, onClose, onSave }
   );
 }
 
-function LineEditor({ line, profileId, categories, asOf, onClose, onSave }) {
+function LineEditor({ line, profileId, categories, asOf, onClose, onSave, lines = [] }) {
   const real = line.section === 'real_estate';
   const [l, setL] = useState(line);
   // Personal Holdings carry what Jewelry & Personal Property did (Oct 6): an
@@ -1676,6 +1737,14 @@ function LineEditor({ line, profileId, categories, asOf, onClose, onSave }) {
   const [error, setError] = useState('');
   const set = (p) => setL((x) => ({ ...x, ...p }));
   const loan = { source: 'manual', entity: '', accounts: [], value: 0, ...(l.details?.loan || {}) };
+  // 12/17/2026: the properties whose loans liabilities already count, and any
+  // account picked here that another line already counts (the server refuses it).
+  const others = lines.filter((x) => x.id !== line.id);
+  const propLoans = propertyLoans(others);
+  const twice = l.source === 'ledger' && l.section !== 'real_estate'
+    ? (l.ledgerAccounts || []).filter((c) => !(line.id && line.ledgerEntity === l.ledgerEntity && (line.ledgerAccounts || []).includes(c)))
+      .map((c) => [c, countedAccounts(others, l.section, l.ledgerEntity).get(String(c).trim())]).filter(([, w]) => w)
+    : [];
   // Oct 7 (item 28): the share from Affiliated Entities for the line's ledger
   // entity. A new line - or one that already follows it - takes it; a % typed
   // by hand wins (shareFrom "manual"), with "Use Affiliated %" to go back.
@@ -1695,7 +1764,7 @@ function LineEditor({ line, profileId, categories, asOf, onClose, onSave }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   const figure = { source: l.source, entity: l.ledgerEntity, accounts: l.ledgerAccounts, value: l.manualValue, asOf: l.manualAsOf };
-  const ready = l.label.trim() && (l.source === 'manual' || (l.ledgerEntity && l.ledgerAccounts.length)) && (!real || loan.source === 'manual' || (loan.entity && loan.accounts.length));
+  const ready = l.label.trim() && (l.source === 'manual' || (l.ledgerEntity && l.ledgerAccounts.length)) && (!real || loan.source === 'manual' || (loan.entity && loan.accounts.length)) && !twice.length;
   const focusInstitution = line.focus === 'institution';
   const save = () => {
     if (!ready || busy) return;
@@ -1768,8 +1837,15 @@ function LineEditor({ line, profileId, categories, asOf, onClose, onSave }) {
           <div>
             <div style={label}>{real ? 'Market Value' : jewelry ? 'Appraised Value' : 'Balance'}</div>
             {jewelry && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>Personal holdings - jewelry, art, furnishings, personal property - are kept by hand: the appraised value and the date of the appraisal.</div>}
+            {/* 12/17/2026 (Neil): a property's loan is already a liability - said before it is typed in twice. */}
+            {l.section === 'liability' && !line.id && propLoans.length > 0 && (
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>
+                {propLoans.length === 1 ? `The loan on ${propLoans[0].label} is` : `The loans on ${propLoans.length} properties are`} already counted in liabilities from the Real Estate tab. Add a line here only for a loan that is not a property's.
+              </div>
+            )}
             <FigureSource idPrefix="pfs-fig" asOf={asOf} manualLabel={real ? 'Fair Market Value' : jewelry ? 'Appraised Value' : 'Balance'} asOfLabel={jewelry ? 'Appraisal Date' : 'Figure Taken On'} value={figure}
               onChange={(f) => set({ source: f.source, ledgerEntity: f.entity || '', ledgerAccounts: f.accounts || [], manualValue: f.value, manualAsOf: f.asOf })} />
+            {twice.length > 0 && <div role="alert" style={{ color: 'var(--bad-fg, #dc2626)', fontSize: 13, marginTop: 6 }}>{twice.map(([code, what]) => `Account ${code} is already counted as ${what}.`).join(' ')} One balance is counted once - pick another account.</div>}
           </div>
           {jewelry && (
             <div>

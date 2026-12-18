@@ -10,6 +10,7 @@ import unittest
 
 from test_timesheet_review_matrix import MatrixCase, EMP, MGR, HR, OTHER
 
+import auth  # noqa: E402
 import models  # noqa: E402
 import timesheet_due  # noqa: E402
 import timesheet_review as tsr  # noqa: E402
@@ -122,14 +123,58 @@ class CloseEarlyTests(MatrixCase):
         self.assertEqual(r.status_code, 409, r.text)
         self.assertIsNone(tsr.state_for(self.db, EMP, self.cs, MGR, True).get("closeEarly"))
 
-    def test_a_later_clock_in_is_recorded_and_told_once(self):
+    def test_a_later_clock_in_sends_it_back_to_the_manager(self):
+        """The 12/17/2026 review: a clock-in after the last day worked, before
+        the time sheet is final, is a change after approval - the hourly card
+        counts every punch, so the approved hours were no longer the hours to
+        be paid. The whole period opens again and goes back to the manager."""
         self.assertEqual(self._post(MGR).status_code, 200)
         later = self.ce
         tsr.after_live_punch(self.db, EMP, later)
         tsr.after_live_punch(self.db, EMP, later)
         self.db.commit()
+        rv = self._cur()
+        self.assertEqual(rv.status, "with_manager")
+        self.assertEqual(tsr.closed_through(self.db, EMP, self.cs), "", "the early close has ended")
+        told = self.db.query(models.NexusNotification).filter_by(title="Time After a Closed Time Sheet").all()
+        self.assertEqual({n.recipient for n in told}, {HR})
+        back = self.db.query(models.NexusNotification).filter_by(title="Time Sheet Back for Review").all()
+        self.assertEqual({n.recipient for n in back}, {MGR})
+        # The manager closes it again on the new last day worked.
+        self.assertEqual(self._post(MGR, through=self.today).status_code, 200)
+
+    def test_a_later_clock_in_after_it_is_final_is_told_once(self):
+        self.assertEqual(self._post(HR, how="none").status_code, 200)
+        tsr.after_live_punch(self.db, EMP, self.ce)
+        tsr.after_live_punch(self.db, EMP, self.ce)
+        self.db.commit()
+        self.assertEqual(self._cur().status, "completed")
         rows = self.db.query(models.NexusNotification).filter_by(title="Time After a Closed Time Sheet").all()
         self.assertEqual({n.recipient for n in rows}, {HR, MGR})
+
+    def test_paper_is_not_closed_off_over_time_added_after_it(self):
+        """The 12/17/2026 review: HR's Signed on Paper wrote the manager's
+        approval and the final row at hours the manager never approved."""
+        self.assertEqual(self._post(MGR).status_code, 200)
+        self._punch(self.cs, "in", "13:00:00")      # time added without the live clock-in's notice
+        self._punch(self.cs, "out", "15:00:00")
+        self.db.commit()
+        self._as(HR)
+        r = self.client.post("/timesheet-review/signed-on-paper", json={"email": EMP, "start": self.cs, "confirmed": True})
+        self.assertEqual(r.status_code, 409, r.text)
+        self.assertIn("Time was added after", r.json()["detail"])
+        self.assertFalse(timeclock._finalized_row(self.db, EMP, self.cs, self.ce))
+
+    def test_a_supervisor_on_file_cannot_close_and_approve(self):
+        """The 12/17/2026 review: Close & Finalize Early approves, so it takes
+        Review & Approve's own gate - Manager and up, or an HR editor grant."""
+        self.db.query(models.NexusRole).filter(models.NexusRole.email == MGR).delete(synchronize_session=False)
+        self.db.add(models.NexusRole(email=MGR, role="supervisor", assigned_by="test"))
+        self.db.commit()
+        auth.invalidate_role_cache()
+        r = self._post(MGR)
+        self.assertEqual(r.status_code, 401, r.text)
+        self.assertIsNone(self._cur())
 
     def test_unlock_opens_the_whole_period_again(self):
         self.assertEqual(self._post(HR, how="none").status_code, 200)

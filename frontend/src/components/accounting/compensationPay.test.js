@@ -3,6 +3,7 @@ import {
   annualBaseTotals, changeKind, changeText, combine, gapNotes, groupRows, hourParts, insight, payChangeRows, payFacts, payHistoryTemplate, pctText,
   readPayHistoryFile, rowKey, statementTable, tenureText, withHours, withPay, withRange,
 } from './compensationModel';
+import { totals } from './compensationTestKit';
 
 // Employee Compensation, 12/01/2026 (Neil: "pull in employee rate history and
 // tenure with the company as well as current salary or pay details"): the pay
@@ -82,12 +83,23 @@ describe('compensation - pay and tenure beside the ledger', () => {
 });
 
 describe('compensation - the worked-out columns', () => {
-  const full = ledger({ code: 'E-1', email: 'a@x.com', cur: { overtime: 1000, totalPayroll: 40000, totalEmployer: 46000 }, prior: { totalEmployer: 50000 },
+  // 40,000 of gross pay; 6,000 on top (2,000 benefits, 3,000 payroll taxes, 1,000 workers' comp); nothing else.
+  const full = ledger({ code: 'E-1', email: 'a@x.com', cur: totals({ payroll: 39000, overtime: 1000, health: 2000, socsec: 3000 }, { workersComp: 1000 }), prior: totals({ payroll: 50000 }),
     regMin: 110000, overtimeMin: 10000, hoursIn: true, hourMonths: 12, rangeMonths: 12, rangeFrom: '2026-01' });
 
   it('works each figure out from the row, and gives none when there is nothing to divide by', () => {
+    expect([full.cur.totalPayroll, full.cur.onTop, full.cur.totalEmployer]).toEqual([40000, 6000, 46000]);
     expect(insight(full)).toEqual({ costPerHour: 23, burdenPct: 15, overtimePct: 2.5, yoyPct: -8 });
     expect(insight(ledger({}))).toEqual({ costPerHour: null, burdenPct: null, overtimePct: null, yoyPct: null });
+  });
+
+  it('Burden % is what the company paid ON TOP of gross pay - spend in support of the job is not a burden on pay (12/17/2026)', () => {
+    // The same person with a fuel card and fees billed beside the wages: 15% still.
+    const carded = { ...full, cur: totals({ payroll: 39000, overtime: 1000, health: 2000, socsec: 3000, support: 9000, fees: 5000 }, { workersComp: 1000 }) };
+    expect(carded.cur.totalEmployer).toBe(60000);
+    expect(insight(carded).burdenPct).toBe(15);
+    // Fees with no payroll: nothing to divide by.
+    expect(insight(ledger({ cur: totals({ fees: 38400 }) })).burdenPct).toBeNull();
   });
 
   it('gives a cost per hour only when Time Clock has hours for every month of the person\'s in the range', () => {
@@ -145,11 +157,33 @@ describe('compensation - pay changes and what is missing', () => {
       'No start date in People, so no tenure, for Sam Nodate.',
       'No pay rate in People for Pat Norate, Lee Norate.',
       '37 employee IDs on the ledger match nobody in People, so those rows have no company, department, tenure or pay.',
-      "No workers' comp rate is set for any of the 2 people paid, so Workers' Comp and Total Employer Expenses leave it out for them.",
+      "No workers' comp rate is set for any of the 2 people paid, so Workers' Comp, Company Paid on Top and All In leave it out for them.",
     ]);
     expect(gapNotes({ pay: { gaps: { noStartDate: ['A', 'B', 'C', 'D', 'E', 'F'], noRate: [] } }, rows: [ledger({ cur: { totalPayroll: 5 } })] }))
       .toEqual(['No start date in People, so no tenure, for A, B, C, D and 2 more.']);
     expect(gapNotes({ pay: null, rows: [] })).toEqual([]);
+    // One of several, and one alone.
+    expect(gapNotes({ rows: [ledger({ cur: { totalPayroll: 1 }, hasRate: false }), ledger({ cur: { totalPayroll: 1 } })] })[0]).toMatch(/^No workers' comp rate is set for 1 of the 2 people paid,/);
+    expect(gapNotes({ rows: [ledger({ cur: { totalPayroll: 1 }, hasRate: false })] })[0]).toMatch(/^No workers' comp rate is set for the one person paid,/);
+  });
+
+  it('says so when take-home is not known or does not tie, and when Time Clock has hours the ledger does not (12/17/2026)', () => {
+    // The payroll journal could not be read: it leads, because nothing under it can be trusted for take-home.
+    expect(gapNotes({ pay, rows: [], paycheckRead: false })[0]).toBe('The payroll journal could not be read, so take-home (Employee Net Pay) is not known. Refresh reads it again.');
+    expect(gapNotes({ rows: [], paycheckRead: true })).toEqual([]);
+    // Net pay credited to Payroll Liability under another employee in Intacct: the people it is off for are named.
+    const tied = ledger({ name: 'Tia Tied', cur: totals({ payroll: 1000, pjGross: 1000, fedWh: -100 }) });
+    const off = ledger({ name: 'Otto Off', cur: totals({ payroll: 1000, pjGross: 1000, fedWh: -100, netPayBooked: 0 }) });
+    expect([tied.cur.netPayGap, off.cur.netPayGap]).toEqual([0, -900]);
+    expect(gapNotes({ rows: [tied, off] })).toEqual([
+      'Take-home does not tie to what payroll credited to Payroll Liability for Otto Off. A net pay line tagged to a different employee in Intacct reads this way.',
+    ]);
+    // A cent of rounding is not a gap.
+    expect(gapNotes({ rows: [ledger({ name: 'Rae Round', cur: { totalPayroll: 0, netPayGap: 0.004 } })] })).toEqual([]);
+    expect(gapNotes({ rows: [], timeClockOnly: ['Only Punches', 'Other Punches'] })).toEqual(['Time Clock has hours and the ledger has nothing for Only Punches, Other Punches.']);
+    // In the order to fix them: the journal, People, the ledger's own gaps, Time Clock last.
+    const all = gapNotes({ pay, rows: [off, ledger({ cur: { totalPayroll: 100 }, hasRate: false })], notInPeople: 1, paycheckRead: false, timeClockOnly: ['Only Punches'] });
+    expect(all.map((t) => t.split(' ').slice(0, 3).join(' '))).toEqual(['The payroll journal', 'No start date', 'No pay rate', '1 employee ID', "No workers' comp", 'Take-home does not', 'Time Clock has']);
   });
 
   it('puts one person\'s pay and tenure in words, and leads their export with them', () => {

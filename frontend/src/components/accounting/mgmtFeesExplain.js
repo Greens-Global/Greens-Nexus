@@ -40,7 +40,11 @@ const grossRow = (r, label, amount, w, name) => ({
   open: w ? { kind: 'run', label: 'the Income Statement', run: () => requestStatement({ entities: [r.entityCode], from: w.from, to: w.to }) } : undefined,
 });
 
-/** The ledger lines behind Paid YTD: the fee account in the property's own books, January 1 through the period's end. */
+// Paid YTD is read from the cash book (Neil, 12/17/2026), so its lines are
+// too - the same book as the server's `PAID_BOOK` (routers/accounting_ama.py).
+export const PAID_BOOK = 'cash';
+
+/** The ledger lines behind Paid YTD: the fee account in the property's own cash book, January 1 through the period's end. */
 export function billedLines(r, name, year) {
   const from = `${r.year || year}-01-01`;
   const to = r.asOf;
@@ -48,9 +52,9 @@ export function billedLines(r, name, year) {
   return {
     kind: 'lines',
     title: `${name} - Paid YTD`,
-    caption: `${r.feeGlAccount}${r.feeGlTitle ? ` ${r.feeGlTitle}` : ''} in the books of ${entity}, ${formatDate(from)} - ${formatDate(to)}. Paid is ${r.billedSide === 'debit' ? 'the debits less the credits' : 'the credits less the debits'}.`,
-    queries: [{ account: r.feeGlAccount, location: entity, from, to }],
-    report: { account: r.feeGlAccount, accountName: r.feeGlTitle || 'Management fee', from, to, entity },
+    caption: `${r.feeGlAccount}${r.feeGlTitle ? ` ${r.feeGlTitle}` : ''} in the cash book of ${entity}, ${formatDate(from)} - ${formatDate(to)}. Paid is ${r.billedSide === 'debit' ? 'the debits less the credits' : 'the credits less the debits'}.`,
+    queries: [{ account: r.feeGlAccount, location: entity, from, to, book: PAID_BOOK }],
+    report: { account: r.feeGlAccount, accountName: r.feeGlTitle || 'Management fee', from, to, entity, book: PAID_BOOK },
   };
 }
 
@@ -154,7 +158,7 @@ export function totalExplain(rows, which, nameOf, year, span = '') {
         : { kind: 'explain', build: () => feeExplain(r, which, name, year) };
     return { key: r.id, label: name, sub: r.status || '', amount: r2(r[field]), open };
   });
-  const lead = which === 'billed' ? 'Posted: what each agreement\'s fee account holds in the property\'s own books. Each opens its ledger lines.'
+  const lead = which === 'billed' ? 'Paid: what each agreement\'s fee account holds in the property\'s own cash book. Each opens its ledger lines.'
     : which === 'difference' ? 'Paid less expected, agreement by agreement.'
       : 'Worked out: each agreement\'s rule over the managed entity\'s gross revenue. Each opens how it is worked out.';
   return {

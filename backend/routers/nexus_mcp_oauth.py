@@ -12,7 +12,14 @@ authorization spec asks for, kept as small as it can be:
     stored: the client id IS the client's name and return addresses, signed.
     Only Claude's own return addresses and the person's own computer
     (http://localhost / 127.0.0.1, for Claude Code) are accepted;
-    `NEXUS_MCP_OAUTH_REDIRECTS` adds exact others.
+    `NEXUS_MCP_OAUTH_REDIRECTS` adds exact others. ChatGPT's (its fixed
+    connector address and its per-connector `/connector/oauth/<id>` ones) only
+    while `NEXUS_MCP_CHATGPT=true` - off unless Neil turns it on (12/17/2026:
+    what ChatGPT reads goes to OpenAI).
+  * every answer that sends the browser back carries `iss` (RFC 9207, and
+    `authorization_response_iss_parameter_supported` in the metadata), so an
+    app can tell the reply came from this server - ChatGPT uses its fixed
+    return address only for a server that does.
   * authorize - `GET /nexus-mcp/oauth/authorize` checks the request (S256
     PKCE only) and sends the browser to the app's own page,
     `<app>/connect-ai?req=<signed request>`. That page signs the person in
@@ -67,6 +74,8 @@ GRANT_DAYS = 30
 MAX_GRANTS = 10
 SCOPES = ("nexus.read", "nexus.write")
 CLAUDE_REDIRECTS = ("https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback")
+CHATGPT_REDIRECTS = ("https://chatgpt.com/connector_platform_oauth_redirect",)
+_CHATGPT_CALLBACK = re.compile(r"^https://chatgpt\.com/connector/oauth/[A-Za-z0-9_\-]{1,100}$")
 _LOOPBACK = re.compile(r"^http://(localhost|127\.0\.0\.1)(:\d{1,5})?(/[^\s?#]*)?$")
 
 
@@ -152,14 +161,22 @@ def authorization_server(request: Request):
             "token_endpoint": b + "/nexus-mcp/oauth/token", "registration_endpoint": b + "/nexus-mcp/oauth/register",
             "response_types_supported": ["code"], "grant_types_supported": ["authorization_code", "refresh_token"],
             "code_challenge_methods_supported": ["S256"], "token_endpoint_auth_methods_supported": ["none"],
-            "scopes_supported": list(SCOPES)}
+            "scopes_supported": list(SCOPES), "authorization_response_iss_parameter_supported": True}
 
 
 # ── registration ─────────────────────────────────────────────────────────────
+def chatgpt_on() -> bool:
+    """ChatGPT may connect only while this is on (off by default; Neil's call)."""
+    return (os.getenv("NEXUS_MCP_CHATGPT") or "").strip().lower() == "true"
+
+
 def redirect_ok(uri: str) -> bool:
+    if not isinstance(uri, str) or len(uri) > 300:
+        return False
     extra = {u.strip() for u in (os.getenv("NEXUS_MCP_OAUTH_REDIRECTS") or "").split(",") if u.strip()}
-    return isinstance(uri, str) and len(uri) <= 300 and (uri in CLAUDE_REDIRECTS or uri in extra
-                                                         or bool(_LOOPBACK.match(uri)))
+    if uri in CLAUDE_REDIRECTS or uri in extra or _LOOPBACK.match(uri):
+        return True
+    return chatgpt_on() and (uri in CHATGPT_REDIRECTS or bool(_CHATGPT_CALLBACK.match(uri)))
 
 
 def _oauth_error(code: str, text: str, status: int = 400) -> JSONResponse:
@@ -177,8 +194,8 @@ async def register(request: Request):
         return _oauth_error("invalid_client_metadata", "Send the client's metadata as JSON")
     uris = body.get("redirect_uris")
     if not isinstance(uris, list) or not uris or len(uris) > 5 or not all(redirect_ok(u) for u in uris):
-        return _oauth_error("invalid_redirect_uri", "Nexus accepts Claude's own return address and this computer's "
-                                                    "(http://localhost) only")
+        return _oauth_error("invalid_redirect_uri", "Nexus accepts Claude's own return address"
+                            + (", ChatGPT's" if chatgpt_on() else "") + " and this computer's (http://localhost) only")
     name = re.sub(r"[^\w .\-()]", "", str(body.get("client_name") or "An AI app"))[:60].strip() or "An AI app"
     client_id = sign("client", {"n": name, "r": uris})
     return JSONResponse({"client_id": client_id, "client_id_issued_at": int(time.time()), "client_name": name,
@@ -202,7 +219,7 @@ def authorize(request: Request, response_type: str = "", client_id: str = "", re
                         media_type="text/plain")
 
     def back(err: str) -> RedirectResponse:
-        q = {"error": err, **({"state": state} if state else {})}
+        q = {"error": err, **({"state": state} if state else {}), "iss": base(request)}
         return RedirectResponse(redirect_uri + ("&" if "?" in redirect_uri else "?") + urlencode(q), status_code=302)
     if response_type != "code":
         return back("unsupported_response_type")
@@ -255,6 +272,7 @@ def approve(body: ApproveBody, request: Request, user: dict = Depends(auth.get_c
     claims = _request(body.req)
     sep = "&" if "?" in claims["r"] else "?"
     state = {"state": claims["s"]} if claims.get("s") else {}
+    state["iss"] = base(request)
     if not body.allow:
         return {"redirect": claims["r"] + sep + urlencode({"error": "access_denied", **state})}
     code = sign("code", {"e": user["email"].lower(), "n": claims["n"], "r": claims["r"], "c": claims["c"],

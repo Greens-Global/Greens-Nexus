@@ -26,7 +26,7 @@ const PRINT_VARS = {
 };
 const GLYPH_COLOR = {
   corporation: 'var(--ec-corp)', partnership: 'var(--ec-part)', disregarded: 'var(--ec-disr)', trust: 'var(--ec-trust)',
-  individual: 'var(--ec-person)', group: 'var(--ec-person)', property: 'var(--ec-prop)', lender: 'var(--ec-lend)',
+  individual: 'var(--ec-person)', couple: 'var(--ec-person)', group: 'var(--ec-person)', property: 'var(--ec-prop)', lender: 'var(--ec-lend)',
   unknown: 'var(--ec-faint)', hidden: 'var(--ec-faint)',
 };
 const TAX_WORD = { partnership: 'Partnership', disregarded: 'Disregarded', c_corp: 'C Corp', s_corp: 'S Corp', trust: 'Trust' };
@@ -57,6 +57,9 @@ export function Glyph({ g, x = 0, y = 0, s = 24, sCorp = false }) {
       break;
     case 'individual':
       inner = <><circle cx={12} cy={8.2} r={3.6} {...p} /><path d="M4.8 20 C5.6 15.6 8.4 13.6 12 13.6 C15.6 13.6 18.4 15.6 19.2 20 Z" {...p} /></>;
+      break;
+    case 'couple':
+      inner = <><circle cx={8.6} cy={8.2} r={3.2} {...p} /><circle cx={15.4} cy={8.2} r={3.2} {...p} /><path d="M3 20 C3.8 15.4 7 13.4 12 13.4 C17 13.4 20.2 15.4 21 20 Z" {...p} /></>;
       break;
     case 'group':
       inner = <><circle cx={8.2} cy={9} r={3} {...p} /><circle cx={15.8} cy={9} r={3} {...p} /><path d="M2.5 19.5 C3.2 15.8 5.4 14 8.2 14 C11 14 13.2 15.8 13.9 19.5 Z" {...p} /><path d="M10.1 19.5 C10.8 15.8 13 14 15.8 14 C18.6 14 20.8 15.8 21.5 19.5 Z" {...p} /></>;

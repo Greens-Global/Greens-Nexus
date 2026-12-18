@@ -63,8 +63,9 @@ export function filterRowsByColumns(rows, typed = {}, columns = []) {
 }
 
 /** The boxes' state and the rows they let through. View only - nothing saved. */
-export function useColumnFilters(rows, columns) {
-  const [typed, setTyped] = useState({});
+export function useColumnFilters(rows, columns, initial = null) {
+  // `initial`: what the boxes start with (Ask My Accountant reads it from the address).
+  const [typed, setTyped] = useState(() => initial || {});
   const setFilter = useCallback((key, value) => setTyped((t) => ({ ...t, [key]: value })), []);
   const clear = useCallback(() => setTyped({}), []);
   const filtered = useMemo(() => filterRowsByColumns(rows, typed, columns), [rows, typed, columns]);

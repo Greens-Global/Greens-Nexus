@@ -499,7 +499,11 @@ def _row(e: dict, g: dict, kind: str) -> dict:
             "einLast4": comp.get("einLast4") if comp else (getattr(r, "ein_last4", "") or ""),
             "deal": {"id": deal.id, "name": deal.name} if deal else None,
             "ownedBy": _owned_by(code, g) if kind == "entity" else "",
-            "steward": getattr(r, "steward_email", "") or "", "companyId": getattr(r, "company_id", "") or ""}
+            "steward": getattr(r, "steward_email", "") or "", "companyId": getattr(r, "company_id", "") or "",
+            "person": et if L.is_person(et) else "", "rev": getattr(r, "rev", 0) or 0,
+            "signerNames": [p.get("name") or "" for p in (getattr(r, "signers", None) or [])],
+            "people": [p.get("name") or "" for p in (getattr(r, "signers", None) or [])] if L.is_person(et) else [],
+            "owns": sum(1 for x in g["edges"] if x["from"] == f"e:{code}" and x["kind"] == "owns") if kind == "entity" else 0}
 
 
 def _list_sync(ctx: dict, visible: list, reach) -> dict:
@@ -594,7 +598,7 @@ def _serialize(code: str, e: dict, g: dict, visible: list, ctx: dict) -> dict:
         rows = db.query(models.LegalEntityOwner).filter(models.LegalEntityOwner.entity_code == code).all()
         history = [_owner_out(o, g) for o in sorted(rows, key=lambda o: (o.until == "", o.until or "", o.since or ""), reverse=True)
                    if o.until and o.until <= ctx["today"]]
-    locations = [{"code": x["code"], "name": L.clean_name(x.get("name") or "")} for x in visible
+    locations = [{"code": x["code"], "name": L.clean_name(x.get("name") or ""), "parentCode": x.get("parent_code") or ""} for x in visible
                  if x["code"] != code and (L.parent_of_location(x["code"]) == code or x.get("parent_code") == code)]
     sees_assets = _asset_level(ctx["user"], db, "viewer")
     places = _places(db, ctx["user"], code, visible, sees_assets)
@@ -623,6 +627,9 @@ def _serialize(code: str, e: dict, g: dict, visible: list, ctx: dict) -> dict:
         "management": getattr(r, "management", "") or "", "managerCode": getattr(r, "manager_code", "") or "",
         "managerName": getattr(r, "manager_name", "") or "",
         "signers": signers, "steward": getattr(r, "steward_email", "") or "",
+        "person": et if L.is_person(et) else "",
+        "people": _people_out(signers, g) if L.is_person(et) else [],
+        "partOf": _part_of(code, g),
         "propertyIds": [x["id"] for x in places if x.get("own")], "egnyteFolder": getattr(r, "egnyte_folder", "") or "",
         "notes": getattr(r, "notes", "") or "",
         "updatedBy": getattr(r, "updated_by", "") or "", "updatedAt": getattr(r, "updated_at", "") or "",
@@ -634,6 +641,22 @@ def _serialize(code: str, e: dict, g: dict, visible: list, ctx: dict) -> dict:
         "seesAssets": sees_assets, "editsAssets": ctx["edit"] and _asset_level(ctx["user"], db, "editor"),
         "canEdit": ctx["edit"], "canFull": ctx["full"], "seesInvestors": ctx["ir"],
     }
+
+
+def _people_out(signers: list, g: dict) -> list:
+    """The people of a person or a couple, each with their own entity when
+    they have one (Rajesh Kadakia in Rajesh & Darshana Kadakia)."""
+    return [{"name": p.get("name") or "", "email": p.get("email") or "", "code": p.get("code") or "",
+             "codeName": g["names"].of(p["code"]) if p.get("code") else ""} for p in signers]
+
+
+def _part_of(code: str, g: dict) -> list:
+    """The couples whose people name this entity as one person's own."""
+    out = []
+    for c, r in g["recs"].items():
+        if c != code and L.is_person(getattr(r, "entity_type", "")) and any((p or {}).get("code") == code for p in (r.signers or [])):
+            out.append({"code": c, "name": g["names"].of(c)})
+    return out
 
 
 def _owner_out(o, g) -> dict:
@@ -780,8 +803,14 @@ def _apply(db: Session, user: dict, code: str, body: dict, ctx: dict, book_codes
             for x in (body["signers"] or [])[:20]:
                 if not isinstance(x, dict) or not str(x.get("name") or "").strip():
                     continue
-                out.append({"name": _text(x.get("name"), "A signer's name", 120), "title": _text(x.get("title"), "A signer's title", 120),
-                            "email": _text(x.get("email"), "A signer's email", 200).lower()})
+                own = str(x.get("code") or "").strip()
+                if own and (own == code or own not in book_codes):
+                    raise ValueError("A person's own entity must be another entity on the books that you can read.")
+                row = {"name": _text(x.get("name"), "A signer's name", 120), "title": _text(x.get("title"), "A signer's title", 120),
+                       "email": _text(x.get("email"), "A signer's email", 200).lower()}
+                if own:
+                    row["code"] = own
+                out.append(row)
             r.signers = out
     except ValueError as err:
         raise HTTPException(422, str(err))
@@ -827,6 +856,7 @@ def _apply(db: Session, user: dict, code: str, body: dict, ctx: dict, book_codes
                 r.ein_last4 = L.ein_digits(raw)[-4:]
             else:
                 r.ein_enc, r.ein_last4 = "", ""
+    _check_person(r)
     r.rev = int(r.rev or 0) + 1
     r.updated_by, r.updated_at = user["email"], _now()
     if new:
@@ -837,6 +867,32 @@ def _apply(db: Session, user: dict, code: str, body: dict, ctx: dict, book_codes
         db.rollback()
         raise HTTPException(409, "Someone saved this entity at the same moment - reload and try again.")
     return {"code": code, "rev": r.rev}
+
+
+def _check_person(r) -> None:
+    """A person or a married couple (Neil, 12/17/2026) has no formation,
+    registered agent, manager, Nexus company or dissolution, files as a person
+    and is one person (an individual) or two (a couple). What the record
+    still holds from before is named, never cleared without being asked."""
+    et = r.entity_type or ""
+    if not L.is_person(et):
+        if (r.tax_class or "") == "individual":
+            raise HTTPException(422, "Only a person or a married couple is taxed as an individual.")
+        return
+    held = {"companyId": r.company_id, "dba": r.dba, "formedOn": r.formed_on, "registeredAgent": r.registered_agent,
+            "agentRenewsOn": r.agent_renews_on, "foreignStates": r.foreign_states, "management": r.management,
+            "managerCode": r.manager_code, "managerName": r.manager_name, "fiscalYearEnd": r.fiscal_year_end}
+    left = [L.COMPANY_ONLY[k] for k, v in held.items() if v]
+    if left:
+        word = "an individual" if et == "individual" else "a married couple"
+        raise HTTPException(422, f"{'An individual' if et == 'individual' else 'A married couple'} has no "
+                                 f"{', '.join(dict.fromkeys(left))} - clear {'it' if len(left) == 1 else 'them'} to save this as {word}.")
+    if (r.status or "active") in L.ENDED:
+        raise HTTPException(422, "A person is Active or Inactive, never Dissolved or Sold.")
+    if (r.tax_class or "") not in ("", "individual"):
+        raise HTTPException(422, "A person or a married couple files as an individual.")
+    if not L.people_count_ok(et, len(r.signers or [])):
+        raise HTTPException(422, "An individual is one person." if et == "individual" else "A married couple is two people.")
 
 
 @router.put("/{code}")
@@ -906,6 +962,9 @@ def _owners_of_all(db: Session, today: str) -> dict:
 def _check_owner(db: Session, code: str, body: dict, book_codes: set, today: str, exclude_id: str = "") -> dict:
     if db.query(models.IrFund.id).filter(models.IrFund.intacct_entity == code).first():
         raise HTTPException(409, "This entity is a deal - its members are kept on the deal in Investor Relations.")
+    rec = db.query(models.LegalEntity.entity_type).filter(models.LegalEntity.code == code).first()
+    if rec is not None and L.is_person(rec[0]):
+        raise HTTPException(409, "A person is not owned by anyone - record what they own on each entity they own.")
     kind = body.get("ownerKind") or "person"
     if kind not in L.OWNER_KINDS:
         raise HTTPException(422, "An owner is an entity, an investor or a person.")

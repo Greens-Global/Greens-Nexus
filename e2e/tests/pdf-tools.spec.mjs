@@ -2766,3 +2766,87 @@ test.describe('16. the measuring pass', () => {
     expect(await page.locator('text=Store Scale in This Page').count()).toBe(0);
   });
 });
+
+// ═════════════════════════════════════════════════════════════════════════════
+// 17. The 12/17/2026 review: one test per fix.
+// ═════════════════════════════════════════════════════════════════════════════
+test.describe('17. the 12/17/2026 review', () => {
+  const startFill = async (page) => {
+    await group(page, 'Fill & Protect');
+    await page.click('#formsBtn');
+    await expect(page.locator('#formFillBar')).toBeVisible();
+  };
+  const fileNow = async (page) => PDFDocument.load(Buffer.from(await page.evaluate(() => Array.from(new Uint8Array(window.__hooks.pdfBytes())))));
+
+  test('a tool that rebuilds the file waits while a form is filled, and the answers are kept', async ({ browser }) => {
+    const d = await PDFDocument.create();
+    const p = d.addPage([612, 792]);
+    d.getForm().createTextField('full.name').addToPage(p, { x: 72, y: 700, width: 300, height: 24 });
+    const page = await openEngine(browser, Buffer.from(await d.save()), 'form.pdf', { query: HOOKS });
+    await startFill(page);
+    await page.locator('.pdf-field[data-field="full.name"]').fill('Jane');
+    await page.setInputFiles('#addImagePageInput', { name: 'scan.png', mimeType: 'image/png', buffer: solidPng(8, 8, [0, 0, 255]) });
+    await expect(page.locator('.toast')).toContainText('Finish the form first');
+    await expect(page.locator('#totalPages')).toHaveText('1');
+    await page.locator('#formFillBar [data-act="done"]').click();
+    await expect(page.locator('.toast')).toContainText('Form filled');
+    const doc = await fileNow(page);
+    expect([doc.getPageCount(), doc.getForm().getTextField('full.name').getText()]).toEqual([1, 'Jane']);
+  });
+
+  test('a radio button saves its own choice when another of the group is hidden', async ({ browser }) => {
+    const d = await PDFDocument.create();
+    const p = d.addPage([612, 792]);
+    const rg = d.getForm().createRadioGroup('color');
+    rg.addOptionToPage('Red', p, { x: 72, y: 600, width: 20, height: 20, hidden: true });
+    rg.addOptionToPage('Green', p, { x: 72, y: 560, width: 20, height: 20 });
+    rg.addOptionToPage('Blue', p, { x: 72, y: 520, width: 20, height: 20 });
+    const page = await openEngine(browser, Buffer.from(await d.save()), 'radio.pdf', { query: HOOKS });
+    await startFill(page);
+    const labels = await page.$$eval('.pdf-field', (els) => els.map((e) => e.getAttribute('aria-label')).sort());
+    expect(labels).toEqual(['color - Blue', 'color - Green']);
+    await page.locator('.pdf-field[aria-label="color - Blue"]').check();
+    await page.locator('#formFillBar [data-act="done"]').click();
+    await expect(page.locator('.toast')).toContainText('Form filled');
+    expect((await fileNow(page)).getForm().getRadioGroup('color').getSelected()).toBe('Blue');
+  });
+
+  test('a stamp on every page, moved, then Undo: the move comes off, the stamp stays on every page', async ({ browser }) => {
+    const page = await openEngine(browser, await simplePdf(['P1', 'P2', 'P3']), 'pages.pdf', { query: HOOKS });
+    await editView(page);
+    const stamps = () => page.evaluate(() => {
+      const a = window.__hooks.annotations(), out = {};
+      for (const k of Object.keys(a)) out[k] = ((a[k].fabricData || a[k]).objects || []).filter((o) => o._isStamp).map((o) => Math.round(o.left));
+      return out;
+    });
+    await page.evaluate(() => document.querySelector('[data-stamp="custom"]').click());
+    await page.fill('#csText', 'RECEIVED');
+    await page.check('#csAllPages');
+    await clickOk(page);
+    await settle(page, 800);
+    const placed = await stamps();
+    expect(Object.values(placed).every((xs) => xs.length === 1)).toBe(true);
+    await page.evaluate(() => document.activeElement && document.activeElement.blur());
+    await page.keyboard.press('ArrowRight');
+    await settle(page, 700);
+    await page.keyboard.press('Control+z');
+    await waitIdle(page, 1200);
+    expect(await stamps(), 'the nudge undone, the stamp on all three pages').toEqual(placed);
+  });
+
+  test('Undo pressed right after an arrow-key nudge takes off the nudge only', async ({ browser }) => {
+    const page = await markedPages(browser, {}, ['P1']);
+    await addRect(page, [0.1, 0.1, 0.2, 0.2], REDHEX);
+    await settle(page, 300);
+    await addRect(page, [0.4, 0.1, 0.5, 0.2], '#0000ff');
+    await page.evaluate(() => { const f = window.__hooks.fabric(); const o = f.getObjects().filter((x) => x.type === 'rect').pop(); f.setActiveObject(o); });
+    await settle(page, 300);
+    const lefts = () => page.evaluate(() => window.__hooks.fabric().getObjects().filter((o) => o.type === 'rect').map((o) => Math.round(o.left)));
+    const before = await lefts();
+    await page.evaluate(() => document.activeElement && document.activeElement.blur());
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Control+z');   // inside the 350 ms the nudge waits to be recorded
+    await waitIdle(page, 1200);
+    expect(await lefts(), 'both boxes, where they were before the nudge').toEqual(before);
+  });
+});

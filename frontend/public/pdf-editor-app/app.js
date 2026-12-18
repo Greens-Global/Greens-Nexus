@@ -838,6 +838,16 @@
 
     // ── Keyboard Shortcuts ──
     let _nudgeTimer = null;
+    // An Undo or Redo pressed while a nudge is still waiting to be recorded
+    // records it first (the 12/17/2026 review: Undo inside 350 ms took off the
+    // step BEFORE the nudge, and the nudge was lost).
+    function _flushNudge() {
+        if (!_nudgeTimer) return;
+        clearTimeout(_nudgeTimer);
+        _nudgeTimer = null;
+        saveAnnotationState();
+        saveCurrentAnnotations();
+    }
     function handleKeyboard(e) {
         if (!state.pdfDoc) return;
 
@@ -919,7 +929,7 @@
                 // A held arrow is ONE move: the step is recorded when the keys rest,
                 // not once per repeat (a second of holding used to fill the history).
                 clearTimeout(_nudgeTimer);
-                _nudgeTimer = setTimeout(() => { saveAnnotationState(); saveCurrentAnnotations(); }, 350);
+                _nudgeTimer = setTimeout(() => { _nudgeTimer = null; saveAnnotationState(); saveCurrentAnnotations(); }, 350);
                 return;
             }
         }
@@ -2010,6 +2020,7 @@
     const _redoOrder = [];   // pages available to redo, in reverse-chronological order
 
     function undo(_forcedPage) {
+        _flushNudge();
         // The canvas behind the continuous view is not on screen: undo on the page.
         if (window.isScrollMode && window.isScrollMode() && (_undoOrder.length || _docUndoStack.length)) {
             _exitScrollForOp().then(() => undo(_forcedPage));
@@ -2087,6 +2098,7 @@
     }
 
     function redo() {
+        _flushNudge();
         if (window.isScrollMode && window.isScrollMode() && _redoOrder.length) {
             _exitScrollForOp().then(() => redo());
             return;
@@ -6110,6 +6122,7 @@
     }
 
     async function applyCrop() {
+        if (_fillOpen()) return;
         await _exitScrollForOp();
         if (!cropRect || !state.pdfBytes) {
             showToast('Draw a crop area first');
@@ -6551,6 +6564,7 @@
     }
 
     async function handleMergeSelect(e) {
+        if (_fillOpen()) return;
         await _exitScrollForOp();
         const files = Array.from(e.target.files);
         if (!files.length) return;
@@ -9314,6 +9328,20 @@
                 fd.objects.push({ ...stampJson, left: stampJson.left * f, top: stampJson.top * f,
                     scaleX: (stampJson.scaleX || 1) * f, scaleY: (stampJson.scaleY || 1) * f });
             }
+            // Each page's own history starts from the page WITH the stamp (the
+            // 12/17/2026 review: moving it, then Undo, took it off one page and
+            // left it on the rest). Taking the stamp off is the document step above.
+            for (let p = 1; p <= state.totalPages; p++) {
+                const st = state.undoStacks[p];
+                const entry = state.annotations[p];
+                if (st && st.length && entry) {
+                    const base = JSON.parse(JSON.stringify(entry.fabricData || entry));
+                    base.__zoom = entry.zoom || _canvasZoom;
+                    st.push(JSON.stringify(base));
+                } else {
+                    _reseedUndo(p);
+                }
+            }
             generateThumbnails();
             showToast('Stamp added to all ' + state.totalPages + ' pages');
         } else {
@@ -9662,6 +9690,7 @@
 
     let _ocrRunning = false;
     async function runOCR() {
+        if (_fillOpen()) return;
         _exitScrollForOp();
         if (!state.pdfDoc || !state.pdfBytes || _ocrRunning) return;
         _ocrRunning = true;
@@ -9908,6 +9937,13 @@
 
     // Guard the entry of any structural op. Returns true if the op must abort
     // (locked doc) - callers `if (_guardStructural()) return;` before mutating.
+    // A tool that rebuilds the file waits while a form is being filled: the
+    // boxes on the page stand over the file as it was (the 12/17/2026 review).
+    function _fillOpen() {
+        if (!_fill) return false;
+        showToast('Finish the form first - press Done or Cancel.');
+        return true;
+    }
     function _guardStructural() {
         // Typed answers are held on the page until Done: a page tool run now
         // would rebuild the file underneath them.
@@ -10307,6 +10343,7 @@
         return bytes < 1048576 ? Math.max(1, Math.round(bytes / 1024)) + ' KB' : (bytes / 1048576).toFixed(1) + ' MB';
     }
     async function compressPdfTool() {
+        if (_fillOpen()) return;
         if (!state.pdfBytes) { showToast('Open a PDF first'); return; }
         const beforeBytes = state.pdfBytes.byteLength || state.pdfBytes.length;
         const beforeSize = _fileSize(beforeBytes);
@@ -10444,8 +10481,9 @@
                 el.addEventListener('change', () => { it.value = el.checked; _fillTouched(it); });
             } else if (it.kind === 'radio') {
                 el = document.createElement('input'); el.type = 'radio'; el.name = 'pdf-field-' + it.i;
-                el.checked = it.value === it.options[wi];
-                el.addEventListener('change', () => { if (el.checked) { it.value = it.options[wi]; _fillTouched(it); } });
+                const opt = it.options[it.widgets[wi].opt];
+                el.checked = it.value === opt;
+                el.addEventListener('change', () => { if (el.checked) { it.value = opt; _fillTouched(it); } });
             } else {
                 el = document.createElement('select');
                 el.innerHTML = '<option value=""></option>';
@@ -10455,7 +10493,8 @@
             el.className = 'pdf-field pdf-field-' + it.kind;
             el.dataset.key = it.i + ':' + wi;
             el.dataset.field = it.name;
-            const label = it.kind === 'radio' && it.options[wi] ? it.label + ' - ' + it.options[wi] : it.label;
+            const radioOpt = it.kind === 'radio' ? it.options[it.widgets[wi].opt] : '';
+            const label = radioOpt ? it.label + ' - ' + radioOpt : it.label;
             el.setAttribute('aria-label', label);
             el.title = label;
             el.style.left = left + 'px'; el.style.top = top + 'px'; el.style.width = width + 'px'; el.style.height = height + 'px';
@@ -10501,7 +10540,9 @@
                 else if (kind === 'check') it.value = f.isChecked();
                 else { it.options = f.getOptions(); it.value = firstOf(f.getSelected()); }
             } catch (_) {}
-            for (const w of f.acroField.getWidgets()) {
+            // `opt` = the widget's place among ALL the field's widgets: a radio
+            // group's options count every widget, the skipped ones too.
+            f.acroField.getWidgets().forEach((w, opt) => {
                 let page = pages.findIndex(p => p.ref === w.P()) + 1;
                 // A widget that does not name its page is looked up on each page.
                 if (page <= 0) {
@@ -10512,8 +10553,8 @@
                 let hidden = false;
                 try { const flags = w.getFlags ? w.getFlags() : 0; hidden = !!(flags & 2) || !!(flags & 32); } catch (_) {}
                 const r = w.getRectangle();
-                if (page > 0 && !hidden && r.width > 0 && r.height > 0) it.widgets.push({ page, x: r.x, y: r.y, w: r.width, h: r.height });
-            }
+                if (page > 0 && !hidden && r.width > 0 && r.height > 0) it.widgets.push({ page, x: r.x, y: r.y, w: r.width, h: r.height, opt });
+            });
             if (it.widgets.length) items.push(it);
         });
         if (!items.length) {
@@ -10522,7 +10563,7 @@
         }
         await _exitScrollForOp();
         setActiveTool('select');
-        _fill = { doc, items, touched: false, wasDirty: !!_isDirty };
+        _fill = { doc, items, bytes: state.pdfBytes, touched: false, wasDirty: !!_isDirty };
         const fieldPages = [...new Set(items.flatMap(it => it.widgets.map(w => w.page)))].sort((a, b) => a - b);
         const bar = document.createElement('div');
         bar.id = 'formFillBar';
@@ -10543,20 +10584,36 @@
     }
     async function _applyFormFill() {
         if (!_fill) return;
-        const { doc, items, wasDirty } = _fill;
+        let { doc, items } = _fill;
+        const { wasDirty } = _fill;
         const firstOf = (x) => (Array.isArray(x) ? x[0] : x) || '';
         setStatus('Filling form...');
         let snapped = false;
         try {
+            // The file changed while the fill bar was up (a merge, a crop, OCR...):
+            // the answers go into the file as it is NOW, field by field, never by
+            // saving the copy read when filling started (the 12/17/2026 review -
+            // that copy threw away the change).
+            if (state.pdfBytes !== _fill.bytes) {
+                doc = await PDFLib.PDFDocument.load(new Uint8Array(state.pdfBytes), { ignoreEncryption: true });
+                const form = doc.getForm();
+                items = items.map((it) => {
+                    let f = null;
+                    try { f = it.name ? form.getField(it.name) : null; } catch (_) {}
+                    return { ...it, f };
+                });
+            }
             // The appearance of a typed value is drawn with Helvetica: a character it
             // cannot encode would make the whole save fail, so that field is left
             // alone and the person is told.
             const helvetica = await doc.embedFont(PDFLib.StandardFonts.Helvetica);
             let changed = 0;
             const refused = [];
+            const gone = [];
             items.forEach((it) => {
                 if (!it.touched) return; // never rewrite a field nobody typed in
                 const f = it.f;
+                if (!f) { gone.push(it.label); return; }
                 try {
                     if (it.kind === 'text') {
                         const next = String(it.value);
@@ -10575,7 +10632,10 @@
                 } catch (e) { console.warn('field', it.name, e); refused.push(it.label); }
             });
             _endFormFill();
-            const cannot = refused.length ? 'Could not fill ' + refused.join(', ') + ': the form font cannot show those characters' : '';
+            const cannot = [
+                refused.length ? 'Could not fill ' + refused.join(', ') + ': the form font cannot show those characters' : '',
+                gone.length ? 'Could not fill ' + gone.join(', ') + ': that field is no longer in the file' : '',
+            ].filter(Boolean).join('. ');
             if (!changed) {
                 if (!wasDirty) markDirty(false);
                 setStatus('Ready');
@@ -10631,6 +10691,7 @@
 
     // ── Document Info: view & edit title/author/subject/keywords ──
     async function documentInfoDialog() {
+        if (_fillOpen()) return;
         if (!state.pdfBytes) return;
         let doc, meta = {};
         try {
@@ -10989,6 +11050,7 @@
 
     // ── 3. Sanitize — strip embedded JavaScript, files, and actions ──
     async function sanitizePdfTool() {
+        if (_fillOpen()) return;
         _exitScrollForOp();
         if (!state.pdfBytes) return;
         const go = await _toolModal('Sanitize PDF', '<p class="modal-hint" style="margin:0;">This removes attachments, scripts and link actions from the PDF, so links stop working. It does not repair a damaged file.</p>', 'Sanitize');
@@ -12486,6 +12548,7 @@
     // PDF. Lets a user add photos/scans to an existing document (or to a PDF
     // they just built from images) without starting over.
     async function appendImagesAsPages(files) {
+        if (_fillOpen()) return;
         if (!state.pdfDoc || !state.pdfBytes) { showToast('Open a PDF first'); return; }
         const list = [...files].filter(f => /^image\/(png|jpe?g)$/i.test(f.type));
         if (!list.length) { showToast('Choose PNG or JPG images'); return; }
