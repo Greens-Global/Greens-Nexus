@@ -1283,7 +1283,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
      sane floor so it never shrinks below the old fixed size. A caller
      that sets its own inline maxWidth (small confirms/alerts) overrides
      this, since inline style always wins over the class. */
-  max-width: clamp(520px, 60vw, 980px);
+  max-width: clamp(520px, 72vw, 980px);
   max-height: 90vh;
   overflow-y: auto;
   box-shadow: 0 24px 80px rgba(0,0,0,0.2), 0 4px 16px rgba(0,0,0,0.1);
@@ -1334,8 +1334,8 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 
 /* ── Sheets (Neil, 11/01/2026) ─────────────────────────────────────────────
    A desktop popup that is a record, a form or a workspace is a SHEET: docked
-   to the right edge, full height, the width it already had (the 60% rule's
-   max(60vw, width), the Workday panels' 85vw), corners rounded on the left.
+   to the right edge, full height, the width it already had (the 72% rule's
+   max(72vw, width), the Workday panels' 85vw), corners rounded on the left.
    It slides in from off screen (320ms, ease-out) while the scrim fades, its
    body's first rows cascade in a beat behind the frame, and it slides out
    (220ms, ease-in) while the scrim fades out over the same 220ms - the JS
@@ -1377,7 +1377,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
    and `inert` with it) and comes back when the top one starts to leave. */
 .nx-sheet-right { transition: transform var(--dur-md) var(--ease-out), opacity var(--dur-md) var(--ease-out); }
 .nx-sheet-right[data-nx-under] { transform: translateX(-24px) scale(.985); opacity: .86; pointer-events: none; }
-/* The class-styled shells. `.nx-popup.nx-popup` (0,2,0) sets the 60vw card;
+/* The class-styled shells. `.nx-popup.nx-popup` (0,2,0) sets the 72vw card;
    these (0,4,0) win on a desktop. A folder panel keeps its own motion. */
 @supports selector(:has(a)) {
   @media (min-width: 641px) {
@@ -1415,7 +1415,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
    their sheet. The doubled class outranks a panel's own later class rule
    (.bi-modal and the like) without !important. */
 .nx-popup.nx-popup {
-  width: 60vw;
+  width: 72vw;
   min-width: min(420px, 100%);
   max-width: 100%;
   min-height: 60vh;
@@ -8001,7 +8001,7 @@ body.sched-stretching, body.sched-stretching * { cursor: ew-resize !important; u
 /* Drill-down */
 .bi-scrim { position: fixed; inset: 0; background: rgba(15,23,42,0.45); z-index: 1400; display: flex; align-items: center; justify-content: center; padding: 16px; }
 /* The popup rule: 60% of the screen, the list taking the height (nx-fill). */
-.bi-modal { background: var(--card); border-radius: 16px; box-shadow: 0 24px 64px rgba(0,0,0,.25); width: max(420px, 60vw); max-width: 100%; min-height: 60vh; max-height: 85vh; display: flex; flex-direction: column; overflow: hidden; }
+.bi-modal { background: var(--card); border-radius: 16px; box-shadow: 0 24px 64px rgba(0,0,0,.25); width: max(420px, 72vw); max-width: 100%; min-height: 60vh; max-height: 85vh; display: flex; flex-direction: column; overflow: hidden; }
 .bi-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--line); }
 .bi-modal-body { padding: 16px 18px 18px; overflow: auto; flex: 1; min-height: 0; }
 .bi-modal-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--line); flex-wrap: wrap; }
@@ -8430,15 +8430,15 @@ html.nx-col-dragging, html.nx-col-dragging * { cursor: grabbing !important; user
 
 /* cards: composer, thread, edit panel.
    These are anchored popovers - a comment card sitting on the element it is
-   about, like a review comment on a line of code - not modals, so the 60vw
-   popup rule does not apply: a 60vw box would hide the very element being
+   about, like a review comment on a line of code - not modals, so the 72vw
+   popup rule does not apply: a 72vw box would hide the very element being
    discussed. They size to their content (the body grows, then scrolls) up to
    480px wide. The one exception is a thread whose element is gone: nothing
    to anchor to, so it opens as a proper centered sheet (.bm-thread.is-sheet
-   inside .bm-sheet-overlay, the 60vw / 60vh / 85vh rule). */
+   inside .bm-sheet-overlay, the 72vw / 60vh / 85vh rule). */
 .bm-card { position: fixed; z-index: 5950; width: min(480px, calc(100vw - 32px)); max-height: min(78vh, 760px); display: flex; flex-direction: column; background: var(--card); color: var(--ink);
   border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 24px 70px rgba(17,24,39,.3); font-family: 'Inter', sans-serif; font-size: 13px; }
-.bm-sheet-overlay .bm-thread.is-sheet { position: static; width: 60vw; min-width: min(420px, 100%); max-width: 100%; min-height: 60vh; max-height: 85vh; border-radius: 16px; }
+.bm-sheet-overlay .bm-thread.is-sheet { position: static; width: 72vw; min-width: min(420px, 100%); max-width: 100%; min-height: 60vh; max-height: 85vh; border-radius: 16px; }
 .bm-sheet-overlay .bm-thread.is-sheet .bm-card-body { flex: 1 1 auto; }
 .bm-editpanel { width: 320px; }
 .bm-card-head { display: flex; align-items: center; gap: 10px; padding: 11px 12px 11px 14px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
@@ -8559,9 +8559,9 @@ html.nx-col-dragging, html.nx-col-dragging * { cursor: grabbing !important; user
 .bm-field-row { display: flex; align-items: center; gap: 6px; }
 .bm-color { width: 30px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 7px; background: none; cursor: pointer; flex-shrink: 0; }
 
-/* the panel (60vw sheet; full screen on phones) */
+/* the panel (72vw sheet; full screen on phones) */
 .bm-sheet-overlay { position: fixed; inset: 0; z-index: 5980; background: rgba(17,24,39,.45); display: flex; align-items: flex-start; justify-content: center; padding: 7vh 16px; font-family: 'Inter', sans-serif; }
-.bm-sheet { width: 60vw; min-width: min(420px, 100%); max-width: 100%; min-height: 60vh; max-height: 85vh; display: flex; flex-direction: column; overflow: hidden; background: var(--card); color: var(--ink);
+.bm-sheet { width: 72vw; min-width: min(420px, 100%); max-width: 100%; min-height: 60vh; max-height: 85vh; display: flex; flex-direction: column; overflow: hidden; background: var(--card); color: var(--ink);
   border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 24px 70px rgba(17,24,39,.3); outline: none; }
 .bm-sheet-head { display: flex; align-items: center; gap: 14px; padding: 12px 14px 0 20px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
 .bm-sheet-title { font-size: 15px; font-weight: 700; padding-bottom: 12px; }

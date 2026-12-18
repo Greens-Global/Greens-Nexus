@@ -100,7 +100,7 @@ function ReleasePopup({ items, total, onClose, onReload, reloading, weekly = fal
     <div className="nx-overlay" onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(15,23,42,.45)',
       display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
       <div role="dialog" aria-modal="true" aria-labelledby="nx-release-title" onClick={(e) => e.stopPropagation()}
-        style={{ width: '60vw', minWidth: 'min(420px, 100%)', maxWidth: '100%', minHeight: '60vh', maxHeight: '85vh',
+        style={{ width: '72vw', minWidth: 'min(420px, 100%)', maxWidth: '100%', minHeight: '60vh', maxHeight: '85vh',
           background: 'var(--nx-surface, #fff)', color: 'var(--nx-ink, #0f172a)', borderRadius: 14,
           boxShadow: '0 24px 60px rgba(0,0,0,.25)', display: 'flex', flexDirection: 'column', overflow: 'hidden', fontFamily: 'Inter, sans-serif' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '16px 20px', borderBottom: '1px solid var(--nx-border, #e5e7eb)' }}>

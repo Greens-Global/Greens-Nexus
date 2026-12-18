@@ -1679,7 +1679,7 @@ export function MreFromLedger({ entities = [], entityLabel = 'All Entities', onC
   };
   return (
     <div className="modal-overlay" onClick={nudge} role="presentation">
-      <div className={`modal-content nx-popup ${popupClass}`} role="dialog" aria-modal="true" aria-label="Add recurring expenses from the ledger" onClick={(e) => e.stopPropagation()} style={{ width: 'max(60vw, min(100%, 1080px))', display: 'flex', flexDirection: 'column' }}>
+      <div className={`modal-content nx-popup ${popupClass}`} role="dialog" aria-modal="true" aria-label="Add recurring expenses from the ledger" onClick={(e) => e.stopPropagation()} style={{ width: 'max(72vw, min(100%, 1080px))', display: 'flex', flexDirection: 'column' }}>
         <div className="modal-header">
           <div>
             <h3 style={{ margin: 0 }}>Add From the Ledger</h3>

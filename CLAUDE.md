@@ -644,10 +644,11 @@ keep the diff minimal.
   the scrim fades, its body's first rows cascading in a beat behind the
   frame (`.nx-cascade`, only while the shell carries `is-entering`, the
   first 500ms), and slides out in 220ms with the scrim (the exit waits
-  `MOTION.md`; a centered card `MOTION.exit`). The SIZE is still
-  Pranshu's 60% rule (Oct 15 2026): `width: max(60vw, <caller's width>)`,
-  at least ~420px, never wider than the viewport, and **the 60% is for
-  content, not blank space** (Pranshu, Oct 21 2026) - the popup body is a
+  `MOTION.md`; a centered card `MOTION.exit`). The SIZE is the
+  72% rule (Neil, 12/18/2026: "this window is a 60 ... we agreed on 72";
+  it was Pranshu's 60% rule of Oct 15 2026): `width: max(72vw, <caller's
+  width>)`, at least ~420px, never wider than the viewport, and **the width
+  is for content, not blank space** (Pranshu, Oct 21 2026) - the popup body is a
   flex column and the one part that should take the remaining height (the
   notes textarea's wrapper, the list, the table, the preview) carries
   `className="nx-fill"` so it grows into the space. The shared `Modal` in
@@ -670,13 +671,13 @@ keep the diff minimal.
   Purchase Requests (`PurchaseRequestsPanel` in
   `components/PurchaseRequests.jsx`) are whole workspaces, not single forms -
   `width: 85vw`, now also sheets from the right (the full height), same
-  420px floor and phone sheet. Do not "fix" them back to 60%; the forms they
-  open on top (e.g. New Purchase Request) stay on the 60% rule. A click
+  420px floor and phone sheet. Do not "fix" them back to 72%; the forms they
+  open on top (e.g. New Purchase Request) stay on the 72% rule. A click
   outside these three never closes them - it nudges the popup and lights up
   its close button (`lib/usePopupNudge.js`); Close, Cancel and Escape close.
   **Exception - the Help panel** (Neil, 11/04/2026): a long Ask Nexus
   answer or a guide article opens it to a full-height sheet on the right at
-  `min(720px, 100vw - 40px)` - a reading width, not the 60% rule - with a
+  `min(720px, 100vw - 40px)` - a reading width, not the 72% rule - with a
   Shrink / Expand button; short answers keep the small card
   (`support/HelpWidget.jsx`).
   **Exception - a task and a ticket open at the standard record width**

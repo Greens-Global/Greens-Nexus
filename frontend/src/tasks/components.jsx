@@ -163,8 +163,8 @@ export function useEscapeLayer(onEscape, active = true, capture = false) {
 // exactly as before.
 //
 // `placement` (Neil, 11/01/2026): on a desktop a popup is a SHEET by default -
-// docked to the right edge, full height, the width it already had (the 60%
-// rule's max(60vw, width)), left corners rounded, sliding in from the edge
+// docked to the right edge, full height, the width it already had (the 72%
+// rule's max(72vw, width)), left corners rounded, sliding in from the edge
 // (style.css "Sheets"). A QUESTION - a confirm, an alert, "Delete this?" -
 // passes placement="center" and keeps the centered card. Phones ignore it
 // and keep the full-screen bottom sheet.
@@ -190,7 +190,7 @@ export const recordSheetPx = (windowW) => Math.min(windowW - 40, Math.max(960, M
 
 export { LayerLift };
 
-export function Modal({ title, onClose, children, footer, width = '60vw', minHeight = '60vh', isDirty = false, onSave, placement = 'sheet', zIndex: zBase = 4000, backToClose = true, header = null, bodyStyle = null, footerStyle = null, confirmText = '', saveText = 'Save Changes' }) {
+export function Modal({ title, onClose, children, footer, width = '72vw', minHeight = '60vh', isDirty = false, onSave, placement = 'sheet', zIndex: zBase = 4000, backToClose = true, header = null, bodyStyle = null, footerStyle = null, confirmText = '', saveText = 'Save Changes' }) {
   // Phones get a full-screen sheet, the shape the task drawer already uses
   // there. A centered card sized in `vh` does not survive mobile Safari: `vh`
   // is the LARGE viewport (browser chrome hidden), so 7vh of padding plus an
@@ -307,18 +307,18 @@ export function Modal({ title, onClose, children, footer, width = '60vw', minHei
         // the keyboard, the visual viewport does.
         ...(isMobile
           ? { width: '100%', maxWidth: '100%', borderRadius: 0, border: 'none', ...(vv ? { height: vv.height - (vv.clear || 0) } : null) }
-          // The sheet: the 60% rule's width against the right edge, the whole
+          // The sheet: the 72% rule's width against the right edge, the whole
           // height, rounded only where it meets the page. No minHeight - the
           // height is the viewport's.
           : sheet
           // A task or ticket record takes the standard record width as it
-          // stands (Neil, 12/11/2026) - under the 60vw floor a ticket ran past
+          // stands (Neil, 12/11/2026) - under the 72vw floor a ticket ran past
           // its 1320px cap on a window wider than 2200px.
-          ? { width: width === RECORD_SHEET_WIDTH ? width : `max(60vw, ${typeof width === 'number' ? `${width}px` : width})`, minWidth: 'min(420px, 100%)', maxWidth: '100%', height: '100%', maxHeight: '100%', borderRadius: '16px 0 0 16px', border: 'none', borderLeft: SHEET_EDGE }
-          // Never under 60vw (CLAUDE.md popup rule), whatever width a caller passes.
+          ? { width: width === RECORD_SHEET_WIDTH ? width : `max(72vw, ${typeof width === 'number' ? `${width}px` : width})`, minWidth: 'min(420px, 100%)', maxWidth: '100%', height: '100%', maxHeight: '100%', borderRadius: '16px 0 0 16px', border: 'none', borderLeft: SHEET_EDGE }
+          // Never under 72vw (CLAUDE.md popup rule), whatever width a caller passes.
           // 100% of the overlay's padded box. On a desktop that is the same
           // 86vh as before; pinned to the visual viewport it is what fits.
-          : { width: `max(60vw, ${typeof width === 'number' ? `${width}px` : width})`, minWidth: 'min(420px, 100%)', maxWidth: '100%', maxHeight: vv ? '100%' : '86vh', borderRadius: 16, ...(minHeight ? { minHeight: `min(${minHeight}, 100%)` } : null) }),
+          : { width: `max(72vw, ${typeof width === 'number' ? `${width}px` : width})`, minWidth: 'min(420px, 100%)', maxWidth: '100%', maxHeight: vv ? '100%' : '86vh', borderRadius: 16, ...(minHeight ? { minHeight: `min(${minHeight}, 100%)` } : null) }),
       }}>
         {header ? header(titleId, requestClose) : (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 20px', borderBottom: `1px solid ${NX.border2}`, flexShrink: 0 }}>

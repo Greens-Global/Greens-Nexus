@@ -109,7 +109,7 @@ export default function LoanSheet({ loan, from, to, canEdit, term, figure = null
   const tool = { display: 'inline-flex', alignItems: 'center', gap: 6 };
   const body = (
     <div className="modal-overlay" role="presentation" {...backdrop} style={{ zIndex: SHEET_Z }}>
-      <div className="modal-content nx-popup acct-loans" role="dialog" aria-modal="true" aria-label={name} style={{ width: 'max(60vw, 720px)' }}>
+      <div className="modal-content nx-popup acct-loans" role="dialog" aria-modal="true" aria-label={name} style={{ width: 'max(72vw, 720px)' }}>
         <div className="modal-header" style={{ alignItems: 'flex-start' }}>
           <div style={{ minWidth: 0 }}>
             <h3 style={{ margin: 0, fontSize: 18, fontWeight: 600, overflowWrap: 'anywhere' }}>{name}</h3>

@@ -236,7 +236,7 @@ export default function AuditDetailDrawer({ event, onClose, onOpenEvent, onOpenT
       style={{ position: 'fixed', inset: 0, background: 'rgba(17,24,39,0.38)', zIndex: 3500, display: 'flex', justifyContent: 'flex-end' }}>
       <aside ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={view === 'history' ? 'Record History' : 'Audit Event'}
         style={{
-          width: isMobile ? '100vw' : 'min(100vw, max(420px, 60vw))', height: '100%', background: 'var(--card)',
+          width: isMobile ? '100vw' : 'min(100vw, max(420px, 72vw))', height: '100%', background: 'var(--card)',
           borderLeft: '1px solid var(--line)', boxShadow: '-8px 0 40px rgba(0,0,0,0.16)', display: 'flex', flexDirection: 'column',
           fontFamily: 'Inter, sans-serif',
         }}>

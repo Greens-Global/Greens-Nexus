@@ -388,7 +388,7 @@ function LinksFolderTile({ link, color, onOpen, style }) {
 // click on all apps it opens me all the apps in that folder") - same
 // modal-overlay/modal-content chrome the rest of the app uses, reusing
 // LinksFolderTile so it's visually identical to the widget's own preview
-// tiles and to External Links' own folder popup. 60vw width + a single
+// tiles and to External Links' own folder popup. 72vw width + a single
 // horizontally-scrolling row instead of a wrapping grid (Aug 15 - "opening
 // the folder... it should open horizontally, and the popup should use 60%
 // of screen"), matching every other popup's width convention in this app.

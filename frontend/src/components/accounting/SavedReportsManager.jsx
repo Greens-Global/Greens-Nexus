@@ -64,7 +64,7 @@ export default function SavedReportsManager({ reports, activeId, nameOf, onOpen,
   const mine = reports.filter((r) => r.mine).length;
   return (
     <div className="modal-overlay" onClick={onClose} role="presentation">
-      <div className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label="Saved Reports" onClick={(e) => e.stopPropagation()} style={{ width: 'max(60vw, min(1180px, 100vw))', display: 'flex', flexDirection: 'column' }}>
+      <div className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label="Saved Reports" onClick={(e) => e.stopPropagation()} style={{ width: 'max(72vw, min(1180px, 100vw))', display: 'flex', flexDirection: 'column' }}>
         <div className="modal-header" style={{ padding: '12px 18px 10px' }}>
           <div style={{ minWidth: 0 }}>
             <h3 style={{ margin: 0 }}>Saved Reports</h3>

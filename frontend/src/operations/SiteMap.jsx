@@ -270,7 +270,7 @@ function UnitDetails({ u, fact, maint, facilityId, onOpenTicket, onReport, onLed
   );
 }
 
-/** Customer Entrance + the Cubby rental confirmation link, in a 60vw dialog. */
+/** Customer Entrance + the Cubby rental confirmation link, in a 72vw dialog. */
 function CustomerLinkSettings({ facilityId, entrance, template, onSaved, onClose }) {
   const [edit, setEdit] = useState(false);
   const [form, setForm] = useState({ lat: '', lng: '', note: '' });
