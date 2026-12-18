@@ -71,7 +71,7 @@ describe('OfferModal', () => {
     expect(screen.getByText(/Analyst Hiring/)).toBeTruthy();
     await waitFor(() => expect(screen.getByText('Continue').closest('button')).not.toBeDisabled());
     next();
-    expect(screen.getByText('The offer')).toBeTruthy();
+    expect(screen.getByLabelText('Offer Comes From')).toBeTruthy();
     // Work Location (Neil, 12/09/2026): Remote, Hybrid, or the company's own
     // locations - one or several. With more than one, nothing is ticked for you.
     expect([...screen.getByLabelText('Work Location').options].map(o => o.textContent)).toEqual(['At A Location', 'Remote', 'Hybrid']);
@@ -79,7 +79,7 @@ describe('OfferModal', () => {
     expect(screen.getByText(/Tick where they will work - one location or several/)).toBeTruthy();
     fireEvent.click(screen.getByLabelText(/Irvine Office/));
     fireEvent.click(screen.getByLabelText(/Poway Yard/));
-    expect(screen.getByText('Printed as: Irvine Office, Poway Yard')).toBeTruthy();
+    expect(screen.getByText('Printed in the letter and shown in their emails as: Irvine Office, Poway Yard')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Pay'), { target: { value: '85000' } });
     // Timings are always asked (Neil, 11/04/2026), whatever the letter prints.
     fireEvent.change(screen.getByLabelText('Or Describe The Timings'), { target: { value: 'Rotating shifts' } });
@@ -110,14 +110,14 @@ describe('OfferModal', () => {
 
   // Neil, Oct 22: Supervisor keeps its name with a Reports To tip; the offer
   // comes from the head of HR unless HR picks the department head.
-  it('Supervisor says Reports To, and the offer comes from Head of HR or the department head', async () => {
+  it('Manager says Reports To, and the offer comes from Head of HR or the department head', async () => {
     startOffer.mockClear();
     render(<OfferModal candidate={cand} canSeePay={false} onClose={() => {}} onStarted={() => {}} toastErr={() => {}} />);
     fireEvent.click(await screen.findByRole('radio', { name: 'Employee' }));
     await waitFor(() => expect(screen.getByText('US Employee Offer')).toBeTruthy());
     await waitFor(() => expect(screen.getByText('Continue').closest('button')).not.toBeDisabled());
     next();
-    expect(screen.getByText(/Reports To - the person this hire reports to day to day/)).toBeTruthy();
+    expect(screen.getByTitle(/Reports To - the person this hire reports to day to day/).textContent).toContain('Manager');
     const from = screen.getByLabelText('Offer Comes From');
     expect(from.value).toBe('hr');
     expect(screen.getByText('Head of HR - Hana Lee')).toBeTruthy();
@@ -208,7 +208,7 @@ describe('OfferModal - the job description after the letter', () => {
     next();
     next();
     expect(screen.getAllByText(/Analyst has no job description yet/).length).toBeGreaterThan(0);
-    expect(screen.getByText('The offer')).toBeTruthy();                    // still on the offer step
+    expect(screen.getByLabelText('Offer Comes From')).toBeTruthy();                    // still on the offer step
   });
 });
 
@@ -234,7 +234,7 @@ describe('OfferModal - place and the packet that follows', () => {
     await waitFor(() => expect(screen.getByText('Continue').closest('button')).not.toBeDisabled());
     next();
     expect(screen.getByText(/Set up the hiring packet for this place first/)).toBeTruthy();
-    expect(screen.queryByText('The offer')).toBeNull();
+    expect(screen.queryByLabelText('Offer Comes From')).toBeNull();
   });
 });
 
@@ -276,7 +276,7 @@ describe('OfferModal - the supervisor follows the role', () => {
     await toOffer();
     expect(screen.getByText('Amy Fox')).toBeTruthy();                       // the role's default
     fireEvent.click(screen.getByText('Change'));
-    fireEvent.change(screen.getByPlaceholderText('Type a name or email'), { target: { value: 'Cy' } });
+    fireEvent.change(screen.getAllByPlaceholderText('Type a name or email')[0], { target: { value: 'Cy' } });
     fireEvent.mouseDown(await screen.findByRole('option', { name: /Cy Park/ }));
     fireEvent.click(screen.getByText('Back'));
     fireEvent.change(screen.getByLabelText('Role'), { target: { value: 'jr-ops' } });
@@ -293,5 +293,109 @@ describe('OfferModal - the supervisor follows the role', () => {
     expect(screen.getByText('Dee Wu')).toBeTruthy();
     people.current = [];
     hiringOptions.mockResolvedValue(plainOptions);
+  });
+});
+
+// The offer screen, simpler (Neil, Charmi and Pranshu, 12/18/2026): the offer
+// comes from whoever is hiring, the hours say which clock, a one-off document
+// can ride along, and a step with nothing to ask is not shown.
+describe('OfferModal - the 12/18/2026 cleanup', () => {
+  const noQuestions = { ...letter, hrQuestions: [] };
+  const opts = (extra = {}) => (cid, p) => Promise.resolve({
+    offerFrom: { hr: { email: 'hana@x.com', name: 'Hana Lee' }, department_head: head.current, department: 'Accounting',
+      me: { email: 'val@x.com', name: 'Valinda Cruz' } },
+    country: 'US', companyCountry: 'US', choices: [{ id: 's-offer', name: 'US Employee Offer', workerType: 'employee', country: 'US' },
+      { id: 's-other', name: 'Another Offer', workerType: 'employee', country: 'US' }],
+    offerLetter: p.worker_type ? noQuestions : null, hiringPacket: p.worker_type ? packet : null, missing: '', ...extra });
+  const toOffer = async () => {
+    fireEvent.click(await screen.findByRole('radio', { name: 'Employee' }));
+    await waitFor(() => expect(screen.getByText('US Employee Offer')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Continue').closest('button')).not.toBeDisabled());
+    next();
+  };
+
+  it('comes from the person sending it unless another is picked, and the letter is not picked by hand', async () => {
+    offerOptions.mockImplementation(opts());
+    startOffer.mockClear();
+    render(<OfferModal candidate={cand} canSeePay={false} onClose={() => {}} onStarted={() => {}} toastErr={() => {}} />);
+    fireEvent.click(await screen.findByRole('radio', { name: 'Employee' }));
+    await waitFor(() => expect(screen.getByText('US Employee Offer')).toBeTruthy());
+    expect(screen.queryByLabelText('Use A Different Offer Letter')).toBeNull();      // two letters exist; the role's one is used
+    expect(screen.queryByLabelText('Pick An Offer Letter')).toBeNull();
+    await waitFor(() => expect(screen.getByText('Continue').closest('button')).not.toBeDisabled());
+    next();
+    // The name is the card's, shown, not typed again; the start date can still change.
+    expect(screen.queryByLabelText('Legal First Name')).toBeNull();
+    expect(screen.getByText('Legal Name').nextSibling.textContent).toBe('Jane Doe');
+    expect(screen.getByTitle('Start date')).toBeTruthy();
+    expect(screen.getByLabelText('Offer Comes From').value).toBe('me');
+    expect(screen.getByText('Me - Valinda Cruz')).toBeTruthy();
+    // Nothing to ask: Continue goes straight to the preview - no empty Questions step.
+    expect(screen.queryByRole('tab', { name: /Questions/ })).toBeNull();
+    await previewThenCreate();
+    await waitFor(() => expect(startOffer).toHaveBeenCalled());
+    expect(startOffer.mock.calls[0][1].inputs).toMatchObject({ offer_from: 'person', offer_from_email: 'val@x.com' });
+    expect(startOffer.mock.calls[0][1].details).toMatchObject({ first_name: 'Jane', last_name: 'Doe' });
+    // The preview no longer opens the templates for editing.
+    expect(screen.queryByText(/Edit Offer Letter In Documents/)).toBeNull();
+  });
+
+  it('says which clock the hours are on, and sends a one-off document with the offer', async () => {
+    offerOptions.mockImplementation(opts({ zones: { company: { zone: 'America/Los_Angeles', name: 'PT' }, local: { zone: 'Asia/Kolkata', name: 'IST' } } }));
+    getDocTemplates.mockResolvedValueOnce([{ id: 'jd-1', name: 'Job Description', category: 'job_description', publishedVersion: 1 },
+      { id: 't-add', name: 'Accommodation Addendum', category: 'hr', publishedVersion: 1 }]);
+    startOffer.mockClear();
+    render(<OfferModal candidate={cand} canSeePay={false} onClose={() => {}} onStarted={() => {}} toastErr={() => {}} />);
+    await toOffer();
+    const zone = screen.getByLabelText('These Hours Are In');
+    expect(zone.value).toBe('company');
+    expect(screen.getByText(/local time \(IST\), with company time \(PT\) beside them/)).toBeTruthy();
+    fireEvent.change(zone, { target: { value: 'local' } });
+    // Add a Document lists every template; tick as many as wanted (Pranshu, 12/18/2026).
+    fireEvent.click(screen.getByRole('button', { name: /Add a Document/ }));
+    fireEvent.click(await screen.findByLabelText('Add Accommodation Addendum'));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getByRole('list', { name: 'Additional documents' }).textContent).toBe('Accommodation Addendum');
+    expect(screen.getByText(/For Jane only - an addendum.*It goes out with Analyst Hiring, after the offer is signed\./)).toBeTruthy();
+    await previewThenCreate();
+    await waitFor(() => expect(startOffer).toHaveBeenCalled());
+    expect(startOffer.mock.calls[0][1].inputs).toMatchObject({ hours_in: 'local', extra_docs: ['t-add'] });
+  });
+
+  it('one clock: no choice to make', async () => {
+    offerOptions.mockImplementation(opts({ zones: { company: { zone: 'America/Los_Angeles', name: 'PT' }, local: { zone: 'America/Los_Angeles', name: 'PT' } } }));
+    render(<OfferModal candidate={cand} canSeePay={false} onClose={() => {}} onStarted={() => {}} toastErr={() => {}} />);
+    await toOffer();
+    expect(screen.queryByLabelText('These Hours Are In')).toBeNull();
+    expect(screen.getByText(/print these hours as PT/)).toBeTruthy();
+  });
+
+  it('the documents stand beside the form: the role\'s job description by itself, Manager and a Backup Manager', async () => {
+    offerOptions.mockImplementation(opts());
+    people.current = [{ email: 'max@x.com', name: 'Max Manager' }, { email: 'bea@x.com', name: 'Bea Backup' }];
+    hiringOptions.mockResolvedValueOnce({ ...plainOptions, roles: [{ ...plainOptions.roles[0], defaultManagerEmail: 'max@x.com' }] });
+    // Two job description documents: the one named for the role is taken, never asked.
+    getDocTemplates.mockResolvedValueOnce([{ id: 'jd-gen', name: 'Job Description', category: 'job_description', publishedVersion: 1 },
+      { id: 'jd-an', name: 'Analyst - Job Description', category: 'job_description', publishedVersion: 1 }]);
+    startOffer.mockClear();
+    render(<OfferModal candidate={cand} canSeePay={false} onClose={() => {}} onStarted={() => {}} toastErr={() => {}} />);
+    await toOffer();
+    // The Job Description field is filled in already, beside the form - and can still be changed.
+    await waitFor(() => expect(screen.getByLabelText('Job Description').value).toBe('jd-an'));
+    expect(screen.getByText(/^Filled in for Analyst\./)).toBeTruthy();
+    expect(screen.queryByText('The offer')).toBeNull();                           // no title: the tab says it
+    expect(screen.getByTitle(/^Reports To/).textContent).toContain('Manager');     // was Supervisor
+    expect(screen.getByText(/^Backup Manager/)).toBeTruthy();
+    expect(screen.queryByText(/^Supervisor/)).toBeNull();
+    // Hybrid names the locations ticked (the one location is ticked by itself).
+    fireEvent.change(screen.getByLabelText('Work Location'), { target: { value: 'hybrid' } });
+    expect(screen.getByText(/shown in their emails as: Hybrid - Irvine Office/)).toBeTruthy();
+    fireEvent.change(screen.getAllByPlaceholderText('Type a name or email').pop(), { target: { value: 'Bea' } });
+    fireEvent.mouseDown(await screen.findByText('Bea Backup'));
+    people.current = [];
+    await previewThenCreate();
+    await waitFor(() => expect(startOffer).toHaveBeenCalled());
+    expect(startOffer.mock.calls[0][1].inputs).toMatchObject({ jd_template_id: 'jd-an', manager_email: 'max@x.com',
+      backup_manager_email: 'bea@x.com', work_location: 'Hybrid - Irvine Office' });
   });
 });

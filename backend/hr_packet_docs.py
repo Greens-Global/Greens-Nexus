@@ -634,22 +634,55 @@ def _clock(hhmm: str) -> str:
     return f"{h % 12 or 12}:{m.group(2)} {'PM' if h >= 12 else 'AM'}"
 
 
+def _local_hours(inputs: dict):
+    """The hours as the person being hired reads them (Neil, 12/18/2026: "it
+    should be very clear ... you are working from this time to this time,
+    local"): (start, end, their zone's name, the zone HR typed them in when it
+    is another one, days moved). None for an offer made before zones were kept.
+    The clock change is read on the start date."""
+    typed, own = inputs.get("work_zone") or "", inputs.get("local_zone") or ""
+    if not typed:
+        return None
+    from datetime import date, datetime
+    from zoneinfo import ZoneInfo
+    from form_entry_pdf import zone_name
+    try:
+        day = date.fromisoformat(str(inputs.get("start_date") or "")[:10])
+    except ValueError:
+        day = date.today()
+    try:
+        src, dst = ZoneInfo(typed), ZoneInfo(own or typed)
+        a, b = (datetime.combine(day, datetime.strptime(str(inputs.get(k))[:5], "%H:%M").time(), src)
+                for k in ("work_start", "work_end"))
+    except Exception:   # noqa: BLE001 - a zone this host lacks: the hours print as typed
+        return None
+    la, lb = a.astimezone(dst), b.astimezone(dst)
+    moved = la.utcoffset() != a.utcoffset()
+    clock = lambda t: _clock(t.strftime("%H:%M"))   # noqa: E731
+    return (clock(la), clock(lb), zone_name(own or typed, la), zone_name(typed, a) if moved else "",
+            (la.date() - a.date()).days)
+
+
 def timings(inputs: dict) -> dict:
     """Timings (one of the Four Options) as letters print them: 12-hour
     hours, a day range, and the two together - or what HR typed."""
     text = (inputs.get("timings_text") or "").strip()[:200]
     start, end = _clock(inputs.get("work_start") or ""), _clock(inputs.get("work_end") or "")
     hours = f"{start} - {end}" if start and end else ""
+    local, shift = _local_hours(inputs) if hours else None, 0
+    also = ""
+    if local:
+        also, hours, shift = (f"{hours} {local[3]}" if local[3] else ""), f"{local[0]} - {local[1]} {local[2]}", local[4]
     picked = [d for d in _DAY_KEYS if d in [str(x).lower()[:3] for x in (inputs.get("work_days") or [])]]
     if picked:
-        idx = [_DAY_KEYS.index(d) for d in picked]
+        idx = sorted((_DAY_KEYS.index(d) + shift) % 7 for d in picked)
         if len(idx) > 2 and idx == list(range(idx[0], idx[-1] + 1)):
             days = f"{_DAY_NAMES[idx[0]]} - {_DAY_NAMES[idx[-1]]}"
         else:
             days = ", ".join(_DAY_NAMES[i] for i in idx)
     else:
         days = ""
-    schedule = text or ", ".join(x for x in (hours, days) if x)
+    schedule = text or ", ".join(x for x in (hours, days) if x) + (f" ({also})" if also else "")
     out = {}
     if hours:
         out["work_hours"] = hours
@@ -1237,6 +1270,8 @@ def review_out(db: Session, ev, user: dict, *, can_see_pay: bool) -> dict:
              "startDate": d.get("start_date", ""), "offerExpires": d.get("offer_expires", ""),
              "employmentType": d.get("employment_type", ""), "managerEmail": d.get("manager_email", ""),
              "managerName": name_of(db, d["manager_email"]) if d.get("manager_email") else "",
+             "backupManagerName": name_of(db, d["backup_manager_email"]) if d.get("backup_manager_email") else "",
+             "workLocation": d.get("work_location", ""),
              "workStart": d.get("work_start", ""), "workEnd": d.get("work_end", ""),
              "workDays": list(d.get("work_days") or []), "timingsText": d.get("timings_text", ""),
              "schedule": timings(d).get("work_schedule", ""), "jdTemplateId": d.get("jd_template_id", ""),

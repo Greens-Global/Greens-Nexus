@@ -19,7 +19,7 @@ import { formatDate, formatDateTime, formatHHMM } from '../lib/datetime';
 import { Spinner, LoadingState } from './AsyncState';
 import DetailsFormFields from './DetailsFormFields';
 import SignOnceModal from './SignOnceModal';
-import OwnWordingSheet from './hiring/OwnWordingSheet';
+import OwnWordingBuilder from './hiring/OwnWordingBuilder';
 import { REPORTS_TO } from './OfferModal';
 import { DateField } from '../tasks/components';
 import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
@@ -174,6 +174,17 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
     }
     setBusy('');
   }
+  // Back to the template's wording for this candidate (it was a button in the old short editor).
+  async function backToTemplate(doc) {
+    setBusy('wording');
+    try {
+      setData(await api.saveOwnWording(eventId, doc.documentId, null));
+      setChecked(false);
+      toastOk?.('The template\'s wording is back on this offer.');
+    } catch (e) { toastErr?.(e?.message || 'Could not put the wording back.'); }
+    setBusy('');
+  }
+
   async function askAgain() {
     setBusy('ask');
     try {
@@ -239,7 +250,15 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
                   {doc.unresolved?.length > 0 && <Chip tone="orange">{doc.unresolved.length} Unfilled</Chip>}
                 </div>
               )}
-              {doc.reworded && <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 5 }}>Reworded for {first} only - the template in Documents is unchanged.</div>}
+              {doc.reworded && (
+                <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 5 }}>
+                  Reworded for {first} only - the template in Documents is unchanged.{' '}
+                  {doc.canReword && <button type="button" disabled={!!busy} onClick={() => backToTemplate(doc)}
+                    style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 12, color: 'hsl(var(--color-blue))', textDecoration: 'underline', fontFamily: 'inherit' }}>
+                    Use The Template&apos;s Wording
+                  </button>}
+                </div>
+              )}
               {/* Not on the intake form: the new hire types these in the document while signing (Nov 3 2026). */}
               {doc.atSigning?.length > 0 && (
                 <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 5 }} data-testid={`at-signing-${doc.documentId}`}>
@@ -312,11 +331,13 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
               {isHire && <Row k="Role" v={o.jobTitle && `${o.jobTitle}${o.department ? ` - ${o.department}` : ''}`} />}
               {isHire && <Row k="Start Date" v={printed(o.startDate)} />}
               {isHire && <Row k="Offer Expires" v={printed(o.offerExpires)} />}
-              {isHire && <Row k={<span title={REPORTS_TO} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>Supervisor <Info size={12} aria-label={REPORTS_TO} style={{ cursor: 'help' }} /></span>} v={o.managerName} />}
+              {isHire && <Row k={<span title={REPORTS_TO} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>Manager <Info size={12} aria-label={REPORTS_TO} style={{ cursor: 'help' }} /></span>} v={o.managerName} />}
+              {isHire && o.backupManagerName && <Row k="Backup Manager" v={o.backupManagerName} />}
               {ev.kind === 'promotion' && <Row k="New Role" v={o.jobTitle} />}
               {ev.kind === 'promotion' && <Row k="Effective" v={printed(o.effectiveDate)} />}
               {ev.kind === 'separation' && <Row k="Last Day" v={printed(o.lastDay)} />}
               <Row k="Pay" v={data.pay !== undefined ? data.payText : <Locked />} />
+              {isHire && o.workLocation && <Row k="Work Location" v={o.workLocation} />}
               <Row k="Timings" v={o.schedule || (o.workStart && o.workEnd ? `${formatHHMM(o.workStart)} - ${formatHHMM(o.workEnd)}` : '')} />
               {isHire && (o.jdFile || o.jdName) && <Row k="Job Description" v={<>
                 {o.jdFile ? (
@@ -426,7 +447,7 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
       </div>
       {preview && <DocPreview eventId={eventId} doc={preview} onClose={() => setPreview(null)} toastErr={toastErr} />}
       {rewording && (
-        <OwnWordingSheet eventId={eventId} doc={rewording} firstName={first === 'them' ? '' : first} toastOk={toastOk} toastErr={toastErr}
+        <OwnWordingBuilder eventId={eventId} doc={rewording} firstName={first === 'them' ? '' : first} toastOk={toastOk} toastErr={toastErr}
           onClose={() => setRewording(null)}
           onSaved={(review) => { setRewording(null); setData(review); setChecked(false); }} />
       )}

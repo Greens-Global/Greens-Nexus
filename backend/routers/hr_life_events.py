@@ -900,8 +900,14 @@ def offer_options(cid: str, worker_type: str = "", country: str = "", role_id: s
         cand = hle._load_candidate(db, cid, hr_scope(user, db))
     except hle.PacketError as e:
         _raise(e)
-    return hle.offer_options(db, cand, worker_type, country, role_id, packet_id,
-                             new_role=new_role in ("1", "true"), department=department, region=region)
+    out = hle.offer_options(db, cand, worker_type, country, role_id, packet_id,
+                            new_role=new_role in ("1", "true"), department=department, region=region)
+    if "offerFrom" in out:
+        from hiring_screening import _person
+        from hr_packet_docs import name_of
+        me = (user.get("email") or "").lower()
+        out["offerFrom"]["me"] = {"email": me, "name": name_of(db, me)} if _person(db, me) else {"email": "", "name": ""}
+    return out
 
 
 class OfferIn(BaseModel):

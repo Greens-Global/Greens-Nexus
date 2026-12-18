@@ -605,6 +605,8 @@ def _hire_details(db: Session, cand: HrCandidate, inputs: dict) -> dict:
         # link is dead and the packet reads Expired (Pranshu, Oct 8).
         "offer_expires": (inputs.get("offer_expires") or "").strip()[:10],
         "manager_email": (inputs.get("manager_email") or "").strip().lower(),
+        # Backup Manager (Pranshu, 12/18/2026): goes on the profile at hire; never printed or emailed.
+        "backup_manager_email": (inputs.get("backup_manager_email") or "").strip().lower(),
         "employment_type": (inputs.get("employment_type") or "full_time").strip(),
         "salary_text": (inputs.get("salary_text") or "").strip(),
         # The packet HR chose, when they changed it from the one Nexus picked
@@ -646,7 +648,12 @@ def _hire_details(db: Session, cand: HrCandidate, inputs: dict) -> dict:
     if d["manager_email"]:
         # People pickers are the curated Nexus People list - never a free email.
         if not db.query(NexusEmployee).filter(NexusEmployee.work_email == d["manager_email"]).first():
-            raise PacketError("The supervisor must be someone in Nexus People.")
+            raise PacketError("The manager must be someone in Nexus People.")
+    if d["backup_manager_email"]:
+        if d["backup_manager_email"] == d["manager_email"]:
+            raise PacketError("The backup manager has to be someone other than the manager.")
+        if not db.query(NexusEmployee).filter(NexusEmployee.work_email == d["backup_manager_email"]).first():
+            raise PacketError("The backup manager must be someone in Nexus People.")
     return d
 
 
@@ -1168,6 +1175,25 @@ def offer_details(db: Session, cand: HrCandidate, inputs: dict) -> dict:
         region = region_of(db, cand.company)
     d.update({"worker_type": wt, "country": country, "region": region,
               "work_location": re.sub(r"[\x00-\x1f\x7f]", "", str(inputs.get("work_location") or "")).strip()[:500]})
+    d.update(work_zones(db, cand.company, country, region, inputs.get("hours_in")))
+    extra = extra_docs(db, inputs.get("extra_docs"))
+    if extra:
+        # One-off documents for this hire alone (Neil, 12/18/2026: "do you want
+        # to add anything else?"): they ride with the hiring packet like the
+        # role's own, and the role itself is never touched.
+        d["extra_docs"] = extra
+        d["role_docs"] = list(d.get("role_docs") or []) + [
+            {"templateId": t, "replaces": "", "country": "", "region": ""} for t in extra]
+    # Offer Comes From (Neil, 12/18/2026: "who is hiring, or be able to
+    # select"): a named person - whoever is sending it, the supervisor, anyone
+    # in Nexus People - or, as before, the head of HR / the department head.
+    if inputs.get("offer_from") == "person":
+        from hiring_screening import _person
+        email = str(inputs.get("offer_from_email") or "").strip().lower()
+        if not _person(db, email):
+            raise PacketError("Pick who the offer comes from - someone in Nexus People.")
+        d.update({"offer_from": "person", "offer_from_email": email})
+        return d
     frm = "department_head" if inputs.get("offer_from") == "department_head" else "hr"
     email = offer_from_people(db, cand.company, d["department"])[frm]
     if frm == "department_head" and not email:
@@ -1176,6 +1202,29 @@ def offer_details(db: Session, cand: HrCandidate, inputs: dict) -> dict:
                           f"Settings > Companies > Departments.")
     d.update({"offer_from": frm, "offer_from_email": email})
     return d
+
+
+def work_zones(db: Session, company: str, country: str, region: str, hours_in) -> dict:
+    """{work_zone, local_zone}: the zone the offer's hours were typed in - the
+    company's unless HR said they are the person's own - and the zone of the
+    place they work in (Works In), so the letter prints their local hours."""
+    import hr_analytics
+    from routers.directory import _COUNTRY_TZ, _US_STATE_TZ
+    company_zone = hr_analytics.company_tz(db, company or "")
+    own = (_US_STATE_TZ.get(region) if country == "US" else None) or _COUNTRY_TZ.get(country) or company_zone
+    return {"work_zone": own if hours_in == "local" else company_zone, "local_zone": own}
+
+
+def extra_docs(db: Session, ids) -> list:
+    """The one-off documents picked on an offer: active templates only."""
+    from models import DocTemplate
+    out = []
+    for t in list(dict.fromkeys(str(x) for x in (ids or []) if x))[:10]:
+        row = db.query(DocTemplate).filter(DocTemplate.id == t).first()
+        if row is None or row.status != "active":
+            raise PacketError("A document you added is archived or gone - take it off and pick another.")
+        out.append(t)
+    return out
 
 
 def offer_from_people(db: Session, company: str, department: str) -> dict:
@@ -1257,6 +1306,13 @@ def offer_options(db: Session, cand: HrCandidate, worker_type: str, country: str
     out["offerFrom"] = {k: {"email": e, "name": name_of(db, e) if e else ""}
                         for k, e in offer_from_people(db, cand.company, department).items()}
     out["offerFrom"]["department"] = department
+    # The hours' time zones, named as the letter will print them.
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from form_entry_pdf import zone_name
+    z = work_zones(db, cand.company, country, region, "")
+    out["zones"] = {k: {"zone": z[key], "name": zone_name(z[key], datetime.now(ZoneInfo(z[key])))}
+                    for k, key in (("company", "work_zone"), ("local", "local_zone"))}
     if letter is None:
         out["missing"] = (f"No offer letter is set up for {kind_of_hire(wt, country, region)} at {company} yet - add one "
                           f"under Settings > Hiring > Hiring Documents > Offer Letter.")
@@ -1786,7 +1842,7 @@ def patch_values(db: Session, ev: HrLifeEvent, user: dict, body: dict, *, can_se
     if ev.kind in CANDIDATE_KINDS:
         if inputs.get("manager_email") and not db.query(NexusEmployee).filter(
                 NexusEmployee.work_email == inputs["manager_email"].lower()).first():
-            raise PacketError("The supervisor must be someone in Nexus People.")
+            raise PacketError("The manager must be someone in Nexus People.")
         for k, label in (("start_date", "start date"), ("offer_expires", "offer expiry")):
             try:
                 datetime.strptime(inputs.get(k, ""), "%Y-%m-%d")
