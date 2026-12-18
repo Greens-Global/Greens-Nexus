@@ -183,6 +183,26 @@ describe('LoginList', () => {
     fireEvent.click(within(document.querySelector('[data-facet]')).getByRole('button', { name: 'Clear' }));
     expect(p.onFacet).toHaveBeenLastCalledWith(null);
   });
+  it('Department stands on the first line, every department with its count, and narrows like a search pick (Neil, 12/18/2026)', () => {
+    const p = { ...props(), onFacet: vi.fn() };
+    const { rerender } = render(<LoginList {...p} />);
+    const pick = document.querySelector('[data-dept-pick]');
+    const trigger = within(pick).getByRole('button', { name: /All Departments/ });
+    fireEvent.click(trigger);
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['All Departments', 'Accounting3', 'IT2']);
+    fireEvent.click(screen.getByRole('option', { name: /Accounting/ }));
+    expect(p.onFacet).toHaveBeenCalledWith({ kind: 'dept', value: 'Accounting', label: 'Accounting' });
+    rerender(<LoginList {...p} facet={{ kind: 'dept', value: 'Accounting', label: 'Accounting' }} />);
+    expect(within(document.querySelector('[data-dept-pick]')).getByRole('button').textContent).toMatch(/^Accounting/);
+    fireEvent.click(within(document.querySelector('[data-dept-pick]')).getByRole('button'));
+    fireEvent.click(screen.getByRole('option', { name: /All Departments/ }));
+    expect(p.onFacet).toHaveBeenLastCalledWith(null);
+    // Not on the Personal section or the Trash, nor with one department only
+    rerender(<LoginList {...p} view="trash" />);
+    expect(document.querySelector('[data-dept-pick]')).toBeNull();
+    rerender(<LoginList {...p} rows={ROWS.filter((r) => r.dept === 'IT')} />);
+    expect(document.querySelector('[data-dept-pick]')).toBeNull();
+  });
   it('sorted by department it reads as one group per department, and a heading narrows to it', () => {
     const p = { ...props(), sort: 'dept', favorites: new Set(), recents: [], onFacet: vi.fn() };
     render(<LoginList {...p} />);
