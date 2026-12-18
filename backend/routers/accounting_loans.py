@@ -1073,7 +1073,7 @@ async def create_manual(body: ManualBody, user: dict = Depends(_edit), scope: di
     if not lender:
         raise HTTPException(status_code=400, detail="Give the loan a lender.")
     if not entity:
-        raise HTTPException(status_code=400, detail="Pick the entity that owes the loan.")
+        raise HTTPException(status_code=400, detail="Pick the entity the loan belongs to.")
     await _limit(scope, entity, None)
     if entity not in {e["code"] for e in await _entities(scope)}:
         raise HTTPException(status_code=400, detail=f"Entity {entity} is not on the ledger.")
@@ -1092,8 +1092,9 @@ async def create_manual(body: ManualBody, user: dict = Depends(_edit), scope: di
         if v is not None and v < 0:
             raise HTTPException(status_code=400, detail=f"The {what} cannot be negative.")
     accounting_dashboard._require_configured()
+    kind = await _kind_for(gl, body.internal)
     by = await asyncio.to_thread(accounting_dashboard._display_name, db, user["email"])
-    row = {"id": str(uuid.uuid4()), "loan_no": body.loanNo.strip()[:40], "kind": "intercompany" if body.internal else "external", "lender": lender, "entity_code": entity,
+    row = {"id": str(uuid.uuid4()), "loan_no": body.loanNo.strip()[:40], "kind": kind, "lender": lender, "entity_code": entity,
            "gl_account": gl, "balance_source": "ledger" if gl else "manual", "balance": 0 if gl else _r2(body.balance), "rate_pct": body.ratePct or 0, "rate_type": body.rateType, "maturity": maturity,
            "monthly_pi": body.monthlyPayment or 0, "dscr": None, "covenant_min": None, "is_active": True, "notes": body.notes.strip()[:200] or "Added by hand in Nexus (not in Intacct)"}
     await asyncio.to_thread(accounting_dashboard._post_sync, {"op": "row-save", "table": "fin_loans", "row": row, "by": by})
@@ -1320,7 +1321,7 @@ def _totals(rows: list[dict], key: str, label: str) -> list[dict]:
     for r in rows:
         g = groups.setdefault(r[key] or "(none)", {key: r[key] or "", "label": r[label] if label else (r[key] or "(no lender)"), "loans": 0, "balance": 0.0, "debtServiceT12": 0.0, "interestT12": 0.0, "noiT12": 0.0, "_entities": set()})
         g["loans"] += 1
-        if not r.get("debitBalance"):
+        if not r.get("debitBalance") and r.get("kind") != "given":
             g["balance"] = _r2(g["balance"] + r["balance"])
         if r.get("kind") != "given":
             g["debtServiceT12"] = _r2(g["debtServiceT12"] + (r["debtServiceT12"] or 0))
@@ -1345,7 +1346,7 @@ def maturities(rows: list[dict], month: str, months_ahead: int = 24) -> list[dic
         if not m or m < month or m > end:
             continue
         cell = out.setdefault(m, {"month": m, "balance": 0.0, "loans": []})
-        cell["balance"] = _r2(cell["balance"] + (0 if r.get("debitBalance") else r["balance"]))
+        cell["balance"] = _r2(cell["balance"] + (0 if r.get("debitBalance") or r.get("kind") == "given" else r["balance"]))
         cell["loans"].append({"id": r["id"], "lender": r["lender"], "loanNo": r["loanNo"], "entityName": r["entityName"], "balance": r["balance"], "maturity": r["maturity"]})
     return [out[k] for k in sorted(out)]
 
@@ -1403,7 +1404,8 @@ async def review(from_: Optional[str] = Query(default=None, alias="from"), to: O
         "from": f, "to": t, "asOf": t, "month": t[:7], "trailingFrom": t12, "defaultCovenant": DEFAULT_COVENANT,
         "loans": rows, "byLender": _totals(open_rows, "lender", ""), "byEntity": _totals(open_rows, "entityCode", "entityName"), "maturities": maturities(open_rows, t[:7]),
         "notes": [f"Not read this time - {n}" for n in notes],
-        "summary": {"loans": len(open_rows), "closed": len(rows) - len(open_rows), "balance": _r2(sum(r["balance"] for r in open_rows if not r["debitBalance"])),
+        "summary": {"loans": len(open_rows), "closed": len(rows) - len(open_rows), "balance": _r2(sum(r["balance"] for r in open_rows if not r["debitBalance"] and r["kind"] != "given")),
+                    "givenLoans": sum(1 for r in open_rows if r["kind"] == "given"), "givenBalance": _r2(sum(r["owed"] for r in open_rows if r["kind"] == "given")),
                     "debitBalances": len(debit), "debitBalanceAmount": _r2(sum(r["balance"] for r in debit)),
                     "debtServiceT12": _r2(sum(r["debtServiceT12"] for r in open_rows if r["kind"] != "given")), "belowCovenant": sum(1 for r in open_rows if r["belowCovenant"]),
                     "entities": len({r["entityCode"] for r in open_rows})},
@@ -1411,23 +1413,56 @@ async def review(from_: Optional[str] = Query(default=None, alias="from"), to: O
     }
 
 
+_RECEIVABLE = re.compile(r"receivable|\(a/?r\)", re.I)
+
+
+async def _chart() -> list[dict]:
+    """Every GL account, posted to or not (Records > General Ledger Accounts' read)."""
+    async with _sem():
+        data = await accounting._acct_get("/api/internal/accounts", {"status": "all"})
+    raw = data.get("accounts") if isinstance(data.get("accounts"), list) else data.get("rows") or []
+    return [r for r in raw if isinstance(r, dict) and r.get("account_no")]
+
+
+def is_receivable(section: str, title: str) -> bool:
+    """An AR code: an asset account titled Receivable or (AR)."""
+    return section == "asset" and bool(_RECEIVABLE.search(title or ""))
+
+
+async def _kind_for(gl: str, internal: bool) -> str:
+    """What a loan wired to `gl` is. Money owed TO the entity sits on an asset
+    account, so the loan is one it gave out; anything else is debt. A chart
+    that cannot be read refuses the save (its own error) rather than guess."""
+    section = next((str(a.get("section") or "") for a in await _chart() if str(a["account_no"]).strip() == gl), "") if gl else ""
+    return "given" if section == "asset" else "intercompany" if internal else "external"
+
+
 @router.get("/accounts")
 async def loan_accounts(entity: str, to: Optional[str] = None, scope: dict = Depends(entity_scope)):
     """The accounts a loan of `entity` can be wired to (Change Loan): its
     balance sheet accounts for the principal and its cost accounts for the
     interest, interest accounts first - from the trial balance of the three
-    years to `to`."""
+    years to `to`. Every AR code on the chart of accounts is there too, posted
+    to or not (Charmi, 12/18/2026: "All the AR codes should be added"), each
+    marked `receivable`; `unused` = nothing posted in this entity."""
     t = _day(to, "to") if to else date.today().isoformat()
     start = (date.fromisoformat(t) - timedelta(days=3 * 365)).isoformat()
     tb = await _trial(scope, entity.strip(), start, t)
-    principal = [{"code": c, "title": a["title"], "section": a["section"], "balance": _r2(abs(a["closing"])), "owed": owed(a["section"], a["closing"])}
+    principal = [{"code": c, "title": a["title"], "section": a["section"], "balance": _r2(abs(a["closing"])), "owed": owed(a["section"], a["closing"]),
+                  "receivable": is_receivable(a["section"], a["title"])}
                  for c, a in tb.items() if a["section"] in ("liability", "asset")]
+    # The entity's own accounts still answer when the chart does not, and it says so.
+    (chart,), notes = await gather_tolerant([_chart], ["the chart of accounts"], list)
+    for a in chart or []:
+        code, title, section = str(a["account_no"]).strip(), a.get("title") or "", str(a.get("section") or "")
+        if code not in tb and a.get("active") is not False and is_receivable(section, title):
+            principal.append({"code": code, "title": title, "section": section, "balance": 0.0, "owed": 0.0, "receivable": True, "unused": True})
     interest = interest_candidates(tb)
     costs = [{"code": c, "title": a["title"], "interest": c in interest, "amount": _r2(a["debit"] - a["credit"])} for c, a in tb.items() if a["section"] in _COSTS]
     by_code = lambda x: (x["code"])  # noqa: E731
     principal.sort(key=lambda x: (x["section"] != "liability", by_code(x)))
     costs.sort(key=lambda x: (not x["interest"], by_code(x)))
-    return {"entity": entity, "to": t, "principal": principal, "interest": costs}
+    return {"entity": entity, "to": t, "principal": principal, "interest": costs, "notes": [f"Not read this time - {n}" for n in notes]}
 
 
 async def _account_vendors(location: str, gl: str, from_: str, to: str) -> list[dict]:
@@ -1485,7 +1520,8 @@ async def loans_by_entity(code: str, to: Optional[str] = None, scope: dict = Dep
         raise HTTPException(status_code=400, detail="An entity code is needed.")
     t = _day(to, "to") if to else date.today().isoformat()
     data = await review(from_=f"{t[:8]}01", to=t, month=None, entities=entity, scope=scope)
-    loans = [{k: r.get(k) for k in _BY_ENTITY_FIELDS} for r in data["loans"] if not r["closed"]]
+    # What the entity owes: a loan it gave out is not the property's debt.
+    loans = [{k: r.get(k) for k in _BY_ENTITY_FIELDS} for r in data["loans"] if not r["closed"] and r["kind"] != "given"]
     # The entity's own NOI over the same trailing twelve months (Neil,
     # 11/21/2026): the property sheet's NOI field was blank on every property
     # while the books had the figure. Read for the entity asked (a parent rolls
@@ -1710,6 +1746,11 @@ async def edit_loan(loan_id: str, body: LoanEdit, month: Optional[str] = None, u
     except loan_guarantees.GuaranteeError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+    # Another principal account can turn a debt into a loan given out, or back.
+    # Taking the account off says nothing about which it is: the kind stays.
+    cur_kind = str(cur.get("kind") or "external")
+    new_kind = await _kind_for(gl, cur_kind == "intercompany" or bool(body.internal)) if gl and "glAccount" in sent else ""
+
     def apply(base: dict) -> tuple[dict, bool]:
         """`base` with only the fields this request sent laid over it."""
         row = {k: v for k, v in base.items() if k not in ("ledger_balance", "ledger_asof")}
@@ -1737,6 +1778,8 @@ async def edit_loan(loan_id: str, body: LoanEdit, month: Optional[str] = None, u
             # it off keeps the loan, kept by hand from here.
             row["gl_account"] = gl
             row["balance_source"] = "ledger" if gl else "manual"
+            if new_kind:
+                row["kind"] = new_kind
             changed = True
         return row, changed
 

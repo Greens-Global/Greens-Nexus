@@ -11551,3 +11551,15 @@ class VaultGatePasskey(Base):
     rp_id         = Column(String, default="")                # the site it was made on
     created_at    = Column(String, default="")
     last_used_at  = Column(String, default="")
+
+
+class AccountingAmaCardMemo(Base):
+    """What a credit card charge behind an AMA ledger line says in Intacct
+    (Priyanka, 12/18/2026, ama_card_memos.py): the ledger holds only a "Batch
+    Summary Entry" line with no memo. Read from Intacct once per line, shown
+    on the AMA list, never sent back. New table - RLS on dev and prod."""
+    __tablename__ = "accounting_ama_card_memos"
+    line_id = Column(String, primary_key=True)     # the ledger line's id
+    memo    = Column(String, default="")           # the card line's description
+    status  = Column(String, default="")           # found | none (no single matching card line)
+    read_at = Column(String, default="")
