@@ -1491,6 +1491,7 @@ def create_employee_from_candidate(db: Session, cand: HrCandidate, actor: str,
         emp.company = (cand.company or "").strip() or emp.company
         emp.start_date = d.get("start_date") or cand.expected_start or emp.start_date
         emp.manager_email = (d.get("manager_email") or "").strip().lower() or emp.manager_email
+        emp.backup_manager_email = (d.get("backup_manager_email") or "").strip().lower() or emp.backup_manager_email
         emp.employment_type = d.get("employment_type") or emp.employment_type or "full_time"
         emp.status, emp.updated_at = "onboarding", now
     else:
@@ -1508,6 +1509,7 @@ def create_employee_from_candidate(db: Session, cand: HrCandidate, actor: str,
             company=(cand.company or "").strip(),
             start_date=d.get("start_date") or cand.expected_start,
             manager_email=(d.get("manager_email") or "").strip().lower(),
+            backup_manager_email=(d.get("backup_manager_email") or "").strip().lower(),
             employment_type=d.get("employment_type") or "full_time",
             status="onboarding",
             created_by=actor, created_at=now, updated_at=now,

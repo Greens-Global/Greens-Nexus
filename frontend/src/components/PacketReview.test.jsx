@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 
 // Render-smoke for the review of an HR packet built from Documents (Oct 14):
 // the verifier sees Verify And Send behind two confirmations; everyone else
@@ -23,13 +23,16 @@ const base = {
 let review = base;
 const printInPerson = vi.fn(() => Promise.resolve({ blob: new Blob(['%PDF']), filename: 'Jane Doe - To Sign.pdf' }));
 const verify = vi.fn(() => Promise.resolve({ id: 'ev1', status: 'sent', senderPartyId: '' }));
+const patchValues = vi.fn(() => Promise.resolve(review));
 vi.mock('../api', () => ({
   api: {
     getPacketReview: () => Promise.resolve(review),
     regeneratePacket: () => Promise.resolve(review),
     verifyAndSendPacket: (...a) => verify(...a),
     voidLifeEvent: () => Promise.resolve({}),
-    patchPacketValues: () => Promise.resolve(review),
+    patchPacketValues: (...a) => patchValues(...a),
+    getDocTemplates: () => Promise.resolve([{ id: 't-add', name: 'Accommodation Addendum', category: 'hr', publishedVersion: 1 },
+      { id: 't-nda', name: 'NDA', category: 'hr', publishedVersion: 1 }, { id: 't-letter', name: 'Offer Letter', category: 'offer_letter', publishedVersion: 1 }]),
     packetDocumentPdf: () => Promise.resolve({ blob: new Blob(['%PDF']) }),
     printInPerson: (...a) => printInPerson(...a),
   },
@@ -160,5 +163,51 @@ describe('PacketReview', () => {
     review = { ...base, canVerify: false, isVerifier: true, problems: ['Nobody holds HR to verify this packet.'] };
     render(<PacketReview eventId="ev1" onClose={noop} onChanged={noop} onSignNow={noop} toastOk={noop} toastErr={noop} />);
     await waitFor(() => expect(screen.getByText('Nobody holds HR to verify this packet.')).toBeTruthy());
+  });
+
+  // Additional Documents (Pranshu, 12/18/2026): on an offer's review, a section like Read The
+  // Documents - add as many as this hire needs, then Verify And Send. They go with the hiring packet.
+  it('an offer in review adds documents for this hire, numbered after its own, and takes them off', async () => {
+    const offer = { ...base, event: { ...base.event, kind: 'offer', title: 'Offer Letter' }, canVerify: true, isVerifier: true,
+      documents: [{ ...base.documents[0], templateId: 't-letter' }],
+      offer: { ...base.offer, addedDocs: [], packetName: 'Analyst Hiring', packetDocIds: ['t-nda'] } };
+    review = offer;
+    const ok = vi.fn();
+    render(<PacketReview eventId="ev1" onClose={noop} onChanged={noop} onSignNow={noop} toastOk={ok} toastErr={noop} />);
+    await waitFor(() => expect(screen.getByText(/^None\. Add one when Jane needs something outside the role's usual documents/)).toBeTruthy());
+    // The sections are 1 Read, 2 Additional, 3 Check, 4 Confirm.
+    expect(screen.getByText(/Check what is printed/).textContent).toMatch(/^3/);
+    expect(screen.getByText(/Confirm and send/).textContent).toMatch(/^4/);
+
+    fireEvent.click(screen.getByRole('button', { name: /Add a Document/ }));
+    const add = await screen.findByLabelText('Add Accommodation Addendum');
+    expect(screen.queryByLabelText('Add NDA')).toBeNull();                  // already in the hiring packet
+    expect(screen.queryByLabelText('Add Offer Letter')).toBeNull();         // already goes with the offer
+    expect(screen.getByText('HR - already in the hiring packet')).toBeTruthy();
+    fireEvent.click(add);
+    patchValues.mockResolvedValueOnce({ ...offer, offer: { ...offer.offer, addedDocs: [{ id: 't-add', name: 'Accommodation Addendum' }] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(patchValues).toHaveBeenCalledWith('ev1', { inputs: { extra_docs: ['t-add'] } }));
+    const list = await screen.findByRole('list', { name: 'Additional documents' });
+    await waitFor(() => expect(list.textContent).toContain('Accommodation Addendum'));
+    expect(list.textContent).toContain('2');                                // numbered on from the offer's own document
+    expect(list.textContent).toContain('For Jane only - goes out with Analyst Hiring, once the offer is signed');
+    expect(ok).toHaveBeenCalledWith('Added for Jane - it goes out with the hiring packet.');
+    // The same Edit as the offer's own documents (Pranshu, 12/18/2026).
+    expect(within(list).getByRole('button', { name: /Edit For Jane/ })).toBeTruthy();
+
+    patchValues.mockResolvedValueOnce(offer);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Accommodation Addendum' }));
+    await waitFor(() => expect(patchValues).toHaveBeenLastCalledWith('ev1', { inputs: { extra_docs: [] } }));
+    review = base;
+  });
+
+  it('a hiring packet has no Additional Documents section, and its sections keep their numbers', async () => {
+    review = { ...base, canVerify: true, isVerifier: true };
+    render(<PacketReview eventId="ev1" onClose={noop} onChanged={noop} onSignNow={noop} toastOk={noop} toastErr={noop} />);
+    await waitFor(() => expect(screen.getByText('Offer Letter - Jane Doe')).toBeTruthy());
+    expect(screen.queryByText(/Additional documents/)).toBeNull();
+    expect(screen.getByText(/Check what is printed/).textContent).toMatch(/^2/);
+    expect(screen.getByText(/Confirm and send/).textContent).toMatch(/^3/);
   });
 });

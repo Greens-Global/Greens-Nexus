@@ -840,8 +840,9 @@ def _sender_identity(db: Session, req: HrSignRequest) -> dict:
                                     (emp.last_name or "").strip()] if x)
         title = (emp.job_title or emp.designation or "").strip()
         phone = (emp.phone or "").strip()
+        photo = (emp.photo_url or "").strip()
     else:
-        name, title, phone = "", "", ""
+        name, title, phone, photo = "", "", "", ""
     if not name:
         name = email.split("@")[0].replace(".", " ").title() if email else "A Nexus user"
     if (req.created_by or "").strip() == SYSTEM_SENDER:
@@ -856,6 +857,8 @@ def _sender_identity(db: Session, req: HrSignRequest) -> dict:
         # - it is the company actually asking for the signature.
         entity_address = ((ent.registered_address or "").strip() if ent else "")
     return {"name": name, "email": email, "title": title, "phone": _display_phone(phone),
+            # Their face (Neil, 12/18/2026): "this is the person you interviewed".
+            "photo": "" if (req.created_by or "").strip() == SYSTEM_SENDER else photo,
             "entity": entity or _SOR_OPERATOR, "entityAddress": entity_address}
 
 
@@ -3228,7 +3231,9 @@ def _render_payload(db: Session, req: HrSignRequest, party: HrSignParty) -> dict
     payload["gate"] = gate
     payload["consentAt"] = party.consent_at or ""
     payload["otpChannels"] = sign_otp.channels_for(party) if gate == _GATE_OTP else []
-    payload["sender"] = _sender_identity(db, req)
+    import hr_life_email
+    # An offer's page says who the offer comes from, as its email does (12/18/2026).
+    payload["sender"] = hr_life_email.offer_sender(db, req) or _sender_identity(db, req)
     payload["verifiedUntil"] = (sign_otp.verified_until(db, party)
                                 if not gate and req.status == "pending" and _role_of(party) in _ACTING_ROLES
                                 else "")
