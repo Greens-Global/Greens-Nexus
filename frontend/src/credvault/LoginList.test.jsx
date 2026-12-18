@@ -203,6 +203,43 @@ describe('LoginList', () => {
     rerender(<LoginList {...p} rows={ROWS.filter((r) => r.dept === 'IT')} />);
     expect(document.querySelector('[data-dept-pick]')).toBeNull();
   });
+  it('Company stands beside Department once the logins are at two companies; the two picks hold together (Neil, 12/18/2026)', () => {
+    const rows = [
+      row({ id: 'g1', name: 'Uhaul', dept: 'Accounting', companyNames: ['Greens Global'] }),
+      row({ id: 'g2', name: 'Bank', dept: 'Accounting', companyNames: ['GGCon'] }),
+      row({ id: 'g3', name: 'Wi-Fi', dept: 'IT', companyNames: ['Greens Global'] }),
+      row({ id: 'g4', name: 'Zoom', dept: 'IT', companyNames: ['All Companies'] }),
+    ];
+    const p = { ...props(), rows, favorites: new Set(), recents: [], onFacet: vi.fn() };
+    const { rerender } = render(<LoginList {...p} />);
+    fireEvent.click(within(document.querySelector('[data-company-pick]')).getByRole('button', { name: /All Companies/ }));
+    // a login open to every company counts in each
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['All Companies', 'GGCon2', 'Greens Global3']);
+    fireEvent.click(screen.getByRole('option', { name: /Greens Global/ }));
+    expect(p.onFacet).toHaveBeenLastCalledWith({ kind: 'company', value: 'Greens Global', label: 'Greens Global' });
+    // picking a department keeps the company
+    const both = [{ kind: 'company', value: 'Greens Global', label: 'Greens Global' }, { kind: 'dept', value: 'Accounting', label: 'Accounting' }];
+    rerender(<LoginList {...p} facet={both[0]} />);
+    fireEvent.click(within(document.querySelector('[data-dept-pick]')).getByRole('button'));
+    fireEvent.click(screen.getByRole('option', { name: /Accounting/ }));
+    expect(p.onFacet).toHaveBeenLastCalledWith(both);
+    rerender(<LoginList {...p} facet={both} />);
+    expect(document.querySelector('[data-facet]').textContent).toBe('Company: Greens Global, Department: Accounting - 1 login - Clear');
+    expect([...document.querySelectorAll('[data-login]')].map((r) => r.dataset.login)).toEqual(['g1']);
+    // one company in sight: no Company picker
+    rerender(<LoginList {...p} rows={rows.filter((r) => r.id !== 'g2')} facet={null} />);
+    expect(document.querySelector('[data-company-pick]')).toBeNull();
+  });
+  it('a search inside a picked department says how many more are elsewhere, and Show All widens it', () => {
+    const p = { ...props(), onFacet: vi.fn() };
+    const { rerender } = render(<LoginList {...p} query="go" facet={{ kind: 'dept', value: 'Accounting', label: 'Accounting' }} />);
+    const line = document.querySelector('[data-outside]');
+    expect(line.textContent).toBe('1 more in another department - Show All');
+    fireEvent.click(within(line).getByRole('button', { name: 'Show All' }));
+    expect(p.onFacet).toHaveBeenLastCalledWith(null);
+    rerender(<LoginList {...p} query="" facet={{ kind: 'dept', value: 'Accounting', label: 'Accounting' }} />);
+    expect(document.querySelector('[data-outside]')).toBeNull();          // nothing typed: nothing to say
+  });
   it('sorted by department it reads as one group per department, and a heading narrows to it', () => {
     const p = { ...props(), sort: 'dept', favorites: new Set(), recents: [], onFacet: vi.fn() };
     render(<LoginList {...p} />);

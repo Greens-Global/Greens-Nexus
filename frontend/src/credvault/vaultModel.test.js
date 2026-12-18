@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   healthFlags, healthTone, inCollection, sortCredentials, sentenceCounts, listLogins, matchesQuery, flagWords, rotationRows,
   parseSub, verifiedLabel, timeLeft, logMatches, rotationDaysLeft, suggestFacets, inFacet, companyNamesOf,
+  defaultDept, withPick, pickOf, readDeptPick, writeDeptPick,
 } from './vaultModel';
 
 const me = 'olive@x.com';
@@ -162,5 +163,48 @@ describe('narrowing to one value', () => {
     expect(companyNamesOf({ companyId: 'co-a', audiences: [{ kind: 'company', value: '' }] }, cos)).toEqual(['All Companies']);
     expect(companyNamesOf({ companyId: '', audiences: [{ kind: 'department', value: 'IT' }, { kind: 'person', value: 'ben@x.com' }] }, cos)).toEqual([]);
     expect(matchesQuery({ ...rows[1] }, 'oversite', nameOf)).toBe(true);                        // the search finds the second company
+  });
+});
+
+describe('the department the list opens on (Neil, 12/18/2026)', () => {
+  const r = (dept, canReveal = true, deletedAt = null) => ({ dept, canReveal, deletedAt });
+  const rows = [r('IT'), r('IT'), r('Accounting'), r('Operations', false)];
+  it('their own department, any case - but only one they can open a login in', () => {
+    expect(defaultDept(rows, { mine: 'accounting' })).toBe('Accounting');
+    expect(defaultDept(rows, { mine: 'Operations' })).toBe('');          // nothing there they can open: All Departments
+    expect(defaultDept(rows, { mine: 'HR' })).toBe('');
+    expect(defaultDept(rows, { mine: '' })).toBe('');
+  });
+  it('Administrators and Super Administrators open on All Departments', () => {
+    expect(defaultDept(rows, { mine: 'IT', wide: true })).toBe('');
+  });
+  it('the last pick in this browser wins, All Departments included; a department gone from sight is All', () => {
+    expect(defaultDept(rows, { mine: 'IT', stored: 'Accounting' })).toBe('Accounting');
+    expect(defaultDept(rows, { mine: 'IT', stored: '' })).toBe('');
+    expect(defaultDept(rows, { mine: 'IT', stored: 'Legal' })).toBe('');
+    expect(defaultDept(rows, { wide: true, stored: 'Operations' })).toBe('Operations');
+  });
+  it('one department in sight: no pick at all', () => {
+    expect(defaultDept([r('IT'), r('IT')], { mine: 'IT' })).toBe('');
+  });
+  it('kept per person', () => {
+    expect(readDeptPick('a@x.com')).toBeNull();
+    writeDeptPick('A@x.com', 'IT');
+    expect(readDeptPick('a@x.com')).toBe('IT');
+    expect(readDeptPick('b@x.com')).toBeNull();
+    writeDeptPick('a@x.com', '');
+    expect(readDeptPick('a@x.com')).toBe('');
+    localStorage.clear();
+  });
+  it('a pick replaces only its own kind; one pick reads as it always has', () => {
+    const co = { kind: 'company', value: 'Greens Global', label: 'Greens Global' };
+    expect(withPick(null, 'dept', { value: 'IT' })).toEqual({ kind: 'dept', value: 'IT', label: 'IT' });
+    const both = withPick(co, 'dept', { value: 'IT' });
+    expect(both).toEqual([co, { kind: 'dept', value: 'IT', label: 'IT' }]);
+    expect(pickOf(both, 'dept').value).toBe('IT');
+    expect(withPick(both, 'dept', null)).toEqual(co);
+    expect(withPick(co, 'company', null)).toBeNull();
+    expect(inFacet({ dept: 'IT', companyNames: ['All Companies'] }, both)).toBe(true);   // open to every company
+    expect(inFacet({ dept: 'IT', companyNames: ['GGCon'] }, both)).toBe(false);
   });
 });

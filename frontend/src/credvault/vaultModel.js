@@ -254,7 +254,18 @@ export function facetsOn(c, nameOf = (e) => e) {
     c.tier && { kind: "tier", value: c.tier, label: c.tier },
   ].filter(Boolean);
 }
-export const inFacet = (c, facet, nameOf) => !facet || facetsOn(c, nameOf).some((f) => f.kind === facet.kind && f.value === facet.value);
+/** What is picked: one value per kind at most (a department and a company
+ *  from the pickers on the first line, or what was offered under the search).
+ *  Kept as null (nothing), one pick, or a list of picks when there are several,
+ *  so a single pick reads exactly as it always has. */
+export const picksOf = (facet) => (!facet ? [] : Array.isArray(facet) ? facet : [facet]);
+export const packPicks = (list) => (!list.length ? null : list.length === 1 ? list[0] : list);
+export const pickOf = (facet, kind) => picksOf(facet).find((f) => f.kind === kind) || null;
+/** `facet` with `pick` in place of any pick of the same kind - or that kind taken off when `pick` has no value. */
+export const withPick = (facet, kind, pick = null) => packPicks([...picksOf(facet).filter((f) => f.kind !== kind), ...(pick?.value ? [{ kind, value: pick.value, label: pick.label || pick.value }] : [])]);
+// A login open to every company is in every company's list.
+const matchesPick = (c, p, nameOf) => facetsOn(c, nameOf).some((f) => f.kind === p.kind && (f.value === p.value || (p.kind === "company" && f.value === "All Companies")));
+export const inFacet = (c, facet, nameOf) => picksOf(facet).every((p) => matchesPick(c, p, nameOf));
 /** The values that match what is typed, the ones starting with it first, then the most used. */
 export function suggestFacets(rows, query, nameOf, max = 6) {
   const q = (query || "").trim().toLowerCase();
@@ -279,6 +290,43 @@ export function deptCounts(rows) {
   const n = new Map();
   for (const c of live(rows)) if (c.dept) n.set(c.dept, (n.get(c.dept) || 0) + 1);
   return [...n.entries()].map(([value, count]) => ({ value, count })).sort((a, b) => a.value.localeCompare(b.value));
+}
+
+/** Every company on the logins in sight, A to Z, with how many - a login open to
+ *  every company counts in each. The Company picker stands only when there are
+ *  two or more (Neil, 12/18/2026). */
+export function companyCounts(rows) {
+  const n = new Map();
+  let everywhere = 0;
+  for (const c of live(rows)) {
+    const names = c.companyNames?.length ? c.companyNames : c.companyName ? [c.companyName] : [];
+    if (names.includes("All Companies")) { everywhere += 1; continue; }
+    for (const name of new Set(names)) n.set(name, (n.get(name) || 0) + 1);
+  }
+  return [...n.entries()].map(([value, count]) => ({ value, count: count + everywhere })).sort((a, b) => a.value.localeCompare(b.value));
+}
+
+/** The department the list opens on (Neil, 12/18/2026: "The default department
+ *  that the person [is in] it should probably be opened up"; "Yes to all three").
+ *  The last pick made in this browser wins ("" = All Departments; a department
+ *  no longer in sight = All). With none: the person's own department when they
+ *  can open a login in it - an Administrator and a Super Administrator (`wide`)
+ *  open on All Departments. "" = All Departments. */
+export const DEPT_PICK_KEY = "nexus:vault-dept";
+export function defaultDept(rows, { stored = null, mine = "", wide = false } = {}) {
+  const all = deptCounts(rows).map((d) => d.value);
+  if (all.length < 2) return "";
+  const find = (v, list) => list.find((d) => d.toLowerCase() === String(v || "").trim().toLowerCase()) || "";
+  if (stored !== null) return find(stored, all);
+  if (wide) return "";
+  return find(mine, deptCounts(live(rows).filter((c) => c.canReveal)).map((d) => d.value));
+}
+/** The pick is kept per person in this browser (a department's name, nothing secret). */
+export function readDeptPick(email) {
+  try { const v = localStorage.getItem(`${DEPT_PICK_KEY}:${String(email || "").toLowerCase()}`); return v === null ? null : v; } catch { return null; }
+}
+export function writeDeptPick(email, value) {
+  try { localStorage.setItem(`${DEPT_PICK_KEY}:${String(email || "").toLowerCase()}`, value || ""); } catch { /* private mode */ }
 }
 
 export const LIST_VIEWS = ["all", "mine", "shared", "attention", "nobackup", "trash"];
