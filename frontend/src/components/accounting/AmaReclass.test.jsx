@@ -58,7 +58,8 @@ vi.mock('../../api', () => ({
 }));
 
 import AskAccountantTab from './AskAccountantTab';
-import { ReclassDialog, lineBody, otherSideText, pickOffsets, reclassLabel, sideFor } from './AmaReclass';
+import { NoteCell, ReclassDialog, glMatches, lineBody, otherSideText, pickOffsets, reclassLabel, sideFor } from './AmaReclass';
+import { amaFiltersFrom, amaSearchFor } from './AskAccountantTab';
 import { api } from '../../api';
 import { resetAccountingPrefs } from './prefs';
 
@@ -135,7 +136,8 @@ describe('AMA grid (CR-13)', () => {
   it('the answerer picks the GL and a vendor; it waits for the bookkeeper, no push', async () => {
     api.proposeAskReclass.mockImplementation(async (b) => review({ toAccount: b.toAccount, fields: b.fields }));
     render(<AskAccountantTab />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Pick GL Account for IA-1294340' }));
+    // The cell takes a typed GL (12/17/2026); the sheet with every field is behind More.
+    fireEvent.click((await screen.findAllByRole('button', { name: 'More changes to IA-1294340' }))[0]);
     const dlg = await screen.findByRole('dialog', { name: 'Change This Line' });
     expect(within(dlg).queryByRole('button', { name: /Approve/ })).toBeNull();
     fireEvent.change(within(dlg).getByLabelText('GL Account'), { target: { value: 'repa' } });
@@ -215,7 +217,9 @@ describe('AMA grid (CR-13)', () => {
     api.getAskItems.mockImplementation(async () => items({ isBookkeeper: true, reclassMode: 'new_entry', rows: [line({ reclass: review() })] }));
     api.pushAskReclass.mockImplementation(async () => review({ status: 'Pushed', pushMode: 'import', approvedBy: 'book@greensglobal.com', approvedByName: 'Urmi G', approvedAt: '2026-10-23T16:00:00Z' }));
     render(<AskAccountantTab />);
-    fireEvent.click(await screen.findByRole('button', { name: /GL reclass 61000 Awaiting Bookkeeper/ }));
+    // A bookkeeper may still change the pick in the cell; the sheet is behind More.
+    expect((await screen.findByRole('combobox', { name: 'Pick GL Account for IA-1294340' })).value).toBe('61000 Repairs');
+    fireEvent.click(screen.getByRole('button', { name: 'More changes to IA-1294340' }));
     const dlg = await screen.findByRole('dialog', { name: 'Change This Line' });
     expect(within(dlg).getByRole('button', { name: 'Send Back' })).toBeTruthy();
     fireEvent.click(within(dlg).getByRole('button', { name: /Approve & Record For Import/ }));
@@ -289,5 +293,81 @@ describe('AMA grid (CR-13)', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Send Back' }).at(-1));
     await waitFor(() => expect(api.sendBackAskReclass).toHaveBeenCalledWith('R1', 'Rent income'));
     expect(await screen.findByText('Sent back: Rent income')).toBeTruthy();
+  });
+});
+
+// Neil, 12/17/2026: the Nexus Note is cropped; type the GL number in the cell
+// with the list in the cell, saved at once; the filters survive a refresh.
+describe('Ask My Accountant, 12/17/2026', () => {
+  it('the Nexus Note box fills its column, never narrower than before', () => {
+    render(<NoteCell row={line()} />);
+    const box = screen.getByRole('textbox', { name: 'Nexus Note for IA-1294340' });
+    expect(box.style.width).toBe('100%');
+    expect(box.style.minWidth).toBe('180px');
+  });
+
+  it('a typed number finds the accounts that start with it first, never an AMA account or the line\'s own', () => {
+    const chart = [{ code: '40100', title: 'Rental 610 Income' }, { code: '61000', title: 'Repairs' }, { code: '63501', title: '? Ask My Accountant' }, { code: '61101', title: 'Supplies' }];
+    expect(glMatches(chart, '610').map((o) => o.id)).toEqual(['61000', '40100']);
+    expect(glMatches(chart, '61', { skip: new Set(['63501', '61101']) }).map((o) => o.id)).toEqual(['61000', '40100']);
+    expect(glMatches(chart, 'repa').map((o) => o.id)).toEqual(['61000']);
+  });
+
+  it('a GL typed in the cell is picked from the list under it and saved at once', async () => {
+    api.proposeAskReclass.mockImplementation(async (b) => review({ toAccount: b.toAccount, toAccountTitle: b.toAccountTitle }));
+    render(<AskAccountantTab />);
+    const box = await screen.findByRole('combobox', { name: 'Pick GL Account for IA-1294340' });
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: '610' } });
+    const list = await screen.findByRole('listbox', { name: 'GL account choices' });
+    expect(within(list).queryByRole('option', { name: /63501/ })).toBeNull();
+    expect(within(list).getAllByRole('option')).toHaveLength(1);
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(api.proposeAskReclass).toHaveBeenCalledWith(expect.objectContaining({
+      lineId: 'L1', toAccount: '61000', toAccountTitle: 'Repairs', fields: {} })));
+    expect(await screen.findByRole('button', { name: /GL reclass 61000 Awaiting Bookkeeper/ })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Change This Line' })).toBeNull();
+    expect(api.getAskItems).toHaveBeenCalledTimes(1);           // no reread for a pick
+  });
+
+  it('a new GL in the cell keeps what else the change already sets', async () => {
+    const rv = review({ status: 'Sent Back', fields: { department: { id: '5200', name: 'Construction' } }, reclassMemo: 'why', newMemo: 'New words' });
+    api.getAskItems.mockImplementation(async () => items({ rows: [line({ reclass: rv })] }));
+    api.proposeAskReclass.mockImplementation(async (b) => review({ toAccount: b.toAccount }));
+    render(<AskAccountantTab />);
+    const box = await screen.findByRole('combobox', { name: 'Pick GL Account for IA-1294340' });
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: '401' } });
+    fireEvent.click(await screen.findByRole('option', { name: /40100/ }));
+    await waitFor(() => expect(api.proposeAskReclass).toHaveBeenCalledWith(expect.objectContaining({
+      toAccount: '40100', fields: { department: { id: '5200', name: 'Construction' } }, memo: 'why', newMemo: 'New words' })));
+  });
+
+  it('a change with the bookkeeper stays a link for someone who is not one', async () => {
+    api.getAskItems.mockImplementation(async () => items({ rows: [line({ reclass: review() })] }));
+    render(<AskAccountantTab />);
+    expect(await screen.findByRole('button', { name: /GL reclass 61000 Awaiting Bookkeeper/ })).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: 'Pick GL Account for IA-1294340' })).toBeNull();
+  });
+
+  it('the filters read from and write to the address, keeping other words', () => {
+    expect(amaFiltersFrom('?entity=30001&status=Answered&whose=asked&q=chase&cols=%7B%22vendor%22%3A%22home%22%7D')).toEqual({
+      entity: '30001', status: 'Answered', mine: 'asked', text: 'chase', cols: { vendor: 'home' } });
+    expect(amaFiltersFrom('?status=Nope&whose=x&cols=bad')).toEqual({ entity: '', status: 'Open', mine: 'all', text: '', cols: {} });
+    expect(amaSearchFor('?event=7', { entity: '30001', status: 'Open', mine: 'all', text: '', cols: { vendor: 'home', memo: '' } }))
+      .toBe('?event=7&entity=30001&cols=%7B%22vendor%22%3A%22home%22%7D');
+    expect(amaSearchFor('?entity=30001&status=All', {})).toBe('');
+  });
+
+  it('a refresh keeps the entity and the status', async () => {
+    window.history.replaceState(null, '', '/accounting/ama?entity=12001&status=All');
+    try {
+      render(<AskAccountantTab />);
+      await waitFor(() => expect(api.getAskItems).toHaveBeenCalledWith(expect.objectContaining({ entity: '12001' })));
+      expect(await screen.findByRole('combobox', { name: 'Pick GL Account for IA-1293973' })).toBeTruthy();
+      expect(window.location.search).toBe('?entity=12001&status=All');
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
   });
 });

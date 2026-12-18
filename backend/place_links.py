@@ -23,7 +23,9 @@ The owning system stays the source: Cubby for the facility, Intacct for the
 entity. Nothing here copies a figure.
 
 Rules:
-  * One facility is ONE property, one work site is ONE property. A parcel
+  * One facility is ONE property, one work site is ONE property, one books
+    location is ONE property (Neil, 12/17/2026: "Yes" - two places on one
+    location would each read the other's figures). A parcel
     group carries the rest: a parcel with nothing of its own reads its lead
     property's facility and entity.
   * NOTHING CONNECTS BY ITSELF. The old match (the ticket rules' override map,
@@ -640,17 +642,21 @@ class Batch:
         self.db, self.user = db, user
         self._facility = None    # facility id -> property id
         self._site = None        # work site id -> property id
+        self._location = None    # books location code -> property id
         self._names = {}
 
     def _load(self) -> None:
         if self._facility is not None:
             return
-        self._facility, self._site = {}, {}
+        self._facility, self._site, self._location = {}, {}, {}
         for p in live_properties(self.db):
             self._names[p.id] = p
             fid = confirmed_facility(p)
             if fid:
                 self._facility.setdefault(fid, p.id)
+            loc = ledger_location(p)
+            if loc:
+                self._location.setdefault(loc, p.id)
             for sid in site_ids(p):
                 self._site.setdefault(sid, p.id)
 
@@ -662,17 +668,26 @@ class Batch:
         self._load()
         return self._site.get(sid, "")
 
-    def took(self, pid: str, fid: str, sites: list) -> None:
-        """Row `pid` was accepted carrying this facility and these sites."""
+    def location_holder(self, loc: str) -> str:
+        self._load()
+        return self._location.get(loc, "")
+
+    def took(self, pid: str, fid: str, sites: list, loc: str = "") -> None:
+        """Row `pid` was accepted carrying this facility, these sites and
+        this books location."""
         self._load()
         for k in [k for k, v in self._facility.items() if v == pid]:
             del self._facility[k]
         for k in [k for k, v in self._site.items() if v == pid]:
             del self._site[k]
+        for k in [k for k, v in self._location.items() if v == pid]:
+            del self._location[k]
         if fid:
             self._facility[fid] = pid
         for sid in sites:
             self._site[sid] = pid
+        if loc:
+            self._location[loc] = pid
 
     def name(self, pid: str) -> str:
         """The holder's name for a refusal - never a property the saver
@@ -711,6 +726,7 @@ def check_row(db, batch: "Batch", pid: str, existing, payload: dict):
         payload[LOCATION_KEY] = ""
     had_fid = str(had.get(FACILITY_KEY) or "").strip()
     had_sites = site_ids(existing) if existing is not None else []
+    new_loc = str(payload.get(LOCATION_KEY) or "").strip() if LOCATION_KEY in payload else had_loc
 
     if FACILITY_KEY not in payload:
         if had_fid:
@@ -760,8 +776,16 @@ def check_row(db, batch: "Batch", pid: str, existing, payload: dict):
             if holder and holder != pid:
                 return 409, (f"{site.name or 'That work site'} is already connected to {batch.name(holder)} - "
                              "disconnect it there first.")
-    # A row in the Trash holds nothing: its facility and sites are free to
-    # connect elsewhere (the row keeps the keys, so a restore shows them again).
+    # One books location is one property (Neil, 12/17/2026). Only a location
+    # that changed is asked about, like a facility.
+    if new_loc and new_loc != had_loc:
+        holder = batch.location_holder(new_loc)
+        if holder and holder != pid:
+            return 409, (f"Books location {new_loc} is already confirmed for {batch.name(holder)} - "
+                         "take it off there first.")
+    # A row in the Trash holds nothing: its facility, sites and books location
+    # are free to connect elsewhere (the row keeps the keys, so a restore shows
+    # them again).
     gone = bool(payload.get("deleted"))
-    batch.took(pid, "" if gone else new_fid, [] if gone else new_sites)
+    batch.took(pid, "" if gone else new_fid, [] if gone else new_sites, "" if gone else new_loc)
     return None

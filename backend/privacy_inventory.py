@@ -261,8 +261,9 @@ PROCESSORS = [
      "purpose": "Reading Nexus from an AI assistant you connect yourself under Profile > Security.",
      "data": "What you ask it to read, from what you can already open: your work, tasks, tickets and "
              "Knowledge Base pages. Confidential HR tickets are never included.",
-     # Sign-in from Claude's connector list returns to these (routers/nexus_mcp_oauth.py, 12/07/2026).
-     "hosts": ["claude.ai", "claude.com"]},
+     # Sign-in from Claude's connector list returns to these (routers/nexus_mcp_oauth.py, 12/07/2026);
+     # ChatGPT's only while NEXUS_MCP_CHATGPT=true (12/17/2026) - what it reads then goes to OpenAI.
+     "hosts": ["claude.ai", "claude.com", "chatgpt.com"]},
 
     # Public data and map services - little or no personal data.
     {"key": "nominatim", "name": "OpenStreetMap (Nominatim and Overpass)", "group": "public", "always": True,

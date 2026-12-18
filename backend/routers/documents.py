@@ -102,6 +102,25 @@ _TEMPLATE_CATEGORIES = ("letterhead", "hr", "legal", "finance", "operations", "s
                         # Forms & Checklists (Neil, 11/02/2026): what a form is for.
                         "inspection", "incident", "vehicle", "checklist", "safety")
 
+
+def _clean_category(db: Session, value) -> str:
+    """A template's category (Pranshu, 12/17/2026: HR adds its own). A
+    built-in key, or a name HR typed, stored as typed - one that names a
+    built-in ("Legal") is that key, one that differs from an existing name
+    only in case is that name, so no category comes in twice. Matches
+    frontend/src/lib/templateCategories.js categoryFromName."""
+    name = " ".join(str(value or "").split())[:40]
+    if not name:
+        raise HTTPException(400, "A category needs a name.")
+    low = name.lower().replace("_", " ")
+    for key in _TEMPLATE_CATEGORIES:
+        if low == key.replace("_", " "):
+            return key
+    for (used,) in db.query(DocTemplate.category).distinct():
+        if used and used.lower() == name.lower():
+            return used
+    return name
+
 # Requirement 3. A template is DRAFT while it is being written, ACTIVE once it
 # is the company's approved language, ARCHIVED when it is retired. Only an
 # active template may be generated from - that is what "company-approved"
@@ -1186,9 +1205,7 @@ def create_template(body: TemplateIn, user: dict = Depends(get_current_user), db
     status = body.status or "active"
     if status not in _TEMPLATE_STATUSES:
         raise HTTPException(400, f"status must be one of {', '.join(_TEMPLATE_STATUSES)}")
-    category = body.category or "general"
-    if category not in _TEMPLATE_CATEGORIES:
-        raise HTTPException(400, f"category must be one of {_TEMPLATE_CATEGORIES}")
+    category = _clean_category(db, body.category or "general")
     audience, work_site_id = _clean_form_audience(body.audience, department, body.workSiteId, form=doc_type == "form")
     now = _now_iso()
     content = as_pages(body.content) if body.content is not None else {}
@@ -1679,9 +1696,7 @@ def update_template(tid: str, body: TemplateUpdate, user: dict = Depends(get_cur
             raise HTTPException(400, "name cannot be blank")
         row.name = body.name.strip()
     if body.category is not None:
-        if body.category not in _TEMPLATE_CATEGORIES:
-            raise HTTPException(400, f"category must be one of {_TEMPLATE_CATEGORIES}")
-        row.category = body.category
+        row.category = _clean_category(db, body.category)
     if body.tags is not None:
         row.tags = body.tags
     if body.requiresLetterhead is not None:

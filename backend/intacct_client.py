@@ -503,7 +503,11 @@ def glbatch_update_xml(update: dict) -> str:
         head += f"<STATE>{escape(update['state'])}</STATE>"
     if update.get("historyComment"):
         head += f"<HISTORY_COMMENT>{escape(update['historyComment'][:1000])}</HISTORY_COMMENT>"
-    lines = "".join("<GLENTRY>" + _carry_xml(ln, ENTRY_CARRY) + "</GLENTRY>" for ln in update.get("lines") or [])
+    ids = update.get("lineRecords") or []
+    rows = update.get("lines") or []
+    keep = len(ids) == len(rows) and all(_NUM.match(str(i)) for i in ids)
+    lines = "".join("<GLENTRY>" + (f"<RECORDNO>{escape(str(ids[n]))}</RECORDNO>" if keep else "") + _carry_xml(ln, ENTRY_CARRY)
+                    + "</GLENTRY>" for n, ln in enumerate(rows))
     return f"<update><GLBATCH>{head}<ENTRIES>{lines}</ENTRIES></GLBATCH></update>"
 
 

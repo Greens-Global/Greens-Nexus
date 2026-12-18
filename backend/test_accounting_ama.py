@@ -296,6 +296,10 @@ class EndpointTests(unittest.TestCase):
         # The fee and the income are both read in the managed entity, from Jan 1 through today - never in the manager's books.
         buckets = sorted(c[1]["location"] for c in self.calls if c[0].endswith("/reports/buckets"))
         self.assertEqual(buckets, ["15000", "15000"])
+        # Paid YTD is read from the cash book (Neil, 12/17/2026); the gross and Expected stay on accrual.
+        books = sorted((c[1].get("by"), c[1].get("book")) for c in self.calls if c[0].endswith("/reports/buckets"))
+        self.assertEqual(books, [("total", "cash"), ("total", "cash")])
+        self.assertTrue(all(not c[1].get("book") for c in self.calls if c[0].endswith("/reports/pnl")))
         # One P&L read per agreement (CR-03: every row shows the managed entity's gross).
         pnl = sorted((c[1]["location"], c[1]["from"], c[1]["to"]) for c in self.calls if c[0].endswith("/reports/pnl"))
         # ... and a percent agreement one more, for the gross its Expected is worked on.

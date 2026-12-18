@@ -5,11 +5,11 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Modal } from '../../tasks/components';
-import { TEMPLATE_CATEGORIES } from '../../lib/templateCategories';
+import { TEMPLATE_CATEGORIES, categoriesOf } from '../../lib/templateCategories';
 import { formatDate } from '../../lib/datetime';
 import { WORKS_IN_COUNTRIES, statesOf, stateName } from '../../lib/usStates';
 
-export const categoryLabel = (key) => TEMPLATE_CATEGORIES.find(([v]) => v === key)?.[1] || 'General';
+export const categoryLabel = (key) => TEMPLATE_CATEGORIES.find(([v]) => v === key)?.[1] || key || 'General';
 
 // What a role may send: every active template but forms and letterheads.
 export const sendableTemplates = (list) => (list || [])
@@ -48,7 +48,7 @@ export function TemplateList({ templates, action, dim = () => '', searchLabel = 
   const cats = useMemo(() => {
     const n = {};
     list.forEach((t) => { n[t.category || 'general'] = (n[t.category || 'general'] || 0) + 1; });
-    return TEMPLATE_CATEGORIES.filter(([k]) => n[k]).map(([k, l]) => [k, l, n[k]]);
+    return categoriesOf(list).filter(([k]) => n[k]).map(([k, l]) => [k, l, n[k]]);
   }, [list]);
   const needle = q.trim().toLowerCase();
   const shown = list.filter((t) => (!cat || (t.category || 'general') === cat)

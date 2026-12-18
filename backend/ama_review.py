@@ -328,8 +328,17 @@ def edit_update(batch: dict, targets: list[tuple[int, dict]], by: str) -> dict:
                 carry[f] = v["id"]
         lines.append(carry)
     header = dict(batch.get("carry") or {})
-    return {"recordNo": batch["recordNo"], "header": header, "state": batch.get("state") or "",
-            "historyComment": history_comment(targets, by), "lines": lines}
+    out = {"recordNo": batch["recordNo"], "header": header, "state": batch.get("state") or "",
+           "historyComment": history_comment(targets, by), "lines": lines}
+    # Neil, 12/17/2026 ("we want to be able to edit reconciled entries"): each
+    # line goes back with its own Intacct record number, so Intacct updates
+    # the lines in place rather than deleting and writing them again - a
+    # reconciled line may never be deleted (entry 92764). Kept beside the
+    # lines, never in them: the lines stay exactly as read.
+    ids = [str(ln.get("recordNo") or "") for ln in batch["lines"]]
+    if assumptions.AMA_KEEP_LINE_IDS and batch.get("source") != "ledger" and all(i.isdigit() for i in ids):
+        out["lineRecords"] = ids
+    return out
 
 
 def history_comment(targets: list[tuple[int, dict]], by: str) -> str:

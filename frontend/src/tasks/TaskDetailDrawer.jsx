@@ -31,11 +31,12 @@ import { fmtDate as fmtDateRaw, fmtDateTime, filesFromPaste, teamInProject, fiel
 // Drawer shows an em-dash for an unset date rather than an empty cell.
 const fmtDate = (iso) => (iso ? fmtDateRaw(iso) : '-');
 import { NX, FONT, btn, input as inputStyle, STATUS_META, STATUS_ORDER, PRIORITY_META, PRIORITY_ORDER, isMissed, MISSED_TITLE } from './theme';
-import { Avatar, Modal, PersonMultiSelect, ChipMultiSelect, usePeople, useIsMobile, DateField, AttachmentViewer, ExternalTag, MenuCaption, PersonDot, useEscapeLayer, recordSheetPx } from './components';
+import { Avatar, Modal, PersonMultiSelect, ChipMultiSelect, SearchSelect, usePeople, useIsMobile, DateField, AttachmentViewer, ExternalTag, MenuCaption, PersonDot, useEscapeLayer, recordSheetPx } from './components';
 import PersonActions from '../components/PersonActions';
 import { discussInTeams } from '../lib/teamsLinks';
 import { matchPeople } from '../lib/peopleSearch';
 import { useListNav } from '../lib/listNav';
+import { hasCodes, searchOptions } from './entityCodes';
 import { useFrequentCollaborators, frequentRows } from './frequentPeople';
 import TeamPicks, { pickableTeams, firstTeamPick, toggleRoster } from './teamPicks';
 import RichDescription, { isEmptyDoc } from './RichDescription';
@@ -3185,6 +3186,30 @@ export function CustomFieldInput({ field, value, onChange }) {
     // single-select chips do.
     const opts = field.options.map((o) => (typeof o === 'string' ? { id: o, label: o, color: '' } : o));
     const picked = fieldOption(field, v);
+    // A long list, or options carrying an Intacct entity number, is a search:
+    // type "56" or "mcd" and pick (Neil, 12/17/2026). The value saved is the
+    // option, as before.
+    if (opts.length > 8 || hasCodes(field)) {
+      const rows = [{ id: '', label: '-', code: '' }, ...opts];
+      return (
+        <div style={{ minWidth: 240, maxWidth: 420 }}>
+          <SearchSelect value={v} options={rows} menuMinWidth={320}
+            filter={(list, q) => searchOptions(list.filter((o) => o.id !== ''), q)}
+            searchPlaceholder={hasCodes(field) ? 'Type a name or entity number' : 'Search'}
+            onPick={(id) => { setV(id); onChange(id); }}
+            placeholder="-"
+            lead={picked?.code ? <span style={{ fontSize: 12, color: picked.color || NX.faint, fontVariantNumeric: 'tabular-nums' }}>{picked.code}</span> : null}
+            renderOption={(o) => (
+              <>
+                <span style={{ width: 48, flexShrink: 0, fontSize: 12, color: NX.faint, fontVariantNumeric: 'tabular-nums' }}>{o.code || ''}</span>
+                <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: o.id ? NX.ink : NX.faint }}>{o.label}</span>
+              </>
+            )}
+            buttonStyle={{ padding: '6px 9px', fontSize: 13, width: '100%',
+              ...(picked?.color ? { background: `${picked.color}1a`, borderColor: picked.color, color: picked.color, fontWeight: 600 } : {}) }} />
+        </div>
+      );
+    }
     return (
       <select value={v} onChange={(e) => { setV(e.target.value); onChange(e.target.value); }}
         style={{
