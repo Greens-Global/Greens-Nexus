@@ -1017,6 +1017,9 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
   const shownTab = tabs.some(([id]) => id === tab) ? tab : 'overview';
   const expiry = nextExpiry(e);
   const canAct = canEditProfile && !teamView && ['active', 'onboarding'].includes(e.status) && e.identityType !== 'external';
+  // Their own manager may start a promotion too (Neil, 12/18/2026) - HR still checks it and sends it.
+  const managesThem = teamView && !!viewerEmail && (e.managerEmail || '').toLowerCase() === viewerEmail.toLowerCase()
+    && ['active', 'onboarding'].includes(e.status) && e.identityType !== 'external';
   const scheduled = e.scheduledExit || null;
   const left = !teamView && e.status === 'offboarded' && e.identityType !== 'external';
   // Cancel Offboarding voids paperwork that is out - held (Hold to confirm).
@@ -1032,7 +1035,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
   // Everything HR can do to the record, behind one Actions menu (11/08/2026);
   // the two that cannot be taken back sit last, in red.
   const actions = isRemoved || teamView ? [] : [
-    canChangeRole && canAct && { label: 'Promote', Icon: TrendingUp, onClick: () => setRoleAction('promotion'), title: 'Promotion letter through Nexus Sign - new role, pay and date; the employee and their manager sign' },
+    ((canChangeRole && canAct) || managesThem) && { label: 'Promote', Icon: TrendingUp, onClick: () => setRoleAction('promotion'), title: 'Promotion letter through Nexus Sign - new role, pay and date; the employee and their manager sign' },
     // Same role, new pay - with a letter (Neil, 12/15/2026); entering pay needs Pay & Benefits.
     canChangeRole && canAct && canSeeComp && { label: 'Change Pay', Icon: DollarSign, onClick: () => setRoleAction('pay_change'), title: 'Pay change letter through Nexus Sign - same role, new pay from a date; the employee and their manager sign' },
     canChangeRole && canAct && { label: 'Change Role', Icon: Shield, onClick: () => setRoleAction('choose'), title: 'Move them to a different role - as a promotion with a letter, or just the role' },
@@ -1156,11 +1159,12 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
           setRoleAction(null); setRequestsKey(n => n + 1); onReload?.();
           toastOk(`${e.firstName} is now ${res.roleName}.${res.warning ? ` ${res.warning}` : ''}`);
         }} />}
-      {(roleAction === 'promotion' || roleAction === 'pay_change') && <PromoteModal employee={e} mode={roleAction} canSeePay={canSeeComp} toastErr={toastErr}
+      {(roleAction === 'promotion' || roleAction === 'pay_change') && <PromoteModal employee={e} mode={roleAction} canSeePay={canSeeComp && !managesThem} asManager={managesThem} toastErr={toastErr}
         onClose={() => setRoleAction(null)}
         onSent={ev => {
           setRoleAction(null); setEventsKey(n => n + 1);
-          if (ev.openReview) setReviewEvent(ev.id);
+          if (ev.toHr) toastOk(`The letter is with HR to check and send - nothing goes to ${e.firstName || 'them'} until then.`);
+          else if (ev.openReview) setReviewEvent(ev.id);
           else if (ev.senderPartyId) setSignParty(ev.senderPartyId);
           else toastOk(`Letter sent - ${e.firstName} signs first, then their manager.`);
         }} />}

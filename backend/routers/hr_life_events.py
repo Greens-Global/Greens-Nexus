@@ -1330,12 +1330,33 @@ def packet_documents(q: str = "", status: str = "", limit: int = 200, user: dict
 
 # ── promotion / role change ──────────────────────────────────────────────────
 
-@router.post("/employees/{eid}/promotion/preview")
-def preview_promotion(eid: str, body: HirePacketIn, user: dict = Depends(require_hr_write),
-                      db: Session = Depends(get_db)):
+def _promotion_reach(eid: str, user: dict, db: Session, inputs: Optional[dict] = None) -> tuple:
+    """(scope, as_manager): who may START a promotion. HR (People, Editor)
+    within its reach, as before - or the person's own manager or backup manager
+    (Neil, 12/18/2026: "the promo happens from the manager also ... manager is
+    not going to give a promo without speaking to HR"). A manager's letter
+    carries no payroll pay (they type it as text) and always goes to the
+    verifier - HR checks it and sends it, and is belled when it is ready."""
+    from routers.hr import _direct_report_or_404
     try:
-        plan = hle.plan_promotion(db, user, eid, body.inputs or {}, _pay_allowed(body, user, db),
-                                  hr_scope(user, db))
+        require_hr_write(user=user, db=db)
+        return hr_scope(user, db), False
+    except HTTPException:
+        pass
+    emp = db.query(NexusEmployee).filter(NexusEmployee.id == eid).first()
+    _direct_report_or_404(user, emp, db)
+    if (inputs or {}).get("change_type") == "pay_change":
+        raise HTTPException(403, "A pay change is HR's to start - ask HR, or start a promotion.")
+    return None, True
+
+
+@router.post("/employees/{eid}/promotion/preview")
+def preview_promotion(eid: str, body: HirePacketIn, user: dict = Depends(get_current_user),
+                      db: Session = Depends(get_db)):
+    scope, as_manager = _promotion_reach(eid, user, db, body.inputs)
+    try:
+        plan = hle.plan_promotion(db, user, eid, body.inputs or {}, None if as_manager else _pay_allowed(body, user, db),
+                                  scope)
     except hle.PacketError as e:
         _raise(e)
     return hle.promotion_preview_out(plan)
@@ -1365,18 +1386,20 @@ class StartLetterIn(BaseModel):
 
 
 @router.post("/employees/{eid}/promotion/start")
-def start_promotion_letter(eid: str, body: StartLetterIn, user: dict = Depends(require_hr_write),
+def start_promotion_letter(eid: str, body: StartLetterIn, user: dict = Depends(get_current_user),
                            db: Session = Depends(get_db)):
     """Promote / change role with a letter built from Documents (Oct 14): the
-    letter is generated at once and the verifier checks it before it goes."""
-    pay = _pay_allowed(HirePacketIn(pay=body.pay), user, db)
+    letter is generated at once and the verifier checks it before it goes.
+    HR, or the person's own manager (_promotion_reach)."""
+    scope, as_manager = _promotion_reach(eid, user, db, body.inputs)
+    pay = None if as_manager else _pay_allowed(HirePacketIn(pay=body.pay), user, db)
     try:
         ev = hle.start_promotion(db, user, eid, body.inputs or {}, pay,
-                                 _pay_values_allowed(body.pay_values, user, db), hr_scope(user, db))
+                                 None if as_manager else _pay_values_allowed(body.pay_values, user, db), scope)
     except hle.PacketError as e:
         db.rollback()
         _raise(e)
-    return hle.ser_event(db, ev, show_pay=_has_comp(user, db))
+    return hle.ser_event(db, ev, show_pay=not as_manager and _has_comp(user, db))
 
 
 class RoleChangeIn(BaseModel):

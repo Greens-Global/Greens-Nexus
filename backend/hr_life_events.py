@@ -1794,7 +1794,48 @@ def _ask_verifier(db: Session, ev: HrLifeEvent, p: dict) -> None:
         _notify(db, v["email"], f"Ready to Verify - {EVENT_TITLES.get(ev.kind, 'Packet')} for {ev.subject_name}",
                 f"The documents are generated. Check them and click Verify And Send - nothing goes to "
                 f"{ev.subject_name} until you do.", ev, priority=1)
+        _mail_promotion_approval(db, ev, v["email"])
     ask_sign_once(db, ev, p)
+
+
+def promotion_approval_email(db: Session, ev: HrLifeEvent) -> tuple:
+    """(subject, html) asking the verifier to approve a promotion someone else
+    started. Never the pay: the email names the person, the change and who
+    asked - the letter itself is opened in Nexus."""
+    import role_change as rc
+    from app_url import app_url
+    from hr_packet_docs import name_of
+    d = ev.inputs or {}
+    what = CHANGE_TYPES.get(d.get("change_type"), "Promotion")
+    by = name_of(db, ev.created_by) or "Their manager"
+    first = (ev.subject_name or "them").split(" ")[0]
+    subject = f"{what} to approve - {ev.subject_name}"
+    html = rc._email(
+        subject,
+        f"{by} started a {what.lower()} for {ev.subject_name}. The letter is generated and waiting for you: "
+        f"check it and click Verify And Send. Nothing goes to {first} until you do.",
+        [("Person", ev.subject_name or ""), ("Now", d.get("old_title") or ""), ("Becomes", d.get("job_title") or ""),
+         ("Effective", us_date(ev.effective_date or "")), ("Reason", d.get("reason") or ""), ("Started By", by)],
+        "Check And Send", f"{app_url()}/hr/hr-people",
+        "You get this because you verify this company's promotion letters. It is also under Dashboard > Approvals "
+        "and in your Daily Briefing until it is sent or voided.")
+    return subject, html
+
+
+def _mail_promotion_approval(db: Session, ev: HrLifeEvent, to: str) -> None:
+    """A promotion its verifier did not start themselves - their manager did -
+    is emailed to them as well as belled (Pranshu, 12/18/2026: "HR should
+    receive an email to approve the promotion"). Sent once the letter is
+    really saved, from a thread; a mail failure never loses the letter."""
+    if ev.kind != "promotion" or not to or to.lower() == (ev.created_by or "").lower():
+        return
+    import after_saved
+    import role_change as rc
+    subject, html = promotion_approval_email(db, ev)
+    eid = ev.id
+    after_saved.run_when_saved(
+        db, lambda s: s.query(HrLifeEvent.id).filter(HrLifeEvent.id == eid).first() is not None,
+        lambda: rc.send_emails([(to, subject, html)]), tries=30, label="promotion approval email")
 
 
 def ask_sign_once(db: Session, ev: HrLifeEvent, p: dict) -> None:
@@ -1835,8 +1876,8 @@ def patch_values(db: Session, ev: HrLifeEvent, user: dict, body: dict, *, can_se
         inputs.update(opts)
     if "extra_docs" in new:
         # Additional Documents, picked on the offer's review (Pranshu, 12/18/2026).
-        if ev.kind != "offer":
-            raise PacketError("Documents are added on the offer - this packet follows its own settings.", 409)
+        if ev.kind not in ("offer", "promotion"):
+            raise PacketError("Documents are added on an offer or a promotion letter - this packet follows its own settings.", 409)
         inputs["extra_docs"] = extra_docs(db, new.get("extra_docs"))
         # A document taken off takes its wording for this hire with it.
         gone = set((ev.inputs or {}).get("extra_docs") or []) - set(inputs["extra_docs"])
@@ -2941,7 +2982,8 @@ def start_promotion(db: Session, user: dict, eid: str, inputs: dict, pay: Option
     ev = HrLifeEvent(id=str(uuid.uuid4()), kind="promotion", status="review", entity_id=emp.company or "",
                      employee_id=emp.id, subject_name=plan["subjectName"], subject_email=emp.work_email.lower(),
                      setting_id=setting.id, template_id="",
-                     inputs={**d, **old, "extra": extra, "verifier_role": setting.verify_role or "hr", "engine": "documents"},
+                     inputs={**d, **old, "extra": extra, "verifier_role": setting.verify_role or "hr", "engine": "documents",
+                             "extra_docs": []},
                      pay=plan["pay"], pay_values=clean_pay_values(db, setting, pay_values),
                      effective_date=d["effective_date"], documents=[],
                      flags=[{"code": "signed_timesheets", "periods": plan["flags"]}] if plan["flags"] else [],

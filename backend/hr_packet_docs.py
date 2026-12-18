@@ -697,6 +697,11 @@ def _added_docs(db: Session, ev, d: dict) -> dict:
     """An offer's Additional Documents for its review: what was added for this
     hire, and what the hiring packet that follows already holds (so the list
     to pick from can say so)."""
+    if ev.kind == "promotion":
+        # A promotion's added documents go out WITH the letter: they are among its own documents.
+        names = {t.id: t.name for t in db.query(DocTemplate).filter(DocTemplate.id.in_(d.get("extra_docs") or [""])).all()}
+        return {"addedDocs": [{"id": t, "name": names.get(t, "A template that is archived or gone"), "reworded": False}
+                              for t in d.get("extra_docs") or []], "packetName": "", "packetDocIds": []}
     if ev.kind != "offer":
         return {}
     names = {t.id: t.name for t in db.query(DocTemplate).filter(DocTemplate.id.in_(d.get("extra_docs") or [""])).all()}
@@ -905,7 +910,7 @@ def own_wording_templates(ev) -> set:
     specific job description at the time of sending out"; the letter too,
     Pranshu 12/16/2026). An uploaded file is a PDF and has no template; a
     packet after the offer is never reworded."""
-    if ev.kind != "offer":
+    if ev.kind not in ("offer", "promotion"):      # a promotion letter too (Neil, 12/18/2026: "you now drive company truck 1")
         return set()
     return {str(e["templateId"]) for e in ev.documents or [] if e.get("templateId")}
 

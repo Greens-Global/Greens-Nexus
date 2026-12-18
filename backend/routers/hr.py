@@ -276,6 +276,14 @@ def _probation_summary(e: NexusEmployee) -> dict:
     return hr_probation.summary(e)
 
 
+def _pay_amount(v) -> object:
+    """A base amount to compare: 85000, "85000" and "85000.00" are one pay."""
+    try:
+        return round(float(str(v).replace(",", "").strip()), 2)
+    except ValueError:
+        return str(v).strip()
+
+
 @router.get("/paperwork")
 def paperwork_of(email: str, user: dict = Depends(require_hr_read), db: Session = Depends(get_db)):
     """One person's hiring paperwork for HR - the line on their Time Sheet
@@ -5888,6 +5896,12 @@ def save_compensation(eid: str, body: CompensationIn, user: dict = Depends(requi
             incoming["effectiveDate"] = eff_in
         # Auto-snapshot the prior base into history when the base pay changes.
         old_base, new_base = str(current.get("base", "")), str(incoming.get("base", ""))
+        # Pay on file changes only through Change Pay (Neil, 12/18/2026: "you cannot change someone's
+        # pay ... it puts you through the signature"): a letter they sign, with the history. The first
+        # pay ever entered for someone is still typed here, and so is everything else on this tab.
+        if old_base.strip() and _pay_amount(old_base) != _pay_amount(new_base):
+            raise HTTPException(409, "Their pay changes through Change Pay on their profile - it sends the letter "
+                                     "they sign and keeps the history. Everything else here can still be saved.")
         history = list(incoming.get("history") or current.get("history") or [])
         if old_base and old_base != new_base:
             history.insert(0, {

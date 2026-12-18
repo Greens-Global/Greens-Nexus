@@ -178,6 +178,8 @@ export default function PayTab({ employee, readOnly = false, onGoCompliance, toa
   const wcNow = (wc.rates || []).find(r => r.year <= thisYear);
   const payroll = data?.payroll || {};
   const locked = !!data?.ownPayLocked;
+  // Pay already on file changes only through Change Pay (Neil, 12/18/2026) - the server refuses it here too.
+  const payOnFile = Number(data?.comp?.base) > 0;
   const sel = (id, value, onChange, opts) => (
     <select id={id} className="form-input" style={BOX} value={value} onChange={ev => onChange(ev.target.value)}>
       {opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -205,7 +207,7 @@ export default function PayTab({ employee, readOnly = false, onGoCompliance, toa
           {t.editing ? (
             <fieldset disabled={locked} data-testid="comp-pay-fields" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
               <div style={GRID}>
-                <Field label="Base Amount" htmlFor="pay-base"><input id="pay-base" className="form-input" style={BOX} type="number" value={comp.base} onChange={ev => setC('base', ev.target.value)} placeholder="e.g. 90000" /></Field>
+                <Field label="Base Amount" htmlFor="pay-base" hint={payOnFile ? 'On file - change it with Change Pay on their profile: they sign a letter and the history is kept.' : undefined}><input id="pay-base" className="form-input" style={BOX} type="number" value={comp.base} disabled={payOnFile} onChange={ev => setC('base', ev.target.value)} placeholder="e.g. 90000" /></Field>
                 <Field label="Currency" htmlFor="pay-currency">
                   <select id="pay-currency" className="form-input" style={BOX} value={comp.currency} onChange={ev => { const cur = ev.target.value; t.patch({ comp: { ...comp, currency: cur, frequency: defaultPayFreq(comp.payBasis, cur) } }); }}>
                     {currencyOptions().map(o => <option key={o.code} value={o.code}>{o.label}</option>)}

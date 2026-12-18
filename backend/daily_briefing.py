@@ -789,7 +789,32 @@ def _red_rows(db: Session, email: str, my_reports: dict) -> list:
     rows.extend(_item_action_rows(db, email, bool(my_reports)))
     rows.extend(_ticket_action_rows(db, email))
     rows.extend(_esign_action_rows(db, email))
+    rows.extend(_packet_verify_rows(db, email))
     rows.extend(_yours_to_do_rows(db, email))
+    return rows
+
+
+def _packet_verify_rows(db: Session, email: str) -> list:
+    """A packet generated and waiting for the reader to check and send - a
+    promotion their manager started, an offer, a hiring packet - every morning
+    until it is sent or voided (Pranshu, 12/18/2026: "it should also come in
+    the daily briefing till it is approved"). Exactly the Approvals source
+    (approvals_inbox "Packets To Verify"), so the email, the list and the
+    badge agree. A read that fails is left out; the briefing still sends."""
+    import approvals_inbox
+    try:
+        got = approvals_inbox._hr_packets_to_verify(db, _items_user(db, email), {})
+    except Exception:   # noqa: BLE001 - one list never stops the morning email
+        import logging
+        logging.getLogger(__name__).exception("briefing: packets to verify failed")
+        db.rollback()
+        return []
+    rows = []
+    for r in got:
+        link = r.get("link") or {}
+        path = "/".join(x for x in (link.get("view") or "", link.get("sub") or "") if x)
+        rows.append({"title": r["title"], "detail": r.get("detail") or "", "url": f"{app_url()}/{path}",
+                     "module": "people", **_since(r.get("createdAt") or "")})
     return rows
 
 

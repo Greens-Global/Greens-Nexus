@@ -131,7 +131,10 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
   const first = (ev.subjectName || '').split(' ')[0] || 'them';
   // An offer's Additional Documents: shown while they can still be added, and afterwards when there are any.
   const added = o.addedDocs || [];
-  const showAdded = ev.kind === 'offer' && (ev.status === 'review' || added.length > 0);
+  // A promotion letter takes them too (Neil, 12/18/2026: "you now drive company truck 1") - there they
+  // go out WITH the letter, so they are listed among its own documents above, where Remove is.
+  const withLetter = ev.kind === 'promotion';
+  const showAdded = (ev.kind === 'offer' && (ev.status === 'review' || added.length > 0)) || (withLetter && ev.status === 'review');
   const leftOver = data.leftForThem || [];
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
 
@@ -288,6 +291,11 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
                 <Pencil size={13} /> Edit For {first}
               </button>
             )}
+            {withLetter && inReview && added.some(a => a.id === doc.templateId) && (
+              <button type="button" className="secondary-btn" disabled={!!busy || !!editing} aria-label={`Remove ${doc.templateName || doc.title}`}
+                onClick={() => saveAdded(added.filter(a => a.id !== doc.templateId).map(a => a.id), `${doc.templateName || 'The document'} taken off.`)}
+                style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}><X size={13} /> Remove</button>
+            )}
             {doc.canOpen
               ? <button type="button" className="primary-btn" onClick={() => setPreview(doc)} style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Eye size={13} /> Open</button>
               : <span style={{ fontSize: 12, color: 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}><Lock size={12} /> Needs Pay & Benefits Access</span>}
@@ -303,13 +311,19 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
               {inReview && <button type="button" className="secondary-btn" onClick={() => setAdding(true)} disabled={!!busy || !!editing}
                 style={{ marginLeft: 'auto', fontSize: 13, padding: '4px 12px', display: 'inline-flex', alignItems: 'center', gap: 5 }}><Plus size={12} /> Add a Document</button>}
             </h3>
-            {added.length === 0 && (
+            {withLetter && (
+              <div style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
+                {added.length ? `${added.length} added - listed with the letter above, where each can be edited for ${first} or removed.`
+                  : `None. Add one when the change comes with something more - a new duty, an addendum. It goes out with the letter, for ${first} to sign.`}
+              </div>
+            )}
+            {!withLetter && added.length === 0 && (
               <div style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
                 None. Add one when {first} needs something outside the role&apos;s usual documents - an addendum, for example. It goes out with {o.packetName || 'the hiring packet'}, once the offer is signed.
               </div>
             )}
             <div role="list" aria-label="Additional documents">
-              {added.map((doc, i) => (
+              {!withLetter && added.map((doc, i) => (
                 <div key={doc.id} role="listitem" style={{ ...card, display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8, flexWrap: 'wrap' }}>
                   <span style={{ width: 22, color: 'var(--muted)', fontWeight: 700, fontSize: 13 }}>{(data.documents || []).length + i + 1}</span>
                   <FilePlus size={18} style={{ color: 'var(--pine)', flexShrink: 0 }} />
@@ -514,7 +528,8 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
         <AddDocumentsSheet chosen={added.map(x => x.id)} firstName={first === 'them' ? '' : first} packetName={o.packetName}
           inOffer={(data.documents || []).map(x => x.templateId).filter(Boolean)} inPacket={o.packetDocIds || []}
           toastErr={toastErr} onClose={() => setAdding(false)}
-          onDone={(ids) => saveAdded(ids, ids.length ? `Added for ${first} - ${ids.length === 1 ? 'it goes' : 'they go'} out with the hiring packet.` : 'No additional documents.')} />
+          onDone={(ids) => saveAdded(ids, !ids.length ? 'No additional documents.'
+            : `Added for ${first} - ${ids.length === 1 ? 'it goes' : 'they go'} out with the ${withLetter ? 'letter' : 'hiring packet'}.`)} />
       )}
       {rewording && (
         <OwnWordingBuilder eventId={eventId} doc={rewording} firstName={first === 'them' ? '' : first} toastOk={toastOk} toastErr={toastErr}
