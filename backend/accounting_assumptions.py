@@ -267,8 +267,11 @@ AMA_RECLASS_MODE = (os.getenv("NEXUS_AMA_RECLASS_MODE") or "edit_original").stri
 # push of more lines than this, whatever the screen sends.
 # Neil, 12/15/2026: "Let's do 1 then 5 then 10 ... Max it at 50" - the setting
 # moves 1 -> 5 -> 10 as pushes check out in Intacct, and never past 50.
-AMA_PUSH_BATCH_MAX = 100     # Neil, 12/18/2026: "I need 100 to test"
-AMA_PUSH_BATCH_LIMIT = min(AMA_PUSH_BATCH_MAX, max(1, _env_int("NEXUS_AMA_PUSH_BATCH_LIMIT", 1)))
+# 12/18/2026 (Neil and Charmi): 5 at a time now, then 50, then 200 - the most
+# a push may ever take. The step is the default here, so it goes live with a
+# release; the setting on the server still overrides it.
+AMA_PUSH_BATCH_MAX = 200
+AMA_PUSH_BATCH_LIMIT = min(AMA_PUSH_BATCH_MAX, max(1, _env_int("NEXUS_AMA_PUSH_BATCH_LIMIT", 5)))
 
 # CR-13 (assumption, Charmi to confirm): how long a preview stays good for a
 # push. Chosen 15 minutes - long enough to read it, short enough to be fresh
