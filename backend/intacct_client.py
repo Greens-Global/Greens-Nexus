@@ -350,6 +350,9 @@ _READ_ONLY = {
     # by ama_review.entry_problems: an entry made from a bank transaction is
     # held unless AMA_EDIT_BANK_SOURCE is on.
     "MODIFIED", "LOGINID", "USERNO", "TRANSACTIONSOURCE",
+    # 12/18/2026: which kind of subledger summary the entry is (entry 4520,
+    # Cash Management) - Intacct's own link, kept by Intacct.
+    "PRBATCHRECTYPE",
 }
 # Fields read-only only while they hold these values (anything else is a
 # refusal): SELECTFORPBE is Intacct's per-line flag for project billing.
@@ -453,7 +456,8 @@ def _read_batch(conn, batch_key: str) -> dict:
         "recordNo": head.get("RECORDNO", "") or batch_key, "batchNo": head.get("BATCHNO", "") or head.get("BATCH_NUMBER", ""),
         "journal": head.get("JOURNAL", ""), "date": _iso_us(head.get("BATCH_DATE", "")), "title": head.get("BATCH_TITLE", ""),
         "state": head.get("STATE", ""), "module": head.get("MODULE", ""), "whenModified": head.get("WHENMODIFIED", ""),
-        "modifiedBy": head.get("MODIFIEDBY", ""), "transactionSource": str(head.get("TRANSACTIONSOURCE") or "").strip(), "carry": carry,
+        "modifiedBy": head.get("MODIFIEDBY", ""), "transactionSource": str(head.get("TRANSACTIONSOURCE") or "").strip(),
+        "prBatchKey": str(head.get("PRBATCHKEY") or "").strip(), "carry": carry,
         "uncarried": _uncarried(head, BATCH_CARRY), "lines": lines, "source": "intacct",
     }
 
@@ -521,6 +525,132 @@ def update_gl_batch(update: dict, post: Optional[Poster] = None) -> str:
         raise IntacctError("A journal entry needs at least two lines. Nothing was changed.")
     post_, url, creds, sess = _open(post, "changed")
     result = _call(post_, url, creds, sess, glbatch_update_xml(update))
+    data = result.find("data")
+    if data is not None:
+        for el in data.iter():
+            if el.tag.upper() == "RECORDNO" and (el.text or "").strip():
+                return el.text.strip()
+    return "success"
+
+
+# ── A credit card summary entry: change the card transaction (Neil, 12/18/2026) ──
+# Intacct's Cash Management posts credit card charges to the books as a
+# "Batch Summary Entry" (GLBATCH, MODULE 11.CM). The real record is the
+# credit card transaction (CCTRANSACTION) and its lines; the summary is made
+# from it. Neil (12/17/2026: "we need to find a way to get these done", the
+# original edited, never a new entry): Nexus changes the account and fields
+# of the card transaction's line, and Intacct makes the summary again.
+# The card transactions behind a summary share its PRBATCHKEY. Read in full,
+# every line sent back as read but for the fields being changed - the same
+# rule as a GLBATCH update - and anything that is not carried is a refusal.
+
+# Card transaction line fields: as Intacct reads them -> as an update writes
+# them (CCPAYITEM). A read field missing here and not read-only refuses.
+CC_LINE_FIELDS = {
+    "ACCOUNTNO": "GLACCOUNTNO", "GLACCOUNTNO": "GLACCOUNTNO", "TRX_AMOUNT": "PAYMENTAMOUNT", "DESCRIPTION": "DESCRIPTION",
+    "ENTRYDESCRIPTION": "DESCRIPTION", "LOCATIONID": "LOCATIONID", "LOCATION": "LOCATIONID", "DEPARTMENTID": "DEPARTMENTID",
+    "DEPARTMENT": "DEPARTMENTID", "PROJECTID": "PROJECTID", "CUSTOMERID": "CUSTOMERID", "VENDORID": "VENDORID",
+    "EMPLOYEEID": "EMPLOYEEID", "ITEMID": "ITEMID", "CLASSID": "CLASSID", "CONTRACTID": "CONTRACTID",
+    "WAREHOUSEID": "WAREHOUSEID", "BILLABLE": "BILLABLE", "ALLOCATION": "ALLOCATION",
+}
+# The order a CCPAYITEM is written in.
+CC_WRITE_ORDER = ("GLACCOUNTNO", "DESCRIPTION", "PAYMENTAMOUNT", "LOCATIONID", "DEPARTMENTID", "PROJECTID", "CUSTOMERID",
+                  "VENDORID", "EMPLOYEEID", "ITEMID", "CLASSID", "CONTRACTID", "WAREHOUSEID", "BILLABLE", "ALLOCATION")
+# Read on a card line, worked out or kept by Intacct itself.
+_CC_READ_ONLY = _READ_ONLY | {
+    "AMOUNT", "TOTALPAID", "TOTALSELECTED", "TRX_TOTALPAID", "TRX_TOTALSELECTED", "TOTALDUE", "TRX_TOTALDUE",
+    "CURRENCY", "EXCH_RATE_DATE", "EXCH_RATE_TYPE_ID", "EXCHANGE_RATE", "RECORDTYPE", "ENTRYDATE", "LINEITEM",
+    "RELEASETOPAY", "PAYMENTPRIORITY", "SUBTOTAL", "PRENTRYKEY", "OFFSETACCOUNTNO", "OFFSETGLACCOUNTNO",
+}
+_CC_MODULES = ("11.CM", "CM", "CASH MANAGEMENT")
+
+
+def is_card_summary(batch: dict) -> bool:
+    """A Cash Management summary entry with its subledger link."""
+    return str(batch.get("module") or "").strip().upper() in _CC_MODULES and _NUM.match(str(batch.get("prBatchKey") or "")) is not None
+
+
+def _cc_line(row: dict) -> dict:
+    write = {}
+    for k, w in CC_LINE_FIELDS.items():
+        v = row.get(k)
+        if v is not None and str(v).strip() and w not in write:
+            write[w] = str(v).strip()
+    if "PAYMENTAMOUNT" not in write and str(row.get("AMOUNT") or "").strip():
+        write["PAYMENTAMOUNT"] = str(row["AMOUNT"]).strip()
+    try:
+        amount = round(float(write.get("PAYMENTAMOUNT") or 0), 2)
+    except ValueError:
+        amount = 0.0
+    odd = [k for k in _uncarried(row, tuple(CC_LINE_FIELDS)) if k.split(".")[-1].upper() not in _CC_READ_ONLY]
+    return {"recordNo": str(row.get("RECORDNO") or ""), "lineNo": str(row.get("LINE_NO") or ""), "accountNo": write.get("GLACCOUNTNO", ""),
+            "amount": amount, "write": write, "uncarried": odd}
+
+
+def _cc_read(conn, query: str) -> list:
+    heads = _query_all(conn, "CCTRANSACTION", query)
+    out = []
+    for h in heads:
+        rec = str(h.get("RECORDNO") or "").strip()
+        if not _NUM.match(rec):
+            raise IntacctError("Intacct answered a card transaction without its record number. Nothing was changed.")
+        lines = sorted((_cc_line(r) for r in _query_all(conn, "CCTRANSACTIONENTRY", f"RECORDKEY = '{rec}'")), key=_line_sort)
+        out.append({"recordNo": rec, "recordId": str(h.get("RECORDID") or ""), "date": _iso_us(h.get("WHENCREATED", "")),
+                    "state": str(h.get("STATE") or ""), "description": str(h.get("DESCRIPTION") or ""),
+                    "card": str(h.get("FINANCIALENTITY") or ""), "lines": lines})
+    return out
+
+
+def read_card_transactions(pr_batch_key: str, post: Optional[Poster] = None) -> list:
+    """The credit card transactions (each with every line, as read) behind a
+    Cash Management summary entry. Reads only."""
+    key = str(pr_batch_key or "").strip()
+    if not _NUM.match(key):
+        raise IntacctError("The summary entry has no link to its card transactions. Nothing was read.")
+    found = _cc_read(_open(post, "read"), f"PRBATCHKEY = '{key}'")
+    if not found:
+        raise IntacctError("Intacct has no credit card transaction behind this summary entry. Make this change in Intacct.")
+    return found
+
+
+def reread_card_transaction(record_no: str, post: Optional[Poster] = None) -> dict:
+    if not _NUM.match(str(record_no or "")):
+        raise IntacctError("The card transaction has no Intacct record number. Nothing was read.")
+    found = _cc_read(_open(post, "read"), f"RECORDNO = '{record_no}'")
+    if len(found) != 1:
+        raise IntacctError(f"Intacct has no single card transaction {record_no}.")
+    return found[0]
+
+
+def cctransaction_update_xml(update: dict) -> str:
+    """The <update><CCTRANSACTION> function (pure): the card transaction's
+    RECORDNO and EVERY line, as read but for the changed fields."""
+    items = "".join("<CCPAYITEM>" + _cc_item_xml(ln) + "</CCPAYITEM>" for ln in update.get("lines") or [])
+    return (f"<update><CCTRANSACTION><RECORDNO>{escape(str(update['recordNo']))}</RECORDNO>"
+            f"<CCPAYITEMS>{items}</CCPAYITEMS></CCTRANSACTION></update>")
+
+
+def _cc_item_xml(line: dict) -> str:
+    out = []
+    for k in CC_WRITE_ORDER:
+        v = line.get(k)
+        if v is None or not str(v).strip():
+            continue
+        if k == "PAYMENTAMOUNT":
+            v = _amount(v)
+        out.append(f"<{k}>{escape(str(v))}</{k}>")
+    return "".join(out)
+
+
+def update_card_transaction(update: dict, post: Optional[Poster] = None) -> str:
+    """Send one CCTRANSACTION update and return Intacct's answer. Callers read
+    the transaction again afterwards to confirm."""
+    if not _NUM.match(str(update.get("recordNo") or "")):
+        raise IntacctError("The card transaction has no Intacct record number. Nothing was changed.")
+    if not update.get("lines"):
+        raise IntacctError("The card transaction has no lines to send. Nothing was changed.")
+    post_, url, creds, sess = _open(post, "changed")
+    result = _call(post_, url, creds, sess, cctransaction_update_xml(update))
     data = result.find("data")
     if data is not None:
         for el in data.iter():

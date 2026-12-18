@@ -618,9 +618,20 @@ async def _read_one(rv: dict, use_intacct: bool) -> tuple[dict, Optional[int]]:
         raise HTTPException(status_code=409, detail=f"Entry {rv['entryNo']}: the Nexus ledger has no Intacct record number for this line, so it cannot be found in Intacct safely. Make this change in Intacct.")
     try:
         batch = await asyncio.to_thread(intacct_client.read_gl_batch_of_line, rec)
+        # A credit card summary entry is changed on its card transaction
+        # (Neil, 12/17/2026); its card transactions are read with it, so the
+        # preview's fingerprint covers them too.
+        if assumptions.AMA_EDIT_CARD and intacct_client.is_card_summary(batch):
+            batch["card"] = await asyncio.to_thread(intacct_client.read_card_transactions, batch["prBatchKey"])
     except intacct_client.IntacctError as e:
         raise HTTPException(status_code=424, detail=f"Entry {rv['entryNo']}: {e}")
     return batch, ama_review.find_line(batch, rv, rec)
+
+
+def _xml(update: dict) -> str:
+    if not update:
+        return ""
+    return intacct_client.cctransaction_update_xml(update) if update.get("kind") == "card" else intacct_client.glbatch_update_xml(update)
 
 
 async def _plan(rvs: list[dict], use_intacct: bool, closed: str, me: str) -> list[dict]:
@@ -646,15 +657,20 @@ async def _plan(rvs: list[dict], use_intacct: bool, closed: str, me: str) -> lis
     out = []
     for g in groups.values():
         b = g["batch"]
-        update = ama_review.edit_update(b, g["targets"], me) if g["targets"] else {}
         memo_lines = ama_review.memo_lines_of(g["targets"])
         changed = ama_review.changed_fields_of(g["targets"])
-        if update and not ama_review.amounts_unchanged(b, update, memo_lines, changed):
-            g["problems"].append("The change would alter an amount or another field. Nothing was changed.")
+        if ama_review.card_route(b):
+            todo = [(i, rv) for i, rv in g["targets"] if rv["id"] not in g["done"]]
+            update, why = ama_review.card_update(b, todo) if todo else ({}, [])
+            g["problems"] += why
+        else:
+            update = ama_review.edit_update(b, g["targets"], me) if g["targets"] else {}
+            if update and not ama_review.amounts_unchanged(b, update, memo_lines, changed):
+                g["problems"].append("The change would alter an amount or another field. Nothing was changed.")
         out.append({
             "key": g["key"], "entryNo": b.get("batchNo") or next((rv["entryNo"] for _, rv in g["targets"]), ""), "journal": b.get("journal") or "",
             "date": b.get("date") or "", "state": b.get("state") or "", "title": b.get("title") or "", "source": b.get("source") or "",
-            "fingerprint": ama_review.fingerprint(b), "before": b, "update": update, "xml": intacct_client.glbatch_update_xml(update) if update else "",
+            "fingerprint": ama_review.fingerprint(b), "before": b, "update": update, "xml": _xml(update),
             "changes": ama_review.changes_of(b, g["targets"]), "lineCount": len(b.get("lines") or []),
             "alreadyDone": len(g["done"]) == len(g["targets"]) and bool(g["targets"]), "problems": g["problems"],
             "reviewIds": sorted(rv["id"] for _, rv in g["targets"]), "memoLines": sorted(memo_lines),
@@ -798,9 +814,22 @@ async def push_batch(body: PushBody, who: dict = Depends(caller)):
             elif f["alreadyDone"]:
                 res["outcome"] = "already_done"
             else:
-                res["sent"], res["xml"] = f["update"], intacct_client.glbatch_update_xml(f["update"])
+                res["sent"], res["xml"] = f["update"], _xml(f["update"])
                 if not live:
                     res["outcome"] = "dry_run"
+                elif f["update"].get("kind") == "card":
+                    try:
+                        res["response"] = await asyncio.to_thread(intacct_client.update_card_transaction, f["update"])
+                    except intacct_client.IntacctError as e:
+                        res["outcome"], res["error"] = "failed", str(e)
+                    if not res["outcome"]:
+                        try:
+                            after = await asyncio.to_thread(intacct_client.reread_card_transaction, f["update"]["recordNo"])
+                            res["after"] = after
+                            off = ama_review.verify_card_after(f["update"], after)
+                            res["outcome"], res["error"] = ("unconfirmed", " ".join(off)) if off else ("edited", "")
+                        except intacct_client.IntacctError as e:
+                            res["outcome"], res["error"] = "unconfirmed", f"Intacct took the update, but reading the card transaction back failed: {e}"
                 else:
                     try:
                         res["response"] = await asyncio.to_thread(intacct_client.update_gl_batch, f["update"])

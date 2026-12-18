@@ -272,6 +272,11 @@ export function PreviewTable({ preview }) {
             <span style={{ color: 'var(--text-muted)' }}>{e.lineCount} lines · Intacct record {e.key}</span>
             {e.alreadyDone && <Chip tone="ok">Already Done In Intacct</Chip>}
           </div>
+          {e.update?.kind === 'card' && (
+            <div style={{ padding: '6px 10px', fontSize: 13 }}>
+              A credit card summary entry: the change goes on credit card transaction {e.update.recordId || e.update.recordNo}, and Intacct makes the summary again.
+            </div>
+          )}
           {(e.problems || []).length > 0 && (
             <div role="alert" style={{ ...bad, border: 'none', borderRadius: 0 }}>{e.problems.map((p) => <div key={p}>{p}</div>)}</div>
           )}
