@@ -1,8 +1,9 @@
 """The department head's code for changing a login (Pranshu, 11/13/2026).
 
-Adding, editing, moving to the trash, recovering, deleting for good, importing
-or handing over a company login needs the OK of the head of the login's
-department: the change is refused with `head_code_required` (naming the
+Editing, sharing, moving to the trash, recovering, deleting for good or
+handing over a company login needs the OK of the head of the login's
+department (ADDING one, on the form or by import, does not - Neil, 12/18/2026:
+"that should only be to access or change"): the change is refused with `head_code_required` (naming the
 departments and their heads), the person asks for a code (`request` - it goes
 to the head and backup head by email and bell, never to the person asking),
 the head passes it on if they agree, and a verified code opens a short window
