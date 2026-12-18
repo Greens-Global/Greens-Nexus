@@ -863,6 +863,31 @@ class InboxCase(unittest.TestCase):
         self.db.commit()
         self.assertEqual(self._rows(HRC, "ama_reclass"), [])
 
+    def test_a_bookkeepers_own_ama_change_is_no_approval(self):
+        """Neil, 12/17/2026: "If an accountant makes the change, that should
+        not require an approval ... We don't need accountants approving other
+        accountants." A change proposed by a bookkeeper stands in nobody's
+        Approvals; one proposed by anyone else waits on the bookkeepers."""
+        import ama_review
+        for rid, by, st, pushed_by in (("own", MGR, ama_review.AWAITING, ""), ("theirs", EMP, ama_review.AWAITING, ""),
+                                       ("own-chk", MGR, ama_review.CHECK, MGR)):
+            self.db.add(models.AccountingAmaLineReview(
+                id=rid, line_ref=f"L-{rid}", entity_code="10001", entry_no=f"IA-{rid}", account_no="63501", amount=520.0,
+                entry_date="2026-11-23", to_account="63106", reclass_status=st, reclass_ref=f"R-{rid}",
+                proposed_by=by, proposed_at="2026-12-17T20:14:00+00:00", approved_by=pushed_by, field_changes={}, history=[]))
+        self.db.query(models.AccountingAmaSetting).filter(models.AccountingAmaSetting.entity_code == "").delete()
+        self.db.add(models.AccountingAmaSetting(entity_code="", bookkeepers=[HRC, MGR]))
+        self.db.commit()
+        self._grant("g-own-acct", HRC, "accounting:viewer")
+        self._grant("g-own-acct2", MGR, "accounting:viewer")
+        self.assertEqual(sorted(r["id"] for r in self._rows(HRC, "ama_reclass")), ["theirs"])
+        # A Check In Intacct on a bookkeeper's own change is for whoever pushed it.
+        self.assertEqual(sorted(r["id"] for r in self._rows(MGR, "ama_reclass")), ["own-chk", "theirs"])
+        self.assertEqual(self._counts(HRC)["accounting"]["ama"], 1)
+        self.db.query(models.AccountingAmaSetting).delete()
+        self.db.query(models.AccountingAmaLineReview).delete()
+        self.db.commit()
+
     def test_credential_requests_wait_on_the_owner(self):
         self.db.add(models.VaultCredential(id="v1", name="AWS Root", dept="IT", owner_email=MGR,
                                            created_at="2026-10-01T08:00:00+00:00"))

@@ -606,6 +606,50 @@ _FIND_WORDS = {
 }
 
 
+def set_ledger_link(db: Session, user: dict, pid: str, changes: dict, reason: str) -> Optional[str]:
+    """One property's ledger entity and / or books location, saved from
+    Accounting > Entities (Neil, 12/16/2026: link once, read everywhere).
+    Like save_asset_map_link, it is this module's own per-row save and
+    nothing else: the whole row as it stands with the new keys and the
+    `_rev` it was read with, through _apply_changes (the reach and privacy
+    guard, the lock, an Activity Log line). `changes` holds `entityCode`
+    and / or `ledgerLocation` ('' clears it). The caller checks the Asset
+    Management edit grant and that the codes are ones they may read in
+    Accounting. -> None when kept, else the reason it was not."""
+    import uuid
+    import models
+    import property_links
+    prop = db.get(PropertyAsset, pid)
+    if prop is None or not property_links.is_listed(prop, user, db):
+        return "That property is not in Asset Management."
+    payload = dict(prop.payload or {})
+    words = {place_links.ENTITY_KEY: "Ledger Entity", place_links.LOCATION_KEY: "Books Location"}
+    diffs = []
+    for key, label in words.items():
+        if key in changes:
+            was, now = str(payload.get(key) or "").strip(), str(changes[key] or "").strip()
+            if was != now:
+                diffs.append({"field": label, "from": was, "to": now})
+                payload[key] = now
+    if not diffs:
+        return None
+    name = property_links.display_name(prop)
+    email = ((user or {}).get("email") or "").strip().lower()
+    person = db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == email).first() if email else None
+    who = ((person.display_name or "").strip() or f"{person.first_name or ''} {person.last_name or ''}".strip()) if person else ""
+    row = {**payload, "id": prop.id, "_rev": prop.updated_at or None}
+    entry = {"id": f"ledger-{uuid.uuid4().hex[:12]}", "ts": _now(), "user": who or email,
+             "section": "Property", "property": name, "propertyId": prop.id, "action": "edited", "item": name,
+             "changes": diffs, "reason": reason}
+    out = _apply_changes(Changes(properties=RowOps(upsert=[row]), logs=LogOps(append=[entry])), db, user)
+    if prop.id in (out.get("conflicts") or []):
+        return "Someone changed it in Asset Management just now - try again."
+    refused = [r for r in out.get("refused") or [] if r.get("id") == prop.id]
+    if refused:
+        return refused[0].get("message") or "Asset Management did not take the change."
+    return None
+
+
 @router.get("/property-assets/{pid}/egnyte-folders")
 def find_egnyte_folders(pid: str, q: str = "", db: Session = Depends(get_db), user=Depends(require_asset_write)):
     """Find Folder on an asset's Egnyte Folder field: the Egnyte folders

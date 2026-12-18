@@ -203,37 +203,34 @@ describe('what the engine reports', () => {
     expect(sent('pdf-bridge:did').map(m => m.action)).toEqual(['download', 'redact', 'protect', 'export']);
   });
 
-  it('reports a same-name replace from this computer', () => {
-    const { doc, fire, sent } = boot({ engine: stubEngine() });
+  it('reports every open the engine says came from this computer, a same-name replace included', () => {
+    const { fire, sent } = boot({ engine: stubEngine() });
     fire('pdf-engine:state', { hasDoc: true, dirty: false, name: 'A.pdf', pages: 2 });
-    doc.getElementById('fileInput').dispatchEvent(new Event('change', { bubbles: true }));
-    fire('pdf-engine:state', { hasDoc: true, dirty: false, name: 'A.pdf', pages: 3 });
+    fire('pdf-engine:opened', { name: 'A.pdf', pages: 3 });
     expect(sent('pdf-bridge:local-open')).toEqual([{ type: 'pdf-bridge:local-open', name: 'A.pdf', pages: 3 }]);
   });
 
-  it('does not call a merge a new file', () => {
-    const { doc, fire, sent } = boot({ engine: stubEngine() });
-    fire('pdf-engine:state', { hasDoc: true, dirty: false, name: 'A.pdf', pages: 2 });
-    doc.getElementById('fileInput').dispatchEvent(new Event('change', { bubbles: true }));
-    fire('pdf-engine:state', { hasDoc: true, dirty: true, name: 'A.pdf', pages: 5 });
+  it('does not call a file the shell handed over a local one', () => {
+    const { fire, sent } = boot({ engine: stubEngine() });
+    fire('pdf-engine:opened', { name: 'A.pdf', pages: 3, host: true });
     expect(sent('pdf-bridge:local-open')).toEqual([]);
   });
 
-  it('leaves a new name to the state message', () => {
-    const { doc, fire, sent } = boot({ engine: stubEngine() });
-    fire('pdf-engine:state', { hasDoc: true, dirty: false, name: 'A.pdf', pages: 2 });
-    doc.getElementById('fileInput').dispatchEvent(new Event('change', { bubbles: true }));
-    fire('pdf-engine:state', { hasDoc: true, dirty: false, name: 'B.pdf', pages: 2 });
-    expect(sent('pdf-bridge:local-open')).toEqual([]);
-  });
-
-  it('does not take a save after a cancelled pick for a new file', () => {
+  it('says nothing for a pick that opened nothing: a merge, a cancelled pick, a save after one', () => {
     const { doc, fire, send, sent } = boot({ engine: stubEngine() });
     fire('pdf-engine:state', { hasDoc: true, dirty: true, name: 'A.pdf', pages: 2 });
     doc.getElementById('fileInput').dispatchEvent(new Event('change', { bubbles: true }));
+    fire('pdf-engine:state', { hasDoc: true, dirty: true, name: 'A.pdf', pages: 5 });
     send({ type: 'nexus:pdf-mark-saved' });
-    fire('pdf-engine:state', { hasDoc: true, dirty: false, name: 'A.pdf', pages: 2 });
+    fire('pdf-engine:state', { hasDoc: true, dirty: false, name: 'A.pdf', pages: 5 });
     expect(sent('pdf-bridge:local-open')).toEqual([]);
+  });
+
+  it('passes on that the engine is asking the person something, and when it stops', () => {
+    const { fire, sent } = boot({ engine: stubEngine() });
+    fire('pdf-engine:asking', { open: true });
+    fire('pdf-engine:asking', { open: false });
+    expect(sent('pdf-bridge:asking').map(m => m.open)).toEqual([true, false]);
   });
 });
 

@@ -14,7 +14,7 @@ from auth import get_current_user
 from database import get_db
 from models import TimesheetReview
 from routers.esign import _client_meta
-from routers.timeclock import _visible_emails, require_approval_read, require_approval_write
+from routers.timeclock import _visible_emails, _with_delegations, require_approval_read, require_approval_write, require_team_write
 
 router = APIRouter(prefix="/timesheet-review", tags=["Timesheet review"],
                    dependencies=[Depends(get_current_user)])
@@ -63,6 +63,16 @@ class SignedOnPaperIn(BaseModel):
     start: str = ""      # any date in the period
     confirmed: bool = False   # HR ticked "They signed it on paper" - refused without it
     note: str = ""       # optional: where the paper copy is kept
+
+
+class CloseEarlyIn(BaseModel):
+    email: str
+    start: str = ""      # any date in the period
+    through: str         # the last day worked
+    reason: str = ""     # leaving | suspended | leave, or the words typed
+    note: str = ""       # for payroll, optional
+    how: str = "paper"   # paper | email | none (HR only: finalize now without a signature)
+    to: str = ""         # how=email: the work or the personal email on the People record
 
 
 def _review(db: Session, rid: str) -> TimesheetReview:
@@ -333,6 +343,29 @@ def signed_on_paper(body: SignedOnPaperIn, user: dict = Depends(get_current_user
     if not tsr.is_hr(db, me, email):
         raise HTTPException(403, "Only HR can close off a time sheet signed on paper.")
     r = tsr.close_signed_on_paper(db, email, (body.start or "").strip(), me, body.confirmed, body.note)
+    return tsr.state_for(db, r.employee_email, r.period_start, me, True)
+
+
+@router.post("/close-early")
+def close_early(body: CloseEarlyIn, request: Request, user: dict = Depends(get_current_user),
+                db: Session = Depends(get_db)):
+    """The manager side or HR: Close & Finalize Early (Neil, 12/16/2026) -
+    someone who leaves or is suspended mid-period. Their time sheet is closed
+    on the last day worked and approved, then printed to sign, sent for
+    signature, or (HR) finalized now. Checks in tsr.close_early."""
+    email = (body.email or "").strip().lower()
+    me = (user.get("email") or "").lower()
+    if me == email:
+        raise HTTPException(403, "You can't close your own time sheet.")
+    if not tsr.is_hr(db, me, email):      # HR for the person, else their manager side
+        # Review & Approve's own gate (require_approval_write): Manager and up,
+        # or an HR editor grant - a Supervisor who is the manager on file
+        # approves nothing (the 12/17/2026 review).
+        user = _with_delegations(require_team_write(user=user, db=db), db)
+        me = _reviewer_of(db, user, email, tsr.manager_of(db, email))
+    ip, ua = _client_meta(request)
+    r = tsr.close_early(db, email, (body.start or "").strip(), me, through=(body.through or "").strip(),
+                        reason=body.reason, note=body.note, how=body.how, to=body.to, ip=ip, user_agent=ua)
     return tsr.state_for(db, r.employee_email, r.period_start, me, True)
 
 

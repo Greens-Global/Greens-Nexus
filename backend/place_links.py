@@ -12,6 +12,7 @@ the other end, and every reader asks this module - never its own match:
 
     company          payload `companyId`        property_links.property_company
     ledger entity    payload `entityCode`       entity_code() here
+    books location   payload `ledgerLocation`   ledger_location() / location_fits() here
     Cubby facility   payload `cubbyFacilityId`  facility_for_property() / property_for_facility()
     work sites       payload `workSiteIds`      site_ids() / property_for_site()
     investor deal    ir_funds.property_asset_id (Investor Relations keeps it)   deals_for()
@@ -22,7 +23,9 @@ The owning system stays the source: Cubby for the facility, Intacct for the
 entity. Nothing here copies a figure.
 
 Rules:
-  * One facility is ONE property, one work site is ONE property. A parcel
+  * One facility is ONE property, one work site is ONE property, one books
+    location is ONE property (Neil, 12/17/2026: "Yes" - two places on one
+    location would each read the other's figures). A parcel
     group carries the rest: a parcel with nothing of its own reads its lead
     property's facility and entity.
   * NOTHING CONNECTS BY ITSELF. The old match (the ticket rules' override map,
@@ -49,6 +52,9 @@ import property_links
 FACILITY_KEY = "cubbyFacilityId"
 SITES_KEY = "workSiteIds"
 ENTITY_KEY = "entityCode"
+# The Intacct location under that entity that books this one place (a store, a parcel) -
+# Neil, 12/16/2026: "each place's Intacct sub-location ... confirmed by a person".
+LOCATION_KEY = "ledgerLocation"
 SITES_CAP = 12
 # A work site this close to a property's map point is at it.
 NEAR_M = 250
@@ -139,6 +145,76 @@ def properties_for_entity(db, code: str, props=None) -> list:
     props = live_properties(db) if props is None else props
     by_id = {p.id: p for p in props}
     return [p for p in props if entity_code(db, p, by_id) == code]
+
+
+def own_entity(prop) -> str:
+    """The entity a person linked THIS row to ('' = none - a parcel then
+    reads its lead's through entity_code)."""
+    return str(((prop.payload or {}) if prop is not None else {}).get(ENTITY_KEY) or "").strip()
+
+
+def ledger_location(prop) -> str:
+    """The Intacct location a person confirmed books this row ('' = none)."""
+    return str(((prop.payload or {}) if prop is not None else {}).get(LOCATION_KEY) or "").strip()
+
+
+_DIRS = {"n", "s", "e", "w", "north", "south", "east", "west", "ne", "nw", "se", "sw"}
+
+
+def _street_key(text: str) -> str:
+    """'8023 West Parmer Lane' and '8023 W Parmer Lane, Austin' -> '8023 parmer':
+    the house number and the first word of the street name."""
+    words = re.findall(r"[a-z0-9]+", (text or "").lower())
+    if len(words) < 2 or not words[0].isdigit():
+        return ""
+    name = next((w for w in words[1:] if not w.isdigit() and w not in _DIRS), "")
+    return f"{words[0]} {name}" if name else ""
+
+
+def _parcel_key(text: str) -> str:
+    """A parcel number with its punctuation dropped: '187-170-64-00' -> '187170640',
+    'R606430' -> 'r606430'. Trailing zero groups are kept off so '918-200-027'
+    and '918200027-1' meet on their shared front. '' when too short to mean
+    anything (fewer than six characters)."""
+    t = re.sub(r"^\s*apn\s*#?\s*", "", (text or "").strip().lower())
+    k = re.sub(r"[^a-z0-9]", "", t)
+    return k if len(k) >= 6 else ""
+
+
+def _parcel_meets(a: str, b: str) -> bool:
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    short, long_ = sorted((a, b), key=len)
+    # One carries a county's check digit or trailing zeros the other leaves off.
+    return len(short) >= 8 and long_.startswith(short) and len(long_) - len(short) <= 3
+
+
+def location_fits(prop, locations: list, taken=()) -> str:
+    """The ONE books location (code) that names this place, by rules - its
+    parcel number, else its street number and street name; '' when none or
+    more than one fits. `locations` are [{code, name}] under the place's
+    entity; a group location ('(G) ...') and one in `taken` are never offered.
+    A suggestion only: a person confirms it (Entities > Match Books Locations)."""
+    pl = (prop.payload or {}) if prop is not None else {}
+    parcels = [k for k in (_parcel_key(pl.get("apn") or ""), _parcel_key(pl.get("taxId") or "")) if k]
+    street = _street_key(pl.get("address") or "")
+    pool = [x for x in locations or [] if x.get("code") and x["code"] not in taken
+            and not str(x.get("name") or "").lstrip().startswith("(")]
+    hits = [x["code"] for x in pool if any(_parcel_meets(k, _parcel_key(_parcel_part(x.get("name") or ""))) for k in parcels)]
+    if not hits and street:
+        hits = [x["code"] for x in pool if _street_key(x.get("name") or "") == street]
+    hits = list(dict.fromkeys(hits))
+    return hits[0] if len(hits) == 1 else ""
+
+
+def _parcel_part(name: str) -> str:
+    """The parcel number in a location's name: the whole name ('R606430',
+    '187-100-36-00', 'APN 918-200-027') or its last part ('El Cajon Valley,
+    377-261-15-00')."""
+    last = (name or "").split(",")[-1].strip()
+    return last if re.search(r"\d{3}", last) and not re.search(r"[a-z]{3,}\s", last.lower()) else name
 
 
 # ── Cubby facility ────────────────────────────────────────────────────────────
@@ -566,17 +642,21 @@ class Batch:
         self.db, self.user = db, user
         self._facility = None    # facility id -> property id
         self._site = None        # work site id -> property id
+        self._location = None    # books location code -> property id
         self._names = {}
 
     def _load(self) -> None:
         if self._facility is not None:
             return
-        self._facility, self._site = {}, {}
+        self._facility, self._site, self._location = {}, {}, {}
         for p in live_properties(self.db):
             self._names[p.id] = p
             fid = confirmed_facility(p)
             if fid:
                 self._facility.setdefault(fid, p.id)
+            loc = ledger_location(p)
+            if loc:
+                self._location.setdefault(loc, p.id)
             for sid in site_ids(p):
                 self._site.setdefault(sid, p.id)
 
@@ -588,17 +668,26 @@ class Batch:
         self._load()
         return self._site.get(sid, "")
 
-    def took(self, pid: str, fid: str, sites: list) -> None:
-        """Row `pid` was accepted carrying this facility and these sites."""
+    def location_holder(self, loc: str) -> str:
+        self._load()
+        return self._location.get(loc, "")
+
+    def took(self, pid: str, fid: str, sites: list, loc: str = "") -> None:
+        """Row `pid` was accepted carrying this facility, these sites and
+        this books location."""
         self._load()
         for k in [k for k, v in self._facility.items() if v == pid]:
             del self._facility[k]
         for k in [k for k, v in self._site.items() if v == pid]:
             del self._site[k]
+        for k in [k for k, v in self._location.items() if v == pid]:
+            del self._location[k]
         if fid:
             self._facility[fid] = pid
         for sid in sites:
             self._site[sid] = pid
+        if loc:
+            self._location[loc] = pid
 
     def name(self, pid: str) -> str:
         """The holder's name for a refusal - never a property the saver
@@ -626,8 +715,18 @@ def check_row(db, batch: "Batch", pid: str, existing, payload: dict):
     never re-checked. A changed one must name a real facility / work site that
     no other property holds."""
     had = (existing.payload or {}) if existing is not None else {}
+    # A books location is one under the entity it was confirmed for: a row
+    # moved to another entity with its old location sent back unchanged
+    # drops it (the 12/17/2026 review - "In the books as 66001-2" on a 67000
+    # property, and 66001-2 never offered to 66000's places again).
+    new_ent = str(payload.get(ENTITY_KEY) or "").strip() if ENTITY_KEY in payload else ""
+    had_loc = str(had.get(LOCATION_KEY) or "").strip()
+    if (new_ent and had_loc and existing is not None and new_ent != entity_code(db, existing)
+            and str(payload.get(LOCATION_KEY) or "").strip() == had_loc):
+        payload[LOCATION_KEY] = ""
     had_fid = str(had.get(FACILITY_KEY) or "").strip()
     had_sites = site_ids(existing) if existing is not None else []
+    new_loc = str(payload.get(LOCATION_KEY) or "").strip() if LOCATION_KEY in payload else had_loc
 
     if FACILITY_KEY not in payload:
         if had_fid:
@@ -677,8 +776,16 @@ def check_row(db, batch: "Batch", pid: str, existing, payload: dict):
             if holder and holder != pid:
                 return 409, (f"{site.name or 'That work site'} is already connected to {batch.name(holder)} - "
                              "disconnect it there first.")
-    # A row in the Trash holds nothing: its facility and sites are free to
-    # connect elsewhere (the row keeps the keys, so a restore shows them again).
+    # One books location is one property (Neil, 12/17/2026). Only a location
+    # that changed is asked about, like a facility.
+    if new_loc and new_loc != had_loc:
+        holder = batch.location_holder(new_loc)
+        if holder and holder != pid:
+            return 409, (f"Books location {new_loc} is already confirmed for {batch.name(holder)} - "
+                         "take it off there first.")
+    # A row in the Trash holds nothing: its facility, sites and books location
+    # are free to connect elsewhere (the row keeps the keys, so a restore shows
+    # them again).
     gone = bool(payload.get("deleted"))
-    batch.took(pid, "" if gone else new_fid, [] if gone else new_sites)
+    batch.took(pid, "" if gone else new_fid, [] if gone else new_sites, "" if gone else new_loc)
     return None

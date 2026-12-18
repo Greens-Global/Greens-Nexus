@@ -19,6 +19,7 @@ import { Avatar, useImageZoom } from '../tasks/components';
 import { SkeletonBlocks } from '../components/AsyncState';
 import { dialog as appDialog } from '../ui/dialog';
 import { formatDate, formatTime, formatWeekday } from '../lib/datetime';
+import { useTicketComments } from './useTicketComments';
 import { hasRichText } from './ticketViewShared';
 import { groundFor } from './faceGround';
 
@@ -107,19 +108,10 @@ export function TicketThread({
   lead = null, requestExtra = null, after = null, tail = null, children = null,
 }) {
   const ticketId = ticket.id;
-  const [comments, setComments] = useState(null);
+  const { comments, reload } = useTicketComments(ticketId, reloadKey, ticket.lastCommentAt);
   const [activity, setActivity] = useState([]);
   const { reloadTickets } = useTasks();
   const [zoomImage, zoomViewer] = useImageZoom();
-  const shownFor = useRef(null);
-  // A failed re-read of the SAME ticket keeps the thread on screen; a first
-  // read that fails shows the request alone.
-  const reload = () => Promise.resolve().then(() => api.getTicketComments(ticketId))
-    .then((list) => { shownFor.current = ticketId; setComments(Array.isArray(list) ? list : []); })
-    .catch(() => setComments((r) => (r && shownFor.current === ticketId ? r : [])));
-  // The ticket row is live (a ticket ping refetches it - TasksContext), so a
-  // reply from someone else moves lastCommentAt and the thread re-reads itself.
-  useEffect(() => { reload(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [ticketId, reloadKey, ticket.lastCommentAt]);
   // The quiet event lines: the Activity rows, re-read whenever the ticket moves.
   useEffect(() => {
     let live = true;

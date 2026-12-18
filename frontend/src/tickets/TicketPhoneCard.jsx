@@ -25,7 +25,7 @@ import {
 import { NX, FONT, btn, PRIORITY_META } from '../tasks/theme';
 import { Modal, Avatar, UnassignedAvatar, PriorityChip, usePeople } from '../tasks/components';
 import { BottomSheet } from '../tasks/MobileTaskBar';
-import RichDescription, { isEmptyDoc } from '../tasks/RichDescription';
+import RichDescription from '../tasks/RichDescription';
 import { richBodyHtml } from '../tasks/lib';
 import PersonActions from '../components/PersonActions';
 import { discussInTeams, DISCUSS_HINT } from '../lib/teamsLinks';
@@ -47,7 +47,7 @@ import { toLane } from './ticketDrafts';
 import { RecordUploadButtons } from './TicketEvidence';
 import SavedReplyPicker from './SavedReplyPicker';
 import TicketJobAction, { useTicketJobState, jobActionShown } from './TicketJobAction';
-import { returnToTicketAfterRecording } from './ticketViewShared';
+import { hasRichText, returnToTicketAfterRecording } from './ticketViewShared';
 
 const TABS = [['conversation', 'Conversation'], ['overview', 'Details'], ['attachments', 'Files'], ['activity', 'Activity']];
 const SWIPE_PX = 72;         // a horizontal drag this long steps to the next / previous ticket
@@ -172,10 +172,10 @@ function PhoneComposer({ ticket, reply, onReplyChange, onSend, onSendAndWait = n
   const [pickingReply, setPickingReply] = useState(false);
   const photoRef = useRef(null);
   const { body, internal } = reply;
-  const empty = isEmptyDoc(body);
+  const empty = !hasRichText(body);
   // A note's words and a reply's words are two drafts: the switch swaps them.
   const setInternal = (i) => onReplyChange((r) => toLane(r, i));
-  const insertSaved = (html) => onReplyChange((r) => ({ ...r, body: isEmptyDoc(r.body) ? html : `${r.body || ''}${html}` }));
+  const insertSaved = (html) => onReplyChange((r) => ({ ...r, body: !hasRichText(r.body) ? html : `${r.body || ''}${html}` }));
   const canSend = !empty && !sending && !voiceRec;
   const pill = (on, isInt) => ({
     ...btn('ghost'), padding: '0 10px', height: 30, fontSize: 13, borderRadius: 999, gap: 5,
@@ -264,7 +264,7 @@ function PhoneComposer({ ticket, reply, onReplyChange, onSend, onSendAndWait = n
 // before the answers.
 function DescriptionMessage({ t, v, nameOf, canEditText, onEdit }) {
   const who = t.requesterId ? (nameOf(t.requesterId) || t.requesterId) : 'Requester';
-  const has = !isEmptyDoc(v.description);
+  const has = hasRichText(v.description);
   return (
     <div data-testid="ticket-phone-description" style={{ display: 'flex', gap: 8 }}>
       <Avatar email={t.requesterId} name={who} size={26} />

@@ -22,6 +22,11 @@ For any change someone will SEE (a screen, an email, a PDF), without being asked
    with a recommendation, at the end.
 4. **Build after he says go.** Then the usual checks, a PR, and the pictures
    again if anything changed.
+5. **Once he has said merge, never ask again** (Neil, 12/16/2026: "If I have
+   said merge you should never ask again"). A pull request he said to merge
+   goes into `dev` the moment its checks are green - no second question, and
+   no repeating the question in every update while the checks run. Say it
+   once it is done. Red checks are fixed first, never merged over.
 
 Keep the reply simple: what I found, what I propose, the pictures, the
 questions. No walls of text.
@@ -277,6 +282,23 @@ keep the diff minimal.
   company's clock (Neil, Sep 28), still shows when it differs from both.
   The Dashboard's header right is ONE Customize menu (Edit Layout, the
   views, the view's own actions) - never a view picker or a "..." beside it.
+- **Clocked In Now is a list (Neil, 12/16/2026: "it takes us to a page that
+  doesn't show all the people clocked in ... Fix as this is not really that
+  helpful"; `dashboard/essentials/ClockedInSheet.jsx`).** Every Clocked In
+  Now count on the Dashboard - Home's Team Pulse row, the Team Clocked-In
+  tile, a stat tile or At a Glance row set to it - opens ONE sheet in place
+  (the full screen on a phone): everyone on the clock grouped by the work
+  site they clocked in at, the busiest first, each with their job title,
+  "Since 8:02 AM" and On Break in words, and one switch to the rest of the
+  team (Out, On Leave, Late). It never lands on the Time Clock or the Shift
+  Planner again. The number and the list are ONE rule, My Team's
+  (`routers/my_team.py`: `on_the_clock` for the count, `/me/team/today` for
+  the names - direct reports for a supervisor, the reporting line for a
+  manager and up) - never a second count; the old one read punches by a UTC
+  date for every company (20 shown, 14 really in). A site is named only when
+  the punch was INSIDE it (`my_team._site_of`; "Remote" for a remote person):
+  an out-of-location punch carries the nearest site's name and that is never
+  shown.
 - **Approval badge counts come from one place**: `approvals_inbox.collect`,
   read by `routers/action_counts.py`. A new approval kind registers an
   `@source` in `approvals_inbox.py` - never a separate count query, or the
@@ -1043,7 +1065,13 @@ keep the diff minimal.
   - `useFullScreen('<module>')` folds the left navigation away and trims the
   page margins (`html.nx-fullscreen` in style.css), remembered per module in
   this browser, computers only. The header stays (it carries the module's
-  tabs). Give another module the same button, never a second mode.
+  tabs). Give another module the same button, never a second mode. The choice
+  follows the ACCOUNT (Neil, 12/14/2026): profile prefs table `view-size`, one
+  true / false per module, which `routers/task_prefs.py` keeps for that table
+  alone (`_clean_switches`; 12/16/2026 - it used to drop every one, so a
+  choice lived only in the browser it was made in). A new per-person choice
+  that is not a column arrangement uses a name the route already knows
+  (`view`, `layout`, `data`) - any other name is dropped without a word.
 - **Live accent (Neil, 11/02/2026, DESIGN.md "Live accent"):** green stays
   the brand (primary buttons, active nav, links, the N tile, anything done);
   orange means "in progress / now" only - a running shift, progress still
@@ -1473,6 +1501,26 @@ keep the diff minimal.
   this year" line opens them in place from the list already held.
   `tickets.restyle.test.js` fails an uppercase label or a colored bar in
   any ticket screen.
+  **An address typed in a reply is not a mention** (Neil, 12/16/2026:
+  "Fix that issue too then in tickets"; `routers.tickets._mention_reaches`,
+  `test_ticket_mentions.py`): the editor makes a mailto link of every email
+  address typed, and a mention puts its person on the ticket and tells
+  them. A mention reaches someone already on the ticket, or a member of
+  staff on the Nexus People list - the people the reply box offers after
+  "@", the same test an emailed reply passes. Anyone else (a vendor's
+  address, a person who left, a guest not on the ticket) stays a plain
+  link: nobody is added and nobody is told.
+  **A collaborator is staff on the People list** (Neil, 12/16/2026: "Fix
+  the Collaborators field too"; `routers.tickets.require_collaborators`,
+  `test_ticket_collaborators.py`): the same test, asked by the server
+  wherever a person names collaborators - a new ticket (`_clean_intake`),
+  an edit (`update_ticket`, an Ask HR ticket too) and a walkthrough. Only a
+  NEWLY added name is asked about, so a ticket that already carries someone
+  still saves and they can still be taken off; you may always add yourself.
+  One name that is not staff refuses the save (a 400) - nothing is dropped
+  silently. A ticket made from a task leaves the task's outside
+  collaborators behind (`CreateTicketModal`). Names the server adds itself
+  (the filer, a mention, Follow on a property) keep their own rules.
 - **Boards are notes** (Neil, 11/02/2026): a whiteboard is a `nexus_notes`
   row with `kind='board'`, its drawing JSON in `scene` (2 MB cap, type
   `nexus-board`, never through the HTML sanitizer), a PNG `thumb_url`, and an
@@ -1913,6 +1961,19 @@ keep the diff minimal.
   `locations` only when there are several. Anything that only exists
   consolidated (the dashboard tabs, the accounting app) takes
   `require_unlimited`.
+- **People are entities too (Neil, 12/17/2026: "Entities in accounting can
+  also sometimes be people or a husband/wife").** An entity in Accounting >
+  Entities may be an Individual or a Married Couple (`legal_entities.PERSON_TYPES`,
+  `entityWords.js`): it names its people (each with their own entity's code
+  when they keep books of their own - the two pages point at each other),
+  lives in a state, holds no company-only fact (`COMPANY_ONLY`, refused by
+  `_check_person`), is never Dissolved or Sold and is owned by nobody - what
+  it owns is recorded on each entity it owns. No Social Security number,
+  ever - an employer EIN only. Names that read as people are only OFFERED
+  (Review Them); nothing is marked by itself. Who may read a person's books
+  is unchanged (the entity access rule above) until Neil decides otherwise.
+  An entity's number is a quiet line under its name, never the lead (Entities
+  and Management Fees).
 - **Investor Relations reads Intacct live** (Neil, 11/11/2026,
   `investor_books.py`, `routers/investor_books.py`, `investor/Books.jsx`): a
   deal IS an Intacct entity (`ir_funds.intacct_entity`, e.g. 67000 Greens
@@ -1935,6 +1996,18 @@ keep the diff minimal.
   sensitive records in Nexus: owners and the explicit `pfs` grant only
   (`bypass_level="owner"` - an administrator's role does NOT open them). Never
   store a full Social Security number, never log a figure, keep the audit rows.
+  **One ledger account is counted once (Neil, 12/17/2026: a home's loan was
+  entered on the property AND as a liability line - "build around it so these
+  things can't happen again").** A property's loan IS a liability: it is in
+  total liabilities from the property and listed, read-only, at the top of the
+  Liabilities tab. ONE rule, `pfs.ledger_claims`: an account (entity + GL
+  code) adds to its side once - the property's value and loan first, then the
+  other lines in order; a line whose accounts are all counted elsewhere leaves
+  its group (`countedElsewhere`, "Counted once, as the loan on ..."). Every save
+  asks the same rule (`counted_elsewhere` -> a 409; Add From the Ledger skips
+  and says so; the picker greys the account out, `pfsCountedOnce.js`). A loan
+  kept by hand that carries a property's name is only SAID (a second loan on
+  one house is real). Never a second "is this counted twice" test.
 - Leasing (`routers/leasing.py`, Sep 2026): a tenant is an Intacct customer;
   rent received is what posted to the lease's income accounts for that
   customer in that month - never key a payment into Nexus. A tenant who leaves
@@ -2389,6 +2462,39 @@ keep the diff minimal.
   second popstate listener, because Chrome runs a window's listeners in the
   order they were added, capture or not, and jsdom does not. Engine tests are
   `e2e/tests/pdf-tools.spec.mjs` (their own CI job, real browser, real files).
+  The 12/16/2026 review (Neil: "Do it all as one big PR"; review
+  https://claude.ai/artifact/9ZfWsn7kwajuBtizfDFDuZ): a form is filled ON THE
+  PAGE, one box over each field (`_fill`, `_renderFormFill`), never a list of
+  field names - a Save pressed before Done writes the answers first and the
+  page tools wait (`_guardStructural`). Edit Text and Whiteout PAINT OVER the
+  old words and say so (the tool note, and a question at Save); only Redact
+  removes. Every page tool takes ONE undo step and gives it back when it fails
+  (`pushDocSnapshot` / `_abandonSnapshot`); a page's own history is reseeded
+  whenever its markups move (`_reseedUndo`). One page-range reader
+  (`_pageRangeProblem` + `parsePageRange`). A dialog that must refuse an answer
+  stays open and says why (`_toolModal`'s `check`). The engine tells the bridge
+  what happened (`pdf-engine:opened`, `pdf-engine:asking`) - the bridge never
+  guesses from clicks. The six signature styles are fonts in
+  `pdf-editor-app/fonts/` with their licenses beside them, never a system font
+  alone and never a web font. The engine's look follows the 11/17 rule
+  (`pdfTools/pdfToolsLook.test.js` fails capitals as decoration, an orange
+  Save, an arrow in a button's name, a native confirm). Each fix has a test in
+  section 15 of the engine spec.
+  The measuring pass (Neil, 12/16/2026: "Now do the measuring tools pass"):
+  a measurement is ONE thing - its line or outline, its label, its arc or
+  circle, its leader and its cutouts go on the page together
+  (`_addMeasureParts`), move together (`_followStart` / `_followStep`), and
+  are one Undo; a new one cannot be grabbed while a measuring tool is armed.
+  An area's figure is worked out from what is DRAWN (the outline less its
+  cutouts, `_cutoutAreaPx`), never from a number kept at the time, so moving,
+  resizing or deleting either one keeps it right. Every change of scale -
+  Set Scale, Calibrate, the scale a file carries - goes through
+  `_applyScaleChange`, which asks ONCE and counts every sheet it will touch;
+  each sheet keeps its own scale and a measurement is judged against its own
+  sheet's. A count numbers from 1 per group per sheet and a marker goes
+  exactly where it is clicked. A label that is hidden is left out of the
+  saved file too. Store Scale in This Page is gone (every scale change
+  already keeps the sheet's scale, and it wrote nothing to the file). Each fix has a test in section 16 of the engine spec.
 
 - **Nexus Sign: fewer steps, a fuller envelope (Neil, 12/01/2026, plan
   https://claude.ai/artifact/SrdhZmAKeoHdsiJGyXr4xR, `components/ESign.jsx`,
@@ -2767,6 +2873,52 @@ keep the diff minimal.
   (`plan_pay_history`; `test_accounting_compensation_pay_import.py` walks
   the punch days). Never loosen that rule - a change from a day Nexus
   prices goes through People > Pay & Benefits.
+  **The 12/17/2026 pass (Neil: "see an individual employee in a very clear
+  manner ... how much of a bonus we want to give and what they've earned to
+  date as well as what may have been spent on their behalf"; he approved the
+  pictures).** This report is Accounting's and management's reading of a
+  person; People stays HR's - the pay setup is read from it, never changed
+  here. The same ledger lines are read TWO ways. Intacct's layout is
+  unchanged and still ties to Intacct's own report (the Intacct Layout
+  button on a person, every old column under Columns). Beside it every cost
+  line has a KIND and ONE place adds the kinds up, the server's `with_totals`
+  - never a screen: `paid` (wages, and FEES booked to the person, a fee paid
+  through another vendor naming the vendor), `onTop` (benefits, employer
+  payroll taxes, workers' comp), `support` (every other expense line carrying
+  the person - fuel, materials, software) and `allIn`, the three together.
+  Cash advances (63306) are SHOWN, given less repaid, never counted as cost.
+  Burden % is `onTop` over gross pay - support is not burden. The employee's
+  side (deductions, taxes withheld, Net Pay) is the PAYROLL JOURNAL's alone
+  (`PAYROLL_JOURNALS`): read from every journal, Net Pay was 51,272 high for
+  2026. Net Pay is worked out (it opens how it is made, never ledger lines),
+  is "Not known" when the payroll journal carried nothing for the person -
+  never a guess - and a difference from what payroll credited to Payroll
+  Liability is said (`netPayGap`). LIKE FOR LIKE: a period still running is
+  read through today (Pacific) and compared with the same days a year before
+  (`through`). The list opens on ten columns that fit, by name; what it has
+  to say is one sentence, what is missing one link, the long note How to Read
+  This. A NAME opens the person on a PAGE of their own
+  (`CompensationPerson.jsx`, `GET /accounting/compensation/person`), never a
+  side panel: the period's cost and its three parts, Pay Today, the bonuses
+  given year by year with the reason where one was added on a Time Sheet,
+  Year by Year, Line by Line against the same days before, Month by Month,
+  and Open With (an advance owed, vacation not taken, reimbursements waiting,
+  equipment in hand - read-only, shown to whoever opens the report, no new
+  grant, never counted as cost). The period figures on that page are the
+  LIST'S OWN ROW, so the two never disagree; a read that answers for more
+  than the one employee shows nothing (424). **Bonuses** (the view, and Work
+  Out a Bonus on a person) is a SCRATCHPAD: what is typed stays in that
+  browser for that person (`compensationPerson.js readBonusDraft`), is never
+  saved to anybody, sent or paid, and paying a bonus stays on the Time Sheet
+  - never add a save, an approval or a payment to it without Neil. A bonus's
+  payroll taxes are the person's own rate in the period (none for a
+  contractor or pay in another currency), and rupees are never added to
+  dollars. NOT CHANGED until Charmi confirms how they are booked (Neil,
+  12/17/2026): Health Insurance (Company) is still the debits on 61903 and
+  the 401(k) company contribution every line on its account. The columns are
+  ONE list a view (`compensationColumns.js`), the panels
+  `CompensationPanels.jsx`; a new figure is a line in `compensationModel.js
+  LINES` and a sum in `with_totals`.
 
 - **Expense Roll (Neil, 12/02/2026; named Monthly Recurring Expenses until
   Neil renamed it 12/16/2026, with Monthly Recurring Income now Income Roll

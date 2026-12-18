@@ -421,6 +421,9 @@ def line_value(ln: dict, field: str) -> str:
     return str(v or "").strip()
 
 
+HISTORY_TAG = "Nexus AMA"
+
+
 def target_account(rv: dict) -> str:
     """Where the line ends up: the picked GL, else (a memo change alone) where it is."""
     return rv.get("toAccount") or rv["accountNo"]
@@ -455,9 +458,8 @@ def edit_update(batch: dict, targets: list[tuple[int, dict]], by: str) -> dict:
                 carry[f] = v["id"]
         lines.append(carry)
     header = dict(batch.get("carry") or {})
-    refs = ", ".join(f"{rv['reclassRef']} line {batch['lines'][i].get('lineNo') or i + 1} {change_words(rv)}" for i, rv in targets)
     out = {"recordNo": batch["recordNo"], "header": header, "state": batch.get("state") or "",
-           "historyComment": f"{assumptions.AMA_RECLASS_TAG}: {refs}. Approved in Nexus by {by}.", "lines": lines}
+           "historyComment": history_comment(targets, by), "lines": lines}
     # Neil, 12/17/2026 ("we want to be able to edit reconciled entries"): each
     # line goes back with its own Intacct record number, so Intacct updates
     # the lines in place rather than deleting and writing them again - a
@@ -467,6 +469,14 @@ def edit_update(batch: dict, targets: list[tuple[int, dict]], by: str) -> dict:
     if assumptions.AMA_KEEP_LINE_IDS and batch.get("source") != "ledger" and all(i.isdigit() for i in ids):
         out["lineRecords"] = ids
     return out
+
+
+def history_comment(targets: list[tuple[int, dict]], by: str) -> str:
+    """The short line Intacct's History tab keeps (Charmi, 12/16/2026: "you can
+    shorten the comment"): 'Nexus AMA: R-c3ffbeff, 63501 to 63106. Approved by
+    Charmi Desai.' Several reclasses on one entry are parted by '; '."""
+    refs = "; ".join(f"{rv['reclassRef']}, {change_words(rv)}" for _, rv in targets)
+    return f"{HISTORY_TAG}: {refs}. Approved by {by}."
 
 
 def change_words(rv: dict) -> str:
@@ -575,9 +585,12 @@ def records_moved(before: dict, after: dict) -> list[str]:
 
 
 # ── Shapes ───────────────────────────────────────────────────────────────────
-def review_out(r: models.AccountingAmaLineReview, names: dict) -> dict:
+def review_out(r: models.AccountingAmaLineReview, names: dict, pusher_list=None) -> dict:
     n = lambda e: names.get((e or "").lower(), "")  # noqa: E731
     return {
+        # Proposed by someone who may push: no approval, theirs to push.
+        "readyToPush": bool(pusher_list is not None and (r.reclass_status or "") == AWAITING
+                            and not needs_review(r.proposed_by, pusher_list)),
         "id": r.id, "lineRef": r.line_ref, "entityCode": r.entity_code or "", "entryId": r.entry_id or "", "entryNo": r.entry_no or "",
         "lineId": r.line_id or "", "accountNo": r.account_no or "", "accountTitle": r.account_title or "", "date": r.entry_date or "",
         "amount": _r2(r.amount), "description": r.description or "", "departmentId": r.department_id or "",
@@ -614,10 +627,14 @@ def seed_bookkeepers(db: Session) -> tuple[list[str], list[str]]:
     list: (emails, names that matched nobody or more than one person). A
     "First Last" name matches first and last name; a bare first name matches
     the first name. Only live, active people with a work email count."""
+    return _match_names(db, assumptions.AMA_BOOKKEEPER_SEED_NAMES)
+
+
+def _match_names(db: Session, names) -> tuple[list[str], list[str]]:
     people = [p for p in db.query(models.NexusEmployee).all()
               if not (p.deleted_at or "") and (p.status or "active") not in ("inactive", "offboarded") and (p.work_email or "").strip()]
     found, unmatched = [], []
-    for name in assumptions.AMA_BOOKKEEPER_SEED_NAMES:
+    for name in names:
         parts = name.lower().split()
         if not parts:
             continue
@@ -651,13 +668,42 @@ def is_bookkeeper(db: Session, email: str) -> bool:
     return bool(email) and email.lower() in bookkeepers(db)
 
 
+# ── Who may push, and what needs a review ────────────────────────────────────
+# Neil, 12/17/2026: "If an accountant makes the change, that should not
+# require an approval. The approval is for the accountant and higher if
+# someone else does it ... We don't need accountants approving other
+# accountants." ONE rule: a change proposed by someone who may push is theirs
+# to preview and push - it is never belled to the bookkeepers and never
+# stands in Approvals; a change proposed by anyone else waits on the
+# bookkeepers as before. The status stays Awaiting Bookkeeper either way (the
+# push, the preview and the batch read it); `readyToPush` says which it is.
+def pushers(db: Session) -> list[str]:
+    """The bookkeepers, and the people named in AMA_ALSO_PUSH_NAMES."""
+    out = list(bookkeepers(db))
+    for e in _match_names(db, assumptions.AMA_ALSO_PUSH_NAMES)[0]:
+        if e not in out:
+            out.append(e)
+    return out
+
+
+def may_push(db: Session, email: str) -> bool:
+    return bool(email) and email.lower() in pushers(db)
+
+
+def needs_review(proposed_by: str, pusher_list) -> bool:
+    """Does a waiting change need a bookkeeper's review? Only when the person
+    who proposed it may not push."""
+    return (proposed_by or "").lower() not in {e.lower() for e in pusher_list}
+
+
 # ── On the AMA list ──────────────────────────────────────────────────────────
 def load_reviews(db: Session, reach: Optional[set], names_of) -> list[dict]:
     """Every review the caller reaches; `names_of(db, emails)` is
     accounting_ask._names (the People list names the questions use)."""
     rows = [r for r in db.query(models.AccountingAmaLineReview).all() if reach is None or (r.entity_code or "") in reach]
     names = names_of(db, [e for r in rows for e in review_names(r)])
-    return [review_out(r, names) for r in rows]
+    who_push = pushers(db)
+    return [review_out(r, names, who_push) for r in rows]
 
 
 def apply_reviews(rows: list[dict], reviews: list[dict]) -> None:

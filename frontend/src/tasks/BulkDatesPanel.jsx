@@ -27,8 +27,8 @@ export default function BulkDatesPanel({ ids, tasks, store, onDone }) {
   const idSet = new Set(ids);
   const picked = (tasks || []).filter((t) => idSet.has(t.id));
   const undated = picked.filter((t) => !t.dueOn).length;
-  const n = Number.parseInt(days, 10);
-  const valid = op === 'shift' ? Number.isFinite(n) && n !== 0 && Math.abs(n) <= MAX_SHIFT_DAYS
+  const n = Number(days);
+  const valid = op === 'shift' ? Number.isInteger(n) && n !== 0 && Math.abs(n) <= MAX_SHIFT_DAYS
     : op === 'clear_due' ? true : !!on;
   const count = `${ids.length} ${ids.length === 1 ? 'Task' : 'Tasks'}`;
   const hint = { fontSize: 12, color: NX.dim, lineHeight: 1.45 };
@@ -73,7 +73,7 @@ export default function BulkDatesPanel({ ids, tasks, store, onDone }) {
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
             Shift By
             <input type="number" inputMode="numeric" value={days} min={-MAX_SHIFT_DAYS} max={MAX_SHIFT_DAYS} step={1}
-              aria-label="Days" onChange={(e) => setDays(e.target.value)}
+              aria-label="Days" aria-invalid={!valid} onChange={(e) => setDays(e.target.value)}
               style={{ ...inputStyle, width: 90, padding: '5px 8px', fontSize: 13 }} />
             Days
           </label>
@@ -81,6 +81,7 @@ export default function BulkDatesPanel({ ids, tasks, store, onDone }) {
             <input type="checkbox" checked={skipWeekends} onChange={(e) => setSkipWeekends(e.target.checked)} />
             Skip Weekends
           </label>
+          {!valid && <div role="alert" style={{ ...hint, color: NX.redInk }}>Enter a whole number from −3,650 to 3,650, excluding zero.</div>}
           <div style={hint}>
             Start and due dates move together. Use a minus sign to move earlier.
             {skipWeekends && ' Only weekdays are counted, so every date lands on a weekday.'}

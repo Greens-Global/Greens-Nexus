@@ -377,7 +377,10 @@ const NX_SRC_ON    = process.env.CF_PAGES_BRANCH === 'dev' || !!process.env.VITE
 // on 11/04, 11/10 and 11/23. All of it is lazy Underwriting code; first paint
 // 2,225 KB (FIRST_PAINT_KB guards it). 1 MB of headroom again, per Neil's
 // 11/04 "raise it when needed".
-const TOTAL_KB     = 23400 + (NX_SRC_ON ? 350 : 0);
+// 12/17/2026: the source-marked build reached 23,753 KB (3 KB over) and
+// dev.nexus stayed on #1537's build through #1538 and #1539. 1 MB of
+// headroom again, as above.
+const TOTAL_KB     = 24400 + (NX_SRC_ON ? 350 : 0);
 
 // Named exemptions, so one oversized lazy chunk does not force the cap up for
 // EVERY chunk. An entry here is a deliberate decision with a reason, not a

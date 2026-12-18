@@ -26,7 +26,7 @@
 // Ctrl+Shift+Enter = Send and Wait.
 import { useEffect, useRef, useState } from 'react';
 import { AudioLines, Check, Mic, MessageSquareText, Paperclip, Square, Type, Video, X } from 'lucide-react';
-import RichDescription, { isEmptyDoc } from '../tasks/RichDescription';
+import RichDescription from '../tasks/RichDescription';
 import { usePeople } from '../tasks/components';
 import AnchoredMenu from '../components/AnchoredMenu';
 import { Spinner } from '../components/AsyncState';
@@ -36,9 +36,10 @@ import { startScreenRecording, primeReturnCue } from '../lib/screenRecorder';
 import { canDictate, canRecord, clock, useVoiceRecorder, useReportRecording, STOP_VOICE_FIRST } from '../lib/voice';
 import { NO_RECORDING_TYPES, TICKET_RESOLUTION, richToPlain } from './ticketMeta';
 import { TicketSelect } from './TicketAtoms';
+import VendorPick from '../components/VendorPick';
 import SavedReplyPicker from './SavedReplyPicker';
 import { useReplyAttach } from './TicketConversation';
-import { returnToTicketAfterRecording } from './ticketViewShared';
+import { hasRichText, returnToTicketAfterRecording } from './ticketViewShared';
 
 export const COMPOSER_MODES = ['reply', 'note', 'resolve'];
 const MODE_LABEL = { reply: 'Reply', note: 'Internal Note', resolve: 'Resolve' };
@@ -77,14 +78,17 @@ export function TicketComposer({
   const fileRef = useRef(null);
   // Resolve mode's own answers. The note is the words in the box.
   const [resolution, setResolution] = useState(ticket.resolution || 'fixed');
-  const [vendor, setVendor] = useState(ticket.maintenanceVendor || '');
+  const [vendorEdit, setVendorEdit] = useState(null);
+  const vendor = vendorEdit ?? { name: ticket.maintenanceVendor || '', vendorId: ticket.maintenanceVendorId || '' };
+  const vendorChanged = vendorEdit && (vendor.name.trim() !== (ticket.maintenanceVendor || '')
+    || vendor.vendorId !== (ticket.maintenanceVendorId || ''));
   const [cost, setCost] = useState(ticket.maintenanceCost || '');
   const onProperty = !!ticket.propertyAssetId;
 
   const body = reply?.body || '';
-  const empty = isEmptyDoc(body) && !/<img\b/i.test(body);
+  const empty = !hasRichText(body);
   const setBody = (b) => onReplyChange((r) => ({ ...r, body: b }));
-  const insert = (html) => onReplyChange((r) => ({ ...r, body: isEmptyDoc(r.body) ? html : `${r.body || ''}${html}` }));
+  const insert = (html) => onReplyChange((r) => ({ ...r, body: !hasRichText(r.body) ? html : `${r.body || ''}${html}` }));
 
   // A voice note recorded here is a file like any other: Attachments, and a
   // link in the reply. The drawer's buttons wait for Stop.
@@ -132,7 +136,8 @@ export function TicketComposer({
       pressed.press('resolve');
       onResolve?.({
         status: resolveTarget, resolution, resolutionNote: noteText.slice(0, 2000),
-        ...(onProperty && (vendor.trim() || ticket.maintenanceVendor) ? { maintenanceVendor: vendor.trim() } : {}),
+        ...(onProperty && vendorChanged
+          ? { maintenanceVendor: vendor.name.trim(), maintenanceVendorId: vendor.vendorId } : {}),
         ...(onProperty && (cost.trim() || ticket.maintenanceCost) ? { maintenanceCost: cost.trim() } : {}),
       });
       return;
@@ -186,7 +191,7 @@ export function TicketComposer({
         {mode === 'resolve' && onProperty && (
           <div className="tks-resolve-extra">
             <label htmlFor={`tks-vendor-${ticket.id}`}>Vendor</label>
-            <input id={`tks-vendor-${ticket.id}`} value={vendor} onChange={(e) => setVendor(e.target.value)} maxLength={200} placeholder="e.g. ABC Plumbing" style={{ flex: '1 1 140px' }} />
+            <VendorPick id={`tks-vendor-${ticket.id}`} name={vendor.name} vendorId={vendor.vendorId} onChange={setVendorEdit} />
             <label htmlFor={`tks-cost-${ticket.id}`}>Cost</label>
             <input id={`tks-cost-${ticket.id}`} value={cost} onChange={(e) => setCost(e.target.value)} inputMode="decimal" placeholder="$0.00"
               aria-invalid={!costOk(cost)} style={{ width: 96, ...(costOk(cost) ? null : { borderColor: 'var(--bad-fg)' }) }} />

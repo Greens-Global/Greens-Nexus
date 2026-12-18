@@ -48,11 +48,14 @@ export function hoursRange([from, to], now = new Date()) {
 }
 
 export const VIEWS = [
-  { key: 'people', label: 'By Employee' },
+  // "By Person": a contractor's fees are on the ledger beside the employees' pay (12/17/2026).
+  { key: 'people', label: 'By Person' },
   { key: 'company', label: 'By Company' },
   { key: 'department', label: 'By Department' },
   // Neil, 12/01/2026: every pay change that took effect in the months asked.
   { key: 'changes', label: 'Pay Changes' },
+  // Neil, 12/17/2026: the whole round on one sheet - a scratchpad, nothing saved.
+  { key: 'bonuses', label: 'Bonuses' },
 ];
 
 // Hours stay Time Clock's (item 11: "may stay from Time Clock, labeled as
@@ -68,53 +71,92 @@ export const HOUR_COLUMNS = [
 // Intacct's Employee Compensation Report, line by line (items 13 and 14).
 // `parts` = what a total adds up; `optional` lines show only when not zero;
 // `shown` = in the table before the person picks columns.
+//
+// The 12/17/2026 pass (Neil: "see an individual employee in a very clear
+// manner"): the same ledger lines read a second way, added up ON THE SERVER
+// (with_totals) - what went to the person (`paid`), what the company paid on
+// top (`onTop`), what was spent in support of their work (`support`) and the
+// three together (`allIn`). Those five lead the list (`shown`); every line of
+// Intacct's layout is still a column, under Columns. `of: [line, part]` = the
+// accounts of `line` the server marked with that part; `payroll` = the
+// employee's side, read from the payroll journal alone, so its lines are the
+// payroll journal's; `list` = the heading it takes in the list.
 export const LINES = [
-  { key: 'bonus', label: 'Bonus', shown: true },
-  { key: 'payroll', label: 'Salaried / Hourly Payroll', shown: true },
+  { key: 'paid', label: 'Paid to Them', parts: ['totalPayroll', 'fees'], shown: true },
+  { key: 'bonus', label: 'Bonus', list: 'Of Which Bonuses', shown: true },
+  { key: 'onTop', label: 'Company Paid on Top', parts: ['totalBenefits', 'totalTaxes', 'workersComp'], shown: true },
+  { key: 'support', label: 'Spent in Support', of: ['otherBenefits', 'support'], shown: true },
+  { key: 'allIn', label: 'All In', parts: ['paid', 'onTop', 'support'], shown: true },
+  { key: 'fees', label: 'Fees Paid to Them', of: ['otherBenefits', 'fees'] },
+  { key: 'advances', label: 'Cash Advances, Given Less Repaid', of: ['otherBenefits', 'advances'] },
+  { key: 'payroll', label: 'Salaried / Hourly Payroll' },
+  { key: 'regular', label: 'Regular Pay', of: ['payroll', ''] },
+  { key: 'sick', label: 'Sick Pay', of: ['payroll', 'sick'] },
+  { key: 'vacation', label: 'Vacation Pay', of: ['payroll', 'vacation'] },
   // Charmi, Teams 11/05/2026: "I do not see Overtime Payroll" - account 61909.
-  { key: 'overtime', label: 'Overtime Payroll', shown: true },
+  { key: 'overtime', label: 'Overtime Payroll' },
   { key: 'totalPayroll', label: 'Total Payroll Expenses', parts: ['bonus', 'payroll', 'overtime'] },
   // 10/30 (Charmi: "401K Compensation is not included... there should be
-  // breakdown"): the benefit parts show beside their total, not only
-  // behind Columns.
-  { key: 'k401', label: '401(k) Contribution (Company)', shown: true },
-  { key: 'health', label: 'Health Insurance (Company)', shown: true },
-  { key: 'totalBenefits', label: 'Total Benefits', parts: ['k401', 'health'], shown: true },
+  // breakdown"): the benefit parts are columns of their own.
+  { key: 'k401', label: '401(k) Contribution (Company)' },
+  { key: 'health', label: 'Health Insurance (Company)' },
+  { key: 'totalBenefits', label: 'Total Benefits', parts: ['k401', 'health'] },
   { key: 'futa', label: 'FUTA' },
   { key: 'medicare', label: 'Medicare' },
   { key: 'socsec', label: 'Social Security' },
   { key: 'suta', label: 'SUTA' },
   { key: 'ett', label: 'CA Employment Training Tax' },
   { key: 'otherTaxes', label: 'Other Payroll Taxes', optional: true },
-  { key: 'totalTaxes', label: 'Total Employer Payroll Taxes', parts: ['futa', 'medicare', 'socsec', 'suta', 'ett', 'otherTaxes'], shown: true },
+  { key: 'totalTaxes', label: 'Total Employer Payroll Taxes', parts: ['futa', 'medicare', 'socsec', 'suta', 'ett', 'otherTaxes'] },
   // Intacct keeps Other Benefits (every other expense line carrying the
   // employee, item 12) as its own group, outside Total Benefits.
-  { key: 'otherBenefits', label: 'Other Benefits', byAccount: true, shown: true },
-  { key: 'workersComp', label: "Workers' Comp", shown: true },
-  { key: 'totalEmployer', label: 'Total Employer Expenses', parts: ['totalPayroll', 'totalBenefits', 'totalTaxes', 'otherBenefits', 'workersComp'], shown: true },
+  { key: 'otherBenefits', label: 'Other Benefits', byAccount: true },
+  { key: 'workersComp', label: "Workers' Comp" },
+  { key: 'totalEmployer', label: 'Total Employer Expenses', parts: ['totalPayroll', 'totalBenefits', 'totalTaxes', 'otherBenefits', 'workersComp'] },
   // Charmi, Teams 11/05/2026: the employee's own health premium and 401(k)
   // come out of the paycheck - shown beside the company's share, so the
   // table does not read as if the company paid 100% of the insurance.
-  { key: 'dedHealth', label: 'Health Insurance (Employee Deduction)', shown: true },
-  { key: 'ded401k', label: '401(k) (Employee Deduction)', shown: true },
-  { key: 'dedOther', label: 'Other Deductions', optional: true },
-  { key: 'totalDeductions', label: 'Total Deductions from Gross Pay', parts: ['dedHealth', 'ded401k', 'dedOther'], shown: true },
-  { key: 'fedWh', label: 'Federal Withholding' },
-  { key: 'medicareWh', label: 'Medicare (Employee)' },
-  { key: 'socsecWh', label: 'Social Security (Employee)' },
-  { key: 'sdi', label: 'SDI' },
-  { key: 'stateWh', label: 'State Withholding' },
+  { key: 'dedHealth', label: 'Health Insurance (Employee Deduction)', payroll: true },
+  { key: 'ded401k', label: '401(k) (Employee Deduction)', payroll: true },
+  { key: 'dedOther', label: 'Other Deductions', optional: true, payroll: true },
+  { key: 'totalDeductions', label: 'Total Deductions from Gross Pay', parts: ['dedHealth', 'ded401k', 'dedOther'] },
+  { key: 'fedWh', label: 'Federal Withholding', payroll: true },
+  { key: 'medicareWh', label: 'Medicare (Employee)', payroll: true },
+  { key: 'socsecWh', label: 'Social Security (Employee)', payroll: true },
+  { key: 'sdi', label: 'SDI', payroll: true },
+  { key: 'stateWh', label: 'State Withholding', payroll: true },
   { key: 'totalWithheld', label: 'Total Employee Taxes Withheld', parts: ['fedWh', 'medicareWh', 'socsecWh', 'sdi', 'stateWh'] },
-  { key: 'netPay', label: 'Employee Net Pay', parts: ['totalPayroll', 'totalDeductions', 'totalWithheld'], shown: true },
+  // What else rode the paycheck: an advance repaid comes off it, a reimbursement paid with the wages adds.
+  { key: 'paycheckOther', label: 'Other Paycheck Items', optional: true, payroll: true },
+  // Net Pay is the payroll journal's (12/17/2026): gross paid less what came out, worked out on the
+  // server, so it opens how it is made (compensationExplain.js netPayExplain) - beside it, never a
+  // column, what payroll credited to Payroll Liability for the person.
+  { key: 'netPay', label: 'Employee Net Pay', worked: true },
+  { key: 'netPayBooked', label: 'Net Pay Credited to Payroll Liability', payroll: true, hidden: true },
 ];
 const LINE = Object.fromEntries(LINES.map((l) => [l.key, l]));
 export const lineLabel = (key) => LINE[key]?.label || key;
+/** The lines that are columns (the booked net pay stands behind Employee Net Pay, never beside it). */
+export const COLUMN_LINES = LINES.filter((l) => !l.hidden);
 
 /** The lines a figure is made of, down to the ledger's own (a total's parts, its parts' parts). */
 export function leafLines(key) {
-  const l = LINE[key];
-  return l?.parts ? l.parts.flatMap(leafLines) : [key];
+  return leafSpecs(key).map((s) => s.line);
 }
+
+/**
+ * The same, with the part of each line that counts: [{ line, part }] - `part`
+ * undefined = every account of the line, '' = the accounts with no part
+ * (Regular Pay is Payroll less Sick and Vacation).
+ */
+export function leafSpecs(key) {
+  const l = LINE[key];
+  if (l?.parts) return l.parts.flatMap(leafSpecs);
+  if (l?.of) return [{ line: l.of[0], part: l.of[1] }];
+  return [{ line: key }];
+}
+/** A figure with Workers' Comp inside it: worked out, so its ledger lines add up to the rest. */
+export const hasWorkedOutPart = (key) => key !== 'workersComp' && leafLines(key).includes('workersComp');
 
 // One person's report, laid out as Intacct's Employee Compensation Report
 // (10/27 call at 13:06 / 14:33 / 28:46): three sections, each made of groups
@@ -161,7 +203,8 @@ export function withHours(people, hours) {
   (hours?.people || []).forEach((h) => { if (h.employeeId) byId.set(String(h.employeeId).toUpperCase(), h); });
   const used = new Set();
   const rows = (people || []).map((p) => {
-    const h = byId.get(String(p.code || '').toUpperCase());
+    // A code People has on somebody else (`nameMismatch`): those hours and that rate are the other person's.
+    const h = p.nameMismatch ? null : byId.get(String(p.code || '').toUpperCase());
     if (!h) return { ...p, codes: [p.code], ...blankHours(), hoursIn: !!hours };
     used.add(String(h.employeeId).toUpperCase());
     return {
@@ -195,7 +238,11 @@ export function combine(rows) {
     out.codes.push(...(r.codes || [r.code]).filter(Boolean));
     out.people += r.people || 1;
     ['cur', 'prior'].forEach((p) => {
-      Object.entries(r[p] || {}).forEach(([k, v]) => { out[p][k] = r2((out[p][k] || 0) + (Number(v) || 0)); });
+      // `netPayUnknown` is a count kept below, never a line: summed here too, a total of groups counted those people twice.
+      Object.entries(r[p] || {}).forEach(([k, v]) => { if (k !== 'netPayUnknown') out[p][k] = r2((out[p][k] || 0) + (Number(v) || 0)); });
+      // Net Pay not known for someone (payroll and no payroll journal): the sum leaves them out and says so.
+      if (r[p] && r[p].netPay === null) out[p].netPayUnknown = (out[p].netPayUnknown || 0) + 1;
+      else if (r[p]?.netPayUnknown) out[p].netPayUnknown = (out[p].netPayUnknown || 0) + r[p].netPayUnknown;
       addAccounts(out.accounts[p], r.accounts?.[p]);
       out.workersComp[p].push(...(r.workersComp?.[p] || []).map((w) => ({ ...w, name: r.name || r.label })));
     });
@@ -233,15 +280,24 @@ export function groupRows(rows, by) {
  * one `account` only when an Other Benefits account was clicked.
  */
 export function drillSpec(subject, key, period, account = null) {
-  const leaves = key === 'workersComp' ? leafLines('totalPayroll') : leafLines(key);
+  const leaves = key === 'workersComp' ? leafSpecs('totalPayroll') : leafSpecs(key);
   const specs = [];
-  leaves.forEach((leaf) => (subject?.accounts?.[period]?.[leaf] || []).forEach((a) => {
-    if (account && a.account !== account) return;
+  drillAccounts(subject, key, period, account).forEach((a) => {
     const spec = `${a.account}${a.side ? `:${a.side}` : ''}`;
     if (!specs.includes(spec)) specs.push(spec);
-  }));
-  return { employees: subject?.codes || (subject?.code ? [subject.code] : []), accounts: specs };
+  });
+  // The employee's side of pay is the payroll journal's alone, so its lines are read from that journal.
+  const payroll = leaves.length > 0 && leaves.every(({ line }) => !!LINE[line]?.payroll);
+  return { employees: subject?.codes || (subject?.code ? [subject.code] : []), accounts: specs, payroll };
 }
+/** The account rows behind `key` in `period` ({ account, title, side, amount, part }) - one `account` only when asked. */
+export function drillAccounts(subject, key, period, account = null) {
+  const leaves = key === 'workersComp' ? leafSpecs('totalPayroll') : leafSpecs(key);
+  return leaves.flatMap(({ line, part }) => (subject?.accounts?.[period]?.[line] || [])
+    .filter((a) => (!account || a.account === account) && (part === undefined || (a.part || '') === part)));
+}
+/** The most accounts one drill-down reads (the server's MAX_DRILL_ACCOUNTS). */
+export const MAX_DRILL_ACCOUNTS = 60;
 
 /** "Year Ending 12/31/2026" for a whole year (as Intacct heads its columns), else "01/01/2026 - 09/30/2026". */
 export function periodLabel(from, to) {
@@ -263,7 +319,9 @@ const HOUR_SHORT = Object.fromEntries(HOUR_COLUMNS.map((c) => [c.key, c.short]))
 export function statementRows(subject) {
   const out = [];
   const val = (p, k) => Number(subject?.[p]?.[k]) || 0;
-  const money = (k) => ({ key: k, prior: val('prior', k), cur: val('cur', k) });
+  // Net Pay the payroll journal could not tell stays null (Not known on screen, blank on paper), never 0.
+  const known = (p, k) => (subject?.[p]?.[k] === null ? null : val(p, k));
+  const money = (k) => ({ key: k, prior: known('prior', k), cur: known('cur', k) });
   const hoursIn = subject?.hoursIn !== false;
   const hoursAt = (k) => (hoursIn ? hoursOf(subject?.[k]) : null);
   STATEMENT.forEach((s) => {
@@ -425,8 +483,12 @@ export function withPay(people, pay, { to = '' } = {}) {
   return { rows: all, offLedger: extra.length };
 }
 
-/** A row's key in the table: its employee ID, else its email (a person off the ledger may have no ID yet). */
-export const rowKey = (r) => r.code || r.email || r.name;
+/**
+ * A row's key in the table: its employee ID, else its email (a person off the
+ * ledger may have no ID yet). A ledger row whose code People has on somebody
+ * else keeps a key of its own - that somebody may be a row too.
+ */
+export const rowKey = (r) => (r.nameMismatch ? `${r.code}~ledger` : r.code || r.email || r.name);
 
 /**
  * The cost and the minutes Cost Per Hour Worked may use for one person: only
@@ -456,8 +518,10 @@ export function withRange(rows, range) {
  * Four figures worked out from a row (a person, a group or the total) - none
  * of them posted, so none drills down:
  *   costPerHour  Total Employer Expenses / hours worked (Time Clock), see hourParts
- *   burdenPct    employer cost above gross pay (benefits, taxes, other benefits,
- *                workers' comp) as a percent of Total Payroll Expenses
+ *   burdenPct    what the company paid on top of gross pay (benefits, payroll
+ *                taxes, workers' comp) as a percent of Total Payroll Expenses -
+ *                since 12/17/2026 without the spend in support of the job
+ *                (fuel on a company card is not a burden on pay)
  *   overtimePct  Overtime Payroll as a percent of Total Payroll Expenses
  *   yoyPct       Total Employer Expenses against the same months a year before
  * Each is null when there is nothing to divide by.
@@ -466,21 +530,21 @@ export function insight(r) {
   const cur = r?.cur || {};
   const prior = r?.prior || {};
   const gross = Number(cur.totalPayroll) || 0;
-  const employer = Number(cur.totalEmployer) || 0;
+  const employer = Number(cur.totalEmployer) || 0;   // Intacct's total: Cost Per Hour and the prior-year change keep reading it
   const hp = r?.hourCost != null ? { cost: r.hourCost, min: r.hourMin } : hourParts(r);
   const before = Number(prior.totalEmployer) || 0;
   return {
     costPerHour: hp.min > 0 && hp.cost > 0 ? r2(hp.cost / (hp.min / 60)) : null,
-    burdenPct: gross > 0 ? r2((employer - gross) / gross * 100) : null,
+    burdenPct: gross > 0 ? r2((Number(cur.onTop) || 0) / gross * 100) : null,
     overtimePct: gross > 0 ? r2((Number(cur.overtime) || 0) / gross * 100) : null,
     yoyPct: before > 0 ? r2((employer - before) / before * 100) : null,
   };
 }
 export const INSIGHT_COLUMNS = [
-  { key: 'costPerHour', label: 'Cost Per Hour Worked', type: 'amount', shown: true, hint: "Total Employer Expenses divided by Time Clock's regular and overtime hours. Blank unless Time Clock has hours for every month of the person's in the range." },
-  { key: 'burdenPct', label: 'Burden %', type: 'number', shown: true, hint: 'Employer cost above gross pay - benefits, payroll taxes, other benefits and workers\' comp - as a percent of Total Payroll Expenses.' },
+  { key: 'costPerHour', label: 'Cost Per Hour Worked', type: 'amount', hint: "Total Employer Expenses divided by Time Clock's regular and overtime hours. Blank unless Time Clock has hours for every month of the person's in the range." },
+  { key: 'burdenPct', label: 'Burden %', type: 'number', hint: 'What the company paid on top of gross pay - benefits, payroll taxes and workers\' comp - as a percent of Total Payroll Expenses.' },
   { key: 'overtimePct', label: 'Overtime %', type: 'number', hint: 'Overtime Payroll as a percent of Total Payroll Expenses.' },
-  { key: 'yoyPct', label: 'Change From Prior Year %', type: 'number', shown: true, hint: 'Total Employer Expenses against the same months a year before. Blank when there was none.' },
+  { key: 'yoyPct', label: 'Change From Prior Year %', type: 'number', hint: 'Total Employer Expenses against the same months a year before. Blank when there was none.' },
 ];
 
 /** The Annualized Base of the rows, per currency (dollars and rupees are never added): [{ currency, amount, people }]. */
@@ -528,8 +592,9 @@ const names = (list, max = 4) => (list.length <= max ? list.join(', ') : `${list
  * one plain sentence each, in the order to fix them. `rows` = the people rows
  * on screen (ledger and off-ledger).
  */
-export function gapNotes({ pay, rows = [], notInPeople = 0 } = {}) {
+export function gapNotes({ pay, rows = [], notInPeople = 0, paycheckRead = true, timeClockOnly = [] } = {}) {
   const out = [];
+  if (!paycheckRead) out.push('The payroll journal could not be read, so take-home (Employee Net Pay) is not known. Refresh reads it again.');
   const noStart = pay?.gaps?.noStartDate || [];
   const noRate = pay?.gaps?.noRate || [];
   if (noStart.length) out.push(`No start date in People, so no tenure, for ${names(noStart)}.`);
@@ -537,7 +602,11 @@ export function gapNotes({ pay, rows = [], notInPeople = 0 } = {}) {
   if (notInPeople) out.push(`${plural(notInPeople, 'employee ID on the ledger matches', 'employee IDs on the ledger match')} nobody in People, so ${notInPeople === 1 ? 'that row has' : 'those rows have'} no company, department, tenure or pay.`);
   const onLedger = rows.filter((r) => !r.offLedger && (Number(r.cur?.totalPayroll) || 0) > 0);
   const noWc = onLedger.filter((r) => r.hasRate === false).length;
-  if (noWc) out.push(`No workers' comp rate is set for ${noWc === onLedger.length ? (noWc === 1 ? 'the one person paid' : `any of the ${noWc} people paid`) : `${noWc} of the ${onLedger.length} people paid`}, so Workers' Comp and Total Employer Expenses leave it out for them.`);
+  if (noWc) out.push(`No workers' comp rate is set for ${noWc === onLedger.length ? (noWc === 1 ? 'the one person paid' : `any of the ${noWc} people paid`) : `${noWc} of the ${onLedger.length} people paid`}, so Workers' Comp, Company Paid on Top and All In leave it out for them.`);
+  // Net pay credited to Payroll Liability under a different employee in Intacct (production, 2026: six pay runs).
+  const gap = rows.filter((r) => Math.abs(Number(r.cur?.netPayGap) || 0) >= 0.01).map((r) => r.name);
+  if (gap.length) out.push(`Take-home does not tie to what payroll credited to Payroll Liability for ${names(gap)}. A net pay line tagged to a different employee in Intacct reads this way.`);
+  if (timeClockOnly.length) out.push(`Time Clock has hours and the ledger has nothing for ${names(timeClockOnly)}.`);
   return out;
 }
 
@@ -610,3 +679,120 @@ export function readPayHistoryFile(text) {
   const rows = table.slice(1).map((r) => ({ employee: r[col.employee] || '', effectiveDate: r[col.day] || '', payType: r[col.type] || '', rate: r[col.rate] || '' }));
   return rows.length ? { rows, error: '' } : { rows: [], error: 'The file has headings and no rows.' };
 }
+
+
+// ── The period, the list's own columns and its sentence (Neil, 12/17/2026) ──
+const pad2 = (n) => String(n).padStart(2, '0');
+const monthOf = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
+
+/** The period picks. Each gives [from, to] months; the server reads a period still running through today. */
+export const PERIODS = [
+  { key: 'year', label: 'This Year So Far', range: (now) => [`${now.getFullYear()}-01`, `${now.getFullYear()}-12`] },
+  { key: 'lastYear', label: 'Last Year', range: (now) => [`${now.getFullYear() - 1}-01`, `${now.getFullYear() - 1}-12`] },
+  { key: 'last12', label: 'Last 12 Months', range: (now) => [monthOf(new Date(now.getFullYear(), now.getMonth() - 11, 1)), monthOf(now)] },
+];
+export const presetRange = (key, now = new Date()) => PERIODS.find((p) => p.key === key)?.range(now) || null;
+/** The pick a range is, or 'custom'. */
+export function presetOf([from, to] = [], now = new Date()) {
+  const hit = PERIODS.find((p) => { const r = p.range(now); return r[0] === from && r[1] === to; });
+  return hit ? hit.key : 'custom';
+}
+
+/** The days the figures cover: the period through the day the server read it to. */
+export function coveredLabel(report) {
+  if (!report?.from) return '';
+  return `${formatDate(report.from)} - ${formatDate(report.through || report.to)}`;
+}
+/** What the prior figures are, in words: "the same days of 2025", "2025", "the same months a year before". */
+export function priorWords(report) {
+  const p = report?.prior;
+  if (!p?.from) return '';
+  const oneYear = p.from.slice(0, 4) === (p.through || p.to).slice(0, 4);
+  if (report.through && report.through < report.to) return oneYear ? `the same days of ${p.from.slice(0, 4)}` : 'the same days a year before';
+  if (oneYear && p.from.slice(5) === '01-01' && p.to.slice(5) === '12-31') return p.from.slice(0, 4);
+  return 'the same months a year before';
+}
+/** The heading of the comparison column: "vs Same Days 2025", "vs 2025", "vs a Year Before". */
+export function priorHeading(report) {
+  const w = priorWords(report);
+  if (!w) return 'vs a Year Before';
+  if (w.startsWith('the same days of ')) return `vs Same Days ${w.slice(-4)}`;
+  if (/^\d{4}$/.test(w)) return `vs ${w}`;
+  return 'vs a Year Before';
+}
+
+/** Employee or Contractor, and how they are paid: { main, sub } ('' when People has no pay setup for the row). */
+export function worksAs(r) {
+  const p = r?.pay;
+  if (!p) return { main: '', sub: '' };
+  const main = p.employmentType === 'contractor' ? 'Contractor' : p.employmentType === 'intern' ? 'Intern' : 'Employee';
+  const how = p.payType === 'salary' ? 'Monthly' : p.payType === 'hourly' ? 'Hourly' : '';
+  const cur = p.currency && p.currency !== 'USD' && Number(p.rate) > 0 ? `paid in ${p.currency}` : '';
+  return { main, sub: [how, cur].filter(Boolean).join(', ') };
+}
+export const isContractor = (r) => r?.pay?.employmentType === 'contractor';
+
+/**
+ * All In against the prior period: { pct, text }. Worked out, so it opens how
+ * it is made, never ledger lines. "About the Same" inside half a percent;
+ * nothing to compare with says so.
+ */
+export function vsPrior(r) {
+  const now = Number(r?.cur?.allIn) || 0;
+  const before = Number(r?.prior?.allIn) || 0;
+  if (!(before > 0)) return { pct: null, text: now > 0 ? 'Nothing Then' : '' };
+  if (!(now > 0)) return { pct: -100, text: 'Nothing Now' };
+  const pct = r2((now - before) / before * 100);
+  const whole = Math.round(pct);
+  return { pct, text: whole === 0 ? 'About the Same' : `${whole > 0 ? '+' : '-'}${Math.abs(whole).toLocaleString('en-US')}%` };
+}
+
+/** "$1,234,567" - a whole-dollar figure for a sentence (the table keeps the cents). */
+export const wholeDollars = (n) => `${Number(n) < 0 ? '-' : ''}$${Math.abs(Math.round(Number(n) || 0)).toLocaleString('en-US')}`;
+
+/** "12% more than", "4% less than", "about the same as" - for the sentence over the list. */
+export function moreOrLess(now, before) {
+  if (!(Number(before) > 0)) return '';
+  const whole = Math.round((Number(now) - Number(before)) / Number(before) * 100);
+  return whole === 0 ? 'about the same as' : `${Math.abs(whole).toLocaleString('en-US')}% ${whole > 0 ? 'more' : 'less'} than`;
+}
+
+/** What is missing, counted for the one link over the list ("4 things are missing"). */
+export const missingWords = (n) => (n === 1 ? '1 thing is missing' : `${n} things are missing`);
+
+/** The period in a few words, for a heading: "2026 So Far", "2025", or the days. */
+export function periodShort(report) {
+  if (!report?.from) return '';
+  const through = report.through || report.to;
+  const year = report.from.slice(0, 4);
+  const wholeYear = report.from.slice(5) === '01-01' && report.to.slice(5) === '12-31' && report.to.slice(0, 4) === year;
+  if (wholeYear) return through < report.to ? `${year} So Far` : year;
+  return `${formatDate(report.from)} - ${formatDate(through)}`;
+}
+/** The same inside a sentence: "so far in 2026", "in 2025", "from 07/01/2026 to 12/17/2026". */
+export function periodPhrase(report) {
+  const short = periodShort(report);
+  if (!short) return '';
+  if (short.endsWith(' So Far')) return `so far in ${short.slice(0, 4)}`;
+  if (/^\d{4}$/.test(short)) return `in ${short}`;
+  return `from ${formatDate(report.from)} to ${formatDate(report.through || report.to)}`;
+}
+/** The prior period in a few words, for a heading: "Same Days 2025", "2024", "A Year Before". */
+export function priorShort(report) {
+  const h = priorHeading(report);
+  return h.startsWith('vs ') ? h.slice(3).replace(/^a /, 'A ') : h;
+}
+
+// How the list is read (the 12/17/2026 pass): the paragraph that stood under
+// the table is a link over it, as on Income Roll - it takes no height until
+// it is asked for. [term, sentence].
+export const HOW_TO_READ = [
+  ['Paid to Them', 'Gross pay and bonuses on the ledger lines that carry the person, plus fees paid for their work - also when the fee went through another vendor.'],
+  ['Company Paid on Top', "Employer payroll taxes, the company's health insurance and 401(k) lines, and workers' comp at the rate set in People."],
+  ['Spent in Support', 'Every other expense line in Intacct that carries the person - fuel, tools, travel. Not pay.'],
+  ['All In', 'The three together. A cash advance is not a cost and is left out.'],
+  ['Against Before', 'All In against the same days a year before. A period still running is read through today on both sides.'],
+  ['Pay Today, Hired', 'The pay setup in People as of today, not the ledger. Pay in another currency is never converted or added to dollars.'],
+  ['Click', 'A name opens the person. An amount opens its ledger lines. A figure that is worked out opens how it is made.'],
+  ['Columns', "Every line of Intacct's Employee Compensation Report, Time Clock's hours and the worked-out percents are under Columns."],
+];

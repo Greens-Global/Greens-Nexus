@@ -28,6 +28,8 @@ import { SignModal } from './ESign';
 import { Avatar, AvatarName } from '../tasks/components';
 import ApproveDue from './timesheet/ApproveDue';
 import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
+import PrintTimeSheetButton from './timesheet/PrintTimeSheetButton';
+import { CloseEarlyButton, CloseEarlySheet, ClosedEarlyLine } from './timesheet/CloseEarly';
 
 const ACTION_LABEL = {
   submitted: 'submitted the time sheet', resubmitted: 'sent it back to the manager',
@@ -188,6 +190,7 @@ function TimesheetReviewPanel({ review, self, anchor, periodLabel, nameFor, onCh
   const [reason, setReason] = useState('');
   const [paperOk, setPaperOk] = useState(false);     // HR's "they signed it on paper" tick
   const [paperNote, setPaperNote] = useState('');
+  const [closingEarly, setClosingEarly] = useState(false);   // the Close & Finalize Early sheet (Neil, 12/16/2026)
   useEffect(() => {
     if (!focusAction || !review || review.periodStart !== focusAction) return;
     const el = sectionRef.current;
@@ -253,6 +256,11 @@ function TimesheetReviewPanel({ review, self, anchor, periodLabel, nameFor, onCh
     </>
   );
 
+  // Close & Finalize Early (Neil, 12/16/2026): beside Review & Approve while
+  // the pay period is still running - the server sends `closeEarly` then.
+  const closeEarlyBtn = r.closeEarly
+    ? <CloseEarlyButton key="ce" disabled={busy} onOpen={() => setClosingEarly(true)} /> : null;
+
   let body = null;
   // submit_blocker's "not before the period's last day" wording (timesheet_review.py).
   const notYet = /^This period runs through /.test(r.submitBlocker || '');
@@ -283,6 +291,7 @@ function TimesheetReviewPanel({ review, self, anchor, periodLabel, nameFor, onCh
           {actions(
             <span key="n" style={{ display: 'contents' }}>{noteBox('Anything the employee should know? (optional)')}</span>,
             <span key="b" style={{ display: 'contents' }}>{approveBtn(() => api.timesheetReviewApprovePeriod(r.employeeEmail, anchor, note.trim()))}</span>,
+            closeEarlyBtn,
           )}
           {/* When it must be approved by (Neil, 12/02/2026) - the approver's only. */}
           <ApproveDue due={r.approveDue} />
@@ -304,6 +313,7 @@ function TimesheetReviewPanel({ review, self, anchor, periodLabel, nameFor, onCh
           <button key="s" className="secondary-btn" disabled={busy || !note.trim()} onClick={() => run(() => api.timesheetReviewSendBack(r.id, note.trim()), 'Sent back to the employee.')}
             style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, whiteSpace: 'nowrap' }}><Undo2 size={13} /> Send Back</button>,
           <span key="a" style={{ display: 'contents' }}>{approveBtn(() => api.timesheetReviewApprove(r.id, note.trim()))}</span>,
+          closeEarlyBtn,
         )}
         <ApproveDue due={r.approveDue} />
         {blockerNote}
@@ -323,7 +333,12 @@ function TimesheetReviewPanel({ review, self, anchor, periodLabel, nameFor, onCh
         )}
         {submitNote}
       </>
-    ) : <p style={{ fontSize: 13, margin: 0 }}><Lock size={12} style={{ verticalAlign: '-1px' }} /> Back with {name(r.employeeEmail) || 'the employee'} for changes.</p>;
+    ) : (
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <p style={{ fontSize: 13, margin: 0, flex: '1 1 260px' }}><Lock size={12} style={{ verticalAlign: '-1px' }} /> Back with {name(r.employeeEmail) || 'the employee'} for changes.</p>
+        {closeEarlyBtn}
+      </div>
+    );
   } else if (r.status === 'correcting') {
     // HR unlocked a finalized period to correct it (Neil, Oct 22): HR changes
     // it, then the employee signs it again - or it is locked again unchanged.
@@ -396,9 +411,11 @@ function TimesheetReviewPanel({ review, self, anchor, periodLabel, nameFor, onCh
     && (r.canFinalizeUnsigned || ['approved', 'signing'].includes(r.status) || r.employeeLeft);
   const unsignedBox = showUnsigned && (
     <div data-finalize-unsigned style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--line)' }}>
-      <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 4 }}>Employee Not Signing?</div>
+      <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 4 }}>{r.closedEarly ? 'Close It Off' : 'Employee Not Signing?'}</div>
       <p style={{ fontSize: 13, margin: '0 0 8px', color: r.canFinalizeUnsigned ? 'var(--ink)' : 'var(--dk-amber-ink, #b45309)' }}>
-        {r.canFinalizeUnsigned
+        {r.canFinalizeUnsigned && r.closedEarly
+          ? `Closed early, so there is no wait: once ${name(r.employeeEmail) || 'the employee'} signs the paper copy, confirm it here. Or finalize it without their signature and say why.`
+          : r.canFinalizeUnsigned
           ? `${r.employeeLeft ? `${name(r.employeeEmail) || 'This person'} is no longer active. ` : ''}You can finalize this period for payroll without their signature. Say why - it is logged on the time sheet.`
           : r.finalizeUnsignedBlocker}
       </p>
@@ -467,7 +484,11 @@ function TimesheetReviewPanel({ review, self, anchor, periodLabel, nameFor, onCh
       {body}
       {signingView && (
         <>
-          {onPaper
+          {r.closedEarly && <ClosedEarlyLine review={r} name={name}
+            printButton={!self && <PrintTimeSheetButton email={r.employeeEmail} start={r.periodStart} toastErr={toastErr} label="Print to Sign" />} />}
+          {r.closedEarly && r.status !== 'completed'
+            ? null
+            : onPaper
             ? <p style={{ fontSize: 13, margin: '0 0 10px', fontWeight: 700 }}><FileSignature size={13} style={{ verticalAlign: '-2px' }} /> Signed on paper - confirmed by HR and finalized for payroll.</p>
             : unsigned
             ? <p style={{ fontSize: 13, margin: '0 0 10px', fontWeight: 700 }}><Lock size={13} style={{ verticalAlign: '-2px' }} /> Finalized for payroll by HR without the employee's signature.</p>
@@ -501,6 +522,16 @@ function TimesheetReviewPanel({ review, self, anchor, periodLabel, nameFor, onCh
         </>
       )}
       {unsignedBox}
+      {closingEarly && (
+        <CloseEarlySheet review={r} name={name} onClose={() => setClosingEarly(false)}
+          onClosed={async (b) => {
+            // A refusal throws and shows under the hold button (dialog.confirm).
+            await api.timesheetReviewCloseEarly(r.employeeEmail, r.periodStart || anchor, b);
+            toastOk?.(b.how === 'none' ? 'Closed early and finalized for payroll.' : 'Closed early and approved.');
+            onChanged?.();
+            window.dispatchEvent(new CustomEvent('nexus:timesheet-review-changed'));
+          }} />
+      )}
       <ApprovalLog lines={r.approvalLog} />
       <History rounds={r.rounds} nameFor={name} />
       {signing && createPortal(

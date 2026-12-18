@@ -61,6 +61,7 @@ import investor_books as ib
 import legal_entities as L
 import maintenance_services
 import models
+import place_links
 import property_links
 from auth import _LEVELS, _MODULE_LEVEL_RANK, _module_level, get_current_user
 from database import get_db
@@ -84,6 +85,13 @@ def _grant_at_least(user: dict, db: Session, level: str) -> bool:
     if int(user.get("level") or 0) >= _LEVELS["administrator"]:
         return True
     return _module_level(user["email"], "accounting", db) >= _MODULE_LEVEL_RANK[level]
+
+
+def _asset_level(user: dict, db: Session, level: str) -> bool:
+    """Asset Management's own gate (require_module_grant("property-asset", ...))."""
+    if int(user.get("level") or 0) >= _LEVELS["administrator"]:
+        return True
+    return _module_level(user["email"], "property-asset", db) >= _MODULE_LEVEL_RANK[level]
 
 
 def _ir_reader(user: dict, db: Session) -> bool:
@@ -178,6 +186,100 @@ def _load(db: Session, codes: list) -> dict:
 
 def _current(rows, today: str) -> list:
     return [r for r in rows if not r.until or r.until > today]
+
+
+# ── What an entity owns (Asset Management) ──────────────────────────────────
+def _entity_places(db: Session, codes: set) -> list:
+    """[(entity code, lead property)] for every live property whose books are
+    one of `codes` by Asset Management's link (place_links.entity_code), a
+    parcel under a lead of the same entity left to its lead."""
+    if not codes:
+        return []
+    props = place_links.live_properties(db)
+    by_id = {p.id: p for p in props}
+    out = []
+    for p in props:
+        c = place_links.entity_code(db, p, by_id)
+        if c not in codes:
+            continue
+        lead = by_id.get(place_links.lead_id(p))
+        if lead is not None and place_links.entity_code(db, lead, by_id) == c:
+            continue
+        out.append((c, p))
+    return out
+
+
+def _num(v) -> float:
+    try:
+        return float(str(v).replace(",", "").strip() or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _addr_line(pl: dict) -> str:
+    """'108 Boselli Way, Georgetown, TX 78628' - the parts Asset Management has."""
+    street = " ".join(str(pl.get("address") or "").split())
+    city = " ".join(str(pl.get("city") or "").split())
+    st = " ".join(" ".join(x for x in (str(pl.get("state") or "").strip(), str(pl.get("zip") or "").strip()) if x).split())
+    parts = [x for x in (street, city, st) if x]
+    if city and street.lower().endswith(city.lower()):
+        parts = [x for x in (street, st) if x]
+    return ", ".join(parts)
+
+
+def _tree(code: str, visible: list) -> list:
+    """Every books location under the entity, at any depth: [{code, name}]."""
+    parents = {x["code"]: x.get("parent_code") or "" for x in visible}
+    return [{"code": x["code"], "name": L.clean_name(x.get("name") or "")} for x in visible
+            if x["code"] != code and L.kind_of(x["code"]) == "location" and L.main_of(x["code"], parents) == code]
+
+
+def _places(db: Session, user: dict, code: str, visible: list, sees_assets: bool) -> list:
+    """The properties Asset Management says this entity owns, each with its
+    parcels, the facts Asset Management keeps and the books location a person
+    confirmed (or, for an editor's review, the one the rules suggest). Only
+    what the caller may open in Asset Management; with no Asset Management
+    access, the names alone."""
+    allowed = property_links.asset_scope(db, user)
+    props = place_links.live_properties(db)
+    by_id = {p.id: p for p in props}
+    mine = [p for p in props if place_links.entity_code(db, p, by_id) == code
+            and property_links.viewable(p, user) and property_links.in_scope(p, allowed)]
+    ids = {p.id for p in mine}
+    tree = _tree(code, visible)
+    names = {x["code"]: x["name"] for x in tree}
+    taken = {place_links.ledger_location(p) for p in props if place_links.ledger_location(p)}
+
+    def facts(p) -> dict:
+        pl = p.payload or {}
+        out = {"id": p.id, "name": property_links.display_name(p), "own": place_links.own_entity(p) == code}
+        if not sees_assets:
+            return out
+        unit = str(pl.get("acreageUnit") or "").strip().lower()
+        acres = _num(pl.get("acreage"))
+        loc = place_links.ledger_location(p)
+        out.update({
+            "type": str(pl.get("assetType") or pl.get("type") or "").strip(),
+            "address": _addr_line(pl), "county": " ".join(str(pl.get("county") or "").split()),
+            "acres": (f"{acres:,.0f} sq ft" if unit in ('sf', 'sqft', 'sq ft') else f"{acres:g} acres") if acres > 0 else "",
+            "sqft": int(_num(pl.get("nrsf"))) if _num(pl.get("nrsf")) > 0 else 0,
+            "apn": " ".join(str(pl.get("apn") or pl.get("taxId") or "").split()),
+            "taxAnnual": round(_num(pl.get("taxAnnual")), 2) if _num(pl.get("taxAnnual")) > 0 else 0,
+            "books": {"code": loc, "name": names.get(loc, "")} if loc else None,
+        })
+        if not loc:
+            fit = place_links.location_fits(p, tree, taken)
+            out["suggested"] = {"code": fit, "name": names.get(fit, "")} if fit else None
+        return out
+
+    leads = [p for p in mine if place_links.lead_id(p) not in ids]
+    rows = []
+    for p in sorted(leads, key=lambda x: property_links.display_name(x).lower()):
+        row = facts(p)
+        row["parcels"] = [facts(x) for x in sorted((x for x in mine if place_links.lead_id(x) == p.id),
+                                                   key=lambda x: property_links.display_name(x).lower())]
+        rows.append(row)
+    return rows
 
 
 def _graph(db: Session, visible: list, reach, today: str, show_investors: bool, user: Optional[dict] = None,
@@ -317,12 +419,16 @@ def _graph(db: Session, visible: list, reach, today: str, show_investors: bool, 
             edges.append({"from": ent_node(m), "to": f"e:{c}", "kind": "manages", "pct": None, "source": "record",
                           "label": "Manager"})
 
-    # What each entity holds: its properties in Asset Management.
+    # What each entity holds: the properties Asset Management says it owns - each
+    # asset's own ledger entity (Neil, 12/16/2026: one link, kept in Asset
+    # Management, read here; the old hand-picked `property_ids` is no longer read)
+    # - and a linked deal's property. A parcel under a lead of the same entity is
+    # drawn with its lead, not as a shape of its own.
     prop_ids: dict = {}
+    code_set = set(codes)
+    for c, p in _entity_places(db, code_set):
+        prop_ids.setdefault(p.id, set()).add(c)
     for c in codes:
-        r = recs.get(c)
-        for pid in (getattr(r, "property_ids", None) or []):
-            prop_ids.setdefault(str(pid), set()).add(c)
         d = deals.get(c)
         if d is not None and d.property_asset_id:
             prop_ids.setdefault(d.property_asset_id, set()).add(c)
@@ -393,7 +499,11 @@ def _row(e: dict, g: dict, kind: str) -> dict:
             "einLast4": comp.get("einLast4") if comp else (getattr(r, "ein_last4", "") or ""),
             "deal": {"id": deal.id, "name": deal.name} if deal else None,
             "ownedBy": _owned_by(code, g) if kind == "entity" else "",
-            "steward": getattr(r, "steward_email", "") or "", "companyId": getattr(r, "company_id", "") or ""}
+            "steward": getattr(r, "steward_email", "") or "", "companyId": getattr(r, "company_id", "") or "",
+            "person": et if L.is_person(et) else "", "rev": getattr(r, "rev", 0) or 0,
+            "signerNames": [p.get("name") or "" for p in (getattr(r, "signers", None) or [])],
+            "people": [p.get("name") or "" for p in (getattr(r, "signers", None) or [])] if L.is_person(et) else [],
+            "owns": sum(1 for x in g["edges"] if x["from"] == f"e:{code}" and x["kind"] == "owns") if kind == "entity" else 0}
 
 
 def _list_sync(ctx: dict, visible: list, reach) -> dict:
@@ -488,8 +598,10 @@ def _serialize(code: str, e: dict, g: dict, visible: list, ctx: dict) -> dict:
         rows = db.query(models.LegalEntityOwner).filter(models.LegalEntityOwner.entity_code == code).all()
         history = [_owner_out(o, g) for o in sorted(rows, key=lambda o: (o.until == "", o.until or "", o.since or ""), reverse=True)
                    if o.until and o.until <= ctx["today"]]
-    locations = [{"code": x["code"], "name": L.clean_name(x.get("name") or "")} for x in visible
+    locations = [{"code": x["code"], "name": L.clean_name(x.get("name") or ""), "parentCode": x.get("parent_code") or ""} for x in visible
                  if x["code"] != code and (L.parent_of_location(x["code"]) == code or x.get("parent_code") == code)]
+    sees_assets = _asset_level(ctx["user"], db, "viewer")
+    places = _places(db, ctx["user"], code, visible, sees_assets)
     signers = list(getattr(r, "signers", None) or [])
     if comp and comp.get("signatory"):
         signers = [{"name": comp["signatory"], "title": "", "email": "", "fromCompany": True}]
@@ -515,16 +627,36 @@ def _serialize(code: str, e: dict, g: dict, visible: list, ctx: dict) -> dict:
         "management": getattr(r, "management", "") or "", "managerCode": getattr(r, "manager_code", "") or "",
         "managerName": getattr(r, "manager_name", "") or "",
         "signers": signers, "steward": getattr(r, "steward_email", "") or "",
-        "propertyIds": list(getattr(r, "property_ids", None) or []), "egnyteFolder": getattr(r, "egnyte_folder", "") or "",
+        "person": et if L.is_person(et) else "",
+        "people": _people_out(signers, g) if L.is_person(et) else [],
+        "partOf": _part_of(code, g),
+        "propertyIds": [x["id"] for x in places if x.get("own")], "egnyteFolder": getattr(r, "egnyte_folder", "") or "",
         "notes": getattr(r, "notes", "") or "",
         "updatedBy": getattr(r, "updated_by", "") or "", "updatedAt": getattr(r, "updated_at", "") or "",
         "deal": {"id": deal.id, "name": deal.name, "status": deal.status or "", "propertyAssetId": deal.property_asset_id or ""} if deal else None,
         "ownersHome": "ir" if deal else "entity",
         "owners": owners, "ownersTotal": L.total_pct(o["pct"] for o in owners), "ownerHistory": history,
         "owned": owned, "managedBy": managed_by, "manages": manages, "holds": holds, "lookThrough": look,
-        "locations": locations,
+        "locations": locations, "properties": places,
+        "seesAssets": sees_assets, "editsAssets": ctx["edit"] and _asset_level(ctx["user"], db, "editor"),
         "canEdit": ctx["edit"], "canFull": ctx["full"], "seesInvestors": ctx["ir"],
     }
+
+
+def _people_out(signers: list, g: dict) -> list:
+    """The people of a person or a couple, each with their own entity when
+    they have one (Rajesh Kadakia in Rajesh & Darshana Kadakia)."""
+    return [{"name": p.get("name") or "", "email": p.get("email") or "", "code": p.get("code") or "",
+             "codeName": g["names"].of(p["code"]) if p.get("code") else ""} for p in signers]
+
+
+def _part_of(code: str, g: dict) -> list:
+    """The couples whose people name this entity as one person's own."""
+    out = []
+    for c, r in g["recs"].items():
+        if c != code and L.is_person(getattr(r, "entity_type", "")) and any((p or {}).get("code") == code for p in (r.signers or [])):
+            out.append({"code": c, "name": g["names"].of(c)})
+    return out
 
 
 def _owner_out(o, g) -> dict:
@@ -537,6 +669,31 @@ def _owner_out(o, g) -> dict:
         label = o.owner_name or ""
     return {"ownerId": o.id, "ownerKind": o.owner_kind, "label": label, "pct": o.pct, "ownerClass": o.owner_class or "",
             "since": o.since or "", "until": o.until or "", "notes": o.notes or ""}
+
+
+@router.get("/property-picks")
+async def property_picks(ctx: dict = Depends(_ctx)):
+    """The properties a person picked on an entity here before the link moved
+    to Asset Management (legal_entities.property_ids, no longer read by any
+    screen) - so Asset Management > Link to the Ledger can offer them, for a
+    person to confirm or correct (Neil, 12/16/2026). Only entities the caller
+    may read and properties they may open."""
+    visible, _ = await _visible(ctx)
+
+    def work():
+        db, user = ctx["db"], ctx["user"]
+        names = {x["code"]: L.clean_name(x.get("name") or "") for x in visible}
+        allowed = property_links.asset_scope(db, user)
+        rows = db.query(models.LegalEntity).filter(models.LegalEntity.code.in_(list(names))).all() if names else []
+        want = {}
+        for r in rows:
+            for pid in (r.property_ids or []):
+                want.setdefault(str(pid), []).append(r.code)
+        found = {p.id: p for p in db.query(models.PropertyAsset).filter(models.PropertyAsset.id.in_(list(want))).all()} if want else {}
+        return {"picks": {pid: [{"code": c, "name": names.get(c, "")} for c in sorted(set(codes))]
+                          for pid, codes in want.items()
+                          if pid in found and property_links.is_listed(found[pid], user, allowed=allowed)}}
+    return await asyncio.to_thread(work)
 
 
 @router.get("/{code}")
@@ -646,8 +803,14 @@ def _apply(db: Session, user: dict, code: str, body: dict, ctx: dict, book_codes
             for x in (body["signers"] or [])[:20]:
                 if not isinstance(x, dict) or not str(x.get("name") or "").strip():
                     continue
-                out.append({"name": _text(x.get("name"), "A signer's name", 120), "title": _text(x.get("title"), "A signer's title", 120),
-                            "email": _text(x.get("email"), "A signer's email", 200).lower()})
+                own = str(x.get("code") or "").strip()
+                if own and (own == code or own not in book_codes):
+                    raise ValueError("A person's own entity must be another entity on the books that you can read.")
+                row = {"name": _text(x.get("name"), "A signer's name", 120), "title": _text(x.get("title"), "A signer's title", 120),
+                       "email": _text(x.get("email"), "A signer's email", 200).lower()}
+                if own:
+                    row["code"] = own
+                out.append(row)
             r.signers = out
     except ValueError as err:
         raise HTTPException(422, str(err))
@@ -667,16 +830,8 @@ def _apply(db: Session, user: dict, code: str, body: dict, ctx: dict, book_codes
         if s and not db.query(models.NexusEmployee.id).filter(models.NexusEmployee.work_email.ilike(s)).first():
             raise HTTPException(422, "The steward must be a person in Nexus People.")
         r.steward_email = s
-    if "propertyIds" in body:
-        allowed_assets = property_links.asset_scope(db, user)
-        ids = [str(x) for x in dict.fromkeys(body["propertyIds"] or []) if str(x).strip()][:40]
-        found = {p.id: p for p in db.query(models.PropertyAsset).filter(models.PropertyAsset.id.in_(ids)).all()} if ids else {}
-        keep = [i for i in (r.property_ids or []) if i not in found or not property_links.viewable(found[i], user)]
-        bad = [i for i in ids if i not in found or not property_links.is_listed(found[i], user, allowed=allowed_assets)]
-        if bad:
-            raise HTTPException(422, "One of those properties is not in Asset Management, or not one you can see.")
-        # A property the caller cannot see stays linked: they cannot unlink what they cannot see.
-        r.property_ids = list(dict.fromkeys(ids + keep))
+    # "propertyIds" is no longer kept here (Neil, 12/16/2026): what an entity owns is
+    # each property's ledger entity in Asset Management, written by POST /{code}/places.
     for key, col, cap in (("dba", "dba", 200), ("address", "address", 400), ("registeredAgent", "registered_agent", 300),
                           ("egnyteFolder", "egnyte_folder", 500), ("notes", "notes", 4000)):
         if key in body:
@@ -701,6 +856,7 @@ def _apply(db: Session, user: dict, code: str, body: dict, ctx: dict, book_codes
                 r.ein_last4 = L.ein_digits(raw)[-4:]
             else:
                 r.ein_enc, r.ein_last4 = "", ""
+    _check_person(r)
     r.rev = int(r.rev or 0) + 1
     r.updated_by, r.updated_at = user["email"], _now()
     if new:
@@ -711,6 +867,32 @@ def _apply(db: Session, user: dict, code: str, body: dict, ctx: dict, book_codes
         db.rollback()
         raise HTTPException(409, "Someone saved this entity at the same moment - reload and try again.")
     return {"code": code, "rev": r.rev}
+
+
+def _check_person(r) -> None:
+    """A person or a married couple (Neil, 12/17/2026) has no formation,
+    registered agent, manager, Nexus company or dissolution, files as a person
+    and is one person (an individual) or two (a couple). What the record
+    still holds from before is named, never cleared without being asked."""
+    et = r.entity_type or ""
+    if not L.is_person(et):
+        if (r.tax_class or "") == "individual":
+            raise HTTPException(422, "Only a person or a married couple is taxed as an individual.")
+        return
+    held = {"companyId": r.company_id, "dba": r.dba, "formedOn": r.formed_on, "registeredAgent": r.registered_agent,
+            "agentRenewsOn": r.agent_renews_on, "foreignStates": r.foreign_states, "management": r.management,
+            "managerCode": r.manager_code, "managerName": r.manager_name, "fiscalYearEnd": r.fiscal_year_end}
+    left = [L.COMPANY_ONLY[k] for k, v in held.items() if v]
+    if left:
+        word = "an individual" if et == "individual" else "a married couple"
+        raise HTTPException(422, f"{'An individual' if et == 'individual' else 'A married couple'} has no "
+                                 f"{', '.join(dict.fromkeys(left))} - clear {'it' if len(left) == 1 else 'them'} to save this as {word}.")
+    if (r.status or "active") in L.ENDED:
+        raise HTTPException(422, "A person is Active or Inactive, never Dissolved or Sold.")
+    if (r.tax_class or "") not in ("", "individual"):
+        raise HTTPException(422, "A person or a married couple files as an individual.")
+    if not L.people_count_ok(et, len(r.signers or [])):
+        raise HTTPException(422, "An individual is one person." if et == "individual" else "A married couple is two people.")
 
 
 @router.put("/{code}")
@@ -780,6 +962,9 @@ def _owners_of_all(db: Session, today: str) -> dict:
 def _check_owner(db: Session, code: str, body: dict, book_codes: set, today: str, exclude_id: str = "") -> dict:
     if db.query(models.IrFund.id).filter(models.IrFund.intacct_entity == code).first():
         raise HTTPException(409, "This entity is a deal - its members are kept on the deal in Investor Relations.")
+    rec = db.query(models.LegalEntity.entity_type).filter(models.LegalEntity.code == code).first()
+    if rec is not None and L.is_person(rec[0]):
+        raise HTTPException(409, "A person is not owned by anyone - record what they own on each entity they own.")
     kind = body.get("ownerKind") or "person"
     if kind not in L.OWNER_KINDS:
         raise HTTPException(422, "An owner is an entity, an investor or a person.")
@@ -980,7 +1165,8 @@ def _suggest(ctx: dict, code: str, e: dict, visible: list, reach) -> dict:
     if key:
         for p in db.query(models.PropertyAsset).all():
             owner = ib.partner_key(str((p.payload or {}).get("entity") or ""))
-            if owner and owner == key and property_links.is_listed(p, user, allowed=allowed_assets):
+            if owner and owner == key and not place_links.own_entity(p) \
+                    and property_links.is_listed(p, user, allowed=allowed_assets):
                 props.append(p.id)
     if props:
         found = {p.id: p for p in db.query(models.PropertyAsset).filter(models.PropertyAsset.id.in_(props)).all()}
@@ -988,8 +1174,78 @@ def _suggest(ctx: dict, code: str, e: dict, visible: list, reach) -> dict:
                  if i in found and property_links.is_listed(found[i], user, allowed=allowed_assets)]
         if props:
             out["propertyIds"] = {"value": [p["id"] for p in props], "labels": [p["name"] for p in props],
-                                  "from": "Asset Management (its owner field) and the deal"}
+                                  "from": "Asset Management (its owner field, not linked to the books yet) and the deal"}
     return {"code": code, "suggestions": out}
+
+
+class PlacesIn(BaseModel):
+    link: Optional[list] = None          # property ids to give this entity
+    unlink: Optional[list] = None        # property ids to take off it
+    locations: Optional[dict] = None     # {property id: books location code, or '' to clear}
+
+
+def _save_places(db: Session, user: dict, code: str, body: dict, visible: list) -> dict:
+    """Link, unlink and place properties, each through Asset Management's own
+    per-row save (property_assets.set_ledger_link) - never a second write
+    path, nothing linked that a person did not pick."""
+    from routers import property_assets as pa
+    link = [str(x) for x in dict.fromkeys(body.get("link") or []) if str(x or "").strip()][:60]
+    unlink = [str(x) for x in dict.fromkeys(body.get("unlink") or []) if str(x or "").strip()][:60]
+    locs = {str(k): str(v or "").strip() for k, v in (body.get("locations") or {}).items()}
+    if len(locs) > 120:
+        raise HTTPException(422, "Too many places at once.")
+    tree = {x["code"] for x in _tree(code, visible)}
+    if any(v and v not in tree for v in locs.values()):
+        raise HTTPException(422, "A books location must be one under this entity.")
+    allowed = property_links.asset_scope(db, user)
+    ids = set(link) | set(unlink) | set(locs)
+    found = {p.id: p for p in db.query(models.PropertyAsset).filter(models.PropertyAsset.id.in_(list(ids))).all()} if ids else {}
+    props = place_links.live_properties(db)
+    by_id = {p.id: p for p in props}
+    done, refused = 0, []
+
+    def name_of(pid):
+        p = found.get(pid)
+        return property_links.display_name(p) if p is not None and property_links.viewable(p, user) else "A property"
+
+    def keep(pid, changes, reason):
+        nonlocal done
+        p = found.get(pid)
+        if p is None or (p.payload or {}).get("deleted") or not property_links.is_listed(p, user, allowed=allowed):
+            refused.append({"id": pid, "name": "A property", "message": "That property is not in Asset Management, or not one you can open."})
+            return
+        why = pa.set_ledger_link(db, user, pid, changes, reason)
+        if why:
+            refused.append({"id": pid, "name": name_of(pid), "message": why})
+        else:
+            done += 1
+
+    for pid in link:
+        keep(pid, {place_links.ENTITY_KEY: code}, "Linked from Accounting > Entities")
+    for pid in unlink:
+        p = found.get(pid)
+        if p is not None and place_links.own_entity(p) == code:
+            keep(pid, {place_links.ENTITY_KEY: "", place_links.LOCATION_KEY: ""}, "Unlinked from Accounting > Entities")
+    for pid, loc in locs.items():
+        p = found.get(pid)
+        if p is None or (pid not in link and place_links.entity_code(db, p, by_id) != code):
+            refused.append({"id": pid, "name": name_of(pid), "message": "Link it to this entity first."})
+            continue
+        keep(pid, {place_links.LOCATION_KEY: loc}, "Books location confirmed in Accounting > Entities")
+    return {"saved": done, "refused": refused}
+
+
+@router.post("/{code}/places")
+async def save_places(code: str, body: PlacesIn, ctx: dict = Depends(_ctx)):
+    """What the entity owns, kept in Asset Management (Neil, 12/16/2026): the
+    Editor level on Accounting AND on Asset Management, an entity the caller
+    may read."""
+    if not ctx["edit"]:
+        raise HTTPException(403, "Linking properties takes the Editor level on Accounting.")
+    if not await asyncio.to_thread(_asset_level, ctx["user"], ctx["db"], "editor"):
+        raise HTTPException(403, "Linking properties takes the Editor level on Asset Management - the link is kept there.")
+    _, visible, _ = await _one(ctx, code)
+    return await asyncio.to_thread(_save_places, ctx["db"], ctx["user"], code, body.model_dump(exclude_unset=True), visible)
 
 
 @router.get("/{code}/suggestions")

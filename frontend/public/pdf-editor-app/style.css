@@ -386,7 +386,7 @@ body.toolbar-collapsed .toolbar-toggle svg {
 .color-pop .cp-grid { display: grid; grid-template-columns: repeat(8, 20px); gap: 6px; }
 .color-pop .cp-sw { width: 20px; height: 20px; border-radius: 5px; border: 1px solid rgba(0,0,0,.2); cursor: pointer; padding: 0; }
 .color-pop .cp-sw:hover { transform: scale(1.12); }
-.color-pop .cp-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--text-secondary); margin: 8px 0 4px; }
+.color-pop .cp-label { font-size: 10px; font-weight: 700; letter-spacing: .5px; color: var(--text-secondary); margin: 8px 0 4px; }
 .color-pop .cp-more { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; font-size: 12.5px; }
 .color-pop .cp-more label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .color-pop .cp-native { width: 34px; height: 24px; padding: 0; border: 1px solid var(--border); border-radius: 5px; cursor: pointer; }
@@ -407,7 +407,6 @@ body.toolbar-collapsed .toolbar-toggle svg {
     font-size: 11px;
     color: var(--text-secondary);
     font-weight: 600;
-    text-transform: uppercase;
     letter-spacing: 0.5px;
     min-width: 36px;
 }
@@ -1498,6 +1497,13 @@ body.toolbar-collapsed .toolbar-toggle svg {
     margin-top: 8px;
 }
 
+/* What is wrong with a dialog's answers: plain red words under the fields. */
+.modal-problem {
+    margin: 10px 0 0;
+    font-size: 12.5px;
+    color: var(--danger);
+}
+
 .modal-footer {
     display: flex;
     gap: 8px;
@@ -1582,7 +1588,6 @@ body.toolbar-collapsed .toolbar-toggle svg {
     padding: 4px 14px 2px;
     margin-top: 4px;
     font-size: 10px;
-    text-transform: uppercase;
     letter-spacing: 0.06em;
     color: var(--text-secondary);
     pointer-events: none;
@@ -1611,7 +1616,6 @@ body.toolbar-collapsed .toolbar-toggle svg {
 .ctx-label {
     font-size: 10px;
     font-weight: 600;
-    text-transform: uppercase;
     letter-spacing: 0.05em;
     color: var(--text-secondary);
     white-space: nowrap;
@@ -1698,7 +1702,6 @@ body.toolbar-collapsed .toolbar-toggle svg {
     font-size: 11px;
     font-weight: 600;
     color: var(--text-secondary);
-    text-transform: uppercase;
     letter-spacing: 0.05em;
     margin-bottom: 8px;
 }
@@ -1789,11 +1792,11 @@ body.toolbar-collapsed .toolbar-toggle svg {
     line-height: 1;
     pointer-events: none;
 }
+/* With no name typed yet the style still shows as itself, only fainter. */
 .signature-style-option .sig-placeholder {
-    font-size: 13px;
-    opacity: 0.5;
-    font-style: italic;
+    opacity: 0.45;
 }
+.signature-style-option:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .signature-color-row {
     display: flex;
     align-items: center;
@@ -2030,7 +2033,6 @@ html[data-theme="light"] {
     justify-content: space-between;
     font-size: 10.5px;
     font-weight: 800;
-    text-transform: uppercase;
     letter-spacing: 0.8px;
     color: var(--text-secondary);
     padding: 2px 6px 12px 10px;
@@ -2480,7 +2482,6 @@ html[data-theme="light"] {
     font-size: 11px;
     font-weight: 800;
     letter-spacing: 0.5px;
-    text-transform: uppercase;
     margin-bottom: 7px;
 }
 /* Inside the centered upload panel the chip should stay centered. */
@@ -2658,8 +2659,7 @@ html[data-theme="light"] {
 .welcome-step2-t { font-size: 19px; font-weight: 800; color: var(--text-primary); letter-spacing: -0.2px; }
 .welcome-row { width: 100%; }
 .welcome-row-title {
-    font-size: 11.5px; font-weight: 800; letter-spacing: 0.8px; text-transform: uppercase;
-    color: var(--text-secondary); margin: 0 2px 8px;
+    font-size: 11.5px; font-weight: 800; letter-spacing: 0.8px;    color: var(--text-secondary); margin: 0 2px 8px;
 }
 .welcome-grid {
     display: grid;
@@ -2770,7 +2770,6 @@ html[data-theme="light"] {
     font-size: 11.5px;
     font-weight: 800;
     color: var(--text-secondary);
-    text-transform: uppercase;
     letter-spacing: 0.5px;
 }
 .recent-chip {
@@ -3081,10 +3080,10 @@ html[data-theme="light"] {
 .thumbnail-list .thumbnail-item canvas { flex-shrink: 0; }
 
 /* ── Idiot-proofing round: dirty save, links, print ──────────────────────── */
-/* Unsaved changes: the Save button turns warning-orange with a dot */
+/* Unsaved changes: the Save button keeps its green and gains a dot */
 .save-pdf-btn.dirty {
-    background: #e07300 !important;
-    border-color: #e07300 !important;
+    background: var(--accent, #1f7a40) !important;
+    border-color: var(--accent, #1f7a40) !important;
 }
 .save-pdf-btn.dirty::after {
     content: '●';
@@ -3217,9 +3216,7 @@ html[data-theme="light"] {
 }
 .cs-icon svg { width: 30px; height: 30px; }
 .cs-badge {
-  display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.06em;
-  text-transform: uppercase; color: #1f7a40; background: rgba(31,122,64,0.12);
-  padding: 4px 12px; border-radius: 999px; margin-bottom: 12px;
+  display: block; font-size: 12px; font-weight: 600; color: #1f7a40; margin-bottom: 10px;
 }
 .cs-title { font-size: 19px; font-weight: 700; margin: 0 0 8px; }
 .cs-blurb { font-size: 14px; color: #4b4b63; margin: 0 0 14px; line-height: 1.5; }
@@ -3307,16 +3304,16 @@ html[data-theme="light"] {
 .measure-row-type { flex: 1; font-weight: 600; }
 .measure-row-page { color: var(--text-secondary); font-size: 11px; }
 .measure-row-val { font-variant-numeric: tabular-nums; }
-.measure-totals-head { margin: 8px 10px 4px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; color: var(--text-secondary); }
+.measure-totals-head { margin: 8px 10px 4px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 10.5px; font-weight: 800; letter-spacing: 0.6px; color: var(--text-secondary); }
 .measure-total-row { display: flex; justify-content: space-between; padding: 4px 10px; font-size: 12.5px; gap: 8px; }
 .measure-total-row b { font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* Measurement list tools (filter + sort) */
 .measure-list-tools { display: flex; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--border); }
 .measure-filter-input { flex: 1; min-width: 0; padding: 4px 8px; font-size: 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-input, #fff); color: inherit; }
 .measure-sort-select { padding: 4px 6px; font-size: 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-input, #fff); color: inherit; }
-.measure-row-head { font-weight: 700; text-transform: uppercase; font-size: 10px; letter-spacing: .5px; color: var(--text-secondary); cursor: default; }
+.measure-row-head { font-weight: 700; font-size: 10px; letter-spacing: .5px; color: var(--text-secondary); cursor: default; }
 .measure-row-head:hover { background: none; }
-.measure-subtotal { padding: 6px 10px 2px; font-size: 10.5px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .4px; }
+.measure-subtotal { padding: 6px 10px 2px; font-size: 10.5px; font-weight: 700; color: var(--text-secondary); letter-spacing: .4px; }
 .measure-flag { color: #e8590c; font-weight: 700; font-size: 11px; }
 /* Right-click context menu on a measurement row */
 .measure-ctx { background: var(--bg-panel, #fff); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 4px; min-width: 150px; }
@@ -3335,7 +3332,7 @@ html[data-theme="light"] {
 .measure-grand b { color: #2f9e44; }
 /* S11: general markups list rows */
 .markup-row { cursor: pointer; }
-.markup-kind { flex: 0 0 auto; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: #fff; background: #6b7280; border-radius: 4px; padding: 1px 5px; }
+.markup-kind { flex: 0 0 auto; font-size: 11px; font-weight: 600; color: var(--text-secondary); }
 /* S8: search options + results list */
 .search-opt { border: 1px solid var(--border); background: var(--bg-input, #fff); color: inherit; border-radius: 5px; font-size: 12px; font-weight: 700; padding: 2px 6px; cursor: pointer; min-width: 26px; }
 .search-opt.active { background: #1971c2; color: #fff; border-color: #1971c2; }
@@ -3350,7 +3347,7 @@ html[data-theme="light"] {
 .sr-empty { padding: 14px; text-align: center; color: var(--text-secondary); font-size: 12.5px; }
 /* S9: Tool Chest presets */
 .tool-chest { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 10px; border-bottom: 1px solid var(--border); }
-.tool-chest-label { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; color: var(--text-secondary); }
+.tool-chest-label { font-size: 10px; font-weight: 800; letter-spacing: .5px; color: var(--text-secondary); }
 .tool-chest-chips { display: flex; gap: 5px; flex-wrap: wrap; flex: 1; }
 .tool-chest-empty { font-size: 11px; color: var(--text-secondary); }
 .tool-chest-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; border: 1px solid var(--border); background: var(--bg-input, #fff); color: inherit; border-radius: 12px; padding: 2px 9px; cursor: pointer; }
@@ -3419,3 +3416,39 @@ html[data-theme="light"] {
     .status-bar #fileInfo,
     .status-bar #buildStamp { display: none; }
 }
+
+/* Fill a form on the page: one box over each field, where the form has it. */
+.pdf-field { position: absolute; z-index: 45; box-sizing: border-box; margin: 0; padding: 0 3px;
+    border: 1px solid rgba(31, 122, 64, 0.45); border-radius: 2px; background: rgba(31, 122, 64, 0.08);
+    color: #111; font-family: Helvetica, Arial, sans-serif; line-height: 1.1; outline: none; resize: none; }
+.pdf-field:hover { background: rgba(31, 122, 64, 0.14); }
+.pdf-field:focus { background: #fff; border-color: #1f7a40; box-shadow: 0 0 0 2px rgba(31, 122, 64, 0.25); }
+input.pdf-field-check, input.pdf-field-radio { padding: 0; accent-color: #1f7a40; cursor: pointer; }
+
+/* The 11/17 look: labels by weight, never capitals; the scale is plain words;
+   an unsaved file keeps the green Save with its dot (orange is "in progress"
+   only, never a button). */
+.paint-label, .ctx-label, .modal-label, .dropdown-group-label, .adobe-tools-head, .welcome-step,
+.welcome-row-title, .welcome-recents-label, .color-pop .cp-label, .measure-row-head, .measure-subtotal,
+.tool-chest-label, .measure-totals-head { text-transform: none; letter-spacing: 0; }
+.welcome-row-title, .adobe-tools-head { font-size: 13px; font-weight: 700; color: var(--text-primary); }
+.paint-label, .ctx-label, .modal-label { font-size: 12px; }
+.scale-chip { border: none; background: none; padding: 0; border-radius: 0; font-weight: 500; }
+.scale-chip-unset { color: var(--text-secondary); }
+.status-bar #statusText { margin-right: 14px; }
+#formFillBar { bottom: auto; top: 108px; padding: 4px 6px 4px 14px; box-shadow: none; border-color: var(--border); }
+
+/* Signature styles: handwriting fonts that ship with the editor (fonts/, each
+   with its license), so a typed signature reads the same on every computer. */
+@font-face { font-family: 'Nx Great Vibes'; src: url('fonts/great-vibes.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Nx Caveat'; src: url('fonts/caveat.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Nx Kaushan Script'; src: url('fonts/kaushan-script.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Nx Permanent Marker'; src: url('fonts/permanent-marker.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Nx Allura'; src: url('fonts/allura.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Nx Dancing Script'; src: url('fonts/dancing-script.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+
+/* Selecting words or a picture brings its own bar. It takes the band the tool
+   options keep free, at the same height, so the page under the pointer does not
+   drop by a row the moment something is picked up. */
+.context-bar { height: 40px; min-height: 40px; }
+.paint-bar:not(.visible):has(~ .context-bar:not([style*="display:none"]):not([style*="display: none"])) { display: none; }

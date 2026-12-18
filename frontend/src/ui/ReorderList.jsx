@@ -45,7 +45,7 @@ function scroller(el) {
 }
 const EDGE = 48;   // px from a scroller's edge where a drag nudges it along
 
-export default function ReorderList({ items, getKey, onReorder, renderItem, gap = 6, label = 'item', disabled = false }) {
+export default function ReorderList({ items, getKey, onReorder, renderItem, gap = 6, label = 'item', disabled = false, busy = false }) {
   const box = useRef(null);
   const rows = useRef(new Map());
   const live = useRef(null);                // the drag in hand, read by handlers that outlive a render
@@ -78,7 +78,7 @@ export default function ReorderList({ items, getKey, onReorder, renderItem, gap 
     return () => window.removeEventListener('keydown', onKey, true);
   });
   const begin = (e, key, from) => {
-    if (disabled || (e.button !== undefined && e.button !== 0)) return;
+    if (disabled || busy || (e.button !== undefined && e.button !== 0)) return;
     e.preventDefault();
     const rects = items.map((it) => {
       const r = rows.current.get(getKey(it))?.getBoundingClientRect();
@@ -117,11 +117,11 @@ export default function ReorderList({ items, getKey, onReorder, renderItem, gap 
         const key = getKey(item);
         const mine = drag?.key === key;
         const handle = disabled ? null : (
-          <button type="button" className="nx-reorder-grip" aria-label={`Drag to reorder ${label}`} title="Drag to reorder"
+          <button type="button" className="nx-reorder-grip" aria-disabled={busy || undefined} aria-label={`Drag to reorder ${label}`} title="Drag to reorder"
             onPointerDown={(e) => begin(e, key, i)} onPointerMove={follow}
             onPointerUp={() => end(false)} onPointerCancel={() => end(true)} onLostPointerCapture={() => end(false)}
             onKeyDown={(e) => {
-              if (drag) return;   // the pointer is moving it
+              if (drag || busy) return;
               if (e.key === 'ArrowUp') { e.preventDefault(); commit(i, i - 1); }
               else if (e.key === 'ArrowDown') { e.preventDefault(); commit(i, i + 1); }
             }}

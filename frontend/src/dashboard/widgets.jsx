@@ -65,6 +65,8 @@ const PendingPurchasesWidget = lazyTeam('PendingPurchasesWidget');
 // Essentials (Oct 7) - one file per tile so each is its own chunk and loads
 // only when that tile is on the board.
 const MyWorkWidget        = lazy(() => import('./essentials/MyWork.jsx'));
+// Who is on the clock - opened in place by every Clocked In Now count.
+const ClockedInSheet      = lazy(() => import('./essentials/ClockedInSheet.jsx'));
 const MyTimeWidget        = lazy(() => import('./essentials/MyTime.jsx'));
 const AnnouncementsWidget = lazy(() => import('./essentials/Announcements.jsx'));
 const MyTeamWidget        = lazy(() => import('./essentials/MyTeam.jsx'));
@@ -98,7 +100,9 @@ export const KPI_CATALOG = {
   open_tickets:         { label: 'Open Tickets',            color: 'red',    Icon: TicketIcon,    hint: 'Across the team',      nav: { view: 'tickets' } },
   // Manager Dashboard folded into the one Dashboard (Sep 3) - these KPI tiles
   // used to go Home (a no-op from the dashboard); they now open the screen where the work happens.
-  clocked_in_now:       { label: 'Clocked In Now',          color: 'green',  Icon: Users,         hint: 'On the clock now',     nav: { view: 'shifts', sub: 'schedule' } },
+  // Opens the list of who is on the clock in place (ClockedInSheet) - it
+  // used to land on the Shift Planner, which lists nobody (Neil, 12/16/2026).
+  clocked_in_now:       { label: 'Clocked In Now',          color: 'green',  Icon: Users,         hint: 'Your team, on the clock now', sheet: 'clocked-in' },
   time_off_pending:     { label: 'Time Off to Review',      color: 'orange', Icon: CalendarClock, hint: 'Awaiting your review',  nav: { view: 'hr', sub: 'hr-time-off' } },
 };
 
@@ -216,22 +220,36 @@ function KpiWidget({ config, kpis, kpisError, reloadKpis }) {
   const metric = config?.metric;
   const value = useKpiValue(metric, kpis);
   const meta = KPI_CATALOG[metric] || { label: 'Metric', color: 'blue', Icon: BarChart3 };
+  const [whoIn, setWhoIn] = useState(false);
   const onClick = metric === 'unread_notifications' ? openPanel
-    : metric === 'my_open_tickets' ? () => openMyTickets(kpis) : undefined;
+    : metric === 'my_open_tickets' ? () => openMyTickets(kpis)
+    : meta.sheet === 'clocked-in' ? () => setWhoIn(true) : undefined;
   const foot = FOOTNOTES[metric];
   const note = foot ? foot.note(kpis) : null;
-  return <StatCard label={meta.label} value={value} color={meta.color} Icon={meta.Icon} nav={meta.nav} hint={note || meta.hint} hintShort={note ? foot.note(kpis, true) : undefined} hero={!!config?.hero} onClick={onClick}
-    tip={foot ? `${meta.label} - ${foot.rule}${note ? `. ${note}` : ''}` : undefined} noted={!!note}
-    failed={kpiFailed(metric, kpisError)} onRetry={reloadKpis} />;
+  return (
+    <>
+      <StatCard label={meta.label} value={value} color={meta.color} Icon={meta.Icon} nav={meta.nav} hint={note || meta.hint} hintShort={note ? foot.note(kpis, true) : undefined} hero={!!config?.hero} onClick={onClick}
+        tip={foot ? `${meta.label} - ${foot.rule}${note ? `. ${note}` : ''}` : undefined} noted={!!note}
+        failed={kpiFailed(metric, kpisError)} onRetry={reloadKpis} />
+      {whoIn && <Suspense fallback={null}><ClockedInSheet onClose={() => setWhoIn(false)} /></Suspense>}
+    </>
+  );
 }
 
 function TeamStatWidget({ config, kpis, kpisError, reloadKpis }) {
   const { openPanel } = useNotifications();
   const meta = KPI_CATALOG[config?.metric] || { label: config?.metric, color: 'green', Icon: Users };
-  const onClick = config?.metric === 'unread_notifications' ? openPanel : undefined;
+  const [whoIn, setWhoIn] = useState(false);
+  const onClick = config?.metric === 'unread_notifications' ? openPanel
+    : meta.sheet === 'clocked-in' ? () => setWhoIn(true) : undefined;
   const value = useKpiValue(config?.metric, kpis);
-  return <StatCard label={meta.label} value={value} color={meta.color} Icon={meta.Icon} nav={meta.nav} hint={meta.hint} onClick={onClick}
-    failed={kpiFailed(config?.metric, kpisError)} onRetry={reloadKpis} />;
+  return (
+    <>
+      <StatCard label={meta.label} value={value} color={meta.color} Icon={meta.Icon} nav={meta.nav} hint={meta.hint} onClick={onClick}
+        failed={kpiFailed(config?.metric, kpisError)} onRetry={reloadKpis} />
+      {whoIn && <Suspense fallback={null}><ClockedInSheet onClose={() => setWhoIn(false)} /></Suspense>}
+    </>
+  );
 }
 
 function KpiBarWidget({ config, kpis, kpisError, reloadKpis }) {
@@ -241,9 +259,13 @@ function KpiBarWidget({ config, kpis, kpisError, reloadKpis }) {
   const { unread } = useBellLists();
   const rows = metrics.map(m => ({ m, failed: kpiFailed(m, kpisError), v: m === 'unread_notifications' ? unread : (kpis ? (kpis[m] ?? 0) : null), meta: KPI_CATALOG[m] || { label: m, color: 'blue' } }));
   const max = Math.max(1, ...rows.map(r => r.v || 0));
-  const clickFor = (r) => r.m === 'unread_notifications' ? openPanel : (r.meta.nav && (() => navigate(r.meta.nav.view, r.meta.nav.sub)));
+  const [whoIn, setWhoIn] = useState(false);
+  const clickFor = (r) => r.m === 'unread_notifications' ? openPanel
+    : r.meta.sheet === 'clocked-in' ? () => setWhoIn(true)
+    : (r.meta.nav && (() => navigate(r.meta.nav.view, r.meta.nav.sub)));
   return (
     <DashCard title="At a Glance">
+      {whoIn && <Suspense fallback={null}><ClockedInSheet onClose={() => setWhoIn(false)} /></Suspense>}
       {/* Top-aligned, natural height - height:100% + justify center inside the
           card's scroll container CLIPPED the first rows whenever content ran
           taller than the card (flexbox centers overflow off the top, where

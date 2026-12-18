@@ -12,7 +12,10 @@ import { useRole } from '../contexts/RoleContext';
 import { dialog } from '../ui/dialog';
 import { NX, FONT, btn, input as inputStyle } from './theme';
 import { Avatar, DateField, localTodayISO } from './components';
+import { useTaskRows } from './useTaskRows';
 import { fmtDate, fmtHours, fmtMinutes, fmtElapsed } from './lib';
+
+const fetchTimeEntries = async (id) => api.getTaskTime(id);
 
 /** Ticks once a second while `startedAt` is set. */
 export function useElapsed(startedAt) {
@@ -25,13 +28,17 @@ export function useElapsed(startedAt) {
   return startedAt ? fmtElapsed(startedAt, now) : '';
 }
 
-export default function TimeTracking({ task, canLog = true }) {
+export default function TimeTracking(props) {
+  return <TaskTimePanel key={props.task?.id} {...props} />;
+}
+
+function TaskTimePanel({ task, canLog = true }) {
   const { runningTimer, startTimer, stopTimer, applyServerTask, nameOf, myEmail } = useTasks();
   // A manager may change or remove anyone's entry - the server's rule
   // (update_time_entry / delete_time_entry) - everyone else only their own.
   const { canAccessModule } = useRole() || {};
   const isManager = typeof canAccessModule === 'function' && !!canAccessModule('tasks', 'manager', 'full');
-  const [entries, setEntries] = useState(null);
+
   const [hrs, setHrs] = useState('');
   const [mins, setMins] = useState('');
   const [note, setNote] = useState('');
@@ -46,8 +53,9 @@ export default function TimeTracking({ task, canLog = true }) {
   const runningElsewhere = runningTimer && !runningHere ? runningTimer : null;
   const elapsed = useElapsed(runningHere?.startedAt);
 
-  const load = () => api.getTaskTime(taskId).then((rows) => setEntries(rows || [])).catch(() => setEntries([]));
-  useEffect(() => { let alive = true; api.getTaskTime(taskId).then((rows) => { if (alive) setEntries(rows || []); }).catch(() => { if (alive) setEntries([]); }); return () => { alive = false; }; }, [taskId]);
+  const { rows: entries, readFailed, reload: load, commit: setEntries } = useTaskRows(fetchTimeEntries, taskId);
+  const minutes = Number(editing?.minutes);
+  const validMinutes = Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440;
 
   const run = async (fn) => {
     setBusy(true);
@@ -78,7 +86,7 @@ export default function TimeTracking({ task, canLog = true }) {
     setEntries((prev) => prev.filter((x) => x.id !== e.id));
   });
   const saveEdit = () => run(async () => {
-    const minutes = Math.max(1, Math.round(Number(editing.minutes) || 0));
+    if (!validMinutes || busy) return;
     const res = await api.updateTaskTime(editing.id, { minutes, note: editing.note });
     if (res?.task) applyServerTask(res.task);
     setEditing(null);
@@ -145,7 +153,10 @@ export default function TimeTracking({ task, canLog = true }) {
       )}
       {error && <div style={{ fontSize: 12, color: NX.redInk, marginTop: 6 }}>{error}</div>}
 
-      {entries === null ? <div style={{ fontSize: 12, color: NX.faint, marginTop: 10 }}>Loading time entries…</div>
+      {editing && !validMinutes && <div role="alert" style={{ color: NX.redInk }}>Enter a whole number from 1 to 1,440 minutes.</div>}
+      {readFailed && <div role="alert">Time entries could not be loaded. {entries?.length > 0 && 'Showing the last loaded entries. '}
+        <button type="button" onClick={load} style={btn('outline')}>Retry</button></div>}
+      {readFailed && !closed.length ? null : entries === null ? <div style={{ fontSize: 12, color: NX.faint, marginTop: 10 }}>Loading time entries…</div>
         : closed.length === 0 ? <div style={{ fontSize: 12, color: NX.faint, marginTop: 10 }}>No time logged yet.</div>
           : (
             <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -160,12 +171,12 @@ export default function TimeTracking({ task, canLog = true }) {
                     <span style={{ color: NX.dim, width: 84, flexShrink: 0 }}>{fmtDate(e.startedAt)}</span>
                     {isEditing ? (
                       <>
-                        <input type="number" min="1" value={editing.minutes} onChange={(ev) => setEditing({ ...editing, minutes: ev.target.value })} aria-label="Edit minutes"
+                        <input type="number" min="1" max="1440" step="1" aria-invalid={!validMinutes} value={editing.minutes} onChange={(ev) => setEditing({ ...editing, minutes: ev.target.value })} aria-label="Edit minutes"
                           style={{ ...inputStyle, width: 70, padding: '4px 6px', fontSize: 12 }} />
                         <span style={{ color: NX.faint }}>min</span>
                         <input value={editing.note} onChange={(ev) => setEditing({ ...editing, note: ev.target.value })} aria-label="Edit note"
                           style={{ ...inputStyle, flex: 1, minWidth: 80, padding: '4px 6px', fontSize: 12 }} />
-                        <button type="button" onClick={saveEdit} aria-label="Save entry" style={{ ...btn('ghost'), padding: 3, color: NX.green }}><Check size={13} /></button>
+                        <button type="button" onClick={saveEdit} disabled={!validMinutes || busy} aria-label="Save entry" style={{ ...btn('ghost'), padding: 3, color: NX.green }}><Check size={13} /></button>
                         <button type="button" onClick={() => setEditing(null)} aria-label="Cancel edit" style={{ ...btn('ghost'), padding: 3, color: NX.faint }}><X size={13} /></button>
                       </>
                     ) : (

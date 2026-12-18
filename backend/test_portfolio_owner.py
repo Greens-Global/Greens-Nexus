@@ -18,7 +18,7 @@ import database  # noqa: E402
 import models  # noqa: E402
 from routers.task_util import gen_id, now_iso  # noqa: E402
 from routers.task_projects import (  # noqa: E402
-    PortfolioBody, create_portfolio, update_portfolio, delete_portfolio,
+    PortfolioBody, create_portfolio, update_portfolio, delete_portfolio, portfolio_to_dict,
 )
 
 OWNER = {"email": "owner@greensglobal.com", "level": 1}
@@ -118,6 +118,16 @@ class PortfolioOwnerTests(unittest.TestCase):
         self.db.commit()
         update_portfolio(self.pid, PortfolioBody(name="Made by Other"), user=OTHER, db=self.db)
         self._refused(lambda: update_portfolio(self.pid, PortfolioBody(name="No"), user=OWNER, db=self.db))
+
+    def test_the_screen_is_told_who_made_it(self):
+        # The Edit button reads the same fallback (tasks/portfolioAccess.js).
+        row = self._row()
+        row.owner_email = ""
+        row.created_by = OTHER["email"]
+        self.db.commit()
+        out = portfolio_to_dict(self._row())
+        self.assertFalse(out["ownerId"])
+        self.assertEqual(out["createdBy"], OTHER["email"])
 
 
 if __name__ == "__main__":

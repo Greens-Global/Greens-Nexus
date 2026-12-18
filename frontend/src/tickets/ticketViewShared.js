@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { useTasks } from '../tasks/TasksContext';
-import { isEmptyDoc } from '../tasks/RichDescription';
+export { hasRichText } from './ticketDrafts';
 import { setPendingOpen } from '../lib/pendingOpen';
 import { isTicketDrawerOpen } from './recordingDraft';
 import { PRIORITY_META, PRIORITY_ORDER } from '../tasks/theme';
@@ -205,10 +205,6 @@ async function uploadTicketFile(ticketId, f) {
 // a URL outside our storage, 400) used to vanish without a word.
 const attachFailed = (name) => (e) => appDialog.alert(`Could not attach "${name}": ${e?.message || e}`, { title: 'Attachment Not Saved' });
 
-// Does a (possibly rich) description say anything? An editor that was opened
-// and left empty saves "<p></p>"; a screenshot on its own still counts.
-const hasRichText = (html) => !!html && (!isEmptyDoc(html) || /<img\b/i.test(html));
-
 /** The task module's Collaborators extras for a ticket's picker: the
  *  module's teams (approved, plus your own personal ones), "Save as a Team"
  *  (a personal team, as in the task module), and the people you share the
@@ -282,6 +278,6 @@ export {
   TICKET_COLUMNS, useTicketSites, areaForTopic, offeredAtIntake, withHelpSubtopic, listedTopic,
   statusOptions, priorityOptions, typeOptions, typeIntakeOptions, slaFilterOptions,
   statusFilterOptions, serviceAreaOptions, groupByOptions, attachmentKindOf, uploadTicketFile,
-  attachFailed, hasRichText, useCollaboratorExtras, collaboratorOptions, escapeHtml, textToHtml,
+  attachFailed, useCollaboratorExtras, collaboratorOptions, escapeHtml, textToHtml,
   readOnlyFieldValue, CSAT_LABELS, returnToTicketAfterRecording,
 };

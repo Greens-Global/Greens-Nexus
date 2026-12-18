@@ -27,9 +27,10 @@ import cache  # noqa: E402
 import database  # noqa: E402
 import main  # noqa: E402
 import models  # noqa: E402
-from routers import accounting, accounting_allocations  # noqa: E402
-from routers.accounting_compensation import (build_report, comp_line, employee_code, ledger_people, month_end, month_list,  # noqa: E402
-                                              rate_in_force, summarize, with_totals, year_slices)
+from routers import accounting, accounting_allocations, accounting_compensation  # noqa: E402
+from routers.accounting_compensation import (build_report, by_period, by_vendor, comp_line, comp_part, employee_code, ledger_people,  # noqa: E402
+                                              like_for_like, month_end, month_list, only_them, paycheck_people, rate_in_force, summarize,
+                                              with_totals, year_slices)
 
 models.Base.metadata.create_all(bind=database.engine)
 
@@ -134,6 +135,18 @@ def valinda_rows(bucket="E-0084"):
     ]
 
 
+# What the payroll journal alone carries for her (the second buckets read): the
+# wages, her health share (the credit on 61903), the taxes withheld and the
+# net pay it credited to Payroll Liability. The company's premium on 61903 is
+# a general journal debit, and the remittances that pay the withholding over
+# are general journal debits too - neither is in this read.
+def valinda_payroll(bucket="E-0084"):
+    keep = {"61908", "61910", "62101", "62102", "62104", "62105", "62106", "23801", "23804", "23807", "23806", "23811", "23700", "23802"}
+    rows = [dict(r) for r in valinda_rows(bucket) if r["account_no"] in keep and r["bucket"]]
+    rows.append({"bucket": bucket, "section": "expense", "account_no": "61903", "title": "Health Insurance", "debit": 0.0, "credit": 5854.22})
+    return rows
+
+
 class LedgerReportTests(unittest.TestCase):
     def test_comp_line(self):
         # The payroll file's accounts by number, whatever their title says.
@@ -141,6 +154,7 @@ class LedgerReportTests(unittest.TestCase):
         self.assertEqual(comp_line("expense", "61905", "Hourly Wages"), "payroll")
         self.assertEqual(comp_line("liability", "23101", "401k Payable"), "ded401k")
         self.assertIsNone(comp_line("liability", "23700", "Net Pay"))
+        self.assertEqual((comp_line("liability", "23812", "Wage Garnishment"), comp_line("liability", "23813", "Health Insurance (Employee)")), ("dedOther", "dedHealth"))
         # Others by title: taxes first, then bonus, 401(k), health, wages; any other cost is Other Benefits.
         self.assertEqual(comp_line("expense", "70001", "Payroll Taxes - FUTA"), "futa")
         self.assertEqual(comp_line("expense", "70002", "FICA - Employer"), "socsec")
@@ -163,6 +177,56 @@ class LedgerReportTests(unittest.TestCase):
         self.assertIsNone(comp_line("liability", "29007", "MCD Ramp Card"))
         self.assertIsNone(comp_line("asset", "10100", "Chase Checking"))
         self.assertIsNone(comp_line("income", "40100", "Rental Income"))
+        # A prepaid or a receivable is never the employee's side of pay.
+        self.assertIsNone(comp_line("asset", "14001", "Prepaid Health Insurance"))
+        self.assertIsNone(comp_line("current_asset", "13900", "Employee Advances Receivable"))
+
+    def test_titles_are_read_by_whole_words(self):
+        """The 12/17/2026 review: a word inside another word named the line."""
+        for title in ("Meals & Incidentals", "Supervision Fees", "Television & Internet", "Water & Sewage", "Holiday Party",
+                      "Leasing Commissions", "Payroll Processing Fees", "Suspension Repair", "Bonus Depreciation", "Payroll Services"):
+            self.assertEqual(comp_line("expense", "79999", title), "otherBenefits", title)
+        self.assertEqual(comp_line("expense", "79999", "Salaries & Wages"), "payroll")
+        self.assertEqual(comp_line("expense", "79999", "Holiday Pay"), "payroll")
+        self.assertEqual(comp_line("expense", "79999", "Vision Insurance"), "health")
+        self.assertEqual(comp_line("expense", "79999", "Pension Plan"), "k401")
+        # Whole words, with their plurals and compounds (the 12/17/2026 review).
+        self.assertEqual(comp_line("expense", "79999", "Employee Healthcare"), "health")
+        self.assertEqual(comp_line("expense", "79999", "Pensions"), "k401")
+        self.assertEqual(comp_line("expense", "79999", "Year-End Bonuses"), "bonus")
+
+    def test_parts_of_a_line(self):
+        """Sick and vacation inside Payroll; fees, advances and support inside Other Benefits."""
+        def part(section, acct, title):
+            return comp_part(comp_line(section, acct, title), acct, title)
+        self.assertEqual((part("expense", "61906", "Sick Leave"), part("expense", "61907", "Vacation Leave"), part("expense", "61905", "Hourly Payroll")),
+                         ("sick", "vacation", ""))
+        self.assertEqual(part("expense", "79001", "PTO Wages"), "vacation")
+        for acct, title in (("61108", "Professional Services - General"), ("61107", "Professional Services - Bookkeeping"), ("61101", "Professional Fees - Accounting"),
+                            ("61103", "Development & Management"), ("50303", "Subcontractors - (COGS - Construction)"), ("79002", "Consulting"), ("79003", "Contract Labor")):
+            self.assertEqual(part("cogs" if acct == "50303" else "expense", acct, title), "fees", title)
+        self.assertEqual((part("expense", "63306", "Cash Advance"), part("expense", "79004", "Employee Advances")), ("advances", "advances"))
+        self.assertEqual((part("expense", "63203", "Fuel"), part("expense", "61802", "Admin Application (DS)")), ("support", "support"))
+        self.assertEqual(part("expense", "61908", "Bonus"), "")
+
+    def test_paid_on_top_support_and_advances(self):
+        """What went to the person, what the company paid on top and what was
+        spent in support of their work are added up once, on the server; an
+        advance is shown and never counted as cost."""
+        def row(acct, title, debit=0.0, credit=0.0, section="expense"):
+            return {"bucket": "C-1", "section": section, "account_no": acct, "title": title, "debit": debit, "credit": credit}
+        got = ledger_people([row("61905", "Hourly Payroll", 1000), row("61906", "Sick Leave", 80), row("61907", "Vacation Leave", 120), row("61909", "Overtime Payroll", 50),
+                             row("61908", "Bonus", 500), row("61108", "Professional Services - General", 2400, 400), row("63203", "Fuel", 300, 11),
+                             row("63306", "Cash Advance", 1000, 600), row("62102", "Medicare", 25), row("61901", "401(K) Contribution (Company)", 60)], {})
+        v = with_totals(got["C-1"]["lines"], workers_comp=10.0)
+        self.assertEqual((v["payroll"], v["regular"], v["sick"], v["vacation"], v["overtime"], v["bonus"], v["totalPayroll"]), (1200.0, 1000.0, 80.0, 120.0, 50.0, 500.0, 1750.0))
+        self.assertEqual((v["fees"], v["paid"]), (2000.0, 3750.0), "fees booked to the person are pay to them")
+        self.assertEqual((v["totalBenefits"], v["totalTaxes"], v["workersComp"], v["onTop"]), (60.0, 25.0, 10.0, 95.0))
+        self.assertEqual((v["support"], v["allIn"]), (289.0, 4134.0))
+        self.assertEqual((v["advances"], v["advancesGiven"], v["advancesRepaid"]), (400.0, 1000.0, 600.0))
+        # Intacct's layout is unchanged: Other Benefits is still every other cost line, advances included.
+        self.assertEqual((v["otherBenefits"], v["totalEmployer"]), (2689.0, 4534.0))
+        self.assertEqual({a["account"]: a["part"] for a in got["C-1"]["accounts"]["otherBenefits"]}, {"61108": "fees", "63203": "support", "63306": "advances"})
 
     def test_employee_code(self):
         self.assertEqual(employee_code("E-0084--Valinda Cranfill"), "E-0084")
@@ -180,15 +244,108 @@ class LedgerReportTests(unittest.TestCase):
         self.assertEqual((v["k401"], v["health"], v["totalBenefits"], v["otherBenefits"]), (2520.31, 3249.75, 5770.06, 1087.16))
         self.assertEqual((v["futa"], v["medicare"], v["socsec"], v["suta"], v["ett"], v["totalTaxes"]), (42.0, 665.40, 2845.15, 217.0, 7.0, 3776.55))
         self.assertEqual(v["totalEmployer"], 63606.83, "Intacct's Total Employer Expenses")
-        self.assertEqual((v["dedHealth"], v["totalDeductions"]), (-5854.22, -5854.22))
-        self.assertEqual((v["fedWh"], v["medicareWh"], v["socsecWh"], v["sdi"], v["stateWh"], v["totalWithheld"]),
-                         (-2693.0, -665.40, -2845.15, -596.57, -563.02, -7363.14))
-        self.assertEqual(v["netPay"], 39755.70, "gross less the deduction less the taxes withheld")
+        # The employee's side is not read from every journal (the 12/17/2026 pass) ...
+        self.assertEqual((v["totalDeductions"], v["totalWithheld"], v["netPay"]), (0.0, 0.0, None), "payroll and no payroll journal: Net Pay is not known")
         # Each figure knows its accounts (the drill-down): Other Benefits by account, health by side.
         acc = got["E-0084"]["accounts"]
         self.assertEqual([(a["account"], a["amount"]) for a in acc["otherBenefits"]], [("63203", 1087.16)], "the receivable is not a benefit")
         self.assertEqual([(a["account"], a["side"]) for a in acc["health"]], [("61903", "d")])
-        self.assertEqual([(a["account"], a["side"], a["amount"]) for a in acc["dedHealth"]], [("61903", "c", -5854.22)])
+        # ... it is the payroll journal's alone.
+        pay = paycheck_people(valinda_payroll(), {"E-0084": "Valinda Cranfill"})["E-0084"]
+        v = with_totals({**got["E-0084"]["lines"], **pay["lines"]}, paycheck=True)
+        self.assertEqual((v["dedHealth"], v["totalDeductions"]), (-5854.22, -5854.22))
+        self.assertEqual((v["fedWh"], v["medicareWh"], v["socsecWh"], v["sdi"], v["stateWh"], v["totalWithheld"]),
+                         (-2693.0, -665.40, -2845.15, -596.57, -563.02, -7363.14))
+        self.assertEqual((v["pjGross"], v["netPay"], v["netPayBooked"], v["netPayGap"]), (52973.06, 39755.70, 39755.70, 0.0),
+                         "gross less the deduction less the taxes withheld, and it is what payroll credited to Payroll Liability")
+        self.assertEqual([(a["account"], a["side"], a["amount"]) for a in pay["accounts"]["dedHealth"]], [("61903", "c", -5854.22)])
+        self.assertEqual([(a["account"], a["amount"]) for a in pay["accounts"]["netPayBooked"]], [("23700", 39755.70)])
+        self.assertEqual(v["totalEmployer"], 63606.83, "the cost side is untouched")
+
+    def test_net_pay_is_the_payroll_journals(self):
+        """2026 in production read Net Pay 51,272 high: the general journal's
+        remittances netted against the withholding, the 23813 debits counted
+        as pay and an advance repaid through payroll was not a deduction."""
+        def row(acct, title, section, debit=0.0, credit=0.0, b="E-1"):
+            return {"bucket": b, "section": section, "account_no": acct, "title": title, "debit": debit, "credit": credit}
+        payroll = [row("61905", "Hourly Payroll", "expense", 2000), row("23801", "Federal Withholding", "liability", 0, 200),
+                   row("23101", "401(K) Contribution (Employee)", "liability", 0, 100), row("23812", "Wage Garnishment", "liability", 0, 50),
+                   row("63306", "Cash Advance", "expense", 0, 150), row("63203", "Fuel", "expense", 25),
+                   row("62102", "Medicare", "expense", 29), row("23805", "Medicare Employer Payable", "liability", 0, 29),
+                   row("23700", "Payroll Liability", "liability", 0, 1525)]
+        # Every journal: the same lines, the remittances (debits to the liabilities) and the 23813 debit.
+        every = payroll + [row("23801", "Federal Withholding", "liability", 200), row("23101", "401(K) Contribution (Employee)", "liability", 100),
+                           row("23813", "Health Insurance (Employee)", "liability", 300), row("63306", "Cash Advance", "expense", 500)]
+        (r,) = build_report([("cur", 2026, {"rows": every}, {"rows": payroll})], {}, {})
+        v = r["cur"]
+        self.assertEqual((v["fedWh"], v["ded401k"], v["dedOther"], v["dedHealth"]), (-200.0, -100.0, -50.0, 0.0), "what was withheld, not what is still owed over")
+        self.assertEqual(v["paycheckOther"], -125.0, "the advance repaid comes off the paycheck; the fuel paid with it adds")
+        self.assertEqual((v["netPay"], v["netPayBooked"], v["netPayGap"]), (1525.0, 1525.0, 0.0))
+        self.assertEqual((v["advancesGiven"], v["advancesRepaid"], v["advances"]), (500.0, 150.0, 350.0))
+        self.assertEqual([(a["account"], a["amount"]) for a in r["accounts"]["cur"]["paycheckOther"]], [("63306", -150.0), ("63203", 25.0)])
+        # A net pay line tagged to somebody else (3 people in 2026) shows as a gap on both, never hidden.
+        moved = [x for x in payroll if x["account_no"] != "23700"] + [row("23700", "Payroll Liability", "liability", 0, 1525, b="E-2")]
+        rows = {x["code"]: x["cur"] for x in build_report([("cur", 2026, {"rows": every}, {"rows": moved})], {}, {})}
+        self.assertEqual((rows["E-1"]["netPay"], rows["E-1"]["netPayGap"]), (1525.0, -1525.0))
+        self.assertEqual((rows["E-2"]["netPay"], rows["E-2"]["netPayBooked"], rows["E-2"]["netPayGap"]), (0.0, 1525.0, 1525.0))
+        # The payroll journal could not be read: the cost side still shows, Net Pay is not known.
+        (r,) = build_report([("cur", 2026, {"rows": every}, None)], {}, {})
+        self.assertEqual((r["cur"]["totalPayroll"], r["cur"]["netPay"]), (2000.0, None))
+
+    def test_like_for_like(self):
+        """A year in progress is read through today and set against the same days of last year."""
+        self.assertEqual(like_for_like(["2026-01", "2026-02"], "2026-12-17"),
+                         ([(2026, "2026-01-01", "2026-02-28")], [(2025, "2025-01-01", "2025-02-28")], "2026-02-28", "2025-02-28"))
+        cur, prior, through, prior_through = like_for_like([f"2026-{m:02d}" for m in range(1, 13)], "2026-12-17")
+        self.assertEqual((cur, prior, through, prior_through),
+                         ([(2026, "2026-01-01", "2026-12-17")], [(2025, "2025-01-01", "2025-12-17")], "2026-12-17", "2025-12-17"))
+        cur, prior, through, prior_through = like_for_like(["2027-11", "2027-12", "2028-01", "2028-02", "2028-03"], "2028-02-29")
+        self.assertEqual((cur, through), ([(2027, "2027-11-01", "2027-12-31"), (2028, "2028-01-01", "2028-02-29")], "2028-02-29"))
+        self.assertEqual((prior, prior_through), ([(2026, "2026-11-01", "2026-12-31"), (2027, "2027-01-01", "2027-02-28")], "2027-02-28"))
+        self.assertEqual(like_for_like(["2027-01"], "2026-12-17")[0], [], "a period that has not started reads nothing")
+
+    def test_net_pay_is_not_known_when_one_year_of_the_period_was_not_read(self):
+        """The 12/17/2026 review: Last 12 Months spans two calendar years, read
+        one at a time. When one year's payroll-journal read fails, Net Pay from
+        the other year alone would be part of the period shown as all of it."""
+        full = {"rows": valinda_rows(), "labels": {}}
+        pj = {"rows": valinda_payroll(), "labels": {}}
+        both = build_report([("cur", 2025, full, pj), ("cur", 2026, full, pj)], {}, {})
+        self.assertIsNotNone(both[0]["cur"]["netPay"])
+        one = build_report([("cur", 2025, full, None), ("cur", 2026, full, pj)], {}, {})
+        self.assertIsNone(one[0]["cur"]["netPay"], "a year not read: not known, never a part-period sum")
+        self.assertEqual(one[0]["cur"]["totalPayroll"], both[0]["cur"]["totalPayroll"], "the cost side still shows")
+        prior_failed = build_report([("cur", 2026, full, pj), ("prior", 2025, full, None)], {}, {})
+        self.assertIsNotNone(prior_failed[0]["cur"]["netPay"], "only the period whose read failed is not known")
+        self.assertIsNone(prior_failed[0]["prior"]["netPay"])
+
+    def test_one_person_by_period_and_by_vendor(self):
+        def row(bucket, acct, title, debit=0.0, credit=0.0, section="expense"):
+            return {"bucket": bucket, "section": section, "account_no": acct, "title": title, "debit": debit, "credit": credit}
+        years = {"rows": [row("2024-01-01", "61905", "Hourly Payroll", 1000), row("2025-01-01", "61905", "Hourly Payroll", 2000), row("2025-01-01", "61908", "Bonus", 300),
+                          row("2026-01-01", "61108", "Professional Services - General", 900), row("2026-01-01", "13000", "Accounts Receivable", 50, section="asset")]}
+        pj = {"rows": [row("2025-01-01", "61905", "Hourly Payroll", 2000), row("2025-01-01", "61908", "Bonus", 300), row("2025-01-01", "23801", "Federal Withholding", 0, 230, "liability"),
+                       row("2025-01-01", "23700", "Payroll Liability", 0, 2070, "liability")]}
+        got = by_period(years, pj, [(2025, 2.0, "2025-01-01")])
+        self.assertEqual([p["key"] for p in got], ["2024-01-01", "2025-01-01", "2026-01-01"], "oldest first")
+        self.assertEqual((got[0]["values"]["paid"], got[0]["values"]["netPay"], got[0]["values"]["workersComp"]), (1000.0, None, 0.0), "no payroll journal that year, no rate yet")
+        self.assertEqual((got[1]["values"]["bonus"], got[1]["values"]["netPay"], got[1]["values"]["workersComp"], got[1]["values"]["allIn"]), (300.0, 2070.0, 46.0, 2346.0))
+        self.assertEqual((got[2]["values"]["fees"], got[2]["values"]["paid"], got[2]["values"]["netPay"]), (900.0, 900.0, 0.0), "a contractor year: fees, no payroll")
+        vendors = by_vendor({"labels": {"V-10": "Acme Staffing"}, "rows": [
+            row("V-10", "61108", "Professional Services - General", 700), row("V-10", "61107", "Professional Services - Bookkeeping", 200),
+            row("V-22", "63203", "Fuel", 40), row("", "61108", "Professional Services - General", 999), row("V-10", "61905", "Hourly Payroll", 5)]})
+        self.assertEqual([(v["vendor"], v["name"], v["part"], v["amount"]) for v in vendors], [("V-10", "Acme Staffing", "fees", 900.0), ("V-22", "V-22", "support", 40.0)])
+        self.assertEqual([a["account"] for a in vendors[0]["accounts"]], ["61108", "61107"])
+
+    def test_one_person_read_must_be_theirs_alone(self):
+        whole = {"rows": [{"bucket": "E-0084--Valinda Cranfill", "debit": 100.0, "credit": 40.0}]}
+        only_them(whole, {"rows": [{"bucket": "2026-01-01", "debit": 100.0, "credit": 40.0}]}, "e-0084")
+        for bad_whole, bad_years in (({"rows": [*whole["rows"], {"bucket": "E-0001", "debit": 5.0, "credit": 0.0}]}, {"rows": []}),
+                                     ({"rows": [*whole["rows"], {"bucket": "", "debit": 5.0, "credit": 0.0}]}, {"rows": []}),
+                                     (whole, {"rows": [{"bucket": "2026-01-01", "debit": 9999.0, "credit": 40.0}]})):
+            with self.assertRaises(HTTPException) as cm:
+                only_them(bad_whole, bad_years, "E-0084")
+            self.assertEqual(cm.exception.status_code, 424)
 
     def test_rate_in_force_and_year_slices(self):
         entries = [(2025, 3.0, "2025-01-05T00:00:00"), (2026, 4.0, "2026-01-02T00:00:00"), (2026, 3.5, "2026-02-01T00:00:00")]
@@ -206,12 +363,14 @@ class LedgerReportTests(unittest.TestCase):
             ("cur", 2026, {"rows": valinda_rows(), "labels": {"E-0084": "Valinda C."}}),
             ("prior", 2025, {"rows": [{"bucket": "E-0084", "section": "expense", "account_no": "61910", "title": "Salary", "debit": 57176.84, "credit": 0},
                                       {"bucket": "E-0084", "section": "expense", "account_no": "61908", "title": "Bonus", "debit": 3500.0, "credit": 0}]}),
-            # Someone only in last year's ledger is not a row; someone not in People still is, by the ledger's name.
+            # Someone only in last year's ledger is a row too, marked (the prior total is everybody's); someone not in People is, by the ledger's name.
             ("prior", 2025, {"rows": [{"bucket": "E-0001", "section": "expense", "account_no": "61910", "title": "Salary", "debit": 100, "credit": 0}]}),
             ("cur", 2026, {"rows": [{"bucket": "E-0099", "section": "expense", "account_no": "61905", "title": "Hourly", "debit": 400, "credit": 0}],
                            "labels": {"E-0099": "Pat Ledger"}}),
         ]
         rows = build_report(slices, rates, people)
+        self.assertEqual([(r["code"], r["priorOnly"]) for r in rows if r["priorOnly"]], [("E-0001", True)])
+        rows = [r for r in rows if not r["priorOnly"]]
         self.assertEqual([(r["code"], r["name"], r["inPeople"]) for r in rows], [("E-0099", "Pat Ledger", False), ("E-0084", "Valinda Cranfill", True)])
         v = rows[1]
         self.assertEqual(v["workersComp"]["cur"], [{"year": 2026, "ratePct": 3.5, "rateYear": 2026, "gross": 52973.06, "amount": 1854.06}])
@@ -221,6 +380,9 @@ class LedgerReportTests(unittest.TestCase):
         self.assertTrue(v["hasRate"])
         self.assertFalse(rows[0]["hasRate"])
         self.assertEqual(rows[0]["cur"]["workersComp"], 0.0, "no rate set, no workers' comp")
+        # A code People gives to somebody else (11/05/2026) prices nothing at that person's rate.
+        (wrong,) = build_report([("cur", 2026, {"rows": valinda_rows(), "labels": {"E-0084": "Nishita Shah"}})], rates, people)
+        self.assertEqual((wrong["nameMismatch"], wrong["inPeople"], wrong["hasRate"], wrong["cur"]["workersComp"], wrong["email"]), ("Valinda Cranfill", False, False, 0.0, ""))
 
 
 class RouteTests(unittest.TestCase):
@@ -257,8 +419,7 @@ class RouteTests(unittest.TestCase):
         async def fake_get(path, params):
             self.calls.append((path, dict(params)))
             if path.endswith("/reports/buckets"):
-                self.assertEqual(params["by"], "employee")
-                return {"ok": True, "rows": valinda_rows() if params["from"].startswith("2026") else [], "labels": {"E-0084": "Valinda Cranfill"}}
+                return self.buckets(params)
             self.assertTrue(path.endswith("/search"))
             line = {"line_id": f"l-{params['account']}", "entry_id": "e1", "entry_no": "PYRJ-12", "entry_date": "2026-03-15" if params["account"] == "61908" else "2026-01-05",
                     "gl_code": params["account"], "account_name": "Bonus", "vendor_name": "", "memo": "Bonus", "debit": 850.0, "credit": 0.0,
@@ -268,9 +429,33 @@ class RouteTests(unittest.TestCase):
 
         self._people, accounting_allocations._people_and_cards = accounting_allocations._people_and_cards, fake_people
         self._get, accounting._acct_get = accounting._acct_get, fake_get
+        # 2026 is over for these tests, so its figures do not move with the day they run on.
+        self._today, accounting_compensation.pacific_today = accounting_compensation.pacific_today, lambda: "2027-01-15"
+
+    def buckets(self, params):
+        """The accounting app's buckets, for the one employee on this ledger."""
+        self.assertIn(params["by"], ("employee", "year", "month", "vendor"))
+        self.assertIn(params.get("employee", "E-0084"), ("E-0084", "E-0001"))
+        rows = valinda_payroll() if params.get("journals") else valinda_rows()
+        if params.get("journals"):
+            self.assertEqual(params["journals"], "PYRJ")
+            if self.payroll_down:
+                raise HTTPException(status_code=502, detail="Accounting did not answer")
+        if params.get("employee") == "E-0001" and params["by"] != "employee":
+            rows = []
+        if not ("2026-01-01" >= params["from"] and params["to"] >= "2026-01-01"):
+            rows = []
+        rows = [r for r in rows if r["bucket"]] if params.get("employee") else rows
+        key = {"year": "2026-01-01", "month": "2026-01-01", "vendor": "V-77"}.get(params["by"])
+        if key:
+            rows = [{**r, "bucket": key} for r in rows]
+        return {"ok": True, "rows": rows, "labels": {"E-0084": "Valinda Cranfill", "V-77": "Pala Vista Gas"}}
+
+    payroll_down = False
 
     def tearDown(self):
         accounting_allocations._people_and_cards, accounting._acct_get = self._people, self._get
+        accounting_compensation.pacific_today = self._today
         self._cleanup()
         auth.SKIP_AUTH = self._skip
         if self._email is None:
@@ -360,16 +545,79 @@ class RouteTests(unittest.TestCase):
         r = self.client.get("/accounting/compensation/report?from=2026-01&to=2026-12")
         self.assertEqual(r.status_code, 200, r.text)
         d = r.json()
-        self.assertEqual((d["from"], d["to"], d["prior"]), ("2026-01-01", "2026-12-31", {"from": "2025-01-01", "to": "2025-12-31"}))
-        buckets = sorted((p["from"], p["to"]) for path, p in self.calls if path.endswith("/reports/buckets"))
-        self.assertEqual(buckets, [("2025-01-01", "2025-12-31"), ("2026-01-01", "2026-12-31")])
+        self.assertEqual((d["from"], d["to"], d["through"]), ("2026-01-01", "2026-12-31", "2026-12-31"))
+        self.assertEqual(d["prior"], {"from": "2025-01-01", "to": "2025-12-31", "through": "2025-12-31"})
+        buckets = sorted((p["from"], p["to"], p.get("journals") or "") for path, p in self.calls if path.endswith("/reports/buckets"))
+        self.assertEqual(buckets, [("2025-01-01", "2025-12-31", ""), ("2025-01-01", "2025-12-31", "PYRJ"), ("2026-01-01", "2026-12-31", ""), ("2026-01-01", "2026-12-31", "PYRJ")])
         (v,) = d["people"]
+        self.assertEqual((v["cur"]["netPay"], v["cur"]["netPayBooked"], v["cur"]["totalWithheld"], d["paycheckRead"]), (39755.70, 39755.70, -7363.14, True))
         self.assertEqual((v["code"], v["name"], v["email"], v["companyName"], v["department"], v["title"]),
                          ("E-0084", "Valinda Cranfill", "valinda@x.com", "Oversite Management, Inc", "Operations", "Area Manager III"))
         self.assertEqual((v["cur"]["payroll"], v["cur"]["bonus"]), (52123.06, 850.0))
         self.assertEqual((v["cur"]["workersComp"], v["prior"]["totalPayroll"]), (1854.06, 0.0))
         self.assertEqual(d["notInPeople"], 0)
         self.assertEqual(self.client.get("/accounting/compensation/report?from=2026-12&to=2026-01").status_code, 400)
+        self.assertEqual(self.client.get("/accounting/compensation/report?from=0000-01&to=0000-02").status_code, 400, "a year the calendar cannot hold is refused, never a 500")
+
+    def test_report_survives_a_payroll_journal_that_does_not_answer(self):
+        _as(FULL)
+        self.payroll_down = True
+        d = self.client.get("/accounting/compensation/report?from=2026-01&to=2026-12").json()
+        (v,) = d["people"]
+        self.assertEqual((d["paycheckRead"], v["cur"]["payroll"], v["cur"]["netPay"]), (False, 52123.06, None))
+
+    def test_a_running_year_is_read_like_for_like(self):
+        _as(FULL)
+        accounting_compensation.pacific_today = lambda: "2026-08-20"
+        d = self.client.get("/accounting/compensation/report?from=2026-01&to=2026-12").json()
+        self.assertEqual((d["through"], d["prior"]["through"]), ("2026-08-20", "2025-08-20"))
+        reads = sorted({(p["from"], p["to"]) for path, p in self.calls if path.endswith("/reports/buckets")})
+        self.assertEqual(reads, [("2025-01-01", "2025-08-20"), ("2026-01-01", "2026-08-20")])
+
+    def test_one_person(self):
+        """Everything for one employee code: by year, by month, by vendor and
+        what Nexus holds open with them - behind the report's own gate."""
+        _as(VIEWER)
+        self.assertEqual(self.client.get("/accounting/compensation/person?code=E-0084&from=2026-01&to=2026-12").status_code, 403)
+        _as(FULL)
+        db = database.SessionLocal()
+        try:
+            db.add(models.TimecardBonus(id="comp-bonus-1", employee_email="valinda@x.com", date="2026-03-15", description="Opened Valley Center on time", amount=850.0, created_by=FULL, created_at="2026-03-15T00:00:00", removed_at=""))
+            db.add(models.TimecardBonus(id="comp-bonus-2", employee_email="valinda@x.com", date="2026-04-01", description="Entered by mistake", amount=99.0, created_by=FULL, created_at="2026-04-01T00:00:00", removed_at="2026-04-02T00:00:00"))
+            db.add(models.Item(id="comp-item-1", name="Laptop", item_type="Devices", assigned_to_email="valinda@x.com", status="permanently_assigned", asset_value=1400.0, assigned_at="2026-02-01T00:00:00"))
+            db.commit()
+        finally:
+            db.close()
+        try:
+            r = self.client.get("/accounting/compensation/person?code=E-0084&from=2026-01&to=2026-12")
+            self.assertEqual(r.status_code, 200, r.text)
+            d = r.json()
+            self.assertEqual((d["code"], d["name"], d["email"], d["title"], d["inPeople"], d["failed"]), ("E-0084", "Valinda Cranfill", "valinda@x.com", "Area Manager III", True, []))
+            reads = [(p["by"], p.get("journals") or "", p["employee"]) for path, p in self.calls if path.endswith("/reports/buckets")]
+            self.assertEqual(sorted(reads), sorted([("employee", "", "E-0084"), ("year", "", "E-0084"), ("year", "PYRJ", "E-0084"),
+                                                    ("month", "", "E-0084"), ("month", "PYRJ", "E-0084"), ("vendor", "", "E-0084")]), "every read names the one employee")
+            (y,) = d["years"]
+            self.assertEqual((y["key"], y["values"]["totalPayroll"], y["values"]["netPay"], y["values"]["support"], y["values"]["workersComp"]), ("2026-01-01", 52973.06, 39755.70, 1087.16, 1854.06))
+            self.assertEqual([m["key"] for m in d["months"]], ["2026-01-01"])
+            self.assertEqual([(v["name"], v["part"], v["amount"]) for v in d["vendors"]], [("Pala Vista Gas", "support", 1087.16)])
+            self.assertEqual(d["openWith"]["bonuses"], [{"date": "2026-03-15", "description": "Opened Valley Center on time", "amount": 850.0, "by": FULL}], "a removed bonus is not one")
+            self.assertEqual(d["openWith"]["equipment"], [{"name": "Laptop", "type": "Devices", "value": 1400.0, "since": "2026-02-01"}])
+            self.assertEqual(self.client.get("/accounting/compensation/person?code=E-0084;x&from=2026-01&to=2026-12").status_code, 400)
+        finally:
+            db = database.SessionLocal()
+            try:
+                db.query(models.TimecardBonus).filter(models.TimecardBonus.id.in_(("comp-bonus-1", "comp-bonus-2"))).delete(synchronize_session=False)
+                db.query(models.Item).filter(models.Item.id == "comp-item-1").delete(synchronize_session=False)
+                db.commit()
+            finally:
+                db.close()
+
+    def test_one_person_is_refused_when_the_ledger_answers_for_more_than_them(self):
+        """If the employee filter were ever ignored, everybody's sums would read as one person's."""
+        _as(FULL)
+        r = self.client.get("/accounting/compensation/person?code=E-0001&from=2026-01&to=2026-12")
+        self.assertEqual(r.status_code, 424, r.text)
+        self.assertIn("nothing is shown", r.json()["detail"])
 
     def test_lines_drill_down(self):
         """Item 17: the lines behind a figure - one search per account, the health
@@ -391,6 +639,11 @@ class RouteTests(unittest.TestCase):
                          ("70376e43", "(AM) GS -Valley center", "Storage", "Fuel & EV Charging", "Valinda Cranfill", "", "e1"))
         self.assertEqual(d["total"], 850.0)
         self.assertFalse(d["truncated"])
+        # A figure that is the payroll journal's opens the payroll journal's lines; a vendor's, that vendor's.
+        self.calls.clear()
+        self.client.get("/accounting/compensation/lines?from=2026-01-01&to=2026-12-31&employees=E-0084&accounts=23801&payroll=true&vendor=V-77")
+        (p,) = [p for path, p in self.calls if path.endswith("/search")]
+        self.assertEqual((p["journals"], p["vendor"]), ("PYRJ", "V-77"))
         for q in ("employees=E-0084&accounts=61908;drop", "employees=E-0084&accounts=", "employees=&accounts=61908"):
             self.assertEqual(self.client.get(f"/accounting/compensation/lines?from=2026-01-01&to=2026-12-31&{q}").status_code, 400, q)
         self.assertEqual(self.client.get("/accounting/compensation/lines?from=2026-01&to=2026-12-31&employees=E-0084&accounts=61908").status_code, 400)

@@ -61,6 +61,8 @@ class OnBehalfTests(unittest.TestCase):
         self.db.add(models.NexusGroupMember(group_id="g-desk", email=AGENT["email"]))
         for email, status, identity in ((ME["email"], "active", "internal"),
                                         (COLLEAGUE, "active", "internal"),
+                                        # The desk agent is staff: a collaborator must be on the People list.
+                                        (AGENT["email"], "active", "internal"),
                                         (GONE, "offboarded", "internal"),
                                         (GUEST, "active", "guest")):
             self.db.add(models.NexusEmployee(id=gen_id(), first_name=email.split("@")[0],

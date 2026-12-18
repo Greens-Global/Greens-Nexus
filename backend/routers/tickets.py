@@ -174,6 +174,24 @@ def _internal_person(db: Session, email: str) -> bool:
     return (emp.identity_type or "") not in ("guest", "external")
 
 
+def require_collaborators(db: Session, added, on_already=()) -> None:
+    """Refuse a collaborator who is nobody to put on a ticket (12/16/2026).
+    A collaborator opens the ticket, replies and is told about it, and the
+    field saved whatever address it was sent - the picker offers staff only,
+    so it took a hand-made request, but then any address worked: an outside
+    one, a person who left, a guest. `added`: the names a save or a new
+    ticket brings; `on_already`: people it need not ask about - whoever is
+    on the ticket now (an old address still saves, and can be taken off)
+    and the caller (following a ticket you may edit asks nothing). Everyone
+    else is a member of staff on the Nexus People list - the same test a
+    mention passes (_mention_reaches)."""
+    known = {(e or "").strip().lower() for e in on_already}
+    for e in added or []:
+        e = (e or "").strip().lower() if isinstance(e, str) else ""
+        if e and e not in known and not _internal_person(db, e):
+            raise HTTPException(400, "A collaborator must be someone on the Nexus People list.")
+
+
 def _nz(v):
     return v if v not in ("", None) else None
 
@@ -1484,6 +1502,8 @@ def _clean_intake(db: Session, user: dict, body: "TicketBody") -> None:
         if not active_person(db, assignee):
             raise HTTPException(400, "The assignee must be someone on the Nexus People list.")
     body.assignee_email = assignee
+    require_collaborators(db, body.watcher_emails,
+                          on_already=(user.get("email"), body.requester_email))
     from routers.items import _validate_photo_url
     images = []
     for u in body.images or []:
@@ -2060,8 +2080,9 @@ _CONFIDENTIAL_FIELDS = {"subject", "description", "status", "priority", "assigne
 
 def _guard_confidential_patch(db: Session, t: models.TaskTicket, data: dict) -> None:
     """Refuse a save that would move an Ask HR ticket out of HR's hands, and
-    check every person it names is on the People list (an assignee or a
-    collaborator can read it)."""
+    check its assignee is on the People list (they can read it). A
+    collaborator is checked for every ticket (require_collaborators, in
+    update_ticket)."""
     def _same(k):   # a drawer save sends fields it did not change - only a change counts
         cur, v = getattr(t, k, None), data[k]
         return (cur or None) == (v or None) or (isinstance(v, str) and (cur or "") == v.strip())
@@ -2075,12 +2096,6 @@ def _guard_confidential_patch(db: Session, t: models.TaskTicket, data: dict) -> 
     who = (data.get("assignee_email") or "").strip().lower()
     if who and who != (t.assignee_email or "").strip().lower() and not active_person(db, who):
         raise HTTPException(400, "The assignee must be someone on the Nexus People list.")
-    if "watcher_emails" in data:
-        before = {(e or "").strip().lower() for e in (t.watcher_emails or [])}
-        for e in data.get("watcher_emails") or []:
-            e = (e or "").strip().lower()
-            if e and e not in before and not active_person(db, e):
-                raise HTTPException(400, "A collaborator must be someone on the Nexus People list.")
 
 
 HANDOFF_NOTE_MAX = 500
@@ -2172,6 +2187,11 @@ def update_ticket(ticket_id: str, body: TicketUpdate, background_tasks: Backgrou
             if blocked == ["company_id"]:
                 raise HTTPException(403, "Only the requester (before the ticket is picked up) or a manager can change the company on a ticket.")
             raise HTTPException(403, f"You can only update {', '.join(sorted(scope))} on a ticket you're not the requester/owner of - not: {', '.join(blocked)}")
+    if "watcher_emails" in data:
+        # Only a NEW name is asked about - on an Ask HR ticket too, where a
+        # collaborator reads the request.
+        require_collaborators(db, data.get("watcher_emails"),
+                              on_already=_ticket_participants(t) | {(user.get("email") or "").lower()})
     # Same allow-list gate as create_ticket (Sep 19, Pranshu) - a desk-grant
     # caller (a manager correcting it) is unrestricted; a plain requester
     # re-picking company_id in the pre-pickup window _ticket_edit_scope opens
@@ -2294,8 +2314,11 @@ def update_ticket(ticket_id: str, body: TicketUpdate, background_tasks: Backgrou
         data["maintenance_cost"] = property_links.normalize_cost(data["maintenance_cost"])
     if "maintenance_vendor" in data:
         data["maintenance_vendor"] = " ".join((data["maintenance_vendor"] or "").split())[:200]
-        from routers import vendor_book
-        data["maintenance_vendor_id"] = vendor_book.clean_pick(db, user, vendor_pick, data["maintenance_vendor"])
+        # Older resolution forms echo the existing name with no vendor ID.
+        # Only a new name or an explicit pick changes the link to the books.
+        if vendor_pick is not None or data["maintenance_vendor"] != (t.maintenance_vendor or ""):
+            from routers import vendor_book
+            data["maintenance_vendor_id"] = vendor_book.clean_pick(db, user, vendor_pick, data["maintenance_vendor"])
     prev_property = t.property_asset_id or ""
     prev_vendor, prev_cost = (t.maintenance_vendor or ""), (t.maintenance_cost or "")
     prev_status, prev_assignee, prev_priority = t.status, (t.assignee_email or "").strip().lower(), t.priority
@@ -2842,9 +2865,26 @@ def list_ticket_comments(ticket_id: str, user: dict = Depends(get_current_user),
 
 
 def _blank_comment(text: str) -> bool:
-    """True for a reply with no words in it - the rich editor's empty
-    document is `<p></p>`, which is not something to post."""
+    """A reply needs words or a pasted image with a source."""
+    if re.search(r"""<img\b[^>]*?\ssrc\s*=\s*(?:["']\s*)?[^"'\s>]""", text or "", re.I):
+        return False
     return not re.sub(r"<[^>]*>|&nbsp;|\s", "", text or "")
+
+
+def _mention_reaches(db: Session, t: models.TaskTicket, email: str) -> bool:
+    """Is this mailto link in a reply a mention of someone - or only an
+    address? (12/16/2026.) The editor makes a mailto link of EVERY email
+    address typed, and a mention puts its person on the ticket and tells
+    them: "call dispatch@vendor.com" made the vendor a collaborator and
+    mailed them the ticket's subject. A mention reaches someone already on
+    the ticket (they can open it, whoever they are), or a member of staff on
+    the Nexus People list - the people the reply box offers after "@", and
+    the same test an emailed reply's mentions pass
+    (ticket_inbound.unwrap_mailtos). Anyone else - an outside address, a
+    person who left, a guest not on the ticket - is a plain link: the words
+    stay as written, nobody is added and nobody is told."""
+    email = (email or "").strip().lower()
+    return bool(email) and (email in _ticket_participants(t) or _internal_person(db, email))
 
 
 def _record_ticket_comment(db: Session, t: models.TaskTicket, user: dict, text: str,
@@ -2896,7 +2936,7 @@ def _record_ticket_comment(db: Session, t: models.TaskTicket, user: dict, text: 
     # convention and the same parser the task comments use, so the two threads
     # can't drift (Sagar, Sept 2 2026: "@ should work here like it does on tasks").
     actor = (user["email"] or "").lower()
-    mentioned = [e for e in extract_mentions(text) if e != actor]
+    mentioned = [e for e in extract_mentions(text) if e != actor and _mention_reaches(db, t, e)]
     if internal:
         # An internal note is for the desk only: someone who could not read
         # it (the requester, a cc'd employee, a guest) is neither pulled onto

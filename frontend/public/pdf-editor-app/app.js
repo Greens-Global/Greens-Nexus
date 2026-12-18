@@ -55,6 +55,7 @@
     // ── Dirty tracking: orange Save + guard against losing unsaved work ──
     let _isDirty = false;
     let _suppressRasterWarn = false;   // "don't warn again" for the redaction-flatten notice (S5)
+    let _suppressCoverWarn = false;    // the same for "edited text is painted over", per document
     let _stampCascade = 0;             // offsets successive stamps so they don't blob (A2)
     function markDirty(d = true) {
         _isDirty = d;
@@ -72,6 +73,10 @@
         _lastEngineState = key;
         try { window.dispatchEvent(new CustomEvent('pdf-engine:state', { detail })); } catch (_) {}
         try { window.parent && window.parent.postMessage({ type: 'pdf-editor:doc-state', hasDoc: detail.hasDoc, dirty: detail.dirty }, '*'); } catch (_) {}
+    }
+    // A question the person must answer before an open can go on (a password).
+    function _emitAsking(open) {
+        try { window.dispatchEvent(new CustomEvent('pdf-engine:asking', { detail: { open: !!open } })); } catch (_) {}
     }
     window.addEventListener('beforeunload', (e) => {
         if (_isDirty) { e.preventDefault(); e.returnValue = ''; }
@@ -337,13 +342,16 @@
     // ── Signature feature: type your name, pick a handwriting style, drop it on the page ──
     // The signature is rasterized to a transparent PNG and added as a Fabric image, so the
     // chosen font is preserved exactly when the PDF is exported (via drawImageOnPDF).
+    // The six styles are fonts that ship with the editor (fonts/, open licenses
+    // beside each file): a name signed on a Windows laptop looks the same as on
+    // a Mac. The system fonts after each are only the fallback.
     const SIGNATURE_FONTS = [
-        { label: 'Classic',   font: "'Snell Roundhand', 'Savoye LET', cursive" },
-        { label: 'Casual',    font: "'Bradley Hand', 'Segoe Script', cursive" },
-        { label: 'Brush',     font: "'Brush Script MT', 'Snell Roundhand', cursive" },
-        { label: 'Marker',    font: "'SignPainter', 'Bradley Hand', cursive" },
-        { label: 'Elegant',   font: "'Savoye LET', 'Snell Roundhand', cursive" },
-        { label: 'Formal',    font: "'Zapfino', 'Snell Roundhand', cursive" },
+        { label: 'Classic',   font: "'Nx Great Vibes', 'Snell Roundhand', cursive" },
+        { label: 'Casual',    font: "'Nx Caveat', 'Bradley Hand', 'Segoe Script', cursive" },
+        { label: 'Brush',     font: "'Nx Kaushan Script', 'Brush Script MT', cursive" },
+        { label: 'Marker',    font: "'Nx Permanent Marker', 'SignPainter', cursive" },
+        { label: 'Elegant',   font: "'Nx Allura', 'Savoye LET', cursive" },
+        { label: 'Formal',    font: "'Nx Dancing Script', 'Zapfino', cursive" },
     ];
 
     function setupSignature() {
@@ -365,11 +373,20 @@
             opt.className = 'signature-style-option' + (idx === 0 ? ' selected' : '');
             opt.dataset.font = s.font;
             opt.innerHTML = `<span class="sig-preview" style="font-family:${s.font}"></span>`;
-            opt.addEventListener('click', () => {
+            // Reachable and choosable from the keyboard, and named for a screen reader.
+            opt.tabIndex = 0;
+            opt.setAttribute('role', 'radio');
+            opt.setAttribute('aria-label', s.label + ' style');
+            opt.setAttribute('aria-checked', idx === 0 ? 'true' : 'false');
+            const pick = () => {
                 selectedFont = s.font;
-                styleList.querySelectorAll('.signature-style-option')
-                    .forEach((o) => o.classList.toggle('selected', o === opt));
-            });
+                styleList.querySelectorAll('.signature-style-option').forEach((o) => {
+                    o.classList.toggle('selected', o === opt);
+                    o.setAttribute('aria-checked', o === opt ? 'true' : 'false');
+                });
+            };
+            opt.addEventListener('click', pick);
+            opt.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
             styleList.appendChild(opt);
         });
 
@@ -421,6 +438,10 @@
         await _exitScrollForOp();      // the signature lands on the visible, live page
         const fontSize = 96;           // render large for crispness, then scale down
         const pad = 24;
+
+        // A canvas draws with whatever font is ready NOW: wait for the chosen one,
+        // or the first signature of a session comes out in the fallback.
+        try { await document.fonts.load(`${fontSize}px ${fontFamily}`, name); } catch (_) {}
 
         // Measure text width at the target font
         const measureCanvas = document.createElement('canvas');
@@ -525,7 +546,6 @@
                 btn.setAttribute('aria-label', collapsed ? 'Show toolbar' : 'Hide toolbar');
             }
         });
-        document.getElementById('printBtn')?.addEventListener('click', printPdf);
 
         // Tools
         document.querySelectorAll('[data-tool]').forEach((btn) => {
@@ -817,6 +837,17 @@
     }
 
     // ── Keyboard Shortcuts ──
+    let _nudgeTimer = null;
+    // An Undo or Redo pressed while a nudge is still waiting to be recorded
+    // records it first (the 12/17/2026 review: Undo inside 350 ms took off the
+    // step BEFORE the nudge, and the nudge was lost).
+    function _flushNudge() {
+        if (!_nudgeTimer) return;
+        clearTimeout(_nudgeTimer);
+        _nudgeTimer = null;
+        saveAnnotationState();
+        saveCurrentAnnotations();
+    }
     function handleKeyboard(e) {
         if (!state.pdfDoc) return;
 
@@ -829,7 +860,25 @@
         // (Enter = newline for a Textbox, letters = typing) - only intercept the
         // commit keys. This must come BEFORE the form-field guard, because the
         // edit target IS fabric's hidden textarea.
+        // Caps Lock and Shift change the letter a key reports, not the shortcut.
+        const key = (e.key || '').length === 1 ? e.key.toLowerCase() : e.key;
+        const ctrl = e.ctrlKey || e.metaKey;
+        // The page behind the continuous view is not on screen: nothing on it is
+        // moved, deleted or drawn on from the keyboard while that view is up.
+        const inScroll = !!(window.isScrollMode && window.isScrollMode());
         const editingObj = fabricCanvas && fabricCanvas.getActiveObject && fabricCanvas.getActiveObject();
+        // Save and Print are the editor's wherever the cursor is: typing in a text
+        // box or a field, the browser's own "Save Page" and its print of the
+        // whole screen are never what was meant.
+        if (ctrl && !e.altKey && (key === 's' || key === 'p')) {
+            e.preventDefault();
+            // A question is open: answer it first. (The page keeps its own dialogs
+            // in the document, hidden, so only one on screen counts.)
+            if ([...document.querySelectorAll('.modal-overlay')].some((m) => getComputedStyle(m).display !== 'none')) return;
+            if (editingObj && editingObj.isEditing) { editingObj.exitEditing(); fabricCanvas.requestRenderAll(); }
+            if (key === 's') downloadPDF(); else printPdf();
+            return;
+        }
         if (editingObj && editingObj.isEditing) {
             const commit = (e.key === 'Escape') || (e.key === 'Enter' && (e.metaKey || e.ctrlKey));
             if (commit) {
@@ -846,8 +895,6 @@
         // select's letters firing single-letter tool shortcuts).
         const tag = e.target && e.target.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
-
-        const ctrl = e.ctrlKey || e.metaKey;
 
         // Polyline/polygon: Enter finishes, Escape cancels the in-progress shape.
         if (polyKind) {
@@ -867,7 +914,7 @@
             }
         }
         // Arrow keys nudge the selected markup(s) (Shift = 10px steps).
-        if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) && fabricCanvas) {
+        if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) && fabricCanvas && !inScroll) {
             const objs = fabricCanvas.getActiveObjects ? fabricCanvas.getActiveObjects() : [];
             const sel = objs.length ? objs : (fabricCanvas.getActiveObject() ? [fabricCanvas.getActiveObject()] : []);
             if (sel.length) {
@@ -875,9 +922,14 @@
                 const step = e.shiftKey ? 10 : 1;
                 const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
                 const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+                _followStart(sel);
                 sel.forEach(o => { o.set({ left: (o.left || 0) + dx, top: (o.top || 0) + dy }); o.setCoords(); });
+                _followStep(sel);
                 fabricCanvas.requestRenderAll();
-                saveAnnotationState(); saveCurrentAnnotations();
+                // A held arrow is ONE move: the step is recorded when the keys rest,
+                // not once per repeat (a second of holding used to fill the history).
+                clearTimeout(_nudgeTimer);
+                _nudgeTimer = setTimeout(() => { _nudgeTimer = null; saveAnnotationState(); saveCurrentAnnotations(); }, 350);
                 return;
             }
         }
@@ -894,6 +946,7 @@
             // stopImmediatePropagation covers the case where both handlers sit on
             // the same target and registration order would otherwise decide.
             e.stopImmediatePropagation();
+            try { measureCancel(); } catch (_) {}   // a picked cutout area, a stray point
             document.getElementById('measureTool')?.classList.remove('active');
             shapeKind = 'rect';                // leave the measure engine
             state.activeTool = 'select';
@@ -910,6 +963,8 @@
             e.preventDefault();
             e.stopImmediatePropagation();
             if (fabricCanvas && fabricCanvas.getActiveObject && fabricCanvas.getActiveObject()) fabricCanvas.discardActiveObject();
+            // Leaving Crop this way takes its box, its shading and its bar along.
+            if (state.activeTool === 'crop' || cropRect) { cleanupCrop(); dom.cropConfirmBar.style.display = 'none'; }
             shapeKind = 'rect';
             state.activeTool = 'select';
             document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === 'select'));
@@ -924,25 +979,17 @@
             toggleShortcutsOverlay();
             return;
         }
-        if (ctrl && e.key === 'p') {
-            e.preventDefault();
-            printPdf();
-            return;
-        }
-        if (ctrl && e.key === 'z') {
+        if (ctrl && key === 'z' && !e.shiftKey) {
             e.preventDefault();
             undo();
-        } else if (ctrl && (e.key === 'y' || (e.shiftKey && e.key === 'Z'))) {
+        } else if (ctrl && (key === 'y' || (e.shiftKey && key === 'z'))) {
             e.preventDefault();
             redo();
-        } else if (ctrl && e.key === 's') {
-            e.preventDefault();
-            downloadPDF();
-        } else if (ctrl && e.key === 'f') {
+        } else if (ctrl && key === 'f') {
             e.preventDefault();
             toggleSearchBar();
         } else if (e.key === 'Delete' || e.key === 'Backspace') {
-            if (fabricCanvas) {
+            if (fabricCanvas && !inScroll) {
                 const active = fabricCanvas.getActiveObjects();
                 if (active.length > 0) {
                     let hadMeasure = false;
@@ -957,15 +1004,12 @@
                 }
             }
         } else if (!ctrl && !e.altKey) {
-            switch (e.key.toLowerCase()) {
-                case 'v': setActiveTool('select'); break;
-                case 't': setActiveTool('text'); break;
-                case 'd': setActiveTool('draw'); break;
-                case 'h': setActiveTool('highlight'); break;
-                case 'r': setActiveTool('shape'); break;
-                case 'e': setActiveTool('eraser'); break;
-                case 'i': setActiveTool('image'); break;
-                case 'c': setActiveTool('crop'); break;
+            const tool = { v: 'select', t: 'text', d: 'draw', h: 'highlight', r: 'shape', e: 'eraser', i: 'image', c: 'crop' }[key];
+            if (tool) {
+                // A tool works on one page: its letter leaves the continuous view
+                // first, as its button does. (It used to arm a canvas nobody saw.)
+                if (inScroll && tool !== 'select') _exitScrollForOp().then(() => setActiveTool(tool));
+                else setActiveTool(tool);
             }
         }
     }
@@ -990,14 +1034,16 @@
             const isImage = /^image\/(png|jpe?g)$/i.test(file.type) || /\.(png|jpe?g)$/.test(name);
             if (name.endsWith('.doc')) { showToast('Old .doc files cannot be converted here. Save it as .docx in Word first.'); return; }
             if (!isWord && !isImage) { showToast('Choose a PDF, a Word (.docx) file or a PNG or JPG image'); return; }
+            if (isImage) { await _openImages([file]); return; }
             if (hasDoc) {
-                const go = await _choiceModal('Open File', 'A document is already open. Convert this file to a PDF and open it instead?', [
+                const go = await _choiceModal('Open File', (_isDirty
+                    ? 'A document with unsaved changes is open. Opening this file discards them. Convert it to a PDF and open it instead?'
+                    : 'A document is already open. Convert this file to a PDF and open it instead?'), [
                     { key: 'open', label: 'Convert and Open' },
                 ]);
                 if (!go) return;
             }
-            if (isWord) await convertWordToPdf(file);
-            else await convertImagesToPdf([file]);
+            await convertWordToPdf(file);
             return;
         }
         if (hasDoc) {
@@ -1011,6 +1057,25 @@
             if (choice === 'merge') { await mergeFilesIntoDoc([file]); return; }
         }
         loadPDF(file);
+    }
+
+    // Pictures picked or dropped while a document is open never replace it
+    // without a question: they can go in as new pages, or open by themselves.
+    async function _openImages(files) {
+        const imgs = [...files].filter(f => /^image\/(png|jpe?g)$/i.test(f.type));
+        if (!imgs.length) { showToast('Choose PNG or JPG images'); return; }
+        if (state.pdfDoc && state.pdfBytes) {
+            const many = imgs.length > 1;
+            const choice = await _choiceModal(many ? 'Add Images' : 'Add Image', (_isDirty
+                ? 'A document with unsaved changes is open. '
+                : 'A document is already open. ') + 'What would you like to do with ' + (many ? 'these ' + imgs.length + ' images' : 'this image') + '?', [
+                { key: 'append', label: many ? 'Add as New Pages' : 'Add as a New Page' },
+                { key: 'new', label: 'Open as a New PDF' },
+            ]);
+            if (!choice) return;
+            if (choice === 'append') { await appendImagesAsPages(imgs); return; }
+        }
+        await convertImagesToPdf(imgs);
     }
 
     // Merge one or more picked files into the currently open document, reusing
@@ -1029,8 +1094,7 @@
         } else if (file && (file.type.startsWith('image/') || /\.(png|jpe?g)$/i.test(file.name))) {
             // The drop zone promises image->PDF; honor it (was rejecting images).
             const imgs = [...e.dataTransfer.files].filter(f => f.type.startsWith('image/') || /\.(png|jpe?g)$/i.test(f.name));
-            if (typeof convertImagesToPdf === 'function') convertImagesToPdf(imgs);
-            else showToast('Could not convert that image');
+            _openImages(imgs);
         } else if (file) {
             showToast('Drop a PDF, a Word (.docx) file or a PNG or JPG image');
         }
@@ -1118,7 +1182,10 @@
 
     // Resolves true when the document opened, false when it did not (canceled,
     // wrong password, damaged); in that case the open document is untouched.
-    async function loadPDF(file) {
+    // `opts.host`: the Nexus shell handed the bytes over (Egnyte, Documents). Any
+    // other open is a file from this computer, and the shell is told so: where a
+    // file came from decides where Save Back may write.
+    async function loadPDF(file, opts = {}) {
         setStatus('Loading PDF...');
         // Nothing about the open document changes until the new one has really
         // opened: a canceled password prompt or a bad file leaves it as it was.
@@ -1144,9 +1211,14 @@
                             showToast('Incorrect password - the PDF was not opened');
                             return false;
                         }
-                        pdfPassword = await customPrompt(
-                            attempt === 0 ? 'This PDF is password-protected. Enter the password:'
-                                          : 'Wrong password - try again:', 'Password');
+                        // The shell covers the editor while a file comes in from
+                        // Egnyte or Documents: it lifts the cover for this question.
+                        _emitAsking(true);
+                        try {
+                            pdfPassword = await customPrompt(
+                                attempt === 0 ? 'This PDF is password-protected. Enter the password:'
+                                              : 'Wrong password - try again:', 'Password', '', { password: true });
+                        } finally { _emitAsking(false); }
                         if (!pdfPassword) { setStatus('Open canceled - password required'); return false; }
                         continue;
                     }
@@ -1189,6 +1261,16 @@
             state.nextLayerId = 2;
             _docUndoStack.length = 0; // C1: never undo across documents
             _undoOrder.length = 0; _redoOrder.length = 0;
+            // Nothing measured, counted or found in the last document belongs to
+            // this one: a scale left over would put wrong lengths on a new drawing.
+            Object.keys(_pageScales).forEach((k) => delete _pageScales[k]);
+            measureScale = null; _scaleLocked = false;
+            _endFormFill();   // answers typed on the last file's form do not follow
+            _suppressCoverWarn = false;
+            _searchGen++; searchResults = []; searchCurrentIdx = -1; clearSearchHighlights();
+            if (dom.searchInfo) dom.searchInfo.textContent = '0/0';
+            { const rp = document.getElementById('searchResultsPanel'); if (rp) rp.style.display = 'none'; }
+            _updateScaleChip();
             markDirty(false);
             if (window.renderLayersPanel) window.renderLayersPanel();
             if (COMMENTS_ENABLED) importPdfComments(); // comment feature parked
@@ -1237,7 +1319,8 @@
                 if (state.pdfDoc && window.setScrollMode && !window.isScrollMode()) setScrollMode(true);
             }, 120);
 
-            // Generate thumbnails
+            // Generate thumbnails (a new document starts its list at the top)
+            dom.thumbnailList.scrollTop = 0;
             generateThumbnails();
 
             setStatus('PDF loaded successfully');
@@ -1245,6 +1328,7 @@
             // Tell the Nexus shell a document is open, so it can hide the top bar
             // for full-bleed editing (the landing screen keeps the bar).
             _emitEngineState();
+            try { window.dispatchEvent(new CustomEvent('pdf-engine:opened', { detail: { name: state.fileName || '', pages: state.totalPages || 0, host: !!opts.host } })); } catch (_) {}
             return true;
         } catch (err) {
             console.error(err);
@@ -1260,7 +1344,7 @@
                 const fixed = await repaired.save();
                 showToast('PDF was damaged - opened a repaired copy');
                 setStatus('Opened a repaired copy of a damaged PDF');
-                return await loadPDF(new File([fixed], (file && file.name) || 'repaired.pdf', { type: 'application/pdf' }));
+                return await loadPDF(new File([fixed], (file && file.name) || 'repaired.pdf', { type: 'application/pdf' }), opts);
             } catch (err2) {
                 // Total failure: restore the previous document's bytes so state
                 // stays consistent (state.pdfDoc still points at the old doc).
@@ -1287,15 +1371,27 @@
         // Save state on object modifications
         fabricCanvas.on('object:modified', (e) => {
             if (e && e.target && e.target.excludeFromExport) return; // crop box etc.
-            // Reshaping/moving a measurement must recompute its value (M3).
-            if (e && e.target && e.target._measure && typeof _remeasureShape === 'function') {
-                _remeasureShape(e.target);
-            }
+            // A measurement that was moved, stretched or turned - by itself or
+            // among several picked together - takes its label, arc, circle and
+            // cutouts along, and reads its value again from where it is now (M3).
+            const moved = _transformTargets(e && e.target);
+            _followStep(moved);
+            moved.forEach((o) => {
+                if (o._measure) { _remeasureShape(o); _redrawDecor(o); }
+                // A cutout moved or reshaped changes the area it was cut from.
+                else if (o._cutoutFor) { const area = _findMeasureShape(o._cutoutFor); if (area) _remeasureShape(area); }
+            });
             // A dragged caption gets/updates its leader line back to the anchor (M22).
             if (e && e.target && e.target._measureCaption && typeof _updateLeaderFor === 'function') {
                 _updateLeaderFor(e.target);
             }
             saveAnnotationState();
+        });
+        // Where each measurement stood when the drag began, so its label and the
+        // rest can be moved by exactly as much as it has moved.
+        fabricCanvas.on('before:transform', (e) => { _followStart(_transformTargets(e && e.transform && e.transform.target)); });
+        ['object:moving', 'object:scaling', 'object:rotating', 'object:skewing'].forEach((ev) => {
+            fabricCanvas.on(ev, (e) => { _followStep(_transformTargets(e && e.target)); });
         });
         // Live leader while dragging a caption.
         fabricCanvas.on('object:moving', (e) => {
@@ -1339,6 +1435,15 @@
                 if (typeof _syncCropApply === 'function') _syncCropApply();
             }
             if (!_isRestoring && e && e.target && !e.target.excludeFromExport) markDirty();
+            // Edited text that is deleted takes its patch along: the original
+            // words show again, instead of a blank patch nobody can pick up.
+            const gone = e && e.target;
+            // A cutout that is deleted gives its area back to the measurement.
+            if (!_isRestoring && gone && gone._cutoutFor) _cutoutChanged(gone);
+            if (!_isRestoring && gone && gone._isTextEdit && gone._editId) {
+                const cover = fabricCanvas.getObjects().find(o => o._isTextCover && o._editId === gone._editId);
+                if (cover) { _isRestoring = true; fabricCanvas.remove(cover); _isRestoring = false; fabricCanvas.requestRenderAll(); }
+            }
             updateUndoRedoButtons();
         });
 
@@ -1414,14 +1519,11 @@
         fabricCanvas.on('mouse:move', polyMove);
         fabricCanvas.on('mouse:dblclick', polyFinish);
 
-        // Count tool: each click drops a numbered marker.
-        fabricCanvas.on('mouse:down', handleCountClick);
-
         // Measurement / dimension tools (calibrate, length, perimeter, area).
         fabricCanvas.on('mouse:down', handleMeasureClick);
         fabricCanvas.on('mouse:move', handleMeasureMove);
         fabricCanvas.on('mouse:up', handleMeasureUp);
-        fabricCanvas.on('mouse:dblclick', measureFinish);
+        fabricCanvas.on('mouse:dblclick', handleMeasureDbl);
 
         // Text-snap highlight / underline / strikethrough
         fabricCanvas.on('mouse:down', handleHilightStart);
@@ -1520,7 +1622,7 @@
     async function _renderPageNow(pageNum, gen) {
         state.currentPage = pageNum;
         dom.pageInput.value = pageNum;
-        // Each sheet can carry its own stored scale (Store Scale in Page).
+        // Each sheet carries its own scale.
         _applyStoredScaleForPage(pageNum);
 
         setStatus(`Rendering page ${pageNum}...`);
@@ -1575,6 +1677,7 @@
             // Pre-populate text cache in background (ready for hover/click)
             buildTextItemsCache(pageNum);
             renderPageLinks(pageNum);
+            _renderFormFill(pageNum);
 
             // Search highlights must track every re-render (zoom, page ops)
             if (dom.searchBar.style.display === 'flex' && searchResults.length) {
@@ -1692,6 +1795,13 @@
         return run;
     }
     function _restoreNow(pageNum, gen) {
+        // A measurement still being clicked out was placed on the page and zoom
+        // that are going away: its points mean nothing on the new canvas (the
+        // length or area would come out wrong) - it is called off, and said so.
+        try {
+            if (measurePts.length || measureKind || _cutoutTarget) { measureCancel(); showToast('Measurement canceled - the page or zoom changed. Start it again.'); }
+            if (polyPts.length || polyKind) { polyCancel(); showToast('Shape canceled - the page or zoom changed. Start it again.'); }
+        } catch (_) {}
         // Anything added since the last save belongs to the page the canvas holds.
         saveCurrentAnnotations();
         _canvasPage = null;
@@ -1707,6 +1817,13 @@
             _isRestoring = false;
             fabricCanvas.renderAll();
             applyToolMode();
+            // A page that arrives with markups and no history (stamped on every
+            // page, restored by a document undo) starts its history from them:
+            // the first Undo here must never take them all away.
+            if (!(state.undoStacks[pageNum] || []).length && fabricCanvas.getObjects().length) {
+                const base = _safeCanvasJSON();
+                if (base) { base.__zoom = _canvasZoom; state.undoStacks[pageNum] = [JSON.stringify(base)]; }
+            }
             renderImportedCommentMarks(pageNum);
             updateUndoRedoButtons();
         };
@@ -1771,18 +1888,65 @@
         const rotated = objs.filter(Boolean).map(o => o.toObject());
         const newData = { ...data, objects: rotated };
         if (entry.fabricData) entry.fabricData = newData; else state.annotations[pageNum] = newData;
-        // Drop this page's undo/redo history: the pre-rotation snapshots are in
-        // the old coordinate space. (Rotate itself is undoable via pushDocSnapshot.)
-        delete state.undoStacks[pageNum];
+        // The pre-rotation snapshots are in the old coordinate space: the page's
+        // history starts again from what it holds now. (Rotate itself is undoable
+        // via pushDocSnapshot.)
+        _reseedUndo(pageNum);
+    }
+
+    // A page operation (rotate, crop, a document undo) leaves a page's undo
+    // snapshots in coordinates that no longer exist. Start its history again
+    // from the markups the page holds NOW - never from an empty stack, because
+    // the next change would then record "nothing" as the step to go back to and
+    // one Undo would wipe every markup on the page.
+    function _reseedUndo(pageNum) {
         delete state.redoStacks[pageNum];
+        const entry = state.annotations[pageNum];
+        const data = entry && (entry.fabricData || entry);
+        if (data && Array.isArray(data.objects) && data.objects.length) {
+            const base = JSON.parse(JSON.stringify(data));
+            base.__zoom = (entry && entry.zoom) || state.zoom;
+            state.undoStacks[pageNum] = [JSON.stringify(base)];
+        } else {
+            delete state.undoStacks[pageNum];
+        }
     }
 
     // Debounced thumbnail refresh so markups appear in the strip (B8) without
     // re-rendering every thumbnail on each stroke.
+    // Only the page that changed is drawn again, into the picture it already has:
+    // rebuilding the whole strip on every markup threw the list back to the top
+    // (on a long file, away from the page being worked on) and blanked it meanwhile.
     let _thumbRefreshT = null;
+    const _thumbStale = new Set();
     function _scheduleThumbRefresh() {
+        _thumbStale.add(_canvasPage != null ? _canvasPage : state.currentPage);
         if (_thumbRefreshT) clearTimeout(_thumbRefreshT);
-        _thumbRefreshT = setTimeout(() => { _thumbRefreshT = null; try { generateThumbnails(); } catch (_) {} }, 900);
+        _thumbRefreshT = setTimeout(() => {
+            _thumbRefreshT = null;
+            const pages = [..._thumbStale]; _thumbStale.clear();
+            pages.forEach((n) => { _refreshThumb(n).catch(() => {}); });
+        }, 900);
+    }
+    async function _refreshThumb(pageNum) {
+        if (!state.pdfDoc || pageNum < 1 || pageNum > state.totalPages) return;
+        const item = dom.thumbnailList.querySelector('.thumbnail-item[data-page="' + pageNum + '"]');
+        const shown = item && item.querySelector('canvas');
+        if (!shown) return;   // the strip is being built: it will draw this page itself
+        const gen = _thumbGen, doc = state.pdfDoc;
+        saveCurrentAnnotations();
+        const page = await doc.getPage(pageNum);
+        const viewport = page.getViewport({ scale: shown.width / page.getViewport({ scale: 1 }).width });
+        const fresh = document.createElement('canvas');
+        fresh.width = shown.width; fresh.height = shown.height;
+        const ctx = fresh.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, fresh.width, fresh.height);
+        await page.render({ canvasContext: ctx, viewport }).promise;
+        await _drawAnnotationsOnThumb(ctx, pageNum, viewport.width, viewport.height);
+        // A rebuilt strip or another document in the meantime owns the list now.
+        if (gen !== _thumbGen || doc !== state.pdfDoc || !shown.isConnected) return;
+        shown.getContext('2d').drawImage(fresh, 0, 0);
     }
 
     // ── Undo / Redo ──
@@ -1819,21 +1983,27 @@
     function saveAnnotationState() {
         // Skip if we're in the middle of restoring annotations (loadFromJSON fires object:added)
         if (_isRestoring) return;
+        const page = _canvasPage != null ? _canvasPage : state.currentPage;
+        _sanitizeTextStyles();   // ensure serialization can't throw (A5/A6)
+        const snap = _safeCanvasJSON();
+        if (snap) snap.__zoom = _canvasZoom; // snapshot is only valid at this zoom
+        const text = snap ? JSON.stringify(snap) : null;
+        // One press of Undo is one change. Several things report the same change
+        // (a text box says so when it is added and again when typing ends): a
+        // snapshot that is the page exactly as the last one left it is no step.
+        const top = (state.undoStacks[page] || []).slice(-1)[0];
+        if (text && top === text) { updateUndoRedoButtons(); return; }
         markDirty();
         _scheduleThumbRefresh();   // reflect the new/changed markup in thumbnails (B8)
-        const page = _canvasPage != null ? _canvasPage : state.currentPage;
         if (!state.undoStacks[page]) state.undoStacks[page] = [];
-        _sanitizeTextStyles();   // ensure serialization can't throw (A5/A6)
         // Seed a baseline snapshot representing the canvas *before* this action so
         // the very first annotation on a page can be undone (undo needs length > 1).
         if (state.undoStacks[page].length === 0) {
             const baseline = _safeCanvasJSON();
             if (baseline) { baseline.objects = []; state.undoStacks[page].push(JSON.stringify(baseline)); }
         }
-        const snap = _safeCanvasJSON();
         if (!snap) { updateUndoRedoButtons(); return; }   // never abort silently
-        snap.__zoom = _canvasZoom; // snapshot is only valid at this zoom
-        state.undoStacks[page].push(JSON.stringify(snap));
+        state.undoStacks[page].push(text);
         // Limit stack size
         if (state.undoStacks[page].length > 50) {
             state.undoStacks[page].shift();
@@ -1849,8 +2019,8 @@
     const _undoOrder = [];   // chronological page log - the single global timeline (A5)
     const _redoOrder = [];   // pages available to redo, in reverse-chronological order
 
-    let _undoNavigating = false;   // suppress order-mutation during an undo-jump
     function undo(_forcedPage) {
+        _flushNudge();
         // The canvas behind the continuous view is not on screen: undo on the page.
         if (window.isScrollMode && window.isScrollMode() && (_undoOrder.length || _docUndoStack.length)) {
             _exitScrollForOp().then(() => undo(_forcedPage));
@@ -1877,10 +2047,9 @@
             return;
         }
         if (targetPage !== state.currentPage) {
-            _undoNavigating = true;
             goToPage(targetPage);
             // Finish the SAME undo after the page renders - one press, jump bundled.
-            _canvasReady().then(() => { _undoNavigating = false; undo(targetPage); });
+            _canvasReady().then(() => undo(targetPage));
             return;
         }
         const page = targetPage;
@@ -1929,6 +2098,7 @@
     }
 
     function redo() {
+        _flushNudge();
         if (window.isScrollMode && window.isScrollMode() && _redoOrder.length) {
             _exitScrollForOp().then(() => redo());
             return;
@@ -1990,6 +2160,11 @@
     // Without this, edited text drifts and exports at the wrong size.
     function rescaleCanvasObjects(ratio) {
         if (!fabricCanvas || !ratio || ratio === 1) return;
+        // Several markups selected together are placed from the middle of their
+        // selection, not from the page: scaled like that they jumped apart on
+        // every zoom step. The selection is let go first, so each is on the page.
+        const sel = fabricCanvas.getActiveObject();
+        if (sel && sel.type === 'activeSelection') { _isRestoring = true; fabricCanvas.discardActiveObject(); _isRestoring = false; }
         fabricCanvas.getObjects().forEach((o) => {
             o.left = (o.left || 0) * ratio;
             o.top = (o.top || 0) * ratio;
@@ -2007,6 +2182,9 @@
             if (o.strokeWidth && (o.strokeUniform || o.type === 'i-text' || o.type === 'text' || o.type === 'textbox')) {
                 o.strokeWidth = o.strokeWidth * ratio;
             }
+            // Where a measurement's label belongs is a place on the page as well:
+            // left at the old zoom, its leader ran off to nowhere after a zoom.
+            if (o._anchor) o._anchor = { x: o._anchor.x * ratio, y: o._anchor.y * ratio };
             o.setCoords();
         });
         fabricCanvas.renderAll();
@@ -2028,7 +2206,6 @@
         renderPage(state.currentPage);
     }
 
-    function _maybeScrollZoom() { if (window.isScrollMode && window.isScrollMode()) { window.rerenderScrollForZoom(); return true; } return false; }
     // Apply a freshly computed zoom to whichever view is active. In continuous
     // scroll the single-page canvas is frozen, so renderPage() would do nothing
     // (that was the "Fit does nothing" bug) - re-render the scroll view instead.
@@ -2157,6 +2334,9 @@
             document.querySelectorAll('.dropdown-menu.open').forEach(m => { if (m.id !== own) m.classList.remove('open'); });
         }, 0);
         dom.mainContainer.classList.toggle('with-paint-bar', isPaintTool);
+        // The scale shows while a measuring tool is in hand, set or not: after the
+        // click settles, since the measure kind is chosen around this call.
+        setTimeout(() => { try { _updateScaleChip(); } catch (_) {} }, 0);
 
         // Edit Text and the Eraser only paint over the page: say so while they are armed.
         const toolNote = document.getElementById('toolNote');
@@ -2186,6 +2366,11 @@
         // Prevents the formatting row lingering after a tool/ribbon switch and the
         // ~36px layout jump it caused (B7).
         if (state.activeTool !== 'select') {
+            const active = fabricCanvas.getActiveObject();
+            // Words still being typed are finished FIRST, so they are recorded as
+            // a step: picking another tool used to end the typing unrecorded, and
+            // the next Undo took the text away along with whatever came before it.
+            if (active && active.isEditing) { try { active.exitEditing(); } catch (_) {} }
             if (fabricCanvas.getActiveObject()) { _isRestoring = true; fabricCanvas.discardActiveObject(); _isRestoring = false; }
             hideContextualBars();
         }
@@ -2199,8 +2384,12 @@
         fabricCanvas.defaultCursor = 'default';
         fabricCanvas.hoverCursor = 'move';
         fabricCanvas.forEachObject((obj) => {
-            obj.selectable = true;
-            obj.evented = true;
+            // An Edit Text patch and a measurement's arc or circle are not things
+            // to pick up by themselves: dragged away, the patch uncovers the old
+            // words and the arc leaves its measurement. They go with their owner.
+            const inert = !!(obj._isTextCover || obj._measureDecor || _isCountNumber(obj));
+            obj.selectable = !inert;
+            obj.evented = !inert;
         });
 
         switch (state.activeTool) {
@@ -2215,7 +2404,7 @@
                     // Existing text stays editable so you can click it to re-edit
                     // (text was write-once before); everything else is inert so a
                     // click on empty canvas creates a new box.
-                    const isText = obj.type === 'i-text' || obj.type === 'text' || obj.type === 'textbox';
+                    const isText = (obj.type === 'i-text' || obj.type === 'text' || obj.type === 'textbox') && !_isCountNumber(obj);
                     obj.selectable = isText;
                     obj.evented = isText;
                 });
@@ -2417,7 +2606,9 @@
         // Switching tools (or re-picking one) must abandon any half-drawn
         // measurement - otherwise the leftover points + preview leak into the
         // next tool and it finishes a bogus shape from the old anchor.
-        if (k !== shapeKind) { try { measureCancel(); } catch (_) {} }
+        // Re-picking the SAME tool does too: a stray first click of Calibrate
+        // used to wait, unseen, to be the start of the next line.
+        try { measureCancel(); } catch (_) {}
         shapeKind = k;
         // One-line hint per measure tool so the click sequence + snapping is discoverable.
         const hints = {
@@ -2496,6 +2687,8 @@
         polyPreview = (polyKind === 'polygon')
             ? new fabric.Polygon(pts, base)
             : new fabric.Polyline(pts, { ...base, fill: '' });
+        // A guide, like the measuring rubber band: never banked or saved.
+        polyPreview.excludeFromExport = true;
         _isRestoring = true;
         fabricCanvas.add(polyPreview);
         _isRestoring = false;
@@ -2540,27 +2733,6 @@
         fabricCanvas.renderAll();
     }
 
-    // ── Count tool ─────────────────────────────────────────────────────────────
-    // When the 'count' shape kind is active, each click drops a numbered marker.
-    // The number auto-increments across clicks so you can tally items on a plan.
-    // The count is per current session/page; markers carry _countMark so a live
-    // total can be read from the canvas.
-    let countNext = 1;
-    function countNextNumber() {
-        // Resume numbering after the highest existing count marker on this page.
-        let max = 0;
-        if (fabricCanvas) fabricCanvas.forEachObject((o) => { if (o._countMark && o._countNum > max) max = o._countNum; });
-        return max + 1;
-    }
-    function handleCountClick(opt) {
-        if (state.activeTool !== 'shape' || shapeKind !== 'count') return;
-        // S2: the old Shapes Count is unified with Measure > Count so there's ONE
-        // tally in the Markups list. Delegate to the measure count engine.
-        if (opt.target && (opt.target._countMark || opt.target._measurePt)) return;
-        const p = fabricCanvas.getPointer(opt.e);
-        placeCountMarker(p);
-    }
-
     // ── Measurement / Dimension (Bluebeam-style, with scale calibration) ────────
     // measureScale = real-world units per PAGE pixel (i.e. at zoom 1). Set once by
     // calibrating against a known distance; then length/area/perimeter read out in
@@ -2568,9 +2740,8 @@
     let measureScale = null;   // number (units per page-pixel) | null = uncalibrated
     let measureUnit = 'ft';    // display unit label
     let _scaleLocked = false;  // when true, Calibrate/Set Scale are blocked
-    // Per-page stored scales: page number -> { scale, unit }. "Store Scale in
-    // Page" saves here so each sheet keeps its own calibration across page
-    // switches, save, and reload.
+    // Per-page scales: page number -> { scale, unit }. Every scale change is
+    // kept here, so each sheet keeps its own calibration while the file is open.
     const _pageScales = {};
     // Live-scale chip updater; reassigned to the real implementation below. A
     // let-with-stub avoids a temporal-dead-zone error from callers that run
@@ -2586,15 +2757,15 @@
     // lock, for the toolbar chip (M6). measureScale is real-units per page-pixel;
     // page-pixels are PDF points, so 1 inch = 72 px.
     function _scaleChipText() {
-        if (!measureScale) return 'No scale - click to set';
+        if (!measureScale) return 'No scale yet - click to set one';
         const perInch = measureScale * 72;   // real units represented by 1 inch on the page
         const shown = perInch >= 100 ? perInch.toFixed(0) : perInch.toFixed(2);
-        return '1 in = ' + shown + ' ' + measureUnit + '  ·  ' + measureUnit + '  ·  ' + _mPrecision() + 'dp' + (_scaleLocked ? '  ·  Locked' : '');
+        return 'Scale: 1 in = ' + shown + ' ' + measureUnit + (_scaleLocked ? ', locked' : '');
     }
     _updateScaleChip = function () {
         const chip = document.getElementById('scaleChip');
         if (chip) {
-            chip.style.display = (state && state.pdfDoc) ? 'inline-flex' : 'none';
+            chip.style.display = (state && state.pdfDoc && (measureScale || (window.isMeasureActive && window.isMeasureActive()))) ? 'inline-flex' : 'none';
             chip.textContent = _scaleChipText();
             chip.classList.toggle('scale-chip-unset', !measureScale);
         }
@@ -2623,13 +2794,6 @@
         _updateScaleChip();
         return _scaleLocked;
     };
-    window.storeScaleInPage = function () {
-        if (!measureScale) { showToast('Set a scale first, then store it'); return; }
-        _pageScales[state.currentPage] = { scale: measureScale, unit: measureUnit };
-        showToast('Scale stored on page ' + state.currentPage + ' - it will reload with this sheet');
-        setStatus('Scale stored in page ' + state.currentPage);
-        _updateScaleChip();
-    };
     // ISO 32000 defines a page /VP viewport with a /Measure dict (the "embedded
     // scale"). Read it via pdf-lib if present so a drawing that already carries a
     // scale can be used without re-calibrating.
@@ -2641,10 +2805,9 @@
             const vp = page.node.lookup(PDFLib.PDFName.of('VP'));
             const found = _readEmbeddedMeasure(vp);
             if (!found) { showToast('No embedded scale found in this PDF - use Calibrate or Set Scale'); return; }
-            measureScale = found.scale; measureUnit = found.unit;
-            _pageScales[state.currentPage] = { scale: measureScale, unit: measureUnit };
-            showToast('Using the PDF\'s embedded scale - measurements show in ' + measureUnit);
-            setStatus('Embedded scale loaded: measurements in ' + measureUnit);
+            // The one path every scale change takes: the scale line updates and
+            // measurements already on the page are offered a recalculation.
+            await _applyScaleChange(found.scale, _normUnit(found.unit) || found.unit, 'Embedded scale loaded');
         } catch (e) { console.warn(e); showToast('Could not read an embedded scale from this PDF'); }
     };
     // Parse a /VP array's first /Measure /RL (ratio) into units-per-page-pixel.
@@ -2674,7 +2837,6 @@
     let measurePts = [];       // active measurement points (canvas px)
     let measurePreview = null; // live fabric preview
     let measureKind = null;    // 'mlength' | 'mperim' | 'marea' while collecting
-    let pendingCalib = null;   // {p1, p2} awaiting the real-length prompt
     let _cutoutTarget = null;  // the area shape a cutout is being subtracted from
     // Measurements keep their OWN color, independent of the last drawing tool
     // (M16). Defaults to a blueprint blue; the Edit dialog and a measure color
@@ -2744,25 +2906,31 @@
             chip.addEventListener('click', () => { window.applyToolPreset(name); window.renderToolChest(); });
             chip.addEventListener('contextmenu', (e) => {
                 e.preventDefault();
-                if (confirm('Delete preset "' + name + '"?')) window.deleteToolPreset(name);
+                _choiceModal('Delete Preset', 'Delete the preset "' + escH(name) + '"?', [{ key: 'go', label: 'Delete Preset' }])
+                    .then((c) => { if (c === 'go') window.deleteToolPreset(name); });
             });
         });
     };
     _loadToolChest();
     // Global show/hide for all measurement captions on the plan (M21).
     let _measureLabelsHidden = false;
+    // A measurement's label, or the leader drawn to one.
+    function _isMeasureLabel(o) { return !!o && ((o._midLink && o.type === 'text') || !!o._isLeader); }
+    // Hidden labels: every label while they are switched off, and the label of a
+    // measurement whose own "Hide the label" is ticked. A hidden label is hidden
+    // on the page AND left out of the saved file - what you see is what you save,
+    // as with a hidden layer.
+    function _labelOff(o) { return _isMeasureLabel(o) && (_measureLabelsHidden || !!o._labelHidden); }
     window.toggleMeasureLabels = function () {
         _measureLabelsHidden = !_measureLabelsHidden;
         if (fabricCanvas) {
-            fabricCanvas.forEachObject((o) => {
-                if (o._midLink && o.type === 'text') o.set({ visible: !_measureLabelsHidden });
-            });
-            fabricCanvas.requestRenderAll(); saveCurrentAnnotations();
+            applyLayerVisibility(); saveCurrentAnnotations();
+            markDirty();   // it changes what the saved file holds
         }
         showToast(_measureLabelsHidden ? 'Measurement labels hidden' : 'Measurement labels shown');
         return _measureLabelsHidden;
     };
-    window.setMeasurePrecision = function (n) { _measurePrecision = Math.max(0, Math.min(6, n | 0)); if (window.renderMeasureList) window.renderMeasureList(); };
+    window.setMeasurePrecision = function (n) { _measurePrecision = Math.max(0, Math.min(6, n | 0)); _relabelAllOnPage(); };
 
     // Canvas px -> page px (undo the zoom) so measurements are zoom-independent.
     const toPagePx = (d) => d / (state.zoom || 1);
@@ -2787,14 +2955,13 @@
         let best = null, bestD = SNAP_PX;
         fabricCanvas.forEachObject((o) => {
             if (!o._measure && !o._measurePt) return;
-            const verts = [];
-            if (o.type === 'line') { verts.push({ x: o.x1, y: o.y1 }, { x: o.x2, y: o.y2 }); }
-            else if (o.points && o.points.length) {
-                // Polyline/Polygon points are relative to the object's own origin.
-                const ox = o.left, oy = o.top;
-                const px0 = o.pathOffset ? o.pathOffset.x : 0, py0 = o.pathOffset ? o.pathOffset.y : 0;
-                o.points.forEach(pt => verts.push({ x: ox + (pt.x - px0), y: oy + (pt.y - py0) }));
-            } else if (o._measurePt) { verts.push({ x: o.left, y: o.top }); }
+            // Where the ends and corners really are on the page now. (The old sums
+            // put a polygon's corners half its width up and left of the truth, and
+            // a line's ends at its middle after any zoom or page change.)
+            let verts = [];
+            if (o.type === 'line') verts = _measureEnds(o);
+            else if (o.points && o.points.length) verts = _absVerts(o);
+            else if (o._measurePt) verts = [{ x: o.left, y: o.top }];
             for (const v of verts) {
                 const d = Math.hypot(v.x - p.x, v.y - p.y);
                 if (d < bestD) { bestD = d; best = v; }
@@ -2955,16 +3122,6 @@
     }
     window.setMeasureScaleDirect = setScaleDirect;
 
-    function fmtMeasure(pagePixels, kind) {
-        if (!measureScale) return '(set scale first)';
-        if (kind === 'area') {
-            const val = pagePixels * measureScale * measureScale; // px^2 -> unit^2
-            return _fmtNum(val) + ' ' + measureUnit + '²';
-        }
-        const val = pagePixels * measureScale;
-        return _fmtNum(val) + ' ' + measureUnit;
-    }
-
     function measureStyleBase() {
         const sw = parseInt(dom.sizePicker.value, 10) || 2;
         // Measurements use their own color state, NOT the last drawing tool's (M16).
@@ -2987,6 +3144,135 @@
             a += pts[i].x * pts[j].y - pts[j].x * pts[i].y;
         }
         return Math.abs(a) / 2;
+    }
+
+    // The two ends of a measured line, where they are on the canvas now.
+    function _measureEnds(o) {
+        const mtx = o.calcTransformMatrix(); const c = o.calcLinePoints();
+        return [fabric.util.transformPoint({ x: c.x1, y: c.y1 }, mtx),
+                fabric.util.transformPoint({ x: c.x2, y: c.y2 }, mtx)];
+    }
+    // Where a measurement's label belongs, worked out from where the shape is.
+    function _measureAnchor(o) {
+        const m = o && o._measure; if (!m) return null;
+        if (o.type === 'line') { const [a, b] = _measureEnds(o); return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - 12 }; }
+        if (o.points && o.points.length) {
+            const v = _absVerts(o);
+            if (m.kind === 'mangle') return v[1] ? { x: v[1].x + 14, y: v[1].y - 14 } : null;
+            if (m.area || m.cubic) return { x: v.reduce((t, q) => t + q.x, 0) / v.length, y: v.reduce((t, q) => t + q.y, 0) / v.length };
+            return { x: v[0].x, y: v[0].y - 14 };
+        }
+        // A count dot or a filled room: from its middle (true inside a selection too).
+        const c = fabric.util.transformPoint({ x: 0, y: 0 }, o.calcTransformMatrix());
+        return m.kind === 'mcount' ? { x: c.x, y: c.y - 16 } : c;
+    }
+    // A count's number: text tied to its dot, not a caption of its own.
+    function _isCountNumber(o) { return !!(o && o._midLink && o.type === 'text' && !o._measureCaption); }
+    // What belongs to a measurement besides its shape: its label (a count's
+    // number), the arc or circle drawn for it, a leader, an area's cutouts.
+    function _measureFollowers(mid) {
+        const out = [];
+        if (!mid || !fabricCanvas) return out;
+        fabricCanvas.forEachObject((o) => {
+            if (o._measure) return;
+            if (o._midLink === mid || o._cutoutFor === mid || (o._measureDecor && o._decorFor === mid)) out.push(o);
+        });
+        return out;
+    }
+    function _shiftFollowers(shape, dx, dy) {
+        if (!shape || !shape._measure || (!dx && !dy)) return;
+        _measureFollowers(shape._measure._mid).forEach((o) => {
+            if (o._anchor) o._anchor = { x: o._anchor.x + dx, y: o._anchor.y + dy };
+            // Picked up together with its measurement, it has moved already.
+            if (o.group && o.group === shape.group) return;
+            o.set({ left: (o.left || 0) + dx, top: (o.top || 0) + dy });
+            o.setCoords();
+        });
+    }
+    // The markups a drag, a stretch or a nudge is acting on.
+    function _transformTargets(t) {
+        if (!t) return [];
+        if (Array.isArray(t)) return t;
+        return t.type === 'activeSelection' && t.getObjects ? t.getObjects() : [t];
+    }
+    // Following works by difference: where each measurement's label belonged
+    // when the move began, against where it belongs now.
+    let _followFrom = new Map();
+    function _followStart(targets) {
+        _followFrom = new Map();
+        _transformTargets(targets).forEach((o) => {
+            if (!o || !o._measure) return;
+            const a = _measureAnchor(o); if (a) _followFrom.set(o, a);
+        });
+    }
+    function _followStep(targets) {
+        _transformTargets(targets).forEach((o) => {
+            if (!o || !o._measure) return;
+            const was = _followFrom.get(o), now = _measureAnchor(o);
+            if (was && now) _shiftFollowers(o, now.x - was.x, now.y - was.y);
+            if (now) _followFrom.set(o, now);
+        });
+    }
+    // An angle's arc and a radius's circle are drawn from the shape: after it is
+    // stretched or turned they are drawn again, so they fit it.
+    function _redrawDecor(shape) {
+        const m = shape && shape._measure;
+        if (!m || (m.kind !== 'mangle' && m.kind !== 'mradius')) return;
+        const old = fabricCanvas.getObjects().filter(o => o._measureDecor && !o._isLeader && o._decorFor === m._mid);
+        _isRestoring = true; old.forEach(o => fabricCanvas.remove(o)); _isRestoring = false;
+        const color = shape.stroke || m.color;
+        if (m.kind === 'mangle') {
+            const v = _absVerts(shape);
+            if (v.length >= 3) drawAngleArc([v[0], v[1], v[2]], color, m._mid, shape._layerId);
+        } else if (shape.type === 'line') {
+            const [a, b] = _measureEnds(shape);
+            drawRadiusCircle(a, Math.hypot(b.x - a.x, b.y - a.y), color, m._mid, shape._layerId);
+        }
+        // Under its measurement, where it was drawn first.
+        const at = fabricCanvas.getObjects().indexOf(shape);
+        fabricCanvas.getObjects().filter(o => o._measureDecor && !o._isLeader && o._decorFor === m._mid)
+            .forEach((o) => { _isRestoring = true; o.moveTo(Math.max(0, at)); _isRestoring = false; });
+    }
+    // Everything a measurement is made of goes onto the page as ONE change: its
+    // shape, its label and its arc or circle used to be three, so one Undo took
+    // the label off and left a line with no value. While a tool is still in hand
+    // the new pieces cannot be grabbed either: the next click starts a point.
+    function _addMeasureParts(...objs) {
+        const armed = state.activeTool !== 'select';
+        _isRestoring = true;
+        objs.forEach((o) => {
+            if (!o) return;
+            if (o._layerId === undefined) o._layerId = state.activeLayer;
+            if (armed) { o.selectable = false; o.evented = false; }
+            fabricCanvas.add(o);
+        });
+        _isRestoring = false;
+    }
+    // The area, in page px squared, of the cutouts still drawn for a measurement.
+    function _cutoutAreaPx(mid) {
+        let a = 0;
+        fabricCanvas.forEachObject((o) => {
+            if (o._cutoutFor === mid && o.points) a += toPagePx(toPagePx(polyAreaPx(_absVerts(o))));
+        });
+        return a;
+    }
+    // A cutout was drawn, moved, copied or deleted: its area is measured again.
+    function _cutoutChanged(voidShape) {
+        const area = voidShape && voidShape._cutoutFor ? _findMeasureShape(voidShape._cutoutFor) : null;
+        if (area) { _remeasureShape(area); fabricCanvas.requestRenderAll(); }
+    }
+    // The six units a scale can be in, from whatever was typed: 10 feet, 10 FT, 10'.
+    function _normUnit(u) {
+        const k = String(u == null ? '' : u).trim().toLowerCase().replace(/\.$/, '');
+        const names = {
+            mm: 'mm', millimeter: 'mm', millimeters: 'mm', millimetre: 'mm', millimetres: 'mm',
+            cm: 'cm', centimeter: 'cm', centimeters: 'cm', centimetre: 'cm', centimetres: 'cm',
+            m: 'm', meter: 'm', meters: 'm', metre: 'm', metres: 'm',
+            in: 'in', inch: 'in', inches: 'in', '"': 'in', "''": 'in',
+            ft: 'ft', foot: 'ft', feet: 'ft', "'": 'ft',
+            yd: 'yd', yds: 'yd', yard: 'yd', yards: 'yd',
+        };
+        return names[k] || null;
     }
 
     function measureLabel(text, x, y) {
@@ -3055,7 +3341,7 @@
 
     // Decorative angle arc + short extension marks at the vertex (M25). Tagged
     // _measureDecor so it is cleaned up with its parent measurement.
-    function drawAngleArc(pts, color, mid) {
+    function drawAngleArc(pts, color, mid, layerId) {
         const [a, b, c] = pts;
         const r = Math.min(28, Math.hypot(a.x - b.x, a.y - b.y) * 0.4, Math.hypot(c.x - b.x, c.y - b.y) * 0.4) || 20;
         let a1 = Math.atan2(a.y - b.y, a.x - b.x);
@@ -3069,17 +3355,17 @@
             path.push({ x: b.x + Math.cos(ang) * r, y: b.y + Math.sin(ang) * r });
         }
         const arc = new fabric.Polyline(path, { stroke: color, strokeWidth: 1.5, fill: '', selectable: false, evented: false, objectCaching: false });
-        arc._measureDecor = true; arc._decorFor = mid; arc._layerId = state.activeLayer;
+        arc._measureDecor = true; arc._decorFor = mid; arc._layerId = layerId !== undefined ? layerId : state.activeLayer;
         _isRestoring = true; fabricCanvas.add(arc); _isRestoring = false;
     }
 
     // Decorative circle for a radius measurement (M26). center in canvas px,
     // radiusPx the drawn radius in canvas px.
-    function drawRadiusCircle(center, radiusPx, color, mid) {
+    function drawRadiusCircle(center, radiusPx, color, mid, layerId) {
         const circ = new fabric.Circle({ left: center.x, top: center.y, radius: radiusPx,
             originX: 'center', originY: 'center', stroke: color, strokeWidth: 1.2,
             fill: '', strokeDashArray: [4, 3], selectable: false, evented: false, objectCaching: false });
-        circ._measureDecor = true; circ._decorFor = mid; circ._layerId = state.activeLayer;
+        circ._measureDecor = true; circ._decorFor = mid; circ._layerId = layerId !== undefined ? layerId : state.activeLayer;
         _isRestoring = true; fabricCanvas.add(circ); _isRestoring = false;
     }
 
@@ -3094,6 +3380,9 @@
             : areaKind
             ? new fabric.Polygon(pts, { ...base, fill: 'rgba(76,110,245,0.12)' })
             : new fabric.Polyline(pts, { ...base, fill: '' });
+        // The rubber band is a guide, never part of the document: it must not be
+        // banked with the page's markups or written into a saved file.
+        shape.excludeFromExport = true;
         _isRestoring = true; fabricCanvas.add(shape); measurePreview = shape; _isRestoring = false;
         fabricCanvas.renderAll();
     }
@@ -3134,6 +3423,10 @@
         if (m.kind === 'mangle' || m.kind === 'mcount') return;   // scale-free
         if (!measureScale) return;
         if (m.kind === 'mvolume') {
+            // The depth was typed in the unit of the day: it changes unit with the rest.
+            if (m.depth && m.unit && m.unit !== measureUnit && UNIT_MM[m.unit] && UNIT_MM[measureUnit]) {
+                m.depth = +(m.depth * UNIT_MM[m.unit] / UNIT_MM[measureUnit]).toPrecision(10);
+            }
             const areaNow = m.geomPx * measureScale * measureScale;   // geomPx here = area px^2
             m.baseArea = areaNow;
             m.value = areaNow * (m.depth || 1);
@@ -3165,8 +3458,12 @@
             m.geomPx = toPagePx(Math.hypot(b.x - a.x, b.y - a.y));
         } else if (shape.points) {
             const v = _absVerts(shape);
-            if (m.area || m.cubic) m.geomPx = toPagePx(toPagePx(polyAreaPx(v)));
-            else m.geomPx = toPagePx(polyLenPx(v, m.kind === 'mperim'));
+            if (m.area || m.cubic) {
+                // The outline, less the cutouts still drawn for it. (Moving an area
+                // used to put its cutouts' area back; deleting a cutout never did.)
+                m.cutoutPx = _cutoutAreaPx(m._mid);
+                m.geomPx = Math.max(0, toPagePx(toPagePx(polyAreaPx(v))) - m.cutoutPx);
+            } else m.geomPx = toPagePx(polyLenPx(v, m.kind === 'mperim'));
         }
         _recomputeMeasure(m);
         _relabelMeasure(m, shape);
@@ -3182,7 +3479,7 @@
     }
     // The default on-plan caption for a measurement (² / ³ / ° rendered right).
     function _autoLabelText(m) {
-        if (m.kind === 'mcount') return String(m.value);
+        if (m.kind === 'mcount') return String(m.num || m.value);
         if (m.kind === 'mangle') return _fmtNum(m.value) + '°';
         if (m.kind === 'mradius') return 'R ' + _fmtNum(m.value) + ' ' + m.unit
             + '  (Ø ' + _fmtNum(m.diameter || m.value * 2) + ' ' + m.unit + ')';
@@ -3207,7 +3504,17 @@
         return n;
     }
 
-    let _countSeq = 0;
+    // Write every label on the page again as its measurement reads NOW - for a
+    // change of decimal places. Nothing is recalculated: a value "kept as taken"
+    // under an older scale stays as taken.
+    function _relabelAllOnPage() {
+        if (!fabricCanvas) return;
+        fabricCanvas.forEachObject((o) => { if (o._measure) _relabelMeasure(o._measure, o); });
+        fabricCanvas.requestRenderAll();
+        saveCurrentAnnotations();
+        if (window.renderMeasureList) window.renderMeasureList();
+    }
+
     let _countGroup = 'Count';   // the subject the current count session drops into (M27)
     window.setCountGroup = function (name) { _countGroup = (name || 'Count').trim() || 'Count'; };
     // A15: name + color the current count group, so counts of different kinds
@@ -3230,24 +3537,39 @@
         setStatus('Count "' + _countGroup + '": click to drop markers under this group');
         showToast('Counting "' + _countGroup + '"');
     };
-    function placeCountMarker(p) {
-        const color = _measureColor();
+    // The next number in a count group on this page: each group counts from 1
+    // on each sheet. (One counter used to run across every group, page and file,
+    // so a new group "Windows" began at 6.)
+    function _nextCountNumber(group) {
+        let max = 0, n = 0;
+        fabricCanvas.forEachObject((o) => {
+            const m = o._measure;
+            if (!m || m.kind !== 'mcount' || (m.subject || 'Count') !== group) return;
+            n += 1;
+            if (m.num > max) max = m.num;
+        });
+        return Math.max(max, n) + 1;
+    }
+    function placeCountMarker(p, group, color) {
+        group = group || _countGroup;
+        color = color || _measureColor();
+        const n = _nextCountNumber(group);
         const dot = new fabric.Circle({ left: p.x, top: p.y, radius: 6, fill: color,
             stroke: '#fff', strokeWidth: 1.5, originX: 'center', originY: 'center', selectable: true });
-        _countSeq += 1;
-        const num = new fabric.Text(String(_countSeq), { left: p.x, top: p.y - 16, fontSize: 12,
+        const num = new fabric.Text(String(n), { left: p.x, top: p.y - 16, fontSize: 12,
             fill: '#fff', backgroundColor: color, fontFamily: 'sans-serif', padding: 2,
-            originX: 'center', originY: 'center', selectable: false });
+            originX: 'center', originY: 'center', selectable: false, evented: false });
         dot._measurePt = true;   // so endpoint-snap can see it
         dot._measure = _tagMeasure(dot, { kind: 'mcount', type: 'Count', value: 1, unit: '', area: false,
-                         page: state.currentPage, label: '', subject: _countGroup });
+                         page: state.currentPage, label: '', subject: group, num: n });
         dot._measure.color = color;   // fill color, so the list swatch isn't empty (M27)
-        num._measureLabelFor = dot._measure;
         num._midLink = dot._measure._mid;
-        fabricCanvas.add(dot); fabricCanvas.add(num);
+        _addMeasureParts(dot, num);
+        num.selectable = false; num.evented = false;
         saveAnnotationState(); saveCurrentAnnotations();
         if (window.renderMeasureList) window.renderMeasureList();
-        setStatus('Count "' + _countGroup + '": ' + _countSeq + ' - click to add more, switch tools when done');
+        setStatus('Count "' + group + '": ' + n + ' - click to add more, switch tools when done');
+        return dot;
     }
 
     // Set Scale dialog (Bluebeam-style): type the scale directly, e.g. 1 in =
@@ -3308,33 +3630,38 @@
                     overlay.querySelector('[data-k="realVal"]').value = rv;
                     overlay.querySelector('[data-k="realUnit"]').value = ru;
                 });
-            });
+            },
+            // A scale needs a number above zero on both sides: said in the dialog,
+            // which stays open with what was typed.
+            (vals) => (parseFloat(vals.pageVal) > 0 && parseFloat(vals.realVal) > 0) ? ''
+                : 'Enter a number above zero on both sides of the scale.');
         if (!v) return;
         const pv = parseFloat(v.pageVal), rv = parseFloat(v.realVal);
         if (!(pv > 0) || !(rv > 0)) { showToast('Enter valid numbers on both sides'); return; }
-        // Apply precision immediately and re-render (N3). Parse carefully: "0 dp"
-        // is a valid choice, so `parseInt(...) || 2` would WRONGLY snap 0 back to
-        // 2 (0 is falsy). Use the parsed value whenever it's a real number.
+        // Decimal places first. Parse carefully: "0 dp" is a valid choice, so
+        // `parseInt(...) || 2` would WRONGLY snap 0 back to 2 (0 is falsy). The
+        // labels are written again at the new precision and NOTHING is
+        // recalculated: a value kept as taken under an older scale stays as taken.
+        let precisionChanged = false;
         if (v.precision !== undefined) {
             const pp = parseInt(v.precision, 10);
-            _measurePrecision = Number.isFinite(pp) ? Math.max(0, Math.min(6, pp)) : _measurePrecision;
-            _recomputeAllOnPage();   // relabels every measurement at the new precision
+            const next = Number.isFinite(pp) ? Math.max(0, Math.min(6, pp)) : _measurePrecision;
+            precisionChanged = next !== _measurePrecision;
+            _measurePrecision = next;
+            if (precisionChanged) _relabelAllOnPage();
         }
         const newScale = (1 / PT_PER_MM / UNIT_MM[v.pageUnit]) * (rv / pv);
-        // N2: if the scale value is unchanged (e.g. the user only touched
-        // precision), don't fire the "scale changed - recalculate?" prompt.
-        const scaleUnchanged = measureScale != null && v.realUnit === measureUnit
-            && Math.abs(newScale - measureScale) < 1e-9;
-        if (scaleUnchanged) { _updateScaleChip(); showToast('Updated'); return; }
-        if (v.scope === 'all') {
-            // Set the same scale on every page (M6 "apply to all").
-            for (let i = 1; i <= (state.totalPages || 1); i++) _pageScales[i] = { scale: newScale, unit: v.realUnit };
-            measureScale = newScale; measureUnit = v.realUnit;
-            _recomputeAllOnPage(); _updateScaleChip();
-            showToast('Scale applied to all ' + (state.totalPages || 1) + ' pages');
-        } else {
-            await setScaleDirect(pv, v.pageUnit, rv, v.realUnit);
+        const allPages = v.scope === 'all';
+        // N2: if the scale is what it already was (only the precision was
+        // touched), don't ask "scale changed - recalculate?".
+        const same = (sc) => !!sc && sc.unit === v.realUnit && _sameScale(sc.scale, newScale);
+        let unchanged = measureScale != null && same({ scale: measureScale, unit: measureUnit });
+        if (unchanged && allPages) {
+            for (let i = 1; i <= (state.totalPages || 1); i++) if (!same(_pageScales[i])) { unchanged = false; break; }
         }
+        if (unchanged) { _updateScaleChip(); showToast(precisionChanged ? 'Decimal places updated' : 'The scale is unchanged'); return; }
+        await _applyScaleChange(newScale, v.realUnit,
+            'Scale set: ' + pv + ' ' + v.pageUnit + ' = ' + rv + ' ' + v.realUnit, allPages);
     }
     window.openSetScaleDialog = openSetScaleDialog;
 
@@ -3350,9 +3677,15 @@
                 'Enter the real length of the line you drew (number + unit), e.g. 10 ft, 5 m, 24 in:',
                 'e.g. 10 ft', realLen == null ? '10 ft' : '');
             if (!ans) { setStatus('Calibration canceled - scale unchanged'); return; }
-            const m = ans.trim().match(/^([\d.]+)\s*([a-zA-Z"']+)?$/);
-            if (m && parseFloat(m[1]) > 0) { realLen = parseFloat(m[1]); unit = m[2] || measureUnit; break; }
-            showToast('Could not read that - try like "10 ft". Enter again or Cancel.');
+            const m = ans.trim().match(/^([\d.]+)\s*([a-zA-Z"'.]+)?$/);
+            // The unit as typed: feet, FT and ' are all ft. One that is not a unit
+            // here is asked for again - it used to pass as "feet" and then read as
+            // millimeters the next time the scale was opened.
+            const typed = m && m[2] ? _normUnit(m[2]) : (measureUnit || 'ft');
+            if (m && parseFloat(m[1]) > 0 && typed) { realLen = parseFloat(m[1]); unit = typed; break; }
+            showToast(m && m[2] && !typed
+                ? 'Use one of these units: mm, cm, m, in, ft, yd. Enter again or Cancel.'
+                : 'Could not read that - try like "10 ft". Enter again or Cancel.');
         }
         const pagePx = toPagePx(px);
         const newScale = realLen / pagePx;   // units per page-pixel
@@ -3376,38 +3709,68 @@
                  { key: 'page', label: 'This Page Only' }]);
             if (!scope) { setStatus('Calibration canceled - scale unchanged'); return; }
         }
-        if (scope === 'all') {
-            for (let i = 1; i <= (state.totalPages || 1); i++) _pageScales[i] = { scale: newScale, unit };
-        }
-        await _applyScaleChange(newScale, unit, 'Calibrated: ' + realLen + ' ' + unit);
-        if (scope === 'all') showToast('Scale applied to all ' + (state.totalPages || 1) + ' pages');
+        await _applyScaleChange(newScale, unit, 'Calibrated: ' + realLen + ' ' + unit,
+            scope === 'all' && (state.totalPages || 1) > 1);
     }
 
-    // Central scale-change path (M1/M12). Sets the scale, stores it on the page,
-    // and - if measurements already exist on this page - offers to recompute them
-    // so the totals never silently mix scales.
-    async function _applyScaleChange(newScale, newUnit, desc) {
-        const existing = fabricCanvas ? fabricCanvas.getObjects().filter(o =>
-            o._measure && o._measure.geomPx != null &&
-            o._measure.kind !== 'mangle' && o._measure.kind !== 'mcount') : [];
+    // Two scales are the same scale when they agree to about a millionth.
+    function _sameScale(a, b) {
+        return a != null && b != null && Math.abs(a - b) <= 1e-6 * Math.max(Math.abs(a), Math.abs(b), 1e-12);
+    }
+    // A measurement the scale decides (an angle and a count do not depend on it).
+    function _scaled(m) { return !!m && m.geomPx != null && m.kind !== 'mangle' && m.kind !== 'mcount'; }
+    // The measurements banked on the pages that are not on screen.
+    function _storedMeasures(eachPage) {
+        Object.keys(state.annotations || {}).forEach((pg) => {
+            if (+pg === state.currentPage) return;
+            const objs = _entryObjects(state.annotations[pg]) || [];
+            eachPage(objs.filter(o => _scaled(o._measure)), objs, +pg);
+        });
+    }
+    // Central scale-change path (M1/M12) - Set Scale, Calibrate and the PDF's own
+    // scale all end here. Sets the scale, keeps it for the page (or every page),
+    // and when measurements were already taken under another scale, asks ONCE
+    // whether to recalculate them - on every page the change reaches - so the
+    // totals never silently mix scales.
+    async function _applyScaleChange(newScale, newUnit, desc, allPages) {
+        const total = state.totalPages || 1;
+        const here = fabricCanvas ? fabricCanvas.getObjects().filter(o => _scaled(o._measure)) : [];
+        let elsewhere = 0;
+        if (allPages) _storedMeasures((list) => { elsewhere += list.length; });
         measureScale = newScale; measureUnit = newUnit;
-        _pageScales[state.currentPage] = { scale: measureScale, unit: measureUnit };
-        if (existing.length) {
+        if (allPages) for (let i = 1; i <= total; i++) _pageScales[i] = { scale: newScale, unit: newUnit };
+        else _pageScales[state.currentPage] = { scale: newScale, unit: newUnit };
+        const n = here.length + elsewhere;
+        const where = allPages && total > 1 ? ' on all ' + total + ' pages' : '';
+        if (n) {
             const choice = await _choiceModal('Scale Changed',
-                'You changed the scale with ' + existing.length + ' measurement' +
-                (existing.length > 1 ? 's' : '') + ' already on this page. Recalculate ' +
-                (existing.length > 1 ? 'them' : 'it') + ' to the new scale, or keep the values as originally taken?',
+                'You changed the scale with ' + n + ' measurement' + (n > 1 ? 's' : '') + ' already ' +
+                (elsewhere ? 'in this document' : 'on this page') + '. Recalculate ' +
+                (n > 1 ? 'them' : 'it') + ' to the new scale, or keep the values as originally taken?',
                 [{ key: 'recalc', label: 'Recalculate' }, { key: 'keep', label: 'Keep as Taken' }]);
             if (choice === 'recalc') {
-                const n = _recomputeAllOnPage();
-                showToast('Scale set (' + newUnit + ') - recalculated ' + n + ' measurement' + (n > 1 ? 's' : ''));
+                _recomputeAllOnPage();
+                if (elsewhere) {
+                    // The pages that are not on screen: the same sums on their
+                    // banked measurements, and their labels written to match.
+                    _storedMeasures((list, objs) => {
+                        list.forEach((o) => {
+                            _recomputeMeasure(o._measure);
+                            const lbl = objs.find(t => t._midLink === o._measure._mid && t.type === 'text');
+                            if (lbl) lbl.text = o._measure.label || _autoLabelText(o._measure);
+                        });
+                    });
+                    markDirty();
+                    if (window.renderMeasureList) window.renderMeasureList();
+                }
+                showToast('Scale set' + where + ' (' + newUnit + ') - recalculated ' + n + ' measurement' + (n > 1 ? 's' : ''));
             } else {
                 // Leave old values but mark them so mixed-scale totals can be flagged.
                 if (window.renderMeasureList) window.renderMeasureList();
-                showToast('Scale set (' + newUnit + ') - existing measurements kept as taken');
+                showToast('Scale set' + where + ' (' + newUnit + ') - existing measurements kept as taken');
             }
         } else {
-            showToast('Scale set - measurements will show in ' + newUnit);
+            showToast('Scale set' + where + ' - measurements will show in ' + newUnit);
         }
         setStatus(desc + ' - measurements in ' + newUnit);
         _updateScaleChip();
@@ -3468,11 +3831,10 @@
         // scale-recompute keeps working.
         rect._measure = _tagMeasure(rect, { kind: 'marea', type: 'Area', value: realArea, unit: measureUnit,
             area: true, page: state.currentPage, label: '', dynamicFill: true }, pageAreaPx2);
-        fabricCanvas.add(rect);
         const cx = rx + rw / 2, cy = ry + rh / 2;
         const lbl = measureLabel(_autoLabelText(rect._measure), cx, cy);
-        lbl.selectable = true; lbl._midLink = rect._measure._mid; lbl._measureLabelFor = rect._measure;
-        fabricCanvas.add(lbl);
+        lbl.selectable = true; lbl._midLink = rect._measure._mid;
+        _addMeasureParts(rect, lbl);
         fabricCanvas.requestRenderAll();
         saveAnnotationState(); saveCurrentAnnotations();
         if (window.renderMeasureList) window.renderMeasureList();
@@ -3491,6 +3853,8 @@
     window.isEditorMarkupActive = _isMarkupModeActive;
     // In-page confirm for arming Redact (S1) - window.confirm can be dropped in an
     // iframe, so use the styled choice modal.
+    // The editor's own question, for the chrome built in adobe-ui.js.
+    window.askChoice = (title, message, options) => _choiceModal(title, message, options);
     window.confirmRedact = async function () {
         const choice = await _choiceModal('Redact Content',
             'Redaction permanently removes the content under each box when you save the PDF. This cannot be undone after download. Draw the boxes, then Save to apply. Continue?',
@@ -3516,9 +3880,7 @@
         // tool (the reviewer flagged the click-only gesture as inconsistent).
         if (shapeKind === 'mcalibrate') {
             const px = polyLenPx([measurePts[0], p], false);
-            if (measurePreview) { _isRestoring = true; fabricCanvas.remove(measurePreview); _isRestoring = false; measurePreview = null; }
-            measurePts = [];
-            fabricCanvas.renderAll();
+            measureCancel();
             if (toPagePx(px) < 4) {
                 setStatus('That line is too short to calibrate from - draw a longer one');
                 showToast('That line is too short to calibrate from - draw a longer one');
@@ -3537,23 +3899,36 @@
         const raw = fabricCanvas.getPointer(opt.e);
         _measDownPt = { x: raw.x, y: raw.y };
         const anchor = measurePts.length ? measurePts[measurePts.length - 1] : null;
-        const p = _snapPoint(raw, anchor);
+        // A count marker and a fill go exactly where the click is: snapping pulled
+        // a marker onto the one before it, and the two then read as one.
+        const free = shapeKind === 'mcount' || shapeKind === 'mdynfill';
+        const p = free ? raw : _snapPoint(raw, anchor);
+        // A second click on the spot of the last point is the other half of a
+        // double-click, or a slip: never a point. (It used to make a length of
+        // 0.00 and an area with a corner counted twice.)
+        if (anchor && !free && Math.hypot(p.x - anchor.x, p.y - anchor.y) < 3) return;
 
         // Count: each click drops a numbered marker; no scale required.
-        if (shapeKind === 'mcount') { placeCountMarker(p); return; }
+        if (shapeKind === 'mcount') {
+            const onOne = fabricCanvas.getObjects().some(o => o._measure && o._measure.kind === 'mcount'
+                && Math.hypot(o.left - p.x, o.top - p.y) < 3);
+            if (!onOne) placeCountMarker(p);
+            return;
+        }
 
         // Dynamic fill: one click inside a room auto-detects the area.
         if (shapeKind === 'mdynfill') { dynamicFillAt(p); return; }
 
         if (shapeKind === 'mcalibrate') {
-            // Two clicks define a known distance, then ask its real length.
+            // Two clicks define a known distance, then ask its real length. It is
+            // a measurement in hand like any other: the line follows the pointer,
+            // and Escape or picking the tool again lets go of the first click.
+            measureKind = 'mcalibrate';
             measurePts.push({ x: p.x, y: p.y });
             measureRedraw();
             if (measurePts.length === 2) {
                 const px = polyLenPx(measurePts, false);
-                if (measurePreview) { _isRestoring = true; fabricCanvas.remove(measurePreview); _isRestoring = false; measurePreview = null; }
-                measurePts = [];
-                fabricCanvas.renderAll();
+                measureCancel();
                 // C2: reject a degenerate (zero/near-zero) calibration line before
                 // it can divide-by-~0 into an Infinity scale that poisons every
                 // measurement and the Excel export.
@@ -3566,7 +3941,7 @@
                 // silently drop inside an iframe) so the scale entry always shows.
                 _finishCalibration(px);
             } else {
-                setStatus('Calibrate: click the second end of a KNOWN distance');
+                setStatus('Calibrate: click the second end of a known distance');
             }
             return;
         }
@@ -3638,7 +4013,10 @@
         const prev = measurePts[measurePts.length - 1];
         const dx = toPagePx(Math.abs(p.x - prev.x)), dy = toPagePx(Math.abs(p.y - prev.y));
         const P = _mPrecision();
-        if (measureKind === 'mangle' && pts.length >= 3) {
+        if (measureKind === 'mcalibrate') {
+            // No scale yet, so the one thing that can be said: how long it is on paper.
+            txt = (toPagePx(polyLenPx([prev, p], false)) / 72).toFixed(2) + ' in on the page';
+        } else if (measureKind === 'mangle' && pts.length >= 3) {
             txt = angleDeg([pts[0], pts[1], pts[2]]).toFixed(P) + '°';
         } else if (measureKind === 'marea' || measureKind === 'mvolume' || measureKind === 'mcutout') {
             if (measureScale && pts.length >= 3) txt = 'A ' + (toPagePx(toPagePx(polyAreaPx(pts))) * measureScale * measureScale).toFixed(P) + ' ' + measureUnit + '²';
@@ -3649,7 +4027,7 @@
             const seg = toPagePx(polyLenPx([prev, p], false)) * measureScale;
             txt = total.toFixed(P) + ' ' + measureUnit + (pts.length > 2 ? '  (seg ' + seg.toFixed(P) + ')' : '');
         }
-        if (measureScale && txt && measureKind !== 'mangle') {
+        if (measureScale && txt && measureKind !== 'mangle' && measureKind !== 'mcalibrate') {
             txt += '   Δx ' + (dx * measureScale).toFixed(P) + '  Δy ' + (dy * measureScale).toFixed(P);
         }
         if (!txt) { _clearLiveReadout(); return; }
@@ -3672,144 +4050,129 @@
         const m = Math.hypot(v1.x, v1.y) * Math.hypot(v2.x, v2.y) || 1;
         return Math.acos(Math.max(-1, Math.min(1, dot / m))) * 180 / Math.PI;
     }
+    // A double-click ends the tools that take any number of points. For a
+    // length, a radius, an angle or a known distance it means nothing: those end
+    // by themselves on their last point.
+    function handleMeasureDbl() {
+        if (!measureKind) return;
+        if (measureKind === 'mlength' || measureKind === 'mradius' || measureKind === 'mangle' || measureKind === 'mcalibrate') return;
+        measureFinish();
+    }
     function measureFinish() {
         if (!measureKind) return;
+        if (measureKind === 'mcalibrate') return;   // a known distance is its two clicks
+        const pts = measurePts;
+        // An angle, an area, a perimeter, a volume and a cutout need 3 points; a
+        // length, a radius and a polyline need 2.
+        const need = (measureKind === 'mlength' || measureKind === 'mradius' || measureKind === 'mpolylen') ? 2 : 3;
+        if (pts.length < need) {
+            // Not a measurement yet. What is drawn stays in hand - it used to
+            // vanish without a word.
+            const noun = { marea: 'An area', mvolume: 'A volume', mperim: 'A perimeter', mcutout: 'A cutout',
+                mangle: 'An angle', mpolylen: 'A polyline', mlength: 'A length', mradius: 'A radius' }[measureKind] || 'This';
+            setStatus(noun + ' needs ' + need + ' points - keep clicking, or press Esc to cancel');
+            return;
+        }
         _clearLiveReadout();
         if (measurePreview) { _isRestoring = true; fabricCanvas.remove(measurePreview); _isRestoring = false; measurePreview = null; }
-        const pts = measurePts;
-        // Angle needs 3 pts; area/volume need 3; radius/length need 2.
-        const need = (measureKind === 'marea' || measureKind === 'mvolume' || measureKind === 'mangle') ? 3 : 2;
+        // The label sits where its shape says it belongs, so it can follow the
+        // shape later by the same rule.
+        const labelFor = (shape) => {
+            const at = _measureAnchor(shape);
+            const lbl = measureLabel(_autoLabelText(shape._measure), at.x, at.y);
+            lbl.selectable = true; lbl._midLink = shape._measure._mid;
+            return lbl;
+        };
+        const done = (text) => {
+            saveAnnotationState(); saveCurrentAnnotations();
+            if (window.renderMeasureList) window.renderMeasureList();
+            measurePts = []; measureKind = null; _cutoutTarget = null;
+            fabricCanvas.renderAll(); setStatus(text || 'Ready');
+        };
 
         // Angle: report degrees, no scale needed.
         if (measureKind === 'mangle') {
-            if (pts.length >= 3) {
-                const base = measureStyleBase(); base.selectable = true; base.fill = '';
-                const shape = new fabric.Polyline([pts[0], pts[1], pts[2]], base);
-                fabricCanvas.add(shape);
-                const deg = angleDeg(pts);
-                shape._measure = _tagMeasure(shape, { kind: 'mangle', type: 'Angle', value: deg, unit: '°',
-                                   area: false, page: state.currentPage, label: '' }, null);
-                drawAngleArc(pts, shape._measure.color, shape._measure._mid);   // arc (M25)
-                const lbl = measureLabel(deg.toFixed(_mPrecision()) + '°', pts[1].x + 14, pts[1].y - 14);
-                lbl.selectable = true; lbl._measureLabelFor = shape._measure; lbl._midLink = shape._measure._mid;
-                fabricCanvas.add(lbl);
-                saveAnnotationState(); saveCurrentAnnotations();
-                if (window.renderMeasureList) window.renderMeasureList();
-            }
-            measurePts = []; measureKind = null; fabricCanvas.renderAll(); setStatus('Ready'); return;
+            const base = measureStyleBase(); base.selectable = true; base.fill = '';
+            const shape = new fabric.Polyline([pts[0], pts[1], pts[2]], base);
+            shape._measure = _tagMeasure(shape, { kind: 'mangle', type: 'Angle', value: angleDeg(pts), unit: '°',
+                               area: false, page: state.currentPage, label: '' }, null);
+            _addMeasureParts(shape);
+            drawAngleArc(pts, shape._measure.color, shape._measure._mid);   // arc (M25)
+            _addMeasureParts(labelFor(shape));
+            return done();
         }
 
         // Radius / diameter: two clicks = center + edge (radius) OR edge-to-edge.
         // We treat it as a straight distance and report both radius and diameter.
         if (measureKind === 'mradius') {
-            if (pts.length >= 2 && measureScale) {
-                const base = measureStyleBase(); base.selectable = true;
-                const shape = new fabric.Line([pts[0].x, pts[0].y, pts[1].x, pts[1].y], base);
-                fabricCanvas.add(shape);
-                const radiusPx = toPagePx(polyLenPx(pts, false));   // page-px, scale-free
-                const dist = radiusPx * measureScale;               // real radius
-                shape._measure = _tagMeasure(shape, { kind: 'mradius', type: 'Radius', value: dist, unit: measureUnit,
-                                   area: false, page: state.currentPage, label: '',
-                                   diameter: dist * 2 }, radiusPx);
-                // Draw the actual circle (center = pts[0], through pts[1]) - M26.
-                drawRadiusCircle(pts[0], polyLenPx(pts, false), shape._measure.color, shape._measure._mid);
-                const cx = (pts[0].x + pts[1].x) / 2, cy = (pts[0].y + pts[1].y) / 2 - 12;
-                const lbl = measureLabel(_autoLabelText(shape._measure), cx, cy);
-                lbl.selectable = true; lbl._measureLabelFor = shape._measure; lbl._midLink = shape._measure._mid;
-                fabricCanvas.add(lbl);
-                saveAnnotationState(); saveCurrentAnnotations();
-                if (window.renderMeasureList) window.renderMeasureList();
-            } else if (!measureScale) {
-                showToast('Set the scale first');
-            }
-            measurePts = []; measureKind = null; fabricCanvas.renderAll(); setStatus('Ready'); return;
+            const base = measureStyleBase(); base.selectable = true;
+            const shape = new fabric.Line([pts[0].x, pts[0].y, pts[1].x, pts[1].y], base);
+            const radiusPx = toPagePx(polyLenPx(pts, false));   // page-px, scale-free
+            const dist = radiusPx * measureScale;               // real radius
+            shape._measure = _tagMeasure(shape, { kind: 'mradius', type: 'Radius', value: dist, unit: measureUnit,
+                               area: false, page: state.currentPage, label: '',
+                               diameter: dist * 2 }, radiusPx);
+            _addMeasureParts(shape);
+            // Draw the actual circle (center = pts[0], through pts[1]) - M26.
+            drawRadiusCircle(pts[0], polyLenPx(pts, false), shape._measure.color, shape._measure._mid);
+            _addMeasureParts(labelFor(shape));
+            return done();
         }
 
         // Volume: draw the area polygon, then ask for a depth and multiply.
         if (measureKind === 'mvolume') {
-            if (pts.length >= 3 && measureScale) { finishVolume([...pts]); }
-            else if (!measureScale) { showToast('Set the scale first'); }
+            finishVolume([...pts]);
             measurePts = []; measureKind = null; fabricCanvas.renderAll(); setStatus('Ready'); return;
         }
 
-        // Area cutout: subtract the void polygon's area from the target area's
-        // value, draw the void outline, and record it on the target for export.
+        // Area cutout: draw the void, and the area is measured again as its
+        // outline less every cutout drawn for it.
         if (measureKind === 'mcutout') {
-            if (pts.length >= 3 && _cutoutTarget && _cutoutTarget._measure) {
-                const voidAreaPx = toPagePx(toPagePx(polyAreaPx(pts)));   // page-px^2, scale-free
-                const tm = _cutoutTarget._measure;
-                // Track cutout area in page-px^2 so it survives scale changes, and
-                // reduce the stored geomPx so recompute stays correct.
-                tm.cutoutPx = (tm.cutoutPx || 0) + voidAreaPx;
-                tm.geomPx = Math.max(0, (tm.geomPx || 0) - voidAreaPx);
-                _recomputeMeasure(tm);
-                const base = measureStyleBase(); base.selectable = true;
-                // Diagonal hatch fill so a cutout reads as a void (M13).
-                const voidShape = new fabric.Polygon(pts, { ...base, fill: 'rgba(224,49,49,0.18)', stroke: '#e03131', strokeDashArray: [5, 3] });
-                voidShape._cutoutFor = tm._mid;
-                fabricCanvas.add(voidShape);
-                _relabelMeasure(tm);   // renders ² correctly on the plan (M13)
-                saveAnnotationState(); saveCurrentAnnotations();
-                if (window.renderMeasureList) window.renderMeasureList();
-                setStatus('Cutout subtracted - area is now ' + tm.value.toFixed(_mPrecision()) + ' ' + tm.unit + '²');
-            } else if (!_cutoutTarget) {
-                showToast('Pick an area to cut from first');
-            }
-            measurePts = []; measureKind = null; _cutoutTarget = null;
-            fabricCanvas.renderAll(); return;
+            const target = _cutoutTarget;
+            if (!target || !target._measure) { measureCancel(); showToast('Pick an area to cut from first'); return; }
+            const tm = target._measure;
+            const base = measureStyleBase(); base.selectable = true;
+            const voidShape = new fabric.Polygon(pts, { ...base, fill: 'rgba(224,49,49,0.18)', stroke: '#e03131', strokeDashArray: [5, 3] });
+            voidShape._cutoutFor = tm._mid;
+            voidShape._layerId = target._layerId;   // it shows, hides and saves with its area
+            _addMeasureParts(voidShape);
+            _remeasureShape(target);
+            return done('Cutout subtracted - area is now ' + _fmtVal(tm));
         }
 
-        if (pts.length >= need) {
-            const base = measureStyleBase(); base.selectable = true;
-            let cx, cy, geomPx, mKindLabel, isArea = false;
-            let shape;
-            if (measureKind === 'mlength') {
-                shape = new fabric.Line([pts[0].x, pts[0].y, pts[1].x, pts[1].y], base);
-                fabricCanvas.add(shape);
-                geomPx = toPagePx(polyLenPx(pts, false));   // length in page-px
-                mKindLabel = 'Length';
-                cx = (pts[0].x + pts[1].x) / 2; cy = (pts[0].y + pts[1].y) / 2 - 12;
-            } else if (measureKind === 'mpolylen') {
-                shape = new fabric.Polyline(pts, { ...base, fill: '' });
-                fabricCanvas.add(shape);
-                geomPx = toPagePx(polyLenPx(pts, false));   // open path
-                mKindLabel = 'Polyline';
-                cx = pts[0].x; cy = pts[0].y - 14;
-            } else if (measureKind === 'mperim') {
-                // Close the outline so the counted closing side is actually drawn (M24).
-                shape = new fabric.Polygon(pts, { ...base, fill: '' });
-                fabricCanvas.add(shape);
-                geomPx = toPagePx(polyLenPx(pts, true));
-                mKindLabel = 'Perimeter';
-                cx = pts[0].x; cy = pts[0].y - 14;
-            } else { // marea
-                shape = new fabric.Polygon(pts, { ...base, fill: 'rgba(25,113,194,0.12)' });
-                fabricCanvas.add(shape);
-                geomPx = toPagePx(toPagePx(polyAreaPx(pts))); // area in page-px^2
-                mKindLabel = 'Area'; isArea = true;
-                cx = pts.reduce((s,p)=>s+p.x,0)/pts.length; cy = pts.reduce((s,p)=>s+p.y,0)/pts.length;
-            }
-            const val = geomPx * Math.pow(measureScale, isArea ? 2 : 1);
-            shape._measure = _tagMeasure(shape, {
-                kind: measureKind,
-                type: mKindLabel,
-                value: val,
-                unit: measureUnit,
-                area: isArea,
-                page: state.currentPage,
-                label: '',
-            }, geomPx);
-            const lbl = measureLabel(_autoLabelText(shape._measure), cx, cy);
-            lbl.selectable = true;
-            lbl._measureLabelFor = shape._measure;
-            lbl._midLink = shape._measure._mid;
-            fabricCanvas.add(lbl);
-            saveAnnotationState(); saveCurrentAnnotations();
-            if (window.renderMeasureList) window.renderMeasureList();
+        const base = measureStyleBase(); base.selectable = true;
+        let geomPx, mKindLabel, isArea = false;
+        let shape;
+        if (measureKind === 'mlength') {
+            shape = new fabric.Line([pts[0].x, pts[0].y, pts[1].x, pts[1].y], base);
+            geomPx = toPagePx(polyLenPx(pts, false));   // length in page-px
+            mKindLabel = 'Length';
+        } else if (measureKind === 'mpolylen') {
+            shape = new fabric.Polyline(pts, { ...base, fill: '' });
+            geomPx = toPagePx(polyLenPx(pts, false));   // open path
+            mKindLabel = 'Polyline';
+        } else if (measureKind === 'mperim') {
+            // Close the outline so the counted closing side is actually drawn (M24).
+            shape = new fabric.Polygon(pts, { ...base, fill: '' });
+            geomPx = toPagePx(polyLenPx(pts, true));
+            mKindLabel = 'Perimeter';
+        } else { // marea
+            shape = new fabric.Polygon(pts, { ...base, fill: 'rgba(25,113,194,0.12)' });
+            geomPx = toPagePx(toPagePx(polyAreaPx(pts))); // area in page-px^2
+            mKindLabel = 'Area'; isArea = true;
         }
-        measurePts = []; measureKind = null;
-        fabricCanvas.renderAll();
-        setStatus('Ready');
+        const val = geomPx * Math.pow(measureScale, isArea ? 2 : 1);
+        shape._measure = _tagMeasure(shape, {
+            kind: measureKind,
+            type: mKindLabel,
+            value: val,
+            unit: measureUnit,
+            area: isArea,
+            page: state.currentPage,
+            label: '',
+        }, geomPx);
+        _addMeasureParts(shape, labelFor(shape));
+        done();
     }
     function measureCancel() {
         if (measurePreview) { _isRestoring = true; fabricCanvas.remove(measurePreview); _isRestoring = false; measurePreview = null; }
@@ -3823,24 +4186,27 @@
     async function finishVolume(pts) {
         const base = measureStyleBase(); base.selectable = true;
         const shape = new fabric.Polygon(pts, { ...base, fill: 'rgba(25,113,194,0.12)' });
-        fabricCanvas.add(shape); fabricCanvas.renderAll();
+        // Shown while the depth is asked for, but not a change yet: canceling the
+        // question leaves nothing behind to undo.
+        _addMeasureParts(shape); fabricCanvas.renderAll();
+        const quit = () => { _isRestoring = true; fabricCanvas.remove(shape); _isRestoring = false; fabricCanvas.renderAll(); };
         const areaPagePx = toPagePx(toPagePx(polyAreaPx(pts)));      // page-px^2, scale-free
         const area = areaPagePx * measureScale * measureScale;      // real area
         const ans = await customPrompt(
             'Enter the depth / thickness in ' + measureUnit + ' (e.g. 0.5):',
             'depth in ' + measureUnit, '1');
-        if (!ans) { fabricCanvas.remove(shape); fabricCanvas.renderAll(); setStatus('Volume canceled'); return; }
+        if (!ans) { quit(); setStatus('Volume canceled'); return; }
         const depth = parseFloat(ans);
-        if (!(depth > 0)) { fabricCanvas.remove(shape); showToast('Enter a valid depth'); return; }
+        if (!(depth > 0)) { quit(); showToast('Enter a valid depth'); return; }
         const vol = area * depth;
         shape._measure = _tagMeasure(shape, { kind: 'mvolume', type: 'Volume', value: vol, unit: measureUnit,
                            area: false, cubic: true, page: state.currentPage, label: '',
                            baseArea: area, depth: depth }, areaPagePx);
-        const cx = pts.reduce((s,p)=>s+p.x,0)/pts.length, cy = pts.reduce((s,p)=>s+p.y,0)/pts.length;
         // Label shows the depth so it's not hidden (M23).
-        const lbl = measureLabel(vol.toFixed(_mPrecision()) + ' ' + measureUnit + '³  (d ' + depth + ' ' + measureUnit + ')', cx, cy);
-        lbl.selectable = true; lbl._measureLabelFor = shape._measure; lbl._midLink = shape._measure._mid;
-        fabricCanvas.add(lbl);
+        const at = _measureAnchor(shape);
+        const lbl = measureLabel(_autoLabelText(shape._measure), at.x, at.y);
+        lbl.selectable = true; lbl._midLink = shape._measure._mid;
+        _addMeasureParts(lbl);
         saveAnnotationState(); saveCurrentAnnotations();
         if (window.renderMeasureList) window.renderMeasureList();
         setStatus('Volume: ' + vol.toFixed(_mPrecision()) + ' ' + measureUnit + '³');
@@ -3916,6 +4282,15 @@
         return String(s).replace(/\s+/g, ' ').trim().slice(0, 40);
     }
 
+    // Taken under a scale that is no longer its page's scale ("kept as taken").
+    // Judged against the scale of the page the measurement is ON: a sheet at
+    // another scale than the one on screen is not a mistake.
+    function _staleScale(m) {
+        if (!m || m.scaleAt == null) return false;
+        const ps = _pageScales[m.page];
+        const now = ps ? ps.scale : (m.page === state.currentPage ? measureScale : null);
+        return now != null && !_sameScale(m.scaleAt, now);
+    }
     function _unitSuffix(m) {
         if (m.cubic) return '³';
         if (m.area) return '²';
@@ -3971,11 +4346,11 @@
             const uSuf = m.unit + _unitSuffix(m);
             const key = grp + '|' + m.type + '|' + uSuf;
             totals[key] = totals[key] || { subject: grp, type: m.type, unit: uSuf, sum: 0, count: 0,
-                                           kind: m.kind, min: Infinity, max: -Infinity, scales: new Set(), cost: 0, hasCost: false };
+                                           kind: m.kind, min: Infinity, max: -Infinity, stale: false, cost: 0, hasCost: false };
             const t = totals[key];
             t.sum += m.value; t.count++;
             t.min = Math.min(t.min, m.value); t.max = Math.max(t.max, m.value);
-            if (m.scaleAt != null) t.scales.add(+m.scaleAt.toFixed(6));
+            if (_staleScale(m)) t.stale = true;
             if (m.unitCost != null) { t.hasCost = true; t.cost += m.value * m.unitCost; }
         });
         // Per-page subtotals + sortable rows. Sort key from the panel (default page).
@@ -4009,7 +4384,7 @@
                 const tally = filteredRows.filter(r => r.kind === 'mcount' && (r.subject || 'Count') === (m.subject || 'Count') && r.page === m.page).length;
                 const swColor = m.color || '#e8590c';
                 html += `<div class="measure-row" data-mid="${escH(m._mid || '')}" data-i="${i}" title="Count group - right-click a marker on the plan to edit">
-                    <span class="measure-swatch" style="background:${escH(swColor)}"></span><span class="measure-row-type">${escH(m.subject || 'Count')} <span class="markup-kind">count</span></span>
+                    <span class="measure-swatch" style="background:${escH(swColor)}"></span><span class="measure-row-type">${escH(m.subject || 'Count')} <span class="markup-kind">Count</span></span>
                     <span class="measure-row-page">p${m.page}</span>
                     <span class="measure-row-val">${tally}</span>
                 </div>`;
@@ -4018,8 +4393,8 @@
             const name = m.label ? escH(m.label) : escH(m.subject || m.type);
             const swColor = m.color || '#1971c2';
             const dot = `<span class="measure-swatch" style="background:${escH(swColor)}"></span>`;
-            const mixed = (m.scaleAt != null && measureScale != null && Math.abs(m.scaleAt - measureScale) > 1e-6)
-                ? ' <span class="measure-flag" title="Captured under a different scale than the current one"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span>' : '';
+            const mixed = _staleScale(m)
+                ? ' <span class="measure-flag" title="Taken under a different scale than this page has now"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span>' : '';
             html += `<div class="measure-row" data-mid="${escH(m._mid || '')}" data-i="${i}" title="Click to edit; right-click for more">
                 ${dot}<span class="measure-row-type">${name}${mixed}</span>
                 <span class="measure-row-page">p${m.page}</span>
@@ -4028,7 +4403,7 @@
         });
         html += '<div class="measure-totals-head">Totals</div>';
         Object.values(totals).forEach((t) => {
-            const mixed = t.scales.size > 1 ? ' <span class="measure-flag" title="This total mixes measurements taken at different scales"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> Mixed Scale</span>' : '';
+            const mixed = t.stale ? ' <span class="measure-flag" title="This total includes measurements kept as taken under an older scale"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> Mixed Scale</span>' : '';
             const label = t.subject === t.type ? t.type : t.subject + ' - ' + t.type;
             let val;
             if (t.kind === 'mcount') val = String(t.count);
@@ -4080,7 +4455,7 @@
             }
             const lbl = r.label ? escH(r.label) : escH(r.kind);
             h += `<div class="measure-row markup-row" data-mpage="${r.page}" data-midx="${r._idx}" title="Go to this markup">
-                <span class="markup-kind">${escH(r.kind)}</span>
+                ${lbl !== escH(r.kind) ? `<span class="markup-kind">${escH(r.kind)}</span>` : ''}
                 <span class="measure-row-type">${lbl}</span>
                 <span class="measure-row-page">p${r.page}</span>
             </div>`;
@@ -4176,9 +4551,10 @@
                 const o = await customPrompt('Opacity % (5-100):', '60', String(Math.round((obj.opacity || 1) * 100)));
                 const n = parseInt(o, 10); if (n >= 5 && n <= 100) { obj.set({ opacity: n / 100 }); fabricCanvas.requestRenderAll(); saveAnnotationState(); saveCurrentAnnotations(); }
             } else if (act === 'dup') {
-                obj.clone((cl) => { cl.set({ left: (obj.left || 0) + 16, top: (obj.top || 0) + 16 }); fabricCanvas.add(cl); fabricCanvas.setActiveObject(cl); fabricCanvas.requestRenderAll(); saveAnnotationState(); saveCurrentAnnotations(); });
+                obj.clone((cl) => { cl.set({ left: (obj.left || 0) + 16, top: (obj.top || 0) + 16 }); _isRestoring = true; fabricCanvas.add(cl); _isRestoring = false; if (cl._layerId === undefined) cl._layerId = obj._layerId; if (cl._cutoutFor) _cutoutChanged(cl); fabricCanvas.setActiveObject(cl); fabricCanvas.requestRenderAll(); saveAnnotationState(); saveCurrentAnnotations(); });
             } else if (act === 'del') {
                 _isRestoring = true; fabricCanvas.remove(obj); _isRestoring = false;
+                if (obj._cutoutFor) _cutoutChanged(obj);
                 fabricCanvas.requestRenderAll(); saveAnnotationState(); saveCurrentAnnotations();
             }
         }));
@@ -4260,12 +4636,18 @@
             const d = parseFloat(v.depth);
             if (d > 0) { m.depth = d; _recomputeMeasure(m); }
         }
-        shape.set({ stroke: m.color, strokeWidth: m.thickness });
         const lbl = fabricCanvas.getObjects().find(o => o._midLink === mid && o.type === 'text');
-        if (lbl) {
-            lbl.set({ visible: !m.hideLabel });
-            _relabelMeasure(m, shape);
+        if (m.kind === 'mcount') {
+            // A count marker is a filled dot with a number: the color is the dot's
+            // fill and the number's ground. (It used to change the white rim.)
+            shape.set({ fill: m.color });
+            if (lbl) lbl.set({ backgroundColor: m.color });
+        } else {
+            shape.set({ stroke: m.color, strokeWidth: m.thickness });
+            _redrawDecor(shape);   // its arc or circle takes the color too
         }
+        if (lbl) _relabelMeasure(m, shape);
+        applyLayerVisibility();    // Hide the label: on the page now, and in the file
         fabricCanvas.requestRenderAll();
         saveAnnotationState(); saveCurrentAnnotations();
         if (window.renderMeasureList) window.renderMeasureList();
@@ -4300,19 +4682,33 @@
     }
     window.deleteMeasurement = deleteMeasurement;
 
-    // Duplicate a measurement, offset slightly, as a fresh independent markup.
+    // Duplicate a measurement, offset slightly, as a fresh independent markup:
+    // one change, its label where the copy is, measured as the copy stands.
     function duplicateMeasurement(mid) {
         const shape = _findMeasureShape(mid);
         if (!shape) return;
+        const m0 = shape._measure;
+        if (m0.kind === 'mcount') {
+            // A copy of a count marker is the next marker of its group.
+            const c = fabric.util.transformPoint({ x: 0, y: 0 }, shape.calcTransformMatrix());
+            placeCountMarker({ x: c.x + 16, y: c.y + 16 }, m0.subject || 'Count', m0.color);
+            setStatus('Measurement duplicated');
+            return;
+        }
         shape.clone((clone) => {
             clone.set({ left: (shape.left || 0) + 16, top: (shape.top || 0) + 16 });
-            const nm = { ...shape._measure }; nm._mid = _newMid();
-            clone._measure = nm;
-            fabricCanvas.add(clone);
-            const cx = clone.left, cy = (clone.top || 0) - 12;
-            const lbl = measureLabel(_autoLabelText(nm), cx, cy);
-            lbl.selectable = true; lbl._midLink = nm._mid; lbl._measureLabelFor = nm;
-            fabricCanvas.add(lbl);
+            clone.setCoords();
+            const nm = { ...m0, _mid: _newMid(), cutoutPx: 0 };
+            clone._measure = nm; clone._layerId = shape._layerId;
+            _addMeasureParts(clone);
+            const at = _measureAnchor(clone);
+            const lbl = measureLabel(nm.label || _autoLabelText(nm), at.x, at.y);
+            lbl.selectable = true; lbl._midLink = nm._mid; lbl._layerId = clone._layerId;
+            _addMeasureParts(lbl);
+            // The copy has no cutouts of its own: it is its whole outline.
+            _remeasureShape(clone);
+            _redrawDecor(clone);
+            applyLayerVisibility();
             fabricCanvas.requestRenderAll();
             saveAnnotationState(); saveCurrentAnnotations();
             if (window.renderMeasureList) window.renderMeasureList();
@@ -4341,16 +4737,25 @@
         rows.forEach((m) => {
             const grp = m.subject || m.type;
             const k = grp + '|' + m.type + '|' + uSuf(m);
-            tmap[k] = tmap[k] || { Subject: grp, Type: m.type, Unit: uSuf(m), Total: 0, Count: 0, kind: m.kind, Cost: 0, hasCost: false };
+            tmap[k] = tmap[k] || { Subject: grp, Type: m.type, Unit: uSuf(m), Total: 0, Count: 0, kind: m.kind, Cost: 0, hasCost: false, Min: Infinity, Max: -Infinity };
             tmap[k].Total += m.value; tmap[k].Count++;
+            tmap[k].Min = Math.min(tmap[k].Min, m.value); tmap[k].Max = Math.max(tmap[k].Max, m.value);
             if (m.unitCost != null) { tmap[k].hasCost = true; tmap[k].Cost += m.value * m.unitCost; }
         });
-        const totals = Object.values(tmap).map((t) => ({
-            Subject: t.Subject, Type: t.Type,
-            Total: t.kind === 'mcount' ? t.Count : +t.Total.toFixed(4),
-            Unit: t.Unit, Count: t.Count,
-            'Extended cost': t.hasCost ? +t.Cost.toFixed(2) : '',
-        }));
+        // An angle or a radius is never added up (the list on screen shows their
+        // range, M11): the sheet gets the same - no Total, and Min / Max / Average.
+        const totals = Object.values(tmap).map((t) => {
+            const ranged = t.kind === 'mangle' || t.kind === 'mradius';
+            return {
+                Subject: t.Subject, Type: t.Type,
+                Total: ranged ? '' : t.kind === 'mcount' ? t.Count : +t.Total.toFixed(4),
+                Unit: t.Unit, Count: t.Count,
+                Min: ranged ? +t.Min.toFixed(4) : '',
+                Max: ranged ? +t.Max.toFixed(4) : '',
+                Average: ranged ? +(t.Total / t.Count).toFixed(4) : '',
+                'Extended cost': t.hasCost ? +t.Cost.toFixed(2) : '',
+            };
+        });
         return { rows, detail, totals };
     }
 
@@ -4366,7 +4771,7 @@
             }
             const wb = XLSX.utils.book_new();
             const wsD = XLSX.utils.json_to_sheet(detail, { header: ['Type', 'Subject', 'Page', 'Value', 'Unit', 'Unit cost', 'Extended cost', 'Label'] });
-            const wsT = XLSX.utils.json_to_sheet(totals, { header: ['Subject', 'Type', 'Total', 'Unit', 'Count', 'Extended cost'] });
+            const wsT = XLSX.utils.json_to_sheet(totals, { header: ['Subject', 'Type', 'Total', 'Unit', 'Count', 'Min', 'Max', 'Average', 'Extended cost'] });
             XLSX.utils.book_append_sheet(wb, wsD, 'Measurements');
             XLSX.utils.book_append_sheet(wb, wsT, 'Totals');
             XLSX.writeFile(wb, base + '.xlsx');
@@ -4377,14 +4782,25 @@
         }
     };
 
-    function _exportMeasurementsCsv(detail, totals, base, n) {
-        const esc = (s) => '"' + String(s == null ? '' : s).replace(/"/g, '""') + '"';
-        let csv = 'Type,Subject,Page,Value,Unit,Unit cost,Extended cost,Label\n';
+    function _measureCsvText(detail, totals) {
+        // Words a person typed (a label, a subject) must open as words: a cell that
+        // starts like a formula gets a leading apostrophe, as spreadsheets expect.
+        const esc = (s) => {
+            let t = String(s == null ? '' : s);
+            if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
+            return '"' + t.replace(/"/g, '""') + '"';
+        };
+        // The byte-order mark makes Excel read the file as UTF-8 (ft², m³, °).
+        let csv = '\uFEFF' + 'Type,Subject,Page,Value,Unit,Unit cost,Extended cost,Label\n';
         detail.forEach((r) => { csv += [esc(r.Type), esc(r.Subject), r.Page, r.Value, esc(r.Unit), r['Unit cost'], r['Extended cost'], esc(r.Label)].join(',') + '\n'; });
-        csv += '\nTotals\nSubject,Type,Total,Unit,Count,Extended cost\n';
-        totals.forEach((t) => { csv += [esc(t.Subject), esc(t.Type), t.Total, esc(t.Unit), t.Count, t['Extended cost']].join(',') + '\n'; });
+        csv += '\nTotals\nSubject,Type,Total,Unit,Count,Min,Max,Average,Extended cost\n';
+        totals.forEach((t) => { csv += [esc(t.Subject), esc(t.Type), t.Total, esc(t.Unit), t.Count, t.Min, t.Max, t.Average, t['Extended cost']].join(',') + '\n'; });
+        return csv;
+    }
+    function _exportMeasurementsCsv(detail, totals, base, n) {
+        const csv = _measureCsvText(detail, totals);
         const a = document.createElement('a');
-        a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+        a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
         a.download = base + '.csv';
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 60000);
@@ -4460,8 +4876,6 @@
         if (state.activeTool !== 'shape') return;
         // Polyline/polygon are multi-click (handled by polyAddPoint), not drag.
         if (shapeKind === 'polyline' || shapeKind === 'polygon') return;
-        // Count is click-to-drop (handled by handleCountClick), not drag.
-        if (shapeKind === 'count') return;
         // Measurement tools are click-based (handled by handleMeasureClick).
         if (_MEASURE_KINDS.includes(shapeKind)) return;
         if (opt.target) return;
@@ -5135,12 +5549,17 @@
     function applyLayerVisibility() {
         if (!fabricCanvas) return;
         const hidden = new Set(state.layers.filter(l => !l.visible).map(l => l.id));
+        // The measurements whose own label is hidden (Edit Measurement).
+        const off = new Set();
+        fabricCanvas.forEachObject((o) => { if (o._measure && o._measure.hideLabel) off.add(o._measure._mid); });
         fabricCanvas.forEachObject((o) => {
             if (o.excludeFromExport) return;
             const layerHidden = o._layerId !== undefined && hidden.has(o._layerId);
-            // A measurement caption also stays hidden when labels are globally off.
-            const labelHidden = o._midLink && o.type === 'text' && _measureLabelsHidden;
-            o.visible = !layerHidden && !labelHidden;
+            // A label stays hidden while labels are off, or when its own
+            // measurement hides it - and its leader goes with it. The mark travels
+            // with the label, so every page and every save reads the same answer.
+            if (_isMeasureLabel(o)) o._labelHidden = off.has(o._midLink || o._decorFor) || undefined;
+            o.visible = !layerHidden && !_labelOff(o);
         });
         fabricCanvas.renderAll();
         if (window.renderMeasureList) window.renderMeasureList();   // list follows layer changes (M31)
@@ -5333,7 +5752,7 @@
             '<div class="modal-header"><span>Keyboard Shortcuts</span>' +
             '<button class="icon-btn" data-x="1"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div><div class="modal-body">' +
             ROWS.map(([g, rows]) =>
-                '<div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-secondary);margin:10px 0 6px;">' + g + '</div>' +
+                '<div style="font-size:12px;font-weight:700;color:var(--text-secondary);margin:12px 0 6px;">' + g + '</div>' +
                 rows.map(([k, d]) => '<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:12.5px;">' +
                     '<span>' + d + '</span><kbd style="background:var(--bg-tertiary);border:1px solid var(--border);' +
                     'border-radius:5px;padding:1px 8px;font-size:11px;">' + k + '</kbd></div>').join('')
@@ -5486,12 +5905,19 @@
         try {
             saveCurrentAnnotations(); // capture the live canvas first
             const src = state.pdfBytes instanceof ArrayBuffer ? new Uint8Array(state.pdfBytes) : state.pdfBytes;
-            _docUndoStack.push({
+            const snap = {
                 bytes: src.slice().buffer, label, page: state.currentPage,
                 ann: JSON.stringify(state.annotations),
                 comments: JSON.stringify(state.comments),
-            });
-            if (_docUndoStack.length > 5) _docUndoStack.shift(); // cap memory
+                scales: JSON.stringify(_pageScales),
+            };
+            _docUndoStack.push(snap);
+            _pendingSnap = snap;
+            if (_docUndoStack.length > 5) {
+                _docUndoStack.shift(); // cap memory
+                const oldest = _undoOrder.indexOf('doc');
+                if (oldest >= 0) _undoOrder.splice(oldest, 1);
+            }
             _undoOrder.push('doc');
             updateUndoRedoButtons();
         } catch (e) {
@@ -5499,7 +5925,21 @@
             showToast('Note: undo will not be available for this action');
         }
     }
+    // The snapshot is taken before the work. When the work then fails or is
+    // called off, nothing changed: take the step back off, so Undo is not left
+    // holding a step that does nothing.
+    let _pendingSnap = null;
+    function _abandonSnapshot() {
+        const snap = _pendingSnap;
+        _pendingSnap = null;
+        if (!snap || _docUndoStack[_docUndoStack.length - 1] !== snap) return;
+        _docUndoStack.pop();
+        const at = _undoOrder.lastIndexOf('doc');
+        if (at >= 0) _undoOrder.splice(at, 1);
+        updateUndoRedoButtons();
+    }
     async function undoDocChange() {
+        if (_fill) { _undoOrder.push('doc'); showToast('Finish the form first - press Done or Cancel.'); return false; }
         const snap = _docUndoStack.pop();
         if (!snap) return false;
         await _reloadFromBytes(new Uint8Array(snap.bytes), snap.label + ' undone', {
@@ -5509,8 +5949,16 @@
                 // Restore per-page state EXACTLY as it was (crop modes shift/delete it)
                 try { state.annotations = JSON.parse(snap.ann); } catch (_) {}
                 try { state.comments = JSON.parse(snap.comments); } catch (_) {}
+                try {
+                    Object.keys(_pageScales).forEach((k) => delete _pageScales[k]);
+                    Object.assign(_pageScales, JSON.parse(snap.scales || '{}'));
+                } catch (_) {}
                 state.undoStacks = {}; state.redoStacks = {};
+                Object.keys(state.annotations).forEach((k) => _reseedUndo(k));
+                // Earlier document steps are still on their own stack: keep their
+                // place in the timeline so Undo can go on to them.
                 _undoOrder.length = 0; _redoOrder.length = 0;
+                _docUndoStack.forEach(() => _undoOrder.push('doc'));
             },
         });
         updateUndoRedoButtons();
@@ -5674,6 +6122,7 @@
     }
 
     async function applyCrop() {
+        if (_fillOpen()) return;
         await _exitScrollForOp();
         if (!cropRect || !state.pdfBytes) {
             showToast('Draw a crop area first');
@@ -5790,8 +6239,24 @@
             if (choice.mode === 'dup') {
                 // Land on the cropped copy; the original keeps its markups, and the
                 // pages after the insertion point keep theirs.
+                // A redaction drawn on the original belongs to the copy as well: the
+                // copy holds the same content, only its visible box is smaller, so
+                // without its own boxes the words would be saved in the file, hidden
+                // by the crop and easy to bring back. The boxes move with the corner.
+                const dx = cropLeft * scaleX, dy = cropTop * scaleY;
                 await _reloadFromBytes(newBytes, null, {
                     remap: (p) => (p > current ? p + 1 : p),
+                    afterRemap: () => {
+                        const entry = state.annotations[current];
+                        const boxes = _entryObjects(entry).filter((o) => o._isRedact);
+                        if (!boxes.length) return;
+                        const zoom = (entry && entry.zoom) || 1;
+                        const copies = JSON.parse(JSON.stringify(boxes));
+                        copies.forEach((o) => { o.left = (o.left || 0) - dx * zoom; o.top = (o.top || 0) - dy * zoom; });
+                        const data = entry.fabricData || entry;
+                        state.annotations[current + 1] = { fabricData: { ...data, objects: copies }, zoom };
+                        delete state.undoStacks[current + 1]; delete state.redoStacks[current + 1];
+                    },
                     page: current + 1,
                 });
                 setStatus('Cropped copy added - original kept. Cmd/Ctrl+Z to undo.');
@@ -5804,7 +6269,7 @@
                 setStatus('Page cropped - Cmd/Ctrl+Z to undo');
                 showToast('Page ' + state.currentPage + ' cropped');
             }
-        } catch (err) {
+        } catch (err) { _abandonSnapshot();
             console.error(err);
             setStatus('Crop failed: ' + err.message);
             showToast('Crop failed');
@@ -5821,8 +6286,7 @@
         objs.forEach((o) => { o.left = (o.left || 0) - dx * zoom; o.top = (o.top || 0) - dy * zoom; });
         // The page's undo snapshots are in the old coordinates; Undo of the crop
         // itself restores them through the document snapshot.
-        delete state.undoStacks[n];
-        delete state.redoStacks[n];
+        _reseedUndo(n);
     }
 
     function cancelCrop() {
@@ -6092,7 +6556,7 @@
             } catch (_) {
                 password = await customPrompt(attempt === 0
                     ? fileName + ' is password-protected. Enter the password:'
-                    : 'Wrong password - try again:', 'Password');
+                    : 'Wrong password - try again:', 'Password', '', { password: true });
                 if (!password) break;
             }
         }
@@ -6100,6 +6564,7 @@
     }
 
     async function handleMergeSelect(e) {
+        if (_fillOpen()) return;
         await _exitScrollForOp();
         const files = Array.from(e.target.files);
         if (!files.length) return;
@@ -6178,7 +6643,7 @@
                         : 'after page ' + insertAt;
             setStatus('Merged ' + where + ' - now ' + state.totalPages + ' pages');
             showToast(files.length + ' PDF(s) merged ' + where + ' - ' + state.totalPages + ' pages total');
-        } catch (err) {
+        } catch (err) { _abandonSnapshot();
             console.error(err);
             setStatus('Merge failed: ' + err.message);
             showToast('Merge failed');
@@ -6239,7 +6704,7 @@
 
             setStatus('Blank page added');
             showToast('Blank page added after page ' + (state.currentPage - 1));
-        } catch (err) {
+        } catch (err) { _abandonSnapshot();
             console.error(err);
             setStatus('Add page failed: ' + err.message);
             showToast('Add page failed');
@@ -6273,27 +6738,24 @@
             const bytesToLoad = state.pdfBytes instanceof ArrayBuffer
                 ? new Uint8Array(state.pdfBytes)
                 : state.pdfBytes;
+            // Move the page INSIDE the document. Copying every page into a new
+            // file kept the pages and lost everything that hangs off the document
+            // itself: the form's fields, bookmarks, the title and author.
             const srcDoc = await PDFLib.PDFDocument.load(bytesToLoad, { ignoreEncryption: true });
-            const newDoc = await PDFLib.PDFDocument.create();
-
             const totalPages = srcDoc.getPageCount();
-
-            // Build new page order: remove fromIdx, insert at toIdx
             const order = [];
-            for (let i = 0; i < totalPages; i++) {
-                order.push(i);
-            }
+            for (let i = 0; i < totalPages; i++) order.push(i);
             const fromIdx = fromPage - 1;
             const toIdx = toPage - 1;
             const removed = order.splice(fromIdx, 1)[0];
             order.splice(toIdx, 0, removed);
 
-            // Copy pages in new order
-            const copiedPages = await newDoc.copyPages(srcDoc, order);
-            copiedPages.forEach((page) => newDoc.addPage(page));
+            const moving = srcDoc.getPage(fromIdx);
+            srcDoc.removePage(fromIdx);
+            srcDoc.insertPage(toIdx, moving);
 
             // Save reordered PDF; markups and comments follow their pages.
-            const newBytes = await newDoc.save();
+            const newBytes = await srcDoc.save();
             const position = new Map(order.map((oldIdx, i) => [oldIdx + 1, i + 1]));
             await _reloadFromBytes(newBytes, null, {
                 remap: (p) => (position.has(p) ? position.get(p) : null),
@@ -6302,7 +6764,7 @@
 
             setStatus('Pages reordered');
             showToast('Page ' + fromPage + ' moved to position ' + toPage);
-        } catch (err) {
+        } catch (err) { _abandonSnapshot();
             console.error(err);
             setStatus('Reorder failed: ' + err.message);
             showToast('Reorder failed');
@@ -6340,8 +6802,8 @@
             });
 
             setStatus('Page deleted');
-            showToast('Page ' + pageNum + ' deleted');
-        } catch (err) {
+            showToast('Page ' + pageNum + ' deleted - Undo brings it back');
+        } catch (err) { _abandonSnapshot();
             console.error(err);
             setStatus('Delete failed: ' + err.message);
             showToast('Delete failed');
@@ -6449,7 +6911,7 @@
             const f = thumbW / capVp.width;   // capture px -> thumb px
             const hidden = new Set(state.layers.filter(l => !l.visible).map(l => l.id));
             const drawable = objs.filter(o => !o.excludeFromExport && !o._isCommentMark &&
-                !(o._layerId !== undefined && hidden.has(o._layerId)));
+                !(o._layerId !== undefined && hidden.has(o._layerId)) && !_labelOff(o));
             if (!drawable.length) return;
             const insts = await new Promise((res) => fabric.util.enlivenObjects(drawable, res));
             const tmp = new fabric.StaticCanvas(null, { width: Math.max(2, Math.round(thumbW)), height: Math.max(2, Math.round(thumbH)) });
@@ -6463,6 +6925,8 @@
 
     async function generateThumbnails() {
         const gen = ++_thumbGen;
+        // A rebuild (a page added, moved or removed) keeps the list where it was.
+        const keepScroll = dom.thumbnailList.scrollTop;
         dom.thumbnailList.innerHTML = '';
         // Apply current view mode class
         dom.thumbnailList.classList.remove('view-preview', 'view-tiles', 'view-list', 'view-icons');
@@ -6637,9 +7101,8 @@
             delBtn.draggable = false;
             delBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                if (confirm('Delete page ' + i + '?')) {
-                    deletePage(i);
-                }
+                // No question first: Undo brings the page back, markups and all.
+                deletePage(i);
             });
             actions.appendChild(delBtn);
 
@@ -6647,6 +7110,8 @@
 
             item.addEventListener('click', () => goToPage(i));
             dom.thumbnailList.appendChild(item);
+            // Back to where the list was as soon as it is long enough again.
+            if (keepScroll && dom.thumbnailList.scrollTop < keepScroll) dom.thumbnailList.scrollTop = keepScroll;
         }
 
         // Show comment badges
@@ -6663,6 +7128,10 @@
         document.querySelectorAll('.thumbnail-item').forEach((el) => {
             el.classList.toggle('active', parseInt(el.dataset.page, 10) === state.currentPage);
         });
+        // The page arrows follow the page in every view: scrolling the continuous
+        // view moved the page number and left Previous / Next as they were.
+        if (dom.prevPage) dom.prevPage.disabled = state.currentPage <= 1;
+        if (dom.nextPage) dom.nextPage.disabled = state.currentPage >= state.totalPages;
     }
 
     // ── Download / Export PDF ──
@@ -6718,6 +7187,19 @@
             }
         } catch (_) { /* best-effort */ }
 
+        // Edit Text paints new words over the old ones. Said once more where it
+        // matters: before the file leaves with the old words still inside it.
+        try {
+            const editedPages = _editedTextPages();
+            if (editedPages > 0 && !_suppressCoverWarn) {
+                const choice = await _choiceModal('Edited Text Is Painted Over, Not Removed',
+                    editedPages + ' page' + (editedPages > 1 ? 's have' : ' has') + ' text changed with Edit Text. The new words are painted over the old ones: the old text stays inside the saved file and can still be found or copied. If it has to be gone for good, cancel and use Redact under Optimize.',
+                    [{ key: 'go', label: 'Save' }, { key: 'goquiet', label: 'Save, Don\'t Warn Again' }]);
+                if (choice !== 'go' && choice !== 'goquiet') { setStatus('Download canceled'); return; }
+                if (choice === 'goquiet') _suppressCoverWarn = true;
+            }
+        } catch (_) { /* best-effort */ }
+
         setStatus('Preparing download...');
         try {
             const out = await _produceOutput();
@@ -6755,11 +7237,21 @@
         return {
             isRedaction: (o) => !!o._isRedact && !deleted(o),
             isInk: (o) => !o.excludeFromExport && !o._isCommentMark && !deleted(o)
-                && !(o._layerId !== undefined && hidden.has(o._layerId)),
+                && !(o._layerId !== undefined && hidden.has(o._layerId))
+                && !_labelOff(o),   // a hidden measurement label is not written either
         };
     }
     function _hasRedactions(filter = _markupFilter()) {
         return Object.values(state.annotations || {}).some(e => _entryObjects(e).some(filter.isRedaction));
+    }
+    // Pages that hold an Edit Text patch which is not also under a redaction
+    // (a redacted page is saved as a picture, so nothing is left under a patch).
+    function _editedTextPages() {
+        const filter = _markupFilter();
+        return Object.values(state.annotations || {}).filter((e) => {
+            const objs = _entryObjects(e);
+            return objs.some(o => o._isTextCover && filter.isInk(o)) && !objs.some(filter.isRedaction);
+        }).length;
     }
     function _hasMarkups(filter = _markupFilter()) {
         return Object.values(state.annotations || {}).some(e => _entryObjects(e).some(o => filter.isInk(o) || filter.isRedaction(o)));
@@ -7061,17 +7553,26 @@
     // content would otherwise ride along in a normal save.
     async function _dropUnreachable(doc) {
         try {
-            const { PDFDict, PDFArray, PDFStream, PDFRef } = PDFLib;
+            const { PDFDict, PDFArray, PDFStream, PDFRef, PDFName } = PDFLib;
             await doc.flush();
             const ctx = doc.context, seen = new Set();
             const t = ctx.trailerInfo;
+            // A page taken out of the page tree can still be pointed at: by the
+            // structure tree of a tagged PDF (/Pg), a form field's widget (/P), a
+            // bookmark's destination. Followed, those pointers kept the deleted
+            // page and every word on it in the saved file. A page that is not in
+            // the tree is not walked into, so it goes.
+            const live = new Set(doc.getPages().map(pg => pg.ref));
+            const PAGE = PDFName.of('Page'), TYPE = PDFName.of('Type');
             const stack = [t.Root, t.Info, t.Encrypt, t.ID].filter(Boolean);
             while (stack.length) {
                 let o = stack.pop();
                 if (o instanceof PDFRef) {
                     if (seen.has(o)) continue;
+                    const target = ctx.lookup(o);
+                    if (target instanceof PDFDict && !live.has(o) && target.get(TYPE) === PAGE) continue;
                     seen.add(o);
-                    o = ctx.lookup(o);
+                    o = target;
                 }
                 if (o instanceof PDFStream) o = o.dict;
                 if (o instanceof PDFDict) stack.push(...o.values());
@@ -7222,6 +7723,9 @@
     // The true current document: the working bytes with every markup burned in,
     // redactions applied, and nothing left over from what was removed.
     async function _buildTrueDocument() {
+        // A form being filled on the page: what was typed goes in first, so a
+        // Save pressed before Done never leaves the answers out.
+        if (_fill) await _applyFormFill();
         if (state.saveBlocked) throw new Error(state.saveBlocked);
         if (!state.pdfDoc || !state.pdfBytes) throw new Error('No document is open');
         saveCurrentAnnotations();
@@ -7411,8 +7915,8 @@
         fabric.Object.prototype.toObject = function (props) {
             return orig.call(this, ['_pdfFontName', '_pdfWeight', '_pdfStyle', '_isTextCover', '_isCommentMark', '_isEraserPath',
                                     '_isSignature', '_isRedact', '_layerId', '_measure', '_measurePt', '_midLink',
-                                    '_measureDecor', '_decorFor', '_cutoutFor', '_measureCaption', '_anchor', '_isLeader',
-                                    '_isStamp', 'selectable', 'evented'].concat(props || []));
+                                    '_measureDecor', '_decorFor', '_cutoutFor', '_measureCaption', '_anchor', '_isLeader', '_labelHidden',
+                                    '_isStamp', '_isTextEdit', '_editId', 'selectable', 'evented'].concat(props || []));
         };
     })();
 
@@ -7451,7 +7955,7 @@
     }
     async function getExportFont(pdfLibDoc, obj) {
         const SF = PDFLib.StandardFonts;
-        const fam = (obj.fontFamily || 'Helvetica').toLowerCase();
+        const fam = (obj.fontFamily || 'Helvetica').toLowerCase().replace(/sans-serif/g, '');
         const w = obj._pdfWeight || obj.fontWeight;
         const st = obj._pdfStyle || obj.fontStyle;
         const bold = w === 'bold' || (typeof w === 'number' && w >= 600);
@@ -7646,81 +8150,6 @@
             });
         } catch (e) { _exportFailures++;
             console.warn('Shape export fallback failed:', e); }
-    }
-
-    // For complex paths (freehand drawing), render via a temp canvas and embed as image
-    async function drawPathAsImage(pdfLibDoc, pdfPage, obj, scaleX, scaleY, pageHeight) {
-        try {
-            const bounds = getBoundsFromPath(obj);
-            const padding = 10;
-            // Supersample factor for a crisp embedded stroke. The temp canvas is SS×
-            // the natural size, so the path object must ALSO be scaled by SS and
-            // offset by padding*SS — otherwise the ink renders at 1/SS size in the
-            // top-left corner and appears shrunk/shifted in the exported PDF.
-            const SS = 2;
-            const canvasW = Math.max((bounds.width + padding * 2) * SS, 4);
-            const canvasH = Math.max((bounds.height + padding * 2) * SS, 4);
-
-            const tempCanvasEl = document.createElement('canvas');
-            tempCanvasEl.width = canvasW;
-            tempCanvasEl.height = canvasH;
-
-            const tempCanvas = new fabric.StaticCanvas(tempCanvasEl, {
-                width: canvasW,
-                height: canvasH,
-                enableRetinaScaling: false,
-            });
-
-            // Deep-clone the object data and reposition to origin
-            const pathCopy = JSON.parse(JSON.stringify(obj));
-
-            await new Promise((resolve, reject) => {
-                try {
-                    fabric.util.enlivenObjects([pathCopy], (objects) => {
-                        objects.forEach((o) => {
-                            o.set({
-                                left: padding * SS,
-                                top: padding * SS,
-                                scaleX: (o.scaleX || 1) * SS,
-                                scaleY: (o.scaleY || 1) * SS,
-                            });
-                            tempCanvas.add(o);
-                        });
-                        tempCanvas.renderAll();
-                        resolve();
-                    });
-                } catch (e) {
-                    reject(e);
-                }
-            });
-
-            const dataUrl = tempCanvasEl.toDataURL('image/png');
-            // Convert data URL to ArrayBuffer without fetch (works offline in Electron)
-            const base64 = dataUrl.split(',')[1];
-            const binaryStr = atob(base64);
-            const pngBytes = new Uint8Array(binaryStr.length);
-            for (let i = 0; i < binaryStr.length; i++) {
-                pngBytes[i] = binaryStr.charCodeAt(i);
-            }
-            const pngImage = await pdfLibDoc.embedPng(pngBytes);
-
-            const x = (obj.left || 0) * scaleX - padding * scaleX;
-            const w = (bounds.width + padding * 2) * scaleX;
-            const h = (bounds.height + padding * 2) * scaleY;
-            const y = pageHeight - (obj.top || 0) * scaleY - h + padding * scaleY;
-
-            pdfPage.drawImage(pngImage, { x, y, width: w, height: h });
-            tempCanvas.dispose();
-        } catch (err) {
-            _exportFailures++;
-            console.warn('Could not embed path:', err);
-        }
-    }
-
-    function getBoundsFromPath(obj) {
-        const w = (obj.width || 100) * (obj.scaleX || 1);
-        const h = (obj.height || 100) * (obj.scaleY || 1);
-        return { width: w, height: h };
     }
 
     async function drawImageOnPDF(pdfLibDoc, pdfPage, obj, scaleX, scaleY, pageHeight) {
@@ -7936,6 +8365,7 @@
 
         // ── Cover rect: perfectly aligned with the visual text area ──
         // Spans from above ascender to below descender so no original ink shows.
+        const editId = 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
         const coverTop    = Math.round(baseline - fontSizePx * 1.05);  // above cap-height
         const coverBottom = Math.round(baseline + fontSizePx * 0.28);  // below descender
         const coverRect   = new fabric.Rect({
@@ -7948,6 +8378,7 @@
             selectable: false,
             evented:    false,
             _isTextCover: true,
+            _editId: editId,
         });
 
         // ── Font family + fallback chain ──
@@ -7983,6 +8414,7 @@
             editable:    true,
             cursorColor: fill,
             _isTextEdit: true,
+            _editId: editId,
             ...(exactFontName ? { _pdfFontName: exactFontName } : {}),
         });
 
@@ -8005,6 +8437,35 @@
         editText.on('editing:entered', () => {
             coverRect.set({ opacity: 1 });
             fabricCanvas.renderAll();
+        });
+
+        // A click on a line that changes nothing leaves nothing behind. The patch
+        // and the copy of the words used to stay on the page - saved into the
+        // file, in a font that is only close - and marked the file changed.
+        const editPage = _canvasPage != null ? _canvasPage : state.currentPage;
+        const before = { stack: (state.undoStacks[editPage] || []).length, order: _undoOrder.length, dirty: _isDirty };
+        let firstExit = true;
+        const untouched = () => editText.text === item.str
+            && Math.abs(editText.left - fabricLeft) < 0.5 && Math.abs(editText.top - fabricTop) < 0.5
+            && editText.fontSize === fontSizePx && editText.fill === fill && editText.fontFamily === editFamily
+            && (editText.scaleX || 1) === 1 && (editText.scaleY || 1) === 1 && !editText.angle;
+        editText.on('editing:exited', () => {
+            const first = firstExit;
+            firstExit = false;
+            if (!first || !editText.canvas || !untouched()) return;
+            _isRestoring = true;
+            fabricCanvas.remove(coverRect);
+            fabricCanvas.remove(editText);
+            _isRestoring = false;
+            const stack = state.undoStacks[editPage];
+            if (stack) { stack.length = Math.min(stack.length, before.stack); if (!stack.length) delete state.undoStacks[editPage]; }
+            _undoOrder.length = Math.min(_undoOrder.length, before.order);
+            if (!before.dirty) markDirty(false);
+            fabricCanvas.discardActiveObject();
+            fabricCanvas.requestRenderAll();
+            _scheduleThumbRefresh();
+            updateUndoRedoButtons();
+            setStatus('Nothing changed');
         });
 
         _isRestoring = true;
@@ -8623,7 +9084,7 @@
 
             setStatus('Page rotated 90\u00B0');
             showToast('Page ' + state.currentPage + ' rotated');
-        } catch (err) {
+        } catch (err) { _abandonSnapshot();
             console.error(err);
             setStatus('Rotate failed: ' + err.message);
             showToast('Rotate failed');
@@ -8650,29 +9111,30 @@
             const overlay = document.createElement('div');
             overlay.className = 'modal-overlay';
             overlay.style.display = 'flex';
-            const today = new Date().toISOString().slice(0, 10);
+            const _d = new Date(); const _2 = (n) => String(n).padStart(2, '0');
+            const today = _2(_d.getMonth() + 1) + '/' + _2(_d.getDate()) + '/' + _d.getFullYear();
             const savedName = (() => { try { return localStorage.getItem(STAMP_NAME_KEY) || ''; } catch { return ''; } })();
             overlay.innerHTML = `
                 <div class="modal">
                     <div class="modal-header"><span>Custom Stamp</span></div>
                     <div class="modal-body">
-                        <button type="button" class="crop-btn" id="csApproval" style="width:100%;margin-bottom:12px;background:hsla(140,60%,40%,0.14);color:#1a7a3f;border:1px solid hsla(140,60%,40%,0.35);font-weight:600;">✓ Approval stamp (your name + today's date)</button>
+                        <button type="button" class="crop-btn" id="csApproval" style="width:100%;margin-bottom:12px;background:hsla(140,60%,40%,0.14);color:#1a7a3f;border:1px solid hsla(140,60%,40%,0.35);font-weight:600;">Approval Stamp - Your Name and Today's Date</button>
                         <label class="modal-label">Your Name (for Approval Stamps):</label>
-                        <input type="text" class="modal-input" id="csName" placeholder="e.g. Ankush Narkhede" maxlength="40" value="${escapeHtml(savedName)}">
+                        <input type="text" class="modal-input" id="csName" placeholder="For example, Jordan Avery" maxlength="40" value="${escapeHtml(savedName)}">
                         <label class="modal-label" style="margin-top:10px;">Stamp Text:</label>
-                        <input type="text" class="modal-input" id="csText" placeholder="e.g. GREENS GLOBAL" maxlength="60">
+                        <input type="text" class="modal-input" id="csText" placeholder="For example, RECEIVED" maxlength="60">
                         <label class="stamp-date-row" style="padding:10px 0 0;">
                             <input type="checkbox" id="csDateOn">
-                            <span>Add date</span>
-                            <input type="date" id="csDateVal" value="${today}">
+                            <span>Add Date</span>
+                            <input type="text" id="csDateVal" class="modal-input" inputmode="numeric" placeholder="MM/DD/YYYY" maxlength="10" value="${today}" style="width:130px;margin:0;">
                         </label>
                         <label class="stamp-date-row" style="padding:8px 0 0;">
-                            <span>Stamp color</span>
+                            <span>Stamp Color</span>
                             <input type="color" id="csColor" value="${defaultColor}">
                         </label>
                         <label class="stamp-date-row" style="padding:10px 0 0;">
                             <input type="checkbox" id="csAllPages">
-                            <span>Apply to all pages</span>
+                            <span>Apply to All Pages</span>
                         </label>
                     </div>
                     <div class="modal-footer">
@@ -8704,9 +9166,10 @@
                 if (nm) { try { localStorage.setItem(STAMP_NAME_KEY, nm); } catch { /* ignore */ } }
                 let date = null;
                 if (overlay.querySelector('#csDateOn').checked) {
-                    const v = overlay.querySelector('#csDateVal').value;
-                    const d = v ? new Date(v + 'T00:00:00') : new Date();
-                    date = d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+                    const box = overlay.querySelector('#csDateVal');
+                    const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(box.value.trim());
+                    if (!m || +m[1] < 1 || +m[1] > 12 || +m[2] < 1 || +m[2] > 31) { box.focus(); showToast('Enter the date as MM/DD/YYYY'); return; }
+                    date = _2(+m[1]) + '/' + _2(+m[2]) + '/' + m[3];
                 }
                 done({
                     text, date,
@@ -8726,7 +9189,9 @@
 
     // In-app text prompt (Electron does not support window.prompt()).
     // Returns a Promise resolving to the entered string, or null if canceled.
-    function customPrompt(message, placeholder = '', defaultValue = '') {
+    // `opts.password`: the box hides what is typed and the answer is taken as
+    // typed - a password may begin or end with a space.
+    function customPrompt(message, placeholder = '', defaultValue = '', opts = {}) {
         return new Promise((resolve) => {
             const overlay = document.createElement('div');
             overlay.className = 'modal-overlay';
@@ -8735,10 +9200,10 @@
                 <div class="modal">
                     <div class="modal-header"><span>${message}</span></div>
                     <div class="modal-body">
-                        <input type="text" class="modal-input" placeholder="${placeholder}">
+                        <input type="${opts.password ? 'password' : 'text'}" class="modal-input" placeholder="${placeholder}"${opts.password ? ' autocomplete="off"' : ''}>
                     </div>
                     <div class="modal-footer">
-                        <button class="crop-btn apply" data-act="ok">OK</button>
+                        <button class="crop-btn apply" data-act="ok">${opts.password ? 'Open' : 'OK'}</button>
                         <button class="crop-btn cancel" data-act="cancel">Cancel</button>
                     </div>
                 </div>`;
@@ -8749,11 +9214,12 @@
             input.focus();
 
             const done = (val) => { overlay.remove(); resolve(val); };
-            overlay.querySelector('[data-act="ok"]').addEventListener('click', () => done(input.value.trim() || null));
+            const answer = () => (opts.password ? input.value : input.value.trim()) || null;
+            overlay.querySelector('[data-act="ok"]').addEventListener('click', () => done(answer()));
             overlay.querySelector('[data-act="cancel"]').addEventListener('click', () => done(null));
             overlay.addEventListener('click', (e) => { if (e.target === overlay) done(null); });
             input.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') { e.preventDefault(); done(input.value.trim() || null); }
+                if (e.key === 'Enter') { e.preventDefault(); done(answer()); }
                 else if (e.key === 'Escape') { e.preventDefault(); done(null); }
             });
         });
@@ -8833,27 +9299,50 @@
         stamp.setControlsVisibility({ mtr: true });   // ensure the rotate handle shows
         const text = stamp;   // keep the downstream all-pages code working
 
+        // On every page it is ONE step: Undo takes the stamp off all of them
+        // together (it used to come off this page only, and stay on the rest).
+        const everyPage = allPages && state.totalPages > 1;
+        if (everyPage) { pushDocSnapshot('Stamp on every page'); _pendingSnap = null; _isRestoring = true; }
         fabricCanvas.add(stamp);
+        if (everyPage) { _isRestoring = false; stamp._layerId = state.activeLayer; markDirty(); }
         fabricCanvas.setActiveObject(stamp);
         fabricCanvas.renderAll();
         setActiveTool('select');
         setStatus('Stamp placed - drag to move, corner handles to resize, top handle to rotate');
 
-        if (allPages && state.totalPages > 1) {
+        if (everyPage) {
             // Persist the stamp onto every OTHER page's stored annotations. The
             // current page keeps its live object (saved on navigation); we clone
-            // its serialized form (centred at each page's own dimensions) into
-            // the rest so the stamp appears document-wide.
+            // its serialized form into the rest so the stamp appears document-wide.
             saveCurrentAnnotations();
             const stampJson = text.toObject();
             for (let p = 1; p <= state.totalPages; p++) {
                 if (p === state.currentPage) continue;
-                if (!state.annotations[p]) state.annotations[p] = { fabricData: { objects: [] }, zoom: state.zoom };
-                const fd = state.annotations[p].fabricData || (state.annotations[p].fabricData = { objects: [] });
+                if (!state.annotations[p]) state.annotations[p] = { fabricData: { objects: [] }, zoom: _canvasZoom };
+                const entry = state.annotations[p];
+                const fd = entry.fabricData || (entry.fabricData = { objects: [] });
                 if (!fd.objects) fd.objects = [];
-                // Centre on the stored page's canvas if we know it, else reuse coords.
-                fd.objects.push({ ...stampJson });
+                // A page banked at another zoom keeps its markups at that zoom: the
+                // copy is sized to it, or the stamp came out larger or smaller there.
+                const f = (entry.zoom || _canvasZoom) / _canvasZoom;
+                fd.objects.push({ ...stampJson, left: stampJson.left * f, top: stampJson.top * f,
+                    scaleX: (stampJson.scaleX || 1) * f, scaleY: (stampJson.scaleY || 1) * f });
             }
+            // Each page's own history starts from the page WITH the stamp (the
+            // 12/17/2026 review: moving it, then Undo, took it off one page and
+            // left it on the rest). Taking the stamp off is the document step above.
+            for (let p = 1; p <= state.totalPages; p++) {
+                const st = state.undoStacks[p];
+                const entry = state.annotations[p];
+                if (st && st.length && entry) {
+                    const base = JSON.parse(JSON.stringify(entry.fabricData || entry));
+                    base.__zoom = entry.zoom || _canvasZoom;
+                    st.push(JSON.stringify(base));
+                } else {
+                    _reseedUndo(p);
+                }
+            }
+            generateThumbnails();
             showToast('Stamp added to all ' + state.totalPages + ' pages');
         } else {
             showToast('Stamp "' + stampText + '" added');
@@ -8883,10 +9372,12 @@
     // What is wrong with a typed page range, in words; '' when it is good.
     // parsePageRange quietly drops anything it cannot use, so "2-99" would hand
     // back a shorter file than the person asked for.
-    function _pageRangeProblem(rangeStr, totalPages) {
+    // ONE reading of a typed page range for every tool that takes one (Split,
+    // Watermark, Page Numbers): this says what is wrong, parsePageRange reads it.
+    function _pageRangeProblem(rangeStr, totalPages, todo = 'extract') {
         const pageWord = totalPages === 1 ? 'page' : 'pages';
-        const parts = rangeStr.split(',').map((s) => s.trim()).filter(Boolean);
-        if (!parts.length) return 'Enter the pages to extract, for example 1-3, 5.';
+        const parts = String(rangeStr || '').split(',').map((s) => s.trim()).filter(Boolean);
+        if (!parts.length) return 'Enter the pages to ' + todo + ', for example 1-3, 5.';
         for (const part of parts) {
             const m = /^(\d+)(?:\s*-\s*(\d+))?$/.exec(part);
             if (!m) return '"' + part + '" is not a page or a range. Use numbers, for example 1-3, 5.';
@@ -8900,7 +9391,7 @@
 
     function parsePageRange(rangeStr, totalPages) {
         const pages = new Set();
-        const parts = rangeStr.split(',');
+        const parts = String(rangeStr || '').split(',');
         for (const part of parts) {
             const trimmed = part.trim();
             if (!trimmed) continue;
@@ -9199,6 +9690,7 @@
 
     let _ocrRunning = false;
     async function runOCR() {
+        if (_fillOpen()) return;
         _exitScrollForOp();
         if (!state.pdfDoc || !state.pdfBytes || _ocrRunning) return;
         _ocrRunning = true;
@@ -9276,6 +9768,11 @@
             const pages = pdfLibDoc.getPages();
             const totalPages = pages.length;
 
+            // What the run did, so the last word is true: pages that already had
+            // words are left alone (a second run used to lay a second copy of the
+            // text over the first), and a script the PDF's built-in fonts cannot
+            // write is counted, never stored as question marks.
+            let pagesRead = 0, pagesHadText = 0, wordsKept = 0, wordsLost = 0;
             for (let i = 0; i < totalPages; i++) {
                 if (ocrCanceled) break;
 
@@ -9285,6 +9782,9 @@
 
                 // Render page to canvas at higher resolution for better OCR
                 const pdfPage = await state.pdfDoc.getPage(pageNum);
+                const existing = await pdfPage.getTextContent();
+                if (existing.items.filter(it => it.str && it.str.trim()).length >= 3) { pagesHadText++; continue; }
+                pagesRead++;
                 const viewport = pdfPage.getViewport({ scale: 2 });
                 const tempCanvas = document.createElement('canvas');
                 tempCanvas.width = viewport.width;
@@ -9296,47 +9796,61 @@
                 const { data } = await worker.recognize(tempCanvas);
 
                 // Add invisible text layer to the PDF page
+                // The words go where they are on the page as people see it: a page
+                // that is turned or cropped has its own corner and direction.
                 const pdfLibPage = pages[i];
-                const { width: pageWidth, height: pageHeight } = pdfLibPage.getSize();
-                const scaleX = pageWidth / viewport.width;
-                const scaleY = pageHeight / viewport.height;
+                const frame = _pageFrame(pdfPage);
+                const turn = (((pdfPage.rotate || 0) % 360) + 360) % 360;
+                const perPx = frame.width / viewport.width;
 
-                let _ocrSkipped = 0, _ocrTotal = 0;
                 for (const word of data.words) {
                     if (ocrCanceled) break;
                     if (!word.text.trim()) continue;
-                    _ocrTotal++;
-
-                    const x = word.bbox.x0 * scaleX;
-                    const y = pageHeight - (word.bbox.y1 * scaleY);
-                    const fontSize = (word.bbox.y1 - word.bbox.y0) * scaleY * 0.8;
-
+                    const fontSize = (word.bbox.y1 - word.bbox.y0) * perPx * 0.8;
                     if (fontSize < 2) continue;
-
+                    const text = _winAnsi(word.text);
+                    // Mostly question marks = a script these fonts do not have.
+                    const unknown = (text.match(/\?/g) || []).length - (word.text.match(/\?/g) || []).length;
+                    if (!text.trim() || unknown > text.length / 2) { wordsLost++; continue; }
+                    const at = frame.toPage(word.bbox.x0 * perPx, frame.height - word.bbox.y1 * perPx);
                     try {
-                        pdfLibPage.drawText(_winAnsi(word.text), {
-                            x: x,
-                            y: y,
+                        pdfLibPage.drawText(text, {
+                            x: at.x,
+                            y: at.y,
                             size: Math.max(fontSize, 4),
                             color: PDFLib.rgb(0, 0, 0),
                             opacity: 0,
+                            rotate: PDFLib.degrees(turn),
                         });
-                    } catch (_) { _ocrSkipped++; /* a single unencodable word must not sink OCR */ }
-                }
-                if (_ocrTotal && _ocrSkipped / _ocrTotal > 0.4) {
-                    showToast('Note: much of the recognized text uses a non-Latin script and could not be embedded as searchable text');
+                        wordsKept++;
+                    } catch (_) { wordsLost++; /* a single unencodable word must not sink OCR */ }
                 }
             }
 
-            if (!ocrCanceled) {
+            if (!ocrCanceled && !wordsKept) {
+                // Nothing to store: the document is left exactly as it was.
+                dom.ocrProgress.style.display = 'none';
+                const why = wordsLost ? 'The text on these pages is in a script that cannot be stored as searchable text here yet. Nothing was changed.'
+                    : pagesHadText && !pagesRead ? 'Every page already has searchable text. Nothing was changed.'
+                    : 'No text was found on these pages. Nothing was changed.';
+                showToast(why);
+                setStatus(why);
+            } else if (!ocrCanceled) {
                 // Save the searchable PDF
                 const newBytes = await pdfLibDoc.save();
-                await _reloadFromBytes(newBytes);
+                const read = pagesRead + ' page' + (pagesRead === 1 ? '' : 's') + ' made searchable';
+                const notes = [];
+                if (pagesHadText) notes.push(pagesHadText + ' already had text and ' + (pagesHadText === 1 ? 'was' : 'were') + ' left alone');
+                if (wordsLost) notes.push(wordsLost + ' word' + (wordsLost === 1 ? '' : 's') + ' in another script could not be stored');
+                const said = read + (notes.length ? ' - ' + notes.join(', ') : '');
+                pushDocSnapshot('OCR');
+                // The reload says it once the page is back on screen (a status set
+                // here would be overwritten by "Page 1 of 3").
+                await _reloadFromBytes(newBytes, said);
 
                 dom.ocrProgressBar.style.width = '100%';
-                dom.ocrStatus.textContent = 'OCR complete!';
-                showToast('PDF is now searchable');
-                setStatus('OCR completed - PDF is now searchable');
+                dom.ocrStatus.textContent = 'OCR complete';
+                showToast(said);
 
                 setTimeout(() => {
                     dom.ocrProgress.style.display = 'none';
@@ -9350,6 +9864,7 @@
             try { await worker.terminate(); } catch (_) { /* already terminated by cancel */ }
             ocrWorker = null;
         } catch (err) {
+            _abandonSnapshot();
             console.error(err);
             dom.ocrProgress.style.display = 'none';
             setStatus('OCR failed: ' + err.message);
@@ -9422,7 +9937,20 @@
 
     // Guard the entry of any structural op. Returns true if the op must abort
     // (locked doc) - callers `if (_guardStructural()) return;` before mutating.
+    // A tool that rebuilds the file waits while a form is being filled: the
+    // boxes on the page stand over the file as it was (the 12/17/2026 review).
+    function _fillOpen() {
+        if (!_fill) return false;
+        showToast('Finish the form first - press Done or Cancel.');
+        return true;
+    }
     function _guardStructural() {
+        // Typed answers are held on the page until Done: a page tool run now
+        // would rebuild the file underneath them.
+        if (_fill) {
+            showToast('Finish the form first - press Done or Cancel.');
+            return true;
+        }
         if (state.organizeLocked) {
             setStatus('Structural editing is disabled on this protected PDF');
             showToast('This PDF is protected - page editing is disabled');
@@ -9484,10 +10012,13 @@
         if (o.skipSave) { _canvasPage = null; _renderGen++; } else _detachCanvas();
         if (o.beforeSwap) await o.beforeSwap();
         if (o.clearMarkups) {
+            Object.keys(_pageScales).forEach((k) => delete _pageScales[k]);
             state.annotations = {}; state.undoStacks = {}; state.redoStacks = {};
             _undoOrder.length = 0; _redoOrder.length = 0;
         }
+        _pendingSnap = null;   // the change went through: its undo step stands
         if (o.remap) _remapPageState(o.remap);
+        if (o.afterRemap) o.afterRemap();
         if (state.pdfDoc && state.pdfDoc.destroy) { try { state.pdfDoc.destroy(); } catch (_) {} } // L4: free worker memory
         if (typeof destroyScrollView === 'function') destroyScrollView();
         _savedScrollTop = null;
@@ -9507,7 +10038,9 @@
         if (msg) { setStatus(msg); showToast(msg); }
     }
 
-    function _toolModal(title, bodyHtml, applyLabel, onRender) {
+    // `check(values)` may return a sentence: the dialog then stays open and says
+    // it (a mistyped password must not close the form and lose what was typed).
+    function _toolModal(title, bodyHtml, applyLabel, onRender, check) {
         return new Promise((resolve) => {
             const overlay = document.createElement('div');
             overlay.className = 'modal-overlay';
@@ -9529,6 +10062,21 @@
             }
             const done = (ok) => { const vals = {}; overlay.querySelectorAll('[data-k]').forEach(el2 => {
                 vals[el2.dataset.k] = el2.type === 'checkbox' ? el2.checked : el2.value; });
+                if (ok && typeof check === 'function') {
+                    let problem = '';
+                    try { problem = check(vals, overlay) || ''; } catch (_) {}
+                    if (problem) {
+                        let line = overlay.querySelector('.modal-problem');
+                        if (!line) {
+                            line = document.createElement('p');
+                            line.className = 'modal-problem';
+                            line.setAttribute('role', 'alert');
+                            overlay.querySelector('.modal-body').appendChild(line);
+                        }
+                        line.textContent = problem;
+                        return;
+                    }
+                }
                 overlay.remove(); resolve(ok ? vals : null); };
             overlay.querySelector('[data-act="ok"]').addEventListener('click', () => done(true));
             overlay.querySelector('[data-act="cancel"]').addEventListener('click', () => done(false));
@@ -9538,9 +10086,12 @@
                 if (e.key === 'Escape') { e.preventDefault(); done(false); }
                 // Enter submits - except from a textarea or a <select> (M30: Enter
                 // on a dropdown was submitting the Set Scale dialog).
-                else if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'SELECT') { e.preventDefault(); done(true); }
+                // A button answers for itself: Enter on Cancel cancels.
+                else if (e.key === 'Enter' && !['TEXTAREA', 'SELECT', 'BUTTON'].includes(e.target.tagName)) { e.preventDefault(); done(true); }
             });
-            const first = overlay.querySelector('input, select, textarea');
+            // The dialog takes the focus even when it has nothing to fill in: left
+            // on the button that opened it, Enter would open a second dialog.
+            const first = overlay.querySelector('input, select, textarea') || overlay.querySelector('[data-act="ok"]');
             if (first) first.focus();
         });
     }
@@ -9571,6 +10122,8 @@
                 b.addEventListener('click', () => done(b.dataset.choice)));
             overlay.addEventListener('click', (e) => { if (e.target === overlay) done(''); });
             overlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); done(''); } });
+            const first = overlay.querySelector('[data-choice]');
+            if (first) first.focus();
         });
     }
 
@@ -9637,8 +10190,9 @@
         if (v.scope === 'current') {
             targetIdx = new Set([state.currentPage - 1]);
         } else if (v.scope === 'range') {
+            const problem = _pageRangeProblem(v.range, pageCount, 'watermark');
+            if (problem) { showToast(problem); setStatus(problem); return; }
             targetIdx = _parsePageRange(v.range, pageCount);
-            if (!targetIdx.size) { showToast('Enter valid page numbers (e.g. 1-3, 5)'); return; }
         } else {
             targetIdx = new Set(Array.from({ length: pageCount }, (_, i) => i));
         }
@@ -9657,44 +10211,37 @@
             for (let pi = 0; pi < pages.length; pi++) {
                 if (!targetIdx.has(pi)) continue;
                 const page = pages[pi];
-                const { width, height } = page.getSize();
+                // Centered on the page as people see it: a page that is turned or
+                // cropped has its own middle and its own "up".
+                const pj = await state.pdfDoc.getPage(pi + 1);
+                const frame = _pageFrame(pj);
+                const turn = (((pj.rotate || 0) % 360) + 360) % 360;
+                const { width, height } = frame;
                 const target = Math.hypot(width, height) * sizeFrac;
                 const size = Math.max(12, Math.min(200, target / Math.max(1, font.widthOfTextAtSize(text, 100) / 100)));
                 const tw = font.widthOfTextAtSize(text, size);
                 const cx = width / 2, cy = height / 2;
+                const at = frame.toPage(cx - (tw / 2) * Math.cos(ang), cy - (tw / 2) * Math.sin(ang) - size * 0.36);
                 page.drawText(text, {
-                    x: cx - (tw / 2) * Math.cos(ang), y: cy - (tw / 2) * Math.sin(ang) - size * 0.36,
+                    x: at.x, y: at.y,
                     size, font,
                     color: PDFLib.rgb(c.r / 255, c.g / 255, c.b / 255),
                     opacity: Math.max(0.05, Math.min(1, parseInt(v.op, 10) / 100)),
-                    rotate: PDFLib.degrees(angDeg),
+                    rotate: PDFLib.degrees(angDeg + turn),
                 });
             }
             const n = targetIdx.size;
             const where = v.scope === 'all' ? 'all pages'
                         : n === 1 ? '1 page' : n + ' pages';
             await _reloadFromBytes(await doc.save(), 'Watermark added to ' + where);
-        } catch (err) { console.error(err); setStatus('Watermark failed - document unchanged'); showToast('Watermark could not be applied to this PDF'); }
+        } catch (err) { _abandonSnapshot(); console.error(err); setStatus('Watermark failed - document unchanged'); showToast('Watermark could not be applied to this PDF'); }
     }
 
-    // Parse a page-range string like "1-3, 5, 8" into a Set of 0-based indexes,
-    // clamped to [0, count). Ignores junk; returns an empty set if nothing valid.
+    // A typed page range as a Set of 0-based indexes: the same reading as
+    // parsePageRange. (Its own loop ran from the first number to the last however
+    // far apart they were, so "1-99999999999" froze the tab.)
     function _parsePageRange(str, count) {
-        const out = new Set();
-        for (const part of String(str || '').split(',')) {
-            const s = part.trim();
-            if (!s) continue;
-            const m = s.match(/^(\d+)\s*-\s*(\d+)$/);
-            if (m) {
-                let a = parseInt(m[1], 10), b = parseInt(m[2], 10);
-                if (a > b) [a, b] = [b, a];
-                for (let p = a; p <= b; p++) if (p >= 1 && p <= count) out.add(p - 1);
-            } else if (/^\d+$/.test(s)) {
-                const p = parseInt(s, 10);
-                if (p >= 1 && p <= count) out.add(p - 1);
-            }
-        }
-        return out;
+        return new Set(parsePageRange(str, count).map((p) => p - 1));
     }
 
     // ── Page numbers ──
@@ -9744,6 +10291,10 @@
                 });
             });
         if (!v) return;
+        if (v.scope === 'range') {
+            const problem = _pageRangeProblem(v.range, state.totalPages, 'number');
+            if (problem) { showToast(problem); setStatus(problem); return; }
+        }
         pushDocSnapshot('Page numbers');
         setStatus('Adding page numbers...');
         try {
@@ -9768,14 +10319,23 @@
                     : v.fmt === 'nn' ? n + ' / ' + (startN + total - 1)
                     : v.fmt === 'pnofn' ? 'Page ' + n + ' of ' + (startN + total - 1)
                     : String(n);
-                const { width, height } = page.getSize();
+                // Place the number on the page as it is SEEN: a rotated page reads
+                // its width and height the other way round, and a cropped page
+                // does not start at 0,0.
+                const rot = ((page.getRotation().angle % 360) + 360) % 360;
+                const box = page.getCropBox();
+                const width = rot % 180 ? box.height : box.width, height = rot % 180 ? box.width : box.height;
                 const tw = font.widthOfTextAtSize(label, size);
-                const x = /c$/.test(v.pos) ? (width - tw) / 2 : /l$/.test(v.pos) ? margin : width - tw - margin;
-                const y = v.pos.startsWith('t') ? height - margin : Math.max(8, margin - 8);
-                page.drawText(label, { x, y, size, font, color: PDFLib.rgb(0.25, 0.25, 0.28) });
+                const dx = /c$/.test(v.pos) ? (width - tw) / 2 : /l$/.test(v.pos) ? margin : width - tw - margin;
+                const dy = v.pos.startsWith('t') ? height - margin : Math.max(8, margin - 8);
+                let x = box.x + dx, y = box.y + dy;
+                if (rot === 90) { x = box.x + box.width - dy; y = box.y + dx; }
+                else if (rot === 180) { x = box.x + box.width - dx; y = box.y + box.height - dy; }
+                else if (rot === 270) { x = box.x + dy; y = box.y + box.height - dx; }
+                page.drawText(label, { x, y, size, font, color: PDFLib.rgb(0.25, 0.25, 0.28), rotate: PDFLib.degrees(rot) });
             });
             await _reloadFromBytes(await doc.save(), 'Page numbers added to ' + total + ' page' + (total > 1 ? 's' : ''));
-        } catch (err) { console.error(err); setStatus('Page numbers failed - document unchanged'); showToast('Page numbers could not be applied to this PDF'); }
+        } catch (err) { _abandonSnapshot(); console.error(err); setStatus('Page numbers failed - document unchanged'); showToast('Page numbers could not be applied to this PDF'); }
     }
 
     // ── Compress ──
@@ -9783,6 +10343,7 @@
         return bytes < 1048576 ? Math.max(1, Math.round(bytes / 1024)) + ' KB' : (bytes / 1048576).toFixed(1) + ' MB';
     }
     async function compressPdfTool() {
+        if (_fillOpen()) return;
         if (!state.pdfBytes) { showToast('Open a PDF first'); return; }
         const beforeBytes = state.pdfBytes.byteLength || state.pdfBytes.length;
         const beforeSize = _fileSize(beforeBytes);
@@ -9845,15 +10406,110 @@
                 overlay.querySelector('[data-act="cancel"]').textContent = 'Keep Editing';
             });
             if (result) await downloadPDF();
-        } catch (err) { console.error(err); showToast('Compression failed'); }
+        } catch (err) { _abandonSnapshot(); console.error(err); showToast('Compression failed'); }
     }
 
-    // ── Form filling (AcroForm) ──
+    // ── Form filling (AcroForm): typed on the page itself ──
+    // The boxes stand on the page where the form has them, so nobody has to
+    // guess a field from its internal name. What is typed is kept while pages
+    // turn and the zoom changes, and is written by Done (or by a Save) through
+    // the one fill path. While it is open the page tools wait (_guardStructural).
+    let _fill = null;
+    function _endFormFill() {
+        const was = _fill;
+        _fill = null;
+        document.querySelectorAll('.pdf-field').forEach(el => el.remove());
+        const bar = document.getElementById('formFillBar'); if (bar) bar.remove();
+        return was;
+    }
+    function _cancelFormFill() {
+        const was = _endFormFill();
+        // Typing made the file "unsaved"; nothing was kept, so it is as it was.
+        if (was && was.touched && !was.wasDirty) markDirty(false);
+        setStatus('Ready');
+    }
+    function _fillTouched(it) {
+        it.touched = true;
+        if (_fill && !_fill.touched) { _fill.touched = true; markDirty(); }
+    }
+    // "topmostSubform[0].Page1[0].f1_01[0]" -> "f1_01"; a form's own tooltip wins.
+    function _fieldLabel(f) {
+        try {
+            const tu = f.acroField.dict.lookup(PDFLib.PDFName.of('TU'));
+            const said = tu && tu.decodeText ? String(tu.decodeText()).trim() : '';
+            if (said) return said;
+        } catch (_) {}
+        let name = '';
+        try { name = f.getName() || ''; } catch (_) {}
+        const parts = name.split('.').map(x => x.replace(/\[\d+\]$/, '')).filter(Boolean);
+        const subform = /^(topmostSubform|form\d*|Page\d+|#subform)$/i;
+        const plain = parts.filter(x => !subform.test(x));
+        return (plain.length ? plain.join('.') : name) || 'Form field';
+    }
+    async function _renderFormFill(pageNum) {
+        // The box being typed in keeps the caret through a zoom or a redraw.
+        const held = document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('pdf-field')
+            ? { key: document.activeElement.dataset.key, at: document.activeElement.selectionStart } : null;
+        document.querySelectorAll('.pdf-field').forEach(el => el.remove());
+        if (!_fill || !state.pdfDoc) return;
+        const pg = await state.pdfDoc.getPage(pageNum);
+        if (!_fill || state.currentPage !== pageNum) return;
+        document.querySelectorAll('.pdf-field').forEach(el => el.remove());
+        const viewport = pg.getViewport({ scale: state.zoom });
+        const wrap = document.getElementById('canvasWrapper');
+        // Top to bottom, then left to right: Tab walks the form the way it reads.
+        const onPage = [];
+        _fill.items.forEach((it) => it.widgets.forEach((w, wi) => {
+            if (w.page !== pageNum) return;
+            const [ax, ay] = viewport.convertToViewportPoint(w.x, w.y + w.h);
+            const [bx, by] = viewport.convertToViewportPoint(w.x + w.w, w.y);
+            onPage.push({ it, wi, left: Math.min(ax, bx), top: Math.min(ay, by), width: Math.abs(bx - ax), height: Math.abs(by - ay) });
+        }));
+        onPage.sort((p, q) => (Math.abs(p.top - q.top) > Math.min(p.height, q.height) / 2 ? p.top - q.top : p.left - q.left));
+        onPage.forEach(({ it, wi, left, top, width, height }) => {
+            let el;
+            if (it.kind === 'text') {
+                el = document.createElement(it.multiline ? 'textarea' : 'input');
+                if (!it.multiline) el.type = it.secret ? 'password' : 'text';
+                if (it.max > 0) el.maxLength = it.max;
+                el.value = it.value;
+                el.autocomplete = 'off'; el.spellcheck = false;
+                el.addEventListener('input', () => { it.value = el.value; _fillTouched(it); });
+                el.style.fontSize = Math.max(9, Math.min(15, (it.multiline ? 16 : height) * 0.62)) + 'px';
+            } else if (it.kind === 'check') {
+                el = document.createElement('input'); el.type = 'checkbox'; el.checked = !!it.value;
+                el.addEventListener('change', () => { it.value = el.checked; _fillTouched(it); });
+            } else if (it.kind === 'radio') {
+                el = document.createElement('input'); el.type = 'radio'; el.name = 'pdf-field-' + it.i;
+                const opt = it.options[it.widgets[wi].opt];
+                el.checked = it.value === opt;
+                el.addEventListener('change', () => { if (el.checked) { it.value = opt; _fillTouched(it); } });
+            } else {
+                el = document.createElement('select');
+                el.innerHTML = '<option value=""></option>';
+                it.options.forEach((o) => { const op = document.createElement('option'); op.value = o; op.textContent = o; if (o === it.value) op.selected = true; el.appendChild(op); });
+                el.addEventListener('change', () => { it.value = el.value; _fillTouched(it); });
+            }
+            el.className = 'pdf-field pdf-field-' + it.kind;
+            el.dataset.key = it.i + ':' + wi;
+            el.dataset.field = it.name;
+            const radioOpt = it.kind === 'radio' ? it.options[it.widgets[wi].opt] : '';
+            const label = radioOpt ? it.label + ' - ' + radioOpt : it.label;
+            el.setAttribute('aria-label', label);
+            el.title = label;
+            el.style.left = left + 'px'; el.style.top = top + 'px'; el.style.width = width + 'px'; el.style.height = height + 'px';
+            wrap.appendChild(el);
+        });
+        if (held) {
+            const again = [...document.querySelectorAll('.pdf-field')].find(el => el.dataset.key === held.key);
+            if (again) { again.focus(); try { if (held.at != null) again.setSelectionRange(held.at, held.at); } catch (_) {} }
+        }
+    }
     async function fillFormsTool() {
         if (!state.pdfBytes) { showToast('Open a PDF first'); return; }
+        if (_fill) return;
         if (_guardStructural()) return;
         const { PDFTextField, PDFCheckBox, PDFDropdown, PDFRadioGroup, PDFOptionList } = PDFLib;
-        const escAttr = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
         const firstOf = (x) => (Array.isArray(x) ? x[0] : x) || '';
         let doc, fields;
         try {
@@ -9861,74 +10517,143 @@
             fields = doc.getForm().getFields();
         } catch (_) { fields = []; }
         if (!fields.length) { showToast('This PDF has no fillable form fields'); return; }
-        // Class names cannot be used here: the bundled library is minified.
-        let inputs = 0;
-        let body = '';
+        const pages = doc.getPages();
+        const items = [];
+        let locked = 0;
         fields.forEach((f, i) => {
-            const esc = escAttr(f.getName());
-            if (f instanceof PDFTextField) {
-                let cur = ''; try { cur = f.getText() || ''; } catch (_) {}
-                body += `<label class="modal-label" style="margin-top:8px;">${esc}</label>
-                         <input type="text" class="modal-input" data-k="f${i}" value="${escAttr(cur)}">`;
-                inputs++;
-            } else if (f instanceof PDFCheckBox) {
-                let cur = false; try { cur = f.isChecked(); } catch (_) {}
-                body += `<label class="stamp-date-row" style="padding:8px 0 0;">
-                         <input type="checkbox" data-k="f${i}" ${cur ? 'checked' : ''}><span>${esc}</span></label>`;
-                inputs++;
-            } else if (f instanceof PDFDropdown || f instanceof PDFRadioGroup || f instanceof PDFOptionList) {
-                let opts = []; try { opts = f.getOptions(); } catch (_) {}
-                let sel = ''; try { sel = firstOf(f.getSelected()); } catch (_) {}
-                body += `<label class="modal-label" style="margin-top:8px;">${esc}</label>
-                         <select class="modal-input" data-k="f${i}"><option value=""></option>` +
-                        opts.map(o => `<option value="${escAttr(o)}" ${o === sel ? 'selected' : ''}>${escAttr(o)}</option>`).join('') + '</select>';
-                inputs++;
-            }
+            let kind = '';
+            if (f instanceof PDFTextField) kind = 'text';
+            else if (f instanceof PDFCheckBox) kind = 'check';
+            else if (f instanceof PDFRadioGroup) kind = 'radio';
+            else if (f instanceof PDFDropdown || f instanceof PDFOptionList) kind = 'pick';
+            if (!kind) return;   // a signature box or a button is not typed into
+            let ro = false; try { ro = f.isReadOnly(); } catch (_) {}
+            if (ro) { locked++; return; }
+            const it = { i, f, kind, widgets: [], options: [], value: '', touched: false, multiline: false, secret: false, max: 0, label: _fieldLabel(f), name: '' };
+            try { it.name = f.getName() || ''; } catch (_) {}
+            try {
+                if (kind === 'text') {
+                    it.value = f.getText() || ''; it.multiline = f.isMultiline();
+                    try { it.secret = f.isPassword(); } catch (_) {}
+                    try { it.max = f.getMaxLength() || 0; } catch (_) {}
+                }
+                else if (kind === 'check') it.value = f.isChecked();
+                else { it.options = f.getOptions(); it.value = firstOf(f.getSelected()); }
+            } catch (_) {}
+            // `opt` = the widget's place among ALL the field's widgets: a radio
+            // group's options count every widget, the skipped ones too.
+            f.acroField.getWidgets().forEach((w, opt) => {
+                let page = pages.findIndex(p => p.ref === w.P()) + 1;
+                // A widget that does not name its page is looked up on each page.
+                if (page <= 0) {
+                    let ref = null;
+                    try { ref = doc.context.getObjectRef(w.dict); } catch (_) {}
+                    if (ref) page = pages.findIndex(p => { try { return (p.node.Annots() ? p.node.Annots().asArray() : []).some(a => a === ref); } catch (_) { return false; } }) + 1;
+                }
+                let hidden = false;
+                try { const flags = w.getFlags ? w.getFlags() : 0; hidden = !!(flags & 2) || !!(flags & 32); } catch (_) {}
+                const r = w.getRectangle();
+                if (page > 0 && !hidden && r.width > 0 && r.height > 0) it.widgets.push({ page, x: r.x, y: r.y, w: r.width, h: r.height, opt });
+            });
+            if (it.widgets.length) items.push(it);
         });
-        if (!inputs) { showToast('This PDF has no form fields that can be typed into'); return; }
-        body = '<p class="modal-hint" style="margin:0 0 10px;">' + inputs + ' field(s) found:</p>' + body;
-        const v = await _toolModal('Fill Form Fields', body, 'Apply to PDF');
-        if (!v) return;
+        if (!items.length) {
+            showToast(locked ? 'Every field on this form is locked - nothing can be typed into it' : 'This PDF has no form fields that can be typed into');
+            return;
+        }
+        await _exitScrollForOp();
+        setActiveTool('select');
+        _fill = { doc, items, bytes: state.pdfBytes, touched: false, wasDirty: !!_isDirty };
+        const fieldPages = [...new Set(items.flatMap(it => it.widgets.map(w => w.page)))].sort((a, b) => a - b);
+        const bar = document.createElement('div');
+        bar.id = 'formFillBar';
+        bar.className = 'crop-confirm-bar';
+        const count = items.length === 1 ? '1 field' : items.length + ' fields';
+        bar.innerHTML = '<span>Type on the form. ' + count + ' on ' +
+            (fieldPages.length === 1 ? 'page ' + fieldPages[0] : fieldPages.length + ' pages') + '.</span>' +
+            '<button class="crop-btn apply" data-act="done">Done</button>' +
+            '<button class="crop-btn cancel" data-act="cancel">Cancel</button>';
+        document.body.appendChild(bar);
+        bar.querySelector('[data-act="cancel"]').addEventListener('click', _cancelFormFill);
+        bar.querySelector('[data-act="done"]').addEventListener('click', () => _applyFormFill());
+        if (!fieldPages.includes(state.currentPage)) await goToPage(fieldPages[0]);
+        else await _renderFormFill(state.currentPage);
+        setStatus('Fill the form on the page, then press Done');
+        const first = document.querySelector('.pdf-field');
+        if (first) first.focus();
+    }
+    async function _applyFormFill() {
+        if (!_fill) return;
+        let { doc, items } = _fill;
+        const { wasDirty } = _fill;
+        const firstOf = (x) => (Array.isArray(x) ? x[0] : x) || '';
         setStatus('Filling form...');
+        let snapped = false;
         try {
+            // The file changed while the fill bar was up (a merge, a crop, OCR...):
+            // the answers go into the file as it is NOW, field by field, never by
+            // saving the copy read when filling started (the 12/17/2026 review -
+            // that copy threw away the change).
+            if (state.pdfBytes !== _fill.bytes) {
+                doc = await PDFLib.PDFDocument.load(new Uint8Array(state.pdfBytes), { ignoreEncryption: true });
+                const form = doc.getForm();
+                items = items.map((it) => {
+                    let f = null;
+                    try { f = it.name ? form.getField(it.name) : null; } catch (_) {}
+                    return { ...it, f };
+                });
+            }
             // The appearance of a typed value is drawn with Helvetica: a character it
             // cannot encode would make the whole save fail, so that field is left
             // alone and the person is told.
             const helvetica = await doc.embedFont(PDFLib.StandardFonts.Helvetica);
             let changed = 0;
             const refused = [];
-            fields.forEach((f, i) => {
-                const val = v['f' + i];
-                if (val === undefined) return;
+            const gone = [];
+            items.forEach((it) => {
+                if (!it.touched) return; // never rewrite a field nobody typed in
+                const f = it.f;
+                if (!f) { gone.push(it.label); return; }
                 try {
-                    if (f instanceof PDFTextField) {
-                        const next = String(val);
+                    if (it.kind === 'text') {
+                        const next = String(it.value);
                         if ((f.getText() || '') === next) return;
                         try { helvetica.encodeText(next.replace(/\r?\n/g, ' ')); }
-                        catch (_) { refused.push(f.getName()); return; }
+                        catch (_) { refused.push(it.label); return; }
                         f.setText(next);
-                    } else if (f instanceof PDFCheckBox) {
-                        if (!!val === f.isChecked()) return;
-                        if (val) f.check(); else f.uncheck();
-                    } else if (f instanceof PDFDropdown || f instanceof PDFRadioGroup || f instanceof PDFOptionList) {
-                        if (firstOf(f.getSelected()) === String(val)) return;
-                        if (val) f.select(String(val)); else f.clear();
-                    } else return;
+                    } else if (it.kind === 'check') {
+                        if (!!it.value === f.isChecked()) return;
+                        if (it.value) f.check(); else f.uncheck();
+                    } else {
+                        if (firstOf(f.getSelected()) === String(it.value)) return;
+                        if (it.value) f.select(String(it.value)); else f.clear();
+                    }
                     changed++;
-                } catch (e) { console.warn('field', f.getName(), e); refused.push(f.getName()); }
+                } catch (e) { console.warn('field', it.name, e); refused.push(it.label); }
             });
+            _endFormFill();
+            const cannot = [
+                refused.length ? 'Could not fill ' + refused.join(', ') + ': the form font cannot show those characters' : '',
+                gone.length ? 'Could not fill ' + gone.join(', ') + ': that field is no longer in the file' : '',
+            ].filter(Boolean).join('. ');
             if (!changed) {
+                if (!wasDirty) markDirty(false);
                 setStatus('Ready');
-                showToast(refused.length ? 'Could not fill: ' + refused.join(', ') : 'No form values were changed');
+                showToast(cannot || 'No form values were changed');
                 return;
             }
             doc.getForm().updateFieldAppearances(helvetica);
-            pushDocSnapshot('Fill form');
-            await _reloadFromBytes(await doc.save(), null);
-            const note = refused.length ? ' - could not fill ' + refused.join(', ') + ': the form font cannot show those characters' : '';
+            const bytes = await doc.save();
+            pushDocSnapshot('Fill form'); snapped = true;
+            await _reloadFromBytes(bytes, null);
+            const note = cannot ? ' - ' + cannot.charAt(0).toLowerCase() + cannot.slice(1) : '';
             setStatus('Form filled' + note);
             showToast('Form filled' + note);
-        } catch (err) { console.error(err); showToast('Form filling failed: ' + err.message); }
+        } catch (err) {
+            if (snapped) _abandonSnapshot();
+            console.error(err); _endFormFill();
+            showToast('The form could not be filled: ' + err.message);
+        }
     }
 
     // ── Save Flattened: rasterize every page into an uneditable PDF ──
@@ -9966,12 +10691,16 @@
 
     // ── Document Info: view & edit title/author/subject/keywords ──
     async function documentInfoDialog() {
+        if (_fillOpen()) return;
         if (!state.pdfBytes) return;
         let doc, meta = {};
         try {
             doc = await PDFLib.PDFDocument.load(new Uint8Array(state.pdfBytes), { ignoreEncryption: true });
+            // Keywords are kept as one comma-separated line, the way they are typed.
+            // (Files saved here before hold them with spaces only: show those with commas.)
+            const kw = doc.getKeywords() || '';
             meta = { title: doc.getTitle() || '', author: doc.getAuthor() || '',
-                     subject: doc.getSubject() || '', keywords: doc.getKeywords() || '',
+                     subject: doc.getSubject() || '', keywords: kw,
                      creator: doc.getCreator() || '' };
         } catch (_) { showToast('Could not read document info'); return; }
         const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
@@ -9987,11 +10716,18 @@
             <p class="modal-hint" style="margin-top:8px;">${state.totalPages} page(s) · ${(((state.pdfBytes.byteLength||state.pdfBytes.length)/1024)|0)} KB</p>`,
             'Save Info');
         if (!v) return;
+        const keywords = (v.keywords || '').split(',').map(k => k.trim()).filter(Boolean).join(', ');
+        if ((v.title || '') === meta.title && (v.author || '') === meta.author
+            && (v.subject || '') === meta.subject && keywords === meta.keywords.trim()) return;   // nothing changed
         try {
             doc.setTitle(v.title || ''); doc.setAuthor(v.author || '');
-            doc.setSubject(v.subject || ''); doc.setKeywords((v.keywords || '').split(',').map(k => k.trim()).filter(Boolean));
-            await _reloadFromBytes(await doc.save(), 'Document info updated');
-        } catch (err) { console.error(err); showToast('Could not save document info'); }
+            // One entry, commas kept: pdf-lib joins a list with spaces, which
+            // turned "lease, storage" into the single keyword "lease storage".
+            doc.setSubject(v.subject || ''); doc.setKeywords(keywords ? [keywords] : []);
+            const bytes = await doc.save();
+            pushDocSnapshot('Document info');
+            await _reloadFromBytes(bytes, 'Document info updated');
+        } catch (err) { _abandonSnapshot(); console.error(err); showToast('Could not save document info'); }
     }
     window.documentInfoDialog = documentInfoDialog;
 
@@ -10070,19 +10806,24 @@
     // ── 1. Add password + permissions (encrypt the saved file) ──
     async function addPasswordTool() {
         if (!state.pdfBytes) return;
-        const v = await _toolModal('Password & permissions', `
-            <label class="modal-label">Password to OPEN the file:</label>
-            <input type="password" class="modal-input" data-k="user" placeholder="leave blank for no open-password">
-            <label class="modal-label" style="margin-top:8px;">Owner password (to change permissions):</label>
-            <input type="password" class="modal-input" data-k="owner" placeholder="defaults to the open password">
-            <label class="modal-label" style="margin-top:10px;">Restrict:</label>
+        const v = await _toolModal('Password and Permissions', `
+            <label class="modal-label">Password to Open the File</label>
+            <input type="password" class="modal-input" data-k="user" autocomplete="new-password" placeholder="Leave blank for no password">
+            <label class="modal-label" style="margin-top:8px;">Type It Again</label>
+            <input type="password" class="modal-input" data-k="user2" autocomplete="new-password" placeholder="The same password, once more">
+            <label class="modal-label" style="margin-top:8px;">Owner Password</label>
+            <input type="password" class="modal-input" data-k="owner" autocomplete="new-password" placeholder="To change the limits later - defaults to the password above">
+            <label class="modal-label" style="margin-top:10px;">Limits</label>
             <label class="stamp-date-row" style="padding:4px 0;"><input type="checkbox" data-k="noPrint"><span>No printing</span></label>
             <label class="stamp-date-row" style="padding:4px 0;"><input type="checkbox" data-k="noCopy"><span>No copying text</span></label>
             <label class="stamp-date-row" style="padding:4px 0;"><input type="checkbox" data-k="noModify"><span>No editing</span></label>
-            <p class="modal-hint" style="margin-top:8px;color:#e07300;">⚠ If the open-password is lost, NO app can open the file - not even this one. Store it safely.</p>`,
-            'Encrypt & Save');
+            <p class="modal-hint" style="margin-top:8px;">If the password to open the file is lost, no app can open it - not even this one. Keep it somewhere safe.</p>`,
+            'Protect and Save', null, (vals) => {
+                if (!vals.user && !vals.owner && !vals.noPrint && !vals.noCopy && !vals.noModify) return 'Type a password or tick a limit first.';
+                if (vals.user !== vals.user2) return 'The two passwords do not match. Type them again.';
+                return '';
+            });
         if (!v) return;
-        if (!v.user && !v.owner && !v.noPrint && !v.noCopy && !v.noModify) { showToast('Set a password or a restriction first'); return; }
         setStatus('Encrypting...');
         try {
             const built = await _produceOutput({ encrypt: false });
@@ -10309,6 +11050,7 @@
 
     // ── 3. Sanitize — strip embedded JavaScript, files, and actions ──
     async function sanitizePdfTool() {
+        if (_fillOpen()) return;
         _exitScrollForOp();
         if (!state.pdfBytes) return;
         const go = await _toolModal('Sanitize PDF', '<p class="modal-hint" style="margin:0;">This removes attachments, scripts and link actions from the PDF, so links stop working. It does not repair a damaged file.</p>', 'Sanitize');
@@ -10352,10 +11094,18 @@
                     }
                 } catch (_) {}
             }
+            // Nothing to take out is nothing changed: the file is not marked
+            // unsaved and Undo gets no step.
+            if (!removed) {
+                setStatus('Nothing to remove');
+                showToast('No attachments, scripts or link actions found. Nothing was changed.');
+                return;
+            }
             const bytes = await doc.save();
-            await _reloadFromBytes(bytes, 'Sanitized - removed ' + removed + ' item(s)');
-            showToast(removed ? 'Removed ' + removed + ' attachment, script or link action item(s)' : 'No attachments, scripts or link actions found');
-        } catch (err) { console.error(err); showToast('Sanitize failed'); }
+            pushDocSnapshot('Sanitize');
+            await _reloadFromBytes(bytes, 'Sanitized - removed ' + removed + ' item' + (removed === 1 ? '' : 's'));
+            showToast('Removed ' + removed + ' attachment, script or link action' + (removed === 1 ? '' : 's') + ' - Undo brings ' + (removed === 1 ? 'it' : 'them') + ' back');
+        } catch (err) { _abandonSnapshot(); console.error(err); showToast('Sanitize failed'); }
     }
     window.sanitizePdfTool = sanitizePdfTool;
 
@@ -10410,7 +11160,7 @@
             let landing = moved(state.currentPage);
             if (landing == null) landing = Math.max(1, state.currentPage - blanks.filter(b => b < state.currentPage).length);
             await _reloadFromBytes(out, 'Removed ' + blanks.length + ' blank page(s)', { remap: moved, page: landing });
-        } catch (err) { console.error(err); setStatus('Remove blank pages failed - document unchanged'); showToast('Could not remove blank pages'); }
+        } catch (err) { _abandonSnapshot(); console.error(err); setStatus('Remove blank pages failed - document unchanged'); showToast('Could not remove blank pages'); }
     }
     window.removeBlankPagesTool = removeBlankPagesTool;
 
@@ -10427,7 +11177,7 @@
                 <option value="6">6 (2 × 3)</option>
                 <option value="9">9 (3 × 3)</option>
             </select>
-            <p class="modal-hint" style="margin-top:8px;">Great for handouts and saving paper. Saved as a new file.</p>`, 'Create N-up');
+            <p class="modal-hint" style="margin-top:8px;">Great for handouts and saving paper. The new sheets replace the pages in the editor - Undo brings them back.</p>`, 'Create N-up');
         if (!v) return;
         pushDocSnapshot('N-up');
         setStatus('Building N-up...');
@@ -10446,8 +11196,19 @@
         const buildNup = async (mode) => {
             const src = await PDFLib.PDFDocument.load(new Uint8Array(trueDoc.bytes), { ignoreEncryption: true });
             const out = await PDFLib.PDFDocument.create();
-            const first = src.getPage(0);
-            const pw = first.getWidth(), ph = first.getHeight();
+            // What a page SHOWS: its crop box, turned by its rotation. pdf-lib
+            // embeds the whole media box unturned unless told otherwise, so a
+            // sideways scan came out stretched and a cropped page uncropped.
+            const shown = src.getPages().map((pg) => {
+                let box;
+                try { box = pg.getCropBox(); } catch (_) { box = pg.getMediaBox(); }
+                let rot = 0;
+                try { rot = (pg.getRotation().angle % 360 + 360) % 360; } catch (_) {}
+                if (rot % 90 !== 0) rot = 0;
+                return { box, rot, turned: rot === 90 || rot === 270 };
+            });
+            const pw = shown[0].turned ? shown[0].box.height : shown[0].box.width;
+            const ph = shown[0].turned ? shown[0].box.width : shown[0].box.height;
             const sheetW = cols >= rows ? Math.max(pw, ph) : Math.min(pw, ph);
             const sheetH = cols >= rows ? Math.min(pw, ph) : Math.max(pw, ph);
             const total = src.getPageCount();
@@ -10456,7 +11217,8 @@
             let embedded = null;
             const pageImg = [];
             if (mode === 'vector') {
-                embedded = await out.embedPdf(src, Array.from({ length: total }, (_, i) => i));
+                embedded = await out.embedPages(src.getPages(), shown.map(({ box }) => (
+                    { left: box.x, bottom: box.y, right: box.x + box.width, top: box.y + box.height })));
             } else {
                 for (let i = 0; i < total; i++) {
                     setStatus('Building N-up... rendering page ' + (i + 1) + '/' + total);
@@ -10479,12 +11241,20 @@
                     let ew, eh, place;
                     if (mode === 'vector') {
                         const emb = embedded[idx];
-                        ew = emb.width; eh = emb.height;
-                        try {
-                            const rot = (src.getPage(idx).getRotation().angle % 360 + 360) % 360;
-                            if (rot === 90 || rot === 270) { ew = emb.height; eh = emb.width; }
-                        } catch (_) {}
-                        place = (opts) => sheet.drawPage(emb, opts);
+                        const { rot, turned } = shown[idx];
+                        ew = turned ? emb.height : emb.width;
+                        eh = turned ? emb.width : emb.height;
+                        // (x, y, width, height) is the box the page should fill as
+                        // it is read; the embedded page is drawn unturned and then
+                        // rotated about its own corner, so that corner moves.
+                        place = ({ x, y, width, height }) => {
+                            const w0 = turned ? height : width, h0 = turned ? width : height;
+                            const at = rot === 90 ? { x, y: y + w0 }
+                                : rot === 180 ? { x: x + w0, y: y + h0 }
+                                : rot === 270 ? { x: x + h0, y }
+                                : { x, y };
+                            sheet.drawPage(emb, { x: at.x, y: at.y, width: w0, height: h0, rotate: PDFLib.degrees(-rot) });
+                        };
                     } else {
                         const im = pageImg[idx];
                         ew = im.w; eh = im.h;
@@ -10515,7 +11285,7 @@
             // Apply IN the editor - don't force a download.
             await _reloadFromBytes(bytes, n + '-up layout applied - keep editing, then Save when ready', { clearMarkups: true, page: 1 });
             showToast('Created a ' + n + ' pages-per-sheet layout - download it with Save when ready');
-        } catch (err) { console.error(err); showToast('N-up failed: ' + err.message); }
+        } catch (err) { _abandonSnapshot(); console.error(err); showToast('N-up failed: ' + err.message); }
         finally { if (trueDoc && trueDoc.pdf) { try { trueDoc.pdf.destroy(); } catch (_) {} } }
     }
     window.nUpTool = nUpTool;
@@ -10857,6 +11627,14 @@
         let armed = 0; // consecutive over-edge wheel ticks (debounce accidental flicks)
         sc.addEventListener('wheel', (e) => {
             if (_scrollOn || !state.pdfDoc) { armed = 0; return; } // only in edit mode
+            // Ctrl + wheel (and a trackpad pinch, which arrives the same way) is a
+            // zoom, and work in hand is not finished: neither means "leave this page".
+            let busy = false;
+            try {
+                const active = fabricCanvas && fabricCanvas.getActiveObject && fabricCanvas.getActiveObject();
+                busy = !!(_fill || cropRect || polyKind || measurePts.length || (active && active.isEditing));
+            } catch (_) {}
+            if (e.ctrlKey || e.metaKey || busy) { armed = 0; return; }
             const atTop = sc.scrollTop <= 1;
             const atBottom = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 1;
             const goingUp = e.deltaY < 0, goingDown = e.deltaY > 0;
@@ -11106,7 +11884,7 @@
                 '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
                   '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>' +
               '</div>' +
-              '<div class="cs-badge">Coming soon</div>' +
+              '<div class="cs-badge">Coming Soon</div>' +
               '<h3 class="cs-title">' + escapeHtml(feature) + ' is on the way</h3>' +
               '<p class="cs-blurb">' + escapeHtml(blurb || '') + '</p>' +
               '<p class="cs-note">We’re putting the finishing touches on this feature so it works flawlessly. It’ll be available here shortly - thanks for your patience!</p>' +
@@ -11342,13 +12120,19 @@
     // ═══════════════════════════════════════════════════
     //  CONVERSIONS — Word → PDF and exact-look PDF → Word
     // ═══════════════════════════════════════════════════
-    // pdf-lib standard fonts are WinAnsi-only — swap smart punctuation, drop the rest.
+    // pdf-lib standard fonts are WinAnsi-only - swap smart punctuation, drop the rest.
+    // A tab is four spaces and every other kind of space is a space: one tab in
+    // a Word file used to stop the whole conversion. Line breaks are the
+    // caller's to lay out. The few signs WinAnsi does have past Latin-1 stay.
     const _winAnsi = (s) => String(s)
         .replace(/\uFB00/g, 'ff').replace(/\uFB01/g, 'fi').replace(/\uFB02/g, 'fl')
         .replace(/\uFB03/g, 'ffi').replace(/\uFB04/g, 'ffl')
         .replace(/[‘’‚]/g, "'").replace(/[“”„]/g, '"')
-        .replace(/[–—]/g, '-').replace(/…/g, '...').replace(/\u00A0/g, ' ')
-        .replace(/[\u0100-\uFFFF]/g, '?');
+        .replace(/[–—]/g, '-').replace(/…/g, '...')
+        .replace(/\t/g, '    ').replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
+        .replace(/[\u200B-\u200F\u2028\u2029\u2060\uFEFF\u00AD]/g, '')
+        .replace(/[^\n -\uFFFF]|[\u007F-\u009F]/g, '')   // control characters, a line break aside
+        .replace(/[\u0100-\uFFFF]/g, (ch) => ('€ƒ†‡ˆ‰Š‹ŒŽ•˜™š›œžŸ'.includes(ch) ? ch : '?'));
 
     // Inline nodes → styled runs [{text, bold, italic}]; lists/tables/images
     // are lifted out as their own blocks.
@@ -11657,6 +12441,14 @@
 
     // Images (PNG/JPG) → PDF: one page per image, page sized to the image so
     // nothing is cropped or stretched. Opens in the editor for saving/editing.
+    // A photo becomes a page no larger than a Letter sheet, turned the way the
+    // picture is turned - never a page as many points wide as it has pixels
+    // (a phone photo used to make a page 17 inches across).
+    function _imagePageSize(emb) {
+        const wide = emb.width >= emb.height;
+        const scale = Math.min(1, (wide ? 792 : 612) / emb.width, (wide ? 612 : 792) / emb.height);
+        return { w: emb.width * scale, h: emb.height * scale };
+    }
     async function convertImagesToPdf(files) {
         const list = [...files].filter(f => /^image\/(png|jpe?g)$/i.test(f.type));
         if (!list.length) { showToast('Choose PNG or JPG images'); return; }
@@ -11667,10 +12459,7 @@
             for (const f of list) {
                 const bytes = new Uint8Array(await f.arrayBuffer());
                 const emb = /png/i.test(f.type) ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
-                // Cap page size at A4-ish width so huge photos don't make giant pages.
-                const maxW = 1240; // ~A4 at 150dpi
-                const scale = Math.min(1, maxW / emb.width);
-                const w = emb.width * scale, h = emb.height * scale;
+                const { w, h } = _imagePageSize(emb);
                 const page = doc.addPage([w, h]);
                 page.drawImage(emb, { x: 0, y: 0, width: w, height: h });
             }
@@ -11678,8 +12467,8 @@
             const name = list.length === 1
                 ? list[0].name.replace(/\.(png|jpe?g)$/i, '') + '.pdf' : 'images.pdf';
             await loadPDF(new File([bytes], name, { type: 'application/pdf' }));
-            setStatus('Images converted - use Organize ▸ "Add Images" to add more, then "Save"');
-            showToast('Converted - add more via Organize ▸ Add Images');
+            setStatus('Images converted - Add Images under Organize Pages adds more; Save keeps the file');
+            showToast('Converted - add more with Add Images under Organize Pages');
         } catch (err) {
             console.error(err);
             showToast('Could not convert those images');
@@ -11697,7 +12486,7 @@
         ov.innerHTML =
             '<div class="i2p-modal" role="dialog" aria-modal="true">' +
               '<div class="i2p-head">' +
-                '<span class="i2p-title">Image → PDF</span>' +
+                '<span class="i2p-title">Images to PDF</span>' +
                 '<button class="i2p-x" title="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>' +
               '</div>' +
               '<div class="i2p-body">' +
@@ -11759,6 +12548,7 @@
     // PDF. Lets a user add photos/scans to an existing document (or to a PDF
     // they just built from images) without starting over.
     async function appendImagesAsPages(files) {
+        if (_fillOpen()) return;
         if (!state.pdfDoc || !state.pdfBytes) { showToast('Open a PDF first'); return; }
         const list = [...files].filter(f => /^image\/(png|jpe?g)$/i.test(f.type));
         if (!list.length) { showToast('Choose PNG or JPG images'); return; }
@@ -11771,9 +12561,7 @@
             for (const f of list) {
                 const bytes = new Uint8Array(await f.arrayBuffer());
                 const emb = /png/i.test(f.type) ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
-                const maxW = 1240;
-                const scale = Math.min(1, maxW / emb.width);
-                const w = emb.width * scale, h = emb.height * scale;
+                const { w, h } = _imagePageSize(emb);
                 const page = doc.addPage([w, h]);
                 page.drawImage(emb, { x: 0, y: 0, width: w, height: h });
             }
@@ -11782,7 +12570,7 @@
             await _reloadFromBytes(out, null);
             setStatus('Added ' + list.length + ' image page' + (list.length > 1 ? 's' : '') + ' - click "Save" to keep them');
             showToast('Images added as new pages');
-        } catch (err) {
+        } catch (err) { _abandonSnapshot();
             console.error(err);
             showToast('Could not add those images');
         }
@@ -12121,7 +12909,6 @@
     // Expose downloadPDF globally so the menu can call it
     window.downloadPDF = downloadPDF;
     // Expose loadPDF so the landing page's Recent Files can reopen documents
-    window.loadPdfFile = loadPDF;
 
     // Test hooks — exposed ONLY when the window is loaded with ?testhooks
     // (the automated suite in tests/ uses them; never active for users).
@@ -12131,6 +12918,7 @@
             fabric: () => fabricCanvas,
             contentSnap: (p) => _contentSnap(p),   // test probe for Snap to Content
             measures: () => fabricCanvas.getObjects().filter(o => o._measure).map(o => o._measure),
+            measureTables: () => { const t = _buildMeasureTables(); return { detail: t.detail, totals: t.totals, csv: _measureCsvText(t.detail, t.totals) }; },
             scaleState: () => ({ scale: measureScale, unit: measureUnit, locked: _scaleLocked, stored: { ..._pageScales } }),
             addObj: (o) => { fabricCanvas.add(o); fabricCanvas.renderAll(); },
             rect: (opts) => new fabric.Rect(opts),
@@ -12152,9 +12940,21 @@
     }
 
     // ── The engine, for the Nexus side ──
+    // Close File asks only when there is something to lose, in the editor's own
+    // dialog, and once: the browser's "leave site?" question is not asked on top.
+    window.closeDocument = async function () {
+        if (_isDirty) {
+            const choice = await _choiceModal('Close File', 'This file has changes that are not saved. Close it without saving?',
+                [{ key: 'close', label: 'Close Without Saving' }]);
+            if (choice !== 'close') return;
+        }
+        _isDirty = false;
+        location.reload();
+    };
+
     window.__pdfEngine = {
         openBytes: async (bytes, name) => {
-            const opened = await loadPDF(new File([bytes], name || 'document.pdf', { type: 'application/pdf' }));
+            const opened = await loadPDF(new File([bytes], name || 'document.pdf', { type: 'application/pdf' }), { host: true });
             if (!opened) throw new Error('The PDF could not be opened');
         },
         // The one pipeline, with markups and redactions applied, and already
@@ -12167,7 +12967,7 @@
         markSaved: () => markDirty(false),
         info: () => {
             saveCurrentAnnotations();
-            return { hasDoc: !!state.pdfDoc, name: state.fileName || '', pages: state.totalPages || 0, redacted: _hasRedactions() };
+            return { hasDoc: !!state.pdfDoc, name: state.fileName || '', pages: state.totalPages || 0, redacted: _hasRedactions(), editedText: _editedTextPages() > 0 };
         },
     };
 

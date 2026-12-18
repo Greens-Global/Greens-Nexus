@@ -12,9 +12,12 @@ vi.mock('../contexts/RoleContext', async (importOriginal) => ({
   useRole: () => ({ isExternal: false, can: () => false, myGrantedModules: new Set(), myEmail: 'me@example.com' }),
 }));
 const DEPTS = [{ id: 'd-it', name: 'IT' }, { id: 'd-fac', name: 'Facilities' }];
+// The People list, as /myhr/directory answers it - empty unless a test fills it.
+const PEOPLE = [];
 vi.mock('../api', () => {
   const empty = () => Promise.resolve([]);
-  const named = { getMyTicketDepartments: () => Promise.resolve(DEPTS), getTicketDepartments: () => Promise.resolve(DEPTS) };
+  const named = { getMyTicketDepartments: () => Promise.resolve(DEPTS), getTicketDepartments: () => Promise.resolve(DEPTS),
+    getPeopleDirectory: () => Promise.resolve([...PEOPLE]) };
   return { api: new Proxy({}, { get: (_, k) => named[k] || empty }) };
 });
 const createTicket = vi.fn(() => Promise.resolve({ id: 'tk1', sourceTaskClosed: true }));
@@ -27,7 +30,7 @@ const { CreateTicketModal } = await import('./TicketsView');
 const TASK = { id: 'task-9', title: 'Light out in the front office', description: '<p>Since Monday</p>',
   priority: 'high', ownerId: 'me@example.com', fileCount: 2 };
 
-afterEach(() => { cleanup(); createTicket.mockClear(); });
+afterEach(() => { cleanup(); createTicket.mockClear(); PEOPLE.length = 0; });
 
 describe('Convert to Ticket', () => {
   it('opens pre-filled and names what is still missing', async () => {
@@ -52,6 +55,22 @@ describe('Convert to Ticket', () => {
     expect(body).toMatchObject({ subject: 'Light out in the front office', priority: 'high', fromTaskId: 'task-9',
       closeSourceTask: false, requesterId: 'me@example.com' });
     expect(onCreated).toHaveBeenCalledWith({ id: 'tk1', sourceTaskClosed: true });
+  });
+
+  // 12/16/2026: a ticket takes only staff on the People list as a
+  // collaborator, and one outside name would refuse the whole ticket - so the
+  // task's outside collaborators stay behind, as its outside owner does.
+  it('brings the task\'s colleagues along and leaves its outside collaborators behind', async () => {
+    PEOPLE.push({ email: 'me@example.com', name: 'Morgan Ellis' }, { email: 'dana@example.com', name: 'Dana Whitfield' },
+      { email: 'guest@partner.example', name: 'Riley Guest', external: true });
+    render(<CreateTicketModal onClose={vi.fn()}
+      fromTask={{ ...TASK, collaboratorIds: ['dana@example.com', 'guest@partner.example', 'vendor@outside.example'] }} />);
+    await screen.findByPlaceholderText(/What is the issue\?/);
+    fireEvent.click(await screen.findByRole('radio', { name: /Facilities/ }));
+    fireEvent.change(screen.getByPlaceholderText(/Front gate keypad/), { target: { value: 'Lighting' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Convert to Ticket' })); });
+    expect(createTicket).toHaveBeenCalledTimes(1);
+    expect(createTicket.mock.calls[0][0].watcherIds).toEqual(['dana@example.com']);
   });
 
   it('leaves the plain form exactly as it was', async () => {

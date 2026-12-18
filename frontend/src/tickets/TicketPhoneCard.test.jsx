@@ -142,6 +142,24 @@ describe('Ticket card on a phone - an agent', () => {
     expect(line.compareDocumentPosition(screen.getByTestId('ticket-phone-chips')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('keeps an unsent screenshot on return and sends it as the entire reply', async () => {
+    const { setReplyDraft, clearReplyDraft } = await import('./ticketDrafts');
+    const body = '<p><img src="/files/view/photo.jpg"></p>';
+    setReplyDraft('t45', 'agent@example.com', { body, internal: false });
+    try {
+      const props = { ticketId: 't45', onClose: vi.fn() };
+      render(<TicketDrawer {...props} />);
+      await settle();
+      cleanup();
+      render(<TicketDrawer {...props} />);
+      await settle();
+      const send = within(screen.getByTestId('ticket-phone-composer')).getByRole('button', { name: 'Send Reply' });
+      expect(send).toBeEnabled();
+      await act(async () => fireEvent.click(send));
+      expect(updateTicket).toHaveBeenCalledWith('t45', { comment: body, comment_internal: false });
+    } finally { clearReplyDraft('t45', 'agent@example.com'); }
+  });
+
   it('offers Send and Wait once there are words: the reply goes, then Waiting for User', async () => {
     const { setReplyDraft, clearReplyDraft } = await import('./ticketDrafts');
     render(<TicketDrawer ticketId="t45" onClose={() => {}} />);

@@ -2756,6 +2756,8 @@ const FIXED_STATUS = {
   weekend: { label: 'Weekend', bg: 'var(--mist)', fg: 'var(--muted)' },
   weekend_worked: { label: 'Weekend OT', bg: 'var(--wk-brand-tint)', fg: 'var(--wk-brand)' },   // India weekend pay; else "Weekend Worked"
   upcoming: { label: 'Upcoming', bg: 'transparent', fg: 'var(--muted)' },
+  // Closed early (Neil, 12/16/2026): after the last day worked - not paid, never deducted.
+  after_last_day: { label: 'After Last Day', bg: 'transparent', fg: 'var(--muted)' },
   holiday_worked: { label: 'Holiday Worked', bg: 'rgba(37,99,235,0.12)', fg: '#2563eb' },   // India Contractor policy
 };
 

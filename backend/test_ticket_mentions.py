@@ -32,6 +32,11 @@ AGENT = {"email": "agent@greensglobal.com", "level": 1}
 REQUESTER = "requester@greensglobal.com"
 SAGAR = "sagar.shoundik@greensglobal.com"
 NEIL = "neil@greensglobal.com"
+# Addresses a reply can carry that are nobody to pull onto a ticket
+# (12/16/2026): a vendor's, a leaver's, an outside guest's.
+VENDOR = "dispatch@acme-plumbing.example"
+LEFT = "left.person@greensglobal.com"
+GUEST = "guest.person@partner.example"
 
 
 def mention(email, name):
@@ -52,8 +57,17 @@ class TicketMentionTests(unittest.TestCase):
     def setUp(self):
         self.db = database.SessionLocal()
         for m in (models.TaskTicket, models.TaskComment, models.TaskActivity,
-                  models.TaskNotification, models.NexusGroup, models.NexusGroupMember):
+                  models.TaskNotification, models.NexusGroup, models.NexusGroupMember,
+                  models.NexusEmployee):
             self.db.query(m).delete()
+        # The People list: a mention reaches someone on it (12/16/2026).
+        for email, status, kind in ((AGENT["email"], "active", "employee"),
+                                    (REQUESTER, "active", "employee"),
+                                    (SAGAR, "active", "employee"), (NEIL, "active", "employee"),
+                                    (LEFT, "offboarded", "employee"), (GUEST, "active", "guest")):
+            self.db.add(models.NexusEmployee(id=gen_id(), work_email=email,
+                                             first_name=email.split("@")[0].title(), last_name="Person",
+                                             status=status, identity_type=kind))
         g = models.NexusGroup(id="g1", name="Service Desk", allowed_modules="tickets:editor")
         self.db.add(g)
         self.db.add(models.NexusGroupMember(group_id="g1", email=AGENT["email"]))
@@ -122,6 +136,59 @@ class TicketMentionTests(unittest.TestCase):
 
         titles = [n.title for n in self._bells(REQUESTER)]
         self.assertEqual(titles, ["New Comment on a Ticket"])
+
+    # ── an address is not a person (12/16/2026) ──────────────────────────────
+    # The editor makes a mailto link of every email address typed, and a
+    # mailto link is a mention - so "call dispatch@acme-plumbing.example" put
+    # the vendor on the ticket and mailed them its subject.
+    def _on_ticket(self):
+        self.db.refresh(self.t)
+        return [w.lower() for w in (self.t.watcher_emails or [])]
+
+    def test_an_outside_address_typed_in_a_reply_is_not_a_mention(self):
+        self._comment(f'<p>Call <a href="mailto:{VENDOR}">{VENDOR}</a> about the leak.</p>')
+
+        self.assertNotIn(VENDOR, self._on_ticket())
+        self.assertEqual(self._bells(VENDOR), [])
+
+    def test_a_person_who_left_is_not_pulled_onto_the_ticket(self):
+        self._comment(mention(LEFT, "Left Person"))
+
+        self.assertNotIn(LEFT, self._on_ticket())
+        self.assertEqual(self._bells(LEFT), [])
+
+    def test_an_outside_guest_is_not_pulled_onto_the_ticket(self):
+        self._comment(mention(GUEST, "Guest Person"))
+
+        self.assertNotIn(GUEST, self._on_ticket())
+        self.assertEqual(self._bells(GUEST), [])
+
+    def test_a_guest_already_on_the_ticket_still_hears_a_mention(self):
+        """Someone already on the ticket can open it, so naming them is a
+        mention whoever they are - a guest who raised it included."""
+        self.t.requester_email = GUEST
+        self.db.commit()
+
+        self._comment(mention(GUEST, "Guest Person"))
+
+        self.assertEqual([n.title for n in self._bells(GUEST)],
+                         ["You Were Mentioned in a Ticket Comment"])
+        self.assertNotIn(GUEST, self._on_ticket())   # the requester, never also a watcher
+
+    def test_a_real_mention_beside_a_typed_address_still_lands(self):
+        self._comment(f'<p>{mention(SAGAR, "Sagar")} call '
+                      f'<a href="mailto:{VENDOR}">{VENDOR}</a></p>')
+
+        self.assertEqual(self._on_ticket(), [SAGAR])
+        self.assertEqual(self._bells(VENDOR), [])
+
+    def test_the_same_holds_for_a_reply_sent_with_a_save(self):
+        """update_ticket's own comment goes through the same recorder."""
+        T.update_ticket(self.t.id, T.TicketUpdate(comment=f'<p><a href="mailto:{VENDOR}">{VENDOR}</a></p>'),
+                        BackgroundTasks(), user=AGENT, db=self.db)
+
+        self.assertNotIn(VENDOR, self._on_ticket())
+        self.assertEqual(self._bells(VENDOR), [])
 
     # ── the plain case still works ───────────────────────────────────────────
     def test_a_comment_with_no_mention_changes_nothing_about_the_ticket(self):

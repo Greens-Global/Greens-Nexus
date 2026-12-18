@@ -561,6 +561,15 @@ def approve_blocker(db: Session, email: str, start: str, end: str) -> str:
     if tc._employee_today(db, email) <= end:
         return (f"This period runs to {us_date(end)}. You can approve it after that day, "
                 "once every day is in.")
+    return hours_blocker(db, email, start, end)
+
+
+def hours_blocker(db: Session, email: str, start: str, end: str) -> str:
+    """approve_blocker's checks of the hours themselves - a missing punch, a
+    change or an Extra Time claim waiting on a decision - without its "the
+    period must be over" gate. A Time Sheet closed early (close_early) is
+    checked with this alone."""
+    tc = _tc()
     exc = tc._blocking_exceptions(db, email, start, end)
     pending = tc._pending_fixes(db, email, start, end)
     if exc:
@@ -1142,7 +1151,7 @@ def _waiting_since(r: TimesheetReview) -> str:
     """When the card last went to the employee to sign: the newest approval,
     HR change or re-sign round."""
     for e in reversed(list(r.rounds or [])):
-        if e.get("action") in ("agreed", "approved", "hr_edited", "employee_approved"):
+        if e.get("action") in ("agreed", "approved", "hr_edited", "employee_approved", "closed_early"):
             return e.get("at") or ""
     return r.agreed_at or r.updated_at or ""
 
@@ -1157,6 +1166,18 @@ def finalize_unsigned_blocker(db: Session, email: str, start: str, actor: str) -
     if _tc()._finalized_row(db, email, s, e):
         return "This pay period is already finalized."
     r = active_review(db, email, s)
+    ce = closed_early_of(r)
+    if ce:
+        # Closed early (Neil, 12/16/2026): HR closes it off as soon as the
+        # paper comes back - no wait, and the period need not be over.
+        if r.status not in ("approved", "signing"):
+            return "This time sheet is not waiting for a signature."
+        # Time punched after it was closed (the 12/17/2026 review): the hours
+        # the manager approved are not the hours that would be finalized.
+        if r.agreed_fingerprint and fingerprint(db, email, s, e) != r.agreed_fingerprint:
+            return ("Time was added after this time sheet was closed early, so it is not what the manager "
+                    "approved. Unlock it to add the time, and the manager approves it again.")
+        return hours_blocker(db, email, s, e)
     if not _has_left(db, email):
         if not r or r.status not in ("approved", "signing"):
             return ("The manager approves the time sheet first. HR can finalize it without the employee's "
@@ -1279,6 +1300,210 @@ def _finalize_without_signature(db: Session, email: str, s: str, e: str, pay_typ
     tc.finalize_timecard(tc.FinalizeIn(email=email, start=s, end=e, allow_exceptions=True),
                          user={"email": actor, "level": 4}, db=db)
     return r
+
+
+# ── Close a Time Sheet early (Neil, 12/16/2026) ──────────────────────────────
+#
+# "If an employee leaves or is on suspension and it's mid-pay period ... we
+# need to finalize their time card mid period and collect a signature." The
+# manager side or HR closes the period on the last day worked, any time and
+# for any reason, behind a hold to confirm (a rare, non-standard step). It is
+# the manager's approval of the days worked, so it leaves the same record as
+# Review & Approve - the round, the fingerprint, agreed_* - plus
+# `closed_early` on the review: who, when, why, the last day worked and how it
+# is signed. Then, as usual: printed and signed on paper (HR closes it off with
+# Signed on Paper as soon as it is back - no wait, the period need not be
+# over), sent through Nexus Sign (to the work or the personal email on the
+# People record - a leaver may have no work mailbox), or, by HR only,
+# finalized now without a signature. The period keeps its own dates on every
+# record (payroll, the lock and the unlock read them); the days after the last
+# day worked stay empty, and a salaried person is not paid for them
+# (timeclock._fixed_card, status after_last_day). HR's Unlock opens the whole
+# period again (start_correction ends the early close).
+
+CLOSE_REASONS = {"leaving": "Leaving the company", "suspended": "Suspended", "leave": "Leave of absence"}
+CLOSE_HOW = ("paper", "email", "none")
+
+
+def closed_early_of(r: TimesheetReview | None) -> dict:
+    """The review's early close while it stands ({} = none, or HR unlocked it)."""
+    ce = dict((r.closed_early or {}) if r is not None else {})
+    return ce if ce.get("through") and not ce.get("endedAt") else {}
+
+
+def closed_through(db: Session, email: str, start: str) -> str:
+    """The last day worked of a period closed early, else ''. `start` = the
+    period's first day."""
+    r = (db.query(TimesheetReview)
+         .filter(TimesheetReview.employee_email == (email or "").lower(), TimesheetReview.period_start == start,
+                 TimesheetReview.status.in_(ACTIVE + ("completed",)))
+         .order_by(TimesheetReview.created_at.desc()).first())
+    return closed_early_of(r).get("through", "")
+
+
+def _punch_days(db: Session, email: str, start: str, end: str) -> list:
+    return sorted({d for (d,) in db.query(TimePunch.local_date)
+                   .filter(TimePunch.employee_email == email, TimePunch.voided == 0,
+                           TimePunch.local_date >= start, TimePunch.local_date <= end).distinct().all() if d})
+
+
+def close_early_options(db: Session, email: str, s: str, e: str, r: TimesheetReview | None,
+                        card: dict | None = None) -> dict | None:
+    """What the Close & Finalize Early sheet needs, for the manager side or HR
+    - or None when the period cannot be closed early now (it is over, it is
+    finalized, or it is already approved)."""
+    tc = _tc()
+    if r is not None and r.status not in ("with_manager", "with_employee"):
+        return None
+    today = tc._employee_today(db, email)
+    if today > e or tc._finalized_row(db, email, s, e):
+        return None
+    if card is None:
+        card = card_for(db, email, s, e, period_for(db, email, s)[2])
+    worked = {d: int(m) for d, m in day_minutes(card, (r.pay_type if r else "") or "hourly").items()
+              if m and s <= d <= e}
+    days = _punch_days(db, email, s, today)
+    emp = _employee(db, email)
+    return {"today": today, "lastWorked": days[-1] if days else "", "workedThrough": worked,
+            "workEmail": email, "personalEmail": ((getattr(emp, "personal_email", "") or "").strip().lower()
+                                                  if emp else ""),
+            "left": _has_left(db, email)}
+
+
+def close_early(db: Session, email: str, anchor: str, actor: str, *, through: str, reason: str,
+                note: str = "", how: str = "paper", to: str = "", ip: str = "",
+                user_agent: str = "") -> TimesheetReview:
+    """Close the period on `through` (the last day worked) and approve it.
+    The caller checked `actor` is the employee's manager side or HR."""
+    from routers.timeclock import is_time_tracking_exempt
+    email, actor = (email or "").strip().lower(), (actor or "").strip().lower()
+    reason, note, how = (reason or "").strip(), (note or "").strip(), (how or "").strip()
+    name = display_name(db, email)
+    if actor == email:
+        raise HTTPException(403, "You can't close your own time sheet.")
+    label = CLOSE_REASONS.get(reason, reason)
+    if len(label) < 3:
+        raise HTTPException(422, "Say why the time sheet is being closed early.")
+    if how not in CLOSE_HOW:
+        raise HTTPException(422, "Pick how the time sheet is signed.")
+    if how == "none" and not is_hr(db, actor, email):
+        raise HTTPException(403, "Only HR can finalize a time sheet without the employee's signature.")
+    if is_time_tracking_exempt(db, email):
+        raise HTTPException(400, "This person is exempt from time tracking, so there is no time sheet to close.")
+    s, e, pay_type = period_for(db, email, anchor)
+    tc = _tc()
+    if tc._finalized_row(db, email, s, e):
+        raise HTTPException(409, "This pay period is already finalized.")
+    today = tc._employee_today(db, email)
+    if today > e:
+        raise HTTPException(409, f"This pay period ended on {us_date(e)}. Review & Approve it as usual.")
+    try:
+        date.fromisoformat(through or "")
+    except ValueError:
+        raise HTTPException(422, "Pick the last day worked.")
+    if not (s <= through <= today):
+        raise HTTPException(422, f"The last day worked must be between {us_date(s)} and {us_date(today)}.")
+    later = [d for d in _punch_days(db, email, s, e) if d > through]
+    if later:
+        raise HTTPException(409, f"{name} has time on {us_date(later[0])}, after {us_date(through)}. Pick that "
+                                 "day or later as the last day worked, or remove that time first.")
+    if tc._clocked_in_now(db, email):
+        raise HTTPException(409, f"{name} is clocked in right now. Clock them out before closing the time sheet.")
+    blocker = hours_blocker(db, email, s, e)
+    if blocker:
+        raise HTTPException(409, blocker)
+    r = (db.query(TimesheetReview)
+         .filter(TimesheetReview.employee_email == email, TimesheetReview.period_start == s,
+                 TimesheetReview.status.in_(ACTIVE + ("completed",)))
+         .order_by(TimesheetReview.created_at.desc()).with_for_update().first())
+    if r is not None and r.status not in ("with_manager", "with_employee"):
+        raise HTTPException(409, "This time sheet is already approved.")
+    signer = ""
+    if how == "email":
+        emp = _employee(db, email)
+        allowed = {email, ((getattr(emp, "personal_email", "") or "").strip().lower() if emp else "")} - {""}
+        signer = (to or email).strip().lower()
+        if signer not in allowed:
+            raise HTTPException(422, "Send it to the work email or the personal email on their People record.")
+    if r is None:
+        r = TimesheetReview(id=str(uuid.uuid4()), employee_email=email, period_start=s, period_end=e,
+                            pay_type=pay_type, manager_email=manager_of(db, email) or actor,
+                            rounds=[], last_snapshot={}, status="with_manager", created_at=_now())
+        db.add(r)
+    r.agreed_fingerprint = fingerprint(db, email, s, e)
+    r.agreed_at, r.agreed_by, r.hr_email = _now(), actor, hr_of(db, email)
+    r.closed_early = {"by": actor, "at": r.agreed_at, "reason": label[:200], "through": through, "how": how,
+                      "sentTo": signer, "note": note[:500]}
+    _round(db, r, by=actor, action="closed_early",
+           note=f"{label[:200]} - last day worked {us_date(through)}" + (f". {note[:300]}" if note else ""),
+           with_changes=True, extra={"through": through, "how": how})
+    import timesheet_due
+    timesheet_due.settle_bells(db, email, s)
+    import timesheet_approve_due
+    timesheet_approve_due.settle(db, email, s)
+    if how == "none":
+        r.status = "signing"
+        db.flush()
+        _settle_period_notices(db, email, s, "")
+        return _finalize_without_signature(
+            db, email, s, e, r.pay_type, actor,
+            f"Closed early - {label[:200]}, last day worked {us_date(through)}" + (f". {note[:200]}" if note else ""))
+    if how == "email":
+        r.sign_request_id = _send_envelope(
+            db, r, actor, ip=ip, user_agent=user_agent, signer=signer,
+            message=f"Please review and sign your time sheet for {us_date(s)} - {us_date(through)}, "
+                    "your last day worked in this pay period.")
+    r.status = "signing"
+    _tell_closed_early(db, r, actor)
+    db.commit()
+    return r
+
+
+def _tell_closed_early(db: Session, r: TimesheetReview, actor: str) -> None:
+    """News, not a request: HR hears when a manager closes one early (HR
+    closes off the paper copy), the manager hears when HR does."""
+    ce, email = closed_early_of(r), r.employee_email
+    how = (f"Waiting for the signed paper copy - close it off with Signed on Paper once it is back."
+           if ce.get("how") == "paper" else f"Sent for signature to {ce.get('sentTo') or email}.")
+    body = (f"{display_name(db, actor)} closed {display_name(db, email)}'s time sheet for {_label(r)} early "
+            f"({ce.get('reason', '')}), last day worked {us_date(ce.get('through', ''))}. {how}")
+    if is_hr(db, actor, email):
+        to = {(r.manager_email or "").lower()}
+    else:
+        to = {hr_of(db, email)} | {(r.hr_email or "").lower()}
+    for who in to - {"", actor, email}:
+        _tc()._hr_notify(db, who, "Time Sheet Closed Early", body, action=_reviewer_action(r))
+
+
+def after_live_punch(db: Session, email: str, local_date: str) -> None:
+    """A punch on a day after a closed-early Time Sheet's last day worked: it
+    is recorded (a punch is never refused), and HR and the manager hear once."""
+    email = (email or "").lower()
+    r = (db.query(TimesheetReview)
+         .filter(TimesheetReview.employee_email == email, TimesheetReview.period_start <= local_date,
+                 TimesheetReview.period_end >= local_date, TimesheetReview.status.in_(ACTIVE + ("completed",)))
+         .order_by(TimesheetReview.created_at.desc()).first())
+    ce = closed_early_of(r)
+    if not ce or local_date <= ce["through"] or ce.get("punchedAfter"):
+        return
+    r.closed_early = {**(r.closed_early or {}), "punchedAfter": local_date}
+    told = {hr_of(db, email), (r.manager_email or "").lower()}
+    if r.status in ("approved", "signing"):
+        # Not final yet: a change after approval, like any other (the
+        # 12/17/2026 review - the hourly card counts every punch, so the hours
+        # approved were no longer the hours to be paid). The whole period is
+        # open again and goes back to the manager, who closes it again on the
+        # new last day worked or approves it as usual; reopen tells them.
+        r.closed_early = {**r.closed_early, "endedAt": _now(), "endedBy": email}
+        reopen(db, r, email, f"clocked in on {us_date(local_date)}, after the last day worked,")
+        told.discard((r.manager_email or "").lower())
+        body = (f"{display_name(db, email)} clocked in on {us_date(local_date)}, after the last day worked on their "
+                f"time sheet for {_label(r)}, which was closed early. It is open again and back with the manager.")
+    else:
+        body = (f"{display_name(db, email)} clocked in on {us_date(local_date)}, after the last day worked on their "
+                f"time sheet for {_label(r)}, which was closed early. HR can unlock it to add the time.")
+    for who in told - {"", email}:
+        _tc()._hr_notify(db, who, "Time After a Closed Time Sheet", body, action=_reviewer_action(r))
 
 
 # ── Pay periods paid outside Nexus (Charmi, 10/27 call item 10) ──────────────
@@ -1463,6 +1688,9 @@ def start_correction(db: Session, email: str, start: str, end: str, actor: str, 
                             rounds=[], last_snapshot={}, status=CORRECTING, created_at=_now())
         db.add(r)
     r.status = CORRECTING
+    if closed_early_of(r):
+        # The whole period is open again (a suspended person back at work).
+        r.closed_early = {**(r.closed_early or {}), "endedAt": _now(), "endedBy": actor}
     _round(db, r, by=actor, action="unlocked", note=reason,
            extra={"lockedFingerprint": fingerprint(db, email, start, end), "signedEnvelope": r.sign_request_id or ""})
     who = display_name(db, actor)
@@ -1801,6 +2029,7 @@ _HISTORY_STEPS = {
     "correction_sent": "Corrected time sheet sent to the employee to sign",
     "relocked": "Locked again by HR - nothing changed",
     "auto_accepted": "Corrected time sheet accepted - not signed within the wait",
+    "closed_early": "Closed early and approved",
 }
 
 
@@ -1825,7 +2054,8 @@ def approval_log(db: Session, r: TimesheetReview, offset: int = 0) -> list:
     HR's changes, the employee's own approval - newest approval round only
     (an earlier approval that was reopened no longer stands)."""
     rounds = list(r.rounds or [])
-    start = max([i for i, e in enumerate(rounds) if e.get("action") in ("approved", "agreed")] or [0])
+    start = max([i for i, e in enumerate(rounds) if e.get("action") in ("approved", "agreed", "closed_early")]
+                or [0])
     words = {"approved": "Approved by {who} (manager) on {when}",
              "agreed": "Approved by {who} (manager) on {when}",
              "hr_edited": "Hours changed by {who} (HR) on {when}",
@@ -1842,7 +2072,8 @@ def approval_log(db: Session, r: TimesheetReview, offset: int = 0) -> list:
              "unlocked": "Unlocked for corrections by {who} (HR) on {when}",
              "correction_sent": "Corrected time sheet sent to sign by {who} (HR) on {when}",
              "auto_accepted": "Accepted on {when} - not signed within " + str(UNSIGNED_WAIT_DAYS)
-                              + " days of being sent"}
+                              + " days of being sent",
+             "closed_early": "Closed early and approved by {who} on {when}"}
     out = []
     for e in rounds[start:]:
         w = words.get(e.get("action"))
@@ -1857,7 +2088,10 @@ def approval_log(db: Session, r: TimesheetReview, offset: int = 0) -> list:
 
 
 def _send_envelope(db: Session, r: TimesheetReview, actor: str, *, ip: str, user_agent: str,
-                   message: str = "") -> str:
+                   message: str = "", signer: str = "") -> str:
+    """`signer`: where the employee signs when it is not their work address -
+    a Time Sheet closed early for someone who left goes to the personal email
+    on their People record (close_early), signed from a link with no login."""
     from routers import esign
     card = card_for(db, r.employee_email, r.period_start, r.period_end, r.pay_type)
     pdf, spot = build_pdf(db, r, card)
@@ -1868,8 +2102,11 @@ def _send_envelope(db: Session, r: TimesheetReview, actor: str, *, ip: str, user
     if not up.is_success:
         raise HTTPException(502, "The time sheet could not be stored for signing. Try again.")
     who = {"employee": r.employee_email}
-    parties = [esign.PartyIn(role_key=role, name=display_name(db, who[role]), email=who[role],
-                             kind="internal", ordinal=i + 1, party_role="signer")
+    to = (signer or "").strip().lower() or r.employee_email
+    parties = [esign.PartyIn(role_key=role, name=display_name(db, who[role]),
+                             email=to if role == "employee" else who[role],
+                             kind="external" if role == "employee" and to != r.employee_email else "internal",
+                             ordinal=i + 1, party_role="signer")
                for i, (role, _l) in enumerate(ROLES)]
     # Sent by Nexus, not the approving manager (Neil, Oct 20: "it should be
     # created by Nexus"); the approval stays in r.agreed_by and the PDF's
@@ -2232,6 +2469,7 @@ def state_for(db: Session, email: str, start: str, viewer: str, viewer_team: boo
             out["submitBlocker"] = submit_blocker(db, email, s, e)
         if out["canApprove"]:
             out["approveDue"] = _approve_due(db, email, e)
+            out["closeEarly"] = close_early_options(db, email, s, e, None, card)
         return out
     parties, my_party, turn = [], None, None
     if r.sign_request_id:
@@ -2282,6 +2520,15 @@ def state_for(db: Session, email: str, start: str, viewer: str, viewer_team: boo
     # only, while it waits on them.
     if manager_side and r.status == "with_manager":
         out["approveDue"] = _approve_due(db, email, r.period_end)
+    # Close & Finalize Early (Neil, 12/16/2026): the manager side or HR, while
+    # the period is still running; then what was decided, on every side.
+    if manager_side and r.status in ("with_manager", "with_employee"):
+        out["closeEarly"] = close_early_options(db, email, r.period_start, r.period_end, r, card)
+    ce = closed_early_of(r)
+    if ce:
+        out["closedEarly"] = {k: ce.get(k, "") for k in ("by", "at", "reason", "through", "how", "sentTo")}
+        if manager_side:
+            out["closedEarly"]["note"] = ce.get("note", "")
     # What moved since the manager approved (Neil, 11/04/2026): per day,
     # minutes then and now. Only when the snapshot really is the approval's.
     moved = changed_since_approval(db, r, card)

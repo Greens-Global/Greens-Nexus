@@ -90,12 +90,33 @@ class ArithmeticTests(unittest.TestCase):
     def test_expected(self):
         today = date(2026, 10, 7)
         self.assertEqual(ama.expected_flat(agreement(flatAmount=2500), 2026, today), 25000.0)
+
+    def test_expected_stops_at_the_last_finished_month(self):
+        # Neil, 12/16/2026: the month under way is not owed yet.
+        et = ama.expected_through
+        self.assertEqual(et(date(2026, 12, 16), date(2026, 12, 16)), date(2026, 11, 30))
+        self.assertEqual(et(date(2026, 12, 31), date(2026, 12, 31)), date(2026, 11, 30))   # the last day is still under way
+        self.assertEqual(et(date(2026, 3, 1), date(2026, 3, 1)), date(2026, 2, 28))
+        self.assertEqual(et(date(2026, 6, 30), date(2026, 12, 16)), date(2026, 6, 30))     # a finished quarter: all of it
+        self.assertEqual(et(date(2025, 12, 31), date(2026, 12, 16)), date(2025, 12, 31))   # a past year: all of it
+        self.assertIsNone(et(date(2026, 1, 20), date(2026, 1, 20)))                        # January under way: nothing yet
         self.assertEqual(ama.expected_percent(agreement(feeBasis="percent_revenue", feeRate=3.5), 100000), 3500.0)
         pnl = {"sections": [{"key": "revenue", "accounts": [{"amount": 80000}, {"amount": 15000}]}, {"key": "other_income", "accounts": [{"amount": 5000}]},
                             {"key": "expense", "accounts": [{"amount": 40000}]}]}
         self.assertEqual(ama.income_of(pnl), 100000.0)
         buckets = {"rows": [{"account_no": "40500", "credit": 3000, "debit": 0}, {"account_no": "40500", "credit": 0, "debit": 500}, {"account_no": "41000", "credit": 99, "debit": 0}]}
         self.assertEqual(ama.billed_of(buckets, "40500"), 2500.0)
+
+    def test_billed_follows_the_accounts_own_side(self):
+        # 12/16/2026 (production): the fee is the property's EXPENSE (61401), posted as debits.
+        # Read as net credits it was a negative; read in the manager's books it was nothing.
+        rows = [{"account_no": "61401", "title": "Property Management", "section": "expense", "debit": 9000, "credit": 0},
+                {"account_no": "61401", "title": "Property Management", "section": "expense", "debit": 3000, "credit": 500},
+                {"account_no": "40005", "title": "Property Management Fee", "section": "revenue", "debit": 0, "credit": 700}]
+        self.assertEqual(ama.billed_read({"rows": rows}, "61401"), {"amount": 11500.0, "side": "debit", "found": True, "title": "Property Management"})
+        self.assertEqual(ama.billed_read({"rows": rows}, "40005"), {"amount": 700.0, "side": "credit", "found": True, "title": "Property Management Fee"})
+        # Nothing posted on the account there: zero, and it says so.
+        self.assertEqual(ama.billed_read({"rows": rows}, "61505"), {"amount": 0.0, "side": "credit", "found": False, "title": ""})
 
 
 class EndpointTests(unittest.TestCase):
@@ -126,9 +147,11 @@ class EndpointTests(unittest.TestCase):
         accounting._ACCT_CACHE.clear()
         self.calls = []
         self.fail = set()
+        self.fail_pnl = set()
         self.income = {"15000": 100000.0, "56000-1": 20000.0}
         self.income_fn = None
         self.monthly = {}
+        self.sections = {}
         self.fees ={"90000": [("40500", 3000.0, 0.0)], "15000": [("40500", 1200.0, 200.0)], "56000-1": [("40500", 500.0, 0.0)]}
 
         async def fake_get(path, params):
@@ -140,13 +163,16 @@ class EndpointTests(unittest.TestCase):
             if loc in self.fail:
                 raise HTTPException(status_code=424, detail="The accounting app did not answer.")
             if path.endswith("/reports/pnl"):
+                if loc in self.fail_pnl:
+                    raise HTTPException(status_code=424, detail="The accounting app did not answer.")
                 amount = self.income_fn(loc, clean["from"], clean["to"]) if self.income_fn else self.income.get(loc, 0)
                 return {"ok": True, "sections": [{"key": "revenue", "accounts": [{"account_no": "41000", "amount": amount}]}]}
             if path.endswith("/reports/buckets") and clean.get("by") == "month":
                 return {"ok": True, "rows": [{"month": k, "account_no": "41000", "section": "revenue", "credit": v, "debit": 0.0}
                                              for k, v in self.monthly.get(loc, {}).items()]}
             if path.endswith("/reports/buckets"):
-                return {"ok": True, "rows": [{"bucket": "total", "account_no": gl, "credit": c, "debit": d} for gl, c, d in self.fees.get(loc, [])]}
+                return {"ok": True, "rows": [{"bucket": "total", "account_no": gl, "credit": c, "debit": d, **({"section": self.sections[gl]} if gl in self.sections else {})}
+                                             for gl, c, d in self.fees.get(loc, [])]}
             return {"ok": True}
 
         self._get, accounting._acct_get = accounting._acct_get, fake_get
@@ -250,23 +276,39 @@ class EndpointTests(unittest.TestCase):
         rows = {x["id"]: x for x in r.json()["rows"]}
         today = date.today()
         p = rows[pct["id"]]
+        # 12/16/2026 (Neil): Expected stops at the last finished month; what was paid is read through today.
+        exp_to = ama.expected_through(today, today)
+        through = exp_to.isoformat() if exp_to else None
+        self.assertEqual(r.json()["expectedThrough"], through)
+        exp_pct = 3500.0 if exp_to else 0.0
         self.assertEqual((p["billingEntityCode"], p["billedYtd"], p["revenueYtd"], p["expectedYtd"], p["difference"], p["error"]),
-                         ("15000", 1000.0, 100000.0, 3500.0, -2500.0, None))
+                         ("15000", 1000.0, 100000.0 if exp_to else 0.0, exp_pct, round(1000.0 - exp_pct, 2), None))
+        self.assertEqual((p["asOf"], p["expectedThrough"]), (today.isoformat(), through))
         self.assertEqual(p["nextBilling"], ama.next_billing(pct, today))
         f = rows[flat["id"]]
-        periods = today.month
-        self.assertEqual((f["billingEntityCode"], f["billedYtd"], f["periodsElapsed"], f["expectedYtd"]), ("90000", 3000.0, periods, 250.0 * periods))
-        self.assertEqual(f["difference"], round(3000.0 - 250.0 * periods, 2))
+        periods = exp_to.month if exp_to else 0
+        # 12/16/2026: a manager entity no longer moves the read - the fee is read in the MANAGED entity's own books.
+        self.assertEqual((f["billingEntityCode"], f["billedYtd"], f["periodsElapsed"], f["expectedYtd"]), ("15000", 1000.0, periods, 250.0 * periods))
+        self.assertEqual(f["difference"], round(1000.0 - 250.0 * periods, 2))
+        self.assertEqual((p["billedSide"], p["billedFound"]), ("credit", True))
         b = rows[bare["id"]]
         self.assertEqual((b["billedYtd"], b["expectedYtd"], b["difference"]), (None, 100.0 * periods, None))
-        # The fee is read in the manager entity, the income in the managed one, from Jan 1 through today.
+        # The fee and the income are both read in the managed entity, from Jan 1 through today - never in the manager's books.
         buckets = sorted(c[1]["location"] for c in self.calls if c[0].endswith("/reports/buckets"))
-        self.assertEqual(buckets, ["15000", "90000"])
+        self.assertEqual(buckets, ["15000", "15000"])
+        # Paid YTD is read from the cash book (Neil, 12/17/2026); the gross and Expected stay on accrual.
+        books = sorted((c[1].get("by"), c[1].get("book")) for c in self.calls if c[0].endswith("/reports/buckets"))
+        self.assertEqual(books, [("total", "cash"), ("total", "cash")])
+        self.assertTrue(all(not c[1].get("book") for c in self.calls if c[0].endswith("/reports/pnl")))
         # One P&L read per agreement (CR-03: every row shows the managed entity's gross).
         pnl = sorted((c[1]["location"], c[1]["from"], c[1]["to"]) for c in self.calls if c[0].endswith("/reports/pnl"))
-        self.assertEqual(pnl, [("15000", start, today.isoformat())] * 2 + [("56000-1", start, today.isoformat())])
+        # ... and a percent agreement one more, for the gross its Expected is worked on.
+        want = [("15000", start, today.isoformat())] * 2 + [("56000-1", start, today.isoformat())]
+        if exp_to:
+            want.append(("15000", start, through))
+        self.assertEqual(pnl, sorted(want))
         self.assertEqual((p["grossRevenue"], p["calculatedFee"], p["feeTier"]), (100000.0, 3500.0, "percent"))
-        self.assertEqual((f["grossRevenue"], f["calculatedFee"], f["feeTier"]), (100000.0, 250.0 * periods, "flat"))
+        self.assertEqual((f["grossRevenue"], f["calculatedFee"], f["feeTier"]), (100000.0, 250.0 * today.month, "flat"))     # the period itself still runs through today
         self.assertEqual((b["grossRevenue"], b["period"], b["periodFrom"], b["periodTo"]), (20000.0, "ytd", start, today.isoformat()))
 
     def test_a_failed_read_is_answered_per_agreement(self):
@@ -274,12 +316,12 @@ class EndpointTests(unittest.TestCase):
         start = f"{YEAR}-01-01"
         ok = self._add(feeGlAccount="40500", managerEntityCode="90000", startDate=start).json()
         down = self._add(feeBasis="percent_revenue", feeRate=2, flatAmount=None, feeGlAccount="40500", startDate=start).json()
-        self.fail = {"15000"}
+        self.fail_pnl = {"15000"}
         r = self.client.get("/accounting/ama/summary")
         self.assertEqual(r.status_code, 200, r.text)
         rows = {x["id"]: x for x in r.json()["rows"]}
         self.assertIsNone(rows[ok["id"]]["error"])
-        self.assertEqual(rows[ok["id"]]["billedYtd"], 3000.0)
+        self.assertEqual(rows[ok["id"]]["billedYtd"], 1000.0)
         # A flat fee does not need the gross: its failed read only blanks the gross.
         self.assertEqual((rows[ok["id"]]["grossRevenue"], rows[ok["id"]]["expectedYtd"] is not None), (None, True))
         self.assertIn("did not answer", rows[ok["id"]]["grossError"])
@@ -287,6 +329,42 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual((d["billedYtd"], d["expectedYtd"], d["difference"]), (None, None, None))
         self.assertIn("did not answer", d["error"])
         self.assertIsNotNone(d["nextBilling"])
+
+    def test_the_fee_is_read_in_the_propertys_own_books(self):
+        """12/16/2026, production: four agreements on the property's expense
+        account (61401) with a manager entity read 0.00 - the read looked for
+        61401 in the MANAGER's books. It is read in the managed entity, debits
+        less credits, and a pick that finds nothing says so."""
+        _as(EDITOR)
+        start = f"{YEAR}-01-01"
+        self.sections = {"61401": "expense", "40500": "revenue"}
+        self.fees = {"15000": [("61401", 0.0, 30000.0), ("61401", 250.0, 0.0)], "90000": [("40500", 138639.36, 0.0)]}
+        paid = self._add(feeGlAccount="61401", managerEntityCode="90000", startDate=start).json()
+        r = self.client.get(f"/accounting/ama/summary?year={YEAR}")
+        row = r.json()["rows"][0]
+        self.assertEqual((row["id"], row["billingEntityCode"], row["billedYtd"], row["billedSide"], row["billedFound"]), (paid["id"], "15000", 29750.0, "debit", True))
+        self.assertFalse([c for c in self.calls if c[1].get("location") == "90000"])
+        # The manager's income account holds every property's fee in one balance: it is not read, and the row says nothing was found.
+        self.client.put(f"{URL}/{paid['id']}", json=agreement(feeGlAccount="40500", managerEntityCode="90000", startDate=start))
+        row = self.client.get(f"/accounting/ama/summary?year={YEAR}").json()["rows"][0]
+        self.assertEqual((row["billedYtd"], row["billedFound"]), (0.0, False))
+
+    def test_the_form_checks_a_fee_account_before_saving(self):
+        _as(EDITOR)
+        self.sections = {"61401": "expense"}
+        self.fees = {"15000": [("61401", 0.0, 30000.0)]}
+        r = self.client.get(f"/accounting/ama/fee-account?entity=15000&account=61401&year={YEAR}")
+        self.assertEqual(r.status_code, 200, r.text)
+        d = r.json()
+        self.assertEqual((d["billed"], d["side"], d["found"], d["from"]), (30000.0, "debit", True, f"{YEAR}-01-01"))
+        miss = self.client.get(f"/accounting/ama/fee-account?entity=15000&account=40005&year={YEAR}").json()
+        self.assertEqual((miss["billed"], miss["found"]), (0.0, False))
+        self.assertEqual(self.client.get("/accounting/ama/fee-account?entity=15000&account=").status_code, 400)
+        # Someone limited to other entities cannot check this one; a viewer cannot at all.
+        _as(LIMITED)
+        self.assertEqual(self.client.get("/accounting/ama/fee-account?entity=15000&account=61401").status_code, 403)
+        _as(VIEWER)
+        self.assertEqual(self.client.get("/accounting/ama/fee-account?entity=15000&account=61401").status_code, 403)
 
     def test_summary_year_bounds(self):
         _as(EDITOR)

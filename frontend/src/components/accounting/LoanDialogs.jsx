@@ -92,7 +92,8 @@ export function rateHint(v) {
 
 // `dirty`: something typed would be lost - Escape, the backdrop and the X ask
 // first (Discard / Keep Editing); Cancel is the deliberate way out.
-export function Dialog({ title, sub, onClose, onSubmit, busy, submitLabel, error, children, width = 720, footer = null, dirty = false }) {
+// `submit`: the form's own submit button (a LoadingButton), in place of the plain one.
+export function Dialog({ title, sub, onClose, onSubmit, busy, submitLabel, error, children, width = 720, footer = null, dirty = false, submit = null }) {
   const live = useRef({ dirty, asking: false });
   useEffect(() => { live.current.dirty = dirty; }, [dirty]);
   const tryClose = useCallback(() => {
@@ -130,10 +131,11 @@ export function Dialog({ title, sub, onClose, onSubmit, busy, submitLabel, error
           {error && <div ref={errRef} role="alert" style={bad}>{error}</div>}
           {children}
         </div>
-        <div className="modal-footer" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', padding: '10px 24px 16px' }}>
+        {/* Stays in reach on a form taller than the window (12/16/2026: the sheet scrolls as one). */}
+        <div className="modal-footer" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', padding: '10px 24px 16px', position: 'sticky', bottom: 0, zIndex: 1, background: 'var(--card, var(--bg-card))' }}>
           {footer}
           <button type="button" className="secondary-btn" onClick={onClose}>Cancel</button>
-          <button type="submit" className="primary-btn" disabled={busy}>{busy ? 'Saving...' : submitLabel}</button>
+          {submit || <button type="submit" className="primary-btn" disabled={busy}>{busy ? 'Saving...' : submitLabel}</button>}
         </div>
       </form>
     </div>

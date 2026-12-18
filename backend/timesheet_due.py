@@ -282,6 +282,8 @@ def unsigned(db: Session, employee: str = "") -> list:
     for r in q.all():
         if tsr.in_correction(r):
             continue
+        if tsr.closed_early_of(r).get("how") == "paper":
+            continue    # closed early to sign on paper: nothing to sign in Nexus (12/16/2026)
         since = tsr._waiting_since(r)
         out.append({"reviewId": r.id, "email": (r.employee_email or "").lower(), "start": r.period_start,
                     "end": r.period_end, "payType": r.pay_type, "since": since, "days": _days_since(since),

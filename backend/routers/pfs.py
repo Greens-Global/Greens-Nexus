@@ -655,9 +655,12 @@ def _next_sort(db: Session, profile_id: str) -> int:
 def add_line(profile_id: str, body: LineBody, user: dict = Depends(_edit), db: Session = Depends(get_db)):
     _get_profile(db, profile_id)
     fields = _clean_line(body)
+    line_id = str(uuid.uuid4())
+    # 12/17/2026: never a second count of a balance already on the statement.
+    _refuse_counted(db, profile_id, _as_line(line_id, fields))
     if not fields["sort"]:
         fields["sort"] = _next_sort(db, profile_id)
-    row = models.PfsLine(id=str(uuid.uuid4()), profile_id=profile_id, updated_by=user["email"], updated_at=_now(), **fields)
+    row = models.PfsLine(id=line_id, profile_id=profile_id, updated_by=user["email"], updated_at=_now(), **fields)
     db.add(row)
     _audit(db, user, "pfs_line_added", profile_id, {"line": row.id, "label": row.label})
     db.commit()
@@ -750,6 +753,10 @@ def _bulk(db: Session, profile_id: str, body: BulkBody, user: dict, share_from: 
         raise HTTPException(status_code=400, detail="Pick at least one account.")
     have = {(l.ledger_entity, tuple(l.ledger_accounts or [])) for l in
             db.query(models.PfsLine).filter(models.PfsLine.profile_id == profile_id, models.PfsLine.source == "ledger").all()}
+    # 12/17/2026: an account already counted on its side (a property's loan
+    # picked again as a liability, say) is skipped and said, never doubled.
+    known = [_line_out(l) for l in db.query(models.PfsLine).filter(models.PfsLine.profile_id == profile_id).all()]
+    skipped: list[dict] = []
     made = []
     sort = _next_sort(db, profile_id)
     for a in body.accounts[:120]:
@@ -776,16 +783,22 @@ def _bulk(db: Session, profile_id: str, body: BulkBody, user: dict, share_from: 
             accountRef=_account_ref(label), ownershipPct=pct,
             source="ledger", ledgerEntity=entity, ledgerAccounts=[code], details=details, notes="", sort=sort,
         ))
+        line_id = str(uuid.uuid4())
+        found = counted_elsewhere(known, _as_line(line_id, line))
+        if found:
+            skipped.append({"code": code, "label": label, "countedAs": found[0]["words"]})
+            continue
         sort = sort + 1 if sort else 0
-        row = models.PfsLine(id=str(uuid.uuid4()), profile_id=profile_id, updated_by=user["email"], updated_at=_now(), **line)
+        row = models.PfsLine(id=line_id, profile_id=profile_id, updated_by=user["email"], updated_at=_now(), **line)
         db.add(row)
         have.add((entity, (code,)))
+        known.append(_line_out(row))
         made.append(row)
-    _audit(db, user, "pfs_lines_added_from_ledger", profile_id, {"entity": entity, "count": len(made)})
+    _audit(db, user, "pfs_lines_added_from_ledger", profile_id, {"entity": entity, "count": len(made), "skipped": len(skipped)})
     db.commit()
     for row in made:
         db.refresh(row)
-    return {"added": len(made), "lines": [_line_out(r) for r in made]}
+    return {"added": len(made), "lines": [_line_out(r) for r in made], "skipped": skipped}
 
 
 def _get_line(db: Session, profile_id: str, line_id: str) -> models.PfsLine:
@@ -798,7 +811,9 @@ def _get_line(db: Session, profile_id: str, line_id: str) -> models.PfsLine:
 @router.put("/profiles/{profile_id}/lines/{line_id}")
 def update_line(profile_id: str, line_id: str, body: LineBody, user: dict = Depends(_edit), db: Session = Depends(get_db)):
     row = _get_line(db, profile_id, line_id)
-    for k, v in _clean_line(body, keep_category=row.category or "").items():
+    fields = _clean_line(body, keep_category=row.category or "")
+    _refuse_counted(db, profile_id, _as_line(row.id, fields), before=_line_out(row))
+    for k, v in fields.items():
         setattr(row, k, v)
     row.updated_by, row.updated_at = user["email"], _now()
     _audit(db, user, "pfs_line_changed", profile_id, {"line": row.id, "label": row.label})
@@ -1180,17 +1195,19 @@ async def ledger_accounts(entity: str = Query(...), asof: Optional[str] = None):
 
 
 # ── The statement ────────────────────────────────────────────────────────────
-def _figure(spec: dict, books: dict[str, dict[str, dict]]) -> tuple[float, str, list[str]]:
-    """(balance, where it came from, GL codes not found) for one figure."""
+def _figure(spec: dict, books: dict[str, dict[str, dict]], taken: Optional[dict] = None) -> tuple[float, str, list[str]]:
+    """(balance, where it came from, GL codes not found) for one figure. An
+    account in `taken` (counted by another line - ledger_claims) adds nothing."""
     if spec.get("source") == "ledger":
         entity_books = books.get(spec.get("entity") or "", {})
-        missing = [c for c in spec.get("accounts") or [] if c not in entity_books]
-        total = sum(entity_books[c]["amount"] for c in spec.get("accounts") or [] if c in entity_books)
+        taken = taken or {}
+        missing = [c for c in spec.get("accounts") or [] if c not in entity_books and c not in taken]
+        total = sum(entity_books[c]["amount"] for c in spec.get("accounts") or [] if c in entity_books and c not in taken)
         return _r2(total), "ledger", missing
     return _r2(spec.get("value")), "manual", []
 
 
-def _parts(spec: dict, books: dict[str, dict[str, dict]]) -> list[dict]:
+def _parts(spec: dict, books: dict[str, dict[str, dict]], taken: Optional[dict] = None) -> list[dict]:
     """The accounts behind a ledger figure, each with its title and balance as
     of the date (Neil, 12/10/2026: "It's critical we can drill down everything
     and see how these numbers are calculated"): what _figure adds up, one row
@@ -1201,11 +1218,17 @@ def _parts(spec: dict, books: dict[str, dict[str, dict]]) -> list[dict]:
     if spec.get("source") != "ledger":
         return []
     entity_books = books.get(spec.get("entity") or "", {})
+    taken = taken or {}
     out = []
     for code in spec.get("accounts") or []:
         a = entity_books.get(code)
-        out.append({"code": code, "title": (a or {}).get("title") or "", "section": (a or {}).get("section") or "",
-                    "amount": a["amount"] if a else 0.0, "found": a is not None})
+        part = {"code": code, "title": (a or {}).get("title") or "", "section": (a or {}).get("section") or "",
+                "amount": a["amount"] if a else 0.0, "found": a is not None}
+        if code in taken:
+            # 12/17/2026: counted by another line - it adds nothing here, and says whose it is.
+            part.update({"amount": 0.0, "balance": a["amount"] if a else 0.0,
+                         "countedWith": {k: taken[code][k] for k in ("id", "label", "words")}})
+        out.append(part)
     return out
 
 
@@ -1217,6 +1240,109 @@ def _loan_spec(line: dict) -> dict:
     loan = line["details"].get("loan") if isinstance(line["details"].get("loan"), dict) else {}
     return {"source": loan.get("source") or "manual", "entity": loan.get("entity") or "", "accounts": loan.get("accounts") or [],
             "value": loan.get("value") or 0}
+
+
+# ── Every ledger account is counted once (Neil, 12/17/2026) ──────────────────
+# "In this example there is a personal residence that has a loan, so the loan
+# was entered on the asset side and ALSO on the liabilities side. That's dumb
+# / fix it ... build around it so these things can't happen again." A
+# property's loan IS a liability: it is counted in total liabilities from the
+# property (Real Estate Loans / Mortgages on Real Estate) and listed on the
+# Liabilities tab from there. So one ledger account (entity + GL code) adds to
+# a side of the statement ONCE - the asset side (asset lines, property
+# values) or the liability side (liability lines, property loans; a retired
+# contingent line is never added in, so it claims nothing). The property
+# comes first: its value and its loan take their accounts, then the other
+# lines in their order. An account another line already counts adds nothing
+# to a later line (its part says whose it is), and a line whose every account
+# is counted elsewhere leaves its group and is listed as counted with that
+# line. The ONE rule: `ledger_claims`, read by the statement and by every
+# save (`counted_elsewhere`) - never a second test.
+def _sides(line: dict) -> list[tuple[str, str, dict]]:
+    """(part, side, spec) for each figure of a line that adds into a side."""
+    if line["section"] == "real_estate":
+        return [("value", "asset", _spec_of(line)), ("loan", "liability", _loan_spec(line))]
+    if line["section"] == "liability" and line["category"] in _NOT_OFFERED:
+        return []
+    return [("", line["section"], _spec_of(line))]
+
+
+def _owner(line: dict, part: str) -> dict:
+    what = {"loan": "the loan on", "value": "the market value of"}.get(part, "")
+    return {"id": line["id"], "label": line["label"], "section": line["section"], "part": part,
+            "words": f"{what} {line['label']}".strip()}
+
+
+def ledger_claims(lines: list[dict]) -> dict[tuple[str, str], dict[str, dict]]:
+    """{(line id, part): {GL code: owner}} - the accounts of each figure that
+    another line already counts on the same side, and that line (`_owner`).
+    Real estate first, then the rest in the order given."""
+    taken: dict[tuple[str, str, str], dict] = {}
+    out: dict[tuple[str, str], dict[str, dict]] = {}
+    for line in sorted(lines, key=lambda l: 0 if l["section"] == "real_estate" else 1):
+        for part, side, spec in _sides(line):
+            if spec.get("source") != "ledger":
+                continue
+            entity = (spec.get("entity") or "").strip()
+            for code in spec.get("accounts") or []:
+                key = (side, entity, str(code).strip())
+                if key in taken and taken[key]["id"] != line["id"]:
+                    out.setdefault((line["id"], part), {})[str(code).strip()] = taken[key]
+                else:
+                    taken.setdefault(key, _owner(line, part))
+    return out
+
+
+def counted_elsewhere(others: list[dict], line: dict) -> list[dict]:
+    """For a save: the accounts of `line` that `others` (the guarantor's other
+    lines) already count on the same side and that would WIN over it - so
+    the save is refused rather than counting one balance twice. A property
+    takes an account from an asset or liability line (its own loan belongs
+    with it); nothing else takes one from a line that has it. [] = fine."""
+    claims = ledger_claims([*others, line])
+    found = []
+    for part, _side, _spec in _sides(line):
+        for code, owner in claims.get((line["id"], part), {}).items():
+            found.append({"code": code, "part": part, **{k: owner[k] for k in ("id", "label", "words")}})
+    return found
+
+
+def _counted_refusal(found: list[dict], entity: str) -> HTTPException:
+    """The 409 for a save `counted_elsewhere` refused, in words."""
+    first = found[0]
+    codes = ", ".join(sorted({f["code"] for f in found if f["id"] == first["id"] and f["part"] == first["part"]}))
+    acct = f"Account {codes}" + (f" of entity {entity}" if entity else "")
+    if first["words"].startswith("the loan on"):
+        return HTTPException(status_code=409, detail=(
+            f"{acct} is already {first['words']} on the Real Estate tab. A property's loan is counted in total liabilities "
+            "from the property, so it needs no liability line of its own."))
+    return HTTPException(status_code=409, detail=f"{acct} is already counted as {first['words']}. One balance is counted once on the statement.")
+
+
+def _as_line(line_id: str, fields: dict) -> dict:
+    """A line as the statement reads it, from _clean_line's fields."""
+    return {"id": line_id, "section": fields["section"], "category": fields["category"], "label": fields["label"],
+            "source": fields["source"], "ledgerEntity": fields["ledger_entity"], "ledgerAccounts": fields["ledger_accounts"],
+            "manualValue": fields["manual_value"], "details": fields["details"]}
+
+
+def _refuse_counted(db: Session, profile_id: str, line: dict, before: Optional[dict] = None) -> None:
+    """Refuses (409) a save that would count a ledger account a second time.
+    An account the line already read before this save is never the reason
+    (an old duplicate can still be renamed or removed)."""
+    others = [_line_out(l) for l in db.query(models.PfsLine).filter(models.PfsLine.profile_id == profile_id, models.PfsLine.id != line["id"]).all()]
+    found = counted_elsewhere(others, line)
+    if before:
+        had = {(part, (spec.get("entity") or "").strip(), str(c).strip()) for part, _s, spec in _sides(before)
+               if spec.get("source") == "ledger" for c in spec.get("accounts") or []}
+        found = [f for f in found if (f["part"], _entity_of(line, f["part"]), f["code"]) not in had]
+    if found:
+        raise _counted_refusal(found, _entity_of(line, found[0]["part"]))
+
+
+def _entity_of(line: dict, part: str) -> str:
+    spec = _loan_spec(line) if part == "loan" else _spec_of(line)
+    return (spec.get("entity") or "").strip()
 
 
 # ── Schedule E and Schedule C (Charmi, 10/01: "SCH C and Sch E reporting") ──
@@ -1488,9 +1614,13 @@ def compute(profile: dict, lines: list[dict], as_of: str, books: dict[str, dict[
     warnings: list[str] = []
     banks = banks or {}
     lines = apply_shares(lines, shares or {}, parents)
+    # 12/17/2026 (Neil): every ledger account counted once - ledger_claims.
+    claims = ledger_claims(lines)
+    elsewhere: list[dict] = []
 
-    def row(line: dict, spec: dict, what: str = "") -> dict:
-        balance, source, missing = _figure(spec, books)
+    def row(line: dict, spec: dict, what: str = "", part: str = "") -> dict:
+        taken = claims.get((line["id"], part), {})
+        balance, source, missing = _figure(spec, books, taken)
         if missing:
             warnings.append(f"{line['label']}{what}: account {', '.join(missing)} has no balance in entity {spec.get('entity')} as of this date.")
         pct = line["ownershipPct"]
@@ -1502,13 +1632,19 @@ def compute(profile: dict, lines: list[dict], as_of: str, books: dict[str, dict[
                 "shareMissing": line["shareMissing"], "institutionMissing": line["section"] != "real_estate" and not (institution or "").strip(),
                 # 12/10/2026 (drill-down): the entity and accounts the balance
                 # adds up, and when a line kept by hand was last saved.
-                "entity": (spec.get("entity") or "") if source == "ledger" else "", "parts": _parts(spec, books),
-                "updatedAt": line.get("updatedAt") or ""}
+                "entity": (spec.get("entity") or "") if source == "ledger" else "", "parts": _parts(spec, books, taken),
+                "updatedAt": line.get("updatedAt") or "",
+                # 12/17/2026: the lines that already count some of its accounts, and
+                # whether that is all of them (the row then leaves its group).
+                "countedWith": list({o["id"]: {k: o[k] for k in ("id", "label", "words")} for o in taken.values()}.values()),
+                "countedElsewhere": bool(taken) and source == "ledger" and all(c in taken for c in spec.get("accounts") or [])}
 
     def group(section: str, categories: list) -> list[dict]:
         out = []
         for key, label in categories:
-            rows = [row(l, _spec_of(l)) for l in lines if l["section"] == section and l["category"] == key]
+            rows = [row(l, _spec_of(l), "", "") for l in lines if l["section"] == section and l["category"] == key]
+            elsewhere.extend({**r, "section": section, "category": key, "categoryLabel": label} for r in rows if r["countedElsewhere"])
+            rows = [r for r in rows if not r["countedElsewhere"]]
             if rows:
                 out.append({"key": key, "label": label, "rows": rows, "total": _r2(sum(r["adjusted"] for r in rows))})
         return out
@@ -1527,16 +1663,18 @@ def compute(profile: dict, lines: list[dict], as_of: str, books: dict[str, dict[
         for l in lines:
             if l["section"] != "real_estate" or l["category"] != key:
                 continue
-            value = row(l, _spec_of(l), " (value)")
-            loan = row(l, _loan_spec(l), " (loan)")
+            value = row(l, _spec_of(l), " (value)", "value")
+            loan = row(l, _loan_spec(l), " (loan)", "loan")
             rows.append({**value, "value": value["balance"], "valueAdjusted": value["adjusted"], "loan": loan["balance"],
                          "loanAdjusted": loan["adjusted"], "loanSource": loan["source"], "loanEntity": loan["entity"], "loanParts": loan["parts"],
+                         "loanCountedWith": loan["countedWith"],
                          "equity": _r2(value["adjusted"] - loan["adjusted"])})
         if rows:
             real_estate.append({"key": key, "label": label, "rows": rows,
                                 "value": _r2(sum(r["valueAdjusted"] for r in rows)), "loan": _r2(sum(r["loanAdjusted"] for r in rows))})
     re_value = _r2(sum(g["value"] for g in real_estate))
     re_loan = _r2(sum(g["loan"] for g in real_estate))
+    warnings.extend(_looks_like_property_loan(liabilities, real_estate))
 
     summary_assets = [{"label": g["label"], "amount": g["total"]} for g in assets]
     if real_estate:
@@ -1555,7 +1693,34 @@ def compute(profile: dict, lines: list[dict], as_of: str, books: dict[str, dict[
         "investments": _investments(assets, real_estate),
         "schedules": sched,
         "warnings": warnings,
+        # 12/17/2026: lines whose every account another line already counts
+        # (a property's loan entered again as a liability) - listed, never added.
+        "countedElsewhere": elsewhere,
     }
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).strip()
+
+
+def _looks_like_property_loan(liabilities: list[dict], real_estate: list[dict]) -> list[str]:
+    """A liability line whose name carries a property's name,
+    while that property already has a loan: probably the same loan twice. It
+    is only SAID (a second loan on one property - a credit line on the house -
+    is real); ledger_claims settles the case where both read one account."""
+    props = [r for g in real_estate for r in g["rows"] if r["loan"] and len(_plain(r["label"])) >= 6]
+    out = []
+    for g in liabilities:
+        for r in g["rows"]:
+            if r.get("countedWith"):
+                continue
+            name = f" {_plain(r['label'])} "
+            for p in props:
+                if f" {_plain(p['label'])} " in name:
+                    out.append(f"{r['label']} looks like the loan on {p['label']}, which is already counted in total liabilities from the "
+                               f"Real Estate tab. If it is the same loan, remove {r['label']}.")
+                    break
+    return out
 
 
 # ── Investments (Charmi, 10/03: "Add Investments under Assets in PFS - Real

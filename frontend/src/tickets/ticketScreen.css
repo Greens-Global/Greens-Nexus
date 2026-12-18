@@ -115,6 +115,8 @@
 .tks-btn .tks-hint { font-size: var(--fs-meta); font-weight: 500; opacity: .8; }
 .tks-outcome { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-body); color: var(--nx-dim); margin-right: 6px; }
 .tks-resolve-extra { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 14px 4px; font-size: var(--fs-label); color: var(--nx-dim); }
+.tks-resolve-extra > div { flex: 1 1 140px; min-width: 0; }
+.tks-resolve-extra > div input { width: 100%; }
 .tks-resolve-extra input { height: 30px; padding: 0 9px; border: 1px solid var(--nx-border); border-radius: 8px; background: var(--nx-surface); color: var(--nx-ink); font: inherit; font-size: var(--fs-body); min-width: 0; }
 .tks-menu { min-width: 220px; padding: 4px; background: var(--nx-surface); border: 1px solid var(--nx-border); border-radius: 10px; box-shadow: 0 2px 6px rgba(16, 24, 40, .06), 0 24px 48px -16px rgba(16, 24, 40, .24); }
 .tks-menu-row { width: 100%; display: flex; align-items: center; gap: 9px; padding: 8px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--nx-ink); font-family: inherit; font-size: var(--fs-body); font-weight: 500; text-align: left; cursor: pointer; text-decoration: none; }

@@ -54,19 +54,28 @@ export default function PayHistoryImport({ pay, onClose, onImported }) {
       setCheck(await api.importCompensationPayHistory(read.rows, true));
     } catch (e) { fail(e, 'Could not check the file.'); } finally { setBusy(''); }
   };
+  // The import itself runs INSIDE the hold (12/17/2026): the dialog says
+  // "Imported" only once the server has taken the rows, and a refusal shows
+  // under its button - before, it said so first and imported after.
   const run = async () => {
     if (!check?.ready || !rows) return;
+    setError('');
+    let out = null;
     const ok = await dialog.confirm(
       `Import ${plural(check.ready, 'pay history entry', 'pay history entries')} for ${plural(check.people, 'person', 'people')}? They are added to each person's Pay History in People and cannot be removed from the screen afterwards.${check.refused ? ` ${plural(check.refused, 'row is', 'rows are')} left out.` : ''}`,
-      { title: 'Import Earlier Pay History', confirmText: 'Import', doneText: 'Imported', hold: true },
+      {
+        title: 'Import Earlier Pay History', confirmText: 'Import', doneText: 'Imported', hold: true,
+        onConfirm: async () => {
+          setBusy('import');
+          try { out = await api.importCompensationPayHistory(rows, false); } catch (e) {
+            throw new Error(isStepUpRequired(e) ? 'Confirm it is you first: close this, verify on the report and open it again.' : (e?.message || 'Could not import the file.'), { cause: e });
+          } finally { setBusy(''); }
+        },
+      },
     );
-    if (!ok) return;
-    setBusy('import'); setError('');
-    try {
-      const out = await api.importCompensationPayHistory(rows, false);
-      setDone(out); setCheck(null); setRows(null); setFileName('');
-      onImported?.();
-    } catch (e) { fail(e, 'Could not import the file.'); } finally { setBusy(''); }
+    if (!ok || !out) return;
+    setDone(out); setCheck(null); setRows(null); setFileName('');
+    onImported?.();
   };
   const refused = (check?.rows || []).filter((r) => !r.ok);
 

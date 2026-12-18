@@ -2652,6 +2652,8 @@ export const api = {
   updateAmaAgreement:  (id, body) => req(`/accounting/ama/agreements/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) }),
   deleteAmaAgreement:  (id)       => req(`/accounting/ama/agreements/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   getAmaAccounts:      ()         => req('/accounting/ama/accounts'),
+  // The agreement form's check (12/16/2026): what the managed entity's books hold on the fee account this year.
+  getAmaFeeAccount:    (entity, account, year) => req(`/accounting/ama/fee-account?${new URLSearchParams({ entity, account, ...(year ? { year } : {}) })}`),
   // Accounting > Reporting > AMA, Ask My Accountant (Neil, 10/15,
   // routers/accounting_ask.py): questions on ledger lines + the lines on the
   // Ask My Accountant (suspense) accounts. The agreements above are now
@@ -2805,7 +2807,9 @@ export const api = {
   getCompensationPay: () => req('/accounting/compensation/pay', { timeoutMs: 60_000 }),
   // Pay history from before Nexus: checked (dryRun) or imported. Never retried - a second send would be a second import.
   importCompensationPayHistory: (rows, dryRun = true) => req('/accounting/compensation/pay-history/import', { method: 'POST', body: JSON.stringify({ rows, dryRun }), timeoutMs: 120_000, noRetry: true }),
-  getCompensationLines: ({ from, to, employees = [], accounts = [] }) => req(`/accounting/compensation/lines?from=${from}&to=${to}&employees=${encodeURIComponent(employees.join(','))}&accounts=${encodeURIComponent(accounts.join(','))}`, { timeoutMs: 120_000 }),
+  getCompensationLines: ({ from, to, employees = [], accounts = [], payroll = false, vendor = '' }) => req(`/accounting/compensation/lines?from=${from}&to=${to}&employees=${encodeURIComponent(employees.join(','))}&accounts=${encodeURIComponent(accounts.join(','))}${payroll ? '&payroll=true' : ''}${vendor ? `&vendor=${encodeURIComponent(vendor)}` : ''}`, { timeoutMs: 120_000 }),
+  // One employee: by year since the first on the books, by month and by vendor for the months asked, and what Nexus holds open with them (12/17/2026).
+  getCompensationPerson: (code, from, to) => req(`/accounting/compensation/person?code=${encodeURIComponent(code)}&from=${from}&to=${to}`, { timeoutMs: 120_000 }),
   // Flux Analysis review (Charmi, Oct 15): close (sign off) or reopen one
   // account's review - { entity, period, accountNo, closed }.
   saveAccountingFluxReview: (body) => req('/accounting/flux-notes/review', { method: 'PUT', body: JSON.stringify(body) }),
@@ -2881,6 +2885,9 @@ export const api = {
   timesheetReviewFinalizeUnsigned: (email, start, reason) => req('/timesheet-review/finalize-unsigned', { method: 'POST', body: JSON.stringify({ email, start: start || '', reason }) }),
   // HR: the employee signed on paper - HR confirms it and closes the request off (Neil, 12/10/2026).
   timesheetReviewSignedOnPaper: (email, start, note) => req('/timesheet-review/signed-on-paper', { method: 'POST', body: JSON.stringify({ email, start: start || '', confirmed: true, note: note || '' }) }),
+  // Close & Finalize Early (Neil, 12/16/2026): someone who leaves or is suspended mid-period -
+  // body { through, reason, note, how: paper | email | none, to }.
+  timesheetReviewCloseEarly: (email, start, body) => req('/timesheet-review/close-early', { method: 'POST', body: JSON.stringify({ email, start: start || '', ...body }) }),
   // HR's correction of a finalized period (Neil, Oct 22): send the corrected card to sign, or re-lock it unchanged.
   timesheetReviewSendCorrection: (id) => req(`/timesheet-review/${id}/send-correction`, { method: 'POST' }),
   timesheetReviewRelock:         (id) => req(`/timesheet-review/${id}/relock`, { method: 'POST' }),
@@ -4167,6 +4174,10 @@ api.updateLegalEntityOwner = (code, ownerId, body) => req(`${entityPath(code)}/o
 api.endLegalEntityOwner = (code, ownerId, until = '') => req(`${entityPath(code)}/owners/${encodeURIComponent(ownerId)}/end`, { method: 'POST', body: JSON.stringify({ until }) });
 api.getIrFundLegal = (fundId) => req(`/investor-relations/funds/${encodeURIComponent(fundId)}/legal`);
 api.linkIrInvestorEntity = (investorId, code) => req(`/investor-relations/investors/${encodeURIComponent(investorId)}/entity`, { method: 'PUT', body: JSON.stringify({ code }) });
+// What an entity owns is each property's ledger entity in Asset Management (Neil, 12/16/2026):
+// link / unlink / books locations go through Asset Management's own row save.
+api.saveLegalEntityPlaces = (code, body) => req(`${entityPath(code)}/places`, { method: 'POST', body: JSON.stringify(body) });
+api.getLegalEntityPropertyPicks = () => req('/accounting/entities/property-picks');
 // Nexus MCP: the person's own tokens (Profile > Security, docs/Nexus-MCP.md).
 api.nexusMcpTokens = () => req('/nexus-mcp/tokens');
 api.nexusMcpTokenCreate = (label, canWrite = false) => req('/nexus-mcp/tokens', { method: 'POST', body: JSON.stringify({ label, can_write: canWrite }) });

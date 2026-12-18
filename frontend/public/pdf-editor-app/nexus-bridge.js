@@ -18,7 +18,8 @@
 //                     pdf-bridge:state { hasDoc, dirty, name, pages, redacted }
 //                     pdf-bridge:did { action, name, pages }
 //                     pdf-bridge:local-open { name, pages }
-//                     pdf-bridge:reply { id, ok, bytes, name, pages, redacted, error }
+//                     pdf-bridge:asking { open }
+//                     pdf-bridge:reply { id, ok, bytes, name, pages, redacted, editedText, error }
 //
 // Both ends check the origin and the source on every message and send to the
 // exact origin. Opened on its own, with no Nexus around it, this file does
@@ -40,10 +41,6 @@
   };
 
   var config = { canSign: false, canDocuments: false, canSaveEgnyte: false, saveBack: null };
-  var lastName = '';
-  // A file picked or dropped on this computer. The engine opens it, or asks
-  // Replace or Merge first, so what it became is only known at the next state.
-  var localPick = false;
 
   function post(msg, transfer) {
     try { parentWin.postMessage(msg, ORIGIN, transfer || []); } catch (_) { /* the shell is gone */ }
@@ -74,9 +71,10 @@
         name: String(info.name || ''),
         pages: Number(info.pages) || 0,
         redacted: !!info.redacted,
+        editedText: !!info.editedText,
       };
     } catch (_) {
-      return { hasDoc: false, name: '', pages: 0, redacted: false };
+      return { hasDoc: false, name: '', pages: 0, redacted: false, editedText: false };
     }
   }
 
@@ -97,13 +95,11 @@
   // ── requests from the shell ───────────────────────────────────────────────
 
   function handleOpen(d) {
-    localPick = false;
     if (Object.prototype.toString.call(d.bytes) !== '[object ArrayBuffer]') { refuse(d.id); return; }
     whenEngine().then(function (eng) {
       if (!eng || typeof eng.openBytes !== 'function') { reply(d.id, { ok: false, error: 'unavailable' }); return null; }
       return Promise.resolve(eng.openBytes(new Uint8Array(d.bytes), String(d.name || 'document.pdf'))).then(function () {
         var info = engineInfo(eng);
-        lastName = info.name;
         reply(d.id, { ok: true, name: info.name, pages: info.pages, redacted: info.redacted });
       });
     }).catch(function (err) { refuse(d.id, err); });
@@ -120,13 +116,12 @@
         var copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
         var info = engineInfo(eng);
         reply(d.id, { ok: true, bytes: copy, name: String(out.name || info.name || 'document.pdf'),
-          pages: info.pages, redacted: info.redacted }, [copy]);
+          pages: info.pages, redacted: info.redacted, editedText: info.editedText }, [copy]);
       });
     }).catch(function (err) { refuse(d.id, err); });
   }
 
   function handleMarkSaved() {
-    localPick = false;
     var eng = engine();
     if (!eng || typeof eng.markSaved !== 'function') return;
     try { eng.markSaved(); } catch (_) { /* the shell already moved on */ }
@@ -164,17 +159,25 @@
     var dirty = d.dirty != null ? !!d.dirty : (eng ? engineDirty(eng) : false);
     var pages = d.pages != null ? (Number(d.pages) || 0) : info.pages;
     post({ type: 'pdf-bridge:state', hasDoc: hasDoc, dirty: dirty, name: name, pages: pages, redacted: info.redacted });
-    // A new name tells the shell a different file came in. The same name, clean,
-    // straight after a pick here is a replace it could not otherwise see; dirty
-    // straight after a pick is a merge, and the file keeps its origin.
-    if (localPick && hasDoc) {
-      localPick = false;
-      if (!dirty && name === lastName) post({ type: 'pdf-bridge:local-open', name: name, pages: pages });
-    }
-    lastName = hasDoc ? name : '';
   }
 
   window.addEventListener('pdf-engine:state', function (e) { sendState(e.detail); });
+
+  // Where a file came from matters to Save: the engine says so itself, each time
+  // a document really opens. A file the shell handed over is the shell's to
+  // place; every other open is a file from this computer, whatever its name -
+  // a pick that was called off, or one merged in, opens nothing and says nothing.
+  window.addEventListener('pdf-engine:opened', function (e) {
+    var d = e.detail || {};
+    if (d.host) return;
+    post({ type: 'pdf-bridge:local-open', name: String(d.name || ''), pages: Number(d.pages) || 0 });
+  });
+
+  // The engine is asking the person something before an open can go on (a
+  // password): the shell lifts its cover so the question can be seen.
+  window.addEventListener('pdf-engine:asking', function (e) {
+    post({ type: 'pdf-bridge:asking', open: !!(e.detail && e.detail.open) });
+  });
 
   window.addEventListener('pdf-engine:did', function (e) {
     var d = e.detail || {};
@@ -361,15 +364,6 @@
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') closeOpenMenu(true);
   });
-
-  // Where a file came from matters to Save: note a pick or a drop from here.
-  document.addEventListener('change', function (e) {
-    if (e.target && e.target.id === 'fileInput') localPick = true;
-  }, true);
-  document.addEventListener('drop', function (e) {
-    var files = e.dataTransfer && e.dataTransfer.files;
-    if (files && files.length) localPick = true;
-  }, true);
 
   // ── start ─────────────────────────────────────────────────────────────────
 

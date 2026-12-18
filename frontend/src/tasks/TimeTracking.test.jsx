@@ -4,11 +4,11 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 // Time on a task (Oct 2026): start and stop a timer through the store, log
 // typed-in minutes, and the helpers behind the durations and the weekly sheet.
 
-const calls = { add: vi.fn(), del: vi.fn(), upd: vi.fn(), mine: vi.fn(() => Promise.resolve([])) };
+const calls = { read: vi.fn(), add: vi.fn(), del: vi.fn(), upd: vi.fn(), mine: vi.fn(() => Promise.resolve([])) };
 let serverEntries = [];
 vi.mock('../api', () => ({
   api: {
-    getTaskTime: () => Promise.resolve(serverEntries),
+    getTaskTime: (...args) => calls.read(...args),
     getMyTaskTime: (...a) => calls.mine(...a),
     getTimeOnTasks: async () => ({ totalMinutes: 0, byProject: [], byBilledTo: [], byPerson: [] }),
     addTaskTime: (...a) => calls.add(...a),
@@ -37,6 +37,7 @@ describe('TimeTracking', () => {
   beforeEach(() => {
     serverEntries = [];
     Object.values(calls).forEach((f) => f.mockReset());
+    calls.read.mockImplementation(async () => serverEntries);
     store.startTimer.mockReset(); store.stopTimer.mockReset(); store.applyServerTask.mockReset();
     store.runningTimer = null;
   });
@@ -111,6 +112,41 @@ describe('TimeTracking', () => {
     await act(async () => { fireEvent.click(screen.getByLabelText('Delete entry')); });
     expect(calls.del).toHaveBeenCalledWith('e1');
     await waitFor(() => expect(screen.queryByText('mine')).toBeNull());
+  });
+
+  it.each([1, 1440])('only saves whole minutes within the daily limit (valid %s)', async (minutes) => {
+    serverEntries = [{ id: 'e1', minutes: 60, note: 'Review', personId: store.myEmail }];
+    render(<TimeTracking task={task} />);
+    fireEvent.click(await screen.findByLabelText('Edit entry'));
+    const field = screen.getByLabelText('Edit minutes');
+    const save = screen.getByLabelText('Save entry');
+    for (const value of ['', '0', '-1', '1.5', '1441']) {
+      fireEvent.change(field, { target: { value } });
+      expect(save).toBeDisabled();
+      fireEvent.click(save);
+    }
+    expect(calls.upd).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: String(minutes) } });
+    await act(async () => fireEvent.click(save));
+    expect(calls.upd).toHaveBeenCalledWith('e1', { minutes, note: 'Review' });
+  });
+
+  it('distinguishes an unavailable history from empty and keeps known entries on refresh failure', async () => {
+    calls.read.mockRejectedValueOnce(new Error('offline'));
+    serverEntries = [{ id: 'e1', minutes: 60, note: 'Confirmed hour' }];
+    const { rerender } = render(<TimeTracking task={task} />);
+    await screen.findByText('Retry');
+    expect(screen.queryByText('No time logged yet.')).toBeNull();
+    fireEvent.click(screen.getByText('Retry'));
+    await screen.findByText('Confirmed hour');
+    calls.read.mockRejectedValueOnce(new Error('offline'));
+    fireEvent.click(screen.getByText('Start Timer'));
+    await screen.findByText('Retry');
+    expect(screen.getByText('Confirmed hour')).toBeInTheDocument();
+    serverEntries = [];
+    rerender(<TimeTracking task={{ id: 'another' }} />);
+    expect(screen.queryByText('Confirmed hour')).toBeNull();
+    await screen.findByText('No time logged yet.');
   });
 
   it('a viewer sees the totals and entries but no controls', async () => {

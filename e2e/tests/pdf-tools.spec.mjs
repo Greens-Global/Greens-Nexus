@@ -560,7 +560,8 @@ test.describe('2-3. redaction', () => {
     await group(page, 'Fill & Protect');
     await page.click('#protectBtn');
     await page.locator('.modal-overlay [data-k="user"]').fill('open-sesame');
-    const { buf, name } = await download(page, () => page.getByRole('button', { name: 'Encrypt & Save' }).click(), { confirm: false });
+    await page.locator('.modal-overlay [data-k="user2"]').fill('open-sesame');
+    const { buf, name } = await download(page, () => page.getByRole('button', { name: 'Protect and Save' }).click(), { confirm: false });
     expect(name).toBe('secret_protected.pdf');
     assertNoSecrets(buf, 'protected');
     const r = await inspect(v, buf, { password: 'open-sesame' });
@@ -705,7 +706,8 @@ test.describe('3. one pipeline: markups', () => {
     await group(page, 'Fill & Protect');
     await page.click('#protectBtn');
     await page.locator('.modal-overlay [data-k="user"]').fill('pw1');
-    d = await download(page, () => page.getByRole('button', { name: 'Encrypt & Save' }).click(), { confirm: false });
+    await page.locator('.modal-overlay [data-k="user2"]').fill('pw1');
+    d = await download(page, () => page.getByRole('button', { name: 'Protect and Save' }).click(), { confirm: false });
     expectMark(await colorBox(v, d.buf, 1, RED, { password: 'pw1' }), 'protect');
 
     d = await download(page, () => saveMenuItem(page, 'Flattened', { other: true }), { confirm: false });
@@ -1071,7 +1073,7 @@ test.describe('6. encrypted PDFs', () => {
     await page.click('#protectBtn');
     await page.locator('.modal-overlay [data-k="owner"]').fill('boss');
     await page.locator('.modal-overlay [data-k="noCopy"]').check();
-    const { buf } = await download(page, () => page.getByRole('button', { name: 'Encrypt & Save' }).click(), { confirm: false });
+    const { buf } = await download(page, () => page.getByRole('button', { name: 'Protect and Save' }).click(), { confirm: false });
     expect(await opensWithout(v, buf)).toBe('opened');
     await expectPages(v, buf, [['OWNER-ONLY', REDHEX]]);
     expect((await encryptFlags(buf)) & 16).toBe(0);
@@ -1617,21 +1619,39 @@ test.describe('11. forms', () => {
       fruit: f.getOptionList('fruit').getSelected(),
     };
   };
-  const inField = (page, i) => page.locator(`.modal-overlay [data-k="f${i}"]`);
-
-  test('every field type renders an input and its value lands in the saved file', async ({ browser }) => {
-    const v = await verifier(browser);
-    const page = await openEngine(browser, await formPdf(), 'form.pdf', { query: HOOKS });
+  // The form is filled ON THE PAGE: one box over each field, where the form has it.
+  const inField = (page, name) => page.locator(`.pdf-field[data-field="${name}"]`);
+  const startFill = async (page) => {
     await group(page, 'Fill & Protect');
     await page.click('#formsBtn');
-    await expect(page.getByText('5 field(s) found')).toBeVisible();
-    await inField(page, 0).fill('Jane Tester');
-    await inField(page, 1).check();
-    await inField(page, 2).selectOption('Blue');
-    await inField(page, 3).selectOption('NY');
-    await inField(page, 4).selectOption('Pear');
-    await clickOk(page);
+    await expect(page.locator('#formFillBar')).toBeVisible();
+  };
+  const fillDone = (page) => page.locator('#formFillBar [data-act="done"]').click();
+
+  test('every field type gets a box on the page and its value lands in the saved file', async ({ browser }) => {
+    const v = await verifier(browser);
+    const page = await openEngine(browser, await formPdf(), 'form.pdf', { query: HOOKS });
+    await startFill(page);
+    await expect(page.locator('#formFillBar')).toContainText('5 fields on page 1');
+    // Each box stands where the form draws its field (a point is 1/72 inch).
+    const at = await page.evaluate(() => {
+      const c = document.getElementById('pdfCanvas').getBoundingClientRect();
+      const f = document.querySelector('.pdf-field[data-field="full.name"]').getBoundingClientRect();
+      return { left: (f.left - c.left) / c.width, top: (f.top - c.top) / c.height, w: f.width / c.width };
+    });
+    expect(at.left).toBeCloseTo(72 / 612, 2);
+    expect(at.top).toBeCloseTo((792 - 724) / 792, 2);
+    expect(at.w).toBeCloseTo(300 / 612, 2);
+
+    await inField(page, 'full.name').fill('Jane Tester');
+    expect(await isDirty(page)).toBe(true);
+    await inField(page, 'agree').check();
+    await inField(page, 'color').nth(1).check();
+    await inField(page, 'state').selectOption('NY');
+    await inField(page, 'fruit').selectOption('Pear');
+    await fillDone(page);
     await expect(page.locator('.toast')).toContainText('Form filled');
+    await expect(page.locator('.pdf-field')).toHaveCount(0);
     expect(await isDirty(page)).toBe(true);
     await waitIdle(page);
     const { buf } = await saved(page);
@@ -1641,15 +1661,16 @@ test.describe('11. forms', () => {
     expect(text.numPages).toBe(1);
     expect((await colorBox(v, buf, 1, BLACK, { scale: 2 })).n).toBeGreaterThan(50);
 
-    // The dialog shows the values back, and clearing works.
-    await page.click('#formsBtn');
-    await expect(inField(page, 0)).toHaveValue('Jane Tester');
-    await expect(inField(page, 1)).toBeChecked();
-    await expect(inField(page, 3)).toHaveValue('NY');
-    await inField(page, 0).fill('');
-    await inField(page, 1).uncheck();
-    await inField(page, 3).selectOption('');
-    await clickOk(page);
+    // The boxes show the values back, and clearing works.
+    await startFill(page);
+    await expect(inField(page, 'full.name')).toHaveValue('Jane Tester');
+    await expect(inField(page, 'agree')).toBeChecked();
+    await expect(inField(page, 'color').nth(1)).toBeChecked();
+    await expect(inField(page, 'state')).toHaveValue('NY');
+    await inField(page, 'full.name').fill('');
+    await inField(page, 'agree').uncheck();
+    await inField(page, 'state').selectOption('');
+    await fillDone(page);
     await waitIdle(page);
     const cleared = await saved(page);
     expect(await formFields(cleared.buf)).toMatchObject({ name: undefined, agree: false, state: [] });
@@ -1657,11 +1678,10 @@ test.describe('11. forms', () => {
 
   test('a character the form font cannot show is refused by name; the other fields still fill', async ({ browser }) => {
     const page = await openEngine(browser, await formPdf(), 'form.pdf', { query: HOOKS });
-    await group(page, 'Fill & Protect');
-    await page.click('#formsBtn');
-    await inField(page, 0).fill('Rs ₹500');
-    await inField(page, 1).check();
-    await clickOk(page);
+    await startFill(page);
+    await inField(page, 'full.name').fill('Rs ₹500');
+    await inField(page, 'agree').check();
+    await fillDone(page);
     await expect(page.locator('.toast')).toContainText('could not fill full.name');
     await waitIdle(page);
     const { buf } = await saved(page);
@@ -1673,10 +1693,9 @@ test.describe('11. forms', () => {
     const page = await openEngine(browser, await formPdf(), 'form.pdf', { query: HOOKS });
     await editView(page);
     await addRect(page, [0.5, 0.5, 0.7, 0.7], REDHEX);
-    await group(page, 'Fill & Protect');
-    await page.click('#formsBtn');
-    await inField(page, 0).fill('Keeps The Box');
-    await clickOk(page);
+    await startFill(page);
+    await inField(page, 'full.name').fill('Keeps The Box');
+    await fillDone(page);
     await expect(page.locator('.toast')).toContainText('Form filled');
     await waitIdle(page);
     const { buf } = await saved(page);
@@ -1687,6 +1706,35 @@ test.describe('11. forms', () => {
     await group(plain, 'Fill & Protect');
     await plain.click('#formsBtn');
     await expect(plain.locator('.toast')).toContainText('no fillable form fields');
+    await expect(plain.locator('#formFillBar')).toHaveCount(0);
+  });
+
+  test('a Save pressed before Done keeps what was typed; Cancel keeps nothing; page tools wait', async ({ browser }) => {
+    const page = await openEngine(browser, await formPdf(), 'form.pdf', { query: HOOKS });
+    await startFill(page);
+    await inField(page, 'full.name').fill('Typed Then Saved');
+    // The zoom redraws the boxes; what was typed stays in them.
+    await page.click('#zoomIn');
+    await expect(inField(page, 'full.name')).toHaveValue('Typed Then Saved');
+    // A page tool would rebuild the file under the answers: it waits.
+    await group(page, 'Organize Pages');
+    await page.click('#rotateBtn');
+    await expect(page.locator('.toast')).toContainText('Finish the form first');
+    await expect(page.locator('#formFillBar')).toBeVisible();
+    const { buf } = await saved(page);
+    expect((await formFields(buf)).name).toBe('Typed Then Saved');
+    await expect(page.locator('#formFillBar')).toHaveCount(0);
+
+    await waitIdle(page);
+    await page.evaluate(() => window.__pdfEngine.markSaved());
+    await startFill(page);
+    await inField(page, 'full.name').fill('Never Kept');
+    expect(await isDirty(page)).toBe(true);
+    await page.locator('#formFillBar [data-act="cancel"]').click();
+    await expect(page.locator('.pdf-field')).toHaveCount(0);
+    expect(await isDirty(page)).toBe(false);
+    const after = await saved(page);
+    expect((await formFields(after.buf)).name).toBe('Typed Then Saved');
   });
 });
 
@@ -1791,7 +1839,7 @@ test.describe('13. dirty tracking', () => {
     await group(page, 'Optimize');
     await page.click('#ocrBtn');
     await clickOk(page);
-    await page.waitForFunction(() => /OCR completed/.test(document.getElementById('statusText').textContent), null, { timeout: 200_000 });
+    await page.waitForFunction(() => /made searchable/.test(document.getElementById('statusText').textContent), null, { timeout: 200_000 });
     expect(await isDirty(page)).toBe(true);
     await waitIdle(page);
     const { buf } = await saved(page);
@@ -1827,9 +1875,9 @@ test.describe('14. window.__pdfEngine', () => {
 
   test('openBytes, info, isDirty, markSaved and the state events', async ({ browser }) => {
     const page = await openEngine(browser, null, undefined, { query: HOOKS });
-    expect(await page.evaluate(() => window.__pdfEngine.info())).toEqual({ hasDoc: false, name: '', pages: 0, redacted: false });
+    expect(await page.evaluate(() => window.__pdfEngine.info())).toEqual({ hasDoc: false, name: '', pages: 0, redacted: false, editedText: false });
     await openVia(page, await simplePdf(['ONE', 'TWO']), 'bridge.pdf');
-    expect(await page.evaluate(() => window.__pdfEngine.info())).toEqual({ hasDoc: true, name: 'bridge.pdf', pages: 2, redacted: false });
+    expect(await page.evaluate(() => window.__pdfEngine.info())).toEqual({ hasDoc: true, name: 'bridge.pdf', pages: 2, redacted: false, editedText: false });
     expect(await isDirty(page)).toBe(false);
     expect((await states(page)).at(-1)).toEqual({ hasDoc: true, dirty: false, name: 'bridge.pdf', pages: 2 });
     expect((await posts(page)).at(-1)).toEqual({ type: 'pdf-editor:doc-state', hasDoc: true, dirty: false });
@@ -1891,7 +1939,8 @@ test.describe('14. window.__pdfEngine', () => {
     await group(page, 'Fill & Protect');
     await page.click('#protectBtn');
     await page.locator('.modal-overlay [data-k="user"]').fill('pw');
-    await download(page, () => page.getByRole('button', { name: 'Encrypt & Save' }).click(), { confirm: false });
+    await page.locator('.modal-overlay [data-k="user2"]').fill('pw');
+    await download(page, () => page.getByRole('button', { name: 'Protect and Save' }).click(), { confirm: false });
     expect(await last()).toEqual({ action: 'protect', name: 'pages_protected.pdf', pages: 2 });
 
     await download(page, () => saveMenuItem(page, 'All text', { other: true }), { confirm: false });
@@ -1966,5 +2015,838 @@ test.describe('a page that renders slowly', () => {
     const { buf } = await saveAll(page);
     assertNoSecrets(buf, 'slow page');
     expect(await fillOf(v, buf, 1, BLACK, [0.09, 0.09, 0.61, 0.13])).toBeGreaterThan(0.98);
+  });
+});
+
+// ═════════════════════════════════════════════════════════════════════════════
+// 15. The 12/16/2026 review: one test per fix
+// ═════════════════════════════════════════════════════════════════════════════
+test.describe('15. the 12/16/2026 review', () => {
+  const rects = (page) => page.evaluate(() => window.__hooks.fabric().getObjects().filter((o) => o.type === 'rect').length);
+  const shown = (page) => page.locator('.modal-overlay:visible');
+  const opensWithout = (v, buf) => v.page.evaluate(async (b64) => {
+    try { const d = await window.__open(b64); await d.destroy(); return 'opened'; } catch (e) { return e.name; }
+  }, buf.toString('base64'));
+
+  test('Undo after a deleted page was brought back takes ONE markup away, not the page\'s markups', async ({ browser }) => {
+    const page = await markedPages(browser, {}, ['P1', 'P2', 'P3', 'P4']);
+    await toPage(page, 2);
+    await settle(page);
+    await addRect(page, [0.1, 0.5, 0.3, 0.6], REDHEX);
+    await addRect(page, [0.4, 0.5, 0.6, 0.6], REDHEX);
+    await addRect(page, [0.7, 0.5, 0.9, 0.6], REDHEX);
+    expect(await rects(page)).toBe(3);
+    await page.locator('.thumb-btn.delete-btn').nth(3).click();
+    await expect(page.locator('#totalPages')).toHaveText('3');
+    await waitIdle(page);
+    await page.click('#undoBtn');
+    await expect(page.locator('#totalPages')).toHaveText('4');
+    await waitIdle(page, 1200);
+    await toPage(page, 2);
+    await settle(page);
+    expect(await rects(page), 'the page keeps its markups through the page undo').toBe(3);
+    await addRect(page, [0.4, 0.7, 0.6, 0.8], REDHEX);
+    expect(await rects(page)).toBe(4);
+    await page.click('#undoBtn');
+    await waitIdle(page);
+    expect(await rects(page), 'one Undo takes the last box only').toBe(3);
+  });
+
+  test('Keep Original - Add a Cropped Copy: the copy carries the redaction, the secret is in neither page', async ({ browser }) => {
+    const page = await openEngine(browser, await secretPdf(), 'secret.pdf', { query: HOOKS });
+    await redactBox(page, REDACT_A, REDACT_B);
+    await page.keyboard.press('Escape');
+    await group(page, 'Edit & Mark Up');
+    await page.click('#cropTool');
+    await settle(page);
+    await drag(page, [0.05, 0.3], [0.95, 0.9]);   // the redacted line stays OUTSIDE the crop
+    await page.click('#cropApply');
+    await shown(page).locator('[data-k="mode"]').selectOption('dup');
+    await shown(page).locator('[data-act="ok"]').click();
+    await expect(page.locator('#totalPages')).toHaveText('4');
+    await waitIdle(page, 1200);
+    const { buf } = await saveAll(page);
+    // Cropping only narrows the page box: without the box on the copy the secret
+    // would sit in the file a second time, one click away.
+    assertNoSecrets(buf, 'cropped copy', [SECRETS.text, SECRETS.form, SECRETS.shared]);
+    const d = await PDFDocument.load(buf);
+    expect(d.getPageCount()).toBe(4);
+  });
+
+  test('moving a page keeps the form fields and the title', async ({ browser }) => {
+    const d = await PDFDocument.create();
+    d.setTitle('Storage Lease Form');
+    const font = await d.embedFont(StandardFonts.Helvetica);
+    const pages = [1, 2, 3].map((n) => { const p = d.addPage([612, 792]); p.drawText('FORM-PAGE-' + n, { x: 72, y: 700, size: 14, font }); return p; });
+    const form = d.getForm();
+    form.createTextField('tenant').addToPage(pages[0], { x: 72, y: 600, width: 200, height: 24 });
+    form.createTextField('unit').addToPage(pages[1], { x: 72, y: 600, width: 200, height: 24 });
+    form.createCheckBox('agree').addToPage(pages[2], { x: 72, y: 600, width: 20, height: 20 });
+    const page = await openEngine(browser, Buffer.from(await d.save()), 'form3.pdf', { query: HOOKS });
+    await editView(page);
+    await page.evaluate(() => window.__hooks.movePage(2, 3));
+    await waitIdle(page, 1500);
+    const { buf } = await saved(page);
+    const after = await PDFDocument.load(buf);
+    expect(after.getTitle()).toBe('Storage Lease Form');
+    expect(after.getForm().getFields().map((f) => f.getName()).sort()).toEqual(['agree', 'tenant', 'unit']);
+    // The page really moved: "unit" now sits on the last page.
+    const widgetPage = (name) => { const w = after.getForm().getField(name).acroField.getWidgets()[0]; return after.getPages().findIndex((p) => p.ref === w.P()) + 1; };
+    expect(widgetPage('unit')).toBe(3);
+    expect(widgetPage('agree')).toBe(2);
+  });
+
+  test('a deleted page reached only through the tag tree is not in the saved file', async ({ browser }) => {
+    const d = await PDFDocument.create();
+    const ctx = d.context;
+    const font = await d.embedFont(StandardFonts.Helvetica);
+    const p1 = d.addPage([612, 792]), p2 = d.addPage([612, 792]);
+    p1.drawText('KEPT-PAGE-ONE', { x: 72, y: 700, size: 14, font });
+    p2.drawText('TAGGED-PAGE-TWO-SECRET', { x: 72, y: 700, size: 14, font });
+    // A tagged PDF: the structure tree points at page 2 through /Pg.
+    const rootRef = ctx.nextRef();
+    const elem = ctx.register(ctx.obj({ Type: 'StructElem', S: 'P', P: rootRef, Pg: p2.ref, K: 0 }));
+    ctx.assign(rootRef, ctx.obj({ Type: 'StructTreeRoot', K: [elem] }));
+    d.catalog.set(PDFName.of('StructTreeRoot'), rootRef);
+    d.catalog.set(PDFName.of('MarkInfo'), ctx.obj({ Marked: true }));
+    const src = Buffer.from(await d.save());
+    expect(deepText(src).includes('TAGGED-PAGE-TWO-SECRET'), 'the fixture holds the text').toBe(true);
+
+    const page = await openEngine(browser, src, 'tagged.pdf', { query: HOOKS });
+    await page.locator('.thumb-btn.delete-btn').nth(1).click();
+    await expect(page.locator('#totalPages')).toHaveText('1');
+    await waitIdle(page);
+    const { buf } = await saved(page);
+    const all = deepText(buf);
+    expect(all.includes('KEPT-PAGE-ONE')).toBe(true);
+    expect(all.includes('TAGGED-PAGE-TWO-SECRET'), 'the deleted page is gone from the file').toBe(false);
+  });
+
+  test('Edit Text: a click that changes nothing leaves nothing; a Save says edited words are still inside', async ({ browser }) => {
+    const page = await openEngine(browser, await simplePdf(['OLD WORDS HERE']), 'edit.pdf', { query: HOOKS });
+    await group(page, 'Edit & Mark Up');
+    await page.locator('[data-tool="edittext"]').click();
+    await page.waitForFunction(() => !window.isScrollMode());
+    await fitPage(page);
+    const all = () => page.evaluate(() => window.__hooks.fabric().getObjects().length);
+    const line = [0.2, 0.108];   // the one line of text: 14pt at 72,702 on a letter page
+    const [x, y] = await canvasPoint(page, ...line);
+    await page.mouse.click(x, y);
+    await settle(page, 700);
+    expect(await all(), 'the line opened for editing').toBeGreaterThan(0);
+    await page.keyboard.press('Escape');
+    await settle(page, 400);
+    expect(await all(), 'nothing typed: no patch, no text left behind').toBe(0);
+    expect(await isDirty(page)).toBe(false);
+    expect(await page.evaluate(() => window.__pdfEngine.info().editedText)).toBe(false);
+
+    await page.mouse.click(x, y);
+    await settle(page, 700);
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('NEW WORDS');
+    await page.keyboard.press('Escape');
+    await settle(page, 400);
+    expect(await page.evaluate(() => window.__pdfEngine.info().editedText)).toBe(true);
+    // The Save names the limit before the file goes out.
+    const wait = page.waitForEvent('download', { timeout: 60_000 });
+    await saveMenuItem(page, 'all pages');
+    await expect(shown(page)).toContainText('Painted Over, Not Removed');
+    await shown(page).locator('[data-choice="go"]').click();
+    const file = await wait;
+    const buf = fs.readFileSync(await file.path());
+    const text = deepText(buf);
+    expect(text.includes('NEW WORDS')).toBe(true);
+    // By design the old words are covered, not removed - which is what the warning says.
+    expect(text.includes('OLD WORDS HERE')).toBe(true);
+  });
+
+  test('a measuring scale does not follow you into the next file', async ({ browser }) => {
+    const page = await openEngine(browser, await simplePdf(['PLAN A']), 'plan-a.pdf', { query: HOOKS });
+    await editView(page);
+    await page.evaluate(() => window.setMeasureScaleDirect(1, 'in', 10, 'ft'));
+    await settle(page);
+    expect((await page.evaluate(() => window.__hooks.scaleState())).scale).toBeGreaterThan(0);
+    await page.setInputFiles('#fileInput', { name: 'plan-b.pdf', mimeType: 'application/pdf', buffer: await simplePdf(['PLAN B']) });
+    await shown(page).locator('[data-choice="new"]').click({ timeout: 5000 }).catch(() => {});
+    await expect(page.locator('.header-doc-title')).toContainText('plan-b.pdf');
+    await waitIdle(page, 1200);
+    const s = await page.evaluate(() => window.__hooks.scaleState());
+    expect(s.scale).toBe(null);
+    expect(s.stored).toEqual({});
+    await expect(page.locator('#scaleChip')).toBeHidden();
+  });
+
+  test('a page range that names no page is refused before anything changes', async ({ browser }) => {
+    const page = await openEngine(browser, await simplePdf(['ONE', 'TWO']), 'range.pdf', { query: HOOKS });
+    await group(page, 'Organize Pages');
+    for (const id of ['#pageNumBtn', '#watermarkBtn']) {
+      await page.click(id);
+      const scope = shown(page).locator('[data-k="scope"]');
+      if (await scope.count()) await scope.selectOption('range');
+      await shown(page).locator('[data-k="range"]').fill('5-');
+      await shown(page).locator('[data-act="ok"]').click();
+      await expect(page.locator('.toast')).toContainText(/page/i);
+      await waitIdle(page);
+      expect(await isDirty(page), `${id} changed nothing`).toBe(false);
+      expect(await page.locator('#undoBtn').isDisabled(), `${id} left no undo step`).toBe(true);
+      await shown(page).locator('[data-act="cancel"]').click({ timeout: 500 }).catch(() => {});
+    }
+  });
+
+  test('a dialog takes the focus, and Enter on Cancel cancels', async ({ browser }) => {
+    const page = await openEngine(browser, await simplePdf(['ONE']), 'focus.pdf', { query: HOOKS });
+    await group(page, 'Optimize');
+    await page.click('#sanitizeBtn');
+    await expect(shown(page)).toBeVisible();
+    expect(await page.evaluate(() => !!document.activeElement.closest('.modal-overlay')), 'focus is inside the dialog').toBe(true);
+    await shown(page).locator('[data-act="cancel"]').focus();
+    await page.keyboard.press('Enter');
+    await expect(shown(page)).toHaveCount(0);
+    await waitIdle(page);
+    expect(await isDirty(page)).toBe(false);
+  });
+
+  test('Sanitize with nothing to remove says so and changes nothing', async ({ browser }) => {
+    const page = await openEngine(browser, await simplePdf(['CLEAN']), 'clean.pdf', { query: HOOKS });
+    await group(page, 'Optimize');
+    await page.click('#sanitizeBtn');
+    await clickOk(page);
+    await expect(page.locator('.toast')).toContainText('Nothing was changed');
+    expect(await isDirty(page)).toBe(false);
+    expect(await page.locator('#undoBtn').isDisabled()).toBe(true);
+  });
+
+  test('Add Password asks twice: a mismatch keeps the dialog and what was typed', async ({ browser }) => {
+    const v = await verifier(browser);
+    const page = await openEngine(browser, await simplePdf(['LOCK ME']), 'lock.pdf', { query: HOOKS });
+    await group(page, 'Fill & Protect');
+    await page.click('#protectBtn');
+    await shown(page).locator('[data-k="user"]').fill('open-sesame');
+    await shown(page).locator('[data-k="user2"]').fill('open-sesane');
+    await clickOk(page);
+    await expect(shown(page).locator('.modal-problem')).toContainText('do not match');
+    await expect(shown(page).locator('[data-k="user"]')).toHaveValue('open-sesame');
+    await shown(page).locator('[data-k="user2"]').fill('open-sesame');
+    const { buf } = await download(page, () => clickOk(page), { confirm: false });
+    expect(await opensWithout(v, buf)).not.toBe('opened');
+    expect((await inspect(v, buf, { password: 'open-sesame' })).numPages).toBe(1);
+  });
+
+  test('a locked file asks for its password in a hidden box and says the engine is asking', async ({ browser }) => {
+    const page = await startEngine(browser, HOOKS);
+    await page.evaluate(() => { window.__asking = []; window.addEventListener('pdf-engine:asking', (e) => window.__asking.push(e.detail.open)); });
+    // Protect a file with the engine itself, then open the result.
+    await loadInto(page, await simplePdf(['LOCKED']), 'plain.pdf');
+    await group(page, 'Fill & Protect');
+    await page.click('#protectBtn');
+    await shown(page).locator('[data-k="user"]').fill('pw1');
+    await shown(page).locator('[data-k="user2"]').fill('pw1');
+    const { buf } = await download(page, () => clickOk(page), { confirm: false });
+    await page.evaluate(() => window.__pdfEngine.markSaved());
+    page.evaluate((b64) => window.__pdfEngine.openBytes(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), 'locked.pdf'), buf.toString('base64')).catch(() => {});
+    const box = shown(page).locator('input');
+    await expect(box).toBeVisible();
+    expect(await box.getAttribute('type')).toBe('password');
+    expect(await page.evaluate(() => window.__asking)).toEqual([true]);
+    await box.fill('pw1');
+    await shown(page).locator('[data-act="ok"]').click();
+    await expect(page.locator('.header-doc-title')).toContainText('locked.pdf');
+    expect(await page.evaluate(() => window.__asking)).toEqual([true, false]);
+  });
+
+  test('a picture picked with a document open asks before it replaces the document', async ({ browser }) => {
+    const page = await openEngine(browser, await simplePdf(['ONE', 'TWO']), 'two.pdf', { query: HOOKS });
+    await page.setInputFiles('#fileInput', { name: 'photo.png', mimeType: 'image/png', buffer: solidPng(40, 30, [255, 0, 0]) });
+    await expect(shown(page)).toContainText('A document is already open');
+    await shown(page).locator('[data-choice]').first().click();   // Add as a New Page
+    await expect(page.locator('#totalPages')).toHaveText('3');
+    await expect(page.locator('.header-doc-title')).toContainText('two.pdf');
+  });
+
+  test('N-up keeps a turned page in proportion and a cropped page cropped', async ({ browser }) => {
+    const v = await verifier(browser);
+    const d = await PDFDocument.create();
+    const a = d.addPage([612, 792]);
+    a.drawRectangle({ x: 100, y: 300, width: 400, height: 100, color: rgb(1, 0, 0) });   // 4 : 1 as stored
+    a.setRotation(degrees(90));                                                          // read as 1 : 4
+    const b = d.addPage([612, 792]);
+    b.drawRectangle({ x: 100, y: 500, width: 200, height: 200, color: rgb(0, 0, 1) });   // inside the crop
+    b.drawRectangle({ x: 100, y: 100, width: 200, height: 200, color: rgb(0, 1, 0) });   // cropped away
+    b.setCropBox(0, 396, 612, 396);
+    const page = await openEngine(browser, Buffer.from(await d.save()), 'nup.pdf', { query: HOOKS });
+    await group(page, 'Organize Pages');
+    await page.click('#nupBtn');
+    await clickOk(page);   // 2 per sheet
+    await expect(page.locator('#totalPages')).toHaveText('1');
+    await waitIdle(page, 1200);
+    const { buf } = await saved(page);
+    const red = await colorBox(v, buf, 1, RED, { scale: 2 });
+    const w = (red.x1 - red.x0) * red.W, h = (red.y1 - red.y0) * red.H;
+    expect(h / w, 'the turned page is drawn turned, not stretched').toBeGreaterThan(3.6);
+    expect(h / w).toBeLessThan(4.4);
+    expect((await colorBox(v, buf, 1, '(r,g,b)=>b>200&&r<70&&g<70', { scale: 2 })).n).toBeGreaterThan(200);
+    expect((await colorBox(v, buf, 1, '(r,g,b)=>g>200&&r<70&&b<70', { scale: 2 })).n, 'what the crop hid stays hidden').toBe(0);
+  });
+
+  test('typed signature styles are fonts that ship with the editor; picking one never moves the page', async ({ browser }) => {
+    const page = await openEngine(browser, await simplePdf(['SIGN HERE']), 'sign.pdf', { query: HOOKS });
+    const outside = [];
+    page.on('request', (r) => { if (!r.url().startsWith(BASE) && !/^(data|blob):/.test(r.url())) outside.push(r.url()); });
+    await editView(page);
+    await group(page, 'Fill & Protect');
+    const top = () => page.evaluate(() => Math.round(document.querySelector('.main-container').getBoundingClientRect().top));
+    const before = await top();
+    await page.click('#signatureBtn');
+    await page.fill('#signatureName', 'Jordan Avery');
+    await expect(page.locator('.signature-style-option')).toHaveCount(6);
+    await page.waitForFunction(() => document.fonts.check("26px 'Nx Great Vibes'") && document.fonts.check("26px 'Nx Caveat'"));
+    await page.locator('.signature-style-option').nth(1).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.signature-style-option').nth(1)).toHaveAttribute('aria-checked', 'true');
+    await page.click('#signatureInsert');
+    await page.waitForFunction(() => window.__hooks.fabric().getObjects().some((o) => o._isSignature));
+    await expect(page.locator('#imageEditBar')).toBeVisible();
+    expect(await top(), 'the picture bar takes the free band; the page stays where it was').toBe(before);
+    expect(outside, 'no font or script from outside').toEqual([]);
+  });
+
+  test('Close File asks in the editor, and only when there is something to lose', async ({ browser }) => {
+    const page = await markedPages(browser, { 1: REDHEX }, ['KEEP ME']);
+    let native = 0;
+    page.on('dialog', () => { native++; });
+    await page.getByRole('button', { name: 'Close File' }).click();
+    await expect(shown(page)).toContainText('changes that are not saved');
+    await shown(page).locator('[data-choice=""]').click();   // Cancel
+    await expect(page.locator('#totalPages')).toHaveText('1');
+    expect(await isDirty(page)).toBe(true);
+    expect(native).toBe(0);
+  });
+
+  test('Ctrl+S saves while a text box is being typed in, with the words in it', async ({ browser }) => {
+    const page = await openEngine(browser, await simplePdf(['TYPE ON ME']), 'typing.pdf', { query: HOOKS });
+    await editView(page);
+    await page.evaluate(() => {
+      const h = window.__hooks, f = h.fabric();
+      const t = h.itext('TYPED-AND-SAVED', { left: 0.2 * f.width, top: 0.5 * f.height, fontSize: 24, fill: '#000000', fontFamily: 'Helvetica' });
+      h.addObj(t); f.setActiveObject(t); t.enterEditing();
+    });
+    const wait = page.waitForEvent('download', { timeout: 60_000 });
+    await page.keyboard.press('Control+s');
+    const file = await wait;
+    expect(deepText(fs.readFileSync(await file.path())).includes('TYPED-AND-SAVED')).toBe(true);
+  });
+});
+
+// ═════════════════════════════════════════════════════════════════════════════
+// 16. The measuring pass (12/16/2026): a measurement is one thing - its shape,
+//     its label, its arc or circle and its cutouts stay together, count as one
+//     change, and read the same on the page, in the list and in the file.
+// ═════════════════════════════════════════════════════════════════════════════
+test.describe('16. the measuring pass', () => {
+  const shown = (page) => page.locator('.modal-overlay:visible');
+  const DARK = '(r,g,b)=>r<130&&g<130&&b<130';
+  const arm = (page, kind, color = '#0000ff') => page.evaluate(([kind, color]) => {
+    window.setMeasureColor(color);
+    window.activateShapeToolForMeasure();
+    window.setShapeKind(kind);
+  }, [kind, color]);
+  const clickAt = async (page, x, y) => { const [px, py] = await canvasPoint(page, x, y); await page.mouse.click(px, py); await settle(page, 80); };
+  const selectTool = async (page) => { await page.evaluate(() => document.getElementById('selectTool').click()); await settle(page, 150); };
+  // 1 in on the page = 10 ft: a 612 x 792 pt page is 85 ft x 110 ft.
+  const setScale = async (page, per = 10, unit = 'ft') => { await page.evaluate(([per, unit]) => window.setMeasureScaleDirect(1, 'in', per, unit), [per, unit]); await settle(page, 150); };
+  async function plan(browser, texts = ['PLAN']) {
+    const page = await openEngine(browser, await simplePdf(texts), 'plan.pdf', { query: HOOKS });
+    await editView(page);
+    await setScale(page);
+    return page;
+  }
+  // Everything on the page that is part of the document, where it is now.
+  const parts = (page) => page.evaluate(() => {
+    const f = window.__hooks.fabric();
+    f.discardActiveObject();
+    return f.getObjects().filter((o) => !o.excludeFromExport).map((o) => {
+      const c = o.getCenterPoint();
+      return {
+        role: o._measure ? 'shape' : o._cutoutFor ? 'cutout' : o._isLeader ? 'leader' : o._measureDecor ? 'decor' : o._midLink ? 'label' : 'other',
+        mid: o._measure ? o._measure._mid : (o._midLink || o._cutoutFor || o._decorFor || null),
+        kind: o._measure ? o._measure.kind : null, value: o._measure ? o._measure.value : null,
+        num: o._measure ? o._measure.num : null, subject: o._measure ? o._measure.subject : null,
+        x: c.x, y: c.y, text: o.text || null, anchor: o._anchor || null,
+        selectable: o.selectable, evented: o.evented, visible: o.visible,
+        fill: o.fill, stroke: o.stroke, bg: o.backgroundColor || null,
+      };
+    });
+  });
+  const one = (list, role, mid) => list.find((o) => o.role === role && (!mid || o.mid === mid));
+  const status = (page) => page.locator('#statusText').textContent();
+  // A click lands on a whole pixel, so a measured figure is right to about 1%.
+  const about = (got, want, why) => expect(Math.abs(got - want) / Math.abs(want), `${why || ''} (${got} against ${want})`).toBeLessThan(0.015);
+
+  test('an area keeps its cutout when it is moved, and gets the area back when the cutout is deleted', async ({ browser }) => {
+    const page = await plan(browser);
+    await arm(page, 'marea');
+    for (const [x, y] of [[0.2, 0.3], [0.7, 0.3], [0.7, 0.6], [0.2, 0.6]]) await clickAt(page, x, y);
+    await page.keyboard.press('Enter');
+    const whole = one(await parts(page), 'shape').value;
+    about(whole, 1402.5, '42.5 ft x 33 ft');
+    await arm(page, 'mcutout');
+    await clickAt(page, 0.6, 0.55);   // the area to cut from
+    for (const [x, y] of [[0.3, 0.35], [0.4, 0.35], [0.4, 0.45], [0.3, 0.45]]) await clickAt(page, x, y);
+    await page.keyboard.press('Enter');
+    const before = await parts(page);
+    const cut = one(before, 'shape').value;
+    about(whole - cut, 93.5, 'less 8.5 ft x 11 ft');
+
+    // Moved: still less its cutout, and the cutout and the label came along.
+    await selectTool(page);
+    await drag(page, [0.65, 0.57], [0.75, 0.67]);
+    const after = await parts(page);
+    const dx = one(after, 'shape').x - one(before, 'shape').x, dy = one(after, 'shape').y - one(before, 'shape').y;
+    expect(Math.abs(dx), 'the area moved').toBeGreaterThan(20);
+    expect(one(after, 'shape').value, 'the cutout is still taken off').toBeCloseTo(cut, 0);
+    for (const role of ['cutout', 'label']) {
+      expect(one(after, role).x - one(before, role).x, `the ${role} followed across`).toBeCloseTo(dx, 0);
+      expect(one(after, role).y - one(before, role).y, `the ${role} followed down`).toBeCloseTo(dy, 0);
+    }
+    expect(one(after, 'label').text, 'the label says the same').toBe(one(before, 'label').text);
+
+    // The move is one change: one Undo puts all three back.
+    await page.click('#undoBtn');
+    await settle(page, 500);
+    const undone = await parts(page);
+    for (const role of ['shape', 'cutout', 'label']) expect(one(undone, role).x, `${role} is back`).toBeCloseTo(one(before, role).x, 0);
+    expect(one(undone, 'shape').value).toBeCloseTo(cut, 0);
+
+    // The cutout deleted: the area is whole again, on the page and in the list.
+    await page.evaluate(() => { const f = window.__hooks.fabric(); f.setActiveObject(f.getObjects().find((o) => o._cutoutFor)); f.requestRenderAll(); });
+    await page.keyboard.press('Delete');
+    await settle(page, 200);
+    const gone = await parts(page);
+    expect(one(gone, 'cutout')).toBeUndefined();
+    expect(one(gone, 'shape').value, 'the whole outline again').toBeCloseTo(whole, 0);
+    expect(one(gone, 'label').text).toContain(whole.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  });
+
+  test('a label, an arc and a count number go where their measurement goes - by mouse, by arrow keys, and after a zoom', async ({ browser }) => {
+    const page = await plan(browser);
+    await arm(page, 'mlength');
+    await clickAt(page, 0.2, 0.3); await clickAt(page, 0.5, 0.4);
+    await arm(page, 'mangle');
+    await clickAt(page, 0.15, 0.6); await clickAt(page, 0.25, 0.8); await clickAt(page, 0.45, 0.8);
+    await arm(page, 'mcount', '#ff8800');
+    await clickAt(page, 0.75, 0.25);
+    await selectTool(page);
+    const a = await parts(page);
+    const [line, angle, dot] = ['mlength', 'mangle', 'mcount'].map((k) => a.find((o) => o.kind === k));
+
+    // A count's number is part of its dot: it cannot be picked up by itself.
+    const number = one(a, 'label', dot.mid);
+    expect([number.selectable, number.evented]).toEqual([false, false]);
+    expect(number.text).toBe('1');
+
+    await drag(page, [0.46, 0.35], [0.56, 0.45]);    // the length
+    await drag(page, [0.4, 0.65], [0.5, 0.6]);       // the angle
+    await drag(page, [0.75, 0.25], [0.85, 0.35]);    // the count dot
+    const b = await parts(page);
+    const moved = (list0, list1, role, mid) => [one(list1, role, mid).x - one(list0, role, mid).x, one(list1, role, mid).y - one(list0, role, mid).y];
+    for (const m of [line, angle, dot]) {
+      const [sx, sy] = moved(a, b, 'shape', m.mid), [lx, ly] = moved(a, b, 'label', m.mid);
+      expect(Math.hypot(sx, sy), `${m.kind} moved`).toBeGreaterThan(20);
+      expect(lx, `${m.kind}: its label across`).toBeCloseTo(sx, 0);
+      expect(ly, `${m.kind}: its label down`).toBeCloseTo(sy, 0);
+    }
+    const [ax, ay] = moved(a, b, 'shape', angle.mid), [cx, cy] = moved(a, b, 'decor', angle.mid);
+    expect(cx, 'the arc across').toBeCloseTo(ax, 0);
+    expect(cy, 'the arc down').toBeCloseTo(ay, 0);
+    expect(b.filter((o) => o.role === 'leader'), 'a label that followed needs no leader').toEqual([]);
+
+    // The arrow keys move a measurement: its label moves with it.
+    await page.evaluate((mid) => { const f = window.__hooks.fabric(); f.setActiveObject(f.getObjects().find((o) => o._measure && o._measure._mid === mid)); f.requestRenderAll(); }, line.mid);
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
+    await settle(page, 200);
+    const c = await parts(page);
+    const [nx] = moved(b, c, 'shape', line.mid), [nlx] = moved(b, c, 'label', line.mid);
+    expect(nx, 'the nudge moved it').toBeGreaterThan(0);
+    expect(nlx).toBeCloseTo(nx, 0);
+
+    // After a zoom the label still knows where it belongs (its leader would
+    // otherwise point at the place it had before the zoom).
+    await page.click('#zoomIn');
+    await settle(page, 900);
+    const z = await parts(page);
+    const zl = one(z, 'shape', line.mid), zlabel = one(z, 'label', line.mid);
+    expect(Math.abs(zlabel.anchor.x - zl.x), 'the label belongs at the middle of its line').toBeLessThan(2);
+    expect(Math.abs(zlabel.anchor.y - (zl.y - 12)), 'just above it').toBeLessThan(6);
+  });
+
+  test('a measurement is one Undo, and cannot be grabbed while the tool is still in hand', async ({ browser }) => {
+    const page = await plan(browser);
+    await arm(page, 'mlength');
+    await clickAt(page, 0.2, 0.3); await clickAt(page, 0.5, 0.4);
+    const made = await parts(page);
+    expect(made.map((o) => o.role).sort()).toEqual(['label', 'shape']);
+    // The next click starts the next measurement; it must not pick this one up.
+    expect(made.map((o) => o.selectable)).toEqual([false, false]);
+    await page.click('#undoBtn');
+    await settle(page, 500);
+    expect(await parts(page), 'one press took the line AND its label').toEqual([]);
+
+    await arm(page, 'mangle');
+    await clickAt(page, 0.15, 0.6); await clickAt(page, 0.25, 0.8); await clickAt(page, 0.45, 0.8);
+    expect((await parts(page)).map((o) => o.role).sort()).toEqual(['decor', 'label', 'shape']);
+    await page.click('#undoBtn');
+    await settle(page, 500);
+    expect(await parts(page), 'one press took the angle, its arc and its label').toEqual([]);
+
+    // With Select in hand they are ordinary markups again.
+    await arm(page, 'mlength');
+    await clickAt(page, 0.2, 0.3); await clickAt(page, 0.5, 0.4);
+    await selectTool(page);
+    expect((await parts(page)).map((o) => o.selectable)).toEqual([true, true]);
+  });
+
+  test('Calibrate draws its line as the mouse moves, Escape lets go of it, and the unit typed is read', async ({ browser }) => {
+    const page = await openEngine(browser, await simplePdf(['PLAN']), 'plan.pdf', { query: HOOKS });
+    await editView(page);
+    const guides = () => page.evaluate(() => window.__hooks.fabric().getObjects().filter((o) => o.excludeFromExport).map((o) => o.type + ':' + (o.text || '')));
+    await arm(page, 'mcalibrate');
+    await clickAt(page, 0.2, 0.9);
+    const [mx, my] = await canvasPoint(page, 0.5, 0.9);
+    await page.mouse.move(mx, my, { steps: 4 });
+    await settle(page, 100);
+    const drawn = await guides();
+    expect(drawn.some((g) => g.startsWith('polyline')), 'the line follows the pointer').toBe(true);
+    expect(drawn.some((g) => g.includes('in on the page')), 'and says how long it is on paper').toBe(true);
+
+    await page.keyboard.press('Escape');
+    await settle(page, 100);
+    expect(await guides(), 'Escape let go of the first click').toEqual([]);
+
+    // Two inches on the page are 20 feet: 1 in = 10 ft, whatever way "feet" is typed.
+    await arm(page, 'mcalibrate');
+    await clickAt(page, 0.2, 0.9);
+    await clickAt(page, 0.2 + 144 / 612, 0.9);
+    await shown(page).locator('input').fill('20 cubits');
+    await clickOk(page);
+    await expect(page.locator('.toast')).toContainText('mm, cm, m, in, ft, yd');
+    await shown(page).locator('input').fill('20 feet');
+    await clickOk(page);
+    await settle(page, 200);
+    const s = await page.evaluate(() => window.__hooks.scaleState());
+    expect(s.unit).toBe('ft');
+    about(s.scale * 72, 10, '1 in = 10 ft');
+    await expect(page.locator('#scaleChip')).toContainText(/1 in = (9\.9|10\.[01])\d ft/);
+    expect(await guides(), 'nothing of the known line stays on the page').toEqual([]);
+  });
+
+  test('a double-click or too few points makes no measurement, and says so', async ({ browser }) => {
+    const page = await plan(browser);
+    await arm(page, 'mlength');
+    const [px, py] = await canvasPoint(page, 0.3, 0.3);
+    await page.mouse.dblclick(px, py);
+    await settle(page, 200);
+    expect((await parts(page)).length, 'no length of 0.00').toBe(0);
+    await page.keyboard.press('Escape');
+
+    await arm(page, 'marea');
+    await clickAt(page, 0.2, 0.5); await clickAt(page, 0.5, 0.5);
+    await page.keyboard.press('Enter');
+    expect((await parts(page)).length, 'two corners are not an area').toBe(0);
+    expect(await status(page)).toContain('needs 3 points');
+    // What was drawn is still in hand: a third corner finishes it.
+    await clickAt(page, 0.5, 0.7);
+    const [qx, qy] = await canvasPoint(page, 0.2, 0.7);
+    await page.mouse.dblclick(qx, qy);
+    await settle(page, 200);
+    const made = await parts(page);
+    expect(made.filter((o) => o.role === 'shape').length).toBe(1);
+    about(one(made, 'shape').value, 561, 'four corners, none counted twice: 25.5 ft x 22 ft');
+  });
+
+  test('count markers number by group, never land on top of each other, and take their color whole', async ({ browser }) => {
+    const page = await plan(browser);
+    await arm(page, 'mcount', '#ff8800');
+    const [px, py] = await canvasPoint(page, 0.3, 0.3);
+    await page.mouse.click(px, py); await settle(page, 80);
+    await page.mouse.click(px + 6, py); await settle(page, 80);   // inside the old snap radius
+    await page.mouse.dblclick(px + 60, py); await settle(page, 120);
+    await page.evaluate(() => window.setCountGroup('Windows'));
+    await clickAt(page, 0.6, 0.6);
+    const list = await parts(page);
+    const dots = list.filter((o) => o.kind === 'mcount');
+    expect(dots.map((d) => [d.subject, d.num]), 'a double-click is one marker; each group counts from 1').toEqual([['Count', 1], ['Count', 2], ['Count', 3], ['Windows', 1]]);
+    expect(dots[1].x - dots[0].x, 'the second marker is where it was clicked').toBeCloseTo(6, 0);
+    expect(dots.map((d) => one(list, 'label', d.mid).text)).toEqual(['1', '2', '3', '1']);
+
+    // Edit > Color: the dot and its number, not the white rim.
+    await page.evaluate((mid) => { window.editMeasurement(mid); }, dots[3].mid);
+    await shown(page).locator('[data-k="color"]').fill('#00cc00');
+    await clickOk(page);
+    await settle(page, 200);
+    const after = await parts(page);
+    const win = after.find((o) => o.subject === 'Windows');
+    expect([win.fill, win.stroke]).toEqual(['#00cc00', '#fff']);
+    expect(one(after, 'label', win.mid).bg).toBe('#00cc00');
+    expect(one(after, 'label', win.mid).text, 'still its number').toBe('1');
+  });
+
+  test('a hidden label is hidden in the saved file too', async ({ browser }) => {
+    const v = await verifier(browser);
+    const page = await plan(browser);
+    await arm(page, 'mlength', '#ff8800');
+    await clickAt(page, 0.2, 0.3); await clickAt(page, 0.6, 0.3);
+    await clickAt(page, 0.2, 0.7); await clickAt(page, 0.6, 0.7);
+    await selectTool(page);
+    const top = [0.3, 0.26, 0.5, 0.3], low = [0.3, 0.66, 0.5, 0.7];
+    const first = (await saved(page)).buf;
+    expect(await fillOf(v, first, 1, DARK, top, { scale: 2 }), 'both labels are in the file').toBeGreaterThan(0.08);
+    expect(await fillOf(v, first, 1, DARK, low, { scale: 2 })).toBeGreaterThan(0.08);
+
+    // One measurement hides its own label (Edit Measurement).
+    const mid = (await parts(page)).filter((o) => o.role === 'shape').sort((p, q) => p.y - q.y)[0].mid;
+    await page.evaluate((mid) => { window.editMeasurement(mid); }, mid);
+    await shown(page).locator('[data-k="hideLabel"]').check();
+    await clickOk(page);
+    await settle(page, 200);
+    expect(one(await parts(page), 'label', mid).visible).toBe(false);
+    const second = (await saved(page)).buf;
+    expect(await fillOf(v, second, 1, DARK, top, { scale: 2 }), 'its label is not written').toBeLessThan(0.01);
+    expect(await fillOf(v, second, 1, DARK, low, { scale: 2 }), 'the other one still is').toBeGreaterThan(0.08);
+    expect((await colorBox(v, second, 1, near('#ff8800'), { scale: 2 })).n, 'the lines themselves stay').toBeGreaterThan(100);
+
+    // Leaving the page and coming back does not bring it back.
+    await page.evaluate(() => window.__hooks.goto(1));
+    await settle(page, 700);
+    expect(one(await parts(page), 'label', mid).visible, 'still hidden after the page is drawn again').toBe(false);
+
+    // Every label off: none is written.
+    await page.evaluate(() => { window.toggleMeasureLabels(); });
+    const third = (await saved(page)).buf;
+    expect(await fillOf(v, third, 1, DARK, low, { scale: 2 })).toBeLessThan(0.01);
+  });
+
+  test('Set Scale: decimal places recalculate nothing, All Pages reaches every page, and a sheet at its own scale is not flagged', async ({ browser }) => {
+    const page = await plan(browser, ['SHEET 1', 'SHEET 2']);
+    const length = async () => { await arm(page, 'mlength'); await clickAt(page, 0.2, 0.5); await clickAt(page, 0.2 + 144 / 612, 0.5); await selectTool(page); };
+    await length();                                   // sheet 1: 2 in = 20 ft
+    await page.evaluate(() => window.__hooks.goto(2));
+    await settle(page, 700);
+    await setScale(page, 20);                         // sheet 2 has a scale of its own
+    await length();                                   // 2 in = 40 ft
+    await page.evaluate(() => window.toggleMeasureList());
+    await settle(page, 200);
+    expect(await page.locator('#measureListPanel .measure-flag').count(), 'two sheets, two scales, nothing wrong').toBe(0);
+
+    // Keep as Taken, then only the decimal places: the kept value stays kept.
+    await page.evaluate(() => { window.setMeasureScaleDirect(1, 'in', 5, 'ft'); });
+    await shown(page).locator('[data-choice="keep"]').click();
+    await settle(page, 200);
+    const taken = one(await parts(page), 'shape').value;
+    about(taken, 40, '2 in at 20 ft');
+    expect(await page.locator('#measureListPanel .measure-flag').count(), 'now it is flagged').toBeGreaterThan(0);
+    await page.evaluate(() => { window.openSetScaleDialog(); });
+    await shown(page).locator('[data-k="precision"]').selectOption('0');
+    await clickOk(page);
+    await settle(page, 300);
+    await expect(shown(page), 'no "recalculate?" for a change of decimal places').toHaveCount(0);
+    const kept = await parts(page);
+    expect(one(kept, 'shape').value, 'not recalculated behind your back').toBe(taken);
+    expect(one(kept, 'label').text).toBe(Math.round(taken) + ' ft');
+
+    // A scale needs numbers: the dialog says so and stays open.
+    await page.evaluate(() => { window.openSetScaleDialog(); });
+    await shown(page).locator('[data-k="realVal"]').fill('0');
+    await clickOk(page);
+    await expect(shown(page).locator('.modal-problem')).toContainText('above zero');
+
+    // All Pages asks once, about both sheets, and recalculates both.
+    await shown(page).locator('[data-k="realVal"]').fill('30');
+    await shown(page).locator('[data-k="scope"]').selectOption('all');
+    await clickOk(page);
+    await expect(shown(page)).toContainText('2 measurements already in this document');
+    await shown(page).locator('[data-choice="recalc"]').click();
+    await settle(page, 300);
+    about(one(await parts(page), 'shape').value, 60, 'this sheet: 2 in at 30 ft');
+    const other = await page.evaluate(() => window.__hooks.annotations()[1].fabricData.objects.map((o) => ({ value: o._measure && o._measure.value, text: o.text })));
+    const far = other.find((o) => o.value != null).value;
+    about(far, 60, 'the sheet that is not on screen');
+    expect(other.find((o) => o.text).text).toBe(Math.round(far) + ' ft');
+    expect(await page.locator('#measureListPanel .measure-flag').count()).toBe(0);
+    const s = await page.evaluate(() => window.__hooks.scaleState());
+    expect(Object.keys(s.stored).sort()).toEqual(['1', '2']);
+  });
+
+  test('a volume keeps its depth through a change of unit', async ({ browser }) => {
+    const page = await plan(browser);
+    await arm(page, 'mvolume');
+    for (const [x, y] of [[0.2, 0.3], [0.7, 0.3], [0.7, 0.6], [0.2, 0.6]]) await clickAt(page, x, y);
+    await page.keyboard.press('Enter');
+    await shown(page).locator('input').fill('0.5');
+    await clickOk(page);
+    await settle(page, 200);
+    const vol = one(await parts(page), 'shape').value;
+    about(vol, 701.25, '1,402.5 sq ft, half a foot deep');
+    // The same scale in inches: the depth is 6 in now, not "0.5 in".
+    await page.evaluate(() => { window.setMeasureScaleDirect(1, 'in', 120, 'in'); });
+    await shown(page).locator('[data-choice="recalc"]').click();
+    await settle(page, 200);
+    const m = (await page.evaluate(() => window.__hooks.measures()))[0];
+    expect(m.depth).toBeCloseTo(6, 6);
+    about(m.value, vol * 1728, 'the same volume, in cubic inches');
+    // One Undo for the volume: the outline, the label, all of it.
+    await page.click('#undoBtn'); await settle(page, 400);   // the recalculation
+    await page.click('#undoBtn'); await settle(page, 400);   // the volume
+    expect(await parts(page)).toEqual([]);
+  });
+
+  test("the PDF's own scale updates the scale line and offers to recalculate", async ({ browser }) => {
+    const d = await PDFDocument.create();
+    const p = d.addPage([612, 792]);
+    p.drawText('PLAN WITH A SCALE', { x: 72, y: 700, size: 14, font: await d.embedFont(StandardFonts.Helvetica) });
+    p.node.set(PDFName.of('VP'), d.context.obj([{
+      Type: 'Viewport', BBox: [0, 0, 612, 792],
+      Measure: { Type: 'Measure', Subtype: 'RL', R: PDFLib.PDFString.of('1 in = 10 ft'), X: [{ Type: 'NumberFormat', U: PDFLib.PDFString.of('ft'), C: 10 / 72, D: 100 }] },
+    }]));
+    const page = await openEngine(browser, Buffer.from(await d.save()), 'scaled.pdf', { query: HOOKS });
+    await editView(page);
+    await setScale(page, 20);
+    await arm(page, 'mlength');
+    await clickAt(page, 0.2, 0.5); await clickAt(page, 0.2 + 144 / 612, 0.5);
+    await selectTool(page);
+    const at20 = one(await parts(page), 'shape').value;
+    about(at20, 40);
+    await page.evaluate(() => { window.useEmbeddedScale(); });
+    await shown(page).locator('[data-choice="recalc"]').click();
+    await settle(page, 200);
+    await expect(page.locator('#scaleChip')).toContainText('1 in = 10.00 ft');
+    expect(one(await parts(page), 'shape').value, "at the file's own scale").toBeCloseTo(at20 / 2, 3);
+  });
+
+  test('the export never adds angles up, and a label cannot run as a formula', async ({ browser }) => {
+    const page = await plan(browser);
+    await arm(page, 'mangle');
+    await clickAt(page, 0.2, 0.3); await clickAt(page, 0.2, 0.5); await clickAt(page, 0.4, 0.5);   // 90
+    await clickAt(page, 0.6, 0.3); await clickAt(page, 0.6, 0.5); await clickAt(page, 0.6 + 0.2 * 792 / 612, 0.3);   // 45
+    await arm(page, 'mlength');
+    await clickAt(page, 0.2, 0.8); await clickAt(page, 0.2 + 144 / 612, 0.8);
+    await selectTool(page);
+    const t = await page.evaluate(() => {
+      const h = window.__hooks;
+      h.measures().find((m) => m.kind === 'mlength').label = '=SUM(A1:A9)';
+      return h.measureTables();
+    });
+    const angles = t.totals.find((r) => r.Type === 'Angle');
+    expect(angles.Total, 'two angles are not 135 degrees of anything').toBe('');
+    expect(angles.Count).toBe(2);
+    about(angles.Min, 45); about(angles.Max, 90);
+    expect(angles.Average, 'the middle of the two').toBeCloseTo((angles.Min + angles.Max) / 2, 3);
+    const lengths = t.totals.find((r) => r.Type === 'Length');
+    about(lengths.Total, 20);
+    expect(lengths.Min).toBe('');
+    expect(t.csv.charCodeAt(0), 'a byte-order mark, so the squared and cubed signs open right').toBe(0xFEFF);
+    expect(t.csv).toContain(`"'=SUM(A1:A9)"`);
+    expect(t.csv).not.toContain(',"=SUM');
+  });
+
+  test('a shape half drawn is let go when the zoom changes, and Store Scale in This Page is gone', async ({ browser }) => {
+    const page = await plan(browser);
+    await page.evaluate(() => { window.activateShapeToolForMeasure(); window.setShapeKind('polygon'); });
+    await clickAt(page, 0.2, 0.3); await clickAt(page, 0.5, 0.3);
+    const [mx, my] = await canvasPoint(page, 0.5, 0.5);
+    await page.mouse.move(mx, my, { steps: 3 });
+    await page.click('#zoomIn');
+    await settle(page, 900);
+    const left = await page.evaluate(() => window.__hooks.fabric().getObjects().length);
+    expect(left, 'no ghost of the half-drawn outline').toBe(0);
+    await expect(page.locator('.toast')).toContainText('Shape canceled');
+    const stored = await page.evaluate(() => Object.values(window.__hooks.annotations()).reduce((n, e) => n + ((e.fabricData || e).objects || []).length, 0));
+    expect(stored, 'and nothing of it banked with the page').toBe(0);
+    // The menu row did nothing: every scale is already kept for its page.
+    expect(await page.evaluate(() => typeof window.storeScaleInPage)).toBe('undefined');
+    expect(await page.locator('text=Store Scale in This Page').count()).toBe(0);
+  });
+});
+
+// ═════════════════════════════════════════════════════════════════════════════
+// 17. The 12/17/2026 review: one test per fix.
+// ═════════════════════════════════════════════════════════════════════════════
+test.describe('17. the 12/17/2026 review', () => {
+  const startFill = async (page) => {
+    await group(page, 'Fill & Protect');
+    await page.click('#formsBtn');
+    await expect(page.locator('#formFillBar')).toBeVisible();
+  };
+  const fileNow = async (page) => PDFDocument.load(Buffer.from(await page.evaluate(() => Array.from(new Uint8Array(window.__hooks.pdfBytes())))));
+
+  test('a tool that rebuilds the file waits while a form is filled, and the answers are kept', async ({ browser }) => {
+    const d = await PDFDocument.create();
+    const p = d.addPage([612, 792]);
+    d.getForm().createTextField('full.name').addToPage(p, { x: 72, y: 700, width: 300, height: 24 });
+    const page = await openEngine(browser, Buffer.from(await d.save()), 'form.pdf', { query: HOOKS });
+    await startFill(page);
+    await page.locator('.pdf-field[data-field="full.name"]').fill('Jane');
+    await page.setInputFiles('#addImagePageInput', { name: 'scan.png', mimeType: 'image/png', buffer: solidPng(8, 8, [0, 0, 255]) });
+    await expect(page.locator('.toast')).toContainText('Finish the form first');
+    await expect(page.locator('#totalPages')).toHaveText('1');
+    await page.locator('#formFillBar [data-act="done"]').click();
+    await expect(page.locator('.toast')).toContainText('Form filled');
+    const doc = await fileNow(page);
+    expect([doc.getPageCount(), doc.getForm().getTextField('full.name').getText()]).toEqual([1, 'Jane']);
+  });
+
+  test('a radio button saves its own choice when another of the group is hidden', async ({ browser }) => {
+    const d = await PDFDocument.create();
+    const p = d.addPage([612, 792]);
+    const rg = d.getForm().createRadioGroup('color');
+    rg.addOptionToPage('Red', p, { x: 72, y: 600, width: 20, height: 20, hidden: true });
+    rg.addOptionToPage('Green', p, { x: 72, y: 560, width: 20, height: 20 });
+    rg.addOptionToPage('Blue', p, { x: 72, y: 520, width: 20, height: 20 });
+    const page = await openEngine(browser, Buffer.from(await d.save()), 'radio.pdf', { query: HOOKS });
+    await startFill(page);
+    const labels = await page.$$eval('.pdf-field', (els) => els.map((e) => e.getAttribute('aria-label')).sort());
+    expect(labels).toEqual(['color - Blue', 'color - Green']);
+    await page.locator('.pdf-field[aria-label="color - Blue"]').check();
+    await page.locator('#formFillBar [data-act="done"]').click();
+    await expect(page.locator('.toast')).toContainText('Form filled');
+    expect((await fileNow(page)).getForm().getRadioGroup('color').getSelected()).toBe('Blue');
+  });
+
+  test('a stamp on every page, moved, then Undo: the move comes off, the stamp stays on every page', async ({ browser }) => {
+    const page = await openEngine(browser, await simplePdf(['P1', 'P2', 'P3']), 'pages.pdf', { query: HOOKS });
+    await editView(page);
+    const stamps = () => page.evaluate(() => {
+      const a = window.__hooks.annotations(), out = {};
+      for (const k of Object.keys(a)) out[k] = ((a[k].fabricData || a[k]).objects || []).filter((o) => o._isStamp).map((o) => Math.round(o.left));
+      return out;
+    });
+    await page.evaluate(() => document.querySelector('[data-stamp="custom"]').click());
+    await page.fill('#csText', 'RECEIVED');
+    await page.check('#csAllPages');
+    await clickOk(page);
+    await settle(page, 800);
+    const placed = await stamps();
+    expect(Object.values(placed).every((xs) => xs.length === 1)).toBe(true);
+    await page.evaluate(() => document.activeElement && document.activeElement.blur());
+    await page.keyboard.press('ArrowRight');
+    await settle(page, 700);
+    await page.keyboard.press('Control+z');
+    await waitIdle(page, 1200);
+    expect(await stamps(), 'the nudge undone, the stamp on all three pages').toEqual(placed);
+  });
+
+  test('Undo pressed right after an arrow-key nudge takes off the nudge only', async ({ browser }) => {
+    const page = await markedPages(browser, {}, ['P1']);
+    await addRect(page, [0.1, 0.1, 0.2, 0.2], REDHEX);
+    await settle(page, 300);
+    await addRect(page, [0.4, 0.1, 0.5, 0.2], '#0000ff');
+    await page.evaluate(() => { const f = window.__hooks.fabric(); const o = f.getObjects().filter((x) => x.type === 'rect').pop(); f.setActiveObject(o); });
+    await settle(page, 300);
+    const lefts = () => page.evaluate(() => window.__hooks.fabric().getObjects().filter((o) => o.type === 'rect').map((o) => Math.round(o.left)));
+    const before = await lefts();
+    await page.evaluate(() => document.activeElement && document.activeElement.blur());
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Control+z');   // inside the 350 ms the nudge waits to be recorded
+    await waitIdle(page, 1200);
+    expect(await lefts(), 'both boxes, where they were before the nudge').toEqual(before);
   });
 });
