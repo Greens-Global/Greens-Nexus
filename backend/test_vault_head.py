@@ -69,25 +69,33 @@ class HeadCodeTests(unittest.TestCase):
         db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == who).update({"department": dept})
         db.commit()
 
-    def test_adding_a_login_waits_for_the_heads_code(self):
-        self._put(EMP, "Operations")                                 # their own department; its head's code still applies
+    def test_adding_a_login_needs_no_code_but_handing_it_over_does(self):
+        # Neil, 12/18/2026: "that should only be to access or change" - adding exposes nothing
+        self._put(EMP, "Operations")
         r = self._post(EMP, {})
+        self.assertEqual(r.status_code, 200, r.text)
+        cid = r.json()["id"]
+        # Importing is adding too
+        kit.as_(EMP)
+        imp = self.client.post("/credvault/import", json={"rows": [{"name": "Gate 9", "username": "g9", "secret": "Corr3ct-Horse-Battery!", "department": "Operations"}]})
+        self.assertEqual((imp.status_code, imp.json()["imported"]), (200, 1), imp.text)
+        # Handing it over is a change: the head's code
+        r = self.client.post(f"/credvault/credentials/{cid}/transfer", json={"ownerEmail": OTHER})
         self.assertEqual(r.status_code, 403, r.text)
         d = r.json()["detail"]
         self.assertEqual(d["code"], "head_code_required")
         self.assertEqual([(s["dept"], s["companyId"]) for s in d["scopes"]], [("Operations", CO)])
         # The code goes to the head - by email; the bell says to look for it and
         # never carries the code (a bell is a phone push) - never to the person asking.
-        got = self.client.post("/credvault/head-code/request", json={"companyId": CO, "dept": "Operations", "action": "add Gate"}).json()
+        got = self.client.post("/credvault/head-code/request", json={"companyId": CO, "dept": "Operations", "action": "hand over Gate"}).json()
         bells = self._db().query(models.NexusNotification).filter(models.NexusNotification.type == "vault_head_code").all()
         self.assertEqual([b.recipient for b in bells], [HEAD])
         self.assertNotIn(got["devCode"], bells[0].body)
-        self.assertIn("add Gate", bells[0].body)
+        self.assertIn("hand over Gate", bells[0].body)
         bad = self.client.post("/credvault/head-code/verify", json={"challengeId": got["challengeId"], "code": "000000", "companyId": CO, "dept": "Operations"})
         self.assertEqual(bad.status_code, 400)
         ok = self.client.post("/credvault/head-code/verify", json={"challengeId": got["challengeId"], "code": got["devCode"], "companyId": CO, "dept": "Operations"})
         self.assertEqual(ok.status_code, 200, ok.text)
-        cid = self._post(EMP, {}).json()["id"]                       # within the window: saves
         kit.as_(EMP)
         self.assertEqual(self.client.post(f"/credvault/credentials/{cid}/transfer", json={"ownerEmail": OTHER}).status_code, 200)
         self.assertTrue(any(log.action == "Head Approved" for log in self._db().query(models.VaultAccessLog).all()))
@@ -98,7 +106,9 @@ class HeadCodeTests(unittest.TestCase):
 
     def test_a_department_with_no_head_asks_the_super_administrators(self):
         self._put(EMP, "IT")
-        d = self._post(EMP, {"dept": "IT"}).json()["detail"]
+        cid = self._post(EMP, {"dept": "IT"}).json()["id"]           # adding asks nothing
+        kit.as_(EMP)
+        d = self.client.delete(f"/credvault/credentials/{cid}").json()["detail"]
         self.assertTrue(d["scopes"][0]["fallback"])
         self.client.post("/credvault/head-code/request", json={"companyId": CO, "dept": "IT"})
         bells = self._db().query(models.NexusNotification).filter(models.NexusNotification.type == "vault_head_code").all()

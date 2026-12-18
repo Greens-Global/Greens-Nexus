@@ -99,7 +99,10 @@ export function ScopePicker({ value, onChange, cos, onCos, homeCo = "", errors =
   const deptOn = (d) => has(deptAud(d)) || (multi && d.companyId === homeCo && has({ kind: "department", value: d.name }));
   const companies = opts.companies.filter((c) => any || cos.includes(c.id) || mine.some((m) => !m.companyId || m.companyId === c.id));
   const allIds = companies.map((c) => c.id);
-  const allCos = allIds.length > 1 && allIds.every((id) => cos.includes(id));
+  // All Companies is an administrator's choice only: for anyone else every company
+  // they may use picked one by one stays one by one (12/18/2026 - their department
+  // at several companies showed an empty box, the All the list does not offer).
+  const allCos = any && allIds.length > 1 && allIds.every((id) => cos.includes(id));
   const depts = opts.departments.filter((d) => (!multi || cos.includes(d.companyId)) && (mayFile(d) || deptOn(d)));
   const allDepts = cos.length > 0 && (everyone || cos.every((id) => has(coAud(id))));
 
