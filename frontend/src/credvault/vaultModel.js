@@ -236,7 +236,8 @@ export function companyNamesOf(c, cos = {}) {
 }
 
 // ── Narrow to one value (Ankush, 12/08/2026) ────────────────────────────────
-// Search stays the one filter (Neil, 11/18/2026: no filter dropdown). What it
+// Search stays the filter (Neil, 11/18/2026), with Department also a picker on
+// the first line (Neil, 12/18/2026 - deptCounts). What it
 // gains: while you type, the departments, companies, owners, locations, types
 // and tiers that match are offered under the box, each with its count; picking
 // one narrows the list to EXACTLY that value, so "IT" no longer also finds
@@ -270,6 +271,14 @@ export function suggestFacets(rows, query, nameOf, max = 6) {
     .filter((f) => f.label.toLowerCase().split(/[\s@._-]+/).some((w) => w.startsWith(q)) || f.label.toLowerCase().startsWith(q))
     .sort((a, b) => rank(a) - rank(b) || b.count - a.count || a.label.localeCompare(b.label))
     .slice(0, max);
+}
+
+/** Every department on the logins in sight, A to Z, with how many (Neil,
+ *  12/18/2026: "make the UI easy to filter the departments at the top"). */
+export function deptCounts(rows) {
+  const n = new Map();
+  for (const c of live(rows)) if (c.dept) n.set(c.dept, (n.get(c.dept) || 0) + 1);
+  return [...n.entries()].map(([value, count]) => ({ value, count })).sort((a, b) => a.value.localeCompare(b.value));
 }
 
 export const LIST_VIEWS = ["all", "mine", "shared", "attention", "nobackup", "trash"];
