@@ -918,7 +918,7 @@ keep the diff minimal.
   The screen is a search box, one sentence and one row per login
   (`LoginList.jsx`): search IS the filter (every word typed is looked for
   across name, username, site, department, location, company, type, tier,
-  owner and state - the ONE exception is Department, below); the sentence IS the menu
+  owner and state - the exceptions are Department and Company, below); the sentence IS the menu
   (its phrases are the old collections; a phrase at zero is not shown); one
   button a row (Open, or Copy with no site; User / Password / Code on hover,
   and always on a touch screen); a state is words on the row's own line; a
@@ -955,7 +955,16 @@ keep the diff minimal.
   one Department picker after the search box (`LoginList.jsx` `data-dept-pick`,
   `vaultModel.deptCounts`), every department in sight with its count, the SAME
   pick as a department offered under the search; not on Personal or the Trash,
-  not with one department. It is the only picker - never add another.
+  not with one department. Company stands beside it only while the logins in
+  sight are at two or more companies (`data-company-pick`,
+  `vaultModel.companyCounts`; a login open to every company counts in each),
+  and the two picks hold together (`picksOf` / `withPick`: one pick per kind).
+  These two are the only pickers - never add another. The list OPENS on the
+  person's own department when they can open a login in it, else All
+  Departments; Administrators and Super Administrators open on All; the last
+  pick in this browser wins (`vaultModel.defaultDept`, kept per person under
+  `nexus:vault-dept`); a link to a login or a phrase leaves the list whole; a
+  search inside a pick says how many more are elsewhere, with Show All.
   **Ankush's feedback (12/08/2026, built inside the rules above - no filter
   dropdown, no rail, no tiles):** search stays the one filter, and while you
   type it offers the departments, companies, owners, locations, types and
