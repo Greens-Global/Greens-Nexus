@@ -753,6 +753,10 @@ class EditOriginalTests(_Base):
         self.assertEqual(post(fields={"location": {"id": "99999"}}).status_code, 400)      # not a location on the ledger
         self.assertEqual(post(fields={"location": {"id": "15000"}}).status_code, 400)      # where the line already is
         self.assertEqual(post(fields={"vendor": {"id": "<bad>"}}).status_code, 400)
+        # Intacct's own "Ask my Accountant" item is "?" - a real ID, not a bad one.
+        r = post(fields={"item": {"id": "?", "name": "Ask my Accountant"}})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["fields"]["item"]["id"], "?")
         assumptions.AMA_RECLASS_MODE = "new_entry"
         r = post(newMemo="x")
         self.assertEqual(r.status_code, 400)
