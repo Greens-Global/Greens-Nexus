@@ -18,6 +18,7 @@ import SaveRow from './SaveRow';
 import { useDraft } from '../lib/useDraft';
 import { useGroupDirty } from '../lib/groupDirty';
 import WordTemplateWizard from './WordTemplateWizard';
+import PdfTemplateSheet from './PdfTemplateSheet';
 import HoldButton from '../ui/HoldButton';
 import { dialog } from '../ui/dialog';
 import { settleEach, refusalText, pickedAmong, togglePick, toggleAll } from '../lib/bulkRows';
@@ -277,14 +278,17 @@ function TemplatePanel({ template: t, categories, onClose, onEdit, onUse, onDepa
       <PdfPreview key={`${t.id}:${t.publishedVersion}:${t.state === 'draft' ? t.version : ''}`} label={`Preview of ${t.name}`}
         load={() => api.docTemplatePreviewPdf(t.id)} />
       <div className="nx-dl-actions">
-        {usable && <button type="button" className="primary-btn" onClick={() => onUse(t)}>Use Template</button>}
+        {usable && !t.isPdf && <button type="button" className="primary-btn" onClick={() => onUse(t)}>Use Template</button>}
         {t.state !== 'published' && t.state !== 'archived' && (
           <button type="button" className={usable ? 'secondary-btn' : 'primary-btn'} disabled={busy === 'publish'} onClick={publish}>
             {busy === 'publish' ? 'Publishing…' : t.state === 'changes' ? 'Publish Changes' : 'Publish'}
           </button>
         )}
-        <button type="button" className="secondary-btn" onClick={() => onEdit(t.id)}>Edit</button>
+        {/* An archived PDF template is restored first: saving its fields publishes them. */}
+        {!(t.isPdf && t.state === 'archived') && <button type="button" className={t.isPdf && t.state === 'published' ? 'primary-btn' : 'secondary-btn'} onClick={() => onEdit(t.id)}>{t.isPdf ? 'Edit Fields' : 'Edit'}</button>}
       </div>
+      {/* A PDF template (12/18/2026): the PDF itself with fields on it - it goes out in an HR packet, nobody types a document from it. */}
+      {t.isPdf && <div className="nx-dl-muted">A PDF kept as it is, with {(t.content?.fields || []).length} field{(t.content?.fields || []).length === 1 ? '' : 's'} on it. Add it to a packet under Settings &gt; Hiring &amp; Onboarding and the person fills the fields while signing.</div>}
       {t.state === 'changes' && <div className="nx-dl-muted">New documents and HR packets use version {t.publishedVersion} until these edits are published.</div>}
       {t.state === 'draft' && <div className="nx-dl-muted">Nobody can make documents from a draft. Publishing it makes it usable, and HR packets can pick it.</div>}
       <dl className="nx-dl-facts">
@@ -452,12 +456,18 @@ export default function DocumentTemplates({ employees = [], entities = [], toast
     if (next) { next.focus(); if (selectedId) setSelectedId(next.dataset.row); }
   };
 
-  if (editingId) return (
+  // A PDF template (12/18/2026) is edited as fields on its own pages, never
+  // in the text editor - so which editor opens waits for the list.
+  const editingTpl = editingId ? (templates || []).find(t => t.id === editingId) : null;
+  if (editingId && !templates) return <LoadingState />;
+  if (editingId && !editingTpl?.isPdf) return (
     <DocumentBuilder docId={editingId} kind="template" toastOk={toastOk} toastErr={toastErr}
       onClose={() => { setEditingId(null); load(); }} />
   );
 
-  const rowAction = (t) => (templateUsable(t)
+  const rowAction = (t) => (t.isPdf
+    ? t.state !== 'archived' && <button type="button" className="secondary-btn" onClick={(e) => { e.stopPropagation(); setEditingId(t.id); }}>Edit Fields</button>
+    : templateUsable(t)
     ? <button type="button" className="secondary-btn" onClick={(e) => { e.stopPropagation(); setUseId(t.id); }}>Use Template</button>
     : t.state === 'draft'
       ? <button type="button" className="secondary-btn" onClick={(e) => { e.stopPropagation(); setEditingId(t.id); }}>Edit</button>
@@ -555,7 +565,7 @@ export default function DocumentTemplates({ employees = [], entities = [], toast
                     <td className="nx-dl-pick" onClick={e => e.stopPropagation()}>
                       <input type="checkbox" aria-label={`Select ${t.name}`} checked={picked.has(t.id)} onChange={() => setPicked(p => togglePick(p, t.id))} />
                     </td>
-                    <td className="nx-dl-name">{t.name}</td>
+                    <td className="nx-dl-name">{t.name}{t.isPdf && <span className="nx-dl-muted"> - PDF</span>}</td>
                     {!category && <td>{categoryLabel(t.category)}</td>}
                     <td><StatusWord status={templateStatus(t)} /></td>
                     <td>{t.department || 'Company-Wide'}</td>
@@ -574,6 +584,10 @@ export default function DocumentTemplates({ employees = [], entities = [], toast
           onClose={() => setSelectedId('')} onEdit={setEditingId} onUse={(t) => setUseId(t.id)} onDepartment={setDepartmentOf} />
       )}
 
+      {editingTpl?.isPdf && (
+        <PdfTemplateSheet key={editingTpl.id} template={editingTpl} toastErr={toastErr} onClose={() => setEditingId(null)}
+          onSaved={() => { toastOk?.('Fields saved'); load(); }} />
+      )}
       {wordOpen && (
         <WordTemplateWizard categories={categories.filter(([v]) => v !== 'letterhead')} toastErr={toastErr}
           onClose={() => { setWordOpen(false); load(); }}

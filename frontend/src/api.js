@@ -2776,6 +2776,9 @@ export const api = {
   documentCollabReset: (id) => req(`/documents/${encodeURIComponent(id)}/collab/reset`, { method: 'POST' }),
   documentMergeValues: (id) => req(`/documents/${encodeURIComponent(id)}/merge-values`),
   docTemplatePreviewPdf: (id) => reqBlob(`/documents/templates/${id}/preview`),
+  // PDF templates (12/18/2026): the PDF kept as it is, with fields placed on it.
+  docTemplatePdfFile:    (id) => reqBlob(`/documents/templates/${id}/preview?plain=1`),
+  createPdfTemplate:     (form) => req('/documents/templates/pdf', { method: 'POST', body: form }),
   // Signs Once (Oct 14): the company signs a packet once - a one-time code,
   // then the signature goes on every packet until someone else holds the role.
   // Ready To Send (Oct 14): the packet's checklist, read again after a fix.

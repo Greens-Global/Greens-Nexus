@@ -94,7 +94,7 @@ class PdfToolsEvents(unittest.TestCase):
 
     def test_every_listed_action_has_a_title_and_a_real_kind(self):
         self.assertEqual(set(pdf_tools.ACTIONS),
-                         {"open", "download", "export", "redact", "protect", "save_egnyte", "send_sign"})
+                         {"open", "download", "export", "redact", "protect", "save_egnyte", "send_sign", "save_template"})
         for action, (title, kind) in pdf_tools.ACTIONS.items():
             self.assertIn(kind, audit_modules.KINDS, action)
             r = self._post(action=action, fileName="a.pdf")
