@@ -570,6 +570,35 @@ def _log(db: Session, request_id: str, type: str, detail: str = "",
         event_hash=_event_hash(prev_hash, request_id, type, detail, ip, user_agent, at, seq,
                                party_id=party_id, version=_HASH_VERSION)))
     db.flush()
+    _settle_sign_bells(db, request_id, type, party_id)
+
+
+# A "Signature Required" bell is done the moment there is nothing left for that
+# person to do (Pranshu, 12/18/2026: "once it is signed then there should be no
+# notification"). Settled here, where every path that signs, approves,
+# declines, voids, expires or completes an envelope writes its event - so no
+# path can forget it. The email and the Daily Briefing need nothing: both read
+# whose turn it is, and stop by themselves.
+_PARTY_DONE = ("signed", "approved", "acknowledged", "declined")
+_ENVELOPE_OVER = ("declined", "voided", "expired", "completed")
+
+
+def _settle_sign_bells(db: Session, request_id: str, event: str, party_id: str = "") -> None:
+    if event not in _PARTY_DONE and event not in _ENVELOPE_OVER:
+        return
+    from models import NexusNotification
+    q = db.query(NexusNotification).filter(
+        NexusNotification.ref_id == request_id, NexusNotification.type == "custom_alert",
+        NexusNotification.title.like("Signature Required:%"), NexusNotification.actioned.is_(False))
+    if event not in _ENVELOPE_OVER:
+        party = db.query(HrSignParty).filter(HrSignParty.id == party_id).first() if party_id else None
+        if party is None:
+            return
+        q = q.filter(NexusNotification.recipient == (party.email or "").strip().lower())
+    from routers.notifications import _set_closed
+    for row in q.all():
+        row.actioned = True
+        _set_closed(row, (row.recipient or "").strip().lower(), True)     # out of their bell; kept in its history
 
 
 def _verify_chain(events: List[HrSignEvent]) -> dict:

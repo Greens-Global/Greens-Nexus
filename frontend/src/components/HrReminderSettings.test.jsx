@@ -14,6 +14,7 @@ const DEFAULTS = {
   esignChase: { enabled: true, firstNudgeAfterDays: 3, maxNudges: 3 },
   recordAudit: { enabled: true },
   hiringStalled: { enabled: true, afterDays: 3 },
+  hiringPacket: { enabled: true, text: true },
 };
 const clone = (o) => JSON.parse(JSON.stringify(o));
 

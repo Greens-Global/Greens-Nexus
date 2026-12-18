@@ -370,7 +370,7 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
                 <PenTool size={14} style={{ color: s.signed ? 'hsl(var(--color-green))' : 'hsl(var(--color-orange))' }} />
                 <span style={{ flex: 1, minWidth: 200 }}>
                   {s.signed ? `${s.name} (${s.roleLabel}) signed this packet once on ${formatDate(s.adoptedAt)} - it goes on by itself.`
-                    : `${s.name} (${s.roleLabel}) signs this packet once before it can be sent.`}
+                    : `${s.name} (${s.roleLabel}) signs this one after ${first === 'them' ? 'the person' : first} - nothing waits on it. Sign Once saves their signature for every packet after this.`}
                 </span>
                 {!s.signed && s.isMe && (
                   <button type="button" className="primary-btn" onClick={() => setSigning(s)} style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 5 }}>

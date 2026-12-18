@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
 import { ChevronLeft, ChevronRight, ChevronDown, ArrowRight, PanelLeftClose, Pencil, Plus, X, CheckCircle, Download, AlertTriangle, MapPin, MapPinOff, Info, SlidersHorizontal, Lock, ClipboardList, ClipboardCheck, FileText, UserRound } from 'lucide-react';
 import { api } from '../api';
+import PaperworkNotice from './PaperworkNotice';
 import { formatDate, formatDateTime, formatMonthDayNumeric } from '../lib/datetime';
 import { useDisplayTz, formatTimeTz, utcToInputTz, inputToUtcTz, tzOffsetForInput, useOwnZone, useEmployeeZone } from '../lib/displayTz';
 import { dialog } from '../ui/dialog';
@@ -2341,6 +2342,8 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
       {employeeSidebar}
 
       <div style={{ flex: 1, minWidth: 0 }}>
+      {/* HR reviewing someone whose hiring paperwork is not done: hold their pay (Neil, 12/18/2026). */}
+      {!self && data?.review?.isHr && <PaperworkNotice email={email} />}
       {/* Toolbar: whose sheet, then every action labeled (nothing behind a menu - Neil, 11/04/2026). */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
         {/* Your own sheet carries your photo and name like any time sheet
