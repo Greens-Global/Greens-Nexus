@@ -412,7 +412,7 @@ class JourneyTests(JourneyCase):
     def test_hired_by_hand_gets_the_folder_too(self):
         self.db.query(models.HrCandidate).filter_by(id="cand-1").update({"stage": "offer"})
         self.db.commit()
-        r = self.client.patch("/hr/candidates/cand-1", json={"stage": "hired", "stage_note": "Signed in person"})
+        r = self.client.patch("/hr/candidates/cand-1", json={"stage": "hired", "stage_note": "Signed in person", "worker_type": "employee"})
         self.assertEqual(r.status_code, 200, r.text)
         self._wait_for_six(self.me)
 
@@ -436,7 +436,7 @@ class HrToldTests(JourneyCase):
     def _hire_by_hand(self):
         self.db.query(models.HrCandidate).filter_by(id="cand-1").update({"stage": "offer"})
         self.db.commit()
-        r = self.client.patch("/hr/candidates/cand-1", json={"stage": "hired", "stage_note": "Signed in person"})
+        r = self.client.patch("/hr/candidates/cand-1", json={"stage": "hired", "stage_note": "Signed in person", "worker_type": "employee"})
         self.assertEqual(r.status_code, 200, r.text)
         self.db.expire_all()
         return self.db.query(models.HrCandidate).filter_by(id="cand-1").one().employee_id

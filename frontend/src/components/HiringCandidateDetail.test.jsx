@@ -157,6 +157,31 @@ describe('CandidateDetailModal', () => {
     expect(onMarkHired).toHaveBeenCalledWith(expect.objectContaining({ stage: 'decision' }));
   });
 
+  // 12/18/2026: Mark Hired By Hand asks Employee or Contractor - it decides their Egnyte folder.
+  it('Mark Hired By Hand asks Employee or Contractor first and sends it with the hire', async () => {
+    const onStage = vi.fn();
+    confirmMock.mockReset().mockResolvedValueOnce('extra');          // Contractor
+    promptMock.mockReset().mockResolvedValueOnce('Signed on paper');
+    render(<CandidateDetailModal {...props} onStage={onStage} candidate={{ ...base, stage: 'decision' }} />);
+    openMore();
+    fireEvent.click(menuItem('Mark Hired By Hand'));
+    await waitFor(() => expect(onStage).toHaveBeenCalled());
+    expect(confirmMock.mock.calls[0][1]).toMatchObject({ title: 'Employee or Contractor?', confirmText: 'Employee', extraText: 'Contractor' });
+    expect(onStage).toHaveBeenCalledWith(expect.objectContaining({ id: 'c1' }), 'hired', 'Signed on paper', { worker_type: 'contractor' });
+  });
+
+  it('Mark Hired By Hand stops when the Employee or Contractor question is cancelled', async () => {
+    const onStage = vi.fn();
+    confirmMock.mockReset().mockResolvedValueOnce(false);
+    promptMock.mockReset();
+    render(<CandidateDetailModal {...props} onStage={onStage} candidate={{ ...base, stage: 'decision' }} />);
+    openMore();
+    fireEvent.click(menuItem('Mark Hired By Hand'));
+    await waitFor(() => expect(confirmMock).toHaveBeenCalled());
+    expect(promptMock).not.toHaveBeenCalled();
+    expect(onStage).not.toHaveBeenCalled();
+  });
+
   it('a skipped interview is drawn skipped on the stage bar - no words that run into the next stage (11/14/2026)', () => {
     const { baseElement } = render(<CandidateDetailModal {...props} candidate={{ ...base, stage: 'decision', interviewSkippedBy: 'hr@greensglobal.com' }} />);
     const step = baseElement.querySelector('li[data-stage="interview"]');

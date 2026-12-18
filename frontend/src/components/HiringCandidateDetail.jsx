@@ -32,6 +32,7 @@ import { X, CalendarDays, FileText, FileSignature, XCircle, ChevronRight, Video,
          ChevronDown, UserCheck } from 'lucide-react';
 import { api } from '../api';
 import { dialog } from '../ui/dialog';
+import { askWorkerType } from './hiring/askWorkerType';
 import { formatDateTime } from '../lib/datetime';
 import { Spinner } from './AsyncState';
 import { HiringPacketStatus, packetIsActive, usDay } from './HiringPacket';
@@ -407,9 +408,11 @@ export default function CandidateDetailModal({
     // Neil, Oct 14: hiring "backwards" outside Nexus is what we are getting
     // away from - so a hire by hand always says why.
     if (onMarkHired) { onMarkHired(c); return; }
+    const workerType = await askWorkerType(candName(c));
+    if (!workerType) return;
     const why = note.trim() || await dialog.prompt(`Mark ${candName(c)} hired without the hiring packet? Say why - for example "signed the offer on paper".`,
       { title: 'Mark Hired By Hand', confirmText: 'Mark Hired', required: true });
-    if (why) onStage(c, 'hired', why);
+    if (why) onStage(c, 'hired', why, { worker_type: workerType });
   }
   // Skip To (Pranshu, 12/16/2026): HR for the company sends them to any stage at
   // once. Offer opens Make An Offer and Hired is Mark Hired By Hand - each still

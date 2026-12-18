@@ -620,6 +620,8 @@ def resolve_person_folder(slot: str, emp, db) -> dict:
                 other = "Employees" if ctx["bucket"] == "Contractors" else "Contractors"
                 other_segs = [s for s in fill(rest_template, {**ctx, "bucket": other}).split("/") if s]
                 got = _match_path_from(entity_root, other_segs)
+            if got is None and "{bucket}" in rest_template:
+                got = _match_inactive(entity_root, rest_template, ctx)
             if got:
                 return {"folder": got, "source": "template", "proposed": filled}
             # Filing never goes looking elsewhere once the company's own HR
@@ -904,6 +906,13 @@ def _try_new_hire_folder(emp_id: str) -> tuple:
             return "", ""
         with svc.patient(60):
             folder = provision_person_folder(emp, db, new_hire=True)
+            # A rehire's folder waits in #Inactive, or a contractor coming back
+            # as an employee in Contractors: it comes back where it belongs.
+            try:
+                folder = place_person_folder(emp, db) or folder
+            except ValueError as e:            # the folder is theirs all the same
+                _tell_hr(emp_id, "Egnyte Folder Not Moved",
+                         f"Nexus could not move {{name}}'s Egnyte folder: {e} Move it on Egnyte by hand.")
         if emp.work_email:
             import egnyte_docs_cache
             egnyte_docs_cache.forget(emp.work_email.lower())
@@ -921,26 +930,9 @@ def _tell_hr_no_folder(emp_id: str, why: str) -> None:
     """HR hears that the new hire has no folder and files their documents by
     hand (Pranshu, 12/09/2026) - the company's HR contact, else the Super
     Administrators; the bell opens the person's Documents tab."""
-    from models import NexusEmployee
-    db = SessionLocal()
-    try:
-        emp = db.query(NexusEmployee).filter(NexusEmployee.id == emp_id).first()
-        if emp is None:
-            return
-        import hr_life_events
-        import hr_probation
-        from routers.hr import _hr_notify
-        name = person_label(emp) or "The new hire"
-        for to in hr_probation.hr_recipients(db, emp):
-            _hr_notify(db, to, f"Egnyte Folder Not Made - {name}",
-                       f"Nexus could not make {name}'s Egnyte folder: {why.rstrip('!')} Make it on their Documents "
-                       "tab (Create Folder, or Choose Existing Folder) and file their hiring documents there by hand.",
-                       ref_id=emp.id, requested_by="nexus", action=hr_life_events._documents_action(emp))
-        db.commit()
-    except Exception as e:   # noqa: BLE001 - a thread has nobody to raise to
-        print(f"[egnyte] HR not told about {emp_id}'s folder: {type(e).__name__}: {e}")
-    finally:
-        db.close()
+    _tell_hr(emp_id, "Egnyte Folder Not Made",
+             f"Nexus could not make {{name}}'s Egnyte folder: {why.rstrip('!')} Make it on their Documents "
+             "tab (Create Folder, or Choose Existing Folder) and file their hiring documents there by hand.")
 
 
 def provision_new_hire(emp_id: str, tell_hr: bool = False) -> str:
@@ -958,6 +950,179 @@ def provision_new_hire(emp_id: str, tell_hr: bool = False) -> str:
     if why and tell_hr:
         _tell_hr_no_folder(emp_id, why)
     return "" if why else folder
+
+
+# ── where the person's folder sits (Charmi / Neil call, 12/18/2026) ────────
+# Employees or Contractors by their employment type, and inside that bucket's
+# #Inactive once they have left: "anyone who has left or is no longer with the
+# company is now inactive" - "if the offboarding is complete, it needs to move
+# into inactive." A folder is moved only from one of these four places to
+# another; one HR keeps anywhere else, or a folder group, stays where it is.
+
+INACTIVE = "#Inactive"
+
+
+def _is_inactive(name: str) -> bool:
+    return _fold(name).lstrip("#").strip() == "inactive"
+
+
+def _inactive_child(parent: str) -> str | None:
+    """`parent`'s #Inactive folder as Egnyte names it ("#Inactive", "Inactive")."""
+    return next((n for n in (_list_children(parent) or []) if _is_inactive(n)), None)
+
+
+def _person_seg(rest_template: str) -> int:
+    segs = [s for s in rest_template.split("/") if s]
+    return next((i for i, s in enumerate(segs) if "{person}" in s), -1)
+
+
+def _match_inactive(entity_root: str, rest_template: str, ctx: dict) -> str | None:
+    """The person's folder inside Employees/#Inactive or Contractors/#Inactive
+    (their own bucket first), the template's tail kept."""
+    i = _person_seg(rest_template)
+    if i < 1:
+        return None
+    other = "Employees" if ctx["bucket"] == "Contractors" else "Contractors"
+    for bucket in (ctx["bucket"], other):
+        segs = [s for s in fill(rest_template, {**ctx, "bucket": bucket}).split("/") if s]
+        parent = _match_path_from(entity_root, segs[:i])
+        inactive = _inactive_child(parent) if parent else None
+        if inactive:
+            got = _match_path_from(f"{parent}/{inactive}", segs[i:])
+            if got:
+                return got
+    return None
+
+
+def _same_path(a: str, b: str) -> bool:
+    return _fold((a or "").rstrip("/")) == _fold((b or "").rstrip("/"))
+
+
+def place_person_folder(emp, db) -> str:
+    """Move the person's folder to where it belongs now - their bucket, and its
+    #Inactive once they are Left - and return the new path ('' = nothing moved).
+    A pinned folder's pin follows it. Raises ValueError with a human message
+    when it cannot be moved (a folder of that name is already there)."""
+    from services import egnyte as svc
+    if group_for_person(emp, db):
+        return ""                              # a folder group decides where they are
+    template, _src = effective("people.person-folder")
+    entities_root, rest = _entity_parent_template(template)
+    segs = [s for s in rest.split("/") if s]
+    i = _person_seg(rest)
+    if "{entity}" not in template or i < 1 or i != len(segs) - 1 or "{bucket}" not in segs[i - 1]:
+        return ""                              # a layout without <bucket>/<person>: nothing to place
+    found = resolve_person_folder("people.person-folder", emp, db)
+    folder = found["folder"]
+    if not folder:
+        return ""                              # none yet - making one is the hire's job
+    ctx = _person_context(emp, db)
+    company = _company_folder(fill(entities_root, ctx), ctx)
+    hr = _match_path_from(company, [fill(s, ctx) for s in segs[:i - 1]])
+    if not hr:
+        return ""
+    places = []                                # (bucket, path) of the four places Nexus manages
+    for bucket in ("Employees", "Contractors"):
+        name = _match_child(hr, bucket)
+        if name:
+            places.append((bucket, f"{hr}/{name}"))
+            inactive = _inactive_child(f"{hr}/{name}")
+            if inactive:
+                places.append((bucket, f"{hr}/{name}/{inactive}"))
+    parent, _, leaf = svc.norm(folder).rpartition("/")
+    if found["source"] != "override" and not _same_person(leaf, ctx["person"]):
+        return ""                              # a longer name is someone else's folder - never moved
+    if not any(_same_path(parent, p) for _b, p in places):
+        return ""                              # HR keeps it somewhere else on purpose
+    bucket_dir = next((p for b, p in places if b == ctx["bucket"] and not _is_inactive(p.rsplit("/", 1)[1])), "")
+    want = bucket_dir or f"{hr}/{ctx['bucket']}"
+    if (emp.status or "") == "offboarded":
+        inactive = _inactive_child(want) if bucket_dir else None
+        want = f"{want}/{inactive or INACTIVE}"
+    if _same_path(parent, want):
+        return ""
+    dest = svc.norm(f"{want}/{leaf}")
+    if _exists(dest):
+        raise ValueError(f"{dest} is already there, so {leaf} was left in {parent} - move it by hand.")
+    # Contractors or #Inactive the first time - each level made in turn (a made one is left as it is).
+    for level in ([want.rsplit("/", 1)[0]] if (emp.status or "") == "offboarded" else []) + [want]:
+        svc.create_folder(level)
+    svc.move_item(folder, dest)
+    email = (emp.work_email or "").lower()
+    if found["source"] == "override" and email:
+        from models import EgnyteWiring
+        row = (db.query(EgnyteWiring)
+               .filter(EgnyteWiring.slot == "people.person-folder", EgnyteWiring.scope_id == email).first())
+        if row is not None:
+            row.path, row.updated_by, row.updated_at = dest, "nexus", now_iso()
+            db.commit()
+    if email:
+        import egnyte_docs_cache
+        egnyte_docs_cache.forget(email)
+    return dest
+
+
+def _tell_hr(emp_id: str, title: str, text: str) -> None:
+    """A bell to the person's HR (the company's HR contact, else the Super
+    Administrators) that opens their Documents tab."""
+    from models import NexusEmployee
+    db = SessionLocal()
+    try:
+        emp = db.query(NexusEmployee).filter(NexusEmployee.id == emp_id).first()
+        if emp is None:
+            return
+        import hr_life_events
+        import hr_probation
+        from routers.hr import _hr_notify
+        name = person_label(emp) or "This person"
+        for to in hr_probation.hr_recipients(db, emp):
+            _hr_notify(db, to, f"{title} - {name}", text.replace("{name}", name), ref_id=emp.id,
+                       requested_by="nexus", action=hr_life_events._documents_action(emp))
+        db.commit()
+    except Exception as e:   # noqa: BLE001 - a thread has nobody to raise to
+        print(f"[egnyte] HR not told about {emp_id}: {type(e).__name__}: {e}")
+    finally:
+        db.close()
+
+
+def _place_now(emp_id: str) -> None:
+    """A thread's whole body, never raises: place the folder, a busy Egnyte
+    tried again; HR is told when it still cannot be moved."""
+    from models import NexusEmployee
+    from services import egnyte as svc
+    why = ""
+    for wait in (0, *NEW_HIRE_RETRY_SEC):
+        time.sleep(wait)
+        db = SessionLocal()
+        try:
+            emp = db.query(NexusEmployee).filter(NexusEmployee.id == emp_id).first()
+            if emp is None:
+                return
+            with svc.patient(60):
+                place_person_folder(emp, db)
+            return
+        except ValueError as e:
+            why = str(e)
+            break
+        except Exception as e:   # noqa: BLE001 - Egnyte busy or down: tried again
+            print(f"[egnyte] folder not placed for {emp_id}: {type(e).__name__}: {e}")
+            why = "Egnyte did not answer after several tries."
+        finally:
+            db.close()
+    if why:
+        _tell_hr(emp_id, "Egnyte Folder Not Moved",
+                 f"Nexus could not move {{name}}'s Egnyte folder: {why} Move it on Egnyte by hand.")
+
+
+def place_folder_later(emp_id: str) -> None:
+    """After a change that moves the folder (Left, back from Left, Employee <->
+    Contractor) is committed: place it from a thread. Nothing when Egnyte is
+    not connected."""
+    from services import egnyte as svc
+    if not svc.configured():
+        return
+    import threading
+    threading.Thread(target=_place_now, args=(emp_id,), name="place-person-folder", daemon=True).start()
 
 
 def folder_after_hire(db, emp, tell_hr: bool = False) -> None:

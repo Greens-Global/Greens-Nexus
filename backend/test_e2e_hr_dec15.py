@@ -144,7 +144,7 @@ class HireByHandJourney(Dec15Case):
         return cid
 
     def _hire(self, cid, note="Offer signed on paper"):
-        return self.client.patch(f"/hr/candidates/{cid}", json={"stage": "hired", "stage_note": note})
+        return self.client.patch(f"/hr/candidates/{cid}", json={"stage": "hired", "stage_note": note, "worker_type": "employee"})
 
     def test_nine_hires_from_every_open_stage_and_the_refusals(self):
         plan = [(1, "applied", CO), (2, "screening", CO), (3, "interview", CO), (4, "decision", CO),

@@ -90,7 +90,8 @@ class Base(unittest.TestCase):
         return self.db.query(models.HrCandidate).filter_by(id=cid).first()
 
     def _move(self, cid, stage, note=""):
-        return hr.update_candidate(cid, hr.CandidateUpdate(stage=stage, stage_note=note), user=HR_USER, db=self.db)
+        extra = {"worker_type": "employee"} if stage == "hired" else {}       # Mark Hired By Hand asks (12/18/2026)
+        return hr.update_candidate(cid, hr.CandidateUpdate(stage=stage, stage_note=note, **extra), user=HR_USER, db=self.db)
 
     def _schedule(self, cid, who=(NEIL,), at="2030-11-04T17:00:00Z", **kw):
         return hi.schedule_interview(cid, hi.ScheduleIn(at=at, interviewer_emails=list(who), **kw),
