@@ -12,7 +12,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 const calls = {
   cvCredentials: vi.fn(), cvRequests: vi.fn(), cvLogs: vi.fn(), cvOtpStatus: vi.fn(), cvAccess: vi.fn(),
   cvReveal: vi.fn(), cvRequest: vi.fn(), cvApproveRequest: vi.fn(), cvDenyRequest: vi.fn(), cvCopied: vi.fn(),
-  getProjectDepartments: vi.fn(), getPeopleDirectory: vi.fn(), cvPersonal: vi.fn(), cvPersonalLockStatus: vi.fn(() => Promise.resolve({ hasPassword: true })),
+  getProjectDepartments: vi.fn(), cvAudienceOptions: vi.fn(), getPeopleDirectory: vi.fn(), cvPersonal: vi.fn(), cvPersonalLockStatus: vi.fn(() => Promise.resolve({ hasPassword: true })),
 };
 vi.mock('../api', () => ({ api: new Proxy({}, { get: (_t, k) => (...a) => (calls[k] ? calls[k](...a) : Promise.resolve({})) }) }));
 vi.mock('../contexts/RoleContext', () => ({
@@ -45,6 +45,7 @@ beforeEach(() => {
   calls.getProjectDepartments.mockResolvedValue([{ name: 'Accounting' }, { name: 'IT' }]);
   calls.getPeopleDirectory.mockResolvedValue([{ email: 'olive@x.com', name: 'Olive Owner' }, { email: 'ben@x.com', name: 'Ben Builder' }]);
   calls.cvPersonal.mockResolvedValue([]);
+  calls.cvAudienceOptions.mockResolvedValue({ companies: [], departments: [], sites: [] });
   calls.cvPersonalLockStatus.mockResolvedValue({ hasPassword: true });
   try { localStorage.clear(); } catch { /* none */ }
 });
@@ -254,6 +255,34 @@ describe('Passwords', () => {
     expect(row('c1')).toBeTruthy();
     expect(row('c6')).toBeNull();                                                       // the pick is the department, exactly
     fireEvent.click(within(document.querySelector('[data-facet]')).getByRole('button', { name: 'Clear' }));
+    expect(row('c6')).toBeTruthy();
+  });
+
+  it('opens on my own department, keeps what I pick for next time, and a link leaves the list whole (Neil, 12/18/2026)', async () => {
+    const wiki = { ...mine, id: 'c6', name: 'Accounting Wiki', dept: 'IT' };
+    calls.cvCredentials.mockResolvedValue([mine, wiki, theirs]);
+    calls.cvAudienceOptions.mockResolvedValue({ companies: [], departments: [], sites: [], me: { companyId: '', dept: 'Accounting' } });
+    const pickText = () => within(document.querySelector('[data-dept-pick]')).getByRole('button').textContent;
+    const first = render(<CredentialVaultApp />);
+    await ready();
+    await waitFor(() => expect(row('c6')).toBeNull());                                 // IT's wiki waits behind the pick
+    expect(pickText()).toMatch(/^Accounting/);
+    fireEvent.click(within(document.querySelector('[data-dept-pick]')).getByRole('button'));
+    fireEvent.click(screen.getByRole('option', { name: /All Departments/ }));
+    expect(row('c6')).toBeTruthy();
+    first.unmount();
+    render(<CredentialVaultApp />);                                                    // next time: All Departments, as I left it
+    await ready();
+    await waitFor(() => expect(calls.cvAudienceOptions).toHaveBeenCalledTimes(2));
+    expect(row('c6')).toBeTruthy();
+    expect(pickText()).toMatch(/^All Departments/);
+  });
+  it('a link to a login lands on the whole list, whatever my department', async () => {
+    calls.cvCredentials.mockResolvedValue([mine, { ...mine, id: 'c6', name: 'Accounting Wiki', dept: 'IT' }, theirs]);
+    calls.cvAudienceOptions.mockResolvedValue({ companies: [], departments: [], sites: [], me: { companyId: '', dept: 'Accounting' } });
+    render(<CredentialVaultApp activeSub="cred-c6" />);
+    expect(await screen.findByRole('dialog', { name: 'Accounting Wiki' })).toBeTruthy();
+    await waitFor(() => expect(calls.cvAudienceOptions).toHaveBeenCalled());
     expect(row('c6')).toBeTruthy();
   });
 
