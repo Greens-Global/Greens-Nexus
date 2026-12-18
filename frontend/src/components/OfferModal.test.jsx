@@ -340,7 +340,7 @@ describe('OfferModal - the 12/18/2026 cleanup', () => {
     expect(screen.queryByText(/Edit Offer Letter In Documents/)).toBeNull();
   });
 
-  it('says which clock the hours are on, and sends a one-off document with the offer', async () => {
+  it('says which clock the hours are on; a one-off document is added on the next screen, not here', async () => {
     offerOptions.mockImplementation(opts({ zones: { company: { zone: 'America/Los_Angeles', name: 'PT' }, local: { zone: 'Asia/Kolkata', name: 'IST' } } }));
     getDocTemplates.mockResolvedValueOnce([{ id: 'jd-1', name: 'Job Description', category: 'job_description', publishedVersion: 1 },
       { id: 't-add', name: 'Accommodation Addendum', category: 'hr', publishedVersion: 1 }]);
@@ -351,15 +351,13 @@ describe('OfferModal - the 12/18/2026 cleanup', () => {
     expect(zone.value).toBe('company');
     expect(screen.getByText(/local time \(IST\), with company time \(PT\) beside them/)).toBeTruthy();
     fireEvent.change(zone, { target: { value: 'local' } });
-    // Add a Document lists every template; tick as many as wanted (Pranshu, 12/18/2026).
-    fireEvent.click(screen.getByRole('button', { name: /Add a Document/ }));
-    fireEvent.click(await screen.findByLabelText('Add Accommodation Addendum'));
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    expect(screen.getByRole('list', { name: 'Additional documents' }).textContent).toBe('Accommodation Addendum');
-    expect(screen.getByText(/For Jane only - an addendum.*It goes out with Analyst Hiring, after the offer is signed\./)).toBeTruthy();
+    // Additional Documents moved to the offer's review (Pranshu, 12/18/2026): the form only says so.
+    expect(screen.queryByRole('button', { name: /Add a Document/ })).toBeNull();
+    expect(screen.getByText(/Anything else Jane needs - an addendum, for example - is added on the next screen/)).toBeTruthy();
     await previewThenCreate();
     await waitFor(() => expect(startOffer).toHaveBeenCalled());
-    expect(startOffer.mock.calls[0][1].inputs).toMatchObject({ hours_in: 'local', extra_docs: ['t-add'] });
+    expect(startOffer.mock.calls[0][1].inputs).toMatchObject({ hours_in: 'local' });
+    expect(startOffer.mock.calls[0][1].inputs.extra_docs).toBeUndefined();
   });
 
   it('one clock: no choice to make', async () => {

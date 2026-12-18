@@ -28,6 +28,8 @@ export default function OwnWordingBuilder({ eventId, doc, firstName, onSaved, on
   const saveLabel = `Save For ${firstName || 'This Candidate'}`;
   // The editor is given its load and save once; they read the latest callbacks from here.
   const live = useRef({});
+  // An offer's own document (the letter, the job description), or one added for this hire (`doc.added`).
+  const [read, write] = doc.added ? [api.getAddedWording, api.saveAddedWording] : [api.getOwnWording, api.saveOwnWording];
   useEffect(() => { live.current = { onSaved, onClose, toastOk }; });
 
   const kindApi = useMemo(() => {
@@ -35,7 +37,7 @@ export default function OwnWordingBuilder({ eventId, doc, firstName, onSaved, on
       if (!typed.current) { live.current.onClose(); return; }           // nothing was changed
       setBusy(true);
       try {
-        const review = await api.saveOwnWording(eventId, doc.documentId, typed.current);
+        const review = await write(eventId, doc.documentId, typed.current);
         live.current.toastOk?.(`Saved - changed for ${who} only.`);
         live.current.onSaved(review);
       } catch (e) {
@@ -45,7 +47,7 @@ export default function OwnWordingBuilder({ eventId, doc, firstName, onSaved, on
     };
     return {
       nameKey: 'name', saveLabel, save,
-      get: () => api.getOwnWording(eventId, doc.documentId).then((d) => ({
+      get: () => read(eventId, doc.documentId).then((d) => ({
         id: doc.documentId, name: `${doc.templateName || doc.title || 'Document'} - For ${who} Only`, status: 'active', content: d.content })),
       // The editor autosaves; the offer hears once, on Save.
       update: (_id, body) => {
@@ -60,7 +62,7 @@ export default function OwnWordingBuilder({ eventId, doc, firstName, onSaved, on
       getVersions: () => Promise.resolve([]),
       getVersion: () => Promise.reject(new Error('This document has no earlier versions.')),
     };
-  }, [eventId, doc.documentId, doc.templateName, doc.title, who, saveLabel]);
+  }, [eventId, doc.documentId, doc.templateName, doc.title, who, saveLabel, read, write]);
 
   // The X: straight out when nothing changed, else it asks - never a silent loss, never a silent save.
   const close = () => (typed.current ? setNotice({ unsaved: true }) : onClose());

@@ -693,6 +693,22 @@ def timings(inputs: dict) -> dict:
     return out
 
 
+def _added_docs(db: Session, ev, d: dict) -> dict:
+    """An offer's Additional Documents for its review: what was added for this
+    hire, and what the hiring packet that follows already holds (so the list
+    to pick from can say so)."""
+    if ev.kind != "offer":
+        return {}
+    names = {t.id: t.name for t in db.query(DocTemplate).filter(DocTemplate.id.in_(d.get("extra_docs") or [""])).all()}
+    packet = (db.query(HrPacketSetting).filter(HrPacketSetting.id == d.get("hire_packet_id")).first()
+              if d.get("hire_packet_id") else None)
+    own = d.get("own_wording") or {}
+    return {"addedDocs": [{"id": t, "name": names.get(t, "A template that is archived or gone"), "reworded": t in own}
+                          for t in d.get("extra_docs") or []],
+            "packetName": (packet.name if packet is not None else "") or "",
+            "packetDocIds": template_ids_for(packet, {**d, "extra_docs": []}, "hire") if packet is not None else []}
+
+
 def document_letterhead(db: Session, setting: HrPacketSetting, snap: Snap) -> str:
     """The letterhead a packet document prints: none unless the template
     requires one; then the packet's (picked for its company), else the
@@ -1272,6 +1288,7 @@ def review_out(db: Session, ev, user: dict, *, can_see_pay: bool) -> dict:
              "managerName": name_of(db, d["manager_email"]) if d.get("manager_email") else "",
              "backupManagerName": name_of(db, d["backup_manager_email"]) if d.get("backup_manager_email") else "",
              "workLocation": d.get("work_location", ""),
+             **_added_docs(db, ev, d),
              "workStart": d.get("work_start", ""), "workEnd": d.get("work_end", ""),
              "workDays": list(d.get("work_days") or []), "timingsText": d.get("timings_text", ""),
              "schedule": timings(d).get("work_schedule", ""), "jdTemplateId": d.get("jd_template_id", ""),
@@ -2360,7 +2377,9 @@ def template_ids_for(setting: Optional[HrPacketSetting], inputs: dict, kind: str
     ids = list((setting.doc_template_ids or []) if setting is not None else [])
     ids += [t for t in block_ids(setting, d.get("department", ""), d.get("role_id", "")) if t not in ids]
     if kind != "offer":
-        ids = with_role_docs(ids, d.get("role_docs"), d.get("country", ""), d.get("region", ""))
+        # The role's own, then the documents added for this hire alone on the offer (12/18/2026).
+        ids = with_role_docs(ids, list(d.get("role_docs") or []) + [{"templateId": t} for t in d.get("extra_docs") or []],
+                             d.get("country", ""), d.get("region", ""))
     if kind == "offer":
         jd = ("" if not d.get("jd_in_offer") or d.get("role_jd_file") or not offer_has_jd(d)
               else d.get("jd_template_id") or "")

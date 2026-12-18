@@ -185,6 +185,7 @@ class OfferScreenTests(unittest.TestCase):
         self._tpl("t-addendum")
         d = self._details(extra_docs=["t-addendum", "t-addendum", ""])
         self.assertEqual(d["extra_docs"], ["t-addendum"])
+        self.assertEqual(d["role_docs"], [])                 # kept apart from the role's own documents
         packet = SimpleNamespace(doc_template_ids=["t-nda"], team_blocks=[], role_blocks=[])
         self.assertEqual(hpd.template_ids_for(packet, d, "hire"), ["t-nda", "t-addendum"])
         self.assertNotIn("t-addendum", hpd.template_ids_for(packet, {**d, "jd_in_offer": True}, "offer"))

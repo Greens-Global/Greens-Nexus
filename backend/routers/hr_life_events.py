@@ -1131,6 +1131,33 @@ def save_own_wording(eid: str, did: str, body: OwnWordingIn, user: dict = Depend
     return hpd.review_out(db, ev, user, can_see_pay=_offer_pay(user, db, ev))
 
 
+@router.get("/life-events/{eid}/added/{tid}/wording")
+def read_added_wording(eid: str, tid: str, user: dict = Depends(require_hr_read), db: Session = Depends(get_db)):
+    """An Additional Document of an offer, to change for this hire alone."""
+    ev = db.query(HrLifeEvent).filter(HrLifeEvent.id == eid).first()
+    if not ev:
+        raise HTTPException(404, "Not found")
+    _event_in_scope(db, ev, hr_scope(user, db))
+    try:
+        return hle.added_wording_read(db, ev, tid)
+    except hle.PacketError as e:
+        _raise(e)
+
+
+@router.put("/life-events/{eid}/added/{tid}/wording")
+def save_added_wording(eid: str, tid: str, body: OwnWordingIn, user: dict = Depends(require_hr_write),
+                       db: Session = Depends(get_db)):
+    """Keep an Additional Document's wording for this hire only - the template
+    in Documents is never changed. `content` null puts the template's back."""
+    ev = _locked_event(db, eid, user)
+    try:
+        hle.added_wording_save(db, ev, user, tid, body.content)
+    except hle.PacketError as e:
+        db.rollback()
+        _raise(e)
+    return hpd.review_out(db, ev, user, can_see_pay=_offer_pay(user, db, ev))
+
+
 @router.post("/life-events/{eid}/regenerate")
 def regenerate_packet(eid: str, user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
     """Bring the documents up to date (a template was published, a value or a

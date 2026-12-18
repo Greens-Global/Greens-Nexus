@@ -16,7 +16,7 @@
 //     hired, and the hiring packet starts by itself.
 // Problems show only when Continue is pressed, on the step they belong to.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FileSignature, AlertTriangle, CheckCircle, ArrowRight, ArrowLeft, Check, Info, RefreshCw, X, Plus } from 'lucide-react';
+import { FileSignature, AlertTriangle, CheckCircle, ArrowRight, ArrowLeft, Check, Info, RefreshCw } from 'lucide-react';
 import { api } from '../api';
 import { jdTemplates } from '../lib/templateCategories';
 import { currencyOptions } from '../asset/lib/currency';
@@ -28,7 +28,6 @@ import SheetHead from './hiring/SheetHead';
 import { worksInLabel } from '../lib/usStates';
 import WorksInSelect from './WorksInSelect';
 import { leadsFor } from './HiringSchedule';
-import { TemplateList } from './roleDocs/TemplatePicker';
 
 const OTHER_ROLE = '__other__';
 const FREQUENCIES = [['annual', 'Per Year'], ['monthly', 'Per Month'], ['semimonthly', 'Twice A Month'], ['biweekly', 'Every Two Weeks'], ['weekly', 'Per Week']];
@@ -110,13 +109,12 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
   const [person, setPerson] = useState({ first_name: c.firstName || '', last_name: c.lastName || '', address: '' });
   // hours_in: the zone the hours are typed in - the company's, or the hire's own (12/18/2026).
   const [timing, setTiming] = useState({ work_start: '09:00', work_end: '17:00', work_days: ['mon', 'tue', 'wed', 'thu', 'fri'], timings_text: '', hours_in: 'company' });
-  const [extraDocs, setExtraDocs] = useState([]);      // one-off documents for this hire's packet
-  const [templates, setTemplates] = useState([]);      // what Add Another Document offers
+  const [templates, setTemplates] = useState([]);      // every active template, for the role's own job description
   // Per Month first (Pranshu, 12/16/2026: "it will be default to monthly, not yearly").
   const [pay, setPay] = useState({ base: '', payBasis: 'salary', frequency: 'monthly', currency: 'USD' });
   const [answers, setAnswers] = useState({});          // the documents' own HR Answers questions
   const [jdChoice, setJdChoice] = useState('');        // a job description document HR picked by hand
-  const [adding, setAdding] = useState(false);          // the Add a Document list is open
+
   const [jds, setJds] = useState([]);
   const [newDuties, setNewDuties] = useState('');       // "Other": the new role's duties, typed here
   const [roles, setRoles] = useState({ roles: [], departments: [], leads: {} });
@@ -271,7 +269,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
     return {
       inputs: { ...f, ...who, work_location: workLocation, role_id: roleId, new_role_name: isOther ? f.new_role_name.trim() : '',
                 offer_from: fromEmail !== undefined ? 'person' : fromKind, offer_from_email: fromEmail || '',
-                ...timing, hours_in: twoZones ? timing.hours_in : 'company', extra_docs: extraDocs,
+                ...timing, hours_in: twoZones ? timing.hours_in : 'company',
                 jd_template_id: jdFile || jdOff ? '' : jdId, new_role_duties: isOther ? newDuties.trim() : '',
                 packet_id: chosenId, merge: plain },
       pay: canSeePay && String(pay.base).trim() ? { ...pay, base: Number(pay.base) } : null,
@@ -405,11 +403,8 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
   // ── the offer's documents, beside the form (Pranshu, 12/18/2026: "very hidden at below ... it should
   // be somewhat here") - what goes with the offer, what follows with the hiring packet, and the one place
   // to add a document for this hire alone. Rows and hairlines, no boxes.
-  const tplName = (id) => templates.find(t => t.id === id)?.name || 'Document';
   const whom = first === 'They' ? 'this hire' : first;
   const roleName = isOther ? (f.new_role_name.trim() || 'the new role') : pickedRole?.name || 'the role';
-  const inPacket = new Set(packet?.templateIds || []);
-  const inOffer = new Set([...(letter?.templateIds || []), jdId].filter(Boolean));
   // The role's other documents that go with the offer (an NDA placed there), by name.
   const alsoWithOffer = (pickedRole?.offerDocs || []).filter(d => d.kind !== 'jd' && d.kind !== 'no_jd').map(d => d.name).filter(Boolean);
   // A role's own template is listed even when it is not one of the Job Description documents.
@@ -450,42 +445,10 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
           <Warn>{pickedRole.name} has no job description yet - type its duties or upload a file under Settings &gt; People &amp; Access &gt; Roles.</Warn>
         )}
 
-        {/* One-off documents for this hire (Neil, 12/18/2026: "do you want to add anything else?"). */}
-        <div style={lbl}>Additional Documents <span style={{ fontWeight: 500, color: 'var(--muted)' }}>(optional)</span></div>
-        {extraDocs.length > 0 && (
-          <div role="list" aria-label="Additional documents" style={{ borderTop: '1px solid var(--line)', marginBottom: 10 }}>
-            {extraDocs.map(id => (
-              <div key={id} role="listitem" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderBottom: '1px solid var(--line)', fontSize: 13 }}>
-                <span style={{ flex: 1, minWidth: 0, fontWeight: 600, wordBreak: 'break-word' }}>{tplName(id)}</span>
-                <button type="button" aria-label={`Remove ${tplName(id)}`} title="Remove" onClick={() => setExtraDocs(l => l.filter(x => x !== id))}
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4, flex: 'none' }}><X size={14} /></button>
-              </div>
-            ))}
-          </div>
-        )}
-        <button type="button" className="secondary-btn" onClick={() => setAdding(true)} style={smallBtn}><Plus size={13} /> Add a Document</button>
-        <div style={hint}>For {whom} only - an addendum, or anything outside {roleName}&apos;s usual documents. {packet ? `It goes out with ${packet.name}, after the offer is signed.` : 'It goes out with the hiring packet, after the offer is signed.'}</div>
+        <div style={hint}>Anything else {whom === 'this hire' ? 'they need' : `${whom} needs`} - an addendum, for example - is added on the next screen, once the letter is created.</div>
       </div>
     </div>
   );
-  // Every template, searched, ticked as many as wanted (Pranshu, 12/18/2026).
-  const addSheet = adding && (
-    <Modal title="Add a Document" onClose={() => setAdding(false)} width="620px" minHeight="70vh" zIndex={4200}
-      footer={() => (<>
-        <span style={{ flex: 1, fontSize: 13, color: 'var(--muted)' }}>{extraDocs.length ? `${extraDocs.length} added for ${whom}` : 'Nothing added yet'}</span>
-        <button type="button" className="primary-btn" onClick={() => setAdding(false)}>Done</button>
-      </>)}>
-      <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 14 }}>Tick every document {whom} should get with the hiring packet. It is for this hire only - {roleName}&apos;s own documents do not change.</div>
-      <TemplateList templates={templates}
-        dim={t => (inOffer.has(t.id) ? 'already goes with the offer' : inPacket.has(t.id) ? 'already in the hiring packet'
-          : !t.publishedVersion ? 'a draft - publish it in Documents before it can go out' : '')}
-        action={t => (
-          <input type="checkbox" aria-label={`Add ${t.name}`} checked={extraDocs.includes(t.id)} style={{ accentColor: 'hsl(var(--color-green))', width: 16, height: 16, flex: 'none', cursor: 'pointer' }}
-            onChange={e => setExtraDocs(l => (e.target.checked ? [...l, t.id] : l.filter(x => x !== t.id)))} />
-        )} />
-    </Modal>
-  );
-
   // ── step 2: the offer ──
   const offerStep = (
     <div ref={colsRef} style={{ display: 'grid', gridTemplateColumns: wide ? 'minmax(0, 1.7fr) minmax(300px, 1fr)' : 'minmax(0, 1fr)', columnGap: 36, alignItems: 'stretch' }}>
@@ -716,7 +679,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
   const last = step === 'preview';
   // Anything answered here is not lost to a stray click outside (11/14/2026).
   const dirty = step !== 'who' || !!who.worker_type || !!String(pay.base || '').trim() || Object.keys(answers).length > 0
-    || !!newDuties.trim() || !!person.address.trim() || !!chosenId || extraDocs.length > 0;
+    || !!newDuties.trim() || !!person.address.trim() || !!chosenId;
   const stepTabs = (
     <div role="tablist" aria-label="Offer steps" className="scroll-tabs" style={{ display: 'flex', gap: 4, marginTop: 16, borderBottom: '1px solid var(--line)', overflowX: 'auto' }}>
       {steps.map(([k, label], i) => {
@@ -764,7 +727,6 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
       </>)}>
       {body}
       {shown.map(x => <Warn key={x}>{x}</Warn>)}
-      {addSheet}
     </Modal>
   );
 }

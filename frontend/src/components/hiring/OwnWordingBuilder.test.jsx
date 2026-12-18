@@ -8,7 +8,10 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 // refuses is said in the editor with a way out.
 const getOwnWording = vi.fn(() => Promise.resolve({ title: 'Offer Letter', content: { pages: [{ id: 'p1', json: { type: 'doc' } }] }, reworded: false }));
 const saveOwnWording = vi.fn(() => Promise.resolve({ documents: [] }));
-vi.mock('../../api', () => ({ api: { getOwnWording: (...a) => getOwnWording(...a), saveOwnWording: (...a) => saveOwnWording(...a) } }));
+const getAddedWording = vi.fn(() => Promise.resolve({ title: 'Addendum', content: { pages: [] }, reworded: false }));
+const saveAddedWording = vi.fn(() => Promise.resolve({ documents: [] }));
+vi.mock('../../api', () => ({ api: { getOwnWording: (...a) => getOwnWording(...a), saveOwnWording: (...a) => saveOwnWording(...a),
+  getAddedWording: (...a) => getAddedWording(...a), saveAddedWording: (...a) => saveAddedWording(...a) } }));
 // The editor, reduced to what this screen gives it: where it loads and saves, and Close.
 vi.mock('../DocumentBuilder', () => ({ default: ({ kind, kindApi, docId, onClose }) => (
   <div data-kind={kind}>
@@ -100,6 +103,18 @@ describe('OwnWordingBuilder', () => {
     fireEvent.click(screen.getByText('opening report'));   // Ctrl+Z: the document as it opened again
     fireEvent.click(screen.getByText('close'));
     expect(p.onClose).toHaveBeenCalled();
+    expect(saveOwnWording).not.toHaveBeenCalled();
+  });
+
+  it('a document added for this hire is read and kept through its own route, by its template', async () => {
+    const p = mount({ doc: { documentId: 't-add', templateName: 'Accommodation Addendum', title: 'Accommodation Addendum', added: true } });
+    fireEvent.click(screen.getByText('load'));
+    expect(getAddedWording).toHaveBeenCalledWith('ev1', 't-add');
+    fireEvent.click(screen.getByText('opening report'));
+    fireEvent.click(screen.getByText('autosave'));
+    fireEvent.click(screen.getByText('Save For Jane'));
+    await waitFor(() => expect(p.onSaved).toHaveBeenCalled());
+    expect(saveAddedWording).toHaveBeenCalledWith('ev1', 't-add', { pages: ['typed'] });
     expect(saveOwnWording).not.toHaveBeenCalled();
   });
 });
