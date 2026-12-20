@@ -87,7 +87,8 @@ class TypedWhileSigningTests(OfferCase):
 
     def test_details_form_and_signing_answers_land_on_the_profile(self):
         packet, req = self._to_signing({"date_of_birth": "04/12/1990", "city": "Irvine, CA", "pin_code": "92618"})
-        boxes = {f["label"]: f for f in req.fields or [] if f.get("type") == "text"}
+        # The packet's first document follows its contents page (12/18/2026).
+        boxes = {f["label"]: f for f in req.documents[0]["fields"] if f.get("type") == "text"}
         self.assertEqual(boxes["Ifsc Code"]["token"], "ifsc_code")        # each box knows its variable
         party = self._party(req.id, CAND)
         c = self.client
@@ -117,9 +118,11 @@ class TypedWhileSigningTests(OfferCase):
     def test_an_envelope_sent_before_boxes_knew_their_variable_is_read_by_label(self):
         """Packets already out on 12/16/2026 carry no token - the label still matches."""
         packet, req = self._to_signing({})
-        req.fields = [{k: v for k, v in f.items() if k != "token"} for f in req.fields or []]
+        first = req.documents[0]           # the first document, after the contents page (12/18/2026)
+        first = {**first, "fields": [{k: v for k, v in f.items() if k != "token"} for f in first["fields"]]}
+        req.documents = [first] + list(req.documents[1:])
         party = self._party(req.id, CAND)
-        boxes = {f["label"]: f["id"] for f in req.fields if f.get("type") == "text"}
+        boxes = {f["label"]: f["id"] for f in first["fields"] if f.get("type") == "text"}
         party.field_values = {boxes["Bank Account Number"]: "777", boxes["Ifsc Code"]: "021000021"}
         self.db.commit()
         fields, answers = hle._typed_while_signing(self.db, self._ev(packet.id))
