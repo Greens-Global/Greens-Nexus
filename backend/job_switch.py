@@ -65,7 +65,15 @@ def invalidate() -> None:
 
 
 def off(key: str) -> bool:
-    """True when the job is switched off. Never raises; an error means ON."""
+    """True when the job is switched off. Never raises; an error means ON.
+    On dev, the jobs that drain production's mailboxes or write people's
+    Microsoft accounts are off whatever the list says (dev_guard.FORCED_OFF)."""
+    try:
+        import dev_guard
+        if dev_guard.forced_off(str(key or "")):
+            return True
+    except Exception:
+        pass
     try:
         now = time.monotonic()
         with _lock:

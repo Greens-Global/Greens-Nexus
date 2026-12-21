@@ -179,6 +179,11 @@ export const MODULE_CAPABILITIES = {
     full:   "Also change, dismiss, reopen and check anyone's pins, and rename anyone's session.",
     tiers:  { super: 'Build Mode without a grant, and purging its media' },
   },
+  'dev-access': {
+    viewer: 'Sign in to the dev site, which carries a weekly copy of production. Every level opens the same.',
+    editor: 'The same as Viewer.',
+    full:   'The same as Viewer.',
+  },
   status: {
     viewer: "Read What's New > Status like everyone inside the company. The grant matters from Editor.",
     editor: 'Also post an incident or a planned window, add its updates, resolve it, and get the Teams message and email when something is Down.',

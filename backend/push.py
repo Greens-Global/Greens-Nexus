@@ -46,6 +46,7 @@ from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 import database
+import dev_guard
 import job_switch
 import models
 
@@ -200,11 +201,20 @@ def _send_batch(db: Session | None = None) -> int:
         dead: set = set()   # subscriptions deleted or disabled earlier in THIS pass: not sent to again
         for row in rows:
             payload = {"title": row.title, "body": row.body, "url": row.url or "/", "tag": row.tag or ""}
+            if not dev_guard.may_reach(row.email):
+                # Dev reaches Dev Testers only (dev_guard.py): the row is done,
+                # nothing sent, and it is on the Would Have Sent list.
+                dev_guard.record("push", "phone push", [row.email], row.title)
+                row.sent_at = now
+                row.error = "Skipped on dev - not a Dev Tester"
+                handled += 1
+                continue
             errors = []
             for sub in by_email.get(row.email, []):
                 if sub.id in dead:
                     continue
-                ok, err, gone = _send_one(sub, payload)
+                with dev_guard.allow_push():
+                    ok, err, gone = _send_one(sub, payload)
                 if ok:
                     sub.failures = 0
                     sub.last_ok_at = now
