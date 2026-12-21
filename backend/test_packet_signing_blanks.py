@@ -142,12 +142,13 @@ class SigningBlankTests(OfferCase):
         # Nexus Sign: one text box per blank, the new hire's, on the line the document printed.
         req = self.db.query(models.HrSignRequest).filter_by(id=self._ev(packet.id).sign_request_id).first()
         party = self._party(req.id, CAND)
-        fields = [f for f in (req.fields or []) if f.get("type") == "text"]
+        doc = req.documents[0]              # the first document, after the contents page (12/18/2026)
+        fields = [f for f in doc["fields"] if f.get("type") == "text"]
         self.assertEqual(sorted((f["label"], f["required"], bool(f.get("sensitive"))) for f in fields),
                          [("Nationality", False, True), ("WhatsApp Number", True, False)])
         self.assertTrue(all(f["role"] == party.role_key for f in fields))
         self.assertTrue(req.prints_pay)                 # a Private answer: the signed copy is restricted
-        reader = _pdf(req.pdf_storage_path)
+        reader = _pdf(doc["path"])
         pw, ph = float(reader.pages[0].mediabox.width), float(reader.pages[0].mediabox.height)
         lines = _blank_lines(reader.pages[0])
         self.assertEqual(len(lines), 2, lines)

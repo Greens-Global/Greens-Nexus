@@ -1642,6 +1642,94 @@ def duties_pdf(job_title: str, duties: str) -> bytes:
     return buf.getvalue()
 
 
+# ── the hiring packet's contents page (Neil, 12/18/2026) ─────────────────────
+# "If you add 8 items it should say 1 to 8, what the items are... if she takes
+# out an item it should change." Made at send from what THIS envelope carries
+# (the role's documents, any added for this hire, the federal forms), in
+# signing order, never saved as a document: nothing in a template or a form
+# changes. It goes first as a document of its own with nothing to sign, and
+# its page numbers are the packet's own - Nexus Sign seals the documents into
+# one PDF in this order (esign._finalize), so the signed copy matches.
+CONTENTS_NAME = "Contents.pdf"
+
+
+def page_count(pdf: bytes) -> int:
+    import io
+    from pypdf import PdfReader
+    return len(PdfReader(io.BytesIO(pdf)).pages)
+
+
+def contents_entries(docs: list, first_page: int, person: str = "") -> list:
+    """[(number, name, pages words)] for each document, starting on first_page.
+    A document titled "NDA - Jane Doe" is listed as "NDA": the page names her."""
+    out, at = [], first_page
+    tail = f" - {person}" if person else ""
+    for n, d in enumerate(docs, 1):
+        name = (d.get("name") or "Document").strip()
+        name = name[:-4] if name.lower().endswith(".pdf") else name
+        name = name[:-len(tail)] if tail and name.endswith(tail) and len(name) > len(tail) else name
+        pages = max(int(d.get("pages") or 1), 1)
+        out.append((n, name, f"Page {at}" if pages == 1 else f"Pages {at}-{at + pages - 1}"))
+        at += pages
+    return out
+
+
+def _contents_render(entries: list, *, person: str, company: str, day: str) -> bytes:
+    import io
+    from xml.sax.saxutils import escape
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import LETTER
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    st = getSampleStyleSheet()
+    body = ParagraphStyle("contents-body", parent=st["BodyText"], fontSize=11, leading=15)
+    meta = ParagraphStyle("contents-meta", parent=body, textColor=colors.HexColor("#555555"))
+    right = ParagraphStyle("contents-pages", parent=body, alignment=2)
+    head = ParagraphStyle("contents-title", parent=st["Title"], alignment=0)
+    line = " - ".join(x for x in (person, company, f"Sent {day}" if day else "") if x)
+    flow = [Paragraph("Hiring Packet Contents", head), Paragraph(escape(line), meta), Spacer(1, 18)]
+    rows = [[Paragraph(f"{n}.", body), Paragraph(escape(name), body), Paragraph(escape(pages), right)]
+            for n, name, pages in entries]
+    table = Table(rows, colWidths=[30, 330, 108], hAlign="LEFT")
+    table.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"),
+                               ("LINEBELOW", (0, 0), (-1, -1), 0.4, colors.HexColor("#d4d4d4")),
+                               ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]))
+    buf = io.BytesIO()
+    SimpleDocTemplate(buf, pagesize=LETTER, leftMargin=72, rightMargin=72, topMargin=72, bottomMargin=72,
+                      title="Hiring Packet Contents").build(flow + [table])
+    return buf.getvalue()
+
+
+def contents_pdf(docs: list, *, person: str, company: str, day: str) -> bytes:
+    """The contents page(s) for docs ([{name, pages}] in order). A list long
+    enough to run past one page shifts every number, so it is drawn again
+    until its own length is the one it assumed."""
+    own = 1
+    for _ in range(4):
+        pdf = _contents_render(contents_entries(docs, own + 1, person), person=person, company=company, day=day)
+        got = page_count(pdf)
+        if got == own:
+            return pdf
+        own = got
+    return pdf
+
+
+def contents_document(db: Session, ev, docs: list) -> dict:
+    """The contents page stored as the envelope's first document - no fields."""
+    import uuid
+    import hr_life_events as hle
+    from routers import esign
+    entity = db.query(HrEntity).filter(HrEntity.id == ev.entity_id).first() if ev.entity_id else None
+    company = ((getattr(entity, "legal_name", "") or getattr(entity, "name", "")) if entity else "").strip()
+    today = hle._today()        # the company's day (BUSINESS_TZ), never the server's UTC one
+    pdf = contents_pdf(docs, person=(ev.subject_name or "").strip(), company=company,
+                       day=f"{today[5:7]}/{today[8:10]}/{today[:4]}")
+    path = f"esign/{uuid.uuid4()}/{CONTENTS_NAME}"
+    if not esign._storage_put(esign._DOC_BUCKET, path, pdf, "application/pdf").is_success:
+        raise hle.PacketError("Could not store the documents - try again in a minute.", 502)
+    return {"name": CONTENTS_NAME, "path": path, "fields": [], "pages": page_count(pdf)}
+
+
 def promotion_with_jd(ev, rendered: list) -> list:
     """A promotion letter (the first document) with the new role's job
     description folded in after it (Pranshu, 12/07/2026: "same like Offer
@@ -1737,7 +1825,7 @@ def build_envelope(db: Session, ev, setting: HrPacketSetting, user: dict, p: dic
         if not esign._storage_put(esign._DOC_BUCKET, path, pdf, "application/pdf").is_success:
             raise hle.PacketError("Could not store the documents - try again in a minute.", 502)
         fields = [{**f, "id": f"d{i + 1}-{f['id']}"} for f in placed]
-        docs.append({"name": f"{row.title}.pdf", "path": path, "fields": fields})
+        docs.append({"name": f"{row.title}.pdf", "path": path, "fields": fields, "pages": page_count(pdf)})
     # The federal forms after the documents (Neil, 11/02/2026): a US hiring
     # packet for an employee sends the W-4, the I-9 and the direct deposit
     # authorization it lists; the I-9 needs an HR signer after the person,
@@ -1769,6 +1857,12 @@ def build_envelope(db: Session, ev, setting: HrPacketSetting, user: dict, p: dic
                                           person_key=first["key"], hr_key=hr_row["key"] if hr_row else ""))
         except FederalFormProblem as e:
             raise hle.PacketError(str(e), 400)
+    if ev.kind == "hire" and docs:
+        try:
+            docs.insert(0, contents_document(db, ev, docs))
+        except hle.PacketError:
+            federal_discard(docs)
+            raise
     parties = [esign.PartyIn(role_key=x["key"], name=x["name"], email=x["email"], kind=x["kind"],
                              ordinal=x["ordinal"], party_role=x["partyRole"], title=x.get("title", ""))
                for x in rows]
@@ -1926,7 +2020,7 @@ def federal_documents(db: Session, *, kinds: list, entity: Optional[HrEntity], s
             federal_discard(out)
             raise hle.PacketError("Could not store the forms - try again in a minute.", 502)
         out.append({"name": f"{spec['title']} ({spec['editionLabel']}).pdf", "path": path, "formKind": kind,
-                    "fields": fields})
+                    "fields": fields, "pages": page_count(pdf)})
     return out
 
 

@@ -746,6 +746,8 @@ def _docs_of(req) -> list:
     if getattr(req, "source", "") == "pdf" and getattr(req, "pdf_storage_path", ""):
         # A packet built from Documents (Oct 14): the first document is a file.
         first = req.pdf_storage_path.rsplit("/", 1)[-1]
+        if first == "Contents.pdf":     # hr_packet_docs.CONTENTS_NAME: the packet's own contents page, not a document
+            first = ""
     names = [first] + [x.get("name", "") for x in (getattr(req, "documents", None) or [])]
     return [n for n in names if n]
 
