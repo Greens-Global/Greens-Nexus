@@ -678,7 +678,7 @@ async def _plan(rvs: list[dict], use_intacct: bool, closed: str, me: str) -> lis
         changed = ama_review.changed_fields_of(g["targets"])
         if ama_review.card_route(b):
             todo = [(i, rv) for i, rv in g["targets"] if rv["id"] not in g["done"]]
-            update, why = ama_review.card_update(b, todo) if todo else ({}, [])
+            update, why = ama_review.card_update(b, todo, closed) if todo else ({}, [])
             g["problems"] += why
         else:
             update = ama_review.edit_update(b, g["targets"], by) if g["targets"] else {}
@@ -714,8 +714,9 @@ def _live_and_source() -> tuple[bool, bool]:
 @router.post("/reviews/preview")
 async def preview(body: PreviewBody, who: dict = Depends(caller)):
     """Exactly what a push of these lines would change in Intacct - read, not
-    written. {previewId (null when anything stops it), live, source, limit,
-    expiresAt, entries: [{entryNo, journal, date, changes: [{lineNo,
+    written. {previewId (null when no entry can go), live, source, limit,
+    expiresAt, pushIds (the lines Push sends - every entry with no problem),
+    heldIds (the lines that stay waiting), ok (nothing held), entries: [{entryNo, journal, date, changes: [{lineNo,
     accountBefore -> accountAfter, vendor / customer before -> after,
     amount}], problems, update}]}."""
     ids = _ids(body.ids)
@@ -725,25 +726,31 @@ async def preview(body: PreviewBody, who: dict = Depends(caller)):
     rvs, closed = await asyncio.to_thread(_load_for_push, ids, reach, me)
     plan = await _plan(rvs, use_intacct, closed, me)
     ok = all(not e["problems"] for e in plan)
+    # The entries with nothing in the way go ahead; the others stay waiting
+    # with their reasons (12/21/2026: one card summary among five picks
+    # greyed Push out for all five, with nothing to say why).
+    ready = [e for e in plan if not e["problems"]]
+    push_ids = sorted(i for e in ready for i in e["reviewIds"])
     now = datetime.now(timezone.utc)
     expires = (now + timedelta(minutes=assumptions.AMA_PREVIEW_TTL_MINUTES)).isoformat()
     preview_id = None
-    if ok:
+    if push_ids:
         preview_id = str(uuid.uuid4())
 
         def save():
             db = SessionLocal()
             try:
                 db.add(models.AccountingAmaPushPreview(
-                    id=preview_id, created_by=me, created_at=now.isoformat(), expires_at=expires, review_ids=ids,
+                    id=preview_id, created_by=me, created_at=now.isoformat(), expires_at=expires, review_ids=push_ids,
                     source="intacct" if use_intacct else "ledger", live=live,
-                    entries=[{k: e[k] for k in ("key", "entryNo", "fingerprint", "before", "update", "changes", "reviewIds", "alreadyDone")} for e in plan]))
+                    entries=[{k: e[k] for k in ("key", "entryNo", "fingerprint", "before", "update", "changes", "reviewIds", "alreadyDone")} for e in ready]))
                 db.commit()
             finally:
                 db.close()
         await asyncio.to_thread(save)
     return {"previewId": preview_id, "ok": ok, "live": live, "source": "intacct" if use_intacct else "ledger",
-            "limit": assumptions.AMA_PUSH_BATCH_LIMIT, "expiresAt": expires if ok else "", "entries": [_public(e) for e in plan]}
+            "limit": assumptions.AMA_PUSH_BATCH_LIMIT, "expiresAt": expires if preview_id else "", "pushIds": push_ids,
+            "heldIds": sorted(set(ids) - set(push_ids)), "entries": [_public(e) for e in plan]}
 
 
 def _log(db: Session, **kw) -> None:
