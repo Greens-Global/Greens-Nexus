@@ -563,6 +563,33 @@ _CC_READ_ONLY = _READ_ONLY | {
     "RELEASETOPAY", "PAYMENTPRIORITY", "SUBTOTAL", "PRENTRYKEY", "OFFSETACCOUNTNO", "OFFSETGLACCOUNTNO",
 }
 _CC_MODULES = ("11.CM", "CM", "CASH MANAGEMENT")
+# Four more fields Intacct answers on EVERY card line (12/21/2026, entries
+# 4520, 4358, 4496 and 4524: every card summary was refused for them). None
+# is written on an update, so each is let through only where leaving it off
+# cannot change the line - otherwise it still refuses, with its value:
+#   TOTALEXPENSED   Intacct's own running total of the line - always.
+#   ISTAX           the "tax line" flag - only while it is false.
+#   FINANCIALENTITY the card account - only when it is the transaction's own
+#                   card (the update never touches the transaction's card).
+#   DEPT            Intacct's copy of the department - only when the line
+#                   also reads a DEPARTMENTID, which is written back.
+# What they held is kept on the line (`kept`) and read back after a push:
+# a card line whose kept fields moved is Unconfirmed, never Edited.
+_CC_KEPT = ("DEPT", "FINANCIALENTITY", "ISTAX", "TOTALEXPENSED")
+_FALSE = {"", "false", "f", "0", "no", "n"}
+
+
+def _cc_kept_ok(name: str, value: str, write: dict, card: str) -> bool:
+    v = str(value or "").strip()
+    if name == "TOTALEXPENSED":
+        return True
+    if name == "ISTAX":
+        return v.lower() in _FALSE
+    if name == "FINANCIALENTITY":
+        return bool(card) and v == card
+    if name == "DEPT":
+        return bool(write.get("DEPARTMENTID"))
+    return False
 
 
 def is_card_summary(batch: dict) -> bool:
@@ -570,7 +597,7 @@ def is_card_summary(batch: dict) -> bool:
     return str(batch.get("module") or "").strip().upper() in _CC_MODULES and _NUM.match(str(batch.get("prBatchKey") or "")) is not None
 
 
-def _cc_line(row: dict) -> dict:
+def _cc_line(row: dict, card: str = "") -> dict:
     write = {}
     for k, w in CC_LINE_FIELDS.items():
         v = row.get(k)
@@ -582,9 +609,20 @@ def _cc_line(row: dict) -> dict:
         amount = round(float(write.get("PAYMENTAMOUNT") or 0), 2)
     except ValueError:
         amount = 0.0
-    odd = [k for k in _uncarried(row, tuple(CC_LINE_FIELDS)) if k.split(".")[-1].upper() not in _CC_READ_ONLY]
+    card = str(card or "").strip()
+    odd, values, kept = [], {}, {}
+    for k in _uncarried(row, tuple(CC_LINE_FIELDS)):
+        name = k.split(".")[-1].upper()
+        if name in _CC_READ_ONLY:
+            continue
+        if name in _CC_KEPT and _cc_kept_ok(name, row.get(k), write, card):
+            if name != "TOTALEXPENSED":          # a total Intacct works out again - not compared
+                kept[name] = str(row.get(k) or "").strip()
+            continue
+        odd.append(k)
+        values[k] = str(row.get(k) or "").strip()[:40]
     return {"recordNo": str(row.get("RECORDNO") or ""), "lineNo": str(row.get("LINE_NO") or ""), "accountNo": write.get("GLACCOUNTNO", ""),
-            "amount": amount, "write": write, "uncarried": odd}
+            "amount": amount, "write": write, "uncarried": odd, "uncarriedValues": values, "kept": kept}
 
 
 def _cc_read(conn, query: str) -> list:
@@ -594,7 +632,8 @@ def _cc_read(conn, query: str) -> list:
         rec = str(h.get("RECORDNO") or "").strip()
         if not _NUM.match(rec):
             raise IntacctError("Intacct answered a card transaction without its record number. Nothing was changed.")
-        lines = sorted((_cc_line(r) for r in _query_all(conn, "CCTRANSACTIONENTRY", f"RECORDKEY = '{rec}'")), key=_line_sort)
+        card = str(h.get("FINANCIALENTITY") or "").strip()
+        lines = sorted((_cc_line(r, card) for r in _query_all(conn, "CCTRANSACTIONENTRY", f"RECORDKEY = '{rec}'")), key=_line_sort)
         out.append({"recordNo": rec, "recordId": str(h.get("RECORDID") or ""), "date": _iso_us(h.get("WHENCREATED", "")),
                     "state": str(h.get("STATE") or ""), "description": str(h.get("DESCRIPTION") or ""),
                     "card": str(h.get("FINANCIALENTITY") or ""), "lines": lines})

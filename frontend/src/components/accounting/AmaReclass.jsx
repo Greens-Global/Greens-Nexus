@@ -397,7 +397,20 @@ function usePartners(kind, q) {
 // server reads each Intacct entry in full and answers exactly what a push
 // would change; Push is offered only once that preview is on screen and
 // pushes exactly it (the server refuses anything else).
+// A preview is read to check exactly what changes: its cells wrap instead of
+// ending in "..." (12/21/2026: "Location: 30001 -> 301", "Department: 9500 -> 1(").
+const wrapCell = { whiteSpace: 'normal', overflowWrap: 'anywhere' };
 const party = (before, after) => (before === after ? (before || '-') : `${before || '(none)'} -> ${after || '(none)'}`);
+
+/** What a preview holds back, in words ('' when every line can go). */
+function heldWords(preview) {
+  const held = (preview?.heldIds || []).length;
+  if (!held) return '';
+  const go = (preview.pushIds || []).length;
+  const lines = (n) => `${n} ${n === 1 ? 'line' : 'lines'}`;
+  if (!go) return `None of these lines can be pushed - each entry says why below. Nothing will be sent.`;
+  return `Push sends ${go} of ${go + held} lines. ${lines(held)} with a problem shown in red ${held === 1 ? 'stays' : 'stay'} waiting and ${held === 1 ? 'is' : 'are'} not sent.`;
+}
 
 /** One preview: per entry, each changed line before -> after, and anything
  *  that stops the push. */
@@ -411,6 +424,7 @@ export function PreviewTable({ preview }) {
           : 'The Intacct push is switched off on this server: Push runs every check and records what it would send. Nothing changes in Intacct.'}
         {preview.source === 'ledger' ? ' Read from the Nexus ledger copy (Intacct is not set up here).' : ' Read from Intacct just now.'}
       </div>
+      {heldWords(preview) && <div role="status" style={{ fontSize: 13, color: 'var(--bad-fg, #dc2626)' }}>{heldWords(preview)}</div>}
       {(preview.entries || []).map((e) => (
         <div key={e.key} style={{ border: '1px solid var(--border-color)', borderRadius: 8, overflow: 'hidden' }}>
           <div style={{ padding: '6px 10px', fontSize: 13, background: 'var(--bg-secondary)', display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -420,6 +434,7 @@ export function PreviewTable({ preview }) {
             {e.state && <span>{e.state}</span>}
             <span style={{ color: 'var(--text-muted)' }}>{e.lineCount} lines · Intacct record {e.key}</span>
             {e.alreadyDone && <Chip tone="ok">Already Done In Intacct</Chip>}
+            {(e.problems || []).length > 0 && preview.previewId && <span style={{ color: 'var(--bad-fg, #dc2626)' }}>Stays Waiting - Not Pushed</span>}
           </div>
           {e.update?.kind === 'card' && (
             <div style={{ padding: '6px 10px', fontSize: 13 }}>
@@ -435,13 +450,13 @@ export function PreviewTable({ preview }) {
               {(e.changes || []).map((c) => (
                 <tr key={c.reviewId}>
                   <td>{c.lineNo}</td>
-                  <td>{c.accountAfter && c.accountAfter !== c.accountBefore
+                  <td style={wrapCell}>{c.accountAfter && c.accountAfter !== c.accountBefore
                     ? <><span className="acct-code">{c.accountBefore}</span>{c.accountBeforeTitle} {'->'} <strong><span className="acct-code">{c.accountAfter}</span>{c.accountAfterTitle}</strong></>
                     : <><span className="acct-code">{c.accountBefore}</span>{c.accountBeforeTitle}</>}</td>
-                  <td>{party(c.vendorBefore, c.vendorAfter)}</td>
-                  <td>{party(c.customerBefore, c.customerAfter)}</td>
-                  <td>{c.memoAfter === undefined || c.memoAfter === c.memoBefore ? (c.memoBefore || '-') : <>{c.memoBefore || '(none)'} {'->'} <strong>{c.memoAfter}</strong></>}</td>
-                  <td>{(c.fields || []).length ? c.fields.map((f) => <div key={f.kind}>{f.label}: {f.before || '(none)'} {'->'} <strong>{f.after}{f.afterName ? ` ${f.afterName}` : ''}</strong></div>) : '-'}</td>
+                  <td style={wrapCell}>{party(c.vendorBefore, c.vendorAfter)}</td>
+                  <td style={wrapCell}>{party(c.customerBefore, c.customerAfter)}</td>
+                  <td style={wrapCell}>{c.memoAfter === undefined || c.memoAfter === c.memoBefore ? (c.memoBefore || '-') : <>{c.memoBefore || '(none)'} {'->'} <strong>{c.memoAfter}</strong></>}</td>
+                  <td style={wrapCell}>{(c.fields || []).length ? c.fields.map((f) => <div key={f.kind}>{f.label}: {f.before || '(none)'} {'->'} <strong>{f.after}{f.afterName ? ` ${f.afterName}` : ''}</strong></div>) : '-'}</td>
                   <td className="acct-num">{c.amount < 0 ? `(${formatAmount(-c.amount)})` : formatAmount(c.amount)}</td>
                 </tr>
               ))}
@@ -468,7 +483,7 @@ export function usePushFlow(onDone) {
   const push = () => {
     if (!preview?.previewId) return Promise.resolve(null);
     setBusy('push'); setError('');
-    return api.pushAskBatch(preview.previewId, preview.ids)
+    return api.pushAskBatch(preview.previewId, preview.pushIds || preview.ids)
       .then((r) => { setResult(r); setPreview(null); onDone?.(r); return r; })
       .catch((e) => { const msg = e?.message || 'The push did not go through.'; setError(msg); setPreview(null); onDone?.(null, msg); return null; })
       .finally(() => setBusy(''));
@@ -537,8 +552,8 @@ export function PushBatchDialog({ rows, limit, live, onClose, onDone }) {
         <div className="modal-footer" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', padding: '10px 24px 16px' }}>
           <button type="button" className="secondary-btn" onClick={onClose} style={small}>Close</button>
           <button type="button" className="secondary-btn" disabled={!picked.length || !!flow.busy} onClick={() => flow.load(picked)} style={small}>{flow.busy === 'preview' ? 'Reading Intacct...' : 'Preview Change'}</button>
-          <button type="button" className="primary-btn" disabled={!flow.preview?.previewId || !!flow.busy} onClick={() => { const go = () => flow.push().then((r) => { if (r) setPicked([]); }); return live ? holdPush(picked.length, go) : go(); }}
-            style={{ ...small, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Send size={13} /> {flow.busy === 'push' ? 'Pushing...' : live ? 'Push To Intacct' : 'Record Dry Run'}</button>
+          <button type="button" className="primary-btn" disabled={!flow.preview?.previewId || !!flow.busy} onClick={() => { const held = flow.preview.heldIds || []; const go = () => flow.push().then((r) => { if (r) setPicked(held); }); return live ? holdPush((flow.preview.pushIds || picked).length, go) : go(); }}
+            style={{ ...small, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Send size={13} /> {flow.busy === 'push' ? 'Pushing...' : `${live ? 'Push To Intacct' : 'Record Dry Run'}${(flow.preview?.heldIds || []).length && (flow.preview?.pushIds || []).length ? ` (${flow.preview.pushIds.length})` : ''}`}</button>
         </div>
       </div>
     </div>

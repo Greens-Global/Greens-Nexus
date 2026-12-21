@@ -286,6 +286,37 @@ describe('AMA grid (CR-13)', () => {
     expect(within(dlg).getByRole('button', { name: /Record Dry Run/ }).disabled).toBe(true);
   });
 
+  // 12/21/2026: one card summary among five picks greyed Push out for all five.
+  it('the batch push sends the clean picks and keeps the held ones ticked', async () => {
+    api.getAskItems.mockImplementation(async () => items({ isBookkeeper: true, pushBatchLimit: 2, pushToIntacct: true,
+      rows: [line({ reclass: review() }), line({ id: 'line:L2', lineId: 'L2', entryId: E2, entryNo: 'IA-1293973', amount: -2000, reclass: review({ id: 'R2' }) })] }));
+    api.previewAskPush.mockImplementation(async () => ({ previewId: 'P2', ok: false, live: true, source: 'intacct', limit: 2, pushIds: ['R1'], heldIds: ['R2'],
+      entries: [
+        { key: '5001', entryNo: '1294340', lineCount: 2, alreadyDone: false, problems: [],
+          changes: [{ reviewId: 'R1', lineNo: '1', accountBefore: '63501', accountAfter: '61000', fields: [{ kind: 'department', label: 'Department', before: '9500', after: '1000' }], amount: 3000 }] },
+        { key: '5002', entryNo: '1293973', lineCount: 2, alreadyDone: false, problems: ['Card transaction 27035 has a line carrying GLDIMFUND (F-1), which Nexus does not send back. Make this change in Intacct.'], changes: [] },
+      ] }));
+    api.pushAskBatch.mockImplementation(async () => ({ results: [{ key: '5001', entryNo: '1294340', outcome: 'edited', error: '' }] }));
+    render(<AskAccountantTab />);
+    fireEvent.click(await screen.findByRole('button', { name: /Push Reclasses \(2\)/ }));
+    const dlg = await screen.findByRole('dialog', { name: 'Push Reclasses' });
+    const a = within(dlg).getByRole('checkbox', { name: 'Push IA-1294340' });
+    const b = within(dlg).getByRole('checkbox', { name: 'Push IA-1293973' });
+    fireEvent.click(a);
+    fireEvent.click(b);
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Preview Change' }));
+    expect(await within(dlg).findByText('Push sends 1 of 2 lines. 1 line with a problem shown in red stays waiting and is not sent.')).toBeTruthy();
+    expect(within(dlg).getByText('Stays Waiting - Not Pushed')).toBeTruthy();
+    expect(within(dlg).getByText('1000')).toBeTruthy();
+    const push = within(dlg).getByRole('button', { name: /Push To Intacct \(1\)/ });
+    expect(push.disabled).toBe(false);
+    fireEvent.click(push);
+    await waitFor(() => expect(api.pushAskBatch).toHaveBeenCalledWith('P2', ['R1']));
+    expect(held.at(-1).msg).toMatch(/^Push this reclass to Intacct\?/);
+    await waitFor(() => expect(b.checked).toBe(true));
+    expect(a.checked).toBe(false);
+  });
+
   it('a bookkeeper sends it back with a note', async () => {
     api.sendBackAskReclass.mockImplementation(async (_id, note) => review({ status: 'Sent Back', reviewNote: note }));
     render(<ReclassDialog row={line({ reclass: review() })} side={null} isBookkeeper pushToIntacct={false} onClose={() => {}} />);
