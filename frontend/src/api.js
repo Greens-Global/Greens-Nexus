@@ -2750,6 +2750,10 @@ export const api = {
   // The job description of one offer, reworded for that candidate only (12/09/2026). content null = the role's own again.
   getOwnWording:       (eid, did) => req(`/hr/life-events/${eid}/documents/${did}/wording`),
   saveOwnWording:      (eid, did, content) => req(`/hr/life-events/${eid}/documents/${did}/wording`, { method: 'PUT', body: JSON.stringify({ content }) }),
+  // Hiring paperwork not done (12/18/2026, hr_paperwork.py): the person's own notice, HR's line on a Time Sheet.
+  getMyPaperwork:      () => req('/myhr/paperwork'),
+  getPaperworkOf:      (email) => req(`/hr/paperwork?email=${encodeURIComponent(email || '')}`),
+  setPaperworkOnFile:  (id, onFile = true) => req(`/hr/employees/${id}/paperwork-on-file`, { method: 'POST', body: JSON.stringify({ on_file: onFile }) }),
   getAddedWording:     (eid, tid) => req(`/hr/life-events/${eid}/added/${encodeURIComponent(tid)}/wording`),
   saveAddedWording:    (eid, tid, content) => req(`/hr/life-events/${eid}/added/${encodeURIComponent(tid)}/wording`, { method: 'PUT', body: JSON.stringify({ content }) }),
   regeneratePacket:    (eid) => req(`/hr/life-events/${eid}/regenerate`, { method: 'POST' }),

@@ -92,6 +92,27 @@ def _detected_zone(db: Session, e: NexusEmployee) -> str:
         return ""
 
 
+@router.get("/paperwork")
+def my_paperwork(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The caller's own hiring paperwork while it is not done (Neil,
+    12/18/2026: "it should go to the employee: you cannot get paid until it
+    is actually done"). {"pending": False} when it is signed, when they were
+    hired before Nexus sent packets, or when nothing was ever sent to them -
+    that last one is HR's to fix, never the person's to be warned about."""
+    import hr_paperwork
+    emp = (db.query(NexusEmployee).filter(func.lower(NexusEmployee.work_email) == user["email"].lower()).first())
+    st = hr_paperwork.state(db, emp)
+    if not st or st["status"] == "missing":
+        return {"pending": False}
+    link = ""
+    if st["status"] == "sent" and st["eventId"]:
+        import hr_packet_docs as hpd
+        from models import HrLifeEvent
+        ev = db.query(HrLifeEvent).filter(HrLifeEvent.id == st["eventId"]).first()
+        link = hpd.subject_sign_link(db, ev) if ev is not None else ""
+    return {"pending": True, "status": st["status"], "onMe": st["onThem"], "link": link}
+
+
 @router.get("/profile")
 def my_profile(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     return _profile_dict(_me(db, user["email"]), db)

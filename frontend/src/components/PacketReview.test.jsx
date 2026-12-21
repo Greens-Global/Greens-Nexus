@@ -136,17 +136,18 @@ describe('PacketReview', () => {
   });
 
   it("shows the Details Form answers (Sensitive locked) and asks the new HR to sign once", async () => {
-    review = { ...base, canVerify: false, isVerifier: true, packetId: 's1', entityId: 'co', companyName: 'Greens India',
+    review = { ...base, canVerify: true, isVerifier: true, packetId: 's1', entityId: 'co', companyName: 'Greens India',
       answers: [{ key: '', label: 'Bank Details', type: 'heading' },
                 { key: 'ifsc_code', label: 'IFSC Code', type: 'text', value: 'HDFC0001234', locked: false },
                 { key: 'pan_number', label: 'PAN Number', type: 'text', sensitive: true, value: '', locked: true }],
       signOnce: [{ key: 'company', roleLabel: 'HR', name: 'Charmi Shah', email: 'charmi@x.com', signed: false, isMe: true }],
-      problems: ['Charmi Shah (HR) signs this packet once before it can be sent.'] };
+      problems: [] };      // a signature not saved yet is never a problem (Neil, 12/18/2026)
     render(<PacketReview eventId="ev1" onClose={noop} onChanged={noop} onSignNow={noop} toastOk={noop} toastErr={noop} />);
     await waitFor(() => expect(screen.getByText('HDFC0001234')).toBeTruthy());
     expect(screen.getByText('Bank Details')).toBeTruthy();
     expect(screen.getAllByText('Pay & Benefits access needed').length).toBeGreaterThan(0);
     expect(screen.getByText('Company Signature')).toBeTruthy();
+    expect(screen.getByText(/Charmi Shah \(HR\) signs this one after Jane - nothing waits on it\./)).toBeTruthy();
     fireEvent.click(screen.getByText('Sign Once', { selector: 'button' }));
     await waitFor(() => expect(screen.getByText('Sign Once - Analyst Hiring')).toBeTruthy());
   });

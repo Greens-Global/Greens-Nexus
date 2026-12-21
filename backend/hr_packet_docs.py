@@ -938,7 +938,7 @@ def plan(db: Session, setting: HrPacketSetting, *, ctx: dict, overrides: dict, p
     problems = config_problems(db, setting, snaps, snap_problems)
     parties, remap, party_problems = build_parties(db, setting, ctx)
     problems += party_problems
-    sign_once = once_status(setting, parties, ctx)     # a missing one blocks SENDING (event_plan), not starting
+    sign_once = once_status(setting, parties, ctx)     # a missing one never blocks: that signer signs in their turn
     prints = packet_prints_pay(setting, snaps)
     vrole = ctx.get("verifier_role") or setting.verify_role or "hr"
     vemail = resolve_role(db, vrole, ctx)
@@ -1084,11 +1084,12 @@ def event_plan(db: Session, ev, setting: HrPacketSetting, *, sender: str, can_se
     missing = missing_answers(form, event_answers(ev)) if ev.kind in ("hire", "offer") else []
     if missing:
         extra.append("Still needed on the Details Form: " + ", ".join(missing) + ".")
-    once = [f"{s['name']} ({s['roleLabel']}) signs this packet once before it can be sent - they open "
-            f"it and click Sign Once. After that their signature goes on every packet automatically."
-            for s in p["signOnce"] if not s["signed"]]
-    p["onceProblems"] = once         # release_after_intake does not wait on these
-    p["problems"] = list(dict.fromkeys(p["problems"] + extra + once))
+    # A company signature not saved yet (Signs Once) never holds a packet back
+    # (Neil, 12/18/2026: "we don't need HR to sign it ... nobody should have to
+    # do anything"): the person signs first either way, and that signer signs
+    # this packet when their turn comes. It is said on the review (signOnce),
+    # never listed as a problem.
+    p["problems"] = list(dict.fromkeys(p["problems"] + extra))
     return p
 
 
@@ -1469,8 +1470,7 @@ def release_after_intake(db: Session, ev, setting: HrPacketSetting, p: dict) -> 
     from datetime import datetime, timezone
     if ev.kind != "hire" or not (ev.inputs or {}).get("after_offer") or setting.verify_distinct:
         return False
-    waits = set(p.get("onceProblems") or [])
-    if [x for x in p["problems"] if x not in waits] + _hire_problems(db, ev):
+    if p["problems"] + _hire_problems(db, ev):
         return False
     # HR may have pressed Verify And Send meanwhile (the details were committed
     # and the lock let go): lock the row again and go on only if it still waits.
