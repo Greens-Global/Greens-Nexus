@@ -250,6 +250,9 @@ describe('Make Offer and the offer progress', () => {
     expect(list.querySelector('[data-step="company"]').textContent).toContain('Signed by Charmi Desai');
     expect(list.querySelector('[data-step="candidate"]').textContent).toContain('Waiting for Jane to sign');
     expect(list.querySelector('[data-step="packet"]').hasAttribute('data-done')).toBe(false);
+    // Where it stands is marked in the list and said at the top of the card (Neil, 12/18/2026).
+    expect(list.querySelector('[data-now]').getAttribute('data-step')).toBe('candidate');
+    expect(document.querySelector('[data-now-line]').textContent).toBe('Now: Waiting for Jane to sign (no login)');
     openMore();
     const send = menuItem('Send Hiring Packet');
     expect(send.disabled).toBe(true);
@@ -278,6 +281,7 @@ describe('offerSteps', () => {
     expect(st.steps.filter(s => s.done).map(s => s.key)).toEqual(['prepared']);
     expect(st.steps.map(s => s.label).join(' | ')).not.toMatch(/HR/);
     expect(st.steps.slice(-2).map(s => s.label)).toEqual(['Waiting for Jane to complete the hiring packet', 'Hiring complete']);
+    expect(st.current.key).toBe('candidate');            // the step it is on now
   });
 
   it('an offer not sent yet says so, and never claims a check that did not happen', async () => {

@@ -28,6 +28,14 @@ describe('loansView', () => {
     expect(needsOk(L(), 'nonsense')).toBe(true);
   });
 
+  it('a loan given out is owed to us: its own phrase, never in the total owed', () => {
+    const rows = [L(), L({ kind: 'given', balance: 40, owed: 40 }), L({ kind: 'given', balance: 5, owed: -5 })];
+    expect(owedTotal(rows)).toBe(100);
+    const parts = summaryParts(rows, { asOf: '2026-12-18', from: '2026-12-01', to: '2026-12-18' });
+    expect(parts.find((p) => p.key === 'given')).toMatchObject({ figure: '35.00', text: 'owed to us on 2 loans given, not in that total' });
+    expect(summaryParts([L()], {}).some((p) => p.key === 'given')).toBe(false);
+  });
+
   it('owed leaves a debit balance out; paid leaves a loan given out', () => {
     expect(owedTotal([L(), L({ balance: 50, debitBalance: true })])).toBe(100);
     expect(paidTotal([L(), L({ kind: 'given', debtService: 99 })])).toBe(10);

@@ -249,6 +249,27 @@ describe('Add Login, the short way', () => {
     expect(deptsBox().getAllByRole('button').map((b) => b.textContent)).toEqual(['Accounting']);     // no All Departments, not IT
     expect(document.querySelector('[data-own-dept]').textContent).toMatch(/You file a login under your own department/);
   });
+  it('their department at another company is theirs too: the login moves there (Neil, 12/18/2026)', async () => {
+    // Priyanka works for GGCon in Accounting and files a Greens Global login under Greens Global > Accounting.
+    const depts = [...DEPTS, { name: 'Accounting', companyId: 'co-b' }];
+    calls.cvAudienceOptions.mockResolvedValue({ ...OPTIONS, departments: depts, me: { companyId: 'co-a', dept: 'Accounting', anyDept: false,
+      depts: [{ companyId: 'co-a', name: 'Accounting' }, { companyId: 'co-b', name: 'Accounting' }] } });
+    const onSave = vi.fn().mockResolvedValue({});
+    bare({ onSave });
+    await waitFor(() => expect(deptsBox().getByRole('button', { name: 'Accounting' })).toBeTruthy());
+    expect(companiesBox().getAllByRole('button').map((b) => b.textContent)).toEqual(['Greens', 'Greens Nexus']);   // both companies with Accounting
+    const pressed = () => companiesBox().getAllByRole('button').map((b) => b.getAttribute('aria-pressed'));
+    fireEvent.click(companiesBox().getByRole('button', { name: 'Greens Nexus' }));
+    expect(pressed()).toEqual(['true', 'true']);                                                                  // both shown picked, never an "All" they are not offered
+    fireEvent.click(companiesBox().getByRole('button', { name: 'Greens' }));                                     // only the other company now
+    expect(pressed()).toEqual(['false', 'true']);
+    expect(deptsBox().getAllByRole('button').map((b) => b.textContent)).toEqual(['Accounting']);                  // still never IT
+    fireEvent.click(deptsBox().getByRole('button', { name: 'Accounting' }));
+    fillBasics();
+    fireEvent.click(screen.getByRole('button', { name: 'Save Login' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0][0]).toMatchObject({ dept: 'Accounting', companyId: 'co-b', audiences: [{ kind: 'department', value: 'co-b:Accounting', level: 'open' }] });
+  });
   it('an edit by them keeps a department the login already has, and the refusal lands on Department', async () => {
     calls.cvAudienceOptions.mockResolvedValue({ ...OPTIONS, me: { companyId: 'co-a', dept: 'Accounting', anyDept: false, depts: [{ companyId: 'co-a', name: 'Accounting' }] } });
     const refusal = Object.assign(new Error('refused'), { detail: { code: 'dept_not_yours', field: 'depts', message: 'You can file a login under your own department only.' } });

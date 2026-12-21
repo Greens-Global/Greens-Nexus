@@ -842,6 +842,13 @@ async def reminders_loop():
             await asyncio.to_thread(hr_checklists.run_daily)
         except Exception as e:
             print(f"[reminders] checklist loop error: {e}")
+        # Hiring paperwork waiting on a new hire (Neil, 12/18/2026): one email
+        # (and a short text) a day until it is done (hr_packet_chase.py).
+        try:
+            import hr_packet_chase
+            await asyncio.to_thread(hr_packet_chase.run_daily)
+        except Exception as e:
+            print(f"[reminders] packet chase error: {e}")
         # Probation ending (Oct 27 2026): one bell + email per manager / HR
         # contact, once per end date (hr_probation.py).
         try:

@@ -14175,7 +14175,7 @@ def _ser_timeoff(r: TimeOffRequest, names: dict = None, priv: "_TimeoffPrivacy" 
             # Approve" / "Check First" with reasons, for the DECIDER only -
             # a hint beside the buttons, never a decision (timeoff_recommend).
             import timeoff_recommend
-            rec = timeoff_recommend.for_decider(priv.db, r, priv.recommend_memo())
+            rec = timeoff_recommend.for_decider(priv.db, r, priv.recommend_memo()) if getattr(priv, "hints", True) else None
             if rec:
                 out["recommendation"] = rec
         # Who decides it, whenever the viewer cannot: a confidential request,
@@ -14578,6 +14578,9 @@ def list_timeoff(status: str = "", from_: str = Query("", alias="from"), to: str
     names = {e.work_email: f"{e.first_name} {e.last_name}".strip()
              for e in db.query(NexusEmployee).all() if e.work_email}
     priv = _TimeoffPrivacy(db, user["email"], user=user)
+    # The nav badge counts these rows and throws them away: no recommendation
+    # for it (leave balances, notice, coverage - some 20 statements a request).
+    priv.hints = not user.get("_counts_only")
     return _mark_for(db, user, _with_holidays(db, rows, [_ser_timeoff(r, names, priv) for r in rows]), "email")
 
 

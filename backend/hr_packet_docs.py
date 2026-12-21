@@ -55,6 +55,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 import hr_checklists as hc
+import pdf_templates
 from models import DocLetterhead, DocTemplate, Document, HrEntity, HrPacketSetting, NexusEmployee
 
 # ── vocabulary ───────────────────────────────────────────────────────────────
@@ -113,7 +114,10 @@ def signing_flow(setting: HrPacketSetting) -> list:
 
 
 def _without_blocks(node, keep: set):
-    """Content minus every signature block whose signer is not in `keep`."""
+    """Content minus every signature block whose signer is not in `keep` (on
+    a PDF template: minus the boxes of those signers)."""
+    if pdf_templates.is_pdf(node):
+        return pdf_templates.keep_roles(node, keep)
     if isinstance(node, dict):
         return {k: _without_blocks(v, keep) for k, v in node.items()}
     if isinstance(node, list):
@@ -178,7 +182,10 @@ _TOKEN_RE = re.compile(r"\{\{\s*([a-z0-9_]+(?:\.[a-z0-9_]+)*)\s*\}\}")
 
 def content_tokens(content) -> set:
     """Every {{variable}} the content prints - merge-field chips, typed
-    {{tokens}}, and signature-block captions - body, header and footer."""
+    {{tokens}}, and signature-block captions - body, header and footer. A
+    PDF template prints the variables of its Variable boxes."""
+    if pdf_templates.is_pdf(content):
+        return pdf_templates.tokens(content)
     found = set()
 
     def walk(node):
@@ -634,22 +641,55 @@ def _clock(hhmm: str) -> str:
     return f"{h % 12 or 12}:{m.group(2)} {'PM' if h >= 12 else 'AM'}"
 
 
+def _local_hours(inputs: dict):
+    """The hours as the person being hired reads them (Neil, 12/18/2026: "it
+    should be very clear ... you are working from this time to this time,
+    local"): (start, end, their zone's name, the zone HR typed them in when it
+    is another one, days moved). None for an offer made before zones were kept.
+    The clock change is read on the start date."""
+    typed, own = inputs.get("work_zone") or "", inputs.get("local_zone") or ""
+    if not typed:
+        return None
+    from datetime import date, datetime
+    from zoneinfo import ZoneInfo
+    from form_entry_pdf import zone_name
+    try:
+        day = date.fromisoformat(str(inputs.get("start_date") or "")[:10])
+    except ValueError:
+        day = date.today()
+    try:
+        src, dst = ZoneInfo(typed), ZoneInfo(own or typed)
+        a, b = (datetime.combine(day, datetime.strptime(str(inputs.get(k))[:5], "%H:%M").time(), src)
+                for k in ("work_start", "work_end"))
+    except Exception:   # noqa: BLE001 - a zone this host lacks: the hours print as typed
+        return None
+    la, lb = a.astimezone(dst), b.astimezone(dst)
+    moved = la.utcoffset() != a.utcoffset()
+    clock = lambda t: _clock(t.strftime("%H:%M"))   # noqa: E731
+    return (clock(la), clock(lb), zone_name(own or typed, la), zone_name(typed, a) if moved else "",
+            (la.date() - a.date()).days)
+
+
 def timings(inputs: dict) -> dict:
     """Timings (one of the Four Options) as letters print them: 12-hour
     hours, a day range, and the two together - or what HR typed."""
     text = (inputs.get("timings_text") or "").strip()[:200]
     start, end = _clock(inputs.get("work_start") or ""), _clock(inputs.get("work_end") or "")
     hours = f"{start} - {end}" if start and end else ""
+    local, shift = _local_hours(inputs) if hours else None, 0
+    also = ""
+    if local:
+        also, hours, shift = (f"{hours} {local[3]}" if local[3] else ""), f"{local[0]} - {local[1]} {local[2]}", local[4]
     picked = [d for d in _DAY_KEYS if d in [str(x).lower()[:3] for x in (inputs.get("work_days") or [])]]
     if picked:
-        idx = [_DAY_KEYS.index(d) for d in picked]
+        idx = sorted((_DAY_KEYS.index(d) + shift) % 7 for d in picked)
         if len(idx) > 2 and idx == list(range(idx[0], idx[-1] + 1)):
             days = f"{_DAY_NAMES[idx[0]]} - {_DAY_NAMES[idx[-1]]}"
         else:
             days = ", ".join(_DAY_NAMES[i] for i in idx)
     else:
         days = ""
-    schedule = text or ", ".join(x for x in (hours, days) if x)
+    schedule = text or ", ".join(x for x in (hours, days) if x) + (f" ({also})" if also else "")
     out = {}
     if hours:
         out["work_hours"] = hours
@@ -658,6 +698,22 @@ def timings(inputs: dict) -> dict:
     if schedule:
         out["work_schedule"] = schedule
     return out
+
+
+def _added_docs(db: Session, ev, d: dict) -> dict:
+    """An offer's Additional Documents for its review: what was added for this
+    hire, and what the hiring packet that follows already holds (so the list
+    to pick from can say so)."""
+    if ev.kind != "offer":
+        return {}
+    names = {t.id: t.name for t in db.query(DocTemplate).filter(DocTemplate.id.in_(d.get("extra_docs") or [""])).all()}
+    packet = (db.query(HrPacketSetting).filter(HrPacketSetting.id == d.get("hire_packet_id")).first()
+              if d.get("hire_packet_id") else None)
+    own = d.get("own_wording") or {}
+    return {"addedDocs": [{"id": t, "name": names.get(t, "A template that is archived or gone"), "reworded": t in own}
+                          for t in d.get("extra_docs") or []],
+            "packetName": (packet.name if packet is not None else "") or "",
+            "packetDocIds": template_ids_for(packet, {**d, "extra_docs": []}, "hire") if packet is not None else []}
 
 
 def document_letterhead(db: Session, setting: HrPacketSetting, snap: Snap) -> str:
@@ -882,7 +938,7 @@ def plan(db: Session, setting: HrPacketSetting, *, ctx: dict, overrides: dict, p
     problems = config_problems(db, setting, snaps, snap_problems)
     parties, remap, party_problems = build_parties(db, setting, ctx)
     problems += party_problems
-    sign_once = once_status(setting, parties, ctx)     # a missing one blocks SENDING (event_plan), not starting
+    sign_once = once_status(setting, parties, ctx)     # a missing one never blocks: that signer signs in their turn
     prints = packet_prints_pay(setting, snaps)
     vrole = ctx.get("verifier_role") or setting.verify_role or "hr"
     vemail = resolve_role(db, vrole, ctx)
@@ -1028,11 +1084,12 @@ def event_plan(db: Session, ev, setting: HrPacketSetting, *, sender: str, can_se
     missing = missing_answers(form, event_answers(ev)) if ev.kind in ("hire", "offer") else []
     if missing:
         extra.append("Still needed on the Details Form: " + ", ".join(missing) + ".")
-    once = [f"{s['name']} ({s['roleLabel']}) signs this packet once before it can be sent - they open "
-            f"it and click Sign Once. After that their signature goes on every packet automatically."
-            for s in p["signOnce"] if not s["signed"]]
-    p["onceProblems"] = once         # release_after_intake does not wait on these
-    p["problems"] = list(dict.fromkeys(p["problems"] + extra + once))
+    # A company signature not saved yet (Signs Once) never holds a packet back
+    # (Neil, 12/18/2026: "we don't need HR to sign it ... nobody should have to
+    # do anything"): the person signs first either way, and that signer signs
+    # this packet when their turn comes. It is said on the review (signOnce),
+    # never listed as a problem.
+    p["problems"] = list(dict.fromkeys(p["problems"] + extra))
     return p
 
 
@@ -1131,6 +1188,14 @@ def render_row(db: Session, row: Document, pay: dict, anchors: Optional[list] = 
     the packet's `setting`, a hiring packet's leftover fields print as blanks
     the new hire fills while signing (collected into `blanks`)."""
     from routers.documents import render_document
+    snap, merge = row_merge(db, row, pay, setting=setting, blanks=blanks, any_left=any_left)
+    return render_document(db, row, merge, anchors=anchors), unresolved(snap, merge)
+
+
+def row_merge(db: Session, row: Document, pay: dict, setting: Optional[HrPacketSetting] = None,
+              blanks: Optional[dict] = None, any_left: bool = False) -> tuple:
+    """(snap, merge) - what a generated document prints, its leftover fields
+    standing as the blanks the new hire fills (render_row's own rule)."""
     snap = row_snap(db, row)
     merge = full_merge(db, snap, employee_id=row.employee_id or "", candidate_id=row.candidate_id or "",
                        entity_id=row.entity_id or "", overrides=row.merge_overrides or {}, pay=pay)
@@ -1139,7 +1204,7 @@ def render_row(db: Session, row: Document, pay: dict, anchors: Optional[list] = 
         merge.update(found)
         if blanks is not None:
             blanks.update(found)
-    return render_document(db, row, merge, anchors=anchors), unresolved(snap, merge)
+    return snap, merge
 
 
 def status_at_send(parties: list, subject_email: str) -> str:
@@ -1177,7 +1242,9 @@ def review_out(db: Session, ev, user: dict, *, can_see_pay: bool) -> dict:
         prints = prints_by_tpl.get(e.get("templateId"), True)
         docs.append({"documentId": e["documentId"], "title": e.get("title", ""), "templateId": e.get("templateId"),
                      # An offer's documents may be reworded for this candidate alone, until it is sent.
-                     "canReword": e.get("templateId") in own_tpls and ev.status == "review",
+                     # (Never a PDF template: its page is a file, not wording.)
+                     "canReword": (e.get("templateId") in own_tpls and ev.status == "review"
+                                   and not (tpl is not None and pdf_templates.is_pdf(tpl.content))),
                      "reworded": e.get("templateId") in own,
                      "templateName": tpl.name if tpl else "", "templateVersion": e.get("templateVersion"),
                      "version": e.get("version", 1), "publishedAt": (tpl.published_at if tpl else "") or "",
@@ -1237,6 +1304,9 @@ def review_out(db: Session, ev, user: dict, *, can_see_pay: bool) -> dict:
              "startDate": d.get("start_date", ""), "offerExpires": d.get("offer_expires", ""),
              "employmentType": d.get("employment_type", ""), "managerEmail": d.get("manager_email", ""),
              "managerName": name_of(db, d["manager_email"]) if d.get("manager_email") else "",
+             "backupManagerName": name_of(db, d["backup_manager_email"]) if d.get("backup_manager_email") else "",
+             "workLocation": d.get("work_location", ""),
+             **_added_docs(db, ev, d),
              "workStart": d.get("work_start", ""), "workEnd": d.get("work_end", ""),
              "workDays": list(d.get("work_days") or []), "timingsText": d.get("timings_text", ""),
              "schedule": timings(d).get("work_schedule", ""), "jdTemplateId": d.get("jd_template_id", ""),
@@ -1400,8 +1470,7 @@ def release_after_intake(db: Session, ev, setting: HrPacketSetting, p: dict) -> 
     from datetime import datetime, timezone
     if ev.kind != "hire" or not (ev.inputs or {}).get("after_offer") or setting.verify_distinct:
         return False
-    waits = set(p.get("onceProblems") or [])
-    if [x for x in p["problems"] if x not in waits] + _hire_problems(db, ev):
+    if p["problems"] + _hire_problems(db, ev):
         return False
     # HR may have pressed Verify And Send meanwhile (the details were committed
     # and the lock let go): lock the row again and go on only if it still waits.
@@ -1619,6 +1688,23 @@ def build_envelope(db: Session, ev, setting: HrPacketSetting, user: dict, p: dic
     for e in ev.documents or []:
         row = db.query(Document).filter(Document.id == e["documentId"]).first()
         anchors, blanks = [], {}
+        if pdf_templates.is_pdf(row.content):
+            # A PDF template (12/18/2026): the file goes as it is, and its
+            # boxes go as Nexus Sign fields - the person's to fill, a variable
+            # printed from the packet, one nothing fills left for the person.
+            snap, merge = row_merge(db, row, pay, setting=setting, blanks=blanks, any_left=any_left)
+            missing = unresolved(snap, merge)
+            if missing:
+                raise hle.PacketError(f'"{row.title}" still has unfilled details: {", ".join(missing)}.', 409)
+            try:
+                pdf = pdf_templates.fetch(row.content)
+            except pdf_templates.PdfTemplateProblem as ex:
+                raise hle.PacketError(f'"{row.title}": {ex}', 502)
+            placed, private = pdf_templates.envelope_fields(row.content, merge, blanks, subject_key=first["key"],
+                                                            remap=remap)
+            private_blank = private_blank or private
+            rendered.append((row, e, pdf, placed))
+            continue
         pdf, missing = render_row(db, row, pay, anchors=anchors, setting=setting, blanks=blanks, any_left=any_left)
         if missing:
             raise hle.PacketError(f'"{row.title}" still has unfilled details: {", ".join(missing)}.', 409)
@@ -2325,7 +2411,9 @@ def template_ids_for(setting: Optional[HrPacketSetting], inputs: dict, kind: str
     ids = list((setting.doc_template_ids or []) if setting is not None else [])
     ids += [t for t in block_ids(setting, d.get("department", ""), d.get("role_id", "")) if t not in ids]
     if kind != "offer":
-        ids = with_role_docs(ids, d.get("role_docs"), d.get("country", ""), d.get("region", ""))
+        # The role's own, then the documents added for this hire alone on the offer (12/18/2026).
+        ids = with_role_docs(ids, list(d.get("role_docs") or []) + [{"templateId": t} for t in d.get("extra_docs") or []],
+                             d.get("country", ""), d.get("region", ""))
     if kind == "offer":
         jd = ("" if not d.get("jd_in_offer") or d.get("role_jd_file") or not offer_has_jd(d)
               else d.get("jd_template_id") or "")

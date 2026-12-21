@@ -3162,6 +3162,7 @@ def _run_migrations():
         "ALTER TABLE accounting_ama_threads ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE accounting_ama_messages ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE accounting_ama_settings ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE accounting_ama_card_memos ENABLE ROW LEVEL SECURITY",
         # Shifts Phase 0 (Oct 14): shift types and groups per company ('' =
         # shared with every company). models.Shift / ShiftGroup.company_id.
         "ALTER TABLE shifts ADD COLUMN IF NOT EXISTS company_id VARCHAR DEFAULT ''",

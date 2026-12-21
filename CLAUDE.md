@@ -918,7 +918,7 @@ keep the diff minimal.
   The screen is a search box, one sentence and one row per login
   (`LoginList.jsx`): search IS the filter (every word typed is looked for
   across name, username, site, department, location, company, type, tier,
-  owner and state - never add a filter dropdown); the sentence IS the menu
+  owner and state - the exceptions are Department and Company, below); the sentence IS the menu
   (its phrases are the old collections; a phrase at zero is not shown); one
   button a row (Open, or Copy with no site; User / Password / Code on hover,
   and always on a touch screen); a state is words on the row's own line; a
@@ -950,6 +950,21 @@ keep the diff minimal.
   pushes); a guest from outside the company lists only the logins open to
   them; every copied secret goes through the screen's `clip()` (wiped after
   30 seconds, retried when Nexus gets the focus back).
+  **Department stands on the first line** (Neil, 12/18/2026: "make the UI easy
+  to filter the departments at the top it's weird to hide it all in the ..."):
+  one Department picker after the search box (`LoginList.jsx` `data-dept-pick`,
+  `vaultModel.deptCounts`), every department in sight with its count, the SAME
+  pick as a department offered under the search; not on Personal or the Trash,
+  not with one department. Company stands beside it only while the logins in
+  sight are at two or more companies (`data-company-pick`,
+  `vaultModel.companyCounts`; a login open to every company counts in each),
+  and the two picks hold together (`picksOf` / `withPick`: one pick per kind).
+  These two are the only pickers - never add another. The list OPENS on the
+  person's own department when they can open a login in it, else All
+  Departments; Administrators and Super Administrators open on All; the last
+  pick in this browser wins (`vaultModel.defaultDept`, kept per person under
+  `nexus:vault-dept`); a link to a login or a phrase leaves the list whole; a
+  search inside a pick says how many more are elsewhere, with Show All.
   **Ankush's feedback (12/08/2026, built inside the rules above - no filter
   dropdown, no rail, no tiles):** search stays the one filter, and while you
   type it offers the departments, companies, owners, locations, types and
@@ -970,7 +985,10 @@ keep the diff minimal.
   Options. **Own department only** (`credvault._dept_reach`): an
   Administrator, a Super Administrator and a Full grant file a login under
   any department; everyone else only under their own or one they head - an
-  edit keeps what the login already has, and a company row is never a
+  edit keeps what the login already has. A department is read by NAME (Neil,
+  12/18/2026): the same department at any company that has one, inside the
+  caller's company scope, is theirs too (Priyanka, GGCon > Accounting, files
+  Greens Global logins under Greens Global > Accounting), and a company row is never a
   restricted person's to add. The department head's code still applies on
   top. **The audit export sends itself** (`vault_monthly.py`,
   `credvault.monthly_audit`, switch `credvault_monthly`): on the first daily
@@ -2495,6 +2513,33 @@ keep the diff minimal.
   exactly where it is clicked. A label that is hidden is left out of the
   saved file too. Store Scale in This Page is gone (every scale change
   already keeps the sheet's scale, and it wrote nothing to the file). Each fix has a test in section 16 of the engine spec.
+
+- **PDF templates (Pranshu, 12/18/2026, `backend/pdf_templates.py`,
+  `components/PdfTemplateSheet.jsx`).** A PDF form (a W-4, a vendor form)
+  becomes a Documents template WITHOUT being retyped: Fields And Template in
+  PDF Tools (or Save > Save As Template) hands the engine's built PDF to the
+  field sheet, and the template's content is
+  `{type: 'nexus-pdf', file: {path, name, pages}, fields: [...]}` - the file
+  kept byte for byte (the format cannot break) and the boxes placed on it, in
+  page fractions exactly as Nexus Sign's own fields. A box is a signer's
+  field (text, a number or a date through the text box's `format`, checkbox,
+  dropdown, choice, signature, initials, name, date signed; `role` is the
+  signer key a signature block would name, `employee` = the person) or a
+  Variable (`type: 'merge'`, any template variable). `pdf_templates.py` is
+  the ONE reader of the shape: `signature_roles`, `content_tokens`,
+  `render_document` and `build_envelope` ask it, so a PDF template is picked
+  in an HR packet like any other, its variables follow the packet's Filled
+  By choices, one nothing fills becomes the person's text box (FillBox), and
+  the envelope carries the stored file itself. Saving is publishing (from
+  PDF Tools and from Edit Fields under Templates). The file path is the
+  SERVER's record only (`own_path`: what `store()` wrote, nothing else in
+  the bucket) - a template PATCH keeps the stored file, and a Document never
+  takes `nexus-pdf` content from a client (it would name any stored file).
+  A checkbox on a form that draws its own box carries `mark: 'x'` (an X when
+  ticked, nothing when not); every other envelope still prints `[x]` / `[ ]`.
+  Nobody types a document from a PDF template (409) and it has no Word
+  export. Not built: sending one by itself from Nexus Sign.
+  `test_pdf_templates.py` pins it.
 
 - **Nexus Sign: fewer steps, a fuller envelope (Neil, 12/01/2026, plan
   https://claude.ai/artifact/SrdhZmAKeoHdsiJGyXr4xR, `components/ESign.jsx`,

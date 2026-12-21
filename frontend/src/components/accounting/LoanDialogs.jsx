@@ -7,6 +7,7 @@ import { EntityPicker, control } from './reportControls';
 import { formatDate } from '../../lib/datetime';
 import FolderPickModal from '../../egnyte/EgnyteFolderPick';
 import { findEgnyteFolder, readEgnytePaste } from '../../egnyte/lib';
+import GlAccountPick from './GlAccountPick';
 import { WarnMark } from './warnMark';
 import { DateField } from '../../tasks/components';
 import { dialog as appDialog } from '../../ui/dialog';
@@ -302,6 +303,21 @@ export function editBody(loan, start, d) {
   return body;
 }
 
+/** The principal accounts offered: what the entity owes, then every AR code
+ *  (Charmi, 12/18/2026 - the AR side was missing). A loan already given out
+ *  keeps the entity's other asset accounts too. `picked` stays on the list. */
+export function principalAccounts(accounts, picked = '', { given = false, title = '' } = {}) {
+  const all = accounts?.principal || [];
+  const list = [
+    ...all.filter((a) => a.section === 'liability').map((a) => ({ ...a, group: 'Owed by the Entity' })),
+    ...all.filter((a) => a.receivable).sort((a, b) => a.code.localeCompare(b.code)).map((a) => ({ ...a, group: 'Owed to the Entity (AR)' })),
+    ...(given ? all.filter((a) => a.section === 'asset' && !a.receivable).map((a) => ({ ...a, group: 'Other Assets' })) : []),
+  ];
+  return picked && !list.some((a) => a.code === picked) ? [{ code: picked, title: title || '(not on this entity\'s ledger)' }, ...list] : list;
+}
+const isAsset = (accounts, code) => !!code && (accounts?.principal || []).some((a) => a.code === code && a.section === 'asset');
+const GIVEN_HINT = 'An AR account: this is money owed to the entity. It shows as a loan given and stays out of the total owed.';
+
 export function EditLoanDialog({ loan, to, onClose, onSaved }) {
   const [start] = useState(() => editStart(loan));
   const [d, setD] = useState(start);
@@ -335,10 +351,8 @@ export function EditLoanDialog({ loan, to, onClose, onSaved }) {
     const hit = (vendors || []).find((v) => v.code === code);
     set({ vendorId: text, vendorName: hit ? hit.name : code === start.vendorId ? start.vendorName : '' });
   };
-  const principalList = useMemo(() => {
-    const list = (accounts?.principal || []).filter((a) => (loan.kind === 'given' ? a.section === 'asset' : a.section === 'liability'));
-    return d.glAccount && !list.some((a) => a.code === d.glAccount) ? [{ code: d.glAccount, title: loan.glTitle || '(not on this entity\'s ledger)' }, ...list] : list;
-  }, [accounts, d.glAccount, loan.kind, loan.glTitle]);
+  const principalList = useMemo(() => principalAccounts(accounts, d.glAccount, { given: loan.kind === 'given', title: d.glAccount === loan.glAccount ? loan.glTitle : '' }),
+    [accounts, d.glAccount, loan.kind, loan.glAccount, loan.glTitle]);
   const interestList = useMemo(() => {
     const list = accounts?.interest || [];
     return d.interestAccount && !list.some((a) => a.code === d.interestAccount) ? [{ code: d.interestAccount, title: '', interest: true }, ...list] : list;
@@ -392,11 +406,8 @@ export function EditLoanDialog({ loan, to, onClose, onSaved }) {
       <div style={grid}>
         <div>
           <label style={label} htmlFor="loan-gl">Principal Account</label>
-          <select id="loan-gl" value={d.glAccount} onChange={(e) => set({ glAccount: e.target.value })} style={full} disabled={!loan.entityCode}>
-            <option value="">None - kept by hand</option>
-            {principalList.map((a) => <option key={a.code} value={a.code}>{a.code}{a.title ? ` ${a.title}` : ''}{a.balance != null ? ` (${formatAmount(a.balance)})` : ''}</option>)}
-          </select>
-          <div style={hint}>{accounts === null && loan.entityCode ? 'Reading the entity\'s accounts...' : 'The balance and the principal paid (the debits in the period) are read from it.'}</div>
+          <GlAccountPick id="loan-gl" accounts={principalList} value={d.glAccount} onChange={(v) => set({ glAccount: v })} none="None - kept by hand" disabled={!loan.entityCode} loading={accounts === null} />
+          <div style={hint}>{accounts === null && loan.entityCode ? 'Reading the entity\'s accounts...' : accounts?.failed ? 'Could not read the accounts - close this and open it again.' : isAsset(accounts, d.glAccount) ? GIVEN_HINT : 'The balance and the principal paid (the debits in the period) are read from it.'}</div>
         </div>
         <div>
           <label style={label} htmlFor="loan-interest">Interest Account</label>
@@ -537,10 +548,10 @@ export function ManualLoanDialog({ entities, showHistorical = false, onClose, on
       .catch(() => { if (alive) setAccounts({ principal: [], interest: [], failed: true }); });
     return () => { alive = false; };
   }, [d.entityCode]);
-  const principalList = (accounts?.principal || []).filter((a) => a.section === 'liability');
+  const principalList = useMemo(() => principalAccounts(accounts, d.glAccount), [accounts, d.glAccount]);
   const save = (e) => {
     e.preventDefault();
-    const errs = { ...(!d.lender.trim() && { lender: 'Give the loan a lender.' }), ...(!d.entityCode && { entity: 'Pick the entity that owes the loan.' }) };
+    const errs = { ...(!d.lender.trim() && { lender: 'Give the loan a lender.' }), ...(!d.entityCode && { entity: 'Pick the entity the loan belongs to.' }) };
     setFieldErr(errs);
     if (errs.lender) { document.getElementById('manual-lender')?.focus(); return; }
     if (errs.entity) return;
@@ -587,11 +598,8 @@ export function ManualLoanDialog({ entities, showHistorical = false, onClose, on
       <div style={grid}>
         <div>
           <label style={label} htmlFor="manual-gl">Principal Account (GL Code)</label>
-          <select id="manual-gl" value={d.glAccount} onChange={(e) => set({ glAccount: e.target.value })} style={full} disabled={!d.entityCode || accounts === null}>
-            <option value="">None - kept by hand</option>
-            {principalList.map((a) => <option key={a.code} value={a.code}>{a.code}{a.title ? ` ${a.title}` : ''}{a.balance != null ? ` (${formatAmount(a.balance)})` : ''}</option>)}
-          </select>
-          <div style={hint}>{!d.entityCode ? 'Pick the entity first.' : accounts === null ? 'Reading the entity\'s accounts...' : accounts.failed ? 'Could not read the accounts - add it now and wire it under Change Loan.' : 'The balance and the principal paid are read from it.'}</div>
+          <GlAccountPick id="manual-gl" accounts={principalList} value={d.glAccount} onChange={(v) => set({ glAccount: v })} none="None - kept by hand" disabled={!d.entityCode || accounts === null} />
+          <div style={hint}>{!d.entityCode ? 'Pick the entity first.' : accounts === null ? 'Reading the entity\'s accounts...' : accounts.failed ? 'Could not read the accounts - add it now and wire it under Change Loan.' : isAsset(accounts, d.glAccount) ? GIVEN_HINT : 'The balance and the principal paid are read from it.'}</div>
         </div>
         <div>
           <label style={label} htmlFor="manual-interest">Interest Account</label>

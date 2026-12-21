@@ -15,7 +15,7 @@ import re
 from datetime import date
 
 FORMATS = ("ssn", "routing", "account", "ein", "zip", "date_mmddyyyy", "date_or_na",
-           "alien_number", "i94", "passport", "money", "percent")
+           "alien_number", "i94", "passport", "money", "percent", "number")
 
 
 def digits(value) -> str:
@@ -125,10 +125,17 @@ def _percent(value: str) -> str:
     return ""
 
 
+def _number(value: str) -> str:
+    """A plain number (a PDF template's Number box, 12/18/2026)."""
+    if not re.fullmatch(r"-?\d{1,15}(\.\d{1,6})?", str(value).strip().replace(",", "")):
+        return "Enter a number, like 2 or 1,250.50."
+    return ""
+
+
 _CHECKS = {
     "ssn": _ssn, "routing": _routing, "account": _account, "ein": _ein, "zip": _zip,
     "date_mmddyyyy": _date, "date_or_na": _date_or_na, "alien_number": _alien_number,
-    "i94": _i94, "passport": _passport, "money": _money, "percent": _percent,
+    "i94": _i94, "passport": _passport, "money": _money, "percent": _percent, "number": _number,
 }
 
 
