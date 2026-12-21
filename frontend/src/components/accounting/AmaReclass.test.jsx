@@ -123,7 +123,7 @@ describe('AMA grid (CR-13)', () => {
   it('saves Notes typed in the grid without opening the row', async () => {
     api.saveAskNote.mockImplementation(async (b) => review({ status: '', note: b.note }));
     render(<AskAccountantTab />);
-    const box = await screen.findByRole('textbox', { name: 'Nexus Note for IA-1294340' });
+    const box = await screen.findByRole('textbox', { name: 'Note for IA-1294340' });
     fireEvent.click(box);
     fireEvent.change(box, { target: { value: 'Paid the laborers' } });
     fireEvent.blur(box);
@@ -185,14 +185,19 @@ describe('AMA grid (CR-13)', () => {
 
   // Neil, 12/14/2026: "In ask my accountant we don't get the option to change the location".
   it('the location can be changed, picked from the entities the person can read', async () => {
-    api.getAccountingLocations.mockImplementation(async () => ({ entities: [{ code: '12001', name: 'Greens Escondido' }, { code: '56000', name: 'MCD Services' }] }));
+    // A historical (H) entity is never offered (Neil, 12/22/2026).
+    api.getAccountingLocations.mockImplementation(async () => ({ entities: [{ code: '12001', name: 'Greens Escondido' }, { code: '56000', name: 'MCD Services' },
+      { code: '56100', name: 'MCD Old Storage (H)' }, { code: 'H5620', name: 'MCD Closed' }] }));
     api.proposeAskReclass.mockImplementation(async (b) => review({ toAccount: '', fields: b.fields }));
     render(<ReclassDialog row={line({ entityName: 'Greens Escondido' })} side={null} isBookkeeper={false} pushToIntacct={false} canMoveGl={false} onClose={() => {}} />);
     const dlg = await screen.findByRole('dialog', { name: 'Change This Line' });
     expect(within(dlg).getByTitle('12001 Greens Escondido')).toBeTruthy();      // where it is now
     expect(within(dlg).queryByText(/the entity never change/)).toBeNull();
     fireEvent.change(within(dlg).getByLabelText('Location'), { target: { value: 'mcd' } });
-    fireEvent.click(await within(dlg).findByRole('option', { name: /56000/ }));
+    expect(await within(dlg).findByRole('option', { name: /56000/ })).toBeTruthy();
+    expect(within(dlg).queryByRole('option', { name: /56100/ })).toBeNull();
+    expect(within(dlg).queryByRole('option', { name: /H5620/ })).toBeNull();
+    fireEvent.click(within(dlg).getByRole('option', { name: /56000/ }));
     fireEvent.click(within(dlg).getByRole('button', { name: 'Keep the location as it is' }));
     fireEvent.focus(within(dlg).getByLabelText('Location'));
     expect(await within(dlg).findByRole('option', { name: /56000/ })).toBeTruthy();
@@ -333,7 +338,7 @@ describe('AMA grid (CR-13)', () => {
 describe('Ask My Accountant, 12/17/2026', () => {
   it('the Nexus Note box fills its column, never narrower than before', () => {
     render(<NoteCell row={line()} />);
-    const box = screen.getByRole('textbox', { name: 'Nexus Note for IA-1294340' });
+    const box = screen.getByRole('textbox', { name: 'Note for IA-1294340' });
     expect(box.style.width).toBe('100%');
     expect(box.style.minWidth).toBe('180px');
   });

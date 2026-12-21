@@ -111,11 +111,11 @@ export const lineText = (r) => r.memo || r.cardMemo || r.description || '';
 // field Ledger Search shows for a line is a column here (the rarer ones start
 // hidden, one tick away under Columns). Memo is the LINE memo, the one field
 // that may go back to Intacct (a bookkeeper-approved change, AmaReclass.jsx);
-// Description is the entry's own; Nexus Note never leaves Nexus.
+// Description is the entry's own; the Note never leaves Nexus.
 // The default order (Neil, 12/14/2026: "It's a mess"): what the line is -
 // Date, the Source Account the money came from or went to, the Description,
 // Vendor and Customer - then its Amount and Pick GL Account, the decision, then
-// the rest of the dimensions, the Nexus Note and the question. The Memo repeats
+// the rest of the dimensions, the Note and the question. The Memo repeats
 // the Description on these lines, and Entity and Entry are lookups, so the
 // three start hidden, one tick away under Columns. The keys never change, so a person's own
 // arrangement and saved views still hold.
@@ -144,7 +144,7 @@ export const GRID_COLUMNS = [
   { key: 'item', label: 'Item', text: (r) => r.item || '', width: 140, off: true },
   { key: 'project', label: 'Project-Job', text: (r) => r.project || '', width: 170, off: true },
   // Kept in Nexus only - never sent to Intacct (Neil, 12/02/2026); the Memo is what goes back.
-  { key: 'notes', label: 'Nexus Note', text: (r) => r.note || '', width: 180 },
+  { key: 'notes', label: 'Note', text: (r) => r.note || '', width: 180 },
   { key: 'question', label: 'Question', text: (r) => r.question || '', width: 240 },
   { key: 'askedBy', label: 'Asked By', text: (r) => person(r.askedByName, r.askedBy) },
   { key: 'accountant', label: 'Accountant', text: (r) => person(r.accountantName, r.accountant) },
@@ -387,7 +387,7 @@ export function ThreadPanel({ row, me, canEdit, onClose, onChanged, onAsk, onRec
             {row.otherSide?.all?.length > 0 && (
               <div style={{ fontSize: 13, marginTop: 4 }}><strong>Source Account: </strong><OtherSideCell side={{ ...row.otherSide, shown: row.otherSide.all }} /></div>
             )}
-            {row.note && <div style={{ fontSize: 13, marginTop: 4 }}><strong>Nexus Note: </strong>{row.note}</div>}
+            {row.note && <div style={{ fontSize: 13, marginTop: 4 }}><strong>Note: </strong>{row.note}</div>}
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginTop: 6 }}>
               {t.entryId && (
                 <button type="button" className="acct-drill" onClick={() => setEntry({ id: t.entryId, no: t.entryNo })} style={{ fontSize: 13 }}>
@@ -850,11 +850,11 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
         <div className="acct-bar-end">
           {/* The bookkeeper's work waiting stays on the row longest, as MRE's Exceptions. */}
           {bookkeeper && reclassMode !== 'new_entry' && awaiting.length > 0 && (
-            <BarMore level={3}>
-            <button type="button" className="secondary-btn" onClick={() => setPushing(true)} title="Push Reclasses" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, height: 30, padding: '0 10px' }}>
-              <Send size={14} /> <span className="acct-bar-label">Push Reclasses</span> ({awaiting.length})
+            // Always on the row, never folded into More (Neil, 12/22/2026: "the
+            // push to Intacct button is getting hidden on smaller screens").
+            <button type="button" className="secondary-btn" onClick={() => setPushing(true)} title="Push Reclasses" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, height: 30, padding: '0 10px', flexShrink: 0 }}>
+              <Send size={14} /> Push<span className="acct-bar-label"> Reclasses</span> ({awaiting.length})
             </button>
-            </BarMore>
           )}
           <BarMore level={4}>
           <SyncButton onSync={ts.sync} busy={loading && !!data} syncedAt={ts.syncedAt} />
