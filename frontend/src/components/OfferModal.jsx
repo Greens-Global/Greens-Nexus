@@ -25,7 +25,7 @@ import { Spinner } from './AsyncState';
 import PersonSearchSelect from './PersonSearchSelect';
 import { DateField, TimeField, Modal } from '../tasks/components';
 import SheetHead from './hiring/SheetHead';
-import { worksInLabel } from '../lib/usStates';
+import { worksInLabel, docFitsPlace } from '../lib/usStates';
 import WorksInSelect from './WorksInSelect';
 import { leadsFor } from './HiringSchedule';
 
@@ -36,8 +36,10 @@ const DAYS = [['mon', 'Mon'], ['tue', 'Tue'], ['wed', 'Wed'], ['thu', 'Thu'], ['
 // Preview before Create (Neil, 11/04/2026): the letter and job description as they will go, with Back to fix.
 const STEPS = [['who', 'Who You Are Hiring'], ['offer', 'The Offer'], ['questions', 'Questions'], ['preview', 'Preview']];
 // What follows the letter, in the role's order (Pranshu, 11/04/2026): "offer letter, NDA then Job description".
-const offerAfter = (role, jdFile) => {
-  const order = role?.offerDocs?.length || role?.jdInOffer === false ? role.offerDocs : [{ kind: 'jd' }];
+// A document the role keeps for another country or state is left out (12/21/2026).
+const offerAfter = (role, jdFile, country, region) => {
+  const order = (role?.offerDocs?.length || role?.jdInOffer === false ? role.offerDocs : [{ kind: 'jd' }])
+    .filter(d => d.kind === 'jd' || docFitsPlace(d, country, region));
   return order.map(d => (d.kind === 'jd' ? (jdFile ? `the job description (${jdFile})` : 'the job description') : d.name || 'a role document'))
     .join(', then ');
 };
@@ -327,9 +329,9 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
             <>
               <div><CheckCircle size={14} style={{ verticalAlign: 'middle', color: 'hsl(var(--color-green))', marginRight: 6 }} /><b>Offer letter:</b> {letter.name}</div>
               <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                {jdOff ? (offerAfter(pickedRole, '') ? <>After the letter: {offerAfter(pickedRole, '')}. No job description goes out with this role&apos;s offers.</>
+                {jdOff ? (offerAfter(pickedRole, '', who.country, who.region) ? <>After the letter: {offerAfter(pickedRole, '', who.country, who.region)}. No job description goes out with this role&apos;s offers.</>
                   : <>No job description goes out with this role&apos;s offers.</>)
-                  : <>After the letter: {offerAfter(pickedRole, jdFile)}, with a box {first} ticks to say they read the job description.</>}
+                  : <>After the letter: {offerAfter(pickedRole, jdFile, who.country, who.region)}, with a box {first} ticks to say they read the job description.</>}
               </div>
               <div style={{ marginTop: 4 }}>
                 {packet ? <>

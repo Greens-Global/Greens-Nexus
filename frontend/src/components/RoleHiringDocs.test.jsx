@@ -50,9 +50,11 @@ describe('RoleHiringDocs - the offer', () => {
     expect(within(list).getByText(/draft, publish it before it can go out/)).toBeTruthy();
     expect(within(list).queryByText('Vehicle Check')).toBeNull();                       // never a form
     fireEvent.click(within(list).getByRole('button', { name: 'Add Standard Confidentiality Agreement' }));
-    await waitFor(() => expect(lastBody()).toEqual({ offer_docs: [{ kind: 'jd' }, { kind: 'doc', templateId: 't-nda' }] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));                        // for every hire, as it starts
+    const nda = { kind: 'doc', templateId: 't-nda', country: '', region: '' };
+    await waitFor(() => expect(lastBody()).toEqual({ offer_docs: [{ kind: 'jd' }, nda] }));
     fireEvent.click(await screen.findByLabelText('Move Standard Confidentiality Agreement up'));
-    await waitFor(() => expect(lastBody()).toEqual({ offer_docs: [{ kind: 'doc', templateId: 't-nda' }, { kind: 'jd' }] }));
+    await waitFor(() => expect(lastBody()).toEqual({ offer_docs: [nda, { kind: 'jd' }] }));
   });
 
   // Neil agreed, 12/06/2026: the job description can be taken off the offer.
@@ -139,6 +141,26 @@ describe('RoleHiringDocs - the hiring packet', () => {
     await waitFor(() => expect(lastBody()).toEqual({ hiring_docs: [{ templateId: 't-nda-con', replaces: '', country: 'IN', region: '' }] }));
     expect(await screen.findByText(/for hires in India/)).toBeTruthy();
   });
+
+  // Pranshu, 12/21/2026: the offer's documents ask who they are for too - never where they go.
+  it('keeps an offer document for one country or state, and Change edits who it is for', async () => {
+    render(<Host start={base} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a Document to the Offer' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Standard Confidentiality Agreement' }));
+    expect(screen.queryByText('Where It Goes')).toBeNull();                    // an offer document always goes after
+    expect(screen.getByText('Who It Is For')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Country'), { target: { value: 'IN' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(lastBody()).toEqual({ offer_docs: [{ kind: 'jd' }, { kind: 'doc', templateId: 't-nda', country: 'IN', region: '' }] }));
+    expect(await screen.findByText(/for hires in India/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Change who Standard Confidentiality Agreement is for' }));
+    expect(screen.getByLabelText('Country').value).toBe('IN');                 // opens on what was saved
+    fireEvent.change(screen.getByLabelText('Country'), { target: { value: 'US' } });
+    fireEvent.change(screen.getByLabelText('State'), { target: { value: 'CA' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(lastBody()).toEqual({ offer_docs: [{ kind: 'jd' }, { kind: 'doc', templateId: 't-nda', country: 'US', region: 'CA' }] }));
+    expect(await screen.findByText(/for hires in California/)).toBeTruthy();
+  });
 });
 
 // Neil, 12/10/2026: "please add a duplicate from the role option, so that we
@@ -155,7 +177,7 @@ describe('RoleHiringDocs - Duplicate From Role', () => {
     expect(within(pick).queryByRole('option', { name: /Site Manager I/ })).toBeNull(); // never itself
     fireEvent.change(pick, { target: { value: 'jr-clerk' } });
     await waitFor(() => expect(lastBody()).toEqual({
-      offer_docs: [{ kind: 'jd' }, { kind: 'doc', templateId: 't-nda' }],
+      offer_docs: [{ kind: 'jd' }, { kind: 'doc', templateId: 't-nda', country: '', region: '' }],
       hiring_docs: [{ templateId: 't-nda-con', replaces: '', country: 'US', region: 'CA' }],
     }));
     expect(lastBody().job_description).toBeUndefined();

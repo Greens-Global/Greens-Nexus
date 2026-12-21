@@ -1478,13 +1478,17 @@ def offer_order(d: dict) -> list:
     """What follows the offer letter, in the role's order (Pranshu, 11/04/2026):
     template ids, and 'jd' once for the job description - first when the
     role never placed it, left out when the role took it off (a `no_jd`
-    row; Pranshu with Neil's agreement, 12/06/2026)."""
+    row; Pranshu with Neil's agreement, 12/06/2026). A document kept for one
+    country or state goes only with offers for hires there (Pranshu,
+    12/21/2026), the same rule as the hiring packet's (role_doc_applies)."""
     out, off = [], False
     for r in d.get("role_offer_docs") or []:
         if not isinstance(r, dict):
             continue
         if r.get("kind") == "no_jd":
             off = True
+            continue
+        if r.get("kind") != "jd" and not role_doc_applies(r, d.get("country", ""), d.get("region", "")):
             continue
         key = "jd" if r.get("kind") == "jd" else str(r.get("templateId") or "")
         if key and key not in out:
