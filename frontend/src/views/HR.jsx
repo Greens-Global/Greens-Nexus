@@ -30,6 +30,7 @@ import { api } from '../api';
 import { formatDate, formatWeekday, formatMonthDayNumeric } from '../lib/datetime';
 import { formatDistance, metersToFeet, feetToMeters } from '../lib/distance';
 import { dialog } from '../ui/dialog';
+import { askWorkerType } from '../components/hiring/askWorkerType';
 import HoldButton, { HOLD_MAJOR_MS, HOLD_RECORD_MS } from '../ui/HoldButton';
 import { usePeopleDirectory, usePeopleDirectoryWithExternal } from '../lib/queries';
 import { useQueryClient } from '@tanstack/react-query';
@@ -1525,12 +1526,14 @@ function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSendForSi
   // last step is a hold (Hold to confirm): it makes an employee record.
   async function markHiredByHand(c) {
     let updated = null;
+    const workerType = await askWorkerType(candName(c));
+    if (!workerType) return;
     await dialog.prompt(`Mark ${candName(c)} hired without the hiring packet? Say why - for example "signed the offer on paper". They are added to People as Onboarding.`,
       { title: 'Mark Hired By Hand', confirmText: 'Mark Hired', doneText: 'Hired', required: true, hold: true, holdIcon: UserCheck,
         onConfirm: async (why) => {
           const text = String(why || '').trim();
           if (!text) throw new Error('Say why they are marked hired by hand.');
-          updated = await api.updateCandidate(c.id, { stage: 'hired', stage_note: text });
+          updated = await api.updateCandidate(c.id, { stage: 'hired', stage_note: text, worker_type: workerType });
         } });
     if (updated) afterMove(c, 'hired', updated);
   }

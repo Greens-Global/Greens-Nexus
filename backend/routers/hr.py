@@ -678,6 +678,13 @@ def apply_profile_update(db: Session, row: NexusEmployee, fields: dict, user: di
         reminders.settle_papers(db, row.id)
     db.commit()
     db.refresh(row)
+    # Employee <-> Contractor: their Egnyte folder moves between Employees and
+    # Contractors (12/18/2026). Part time <-> full time stays where it is.
+    if "employment_type" in changes:
+        import egnyte_wiring
+        import hr_life_events
+        if len({hr_life_events.worker_type_of(t) for t in changes["employment_type"]}) > 1:
+            egnyte_wiring.place_folder_later(row.id)
     # Field-level audit (Sep 22, 2026). The request-level audit row only says
     # "Updated an employee profile" - when Amy Bolanos's manager silently became
     # someone else, the log could name who saved her record on which day but not
@@ -997,6 +1004,9 @@ class CandidateUpdate(BaseModel):
     skip_interview: Optional[bool] = None  # with stage="decision": Skip Interview (Neil, Oct 22)
     skip_to:        Optional[bool] = None  # HR++ moves them to any open stage (12/16/2026)
     opening_id:     Optional[str] = None   # the job opening they are linked to; '' unlinks
+    # Mark Hired By Hand: "employee" | "contractor" - it decides their Egnyte
+    # folder, Employees or Contractors (12/18/2026).
+    worker_type:    Optional[str] = None
 
 
 def _is_inactive(c: HrCandidate) -> bool:
@@ -1513,7 +1523,7 @@ def create_candidate(body: CandidateIn, background: BackgroundTasks = None, user
 
 
 def create_employee_from_candidate(db: Session, cand: HrCandidate, actor: str,
-                                   details: Optional[dict] = None) -> NexusEmployee:
+                                   details: Optional[dict] = None, worker_type: str = "") -> NexusEmployee:
     """The ONE place a hired candidate becomes an employee master record
     (status onboarding) and their onboarding checklist starts. Mark Hired in
     the pipeline and a signed hiring packet (hr_life_events.py) both come
@@ -1532,6 +1542,13 @@ def create_employee_from_candidate(db: Session, cand: HrCandidate, actor: str,
     if former is not None and former.status in ("active", "onboarding", "staged"):
         raise HTTPException(409, f"{former.first_name} {former.last_name} ({former.employee_code}) is already in "
                                  f"People as {former.status} with this email - edit their record instead of hiring.")
+    # Mark Hired By Hand says Employee or Contractor (12/18/2026); an employee
+    # coming back keeps their part time / full time, else full time.
+    if worker_type == "contractor":
+        d = {**d, "employment_type": "contractor"}
+    elif worker_type == "employee" and (d.get("employment_type") or "contractor") == "contractor":
+        back = (former.employment_type or "") if former is not None else ""
+        d = {**d, "employment_type": back if back not in ("", "contractor") else "full_time"}
     if former is not None:
         emp = former
         log = list(emp.status_log or [])
@@ -1666,6 +1683,9 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
                                          "(on its card), then mark them hired.")
             if not (body.stage_note or "").strip():
                 raise HTTPException(400, "Say why they are marked hired by hand.")
+            if (body.worker_type or "").strip().lower() not in ("employee", "contractor"):
+                raise HTTPException(400, "Choose whether they are hired as an Employee or a Contractor - "
+                                         "it decides their folder in Egnyte.")
         import hiring_decision
         if body.stage == "decision":
             note = (body.stage_note or "").strip()
@@ -1708,7 +1728,8 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
             row.interview_at = ""
         # Hired -> the candidate becomes an employee master record (onboarding)
         if body.stage == "hired" and not row.employee_id:
-            created_employee = create_employee_from_candidate(db, row, user["email"])
+            created_employee = create_employee_from_candidate(db, row, user["email"],
+                                                              worker_type=(body.worker_type or "").strip().lower())
         workflows.emit(db, "candidate.stage_changed", subject=row, actor=user["email"],
                        changes={"stage": (old_stage, row.stage)}, extra={"note": (body.stage_note or "").strip()})
 
@@ -6645,6 +6666,11 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
             m365 = {"signIn": "re-enabled"}
         except Exception:
             pass
+    # Left: their Egnyte folder goes to its bucket's #Inactive; back from Left,
+    # out again (Charmi / Neil call, 12/18/2026). Committed above; a thread.
+    if did_change and "offboarded" in (body.status, prev_status):
+        import egnyte_wiring
+        egnyte_wiring.place_folder_later(row.id)
 
     return {**_serialize(row, db=db), "m365": m365, "items": items_returned, "handover": handover,
             "teamsLeft": teams_left}

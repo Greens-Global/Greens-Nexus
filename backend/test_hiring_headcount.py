@@ -350,7 +350,7 @@ class OpeningTests(HeadcountCase):
                                                phone="555-0100", company=ENT, opening_id=oid), user=OWNER, db=self.db)
         self.db.query(models.HrCandidate).filter_by(id=c["id"]).update({"stage": "offer"})
         self.db.commit()
-        hr.update_candidate(c["id"], hr.CandidateUpdate(stage="hired", stage_note="Signed on paper"),
+        hr.update_candidate(c["id"], hr.CandidateUpdate(stage="hired", stage_note="Signed on paper", worker_type="employee"),
                             user=OWNER, db=self.db)
         self.db.expire_all()
         self.assertEqual(self.db.query(models.HrJobOpening).filter_by(id=oid).first().status, "filled")
