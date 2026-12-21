@@ -6634,3 +6634,5 @@ from routers import ir_underwriting as ir_underwriting_router  # noqa: E402 - no
 app.include_router(ir_underwriting_router.router)  # /investor-relations/underwriting: Start the Raise from an Underwriting deal under contract (Neil, 12/10/2026)
 from routers import builders as builders_router  # noqa: E402 - no table: a file the deploy wrote
 app.include_router(builders_router.router)  # GET /whats-new/builders: who built Nexus, Administrators only (Neil, 12/16/2026)
+from routers import accounting_reclassify  # noqa: E402
+app.include_router(accounting_reclassify.router)  # Accounting > Trackers > Reclassify Transactions: many lines to a new account at once, through AMA's push (Neil, 12/18/2026)

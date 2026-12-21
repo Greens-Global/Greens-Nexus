@@ -3641,6 +3641,15 @@ export const api = {
   // MRI / MRE > Untracked Recurring (12/01/2026): what posts most months and has no line.
   getMreCoverage:      () => req('/accounting/mre/coverage', { timeoutMs: 60_000 }),
   getLeasingCoverage:  () => req('/accounting/leasing/coverage', { timeoutMs: 60_000 }),
+  // Reclassify Transactions (Neil, 12/18/2026; routers/accounting_reclassify.py):
+  // any account's lines, many at once, through AMA's own preview and push
+  // (previewAskPush / pushAskBatch).
+  getReclassifyAccounts: (p = {}) => req(`/accounting/reclassify/accounts?${new URLSearchParams(Object.entries(p).filter(([, v]) => v))}`, { timeoutMs: 60_000 }),
+  getReclassifyLines:  (p = {}) => req(`/accounting/reclassify/lines?${new URLSearchParams(Object.entries(p).filter(([, v]) => v !== '' && v !== null && v !== undefined))}`, { timeoutMs: 60_000 }),
+  stageReclassify:     (body) => req('/accounting/reclassify/stage', { method: 'POST', body: JSON.stringify(body), timeoutMs: 120_000 }),
+  getReclassifyHistory: () => req('/accounting/reclassify/batches'),
+  getReclassifyLinesNow: (id) => req(`/accounting/reclassify/batches/${encodeURIComponent(id)}/lines-now`, { timeoutMs: 120_000 }),
+  undoReclassify:      (id) => req(`/accounting/reclassify/batches/${encodeURIComponent(id)}/undo`, { method: 'POST', timeoutMs: 120_000 }),
 };
 
 // Workflows' query strings (Oct 28 2026): "" for nothing, "?a=1&b=2" with
