@@ -7625,10 +7625,10 @@ body.sched-stretching, body.sched-stretching * { cursor: ew-resize !important; u
    start under it by its measured height (--nx-announce-h, set by
    FeatureBanner on its row), and the full-height views already subtract the
    same height. Above the menu, under every popup. */
-.feature-banner { position: fixed; top: var(--nx-actas-h, 0px); left: 0; right: 0; z-index: 150; }
+.feature-banner { position: fixed; top: calc(var(--nx-dev-h, 0px) + var(--nx-actas-h, 0px)); left: 0; right: 0; z-index: 150; }
 /* Everything under the top bars follows ONE height: the Act As bar's
    (--nx-actas-h, ActAsBar.jsx) plus this bar's (--nx-news-h). */
-:root { --nx-announce-h: calc(var(--nx-actas-h, 0px) + var(--nx-news-h, 0px)); }
+:root { --nx-announce-h: calc(var(--nx-dev-h, 0px) + var(--nx-actas-h, 0px) + var(--nx-news-h, 0px)); }
 .main-content { padding-top: var(--nx-announce-h, 0px); }
 .top-header { top: var(--nx-announce-h, 0px); }
 .sidebar { top: var(--nx-announce-h, 0px); height: calc(100vh - var(--nx-announce-h, 0px)); }
@@ -7796,7 +7796,7 @@ body.sched-stretching, body.sched-stretching * { cursor: ew-resize !important; u
    label, no capitals, no pill, no close button, nothing loops. Under every
    popup (a sheet's scrim dims it like the rest of the page). */
 .nx-actas-bar {
-  position: fixed; top: 0; left: 0; right: 0; z-index: 151;
+  position: fixed; top: var(--nx-dev-h, 0px); left: 0; right: 0; z-index: 151;
   color: #fff; font-family: var(--wk-font, 'Inter', sans-serif);
   background:
     radial-gradient(90% 220% at 0% 0%, rgba(255, 255, 255, .12), transparent 55%),
@@ -12852,3 +12852,57 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .ent-what-row .ent-form-label { padding-top: 0; }
 .ent-what-row .ent-what { justify-self: start; }
 .ent-missing { font-size: var(--fs-label, 12px); color: var(--text-secondary); margin: 8px 0 0; }
+
+/* The dev bar (Neil, 12/18/2026, components/DevBar.jsx): the dev site only,
+   fixed above the Act As bar. Solid violet - a color no other Nexus bar uses
+   (Act As is the live orange, the news bar green, Location Is Off red, the
+   priority notice yellow) - white words, no button. Its height is --nx-dev-h,
+   added into --nx-announce-h above. */
+.nx-dev-bar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 152;
+  display: flex; align-items: center; gap: 10px; padding: 8px 18px;
+  background: #5b3fd1; color: #fff; font-family: var(--wk-font, 'Inter', sans-serif);
+  font-size: var(--fs-label, 12px); line-height: 1.35;
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, .2);
+}
+.nx-dev-icon { flex: none; }
+.nx-dev-label { font-size: var(--fs-body, 13px); font-weight: 700; white-space: nowrap; }
+.nx-dev-rule { flex: none; width: 1px; height: 16px; background: rgba(255, 255, 255, .4); }
+.nx-dev-text { margin: 0; min-width: 0; }
+.nx-dev-short { display: none; }
+@media (max-width: 900px) {
+  .nx-dev-long { display: none; }
+  .nx-dev-short { display: inline; }
+  .nx-dev-bar { padding-top: max(8px, env(safe-area-inset-top)); }
+}
+@media print { .nx-dev-bar { display: none; } }
+
+/* The page for someone without Dev Access (components/DevRefused.jsx): it
+   covers the whole app, one column, no box. */
+.nx-dev-refused {
+  position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center;
+  padding: 24px; background: var(--card, #fff); color: var(--ink, #111);
+}
+.nx-dev-refused-body { max-width: 460px; }
+.nx-dev-refused-mark { width: 40px; height: 40px; margin-bottom: 20px; }
+.nx-dev-refused h1 { font-size: var(--fs-page, 24px); line-height: 1.2; margin: 0 0 10px; }
+.nx-dev-refused p { font-size: var(--fs-read, 14px); line-height: 1.6; color: var(--muted, #555); margin: 0 0 20px; }
+.nx-dev-refused-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.nx-dev-refused-actions a { text-decoration: none; display: inline-flex; align-items: center; }
+.nx-dev-refused .nx-dev-refused-who { margin: 20px 0 0; font-size: var(--fs-label, 12px); }
+
+/* Dev Testers (Settings > People & Access, dev site only - DevTestersPanel.jsx):
+   rows over hairlines, a quiet Remove, the held-back sends as plain lines. */
+.nx-devt-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.nx-devt-who { display: flex; flex-direction: column; min-width: 0; }
+.nx-devt-name { font-size: var(--fs-body, 13px); font-weight: 600; color: var(--ink); }
+.nx-devt-mail { font-size: var(--fs-label, 12px); color: var(--muted); overflow-wrap: anywhere; }
+.nx-devt-empty, .nx-devt-sentence { font-size: var(--fs-body, 13px); color: var(--muted); margin: 10px 0; }
+.nx-devt-add { margin-top: 12px; max-width: 420px; }
+.nx-devt-quiet { background: none; border: 0; padding: 4px 6px; font: inherit; font-size: var(--fs-body, 13px); color: var(--muted); cursor: pointer; border-radius: 6px; }
+.nx-devt-quiet:hover { color: var(--ink); background: var(--paper); }
+.nx-devt-quiet:focus-visible { outline: 2px solid var(--wk-brand); outline-offset: 2px; }
+.nx-devt-quiet:disabled { opacity: .5; cursor: default; }
+.nx-devt-head { font-size: var(--fs-title, 15px); font-weight: 600; margin: 28px 0 0; color: var(--ink); }
+.nx-devt-sent { display: flex; flex-direction: column; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.nx-devt-sent-what { font-size: var(--fs-body, 13px); color: var(--ink); }

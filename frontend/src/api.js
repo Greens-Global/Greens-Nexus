@@ -3,6 +3,7 @@ import { apiTokenRequest, loginRequest } from './authConfig';
 import { BFF_MODE, csrfToken, bffLogin } from './bffAuth';
 import { rewriteResponseText, restoreRequestBody, fromViewUrl } from './lib/storageView';
 import { sessionDead401 } from './lib/session401';
+import { isDevRefusal, markRefused } from './lib/devSite';
 
 // Recover a dead session app-wide. When even a FORCE-refreshed token still 401s,
 // MSAL's silent hidden-iframe renewal is failing - modern browsers block the
@@ -396,6 +397,9 @@ async function req(path, options = {}, attempt = 1, tokenRefreshed = false) {
     const err = new Error(_detailToMessage(detail, res.status));
     err.status = res.status;
     err.detail = detail;
+    // The dev site's refusal (Neil, 12/18/2026, lib/devSite.js): the app covers
+    // itself with components/DevRefused.jsx.
+    if (isDevRefusal(res.status, detail)) markRefused();
     // err.body: a structured detail as is ({problems} from a workflow publish), else the JSON body ({detail})
     err.body = (detail && typeof detail === 'object' && !Array.isArray(detail)) ? detail : body;
     if (res.status >= 500) _setBackendDown(true);
@@ -890,6 +894,11 @@ export const api = {
   resolveChangelogIssue: (id, data) => req(`/task-changelog-admin/${encodeURIComponent(id)}/issue/resolve`, { method: "POST", body: JSON.stringify(data) }),
   clearChangelogIssue: (id) => req(`/task-changelog-admin/${encodeURIComponent(id)}/issue`, { method: "DELETE" }),
   getChangelogTour: (id) => req(`/task-changelog/${encodeURIComponent(id)}/tour`),
+  // Is this the dev API (lib/devSite.js): {dev, copiedAt}. No sign-in needed.
+  getHere: () => req('/version'),
+  // Dev Testers and Would Have Sent (dev site only, routers/dev_guard.py).
+  getDevGuard: (limit = 20) => req(`/dev-guard?limit=${limit}`),
+  setDevTesters: (emails) => req('/dev-guard/testers', { method: 'PUT', body: JSON.stringify({ emails }) }),
   finishChangelogTour: (id) => req(`/task-changelog/${encodeURIComponent(id)}/tour-done`, { method: "POST" }),
   checkChangelogProduction: () => req("/task-changelog-admin/check-production", { method: "POST", timeoutMs: 120_000 }),
   // Workday > Reimbursements (Oct 18 2026): file, approve, receipt, HR pays.

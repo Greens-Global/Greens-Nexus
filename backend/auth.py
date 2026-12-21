@@ -516,6 +516,12 @@ def get_current_user(
         if not email:
             email = _email_from_bearer(authorization)  # existing Bearer path (raises 401 if none)
 
+    # Dev is open only to the Dev Access grant (Neil, 12/18/2026, dev_access.py):
+    # the REAL person, before Act As; a 403, never a 401. Production and a
+    # laptop are never gated.
+    import dev_access
+    dev_access.check(email)
+
     # Cache hit → skip the DB connection checkout entirely (the common case:
     # the same ~180 employees re-authenticate on every request they make).
     cached = _role_cache.get(email)
