@@ -54,6 +54,9 @@ DEFAULTS = {
     # sent, a Verify And Send not done, a packet that never started - one bell
     # per person once a step is this many days quiet, again every this many days.
     "hiringStalled":  {"enabled": True, "afterDays": 3},
+    # A hiring packet waiting on the new hire (Neil, 12/18/2026): one email a
+    # day to them, and a short text when `text` is on (hr_packet_chase.py).
+    "hiringPacket":   {"enabled": True, "text": True},
 }
 
 # Which list fields each type accepts.
@@ -74,6 +77,7 @@ _LABELS = {
     "esignChase": "Signature chase",
     "recordAudit": "Records audit",
     "hiringStalled": "Hiring steps waiting",
+    "hiringPacket": "Hiring paperwork reminders",
 }
 
 
@@ -154,6 +158,10 @@ def validate(payload, base: dict = None) -> dict:
                     val["firstNudgeAfterDays"], label, 1, 30, "days before the first nudge")
             if "maxNudges" in val:
                 out[key]["maxNudges"] = _clean_int(val["maxNudges"], label, 0, 10, "number of nudges")
+        if key == "hiringPacket" and "text" in val:
+            if not isinstance(val["text"], bool):
+                raise ReminderConfigError(f"{label}: text messages must be on or off.")
+            out[key]["text"] = val["text"]
         if key == "hiringStalled" and "afterDays" in val:
             out[key]["afterDays"] = _clean_int(val["afterDays"], label, 1, 30, "days")
     return out

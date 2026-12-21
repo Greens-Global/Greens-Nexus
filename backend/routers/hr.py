@@ -276,6 +276,44 @@ def _probation_summary(e: NexusEmployee) -> dict:
     return hr_probation.summary(e)
 
 
+@router.get("/paperwork")
+def paperwork_of(email: str, user: dict = Depends(require_hr_read), db: Session = Depends(get_db)):
+    """One person's hiring paperwork for HR - the line on their Time Sheet
+    ("hold their pay until it is signed"). {"line": ""} when it is done, or
+    the caller's reach does not include them."""
+    import hr_paperwork
+    scope = hr_scope(user, db)
+    if is_team_scope(scope):
+        return {"line": ""}
+    emp = _scoped(db.query(NexusEmployee), scope).filter(
+        func.lower(NexusEmployee.work_email) == (email or "").strip().lower()).first()
+    return {"line": hr_paperwork.hr_line(hr_paperwork.state(db, emp))}
+
+
+class PaperworkOnFileIn(BaseModel):
+    on_file: bool = True
+
+
+@router.post("/employees/{eid}/paperwork-on-file")
+def paperwork_on_file(eid: str, body: PaperworkOnFileIn, user: dict = Depends(require_hr_write),
+                      db: Session = Depends(get_db)):
+    """HR says a person's hiring paperwork is on file outside Nexus (signed on
+    paper before they were added) - they stop reading as Paperwork Missing.
+    Who and when is kept; unticking brings the line back."""
+    import hr_paperwork
+    emp = db.query(NexusEmployee).filter(NexusEmployee.id == eid).first()
+    if not emp:
+        raise HTTPException(404, "Employee not found")
+    _assert_scope(emp, hr_scope(user, db))
+    comp = {k: v for k, v in (emp.compliance or {}).items() if k != "paperworkOnFile"}
+    if body.on_file:
+        comp["paperworkOnFile"] = {"by": user["email"].lower(), "at": datetime.now(timezone.utc).isoformat()}
+    emp.compliance = comp                   # reassigned, never mutated in place (JSON column)
+    emp.updated_at = datetime.now(timezone.utc).isoformat()
+    db.commit()
+    return {"line": hr_paperwork.hr_line(hr_paperwork.state(db, emp)), "onFile": bool(body.on_file)}
+
+
 @router.get("/employees")
 def list_employees(deleted: bool = False, user: dict = Depends(require_hr_read),
                    db: Session = Depends(get_db)):
@@ -306,6 +344,14 @@ def list_employees(deleted: bool = False, user: dict = Depends(require_hr_read),
     pro = hr_probation.summaries(db, rows)
     for o in out:
         o["probation"] = pro.get(o["id"], o.get("probation"))
+    # Hiring paperwork not done, in the row's own words (Neil, 12/18/2026: "where
+    # is the big red flashing light saying send Anushka everything?") - HR's
+    # list only; a manager's team view never carries it (hr_paperwork.py).
+    if not is_team_scope(scope) and not deleted:
+        import hr_paperwork
+        pw = hr_paperwork.state_map(db, rows)
+        for o in out:
+            o["paperwork"] = hr_paperwork.hr_line(pw.get(o["id"]))
     # Who covers each person when their manager is out (Neil, Oct 13): the
     # effective Backup Manager and where it comes from - 'set' on the profile,
     # 'manager' (the manager's manager) or 'hr' (the company HR contact).
@@ -1491,6 +1537,7 @@ def create_employee_from_candidate(db: Session, cand: HrCandidate, actor: str,
         emp.company = (cand.company or "").strip() or emp.company
         emp.start_date = d.get("start_date") or cand.expected_start or emp.start_date
         emp.manager_email = (d.get("manager_email") or "").strip().lower() or emp.manager_email
+        emp.backup_manager_email = (d.get("backup_manager_email") or "").strip().lower() or emp.backup_manager_email
         emp.employment_type = d.get("employment_type") or emp.employment_type or "full_time"
         emp.status, emp.updated_at = "onboarding", now
     else:
@@ -1508,6 +1555,7 @@ def create_employee_from_candidate(db: Session, cand: HrCandidate, actor: str,
             company=(cand.company or "").strip(),
             start_date=d.get("start_date") or cand.expected_start,
             manager_email=(d.get("manager_email") or "").strip().lower(),
+            backup_manager_email=(d.get("backup_manager_email") or "").strip().lower(),
             employment_type=d.get("employment_type") or "full_time",
             status="onboarding",
             created_by=actor, created_at=now, updated_at=now,

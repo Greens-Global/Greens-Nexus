@@ -13,13 +13,14 @@
 // template was published meanwhile) this screen asks for one regenerate and
 // reloads - it never treats the read as a writer.
 import { useEffect, useRef, useState } from 'react';
-import { X, FileText, Eye, Send, Ban, CheckCircle, AlertTriangle, Pencil, Lock, RefreshCw, Copy, Mail, PenTool, Info, Printer } from 'lucide-react';
+import { X, FileText, Eye, Send, Ban, CheckCircle, AlertTriangle, Pencil, Lock, RefreshCw, Copy, Mail, PenTool, Info, Printer, Plus, FilePlus } from 'lucide-react';
 import { api } from '../api';
 import { formatDate, formatDateTime, formatHHMM } from '../lib/datetime';
 import { Spinner, LoadingState } from './AsyncState';
 import DetailsFormFields from './DetailsFormFields';
 import SignOnceModal from './SignOnceModal';
-import OwnWordingSheet from './hiring/OwnWordingSheet';
+import OwnWordingBuilder from './hiring/OwnWordingBuilder';
+import AddDocumentsSheet from './hiring/AddDocumentsSheet';
 import { REPORTS_TO } from './OfferModal';
 import { DateField } from '../tasks/components';
 import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
@@ -99,6 +100,7 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
   const [anyLeft, setAnyLeft] = useState(false);
   const [signing, setSigning] = useState(null);        // a Signs Once step being signed (Oct 14)
   const [rewording, setRewording] = useState(null);    // the job description being reworded for this candidate (12/09/2026)
+  const [adding, setAdding] = useState(false);          // the Add a Document list is open
   const regenerated = useRef(false);
 
   const load = () => api.getPacketReview(eventId).then(setData).catch(e => { toastErr?.(e?.message || 'Could not load the packet.'); onClose(); });
@@ -127,6 +129,9 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
   // address come later, on the hiring packet's form (Neil, Oct 22).
   const isOffer = ev.kind === 'offer';
   const first = (ev.subjectName || '').split(' ')[0] || 'them';
+  // An offer's Additional Documents: shown while they can still be added, and afterwards when there are any.
+  const added = o.addedDocs || [];
+  const showAdded = ev.kind === 'offer' && (ev.status === 'review' || added.length > 0);
   const leftOver = data.leftForThem || [];
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
 
@@ -174,6 +179,28 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
     }
     setBusy('');
   }
+  // Additional Documents (Pranshu, 12/18/2026): added for this hire on the review, sent with the hiring packet.
+  async function saveAdded(ids, ok) {
+    setBusy('added');
+    try {
+      setData(await api.patchPacketValues(eventId, { inputs: { extra_docs: ids } }));
+      setAdding(false);
+      toastOk?.(ok);
+    } catch (e) { toastErr?.(e?.message || 'Could not save the documents.'); }
+    setBusy('');
+  }
+
+  // Back to the template's wording for this candidate (it was a button in the old short editor).
+  async function backToTemplate(doc) {
+    setBusy('wording');
+    try {
+      setData(await (doc.added ? api.saveAddedWording : api.saveOwnWording)(eventId, doc.documentId, null));
+      setChecked(false);
+      toastOk?.('The template\'s wording is back on this offer.');
+    } catch (e) { toastErr?.(e?.message || 'Could not put the wording back.'); }
+    setBusy('');
+  }
+
   async function askAgain() {
     setBusy('ask');
     try {
@@ -239,7 +266,15 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
                   {doc.unresolved?.length > 0 && <Chip tone="orange">{doc.unresolved.length} Unfilled</Chip>}
                 </div>
               )}
-              {doc.reworded && <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 5 }}>Reworded for {first} only - the template in Documents is unchanged.</div>}
+              {doc.reworded && (
+                <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 5 }}>
+                  Reworded for {first} only - the template in Documents is unchanged.{' '}
+                  {doc.canReword && <button type="button" disabled={!!busy} onClick={() => backToTemplate(doc)}
+                    style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 12, color: 'hsl(var(--color-blue))', textDecoration: 'underline', fontFamily: 'inherit' }}>
+                    Use The Template&apos;s Wording
+                  </button>}
+                </div>
+              )}
               {/* Not on the intake form: the new hire types these in the document while signing (Nov 3 2026). */}
               {doc.atSigning?.length > 0 && (
                 <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 5 }} data-testid={`at-signing-${doc.documentId}`}>
@@ -260,9 +295,57 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
         ))}
         {data.outdated && <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 6 }}><RefreshCw size={12} /> A template was updated - refreshing the documents...</div>}
 
-        {/* 2. What is printed - one summary, one Edit. */}
+        {/* 2. On an offer: what else this hire gets (Pranshu, 12/18/2026: "the same like Read the documents"). */}
+        {showAdded && (
+          <>
+            <h3 style={h3}>
+              {num(2)} Additional documents <span style={{ fontWeight: 500, fontSize: 13, color: 'var(--muted)' }}>(optional)</span>
+              {inReview && <button type="button" className="secondary-btn" onClick={() => setAdding(true)} disabled={!!busy || !!editing}
+                style={{ marginLeft: 'auto', fontSize: 13, padding: '4px 12px', display: 'inline-flex', alignItems: 'center', gap: 5 }}><Plus size={12} /> Add a Document</button>}
+            </h3>
+            {added.length === 0 && (
+              <div style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
+                None. Add one when {first} needs something outside the role&apos;s usual documents - an addendum, for example. It goes out with {o.packetName || 'the hiring packet'}, once the offer is signed.
+              </div>
+            )}
+            <div role="list" aria-label="Additional documents">
+              {added.map((doc, i) => (
+                <div key={doc.id} role="listitem" style={{ ...card, display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8, flexWrap: 'wrap' }}>
+                  <span style={{ width: 22, color: 'var(--muted)', fontWeight: 700, fontSize: 13 }}>{(data.documents || []).length + i + 1}</span>
+                  <FilePlus size={18} style={{ color: 'var(--pine)', flexShrink: 0 }} />
+                  <div style={{ flex: '1 1 240px', minWidth: 0 }}>
+                    <div style={{ fontSize: 14, fontWeight: 700 }}>{doc.name}</div>
+                    <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>For {first} only - goes out with {o.packetName || 'the hiring packet'}, once the offer is signed</div>
+                    {doc.reworded && (
+                      <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 5 }}>
+                        Reworded for {first} only - the template in Documents is unchanged.{' '}
+                        {inReview && <button type="button" disabled={!!busy} onClick={() => backToTemplate({ documentId: doc.id, added: true })}
+                          style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 12, color: 'hsl(var(--color-blue))', textDecoration: 'underline', fontFamily: 'inherit' }}>
+                          Use The Template&apos;s Wording
+                        </button>}
+                      </div>
+                    )}
+                  </div>
+                  {/* The same Edit as the offer's own documents (Pranshu, 12/18/2026). */}
+                  {inReview && (
+                    <button type="button" className="secondary-btn" disabled={!!busy || !!editing} title={`Change the wording for ${first} only`}
+                      onClick={() => setRewording({ documentId: doc.id, templateName: doc.name, title: doc.name, added: true })}
+                      style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Pencil size={13} /> Edit For {first}</button>
+                  )}
+                  {inReview && (
+                    <button type="button" className="secondary-btn" disabled={!!busy || !!editing} aria-label={`Remove ${doc.name}`}
+                      onClick={() => saveAdded(added.filter(x => x.id !== doc.id).map(x => x.id), `${doc.name} taken off.`)}
+                      style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}><X size={13} /> Remove</button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+
+        {/* What is printed - one summary, one Edit. */}
         <h3 style={h3}>
-          {num(2)} Check what is printed
+          {num(showAdded ? 3 : 2)} Check what is printed
           {inReview && !editing && <button type="button" className="secondary-btn" onClick={startEdit} style={{ marginLeft: 'auto', fontSize: 13, padding: '4px 12px', display: 'inline-flex', alignItems: 'center', gap: 5 }}><Pencil size={12} /> Edit</button>}
         </h3>
         {editing ? (
@@ -312,11 +395,13 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
               {isHire && <Row k="Role" v={o.jobTitle && `${o.jobTitle}${o.department ? ` - ${o.department}` : ''}`} />}
               {isHire && <Row k="Start Date" v={printed(o.startDate)} />}
               {isHire && <Row k="Offer Expires" v={printed(o.offerExpires)} />}
-              {isHire && <Row k={<span title={REPORTS_TO} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>Supervisor <Info size={12} aria-label={REPORTS_TO} style={{ cursor: 'help' }} /></span>} v={o.managerName} />}
+              {isHire && <Row k={<span title={REPORTS_TO} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>Manager <Info size={12} aria-label={REPORTS_TO} style={{ cursor: 'help' }} /></span>} v={o.managerName} />}
+              {isHire && o.backupManagerName && <Row k="Backup Manager" v={o.backupManagerName} />}
               {ev.kind === 'promotion' && <Row k="New Role" v={o.jobTitle} />}
               {ev.kind === 'promotion' && <Row k="Effective" v={printed(o.effectiveDate)} />}
               {ev.kind === 'separation' && <Row k="Last Day" v={printed(o.lastDay)} />}
               <Row k="Pay" v={data.pay !== undefined ? data.payText : <Locked />} />
+              {isHire && o.workLocation && <Row k="Work Location" v={o.workLocation} />}
               <Row k="Timings" v={o.schedule || (o.workStart && o.workEnd ? `${formatHHMM(o.workStart)} - ${formatHHMM(o.workEnd)}` : '')} />
               {isHire && (o.jdFile || o.jdName) && <Row k="Job Description" v={<>
                 {o.jdFile ? (
@@ -346,7 +431,7 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
         )}
 
         {/* 3. Who signs, then confirm. */}
-        <h3 style={h3}>{num(3)} Confirm and send</h3>
+        <h3 style={h3}>{num(showAdded ? 4 : 3)} Confirm and send</h3>
         <div style={card}>
           <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 6 }}>Signing order</div>
           {(data.recipients || []).map(r => (
@@ -370,7 +455,7 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
                 <PenTool size={14} style={{ color: s.signed ? 'hsl(var(--color-green))' : 'hsl(var(--color-orange))' }} />
                 <span style={{ flex: 1, minWidth: 200 }}>
                   {s.signed ? `${s.name} (${s.roleLabel}) signed this packet once on ${formatDate(s.adoptedAt)} - it goes on by itself.`
-                    : `${s.name} (${s.roleLabel}) signs this packet once before it can be sent.`}
+                    : `${s.name} (${s.roleLabel}) signs this one after ${first === 'them' ? 'the person' : first} - nothing waits on it. Sign Once saves their signature for every packet after this.`}
                 </span>
                 {!s.signed && s.isMe && (
                   <button type="button" className="primary-btn" onClick={() => setSigning(s)} style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
@@ -425,8 +510,14 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
         )}
       </div>
       {preview && <DocPreview eventId={eventId} doc={preview} onClose={() => setPreview(null)} toastErr={toastErr} />}
+      {adding && (
+        <AddDocumentsSheet chosen={added.map(x => x.id)} firstName={first === 'them' ? '' : first} packetName={o.packetName}
+          inOffer={(data.documents || []).map(x => x.templateId).filter(Boolean)} inPacket={o.packetDocIds || []}
+          toastErr={toastErr} onClose={() => setAdding(false)}
+          onDone={(ids) => saveAdded(ids, ids.length ? `Added for ${first} - ${ids.length === 1 ? 'it goes' : 'they go'} out with the hiring packet.` : 'No additional documents.')} />
+      )}
       {rewording && (
-        <OwnWordingSheet eventId={eventId} doc={rewording} firstName={first === 'them' ? '' : first} toastOk={toastOk} toastErr={toastErr}
+        <OwnWordingBuilder eventId={eventId} doc={rewording} firstName={first === 'them' ? '' : first} toastOk={toastOk} toastErr={toastErr}
           onClose={() => setRewording(null)}
           onSaved={(review) => { setRewording(null); setData(review); setChecked(false); }} />
       )}

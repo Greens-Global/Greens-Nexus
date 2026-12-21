@@ -61,7 +61,7 @@ export default function ComplianceTab({ e, canEdit = false, paperworkKey, onSave
         {canEdit && !t.editing && <EditButton onClick={t.startEdit} />}
       </SectionHead>
       {/* The hiring packet (Oct 14) - one place to see it, kept up to date by itself. */}
-      <PaperworkStatus employeeId={e.id} refreshKey={paperworkKey} />
+      <PaperworkStatus employeeId={e.id} refreshKey={paperworkKey} email={e.workEmail} />
       {t.editing ? (
         <>
           <div style={GRID}>
