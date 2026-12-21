@@ -109,7 +109,7 @@ describe('AskAccountantTab', () => {
     // CR-13: Source Account (Other Side until 12/14/2026) in place of the
     // always-AMA Account column, Notes and Pick GL Account. 12/14/2026 (Neil):
     // Memo, Entity and Entry start hidden; empty dimensions fold away.
-    for (const h of ['Date', 'Source Account', 'Description', 'Vendor', 'Amount', 'Pick GL Account', 'Nexus Note', 'Question', 'Asked By', 'Accountant', 'Status', 'Last Reply']) {
+    for (const h of ['Date', 'Source Account', 'Description', 'Vendor', 'Amount', 'Pick GL Account', 'Note', 'Question', 'Asked By', 'Accountant', 'Status', 'Last Reply']) {
       expect(screen.getByRole('columnheader', { name: h })).toBeTruthy();
     }
     for (const h of ['Memo', 'Entity', 'Entry', 'Employee', 'Custom', 'Other Side', 'Proposed Change']) expect(screen.queryByRole('columnheader', { name: h })).toBeNull();
@@ -197,12 +197,12 @@ describe('AskAccountantTab', () => {
     // 12/14/2026 (Neil): what the line is, then its Amount and Pick GL Account,
     // the other dimensions, the note and the question; the hidden ones last.
     expect(t.columns.map((c) => c.label)).toEqual(['Date', 'Source Account', 'Description', 'Vendor', 'Customer', 'Amount', 'Pick GL Account', 'Department', 'Employee', 'Custom',
-      'Item', 'Project-Job', 'Nexus Note', 'Question', 'Asked By', 'Accountant', 'Status', 'Last Reply', 'Memo', 'Entity', 'Entry', 'Doc No', 'Journal', 'Debit', 'Credit']);
+      'Item', 'Project-Job', 'Note', 'Question', 'Asked By', 'Accountant', 'Status', 'Last Reply', 'Memo', 'Entity', 'Entry', 'Doc No', 'Journal', 'Debit', 'Credit']);
     const col = (label) => t.columns.findIndex((c) => c.label === label);
     expect(['Date', 'Description', 'Amount', 'Question', 'Asked By', 'Entity', 'Entry'].map((l) => t.rows[0][col(l)])).toEqual(['09/15/2026', 'Home Depot card', 125, 'Which property is this for?', 'Val Viewer', '15000', 'GJ-100']);
     const withSide = { ...rows[0], note: 'Laborers', otherSide: { shown: [], all: [{ accountNo: '11000', accountTitle: 'Chase Checking', amount: -125 }] }, reclass: { toAccount: '61000', status: 'Awaiting Bookkeeper' } };
     const out = exportTable([withSide], { from: '2025-10-15', to: '2026-10-15' }).rows[0];
-    expect(['Source Account', 'Nexus Note', 'Pick GL Account'].map((l) => out[col(l)])).toEqual(['11000 Chase Checking', 'Laborers', '61000 Awaiting Bookkeeper']);
+    expect(['Source Account', 'Note', 'Pick GL Account'].map((l) => out[col(l)])).toEqual(['11000 Chase Checking', 'Laborers', '61000 Awaiting Bookkeeper']);
     expect(visibleRows([withSide, rows[1]], { status: 'All', mine: 'awaiting' }).map((r) => r.id)).toEqual(['T1']);
     expect(visibleRows([withSide, rows[1]], { status: 'All', text: 'chase' }).map((r) => r.id)).toEqual(['T1']);
   });

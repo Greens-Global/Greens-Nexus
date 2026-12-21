@@ -1139,6 +1139,98 @@ class EditOriginalTests(_Base):
         self.assertIn("closed period", " ".join(pv["entries"][0]["problems"]))
         self.assertEqual(self.fake.updates(), [])
 
+    # 12/21/2026 (entries 4520, 4358, 4496, 4524 on production): Intacct answers
+    # DEPT, FINANCIALENTITY, ISTAX and TOTALEXPENSED on every card line, and
+    # every card summary was refused for them.
+    def _real_card_fields(self, card="801"):
+        for ln in self.fake.cards[card]["lines"]:
+            ln.update({"DEPT": ln.get("DEPARTMENTID", ""), "FINANCIALENTITY": self.fake.cards[card]["head"]["FINANCIALENTITY"],
+                       "ISTAX": "false", "TOTALEXPENSED": ln["TRX_AMOUNT"]})
+
+    def test_the_four_fields_intacct_keeps_on_a_card_line_do_not_block_a_push(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        self.fake.card_summary()
+        self._real_card_fields()
+        rv = self._propose()
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+        self.assertTrue(pv["ok"], pv)
+        self.assertEqual(pv["entries"][0]["update"]["kept"][1], {"DEPT": "4100", "FINANCIALENTITY": "22204", "ISTAX": "false"})
+        r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": [rv["id"]]})
+        self.assertEqual(r.json()["results"][0]["outcome"], "edited", r.text)
+        sent = self.fake.updates()[0]
+        for f in ("DEPT", "FINANCIALENTITY", "ISTAX", "TOTALEXPENSED"):
+            self.assertNotIn(f"<{f}>", sent)                         # never written - Intacct keeps them
+        self.assertEqual(self.fake.cards["801"]["lines"][1]["DEPT"], "4100")
+        self.assertEqual(self._review(rv["id"]).reclass_status, "Pushed")
+
+    def test_the_four_card_fields_still_refuse_where_leaving_them_off_could_change_the_line(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        self.fake.card_summary()
+        self._real_card_fields()
+        rv = self._propose()
+        line = self.fake.cards["801"]["lines"][1]
+        for field, value in (("ISTAX", "true"), ("FINANCIALENTITY", "22999")):
+            keep = line[field]
+            line[field] = value
+            pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+            self.assertIsNone(pv["previewId"])
+            self.assertIn(f"{field} ({value})", " ".join(pv["entries"][0]["problems"]))
+            line[field] = keep
+        del line["DEPARTMENTID"]                                       # Intacct's copy with nothing written back
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+        self.assertIn("DEPT (4100)", " ".join(pv["entries"][0]["problems"]))
+        self.assertEqual(self.fake.updates(), [])
+
+    def test_only_the_card_transaction_being_changed_is_checked(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        self.fake.card_summary()
+        self._real_card_fields()
+        self.fake.cards["802"] = {"head": {**self.fake.cards["801"]["head"], "RECORDNO": "802", "RECORDID": "AMZ-2"},
+                                  "lines": [{"RECORDNO": "8021", "RECORDKEY": "802", "LINE_NO": "1", "ACCOUNTNO": "61000", "TRX_AMOUNT": "5.00",
+                                             "GLDIMFUND": "F-1"}]}
+        rv = self._propose()
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+        self.assertTrue(pv["ok"], pv)
+        self.assertEqual(pv["entries"][0]["update"]["recordNo"], "801")
+
+    def test_a_card_line_whose_kept_fields_move_on_the_push_is_unconfirmed(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        self.fake.card_summary()
+        self._real_card_fields()
+        rv = self._propose()
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+        real_call = self.fake.__class__.__call__
+
+        def moved(fake, url, body):
+            out = real_call(fake, url, body)
+            if "<update><CCTRANSACTION>" in body:
+                fake.cards["801"]["lines"][1]["DEPT"] = "9999"           # Intacct's copy moved, nothing sent asked it to
+            return out
+        intacct_client._default_post = lambda url, body: moved(self.fake, url, body)
+        r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": [rv["id"]]})
+        self.assertEqual(r.status_code, 424, r.text)
+        self.assertIn("Line 2: DEPT was 4100, Intacct now reads 9999.", r.text)
+        self.assertEqual(self._log()[-1][0], "unconfirmed")
+        self.assertNotEqual(self._review(rv["id"]).reclass_status, "Pushed")
+
+    # 12/21/2026: one held entry among the picks greyed Push out for all of them.
+    def test_the_clean_picks_push_and_the_held_ones_stay_waiting(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        assumptions.AMA_PUSH_BATCH_LIMIT = 4
+        a, b = self._propose("L1"), self._propose("L2")
+        self.fake.batches["5002"]["lines"][1]["GLDIMFUND"] = "F-1"     # entry 5002 cannot be sent back whole
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [a["id"], b["id"]]}).json()
+        self.assertFalse(pv["ok"])
+        self.assertTrue(pv["previewId"])
+        self.assertEqual((pv["pushIds"], pv["heldIds"]), ([a["id"]], [b["id"]]))
+        # The preview is for the clean lines only.
+        self.assertEqual(self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": [a["id"], b["id"]]}).status_code, 409)
+        r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": pv["pushIds"]})
+        self.assertEqual([(x["key"], x["outcome"]) for x in r.json()["results"]], [("5001", "edited")])
+        self.assertEqual(len(self.fake.updates()), 1)
+        self.assertEqual(self._review(a["id"]).reclass_status, "Pushed")
+        self.assertNotEqual(self._review(b["id"]).reclass_status, "Pushed")
+
     def test_a_line_already_moved_in_intacct_is_marked_pushed_without_sending(self):
         assumptions.AMA_PUSH_TO_INTACCT = True
         rv = self._propose()
