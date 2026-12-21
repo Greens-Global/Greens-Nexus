@@ -27,6 +27,8 @@ import GlobalSearch from "./components/GlobalSearch";
 import PullToRefresh from "./components/PullToRefresh";
 import FeatureBanner from "./components/FeatureBanner";
 import ActAsBar from "./components/ActAsBar";
+import DevBar from "./components/DevBar";
+import DevRefused from "./components/DevRefused";
 import AssistantWidget from "./components/AssistantWidget";
 import { WhatsNewHint } from "./tasks/changelogExtras";   // "New on this screen" (What's New, Oct 16 2026)
 import BuildMode from "./devnotes/BuildMode";   // Build Mode shell (Oct 24 2026) - lazy-loads the module only for people who have it
@@ -1069,6 +1071,11 @@ function MainApp() {
             {/* Act As (Neil, 12/02/2026): the orange bar across the very top of
                 the window while acting as someone - above the news bar, on
                 every screen, PDF Tools included (components/ActAsBar.jsx). */}
+            {/* The dev bar (Neil, 12/18/2026): across the very top on the dev
+                site only, above Act As; and the page that covers the app for
+                someone without Dev Access (components/DevBar.jsx, DevRefused.jsx). */}
+            <WidgetBoundary name="dev-bar" resetKey={widgetKey}><DevBar /></WidgetBoundary>
+            <WidgetBoundary name="dev-refused" resetKey={widgetKey}><DevRefused /></WidgetBoundary>
             <WidgetBoundary name="act-as-bar" resetKey={widgetKey}><ActAsBar /></WidgetBoundary>
             <WidgetBoundary name="feature-banner" resetKey={widgetKey}><FeatureBanner activeView={activeView} onNavigate={navigate} /></WidgetBoundary>
             {/* PDF Editor is a full-bleed workspace with its own toolbar — hide

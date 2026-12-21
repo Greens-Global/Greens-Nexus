@@ -21,7 +21,7 @@ import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import { pill } from './dashboard/Bits';
 import { dialog } from '../../ui/dialog';
 import { setInlineDirty } from '../../lib/dialogGuard';
-import { PfsFigure, usePfsExplain } from './PfsExplain';
+import { PfsFigure, usePfsExplain } from './PfsExplain.jsx';   // .jsx: beside pfsExplain.js, a case-blind disk (macOS) took the helper
 import {
   conditionLineExplain, conditionTotalExplain, incomeLineExplain, incomeTotalExplain, indexRows, investGroupExplain, investTotalExplain,
   keptNetWorthExplain, liabilitiesAndWorthExplain, lineExplain, netWorthExplain, propertyExplain, propertySideExplain, rowsExplain,

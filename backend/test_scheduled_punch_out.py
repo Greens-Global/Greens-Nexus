@@ -146,6 +146,28 @@ class ScheduledPunchOutTests(unittest.TestCase):
         self.assertEqual((held.scheduled_out, held.scheduled_meta), ("", ""))     # nothing left saying it was held
         self.assertEqual(self.db.query(models.NexusNotification).count(), 1)   # the manager's End of Day
 
+    def test_the_release_is_audited_as_a_hand_made_web_punch(self):
+        # Sagar, 12/22/2026: the Audit Log and Activity must not show the
+        # released punch as a background job - it reads like the person's own
+        # clock-out at POST /timeclock/punch, never actor "system".
+        r, _ = self._schedule()
+        when = _at(-timedelta(minutes=1))
+        self.db.query(models.TimeBod).filter_by(id=r["id"]).update({"scheduled_out": when, "created_at": when})
+        self.db.commit()
+        with mock.patch("teams_post.deliver_row"):
+            self.assertEqual(spo._run_once(), 1)
+        self.db.expire_all()
+        out = self._outs()[0]
+        rows = (self.db.query(models.AuditChange)
+                .filter_by(table_name="time_punches", record_id=out.id).all())
+        self.assertTrue(rows, "the released punch was not captured")
+        for row in rows:
+            self.assertEqual(row.actor, ME)
+            self.assertEqual(row.acting_as, "")
+            self.assertEqual(row.source, "POST /timeclock/punch")
+            self.assertNotIn("scheduled", (row.source or "").lower())
+            self.assertNotEqual(row.actor, "system")
+
     def test_cancel(self):
         r, _ = self._schedule()
         timeclock.cancel_scheduled_out(user={"email": ME}, db=self.db)
