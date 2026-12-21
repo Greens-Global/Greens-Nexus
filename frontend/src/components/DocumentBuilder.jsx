@@ -477,8 +477,13 @@ function ContextMenu({ x, y, items, onClose }) {
 }
 
 
-function DocumentBuilderInner({ docId, kind = 'document', employees = [], entities = [], onClose, toastOk, toastErr, quickSections = [], onContentSaved, live = null, readOnly = false }) {
-  const { get: apiGet, update: apiUpdate, nameKey, getVersions, getVersion } = KIND_API[kind];
+function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employees = [], entities = [], onClose, toastOk, toastErr, quickSections = [], onContentSaved, live = null, readOnly = false }) {
+  // kind 'wording' (12/18/2026): one offer's document reworded for one candidate, in
+  // this same editor. Its caller brings where it loads and saves (`kindApi`) -
+  // it is neither a library document nor a template, so it has no name to
+  // change, no versions and no file of its own to download.
+  const { get: apiGet, update: apiUpdate, nameKey, getVersions, getVersion } = kindApi || KIND_API[kind];
+  const ownWording = kind === 'wording';
   // Phone layout. The editor is a Word-shaped surface - a fixed-width page, a
   // 36-button ribbon and a thumbnail rail - none of which fit a 375px screen
   // as authored, so each is given a phone form rather than being hidden.
@@ -2942,18 +2947,18 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
   };
   const docMenus = [
     { label: 'File', items: [
-      { label: 'New Document', icon: FilePlus, onClick: () => close().then((ok) => { if (ok) window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'documents', sub: 'documents-new' } })); }) },
-      { label: 'Rename', icon: Type, disabled: readOnly || isLocked, onClick: () => { titleRef.current?.focus(); titleRef.current?.select(); } },
+      !ownWording && { label: 'New Document', icon: FilePlus, onClick: () => close().then((ok) => { if (ok) window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'documents', sub: 'documents-new' } })); }) },
+      !ownWording && { label: 'Rename', icon: Type, disabled: readOnly || isLocked, onClick: () => { titleRef.current?.focus(); titleRef.current?.select(); } },
       isDoc && doc?.access && { label: 'Share...', icon: Users, onClick: () => setShareOpen(true) },
       '-',
       !preview && { label: 'Import a File...', icon: Upload, disabled: !editing, onClick: () => setImportPopoverOpen(true) },
-      { label: 'Version History', icon: History, onClick: openHistory },
+      !ownWording && { label: 'Version History', icon: History, onClick: openHistory },
       '-',
       isDoc && { label: 'Download', icon: FileDown, items: [
         { label: 'PDF Document (.pdf)', disabled: !!exporting, onClick: () => doExport('pdf') },
         { label: 'Word Document (.docx)', disabled: !!exporting, onClick: () => doExport('docx') },
       ] },
-      !isDoc && { label: 'Download as Word (.docx)', icon: FileDown, hint: 'Variables as merge fields', disabled: !!exporting, onClick: () => doExport('docx') },
+      !isDoc && !ownWording && { label: 'Download as Word (.docx)', icon: FileDown, hint: 'Variables as merge fields', disabled: !!exporting, onClick: () => doExport('docx') },
       isDoc && { label: 'Open in Word', icon: PageIcon, disabled: !!exporting, onClick: openInWord },
       isDoc && { label: 'Save as Template', icon: FileStack, disabled: savingTemplate, onClick: saveAsTemplate },
       isDoc && { label: 'Preview & Send', icon: Send, onClick: () => { setPreview(true); openPdfPreview(); } },
@@ -3362,8 +3367,9 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
         <input ref={titleRef} className="nx-inline-edit nx-docb-title" value={title} onChange={e => setTitle(e.target.value)} onBlur={saveTitle}
           onKeyDown={e => { if (e.key === 'Enter') e.target.blur(); if (e.key === 'Escape') { setTitle(isUntitled(doc?.[nameKey]) ? '' : doc?.[nameKey] || ''); e.target.blur(); } }}
           placeholder={kind === 'document' ? UNTITLED_DOCUMENT : UNTITLED_TEMPLATE} aria-label={kind === 'document' ? 'Document name' : 'Template name'}
-          readOnly={readOnly || isLocked} />
-        <span className="nx-docb-save" style={{ color: saveStatus === 'error' ? 'hsl(var(--color-red))' : undefined }}>
+          readOnly={readOnly || isLocked || ownWording} />
+        {/* A candidate's wording is kept by its own Save button, so "Saved" here would mislead. */}
+        <span className="nx-docb-save" style={{ color: saveStatus === 'error' ? 'hsl(var(--color-red))' : undefined, display: ownWording ? 'none' : undefined }}>
           {saveStatus === 'saving' && <Spinner size={12} />}
           {saveStatus === 'saved' && <Check size={12} />}
           {saveStatus === 'error' && <AlertCircle size={12} />}
@@ -3481,12 +3487,19 @@ function DocumentBuilderInner({ docId, kind = 'document', employees = [], entiti
             </button>
           )
         ) : (<>
-        <button onClick={openHistory} title="Version History" aria-label="Version History" className="nx-docb-hbtn is-icon">
+        {!ownWording && <button onClick={openHistory} title="Version History" aria-label="Version History" className="nx-docb-hbtn is-icon">
           <History size={16} />
-        </button>
+        </button>}
         <FullScreenButton on={full} onToggle={toggleFull} className="nx-docb-hbtn nx-docb-compact" />
         {kind === 'document' && preview && sendForSignatureBtn}
         </>)}
+        {/* One candidate's wording: the one button that keeps it (Pranshu, 12/18/2026: "at top it should show save for candidate name"). */}
+        {ownWording && kindApi?.save && (
+          <button type="button" className="primary-btn" data-save-wording="" style={{ fontSize: 13, whiteSpace: 'nowrap' }}
+            onClick={() => Promise.resolve(flushPendingSave()).then(() => kindApi.save())}>
+            {kindApi.saveLabel}
+          </button>
+        )}
       </div>
 
       {kind === 'document' && preview ? (

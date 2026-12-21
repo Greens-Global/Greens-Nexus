@@ -242,14 +242,20 @@ export default function PublicSign({ token }) {
   const senderCard = (s) => !s ? null : (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, alignItems: 'center', justifyContent: 'space-between',
       border: '1px solid var(--line, #e5e7eb)', background: 'var(--mist, #f6f7f9)', borderRadius: 12, padding: '12px 16px', marginBottom: 16 }}>
-      <div style={{ minWidth: 200 }}>
-        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--muted, #6b7280)' }}>Sent By</div>
-        <div style={{ fontSize: 14, fontWeight: 700, marginTop: 3 }}>{s.name}</div>
-        {(s.title || s.entity) && (
-          <div style={{ fontSize: 12, color: 'var(--muted, #6b7280)' }}>
-            {[s.title, s.entity].filter(Boolean).join(' · ')}
-          </div>
-        )}
+      <div style={{ minWidth: 200, display: 'flex', alignItems: 'center', gap: 12 }}>
+        {/* Their face (Neil, 12/18/2026): the person the signer already met, so the page is trusted. */}
+        {s.photo && <img src={s.photo} alt={s.name} width={44} height={44} data-sender-photo=""
+          onError={e => { e.currentTarget.style.display = 'none'; }}
+          style={{ width: 44, height: 44, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />}
+        <div>
+          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--muted, #6b7280)' }}>Sent By</div>
+          <div style={{ fontSize: 14, fontWeight: 700, marginTop: 3 }}>{s.name}</div>
+          {(s.title || s.entity) && (
+            <div style={{ fontSize: 12, color: 'var(--muted, #6b7280)' }}>
+              {[s.title, s.entity].filter(Boolean).join(' · ')}
+            </div>
+          )}
+        </div>
       </div>
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 13 }}>
         {s.email && (
@@ -363,7 +369,8 @@ export default function PublicSign({ token }) {
   const snd = payload.sender;
   const senderLines = !snd ? null : (
     <div data-sender-lines style={{ fontSize: 13, lineHeight: 1.5 }}>
-      <div><span style={{ color: 'var(--muted, #6b7280)' }}>From </span><b>{snd.name}</b>{(snd.title || snd.entity) ? <span style={{ color: 'var(--muted, #6b7280)' }}>{', ' + [snd.title, snd.entity].filter(Boolean).join(', ')}</span> : null}</div>
+      <div>{snd.photo && <img src={snd.photo} alt="" width={22} height={22} onError={e => { e.currentTarget.style.display = 'none'; }}
+        style={{ width: 22, height: 22, borderRadius: '50%', objectFit: 'cover', verticalAlign: 'middle', marginRight: 6 }} />}<span style={{ color: 'var(--muted, #6b7280)' }}>From </span><b>{snd.name}</b>{(snd.title || snd.entity) ? <span style={{ color: 'var(--muted, #6b7280)' }}>{', ' + [snd.title, snd.entity].filter(Boolean).join(', ')}</span> : null}</div>
       {(snd.email || snd.phone) && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 14px' }}>
           {snd.email && <a href={`mailto:${snd.email}`} style={{ color: '#15803d', textDecoration: 'none', fontWeight: 600, overflowWrap: 'anywhere' }}>{snd.email}</a>}

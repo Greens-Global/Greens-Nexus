@@ -23,6 +23,9 @@ vi.mock('../ui/dialog', () => ({ dialog: { confirm: (...a) => confirmMock(...a),
 vi.mock('../contexts/RoleContext', () => ({ useRole: () => ({ myEmail: 'hr@x.com' }) }));
 const { default: CandidateFormModal } = await import('./HiringCandidateForm');
 
+// The form's own selects in order - the phone's Country Code is not one of them (12/18/2026).
+const selects = () => screen.getAllByRole('combobox').filter(el => el.getAttribute('aria-label') !== 'Country Code');
+
 describe('Add Candidate', () => {
   it('needs last name, email and phone, and sends the expected interview date', async () => {
     const onSaved = vi.fn();
@@ -32,27 +35,27 @@ describe('Add Candidate', () => {
     // prefilled, and shown MM/DD/YYYY whatever the computer's region (Neil, Oct 19)
     expect(screen.getByTitle('Expected Interview Date').textContent).toMatch(/^\d{2}\/\d{2}\/\d{4}$/);
     fireEvent.change(screen.getByLabelText('First Name *'), { target: { value: 'Jane' } });
-    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'co' } });
+    fireEvent.change(selects()[0], { target: { value: 'co' } });
     await waitFor(() => expect(screen.getByText('Analyst - Accounting')).toBeTruthy());
-    fireEvent.change(screen.getAllByRole('combobox')[1], { target: { value: 'r1' } });
+    fireEvent.change(selects()[1], { target: { value: 'r1' } });
     expect(add().disabled).toBe(true);                                    // no last name, email, phone yet
     fireEvent.change(screen.getByLabelText('Last Name *'), { target: { value: 'Doe' } });
     fireEvent.change(screen.getByLabelText('Personal Email *'), { target: { value: 'jane@gmail.com' } });
     expect(add().disabled).toBe(true);                                    // still no phone
-    fireEvent.change(screen.getByLabelText('Phone *'), { target: { value: '555-0100' } });
+    fireEvent.change(screen.getByLabelText('Phone *'), { target: { value: '5550100123' } });
     expect(add().disabled).toBe(false);
     fireEvent.click(add());
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    expect(createCandidate.mock.calls[0][0]).toMatchObject({ last_name: 'Doe', email: 'jane@gmail.com', phone: '555-0100',
+    expect(createCandidate.mock.calls[0][0]).toMatchObject({ last_name: 'Doe', email: 'jane@gmail.com', phone: '+1 (555) 010-0123',
       expected_interview_on: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
   });
 
   async function fillIn() {
     await waitFor(() => expect(screen.getByText('Greens')).toBeTruthy());
     fireEvent.change(screen.getByLabelText('First Name *'), { target: { value: 'Elena' } });
-    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'co' } });
+    fireEvent.change(selects()[0], { target: { value: 'co' } });
     await waitFor(() => expect(screen.getByText('Analyst - Accounting')).toBeTruthy());
-    fireEvent.change(screen.getAllByRole('combobox')[1], { target: { value: 'r1' } });
+    fireEvent.change(selects()[1], { target: { value: 'r1' } });
     fireEvent.change(screen.getByLabelText('Last Name *'), { target: { value: 'Vasquez' } });
     fireEvent.change(screen.getByLabelText('Personal Email *'), { target: { value: 'elena@gmail.com' } });
     fireEvent.change(screen.getByLabelText('Phone *'), { target: { value: '555-0101' } });
@@ -100,9 +103,9 @@ describe('Interview at intake', () => {
     render(<CandidateFormModal onClose={() => {}} onSaved={onSaved} toastOk={() => {}} toastErr={() => {}} />);
     await waitFor(() => expect(screen.getByText('Greens')).toBeTruthy());
     fireEvent.change(screen.getByLabelText('First Name *'), { target: { value: 'Elena' } });
-    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'co' } });
+    fireEvent.change(selects()[0], { target: { value: 'co' } });
     await waitFor(() => expect(screen.getByText('Analyst - Accounting')).toBeTruthy());
-    fireEvent.change(screen.getAllByRole('combobox')[1], { target: { value: 'r1' } });
+    fireEvent.change(selects()[1], { target: { value: 'r1' } });
     fireEvent.change(screen.getByLabelText('Last Name *'), { target: { value: 'Vasquez' } });
     fireEvent.change(screen.getByLabelText('Personal Email *'), { target: { value: 'elena@gmail.com' } });
     fireEvent.change(screen.getByLabelText('Phone *'), { target: { value: '555-0101' } });
