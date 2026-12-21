@@ -19,6 +19,7 @@ import code_sequence
 import kb_audience
 import kb_blocks
 import models
+import request_memo
 from notify_company import notification_company
 
 PAGE_TYPES = ("how_to", "sop", "policy", "reference")
@@ -373,19 +374,28 @@ def policy_audience_emails(db: Session, d: models.KbDocument) -> set[str]:
     return emails
 
 
+def _person_signs(db: Session, email: str) -> dict:
+    """What one person has signed and who they are, read once per request:
+    the badge and My Work ask signoff_state about every policy page, and each
+    page asked the database four questions about the same person."""
+    def load():
+        S, A = models.KbSignature, models.KbAcknowledgement
+        return {"sigs": db.query(S).filter(S.user_email == email).order_by(S.signed_at.desc()).all(),
+                "acks": db.query(A).filter(func.lower(A.user_email) == email).all(),
+                "emp": db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == email).first()}
+    return request_memo.get(db, f"kb.person_signs:{email}", load)
+
+
 def signature_for(db: Session, d: models.KbDocument, email: str):
     """The signature that counts for the CURRENT major version. Until the
     migration has run, an old acknowledgement of the same version string
     counts too, so nobody is asked to sign twice."""
     email = (email or "").lower()
-    sig = db.query(models.KbSignature).filter(
-        models.KbSignature.doc_id == d.id, models.KbSignature.user_email == email,
-        models.KbSignature.major == (d.major or 0)).order_by(models.KbSignature.signed_at.desc()).first()
+    mine = _person_signs(db, email)
+    sig = next((s for s in mine["sigs"] if s.doc_id == d.id and s.major == (d.major or 0)), None)
     if sig:
         return sig
-    ack = db.query(models.KbAcknowledgement).filter(
-        models.KbAcknowledgement.doc_id == d.id, func.lower(models.KbAcknowledgement.user_email) == email,
-        models.KbAcknowledgement.version == (d.version or "")).first()
+    ack = next((a for a in mine["acks"] if a.doc_id == d.id and a.version == (d.version or "")), None)
     if ack:
         return SimpleNamespace(id=ack.id, signed_at=ack.signed_at or "", version=ack.version or "", major=d.major or 0,
                                user_name=ack.user_name or "", typed_name="", method="legacy")
@@ -423,8 +433,8 @@ def signoff_state(db: Session, d: models.KbDocument, email: str) -> dict:
     sig = signature_for(db, d, email) if email else None
     older = None
     if not sig and email:
-        older = db.query(models.KbSignature).filter(models.KbSignature.doc_id == d.id, models.KbSignature.user_email == email).order_by(models.KbSignature.signed_at.desc()).first()
-    emp = db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == email).first() if email else None
+        older = next((s for s in _person_signs(db, email)["sigs"] if s.doc_id == d.id), None)
+    emp = _person_signs(db, email)["emp"] if email else None
     due = signature_due(db, d, emp) if required else ""
     return {
         "required": required, "signed": bool(sig), "signed_at": sig.signed_at if sig else "",

@@ -374,6 +374,9 @@ button.cv-link { background: none; border: none; padding: 4px 0; font: inherit; 
 .cv-top-actions .primary-btn { display: inline-flex; align-items: center; gap: 6px; }
 /* The search is a field like every other in Nexus (Pranshu, 11/25/2026) - the bare underlined line read as unfinished. */
 .cv-search-wrap { position: relative; flex: 1; min-width: 0; max-width: 560px; }
+/* Department, in sight on the first line (Neil, 12/18/2026). */
+.cv-dept-pick { flex: 0 0 220px; min-width: 0; }
+.cv-dept-n { color: var(--wk-faint); font-size: var(--fs-label); flex-shrink: 0; }
 /* What the words typed can narrow to (12/08/2026): a list under the box, only while typing. */
 .cv-suggest { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; right: 0; margin: 0; padding: 6px; list-style: none; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 10px; box-shadow: var(--shadow-lg); }
 .cv-suggest li { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 8px 10px; border-radius: 7px; font-size: 13px; cursor: pointer; }
@@ -563,7 +566,8 @@ button.cv-link { background: none; border: none; padding: 4px 0; font: inherit; 
   .cv-search { height: 42px; }
   .cv-search input { font-size: 16px; } /* type-ok: 16px stops iOS zooming into the search box */
   .cv-search kbd { display: none; }   /* no "/" key on a phone */
-  .cv-top { gap: 10px; }
+  .cv-top { gap: 10px; flex-wrap: wrap; }
+  .cv-dept-pick { order: 3; flex-basis: 100%; }   /* its own line under the search on a phone */
   .cv-l { flex-wrap: wrap; padding: 0 4px 10px; }
   .cv-l-open { flex-basis: 100%; padding-bottom: 8px; }
   /* Select Several: the tick box sits beside the name, not on a line of its own above it. */

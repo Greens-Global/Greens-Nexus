@@ -317,7 +317,7 @@ export function LoanStressPortfolio({ loans = [], canEdit = false, to = '', onEd
   }, []);
 
   const shock = pick === 'custom' ? (Number.isNaN(Number(custom)) ? 0 : Math.round(Number(custom) || 0)) : pick;
-  const active = useMemo(() => loans.filter((r) => r.isActive !== false && (Number(r.balance) || 0) > 0), [loans]);
+  const active = useMemo(() => loans.filter((r) => r.kind !== 'given' && r.isActive !== false && (Number(r.balance) || 0) > 0), [loans]);
   const shown = useMemo(() => stressFilter(active, { ...f, excluded }), [active, f, excluded]);
   const codes = useMemo(() => [...new Set(shown.map((r) => normalizeLoan(r).entityCode).filter(Boolean))].sort(), [shown]);
   const t12 = useMemo(() => Object.fromEntries(active.map((r) => [normalizeLoan(r).entityCode, normalizeLoan(r).noiT12])), [active]);

@@ -466,6 +466,11 @@ def _after_me(after_me: list, fallback: str) -> str:
 
 # ── the emails ───────────────────────────────────────────────────────────────
 
+def _hours(d: dict) -> str:
+    import hr_packet_docs
+    return hr_packet_docs.timings(d).get("work_schedule", "")
+
+
 def compose(kind: str, *, stage: str, role: str, first_name: str, company: str, location: str, inputs: dict,
             pay: dict, manager: str, note: str, docs: list, link: str, sender: dict, party, req,
             subject_name: str = "", signed_by: Optional[list] = None, after_me: Optional[list] = None,
@@ -495,6 +500,7 @@ def compose(kind: str, *, stage: str, role: str, first_name: str, company: str, 
              ("Employment", escape(EMPLOYMENT.get(d.get("employment_type") or "", "")))),
             ("Fee" if contractor else "Base pay", escape(_pay_line(pay) or d.get("salary_text") or "")),
             ("Location", escape(d.get("work_location") or location)),
+            ("Working hours", escape(_hours(d))),
         ], green)
         if kind == "offer" and stage == "completed":
             return (f"Your offer is signed - welcome to {company} 🎉",

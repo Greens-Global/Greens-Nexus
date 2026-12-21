@@ -211,9 +211,11 @@ class SignsOnceTests(FormCase):
         self._set_once()
         eid = self._start_with()["id"]
         review = self._review(eid)
-        self.assertFalse(review["canVerify"])
+        # A signature not saved yet never holds the packet back (Neil, 12/18/2026): it can go out
+        # now, the person signs first, and that signer signs this one in their turn.
+        self.assertTrue(review["canVerify"], review["problems"])
         self.assertEqual([(s["name"], s["signed"], s["isMe"]) for s in review["signOnce"]], [("Charmi Shah", False, True)])
-        self.assertTrue(any("signs this packet once" in p for p in review["problems"]))
+        self.assertFalse(any("signs this packet once" in p for p in review["problems"]))
         # only the person who holds HR for the company can
         r = self._sign_once(HR2)
         self.assertEqual(r.status_code, 403, r.text)
@@ -277,7 +279,7 @@ class SignsOnceTests(FormCase):
         eid = self._start_with()["id"]
         self._as(HR2)
         review = self._review(eid)
-        self.assertFalse(review["canVerify"])
+        self.assertTrue(review["canVerify"], review["problems"])     # the new contact's unsaved signature holds nothing back
         self.assertEqual([(s["name"], s["signed"]) for s in review["signOnce"]], [("Hal Hr", False)])
         self.assertEqual(self._sign_once(HR).status_code, 403)       # the old HR no longer can
         status = self._sign_once(HR2)

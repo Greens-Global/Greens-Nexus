@@ -285,9 +285,9 @@ def card_problems(batch: dict, closed_through: str) -> list[str]:
     return out
 
 
-def card_line_of(batch: dict, idx: int) -> tuple[Optional[tuple[int, int]], str]:
-    """((transaction index, line index), "") of the ONE card line behind
-    summary line `idx`, else (None, why)."""
+def _card_hits(batch: dict, idx: int) -> list[tuple[int, int]]:
+    """Every card line that could be behind summary line `idx`: the one match
+    rule, for a push and for the words the list shows."""
     ln = batch["lines"][idx]
     loc, dept = str(ln.get("location") or "").strip(), str(ln.get("department") or "").strip()
     hits = []
@@ -301,6 +301,18 @@ def card_line_of(batch: dict, idx: int) -> tuple[Optional[tuple[int, int]], str]
             if dept and w.get("DEPARTMENTID") and w["DEPARTMENTID"] != dept:
                 continue
             hits.append((ti, li))
+    return hits
+
+
+def card_lines_of(batch: dict, idx: int) -> list[tuple[dict, dict]]:
+    """[(card transaction, its line)] that match summary line `idx`."""
+    return [(batch["card"][t], batch["card"][t]["lines"][i]) for t, i in _card_hits(batch, idx)]
+
+
+def card_line_of(batch: dict, idx: int) -> tuple[Optional[tuple[int, int]], str]:
+    """((transaction index, line index), "") of the ONE card line behind
+    summary line `idx`, else (None, why)."""
+    hits = _card_hits(batch, idx)
     if len(hits) == 1:
         return hits[0], ""
     if not hits:

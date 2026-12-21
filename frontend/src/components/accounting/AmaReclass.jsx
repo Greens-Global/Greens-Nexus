@@ -186,7 +186,7 @@ export function FieldCell({ row, kind, text, onOpen }) {
 
 /** The Memo column. */
 export function MemoCell({ row, onOpen }) {
-  return <FieldCell row={row} kind="memo" text={row.memo || ''} onOpen={onOpen} />;
+  return <FieldCell row={row} kind="memo" text={row.memo || row.cardMemo || ''} onOpen={onOpen} />;
 }
 
 /** The Nexus Note, typed in the grid; saved when the box loses focus or on Enter.
@@ -526,7 +526,7 @@ export function PushBatchDialog({ rows, limit, live, onClose, onDone }) {
                   onChange={() => { toggle(r.reclass.id); flow.reset(); }} aria-label={`Push ${r.entryNo || r.reclass.reclassRef}`} />
                 <span style={{ whiteSpace: 'nowrap' }}>{r.date ? formatDate(r.date) : ''}</span>
                 <span style={{ whiteSpace: 'nowrap' }}>{r.entryNo}</span>
-                <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.memo || r.description}</span>
+                <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.memo || r.cardMemo || r.description}</span>
                 <span>{r.reclass.toAccount ? <><span className="acct-code">{r.accountNo}</span>{'->'} </> : null}{changeSummary(r.reclass)}</span>
                 <span style={{ fontVariantNumeric: 'tabular-nums' }}>{formatAmount(r.amount)}</span>
               </label>

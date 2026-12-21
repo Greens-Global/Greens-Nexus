@@ -6,6 +6,7 @@ import {
   ChevronDown, ChevronRight, Check, ArrowRight,
 } from 'lucide-react';
 import { api } from '../api';
+import PaperworkNotice from '../components/PaperworkNotice';
 import { useRole } from '../contexts/RoleContext';
 import TimesheetsToReview from '../components/TimesheetsToReview';
 import { reasonLook, REQUEST_TIMEOFF_TYPES } from '../lib/timeOffReasons';
@@ -1519,6 +1520,8 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
           title above follows whichever tab is active instead of always
           reading "Time Clock". Overview always leads - My HR content applies
           to everyone regardless of time-tracking-exempt status. */}
+      {/* Hiring paperwork still open: said on every Time Clock tab (Neil, 12/18/2026). */}
+      <PaperworkNotice />
       <ModuleTabs
         tabs={withBadges((exempt
           /* Salaried/exempt (Charmi, Aug 21): no punch card, no timesheet -

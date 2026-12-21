@@ -104,7 +104,7 @@ export function LineFacts({ line }) {
     // The entry's description, then the line memo (Neil, 12/14/2026: the Memo
     // is hidden in the grid and shown here, once the line is opened).
     ['Description', line.description || line.memo],
-    ['Memo', line.memo],
+    ['Memo', line.memo || line.cardMemo],
     ['Department', line.department],
     ['Vendor / Customer', line.vendor || line.party],
     ['Custom', line.custom],
