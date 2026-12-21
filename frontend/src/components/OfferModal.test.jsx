@@ -181,6 +181,22 @@ describe('OfferModal - the job description after the letter', () => {
     expect(startOffer.mock.calls[0][1].inputs.jd_template_id).toBe('');
   });
 
+  // Pranshu, 12/21/2026: a document the role keeps for another country or state is not this hire's.
+  it('lists only the role documents for where this hire works', async () => {
+    hiringOptions.mockResolvedValueOnce({ ...plainOptions, roles: [{ ...plainOptions.roles[0], offerDocs: [{ kind: 'jd' },
+      { kind: 'doc', templateId: 't-us', name: 'US NDA', country: 'US', region: '' },
+      { kind: 'doc', templateId: 't-in', name: 'India NDA', country: 'IN', region: '' },
+      { kind: 'doc', templateId: 't-all', name: 'Code of Conduct', country: '', region: '' }] }] });
+    render(<OfferModal candidate={cand} canSeePay onClose={() => {}} onStarted={() => {}} toastErr={() => {}} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Employee' }));
+    expect(await screen.findByText(/After the letter: the job description, then US NDA, then Code of Conduct, with a box/)).toBeTruthy();
+    expect(screen.queryByText(/India NDA/)).toBeNull();
+    // and the offer form's documents column says the same (Also With the Offer)
+    await waitFor(() => expect(screen.getByText('Continue').closest('button')).not.toBeDisabled());
+    next();
+    expect(await screen.findByText(/Also with the offer, from .*documents: US NDA, Code of Conduct\./)).toBeTruthy();
+  });
+
   // Neil agreed, 12/06/2026: a role may take the job description off its offer.
   it('a role that took the job description off asks for none and sends none', async () => {
     startOffer.mockClear();
