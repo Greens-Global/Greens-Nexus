@@ -407,8 +407,8 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
   // to add a document for this hire alone. Rows and hairlines, no boxes.
   const whom = first === 'They' ? 'this hire' : first;
   const roleName = isOther ? (f.new_role_name.trim() || 'the new role') : pickedRole?.name || 'the role';
-  // The role's other documents that go with the offer (an NDA placed there), by name.
-  const alsoWithOffer = (pickedRole?.offerDocs || []).filter(d => d.kind !== 'jd' && d.kind !== 'no_jd').map(d => d.name).filter(Boolean);
+  // The role's other documents that go with the offer (an NDA placed there), by name - only those for where this hire works.
+  const alsoWithOffer = (pickedRole?.offerDocs || []).filter(d => d.kind !== 'jd' && d.kind !== 'no_jd' && docFitsPlace(d, who.country, who.region)).map(d => d.name).filter(Boolean);
   // A role's own template is listed even when it is not one of the Job Description documents.
   const jdOptions = jdId && !jds.some(t => t.id === jdId) && templates.some(t => t.id === jdId) ? [...jds, templates.find(t => t.id === jdId)] : jds;
   // Two fields, like the form's own (Pranshu, 12/18/2026: "the Job Description and Add Another Document

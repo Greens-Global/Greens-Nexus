@@ -191,6 +191,10 @@ describe('OfferModal - the job description after the letter', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Employee' }));
     expect(await screen.findByText(/After the letter: the job description, then US NDA, then Code of Conduct, with a box/)).toBeTruthy();
     expect(screen.queryByText(/India NDA/)).toBeNull();
+    // and the offer form's documents column says the same (Also With the Offer)
+    await waitFor(() => expect(screen.getByText('Continue').closest('button')).not.toBeDisabled());
+    next();
+    expect(await screen.findByText(/Also with the offer, from .*documents: US NDA, Code of Conduct\./)).toBeTruthy();
   });
 
   // Neil agreed, 12/06/2026: a role may take the job description off its offer.
