@@ -37,6 +37,13 @@ export const hiresIn = (country, region) => {
   const name = WORKS_IN_COUNTRIES.find(c => c.code === country)?.name || country;
   return `hires in ${region ? stateName(region) : name}`;
 };
+// The server's rule (hr_packet_docs.role_doc_applies): a document kept for one country or state
+// goes only to hires there; a blank on either side fits.
+export const docFitsPlace = (d, country, region) => {
+  const dc = String(d?.country || '').toUpperCase(), dr = String(d?.region || '').toUpperCase();
+  const c = String(country || '').toUpperCase(), r = String(region || '').toUpperCase();
+  return !dc || !c || (dc === c && (!dr || !r || dr === r));
+};
 export const worksInKey = (country, region) => (country ? (country === 'US' ? `US-${region || ''}` : country) : '');
 /** The label of a saved place, one of the three or an older one kept as it was. */
 export const worksInLabel = (country, region, countryNames = {}) =>

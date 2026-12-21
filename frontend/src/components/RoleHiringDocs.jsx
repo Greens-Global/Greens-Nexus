@@ -26,8 +26,10 @@ const name = { fontSize: 13, fontWeight: 600, color: 'var(--ink)', wordBreak: 'b
 const iconBtn = { width: 30, height: 30, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: 'none',
   borderRadius: 6, background: 'transparent', color: 'var(--ink)', cursor: 'pointer' };
 
-// The role's offer documents as stored: [{kind: 'jd'} | {kind: 'doc', templateId}] - no jd row = taken off.
-const offerRows = (role) => (role.offer_docs || []).map((d) => (d.kind === 'jd' ? { kind: 'jd' } : { kind: 'doc', templateId: d.templateId || '' }));
+// The role's offer documents as stored: [{kind: 'jd'} | {kind: 'doc', templateId, country, region}] - no jd row = taken off.
+// country / region: who it is for, like a packet document ('' = every hire) - 12/21/2026.
+const offerRows = (role) => (role.offer_docs || []).map((d) => (d.kind === 'jd' ? { kind: 'jd' }
+  : { kind: 'doc', templateId: d.templateId || '', country: d.country || '', region: d.region || '' }));
 // country / region: who the document is for ('' = every hire) - 12/08/2026.
 const packetRows = (role) => (role.hiring_docs || []).map((d) => ({ templateId: d.templateId, replaces: d.replaces || '', country: d.country || '', region: d.region || '' }));
 // What the server is sent: a list without the job description says so (`no_jd`).
@@ -54,7 +56,7 @@ export default function RoleHiringDocs({ role, roles = [], onSaved, toastOk, toa
   const [offer, setOffer] = useState(() => offerRows(role));
   const [packet, setPacket] = useState(() => packetRows(role));
   const [templates, setTemplates] = useState(null);
-  const [sheet, setSheet] = useState(null);     // 'jd' | 'offer' | 'packet' | { packetAt } | { preview: {title, load} }
+  const [sheet, setSheet] = useState(null);     // 'jd' | 'offer' | { offerAt } | 'packet' | { packetAt } | { preview: {title, load} }
   useEffect(() => {
     api.getDocTemplates({ status: 'active' }).then((r) => setTemplates(Array.isArray(r) ? r : (r?.templates || []))).catch(() => setTemplates([]));
   }, []);
@@ -135,7 +137,7 @@ export default function RoleHiringDocs({ role, roles = [], onSaved, toastOk, toa
         </div>
       )}
       <h3 style={h2}>The Offer</h3>
-      <p style={lead}>The candidate signs one document: the offer letter, then these in this order. Changes save as you make them.</p>
+      <p style={lead}>The candidate signs one document: the offer letter, then these in this order - each for every hire, or only for those hired in one country or state. Changes save as you make them.</p>
       <div role="list" aria-label="Sent with the offer letter" style={{ borderTop: '1px solid var(--line)' }}>
         <div role="listitem" style={rowStyle}>
           <span style={num}>1</span>
@@ -162,10 +164,12 @@ export default function RoleHiringDocs({ role, roles = [], onSaved, toastOk, toa
             <span style={num}>{i + 2}</span>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={name}>{tplName(d.templateId)}</div>
-              {templates && <TemplateMeta t={byId[d.templateId]} />}
+              {templates && <TemplateMeta t={byId[d.templateId]} after={` - for ${hiresIn(d.country, d.region)}`} />}
             </div>
             {byId[d.templateId] && <button type="button" className="secondary-btn" style={smallBtn}
               onClick={() => preview(tplName(d.templateId), () => api.docTemplatePreviewPdf(d.templateId))}>Preview</button>}
+            <button type="button" className="secondary-btn" style={smallBtn} disabled={!byId[d.templateId]}
+              aria-label={`Change who ${tplName(d.templateId)} is for`} onClick={() => setSheet({ offerAt: i })}>Change</button>
             <Arrows i={i} count={offer.length} label={tplName(d.templateId)} onMove={(at, by) => saveOffer(move(offer, at, by), 'Order saved.')} />
             <Remove label={tplName(d.templateId)} onClick={() => saveOffer(offer.filter((_, j) => j !== i), `${tplName(d.templateId)} taken off the offer.`)} />
           </div>
@@ -195,13 +199,23 @@ export default function RoleHiringDocs({ role, roles = [], onSaved, toastOk, toa
         onClick={() => setSheet('packet')} aria-label="Add a Document to the Hiring Packet"><Plus size={13} /> Add a Document</button>
 
       {sheet === 'jd' && <JobDescriptionSheet role={role} templates={templates} onSaved={saved} toastOk={toastOk} toastErr={toastErr} onClose={() => setSheet(null)} />}
-      {sheet === 'offer' && (
-        <TemplatePicker title="Add a Document to the Offer" subtitle={`${role.name} - it goes out after the documents already in the offer.`}
-          templates={templates} takenIds={offerIds} takenWhy="already in the offer"
-          extra={hasJd ? [] : [{ key: 'jd', label: 'Job Description', hint: 'The role\'s own, right after the offer letter', onAdd: addJd }]}
-          onClose={() => setSheet(null)}
-          onAdd={(t) => { setSheet(null); saveOffer([...offer, { kind: 'doc', templateId: t.id }], `${t.name} added to the offer.`); }} />
-      )}
+      {(sheet === 'offer' || sheet?.offerAt !== undefined) && (() => {
+        const at = sheet === 'offer' ? -1 : sheet.offerAt;
+        const row = offer[at];
+        return (
+          <TemplatePicker title={row ? tplName(row.templateId) : 'Add a Document to the Offer'}
+            subtitle={`${role.name} - it goes out after the documents already in the offer.`}
+            templates={templates} takenIds={offerIds} takenWhy="already in the offer" askPlace whereItGoes={false}
+            start={row ? { t: byId[row.templateId], country: row.country, region: row.region } : null}
+            extra={hasJd || row ? [] : [{ key: 'jd', label: 'Job Description', hint: 'The role\'s own, right after the offer letter', onAdd: addJd }]}
+            onClose={() => setSheet(null)}
+            onAdd={(t, _replaces, place) => {
+              setSheet(null);
+              const entry = { kind: 'doc', templateId: t.id, country: place?.country || '', region: place?.region || '' };
+              saveOffer(row ? offer.map((x, j) => (j === at ? entry : x)) : [...offer, entry], row ? 'Saved.' : `${t.name} added to the offer.`);
+            }} />
+        );
+      })()}
       {(sheet === 'packet' || sheet?.packetAt !== undefined) && (() => {
         const at = sheet === 'packet' ? -1 : sheet.packetAt;
         const row = packet[at];
