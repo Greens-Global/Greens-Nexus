@@ -161,6 +161,9 @@ export const SERVER_FAMILIES = {
   accounting: 'accounting',
   // The shell's own: the bell's push, sign-in, the request plumbing.
   push: SHELL, sentdm: SHELL, middleware: SHELL, json: SHELL, auth: SHELL, build: SHELL,
+  // main.py is the app itself (12/22/2026: a Settings route added there
+  // handed it to Settings, and with it everything it loads - the Nexus MCP).
+  main: SHELL,
 };
 
 // Outside systems. `clients` are server or screen files that ARE the
