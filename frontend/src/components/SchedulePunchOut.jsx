@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CalendarClock } from 'lucide-react';
 import { api } from '../api';
 import { Modal, DateField, TimeField } from '../tasks/components';
@@ -16,12 +16,46 @@ const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDa
 // Server times are UTC without a zone marker.
 const utc = (s) => new Date(/Z|[+-]\d\d:\d\d$/.test(s) ? s : `${s}Z`);
 
+// Kept off a shared screen (Sagar, 12/17/2026): a page cannot tell it is being
+// screen-shared, so the button and the "scheduled for" line show only WHILE
+// Option (Alt on Windows) is held. Letting go, or leaving the window, hides
+// them again; the picker and the End of Day stay open once started. A touch
+// screen with no keyboard has no Option key, so it shows as before.
+const touchOnly = () => typeof window !== 'undefined' && !!window.matchMedia?.('(hover: none)').matches;
+
+function useOptionHeld(on) {
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (!on) return undefined;
+    const down = (e) => {
+      if (e.key !== 'Alt') return;
+      e.preventDefault();          // Windows: a bare Alt would otherwise move focus to the browser menu
+      setHeld(true);
+    };
+    const up = (e) => { if (e.key === 'Alt') { e.preventDefault(); setHeld(false); } };
+    const off = () => setHeld(false);
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', off);
+    document.addEventListener('visibilitychange', off);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', off);
+      document.removeEventListener('visibilitychange', off);
+    };
+  }, [on]);
+  return on && held;
+}
+
 export default function SchedulePunchOut({ status, onChanged, toast }) {
   const [pick, setPick] = useState(null);   // { date, time } while choosing
   const [at, setAt] = useState(null);       // the chosen Date while the End of Day is written
   const [busy, setBusy] = useState(false);
   const so = status?.scheduledOut;
+  const held = useOptionHeld(!!so);
   if (!so) return null;
+  const shown = held || touchOnly();
 
   if (so.at) {
     const t = utc(so.at);
@@ -32,6 +66,7 @@ export default function SchedulePunchOut({ status, onChanged, toast }) {
       setBusy(false);
       onChanged();
     };
+    if (!shown && !busy) return null;
     return (
       <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)', width: '100%' }}>
         Punch out scheduled for {formatTime(t)} on {formatDate(t)} -{' '}
@@ -58,10 +93,12 @@ export default function SchedulePunchOut({ status, onChanged, toast }) {
 
   return (
     <>
-      <button type="button" className="secondary-btn" onClick={open}
-        style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-        <CalendarClock size={15} /> Schedule Punch Out
-      </button>
+      {(shown || pick || at) && (
+        <button type="button" className="secondary-btn" onClick={open}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <CalendarClock size={15} /> Schedule Punch Out
+        </button>
+      )}
       {pick && (
         <Modal title="Schedule Punch Out" onClose={() => setPick(null)} placement="center" width={420} minHeight="auto"
           footer={(close) => (

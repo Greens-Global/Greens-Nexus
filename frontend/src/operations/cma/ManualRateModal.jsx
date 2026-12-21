@@ -50,7 +50,7 @@ export default function ManualRateModal({ view, row, onClose, onSaved }) {
   };
 
   return (
-    <Modal title={`Add Manual Rate - ${sizeOf(row)} ${parking ? 'Parking' : 'Storage'}`} onClose={onClose} width="60vw" minHeight="60vh"
+    <Modal title={`Add Manual Rate - ${sizeOf(row)} ${parking ? 'Parking' : 'Storage'}`} onClose={onClose} width="72vw" minHeight="60vh"
       isDirty={!!(f.street || f.online || f.newName)}
       footer={<>
         <button type="button" className="secondary-btn" onClick={onClose}>Cancel</button>

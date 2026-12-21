@@ -29,7 +29,7 @@ export default function SignTextField({ field: f, value, onChange, disabled = fa
   return (
     <>
       <input ref={innerRef} value={value || ''} disabled={disabled} aria-label={label} aria-invalid={error ? 'true' : undefined}
-        placeholder={formatPlaceholder(fmt) || 'Text'} inputMode={mode || undefined}
+        placeholder={formatPlaceholder(fmt) || f.label || 'Text'} inputMode={mode || undefined}
         autoComplete={f.sensitive ? 'off' : undefined}
         onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
         onChange={e => onChange(fmt ? applyMask(fmt, e.target.value) : e.target.value)}

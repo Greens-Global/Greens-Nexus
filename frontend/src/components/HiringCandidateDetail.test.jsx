@@ -157,6 +157,31 @@ describe('CandidateDetailModal', () => {
     expect(onMarkHired).toHaveBeenCalledWith(expect.objectContaining({ stage: 'decision' }));
   });
 
+  // 12/18/2026: Mark Hired By Hand asks Employee or Contractor - it decides their Egnyte folder.
+  it('Mark Hired By Hand asks Employee or Contractor first and sends it with the hire', async () => {
+    const onStage = vi.fn();
+    confirmMock.mockReset().mockResolvedValueOnce('extra');          // Contractor
+    promptMock.mockReset().mockResolvedValueOnce('Signed on paper');
+    render(<CandidateDetailModal {...props} onStage={onStage} candidate={{ ...base, stage: 'decision' }} />);
+    openMore();
+    fireEvent.click(menuItem('Mark Hired By Hand'));
+    await waitFor(() => expect(onStage).toHaveBeenCalled());
+    expect(confirmMock.mock.calls[0][1]).toMatchObject({ title: 'Employee or Contractor?', confirmText: 'Employee', extraText: 'Contractor' });
+    expect(onStage).toHaveBeenCalledWith(expect.objectContaining({ id: 'c1' }), 'hired', 'Signed on paper', { worker_type: 'contractor' });
+  });
+
+  it('Mark Hired By Hand stops when the Employee or Contractor question is cancelled', async () => {
+    const onStage = vi.fn();
+    confirmMock.mockReset().mockResolvedValueOnce(false);
+    promptMock.mockReset();
+    render(<CandidateDetailModal {...props} onStage={onStage} candidate={{ ...base, stage: 'decision' }} />);
+    openMore();
+    fireEvent.click(menuItem('Mark Hired By Hand'));
+    await waitFor(() => expect(confirmMock).toHaveBeenCalled());
+    expect(promptMock).not.toHaveBeenCalled();
+    expect(onStage).not.toHaveBeenCalled();
+  });
+
   it('a skipped interview is drawn skipped on the stage bar - no words that run into the next stage (11/14/2026)', () => {
     const { baseElement } = render(<CandidateDetailModal {...props} candidate={{ ...base, stage: 'decision', interviewSkippedBy: 'hr@greensglobal.com' }} />);
     const step = baseElement.querySelector('li[data-stage="interview"]');
@@ -225,6 +250,9 @@ describe('Make Offer and the offer progress', () => {
     expect(list.querySelector('[data-step="company"]').textContent).toContain('Signed by Charmi Desai');
     expect(list.querySelector('[data-step="candidate"]').textContent).toContain('Waiting for Jane to sign');
     expect(list.querySelector('[data-step="packet"]').hasAttribute('data-done')).toBe(false);
+    // Where it stands is marked in the list and said at the top of the card (Neil, 12/18/2026).
+    expect(list.querySelector('[data-now]').getAttribute('data-step')).toBe('candidate');
+    expect(document.querySelector('[data-now-line]').textContent).toBe('Now: Waiting for Jane to sign (no login)');
     openMore();
     const send = menuItem('Send Hiring Packet');
     expect(send.disabled).toBe(true);
@@ -253,6 +281,7 @@ describe('offerSteps', () => {
     expect(st.steps.filter(s => s.done).map(s => s.key)).toEqual(['prepared']);
     expect(st.steps.map(s => s.label).join(' | ')).not.toMatch(/HR/);
     expect(st.steps.slice(-2).map(s => s.label)).toEqual(['Waiting for Jane to complete the hiring packet', 'Hiring complete']);
+    expect(st.current.key).toBe('candidate');            // the step it is on now
   });
 
   it('an offer not sent yet says so, and never claims a check that did not happen', async () => {

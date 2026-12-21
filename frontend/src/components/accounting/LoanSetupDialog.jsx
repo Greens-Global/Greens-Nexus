@@ -180,7 +180,7 @@ export default function LoanSetupDialog({ asof, entities = [], entityLabel = '',
 
   return createPortal(
     <div className="modal-overlay" role="presentation" {...backdrop}>
-      {/* A sheet from the right (the house popup); the wide table keeps a wider-than-60% sheet. */}
+      {/* A sheet from the right (the house popup); the wide table keeps a wider-than-72% sheet. */}
       <div className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label="Add loans from the ledger"
         style={{ width: 'min(1480px, 96vw)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <div className="modal-header">

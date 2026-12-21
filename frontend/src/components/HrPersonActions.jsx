@@ -155,7 +155,7 @@ const JD_LINE = {
   '': 'The new role has no job description yet - the letter goes alone.',
 };
 
-export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, onClose, onSent, toastErr }) {
+export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, asManager = false, onClose, onSent, toastErr }) {
   const changeType = mode;
   // Same role, new pay (Neil, 12/15/2026: "if there is no document, it doesn't happen").
   const payOnly = mode === 'pay_change';
@@ -190,6 +190,8 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, onClo
   const existingPay = cur === false ? 'Could not load their pay' : !cur ? 'Not on file'
     : `${cur.currency || 'USD'} ${amount(cur.base)} ${perWords(cur)}`.trim();
   const increase = increaseText(cur, pay, payOnly);
+  // Said when the form opens, not after everything is typed (Neil, 12/18/2026: "that error should come there, not here").
+  const noWorkEmail = !(e.workEmail || '').trim();
   const name = [e.firstName, e.lastName].filter(Boolean).join(' ');
   const role = (roles || []).find(r => r.id === f.role_id);
   const past = f.effective_date && f.effective_date < todayIso();
@@ -222,7 +224,8 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, onClo
     try {
       const b = body();
       const ev = await api.startPromotion(e.id, { inputs: b.inputs, pay: b.pay });
-      onSent({ ...ev, openReview: true });
+      // A manager's letter goes to HR to check and send; HR's own opens for review at once.
+      onSent({ ...ev, openReview: !asManager, toHr: asManager });
     } catch (err) { toastErr(err?.message || 'Could not start the letter.'); setBusy(''); }
   }
   const input = (label, key, props = {}) => (
@@ -236,7 +239,7 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, onClo
       footer={<>
         <button className="secondary-btn" onClick={onClose} disabled={!!busy}>Cancel</button>
         {!preview ? (
-          <button className="primary-btn" onClick={review} disabled={!!busy || (payOnly ? !String(pay.base).trim() : !f.role_id) || !f.effective_date || !f.reason.trim()} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <button className="primary-btn" onClick={review} disabled={!!busy || noWorkEmail || (payOnly ? !String(pay.base).trim() : !f.role_id) || !f.effective_date || !f.reason.trim()} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             {busy === 'preview' ? <Spinner size={14} /> : <FileSignature size={14} />} Review Letter
           </button>
         ) : docsMode ? (
@@ -250,6 +253,8 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, onClo
         )}
       </>}>
         <div style={{ fontFamily: 'Inter,sans-serif' }}>
+          {noWorkEmail && <Problem>{name || 'They'} has no work email yet - the letter is signed in Nexus, so add one on their profile first.</Problem>}
+          {asManager && <div style={{ fontSize: 13, marginBottom: 8 }}>You are starting this as {name}&apos;s manager. HR checks the letter and sends it - nothing goes to {name} until then.</div>}
           <div style={{ fontSize: 13, color: 'var(--muted)' }}>A letter through Nexus Sign: {name} signs first, then it is countersigned (the signing order shows by whom). It takes effect when everyone has signed.</div>
           {payOnly ? (
             <div style={{ marginTop: 14, fontSize: 13 }}>Their role stays <b>{e.jobTitle || 'as it is'}</b> - only the pay changes.</div>
@@ -274,14 +279,13 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, onClo
           {past && <Warn>The effective date is in the past. Pay is dated from it; any time sheet from then that is already signed is flagged for HR to review, not changed.</Warn>}
           {canSeePay ? (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0 14px' }}>
-              <div><label style={lbl}>Existing Pay</label>
-                <input className="form-input" readOnly tabIndex={-1} style={{ width: '100%', background: 'var(--mist)', color: 'var(--muted)' }}
-                  value={existingPay} aria-label="Existing Pay" /></div>
+              {/* Read, not typed (Neil, 12/18/2026: "why is it a field then? I would just make it text"). */}
+              <div><div style={lbl}>Existing Pay</div>
+                <div data-existing-pay="" aria-label="Existing Pay" style={{ fontSize: 13, fontWeight: 600, minHeight: 38, display: 'flex', alignItems: 'center' }}>{existingPay}</div></div>
               <div><label style={lbl}>{payOnly ? 'New Pay *' : 'New Pay'}</label>
                 <input className="form-input" type="number" min="0" step="0.01" style={{ width: '100%' }} value={pay.base} onChange={ev => setP('base', ev.target.value)} placeholder={payOnly ? 'The pay from the effective date' : 'Leave blank if pay stays'} aria-label="New Pay" /></div>
-              {increase && <div><label style={lbl}>{payOnly ? 'Change' : 'Increased By'}</label>
-                <input className="form-input" readOnly tabIndex={-1} style={{ width: '100%', background: 'var(--mist)', color: 'var(--muted)' }}
-                  value={increase} aria-label={payOnly ? 'Change' : 'Increased By'} /></div>}
+              {increase && <div><div style={lbl}>{payOnly ? 'Change' : 'Increased By'}</div>
+                <div data-pay-increase="" aria-label={payOnly ? 'Change' : 'Increased By'} style={{ fontSize: 13, fontWeight: 600, minHeight: 38, display: 'flex', alignItems: 'center' }}>{increase}</div></div>}
               <div><label style={lbl}>Pay Type</label>
                 <select className="form-input" style={{ width: '100%' }} value={pay.payBasis} onChange={ev => setP('payBasis', ev.target.value)} aria-label="Pay Type">
                   <option value="salary">Salary</option><option value="hourly">Hourly</option>

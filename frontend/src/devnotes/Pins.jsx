@@ -89,7 +89,7 @@ export default function Pins({ pins = [], openPinId = '', onOpen, onClose, onCha
       {openPin && (anchors[openPin.id]?.anchored
         ? <PinThread pin={openPin} me={me} anchor={anchors[openPin.id]} onClose={onClose} onChanged={onChanged} />
         // The element is gone (or was never found): no popover to anchor, so
-        // the thread opens as a proper centered sheet (60vw / 60vh / 85vh).
+        // the thread opens as a proper centered sheet (72vw / 60vh / 85vh).
         : (
           <div className="bm-sheet-overlay" onClick={onClose} role="presentation">
             <PinThread pin={openPin} me={me} anchor={null} detached onClose={onClose} onChanged={onChanged} />

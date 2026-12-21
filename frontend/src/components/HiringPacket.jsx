@@ -578,7 +578,7 @@ export function SendHiringPacketModal({ candidate: c, canSeePay, onClose, onSent
           )}
           <div style={{ gridColumn: '1 / -1' }}>
             <label style={{ ...lbl, display: 'flex', alignItems: 'center', gap: 6 }} title={REPORTS_TO}>
-              Supervisor <Info size={13} aria-label={REPORTS_TO} style={{ color: 'var(--muted)', cursor: 'help' }} />
+              Manager <Info size={13} aria-label={REPORTS_TO} style={{ color: 'var(--muted)', cursor: 'help' }} />
             </label>
             {manager ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1197,10 +1197,29 @@ export function paperworkState(events) {
 }
 // `pendingOnly` (the profile header): gone once signed - Compliance keeps the
 // done line (Neil, Oct 22 19:20: the Overview "has gotten so messy").
-export function PaperworkStatus({ employeeId, refreshKey, pendingOnly = false }) {
+export function PaperworkStatus({ employeeId, refreshKey, pendingOnly = false, email = '' }) {
   const [events, setEvents] = useState(null);
+  // No offer and no packet at all, for someone who started since Nexus sent packets (Neil, 12/18/2026:
+  // "where is the big red flashing light saying send Anushka everything?") - the server's rule
+  // (hr_paperwork.py). HR can say it is on file on paper; who and when is kept.
+  const [missing, setMissing] = useState({ of: '', line: '' });
   useEffect(() => { api.getLifeEvents({ employeeId }).then(setEvents).catch(() => setEvents([])); }, [employeeId, refreshKey]);
+  useEffect(() => {
+    let alive = true;
+    if (email) api.getPaperworkOf(email).then(r => { if (alive) setMissing({ of: email, line: typeof r?.line === 'string' ? r.line : '' }); }).catch(() => {});
+    return () => { alive = false; };
+  }, [email, refreshKey]);
   const st = paperworkState(events);
+  if (!st && events && email && missing.of === email && missing.line.startsWith('Paperwork missing')) {
+    return (
+      <div role="status" data-paperwork-missing="" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', margin: '10px 0', fontSize: 13, lineHeight: 1.5 }}>
+        <AlertTriangle size={16} style={{ color: 'hsl(var(--color-red))', flexShrink: 0 }} />
+        <span style={{ flex: '1 1 280px', minWidth: 0 }}><b style={{ color: 'hsl(var(--color-red))' }}>Paperwork Missing</b> - no offer or hiring packet is on file for them. Send it from Hiring, or say it was signed on paper.</span>
+        <button type="button" className="secondary-btn" style={{ fontSize: 13 }}
+          onClick={() => api.setPaperworkOnFile(employeeId, true).then(r => setMissing({ of: email, line: typeof r?.line === 'string' ? r.line : '' })).catch(() => {})}>It Is On File</button>
+      </div>
+    );
+  }
   if (!st || (pendingOnly && st.done)) return null;
   const tone = st.done ? 'green' : ['declined', 'expired'].includes(st.ev?.status) ? 'red' : 'orange';
   return (

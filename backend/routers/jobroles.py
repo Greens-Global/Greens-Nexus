@@ -138,15 +138,21 @@ def _clean_hiring_docs(db: Session, rows) -> list:
                 raise HTTPException(status_code=400, detail="A role document points at a template that no longer exists - pick it again.")
         if rep == tid:
             rep = ""
-        country = str(r.get("country") or "").strip().upper()
-        region = str(r.get("region") or "").strip().upper()
-        if country and not re.fullmatch(r"[A-Z]{2}", country):
-            raise HTTPException(status_code=400, detail="Pick the country a role document is for from the list.")
-        if region and (not country or not re.fullmatch(r"[A-Z]{2,3}", region)):
-            raise HTTPException(status_code=400, detail="A state goes with a country - pick the country first.")
+        country, region = _doc_place(r)
         seen.add(tid)
         out.append({"templateId": tid, "replaces": rep, "country": country, "region": region})
     return out[:20]
+
+
+def _doc_place(r: dict) -> tuple:
+    """(country, region) a role document is kept for - '' = every hire."""
+    country = str(r.get("country") or "").strip().upper()
+    region = str(r.get("region") or "").strip().upper()
+    if country and not re.fullmatch(r"[A-Z]{2}", country):
+        raise HTTPException(status_code=400, detail="Pick the country a role document is for from the list.")
+    if region and (not country or not re.fullmatch(r"[A-Z]{2,3}", region)):
+        raise HTTPException(status_code=400, detail="A state goes with a country - pick the country first.")
+    return country, region
 
 
 def _teams_target(jr: NexusGroup) -> dict:
@@ -368,14 +374,19 @@ def _ser_offer_docs(db: Session, rows: list) -> list:
     import hr_packet_docs as hpd
     names = {t.id: t.name for t in db.query(DocTemplate).filter(
         DocTemplate.id.in_([i for i in hpd.offer_order({"role_offer_docs": rows}) if i != "jd"] or ["-"])).all()}
-    return [{"kind": "jd"} if i == "jd" else {"kind": "doc", "templateId": i, "name": names.get(i, "")}
+    # Who each is for (12/21/2026): '' = every hire.
+    place = {str(r.get("templateId")): r for r in rows if isinstance(r, dict) and r.get("templateId")}
+    return [{"kind": "jd"} if i == "jd" else {"kind": "doc", "templateId": i, "name": names.get(i, ""),
+                                              "country": place.get(i, {}).get("country", "") or "",
+                                              "region": place.get(i, {}).get("region", "") or ""}
             for i in hpd.offer_order({"role_offer_docs": rows})]
 
 
 def _clean_offer_docs(db: Session, rows) -> list:
     """An ordered list a screen sent: the job description once (or a `no_jd`
     row when the role took it off - 12/06/2026), each other document an
-    active Documents template, once - ten at most."""
+    active Documents template, once - ten at most - each for every hire or
+    only the hires in one country or state (12/21/2026)."""
     from models import DocTemplate
     out, seen = [], set()
     rows = [r for r in (rows or []) if isinstance(r, dict)]
@@ -394,8 +405,9 @@ def _clean_offer_docs(db: Session, rows) -> list:
         t = db.query(DocTemplate).filter(DocTemplate.id == tid).first()
         if t is None or (t.status or "") != "active":
             raise HTTPException(400, "A document sent with the offer is archived or gone - pick it again.")
+        country, region = _doc_place(r)
         seen.add(tid)
-        out.append({"kind": "doc", "templateId": tid})
+        out.append({"kind": "doc", "templateId": tid, "country": country, "region": region})
     if off:
         return [{"kind": "no_jd"}] + out[:10]
     if "jd" not in seen:

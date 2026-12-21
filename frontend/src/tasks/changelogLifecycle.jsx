@@ -154,7 +154,7 @@ export function RequestThread({ row, nameOf = (e) => e, onBeforeOpen }) {
 
 // Anyone: a box to ask for something, and - behind the My Requests button -
 // what happened to everything asked for so far (Sagar, Oct 27 2026: the list
-// used to sit under the form; now the form fills the popup's 60% and the list
+// used to sit under the form; now the form fills the popup's 72% and the list
 // is one click away, landing there after a request is sent).
 export function MyRequestsDialog({ onClose, onOpenEntry, nameOf }) {
   const [view, setView] = useState('new');   // 'new' | 'mine'
@@ -724,7 +724,7 @@ function TourStep({ tour, index, onBack, onNext, onClose }) {
     );
   }
   // Pointing at something: dim the page around it, and a small card beside
-  // it - a 60%-wide popup would cover what the step is showing.
+  // it - a 72%-wide popup would cover what the step is showing.
   const pad = 6;
   const width = Math.min(380, window.innerWidth - 32);
   const below = rect.bottom + 12 + 220 < window.innerHeight;

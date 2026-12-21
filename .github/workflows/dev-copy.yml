@@ -1,0 +1,55 @@
+# The weekly copy of production into dev (Neil, call of 12/18/2026; plan
+# https://claude.ai/artifact/PLVN511e18kSZ8v9QXxQsQ, step 4). backend/dev_copy.py
+# has the rules: production is opened read only, the target must carry the
+# nexus_settings row dev.database = 'yes', private records are left out.
+#
+# Sunday 10:00 PM Pacific (06:00 UTC Monday; 11:00 PM while daylight time runs).
+# Scheduled workflows run only from the DEFAULT branch (main), so this arms
+# itself at the next release. Run it by hand from Actions: a dry run unless
+# "apply" is ticked.
+#
+# Secrets (repository, set by Visesh or Neil - never in code):
+#   NEXUS_COPY_FROM  production's Postgres URL (a read-only role is best)
+#   NEXUS_COPY_TO    dev's Postgres URL
+name: Copy production to dev
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Copy for real (off = dry run, nothing written)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-copy
+  cancel-in-progress: false
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install the database driver
+        run: pip install psycopg2-binary==2.9.9
+      - name: Copy
+        working-directory: backend
+        env:
+          NEXUS_COPY_FROM: ${{ secrets.NEXUS_COPY_FROM }}
+          NEXUS_COPY_TO: ${{ secrets.NEXUS_COPY_TO }}
+          APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
+        run: |
+          if [ -z "$NEXUS_COPY_FROM" ] || [ -z "$NEXUS_COPY_TO" ]; then
+            echo "The copy is not set up yet (NEXUS_COPY_FROM / NEXUS_COPY_TO). Nothing done."
+            exit 0
+          fi
+          if [ "$APPLY" = "true" ]; then python dev_copy.py --apply; else python dev_copy.py; fi

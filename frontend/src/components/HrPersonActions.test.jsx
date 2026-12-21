@@ -27,9 +27,22 @@ vi.mock('../api', () => ({
 vi.mock('./ESign', () => ({ SignModal: () => null, AttachmentPlacer: () => null, MERGE_FIELDS: [['salary', 'Salary']] }));
 
 const { PromoteModal, RoleChangeModal } = await import('./HrPersonActions');
-const erin = { id: 'e1', firstName: 'Erin', lastName: 'Lee', company: 'c1', jobTitle: 'IT Dev Associate I' };
+const erin = { id: 'e1', firstName: 'Erin', lastName: 'Lee', company: 'c1', jobTitle: 'IT Dev Associate I', workEmail: 'erin@x.com' };
 
 describe('PromoteModal', () => {
+  // 12/18/2026 call: the missing work email is said when the form opens, and a manager may start one.
+  it('says a missing work email up front and will not go on', async () => {
+    render(<PromoteModal employee={{ ...erin, workEmail: '' }} canSeePay onClose={() => {}} onSent={() => {}} toastErr={() => {}} />);
+    expect(screen.getByText(/Erin Lee has no work email yet - the letter is signed in Nexus/)).toBeTruthy();
+    expect(screen.getByText('Review Letter').closest('button')).toBeDisabled();
+  });
+
+  it('a manager is told HR checks and sends it', async () => {
+    render(<PromoteModal employee={erin} asManager canSeePay={false} onClose={() => {}} onSent={() => {}} toastErr={() => {}} />);
+    expect(screen.getByText(/You are starting this as Erin Lee's manager\. HR checks the letter and sends it/)).toBeTruthy();
+    expect(screen.queryByLabelText('Existing Pay')).toBeNull();          // no pay on a manager's form
+  });
+
   it('reviews the letter, flags signed time sheets, and sends once confirmed', async () => {
     const onSent = vi.fn();
     render(<PromoteModal employee={erin} canSeePay onClose={() => {}} onSent={onSent} toastErr={() => {}} />);
@@ -77,8 +90,8 @@ describe('PromoteModal', () => {
   it('shows their existing pay read only beside New Pay - no Increase By, no title or responsibilities to type', async () => {
     getCompensation.mockResolvedValueOnce({ compensation: { base: 20, payBasis: 'hourly', currency: 'USD' } });
     render(<PromoteModal employee={erin} canSeePay onClose={() => {}} onSent={() => {}} toastErr={() => {}} />);
-    await waitFor(() => expect(screen.getByLabelText('Existing Pay').value).toBe('USD 20 an hour'));
-    expect(screen.getByLabelText('Existing Pay')).toHaveAttribute('readonly');
+    await waitFor(() => expect(screen.getByLabelText('Existing Pay').textContent).toBe('USD 20 an hour'));
+    expect(screen.getByLabelText('Existing Pay').tagName).toBe('DIV');        // text, not a box (Neil, 12/18/2026)
     expect(screen.getByLabelText('Pay Type').value).toBe('hourly');   // the new pay starts on their footing
     expect(screen.queryByLabelText('Increase By')).toBeNull();
     expect(screen.queryByText('Title In The Letter')).toBeNull();
@@ -91,41 +104,41 @@ describe('PromoteModal', () => {
   it('works out Increased By from the existing and the new pay, by the letter\'s rule', async () => {
     getCompensation.mockResolvedValueOnce({ compensation: { base: 200, payBasis: 'salary', frequency: 'monthly', currency: 'USD' } });
     render(<PromoteModal employee={erin} canSeePay onClose={() => {}} onSent={() => {}} toastErr={() => {}} />);
-    await waitFor(() => expect(screen.getByLabelText('Existing Pay').value).toBe('USD 200 per month'));
+    await waitFor(() => expect(screen.getByLabelText('Existing Pay').textContent).toBe('USD 200 per month'));
     expect(screen.queryByLabelText('Increased By')).toBeNull();              // nothing typed, nothing shown
     fireEvent.change(screen.getByLabelText('New Pay'), { target: { value: '300' } });
-    expect(screen.getByLabelText('Increased By').value).toBe('USD 100 per month');
-    expect(screen.getByLabelText('Increased By')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Increased By').textContent).toBe('USD 100 per month');
+    expect(screen.getByLabelText('Increased By').tagName).toBe('DIV');
     fireEvent.change(screen.getByLabelText('New Pay'), { target: { value: '150' } });
-    expect(screen.getByLabelText('Increased By').value).toBe('No increase');
+    expect(screen.getByLabelText('Increased By').textContent).toBe('No increase');
     fireEvent.change(screen.getByLabelText('New Pay'), { target: { value: '300' } });
     fireEvent.change(screen.getByLabelText('Pay Type'), { target: { value: 'hourly' } });
-    expect(screen.getByLabelText('Increased By').value).toBe('Not the same pay type');   // the letter prints no increase either
+    expect(screen.getByLabelText('Increased By').textContent).toBe('Not the same pay type');   // the letter prints no increase either
   });
 
   it('Change Pay shows a cut as plainly as a raise (Neil, 12/15/2026)', async () => {
     getCompensation.mockResolvedValueOnce({ compensation: { base: 40, payBasis: 'hourly', currency: 'USD' } });
     render(<PromoteModal employee={erin} mode="pay_change" canSeePay onClose={() => {}} onSent={() => {}} toastErr={() => {}} />);
-    await waitFor(() => expect(screen.getByLabelText('Existing Pay').value).toMatch(/^USD 40/));
+    await waitFor(() => expect(screen.getByLabelText('Existing Pay').textContent).toMatch(/^USD 40/));
     fireEvent.change(screen.getByLabelText('New Pay'), { target: { value: '20' } });
-    expect(screen.getByLabelText('Change').value).toMatch(/^Down USD 20/);
+    expect(screen.getByLabelText('Change').textContent).toMatch(/^Down USD 20/);
     fireEvent.change(screen.getByLabelText('New Pay'), { target: { value: '45' } });
-    expect(screen.getByLabelText('Change').value).toMatch(/^USD 5/);
+    expect(screen.getByLabelText('Change').textContent).toMatch(/^USD 5/);
   });
 
   it('says Increased By needs their existing pay when none is on file', async () => {
     getCompensation.mockResolvedValueOnce({ compensation: {} });
     render(<PromoteModal employee={erin} canSeePay onClose={() => {}} onSent={() => {}} toastErr={() => {}} />);
-    await waitFor(() => expect(screen.getByLabelText('Existing Pay').value).toBe('Not on file'));
+    await waitFor(() => expect(screen.getByLabelText('Existing Pay').textContent).toBe('Not on file'));
     fireEvent.change(screen.getByLabelText('New Pay'), { target: { value: '300' } });
-    expect(screen.getByLabelText('Increased By').value).toBe('Needs their existing pay');
+    expect(screen.getByLabelText('Increased By').textContent).toBe('Needs their existing pay');
   });
 
   it('starts the currency from their pay on file, never USD for someone paid in rupees', async () => {
     getCompensation.mockResolvedValueOnce({ compensation: {}, payroll: { country: 'IN' } });
     render(<PromoteModal employee={erin} canSeePay onClose={() => {}} onSent={() => {}} toastErr={() => {}} />);
     await waitFor(() => expect(screen.getByLabelText('Currency').value).toBe('INR'));
-    expect(screen.getByLabelText('Existing Pay').value).toBe('Not on file');
+    expect(screen.getByLabelText('Existing Pay').textContent).toBe('Not on file');
   });
 
   it('offers any currency, not only USD and INR', () => {
@@ -155,7 +168,7 @@ describe('RoleChangeModal', () => {
   });
 
   it('with no work email the plain change is off up front, promotion still open', () => {
-    render(<RoleChangeModal employee={erin} onClose={() => {}} onPromote={() => {}} onChanged={() => {}} toastErr={() => {}} />);
+    render(<RoleChangeModal employee={{ ...erin, workEmail: '' }} onClose={() => {}} onPromote={() => {}} onChanged={() => {}} toastErr={() => {}} />);
     expect(screen.getByText('They need a work email first.')).toBeTruthy();
     expect(screen.getByText('Role Change Without Promotion').closest('button')).toBeDisabled();
     fireEvent.click(screen.getByText('Role Change Without Promotion'));

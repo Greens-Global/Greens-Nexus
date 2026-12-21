@@ -30,6 +30,7 @@ import { api } from '../api';
 import { formatDate, formatWeekday, formatMonthDayNumeric } from '../lib/datetime';
 import { formatDistance, metersToFeet, feetToMeters } from '../lib/distance';
 import { dialog } from '../ui/dialog';
+import { askWorkerType } from '../components/hiring/askWorkerType';
 import HoldButton, { HOLD_MAJOR_MS, HOLD_RECORD_MS } from '../ui/HoldButton';
 import { usePeopleDirectory, usePeopleDirectoryWithExternal } from '../lib/queries';
 import { useQueryClient } from '@tanstack/react-query';
@@ -151,6 +152,8 @@ const DELETED_F = '__deleted__';
 // "Probation Ending" (Oct 27 2026): people whose probation ends inside the
 // company's reminder window, or has passed undecided - a lens, not a status.
 const PROBATION_F = '__probation__';
+// "Paperwork Not Done" (Neil, 12/18/2026): everyone whose hiring paperwork is open or missing (hr_paperwork.py).
+const PAPERWORK_F = '__paperwork__';
 // Probation lenses by status (Neil, Oct 29 2026): On Probation is the open
 // ones only; Passed / Past (never tracked, past the window, derived) /
 // Removed From Probation. Sentinels like the ones above.
@@ -528,7 +531,7 @@ function ProvisionModal({ employee: e, onClose, onDone, toastErr }) {
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 1250, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
       onClick={ev => ev.target === ev.currentTarget && !busy && onClose()}>
-      <div style={{ background: 'var(--card)', borderRadius: 16, width: 'max(min(100%, 560px), 60vw)', maxWidth: '100%', minHeight: 'min(60vh, 90dvh)', maxHeight: '90dvh', display: 'flex', flexDirection: 'column', boxShadow: 'var(--shadow-lg)' }}>
+      <div style={{ background: 'var(--card)', borderRadius: 16, width: 'max(min(100%, 560px), 72vw)', maxWidth: '100%', minHeight: 'min(60vh, 90dvh)', maxHeight: '90dvh', display: 'flex', flexDirection: 'column', boxShadow: 'var(--shadow-lg)' }}>
         <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--line)', display: 'flex', alignItems: 'center', flexShrink: 0 }}>
           <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, flex: 1 }}>Provision Accounts - {fullName(e)}</h3>
           <button onClick={onClose} disabled={busy} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
@@ -1015,6 +1018,9 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
   const shownTab = tabs.some(([id]) => id === tab) ? tab : 'overview';
   const expiry = nextExpiry(e);
   const canAct = canEditProfile && !teamView && ['active', 'onboarding'].includes(e.status) && e.identityType !== 'external';
+  // Their own manager may start a promotion too (Neil, 12/18/2026) - HR still checks it and sends it.
+  const managesThem = teamView && !!viewerEmail && (e.managerEmail || '').toLowerCase() === viewerEmail.toLowerCase()
+    && ['active', 'onboarding'].includes(e.status) && e.identityType !== 'external';
   const scheduled = e.scheduledExit || null;
   const left = !teamView && e.status === 'offboarded' && e.identityType !== 'external';
   // Cancel Offboarding voids paperwork that is out - held (Hold to confirm).
@@ -1030,7 +1036,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
   // Everything HR can do to the record, behind one Actions menu (11/08/2026);
   // the two that cannot be taken back sit last, in red.
   const actions = isRemoved || teamView ? [] : [
-    canChangeRole && canAct && { label: 'Promote', Icon: TrendingUp, onClick: () => setRoleAction('promotion'), title: 'Promotion letter through Nexus Sign - new role, pay and date; the employee and their manager sign' },
+    ((canChangeRole && canAct) || managesThem) && { label: 'Promote', Icon: TrendingUp, onClick: () => setRoleAction('promotion'), title: 'Promotion letter through Nexus Sign - new role, pay and date; the employee and their manager sign' },
     // Same role, new pay - with a letter (Neil, 12/15/2026); entering pay needs Pay & Benefits.
     canChangeRole && canAct && canSeeComp && { label: 'Change Pay', Icon: DollarSign, onClick: () => setRoleAction('pay_change'), title: 'Pay change letter through Nexus Sign - same role, new pay from a date; the employee and their manager sign' },
     canChangeRole && canAct && { label: 'Change Role', Icon: Shield, onClick: () => setRoleAction('choose'), title: 'Move them to a different role - as a promotion with a letter, or just the role' },
@@ -1146,7 +1152,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
         probationEnding(e.probation) && { key: 'probation', tone: 'warn', onClick: () => setTab('overview'),
           words: `Probation ${e.probation.daysLeft < 0 ? 'ended' : 'ends'} ${formatDate(e.probation.endDate)}` },
       ]} />
-      {!teamView && <PaperworkStatus employeeId={e.id} refreshKey={eventsKey} pendingOnly />}
+      {!teamView && <PaperworkStatus employeeId={e.id} refreshKey={eventsKey} pendingOnly email={e.workEmail} />}
       {!teamView && <PersonLifeEvents employeeId={e.id} workEmail={e.workEmail} refreshKey={eventsKey} onSignNow={setSignParty} onChanged={onReload} toastOk={toastOk} toastErr={toastErr} />}
       {roleAction === 'choose' && <RoleChangeModal employee={e} toastErr={toastErr}
         onClose={() => setRoleAction(null)} onPromote={() => setRoleAction('promotion')}
@@ -1154,11 +1160,12 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
           setRoleAction(null); setRequestsKey(n => n + 1); onReload?.();
           toastOk(`${e.firstName} is now ${res.roleName}.${res.warning ? ` ${res.warning}` : ''}`);
         }} />}
-      {(roleAction === 'promotion' || roleAction === 'pay_change') && <PromoteModal employee={e} mode={roleAction} canSeePay={canSeeComp} toastErr={toastErr}
+      {(roleAction === 'promotion' || roleAction === 'pay_change') && <PromoteModal employee={e} mode={roleAction} canSeePay={canSeeComp && !managesThem} asManager={managesThem} toastErr={toastErr}
         onClose={() => setRoleAction(null)}
         onSent={ev => {
           setRoleAction(null); setEventsKey(n => n + 1);
-          if (ev.openReview) setReviewEvent(ev.id);
+          if (ev.toHr) toastOk(`The letter is with HR to check and send - nothing goes to ${e.firstName || 'them'} until then.`);
+          else if (ev.openReview) setReviewEvent(ev.id);
           else if (ev.senderPartyId) setSignParty(ev.senderPartyId);
           else toastOk(`Letter sent - ${e.firstName} signs first, then their manager.`);
         }} />}
@@ -1519,12 +1526,14 @@ function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSendForSi
   // last step is a hold (Hold to confirm): it makes an employee record.
   async function markHiredByHand(c) {
     let updated = null;
+    const workerType = await askWorkerType(candName(c));
+    if (!workerType) return;
     await dialog.prompt(`Mark ${candName(c)} hired without the hiring packet? Say why - for example "signed the offer on paper". They are added to People as Onboarding.`,
       { title: 'Mark Hired By Hand', confirmText: 'Mark Hired', doneText: 'Hired', required: true, hold: true, holdIcon: UserCheck,
         onConfirm: async (why) => {
           const text = String(why || '').trim();
           if (!text) throw new Error('Say why they are marked hired by hand.');
-          updated = await api.updateCandidate(c.id, { stage: 'hired', stage_note: text });
+          updated = await api.updateCandidate(c.id, { stage: 'hired', stage_note: text, worker_type: workerType });
         } });
     if (updated) afterMove(c, 'hired', updated);
   }
@@ -4005,6 +4014,7 @@ export default function HR({ activeSub, onSubChange }) {
     const inTab = (e) => showingDeleted || statusF !== 'All' || INACTIVE_STATUSES.has(e.status || 'active') === (listTab === 'inactive');
     const passes = (e) => {
       if (statusF === PROBATION_F && (!e.probation?.ending || INACTIVE_STATUSES.has(e.status || 'active'))) return false;
+      if (statusF === PAPERWORK_F && !e.paperwork) return false;
       if (PROBATION_LENS[statusF] && (!PROBATION_LENS[statusF](e.probation) || INACTIVE_STATUSES.has(e.status || 'active'))) return false;
       if (typeF === 'employee' && (isExtRow(e) || e.employmentType === 'contractor')) return false;
       if (typeF === 'contractor' && (isExtRow(e) || e.employmentType !== 'contractor')) return false;
@@ -4014,7 +4024,7 @@ export default function HR({ activeSub, onSubChange }) {
       if (cfField && !matchesFieldFilter(cfField, e.customFields?.[cfField.fieldKey], cfF)) return false;
       // Skipped while showing removed people - they keep their old status, so
       // matching on it here would filter the list down to nothing.
-      if (!showingDeleted && statusF !== 'All' && statusF !== PROBATION_F && !PROBATION_LENS[statusF] && e.status !== statusF) return false;
+      if (!showingDeleted && statusF !== 'All' && statusF !== PROBATION_F && statusF !== PAPERWORK_F && !PROBATION_LENS[statusF] && e.status !== statusF) return false;
       if (search.trim()) {
         const q = foldText(search.trim());
         return [fullName(e), e.workEmail, e.employeeCode, e.jobTitle, e.department, e.externalCompany].some(v => foldText(v).includes(q));
@@ -4355,6 +4365,7 @@ export default function HR({ activeSub, onSubChange }) {
                   <option value="All">All Statuses</option>
                   {Object.entries(STATUS_META).map(([v, m]) => <option key={v} value={v}>{m.label}</option>)}
                   <option value={PROBATION_F}>Probation Ending</option>
+                  <option value={PAPERWORK_F}>Paperwork Not Done</option>
                   {PROBATION_LENSES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
                   <option value={DELETED_F}>Deleted</option>
                 </FilterSelect>
@@ -4453,6 +4464,7 @@ export default function HR({ activeSub, onSubChange }) {
                           <span style={{ padding: '4px 11px', borderRadius: 6, fontSize: 13, fontWeight: 600, background: sm.bg, color: sm.fg, whiteSpace: 'nowrap' }}>{sm.label}</span>
                           {e.scheduledExit && <div style={{ marginTop: 4 }}><LeavingLine exit={e.scheduledExit} /></div>}
                           {e.probation?.ending && <div style={{ marginTop: 4 }}><ProbationBadge p={e.probation} /></div>}
+                          {e.paperwork && <div data-paperwork="" style={{ marginTop: 4, fontSize: 12, fontWeight: 600, color: 'hsl(var(--color-red))' }}>{e.paperwork}</div>}
                           {(clProgress[e.id] || []).map(p => <div key={p.checklistId} style={{ marginTop: 4 }}><ChecklistChip p={p} compact onClick={() => openChecklistOf(e.id)} /></div>)}
                         </td>
                         <td><ChevronRight size={14} style={{ color: 'var(--wk-faint)' }} /></td>
@@ -4498,6 +4510,7 @@ export default function HR({ activeSub, onSubChange }) {
                               </div>
                             )}
                             {e.probation?.ending && <div style={{ marginTop: 4 }}><ProbationBadge p={e.probation} /></div>}
+                          {e.paperwork && <div data-paperwork="" style={{ marginTop: 4, fontSize: 12, fontWeight: 600, color: 'hsl(var(--color-red))' }}>{e.paperwork}</div>}
                             {(clProgress[e.id] || []).length > 0 && (
                               <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
                                 {clProgress[e.id].map(p => <ChecklistChip key={p.checklistId} p={p} compact onClick={() => openChecklistOf(e.id)} />)}

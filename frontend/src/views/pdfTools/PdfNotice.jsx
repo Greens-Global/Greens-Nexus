@@ -28,6 +28,7 @@ export default function PdfNotice({ notice, onDismiss }) {
           Open In Egnyte <ExternalLink size={13} aria-hidden="true" />
         </a>
       )}
+      {notice.action && <button type="button" className="secondary-btn" onClick={notice.action.run}>{notice.action.label}</button>}
       {notice.retry && <button type="button" className="secondary-btn" onClick={notice.retry}>Try Again</button>}
       {notice.pickFolder && <button type="button" className="secondary-btn" onClick={notice.pickFolder}>Choose Another Folder</button>}
       {!notice.busy && <button type="button" className="secondary-btn" onClick={onDismiss}>Dismiss</button>}

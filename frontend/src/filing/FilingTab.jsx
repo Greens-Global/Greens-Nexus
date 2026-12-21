@@ -862,7 +862,7 @@ function FileItSheet({ proposal, onClose, onFiled, toastOk, toastErr }) {
     }
   };
   return (
-    <Modal title="File This Document" onClose={onClose} width="max(60vw, 640px)">
+    <Modal title="File This Document" onClose={onClose} width="max(72vw, 640px)">
       <div className="nx-fill" style={{ display: 'flex', flexDirection: 'column', gap: 12, minHeight: 0 }}>
         <div style={{ fontSize: 13, color: 'var(--text-secondary)', wordBreak: 'break-all' }}>
           {proposal.sourcePath}
@@ -911,7 +911,7 @@ function RulesSheet({ status, onClose, onSaved, toastOk, toastErr }) {
       .catch(e => toastErr?.(e.message || 'Could not save'));
 
   return (
-    <Modal title="Filing Rules" onClose={onClose} width="max(60vw, 560px)">
+    <Modal title="Filing Rules" onClose={onClose} width="max(72vw, 560px)">
       <div className="nx-fill" style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 18, paddingRight: 4 }}>
         <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
           A class auto-files only after you have checked its destination against the real Egnyte tree and switched it on here. Until then its files appear as Needs Review with the proposed destination shown, so you can verify before trusting it.

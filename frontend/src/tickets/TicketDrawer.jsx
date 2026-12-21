@@ -111,7 +111,7 @@ function DrawerHelpTopic({ value, deptName, onCommit, subValue = '', onCommitSub
 }
 
 // The computer's frame (12/05/2026). As a popup it is the shared Modal - the
-// 60% sheet from the right - with the ticket's own header in the Modal's
+// 72% sheet from the right - with the ticket's own header in the Modal's
 // header slot; as a pane (`inline`, the desk's side pane) it is the same
 // header and body as a plain column that fills whatever the caller gives it:
 // no overlay, no Escape layer of its own (the desk owns Escape there), no

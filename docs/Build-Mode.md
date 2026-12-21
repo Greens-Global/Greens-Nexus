@@ -539,7 +539,7 @@ Pieces (one file each, all under `frontend/src/devnotes/`):
   style panel (padding, margin, font size, color, background, radius,
   gap) with live preview; Save produces `edit` + the auto sentence; Cancel
   restores; the element is always restored on mode off;
-- `Panel.jsx` - the side sheet (60vw, min-height 60vh, max-height 85vh,
+- `Panel.jsx` - the side sheet (72vw, min-height 60vh, max-height 85vh,
   body scrolls, `nx-fill` on the list; phones full-screen): tabs Queue /
   Sessions / Settings. Queue: pins grouped by session with status labels
   (`components/StatusLabel.jsx` soft labels), thumbnail, video, thread,

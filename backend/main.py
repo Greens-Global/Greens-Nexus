@@ -13,6 +13,11 @@ load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 # any other import, so no module ever sees the Anthropic key (ai_switch.py).
 import ai_switch  # noqa: E402
 ai_switch.apply()
+# Dev never reaches the outside (Neil, 12/18/2026): on the dev API every send
+# goes to Dev Testers only and outside writes are refused - before any module
+# can open a client (dev_guard.py). Production is never touched.
+import dev_guard  # noqa: E402
+dev_guard.install()
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -4823,6 +4828,15 @@ def _tier_seeds():
             db.rollback()
             print(f"[startup] Build Mode access seed skipped: {e}")
         try:
+            import dev_access   # Dev is its own access (Neil, 12/18/2026)
+            res = dev_access.apply_once(db)
+            if res is not None:
+                print(f"[startup] Dev Access set - group: {res['group'] or 'one already grants it, left alone'}; "
+                      f"added: {len(res['added'])} people")
+        except Exception as e:
+            db.rollback()
+            print(f"[startup] Dev Access seed skipped: {e}")
+        try:
             import record_links   # [[ links written before the link table existed (11/07/2026)
             res = record_links.backfill_once(db)
             if res is not None:
@@ -6252,7 +6266,9 @@ def health_leader():
 
 @app.get("/version")
 def version():
-    return {"version": "2.0.0", "auth": "token-based"}
+    # `dev` / `copiedAt` (Neil, 12/18/2026): the browser's "You Are in Dev" bar
+    # asks here, so only the dev API can make it show (dev_guard.here).
+    return {"version": "2.0.0", "auth": "token-based", **dev_guard.here()}
 
 
 app.include_router(tasks.router)
@@ -6630,6 +6646,8 @@ from routers import underwriting_books as underwriting_books_router  # noqa: E40
 app.include_router(underwriting_books_router.router)  # /underwriting/deals/{id}/books: twelve months from our own books as a draft reading - Accounting grant and entity access (Neil, 12/09/2026)
 from routers import status as status_router  # noqa: E402 - new tables status_incidents, status_me_too: create_all + the RLS sweep
 app.include_router(status_router.router)  # /status: Nexus Status - incidents, planned windows, Me Too (Neil, 12/10/2026)
+from routers import dev_guard as dev_guard_router  # noqa: E402
+app.include_router(dev_guard_router.router)  # /dev-guard: Dev Testers and the Would Have Sent list (Neil, 12/18/2026)
 from routers import ir_underwriting as ir_underwriting_router  # noqa: E402 - no new table (columns on ir_funds)
 app.include_router(ir_underwriting_router.router)  # /investor-relations/underwriting: Start the Raise from an Underwriting deal under contract (Neil, 12/10/2026)
 from routers import builders as builders_router  # noqa: E402 - no table: a file the deploy wrote

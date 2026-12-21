@@ -11563,3 +11563,18 @@ class AccountingAmaCardMemo(Base):
     memo    = Column(String, default="")           # the card line's description
     status  = Column(String, default="")           # found | none (no single matching card line)
     read_at = Column(String, default="")
+
+
+class DevGuardSkip(Base):
+    """The Would Have Sent list (Neil, 12/18/2026, dev_guard.py): one row per
+    send the dev API skipped (it would have reached someone who is not a Dev
+    Tester) or refused (a write to an outside system). Written on dev only;
+    production never has the guard on. New table: RLS by the startup sweep."""
+    __tablename__ = "dev_guard_skips"
+    id      = Column(String, primary_key=True)
+    at      = Column(String, default="", index=True)   # ISO UTC
+    kind    = Column(String, default="")               # email | teams | calendar | push | sms | microsoft | intacct | cubby | egnyte | github | google | other
+    method  = Column(String, default="")
+    target  = Column(String, default="")               # host and path, no query string
+    people  = Column(String, default="")               # the addresses it would have reached
+    summary = Column(String, default="")               # an email's subject, a chat's id

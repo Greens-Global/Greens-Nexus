@@ -276,6 +276,52 @@ def _probation_summary(e: NexusEmployee) -> dict:
     return hr_probation.summary(e)
 
 
+def _pay_amount(v) -> object:
+    """A base amount to compare: 85000, "85000" and "85000.00" are one pay."""
+    try:
+        return round(float(str(v).replace(",", "").strip()), 2)
+    except ValueError:
+        return str(v).strip()
+
+
+@router.get("/paperwork")
+def paperwork_of(email: str, user: dict = Depends(require_hr_read), db: Session = Depends(get_db)):
+    """One person's hiring paperwork for HR - the line on their Time Sheet
+    ("hold their pay until it is signed"). {"line": ""} when it is done, or
+    the caller's reach does not include them."""
+    import hr_paperwork
+    scope = hr_scope(user, db)
+    if is_team_scope(scope):
+        return {"line": ""}
+    emp = _scoped(db.query(NexusEmployee), scope).filter(
+        func.lower(NexusEmployee.work_email) == (email or "").strip().lower()).first()
+    return {"line": hr_paperwork.hr_line(hr_paperwork.state(db, emp))}
+
+
+class PaperworkOnFileIn(BaseModel):
+    on_file: bool = True
+
+
+@router.post("/employees/{eid}/paperwork-on-file")
+def paperwork_on_file(eid: str, body: PaperworkOnFileIn, user: dict = Depends(require_hr_write),
+                      db: Session = Depends(get_db)):
+    """HR says a person's hiring paperwork is on file outside Nexus (signed on
+    paper before they were added) - they stop reading as Paperwork Missing.
+    Who and when is kept; unticking brings the line back."""
+    import hr_paperwork
+    emp = db.query(NexusEmployee).filter(NexusEmployee.id == eid).first()
+    if not emp:
+        raise HTTPException(404, "Employee not found")
+    _assert_scope(emp, hr_scope(user, db))
+    comp = {k: v for k, v in (emp.compliance or {}).items() if k != "paperworkOnFile"}
+    if body.on_file:
+        comp["paperworkOnFile"] = {"by": user["email"].lower(), "at": datetime.now(timezone.utc).isoformat()}
+    emp.compliance = comp                   # reassigned, never mutated in place (JSON column)
+    emp.updated_at = datetime.now(timezone.utc).isoformat()
+    db.commit()
+    return {"line": hr_paperwork.hr_line(hr_paperwork.state(db, emp)), "onFile": bool(body.on_file)}
+
+
 @router.get("/employees")
 def list_employees(deleted: bool = False, user: dict = Depends(require_hr_read),
                    db: Session = Depends(get_db)):
@@ -306,6 +352,14 @@ def list_employees(deleted: bool = False, user: dict = Depends(require_hr_read),
     pro = hr_probation.summaries(db, rows)
     for o in out:
         o["probation"] = pro.get(o["id"], o.get("probation"))
+    # Hiring paperwork not done, in the row's own words (Neil, 12/18/2026: "where
+    # is the big red flashing light saying send Anushka everything?") - HR's
+    # list only; a manager's team view never carries it (hr_paperwork.py).
+    if not is_team_scope(scope) and not deleted:
+        import hr_paperwork
+        pw = hr_paperwork.state_map(db, rows)
+        for o in out:
+            o["paperwork"] = hr_paperwork.hr_line(pw.get(o["id"]))
     # Who covers each person when their manager is out (Neil, Oct 13): the
     # effective Backup Manager and where it comes from - 'set' on the profile,
     # 'manager' (the manager's manager) or 'hr' (the company HR contact).
@@ -624,6 +678,13 @@ def apply_profile_update(db: Session, row: NexusEmployee, fields: dict, user: di
         reminders.settle_papers(db, row.id)
     db.commit()
     db.refresh(row)
+    # Employee <-> Contractor: their Egnyte folder moves between Employees and
+    # Contractors (12/18/2026). Part time <-> full time stays where it is.
+    if "employment_type" in changes:
+        import egnyte_wiring
+        import hr_life_events
+        if len({hr_life_events.worker_type_of(t) for t in changes["employment_type"]}) > 1:
+            egnyte_wiring.place_folder_later(row.id)
     # Field-level audit (Sep 22, 2026). The request-level audit row only says
     # "Updated an employee profile" - when Amy Bolanos's manager silently became
     # someone else, the log could name who saved her record on which day but not
@@ -943,6 +1004,9 @@ class CandidateUpdate(BaseModel):
     skip_interview: Optional[bool] = None  # with stage="decision": Skip Interview (Neil, Oct 22)
     skip_to:        Optional[bool] = None  # HR++ moves them to any open stage (12/16/2026)
     opening_id:     Optional[str] = None   # the job opening they are linked to; '' unlinks
+    # Mark Hired By Hand: "employee" | "contractor" - it decides their Egnyte
+    # folder, Employees or Contractors (12/18/2026).
+    worker_type:    Optional[str] = None
 
 
 def _is_inactive(c: HrCandidate) -> bool:
@@ -1459,7 +1523,7 @@ def create_candidate(body: CandidateIn, background: BackgroundTasks = None, user
 
 
 def create_employee_from_candidate(db: Session, cand: HrCandidate, actor: str,
-                                   details: Optional[dict] = None) -> NexusEmployee:
+                                   details: Optional[dict] = None, worker_type: str = "") -> NexusEmployee:
     """The ONE place a hired candidate becomes an employee master record
     (status onboarding) and their onboarding checklist starts. Mark Hired in
     the pipeline and a signed hiring packet (hr_life_events.py) both come
@@ -1478,6 +1542,13 @@ def create_employee_from_candidate(db: Session, cand: HrCandidate, actor: str,
     if former is not None and former.status in ("active", "onboarding", "staged"):
         raise HTTPException(409, f"{former.first_name} {former.last_name} ({former.employee_code}) is already in "
                                  f"People as {former.status} with this email - edit their record instead of hiring.")
+    # Mark Hired By Hand says Employee or Contractor (12/18/2026); an employee
+    # coming back keeps their part time / full time, else full time.
+    if worker_type == "contractor":
+        d = {**d, "employment_type": "contractor"}
+    elif worker_type == "employee" and (d.get("employment_type") or "contractor") == "contractor":
+        back = (former.employment_type or "") if former is not None else ""
+        d = {**d, "employment_type": back if back not in ("", "contractor") else "full_time"}
     if former is not None:
         emp = former
         log = list(emp.status_log or [])
@@ -1491,6 +1562,7 @@ def create_employee_from_candidate(db: Session, cand: HrCandidate, actor: str,
         emp.company = (cand.company or "").strip() or emp.company
         emp.start_date = d.get("start_date") or cand.expected_start or emp.start_date
         emp.manager_email = (d.get("manager_email") or "").strip().lower() or emp.manager_email
+        emp.backup_manager_email = (d.get("backup_manager_email") or "").strip().lower() or emp.backup_manager_email
         emp.employment_type = d.get("employment_type") or emp.employment_type or "full_time"
         emp.status, emp.updated_at = "onboarding", now
     else:
@@ -1508,6 +1580,7 @@ def create_employee_from_candidate(db: Session, cand: HrCandidate, actor: str,
             company=(cand.company or "").strip(),
             start_date=d.get("start_date") or cand.expected_start,
             manager_email=(d.get("manager_email") or "").strip().lower(),
+            backup_manager_email=(d.get("backup_manager_email") or "").strip().lower(),
             employment_type=d.get("employment_type") or "full_time",
             status="onboarding",
             created_by=actor, created_at=now, updated_at=now,
@@ -1610,6 +1683,9 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
                                          "(on its card), then mark them hired.")
             if not (body.stage_note or "").strip():
                 raise HTTPException(400, "Say why they are marked hired by hand.")
+            if (body.worker_type or "").strip().lower() not in ("employee", "contractor"):
+                raise HTTPException(400, "Choose whether they are hired as an Employee or a Contractor - "
+                                         "it decides their folder in Egnyte.")
         import hiring_decision
         if body.stage == "decision":
             note = (body.stage_note or "").strip()
@@ -1652,7 +1728,8 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
             row.interview_at = ""
         # Hired -> the candidate becomes an employee master record (onboarding)
         if body.stage == "hired" and not row.employee_id:
-            created_employee = create_employee_from_candidate(db, row, user["email"])
+            created_employee = create_employee_from_candidate(db, row, user["email"],
+                                                              worker_type=(body.worker_type or "").strip().lower())
         workflows.emit(db, "candidate.stage_changed", subject=row, actor=user["email"],
                        changes={"stage": (old_stage, row.stage)}, extra={"note": (body.stage_note or "").strip()})
 
@@ -5840,6 +5917,12 @@ def save_compensation(eid: str, body: CompensationIn, user: dict = Depends(requi
             incoming["effectiveDate"] = eff_in
         # Auto-snapshot the prior base into history when the base pay changes.
         old_base, new_base = str(current.get("base", "")), str(incoming.get("base", ""))
+        # Pay on file changes only through Change Pay (Neil, 12/18/2026: "you cannot change someone's
+        # pay ... it puts you through the signature"): a letter they sign, with the history. The first
+        # pay ever entered for someone is still typed here, and so is everything else on this tab.
+        if old_base.strip() and _pay_amount(old_base) != _pay_amount(new_base):
+            raise HTTPException(409, "Their pay changes through Change Pay on their profile - it sends the letter "
+                                     "they sign and keeps the history. Everything else here can still be saved.")
         history = list(incoming.get("history") or current.get("history") or [])
         if old_base and old_base != new_base:
             history.insert(0, {
@@ -6583,6 +6666,11 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
             m365 = {"signIn": "re-enabled"}
         except Exception:
             pass
+    # Left: their Egnyte folder goes to its bucket's #Inactive; back from Left,
+    # out again (Charmi / Neil call, 12/18/2026). Committed above; a thread.
+    if did_change and "offboarded" in (body.status, prev_status):
+        import egnyte_wiring
+        egnyte_wiring.place_folder_later(row.id)
 
     return {**_serialize(row, db=db), "m365": m365, "items": items_returned, "handover": handover,
             "teamsLeft": teams_left}

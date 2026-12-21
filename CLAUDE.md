@@ -644,10 +644,11 @@ keep the diff minimal.
   the scrim fades, its body's first rows cascading in a beat behind the
   frame (`.nx-cascade`, only while the shell carries `is-entering`, the
   first 500ms), and slides out in 220ms with the scrim (the exit waits
-  `MOTION.md`; a centered card `MOTION.exit`). The SIZE is still
-  Pranshu's 60% rule (Oct 15 2026): `width: max(60vw, <caller's width>)`,
-  at least ~420px, never wider than the viewport, and **the 60% is for
-  content, not blank space** (Pranshu, Oct 21 2026) - the popup body is a
+  `MOTION.md`; a centered card `MOTION.exit`). The SIZE is the
+  72% rule (Neil, 12/18/2026: "this window is a 60 ... we agreed on 72";
+  it was Pranshu's 60% rule of Oct 15 2026): `width: max(72vw, <caller's
+  width>)`, at least ~420px, never wider than the viewport, and **the width
+  is for content, not blank space** (Pranshu, Oct 21 2026) - the popup body is a
   flex column and the one part that should take the remaining height (the
   notes textarea's wrapper, the list, the table, the preview) carries
   `className="nx-fill"` so it grows into the space. The shared `Modal` in
@@ -670,13 +671,13 @@ keep the diff minimal.
   Purchase Requests (`PurchaseRequestsPanel` in
   `components/PurchaseRequests.jsx`) are whole workspaces, not single forms -
   `width: 85vw`, now also sheets from the right (the full height), same
-  420px floor and phone sheet. Do not "fix" them back to 60%; the forms they
-  open on top (e.g. New Purchase Request) stay on the 60% rule. A click
+  420px floor and phone sheet. Do not "fix" them back to 72%; the forms they
+  open on top (e.g. New Purchase Request) stay on the 72% rule. A click
   outside these three never closes them - it nudges the popup and lights up
   its close button (`lib/usePopupNudge.js`); Close, Cancel and Escape close.
   **Exception - the Help panel** (Neil, 11/04/2026): a long Ask Nexus
   answer or a guide article opens it to a full-height sheet on the right at
-  `min(720px, 100vw - 40px)` - a reading width, not the 60% rule - with a
+  `min(720px, 100vw - 40px)` - a reading width, not the 72% rule - with a
   Shrink / Expand button; short answers keep the small card
   (`support/HelpWidget.jsx`).
   **Exception - a task and a ticket open at the standard record width**
@@ -2513,6 +2514,33 @@ keep the diff minimal.
   exactly where it is clicked. A label that is hidden is left out of the
   saved file too. Store Scale in This Page is gone (every scale change
   already keeps the sheet's scale, and it wrote nothing to the file). Each fix has a test in section 16 of the engine spec.
+
+- **PDF templates (Pranshu, 12/18/2026, `backend/pdf_templates.py`,
+  `components/PdfTemplateSheet.jsx`).** A PDF form (a W-4, a vendor form)
+  becomes a Documents template WITHOUT being retyped: Fields And Template in
+  PDF Tools (or Save > Save As Template) hands the engine's built PDF to the
+  field sheet, and the template's content is
+  `{type: 'nexus-pdf', file: {path, name, pages}, fields: [...]}` - the file
+  kept byte for byte (the format cannot break) and the boxes placed on it, in
+  page fractions exactly as Nexus Sign's own fields. A box is a signer's
+  field (text, a number or a date through the text box's `format`, checkbox,
+  dropdown, choice, signature, initials, name, date signed; `role` is the
+  signer key a signature block would name, `employee` = the person) or a
+  Variable (`type: 'merge'`, any template variable). `pdf_templates.py` is
+  the ONE reader of the shape: `signature_roles`, `content_tokens`,
+  `render_document` and `build_envelope` ask it, so a PDF template is picked
+  in an HR packet like any other, its variables follow the packet's Filled
+  By choices, one nothing fills becomes the person's text box (FillBox), and
+  the envelope carries the stored file itself. Saving is publishing (from
+  PDF Tools and from Edit Fields under Templates). The file path is the
+  SERVER's record only (`own_path`: what `store()` wrote, nothing else in
+  the bucket) - a template PATCH keeps the stored file, and a Document never
+  takes `nexus-pdf` content from a client (it would name any stored file).
+  A checkbox on a form that draws its own box carries `mark: 'x'` (an X when
+  ticked, nothing when not); every other envelope still prints `[x]` / `[ ]`.
+  Nobody types a document from a PDF template (409) and it has no Word
+  export. Not built: sending one by itself from Nexus Sign.
+  `test_pdf_templates.py` pins it.
 
 - **Nexus Sign: fewer steps, a fuller envelope (Neil, 12/01/2026, plan
   https://claude.ai/artifact/SrdhZmAKeoHdsiJGyXr4xR, `components/ESign.jsx`,

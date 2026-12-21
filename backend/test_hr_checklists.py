@@ -257,7 +257,7 @@ class ChecklistTests(unittest.TestCase):
             db.commit()
         finally:
             db.close()
-        r = self.client.patch("/hr/candidates/cand-1", json={"stage": "hired", "stage_note": "Signed on paper"})
+        r = self.client.patch("/hr/candidates/cand-1", json={"stage": "hired", "stage_note": "Signed on paper", "worker_type": "employee"})
         self.assertEqual(r.status_code, 200, r.text)
         db = database.SessionLocal()
         try:
@@ -822,7 +822,7 @@ class ChecklistTests(unittest.TestCase):
             db.commit()
         finally:
             db.close()
-        r = self.client.patch("/hr/candidates/cand-r", json={"stage": "hired", "stage_note": "Signed on paper"})
+        r = self.client.patch("/hr/candidates/cand-r", json={"stage": "hired", "stage_note": "Signed on paper", "worker_type": "employee"})
         self.assertEqual(r.status_code, 200, r.text)
         db = database.SessionLocal()
         try:
@@ -854,7 +854,7 @@ class ChecklistTests(unittest.TestCase):
                 db.commit()
             finally:
                 db.close()
-            r = self.client.patch("/hr/candidates/cand-e", json={"stage": "hired", "stage_note": "Signed on paper"})
+            r = self.client.patch("/hr/candidates/cand-e", json={"stage": "hired", "stage_note": "Signed on paper", "worker_type": "employee"})
             self.assertEqual(r.status_code, 200, r.text)
             db = database.SessionLocal()
             try:

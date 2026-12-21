@@ -117,7 +117,7 @@ function ModalShell({ title, sub, onClose, children }) {
       <div role="dialog" aria-modal="true" aria-label={title} className={`${popupClass}${phone ? ' nx-sheet' : ' nx-sheet-right'}`} onClick={(e) => e.stopPropagation()}
         style={phone
           ? { background:'var(--card)', width:'100%', height:'100%', display:'flex', flexDirection:'column' }
-          : { background:'var(--card)', borderRadius:'16px 0 0 16px', width:'60vw', minWidth:'min(420px, 100%)', maxWidth:'100%', height:'100%', maxHeight:'100%', display:'flex', flexDirection:'column', boxShadow:SHEET_SHADOW, borderLeft:SHEET_EDGE }}>
+          : { background:'var(--card)', borderRadius:'16px 0 0 16px', width:'72vw', minWidth:'min(420px, 100%)', maxWidth:'100%', height:'100%', maxHeight:'100%', display:'flex', flexDirection:'column', boxShadow:SHEET_SHADOW, borderLeft:SHEET_EDGE }}>
         <div style={{ padding:'16px 18px 12px', display:'flex', alignItems:'center', gap:10, borderBottom:'1px solid var(--line)' }}>
           <div style={{ flex:1, minWidth:0 }}>
             <div style={{ fontWeight:700, fontSize:15, color:'var(--ink)' }}>{title}</div>

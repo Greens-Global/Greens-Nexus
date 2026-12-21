@@ -238,6 +238,7 @@ def list_packets(user: dict = Depends(require_hr_read), db: Session = Depends(ge
     # picked yet), and the roles a signing step can be.
     from models import DocTemplate
     from routers.documents import signature_roles
+    import pdf_templates
     reserved = hpd._reserved_tokens()
 
     def own_variables(t):
@@ -270,7 +271,9 @@ def list_packets(user: dict = Depends(require_hr_read), db: Session = Depends(ge
                               "hasUnpublishedChanges": bool(t.published_version) and (t.version or 0) > t.published_version,
                               "signs": sorted(signature_roles(t.content)),
                               "printsSignatory": "signatory" in hpd.content_tokens(t.content),
-                              "requiresLetterhead": bool(t.requires_letterhead)})
+                              "requiresLetterhead": bool(t.requires_letterhead),
+                              # A PDF form with fill-in fields (12/18/2026), picked like any other.
+                              "isPdf": pdf_templates.is_pdf(t.content)})
     return {
         "rolesNeedingPacket": needing,
         "docTemplates": doc_templates,
@@ -900,8 +903,14 @@ def offer_options(cid: str, worker_type: str = "", country: str = "", role_id: s
         cand = hle._load_candidate(db, cid, hr_scope(user, db))
     except hle.PacketError as e:
         _raise(e)
-    return hle.offer_options(db, cand, worker_type, country, role_id, packet_id,
-                             new_role=new_role in ("1", "true"), department=department, region=region)
+    out = hle.offer_options(db, cand, worker_type, country, role_id, packet_id,
+                            new_role=new_role in ("1", "true"), department=department, region=region)
+    if "offerFrom" in out:
+        from hiring_screening import _person
+        from hr_packet_docs import name_of
+        me = (user.get("email") or "").lower()
+        out["offerFrom"]["me"] = {"email": me, "name": name_of(db, me)} if _person(db, me) else {"email": "", "name": ""}
+    return out
 
 
 class OfferIn(BaseModel):
@@ -1125,6 +1134,33 @@ def save_own_wording(eid: str, did: str, body: OwnWordingIn, user: dict = Depend
     return hpd.review_out(db, ev, user, can_see_pay=_offer_pay(user, db, ev))
 
 
+@router.get("/life-events/{eid}/added/{tid}/wording")
+def read_added_wording(eid: str, tid: str, user: dict = Depends(require_hr_read), db: Session = Depends(get_db)):
+    """An Additional Document of an offer, to change for this hire alone."""
+    ev = db.query(HrLifeEvent).filter(HrLifeEvent.id == eid).first()
+    if not ev:
+        raise HTTPException(404, "Not found")
+    _event_in_scope(db, ev, hr_scope(user, db))
+    try:
+        return hle.added_wording_read(db, ev, tid)
+    except hle.PacketError as e:
+        _raise(e)
+
+
+@router.put("/life-events/{eid}/added/{tid}/wording")
+def save_added_wording(eid: str, tid: str, body: OwnWordingIn, user: dict = Depends(require_hr_write),
+                       db: Session = Depends(get_db)):
+    """Keep an Additional Document's wording for this hire only - the template
+    in Documents is never changed. `content` null puts the template's back."""
+    ev = _locked_event(db, eid, user)
+    try:
+        hle.added_wording_save(db, ev, user, tid, body.content)
+    except hle.PacketError as e:
+        db.rollback()
+        _raise(e)
+    return hpd.review_out(db, ev, user, can_see_pay=_offer_pay(user, db, ev))
+
+
 @router.post("/life-events/{eid}/regenerate")
 def regenerate_packet(eid: str, user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
     """Bring the documents up to date (a template was published, a value or a
@@ -1297,12 +1333,33 @@ def packet_documents(q: str = "", status: str = "", limit: int = 200, user: dict
 
 # ── promotion / role change ──────────────────────────────────────────────────
 
-@router.post("/employees/{eid}/promotion/preview")
-def preview_promotion(eid: str, body: HirePacketIn, user: dict = Depends(require_hr_write),
-                      db: Session = Depends(get_db)):
+def _promotion_reach(eid: str, user: dict, db: Session, inputs: Optional[dict] = None) -> tuple:
+    """(scope, as_manager): who may START a promotion. HR (People, Editor)
+    within its reach, as before - or the person's own manager or backup manager
+    (Neil, 12/18/2026: "the promo happens from the manager also ... manager is
+    not going to give a promo without speaking to HR"). A manager's letter
+    carries no payroll pay (they type it as text) and always goes to the
+    verifier - HR checks it and sends it, and is belled when it is ready."""
+    from routers.hr import _direct_report_or_404
     try:
-        plan = hle.plan_promotion(db, user, eid, body.inputs or {}, _pay_allowed(body, user, db),
-                                  hr_scope(user, db))
+        require_hr_write(user=user, db=db)
+        return hr_scope(user, db), False
+    except HTTPException:
+        pass
+    emp = db.query(NexusEmployee).filter(NexusEmployee.id == eid).first()
+    _direct_report_or_404(user, emp, db)
+    if (inputs or {}).get("change_type") == "pay_change":
+        raise HTTPException(403, "A pay change is HR's to start - ask HR, or start a promotion.")
+    return None, True
+
+
+@router.post("/employees/{eid}/promotion/preview")
+def preview_promotion(eid: str, body: HirePacketIn, user: dict = Depends(get_current_user),
+                      db: Session = Depends(get_db)):
+    scope, as_manager = _promotion_reach(eid, user, db, body.inputs)
+    try:
+        plan = hle.plan_promotion(db, user, eid, body.inputs or {}, None if as_manager else _pay_allowed(body, user, db),
+                                  scope)
     except hle.PacketError as e:
         _raise(e)
     return hle.promotion_preview_out(plan)
@@ -1332,18 +1389,20 @@ class StartLetterIn(BaseModel):
 
 
 @router.post("/employees/{eid}/promotion/start")
-def start_promotion_letter(eid: str, body: StartLetterIn, user: dict = Depends(require_hr_write),
+def start_promotion_letter(eid: str, body: StartLetterIn, user: dict = Depends(get_current_user),
                            db: Session = Depends(get_db)):
     """Promote / change role with a letter built from Documents (Oct 14): the
-    letter is generated at once and the verifier checks it before it goes."""
-    pay = _pay_allowed(HirePacketIn(pay=body.pay), user, db)
+    letter is generated at once and the verifier checks it before it goes.
+    HR, or the person's own manager (_promotion_reach)."""
+    scope, as_manager = _promotion_reach(eid, user, db, body.inputs)
+    pay = None if as_manager else _pay_allowed(HirePacketIn(pay=body.pay), user, db)
     try:
         ev = hle.start_promotion(db, user, eid, body.inputs or {}, pay,
-                                 _pay_values_allowed(body.pay_values, user, db), hr_scope(user, db))
+                                 None if as_manager else _pay_values_allowed(body.pay_values, user, db), scope)
     except hle.PacketError as e:
         db.rollback()
         _raise(e)
-    return hle.ser_event(db, ev, show_pay=_has_comp(user, db))
+    return hle.ser_event(db, ev, show_pay=not as_manager and _has_comp(user, db))
 
 
 class RoleChangeIn(BaseModel):

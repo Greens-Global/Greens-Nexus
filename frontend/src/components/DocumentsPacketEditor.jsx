@@ -89,7 +89,7 @@ function PreviewModal({ templateId, name, companyId, flow, letterheadId, onClose
   return (
     <div onClick={e => e.target === e.currentTarget && onClose()}
       style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 1400, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-      <div style={{ background: 'var(--card)', borderRadius: 16, width: 'max(min(100%, 560px), 60vw)', maxWidth: '100%', height: 'min(92dvh, 900px)', display: 'flex', flexDirection: 'column', boxShadow: 'var(--shadow-lg)', fontFamily: 'Inter,sans-serif' }}>
+      <div style={{ background: 'var(--card)', borderRadius: 16, width: 'max(min(100%, 560px), 72vw)', maxWidth: '100%', height: 'min(92dvh, 900px)', display: 'flex', flexDirection: 'column', boxShadow: 'var(--shadow-lg)', fontFamily: 'Inter,sans-serif' }}>
         <div style={{ padding: '12px 18px', borderBottom: '1px solid var(--line)', display: 'flex', alignItems: 'center', gap: 10 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontWeight: 800, fontSize: 14 }}>{name} - Preview With Sample Person</div>
@@ -483,7 +483,7 @@ export function DocumentsPacketEditor({ packet, event, eventLabel, companyId: st
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 10 }}>
         <select className="form-input" style={{ flex: '1 1 260px' }} value={adding} onChange={e => setAdding(e.target.value)} aria-label="Pick a template to add">
           <option value="">{available.length ? 'Pick a template to add...' : templates.length ? 'Every active template is already in this packet' : 'No active templates yet'}</option>
-          {available.map(t => <option key={t.id} value={t.id}>{t.name}{t.publishedVersion ? '' : ' (Not Published)'}</option>)}
+          {available.map(t => <option key={t.id} value={t.id}>{t.name}{t.isPdf ? ' - PDF Form' : ''}{t.publishedVersion ? '' : ' (Not Published)'}</option>)}
         </select>
         <button type="button" className="primary-btn" disabled={!adding} onClick={() => { setDocs([...p.docIds, adding]); setAdding(''); }} style={smallBtn}><Plus size={13} /> Add Document</button>
       </div>
@@ -491,6 +491,8 @@ export function DocumentsPacketEditor({ packet, event, eventLabel, companyId: st
           make a new one in a new tab, then refresh this list - nothing typed here is lost. */}
       <div style={{ ...hint, display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 6 }}>
         <button type="button" onClick={() => window.open('/documents/documents-templates', '_blank', 'noopener')} style={linkBtn}>New Template (Opens In A New Tab)</button>
+        {/* A PDF form goes in too (12/18/2026): Templates > + New > From a PDF File, its blanks made fields the person fills while signing. */}
+        <span>A PDF form works too: Templates &gt; + New &gt; From a PDF File.</span>
         {onRefreshCatalog && <button type="button" onClick={onRefreshCatalog} style={linkBtn}>Refresh The List</button>}
       </div>
 
@@ -746,7 +748,7 @@ export function DocumentsPacketEditor({ packet, event, eventLabel, companyId: st
   return (
     <div onClick={e => e.target === e.currentTarget && onClose()}
       style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 1300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-      <div style={{ background: 'var(--card)', borderRadius: 18, width: 'max(min(100%, 560px), 60vw)', maxWidth: '100%', minHeight: 'min(60vh, 90dvh)', maxHeight: '90dvh', display: 'flex', flexDirection: 'column', boxShadow: 'var(--shadow-lg)', fontFamily: 'Inter,sans-serif' }}>
+      <div style={{ background: 'var(--card)', borderRadius: 18, width: 'max(min(100%, 560px), 72vw)', maxWidth: '100%', minHeight: 'min(60vh, 90dvh)', maxHeight: '90dvh', display: 'flex', flexDirection: 'column', boxShadow: 'var(--shadow-lg)', fontFamily: 'Inter,sans-serif' }}>
         <div style={{ padding: '18px 28px 0', flexShrink: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <div style={{ flex: 1, minWidth: 0 }}>

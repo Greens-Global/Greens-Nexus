@@ -434,12 +434,12 @@ class BoardTests(PipelineCase):
         # straight to Hired (step 6), and every other open stage too.
         for stage in ("applied", "screening", "interview", "decision", "offer"):
             cid = self._cand(stage, email=f"jane.{stage}@gmail.com")
-            out = hr.update_candidate(cid, hr.CandidateUpdate(stage="hired", stage_note="Offer signed on paper"),
+            out = hr.update_candidate(cid, hr.CandidateUpdate(stage="hired", stage_note="Offer signed on paper", worker_type="employee"),
                                       user=HR_USER, db=self.db)
             self.assertEqual(out["stage"], "hired", stage)
             self.assertTrue(out["employeeId"], stage)       # in People as Onboarding
         with self.assertRaises(HTTPException):             # a rejected candidate is reopened first
-            hr.update_candidate(self._cand("rejected"), hr.CandidateUpdate(stage="hired", stage_note="x"),
+            hr.update_candidate(self._cand("rejected"), hr.CandidateUpdate(stage="hired", stage_note="x", worker_type="employee"),
                                 user=HR_USER, db=self.db)
 
     def test_hired_by_hand_withdraws_the_interview_still_booked(self):
@@ -447,7 +447,7 @@ class BoardTests(PipelineCase):
         iv = models.HrInterview(id="iv-booked", candidate_id=cid, at="2030-01-05T17:00:00Z", status="scheduled")
         self.db.add(iv)
         self.db.commit()
-        hr.update_candidate(cid, hr.CandidateUpdate(stage="hired", stage_note="Hired at the job fair"),
+        hr.update_candidate(cid, hr.CandidateUpdate(stage="hired", stage_note="Hired at the job fair", worker_type="employee"),
                             user=HR_USER, db=self.db)
         self.db.expire_all()
         self.assertEqual(self.db.query(models.HrInterview).filter_by(id="iv-booked").first().status, "canceled")
@@ -1304,7 +1304,7 @@ class SkipToTests(PipelineCase):
                 self._skip(cid, "decision")
             self.assertEqual(e.exception.status_code, 403)
             with self.assertRaises(HTTPException) as e:
-                hr.update_candidate(cid, hr.CandidateUpdate(stage="hired", stage_note="Signed on paper"),
+                hr.update_candidate(cid, hr.CandidateUpdate(stage="hired", stage_note="Signed on paper", worker_type="employee"),
                                     user=HR_USER, db=self.db)
             self.assertEqual(e.exception.status_code, 403)
             self.assertEqual(hr.update_candidate(cid, hr.CandidateUpdate(stage="screening"), user=HR_USER,

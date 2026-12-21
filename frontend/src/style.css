@@ -1278,12 +1278,12 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
   background: var(--card);
   border-radius: 14px;
   width: 100%;
-  /* Content forms (add/edit/details) default to ~60% of the viewport;
+  /* Content forms (add/edit/details) default to ~72% of the viewport;
      min() keeps it from overflowing narrow laptop windows and clamps a
      sane floor so it never shrinks below the old fixed size. A caller
      that sets its own inline maxWidth (small confirms/alerts) overrides
      this, since inline style always wins over the class. */
-  max-width: clamp(520px, 60vw, 980px);
+  max-width: clamp(520px, 72vw, 980px);
   max-height: 90vh;
   overflow-y: auto;
   box-shadow: 0 24px 80px rgba(0,0,0,0.2), 0 4px 16px rgba(0,0,0,0.1);
@@ -1334,8 +1334,8 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 
 /* ── Sheets (Neil, 11/01/2026) ─────────────────────────────────────────────
    A desktop popup that is a record, a form or a workspace is a SHEET: docked
-   to the right edge, full height, the width it already had (the 60% rule's
-   max(60vw, width), the Workday panels' 85vw), corners rounded on the left.
+   to the right edge, full height, the width it already had (the 72% rule's
+   max(72vw, width), the Workday panels' 85vw), corners rounded on the left.
    It slides in from off screen (320ms, ease-out) while the scrim fades, its
    body's first rows cascade in a beat behind the frame, and it slides out
    (220ms, ease-in) while the scrim fades out over the same 220ms - the JS
@@ -1377,7 +1377,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
    and `inert` with it) and comes back when the top one starts to leave. */
 .nx-sheet-right { transition: transform var(--dur-md) var(--ease-out), opacity var(--dur-md) var(--ease-out); }
 .nx-sheet-right[data-nx-under] { transform: translateX(-24px) scale(.985); opacity: .86; pointer-events: none; }
-/* The class-styled shells. `.nx-popup.nx-popup` (0,2,0) sets the 60vw card;
+/* The class-styled shells. `.nx-popup.nx-popup` (0,2,0) sets the 72vw card;
    these (0,4,0) win on a desktop. A folder panel keeps its own motion. */
 @supports selector(:has(a)) {
   @media (min-width: 641px) {
@@ -1408,14 +1408,14 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
   .nx-sheet-right[data-nx-under] { transform: none; opacity: 1; }
 }
 
-/* Popups cover 60% of the screen (Pranshu, Oct 15 2026): put .nx-popup on any
+/* Popups cover 72% of the screen (Neil, 12/18/2026; 60% from Pranshu, Oct 15 2026): put .nx-popup on any
    centered modal / dialog panel. Comes after .modal-content so it wins over
    that class's max-width; an inline width/maxWidth/minHeight/maxHeight on the
    panel still beats it, so drop those when adding the class. Phones keep
    their sheet. The doubled class outranks a panel's own later class rule
    (.bi-modal and the like) without !important. */
 .nx-popup.nx-popup {
-  width: 60vw;
+  width: 72vw;
   min-width: min(420px, 100%);
   max-width: 100%;
   min-height: 60vh;
@@ -1426,7 +1426,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 @media (max-width: 640px) {
   .nx-popup.nx-popup { width: 100%; min-width: 0; min-height: 0; max-height: 92vh; max-height: 92dvh; }
 }
-/* The 60% is for the content, not for blank space under it (Pranshu, Oct 21
+/* The 72% is for the content, not for blank space under it (Pranshu, Oct 21
    2026). A popup body is a flex column; put .nx-fill on the one part that
    should take the rest of the height - the notes textarea, the list, the
    table, the preview - and it grows into the space the floor reserved.
@@ -7625,10 +7625,10 @@ body.sched-stretching, body.sched-stretching * { cursor: ew-resize !important; u
    start under it by its measured height (--nx-announce-h, set by
    FeatureBanner on its row), and the full-height views already subtract the
    same height. Above the menu, under every popup. */
-.feature-banner { position: fixed; top: var(--nx-actas-h, 0px); left: 0; right: 0; z-index: 150; }
+.feature-banner { position: fixed; top: calc(var(--nx-dev-h, 0px) + var(--nx-actas-h, 0px)); left: 0; right: 0; z-index: 150; }
 /* Everything under the top bars follows ONE height: the Act As bar's
    (--nx-actas-h, ActAsBar.jsx) plus this bar's (--nx-news-h). */
-:root { --nx-announce-h: calc(var(--nx-actas-h, 0px) + var(--nx-news-h, 0px)); }
+:root { --nx-announce-h: calc(var(--nx-dev-h, 0px) + var(--nx-actas-h, 0px) + var(--nx-news-h, 0px)); }
 .main-content { padding-top: var(--nx-announce-h, 0px); }
 .top-header { top: var(--nx-announce-h, 0px); }
 .sidebar { top: var(--nx-announce-h, 0px); height: calc(100vh - var(--nx-announce-h, 0px)); }
@@ -7796,7 +7796,7 @@ body.sched-stretching, body.sched-stretching * { cursor: ew-resize !important; u
    label, no capitals, no pill, no close button, nothing loops. Under every
    popup (a sheet's scrim dims it like the rest of the page). */
 .nx-actas-bar {
-  position: fixed; top: 0; left: 0; right: 0; z-index: 151;
+  position: fixed; top: var(--nx-dev-h, 0px); left: 0; right: 0; z-index: 151;
   color: #fff; font-family: var(--wk-font, 'Inter', sans-serif);
   background:
     radial-gradient(90% 220% at 0% 0%, rgba(255, 255, 255, .12), transparent 55%),
@@ -8000,8 +8000,8 @@ body.sched-stretching, body.sched-stretching * { cursor: ew-resize !important; u
 
 /* Drill-down */
 .bi-scrim { position: fixed; inset: 0; background: rgba(15,23,42,0.45); z-index: 1400; display: flex; align-items: center; justify-content: center; padding: 16px; }
-/* The popup rule: 60% of the screen, the list taking the height (nx-fill). */
-.bi-modal { background: var(--card); border-radius: 16px; box-shadow: 0 24px 64px rgba(0,0,0,.25); width: max(420px, 60vw); max-width: 100%; min-height: 60vh; max-height: 85vh; display: flex; flex-direction: column; overflow: hidden; }
+/* The popup rule: 72% of the screen, the list taking the height (nx-fill). */
+.bi-modal { background: var(--card); border-radius: 16px; box-shadow: 0 24px 64px rgba(0,0,0,.25); width: max(420px, 72vw); max-width: 100%; min-height: 60vh; max-height: 85vh; display: flex; flex-direction: column; overflow: hidden; }
 .bi-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--line); }
 .bi-modal-body { padding: 16px 18px 18px; overflow: auto; flex: 1; min-height: 0; }
 .bi-modal-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--line); flex-wrap: wrap; }
@@ -8430,15 +8430,15 @@ html.nx-col-dragging, html.nx-col-dragging * { cursor: grabbing !important; user
 
 /* cards: composer, thread, edit panel.
    These are anchored popovers - a comment card sitting on the element it is
-   about, like a review comment on a line of code - not modals, so the 60vw
-   popup rule does not apply: a 60vw box would hide the very element being
+   about, like a review comment on a line of code - not modals, so the 72vw
+   popup rule does not apply: a 72vw box would hide the very element being
    discussed. They size to their content (the body grows, then scrolls) up to
    480px wide. The one exception is a thread whose element is gone: nothing
    to anchor to, so it opens as a proper centered sheet (.bm-thread.is-sheet
-   inside .bm-sheet-overlay, the 60vw / 60vh / 85vh rule). */
+   inside .bm-sheet-overlay, the 72vw / 60vh / 85vh rule). */
 .bm-card { position: fixed; z-index: 5950; width: min(480px, calc(100vw - 32px)); max-height: min(78vh, 760px); display: flex; flex-direction: column; background: var(--card); color: var(--ink);
   border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 24px 70px rgba(17,24,39,.3); font-family: 'Inter', sans-serif; font-size: 13px; }
-.bm-sheet-overlay .bm-thread.is-sheet { position: static; width: 60vw; min-width: min(420px, 100%); max-width: 100%; min-height: 60vh; max-height: 85vh; border-radius: 16px; }
+.bm-sheet-overlay .bm-thread.is-sheet { position: static; width: 72vw; min-width: min(420px, 100%); max-width: 100%; min-height: 60vh; max-height: 85vh; border-radius: 16px; }
 .bm-sheet-overlay .bm-thread.is-sheet .bm-card-body { flex: 1 1 auto; }
 .bm-editpanel { width: 320px; }
 .bm-card-head { display: flex; align-items: center; gap: 10px; padding: 11px 12px 11px 14px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
@@ -8559,9 +8559,9 @@ html.nx-col-dragging, html.nx-col-dragging * { cursor: grabbing !important; user
 .bm-field-row { display: flex; align-items: center; gap: 6px; }
 .bm-color { width: 30px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 7px; background: none; cursor: pointer; flex-shrink: 0; }
 
-/* the panel (60vw sheet; full screen on phones) */
+/* the panel (72vw sheet; full screen on phones) */
 .bm-sheet-overlay { position: fixed; inset: 0; z-index: 5980; background: rgba(17,24,39,.45); display: flex; align-items: flex-start; justify-content: center; padding: 7vh 16px; font-family: 'Inter', sans-serif; }
-.bm-sheet { width: 60vw; min-width: min(420px, 100%); max-width: 100%; min-height: 60vh; max-height: 85vh; display: flex; flex-direction: column; overflow: hidden; background: var(--card); color: var(--ink);
+.bm-sheet { width: 72vw; min-width: min(420px, 100%); max-width: 100%; min-height: 60vh; max-height: 85vh; display: flex; flex-direction: column; overflow: hidden; background: var(--card); color: var(--ink);
   border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 24px 70px rgba(17,24,39,.3); outline: none; }
 .bm-sheet-head { display: flex; align-items: center; gap: 14px; padding: 12px 14px 0 20px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
 .bm-sheet-title { font-size: 15px; font-weight: 700; padding-bottom: 12px; }
@@ -12536,12 +12536,6 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .nx-qs-save-note { margin-right: auto; font-size: 12px; color: var(--muted); }
 @media (max-width: 640px) { .nx-qs-save-note { flex-basis: 100%; } }
 
-/* One offer's job description, reworded for one candidate (12/09/2026,
-   hiring/OwnWordingSheet.jsx): the Documents editor's own type, on a plain
-   page with a hairline between pages - no card, no shadow. */
-.nx-own-wording-page { padding: 4px 2px 18px; }
-.nx-own-wording-page + .nx-own-wording-page { border-top: 1px solid var(--line); padding-top: 18px; }
-.nx-own-wording-page .ProseMirror { min-height: 120px; }
 /* ── Accounting reports: the readability pass (Neil, 12/09/2026: "Build it all
    as one PR together"; plan https://claude.ai/artifact/5mGedf6waD69zV1bdma289) ──
    Looks and layout only - no figure, calculation or permission changes. The
@@ -12858,3 +12852,57 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .ent-what-row .ent-form-label { padding-top: 0; }
 .ent-what-row .ent-what { justify-self: start; }
 .ent-missing { font-size: var(--fs-label, 12px); color: var(--text-secondary); margin: 8px 0 0; }
+
+/* The dev bar (Neil, 12/18/2026, components/DevBar.jsx): the dev site only,
+   fixed above the Act As bar. Solid violet - a color no other Nexus bar uses
+   (Act As is the live orange, the news bar green, Location Is Off red, the
+   priority notice yellow) - white words, no button. Its height is --nx-dev-h,
+   added into --nx-announce-h above. */
+.nx-dev-bar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 152;
+  display: flex; align-items: center; gap: 10px; padding: 8px 18px;
+  background: #5b3fd1; color: #fff; font-family: var(--wk-font, 'Inter', sans-serif);
+  font-size: var(--fs-label, 12px); line-height: 1.35;
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, .2);
+}
+.nx-dev-icon { flex: none; }
+.nx-dev-label { font-size: var(--fs-body, 13px); font-weight: 700; white-space: nowrap; }
+.nx-dev-rule { flex: none; width: 1px; height: 16px; background: rgba(255, 255, 255, .4); }
+.nx-dev-text { margin: 0; min-width: 0; }
+.nx-dev-short { display: none; }
+@media (max-width: 900px) {
+  .nx-dev-long { display: none; }
+  .nx-dev-short { display: inline; }
+  .nx-dev-bar { padding-top: max(8px, env(safe-area-inset-top)); }
+}
+@media print { .nx-dev-bar { display: none; } }
+
+/* The page for someone without Dev Access (components/DevRefused.jsx): it
+   covers the whole app, one column, no box. */
+.nx-dev-refused {
+  position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center;
+  padding: 24px; background: var(--card, #fff); color: var(--ink, #111);
+}
+.nx-dev-refused-body { max-width: 460px; }
+.nx-dev-refused-mark { width: 40px; height: 40px; margin-bottom: 20px; }
+.nx-dev-refused h1 { font-size: var(--fs-page, 24px); line-height: 1.2; margin: 0 0 10px; }
+.nx-dev-refused p { font-size: var(--fs-read, 14px); line-height: 1.6; color: var(--muted, #555); margin: 0 0 20px; }
+.nx-dev-refused-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.nx-dev-refused-actions a { text-decoration: none; display: inline-flex; align-items: center; }
+.nx-dev-refused .nx-dev-refused-who { margin: 20px 0 0; font-size: var(--fs-label, 12px); }
+
+/* Dev Testers (Settings > People & Access, dev site only - DevTestersPanel.jsx):
+   rows over hairlines, a quiet Remove, the held-back sends as plain lines. */
+.nx-devt-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.nx-devt-who { display: flex; flex-direction: column; min-width: 0; }
+.nx-devt-name { font-size: var(--fs-body, 13px); font-weight: 600; color: var(--ink); }
+.nx-devt-mail { font-size: var(--fs-label, 12px); color: var(--muted); overflow-wrap: anywhere; }
+.nx-devt-empty, .nx-devt-sentence { font-size: var(--fs-body, 13px); color: var(--muted); margin: 10px 0; }
+.nx-devt-add { margin-top: 12px; max-width: 420px; }
+.nx-devt-quiet { background: none; border: 0; padding: 4px 6px; font: inherit; font-size: var(--fs-body, 13px); color: var(--muted); cursor: pointer; border-radius: 6px; }
+.nx-devt-quiet:hover { color: var(--ink); background: var(--paper); }
+.nx-devt-quiet:focus-visible { outline: 2px solid var(--wk-brand); outline-offset: 2px; }
+.nx-devt-quiet:disabled { opacity: .5; cursor: default; }
+.nx-devt-head { font-size: var(--fs-title, 15px); font-weight: 600; margin: 28px 0 0; color: var(--ink); }
+.nx-devt-sent { display: flex; flex-direction: column; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.nx-devt-sent-what { font-size: var(--fs-body, 13px); color: var(--ink); }

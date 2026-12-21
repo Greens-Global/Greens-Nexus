@@ -320,7 +320,9 @@ class NoSelfPayTests(SelfTimeCase):
                                          json={"email": OWNER1, "hourly_rate": 60}).status_code, 200)
         self.assertEqual(self._rate(OWNER1), 60.0)
         self.assertFalse(self.client.get("/hr/employees/id-Oona/compensation").json()["ownPayLocked"])
-        self.assertEqual(self._comp("id-Oona", 61).status_code, 200)
+        # Not stuck: their pay is theirs to set. With pay already on file it goes through Change
+        # Pay like anyone's (Neil, 12/18/2026) - the Pay tab itself no longer rewrites it.
+        self.assertEqual(self._comp("id-Oona", 61).status_code, 409)
 
     def test_someone_who_left_does_not_count_as_another_setter(self):
         self.db.query(models.NexusRole).filter(models.NexusRole.email.in_([ADMIN])).delete(

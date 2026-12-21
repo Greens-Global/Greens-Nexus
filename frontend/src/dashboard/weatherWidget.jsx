@@ -501,7 +501,7 @@ export default function WeatherWidget({ config = {}, updateConfig, phone = false
 // a day's row needed ~590px, so on a phone - and in any sheet narrower than
 // that - the high, its range bar and the wind ran off the right edge. The
 // rows now read the popup's OWN width (not the window's: a landscape phone
-// gets a centered card, a desktop a 60% sheet): from WIDE_ROW_W a day is one
+// gets a centered card, a desktop a 72% sheet): from WIDE_ROW_W a day is one
 // line; below it, two - the day and its range, then the date, sky, rain and
 // wind in words. No rectangles (Neil, 11/17/2026): no tinted panel behind
 // "now", no box per hour, no uppercase eyebrows - type, space and hairlines.

@@ -56,6 +56,9 @@ export const MODULES = [
   // Build Mode (Oct 24 2026): pins on the live app for Claude Code. Global
   // Admins have it; this grant opens it to anyone else (routers/dev_notes.py).
   { id: 'build-mode',          label: 'Build Mode' },
+  // Dev Access (Neil, 12/18/2026, backend/dev_access.py): signing in to the
+  // dev site. Set here on production; the weekly copy carries it to dev.
+  { id: 'dev-access',          label: 'Dev Access' },
   // Workflows (Oct 28 2026): viewer reads, editor builds and publishes its
   // own, full manages every workflow in scope (routers/workflows.py).
   { id: 'workflows',           label: 'Workflows' },

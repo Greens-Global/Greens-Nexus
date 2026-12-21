@@ -7,7 +7,8 @@ import { applyMask, formatCount, formatPlaceholder, formatInputMode, FORMAT_KEYS
 
 describe('fieldFormats', () => {
   it('lists exactly the server formats', () => {
-    expect(FORMAT_KEYS).toEqual(['ssn', 'routing', 'account', 'ein', 'zip', 'date_mmddyyyy', 'date_or_na', 'alien_number', 'i94', 'passport', 'money', 'percent']);
+    expect(FORMAT_KEYS).toEqual(['ssn', 'routing', 'account', 'ein', 'zip', 'date_mmddyyyy', 'date_or_na', 'alien_number', 'i94', 'passport', 'money', 'percent', 'number']);
+    expect(applyMask('number', '-1,2a50.5.0x')).toBe('-1,250.50');
   });
   it('masks an SSN as ###-##-#### while typing and never past nine digits', () => {
     expect(applyMask('ssn', '1')).toBe('1');

@@ -29,9 +29,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { X, CalendarDays, FileText, FileSignature, XCircle, ChevronRight, Video, ClipboardList,
          RotateCcw, Trophy, Undo2, Check, CheckCircle2, Circle, AlertTriangle, Settings, ThumbsUp, ThumbsDown, Clock, Ban,
-         ChevronDown, UserCheck } from 'lucide-react';
+         ChevronDown, UserCheck, CircleDot } from 'lucide-react';
 import { api } from '../api';
 import { dialog } from '../ui/dialog';
+import { askWorkerType } from './hiring/askWorkerType';
 import { formatDateTime } from '../lib/datetime';
 import { Spinner } from './AsyncState';
 import { HiringPacketStatus, packetIsActive, usDay } from './HiringPacket';
@@ -96,7 +97,9 @@ export function offerSteps(events, firstName = '') {
     ...packetSteps(hire, who),
   ].filter(Boolean);
   const ended = ['declined', 'expired'].includes(ev.status) ? ev.status : '';
-  return { steps, ended, declineReason: ev.declineReason || '' };
+  // Where it stands right now (Neil, 12/18/2026: "I want to know, where am I?").
+  const current = ended ? null : steps.find(s => !s.done) || null;
+  return { steps, ended, current, declineReason: ev.declineReason || '' };
 }
 
 // The hiring packet's own steps - listed (not done) before it exists.
@@ -125,23 +128,28 @@ function OfferProgress({ events, firstName }) {
   const st = offerSteps(events, firstName);
   if (!st) return null;
   return (
-    <div role="list" aria-label="Hiring progress" style={{ border: '1px solid var(--line)', borderRadius: 12, padding: '12px 14px', marginBottom: 12, display: 'grid', gap: 8 }}>
-      <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: '.05em', textTransform: 'uppercase', color: 'var(--muted)' }}>Hiring Progress</div>
+    <div role="list" aria-label="Hiring progress" style={{ marginBottom: 16, display: 'grid', gap: 8 }}>
+      <div style={{ fontSize: 15, fontWeight: 700 }}>Hiring Progress</div>
       {st.ended && (
         <div style={{ fontSize: 13, color: 'hsl(var(--color-red))', fontWeight: 600 }}>
           The offer was {st.ended}{st.declineReason ? ` - ${st.declineReason}` : ''}. Make the offer again to continue.
         </div>
       )}
-      {st.steps.map(s => (
-        <div key={s.key} role="listitem" data-step={s.key} data-done={s.done || undefined}
-          style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 13, color: s.done ? 'var(--ink)' : s.error ? 'var(--warn-fg)' : 'var(--muted)' }}>
+      {st.steps.map(s => {
+        // The step it is on now stands out: the live accent on its mark, its words in full ink.
+        const now = s === st.current && !s.error;
+        return (
+        <div key={s.key} role="listitem" data-step={s.key} data-done={s.done || undefined} data-now={now || undefined} aria-current={now ? 'step' : undefined}
+          style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 13, color: s.done || now ? 'var(--ink)' : s.error ? 'var(--warn-fg)' : 'var(--muted)' }}>
           {s.done ? <CheckCircle2 size={16} style={{ color: 'hsl(var(--color-green))', flexShrink: 0 }} />
             : s.error ? <AlertTriangle size={16} style={{ flexShrink: 0 }} />
-              : <Circle size={16} style={{ flexShrink: 0, opacity: 0.6 }} />}
-          <span style={{ flex: 1, minWidth: 0, fontWeight: s.done ? 600 : 500 }}>{s.label}</span>
+              : now ? <CircleDot size={16} style={{ color: 'var(--wk-live)', flexShrink: 0 }} />
+                : <Circle size={16} style={{ flexShrink: 0, opacity: 0.6 }} />}
+          <span style={{ flex: 1, minWidth: 0, fontWeight: now ? 700 : s.done ? 600 : 500 }}>{s.label}{now ? ' - now' : ''}</span>
           {s.at && <span style={{ fontSize: 12, color: 'var(--muted)', whiteSpace: 'nowrap' }}>{s.at}</span>}
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -342,6 +350,7 @@ export default function CandidateDetailModal({
   const offers = onMakeOffer && (offerChoices === null || offerChoices.length > 0);
   const noOfferLetter = !!onMakeOffer && Array.isArray(offerChoices) && offerChoices.length === 0;
   const offerSigned = (packetEvents || []).some(e => e.kind === 'offer' && e.status === 'completed');
+  const nowStep = ['offer', 'hired'].includes(c.stage) ? offerSteps(packetEvents, c.firstName)?.current || null : null;
   const goHiringSettings = () => { onClose?.(); window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'admin-console', sub: 'hiring' } })); };
   // Everything is editable until the offer goes out (Neil, 12/08/2026: "edit
   // and update at any stage of that process"; Pranshu: up to Offer). At Offer
@@ -407,9 +416,11 @@ export default function CandidateDetailModal({
     // Neil, Oct 14: hiring "backwards" outside Nexus is what we are getting
     // away from - so a hire by hand always says why.
     if (onMarkHired) { onMarkHired(c); return; }
+    const workerType = await askWorkerType(candName(c));
+    if (!workerType) return;
     const why = note.trim() || await dialog.prompt(`Mark ${candName(c)} hired without the hiring packet? Say why - for example "signed the offer on paper".`,
       { title: 'Mark Hired By Hand', confirmText: 'Mark Hired', required: true });
-    if (why) onStage(c, 'hired', why);
+    if (why) onStage(c, 'hired', why, { worker_type: workerType });
   }
   // Skip To (Pranshu, 12/16/2026): HR for the company sends them to any stage at
   // once. Offer opens Make An Offer and Hired is Mark Hired By Hand - each still
@@ -625,7 +636,7 @@ export default function CandidateDetailModal({
     </div>
   );
 
-  // A sheet from the right (shared Modal, the 60% rule), the full-screen
+  // A sheet from the right (shared Modal, the 72% rule), the full-screen
   // bottom sheet on a phone (11/14/2026). A note typed but not added asks
   // before the card closes - Add Note keeps it.
   const header = (titleId, requestClose) => (
@@ -645,10 +656,13 @@ export default function CandidateDetailModal({
       </div>
       <StageBar stage={c.stage} interviewSkipped={!!c.interviewSkippedBy} />
       <div data-next-box="" style={{ background: `hsla(${sm.hue},0.08)`, borderRadius: 12, padding: '11px 14px', fontSize: 13, display: 'flex', gap: 12, alignItems: 'center', marginTop: 10, lineHeight: 1.5, flexWrap: 'wrap' }}>
-        <span style={{ flex: '1 1 240px', minWidth: 0 }}><b>Next:</b> {c.stage === 'offer' && noOfferLetter && !packetOut
+        <span style={{ flex: '1 1 240px', minWidth: 0 }}>{nowStep
+          // Said on every tab, not only under Offer & Documents (Neil, 12/18/2026: "it needs to be more obvious").
+          ? <span data-now-line=""><b>Now:</b> {nowStep.label}</span>
+          : <><b>Next:</b> {c.stage === 'offer' && noOfferLetter && !packetOut
           // The real blocker, said where the eye goes first (11/14/2026).
           ? `Set up the offer letter for ${companyName || 'this company'}, then Make Offer. ${c.firstName || 'They'} signs it - nobody signs for the company - and the hiring packet goes out by itself.`
-          : NEXT_STEP[c.stage]}</span>
+          : NEXT_STEP[c.stage]}</>}</span>
         {nextAction}
       </div>
       <div role="tablist" aria-label="Candidate sections" className="scroll-tabs" style={{ display: 'flex', gap: 2, marginTop: 14, borderBottom: '1px solid var(--line)', overflowX: 'auto' }}>

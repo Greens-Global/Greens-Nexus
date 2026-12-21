@@ -2,7 +2,7 @@
 //
 // CLAUDE.md "Popups are sheets from the right": every Items popup that is a
 // record, a form or a workspace is a SHEET (the shared Modal in
-// tasks/components.jsx - docked right, full height, the 60% rule, the slide,
+// tasks/components.jsx - docked right, full height, the 72% rule, the slide,
 // the sheet stack, the phone's bottom sheet), and a QUESTION (Reject, Delete,
 // Force Return) is the centered card. Both go through here so the Items
 // screens never hand-roll a fixed overlay again.

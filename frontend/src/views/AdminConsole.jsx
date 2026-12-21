@@ -88,6 +88,7 @@ import {
   CalendarOff,
   Megaphone,
   Link2,
+  FlaskConical,
 } from 'lucide-react';
 import BoardIcon from '../components/icons/BoardIcon';
 import { api } from '../api';
@@ -117,6 +118,7 @@ import PayrollExportCodes from '../components/PayrollExportCodes';
 import PayPremiums from '../components/PayPremiums';
 import IndiaContractorPolicySettings from '../components/IndiaContractorPolicySettings';
 import { SwitchRow, NumberBox } from '../components/settings/SettingsUI';
+import { useDevSite } from '../lib/devSite';
 import { formatHMWords } from '../lib/hoursText';
 
 // Borrowed components, lazy so their home module's chunk only loads once an
@@ -201,6 +203,7 @@ const AppRatingsPanel = fromPanels('AppRatingsPanel');
 const WeatherSettingsPanel = lazy(() => import('../components/shifts/WeatherSettings'));
 // Operations (Oct 21 2026): the Push to Cubby switch, OFF by default.
 const OpsSettingsPanel = lazy(() => import('../operations/OpsSettings'));
+const DevTestersPanel = lazy(() => import('../components/settings/DevTestersPanel'));
 // Cubby tasks in Nexus Tasks (Neil, Oct 30 2026): the switches and the facility -> project map.
 const CubbyTasksSettingsPanel = lazy(() => import('../operations/CubbyTasksSettings'));
 // Who sees which facilities and tenant details in Operations (Neil, 11/17/2026).
@@ -379,6 +382,12 @@ const GROUPS = [
     needs: { role: 'administrator', grant: ['hr', 'editor'], people: true },
     sub: 'Extra fields on employee records - text, number, date, dropdown or checkbox - and who sees each: HR only, or the employee too. Archiving hides a field and keeps its values.',
     keywords: 'custom fields more details employee record extra field dropdown checkbox hr only employee can see employee can edit required archive merge variable documents' },
+  // Dev Testers (Sagar, 12/22/2026, dev_guard.py): the dev site only - who
+  // dev may email, message and push to. Not Dev Access (who may sign in).
+  { id: 'dev-testers', subject: 'access', face: 'org', scope: 'org', icon: FlaskConical, title: 'Dev Testers',
+    needs: { role: 'administrator', devSite: true },
+    sub: 'The people the dev site may send email, Teams messages and phone alerts to. Everyone else is left off, and what dev would have sent them is listed below. Not the same as Dev Access, which decides who can sign in to dev.',
+    keywords: 'dev testers dev site test email teams push alerts would have sent held back sandbox' },
   // Security
   { id: 'sign-in-sessions', subject: 'security', face: 'org', scope: 'org', icon: ShieldCheck, title: 'Sign-In & Sessions',
     needs: { role: 'administrator' },
@@ -761,6 +770,7 @@ function mayOpen(g, who, company) {
   const n = g.needs || { role: 'administrator' };
   const grants = n.grant ? (Array.isArray(n.grant[0]) ? n.grant : [n.grant]) : [];
   if (!can(n.role) && !grants.some(([m, l]) => canAccessModule?.(m, n.role, l))) return false;
+  if (n.devSite && !who.devSite) return false;
   if (n.desk === 'supervisor' && !desk?.canManageDesk) return false;
   if (n.orgWide && !isGlobalAdmin) return false;
   if (n.teamWide && Array.isArray(manageCompanies)) return false;
@@ -1336,7 +1346,7 @@ function SignatureZoomModal({ title, html, onClose }) {
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 1300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}
       onClick={e => e.target === e.currentTarget && onClose()}>
-      <div style={{ background: 'var(--card)', borderRadius: 12, width: 'max(min(100%, 560px), 60vw)', maxWidth: '100%', minHeight: 'min(60vh, 90dvh)', maxHeight: '90dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: 'var(--shadow-lg)' }}>
+      <div style={{ background: 'var(--card)', borderRadius: 12, width: 'max(min(100%, 560px), 72vw)', maxWidth: '100%', minHeight: 'min(60vh, 90dvh)', maxHeight: '90dvh', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: 'var(--shadow-lg)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 18px', borderBottom: '1px solid var(--line)', flexShrink: 0 }}>
           <span style={{ fontSize: 13, fontWeight: 700, flex: 1, color: 'var(--ink)' }}>{title}</span>
           <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}>
@@ -1945,7 +1955,8 @@ function SettingsBody({ subject, group, company, home = false, onNavigate, onDir
   // The role, plus the desk role for the Ticket Manager's `needs` (mayOpen).
   const role = useRole();
   const desk = useTicketAccess();
-  const who = { ...role, desk };
+  const devSite = useDevSite().dev;
+  const who = { ...role, desk, devSite };
   const narrow = useIsMobile('(max-width: 900px)');
   const [query, setQuery] = useState('');
   // A hyphen typed is a space ("time-off" finds Time Off); word starts still match "no-show".
@@ -2242,6 +2253,7 @@ function SettingsBody({ subject, group, company, home = false, onNavigate, onDir
       case 'shift-types':          return <LazyPanelSection key={key} id={id} Panel={ShiftTypesPanel} chrome={chrome} toastOk={toastOk} toastErr={toastErr} company={company} />;
       case 'shift-groups':         return <LazyPanelSection key={key} id={id} Panel={ShiftGroupsPanel} chrome={chrome} toastOk={toastOk} toastErr={toastErr} company={company} />;
       case 'shift-weather':        return <LazyPanelSection key={key} id={id} Panel={WeatherSettingsPanel} chrome={chrome} toastOk={toastOk} toastErr={toastErr} company={company} />;
+      case 'dev-testers':          return <LazyPanelSection key={key} id={id} Panel={DevTestersPanel} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'ops-cubby-push':       return <LazyPanelSection key={key} id={id} Panel={OpsSettingsPanel} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'ops-cubby-tasks':      return <LazyPanelSection key={key} id={id} Panel={CubbyTasksSettingsPanel} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'ops-tenant-access':    return <LazyPanelSection key={key} id={id} Panel={OpsAccessSettingsPanel} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;

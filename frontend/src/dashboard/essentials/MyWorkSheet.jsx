@@ -29,7 +29,7 @@ export default function MyWorkSheet({ data, only, onOnly, busy, mobile, onOpen, 
     </button>
   );
   return (
-    <Modal title="My Work" onClose={onClose} footer={footer} width="60vw">
+    <Modal title="My Work" onClose={onClose} footer={footer} width="72vw">
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8, flex: 1, minHeight: 0 }}>
         <div style={{ fontSize: FS.body, color: 'var(--muted)', padding: '0 8px' }}>
           {total ? workSub(total, data?.sources) : 'Nothing is waiting on you.'}

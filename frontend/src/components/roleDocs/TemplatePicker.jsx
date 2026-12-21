@@ -22,7 +22,7 @@ export const muted = { fontSize: 12, color: 'var(--muted)', marginTop: 2, lineHe
 // "HR - published 12/04/2026", or the draft warning in the row's own line.
 export function TemplateMeta({ t, after = '' }) {
   if (!t) return <div style={muted}>A template that is archived or gone - pick another.</div>;
-  const cat = categoryLabel(t.category);
+  const cat = categoryLabel(t.category) + (t.isPdf ? ' - PDF form' : '');
   if (t.state === 'draft' || !t.publishedVersion) {
     return (
       <div style={muted}>{cat} - <span style={{ color: WARN_INK }}><AlertTriangle size={11} aria-hidden="true"
@@ -88,8 +88,10 @@ export function TemplateList({ templates, action, dim = () => '', searchLabel = 
 // more things after Add: added to the packet or taking the place of one of
 // its, and who it is for - every hire, or only those hired in one country or
 // state (12/08/2026: the US NDA for US hires, the India one for India hires).
-// `start` = { t, replaces, country, region } opens straight there (a packet row's Change).
-export default function TemplatePicker({ title, subtitle, templates, takenIds, takenWhy, extra = [], askPlace = false, start = null, onAdd, onClose }) {
+// `start` = { t, replaces, country, region } opens straight there (a row's Change).
+// An offer document asks who it is for only (`whereItGoes={false}`, 12/21/2026):
+// it always goes after the offer's own documents.
+export default function TemplatePicker({ title, subtitle, templates, takenIds, takenWhy, extra = [], askPlace = false, whereItGoes = true, start = null, onAdd, onClose }) {
   const [pending, setPending] = useState(start?.t || null);
   const [replaces, setReplaces] = useState(start?.replaces || '');
   const [country, setCountry] = useState(start?.country || '');
@@ -105,6 +107,7 @@ export default function TemplatePicker({ title, subtitle, templates, takenIds, t
         <div>
           <div style={nameStyle}>{pending.name}</div>
           <TemplateMeta t={pending} />
+          {whereItGoes && <>
           <div style={{ fontSize: 13, fontWeight: 600, margin: '20px 0 8px' }}>Where It Goes</div>
           <div role="radiogroup" aria-label="Where it goes" style={{ borderTop: '1px solid var(--line)' }}>
             <label style={{ ...rowStyle, cursor: 'pointer' }}>
@@ -121,6 +124,7 @@ export default function TemplatePicker({ title, subtitle, templates, takenIds, t
               </select>
             </label>
           </div>
+          </>}
           <div style={{ fontSize: 13, fontWeight: 600, margin: '22px 0 4px' }}>Who It Is For</div>
           <div style={{ ...muted, marginTop: 0, marginBottom: 10 }}>Every hire of this role, or only the people hired in one country or state - so each place gets its own document.</div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>

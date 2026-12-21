@@ -33,7 +33,7 @@ import { annualBaseExplain, burdenExplain, costPerHourExplain, netPayExplain, ov
 import {
   DrillAmount, HoursPanel, hrs, LedgerLinesPanel, linkBtn, LoadingDots, muted, PayHistoryPanel, pctOf, plainBtn, StatementPanel, td, tdNum, th, thNum,
 } from './CompensationPanels';
-import CompensationPerson from './CompensationPerson';
+import CompensationPerson from './CompensationPerson.jsx';   // .jsx: beside compensationPerson.js, a case-blind disk (macOS) took the helper
 
 // Accounting > Reporting > Employee Compensation (Neil, 10/15: "We still need
 // to make employee compensation report"). Rebuilt after the 10/27 call with

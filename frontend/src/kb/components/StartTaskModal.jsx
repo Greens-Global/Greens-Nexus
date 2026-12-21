@@ -1,4 +1,4 @@
-// Start as Task: the SOP's steps become a task checklist. 60vw popup.
+// Start as Task: the SOP's steps become a task checklist. 72vw popup.
 import { useEffect, useState } from 'react';
 import { Camera, CheckSquare } from 'lucide-react';
 import { Modal, DateField } from '../../tasks/components';

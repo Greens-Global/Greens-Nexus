@@ -78,7 +78,7 @@ export default function Modal({ title, onClose, children, width, isDirty = false
   }
 
   // Every caller of this Modal is a real content form (add/edit/detail), so it
-  // always takes the app-wide popup size (.nx-popup: 60vw x 60vh). The width
+  // always takes the app-wide popup size (.nx-popup: 72vw x 60vh). The width
   // token only matters when it asks for something bigger (max-w-4xl and up).
   const tokenWidth = MAX_W[width] || 0
 
@@ -108,7 +108,7 @@ export default function Modal({ title, onClose, children, width, isDirty = false
         ref={panelRef}
         className={sheet ? `nx-sheet-right nx-popup${entering ? ' is-entering' : ''}` : 'nx-panel nx-popup'}
         style={{
-          ...(tokenWidth > 900 ? { width: `max(60vw, min(${tokenWidth}px, 100%))` } : null),
+          ...(tokenWidth > 900 ? { width: `max(72vw, min(${tokenWidth}px, 100%))` } : null),
           // The sheet runs the full height against the right edge, rounded
           // only where it meets the page (.nx-popup's 85vh cap is overridden).
           ...(sheet ? { height: '100%', maxHeight: '100%', minHeight: 0, borderLeft: SHEET_EDGE } : null),

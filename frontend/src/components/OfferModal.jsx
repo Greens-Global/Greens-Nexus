@@ -16,7 +16,7 @@
 //     hired, and the hiring packet starts by itself.
 // Problems show only when Continue is pressed, on the step they belong to.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FileSignature, AlertTriangle, CheckCircle, ArrowRight, ArrowLeft, Check, Info, RefreshCw, ExternalLink } from 'lucide-react';
+import { FileSignature, AlertTriangle, CheckCircle, ArrowRight, ArrowLeft, Check, Info, RefreshCw } from 'lucide-react';
 import { api } from '../api';
 import { jdTemplates } from '../lib/templateCategories';
 import { currencyOptions } from '../asset/lib/currency';
@@ -25,7 +25,7 @@ import { Spinner } from './AsyncState';
 import PersonSearchSelect from './PersonSearchSelect';
 import { DateField, TimeField, Modal } from '../tasks/components';
 import SheetHead from './hiring/SheetHead';
-import { worksInLabel } from '../lib/usStates';
+import { worksInLabel, docFitsPlace } from '../lib/usStates';
 import WorksInSelect from './WorksInSelect';
 import { leadsFor } from './HiringSchedule';
 
@@ -36,13 +36,13 @@ const DAYS = [['mon', 'Mon'], ['tue', 'Tue'], ['wed', 'Wed'], ['thu', 'Thu'], ['
 // Preview before Create (Neil, 11/04/2026): the letter and job description as they will go, with Back to fix.
 const STEPS = [['who', 'Who You Are Hiring'], ['offer', 'The Offer'], ['questions', 'Questions'], ['preview', 'Preview']];
 // What follows the letter, in the role's order (Pranshu, 11/04/2026): "offer letter, NDA then Job description".
-const offerAfter = (role, jdFile) => {
-  const order = role?.offerDocs?.length || role?.jdInOffer === false ? role.offerDocs : [{ kind: 'jd' }];
+// A document the role keeps for another country or state is left out (12/21/2026).
+const offerAfter = (role, jdFile, country, region) => {
+  const order = (role?.offerDocs?.length || role?.jdInOffer === false ? role.offerDocs : [{ kind: 'jd' }])
+    .filter(d => d.kind === 'jd' || docFitsPlace(d, country, region));
   return order.map(d => (d.kind === 'jd' ? (jdFile ? `the job description (${jdFile})` : 'the job description') : d.name || 'a role document'))
     .join(', then ');
 };
-// A template opens in Documents in its own browser tab, so this offer keeps everything typed.
-const openTemplate = (id) => window.open(`/documents/documents-templates?template=${encodeURIComponent(id)}`, '_blank', 'noopener');
 
 const lbl = { fontSize: 13, fontWeight: 600, color: 'var(--ink)', display: 'block', margin: '18px 0 6px' };
 const hint = { fontSize: 13, color: 'var(--muted)', marginTop: 6, lineHeight: 1.55 };
@@ -61,7 +61,8 @@ function Warn({ children }) {
   );
 }
 
-const WORK_LOCATIONS = { remote: { text: 'Remote' }, hybrid: { text: 'Hybrid' } };   // 'location' is the places ticked in the form
+// "Area Manager I - Job Description" is Area Manager I's: the name with those words and the punctuation taken off.
+const roleKey = (name) => String(name || '').toLowerCase().replace(/job description|\bjd\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
 
 function Choice({ on, onClick, title, sub, label }) {
   return (
@@ -88,7 +89,9 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
   const [places, setPlaces] = useState([]);                  // [{id, name, address}] the company may place a hire at
   const [loc, setLoc] = useState({ kind: 'location', at: [] });
   const picked = places.filter(p => loc.at.includes(p.id));
-  const workLocation = WORK_LOCATIONS[loc.kind]?.text ?? picked.map(p => p.name).join(', ');
+  const placeNames = [...new Set(picked.map(p => p.name))].join(', ');
+  // Hybrid names where they come in to, when ticked (Pranshu, 12/18/2026: "the locations which are selected doesn't show").
+  const workLocation = loc.kind === 'remote' ? 'Remote' : loc.kind === 'hybrid' ? (placeNames ? `Hybrid - ${placeNames}` : 'Hybrid') : placeNames;
   const first = c.firstName || 'They';
   const [step, setStep] = useState('who');
   const [tried, setTried] = useState(false);
@@ -100,15 +103,20 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
     department: c.department || '', start_date: (c.expectedStart || '').slice(0, 10),
     // A week is the usual window - still HR's call.
     offer_expires: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
-    manager_email: '', work_location: '',
-    offer_from: 'hr',          // Offer Comes From (Neil, Oct 22): Head of HR, or the department head
+    manager_email: '', backup_manager_email: '', work_location: '',
+    // Offer Comes From (Neil, 12/18/2026: "who is hiring, or be able to select"):
+    // me | supervisor | hr | department_head | other (from_other).
+    offer_from: 'me', from_other: '',
   }));
   const [person, setPerson] = useState({ first_name: c.firstName || '', last_name: c.lastName || '', address: '' });
-  const [timing, setTiming] = useState({ work_start: '09:00', work_end: '17:00', work_days: ['mon', 'tue', 'wed', 'thu', 'fri'], timings_text: '' });
+  // hours_in: the zone the hours are typed in - the company's, or the hire's own (12/18/2026).
+  const [timing, setTiming] = useState({ work_start: '09:00', work_end: '17:00', work_days: ['mon', 'tue', 'wed', 'thu', 'fri'], timings_text: '', hours_in: 'company' });
+  const [templates, setTemplates] = useState([]);      // every active template, for the role's own job description
   // Per Month first (Pranshu, 12/16/2026: "it will be default to monthly, not yearly").
   const [pay, setPay] = useState({ base: '', payBasis: 'salary', frequency: 'monthly', currency: 'USD' });
   const [answers, setAnswers] = useState({});          // the documents' own HR Answers questions
-  const [jdId, setJdId] = useState('');
+  const [jdChoice, setJdChoice] = useState('');        // a job description document HR picked by hand
+
   const [jds, setJds] = useState([]);
   const [newDuties, setNewDuties] = useState('');       // "Other": the new role's duties, typed here
   const [roles, setRoles] = useState({ roles: [], departments: [], leads: {} });
@@ -118,6 +126,16 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
   const [busy, setBusy] = useState(false);
   const [pv, setPv] = useState(null);           // the preview: {loading} | {url, unfilled} | {error}
   const autoMgr = useRef('');                          // the supervisor Nexus filled in, not HR
+  // The offer step is two columns while the sheet has the room, one under the other when it does not.
+  const colsRef = useRef(null);
+  const [wide, setWide] = useState(true);
+  useEffect(() => {
+    const el = colsRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(([e]) => setWide(e.contentRect.width >= 820));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [step]);
 
   useEffect(() => {
     if (!c.company) return;
@@ -135,8 +153,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
     api.getDocTemplates({ status: 'active' }).then(r => {
       const list = jdTemplates(Array.isArray(r) ? r : []);
       setJds(list);
-      const typed = list.filter(t => t.category === 'job_description');
-      if (typed.length === 1) setJdId(id => id || typed[0].id);
+      setTemplates(Array.isArray(r) ? r : []);
     }).catch(() => setJds([]));
   }, [c.company, c.roleId]);
 
@@ -153,7 +170,12 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
   const jdFile = jdOff ? '' : pickedRole?.jdFile || '';
   // A role whose job description lives in Documents brings that template, live (11/04/2026).
   const roleJd = !jdFile && pickedRole?.jdTemplateId ? pickedRole.jdTemplateId : '';
-  useEffect(() => { if (roleJd) setJdId(roleJd); }, [roleJd]);
+  // Which Job Description document prints the role's duties (Pranshu, 12/18/2026: "should auto come for that
+  // job role"): the role's own, else the only one there is, else the one named for the role. HR may still pick.
+  const typedJds = jds.filter(t => t.category === 'job_description');
+  const autoJd = typedJds.length === 1 ? typedJds[0].id
+    : (pickedRole && jds.find(t => roleKey(t.name) === roleKey(pickedRole.name))?.id) || '';
+  const jdId = roleJd || jdChoice || autoJd;
   const noDuties = isOther ? !newDuties.trim() : !!pickedRole && !pickedRole.hasDuties && !roleJd;
   // Which letter - re-read whenever HR changes who they are hiring or where.
   useEffect(() => {
@@ -181,8 +203,13 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
   }, [letter, packet]);
   const manager = people.find(p => p.email === f.manager_email);
   const from = opts?.offerFrom || {};
-  // A role whose department has no head: back to Head of HR, never a refused send.
-  useEffect(() => { if (opts && !opts.offerFrom?.department_head?.email) setF(p => (p.offer_from === 'hr' ? p : { ...p, offer_from: 'hr' })); }, [opts]);
+  // A choice with nobody behind it falls back - never a refused send.
+  const fromGone = (f.offer_from === 'department_head' && !from.department_head?.email)
+    || (f.offer_from === 'me' && !from.me?.email) || (f.offer_from === 'supervisor' && !f.manager_email);
+  const fromKind = !fromGone ? f.offer_from : f.offer_from !== 'me' && from.me?.email ? 'me' : 'hr';
+  const fromEmail = { me: from.me?.email, supervisor: f.manager_email, other: f.from_other }[fromKind];
+  const zones = opts?.zones;
+  const twoZones = !!zones && zones.company.zone !== zones.local.zone;
   const contractor = who.worker_type === 'contractor';
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
   // Supervisor = the role's default, else the department head (Neil, Oct 22). One Nexus
@@ -218,6 +245,8 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
         : 'This company has no locations yet - pick Remote or Hybrid, or add its locations under Settings > Locations.'),
       f.offer_expires && f.start_date && f.offer_expires > f.start_date && !backdated && 'The offer has to expire on or before the start date.',
       f.offer_expires && f.offer_expires < today && 'The offer has to expire today or later.',
+      fromKind === 'other' && !f.from_other && 'Pick who the offer comes from.',
+      f.backup_manager_email && f.backup_manager_email === f.manager_email && 'The backup manager has to be someone other than the manager.',
       !jdOff && !jdFile && !jdId && 'Pick the Job Description document.',
       !jdOff && !jdFile && noDuties && (isOther ? 'Type the new role\'s duties.' : `${pickedRole?.name || 'This role'} has no job description yet - add it under Settings > People & Access > Roles.`),
     ],
@@ -225,11 +254,12 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
     preview: [],
   };
   const stepProblems = (k) => problemsFor[k].filter(Boolean);
-  const stepIndex = STEPS.findIndex(([k]) => k === step);
+  const steps = questions.length ? STEPS : STEPS.filter(([k]) => k !== 'questions');
+  const stepIndex = steps.findIndex(([k]) => k === step);
   const goTo = (k) => { setStep(k); setTried(false); };
   const next = () => {
     if (stepProblems(step).length) { setTried(true); return; }
-    const to = STEPS[stepIndex + 1][0];
+    const to = steps[stepIndex + 1][0];
     goTo(to);
     if (to === 'preview') loadPreview();
   };
@@ -240,7 +270,8 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
     const payQs = canSeePay ? Object.fromEntries(questions.filter(q => q.pay).map(q => [q.token, String(answers[q.token] || '').trim()]).filter(([, v]) => v)) : {};
     return {
       inputs: { ...f, ...who, work_location: workLocation, role_id: roleId, new_role_name: isOther ? f.new_role_name.trim() : '',
-                ...timing,
+                offer_from: fromEmail !== undefined ? 'person' : fromKind, offer_from_email: fromEmail || '',
+                ...timing, hours_in: twoZones ? timing.hours_in : 'company',
                 jd_template_id: jdFile || jdOff ? '' : jdId, new_role_duties: isOther ? newDuties.trim() : '',
                 packet_id: chosenId, merge: plain },
       pay: canSeePay && String(pay.base).trim() ? { ...pay, base: Number(pay.base) } : null,
@@ -261,7 +292,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
   useEffect(() => () => { if (pv?.url) URL.revokeObjectURL(pv.url); }, [pv]);
 
   async function create() {
-    const bad = STEPS.find(([k]) => stepProblems(k).length);
+    const bad = steps.find(([k]) => stepProblems(k).length);
     if (bad) { setStep(bad[0]); setTried(true); return; }
     setBusy(true);
     try {
@@ -327,9 +358,9 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
             <>
               <div><CheckCircle size={14} style={{ verticalAlign: 'middle', color: 'hsl(var(--color-green))', marginRight: 6 }} /><b>Offer letter:</b> {letter.name}</div>
               <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                {jdOff ? (offerAfter(pickedRole, '') ? <>After the letter: {offerAfter(pickedRole, '')}. No job description goes out with this role&apos;s offers.</>
+                {jdOff ? (offerAfter(pickedRole, '', who.country, who.region) ? <>After the letter: {offerAfter(pickedRole, '', who.country, who.region)}. No job description goes out with this role&apos;s offers.</>
                   : <>No job description goes out with this role&apos;s offers.</>)
-                  : <>After the letter: {offerAfter(pickedRole, jdFile)}, with a box {first} ticks to say they read the job description.</>}
+                  : <>After the letter: {offerAfter(pickedRole, jdFile, who.country, who.region)}, with a box {first} ticks to say they read the job description.</>}
               </div>
               <div style={{ marginTop: 4 }}>
                 {packet ? <>
@@ -356,9 +387,10 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
               )}
             </>
           )}
-          {((opts?.choices || []).length > 1 || (!letter && (opts?.choices || []).length > 0)) && (
+          {/* Only when Nexus found none (Neil, 12/18/2026: the role decides the letter). */}
+          {(chosenId || (!letter && (opts?.choices || []).length > 0)) && (
             <div style={{ marginTop: 12 }}>
-              <label style={{ ...lbl, margin: '0 0 6px' }} htmlFor="of-letter">Use A Different Offer Letter</label>
+              <label style={{ ...lbl, margin: '0 0 6px' }} htmlFor="of-letter">Pick An Offer Letter</label>
               <select id="of-letter" className="form-input" style={{ width: '100%' }} value={chosenId} onChange={e => setChosenId(e.target.value)}>
                 <option value="">The one Nexus picks for this hire</option>
                 {opts.choices.map(x => <option key={x.id} value={x.id}>{x.name}{x.workerType !== 'any' ? ` - ${x.workerType === 'contractor' ? 'Contractors' : 'Employees'}` : ''}{x.country ? ` (${worksInLabel(x.country, x.region, COUNTRY_NAMES)})` : ''}</option>)}
@@ -370,16 +402,72 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
     </>
   );
 
+  // ── the offer's documents, beside the form (Pranshu, 12/18/2026: "very hidden at below ... it should
+  // be somewhat here") - what goes with the offer, what follows with the hiring packet, and the one place
+  // to add a document for this hire alone. Rows and hairlines, no boxes.
+  const whom = first === 'They' ? 'this hire' : first;
+  const roleName = isOther ? (f.new_role_name.trim() || 'the new role') : pickedRole?.name || 'the role';
+  // The role's other documents that go with the offer (an NDA placed there), by name - only those for where this hire works.
+  const alsoWithOffer = (pickedRole?.offerDocs || []).filter(d => d.kind !== 'jd' && d.kind !== 'no_jd' && docFitsPlace(d, who.country, who.region)).map(d => d.name).filter(Boolean);
+  // A role's own template is listed even when it is not one of the Job Description documents.
+  const jdOptions = jdId && !jds.some(t => t.id === jdId) && templates.some(t => t.id === jdId) ? [...jds, templates.find(t => t.id === jdId)] : jds;
+  // Two fields, like the form's own (Pranshu, 12/18/2026: "the Job Description and Add Another Document
+  // field ... should be somewhat here"): the job description, already filled from the role, and the
+  // documents added for this hire alone. A hairline sets the side apart; it stays in view as the form scrolls.
+  const docsColumn = (
+    <div data-offer-docs="" style={wide ? { borderLeft: '1px solid var(--line)', paddingLeft: 36, minWidth: 0 } : { minWidth: 0 }}>
+      <div style={{ position: 'sticky', top: 0 }}>
+        {jdOff ? (
+          <div><div style={lbl}>Job Description</div>
+            <div style={{ fontSize: 13 }}>None - {roleName}&apos;s offers go out without one.</div></div>
+        ) : jdFile ? (
+          <div><div style={lbl}>Job Description</div>
+            <div className="form-input" style={{ width: '100%', display: 'flex', alignItems: 'center' }}>{jdFile}</div>
+            <div style={hint}>{roleName}&apos;s own file, sent exactly as uploaded.</div></div>
+        ) : (
+          <div><label style={lbl} htmlFor="of-jd">Job Description</label>
+            <select id="of-jd" className="form-input" style={{ width: '100%' }} value={jdId} onChange={e => setJdChoice(e.target.value)} disabled={!!roleJd}>
+              <option value="">- pick the job description -</option>
+              {jdOptions.map(t => <option key={t.id} value={t.id}>{t.name}{t.publishedVersion ? '' : ' (Not Published)'}</option>)}
+            </select>
+            <div style={hint}>{roleJd ? `${roleName}'s own, from Documents. It goes out after the offer letter.`
+              : jdId && !jdChoice ? `Filled in for ${roleName}. It goes out after the offer letter.`
+                : `It prints ${roleName}'s duties and goes out after the offer letter.`}</div></div>
+        )}
+        {alsoWithOffer.length > 0 && <div style={hint}>Also with the offer, from {roleName}&apos;s documents: {alsoWithOffer.join(', ')}.</div>}
+        {isOther && !jdOff && (
+          <>
+            <label style={lbl} htmlFor="of-duties">Duties For {f.new_role_name.trim() || 'The New Role'}</label>
+            <textarea id="of-duties" className="form-input" rows={5} style={{ width: '100%', resize: 'vertical', fontFamily: 'inherit' }}
+              value={newDuties} onChange={e => setNewDuties(e.target.value)} placeholder="Duties, responsibilities, requirements." />
+            <div style={hint}>Saved on the new role too, so the next offer for it has them.</div>
+          </>
+        )}
+        {!jdOff && !jdFile && !isOther && pickedRole && !pickedRole.hasDuties && !roleJd && (
+          <Warn>{pickedRole.name} has no job description yet - type its duties or upload a file under Settings &gt; People &amp; Access &gt; Roles.</Warn>
+        )}
+
+        <div style={hint}>Anything else {whom === 'this hire' ? 'they need' : `${whom} needs`} - an addendum, for example - is added on the next screen, once the letter is created.</div>
+      </div>
+    </div>
+  );
   // ── step 2: the offer ──
   const offerStep = (
-    <>
-      <h2 style={h2}>The offer</h2>
-      <p style={lead}>Printed in the letter. Only what {letter?.name || 'the letter'} and the hiring packet need is asked.</p>
-      <div style={grid}>
-        <div><label style={lbl} htmlFor="of-first">Legal First Name</label>
-          <input id="of-first" className="form-input" style={{ width: '100%' }} value={person.first_name} onChange={e => setPerson(p => ({ ...p, first_name: e.target.value }))} /></div>
-        <div><label style={lbl} htmlFor="of-last">Legal Last Name</label>
-          <input id="of-last" className="form-input" style={{ width: '100%' }} value={person.last_name} onChange={e => setPerson(p => ({ ...p, last_name: e.target.value }))} /></div>
+    <div ref={colsRef} style={{ display: 'grid', gridTemplateColumns: wide ? 'minmax(0, 1.7fr) minmax(300px, 1fr)' : 'minmax(0, 1fr)', columnGap: 36, alignItems: 'stretch' }}>
+    <div style={{ minWidth: 0, paddingBottom: 8 }}>
+      {/* No title here (Pranshu, 12/18/2026: "don't want this") - the step's tab already says The Offer. */}
+      {/* Two fields a row at most, so a pair (the dates, the two managers) fills the row it shares. */}
+      <div style={{ ...grid, gridTemplateColumns: 'repeat(auto-fit, minmax(max(240px, 40%), 1fr))' }}>
+        {c.firstName && c.lastName ? (
+          <div style={{ gridColumn: '1 / -1' }}><div style={lbl}>Legal Name</div>
+            <div style={{ fontSize: 14, fontWeight: 600 }}>{name}</div>
+            <div style={hint}>From the candidate card - change it there if it is not their legal name.</div></div>
+        ) : (<>
+          <div><label style={lbl} htmlFor="of-first">Legal First Name</label>
+            <input id="of-first" className="form-input" style={{ width: '100%' }} value={person.first_name} onChange={e => setPerson(p => ({ ...p, first_name: e.target.value }))} /></div>
+          <div><label style={lbl} htmlFor="of-last">Legal Last Name</label>
+            <input id="of-last" className="form-input" style={{ width: '100%' }} value={person.last_name} onChange={e => setPerson(p => ({ ...p, last_name: e.target.value }))} /></div>
+        </>)}
         <div><label style={lbl}>Start Date</label>
           <div id="of-start" className="form-input" style={{ width: '100%', display: 'flex', alignItems: 'center' }}>
             <DateField value={f.start_date} onChange={x => set('start_date', x || '')} placeholder="MM/DD/YYYY" title="Start date" style={{ width: '100%' }} />
@@ -402,7 +490,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
               <option value="hybrid">Hybrid</option>
             </select>
           </div>
-          {loc.kind === 'location' && places.length > 0 && (
+          {loc.kind !== 'remote' && places.length > 0 && (
             <div role="group" aria-label="Locations" style={{ marginTop: 8, maxHeight: 220, overflowY: 'auto', borderTop: '1px solid var(--line)', borderBottom: '1px solid var(--line)' }}>
               {places.map((p, i) => (
                 <label key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 4px', fontSize: 13, cursor: 'pointer', borderTop: i ? '1px solid var(--line)' : 'none' }}>
@@ -413,33 +501,55 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
               ))}
             </div>
           )}
-          <div style={hint}>{loc.kind !== 'location' ? 'Printed in the letter and shown in their emails.'
-            : !places.length ? 'This company has no locations in the location library yet.'
-              : picked.length ? `Printed as: ${workLocation}` : 'Tick one location, or several.'}</div></div>
-        <div style={{ gridColumn: '1 / -1' }}>
+          <div style={hint}>{loc.kind === 'remote' ? 'Printed in the letter and shown in their emails as Remote.'
+            : !places.length ? (loc.kind === 'hybrid' ? 'Printed in the letter and shown in their emails as Hybrid.' : 'This company has no locations in the location library yet.')
+              : picked.length ? `Printed in the letter and shown in their emails as: ${workLocation}`
+                : loc.kind === 'hybrid' ? 'Tick the locations they come in to, or leave it as Hybrid.' : 'Tick one location, or several.'}</div></div>
+        <div>
           <label style={{ ...lbl, display: 'flex', alignItems: 'center', gap: 6 }} title={REPORTS_TO}>
-            Supervisor <Info size={13} aria-label={REPORTS_TO} style={{ color: 'var(--muted)', cursor: 'help' }} />
+            Manager <Info size={13} aria-label={REPORTS_TO} style={{ color: 'var(--muted)', cursor: 'help' }} />
           </label>
           {manager ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 38 }}>
               <span style={{ fontSize: 13, fontWeight: 600 }}>{manager.name || manager.email}</span>
               <button type="button" className="secondary-btn" style={{ fontSize: 12, padding: '3px 10px' }} onClick={() => set('manager_email', '')}>Change</button>
             </div>
           ) : <PersonSearchSelect placeholder="Type a name or email" groups={[{ label: 'Nexus People', people }]} onPick={v => set('manager_email', v)} />}
-          <div style={hint}>{REPORTS_TO}</div>
+          <div style={hint}>Who they report to day to day.</div>
+        </div>
+        {/* Backup Manager, beside it (Pranshu, 12/18/2026): on the profile from day one - never in the letter or the email. */}
+        <div>
+          <div style={lbl}>Backup Manager <span style={{ fontWeight: 500, color: 'var(--muted)' }}>(optional)</span></div>
+          {f.backup_manager_email ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 38 }}>
+              <span style={{ fontSize: 13, fontWeight: 600 }}>{people.find(p => p.email === f.backup_manager_email)?.name || f.backup_manager_email}</span>
+              <button type="button" className="secondary-btn" style={{ fontSize: 12, padding: '3px 10px' }} onClick={() => set('backup_manager_email', '')} aria-label="Change the backup manager">Change</button>
+            </div>
+          ) : <PersonSearchSelect placeholder="Type a name or email" groups={[{ label: 'Nexus People', people: people.filter(p => p.email !== f.manager_email) }]} onPick={v => set('backup_manager_email', v)} />}
+          <div style={hint}>Covers when the manager is out. Not in the letter or the email.</div>
         </div>
         <div style={{ gridColumn: '1 / -1' }}><label style={lbl} htmlFor="of-from">Offer Comes From</label>
-          <select id="of-from" className="form-input" style={{ width: '100%' }} value={f.offer_from} onChange={e => set('offer_from', e.target.value)}>
+          <select id="of-from" className="form-input" style={{ width: '100%' }} value={fromKind} onChange={e => set('offer_from', e.target.value)}>
+            {from.me?.email && <option value="me">Me - {from.me.name || from.me.email}</option>}
+            {manager && manager.email !== from.me?.email && <option value="supervisor">Manager - {manager.name || manager.email}</option>}
             <option value="hr">Head of HR{from.hr?.name ? ` - ${from.hr.name}` : ''}</option>
             <option value="department_head" disabled={!from.department_head?.email}>
               Department Head{from.department_head?.name ? ` - ${from.department_head.name}` : ' - none set up'}
             </option>
+            <option value="other">Someone Else...</option>
           </select>
-          <div style={hint}>
-            {!from.department_head?.email
-              ? `${from.department ? `The ${from.department} department` : 'This department'} has no head set up (Settings > Companies > Departments), so the offer comes from HR.`
-              : 'The letter closes with their name and the offer email comes from them. It still says who they report to.'}
-          </div>
+          {fromKind === 'other' && (
+            <div style={{ marginTop: 8 }}>
+              {f.from_other ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <span style={{ fontSize: 13, fontWeight: 600 }}>{people.find(p => p.email === f.from_other)?.name || f.from_other}</span>
+                  <button type="button" className="secondary-btn" style={{ fontSize: 12, padding: '3px 10px' }} onClick={() => set('from_other', '')}>Change</button>
+                </div>
+              ) : <PersonSearchSelect placeholder="Type a name or email" groups={[{ label: 'Nexus People', people }]} onPick={v => set('from_other', v)} />}
+            </div>
+          )}
+          <div style={hint}>Someone {first === 'They' ? 'they know' : `${first} knows`}. Their name closes the letter, and the offer email and the signing page say it comes from them.
+            {!from.department_head?.email && ` ${from.department ? `The ${from.department} department` : 'This department'} has no head set up (Settings > Companies > Departments).`}</div>
         </div>
       </div>
 
@@ -482,37 +592,29 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
                   background: on ? 'var(--pine)' : 'var(--card)', color: on ? '#fff' : 'var(--ink)' }}>{l}</button>;
             })}
           </div>
+          {twoZones && (
+            <div style={{ marginTop: 10, maxWidth: 420 }}>
+              <label style={{ ...hint, marginTop: 0, marginBottom: 4, display: 'block' }} htmlFor="of-zone">These Hours Are In</label>
+              <select id="of-zone" className="form-input" style={{ width: '100%' }} value={timing.hours_in} onChange={e => setTiming(t => ({ ...t, hours_in: e.target.value }))}>
+                <option value="company">Company Time ({zones.company.name})</option>
+                <option value="local">{first === 'They' ? 'Their' : `${first}'s`} Local Time ({zones.local.name})</option>
+              </select>
+            </div>
+          )}
+          {zones && <div style={hint}>{twoZones && timing.hours_in === 'company'
+            ? `The letter and the offer email print the hours in ${first === 'They' ? 'their' : `${first}'s`} local time (${zones.local.name}), with company time (${zones.company.name}) beside them.`
+            : `The letter and the offer email print these hours as ${(twoZones ? zones.local : zones.company).name}.`}</div>}
           <label style={{ ...hint, marginTop: 10, marginBottom: 4, display: 'block' }} htmlFor="of-timings">Or Describe The Timings</label>
           <input id="of-timings" className="form-input" style={{ width: '100%' }} value={timing.timings_text}
             onChange={e => setTiming(t => ({ ...t, timings_text: e.target.value }))} placeholder="e.g. Rotating shifts, 40 hours a week" />
+          <div style={hint}>{timing.timings_text.trim()
+            ? 'The letter and the offer email print these words as the working hours, in place of the hours and days above.'
+            : 'Typed here, these words go in the letter and the offer email in place of the hours and days above.'}</div>
       </>
 
-      {jdOff ? null : jdFile ? (
-        <div><div style={{ ...lbl, marginTop: 26 }}>Job Description</div>
-          <div style={{ fontSize: 13 }}>{jdFile}</div>
-          <div style={hint}>{pickedRole.name}&apos;s own file - sent after the offer letter exactly as uploaded, with a box {first} ticks to say they read it.</div></div>
-      ) : (
-        <div><label style={{ ...lbl, marginTop: 26 }} htmlFor="of-jd">Job Description</label>
-          <select id="of-jd" className="form-input" style={{ width: '100%', maxWidth: 420 }} value={jdId} onChange={e => setJdId(e.target.value)} disabled={!!roleJd}>
-            <option value="">- pick the document -</option>
-            {jds.map(t => <option key={t.id} value={t.id}>{t.name}{t.publishedVersion ? '' : ' (Not Published)'}</option>)}
-          </select>
-          <div style={hint}>{roleJd
-            ? <>{pickedRole.name}&apos;s job description from Documents - its published wording goes after the offer letter, with a box {first} ticks to say they read it.</>
-            : <>Prints the role&apos;s duties after the offer letter, with a box {first} ticks to say they read it.</>}</div>
-          {isOther && (
-            <>
-              <label style={{ ...lbl, marginTop: 14 }} htmlFor="of-duties">Duties For {f.new_role_name.trim() || 'The New Role'}</label>
-              <textarea id="of-duties" className="form-input" rows={5} style={{ width: '100%', resize: 'vertical', fontFamily: 'inherit' }}
-                value={newDuties} onChange={e => setNewDuties(e.target.value)} placeholder="Duties, responsibilities, requirements." />
-              <div style={hint}>Saved on the new role too, so the next offer for it has them.</div>
-            </>
-          )}
-          {!isOther && pickedRole && !pickedRole.hasDuties && !roleJd && (
-            <Warn>{pickedRole.name} has no job description yet - type its duties or upload a file under Settings &gt; People &amp; Access &gt; Roles.</Warn>
-          )}</div>
-      )}
-    </>
+    </div>
+    {docsColumn}
+    </div>
   );
 
   // ── step 3: questions ──
@@ -554,18 +656,15 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
   );
 
   // ── step 4: preview ──
-  const letterTpl = (letter?.templateIds || [])[0] || '';
   const previewStep = (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100%' }}>
       <h2 style={h2}>Check the offer before it is made</h2>
       <p style={lead}>The offer letter and the job description exactly as {first} will get them. Nothing is saved yet - go Back to change an answer.
-        To change the wording for {first} alone, press Create Offer Letter, then Edit For {first} on the document. To change it for every offer, edit it in Documents, then Refresh.</p>
+        To change the wording for {first} alone, press Create Offer Letter, then Edit For {first} on the document.</p>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
         <button type="button" className="secondary-btn" onClick={loadPreview} disabled={!!pv?.loading} style={smallBtn}>
           {pv?.loading ? <Spinner size={13} /> : <RefreshCw size={13} />} Refresh
         </button>
-        {letterTpl && <button type="button" className="secondary-btn" onClick={() => openTemplate(letterTpl)} style={smallBtn}><ExternalLink size={13} /> Edit Offer Letter In Documents</button>}
-        {!jdOff && !jdFile && jdId && <button type="button" className="secondary-btn" onClick={() => openTemplate(jdId)} style={smallBtn}><ExternalLink size={13} /> Edit Job Description In Documents</button>}
       </div>
       {jdFile && <div style={hint}>The job description is {pickedRole?.name || 'the role'}&apos;s own file - change it under Settings &gt; People &amp; Access &gt; Roles &gt; Job Description.</div>}
       {pv?.unfilled?.length > 0 && <Warn>These print blank: {pv.unfilled.join(', ')}. Go Back and fill them, or fix the template.</Warn>}
@@ -585,7 +684,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
     || !!newDuties.trim() || !!person.address.trim() || !!chosenId;
   const stepTabs = (
     <div role="tablist" aria-label="Offer steps" className="scroll-tabs" style={{ display: 'flex', gap: 4, marginTop: 16, borderBottom: '1px solid var(--line)', overflowX: 'auto' }}>
-      {STEPS.map(([k, label], i) => {
+      {steps.map(([k, label], i) => {
         const on = k === step;
         const done = i < stepIndex;
         return (
@@ -617,7 +716,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
       )}
       bodyStyle={{ display: 'block', padding: '0 clamp(16px, 4vw, 28px) 24px' }}
       footer={(exit) => (<>
-        {stepIndex > 0 && <button type="button" className="secondary-btn" onClick={() => goTo(STEPS[stepIndex - 1][0])} disabled={busy} style={smallBtn}><ArrowLeft size={13} /> Back</button>}
+        {stepIndex > 0 && <button type="button" className="secondary-btn" onClick={() => goTo(steps[stepIndex - 1][0])} disabled={busy} style={smallBtn}><ArrowLeft size={13} /> Back</button>}
         <span style={{ flex: 1 }} />
         <button type="button" className="secondary-btn" onClick={exit} disabled={busy}>Cancel</button>
         {last ? (

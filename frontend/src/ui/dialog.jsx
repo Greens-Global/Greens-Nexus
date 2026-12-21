@@ -313,7 +313,7 @@ function DialogCard() {
 
         {isPrompt && (
           item.multiline ? (
-            // nx-fill: the note grows into the popup's 60% height (CLAUDE.md).
+            // nx-fill: the note grows into the popup's 72% height (CLAUDE.md).
             <div className="nx-fill" style={{ marginTop: 14 }}>
               <textarea
                 ref={inputRef}

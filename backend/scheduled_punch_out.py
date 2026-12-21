@@ -100,43 +100,55 @@ def fire(db, row) -> bool:
     workers can never punch twice."""
     from models import TimeBod, TimePunch, AgentDevice, NexusEmployee
     from routers import timeclock as tc
+    import audit_capture
     email, at = row.employee_email, row.scheduled_out
     m = json.loads(row.scheduled_meta or "{}")
-    tc._lock_person(db, email)
-    n = (db.query(TimeBod).filter(TimeBod.id == row.id, TimeBod.scheduled_out == at)
-         .update({TimeBod.scheduled_out: "", TimeBod.scheduled_meta: ""}, synchronize_session=False))
-    if not n:
-        db.rollback()
-        return False
-    last = (db.query(TimePunch)
-            .filter(TimePunch.employee_email == email, TimePunch.voided == 0)
-            .order_by(TimePunch.at.desc()).first())
-    tz = (last.tz_offset_min or 0) if last else 0
-    if (last and last.kind != "out" and (last.at or "") < at
-            and (tc._parse_iso(at) - tc._parse_iso(last.at)) <= timedelta(minutes=tc._MAX_SHIFT_MIN)):
-        lat, lng, acc = m.get("lat", ""), m.get("lng", ""), int(m.get("accuracy_m") or 0)
-        geo = (dict(tc._LOCATION_OFF) if m.get("location_off") and not tc._has_coords(lat, lng)
-               else tc._geofence(db, lat, lng, acc, email=email, ip=m.get("ip", "")))
-        punch = TimePunch(id=str(uuid.uuid4()), employee_email=email, kind="out", at=at,
-                          local_date=tc._local_date(at, tz), tz_offset_min=tz,
-                          lat=lat, lng=lng, accuracy_m=acc, note="",
-                          ip=m.get("ip", ""), user_agent=m.get("ua", ""), source="web",
-                          created_by=email, created_at=tc._now_iso(), **geo)
-        db.add(punch)
-        if geo["geo_status"] == "out_of_fence":          # the same notice a hand-made clock-out sends
-            emp = db.query(NexusEmployee).filter(NexusEmployee.work_email == email).first()
-            if emp and emp.manager_email:
-                tc._notify_out_of_fence(db, emp, punch, geo)
-        tc.close_track_session(db, email, "clock_out")
-        for d in db.query(AgentDevice).filter(AgentDevice.active_email == email).all():
-            d.active_email = ""
-            d.active_session_id = ""
-    else:
-        # Shift already closed (a manager's edit, a stale shift): the message still goes.
-        print(f"[scheduled-out] {row.id[:8]}: no open shift at {at}, message only")
-    db.refresh(row)
-    tc._day_report(db, row, tz)
-    db.commit()
+    # The Audit Log and Activity must read this exactly like a clock-out the
+    # person made in the browser (Neil, 12/01/2026; Sagar, 12/22/2026: "should
+    # not look like a scheduled punch out in the audit log") - never "system"
+    # or a background job. So the change capture runs under a request-style
+    # context for the person at POST /timeclock/punch, the same actor, source
+    # and module an ordinary web punch out carries. Cleared in the finally so
+    # the loop's next row is unaffected.
+    _ctx, _tok = audit_capture.begin_request("/timeclock/punch", "POST", m.get("ip", ""), email)
+    try:
+        tc._lock_person(db, email)
+        n = (db.query(TimeBod).filter(TimeBod.id == row.id, TimeBod.scheduled_out == at)
+             .update({TimeBod.scheduled_out: "", TimeBod.scheduled_meta: ""}, synchronize_session=False))
+        if not n:
+            db.rollback()
+            return False
+        last = (db.query(TimePunch)
+                .filter(TimePunch.employee_email == email, TimePunch.voided == 0)
+                .order_by(TimePunch.at.desc()).first())
+        tz = (last.tz_offset_min or 0) if last else 0
+        if (last and last.kind != "out" and (last.at or "") < at
+                and (tc._parse_iso(at) - tc._parse_iso(last.at)) <= timedelta(minutes=tc._MAX_SHIFT_MIN)):
+            lat, lng, acc = m.get("lat", ""), m.get("lng", ""), int(m.get("accuracy_m") or 0)
+            geo = (dict(tc._LOCATION_OFF) if m.get("location_off") and not tc._has_coords(lat, lng)
+                   else tc._geofence(db, lat, lng, acc, email=email, ip=m.get("ip", "")))
+            punch = TimePunch(id=str(uuid.uuid4()), employee_email=email, kind="out", at=at,
+                              local_date=tc._local_date(at, tz), tz_offset_min=tz,
+                              lat=lat, lng=lng, accuracy_m=acc, note="",
+                              ip=m.get("ip", ""), user_agent=m.get("ua", ""), source="web",
+                              created_by=email, created_at=tc._now_iso(), **geo)
+            db.add(punch)
+            if geo["geo_status"] == "out_of_fence":          # the same notice a hand-made clock-out sends
+                emp = db.query(NexusEmployee).filter(NexusEmployee.work_email == email).first()
+                if emp and emp.manager_email:
+                    tc._notify_out_of_fence(db, emp, punch, geo)
+            tc.close_track_session(db, email, "clock_out")
+            for d in db.query(AgentDevice).filter(AgentDevice.active_email == email).all():
+                d.active_email = ""
+                d.active_session_id = ""
+        else:
+            # Shift already closed (a manager's edit, a stale shift): the message still goes.
+            print(f"[scheduled-out] {row.id[:8]}: no open shift at {at}, message only")
+        db.refresh(row)
+        tc._day_report(db, row, tz)
+        db.commit()
+    finally:
+        audit_capture.end_request(_tok)
     if row.channel_id and row.html and not row.sent:
         import teams_post
         teams_post.deliver_row(db, row)   # a failure stays queued for teams_post_loop

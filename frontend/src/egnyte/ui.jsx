@@ -227,7 +227,7 @@ export function EgnyteDialog({ title, children, footer, onClose, width = 420, is
         style={{ position: 'fixed', inset: 0, zIndex: 6500, background: 'rgba(15,18,24,.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
       >
         <div className="egx-pop nx-popup" role="dialog" aria-modal="true" aria-label={title}
-          style={{ ...CARD, width: `max(60vw, ${width}px)`, padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          style={{ ...CARD, width: `max(72vw, ${width}px)`, padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ ...HEADING, fontSize: 15 }}>{title}</div>
           <div style={{ ...BODY, fontSize: 13 }}>{children}</div>
           {footer && <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap', marginTop: 'auto' }}>{footer}</div>}

@@ -46,6 +46,9 @@ const ROWS = [
     nums: [
       { field: 'afterDays', label: 'Remind after', suffix: n => (n === 1 ? 'quiet day' : 'quiet days'), min: 1, max: 30 },
     ] },
+  { key: 'hiringPacket', title: 'Hiring Paperwork Reminders',
+    what: 'A new hire has not sent their details form or signed their hiring packet. Checked every morning, from the day after it went out, until it is done.',
+    who: 'Goes to the new hire: one email a day to their personal address, and a short text when texting is on for the company. It stops once the packet is signed, declined, expired or voided.' },
 ];
 
 export default function HrReminderSettings() {
