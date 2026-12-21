@@ -324,6 +324,85 @@ class JourneyTests(OfferCase):
         self.assertEqual(self._ev(eid).status, "voided")
 
 
+class AdditionalDocumentsTests(OfferCase):
+    """Additional Documents (Neil and Pranshu, 12/18/2026): added for one hire
+    on the offer's review, sent with the hiring packet that follows - the
+    role and the packet's own settings are never touched."""
+
+    def test_added_on_the_review_they_go_out_with_the_packet_that_follows(self):
+        import hr_packet_docs as hpd
+        db = database.SessionLocal()
+        _tpl(db, "t-addendum", "Accommodation Addendum", _doc(_p("Addendum for ", "{{full_name}}", "."), _sig("employee")),
+             category="hr")
+        db.commit()
+        db.close()
+        offer = self._offer().json()
+        before = self._review(offer["id"])
+        self.assertEqual((before["offer"]["addedDocs"], before["offer"]["packetDocIds"]), ([], ["t-intake"]))
+        self.assertEqual(before["offer"]["packetName"], "Analyst Hiring")
+
+        r = self.client.patch(f"/hr/life-events/{offer['id']}/values", json={"inputs": {"extra_docs": ["t-addendum"]}})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["offer"]["addedDocs"], [{"id": "t-addendum", "name": "Accommodation Addendum", "reworded": False}])
+        # The offer itself is the same documents as before - the addendum is the packet's.
+        self.assertEqual([d["templateName"] for d in r.json()["documents"]], [d["templateName"] for d in before["documents"]])
+        # Everything else HR entered is still there.
+        self.assertEqual(self._ev(offer["id"]).inputs["work_location"], "Irvine, CA")
+
+        # Edit For <Name> on the added document: its template's wording to start from, then this hire's own.
+        url = f"/hr/life-events/{offer['id']}/added/t-addendum/wording"
+        w = self.client.get(url).json()
+        self.assertEqual((w["title"], w["reworded"], w["editable"]), ("Accommodation Addendum", False, True))
+        mine = _doc(_p("Addendum for ", "{{full_name}}", ": Tuesdays off for appointments."), _sig("employee"))
+        r = self.client.put(url, json={"content": mine})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["offer"]["addedDocs"], [{"id": "t-addendum", "name": "Accommodation Addendum", "reworded": True}])
+        self.assertTrue(self.client.get(url).json()["reworded"])
+        # Who signs it is the template's: a wording with the signature spot gone is refused.
+        r = self.client.put(url, json={"content": _doc(_p("No signature here."))})
+        self.assertEqual(r.status_code, 400, r.text)
+        self.assertIn("Keep the signature spot", r.json()["detail"])
+        # A document that was never added has no wording to edit.
+        self.assertEqual(self.client.get(f"/hr/life-events/{offer['id']}/added/t-intake/wording").status_code, 404)
+
+        self._send_and_sign(offer["id"])
+        self.db.expire_all()
+        packet = self.db.query(models.HrLifeEvent).filter_by(candidate_id="cand-1", kind="hire").one()
+        setting = self.db.query(models.HrPacketSetting).filter_by(id=packet.setting_id).one()
+        self.assertEqual(hpd.event_template_ids(packet, setting), ["t-intake", "t-addendum"])
+        # ... and the packet prints this hire's wording of it; the template in Documents is as it was.
+        plan = hpd.event_plan(self.db, packet, setting, sender=HR, can_see_pay=True)
+        printed = {s.tpl.id: s.content for s in plan["snaps"]}
+        self.assertIn("Tuesdays off for appointments", str(printed["t-addendum"]))
+        tpl = self.db.query(models.DocTemplate).filter_by(id="t-addendum").one()
+        self.assertNotIn("Tuesdays", str(tpl.content))
+        self.assertEqual(setting.doc_template_ids, ["t-intake"])            # the packet's own list is as it was
+
+    def test_only_an_offer_in_review_takes_them_and_only_active_templates(self):
+        offer = self._offer().json()
+        r = self.client.patch(f"/hr/life-events/{offer['id']}/values", json={"inputs": {"extra_docs": ["t-nope"]}})
+        self.assertEqual(r.status_code, 400, r.text)
+        self.assertIn("archived or gone", r.json()["detail"])
+        self._send_and_sign(offer["id"])
+        r = self.client.patch(f"/hr/life-events/{offer['id']}/values", json={"inputs": {"extra_docs": []}})
+        self.assertEqual(r.status_code, 409, r.text)
+
+    def test_a_document_taken_off_takes_its_wording_with_it(self):
+        db = database.SessionLocal()
+        _tpl(db, "t-addendum", "Accommodation Addendum", _doc(_p("Addendum."), _sig("employee")), category="hr")
+        db.commit()
+        db.close()
+        offer = self._offer().json()
+        values = f"/hr/life-events/{offer['id']}/values"
+        self.client.patch(values, json={"inputs": {"extra_docs": ["t-addendum"]}})
+        self.client.put(f"/hr/life-events/{offer['id']}/added/t-addendum/wording",
+                        json={"content": _doc(_p("Mine."), _sig("employee"))})
+        self.assertIn("t-addendum", self._ev(offer["id"]).inputs["own_wording"])
+        self.client.patch(values, json={"inputs": {"extra_docs": []}})
+        self.db.expire_all()
+        self.assertNotIn("t-addendum", self._ev(offer["id"]).inputs.get("own_wording") or {})
+
+
 class ReviewFixTests(OfferCase):
     """The holes a cold review found (Oct 14)."""
 
