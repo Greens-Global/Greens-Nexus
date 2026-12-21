@@ -41,6 +41,7 @@ ACTIONS = {
     "protect": ("Password-protected a PDF in PDF Tools", "update"),
     "save_egnyte": ("Saved a PDF to Egnyte from PDF Tools", "create"),
     "send_sign": ("Sent a PDF to Nexus Sign from PDF Tools", "create"),
+    "save_template": ("Saved a PDF as a template from PDF Tools", "create"),
 }
 
 # What is stored, per field. A longer value is cut, not refused: an unusually

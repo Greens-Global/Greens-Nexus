@@ -227,6 +227,30 @@ class InboxCase(unittest.TestCase):
         self.assertEqual(nav["hr"]["hr-time"], 2)
         self.assertEqual(nav["approvals"]["inbox"], 3)
 
+    def test_the_badge_counts_what_the_inbox_lists_without_the_hints(self):
+        """12/18/2026: /me/action-counts took 4-8 seconds on production, most
+        of it building recommendations the badge throws away."""
+        from unittest import mock
+
+        import timeoff_recommend
+        import timesheet_review as tsr
+        self._time_off("t1", EMP)
+        self._time_off("t2", MATE)
+        start, end, pay = tsr.period_for(self.db, EMP, "2026-10-12")
+        for rid, who in (("v1", EMP), ("v2", MATE)):
+            self.db.add(models.TimesheetReview(id=rid, employee_email=who, period_start=start, pay_type=pay,
+                                               period_end=end, status="with_manager", manager_email=MGR,
+                                               updated_at="2026-10-26T08:00:00+00:00"))
+        self.db.commit()
+        user = {"email": MGR, "role": "manager", "level": 3, "name": "Max"}
+        full = approvals_inbox.collect(self.db, user)
+        self.assertEqual((full["counts"]["time_off"], full["counts"]["timesheet_review"]), (2, 2))
+        with mock.patch.object(timeoff_recommend, "recommend", side_effect=AssertionError("not for a count")) as rec:
+            light = approvals_inbox.collect(self.db, user, counts_only=True)
+        rec.assert_not_called()
+        self.assertEqual((light["counts"], light["total"]), (full["counts"], full["total"]))
+        self.assertEqual(light["errors"], [])
+
     def test_a_failing_source_is_isolated(self):
         self._time_off("t1", EMP)
         self.db.commit()

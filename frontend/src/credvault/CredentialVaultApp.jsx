@@ -39,7 +39,7 @@ import { useIsMobile } from "../lib/useIsMobile";
 import { usePeople } from "../tasks/components";
 import { VaultOtpModal, DEFAULT_DEPTS } from "./vaultShared";
 import {
-  parseSub, verifiedLabel, readFavorites, writeFavorites, live, readRecents, noteRecent, secondOwners, companyNamesOf, LIST_VIEWS, SORTS,
+  parseSub, verifiedLabel, readFavorites, writeFavorites, defaultDept, readDeptPick, writeDeptPick, pickOf, withPick, live, readRecents, noteRecent, secondOwners, companyNamesOf, LIST_VIEWS, SORTS,
 } from "./vaultModel";
 import LoginList from "./LoginList";
 import MoreMenu from "./MoreMenu";
@@ -99,7 +99,7 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
   const [logs, setLogs] = useState([]);
   const [otp, setOtp] = useState({ verified: false, until: null });
   const [hrDepts, setHrDepts] = useState([]);
-  const [orgOpts, setOrgOpts] = useState({ companies: [], departments: [], sites: [] });   // Settings > Companies / Locations, for the form and the search
+  const [orgOpts, setOrgOpts] = useState({ companies: [], departments: [], sites: [], me: null, ready: false });   // Settings > Companies / Locations, for the form and the search
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [credLogs, setCredLogs] = useState(null);           // the open login's own history (GET /logs?credId)
@@ -119,7 +119,8 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
   useEffect(() => {
     refresh().catch(loadFailed).finally(() => setLoading(false));
     api.getProjectDepartments().then((rows) => setHrDepts((rows || []).map((d) => d.name).filter(Boolean))).catch(() => {});
-    api.cvAudienceOptions().then((o) => setOrgOpts({ companies: o?.companies || [], departments: o?.departments || [], sites: o?.sites || [] })).catch(() => {});
+    api.cvAudienceOptions().then((o) => setOrgOpts({ companies: o?.companies || [], departments: o?.departments || [], sites: o?.sites || [], me: o?.me || null, ready: true }))
+      .catch(() => setOrgOpts((o) => ({ ...o, ready: true })));
   }, [refresh, loadFailed]);
 
   // ── ui state ────────────────────────────────────────────────────────────
@@ -140,7 +141,9 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
   const [importOpen, setImportOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [requestsOpen, setRequestsOpen] = useState(false);
-  const [facet, setFacet] = useState(null);                // one value picked under the search box: { kind, value, label }
+  const [facet, setFacet] = useState(null);                // what is picked (vaultModel picksOf): a department, a company, a value offered under the search
+  const opened = useRef(false);                            // the list's opening department has been decided
+  const landed = useRef(false);                            // a link brought the person to a phrase or a login - leave the list whole
   const [bulkOpen, setBulkOpen] = useState(false);         // Edit on the ticked logins
   const [personalAdd, setPersonalAdd] = useState(0);       // bumped by "+ New > Personal Login"
   const [personalOpen, setPersonalOpen] = useState(0);     // bumped by a deep link to Personal
@@ -177,6 +180,7 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
     if (t === "approvals" && standalone) setRequestsOpen(true);
     if (col) { setQuery(""); setFacet(null); setView(LIST_VIEWS.includes(col) ? col : "all"); }
     if (credId) setSelectedId(credId);
+    if (col || credId) landed.current = true;
     if (create && canWrite) setForm({ cred: null });
   }, [canWrite, standalone, showSignIn]);
   useEffect(() => { applySub(activeSub); }, [activeSub, applySub]);
@@ -202,6 +206,23 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
     live(creds).forEach((c) => c.dept && set.add(c.dept));
     return [...set];
   }, [creds, hrDepts]);
+  // The list opens on the person's own department, or on the last one they
+  // picked in this browser (Neil, 12/18/2026: "Yes to all three") - decided once,
+  // when the logins and who they are have both arrived. Administrators and
+  // Super Administrators open on All Departments.
+  useEffect(() => {
+    if (opened.current || loading || !orgOpts.ready) return;
+    opened.current = true;
+    if (landed.current) return;
+    const dept = defaultDept(rawCreds, { stored: readDeptPick(myEmail), mine: orgOpts.me?.dept || "", wide: isAdmin });
+    if (dept) setFacet((f) => withPick(f, "dept", { value: dept }));
+  }, [loading, orgOpts.ready, orgOpts.me, rawCreds, myEmail, isAdmin]);
+  // A department picked by the person (the picker, or one offered under the search) is kept for next time.
+  const onFacet = useCallback((next) => {
+    const was = pickOf(facet, "dept")?.value || "", now = pickOf(next, "dept")?.value || "";
+    if (was !== now) writeDeptPick(myEmail, now);
+    setFacet(next);
+  }, [facet, myEmail]);
   const deptsInUse = useMemo(() => [...new Set(live(creds).map((c) => c.dept).filter(Boolean))].sort(), [creds]);
   const selected = useMemo(() => creds.find((c) => c.id === selectedId) || null, [creds, selectedId]);
   // The open login's history comes by itself, so it is never cut by the
@@ -500,7 +521,7 @@ export default function CredentialVaultApp({ activeSub, standalone = false }) {
         // The Personal Vault phrase opens the vault too: one click to the unlock (a passkey, if set up).
         view={view} onView={(v) => { setView(v); if (v === "personal") setPersonalOpen((n) => n + 1); }} sort={sort} onSort={setSort} selectedId={selectedId} now={now} nameOf={nameOf} myEmail={myEmail} done={done} clipLeft={clipLeft}
         verified={verified ? verifiedLabel(otp.until, now) : ""} everyone={isAdmin} waiting={waiting} onWaiting={openWaiting} autoFocus={!isMobile}
-        facet={facet} onFacet={setFacet} onNew={canWrite ? () => setForm({ cred: null }) : null}
+        facet={facet} onFacet={onFacet} onNew={canWrite ? () => setForm({ cred: null }) : null}
         selecting={selecting} checked={checked} onCheck={toggleChecked} onCheckAll={checkAll} onEditChecked={() => setBulkOpen(true)} onTrashChecked={trashChecked}
         onDoneSelecting={() => { setChecked(new Set()); setSelecting(false); }}
         onOpen={open} onCopyUser={copyUser} onCopyPassword={copyPassword} onOpenSite={openSite} onCopyCode={copyCode} onRequest={setRequestFor}

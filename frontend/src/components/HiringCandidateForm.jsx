@@ -17,6 +17,7 @@ import { SchedulingFields, emptySchedule, scheduleBody, scheduleProblems, leadsF
 import { useRole } from '../contexts/RoleContext';
 import { DateField } from '../tasks/components';
 import { dialog } from '../ui/dialog';
+import PhoneField from './PhoneField';
 
 const OTHER = '__other__';
 const FL = { fontSize: 11, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 5, letterSpacing: '.04em', textTransform: 'uppercase' };
@@ -252,7 +253,8 @@ export default function CandidateFormModal({ candidate, emailOnly = false, onClo
           {input('First Name *', 'first_name', { autoFocus: !editing })}
           {input(editing ? 'Last Name' : 'Last Name *', 'last_name')}
           {input(editing ? 'Personal Email' : 'Personal Email *', 'email', { type: 'email', placeholder: 'Where interview invites and the offer go' })}
-          {input(editing ? 'Phone' : 'Phone *', 'phone', { type: 'tel' })}
+          <div><label style={FL} htmlFor="cf-phone">{editing ? 'Phone' : 'Phone *'}</label>
+            <PhoneField id="cf-phone" value={f.phone} onChange={v => set('phone', v)} /></div>
 
           <div><label style={FL}>Hiring Company *</label>
             <select className="form-input" style={{ width: '100%' }} value={f.company} onChange={e => pickCompany(e.target.value)}>

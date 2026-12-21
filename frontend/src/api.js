@@ -2754,6 +2754,8 @@ export const api = {
   getMyPaperwork:      () => req('/myhr/paperwork'),
   getPaperworkOf:      (email) => req(`/hr/paperwork?email=${encodeURIComponent(email || '')}`),
   setPaperworkOnFile:  (id, onFile = true) => req(`/hr/employees/${id}/paperwork-on-file`, { method: 'POST', body: JSON.stringify({ on_file: onFile }) }),
+  getAddedWording:     (eid, tid) => req(`/hr/life-events/${eid}/added/${encodeURIComponent(tid)}/wording`),
+  saveAddedWording:    (eid, tid, content) => req(`/hr/life-events/${eid}/added/${encodeURIComponent(tid)}/wording`, { method: 'PUT', body: JSON.stringify({ content }) }),
   regeneratePacket:    (eid) => req(`/hr/life-events/${eid}/regenerate`, { method: 'POST' }),
   packetDocumentPdf:   (eid, did) => reqBlob(`/hr/life-events/${eid}/documents/${did}/pdf`),
   // Print And Send (11/04/2026): signed in person - print it, then upload the signed copy.
@@ -2780,6 +2782,9 @@ export const api = {
   documentCollabReset: (id) => req(`/documents/${encodeURIComponent(id)}/collab/reset`, { method: 'POST' }),
   documentMergeValues: (id) => req(`/documents/${encodeURIComponent(id)}/merge-values`),
   docTemplatePreviewPdf: (id) => reqBlob(`/documents/templates/${id}/preview`),
+  // PDF templates (12/18/2026): the PDF kept as it is, with fields placed on it.
+  docTemplatePdfFile:    (id) => reqBlob(`/documents/templates/${id}/preview?plain=1`),
+  createPdfTemplate:     (form) => req('/documents/templates/pdf', { method: 'POST', body: form }),
   // Signs Once (Oct 14): the company signs a packet once - a one-time code,
   // then the signature goes on every packet until someone else holds the role.
   // Ready To Send (Oct 14): the packet's checklist, read again after a fix.

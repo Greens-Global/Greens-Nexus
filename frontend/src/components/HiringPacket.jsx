@@ -578,7 +578,7 @@ export function SendHiringPacketModal({ candidate: c, canSeePay, onClose, onSent
           )}
           <div style={{ gridColumn: '1 / -1' }}>
             <label style={{ ...lbl, display: 'flex', alignItems: 'center', gap: 6 }} title={REPORTS_TO}>
-              Supervisor <Info size={13} aria-label={REPORTS_TO} style={{ color: 'var(--muted)', cursor: 'help' }} />
+              Manager <Info size={13} aria-label={REPORTS_TO} style={{ color: 'var(--muted)', cursor: 'help' }} />
             </label>
             {manager ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

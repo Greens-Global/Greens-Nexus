@@ -605,6 +605,8 @@ def _hire_details(db: Session, cand: HrCandidate, inputs: dict) -> dict:
         # link is dead and the packet reads Expired (Pranshu, Oct 8).
         "offer_expires": (inputs.get("offer_expires") or "").strip()[:10],
         "manager_email": (inputs.get("manager_email") or "").strip().lower(),
+        # Backup Manager (Pranshu, 12/18/2026): goes on the profile at hire; never printed or emailed.
+        "backup_manager_email": (inputs.get("backup_manager_email") or "").strip().lower(),
         "employment_type": (inputs.get("employment_type") or "full_time").strip(),
         "salary_text": (inputs.get("salary_text") or "").strip(),
         # The packet HR chose, when they changed it from the one Nexus picked
@@ -646,7 +648,12 @@ def _hire_details(db: Session, cand: HrCandidate, inputs: dict) -> dict:
     if d["manager_email"]:
         # People pickers are the curated Nexus People list - never a free email.
         if not db.query(NexusEmployee).filter(NexusEmployee.work_email == d["manager_email"]).first():
-            raise PacketError("The supervisor must be someone in Nexus People.")
+            raise PacketError("The manager must be someone in Nexus People.")
+    if d["backup_manager_email"]:
+        if d["backup_manager_email"] == d["manager_email"]:
+            raise PacketError("The backup manager has to be someone other than the manager.")
+        if not db.query(NexusEmployee).filter(NexusEmployee.work_email == d["backup_manager_email"]).first():
+            raise PacketError("The backup manager must be someone in Nexus People.")
     return d
 
 
@@ -1168,6 +1175,22 @@ def offer_details(db: Session, cand: HrCandidate, inputs: dict) -> dict:
         region = region_of(db, cand.company)
     d.update({"worker_type": wt, "country": country, "region": region,
               "work_location": re.sub(r"[\x00-\x1f\x7f]", "", str(inputs.get("work_location") or "")).strip()[:500]})
+    d.update(work_zones(db, cand.company, country, region, inputs.get("hours_in")))
+    # One-off documents for this hire alone (Neil, 12/18/2026: "do you want to
+    # add anything else?"): kept on the offer, added on its review, and sent
+    # with the hiring packet (hr_packet_docs.template_ids_for). The role
+    # itself is never touched.
+    d["extra_docs"] = extra_docs(db, inputs.get("extra_docs"))
+    # Offer Comes From (Neil, 12/18/2026: "who is hiring, or be able to
+    # select"): a named person - whoever is sending it, the supervisor, anyone
+    # in Nexus People - or, as before, the head of HR / the department head.
+    if inputs.get("offer_from") == "person":
+        from hiring_screening import _person
+        email = str(inputs.get("offer_from_email") or "").strip().lower()
+        if not _person(db, email):
+            raise PacketError("Pick who the offer comes from - someone in Nexus People.")
+        d.update({"offer_from": "person", "offer_from_email": email})
+        return d
     frm = "department_head" if inputs.get("offer_from") == "department_head" else "hr"
     email = offer_from_people(db, cand.company, d["department"])[frm]
     if frm == "department_head" and not email:
@@ -1176,6 +1199,29 @@ def offer_details(db: Session, cand: HrCandidate, inputs: dict) -> dict:
                           f"Settings > Companies > Departments.")
     d.update({"offer_from": frm, "offer_from_email": email})
     return d
+
+
+def work_zones(db: Session, company: str, country: str, region: str, hours_in) -> dict:
+    """{work_zone, local_zone}: the zone the offer's hours were typed in - the
+    company's unless HR said they are the person's own - and the zone of the
+    place they work in (Works In), so the letter prints their local hours."""
+    import hr_analytics
+    from routers.directory import _COUNTRY_TZ, _US_STATE_TZ
+    company_zone = hr_analytics.company_tz(db, company or "")
+    own = (_US_STATE_TZ.get(region) if country == "US" else None) or _COUNTRY_TZ.get(country) or company_zone
+    return {"work_zone": own if hours_in == "local" else company_zone, "local_zone": own}
+
+
+def extra_docs(db: Session, ids) -> list:
+    """The one-off documents picked on an offer: active templates only."""
+    from models import DocTemplate
+    out = []
+    for t in list(dict.fromkeys(str(x) for x in (ids or []) if x))[:10]:
+        row = db.query(DocTemplate).filter(DocTemplate.id == t).first()
+        if row is None or row.status != "active":
+            raise PacketError("A document you added is archived or gone - take it off and pick another.")
+        out.append(t)
+    return out
 
 
 def offer_from_people(db: Session, company: str, department: str) -> dict:
@@ -1257,6 +1303,13 @@ def offer_options(db: Session, cand: HrCandidate, worker_type: str, country: str
     out["offerFrom"] = {k: {"email": e, "name": name_of(db, e) if e else ""}
                         for k, e in offer_from_people(db, cand.company, department).items()}
     out["offerFrom"]["department"] = department
+    # The hours' time zones, named as the letter will print them.
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from form_entry_pdf import zone_name
+    z = work_zones(db, cand.company, country, region, "")
+    out["zones"] = {k: {"zone": z[key], "name": zone_name(z[key], datetime.now(ZoneInfo(z[key])))}
+                    for k, key in (("company", "work_zone"), ("local", "local_zone"))}
     if letter is None:
         out["missing"] = (f"No offer letter is set up for {kind_of_hire(wt, country, region)} at {company} yet - add one "
                           f"under Settings > Hiring > Hiring Documents > Offer Letter.")
@@ -1780,13 +1833,22 @@ def patch_values(db: Session, ev: HrLifeEvent, user: dict, body: dict, *, can_se
         opts = four_options(merged)
         _check_jd(db, opts["jd_template_id"])
         inputs.update(opts)
+    if "extra_docs" in new:
+        # Additional Documents, picked on the offer's review (Pranshu, 12/18/2026).
+        if ev.kind != "offer":
+            raise PacketError("Documents are added on the offer - this packet follows its own settings.", 409)
+        inputs["extra_docs"] = extra_docs(db, new.get("extra_docs"))
+        # A document taken off takes its wording for this hire with it.
+        gone = set((ev.inputs or {}).get("extra_docs") or []) - set(inputs["extra_docs"])
+        if gone and inputs.get("own_wording"):
+            inputs["own_wording"] = {k: v for k, v in inputs["own_wording"].items() if k not in gone}
     if "extra" in (body or {}):
         inputs["extra"] = {str(k): str(v).strip()[:2000] for k, v in (body.get("extra") or {}).items()
                            if re.fullmatch(r"[a-z0-9_]+(\.[a-z0-9_]+)*", str(k)) and str(v or "").strip()}
     if ev.kind in CANDIDATE_KINDS:
         if inputs.get("manager_email") and not db.query(NexusEmployee).filter(
                 NexusEmployee.work_email == inputs["manager_email"].lower()).first():
-            raise PacketError("The supervisor must be someone in Nexus People.")
+            raise PacketError("The manager must be someone in Nexus People.")
         for k, label in (("start_date", "start date"), ("offer_expires", "offer expiry")):
             try:
                 datetime.strptime(inputs.get(k, ""), "%Y-%m-%d")
@@ -1939,6 +2001,14 @@ def _own_wording_row(db: Session, ev: HrLifeEvent, document_id: str) -> tuple:
     if entry.get("templateId") not in hpd.own_wording_templates(ev):
         raise PacketError("Only an offer's documents can be changed for one candidate - the other packets "
                           "follow their templates in Documents.", 409)
+    # A PDF template (12/18/2026) is a file with fields on it: there is no
+    # wording to change, and typed text must never take the form's place.
+    import pdf_templates
+    from models import Document
+    made = db.query(Document).filter(Document.id == document_id).first()
+    if made is not None and pdf_templates.is_pdf(made.content):
+        raise PacketError("This document is a PDF form - its page cannot be reworded. Change its fields under "
+                          "Documents > Templates.", 409)
     return entry, hpd
 
 
@@ -1949,6 +2019,58 @@ def own_wording_read(db: Session, ev: HrLifeEvent, document_id: str) -> dict:
     return {"title": entry.get("title", ""), "content": (row.content if row is not None else {}) or {},
             "reworded": entry.get("templateId") in ((ev.inputs or {}).get("own_wording") or {}),
             "editable": ev.status == "review"}
+
+
+# An Additional Document of an offer may be reworded for the hire too
+# (Pranshu, 12/18/2026: "it should have the edit option same as for read the
+# document"). It is not one of the offer's own documents - it goes out with
+# the hiring packet - so it is read from its template and kept under the same
+# inputs["own_wording"], which the packet that follows the offer carries over
+# and prints from (hr_packet_docs.event_plan).
+
+def _added_snap(db: Session, ev: HrLifeEvent, template_id: str):
+    import hr_packet_docs as hpd
+    if ev.kind != "offer" or template_id not in ((ev.inputs or {}).get("extra_docs") or []):
+        raise PacketError("That document was not added to this offer.", 404)
+    snaps, problems = hpd.load_snaps(db, [template_id])
+    if not snaps:
+        raise PacketError(problems[0] if problems else "That template is archived or gone - take it off and pick another.", 409)
+    return snaps[0]
+
+
+def added_wording_read(db: Session, ev: HrLifeEvent, template_id: str) -> dict:
+    snap = _added_snap(db, ev, template_id)
+    own = ((ev.inputs or {}).get("own_wording") or {}).get(template_id)
+    return {"title": snap.name, "content": own if isinstance(own, dict) else snap.content,
+            "reworded": isinstance(own, dict), "editable": ev.status == "review"}
+
+
+def added_wording_save(db: Session, ev: HrLifeEvent, user: dict, template_id: str, content) -> None:
+    """Keep `content` as this hire's wording of an Additional Document (None =
+    back to the template's). The caller holds the row lock; this commits."""
+    import json
+    import hr_packet_docs as hpd
+    from routers.documents import as_pages, signature_roles
+    snap = _added_snap(db, ev, template_id)
+    if ev.status != "review":
+        raise PacketError(f"This offer is {ev.status.replace('_', ' ')} - its documents can no longer be changed.", 409)
+    own = dict((ev.inputs or {}).get("own_wording") or {})
+    if content is None:
+        own.pop(template_id, None)
+    else:
+        if not isinstance(content, dict):
+            raise PacketError("That is not a document.")
+        clean = as_pages(content)
+        if len(json.dumps(clean)) > hpd.MAX_OWN_WORDING:
+            raise PacketError("That document is too long to keep.", 413)
+        if set(signature_roles(clean)) != set(snap.signature_roles):
+            raise PacketError("Keep the signature spot as it is - who signs this document is set on the template.")
+        own[template_id] = clean
+    ev.inputs = {**(ev.inputs or {}), "own_wording": own}      # reassigned, never mutated in place (JSON column)
+    ev.updated_at = _now()
+    _stage_note(db, ev, (f"{snap.name} changed for this candidate only" if content is not None
+                         else f"{snap.name} put back to its template's wording"), by=user["email"])
+    db.commit()
 
 
 def own_wording_save(db: Session, ev: HrLifeEvent, user: dict, document_id: str, content) -> None:

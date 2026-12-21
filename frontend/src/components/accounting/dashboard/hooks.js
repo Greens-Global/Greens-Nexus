@@ -37,7 +37,8 @@ export function useLoans() {
   const st = useTableState();
   const raw = useTable('loans');
   const all = useMemo(() => raw.map((r) => ({ ...r, balance: n(r.balance), rate_pct: n(r.rate_pct), monthly_pi: n(r.monthly_pi), dscr: nn(r.dscr), covenant_min: nn(r.covenant_min), is_active: r.is_active !== false, notes: r.notes || '' })), [raw]);
-  return { loans: useMemo(() => loansInScope(all, ix, scope), [all, ix, scope]), all, ...st };
+  // `loans` is debt (debt service, runway, maturities, loan to value): a loan given out is an asset.
+  return { loans: useMemo(() => loansInScope(all, ix, scope).filter((l) => l.kind !== 'given'), [all, ix, scope]), all, ...st };
 }
 
 export function useHoldings() {

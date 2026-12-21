@@ -22,7 +22,7 @@
 // (routers/pdf_tools.py). The Documents library holds structured documents, not
 // PDF files, so there is deliberately no Save To Documents.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { FileText } from "lucide-react";
 import { api } from "../api";
@@ -45,6 +45,9 @@ import usePdfEngine from "./pdfTools/usePdfEngine";
 import usePopGuard from "./pdfTools/usePopGuard";
 import { browseProblem, openProblem, saveProblem, statusProblem } from "./pdfTools/words";
 
+// Save As Template's field sheet (12/18/2026): loaded only when it is opened.
+const PdfTemplateSheet = lazy(() => import("../components/PdfTemplateSheet"));
+
 const nexusTheme = () =>
   document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
 
@@ -65,6 +68,7 @@ const EDITOR_SRC = `/pdf-editor-app/index.html?v=${EDITOR_BUILD}`
 // A big PDF is minutes, not the 18 seconds an ordinary call gets (api.js).
 const TRANSFER_TIMEOUT_MS = 10 * 60 * 1000;
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;   // routers/egnyte.py MAX_UPLOAD_BYTES
+const MAX_TEMPLATE_BYTES = 15 * 1024 * 1024;  // backend/pdf_templates.py MAX_BYTES
 const FOLDER_KEY = 'nexus:pdf-tools:egnyte-folder';
 
 function rememberedFolder() {
@@ -90,6 +94,8 @@ export default function PdfEditorModule() {
   const role = useRole();
   const canSaveEgnyte = !!role?.can?.('supervisor');
   const canDocuments = !!(role?.can?.('administrator') || role?.myGrantedModules?.has?.('documents'));
+  // Templates are a department head's or an administrator's to make (the server has the last word).
+  const canTemplate = !!role?.can?.('manager');
 
   const [ready, setReady] = useState(false);   // iframe finished loading
   const frameRef = useRef(null);
@@ -113,8 +119,9 @@ export default function PdfEditorModule() {
     canSign: canDocuments,
     canDocuments,
     canSaveEgnyte,
+    canTemplate,
     saveBack: source?.kind === 'egnyte' ? { folder: source.folder, name: source.name } : null,
-  }), [canDocuments, canSaveEgnyte, source]);
+  }), [canDocuments, canSaveEgnyte, canTemplate, source]);
 
   // Filled in below: the bridge's asks need functions that need the engine.
   const actionRef = useRef(() => {});
@@ -278,6 +285,40 @@ export default function PdfEditorModule() {
     }
   }, [build, docRef, logEvent]);
 
+  // ── a template ─────────────────────────────────────────────────────────────
+
+  // Save As Template (Pranshu, 12/18/2026): the PDF as the engine builds it -
+  // the pages on screen, edits included - goes to the field sheet, which keeps
+  // the file as it is and saves the fields placed on it. The document stays
+  // open here; nothing about it is marked saved.
+  const saveAsTemplate = useCallback(async () => {
+    if (sendingRef.current || !docRef.current.hasDoc) return;
+    sendingRef.current = true;
+    setNotice({ tone: 'info', text: 'Preparing your PDF...', busy: true });
+    try {
+      const out = await build();
+      if (out.bytes.byteLength > MAX_TEMPLATE_BYTES) {
+        setNotice({ tone: 'error', text: 'A template holds a PDF up to 15 MB. Compress this one under Optimize, then save it as a template.' });
+        return;
+      }
+      // The open file's own name: the engine's build adds "_edited" for a download.
+      const name = pdfFileName(docRef.current.name || out.name);
+      setNotice(null);
+      setPanel({ template: { file: new File([out.bytes], name, { type: 'application/pdf' }), name: name.replace(/\.pdf$/i, ''), pages: out.pages } });
+    } catch {
+      setNotice({ tone: 'error', text: 'Could not prepare this PDF for a template. Your document is still open here.', retry: saveAsTemplate });
+    } finally {
+      sendingRef.current = false;
+    }
+  }, [build, docRef]);
+
+  const templateSaved = useCallback((saved, from) => {
+    logEvent('save_template', { fileName: from.file.name, pages: from.pages, source: sourceRef.current?.label || '',
+      destination: `Documents > Templates: ${saved.name}` });
+    setNotice({ tone: 'ok', text: `Saved as the template "${saved.name}". Add it to a packet under Settings > Hiring & Onboarding.`,
+      action: { label: 'Open Templates', run: () => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'documents', sub: 'documents-templates' } })) } });
+  }, [logEvent]);
+
   useEffect(() => {
     actionRef.current = (action) => {
       if (action === 'open-egnyte') egnyteThen('egnyte-open');
@@ -285,8 +326,9 @@ export default function PdfEditorModule() {
       else if (action === 'save-egnyte' && canSaveEgnyte) egnyteThen('egnyte-save');
       else if (action === 'save-back' && canSaveEgnyte) saveBack();
       else if (action === 'send-sign' && canDocuments) sendForSignature();
+      else if (action === 'save-template' && canTemplate) saveAsTemplate();
     };
-  }, [canDocuments, canSaveEgnyte, egnyteThen, saveBack, sendForSignature]);
+  }, [canDocuments, canSaveEgnyte, canTemplate, egnyteThen, saveBack, sendForSignature, saveAsTemplate]);
 
   const closePanel = () => setPanel(null);
   const startFolder = source?.kind === 'egnyte' ? source.folder : rememberedFolder();
@@ -349,6 +391,12 @@ export default function PdfEditorModule() {
           {panel === 'egnyte-save' && (
             <SaveToEgnyte defaultName={pdfFileName(doc.name)} startPath={startFolder} redacted={doc.redacted}
               onSave={saveTo} onClose={closePanel} />
+          )}
+          {panel.template && (
+            <Suspense fallback={null}>
+              <PdfTemplateSheet file={panel.template.file} defaultName={panel.template.name} onClose={closePanel}
+                onSaved={(saved) => templateSaved(saved, panel.template)} />
+            </Suspense>
           )}
           {panel.problem && (
             <Modal title="Egnyte" onClose={closePanel} placement="center">

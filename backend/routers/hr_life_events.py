@@ -238,6 +238,7 @@ def list_packets(user: dict = Depends(require_hr_read), db: Session = Depends(ge
     # picked yet), and the roles a signing step can be.
     from models import DocTemplate
     from routers.documents import signature_roles
+    import pdf_templates
     reserved = hpd._reserved_tokens()
 
     def own_variables(t):
@@ -270,7 +271,9 @@ def list_packets(user: dict = Depends(require_hr_read), db: Session = Depends(ge
                               "hasUnpublishedChanges": bool(t.published_version) and (t.version or 0) > t.published_version,
                               "signs": sorted(signature_roles(t.content)),
                               "printsSignatory": "signatory" in hpd.content_tokens(t.content),
-                              "requiresLetterhead": bool(t.requires_letterhead)})
+                              "requiresLetterhead": bool(t.requires_letterhead),
+                              # A PDF form with fill-in fields (12/18/2026), picked like any other.
+                              "isPdf": pdf_templates.is_pdf(t.content)})
     return {
         "rolesNeedingPacket": needing,
         "docTemplates": doc_templates,
@@ -900,8 +903,14 @@ def offer_options(cid: str, worker_type: str = "", country: str = "", role_id: s
         cand = hle._load_candidate(db, cid, hr_scope(user, db))
     except hle.PacketError as e:
         _raise(e)
-    return hle.offer_options(db, cand, worker_type, country, role_id, packet_id,
-                             new_role=new_role in ("1", "true"), department=department, region=region)
+    out = hle.offer_options(db, cand, worker_type, country, role_id, packet_id,
+                            new_role=new_role in ("1", "true"), department=department, region=region)
+    if "offerFrom" in out:
+        from hiring_screening import _person
+        from hr_packet_docs import name_of
+        me = (user.get("email") or "").lower()
+        out["offerFrom"]["me"] = {"email": me, "name": name_of(db, me)} if _person(db, me) else {"email": "", "name": ""}
+    return out
 
 
 class OfferIn(BaseModel):
@@ -1119,6 +1128,33 @@ def save_own_wording(eid: str, did: str, body: OwnWordingIn, user: dict = Depend
     ev = _locked_event(db, eid, user)
     try:
         hle.own_wording_save(db, ev, user, did, body.content)
+    except hle.PacketError as e:
+        db.rollback()
+        _raise(e)
+    return hpd.review_out(db, ev, user, can_see_pay=_offer_pay(user, db, ev))
+
+
+@router.get("/life-events/{eid}/added/{tid}/wording")
+def read_added_wording(eid: str, tid: str, user: dict = Depends(require_hr_read), db: Session = Depends(get_db)):
+    """An Additional Document of an offer, to change for this hire alone."""
+    ev = db.query(HrLifeEvent).filter(HrLifeEvent.id == eid).first()
+    if not ev:
+        raise HTTPException(404, "Not found")
+    _event_in_scope(db, ev, hr_scope(user, db))
+    try:
+        return hle.added_wording_read(db, ev, tid)
+    except hle.PacketError as e:
+        _raise(e)
+
+
+@router.put("/life-events/{eid}/added/{tid}/wording")
+def save_added_wording(eid: str, tid: str, body: OwnWordingIn, user: dict = Depends(require_hr_write),
+                       db: Session = Depends(get_db)):
+    """Keep an Additional Document's wording for this hire only - the template
+    in Documents is never changed. `content` null puts the template's back."""
+    ev = _locked_event(db, eid, user)
+    try:
+        hle.added_wording_save(db, ev, user, tid, body.content)
     except hle.PacketError as e:
         db.rollback()
         _raise(e)
