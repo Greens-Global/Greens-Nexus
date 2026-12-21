@@ -6,7 +6,7 @@ import { formatDate, formatDateTime } from '../../lib/datetime';
 import { formatAmount } from './Amount';
 import { control } from './reportControls';
 import { Chip } from './LoanSetupDialog';
-import { downloadBlob } from './reportModel';
+import { downloadBlob, isHistoricalEntity } from './reportModel';
 import { AvatarName, RECORD_SHEET_WIDTH } from '../../tasks/components';
 import { useBackdropClose } from './LoanDialogs';
 import { LineFacts } from './AskAccountantDialog';
@@ -18,7 +18,7 @@ import { EdgeTable } from './columnEdges';
 // AMA, change request 13 (Charmi, Oct 22 call):
 //   - Other Side: the account(s) the money came from or went to, read from
 //     the line's journal entry, on the first screen (no two clicks).
-//   - Nexus Note: typed in the grid, saved per line, seen by the bookkeeper.
+//   - Note (Nexus Note until Neil, 12/22/2026: "Change Nexus Note to Note"): typed in the grid, saved per line, seen by the bookkeeper.
 //     It stays in Nexus - nothing sends it to Intacct.
 //   - Memo (Neil, 12/02/2026: "the memo would be able to go back to
 //     Intacct"): the line's own memo, corrected in the same dialog as the GL
@@ -189,7 +189,7 @@ export function MemoCell({ row, onOpen }) {
   return <FieldCell row={row} kind="memo" text={row.memo || row.cardMemo || ''} onOpen={onOpen} />;
 }
 
-/** The Nexus Note, typed in the grid; saved when the box loses focus or on Enter.
+/** The Note, typed in the grid; saved when the box loses focus or on Enter.
  *  It stays in Nexus - never sent to Intacct.
  *  Keyed by the row and its saved note, so a reload shows the stored text. */
 export function NoteCell({ row, onSaved }) {
@@ -206,7 +206,7 @@ export function NoteCell({ row, onSaved }) {
   return (
     <input type="text" value={v} maxLength={4000} onChange={(e) => { setV(e.target.value); setState(''); }} onBlur={save}
       onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); }}
-      aria-label={`Nexus Note for ${row.entryNo || row.accountNo || 'line'}`} placeholder="Add a Nexus Note" title={err || v || 'Stays in Nexus - not sent to Intacct'}
+      aria-label={`Note for ${row.entryNo || row.accountNo || 'line'}`} placeholder="Add a Note" title={err || v || 'Stays in Nexus - not sent to Intacct'}
       style={{ ...control, height: 26, width: '100%', minWidth: 180, boxSizing: 'border-box', fontSize: 13, ...(err ? { borderColor: 'var(--bad-fg, #dc2626)' } : {}), ...(state === 'saving' ? { opacity: 0.6 } : {}) }} />
   );
 }
@@ -397,7 +397,20 @@ function usePartners(kind, q) {
 // server reads each Intacct entry in full and answers exactly what a push
 // would change; Push is offered only once that preview is on screen and
 // pushes exactly it (the server refuses anything else).
+// A preview is read to check exactly what changes: its cells wrap instead of
+// ending in "..." (12/21/2026: "Location: 30001 -> 301", "Department: 9500 -> 1(").
+const wrapCell = { whiteSpace: 'normal', overflowWrap: 'anywhere' };
 const party = (before, after) => (before === after ? (before || '-') : `${before || '(none)'} -> ${after || '(none)'}`);
+
+/** What a preview holds back, in words ('' when every line can go). */
+function heldWords(preview) {
+  const held = (preview?.heldIds || []).length;
+  if (!held) return '';
+  const go = (preview.pushIds || []).length;
+  const lines = (n) => `${n} ${n === 1 ? 'line' : 'lines'}`;
+  if (!go) return `None of these lines can be pushed - each entry says why below. Nothing will be sent.`;
+  return `Push sends ${go} of ${go + held} lines. ${lines(held)} with a problem shown in red ${held === 1 ? 'stays' : 'stay'} waiting and ${held === 1 ? 'is' : 'are'} not sent.`;
+}
 
 /** One preview: per entry, each changed line before -> after, and anything
  *  that stops the push. */
@@ -411,6 +424,7 @@ export function PreviewTable({ preview }) {
           : 'The Intacct push is switched off on this server: Push runs every check and records what it would send. Nothing changes in Intacct.'}
         {preview.source === 'ledger' ? ' Read from the Nexus ledger copy (Intacct is not set up here).' : ' Read from Intacct just now.'}
       </div>
+      {heldWords(preview) && <div role="status" style={{ fontSize: 13, color: 'var(--bad-fg, #dc2626)' }}>{heldWords(preview)}</div>}
       {(preview.entries || []).map((e) => (
         <div key={e.key} style={{ border: '1px solid var(--border-color)', borderRadius: 8, overflow: 'hidden' }}>
           <div style={{ padding: '6px 10px', fontSize: 13, background: 'var(--bg-secondary)', display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -420,6 +434,7 @@ export function PreviewTable({ preview }) {
             {e.state && <span>{e.state}</span>}
             <span style={{ color: 'var(--text-muted)' }}>{e.lineCount} lines · Intacct record {e.key}</span>
             {e.alreadyDone && <Chip tone="ok">Already Done In Intacct</Chip>}
+            {(e.problems || []).length > 0 && preview.previewId && <span style={{ color: 'var(--bad-fg, #dc2626)' }}>Stays Waiting - Not Pushed</span>}
           </div>
           {e.update?.kind === 'card' && (
             <div style={{ padding: '6px 10px', fontSize: 13 }}>
@@ -435,13 +450,13 @@ export function PreviewTable({ preview }) {
               {(e.changes || []).map((c) => (
                 <tr key={c.reviewId}>
                   <td>{c.lineNo}</td>
-                  <td>{c.accountAfter && c.accountAfter !== c.accountBefore
+                  <td style={wrapCell}>{c.accountAfter && c.accountAfter !== c.accountBefore
                     ? <><span className="acct-code">{c.accountBefore}</span>{c.accountBeforeTitle} {'->'} <strong><span className="acct-code">{c.accountAfter}</span>{c.accountAfterTitle}</strong></>
                     : <><span className="acct-code">{c.accountBefore}</span>{c.accountBeforeTitle}</>}</td>
-                  <td>{party(c.vendorBefore, c.vendorAfter)}</td>
-                  <td>{party(c.customerBefore, c.customerAfter)}</td>
-                  <td>{c.memoAfter === undefined || c.memoAfter === c.memoBefore ? (c.memoBefore || '-') : <>{c.memoBefore || '(none)'} {'->'} <strong>{c.memoAfter}</strong></>}</td>
-                  <td>{(c.fields || []).length ? c.fields.map((f) => <div key={f.kind}>{f.label}: {f.before || '(none)'} {'->'} <strong>{f.after}{f.afterName ? ` ${f.afterName}` : ''}</strong></div>) : '-'}</td>
+                  <td style={wrapCell}>{party(c.vendorBefore, c.vendorAfter)}</td>
+                  <td style={wrapCell}>{party(c.customerBefore, c.customerAfter)}</td>
+                  <td style={wrapCell}>{c.memoAfter === undefined || c.memoAfter === c.memoBefore ? (c.memoBefore || '-') : <>{c.memoBefore || '(none)'} {'->'} <strong>{c.memoAfter}</strong></>}</td>
+                  <td style={wrapCell}>{(c.fields || []).length ? c.fields.map((f) => <div key={f.kind}>{f.label}: {f.before || '(none)'} {'->'} <strong>{f.after}{f.afterName ? ` ${f.afterName}` : ''}</strong></div>) : '-'}</td>
                   <td className="acct-num">{c.amount < 0 ? `(${formatAmount(-c.amount)})` : formatAmount(c.amount)}</td>
                 </tr>
               ))}
@@ -468,7 +483,7 @@ export function usePushFlow(onDone) {
   const push = () => {
     if (!preview?.previewId) return Promise.resolve(null);
     setBusy('push'); setError('');
-    return api.pushAskBatch(preview.previewId, preview.ids)
+    return api.pushAskBatch(preview.previewId, preview.pushIds || preview.ids)
       .then((r) => { setResult(r); setPreview(null); onDone?.(r); return r; })
       .catch((e) => { const msg = e?.message || 'The push did not go through.'; setError(msg); setPreview(null); onDone?.(null, msg); return null; })
       .finally(() => setBusy(''));
@@ -537,8 +552,8 @@ export function PushBatchDialog({ rows, limit, live, onClose, onDone }) {
         <div className="modal-footer" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', padding: '10px 24px 16px' }}>
           <button type="button" className="secondary-btn" onClick={onClose} style={small}>Close</button>
           <button type="button" className="secondary-btn" disabled={!picked.length || !!flow.busy} onClick={() => flow.load(picked)} style={small}>{flow.busy === 'preview' ? 'Reading Intacct...' : 'Preview Change'}</button>
-          <button type="button" className="primary-btn" disabled={!flow.preview?.previewId || !!flow.busy} onClick={() => { const go = () => flow.push().then((r) => { if (r) setPicked([]); }); return live ? holdPush(picked.length, go) : go(); }}
-            style={{ ...small, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Send size={13} /> {flow.busy === 'push' ? 'Pushing...' : live ? 'Push To Intacct' : 'Record Dry Run'}</button>
+          <button type="button" className="primary-btn" disabled={!flow.preview?.previewId || !!flow.busy} onClick={() => { const held = flow.preview.heldIds || []; const go = () => flow.push().then((r) => { if (r) setPicked(held); }); return live ? holdPush((flow.preview.pushIds || picked).length, go) : go(); }}
+            style={{ ...small, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Send size={13} /> {flow.busy === 'push' ? 'Pushing...' : `${live ? 'Push To Intacct' : 'Record Dry Run'}${(flow.preview?.heldIds || []).length && (flow.preview?.pushIds || []).length ? ` (${flow.preview.pushIds.length})` : ''}`}</button>
         </div>
       </div>
     </div>
@@ -591,9 +606,11 @@ export function changeSummary(rv) {
 
 const dimCache = {};
 /** A ledger dimension's values ({code, name}), read once. The locations are
- *  the entity list, already narrowed to the entities the person can read. */
+ *  the entity list, already narrowed to the entities the person can read,
+ *  without the historical (H) ones (Neil, 12/22/2026: "remove historical
+ *  entities from locations in AMA"). */
 const readDimension = (kind) => (kind === 'location'
-  ? api.getAccountingLocations().then((d) => ({ values: (d?.entities || []).map((e) => ({ code: e.code, name: e.name || '' })) }))
+  ? api.getAccountingLocations().then((d) => ({ values: (d?.entities || []).filter((e) => !isHistoricalEntity(e)).map((e) => ({ code: e.code, name: e.name || '' })) }))
   : api.getAccountingDimensionValues(kind));
 function useDimension(kind, on) {
   const [state, setState] = useState(null);
@@ -770,7 +787,7 @@ export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassM
             <h3 style={{ margin: 0 }}>Change This Line</h3>
             <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>
               {editMode
-                ? `Pick what this line should say in Intacct. ${isBookkeeper ? 'No approval needed - you preview the change and make it' : 'A bookkeeper reviews it, previews the change and makes it'} on the original entry - the amount and the date never change. The Nexus Note stays in Nexus.`
+                ? `Pick what this line should say in Intacct. ${isBookkeeper ? 'No approval needed - you preview the change and make it' : 'A bookkeeper reviews it, previews the change and makes it'} on the original entry - the amount and the date never change. The Note stays in Nexus.`
                 : `Pick where this line belongs. ${isBookkeeper ? 'No approval needed - you push' : 'A bookkeeper reviews it and pushes'} a new reclass entry - the original entry is never changed.`}
               {status && !afresh && <span style={{ color: status === 'Sent Back' || status === CHECK ? 'var(--bad-fg, #dc2626)' : 'var(--text-primary)', fontWeight: 600 }}> {reclassLabel(rv)}.</span>}
             </div>
@@ -784,7 +801,7 @@ export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassM
             <div style={{ fontSize: 13, marginTop: 4 }}>
               <strong>Source Account: </strong>{side?.all?.length ? side.all.map((o) => `${acct(o)} ${o.amount < 0 ? `(${formatAmount(-o.amount)})` : formatAmount(o.amount)}`).join('; ') : '-'}
             </div>
-            {row.note && <div style={{ fontSize: 13, marginTop: 4 }}><strong>Nexus Note: </strong>{row.note}</div>}
+            {row.note && <div style={{ fontSize: 13, marginTop: 4 }}><strong>Note: </strong>{row.note}</div>}
           </div>
           {status === 'Sent Back' && rv.reviewNote && <div role="note" style={{ ...bad, color: 'var(--text-primary)' }}>Sent back: {rv.reviewNote}</div>}
           {rv?.pushError && (status === AWAITING || status === CHECK) && !flow.error && <div role="alert" style={bad}>The last push did not go through: {rv.pushError}</div>}

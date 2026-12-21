@@ -123,7 +123,7 @@ describe('AMA grid (CR-13)', () => {
   it('saves Notes typed in the grid without opening the row', async () => {
     api.saveAskNote.mockImplementation(async (b) => review({ status: '', note: b.note }));
     render(<AskAccountantTab />);
-    const box = await screen.findByRole('textbox', { name: 'Nexus Note for IA-1294340' });
+    const box = await screen.findByRole('textbox', { name: 'Note for IA-1294340' });
     fireEvent.click(box);
     fireEvent.change(box, { target: { value: 'Paid the laborers' } });
     fireEvent.blur(box);
@@ -185,14 +185,19 @@ describe('AMA grid (CR-13)', () => {
 
   // Neil, 12/14/2026: "In ask my accountant we don't get the option to change the location".
   it('the location can be changed, picked from the entities the person can read', async () => {
-    api.getAccountingLocations.mockImplementation(async () => ({ entities: [{ code: '12001', name: 'Greens Escondido' }, { code: '56000', name: 'MCD Services' }] }));
+    // A historical (H) entity is never offered (Neil, 12/22/2026).
+    api.getAccountingLocations.mockImplementation(async () => ({ entities: [{ code: '12001', name: 'Greens Escondido' }, { code: '56000', name: 'MCD Services' },
+      { code: '56100', name: 'MCD Old Storage (H)' }, { code: 'H5620', name: 'MCD Closed' }] }));
     api.proposeAskReclass.mockImplementation(async (b) => review({ toAccount: '', fields: b.fields }));
     render(<ReclassDialog row={line({ entityName: 'Greens Escondido' })} side={null} isBookkeeper={false} pushToIntacct={false} canMoveGl={false} onClose={() => {}} />);
     const dlg = await screen.findByRole('dialog', { name: 'Change This Line' });
     expect(within(dlg).getByTitle('12001 Greens Escondido')).toBeTruthy();      // where it is now
     expect(within(dlg).queryByText(/the entity never change/)).toBeNull();
     fireEvent.change(within(dlg).getByLabelText('Location'), { target: { value: 'mcd' } });
-    fireEvent.click(await within(dlg).findByRole('option', { name: /56000/ }));
+    expect(await within(dlg).findByRole('option', { name: /56000/ })).toBeTruthy();
+    expect(within(dlg).queryByRole('option', { name: /56100/ })).toBeNull();
+    expect(within(dlg).queryByRole('option', { name: /H5620/ })).toBeNull();
+    fireEvent.click(within(dlg).getByRole('option', { name: /56000/ }));
     fireEvent.click(within(dlg).getByRole('button', { name: 'Keep the location as it is' }));
     fireEvent.focus(within(dlg).getByLabelText('Location'));
     expect(await within(dlg).findByRole('option', { name: /56000/ })).toBeTruthy();
@@ -286,6 +291,37 @@ describe('AMA grid (CR-13)', () => {
     expect(within(dlg).getByRole('button', { name: /Record Dry Run/ }).disabled).toBe(true);
   });
 
+  // 12/21/2026: one card summary among five picks greyed Push out for all five.
+  it('the batch push sends the clean picks and keeps the held ones ticked', async () => {
+    api.getAskItems.mockImplementation(async () => items({ isBookkeeper: true, pushBatchLimit: 2, pushToIntacct: true,
+      rows: [line({ reclass: review() }), line({ id: 'line:L2', lineId: 'L2', entryId: E2, entryNo: 'IA-1293973', amount: -2000, reclass: review({ id: 'R2' }) })] }));
+    api.previewAskPush.mockImplementation(async () => ({ previewId: 'P2', ok: false, live: true, source: 'intacct', limit: 2, pushIds: ['R1'], heldIds: ['R2'],
+      entries: [
+        { key: '5001', entryNo: '1294340', lineCount: 2, alreadyDone: false, problems: [],
+          changes: [{ reviewId: 'R1', lineNo: '1', accountBefore: '63501', accountAfter: '61000', fields: [{ kind: 'department', label: 'Department', before: '9500', after: '1000' }], amount: 3000 }] },
+        { key: '5002', entryNo: '1293973', lineCount: 2, alreadyDone: false, problems: ['Card transaction 27035 has a line carrying GLDIMFUND (F-1), which Nexus does not send back. Make this change in Intacct.'], changes: [] },
+      ] }));
+    api.pushAskBatch.mockImplementation(async () => ({ results: [{ key: '5001', entryNo: '1294340', outcome: 'edited', error: '' }] }));
+    render(<AskAccountantTab />);
+    fireEvent.click(await screen.findByRole('button', { name: /Push Reclasses \(2\)/ }));
+    const dlg = await screen.findByRole('dialog', { name: 'Push Reclasses' });
+    const a = within(dlg).getByRole('checkbox', { name: 'Push IA-1294340' });
+    const b = within(dlg).getByRole('checkbox', { name: 'Push IA-1293973' });
+    fireEvent.click(a);
+    fireEvent.click(b);
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Preview Change' }));
+    expect(await within(dlg).findByText('Push sends 1 of 2 lines. 1 line with a problem shown in red stays waiting and is not sent.')).toBeTruthy();
+    expect(within(dlg).getByText('Stays Waiting - Not Pushed')).toBeTruthy();
+    expect(within(dlg).getByText('1000')).toBeTruthy();
+    const push = within(dlg).getByRole('button', { name: /Push To Intacct \(1\)/ });
+    expect(push.disabled).toBe(false);
+    fireEvent.click(push);
+    await waitFor(() => expect(api.pushAskBatch).toHaveBeenCalledWith('P2', ['R1']));
+    expect(held.at(-1).msg).toMatch(/^Push this reclass to Intacct\?/);
+    await waitFor(() => expect(b.checked).toBe(true));
+    expect(a.checked).toBe(false);
+  });
+
   it('a bookkeeper sends it back with a note', async () => {
     api.sendBackAskReclass.mockImplementation(async (_id, note) => review({ status: 'Sent Back', reviewNote: note }));
     render(<ReclassDialog row={line({ reclass: review() })} side={null} isBookkeeper pushToIntacct={false} onClose={() => {}} />);
@@ -302,7 +338,7 @@ describe('AMA grid (CR-13)', () => {
 describe('Ask My Accountant, 12/17/2026', () => {
   it('the Nexus Note box fills its column, never narrower than before', () => {
     render(<NoteCell row={line()} />);
-    const box = screen.getByRole('textbox', { name: 'Nexus Note for IA-1294340' });
+    const box = screen.getByRole('textbox', { name: 'Note for IA-1294340' });
     expect(box.style.width).toBe('100%');
     expect(box.style.minWidth).toBe('180px');
   });

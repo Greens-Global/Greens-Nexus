@@ -274,14 +274,24 @@ def card_problems(batch: dict, closed_through: str) -> list[str]:
     if not batch.get("card"):
         out.append("Intacct has no credit card transaction behind this summary entry. Make this change in Intacct.")
     out += closed_problems(batch.get("date"), closed_through)
-    for t in batch.get("card") or []:
-        out += closed_problems(t.get("date"), closed_through, f"Card transaction {t.get('recordId') or t.get('recordNo')}")
-        odd = sorted({f for ln in t.get("lines") or [] for f in ln.get("uncarried") or []})
-        if odd:
-            out.append(f"Card transaction {t.get('recordId') or t.get('recordNo')} has a line carrying {', '.join(odd)}, "
-                       "which Nexus does not send back. Make this change in Intacct.")
-        if any(not ln["write"].get("GLACCOUNTNO") or not ln["write"].get("PAYMENTAMOUNT") for ln in t.get("lines") or []):
-            out.append(f"A line of card transaction {t.get('recordId') or t.get('recordNo')} was read without its account or amount. Nothing was changed.")
+    return out
+
+
+def card_txn_problems(t: dict, closed_through: str) -> list[str]:
+    """Why this ONE card transaction cannot be updated. Asked only of the
+    transaction a push changes (12/21/2026: entry 4524 listed all 14 card
+    transactions behind its summary although only 27035 was being changed)."""
+    name = t.get("recordId") or t.get("recordNo")
+    out = closed_problems(t.get("date"), closed_through, f"Card transaction {name}")
+    odd: dict = {}
+    for ln in t.get("lines") or []:
+        for f in ln.get("uncarried") or []:
+            odd.setdefault(f, (ln.get("uncarriedValues") or {}).get(f, ""))
+    if odd:
+        said = ", ".join(f"{f} ({v})" if v else f for f, v in sorted(odd.items()))
+        out.append(f"Card transaction {name} has a line carrying {said}, which Nexus does not send back. Make this change in Intacct.")
+    if any(not ln["write"].get("GLACCOUNTNO") or not ln["write"].get("PAYMENTAMOUNT") for ln in t.get("lines") or []):
+        out.append(f"A line of card transaction {name} was read without its account or amount. Nothing was changed.")
     return out
 
 
@@ -320,7 +330,7 @@ def card_line_of(batch: dict, idx: int) -> tuple[Optional[tuple[int, int]], str]
     return None, f"{len(hits)} credit card lines match this summary line. Make this change in Intacct so the right one is changed."
 
 
-def card_update(batch: dict, targets: list[tuple[int, dict]]) -> tuple[dict, list[str]]:
+def card_update(batch: dict, targets: list[tuple[int, dict]], closed_through: str = "") -> tuple[dict, list[str]]:
     """The one card transaction update for these summary lines, and why it
     cannot be made. Every line of the card transaction goes back as read but
     for the fields the proposal changes; amounts never change."""
@@ -340,6 +350,7 @@ def card_update(batch: dict, targets: list[tuple[int, dict]]) -> tuple[dict, lis
         return {}, ["These lines are on different credit card transactions. Push them one at a time."]
     ti = txns.pop()
     t = batch["card"][ti]
+    why += card_txn_problems(t, closed_through)
     lines = []
     for li, c in enumerate(t["lines"]):
         w = dict(c["write"])
@@ -357,7 +368,12 @@ def card_update(batch: dict, targets: list[tuple[int, dict]]) -> tuple[dict, lis
     for c, w in zip(t["lines"], lines):
         if abs(_r2(c["write"].get("PAYMENTAMOUNT")) - _r2(w.get("PAYMENTAMOUNT"))) >= 0.005:
             why.append("The change would alter an amount. Nothing was changed.")
-    return ({"kind": "card", "recordNo": t["recordNo"], "recordId": t.get("recordId") or "", "lines": lines,
+    # What Intacct keeps on each line by itself, to be read back unchanged -
+    # Intacct's copy of the department only where the department stays.
+    kept = [{k: v for k, v in (c.get("kept") or {}).items()
+             if k != "DEPT" or str(w.get("DEPARTMENTID") or "") == str(c["write"].get("DEPARTMENTID") or "")}
+            for c, w in zip(t["lines"], lines)]
+    return ({"kind": "card", "recordNo": t["recordNo"], "recordId": t.get("recordId") or "", "lines": lines, "kept": kept,
              "changed": sorted(li for (_, li) in picks)} if not why else {}), why
 
 
@@ -375,6 +391,11 @@ def verify_card_after(update: dict, after: dict) -> list[str]:
                     out.append(f"Line {n}: the amount differs from what was sent.")
             elif str(w.get(f) or "").strip() != str(v or "").strip():
                 out.append(f"Line {n}: {f} {w.get(f) or '(none)'} in Intacct, {v or '(none)'} sent.")
+    for n, (k, g) in enumerate(zip(update.get("kept") or [], got), start=1):
+        now = g.get("kept") or {}
+        for f, v in k.items():
+            if str(now.get(f) or "").strip() != str(v or "").strip():
+                out.append(f"Line {n}: {f} was {v or '(none)'}, Intacct now reads {now.get(f) or '(none)'}.")
     return out
 
 
