@@ -3426,6 +3426,7 @@ export const api = {
   perfGoalCheckin: (id, data) => req(`/performance/goals/${encodeURIComponent(id)}/checkins`, { method: "POST", body: JSON.stringify(data) }),
   perfGoalArchive: (id, restore = false) => req(`/performance/goals/${encodeURIComponent(id)}/archive?restore=${restore ? "true" : "false"}`, { method: "POST" }),
   perfTeam: () => req("/performance/team"),
+  perfPeople: () => req("/performance/people"),
   perfOneOnOnes: () => req("/performance/one-on-ones"),
   perfOneOnOne: (id) => req(`/performance/one-on-ones/${encodeURIComponent(id)}`),
   perfOneOnOneCreate: (data) => req("/performance/one-on-ones", { method: "POST", body: JSON.stringify(data), timeoutMs: 60000 }),

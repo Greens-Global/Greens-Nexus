@@ -7,11 +7,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Target, Plus, Archive, Pencil, ArrowUpRight, Check, Sparkles } from 'lucide-react';
 import { api } from '../api';
-import { Modal, DateField, PersonSelect, usePeople } from '../tasks/components';
+import { Modal, DateField, PersonSelect, PersonMultiSelect, usePeople } from '../tasks/components';
 import { StatusLabel } from '../components/StatusLabel';
 import { LoadingState, ErrorBanner } from '../components/AsyncState';
 import { formatDate, formatDateTime, toDateInputValue } from '../lib/datetime';
 import ProgressTrack, { clampProgress, dueTrackState } from '../ui/ProgressTrack';
+import { goalTeams } from './teamTree';
 import { GOAL_STATUS, LEVEL_LABEL, MEASURES, measureText, LBL, muted, TAP } from './lib';
 
 // Performance's progress bar is the one progress track (live accent,
@@ -106,9 +107,13 @@ function levelsFor(ctx) {
 }
 
 // `defaults.owners` = [emails] preselects who it is for (a manager's team).
-export function GoalFormModal({ ctx, goal = null, defaults = {}, parents = [], onClose, onSaved, toastErr }) {
+export function GoalFormModal({ ctx, goal = null, defaults = {}, parents = [], people: reach = null, onClose, onSaved, toastErr }) {
   const editing = !!goal;
   const people = usePeople();
+  // From My Team: who it is for comes first, one person or many, and only
+  // people the viewer may set a goal for.
+  const pick = !!reach && !editing;
+  const teams = useMemo(() => (pick ? goalTeams(reach, ctx?.email) : null), [pick, reach, ctx]);
   const metrics = ctx?.metrics || [];
   const [f, setF] = useState(() => ({
     title: goal?.title || defaults.title || '', description: goal?.description || '',
@@ -174,16 +179,23 @@ export function GoalFormModal({ ctx, goal = null, defaults = {}, parents = [], o
       </>}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1, minHeight: 0 }}>
         {err && <ErrorBanner message={err} />}
+        {pick && personal && (
+          <div style={field}>
+            <span style={LBL}>For</span>
+            <PersonMultiSelect value={f.owners} onChange={set('owners')} people={reach} teams={teams} placeholder="Pick one person, several, or a whole team" addTitle="Add someone" />
+            {f.owners.length > 1 && <span style={{ ...muted, fontSize: 12 }}>{f.owners.length} people - each gets their own copy to track.</span>}
+          </div>
+        )}
         <label style={field}>
           <span style={LBL}>Goal</span>
-          <input className="form-input" value={f.title} onChange={e => set('title')(e.target.value)} placeholder="What do you want to achieve?"
-            autoFocus style={{ fontSize: /* type-ok: iOS zooms a field under 16px */ 16 }} />
+          <input className="form-input" value={f.title} onChange={e => set('title')(e.target.value)} placeholder={pick ? 'What should they achieve?' : 'What do you want to achieve?'}
+            autoFocus={!pick || f.owners.length > 0} style={{ fontSize: /* type-ok: iOS zooms a field under 16px */ 16 }} />
         </label>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
           <label style={field}>
             <span style={LBL}>Measured By</span>
             <select className="form-input" value={personal ? f.metricKey : BY_HAND} onChange={e => set('metricKey')(e.target.value)} style={{ fontSize: /* type-ok: iOS zooms a field under 16px */ 16 }}>
-              <option value={BY_HAND}>I&apos;ll Update It</option>
+              <option value={BY_HAND}>{pick ? 'Updated by Hand' : "I'll Update It"}</option>
               {personal && (
                 <optgroup label="Nexus Numbers (Update By Themselves)">
                   {metrics.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
@@ -222,7 +234,7 @@ export function GoalFormModal({ ctx, goal = null, defaults = {}, parents = [], o
             </select>
           </label>
         )}
-        {!editing && personal && forChoices.length > 1 && !ctx?.isHr && (
+        {!editing && !pick && personal && forChoices.length > 1 && !ctx?.isHr && (
           <div style={field}>
             <span style={LBL}>For</span>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -235,7 +247,7 @@ export function GoalFormModal({ ctx, goal = null, defaults = {}, parents = [], o
             </div>
           </div>
         )}
-        {!editing && (ctx?.isHr && personal) && (
+        {!editing && !pick && (ctx?.isHr && personal) && (
           <div style={{ ...field, maxWidth: 320 }}>
             <span style={LBL}>For</span>
             <PersonSelect value={f.owners[0] || ''} onChange={v => set('owners')(v ? [v] : [])} people={ownerChoices} allowNone={false} ariaLabel="For" />

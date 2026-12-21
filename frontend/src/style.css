@@ -12906,3 +12906,43 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .nx-devt-head { font-size: var(--fs-title, 15px); font-weight: 600; margin: 28px 0 0; color: var(--ink); }
 .nx-devt-sent { display: flex; flex-direction: column; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .nx-devt-sent-what { font-size: var(--fs-body, 13px); color: var(--ink); }
+/* Performance > My Team (Neil, 12/21/2026): one register of people - hairlines
+   between rows, a team opens under its lead, no boxes. */
+.nx-team-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.nx-team-new { margin-left: auto; display: inline-flex; gap: 8px; }
+.nx-team-search { display: inline-flex; align-items: center; gap: 8px; flex: 0 1 260px; min-width: 180px; height: 38px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--muted); }
+.nx-team-search:focus-within { border-color: var(--wk-brand); }
+.nx-team-search input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; color: var(--ink); font: inherit; font-size: 13px; }
+.nx-team-head { display: grid; gap: 16px; align-items: baseline; margin-top: 26px; padding-bottom: 9px; border-bottom: 1px solid var(--line);
+  font-size: 12px; font-weight: 600; color: var(--muted); }
+.nx-team-title { grid-column: 1 / span 2; display: flex; align-items: baseline; gap: 12px; font-size: 13px; font-weight: 400; flex-wrap: wrap; }
+.nx-team-title h3 { margin: 0; font-size: 18px; font-weight: 700; color: var(--ink); letter-spacing: -.01em; }
+.nx-team-row { position: relative; display: grid; gap: 16px; align-items: center; min-height: 58px; padding: 8px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line), transparent 35%); transition: background .12s; }
+.nx-team-row:hover { background: color-mix(in srgb, var(--card), var(--ink) 3%); }
+.nx-team-who { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.nx-team-name { display: block; padding: 0; border: none; background: none; font-family: inherit; font-size: 14px; font-weight: 600; color: var(--ink);
+  text-align: left; cursor: pointer; }
+.nx-team-name::after { content: ''; position: absolute; inset: 0; }
+.nx-team-name:focus-visible { outline: none; }
+.nx-team-name:focus-visible::after { outline: 2px solid var(--wk-brand); outline-offset: -2px; border-radius: 8px; }
+.nx-team-sub { display: block; font-size: 12px; color: var(--muted); margin-top: 1px; }
+.nx-team-cell { font-size: 13px; min-width: 0; font-variant-numeric: tabular-nums; }
+.nx-team-cell b { font-weight: 600; }
+.nx-team-dot, .nx-team-none { color: var(--muted); }
+.nx-team-toggle, .nx-team-add { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 4px; min-height: 34px; padding: 0 9px;
+  border: none; border-radius: 8px; background: transparent; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.nx-team-toggle { color: var(--ink); margin-left: -9px; }
+.nx-team-add { color: var(--wk-brand-ink, var(--wk-brand)); justify-self: end; }
+.nx-team-toggle:hover, .nx-team-add:hover { background: color-mix(in srgb, var(--card), var(--ink) 7%); }
+.nx-team-toggle:focus-visible, .nx-team-add:focus-visible { outline: 2px solid var(--wk-brand); outline-offset: -2px; }
+@media (max-width: 760px) {
+  .nx-team-row, .nx-team-head { gap: 6px; }
+  .nx-team-title { grid-column: 1 / -1; }
+  .nx-team-bar > :first-child { order: -2; }
+  .nx-team-new { order: -1; }
+  .nx-team-search { flex: 1 1 100%; height: 44px; }
+  .nx-team-search input { font-size: 16px; }
+  .nx-team-toggle, .nx-team-add { min-height: 44px; min-width: 40px; justify-content: center; margin-left: 0; }
+}
