@@ -238,6 +238,7 @@ def list_packets(user: dict = Depends(require_hr_read), db: Session = Depends(ge
     # picked yet), and the roles a signing step can be.
     from models import DocTemplate
     from routers.documents import signature_roles
+    import pdf_templates
     reserved = hpd._reserved_tokens()
 
     def own_variables(t):
@@ -270,7 +271,9 @@ def list_packets(user: dict = Depends(require_hr_read), db: Session = Depends(ge
                               "hasUnpublishedChanges": bool(t.published_version) and (t.version or 0) > t.published_version,
                               "signs": sorted(signature_roles(t.content)),
                               "printsSignatory": "signatory" in hpd.content_tokens(t.content),
-                              "requiresLetterhead": bool(t.requires_letterhead)})
+                              "requiresLetterhead": bool(t.requires_letterhead),
+                              # A PDF form with fill-in fields (12/18/2026), picked like any other.
+                              "isPdf": pdf_templates.is_pdf(t.content)})
     return {
         "rolesNeedingPacket": needing,
         "docTemplates": doc_templates,

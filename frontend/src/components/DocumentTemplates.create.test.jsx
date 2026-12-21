@@ -9,6 +9,7 @@ vi.mock('../api', () => ({ api: new Proxy({}, { get: (_t, k) => (...a) => (calls
 vi.mock('./DocumentBuilder', () => ({ default: ({ docId, kind }) => <div>builder {kind} {docId}</div> }));
 vi.mock('./EgnyteBrowser', () => ({ default: () => <div>egnyte</div> }));
 vi.mock('./WordTemplateWizard', () => ({ default: () => <div>word wizard</div> }));
+vi.mock('./PdfTemplateSheet', () => ({ default: ({ file, defaultName }) => <div>pdf fields {file.name} {defaultName}</div> }));
 vi.mock('../contexts/RoleContext', () => ({ useRole: () => ({ can: () => true }) }));
 
 const { default: DocumentTemplates } = await import('./DocumentTemplates');
@@ -38,6 +39,15 @@ describe('New Template', () => {
     expect(screen.queryByRole('button', { name: 'From Word File' })).toBeNull();
     fireEvent.click(screen.getByRole('menuitem', { name: /^From a Word File/ }));
     await waitFor(() => expect(screen.getByText('word wizard')).toBeTruthy());
+  });
+
+  it('starts a template from a PDF file: the file opens in the field sheet (12/18/2026)', async () => {
+    render(<DocumentTemplates toastOk={vi.fn()} toastErr={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^From a PDF File\.\.\./ }));
+    const input = screen.getByLabelText('Choose a PDF for a new template');
+    fireEvent.change(input, { target: { files: [new File(['%PDF-1.4'], 'fw4.pdf', { type: 'application/pdf' })] } });
+    expect(await screen.findByText('pdf fields fw4.pdf fw4')).toBeTruthy();
   });
 });
 

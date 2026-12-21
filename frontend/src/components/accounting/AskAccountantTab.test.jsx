@@ -221,6 +221,10 @@ describe('AskAccountantTab', () => {
     expect(['Memo', 'Description', 'Department', 'Vendor', 'Custom', 'Amount'].map((l) => t.rows[0][col(l)])).toEqual(['Charge Card Transaction - GG - Amex - 1009: NEIL KADAKIA 1058 AMAZON MARKETPLACE',
       'Charge Card Transaction - GG - Amex - 1009: NEIL KADAKIA 1058 AMAZON MARKETPLACE', '200 Operations', 'V00225 Amazon', 'P7 Escondido', 125]);
     expect(lineText({ description: 'Only the entry', memo: '' })).toBe('Only the entry');
+    // 12/18/2026 (Priyanka): the summary line has no memo; the card charge's words come beside it.
+    const charge = thread({ description: 'Credit card transactions(Bank-AMEX Amazon): Batch Summary Entry', memo: '', cardMemo: 'NEIL KADAKIA 1058 AMAZON MARKETPLACE' });
+    const c = exportTable([charge], { from: '2026-04-01', to: '2026-04-30' });
+    expect(['Memo', 'Description'].map((l) => c.rows[0][c.columns.findIndex((x) => x.label === l)])).toEqual(['NEIL KADAKIA 1058 AMAZON MARKETPLACE', 'NEIL KADAKIA 1058 AMAZON MARKETPLACE']);
   });
 
   // Oct 22 (Neil: "critical"): a filter box at the top of every column; they stack.

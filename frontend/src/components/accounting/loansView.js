@@ -34,11 +34,15 @@ export const GROUPS = [['none', 'Group By: None'], ['lender', 'Group By: Lender'
 const groupKey = {
   lender: (r) => r.lender || '(No Lender)',
   entity: (r) => r.entityName || r.entityCode || '(No Entity)',
-  type: (r) => (r.internal ? 'Internal' : 'External'),
+  type: (r) => (r.kind === 'given' ? 'Loan Given' : r.internal ? 'Internal' : 'External'),
   year: (r) => (r.maturity ? String(r.maturity).slice(0, 4) : 'No Maturity Typed'),
 };
-/** What is owed: a debit balance is never added into a balance total. */
-export const owedTotal = (rows) => sumOf(rows.filter((r) => !r.debitBalance), 'balance');
+/** The loans this entity owes: one it GAVE out (an AR account) is money owed to it. */
+export const owing = (rows) => rows.filter((r) => r.kind !== 'given');
+/** What is owed: a debit balance is never added into a balance total, nor a loan given out. */
+export const owedTotal = (rows) => sumOf(owing(rows).filter((r) => !r.debitBalance), 'balance');
+/** What is owed to us on the loans given out (`owed` is signed; a balance the wrong way takes away). */
+export const givenTotal = (rows) => sumOf(rows.filter((r) => r.kind === 'given').map((r) => ({ v: r.owed ?? r.balance })), 'v');
 /** What the loans paid (debt service) - a loan given out is money coming in, never counted. */
 export const paidTotal = (rows) => sumOf(rows.filter((r) => r.kind !== 'given'), 'debtService');
 
@@ -57,7 +61,7 @@ export function groupLoans(rows, by) {
     map.get(k).push(r);
   });
   const out = [...map.entries()].map(([key, list]) => ({
-    key, label: key, rows: list, owed: owedTotal(list), monthly: sumOf(list, 'monthlyPayment'), paid: paidTotal(list),
+    key, label: key, rows: list, owed: owedTotal(list), monthly: sumOf(owing(list), 'monthlyPayment'), paid: paidTotal(list),
   }));
   if (by === 'year') return out.sort((a, b) => (a.key === 'No Maturity Typed') - (b.key === 'No Maturity Typed') || a.key.localeCompare(b.key));
   return out.sort((a, b) => b.owed - a.owed || a.label.localeCompare(b.label));
@@ -142,6 +146,8 @@ export function summaryParts(rows, { status = 'open', from, to, asOf, maturesIn,
     { key: 'owed', figure: formatAmount(owedTotal(rows)), text: asOf ? `owed as of ${formatDate(asOf)}` : 'owed' },
     nothing ? { key: 'paid', text: `nothing posted ${periodWords(from, to)}`, tone: 'muted' } : { key: 'paid', text: `${formatAmount(paid)} paid ${periodWords(from, to)}` },
   ];
+  const given = count((r) => r.kind === 'given');
+  if (given) parts.splice(2, 0, { key: 'given', figure: formatAmount(givenTotal(rows)), text: `owed to us on ${given} ${given === 1 ? 'loan' : 'loans'} given, not in that total` });
   const at = String(asOf || '').slice(0, 10);
   const below = count((r) => r.belowCovenant);
   const past = at ? count((r) => !r.closed && r.maturity && String(r.maturity).slice(0, 10) < at) : 0;

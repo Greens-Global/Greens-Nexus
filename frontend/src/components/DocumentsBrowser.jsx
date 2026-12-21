@@ -66,7 +66,7 @@ export function CreateDocModal({ folders = [], employees = [], entities = [], in
   const [fillErrors, setFillErrors] = useState({});
 
   // Field forms (doc_type 'form') are filled from Fill a Form, never made into a document.
-  useEffect(() => { api.getDocTemplates({ status: 'active' }).then((ts) => setTemplates((ts || []).filter((t) => t.docType !== 'form'))).catch(() => setTemplates([])); }, []);
+  useEffect(() => { api.getDocTemplates({ status: 'active' }).then((ts) => setTemplates((ts || []).filter((t) => t.docType !== 'form' && !t.isPdf))).catch(() => setTemplates([])); }, []);
 
   const people = useMemo(() => {
     const seen = new Set();

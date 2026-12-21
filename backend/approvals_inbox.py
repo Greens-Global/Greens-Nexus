@@ -218,15 +218,20 @@ def _priority(r: dict, today: date | None = None) -> str:
     return PRIORITIES[best]
 
 
-def collect(db: Session, user: dict, only=None) -> dict:
+def collect(db: Session, user: dict, only=None, counts_only: bool = False) -> dict:
     """Every source's rows, oldest waiting first.
 
     {"rows": [...], "counts": {source key: n}, "groups": {chip: n},
      "errors": [{"source", "label"}], "total": n}
 
     A source the caller has no access to (HTTPException) counts 0 quietly; a
-    source that fails is listed in `errors` and the rest still show."""
-    ctx: dict = {}
+    source that fails is listed in `errors` and the rest still show.
+
+    `counts_only` is the nav badge (routers/action_counts.py, asked every
+    minute by every open tab): the same sources and the same rules, so the
+    number is the one the inbox shows, but what only a row on screen needs -
+    the recommendation, names, the summary - is not worked out."""
+    ctx: dict = {"counts_only": counts_only}
     rows, counts, errors = [], {}, []
     for s in SOURCES:
         if only is not None and s.key not in only:
@@ -243,12 +248,16 @@ def collect(db: Session, user: dict, only=None) -> dict:
                 pass
             errors.append({"source": s.key, "label": s.label})
             continue
+        counts[s.key] = sum(r["count"] for r in got)
+        if counts_only:
+            continue
         for r in got:
             r["source"], r["group"] = s.key, s.group
             r["priority"] = _priority(r)
             enrich(db, ctx, user, r)
-        counts[s.key] = sum(r["count"] for r in got)
         rows += got
+    if counts_only:
+        return {"counts": counts, "errors": errors, "total": sum(counts.values())}
     # Oldest waiting first: an approval queue is first come, first served, and
     # the one waiting longest is the one most likely to be late (a leave that
     # starts soon, a pay period about to close). Undated rows go last.
@@ -442,6 +451,8 @@ def _time_off(db: Session, user: dict, ctx: dict) -> list:
     the same call and rule the nav count and Team > Requests use."""
     from routers.timeclock import _TIMEOFF_LIST_LIMIT, list_timeoff
     u = _approver(db, user, ctx)
+    if ctx.get("counts_only"):
+        u = {**u, "_counts_only": True}
     mine = [t for t in list_timeoff(status="pending", from_="", to="", limit=_TIMEOFF_LIST_LIMIT, user=u, db=db)
             # A request the manager already approved that now waits for HR
             # (Second Approval By HR) is the time_off_hr source's row - each once.
@@ -682,6 +693,8 @@ def _timesheet_reviews(db: Session, user: dict, ctx: dict) -> list:
     reviews = tsr.waiting_on(db, me)
     if not reviews:
         return []
+    if ctx.get("counts_only"):
+        return [{"count": len(reviews)}]
     deleg = approval_delegation.delegated_people(db, me)
     emps = {(e.work_email or "").lower(): e for e in db.query(models.NexusEmployee)
             .filter(func.lower(models.NexusEmployee.work_email).in_(sorted({r.employee_email.lower() for r in reviews}))).all()}

@@ -45,6 +45,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import accounting_assumptions as assumptions
+import ama_card_memos
 import ama_review
 import models
 from auth import _LEVELS, _MODULE_LEVEL_RANK, _module_level, company_of, level_for, require_module_grant
@@ -660,10 +661,12 @@ async def list_items(entity: Optional[str] = None, from_: Optional[str] = Query(
     # CR-13: each row's Notes and GL reclass; a pushed reclass resolves its line.
     reviews, bookkeeper = await asyncio.to_thread(_reviews_and_role, reach, who["email"])
     ama_review.apply_reviews(rows, reviews)
+    # A card charge's own words, read from its card transaction (Priyanka, 12/18/2026).
+    reading = await ama_card_memos.attach(rows)
     counts = {s: sum(1 for r in rows if r["status"] == s) for s in STATUSES}
     counts["All"] = len(rows)
     return {"from": from_, "to": to, "entity": entity or "", "accounts": accounts, "autoDetected": not settings["accounts"],
-            "ledgerError": ledger_error, "rows": rows, "counts": counts, "outside": outside, "canEdit": who["editor"], "me": who["email"],
+            "ledgerError": ledger_error, "cardMemosReading": reading, "rows": rows, "counts": counts, "outside": outside, "canEdit": who["editor"], "me": who["email"],
             "isBookkeeper": bookkeeper, "pushToIntacct": bool(assumptions.AMA_PUSH_TO_INTACCT),
             "reclassMode": assumptions.AMA_RECLASS_MODE, "pushBatchLimit": assumptions.AMA_PUSH_BATCH_LIMIT}
 

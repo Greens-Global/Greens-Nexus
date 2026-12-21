@@ -22,7 +22,7 @@ export const muted = { fontSize: 12, color: 'var(--muted)', marginTop: 2, lineHe
 // "HR - published 12/04/2026", or the draft warning in the row's own line.
 export function TemplateMeta({ t, after = '' }) {
   if (!t) return <div style={muted}>A template that is archived or gone - pick another.</div>;
-  const cat = categoryLabel(t.category);
+  const cat = categoryLabel(t.category) + (t.isPdf ? ' - PDF form' : '');
   if (t.state === 'draft' || !t.publishedVersion) {
     return (
       <div style={muted}>{cat} - <span style={{ color: WARN_INK }}><AlertTriangle size={11} aria-hidden="true"

@@ -62,7 +62,7 @@ import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from typing import Optional, List
@@ -76,6 +76,7 @@ from models import (DocFolder, Document, DocumentVersion, DocTemplate, DocTempla
 from services.merge_fields import (BUILTIN_VARIABLES, builtin_when, group_label, is_auto_token,
                                    is_valid_token, resolve_merge_data, token_group)
 from services.doc_export import tiptap_to_blocks, render_pdf, render_docx
+import pdf_templates
 from routers.hr import require_hr_read, _hr_notify
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -672,6 +673,10 @@ def create_document(body: DocumentIn, user: dict = Depends(get_current_user), db
     if kind == "sheet" and (body.templateId or body.forSignature):
         raise HTTPException(400, "A sheet starts blank or from an imported file")
     now = _now_iso()
+    if pdf_templates.is_pdf(body.content):
+        # A PDF form's content names a stored file: only the server writes it
+        # (sync_documents, from a published PDF template) - never a client.
+        raise HTTPException(400, "A PDF form is made from its template in an HR packet, not typed as a document.")
     content = as_pages(body.content) if body.content is not None else {}
     if kind == "sheet":
         content = _clean_sheet(body.content)
@@ -694,6 +699,10 @@ def create_document(body: DocumentIn, user: dict = Depends(get_current_user), db
             # template is retired; neither is something to generate from.
             raise HTTPException(409, f'The template "{tpl.name}" is {tpl.status}, so it cannot be '
                                      f'used to create a document. Ask its department to publish it.')
+        if pdf_templates.is_pdf(tpl.content):
+            # Its page is a PDF, not text the editor can open.
+            raise HTTPException(409, f'"{tpl.name}" is a PDF template - add it to an HR packet, where the '
+                                     f'person fills its fields while signing.')
         if tpl:
             # One Publish (Neil, 10/31/2026): a document is made from the wording
             # last published, the same text an HR packet prints - edits in
@@ -829,13 +838,17 @@ def _template_tokens(t: DocTemplate) -> list:
                 walk(v)
 
     walk(t.content if isinstance(t.content, dict) else {})
+    found |= pdf_templates.tokens(t.content)      # a PDF template's Variable boxes
     return sorted(tk for tk in found if tk != "today" and not is_auto_token(tk))
 
 
 def signature_roles(content) -> set:
     """Every signer key a signature block in this content signs as (body pages,
     header and footer). A signature block is where a signer signs, carried by
-    the template itself, so nobody places boxes by hand at send time."""
+    the template itself, so nobody places boxes by hand at send time. On a
+    PDF template the placed boxes say it (pdf_templates.roles)."""
+    if pdf_templates.is_pdf(content):
+        return pdf_templates.roles(content)
     found = set()
 
     def walk(node):
@@ -886,6 +899,8 @@ def _ser_template(t: DocTemplate) -> dict:
             "tokens": _template_tokens(t),
             "department": t.department or "",
             "docType": t.doc_type or "document",
+            # A PDF kept as it is, with fields placed on it (pdf_templates.py).
+            "isPdf": pdf_templates.is_pdf(t.content),
             # Forms (Neil, 11/02/2026): who may fill it, and the shift card.
             "audience": t.audience or "company",
             "workSiteId": t.work_site_id or "",
@@ -1208,6 +1223,8 @@ def create_template(body: TemplateIn, user: dict = Depends(get_current_user), db
     category = _clean_category(db, body.category or "general")
     audience, work_site_id = _clean_form_audience(body.audience, department, body.workSiteId, form=doc_type == "form")
     now = _now_iso()
+    if pdf_templates.is_pdf(body.content):
+        raise HTTPException(400, "A PDF template is saved from PDF Tools, with its file.")
     content = as_pages(body.content) if body.content is not None else {}
     row = DocTemplate(id=str(uuid.uuid4()), name=body.name.strip(), category=category,
                        tags=body.tags or [], content=content,
@@ -1228,6 +1245,54 @@ def create_template(body: TemplateIn, user: dict = Depends(get_current_user), db
         _publish(db, row, user["email"])
     db.commit(); db.refresh(row)
     return _ser_template(row)
+
+
+@router.post("/templates/pdf")
+def create_pdf_template(file: UploadFile = File(...), name: str = Form(...), fields: str = Form("[]"),
+                        category: str = Form("general"), user: dict = Depends(get_current_user),
+                        db: Session = Depends(get_db)):
+    """Save As Template from PDF Tools (Pranshu, 12/18/2026): the PDF is kept
+    byte for byte - its pages are never re-typed, so the format cannot break -
+    with the fields placed on it. Published at once: saving it is the release.
+    Who may: whoever may create a template (create_template's own rule)."""
+    if not name.strip():
+        raise HTTPException(400, "Give the template a name.")
+    department = ""
+    if _MANAGER_LEVEL <= user.get("level", 0) < _ADMIN_LEVEL:
+        department = _caller_department(db, user)
+    _require_template_manager(db, user, department)
+    try:
+        placed = json.loads(fields or "[]")
+    except ValueError:
+        raise HTTPException(400, "The fields did not arrive as a list.")
+    try:
+        blob = file.file.read(pdf_templates.MAX_BYTES + 1)
+        # The fields are checked before the file is kept, so a refused save leaves nothing behind.
+        pdf_templates.clean_fields(placed, pdf_templates.page_count(blob))
+        stored = pdf_templates.store(blob, file.filename or "document.pdf")
+        content = pdf_templates.clean_content({"fields": placed}, stored)
+    except pdf_templates.PdfTemplateProblem as e:
+        raise HTTPException(400, str(e))
+    now = _now_iso()
+    row = DocTemplate(id=str(uuid.uuid4()), name=name.strip()[:200], category=_clean_category(db, category or "general"),
+                      tags=[], content=content, field_defs=[], department=department, doc_type="document",
+                      signer_roles=_pdf_signer_roles(content), status="active", version=1,
+                      created_by=user["email"], created_at=now, updated_by=user["email"], updated_at=now)
+    db.add(row); db.flush()
+    db.add(DocTemplateVersion(id=str(uuid.uuid4()), template_id=row.id, version_no=1, content=content,
+                              edited_by=user["email"], edited_at=now, note="Saved from PDF Tools"))
+    db.flush()
+    _publish(db, row, user["email"])
+    db.commit(); db.refresh(row)
+    return _ser_template(row)
+
+
+def _pdf_signer_roles(content: dict) -> list:
+    """The Signers list of a PDF template: one per signer its boxes name, the
+    person first."""
+    keys = sorted(pdf_templates.roles(content), key=lambda k: (k != pdf_templates.PERSON, k))
+    return _clean_signer_roles([{"key": k, "label": "The Person" if k == pdf_templates.PERSON
+                                 else k.replace("_", " ").title(), "order": i + 1} for i, k in enumerate(keys)])
 
 
 def _mf(token: str) -> dict:
@@ -1707,6 +1772,8 @@ def update_template(tid: str, body: TemplateUpdate, user: dict = Depends(get_cur
         row.merge_overrides = _clean_merge_overrides(body.mergeOverrides)
     if body.docType is not None and body.docType not in _TEMPLATE_TYPES:
         raise HTTPException(400, f"docType must be one of {', '.join(_TEMPLATE_TYPES)}")
+    if body.docType not in (None, "document") and pdf_templates.is_pdf(row.content):
+        raise HTTPException(400, "A PDF template stays a document template.")
     is_form = (body.docType or row.doc_type or "document") == "form"
     if body.fieldDefs is not None:
         row.field_defs = _clean_field_defs(body.fieldDefs, form=is_form)
@@ -1734,10 +1801,20 @@ def update_template(tid: str, body: TemplateUpdate, user: dict = Depends(get_cur
             # its released text, so the first edit does not reach anyone.
             _publish(db, row, row.updated_by or user["email"], "Released as it stood before this edit")
             db.flush()
-        row.content = as_pages(body.content)
+        new_content = as_pages(body.content)
+        if pdf_templates.is_pdf(row.content) != pdf_templates.is_pdf(body.content):
+            raise HTTPException(400, "A PDF template stays a PDF, and a typed template stays typed.")
+        if pdf_templates.is_pdf(row.content):
+            # Only its fields change: the file is the one already kept for it.
+            try:
+                new_content = pdf_templates.clean_content(body.content, row.content.get("file") or {})
+            except pdf_templates.PdfTemplateProblem as e:
+                raise HTTPException(400, str(e))
+            row.signer_roles = _pdf_signer_roles(new_content)
+        row.content = new_content
         row.version += 1
         db.add(DocTemplateVersion(id=str(uuid.uuid4()), template_id=row.id, version_no=row.version,
-                                  content=body.content, edited_by=user["email"], edited_at=_now_iso(),
+                                  content=new_content, edited_by=user["email"], edited_at=_now_iso(),
                                   note=(body.note or "").strip()))
     if was_status != "active" and row.status == "active" and not row.published_version:
         # First activation releases the text. An autosave never publishes.
@@ -1858,12 +1935,23 @@ def publish_template(tid: str, body: PublishIn, user: dict = Depends(get_current
 
 
 @router.get("/templates/{tid}/preview")
-def preview_template(tid: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+def preview_template(tid: str, plain: int = 0, user: dict = Depends(get_current_user),
+                     db: Session = Depends(get_db)):
     """The page a template makes: its published wording (a draft's current text),
-    with its blanks showing as fields. Reading templates is open to the company."""
+    with its blanks showing as fields. Reading templates is open to the company.
+    A PDF template answers its own PDF with each field drawn where it sits;
+    `plain=1` is the file alone, which is what its field editor places on."""
     from types import SimpleNamespace
     tpl = _get_template(db, tid)
     released = _released(db, tpl)
+    if pdf_templates.is_pdf(tpl.content):
+        try:
+            pdf_bytes = (pdf_templates.fetch(tpl.content) if plain
+                         else pdf_templates.preview(released["content"], {}, outline=True))
+        except pdf_templates.PdfTemplateProblem as e:
+            raise HTTPException(502, str(e))
+        return Response(content=pdf_bytes, media_type="application/pdf",
+                        headers={"Content-Disposition": _content_disposition(tpl.name, "pdf")})
     page = SimpleNamespace(content=released["content"] or {}, letterhead_id=released["letterheadId"]
                            if released["requiresLetterhead"] else "")
     header_blocks, pages_blocks, footer_blocks, letterhead, page_setup = render_parts(db, page, {})
@@ -1880,6 +1968,8 @@ def export_template_docx(tid: str, user: dict = Depends(get_current_user), db: S
     Reading templates is open to the company, as the preview is."""
     from types import SimpleNamespace
     tpl = _get_template(db, tid)
+    if pdf_templates.is_pdf(tpl.content):
+        raise HTTPException(400, "A PDF template has no wording to open in Word - open it in PDF Tools instead.")
     page = SimpleNamespace(content=tpl.content or {}, letterhead_id=tpl.letterhead_id if tpl.requires_letterhead else "")
     header_blocks, pages_blocks, footer_blocks, letterhead, page_setup = render_parts(db, page, {})
     docx_bytes = render_docx(tpl.name, header_blocks, pages_blocks, footer_blocks, letterhead, page_setup,
@@ -2629,6 +2719,9 @@ def update_document(did: str, body: DocumentUpdate, user: dict = Depends(get_cur
                                       "collab": _live_state(row)})
     if body.content is not None and row.kind == "sheet":
         body.content = _clean_sheet(body.content)
+    if body.content is not None and (pdf_templates.is_pdf(body.content) or pdf_templates.is_pdf(row.content)):
+        # Neither into a PDF form nor out of one: its file is the server's record.
+        raise HTTPException(400, "A PDF form is not edited as a document - change its template's fields instead.")
     # A generated document is FINAL: the whole point of the module is that the
     # output carries the approved template language with the supplied values,
     # so it cannot be quietly reworded afterwards. Enforced here rather than
@@ -2741,6 +2834,8 @@ def restore_document(did: str, user: dict = Depends(get_current_user), db: Sessi
 @router.post("/{did}/duplicate")
 def duplicate_document(did: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     src = _get_readable(db, did, user)
+    if pdf_templates.is_pdf(src.content):
+        raise HTTPException(409, "A PDF form cannot be duplicated as a document - it is made from its template.")
     now = _now_iso()
     row = Document(id=str(uuid.uuid4()), title=f"{src.title} (Copy)", folder_id=src.folder_id,
                     template_id=src.template_id, content=src.content, letterhead_id=src.letterhead_id,
@@ -2857,6 +2952,16 @@ def _export_prep(db: Session, did: str, user: dict):
     visibility as GET /{did} - read access, not ownership: anyone who may open
     the document may export it), resolve its merge data, walk header/body/footer
     to blocks, and fetch its letterhead (if any) serialized for the renderers."""
+    row, merge = _export_merge(db, did, user)
+    if pdf_templates.is_pdf(row.content):
+        raise HTTPException(409, "This document is a PDF form - download it as a PDF.")
+    return (row, *render_parts(db, row, merge))
+
+
+def _export_merge(db: Session, did: str, user: dict) -> tuple:
+    """(row, merge) - the document the caller may export and what it prints:
+    the read gate, the subject check and the resolved values every export
+    shares, a PDF form's included."""
     row = _get_readable(db, did, user)
     if row.kind == "sheet":
         raise HTTPException(400, "A sheet downloads as .xlsx, .csv or a PDF from the sheet itself")
@@ -2875,8 +2980,7 @@ def _export_prep(db: Session, did: str, user: dict):
     merge = resolve_merge_data(db, employee_id=row.employee_id, entity_id=row.entity_id,
                                overrides=row.merge_overrides or {}, template=source_tpl,
                                custom_hr_only=audience == "hr")
-    merge = display_merge(merge, source_tpl.field_defs if source_tpl else [])
-    return (row, *render_parts(db, row, merge))
+    return row, display_merge(merge, source_tpl.field_defs if source_tpl else [])
 
 
 @router.get("/{did}/merge-values")
@@ -2926,7 +3030,14 @@ def render_parts(db: Session, row: Document, merge: dict) -> tuple:
 
 def render_document(db: Session, row: Document, merge: dict, anchors: list = None) -> bytes:
     """The PDF of a document with the caller's merge (HR packets pass their
-    own). `anchors` receives where each signature block's boxes landed."""
+    own). `anchors` receives where each signature block's boxes landed. A
+    document made from a PDF template is that PDF with its variables printed;
+    its fields are placed by the caller (pdf_templates.envelope_fields)."""
+    if pdf_templates.is_pdf(row.content):
+        try:
+            return pdf_templates.preview(row.content, merge)
+        except pdf_templates.PdfTemplateProblem as e:
+            raise HTTPException(502, str(e))
     header_blocks, pages_blocks, footer_blocks, letterhead, page_setup = render_parts(db, row, merge)
     return render_pdf(row.title, header_blocks, pages_blocks, footer_blocks, letterhead, page_setup,
                       anchors=anchors)
@@ -2965,7 +3076,12 @@ def signing_pdf(did: str, user: dict = Depends(get_current_user), db: Session = 
 
 @router.get("/{did}/export/pdf")
 def export_document_pdf(did: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    row, header_blocks, pages_blocks, footer_blocks, letterhead, page_setup = _export_prep(db, did, user)
+    row, merge = _export_merge(db, did, user)
+    if pdf_templates.is_pdf(row.content):
+        # A PDF template's document: the PDF itself with its variables printed.
+        return Response(content=render_document(db, row, merge), media_type="application/pdf",
+                        headers={"Content-Disposition": _content_disposition(row.title, "pdf")})
+    header_blocks, pages_blocks, footer_blocks, letterhead, page_setup = render_parts(db, row, merge)
     pdf_bytes = render_pdf(row.title, header_blocks, pages_blocks, footer_blocks, letterhead, page_setup)
     return Response(content=pdf_bytes, media_type="application/pdf",
                     headers={"Content-Disposition": _content_disposition(row.title, "pdf")})

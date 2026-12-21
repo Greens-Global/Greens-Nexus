@@ -5064,6 +5064,14 @@ def _stamp_pdf(source: bytes, fields: list, parties: List[HrSignParty],
                             val = secret_box.decrypt(val[4:])
                         except (ValueError, RuntimeError):
                             val = ""
+                    if ftype == "check" and f.get("mark") == "x":
+                        # A form that draws its own box (a PDF template,
+                        # 12/18/2026): an X in it when ticked, nothing when not.
+                        if val:
+                            fs = min(12, h * 0.85)
+                            c.setFont("Helvetica-Bold", fs)
+                            c.drawCentredString(x + w / 2, y + (h - fs * 0.72) / 2, "X")
+                        continue
                     if ftype == "check":
                         val = "[x]" if val else "[ ]"
                     elif ftype == "dropdown" and str(val) not in [str(o) for o in (f.get("options") or [])]:

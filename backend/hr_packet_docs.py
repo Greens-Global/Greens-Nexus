@@ -55,6 +55,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 import hr_checklists as hc
+import pdf_templates
 from models import DocLetterhead, DocTemplate, Document, HrEntity, HrPacketSetting, NexusEmployee
 
 # ── vocabulary ───────────────────────────────────────────────────────────────
@@ -113,7 +114,10 @@ def signing_flow(setting: HrPacketSetting) -> list:
 
 
 def _without_blocks(node, keep: set):
-    """Content minus every signature block whose signer is not in `keep`."""
+    """Content minus every signature block whose signer is not in `keep` (on
+    a PDF template: minus the boxes of those signers)."""
+    if pdf_templates.is_pdf(node):
+        return pdf_templates.keep_roles(node, keep)
     if isinstance(node, dict):
         return {k: _without_blocks(v, keep) for k, v in node.items()}
     if isinstance(node, list):
@@ -178,7 +182,10 @@ _TOKEN_RE = re.compile(r"\{\{\s*([a-z0-9_]+(?:\.[a-z0-9_]+)*)\s*\}\}")
 
 def content_tokens(content) -> set:
     """Every {{variable}} the content prints - merge-field chips, typed
-    {{tokens}}, and signature-block captions - body, header and footer."""
+    {{tokens}}, and signature-block captions - body, header and footer. A
+    PDF template prints the variables of its Variable boxes."""
+    if pdf_templates.is_pdf(content):
+        return pdf_templates.tokens(content)
     found = set()
 
     def walk(node):
@@ -1186,6 +1193,14 @@ def render_row(db: Session, row: Document, pay: dict, anchors: Optional[list] = 
     the packet's `setting`, a hiring packet's leftover fields print as blanks
     the new hire fills while signing (collected into `blanks`)."""
     from routers.documents import render_document
+    snap, merge = row_merge(db, row, pay, setting=setting, blanks=blanks, any_left=any_left)
+    return render_document(db, row, merge, anchors=anchors), unresolved(snap, merge)
+
+
+def row_merge(db: Session, row: Document, pay: dict, setting: Optional[HrPacketSetting] = None,
+              blanks: Optional[dict] = None, any_left: bool = False) -> tuple:
+    """(snap, merge) - what a generated document prints, its leftover fields
+    standing as the blanks the new hire fills (render_row's own rule)."""
     snap = row_snap(db, row)
     merge = full_merge(db, snap, employee_id=row.employee_id or "", candidate_id=row.candidate_id or "",
                        entity_id=row.entity_id or "", overrides=row.merge_overrides or {}, pay=pay)
@@ -1194,7 +1209,7 @@ def render_row(db: Session, row: Document, pay: dict, anchors: Optional[list] = 
         merge.update(found)
         if blanks is not None:
             blanks.update(found)
-    return render_document(db, row, merge, anchors=anchors), unresolved(snap, merge)
+    return snap, merge
 
 
 def status_at_send(parties: list, subject_email: str) -> str:
@@ -1232,7 +1247,9 @@ def review_out(db: Session, ev, user: dict, *, can_see_pay: bool) -> dict:
         prints = prints_by_tpl.get(e.get("templateId"), True)
         docs.append({"documentId": e["documentId"], "title": e.get("title", ""), "templateId": e.get("templateId"),
                      # An offer's documents may be reworded for this candidate alone, until it is sent.
-                     "canReword": e.get("templateId") in own_tpls and ev.status == "review",
+                     # (Never a PDF template: its page is a file, not wording.)
+                     "canReword": (e.get("templateId") in own_tpls and ev.status == "review"
+                                   and not (tpl is not None and pdf_templates.is_pdf(tpl.content))),
                      "reworded": e.get("templateId") in own,
                      "templateName": tpl.name if tpl else "", "templateVersion": e.get("templateVersion"),
                      "version": e.get("version", 1), "publishedAt": (tpl.published_at if tpl else "") or "",
@@ -1676,6 +1693,23 @@ def build_envelope(db: Session, ev, setting: HrPacketSetting, user: dict, p: dic
     for e in ev.documents or []:
         row = db.query(Document).filter(Document.id == e["documentId"]).first()
         anchors, blanks = [], {}
+        if pdf_templates.is_pdf(row.content):
+            # A PDF template (12/18/2026): the file goes as it is, and its
+            # boxes go as Nexus Sign fields - the person's to fill, a variable
+            # printed from the packet, one nothing fills left for the person.
+            snap, merge = row_merge(db, row, pay, setting=setting, blanks=blanks, any_left=any_left)
+            missing = unresolved(snap, merge)
+            if missing:
+                raise hle.PacketError(f'"{row.title}" still has unfilled details: {", ".join(missing)}.', 409)
+            try:
+                pdf = pdf_templates.fetch(row.content)
+            except pdf_templates.PdfTemplateProblem as ex:
+                raise hle.PacketError(f'"{row.title}": {ex}', 502)
+            placed, private = pdf_templates.envelope_fields(row.content, merge, blanks, subject_key=first["key"],
+                                                            remap=remap)
+            private_blank = private_blank or private
+            rendered.append((row, e, pdf, placed))
+            continue
         pdf, missing = render_row(db, row, pay, anchors=anchors, setting=setting, blanks=blanks, any_left=any_left)
         if missing:
             raise hle.PacketError(f'"{row.title}" still has unfilled details: {", ".join(missing)}.', 409)

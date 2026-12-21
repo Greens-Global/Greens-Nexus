@@ -206,8 +206,41 @@ class DepartmentReachTests(_Base):
         self._refused(self._post(ED, dept="Operations"))
         self._refused(self._post(ED, audiences=[_dept_row(CO_A, "Accounting"), _dept_row(CO_A, "Operations")]))
         self._refused(self._post(ED, audiences=[{"kind": "department", "value": "Operations", "level": "view"}]))
-        self._refused(self._post(ED, companyId=CO_B))
+        self._refused(self._post(ED, companyId=CO_B))                   # company B has no Accounting department
         self.assertEqual(self._db().query(models.VaultCredential).count(), 0)
+
+    def test_the_same_department_at_another_company_is_theirs_too(self):
+        # Arrange: company B has an Accounting department too (Neil, 12/18/2026 -
+        # Priyanka, GGCon > Accounting, filing a Greens Global login under Greens Global)
+        db = self._db()
+        db.add(models.HrDepartment(id="d-acc-b", company_id=CO_B, name="Accounting", lead_email="", backup_email=""))
+        db.add(models.HrDepartment(id="d-ops-b", company_id=CO_B, name="Operations", lead_email="", backup_email=""))
+        db.commit()
+        # Act
+        cid = self._create(ED, name="U-Haul Dealer", companyId=CO_B, audiences=[_dept_row(CO_B, "Accounting")])
+        # Assert: filed at company B, and the form offers both Accountings and nothing else
+        c = self._cred(cid)
+        self.assertEqual((c.company_id, c.dept), (CO_B, "Accounting"))
+        self.assertEqual(self._rows(cid), {("department", f"{CO_B}:Accounting", "open")})
+        self.assertEqual(self._as(ED).get("/credvault/audience-options").json()["me"]["depts"],
+                         [{"companyId": CO_A, "name": "Accounting"}, {"companyId": CO_B, "name": "Accounting"}])
+        # Still never another department, at either company
+        self._refused(self._post(ED, name="Gate", companyId=CO_B, dept="Operations"))
+        self._refused(self._post(ED, name="Gate", companyId=CO_B, audiences=[_dept_row(CO_B, "Operations")]))
+        # A head's department follows the same rule: Hank heads Operations at A, so Operations at B is his too
+        self.assertEqual(self._cred(self._create(HEAD, name="Gate B", companyId=CO_B, dept="Operations")).company_id, CO_B)
+
+    def test_the_walls_still_keep_a_restricted_person_to_their_own_companies(self):
+        # Arrange: company B has Accounting, and the walls are armed
+        db = self._db()
+        db.add(models.HrDepartment(id="d-acc-b", company_id=CO_B, name="Accounting", lead_email="", backup_email=""))
+        db.commit()
+        self._arm_walls()
+        # Act + Assert: Ed works at company A, so company B is not his to file under
+        self.assertEqual(self._post(ED, companyId=CO_B).status_code, 403)
+        self._refused(self._post(ED, audiences=[_dept_row(CO_B, "Accounting")]))
+        self.assertEqual(self._as(ED).get("/credvault/audience-options").json()["me"]["depts"],
+                         [{"companyId": CO_A, "name": "Accounting"}])
 
     def test_a_company_row_is_never_an_editors_to_add(self):
         # Act + Assert: one company, and "every company"

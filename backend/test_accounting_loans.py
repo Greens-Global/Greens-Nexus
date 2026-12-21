@@ -150,6 +150,11 @@ def _search(p):
             "rows": [{"entry_id": f"00000000-0000-0000-0000-{abs(hash(x[5])) % 10**12:012d}", "entry_no": x[5], "entry_date": x[0], "description": x[2], "gl_code": x[1], "account_name": x[2], "debit": x[3], "credit": x[4]} for x in page]}
 
 
+CHART = [{"account_no": "10100", "title": "Operating Bank", "section": "asset", "active": True}, {"account_no": "13000", "title": "Accounts Receivable", "section": "asset", "active": True},
+         {"account_no": "13503", "title": "Greens Global (AR)", "section": "asset", "active": True}, {"account_no": "13599", "title": "Old (AR)", "section": "asset", "active": False},
+         {"account_no": "27200", "title": "Bank of the West Loan 7788", "section": "liability", "active": True}, {"account_no": "27900", "title": "Old Wells Fargo Loan", "section": "liability", "active": True}]
+
+
 URL = "/accounting/loans/proposals?month=2026-09"
 REVIEW = "/accounting/loans/review?from=2026-09-01&to=2026-09-30"
 
@@ -450,8 +455,13 @@ class EndpointTests(unittest.TestCase):
                 return _tb(clean.get("location"), clean["from"], clean["to"])
             if path.endswith("/search"):
                 return _search(clean)
+            if path.endswith("/internal/accounts"):
+                if self.fail_chart:
+                    raise HTTPException(status_code=424, detail="Accounting service error: closed")
+                return {"ok": True, "accounts": CHART}
             return {"ok": True, "echo": clean}
 
+        self.fail_chart = False
         self.stale_loans = None          # what a stale cached tables read (another worker) still says
 
         async def fake_dash(op, params, fresh_by=None):
@@ -632,7 +642,7 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual((row["noiT12"], row["debtServiceT12"], row["dscr"], row["covenantMin"], row["belowCovenant"]), (264000.0, 120000.0, 2.2, 1.35, False))
         self.assertEqual((row["originalPrincipal"], row["originalPrincipalDate"], row["originalPrincipalEdited"]), (1400000.0, "2020-01-15", False))
         self.assertEqual((row["ratePct"], row["maturity"], row["monthlyPayment"], row["internal"]), (6.1, "2027-06-30", 10000.0, False))
-        self.assertEqual(d["summary"], {"loans": 1, "closed": 0, "balance": 1252000.0, "debitBalances": 0, "debitBalanceAmount": 0.0,
+        self.assertEqual(d["summary"], {"loans": 1, "closed": 0, "balance": 1252000.0, "givenLoans": 0, "givenBalance": 0.0, "debitBalances": 0, "debitBalanceAmount": 0.0,
                                         "debtServiceT12": 120000.0, "belowCovenant": 0, "entities": 1})
         # Every ledger read went through one entity, never the whole ledger.
         self.assertTrue(all(c[1].get("location") for c in self.calls if c[0].endswith(("/trial-balance", "/search"))))
@@ -881,6 +891,46 @@ class EndpointTests(unittest.TestCase):
         self.assertIn("27100", [x["code"] for x in a["principal"]])
         _as(LIMITED)
         self.assertEqual(self.client.get("/accounting/loans/accounts?entity=12000").status_code, 403)
+
+    # ── AR accounts (Charmi, 12/18/2026) ────────────────────────────────────
+    def test_every_ar_code_is_offered_posted_to_or_not(self):
+        _as(EDITOR)
+        url = "/accounting/loans/accounts?entity=15000&to=2026-09-30"
+        a = self.client.get(url).json()
+        ar = {x["code"]: x for x in a["principal"] if x["receivable"]}
+        self.assertEqual(sorted(ar), ["13000", "13503"])           # not the bank, not the inactive one
+        self.assertTrue(ar["13503"]["unused"])
+        self.fail_chart = True
+        a = self.client.get(url).json()
+        self.assertIn("27100", [x["code"] for x in a["principal"]])
+        self.assertTrue(a["notes"])
+
+    def test_a_loan_on_an_ar_account_is_one_given_out(self):
+        _as(EDITOR)
+        before = self._review()["summary"]["balance"]
+        r = self.client.post("/accounting/loans/manual", json={"lender": "Greens Global", "entityCode": "15000", "glAccount": "13503", "internal": True})
+        self.assertEqual((r.status_code, r.json()["row"]["kind"]), (201, "given"), r.text)
+        LEDGER["15000"].append(("2026-01-05", "13503", "Greens Global (AR)", 30000.0, 0.0, "E-AR"))
+        self.addCleanup(LEDGER["15000"].pop)
+        accounting_loans._SCAN.clear()
+        d = self._review()
+        row = next(x for x in d["loans"] if x["glAccount"] == "13503")
+        self.assertEqual((row["balance"], row["debitBalance"]), (30000.0, False))
+        self.assertEqual((d["summary"]["balance"], d["summary"]["givenBalance"], d["summary"]["givenLoans"]), (before, 30000.0, 1))
+        self.assertEqual(sum(g["balance"] for g in d["byEntity"]), before)
+
+    def test_changing_the_principal_account_changes_what_the_loan_is(self):
+        _as(EDITOR)
+        kind = lambda: next(l for l in self.loans if l["id"] == "FL1")["kind"]  # noqa: E731
+        self.assertEqual(self.client.put("/accounting/loans/FL1", json={"glAccount": "13503"}).status_code, 200)
+        self.assertEqual(kind(), "given")
+        self.assertEqual(self.client.put("/accounting/loans/FL1", json={"glAccount": ""}).status_code, 200)
+        self.assertEqual(kind(), "given")          # taking the account off says nothing about which it is
+        self.assertEqual(self.client.put("/accounting/loans/FL1", json={"glAccount": "27200"}).status_code, 200)
+        self.assertEqual(kind(), "external")
+        saves, self.fail_chart = len(self.saves), True
+        self.assertEqual(self.client.put("/accounting/loans/FL1", json={"glAccount": "13503"}).status_code, 424)
+        self.assertEqual(len(self.saves), saves)   # never guessed
 
     def test_a_limited_person_sees_only_their_entities(self):
         _as(LIMITED)

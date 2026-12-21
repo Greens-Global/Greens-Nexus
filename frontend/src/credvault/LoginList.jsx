@@ -8,7 +8,11 @@
 //     locations, types and tiers that match are offered under the box with
 //     their counts (Ankush, 12/08/2026: "filters are hard to find"); picking
 //     one narrows the list to exactly that value and says so beside the
-//     sentence, with Clear. Still no filter dropdown - it is the search.
+//     sentence, with Clear. Department also stands on the first line as a
+//     picker (Neil, 12/18/2026: "it's weird to hide it all in the ..."), and
+//     Company beside it once the logins in sight are at two or more companies.
+//     The list opens on the person's own department (CredentialVaultApp,
+//     `defaultDept`); a search inside a pick says how many more are elsewhere.
 //   - The sentence is the menu, on every width: its phrases are the old
 //     collections; a click filters the list, a phrase at zero is not shown.
 //     No rail of views or departments beside the list, no Personal button or
@@ -38,10 +42,11 @@
 //     top and the bar must be in reach wherever on the list the ticks are.
 // The screen (CredentialVaultApp) owns the data and every gated call; this
 // file lays the list out.
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Search, X, Star, Copy, Check, KeyRound, ExternalLink, ChevronDown, ChevronRight, Send, ShieldCheck, Trash2, User, Lock, Pencil, Plus } from "lucide-react";
-import { ACCESS_LABEL, FACET_LABEL, flagWords, healthFlags, listLogins, sentenceCounts, siteOf, suggestFacets, timeLeft, SORTS } from "./vaultModel";
+import { ACCESS_LABEL, FACET_LABEL, companyCounts, deptCounts, flagWords, healthFlags, listLogins, pickOf, picksOf, sentenceCounts, siteOf, suggestFacets, timeLeft, withPick, SORTS } from "./vaultModel";
 import { Face, SiteIcon } from "./vaultCards";
+import { SearchSelect } from "../tasks/components";
 
 export { SiteIcon };
 
@@ -229,8 +234,18 @@ export default function LoginList({
   const selectMode = selecting || checked.size > 0;
   const allChecked = editable.length > 0 && editable.every((c) => checked.has(c.id));
   const hiddenTicks = checked.size - editable.filter((c) => checked.has(c.id)).length;
+  const picks = picksOf(facet);
+  const deptChoices = useMemo(() => (personal || view === "trash" ? [] : deptCounts(rows)), [rows, personal, view]);
+  const companyChoices = useMemo(() => (personal || view === "trash" ? [] : companyCounts(rows)), [rows, personal, view]);
   const suggestions = useMemo(() => (personal || view === "trash" ? [] : suggestFacets(rows, query, nameOf)
-    .filter((f) => !(facet && f.kind === facet.kind && f.value === facet.value))), [rows, query, nameOf, facet, personal, view]);
+    .filter((f) => !picksOf(facet).some((p) => p.kind === f.kind && p.value === f.value))), [rows, query, nameOf, facet, personal, view]);
+  // A search inside a picked department still says what it finds elsewhere, so
+  // opening on your own department never hides a login you went looking for.
+  const outside = useMemo(() => {
+    if (personal || view === "trash" || !query.trim() || !facet) return 0;
+    const all = listLogins(rows, { view, query, favorites, recents, sort, myEmail, nameOf });
+    return Math.max(0, all.sections.reduce((n, sec) => n + sec.rows.length, 0) - shown);
+  }, [rows, view, query, favorites, recents, sort, myEmail, nameOf, facet, personal, shown]);
   const suggesting = focused && suggestions.length > 0;
   const rowProps = (c) => ({ cred: c, depts, active: selectedId === c.id, favorite: favorites.has(c.id), now, nameOf, myEmail, done, onOpen,
     selectable, checked: checked.has(c.id), onCheck, onCopyUser, onCopyPassword, onOpenSite, onCopyCode });
@@ -250,7 +265,19 @@ export default function LoginList({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  function pickFacet(f) { onFacet({ kind: f.kind, value: f.value, label: f.label }); onQuery(""); box.current?.focus(); }
+  function pickFacet(f) { onFacet(withPick(facet, f.kind, f)); onQuery(""); box.current?.focus(); }
+  const picker = (kind, choices, all, plural_) => (
+    <SearchSelect value={pickOf(facet, kind)?.value || ""} placeholder={all} searchPlaceholder={`Search ${plural_}...`} menuMinWidth={240}
+      options={[{ id: "", label: all }, ...choices.map((d) => ({ id: d.value, label: d.value, count: d.count }))]}
+      renderOption={(o) => (
+        <span style={{ flex: 1, minWidth: 0, display: "flex", gap: 8, justifyContent: "space-between" }}>
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{o.label}</span>
+          {o.id && <span className="cv-dept-n">{o.count}</span>}
+        </span>
+      )}
+      onPick={(id) => onFacet(withPick(facet, kind, id ? { value: id } : null))}
+      buttonStyle={{ width: "100%" }} />
+  );
   function onSearchKey(e) {
     if (suggesting && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       e.preventDefault();
@@ -294,6 +321,11 @@ export default function LoginList({
           ))}
         </ul>
       </div>
+      {/* Department, in sight (Neil, 12/18/2026: "it's weird to hide it all in the ..."):
+          the same pick as a department offered under the search box. Company
+          beside it only when the logins in sight are at two or more companies. */}
+      {deptChoices.length > 1 && <div className="cv-dept-pick" data-dept-pick="">{picker("dept", deptChoices, "All Departments", "departments")}</div>}
+      {companyChoices.length > 1 && <div className="cv-dept-pick" data-company-pick="">{picker("company", companyChoices, "All Companies", "companies")}</div>}
       {actions && <div className="cv-top-actions">{actions}</div>}
       </div>
 
@@ -308,7 +340,10 @@ export default function LoginList({
           <Sentence counts={counts} view={view} onView={onView} everyone={everyone} waiting={waiting} onWaiting={onWaiting} personal={!!children} />
         )}
         {facet && !personal && view !== "trash" && (
-          <span className="cv-sum-note" data-facet="">{FACET_LABEL[facet.kind]}: <strong>{facet.label}</strong> - {shown} {plural(shown, "login", "logins")} - <button type="button" className="cv-sum-btn" onClick={() => onFacet(null)}>Clear</button></span>
+          <span className="cv-sum-note" data-facet="">{picks.map((p, i) => <Fragment key={p.kind}>{i > 0 && ", "}{FACET_LABEL[p.kind]}: <strong>{p.label}</strong></Fragment>)} - {shown} {plural(shown, "login", "logins")} - <button type="button" className="cv-sum-btn" onClick={() => onFacet(null)}>Clear</button></span>
+        )}
+        {outside > 0 && (
+          <span className="cv-sum-note" data-outside="">{outside} more in {picks.every((p) => p.kind === "dept") ? plural(outside, "another department", "other departments") : "the rest of the list"} - <button type="button" className="cv-sum-btn" onClick={() => onFacet(null)}>Show All</button></span>
         )}
         {sort !== "name" && view !== "trash" && (
           <span className="cv-sum-note">sorted by {sortName.toLowerCase()} - <button type="button" className="cv-sum-btn" onClick={() => onSort("name")}>Clear</button></span>
@@ -337,7 +372,7 @@ export default function LoginList({
           {s.title && (
             // A department's heading narrows the list to it - the same as picking it under the search box.
             <h3 className="cv-sec">
-              {s.dept ? <button type="button" className="cv-sec-btn" title={`Show only ${s.dept}`} onClick={() => onFacet({ kind: "dept", value: s.dept, label: s.dept })}>{s.title}</button> : s.title}
+              {s.dept ? <button type="button" className="cv-sec-btn" title={`Show only ${s.dept}`} onClick={() => onFacet(withPick(facet, "dept", { value: s.dept }))}>{s.title}</button> : s.title}
               {s.key.startsWith("dept:") && <span className="cv-sec-n">{s.rows.length}</span>}
             </h3>
           )}
