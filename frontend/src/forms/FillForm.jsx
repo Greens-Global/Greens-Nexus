@@ -1,6 +1,6 @@
 // Fill a Form (Forms & Checklists, Neil 11/02/2026) - the phone-first renderer.
 //
-// One screen in the shared Modal (a phone's full sheet, a desktop's 60% sheet
+// One screen in the shared Modal (a phone's full sheet, a desktop's 72% sheet
 // from the right): the form's sections as headings, TypedFieldInput for the
 // document field types plus the form-only inputs here - PhotoField (camera
 // first, several, each uploaded as it is taken, Ctrl+V on the web), GpsField

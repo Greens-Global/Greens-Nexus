@@ -71,7 +71,7 @@ function PromoModal({ data, onClose, onSaved }) {
     } finally { setBusy(false); }
   };
   return (
-    <Modal title="Propose a Promotion" onClose={onClose} width="60vw" minHeight="60vh" footer={<>
+    <Modal title="Propose a Promotion" onClose={onClose} width="72vw" minHeight="60vh" footer={<>
       <button type="button" className="secondary-btn" onClick={onClose}>Cancel</button>
       <button type="button" className="primary-btn" onClick={save} disabled={busy}>{busy ? 'Saving' : 'Add to Review'}</button>
     </>}>
@@ -117,7 +117,7 @@ function PromoModal({ data, onClose, onSaved }) {
 
 function PreviewModal({ items, onClose }) {
   return (
-    <Modal title="What Cubby Will Show" onClose={onClose} width="60vw" minHeight="60vh">
+    <Modal title="What Cubby Will Show" onClose={onClose} width="72vw" minHeight="60vh">
       <p className="cma-note" style={{ marginTop: 0 }}>After these changes, each pricing group in Cubby (Pricing &gt; Pricing Groups) reads:</p>
       <div className="req-table-wrapper">
         <table className="req-table stack-table cma-table" data-testid="preview-table">

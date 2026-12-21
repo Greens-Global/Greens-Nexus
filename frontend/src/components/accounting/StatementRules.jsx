@@ -10,7 +10,7 @@ import { EdgeTable } from './columnEdges';
 // stand-alone Import Hub's Rules tab, ported: list, add, edit and delete the
 // team's statement rules (routers/import_hub.py). Shared by the whole
 // accounting team; the Accounting editor level changes them, anyone with
-// Accounting reads them. Popup at the house 60% size, list grows into it.
+// Accounting reads them. Popup at the house 72% size, list grows into it.
 
 const MATCH = [['contains', 'Contains'], ['equals', 'Equals'], ['starts_with', 'Starts With']];
 const DIRECTION = [['any', 'Any'], ['in', 'Money In'], ['out', 'Money Out']];

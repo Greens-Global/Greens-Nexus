@@ -1,4 +1,4 @@
-// One run (Oct 28 2026): the shared Modal (60vw / 60vh) with the step
+// One run (Oct 28 2026): the shared Modal (72vw / 60vh) with the step
 // timeline - a status label, the times, each step's input and output as a
 // definition list (the catalog's labels for an action's inputs), its
 // detail, and the error in red - the event payload folded away, Replay for

@@ -589,7 +589,7 @@ describe('PfsTab', () => {
     const dialog = screen.getByRole('dialog', { name: 'Add from the ledger' });
     // A sheet from the right like every popup (nx-popup: full height), wide for the table.
     expect(dialog.className).toContain('nx-popup');
-    expect(dialog.style.width).toBe('max(60vw, min(1400px, 96vw))');
+    expect(dialog.style.width).toBe('max(72vw, min(1400px, 96vw))');
     expect(dialog.style.height).toBe('');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Fill the screen' }));
     expect(dialog.style.width).toBe('100vw');

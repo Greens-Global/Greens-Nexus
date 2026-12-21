@@ -39,7 +39,7 @@ describe('Modal as a sheet', () => {
     expect(panel.style.height).toBe('100%');
     expect(panel.style.maxHeight).toBe('100%');
     expect(panel.style.borderRadius).toBe('16px 0 0 16px');
-    expect(panel.style.width).toMatch(/60vw/);   // the 60% rule's size, unchanged (jsdom folds max() to calc())
+    expect(panel.style.width).toMatch(/72vw/);   // the 60% rule's size, unchanged (jsdom folds max() to calc())
     expect(panel.querySelector('.nx-scroll').className).toContain('nx-cascade');
   });
 

@@ -506,7 +506,7 @@ export function PushBatchDialog({ rows, limit, live, onClose, onDone }) {
   const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= limit ? p : [...p, id]));
   const body = (
     <div className="modal-overlay" role="presentation" {...backdrop}>
-      <div className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label="Push Reclasses" style={{ width: 'max(60vw, 420px)', maxWidth: '100vw', display: 'flex', flexDirection: 'column' }}>
+      <div className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label="Push Reclasses" style={{ width: 'max(72vw, 420px)', maxWidth: '100vw', display: 'flex', flexDirection: 'column' }}>
         <div className="modal-header">
           <div>
             <h3 style={{ margin: 0 }}>Push Reclasses To Intacct</h3>
@@ -669,7 +669,7 @@ function SearchPick({ id, source, label, value, onChange, placeholder, exclude =
 }
 
 // Neil, 12/14/2026: Change This Line and a question open at the standard
-// record width (72%, like a task or a ticket), not the small 60% sheet.
+// record width (72%, like a task or a ticket), capped like them.
 // A phone keeps its full-width sheet.
 export const amaSheetWidth = () => (typeof window !== 'undefined' && window.innerWidth <= 640 ? '100%' : RECORD_SHEET_WIDTH);
 

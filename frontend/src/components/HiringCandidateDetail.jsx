@@ -636,7 +636,7 @@ export default function CandidateDetailModal({
     </div>
   );
 
-  // A sheet from the right (shared Modal, the 60% rule), the full-screen
+  // A sheet from the right (shared Modal, the 72% rule), the full-screen
   // bottom sheet on a phone (11/14/2026). A note typed but not added asks
   // before the card closes - Add Note keeps it.
   const header = (titleId, requestClose) => (

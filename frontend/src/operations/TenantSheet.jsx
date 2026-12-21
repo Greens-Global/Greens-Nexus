@@ -342,7 +342,7 @@ export default function TenantSheet({ customerId, onClose }) {
   ) : 'Tenant';
 
   return (
-    <Modal title={title} onClose={onClose} width="60vw"
+    <Modal title={title} onClose={onClose} width="72vw"
       footer={(close) => (
         <>
           <span style={{ marginRight: 'auto', fontSize: FS.label, color: 'var(--muted)' }}>Tenant details are changed in Cubby.</span>

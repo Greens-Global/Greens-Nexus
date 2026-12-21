@@ -1600,7 +1600,7 @@ function LedgerBulkAdd({ section, profileId, categories, asOf, onClose, onSave, 
   // the account table; Fill Screen still takes the whole window.
   const size = full
     ? { maxWidth: '100vw', width: '100vw', height: '100vh', maxHeight: '100vh', borderRadius: 0 }
-    : { maxWidth: '100%', width: 'max(60vw, min(1400px, 96vw))' };
+    : { maxWidth: '100%', width: 'max(72vw, min(1400px, 96vw))' };
   // Anything picked or typed: the app's popup guard asks before a click outside or Escape drops it.
   const dirty = !!entity || typed || Object.keys(rows).length > 0;
   return (

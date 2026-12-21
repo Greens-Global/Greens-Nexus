@@ -233,7 +233,7 @@ function AddCompetitorModal({ data, onClose, onSaved }) {
   };
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   return (
-    <Modal title="Add Competitor" onClose={onClose} width="60vw" minHeight="60vh" footer={<>
+    <Modal title="Add Competitor" onClose={onClose} width="72vw" minHeight="60vh" footer={<>
       <button type="button" className="secondary-btn" onClick={onClose}>Cancel</button>
       <button type="button" className="primary-btn" onClick={save} disabled={busy}>{busy ? 'Saving' : 'Add Competitor'}</button>
     </>}>
@@ -285,7 +285,7 @@ export function ImportModal({ data, onClose, onDone }) {
     } finally { setBusy(''); }
   };
   return (
-    <Modal title="Import Manual Rates" onClose={onClose} width="60vw" minHeight="60vh" footer={<>
+    <Modal title="Import Manual Rates" onClose={onClose} width="72vw" minHeight="60vh" footer={<>
       <button type="button" className="secondary-btn" onClick={onClose}>Cancel</button>
       <button type="button" className="primary-btn" onClick={commit} disabled={!check?.ok || !!busy}>
         {busy === 'save' ? 'Saving' : `Save ${check?.ok || 0} ${check?.ok === 1 ? 'Row' : 'Rows'}`}
@@ -461,7 +461,7 @@ export default function CmaCompSet({ facility, onSection }) {
           onClose={() => setModal('')} onDone={(n, skipped) => { setModal(''); setNote(`Imported ${n} ${n === 1 ? 'rate' : 'rates'}${skipped ? `, ${skipped} rows skipped` : ''}.`); load(); }} />
       )}
       {modal === 'web' && (
-        <Modal title="Website Reading & Nearby Facilities" onClose={() => { setModal(''); load(); }} width="60vw" minHeight="60vh">
+        <Modal title="Website Reading & Nearby Facilities" onClose={() => { setModal(''); load(); }} width="72vw" minHeight="60vh">
           <Market facility={facility} />
         </Modal>
       )}

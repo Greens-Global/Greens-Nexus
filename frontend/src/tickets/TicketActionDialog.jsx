@@ -86,7 +86,7 @@ export function TicketActionDialog({ mode, ticket, targetStatus = 'resolved', on
     } catch (e) { appDialog.alert(e?.message || String(e)); setBusy(false); }
   };
   return (
-    // The shared popup size (60vw, at least 60vh; a full-screen sheet on
+    // The shared popup size (72vw, at least 60vh; a full-screen sheet on
     // phones) - it was a fixed 480px box floating mid-page.
     <Modal title={title} onClose={onClose} minHeight="60vh" footer={
       <>

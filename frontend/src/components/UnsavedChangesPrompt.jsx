@@ -31,7 +31,7 @@ export default function UnsavedChangesPrompt({ onKeepEditing, onDiscard, onSave,
       onClick={(e) => { if (e.target === e.currentTarget) onKeepEditing(); }}
     >
       {/* A question stays a centered card, sized to its words: no nx-popup
-          (the 60% content floor and the right-edge sheet geometry are for
+          (the 72% content floor and the right-edge sheet geometry are for
           records and forms - style.css "Sheets", Neil 11/01/2026). */}
       <div className="modal-content nx-center" data-nx-question="" style={{ display: 'flex', flexDirection: 'column', width: '100%', maxWidth: 440, minHeight: 0 }}
         onClick={(e) => e.stopPropagation()}>

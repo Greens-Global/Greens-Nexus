@@ -1,5 +1,5 @@
 // Operations > Reports: the pieces the Run / Download dialog and the Schedule
-// dialog share - the 60% popup shell (CLAUDE.md), period, facilities (a
+// dialog share - the 72% popup shell (CLAUDE.md), period, facilities (a
 // dropdown with checkboxes, not chips), report options, file format, and the
 // Nexus People picker for recipients.
 import { formatDate } from '../lib/datetime';

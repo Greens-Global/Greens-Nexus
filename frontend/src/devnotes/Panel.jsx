@@ -1,4 +1,4 @@
-// The Build Mode panel: a 60vw sheet (full screen on phones) with Queue /
+// The Build Mode panel: a 72vw sheet (full screen on phones) with Queue /
 // Sessions / Settings. Queue = pins grouped by Build Session with Send To
 // Claude Code at the top; Sessions = every session with its PR and a Stats
 // strip; Settings = Send Instantly, Where Claude Code Runs, Pins On Load, Build
