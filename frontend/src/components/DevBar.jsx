@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { FlaskConical, ExternalLink, ShieldCheck } from 'lucide-react';
+import { FlaskConical, ExternalLink, GitMerge, ShieldCheck } from 'lucide-react';
 import { api } from '../api';
 import { useDevSite } from '../lib/devSite';
+import { markDevTab } from '../lib/devTab';
+import { pollWhileVisible } from '../lib/pollWhileVisible';
 import { formatDate } from '../lib/datetime';
 
 // The Development Environment bar ("You Are in Dev" until Neil, 12/21/2026:
@@ -17,6 +19,9 @@ import { formatDate } from '../lib/datetime';
 // Open in Production (this same page on the live site, a new tab) and, for
 // those who may read the dev guard (Administrators), the alerts it held back
 // in the last 7 days (routers/dev_guard.py alerts_this_week).
+// It also says how many updates are on dev and not in production (the Map's own
+// count, GET /nexus-map/pulls testingTotal) and marks the browser tab
+// (lib/devTab.js).
 export const PROD_ORIGIN = 'https://nexus.greensglobal.com';
 
 // "7 days ago" - the exact day rides in the title.
@@ -34,6 +39,19 @@ export default function DevBar() {
   const { dev, copiedAt } = useDevSite();
   const barRef = useRef(null);
   const [held, setHeld] = useState(null);
+  const [ahead, setAhead] = useState(0);
+
+  useEffect(() => (dev ? markDevTab() : undefined), [dev]);
+
+  // No answer (no GitHub token, an outside guest) = no count, never an error.
+  useEffect(() => {
+    if (!dev) return undefined;
+    let live = true;
+    const ask = () => api.nexusMapPulls().then((a) => { if (live && a?.testingTotal != null) setAhead(a.testingTotal); }).catch(() => {});
+    ask();
+    const stop = pollWhileVisible(ask, 10 * 60 * 1000);
+    return () => { live = false; stop(); };
+  }, [dev]);
 
   useLayoutEffect(() => {
     const root = document.documentElement;
@@ -58,14 +76,17 @@ export default function DevBar() {
   if (!dev) return null;
   const when = copiedWords(copiedAt);
   const data = when
-    ? <span title={`Copied from production ${formatDate(copiedAt)}`}>Data copied from production {when}.</span>
-    : 'Data has not been copied from production yet.';
+    ? <span title={`Copied from production ${formatDate(copiedAt)}`}>Data copied {when}.</span>
+    : 'Data not copied from production yet.';
   const openProd = () => {
     const { pathname, search, hash } = window.location;
     window.open(PROD_ORIGIN + pathname + search + hash, '_blank', 'noopener');
   };
   const openHeld = () => window.dispatchEvent(new CustomEvent('nexus:navigate',
     { detail: { view: 'admin-console', sub: 'access:dev-testers' } }));
+  // The Release tab for a Super Administrator, the Map's Changes for the rest.
+  const openAhead = () => window.dispatchEvent(new CustomEvent('nexus:navigate',
+    { detail: { view: 'whats-new', sub: 'release' } }));
 
   return (
     <div ref={barRef} role="region" aria-label="Development Environment" className="nx-dev-bar">
@@ -74,8 +95,14 @@ export default function DevBar() {
         <b className="nx-dev-label">Development Environment</b>
         <span className="nx-dev-rule" aria-hidden="true" />
         <p className="nx-dev-text">
-          Changes here never reach production, and alerts go only to Dev Testers. {data}
+          What you enter stays in dev. Alerts reach only Dev Testers. {data}
         </p>
+        {ahead > 0 && (
+          <button type="button" className="nx-dev-btn is-quiet" onClick={openAhead}
+            title="Updates on the dev site that are not in production yet - see them on What's New">
+            <GitMerge size={14} aria-hidden="true" />{ahead} {ahead === 1 ? 'Update' : 'Updates'} Not in Production
+          </button>
+        )}
         {held > 0 && (
           <button type="button" className="nx-dev-btn is-quiet" onClick={openHeld}
             title="Email, Teams and phone alerts dev did not send in the last 7 days - see them under Settings > People & Access">

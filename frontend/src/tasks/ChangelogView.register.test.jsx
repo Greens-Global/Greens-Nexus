@@ -18,7 +18,7 @@ vi.mock('../api', () => ({
 }));
 vi.mock('../contexts/RoleContext', () => ({
   MODULES: [{ id: 'tickets', label: 'Tickets' }, { id: 'tasks', label: 'Tasks' }],
-  useRole: () => ({ myEmail: 'reader@greensglobal.com', can: () => false, myGrantedModules: new Map(), isExternal: who.isExternal }),
+  useRole: () => ({ myEmail: 'reader@greensglobal.com', can: () => false, myGrantedModules: new Map(), isExternal: who.isExternal, myLevel: who.level || 1 }),
 }));
 
 import { api } from '../api';
@@ -304,6 +304,20 @@ describe('the side column', () => {
     fireEvent.click(within(coming).getByRole('button', { name: /See Them on the Map/ }));
     await waitFor(() => expect(document.querySelector('.module-tabs-inline .module-tab-inline-btn.active').textContent).toContain('Map'));
     expect(window.location.search).toContain('show=changes');
+  });
+
+  it('says how many updates are not in production yet', async () => {
+    api.nexusMapPulls.mockResolvedValue({ enabled: true, pulls: [], testingTotal: 41 });
+    render(<Changelog />);
+    await waitFor(() => expect(document.querySelector('[data-latest-coming]')?.textContent).toContain('41 not in production yet'));
+  });
+
+  // The dev bar's "Updates Not in Production" opens /whats-new/release.
+  it('opens the Map on what is not in production for someone with no Release tab', async () => {
+    render(<Changelog activeSub="release" onSubChange={() => {}} />);
+    await waitFor(() => expect(document.querySelector('.module-tabs-inline .module-tab-inline-btn.active').textContent).toContain('Map'));
+    expect(window.location.search).toContain('show=changes');
+    expect(document.querySelector('.module-tabs-inline').textContent).not.toContain('Release');
   });
 
   it('is not drawn when the server has no answer about what is being built', async () => {

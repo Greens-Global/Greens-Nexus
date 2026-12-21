@@ -1,14 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 
-const { site, api } = vi.hoisted(() => ({ site: { dev: true, copiedAt: '' }, api: { getDevGuard: vi.fn() } }));
+const { site, api } = vi.hoisted(() => ({ site: { dev: true, copiedAt: '' }, api: { getDevGuard: vi.fn(), nexusMapPulls: vi.fn() } }));
 vi.mock('../api', () => ({ api }));
 vi.mock('../lib/devSite', () => ({ useDevSite: () => site }));
 
 import DevBar, { copiedWords, PROD_ORIGIN } from './DevBar';
 
 describe('DevBar', () => {
-  beforeEach(() => { site.dev = true; site.copiedAt = ''; api.getDevGuard.mockReset(); });
+  beforeEach(() => { site.dev = true; site.copiedAt = ''; api.getDevGuard.mockReset(); api.nexusMapPulls.mockReset(); api.nexusMapPulls.mockRejectedValue(new Error('404')); });
 
   it('says nothing off the dev site', () => {
     site.dev = false;
@@ -31,6 +31,16 @@ describe('DevBar', () => {
     api.getDevGuard.mockResolvedValue({ alertsThisWeek: 12 });
     render(<DevBar />);
     expect(await screen.findByText(/12 Alerts Held This Week/)).toBeTruthy();
+  });
+
+  it('says how many updates are not in production, and opens them', async () => {
+    api.getDevGuard.mockRejectedValue(new Error('403'));
+    api.nexusMapPulls.mockResolvedValue({ enabled: true, testingTotal: 41 });
+    const heard = vi.fn();
+    window.addEventListener('nexus:navigate', heard, { once: true });
+    render(<DevBar />);
+    fireEvent.click(await screen.findByRole('button', { name: /41 Updates Not in Production/ }));
+    expect(heard.mock.calls[0][0].detail).toEqual({ view: 'whats-new', sub: 'release' });
   });
 
   it('words the copy day', () => {
