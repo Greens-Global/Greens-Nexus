@@ -6,7 +6,7 @@ import { formatDate, formatDateTime } from '../../lib/datetime';
 import { formatAmount } from './Amount';
 import { control } from './reportControls';
 import { Chip } from './LoanSetupDialog';
-import { downloadBlob } from './reportModel';
+import { downloadBlob, isHistoricalEntity } from './reportModel';
 import { AvatarName, RECORD_SHEET_WIDTH } from '../../tasks/components';
 import { useBackdropClose } from './LoanDialogs';
 import { LineFacts } from './AskAccountantDialog';
@@ -18,7 +18,7 @@ import { EdgeTable } from './columnEdges';
 // AMA, change request 13 (Charmi, Oct 22 call):
 //   - Other Side: the account(s) the money came from or went to, read from
 //     the line's journal entry, on the first screen (no two clicks).
-//   - Nexus Note: typed in the grid, saved per line, seen by the bookkeeper.
+//   - Note (Nexus Note until Neil, 12/22/2026: "Change Nexus Note to Note"): typed in the grid, saved per line, seen by the bookkeeper.
 //     It stays in Nexus - nothing sends it to Intacct.
 //   - Memo (Neil, 12/02/2026: "the memo would be able to go back to
 //     Intacct"): the line's own memo, corrected in the same dialog as the GL
@@ -189,7 +189,7 @@ export function MemoCell({ row, onOpen }) {
   return <FieldCell row={row} kind="memo" text={row.memo || row.cardMemo || ''} onOpen={onOpen} />;
 }
 
-/** The Nexus Note, typed in the grid; saved when the box loses focus or on Enter.
+/** The Note, typed in the grid; saved when the box loses focus or on Enter.
  *  It stays in Nexus - never sent to Intacct.
  *  Keyed by the row and its saved note, so a reload shows the stored text. */
 export function NoteCell({ row, onSaved }) {
@@ -206,7 +206,7 @@ export function NoteCell({ row, onSaved }) {
   return (
     <input type="text" value={v} maxLength={4000} onChange={(e) => { setV(e.target.value); setState(''); }} onBlur={save}
       onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); }}
-      aria-label={`Nexus Note for ${row.entryNo || row.accountNo || 'line'}`} placeholder="Add a Nexus Note" title={err || v || 'Stays in Nexus - not sent to Intacct'}
+      aria-label={`Note for ${row.entryNo || row.accountNo || 'line'}`} placeholder="Add a Note" title={err || v || 'Stays in Nexus - not sent to Intacct'}
       style={{ ...control, height: 26, width: '100%', minWidth: 180, boxSizing: 'border-box', fontSize: 13, ...(err ? { borderColor: 'var(--bad-fg, #dc2626)' } : {}), ...(state === 'saving' ? { opacity: 0.6 } : {}) }} />
   );
 }
@@ -606,9 +606,11 @@ export function changeSummary(rv) {
 
 const dimCache = {};
 /** A ledger dimension's values ({code, name}), read once. The locations are
- *  the entity list, already narrowed to the entities the person can read. */
+ *  the entity list, already narrowed to the entities the person can read,
+ *  without the historical (H) ones (Neil, 12/22/2026: "remove historical
+ *  entities from locations in AMA"). */
 const readDimension = (kind) => (kind === 'location'
-  ? api.getAccountingLocations().then((d) => ({ values: (d?.entities || []).map((e) => ({ code: e.code, name: e.name || '' })) }))
+  ? api.getAccountingLocations().then((d) => ({ values: (d?.entities || []).filter((e) => !isHistoricalEntity(e)).map((e) => ({ code: e.code, name: e.name || '' })) }))
   : api.getAccountingDimensionValues(kind));
 function useDimension(kind, on) {
   const [state, setState] = useState(null);
@@ -785,7 +787,7 @@ export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassM
             <h3 style={{ margin: 0 }}>Change This Line</h3>
             <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>
               {editMode
-                ? `Pick what this line should say in Intacct. ${isBookkeeper ? 'No approval needed - you preview the change and make it' : 'A bookkeeper reviews it, previews the change and makes it'} on the original entry - the amount and the date never change. The Nexus Note stays in Nexus.`
+                ? `Pick what this line should say in Intacct. ${isBookkeeper ? 'No approval needed - you preview the change and make it' : 'A bookkeeper reviews it, previews the change and makes it'} on the original entry - the amount and the date never change. The Note stays in Nexus.`
                 : `Pick where this line belongs. ${isBookkeeper ? 'No approval needed - you push' : 'A bookkeeper reviews it and pushes'} a new reclass entry - the original entry is never changed.`}
               {status && !afresh && <span style={{ color: status === 'Sent Back' || status === CHECK ? 'var(--bad-fg, #dc2626)' : 'var(--text-primary)', fontWeight: 600 }}> {reclassLabel(rv)}.</span>}
             </div>
@@ -799,7 +801,7 @@ export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassM
             <div style={{ fontSize: 13, marginTop: 4 }}>
               <strong>Source Account: </strong>{side?.all?.length ? side.all.map((o) => `${acct(o)} ${o.amount < 0 ? `(${formatAmount(-o.amount)})` : formatAmount(o.amount)}`).join('; ') : '-'}
             </div>
-            {row.note && <div style={{ fontSize: 13, marginTop: 4 }}><strong>Nexus Note: </strong>{row.note}</div>}
+            {row.note && <div style={{ fontSize: 13, marginTop: 4 }}><strong>Note: </strong>{row.note}</div>}
           </div>
           {status === 'Sent Back' && rv.reviewNote && <div role="note" style={{ ...bad, color: 'var(--text-primary)' }}>Sent back: {rv.reviewNote}</div>}
           {rv?.pushError && (status === AWAITING || status === CHECK) && !flow.error && <div role="alert" style={bad}>The last push did not go through: {rv.pushError}</div>}
