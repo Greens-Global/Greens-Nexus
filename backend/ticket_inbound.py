@@ -427,14 +427,9 @@ def file_files(db, cfg: dict, msg: dict, t, user: dict, kept_html: str,
     return stored, skips
 
 
-def _list_files(cfg: dict, msg: dict) -> list[dict]:
-    if not msg.get("hasAttachments"):
-        return []
-    try:
-        return list_attachments(mailbox_of(cfg), msg.get("id") or "")
-    except Exception as e:
-        print(f"[ticket-inbound] could not list attachments: {e}")
-        return []
+def _list_files(cfg: dict, msg: dict, kept_html: str, has_text: bool) -> tuple[list[dict], str]:
+    return mail_inbound.list_files(mailbox_of(cfg), msg, kept_html, has_text=has_text,
+                                   lister=lambda *a: list_attachments(*a))
 
 
 def _run_after(bt: BackgroundTasks) -> None:
@@ -550,13 +545,15 @@ def ingest_message(db, cfg: dict, msg: dict) -> str:
         content, ctype = _new_part(msg)
         text = unwrap_mailtos(db, t, _clean(content, ctype))
         kept_html = body_parse.strip_quoted_html(content) if ctype != "text" else ""
-        files = _list_files(cfg, msg)          # Graph, before the row lock below
+        files, note = _list_files(cfg, msg, kept_html, bool(text))   # Graph, before the row lock below
         # Locked like the route: an @mention adds watchers (a JSON read-modify-write).
         t = T._conversation_ticket_or_404(db, t.id, lock=True, confidential=True)
+        if not text and note:
+            return finish("failed", note)
         if not text and not files:
             return finish("refused", "reply had no new text (only quoted history or a signature)",
                           status="ignored")
-        row.outcome, row.status, row.reason = "comment", "posted", ""
+        row.outcome, row.status, row.reason = "comment", "posted", note
         db.add(row)                   # committed with the comment, in one transaction
         bt = BackgroundTasks()
         if text:
@@ -594,16 +591,18 @@ def ingest_message(db, cfg: dict, msg: dict) -> str:
 
     subject = parse.clean_subject(msg.get("subject") or "")
     description = _description(msg)
-    files = _list_files(cfg, msg)
-    if not subject and not description and not files:
-        return finish("refused", "empty email (no subject, text or files)", status="ignored")
     content, ctype = _new_part(msg)
     kept_html = body_parse.strip_quoted_html(content) if ctype != "text" else ""
+    files, note = _list_files(cfg, msg, kept_html, bool(description))
+    if not subject and not description and not files:
+        if note:
+            return finish("failed", note)
+        return finish("refused", "empty email (no subject, text or files)", status="ignored")
 
     body = T.TicketBody(subject=subject or "(No Subject)", description=description, type="other",
                         priority="medium", hr_department_id=dept.id, requester_email="",
                         watcher_emails=_collaborators(db, cfg, msg, author))
-    row.outcome, row.status, row.reason = "created", "posted", ""
+    row.outcome, row.status, row.reason = "created", "posted", note
     db.add(row)                       # committed with the ticket, in one transaction
     bt = BackgroundTasks()
     try:
