@@ -898,8 +898,8 @@ class EditOriginalTests(_Base):
         self.assertIn("Entity 30000 would be 1,200.00 out, entity 32000 would be 1,200.00 out", why[0])
         same = {**rv, "fields": {"location": {"id": "30002"}}}                              # another location of 30000: fine
         self.assertEqual(ama_review.entity_balance_problems(batch, ama_review.edit_update(batch, [(1, same)], "me"), parents), [])
-        # A location whose entity cannot be told (the books did not answer) stops too.
-        self.assertIn("could not tell which entity", ama_review.entity_balance_problems(batch, ama_review.edit_update(batch, [(1, same)], "me"), {})[0])
+        # A location whose entity cannot be told is left to Intacct, which refuses an unbalanced entry whole (12/23/2026).
+        self.assertEqual(ama_review.entity_balance_problems(batch, ama_review.edit_update(batch, [(1, same)], "me"), {}), [])
         # No location moved: the entry goes back as Intacct already holds it, nothing to check.
         plain = {**rv, "fields": {}}
         self.assertFalse(ama_review.moves_location(batch, [(1, plain)]))

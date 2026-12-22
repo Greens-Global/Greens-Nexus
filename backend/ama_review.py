@@ -678,8 +678,11 @@ def entity_balance_problems(batch: dict, update: dict, parents: dict) -> list[st
         rows.append((str(a.get("LOCATION") or "").strip(), amt * (-1 if str(a.get("TR_TYPE")) == "-1" else 1)))
     nets, unknown = _nets(rows, parents)
     if unknown:
-        return [f"Nexus could not tell which entity location {', '.join(sorted(set(unknown)))} belongs to, so it cannot check "
-                "that the entry still balances within each entity. Nothing was sent. Make this change in Intacct."]
+        # 12/23/2026 (IA-1293974, IA-1296090): a location the books' list does
+        # not place held good changes. Intacct checks every entity balances
+        # itself and refuses the whole entry, changing nothing, when one does
+        # not (entry 94919) - so Nexus leaves that one to Intacct.
+        return []
     off = {e: v for e, v in nets.items() if abs(v) >= 0.005}
     if not off:
         return []
