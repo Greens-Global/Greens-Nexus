@@ -1291,6 +1291,23 @@ keep the diff minimal.
   and more professional" - never fold the quiet modules away. Phones keep
   their cards and their own header (a follow-up). Tests that need the phone
   layout call `changelogTestWindow.onPhone()`.
+- **Dev is told apart, and the release stays on GitHub (Neil, 12/21/2026,
+  `components/DevBar.jsx`, `lib/devTab.js`, `release/ReleaseTab.jsx`,
+  `release_readiness.py`).** On the dev site only (the SERVER says,
+  `lib/devSite.js`): the blue Development Environment bar - never a close
+  button (Neil) - with the updates not in production, the alerts dev held back
+  in the last 7 days (Administrators) and Open in Production; and the browser
+  tab reads "DEV · Nexus" with a blue icon. How many updates are on `dev` and
+  not on `main` is ONE count, `testingTotal` on `GET /nexus-map/pulls` - the
+  bar, What's New > Latest (Coming Next) and Release read it, never a second
+  one. What's New > Release (Super Administrators, `GET /whats-new/release`)
+  says whether dev is ready: the checks on dev, production fixes missing from
+  dev, new database tables, what is waiting and who built it. It READS only: a
+  part GitHub would not answer is named and is never "ready". A person merges
+  the release on GitHub - never add a "sync to production" button, a merge to
+  `main` or a token that can write to it (the dev site is the thing being
+  tested), and never a copy of production into dev on demand (it would wipe
+  testing under way).
 - **What's New > Builders (Neil, 12/16/2026: "Administrators", "its own" tab,
   keep Written With Claude; `builders/BuildersTab.jsx`,
   `routers/builders.py`).** Who built Nexus: share of the code in Nexus

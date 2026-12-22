@@ -4448,3 +4448,5 @@ api.saveAssetMapLink = (id, link) => req(`/property-assets/${encodeURIComponent(
   .then((r) => { _getCache.delete('/property-assets/place-index'); return r; });
 // What's New > Builders (Neil, 12/16/2026): who built Nexus, counted from git by the API deploy. Administrators only.
 api.whatsNewBuilders = () => req('/whats-new/builders');
+// What's New > Release (Neil, 12/21/2026): is dev ready for production - Super Administrators only, read only.
+api.whatsNewRelease = () => req('/whats-new/release');

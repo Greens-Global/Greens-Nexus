@@ -284,6 +284,7 @@ def test_testing_lists_what_is_on_dev_and_not_in_production_newest_first(github)
     out = nexus_map.open_pulls()
     rows = out["testing"]
     assert [r["number"] for r in rows] == [14, 13, 12]
+    assert out["testingTotal"] == 3
     assert [r["title"] for r in rows] == ["A third change", "People: probation dates", "Tickets: Mine leads"]
     assert rows[0]["modules"] == [{"key": "tickets", "files": 1}]
     assert rows[0]["url"].endswith("/pull/14") and rows[0]["mergedAt"] == "2026-12-09T10:00:00Z"
