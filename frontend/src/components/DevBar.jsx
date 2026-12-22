@@ -1,9 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { FlaskConical, ExternalLink, GitMerge, ShieldCheck } from 'lucide-react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ChevronDown, FlaskConical, ExternalLink, GitMerge, ShieldCheck } from 'lucide-react';
 import { api } from '../api';
 import { useDevSite } from '../lib/devSite';
 import { markDevTab } from '../lib/devTab';
 import { pollWhileVisible } from '../lib/pollWhileVisible';
+import { useIsMobile } from '../lib/useIsMobile';
+
+// On a phone the bar is one thin line; the rest opens from its name.
+const DevSheet = lazy(() => import('./DevSheet'));
 import { formatDate } from '../lib/datetime';
 
 // The Development Environment bar ("You Are in Dev" until Neil, 12/21/2026:
@@ -39,7 +43,9 @@ export default function DevBar() {
   const { dev, copiedAt } = useDevSite();
   const barRef = useRef(null);
   const [held, setHeld] = useState(null);
-  const [ahead, setAhead] = useState(0);
+  const [ahead, setAhead] = useState(null);
+  const isPhone = useIsMobile('(max-width: 900px)');
+  const [open, setOpen] = useState(false);
 
   useEffect(() => (dev ? markDevTab() : undefined), [dev]);
 
@@ -92,7 +98,11 @@ export default function DevBar() {
     <div ref={barRef} role="region" aria-label="Development Environment" className="nx-dev-bar">
       <div className="nx-dev-row">
         <FlaskConical size={16} aria-hidden="true" className="nx-dev-icon" />
-        <b className="nx-dev-label">Development Environment</b>
+        {isPhone ? (
+          <button type="button" className="nx-dev-label nx-dev-more" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-expanded={open}>
+            <span>Development Environment</span><ChevronDown size={14} aria-hidden="true" />
+          </button>
+        ) : <b className="nx-dev-label">Development Environment</b>}
         <span className="nx-dev-rule" aria-hidden="true" />
         <p className="nx-dev-text">
           What you enter stays in dev. Alerts reach only Dev Testers. {data}
@@ -113,6 +123,11 @@ export default function DevBar() {
           <span className="nx-dev-btn-word">Open in Production</span><ExternalLink size={14} aria-hidden="true" />
         </button>
       </div>
+      {isPhone && open && (
+        <Suspense fallback={null}>
+          <DevSheet copied={data} ahead={ahead} held={held} onAhead={openAhead} onHeld={openHeld} onProd={openProd} onClose={() => setOpen(false)} />
+        </Suspense>
+      )}
     </div>
   );
 }
