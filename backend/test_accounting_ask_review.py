@@ -1305,6 +1305,34 @@ class EditOriginalTests(_Base):
         self.assertEqual(self._review(a["id"]).reclass_status, "Pushed")
         self.assertNotEqual(self._review(b["id"]).reclass_status, "Pushed")
 
+    # 12/22/2026: "Accounting service: entry not found" named no entry and
+    # stopped all five picks. The entry the ledger no longer holds is held,
+    # named, and the others still preview and push.
+    def test_an_entry_the_ledger_no_longer_has_is_named_and_the_rest_still_push(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        assumptions.AMA_PUSH_BATCH_LIMIT = 4
+        a, b = self._propose("L1"), self._propose("L2")
+        real = accounting._acct_get
+
+        async def gone(path, params):
+            if path.endswith("/entry") and params.get("id") == b["entryId"]:
+                raise accounting.UpstreamError(404, "Accounting service: entry not found")
+            return await real(path, params)
+        accounting._acct_get = gone
+        try:
+            pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [a["id"], b["id"]]})
+            self.assertEqual(pv.status_code, 200, pv.text)
+            pv = pv.json()
+            self.assertEqual((pv["pushIds"], pv["heldIds"]), ([a["id"]], [b["id"]]))
+            held = next(e for e in pv["entries"] if b["id"] in e["ids"])
+            self.assertIn("Entry IA-1293973: the ledger no longer has this entry", held["problems"][0])
+            r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": pv["pushIds"]})
+            self.assertEqual([x["outcome"] for x in r.json()["results"]], ["edited"])
+            self.assertEqual(self._review(a["id"]).reclass_status, "Pushed")
+            self.assertNotEqual(self._review(b["id"]).reclass_status, "Pushed")
+        finally:
+            accounting._acct_get = real
+
     def test_a_line_already_moved_in_intacct_is_marked_pushed_without_sending(self):
         assumptions.AMA_PUSH_TO_INTACCT = True
         rv = self._propose()
