@@ -7448,6 +7448,10 @@ class AccountingAmaLineReview(Base):
     answer_by        = Column(String, default="", index=True)
     answer_set_by    = Column(String, default="")
     answer_set_at    = Column(String, default="")
+    # Neil, 12/21/2026 ("we need an option for undo"): the push-log row this
+    # change puts back (Push Reclasses > History > Undo), '' for any other
+    # change. Cleared whenever the line gets a new change of its own.
+    undo_of          = Column(String, default="")
 
 
 class ShiftNoShowAlert(Base):

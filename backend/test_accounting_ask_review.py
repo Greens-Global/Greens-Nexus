@@ -1335,5 +1335,169 @@ class EditOriginalTests(_Base):
             assumptions.AMA_BOOKKEEPER_SEED_NAMES = keep
 
 
+
+class PushPageTests(_Base):
+    """Push Reclasses as its own page (Neil, 12/21/2026): every waiting
+    change, the push history to audit, Undo and Edit & Push Again - both
+    only STAGE a change that then goes through the ordinary preview and push."""
+
+    def setUp(self):
+        super().setUp()
+        assumptions.AMA_RECLASS_MODE = "edit_original"
+        assumptions.AMA_PUSH_BATCH_LIMIT = 5
+        assumptions.AMA_BOOKS_CLOSED_THROUGH = ""
+        assumptions.AMA_CLOSED_PERIOD_ONLY = True
+        self._env = {k: os.environ.get(k) for k in intacct_client.REQUIRED_ENV}
+        for k in intacct_client.REQUIRED_ENV:
+            os.environ[k] = f"{k.lower()}-value"
+        self.fake = FakeIntacct()
+        intacct_client._default_post = self.fake
+        intacct_client.configured = lambda: True
+        for line in self.lines:
+            line["intacct_record_no"] = {"L1": "9001", "L1b": "9002", "L2": "9101", "L2b": "9102"}.get(line["line_id"], "")
+
+    def tearDown(self):
+        for k, v in self._env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        super().tearDown()
+
+    def _propose(self, **kw):
+        _as(ANSWER)
+        r = self.client.post("/accounting/ask/lines/reclass", json={**body("L1"), "toAccount": "61000", **kw})
+        self.assertEqual(r.status_code, 200, r.text)
+        _as(BOOK)
+        return r.json()
+
+    def _push_now(self, ids):
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": ids})
+        self.assertEqual(pv.status_code, 200, pv.text)
+        pv = pv.json()
+        r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": pv["pushIds"]})
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()
+
+    def _history(self, query=""):
+        r = self.client.get(f"/accounting/ask/push-history{query}")
+        self.assertEqual(r.status_code, 200, r.text)
+        return r.json()
+
+    def test_ready_lists_every_waiting_change_before_and_after(self):
+        rv = self._propose()
+        d = self.client.get("/accounting/ask/push-ready").json()
+        self.assertTrue(d["mayPush"])
+        self.assertEqual(d["limit"], 5)
+        row = next(x for x in d["rows"] if x["id"] == rv["id"])
+        self.assertEqual(row["changes"], [{"label": "Account", "before": "63501 ? Ask My Accountant", "after": "61000 Repairs"}])
+        self.assertEqual(row["proposedBy"], ANSWER)
+        _as(EDITOR)             # not a bookkeeper: nothing to push
+        d = self.client.get("/accounting/ask/push-ready").json()
+        self.assertEqual((d["mayPush"], d["rows"]), (False, []))
+
+    def test_preview_names_every_line_on_an_entry_held_or_not(self):
+        rv = self._propose()
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+        self.assertEqual(pv["entries"][0]["ids"], [rv["id"]])
+
+    def test_history_shows_what_changed_and_filters(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        rv = self._propose()
+        self._push_now([rv["id"]])
+        h = self._history()
+        self.assertEqual(h["total"], 1)
+        row = h["rows"][0]
+        self.assertEqual((row["outcome"], row["group"], row["by"], row["entryNo"], row["entity"]), ("edited", "pushed", BOOK, "1294340", "15000"))
+        self.assertEqual([(c["label"], c["before"], c["after"]) for c in row["lines"][0]["changes"]], [("Account", "63501", "61000")])
+        self.assertTrue(row["mayUndo"] and row["mayEdit"])
+        self.assertEqual(self._history("?outcome=failed")["total"], 0)
+        self.assertEqual(self._history(f"?by={BOOK2}")["total"], 0)
+        self.assertEqual(self._history("?q=61000")["total"], 1)
+        self.assertEqual(self._history(f"?from={row['day']}&to={row['day']}")["total"], 1)
+        self.assertEqual(self._history("?from=2020-01-01&to=2020-01-31")["total"], 0)
+
+    def test_history_is_for_bookkeepers_and_their_entities(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        self._push_now([self._propose()["id"]])
+        _as(EDITOR)
+        self.assertEqual(self.client.get("/accounting/ask/push-history").status_code, 403)
+        db = database.SessionLocal()
+        try:
+            db.add(models.NexusAccessScope(id=str(uuid.uuid4()), email=BOOK, module_id="accounting", scope_type="ledger", scope_id="56000"))
+            db.commit()
+        finally:
+            db.close()
+        _as(BOOK)               # now limited to 56000: the 15000 push is not theirs to see
+        self.assertEqual(self._history()["total"], 0)
+
+    def test_undo_puts_the_line_back_through_the_same_preview_and_push(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        rv = self._propose()
+        self._push_now([rv["id"]])
+        log_id = self._history()["rows"][0]["id"]
+        next(x for x in self.lines if x["line_id"] == "L1").update(gl_code="61000", account_name="Repairs")   # the books caught up
+        r = self.client.post(f"/accounting/ask/push-log/{log_id}/undo")
+        self.assertEqual(r.status_code, 200, r.text)
+        ids = r.json()["reviewIds"]
+        self.assertEqual(len(ids), 1)
+        # Staged only: nothing went to Intacct until the push.
+        self.assertEqual(len(self.fake.updates()), 1)
+        self.assertEqual(self._history()["rows"][0]["undo"]["state"], "waiting")
+        res = self._push_now(ids)
+        self.assertEqual(res["results"][0]["outcome"], "edited", res)
+        self.assertIn("<RECORDNO>9001</RECORDNO><ACCOUNTNO>63501</ACCOUNTNO>", self.fake.updates()[-1])
+        rows = self._history()["rows"]
+        undo_row, orig = rows[0], rows[1]
+        self.assertTrue(undo_row["isUndo"])
+        self.assertFalse(undo_row["mayUndo"])
+        self.assertEqual(orig["undo"]["state"], "pushed")
+        self.assertFalse(orig["mayUndo"])
+        self.assertEqual(self.client.post(f"/accounting/ask/push-log/{log_id}/undo").status_code, 409)
+
+    def test_undo_waits_for_the_books_to_catch_up(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        self._push_now([self._propose()["id"]])
+        log_id = self._history()["rows"][0]["id"]
+        r = self.client.post(f"/accounting/ask/push-log/{log_id}/undo")      # the ledger still reads 63501
+        self.assertEqual(r.status_code, 409, r.text)
+        self.assertIn("caught up", r.json()["detail"])
+
+    def test_a_field_empty_before_cannot_be_undone_here(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        self._push_now([self._propose(partyKind="vendor", partyId="V05126", partyName="Home Depot")["id"]])
+        next(x for x in self.lines if x["line_id"] == "L1").update(gl_code="61000")
+        r = self.client.post(f"/accounting/ask/push-log/{self._history()['rows'][0]['id']}/undo")
+        self.assertEqual(r.status_code, 409, r.text)
+        self.assertIn("empty before", r.json()["detail"])
+
+    def test_a_dry_run_is_not_undone(self):
+        rv = self._propose()
+        self._push_now([rv["id"]])          # the push switch is off: recorded only
+        row = self._history()["rows"][0]
+        self.assertEqual((row["group"], row["mayUndo"], row["mayEdit"]), ("dry_run", False, False))
+        self.assertEqual(self.client.post(f"/accounting/ask/push-log/{row['id']}/undo").status_code, 409)
+
+    def test_only_a_bookkeeper_undoes(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        self._push_now([self._propose()["id"]])
+        log_id = self._history()["rows"][0]["id"]
+        _as(EDITOR)
+        self.assertEqual(self.client.post(f"/accounting/ask/push-log/{log_id}/undo").status_code, 403)
+
+    def test_edit_and_push_again(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        rv = self._propose()
+        self._push_now([rv["id"]])
+        row = self._history()["rows"][0]
+        next(x for x in self.lines if x["line_id"] == "L1").update(gl_code="61000", account_name="Repairs")
+        bad = self.client.post(f"/accounting/ask/push-log/{row['id']}/edit", json={"lines": [{"reviewId": row["lines"][0]["reviewId"], "account": {"id": "99999"}}]})
+        self.assertEqual(bad.status_code, 400, bad.text)
+        r = self.client.post(f"/accounting/ask/push-log/{row['id']}/edit", json={"lines": [{"reviewId": row["lines"][0]["reviewId"], "account": {"id": "40100"}}]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self._push_now(r.json()["reviewIds"])
+        self.assertIn("<RECORDNO>9001</RECORDNO><ACCOUNTNO>40100</ACCOUNTNO>", self.fake.updates()[-1])
+
+
 if __name__ == "__main__":
     unittest.main()
