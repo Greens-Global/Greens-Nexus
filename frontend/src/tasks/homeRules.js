@@ -70,29 +70,24 @@ export function dueGroup(iso, today) {
   if (d <= weekEnd(today)) return 'week';
   return 'later';
 }
-export const GROUP_LABEL = { today: 'Today', tomorrow: 'Tomorrow', week: 'This Week', later: 'Later', recurring: 'Recurring', undated: 'No Due Date' };
+export const GROUP_LABEL = { today: 'Today', tomorrow: 'Tomorrow', week: 'This Week', later: 'Later', undated: 'No Due Date' };
 const PRIO_RANK = { urgent: 0, high: 1, medium: 2, low: 3 };
 export const byDueThenPriority = (a, b) => (day(a.dueOn) || '9999').localeCompare(day(b.dueOn) || '9999')
   || (PRIO_RANK[a.priority] ?? 2) - (PRIO_RANK[b.priority] ?? 2)
   || String(a.title || '').localeCompare(String(b.title || ''));
 
 /** Upcoming in the picked window (today .. today+days), grouped, plus the
- *  open tasks with no due date, which the card folds away under one header.
- *  Repeats whose day has not come are their own group, last, so the rows under
- *  Today / Tomorrow / This Week are the ones the lead sentence counted. */
+ *  open tasks with no due date, which the card folds away under one header. */
 export function upcomingGroups(tasks, today, days) {
   const end = addDays(today, days);
   const open = tasks.filter(isOpen);
   const dated = open.filter((t) => day(t.dueOn) >= today && day(t.dueOn) <= end).sort(byDueThenPriority);
   const groups = [];
-  const ahead = (t) => focusBucket(t, today) === 'recurring';
-  for (const t of dated.filter((x) => !ahead(x))) {
+  for (const t of dated) {
     const g = dueGroup(t.dueOn, today);
     const last = groups[groups.length - 1];
     if (last && last.key === g) last.rows.push(t); else groups.push({ key: g, label: GROUP_LABEL[g], rows: [t] });
   }
-  const repeats = dated.filter(ahead);
-  if (repeats.length) groups.push({ key: 'recurring', label: GROUP_LABEL.recurring, rows: repeats });
   const undated = open.filter((t) => !day(t.dueOn)).sort(byDueThenPriority);
   return { groups, undated };
 }
