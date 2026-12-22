@@ -228,6 +228,14 @@ class TaskPermissionTests(unittest.TestCase):
         self.assertIsNotNone(still)
         self.assertEqual(still.name, "Real")
 
+    def test_renaming_a_section_keeps_its_place(self):
+        s = models.TaskSection(id=gen_id(), project_id="", name="Third", position=3, created_at=now_iso())
+        self.db.add(s)
+        self.db.commit()
+        out = update_section(s.id, SectionBody(name="Last"), user=OUTSIDER, db=self.db)
+        self.assertEqual((out["name"], out["position"]), ("Last", 3))
+        self.assertEqual(update_section(s.id, SectionBody(position=0), user=OUTSIDER, db=self.db)["position"], 0)
+
     def test_a_workspace_level_section_stays_unrestricted(self):
         """project_id "" is workspace-level, matching how a task with no project
         is treated - not something this change should start blocking."""
@@ -276,6 +284,18 @@ class HeaderSearchTests(unittest.TestCase):
 
     def _search(self, q, user=OUTSIDER):
         return search_everything(q=q, user=user, db=self.db)
+
+    def test_a_guests_address_follows_the_directorys_rule(self):
+        self.db.add(models.NexusEmployee(id="g1", first_name="Gail", last_name="Guest", identity_type="guest",
+                                         work_email="gail@gmail.com", status="active"))
+        self.db.commit()
+
+        def found(q, user=OUTSIDER):
+            return [p["email"] for p in self._search(q, user=user)["people"]]
+        self.assertEqual(found("gmail"), [])
+        self.assertEqual(found("gail"), [])
+        self.assertEqual(found("gail@gmail.com"), ["gail@gmail.com"])   # an address they already have
+        self.assertEqual(found("gail", MANAGER), ["gail@gmail.com"])
 
     def test_it_finds_a_task_by_title(self):
         titles = [t["title"] for t in self._search("footer")["tasks"]]

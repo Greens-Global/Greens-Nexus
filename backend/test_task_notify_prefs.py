@@ -256,6 +256,20 @@ class ApiAndMuteLinkTests(_DB):
         self.assertIsNone(self.db.query(models.TaskNotifyPref)
                           .filter(models.TaskNotifyPref.email == "someone-else@greensglobal.com").first())
 
+    def test_a_muted_id_the_caller_may_not_see_is_never_named(self):
+        other = "owner@greensglobal.com"
+        self.db.query(models.TaskProject).delete()
+        seen = self._task(title="Mine")
+        hidden = self._task(title="Layoffs", access_level="restricted")
+        hidden.assignee_email, hidden.assignee_emails = other, [other]
+        self.db.add_all([models.TaskProject(id="px", name="Secret Deal", access_level="restricted", owner_email=other),
+                         models.TaskProject(id="py", name="Open", access_level="org", owner_email=other)])
+        self.db.commit()
+        body = {"mutedTaskIds": [seen.id, hidden.id], "mutedProjectIds": ["px", "py"]}
+        out = tasks_router.put_my_task_notify_prefs(body, user={"email": ME, "level": 1}, db=self.db)
+        self.assertEqual([t["title"] for t in out["mutedTasks"]], ["Mine"])
+        self.assertEqual([p["name"] for p in out["mutedProjects"]], ["Open"])
+
     def test_mute_link_page_then_submit(self):
         t = self._task(due_offset=-1, title="Noisy")
         tok = tma.sign_token(t.id, ME)

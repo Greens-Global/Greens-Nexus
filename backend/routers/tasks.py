@@ -423,6 +423,38 @@ def _wall_task(db: Session, user: dict, task_id: str) -> models.Task:
     return t
 
 
+def _openable_tasks(db: Session, user: dict, rows: list) -> list:
+    """The ones of `rows` the caller may open: _wall_task's rule for many
+    tasks in a fixed handful of statements, for a feed that names tasks."""
+    rows = wall_tasks(db, user, rows)
+    if is_manager(user):
+        return rows
+    hidden = [t for t in rows if not task_is_visible(t, user, set())]
+    if not hidden:
+        return rows
+    visible = visible_project_ids(db, user)
+    parents = ParentSight(db, hidden, user=user)
+    hidden = [t for t in hidden if not task_is_visible(t, user, visible, parents)]
+    # A subtask with no project of its own is also seen through the project
+    # its ancestors reach (task_visible_to): read them a level at a time.
+    above = {t.id: t for t in rows}
+    seen, need = set(), {t.parent_task_id for t in hidden if t.parent_task_id and not t.project_id}
+    while need:
+        above.update({p.id: p for p in _tasks_by_ids(db, sorted(need - set(above)))})
+        seen |= need
+        need = {above[i].parent_task_id for i in need
+                if i in above and above[i].parent_task_id and not above[i].project_id} - seen
+
+    def reached(t) -> bool:
+        cur, walked = t, set()
+        while cur is not None and not cur.project_id and cur.parent_task_id and cur.parent_task_id not in walked:
+            walked.add(cur.parent_task_id)
+            cur = above.get(cur.parent_task_id)
+        return cur is not None and cur is not t and (cur.project_id or "") in visible
+    out = {t.id for t in hidden if not reached(t)}
+    return [t for t in rows if t.id not in out]
+
+
 def _trash_retention_days() -> int:
     """Single source of truth for the Trash's grace window - GET /tasks/deleted
     reads it to show a countdown, task_trash.py reads its own copy (same env
@@ -457,6 +489,7 @@ BUILTIN_STATUSES = {"not_started", "in_progress", "completed", "recurring"}
 # hand; the frontend shows its chip but never offers it in a status picker.
 MISSED = "missed"
 PRIORITIES = {"urgent", "high", "medium", "low"}
+ACCESS_LEVELS = {"org", "restricted"}
 # Deliberately permissive - the job is to catch "not-an-address-at-all", not to
 # adjudicate RFC 5322.
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -520,6 +553,10 @@ def validate_task_payload(db: Session, data: dict, task_id: str = "") -> dict:
     if "priority" in data and data["priority"] is not None and data["priority"] not in PRIORITIES:
         raise HTTPException(422, f"Unknown priority {data['priority']!r}. "
                                  f"Expected one of: {', '.join(sorted(PRIORITIES))}.")
+
+    if data.get("access_level") and data["access_level"] not in ACCESS_LEVELS:
+        raise HTTPException(422, f"Unknown access level {data['access_level']!r}. "
+                                 f"Expected one of: {', '.join(sorted(ACCESS_LEVELS))}.")
 
     for field in ("due_on", "start_on"):
         if field in data:
@@ -787,6 +824,15 @@ def _check_update_access(db: Session, user: dict, t, data: dict) -> None:
         parent = db.query(models.Task).filter(models.Task.id == pid).first() if pid else None
         if _narrow_to_parent("org", parent) != "org":
             raise HTTPException(422, "This subtask stays private while the task it is under is private.")
+    if "owner_email" in data:
+        # The owner sees the task and may open it up (_may_open_up), so on a
+        # private one naming the owner takes the same person.
+        owner = (data["owner_email"] or "").strip().lower()
+        if owner != (t.owner_email or "").strip().lower():
+            if (t.access_level or "org") != "org" and not _may_open_up(db, user, t):
+                raise HTTPException(403, "Only the task's owner, its creator, a project editor or a manager can "
+                                         "change who owns this private task.")
+            _require_people(db, t, [owner], actor=user.get("email") or "", user=user)
     prev = set(task_assignees(t))
     wanted = _assignees_from(data, list(prev))
     added = [w for w in (wanted or []) if (w or "").strip().lower() not in prev]
@@ -982,12 +1028,17 @@ def _tree_depth(db: Session, task_id: str) -> int:
     return depth
 
 
-def _subtree_rows(db: Session, root_id: str) -> tuple:
+def _subtree_rows(db: Session, root_id, fresh: bool = False) -> tuple:
     """Every task under `root_id` - trashed ones too, so a subtask binned
     before the move comes back (restore_task_tree) in the project its parent
-    is in by then - and how many levels deep the live part goes."""
-    seen, frontier, out, height = {root_id}, [root_id], [], 0
+    is in by then - and how many levels deep the live part goes. `root_id`
+    may be a list (bulk Move To): the rows under any of them, the roots
+    themselves left out. `fresh`: re-read rows this session already holds."""
+    roots = [root_id] if isinstance(root_id, str) else list(root_id)
+    seen, frontier, out, height = set(roots), roots, [], 0
     q = db.query(models.Task).execution_options(include_deleted=True)
+    if fresh:
+        q = q.populate_existing()
     while frontier:
         kids = [k for k in q.filter(models.Task.parent_task_id.in_(frontier)).all() if k.id not in seen]
         if any(not k.deleted_at for k in kids):
@@ -1269,6 +1320,51 @@ def _copy_level(src, new_parent) -> tuple:
     return level, (new_parent.id if inherited else "")
 
 
+def _project_changes(db: Session, t: models.Task, dest: str) -> bool:
+    """Does filing `t` in project `dest` really change its project? A subtask
+    with none of its own is already in its parent's."""
+    if (t.project_id or "") == dest:
+        return False
+    if t.project_id or not t.parent_task_id:
+        return True
+    home = project_for_task(db, t)
+    return (home.id if home is not None else "") != dest
+
+
+def _refiled_with(db: Session, user: dict, moving: list, dest: str) -> list:
+    """The rows under `moving` that a plain change of project (the Project
+    cell, bulk Move To) takes along, locked in id order and checked before
+    anything is written: the caller must be allowed to open up every
+    restricted one, as for a move to a new parent (_require_open_up_for_move)."""
+    ids = [t.id for t in moving]
+    rows = _subtree_rows(db, ids)[0] if ids else []
+    if not rows:
+        return []
+    _lock_task_rows(db, ids + [r.id for r in rows])
+    rows = _subtree_rows(db, ids, fresh=True)[0]   # as they are under the lock
+    _require_open_up_for_move(db, user, [r for r in rows if r.project_id != dest], dest)
+    return rows
+
+
+def _refile_subtree(db: Session, user: dict, rows: list, dest: str, now: str) -> None:
+    """Take a task's subtree into the project the task went to: every row that
+    names a project names the new one (a blank one keeps reaching it through
+    its parent) and leaves the old project's section and team, on its own
+    field history. A row already in `dest` stays as it is."""
+    for row in rows:
+        if dest and row.project_id == dest:
+            continue
+        before = task_history.snapshot(row)
+        if row.project_id:
+            row.project_id = dest
+            row.project_ids = _extra_project_ids(row.project_ids, dest)
+        row.section_id = ""
+        row.team_id = ""
+        if not row.deleted_at:
+            row.modified_at = now
+        task_history.record(db, row, before, user["email"], only={"projectId", "sectionId"})
+
+
 def _apply_move(db: Session, user: dict, t: models.Task, plan: dict, now: str,
                 section_id=None, keep_team: bool = False, place: bool = True,
                 history_self: bool = False) -> str:
@@ -1299,7 +1395,6 @@ def _apply_move(db: Session, user: dict, t: models.Task, plan: dict, now: str,
     moved_project = dest != src
     tracked = {"projectId", "sectionId"}
     self_before = task_history.snapshot(t) if history_self else None
-    sub_before = {row.id: task_history.snapshot(row) for row in plan["subtree"]} if moved_project else {}
     if parent is not None:
         if place:
             sibs = [r[0] for r in db.query(models.Task.position)
@@ -1324,15 +1419,7 @@ def _apply_move(db: Session, user: dict, t: models.Task, plan: dict, now: str,
         t.project_ids = _extra_project_ids(t.project_ids, dest)
         if not keep_team:
             t.team_id = ""
-        for row in plan["subtree"]:
-            if row.project_id:
-                row.project_id = dest
-                row.project_ids = _extra_project_ids(row.project_ids, dest)
-            row.section_id = ""
-            row.team_id = ""
-            if not row.deleted_at:
-                row.modified_at = now
-            task_history.record(db, row, sub_before.get(row.id), user["email"], only=tracked)
+        _refile_subtree(db, user, plan["subtree"], dest, now)
     if self_before is not None:
         task_history.record(db, t, self_before, user["email"], only=tracked)
     narrowed = False
@@ -2651,15 +2738,10 @@ def task_states(ids: str = "", user: dict = Depends(get_current_user), db: Sessi
     a task's state where they sit (a ticked checklist line in a note, a task
     card on a board - Neil, 11/07/2026). A task the caller may not open is
     left out, exactly as GET /tasks/{id}/comments would 404 it."""
-    out = {}
-    for tid in [i.strip() for i in (ids or "").split(",") if i.strip()][:50]:
-        try:
-            t = _wall_task(db, user, tid)
-        except HTTPException:
-            continue
-        out[t.id] = {"title": t.title or "", "code": t.code or "", "done": bool(t.completed),
-                     "status": t.status or "", "dueOn": t.due_on or ""}
-    return {"tasks": out}
+    wanted = [i.strip() for i in (ids or "").split(",") if i.strip()][:50]
+    return {"tasks": {t.id: {"title": t.title or "", "code": t.code or "", "done": bool(t.completed),
+                             "status": t.status or "", "dueOn": t.due_on or ""}
+                      for t in _openable_tasks(db, user, _tasks_by_ids(db, wanted))}}
 
 
 @router.get("/embed")
@@ -2770,6 +2852,7 @@ def search_everything(q: str = "", limit: int = 6,
              if term in (t.name or "").lower()]
 
     people = []
+    hide_externals = None   # asked for only when one matches
     for e in db.query(models.NexusEmployee).all():
         if (e.status or "") in ("inactive", "offboarded"):
             continue
@@ -2780,6 +2863,14 @@ def search_everything(q: str = "", limit: int = 6,
             continue
         name = f"{e.first_name or ''} {e.last_name or ''}".strip()
         if term in name.lower() or term in (e.work_email or "").lower():
+            # An external's address is a personal one: the directory's rule
+            # (myhr.may_see_externals), found by its exact address otherwise.
+            if _is_external(e) and term != (e.work_email or "").lower():
+                if hide_externals is None:
+                    from routers.myhr import may_see_externals
+                    hide_externals = not may_see_externals(user, db)
+                if hide_externals:
+                    continue
             # jobTitle, not "title" - a task's title is also `title`, and one
             # dict key meaning two different things across the same response is
             # how a renderer ends up printing someone's job where their name goes.
@@ -3407,6 +3498,9 @@ def update_task(task_id: str, upd: TaskUpdate, background_tasks: BackgroundTasks
     require_task_role(db, user, t, "editor")
     data = upd.model_dump(exclude_unset=True)
     keep_subtasks_private = bool(data.pop("keep_subtasks_private", None))
+    if "access_level" in data:
+        # Every reader takes a blank level as org, so the checks must too.
+        data["access_level"] = data["access_level"] or "org"
     validate_task_payload(db, data, task_id=task_id)
     if "subtask_order" in data and data["subtask_order"] not in ("", "manual"):
         data["subtask_order"] = ""
@@ -3465,6 +3559,12 @@ def update_task(task_id: str, upd: TaskUpdate, background_tasks: BackgroundTasks
         for cid, plan in child_moves.items():
             _check_move_shape(db, db.query(models.Task).filter(models.Task.id == cid).first(), plan)
     _check_update_access(db, user, t, data)
+    # A plain change of project takes the subtree too: left behind, the
+    # subtasks stayed with the old project's people and went to the Recycle
+    # Bin with it when that project was deleted.
+    refiled = (_refiled_with(db, user, [t], data["project_id"] or "")
+               if move is None and "project_id" in data and _project_changes(db, t, data["project_id"] or "")
+               else [])
     prev_level = t.access_level or "org"
     prev_assignees = set(task_assignees(t))
     prev_status = t.status
@@ -3574,6 +3674,8 @@ def update_task(task_id: str, upd: TaskUpdate, background_tasks: BackgroundTasks
     # Made private / opened again (Oct 22 2026): the subtree follows - see
     # _cascade_level.
     cascaded = _cascade_level(db, user, t, prev_level, keep_private=keep_subtasks_private)
+    # After the cascade, which reads the subtree again from the database.
+    _refile_subtree(db, user, refiled, t.project_id or "", now_iso())
 
     # APPROVAL BEFORE AUTOMATION (Oct 22 2026, automation gaps review). The
     # person's own due-date move is decided HERE, before the rules run: the
@@ -3724,7 +3826,7 @@ def update_task(task_id: str, upd: TaskUpdate, background_tasks: BackgroundTasks
     db.commit()
     db.refresh(t)
     fire_task_event(t.id, "updated")
-    if cascaded:
+    if cascaded or refiled:
         fire_task_event("", "bulk")   # the subtasks it took along, as other multi-row writes do
     if spawned is not None:
         fire_task_event(spawned.id, "created")
@@ -4703,6 +4805,8 @@ def bulk_update(body: BulkUpdate, user: dict = Depends(get_current_user), db: Se
     dest = (patch.get("project_id") or "") if "project_id" in patch else ""
     if dest and any((t.project_id or "") != dest for t in rows):
         _require_destination_projects(db, user, [dest])
+    if patch.get("section_id") and "project_id" in patch:
+        _check_move_section(db, patch["section_id"], dest)
     for t in rows:
         if dest and (t.project_id or "") != dest:
             _require_open_up_for_refile(db, user, t, [dest])
@@ -4768,6 +4872,11 @@ def bulk_update(body: BulkUpdate, user: dict = Depends(get_current_user), db: Se
                                    assume_done=frozenset(done_in_batch))
             if new_completed and not prev_completed:
                 done_in_batch.add(t.id)
+    # The tasks whose project this call really changes, and the subtasks that
+    # go with them (_refiled_with) - locked before anything is written.
+    moving = [t for t in rows if _project_changes(db, t, dest)] if "project_id" in patch else []
+    refiled = _refiled_with(db, user, moving, dest)
+    moving_ids = {t.id for t in moving}
     # Lock order (Oct 21 2026, see _lock_task_rows). Only when this call will
     # roll a series forward: the rows that will roll and the rows each one
     # writes besides itself (its parent occurrence, its subtasks) are locked
@@ -4804,6 +4913,7 @@ def bulk_update(body: BulkUpdate, user: dict = Depends(get_current_user), db: Se
     auto_budget: dict = {}   # create_task caps for the whole batch (task_automation.MAX_CREATES_PER_REQUEST)
     held_due: dict = {}      # task id -> (wanted date, approvers, wanted start): a due move held for approval
     actor = (user["email"] or "").lower()
+    _refile_subtree(db, user, refiled, dest, now_iso())
     for t in rows:
         prev_status, prev_completed, _ = before[t.id]
         # Decided BEFORE the loop writes anything, from the payload and the
@@ -4838,11 +4948,14 @@ def bulk_update(body: BulkUpdate, user: dict = Depends(get_current_user), db: Se
         # can show or clear. Done here rather than in the client so no caller
         # can skip it (the drawer's single-task picker clears team_id by hand;
         # bulk moves 31 rows at a time and must not depend on remembering).
-        # An explicit team_id in the same patch still wins.
-        if "project_id" in patch:
-            t.section_id = ""
+        # An explicit team_id or section_id in the same patch still wins, and a
+        # task already in the destination keeps the ones it has.
+        if t.id in moving_ids:
+            if "section_id" not in patch:
+                t.section_id = ""
             if "team_id" not in patch:
                 t.team_id = ""
+        if "project_id" in patch:
             # Same re-clean update_task does: the primary must never also sit
             # in the "also in" extras list.
             t.project_ids = _extra_project_ids(t.project_ids, t.project_id or "")
@@ -5298,13 +5411,16 @@ def delete_comment(comment_id: str, user: dict = Depends(get_current_user),
     # sight checks below were skipped for it and its comment list kept the id.
     t = (db.query(models.Task).execution_options(include_deleted=True)
          .filter(models.Task.id == c.task_id).first())
-    if t is not None:
-        assert_task_wall(db, user, t)   # company wall first (Oct 21 2026)
+    # Tickets keep their replies in this table too: those answer to the
+    # ticket's own route and rules, never this one.
+    if t is None:
+        raise HTTPException(404, "Comment not found")
+    assert_task_wall(db, user, t)   # company wall first (Oct 21 2026)
     if (c.author_email or "").lower() != (user["email"] or "").lower():
-        require_project_role(db, user, project_for_task(db, t) if t else None, "editor")
+        require_project_role(db, user, project_for_task(db, t), "editor")
         if user.get("level", 1) < 3:
             raise HTTPException(403, "Only the author or a manager can delete a comment.")
-    if t is not None and not task_visible_to(db, user, t):
+    if not task_visible_to(db, user, t):
         # ...and sight of the task, the author included (as edit_comment):
         # "no project" reads as editor for everybody, so on a restricted
         # standalone task the role check above admitted anyone. After the
@@ -5316,9 +5432,8 @@ def delete_comment(comment_id: str, user: dict = Depends(get_current_user),
     if replies and user.get("level", 1) < 3:
         raise HTTPException(409, "This comment has replies. Delete the replies first, or ask a manager.")
     gone = [comment_id] + [r.id for r in replies]
-    if t:
-        t.comment_ids = [x for x in (t.comment_ids or []) if x not in gone]
-        t.modified_at = now_iso()   # so a delta fetch (GET /tasks/delta) picks this task up
+    t.comment_ids = [x for x in (t.comment_ids or []) if x not in gone]
+    t.modified_at = now_iso()   # so a delta fetch (GET /tasks/delta) picks this task up
     for r in replies:
         db.delete(r)
     # Files attached while composing these comments stay on the task as plain
@@ -7033,13 +7148,15 @@ def my_task_activity(limit: int = 30, days: int = 14, user: dict = Depends(get_c
         if a.type == "commented" and a.entity_id not in mine:
             by_author.setdefault((a.entity_id, (a.actor_email or "").lower()), []).append(a)
     direct_rows = set()
+    aimed_rows: dict = {}   # task I am not on -> rows of comments aimed at me
     for a in rows:
         if mine.get(a.entity_id) == "assignee":
             continue
-        if (a.type == "comment_assigned" and (a.detail or "").strip().lower() == handed_to_me) \
-                or date_ask_for_me(a, _when(a.at)):
+        if date_ask_for_me(a, _when(a.at)):
             direct_rows.add(a.id)
             mine.setdefault(a.entity_id, "mentioned")
+        elif a.type == "comment_assigned" and (a.detail or "").strip().lower() == handed_to_me:
+            aimed_rows.setdefault(a.entity_id, set()).add(a.id)
     others = list({k[0] for k in by_author})
     for i in range(0, len(others), 500):
         # SQL keeps only comments that could be aimed at me; extract_mentions
@@ -7057,8 +7174,14 @@ def my_task_activity(limit: int = 30, days: int = 14, user: dict = Depends(get_c
             for a in by_author.get((c.task_id, (c.author_email or "").lower()), []):
                 at = _when(a.at)
                 if w is not None and at is not None and abs((w - at).total_seconds()) <= 120:
-                    direct_rows.add(a.id)
-                    mine.setdefault(a.entity_id, "mentioned")
+                    aimed_rows.setdefault(a.entity_id, set()).add(a.id)
+    # Its title and words are shown only for a task I may open: naming
+    # somebody in a comment gives them no sight of a private task.
+    off = [i for i in aimed_rows if mine.get(i, "mentioned") == "mentioned"]
+    shut = (set(off) - {t.id for t in _openable_tasks(db, user, _tasks_by_ids(db, off))}) if off else set()
+    for tid in set(aimed_rows) - shut:
+        direct_rows |= aimed_rows[tid]
+        mine.setdefault(tid, "mentioned")
     completions = {}   # task id -> its newest completion row, for "unblocked"
     for a in rows:
         if a.type in ("completed", "task_completed"):
@@ -7222,7 +7345,7 @@ def my_task_activity(limit: int = 30, days: int = 14, user: dict = Depends(get_c
             "canResolve": not c.parent_id and (c.assignee_email or "").lower() == me and not c.resolved_at,
         }
 
-    updates += _unblocked_updates(db, me, completions)
+    updates += _unblocked_updates(db, user, me, completions)
     updates.sort(key=lambda u: _when(u.get("at")) or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
     # Nothing to tell (an assignment of somebody else), or only files and
     # checklist ticks: dropped before the limit, so it never takes the place
@@ -7231,10 +7354,11 @@ def my_task_activity(limit: int = 30, days: int = 14, user: dict = Depends(get_c
             if g["parts"] and not all(p["kind"] in _PROGRESS_ONLY for p in g["parts"])][:limit]
 
 
-def _unblocked_updates(db: Session, me: str, completions: dict) -> list:
+def _unblocked_updates(db: Session, user: dict, me: str, completions: dict) -> list:
     """"You're unblocked" (Neil, Oct 21 2026): for each of my OPEN tasks, a
     blocker somebody else completed inside the window. The blocker need not
-    be a task I am on. Says how many of my task's blockers are still open."""
+    be a task I am on - one I may not open is not named. Says how many of my
+    task's blockers are still open."""
     if not completions:
         return []
     needle = f'%"{me}"%'
@@ -7252,6 +7376,8 @@ def _unblocked_updates(db: Session, me: str, completions: dict) -> list:
         for b in (db.query(models.Task.id, models.Task.title, models.Task.completed)
                   .filter(models.Task.id.in_(blocker_ids[i:i + 500])).all()):
             blockers[b.id] = b
+    named = {t.id for t in _openable_tasks(db, user, _tasks_by_ids(
+        db, [b for b in blocker_ids if b in completions and b in blockers]))}
     # Started since (anything I did on my task after the unblock): answered.
     moves = {}
     my_task_ids = [t.id for t in mine]
@@ -7276,8 +7402,8 @@ def _unblocked_updates(db: Session, me: str, completions: dict) -> list:
                         "entityTitle": t.title or "", "taskId": t.id, "relation": "assignee",
                         "forYou": True, "preview": "", "comment": None,
                         "ask": "Started" if any(w > (_when(a.at) or w) for w in moves.get(t.id, [])) else "",
-                        "parts": [{"kind": "unblocked", "count": 1, "detail": blockers[b].title or "",
-                                   "left": left}]})
+                        "parts": [{"kind": "unblocked", "count": 1,
+                                   "detail": (blockers[b].title or "") if b in named else "", "left": left}]})
     return out
 
 
@@ -7382,7 +7508,8 @@ def update_section(section_id: str, body: SectionBody, user: dict = Depends(get_
     _require_section_editor(db, user, s.project_id or "")
     if body.name:
         s.name = body.name
-    if body.position is not None:
+    # Only a position that was sent: the default would put a rename first.
+    if "position" in body.model_fields_set and body.position is not None:
         s.position = body.position
     db.commit()
     db.refresh(s)
@@ -7564,13 +7691,19 @@ def put_task_notify_settings(patch: dict, user: dict = Depends(require_manager),
 
 
 # ── My own task email preferences (every user) ──────────────────────────────
-def _my_notify_payload(db: Session, email: str, prefs: dict) -> dict:
+def _my_notify_payload(db: Session, user: dict, prefs: dict) -> dict:
     import task_notify_prefs as tnp
     cfg = _get_task_notify_settings(db)
-    muted_tasks = (db.query(models.Task).filter(models.Task.id.in_(prefs["mutedTaskIds"])).all()
+    # The ids are stored as sent, so only what the caller may see is named.
+    muted_tasks = (_openable_tasks(db, user, db.query(models.Task)
+                                   .filter(models.Task.id.in_(prefs["mutedTaskIds"])).all())
                    if prefs["mutedTaskIds"] else [])
-    muted_projects = (db.query(models.TaskProject).filter(models.TaskProject.id.in_(prefs["mutedProjectIds"])).all()
+    muted_projects = (wall_rows(db, user, db.query(models.TaskProject)
+                                .filter(models.TaskProject.id.in_(prefs["mutedProjectIds"])).all())
                       if prefs["mutedProjectIds"] else [])
+    if muted_projects and not is_manager(user):
+        visible = visible_project_ids(db, user)
+        muted_projects = [p for p in muted_projects if p.id in visible]
     return {
         "prefs": prefs,
         "company": {"dueSoonDays": int(cfg.get("dueSoonDays") or 0),
@@ -7587,7 +7720,7 @@ def _my_notify_payload(db: Session, email: str, prefs: dict) -> dict:
 @router.get("/notify/me")
 def get_my_task_notify_prefs(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     import task_notify_prefs as tnp
-    return _my_notify_payload(db, user["email"], tnp.load(db, user["email"]))
+    return _my_notify_payload(db, user, tnp.load(db, user["email"]))
 
 
 @router.put("/notify/me")
@@ -7595,10 +7728,10 @@ def put_my_task_notify_prefs(body: dict, user: dict = Depends(get_current_user),
     """Replaces the caller's own preferences - only ever their own row, keyed on
     the authenticated email, never an address from the body."""
     import task_notify_prefs as tnp
-    return _my_notify_payload(db, user["email"], tnp.save(db, user["email"], body or {}))
+    return _my_notify_payload(db, user, tnp.save(db, user["email"], body or {}))
 
 
-def _walled_email_log(db: Session, user: dict, q):
+def _walled_email_log(db: Session, user: dict, q, task_id=models.TaskEmailLog.task_id):
     """The delivery log as `user` may read it (11/02/2026): every row names
     a task and carries its subject line, so a caller sees only the rows of
     tasks inside their company wall. The route is the manager tier's, which
@@ -7611,7 +7744,7 @@ def _walled_email_log(db: Session, user: dict, q):
     from sqlalchemy.orm import aliased
     if auth.is_global_admin(user, db):
         return q
-    q = q.join(models.Task, models.Task.id == models.TaskEmailLog.task_id)
+    q = q.join(models.Task, models.Task.id == task_id)
     scope = auth.company_scope(user, db)
     if scope is None:
         return q
@@ -7659,6 +7792,12 @@ def get_task_inbound_log(task_id: str = "", status: str = "", limit: int = 20, o
         q = q.filter(models.TaskInboundEmail.task_id == task_id)
     if status:
         q = q.filter(models.TaskInboundEmail.status == status)
+    # Behind a company wall, the delivery log's rule: a message that matched
+    # no task is then a Super Administrator's. With no wall nothing is hidden -
+    # an unmatched reply is what a manager comes here to find.
+    import auth
+    if auth.company_scope(user, db) is not None:
+        q = _walled_email_log(db, user, q, models.TaskInboundEmail.task_id)
     total = q.count()
     rows = q.order_by(models.TaskInboundEmail.processed_at.desc()).offset(offset).limit(min(limit, 500)).all()
     return {"rows": [{
