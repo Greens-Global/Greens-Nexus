@@ -1552,3 +1552,25 @@ class CardUpdateXmlTest(unittest.TestCase):
         self.assertEqual(xml, '<update_cctransaction key="801"><updateccpayitems><updateccpayitem line_num="2">'
                               "<glaccountno>63203</glaccountno><paymentamount>93.01</paymentamount><departmentid>1000</departmentid>"
                               "<locationid>12001</locationid></updateccpayitem></updateccpayitems></update_cctransaction>")
+
+
+class ExchangeRateOnUpdateTest(unittest.TestCase):
+    """12/23/2026 (entries 89993, 92557): Intacct refuses its own rate type -1 on a write."""
+
+    def _xml(self, rate, rtype):
+        line = {"ACCOUNTNO": "11301", "CURRENCY": "USD", "TRX_AMOUNT": "650.00", "TR_TYPE": "-1", "LOCATION": "30000",
+                "EXCH_RATE_DATE": "06/08/2026", "EXCH_RATE_TYPE_ID": rtype, "EXCHANGE_RATE": rate}
+        other = dict(line, ACCOUNTNO="71101", TR_TYPE="1")
+        return intacct_client.glbatch_update_xml({"recordNo": "1252601", "lines": [line, other]})
+
+    def test_a_line_at_a_rate_of_one_goes_without_the_exchange_fields(self):
+        xml = self._xml("1", "-1")
+        self.assertNotIn("EXCH_RATE_TYPE_ID", xml)
+        self.assertNotIn("EXCHANGE_RATE", xml)
+        self.assertNotIn("EXCH_RATE_DATE", xml)
+        self.assertIn("<CURRENCY>USD</CURRENCY>", xml)
+
+    def test_a_real_foreign_rate_keeps_them(self):
+        xml = self._xml("83.12", "Intacct Daily Rate")
+        self.assertIn("<EXCHANGE_RATE>83.12</EXCHANGE_RATE>", xml)
+        self.assertIn("<EXCH_RATE_TYPE_ID>Intacct Daily Rate</EXCH_RATE_TYPE_ID>", xml)
