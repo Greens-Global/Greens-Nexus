@@ -223,6 +223,127 @@ class RelevanceTests(BatchCase):
         self.assertIn("task deleted", reasons)
 
 
+    def _dropped(self):
+        return [q.drop_reason for q in self.db.query(models.TaskEmailQueue).filter_by(status="dropped")]
+
+    def test_a_completion_undone_within_the_hour_is_dropped(self):
+        t = self._task()
+        t.completed = True
+        self.db.commit()
+        self._event(t, "completed", actor=OTHER)
+        t.completed = False
+        self.db.commit()
+        self._flush()
+        self.assertEqual(self.sent, [])
+        self.assertEqual(set(self._dropped()), {"task was reopened"})
+
+    def test_someone_who_left_within_the_hour_is_not_mailed(self):
+        emp = models.NexusEmployee(id=gen_id(), first_name="S", work_email=SAGAR, status="active")
+        self.db.add(emp)
+        self.db.commit()
+        self.addCleanup(lambda: (self.db.query(models.NexusEmployee).delete(), self.db.commit()))
+        self._event(self._task(follower_emails=[]), "assigned")
+        emp.status = "offboarded"
+        self.db.commit()
+        self._flush()
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self._dropped(), ["no longer has access"])
+
+    def test_a_thread_voice_who_lost_sight_of_the_task_is_not_mailed(self):
+        self.db.add(models.NexusEmployee(id=gen_id(), first_name="O", work_email=OTHER, status="active"))
+        self.db.commit()
+        self.addCleanup(lambda: (self.db.query(models.NexusEmployee).delete(), self.db.commit()))
+        t = self._task(follower_emails=[])
+        self._event(t, "commented", actor=SAGAR, comment_body="<p>Private</p>", thread_participants=[OTHER])
+        t.access_level = "restricted"
+        self.db.commit()
+        self._flush()
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self._dropped(), ["cannot see the task"])
+
+
+class AddedAssigneeTests(BatchCase):
+    """One person joining a task is not news to the people already on it."""
+
+    def _two(self):
+        t = self._task()
+        t.assignee_emails = [SAGAR, OTHER]
+        self.db.commit()
+        return t
+
+    def test_only_the_person_added_is_mailed(self):
+        self._event(self._two(), "assigned", new_assignees=[OTHER])
+        self.assertEqual([q.recipient for q in self._pending()], [OTHER])
+
+    def test_an_event_that_does_not_say_who_is_new_tells_every_assignee(self):
+        self._event(self._two(), "assigned")
+        self.assertEqual({q.recipient for q in self._pending()}, {SAGAR, OTHER})
+
+    def test_an_edit_says_who_it_added(self):
+        from fastapi import BackgroundTasks
+        from routers.tasks import TaskUpdate, update_task
+        for who in (SAGAR, OTHER):
+            self.db.add(models.NexusEmployee(id=gen_id(), first_name=who[0], work_email=who, status="active"))
+        self.db.commit()
+        self.addCleanup(lambda: (self.db.query(models.NexusEmployee).delete(), self.db.commit()))
+        bt = BackgroundTasks()
+        update_task(self._task().id, TaskUpdate(assignee_emails=[SAGAR, OTHER]), bt,
+                    user={"email": NEIL, "role": "owner", "level": 5}, db=self.db)
+        [kw] = [b.kwargs for b in bt.tasks if len(b.args) > 1 and b.args[1] == "assigned"]
+        self.assertEqual(kw["new_assignees"], [OTHER])
+
+
+class InterruptedSendTests(BatchCase):
+    """A deploy restarts the API while Graph is sending."""
+
+    def setUp(self):
+        super().setUp()
+        task_notify._send_one = self._real_send
+        self.calls = []
+
+    def _interrupted(self, n):
+        class Killed(BaseException):
+            pass
+
+        def die(**kw):
+            raise Killed()
+
+        for i in range(n):
+            self._event(self._task(title=f"T{i}", follower_emails=[]), "assigned")
+        now = datetime.now(timezone.utc)
+        real = task_notify.graph_mail.send_mail
+        self.addCleanup(setattr, task_notify.graph_mail, "send_mail", real)
+        task_notify.graph_mail.send_mail = die
+        with self.assertRaises(Killed):
+            task_notify.flush_batches(self.db, now + timedelta(minutes=61))
+        self.db.rollback()
+        task_notify.graph_mail.send_mail = lambda **kw: (self.calls.append(kw["subject"]), {"messageId": "m"})[1]
+        return now
+
+    def test_the_retry_sends_it_once_and_the_queue_does_not_send_it_again(self):
+        for n in (1, 3):
+            with self.subTest(events=n):
+                self.db.query(models.TaskEmailQueue).delete()
+                self.db.query(models.TaskEmailLog).delete()
+                self.db.commit()
+                self.calls.clear()
+                now = self._interrupted(n)
+                self.db.query(models.TaskEmailLog).update({"updated_at": (now - timedelta(minutes=6)).isoformat()})
+                self.db.commit()
+                task_notify._retry_failed_once(self.db)
+                for later in (75, 90, 105):
+                    task_notify.flush_batches(self.db, now + timedelta(minutes=later))
+                self.assertEqual(len(self.calls), 1)
+                self.assertEqual({q.status for q in self.db.query(models.TaskEmailQueue)}, {"sent"})
+
+    def test_a_claim_that_died_before_its_email_existed_is_sent(self):
+        now = self._interrupted(2)
+        self.db.query(models.TaskEmailLog).delete()
+        self.db.commit()
+        task_notify.flush_batches(self.db, now + timedelta(minutes=75))
+        self.assertEqual(len(self.calls), 1)
+
+
 class BulkTests(BatchCase):
     def test_a_bulk_assignment_is_one_email(self):
         tasks = [self._task(title=f"Bulk {i}") for i in range(4)]

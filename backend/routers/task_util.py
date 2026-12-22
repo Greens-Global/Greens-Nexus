@@ -1259,27 +1259,6 @@ def task_visible_to(db: Session, user: dict, task, visible: set | None = None,
     return bool(proj and proj.id in visible)
 
 
-def can_comment(db: Session, email: str, project) -> bool:
-    """Whether `email` may comment on `project` - the boolean form of
-    require_project_role(..., "commenter").
-
-    require_project_role speaks HTTP: it takes a request's `user` dict and
-    raises 403. A background worker acting on someone's behalf (the inbound
-    email ingester) has an address, not a request, and needs an answer rather
-    than an exception - but it must not therefore invent its own idea of who
-    may comment. Both forms resolve the role through project_role_for and
-    apply the same manager bypass, so there is one definition of the rule: a
-    manager who replies to a notification by email must not be refused where
-    the same person commenting in the drawer succeeds."""
-    email = (email or "").lower()
-    if not email:
-        return False
-    from auth import level_in_module   # local: auth imports models, not this module
-    if level_in_module(email, "tasks", 3, db) >= 3:   # is_manager's cutoff, Tasks Owners included
-        return True
-    return PROJECT_ROLE_RANK.get(project_role_for(db, email, project), 0) >= PROJECT_ROLE_RANK["commenter"]
-
-
 # ── Comments ─────────────────────────────────────────────────────────────────
 _MENTION_RE = re.compile(r'href\s*=\s*["\']mailto:([^"\'>\s]+)["\']', re.I)
 
@@ -1330,6 +1309,17 @@ def thread_participants(db: Session, root: TaskComment) -> set[str]:
     return out
 
 
+def _staff_among(db: Session, emails: list) -> list[dict]:
+    """[{email, name}] for the current Nexus people among `emails`. An outside
+    address, or someone who left, is a link in a comment, not a mention."""
+    from models import NexusEmployee
+    if not emails:
+        return []
+    rows = db.query(NexusEmployee).filter(NexusEmployee.work_email.in_(emails)).all()
+    return [{"email": e.work_email, "name": f"{e.first_name or ''} {e.last_name or ''}".strip() or e.work_email}
+            for e in rows if (e.status or "") not in ("inactive", "offboarded")]
+
+
 def create_comment(db: Session, task, *, actor_email: str, author_email: str = "",
                    body: str = "", notify: bool = True, defer=None,
                    parent_id: str = "", assignee_email: str = "") -> TaskComment:
@@ -1343,8 +1333,8 @@ def create_comment(db: Session, task, *, actor_email: str, author_email: str = "
     The Asana sync learned this the hard way (CLAUDE.md: never add a second
     inbound path); a second copy here would drift the same way, and silently.
 
-    Callers own fetching `task` and checking permission (require_project_role
-    for a request, can_comment for a worker) - this function trusts both.
+    Callers own fetching `task` and checking permission (require_task_role) -
+    this function trusts both.
 
     `actor_email`  who performed the action: drives the activity entry, who is
                    excluded from the notifications, and the "who commented"
@@ -1394,10 +1384,13 @@ def create_comment(db: Session, task, *, actor_email: str, author_email: str = "
     # A reply also reaches everyone already in the thread - they asked the
     # question, or answered it, and are not necessarily on the task.
     in_thread = (thread_participants(db, root) - {actor}) if (notify and root is not None) else set()
+    # Having written here once is not sight: someone since taken off a private
+    # task no longer hears its replies (the check a mention gets, below).
+    on_task = {*task_assignees(task), *email_list(task.follower_emails)}
+    in_thread = {w for w in in_thread if w in on_task or may_be_named_on_task(db, task, w)}
     if notify:
         told = set()
-        for who in set([*task_assignees(task),
-                        *email_list(task.follower_emails)]):
+        for who in on_task:
             if who and who != actor and who != assignee:
                 told.add(who)
                 task_notify(db, kind="task_activity", for_email=who,
@@ -1430,8 +1423,10 @@ def create_comment(db: Session, task, *, actor_email: str, author_email: str = "
         # yourself shouldn't email you.
         # Only a Nexus person who can already open the task (12/16/2026): an
         # outside address typed into a comment is a link, never a mention.
-        mentioned = [e for e in extract_mentions(text)
-                     if e != actor and e != assignee and may_be_named_on_task(db, task, e)]
+        named = [e for e in extract_mentions(text) if e != actor and e != assignee]
+        mentioned = [e for e in named if may_be_named_on_task(db, task, e)]
+        # The writer is told who was not (add_comment's `notReached`).
+        c.not_reached = _staff_among(db, [e for e in named if e not in mentioned and e not in on_task])
         if mentioned:
             for who in mentioned:
                 task_notify(db, kind="task_activity", for_email=who, main_bell=True,
