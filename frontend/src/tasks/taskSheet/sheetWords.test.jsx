@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 
 // The words a person types in an open task belong to that task and are never
-// lost (12/22/2026). Each test here failed before its fix.
+// lost (12/22/2026).
 
 vi.mock('../../components/PersonHoverCard', () => ({ default: ({ children }) => children }));
 const served = vi.hoisted(() => ({}));
