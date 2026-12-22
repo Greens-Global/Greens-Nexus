@@ -1340,6 +1340,7 @@ def _run_migrations():
             "ALTER TABLE nexus_groups ADD COLUMN hiring_docs JSON DEFAULT '[]'",
             # Checklist steps ticked by Nexus say why (Oct 23 2026) - see the Postgres list.
             "ALTER TABLE hr_checklist_items ADD COLUMN done_reason VARCHAR DEFAULT ''",
+            "ALTER TABLE hr_checklist_items ADD COLUMN signal_off BOOLEAN DEFAULT 0",
             # A checklist remembers its job role (Oct 23 2026) - see the Postgres list.
             "ALTER TABLE hr_checklists ADD COLUMN role_id VARCHAR",
             # One task per checklist (Oct 23 2026) - see the Postgres list.
@@ -3482,6 +3483,7 @@ def _run_migrations():
         # Checklist steps ticked by Nexus say which condition did it (Neil, Oct
         # 22: several conditions per step). models.HrChecklistItem.done_reason.
         "ALTER TABLE hr_checklist_items ADD COLUMN IF NOT EXISTS done_reason VARCHAR DEFAULT ''",
+        "ALTER TABLE hr_checklist_items ADD COLUMN IF NOT EXISTS signal_off BOOLEAN DEFAULT FALSE",
         # A checklist remembers its job role so a role's template change reaches
         # it (Oct 23 2026). No default on purpose: NULL = started before this,
         # filled lazily by hr_checklists.reconcile. models.HrChecklist.role_id.

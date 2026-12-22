@@ -3351,6 +3351,8 @@ def apply_separation_now(db: Session, ev: HrLifeEvent) -> dict:
     # that applies at once, or one scheduled before that, starts it here.
     start_exit_checklist(db, emp, ev)
     moved = reassign_reports(db, emp, ev)
+    import hr_checklists
+    hr_checklists.close_for_leaver(db, emp, ev.created_by or "nexus")
     # Their open asks go to their backup - after the reports moved, so a
     # rule that works its approver out live names the new manager (Neil,
     # 12/11/2026; leaver_asks.py).

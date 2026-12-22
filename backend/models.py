@@ -5990,6 +5990,8 @@ class HrChecklistItem(Base):
     # Which condition ticked it when done_by is "Nexus" (Oct 23 2026), e.g.
     # "An ID document is on file" - the proof of what was on record and when.
     done_reason  = Column(String, default="")
+    # Someone unticked it after Nexus did: its conditions never tick it again.
+    signal_off   = Column(Boolean, default=False)
 
 
 class AccountingLoanSchedule(Base):

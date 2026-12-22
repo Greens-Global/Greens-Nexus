@@ -2609,7 +2609,7 @@ export function CompanyDepartments({ entity, toastOk, toastErr }) {
       <p style={{ fontSize: 13, color: 'var(--muted)', margin: '0 0 14px' }}>
         Departments for <strong>{entity.name}</strong>. These are the only choices when picking a department for someone in this company.
         The department head is the one head Nexus uses everywhere: ticket escalations, hiring screening, equipment reminders and the Directory.
-        The head and the backup both get the HR, IT and Accounting steps of every checklist, so set a backup for anyone who can be out.
+        The head gets the HR, IT and Accounting steps of every checklist, and the backup takes over when the head is no longer active. HR&apos;s head hears about any step 3 days late, and HR&apos;s backup about the head&apos;s own.
         Weather Calls: rain advisories and weather calls apply only to the people of departments with it on - on for Construction by default.
       </p>
       <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
@@ -3986,6 +3986,7 @@ export default function HR({ activeSub, onSubChange }) {
       .then(rows => setPendingRoles(Object.fromEntries((rows || []).map(r => [r.employeeId, r]))))
       .catch(() => {});
   }, [sub, selectedId, employees, roleDecisionId]);
+  const canStartChecklists = canAccessModule('hr', 'administrator', 'editor');
   const openChecklistOf = (id) => { setOpenTab('checklists'); setSelectedId(id); onSubChange?.('hr-people'); };
   const entityName = id => entities.find(en => en.id === id)?.name || '';
 
@@ -4254,7 +4255,7 @@ export default function HR({ activeSub, onSubChange }) {
           <div style={{ fontSize: 13, color: 'var(--wk-dim)', marginBottom: 14 }}>
             Steps are set up in Settings &gt; Hiring &amp; Onboarding: the Checklist Library for the standard ones, each company&apos;s Checklists with that company picked, and Team &gt; Role Checklists for a role&apos;s own steps.
           </div>
-          <ChecklistBoard entities={entities} onOpen={openChecklistOf} />
+          <ChecklistBoard entities={entities} onOpen={openChecklistOf} canStart={canStartChecklists} />
         </>
       )}
 
