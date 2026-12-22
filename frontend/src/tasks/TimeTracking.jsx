@@ -63,7 +63,7 @@ function TaskTimePanel({ task, canLog = true }) {
     try { await fn(); } catch (e) { setError(e?.message || 'That did not save.'); } finally { setBusy(false); }
   };
   const start = () => run(async () => { await startTimer(taskId); await load(); });
-  const stop = () => run(async () => { await stopTimer({ note: stopNote.trim() }); setStopNote(''); await load(); });
+  const stop = () => run(async () => { const done = await stopTimer({ note: stopNote.trim() }); if (done) setStopNote(''); await load(); });
   const addManual = () => {
     const minutes = (Number(hrs) || 0) * 60 + (Number(mins) || 0);
     if (minutes < 1) return;

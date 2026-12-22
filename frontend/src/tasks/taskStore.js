@@ -82,8 +82,9 @@ export function loadTaskData(onPart) {
 
 /** Tasks completed over 60 days ago (11/05/2026) - left out of the first load
  *  so a screen paints on the 2-3 thousand that matter; the provider fetches
- *  them right behind it. Resolves to [] on failure. */
-export const loadOlderTasks = () => api.getTasksDelta('', 'older').then((r) => r?.tasks || []).catch(() => []);
+ *  them right behind it. Resolves to null on failure - not [], which would
+ *  read as "there are none". */
+export const loadOlderTasks = () => api.getTasksDelta('', 'older').then((r) => r?.tasks || []).catch(() => null);
 
 // The first load comes in two parts (11/05/2026, routers/tasks.py
 // RECENT_COMPLETED_DAYS): everything but the tasks completed over 60 days
@@ -93,15 +94,28 @@ export const loadOlderTasks = () => api.getTasksDelta('', 'older').then((r) => r
 // this side calls long-done is always in its `older` part and never dropped.
 const LONG_DONE_MS = 61 * 864e5;
 const longDone = (t) => !!(t.completed && t.completedAt && Date.parse(t.completedAt) < Date.now() - LONG_DONE_MS);
-export const withRecent = (prev, recent) => {
-  const ids = new Set(recent.map((t) => t.id));
-  return [...recent, ...prev.filter((t) => longDone(t) && !ids.has(t.id))];
+// `held` is the list as it stood when the request went out: a row that is not
+// the same object since then was edited (or made) here, and one that is gone
+// was deleted here, so the older answer never takes that back.
+const byId = (rows) => new Map(rows.map((t) => [t.id, t]));
+const newer = (a, b) => Date.parse(a.modifiedAt || '') > Date.parse(b.modifiedAt || '');
+export const withRecent = (prev, recent, held = prev) => {
+  const before = byId(held), now = byId(prev), got = byId(recent);
+  const mine = (t) => before.get(t.id) !== t;
+  return [
+    ...prev.filter((t) => mine(t) && !got.has(t.id)),
+    ...recent.filter((t) => now.has(t.id) || !before.has(t.id))
+      .map((t) => (now.has(t.id) && mine(now.get(t.id)) ? now.get(t.id) : t)),
+    ...prev.filter((t) => !mine(t) && longDone(t) && !got.has(t.id)),
+  ];
 };
-export const withOlder = (prev, older) => {
-  const olderIds = new Set(older.map((t) => t.id));
-  const base = prev.filter((t) => !longDone(t) || olderIds.has(t.id));   // one dropped from `older` is gone
-  const have = new Set(base.map((t) => t.id));
-  return [...base, ...older.filter((t) => !have.has(t.id))];            // a held copy is as new or newer
+export const withOlder = (prev, older, held = prev) => {
+  const before = byId(held), now = byId(prev), got = byId(older);
+  return [
+    ...prev.filter((t) => !longDone(t) || got.has(t.id))   // one dropped from `older` is gone
+      .map((t) => (got.has(t.id) && newer(got.get(t.id), t) ? got.get(t.id) : t)),
+    ...older.filter((t) => !now.has(t.id) && !before.has(t.id)),
+  ];
 };
 
 /** The first load FAILED (12/16/2026) and there is nothing to show: the tasks
