@@ -25,6 +25,14 @@ def test_only_a_certain_number_is_rewritten():
         assert pc.tidy(raw, country) == ""
 
 
+def test_a_guess_the_data_argues_with_is_left():
+    # On a US record, but it is someone's Indian number elsewhere.
+    assert pc.tidy("8697194135", "US", frozenset({"8697194135"})) == ""
+    assert pc.tidy("8697194135", "IN", frozenset({"8697194135"})) == "+91 86971 94135"
+    # An India record's office line, written the US way.
+    assert pc.tidy("951-633-4334", "IN") == ""
+
+
 def test_a_dry_run_writes_nothing_and_apply_does():
     models.Base.metadata.create_all(bind=database.engine)
     db = database.SessionLocal()
