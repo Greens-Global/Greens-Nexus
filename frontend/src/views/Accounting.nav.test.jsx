@@ -221,7 +221,7 @@ describe('Accounting navigation', () => {
     fireEvent.mouseEnter(screen.getByRole('menuitem', { name: 'Payroll' }));
     expect(menuLabels('Payroll')).toEqual(['Compensation', 'Payroll Summary']);
     fireEvent.click(screen.getByRole('button', { name: /^Trackers/ }));
-    expect(menuLabels('Trackers')).toEqual(['Recurring Overview', 'Income Roll', 'Expense Roll', 'Management Fees', 'Ask My Accountant', 'Budgets']);
+    expect(menuLabels('Trackers')).toEqual(['Recurring Overview', 'Income Roll', 'Expense Roll', 'Management Fees', 'Ask My Accountant', 'Reclassify Transactions', 'Budgets']);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Expense Roll' }));
     expect(await screen.findByTestId('tab-mre')).toBeTruthy();
   });

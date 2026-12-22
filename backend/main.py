@@ -1800,6 +1800,11 @@ def _run_migrations():
             "ALTER TABLE hr_perf_reviews ADD COLUMN second_reviews JSON DEFAULT '{}'",
             "ALTER TABLE hr_perf_kpis ADD COLUMN shared BOOLEAN DEFAULT 1",
             "ALTER TABLE cubby_daily_snapshots ADD COLUMN renters_total INTEGER DEFAULT 0",
+            # Ask My Accountant: Who Should Answer a line (Neil, 12/21/2026) - see the Postgres list.
+            "ALTER TABLE accounting_ama_line_reviews ADD COLUMN answer_by VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_ama_line_reviews ADD COLUMN answer_set_by VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_ama_line_reviews ADD COLUMN answer_set_at VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_ama_line_reviews ADD COLUMN undo_of VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4337,8 +4342,17 @@ def _run_migrations():
         "ALTER TABLE hr_perf_reviews ADD COLUMN IF NOT EXISTS second_reviews JSON DEFAULT '{}'",
         "ALTER TABLE hr_perf_kpis ADD COLUMN IF NOT EXISTS shared BOOLEAN DEFAULT TRUE",
         "ALTER TABLE cubby_daily_snapshots ADD COLUMN IF NOT EXISTS renters_total INTEGER DEFAULT 0",
+        # Push Reclasses > History > Undo (Neil, 12/21/2026): the push-log row a change puts back.
+        "ALTER TABLE accounting_ama_line_reviews ADD COLUMN IF NOT EXISTS undo_of VARCHAR DEFAULT ''",
         "ALTER TABLE hr_perf_kpi_targets ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE hr_perf_wins ENABLE ROW LEVEL SECURITY",
+        # Reclassify Transactions (12/22/2026): a new table, RLS at boot.
+        "ALTER TABLE accounting_reclass_batches ENABLE ROW LEVEL SECURITY",
+        # Ask My Accountant: Who Should Answer a line, who set it and when (Neil,
+        # 12/21/2026) - kept in Nexus only, never sent to Intacct.
+        "ALTER TABLE accounting_ama_line_reviews ADD COLUMN IF NOT EXISTS answer_by VARCHAR DEFAULT ''",
+        "ALTER TABLE accounting_ama_line_reviews ADD COLUMN IF NOT EXISTS answer_set_by VARCHAR DEFAULT ''",
+        "ALTER TABLE accounting_ama_line_reviews ADD COLUMN IF NOT EXISTS answer_set_at VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -6684,3 +6698,5 @@ from routers import markets as markets_router  # noqa: E402 - no table: public r
 app.include_router(markets_router.router)  # GET /markets: today's US rates and the stock indexes, everyone signed in (Neil, 12/21/2026)
 from routers import release_readiness as release_router  # noqa: E402 - no table: reads GitHub, writes nothing
 app.include_router(release_router.router)  # GET /whats-new/release: is dev ready for production, Super Administrators only (Neil, 12/21/2026)
+from routers import accounting_reclassify  # noqa: E402
+app.include_router(accounting_reclassify.router)  # Accounting > Trackers > Reclassify Transactions: many lines to a new account at once, through AMA's push (Neil, 12/18/2026)

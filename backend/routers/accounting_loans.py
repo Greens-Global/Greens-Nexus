@@ -1359,7 +1359,13 @@ async def review(from_: Optional[str] = Query(default=None, alias="from"), to: O
     `closed` flag - the screen hides those unless Show Closed Loans - and the
     totals by lender and by entity and the maturities ahead, of the open
     loans. Read fresh every time (Oct 6): only the ledger reads under it are
-    cached, so a loan added anywhere shows on the next open."""
+    cached, so a loan added anywhere shows on the next open.
+
+    12/22/2026 (the accounting audit, item 8: about 40 seconds on the first
+    open - 76 ledger reads for 35 loans): this route reads 8 at a time, as a
+    background scan does, instead of a request's 4. The screen shows the last
+    answer it kept while this one is read."""
+    _PARALLEL.set(8)
     f, t = period(from_, to, month)
     t12 = trailing_from(t)
     picked = await _picked(scope, entities)
@@ -1413,7 +1419,10 @@ async def review(from_: Optional[str] = Query(default=None, alias="from"), to: O
     }
 
 
-_RECEIVABLE = re.compile(r"receivable|\(a/?r\)", re.I)
+# Money owed TO the entity: a title saying Receivable (Notes Receivable too),
+# (AR), or (NR) - the 157xx notes receivable, e.g. "15708 GPK Investments - (NR)"
+# (Urmi, 12/20/2026: they never showed in the picker).
+_RECEIVABLE = re.compile(r"receivable|\([an]/?r\)", re.I)
 
 
 async def _chart() -> list[dict]:
@@ -1425,7 +1434,7 @@ async def _chart() -> list[dict]:
 
 
 def is_receivable(section: str, title: str) -> bool:
-    """An AR code: an asset account titled Receivable or (AR)."""
+    """An AR or NR code: an asset account titled Receivable, (AR) or (NR)."""
     return section == "asset" and bool(_RECEIVABLE.search(title or ""))
 
 

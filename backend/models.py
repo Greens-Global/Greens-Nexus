@@ -7441,6 +7441,17 @@ class AccountingAmaLineReview(Base):
     # ama_review.LINE_FIELDS (department, vendor, customer, employee, project,
     # item). {} = none. Same review, preview and push as the GL and the memo.
     field_changes    = Column(JSON, default=dict)
+    # Neil, 12/21/2026 (Charmi agreed): "one more column that says who should
+    # answer. And then it gets literally assigned to the individual". The
+    # person (work email, '' = nobody yet), who set it and when. Kept in Nexus
+    # only - never sent to Intacct, never part of a push.
+    answer_by        = Column(String, default="", index=True)
+    answer_set_by    = Column(String, default="")
+    answer_set_at    = Column(String, default="")
+    # Neil, 12/21/2026 ("we need an option for undo"): the push-log row this
+    # change puts back (Push Reclasses > History > Undo), '' for any other
+    # change. Cleared whenever the line gets a new change of its own.
+    undo_of          = Column(String, default="")
 
 
 class ShiftNoShowAlert(Base):
@@ -11636,3 +11647,34 @@ class PerfWin(Base):
     on_day     = Column(String, default="")                        # YYYY-MM-DD
     created_at = Column(String, default="")
     removed_at = Column(String, default="")
+
+
+class AccountingReclassBatch(Base):
+    """Reclassify Transactions (Neil, 12/18/2026; built 12/22/2026): one
+    bulk change made from Accounting > Trackers > Reclassify Transactions -
+    many ledger lines given a new account, department or location at once.
+    Each line's change IS an AccountingAmaLineReview (the one change record,
+    preview and push AMA uses - never a second write path); this row keeps
+    the batch together: who, when, what changed, and every line as it was
+    BEFORE (`lines`: [{reviewId, reclassRef, lineId, entryId, entryNo, date,
+    amount, description, vendor, entity, department, account, accountTitle}])
+    so a bookkeeper can put it back (Undo) or change it again. Its state is
+    worked out from the reviews when read, never stored. `undo_of` /
+    `edit_of` name the batch an Undo or an Edit & Push Again came from.
+    routers/accounting_reclassify.py. New table - RLS on dev and prod."""
+    __tablename__ = "accounting_reclass_batches"
+    id            = Column(String, primary_key=True)            # uuid
+    ref           = Column(String, default="", index=True)      # B-xxxxxxxx
+    created_by    = Column(String, default="", index=True)
+    created_at    = Column(String, default="")
+    from_account  = Column(String, default="")
+    from_title    = Column(String, default="")
+    to_account    = Column(String, default="")                  # '' = the account stays
+    to_title      = Column(String, default="")
+    changes       = Column(JSON, default=dict)                  # {department: {id, name}, location: {id, name}}
+    lines         = Column(JSON, default=list)
+    line_count    = Column(Integer, default=0)
+    total         = Column(Float, default=0.0)
+    entities      = Column(String, default="")                  # comma list, for the reach check
+    undo_of       = Column(String, default="", index=True)
+    edit_of       = Column(String, default="", index=True)
