@@ -5,7 +5,7 @@
 .txr { --txr-leader: color-mix(in srgb, var(--text-primary) 26%, transparent); --txr-ok: #1f7a4d; --txr-off: var(--warn-fg); --txr-now: #1f7a4d; --txr-was: #7d8696;
   max-width: 1240px; font-variant-numeric: tabular-nums; color: var(--text-primary); }
 [data-theme="dark"] .txr, .dark .txr { --txr-ok: #3fa873; --txr-now: #3fa873; --txr-was: #6a7280; }
-.txr button.txr-link { border: 0; background: none; padding: 0; margin: 0; font: inherit; font-weight: 600; color: var(--wk-brand-ink, var(--wk-brand)); cursor: pointer; text-align: left; }
+.txr button.txr-link { border: 0; background: none; padding: 0; margin: 0; font: inherit; font-weight: 600; color: var(--wk-brand-ink); cursor: pointer; text-align: left; }
 .txr button.txr-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .txr button.txr-link:disabled { color: var(--text-muted); cursor: default; text-decoration: none; }
 .txr :focus-visible { outline: 2px solid var(--focus-ring, var(--wk-brand)); outline-offset: 2px; border-radius: 4px; }
@@ -85,13 +85,13 @@ button.txr-open[aria-expanded="true"] svg { transform: rotate(90deg); }
 .txr-form tr.txr-acct:last-child td, .txr-form tr.txr-acct + tr.txr-line td { padding-bottom: 0; }
 .txr-acct .txr-code { color: var(--text-muted); margin-right: 8px; }
 .txr-acct button.txr-amt { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: var(--border-hover); text-underline-offset: 3px; }
-.txr-acct button.txr-amt:hover { color: var(--wk-brand); text-decoration-color: currentColor; }
-.txr-acct button.txr-move { border: 0; background: none; padding: 0 0 0 10px; font: inherit; font-size: var(--fs-label); font-weight: 600; color: var(--wk-brand); cursor: pointer; opacity: 0; }
+.txr-acct button.txr-amt:hover { color: var(--wk-brand-ink); text-decoration-color: currentColor; }
+.txr-acct button.txr-move { border: 0; background: none; padding: 0 0 0 10px; font: inherit; font-size: var(--fs-label); font-weight: 600; color: var(--wk-brand-ink); cursor: pointer; opacity: 0; }
 .txr-acct:hover button.txr-move, button.txr-move:focus-visible { opacity: 1; } @media (hover: none) { .txr-acct button.txr-move { opacity: 1; } }
 .txr-more { margin: 16px 0 0; font-size: var(--fs-body); }
 .txr-est { width: 100%; height: 28px; text-align: right; font: inherit; border: 1px solid var(--wk-brand); border-radius: 6px; padding: 0 6px; background: var(--bg-card); color: var(--text-primary); }
 .txr-form button.txr-edit { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; border-bottom: 1px dashed var(--border-hover); }
-.txr-form button.txr-edit:hover { color: var(--wk-brand); border-color: currentColor; }
+.txr-form button.txr-edit:hover { color: var(--wk-brand-ink); border-color: currentColor; }
 
 .txr-side section + section { margin-top: 30px; }
 .txr-side h3 { margin: 0 0 4px; font-size: var(--fs-title); font-weight: 600; }
