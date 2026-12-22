@@ -2707,6 +2707,8 @@ export const api = {
   // a preview first, then the push of exactly that preview, and its log.
   previewAskPush:      (ids)      => req('/accounting/ask/reviews/preview', { method: 'POST', body: JSON.stringify({ ids }), timeoutMs: 120_000 }),
   pushAskBatch:        (previewId, ids) => req('/accounting/ask/reviews/push', { method: 'POST', body: JSON.stringify({ previewId, ids }), timeoutMs: 180_000 }),
+  pushAskNow:          (ids)      => req('/accounting/ask/reviews/push-now', { method: 'POST', body: JSON.stringify({ ids }), timeoutMs: 300_000 }),
+  markAskChecked:      (id)       => req(`/accounting/ask/reviews/${id}/checked`, { method: 'POST' }),
   getAskPushLog:       (reviewId = '') => req(`/accounting/ask/push-log${reviewId ? `?review=${encodeURIComponent(reviewId)}` : ''}`),
   exportAskReclasses:  (id = '')  => reqBlob(`/accounting/ask/reviews/export.csv${id ? `?id=${encodeURIComponent(id)}` : ''}`),
   // Push Reclasses as its own page (Neil, 12/21/2026): what waits, the push

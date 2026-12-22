@@ -491,19 +491,72 @@ export function usePushFlow(onDone) {
   return { preview, busy, error, result, load, push, reset: () => { setPreview(null); setResult(null); setError(''); } };
 }
 
+/** ONE press (Neil, 12/23/2026: "fold into push"): each entry is read from
+ *  Intacct, checked and sent in the same step. The picked lines go to the
+ *  server PUSH_NOW_EACH at a time, one call after another, and the count
+ *  moves as they land ("40 of 120"). An entry with a reason not to go is held
+ *  and named; the rest still go. */
+export const PUSH_NOW_EACH = 10;
+export function usePushNow(onDone) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState(null);
+  const [progress, setProgress] = useState(null);   // {done, total}
+  const run = async (ids) => {
+    const all = [...new Set(ids)];
+    if (!all.length) return null;
+    setBusy(true); setError(''); setResult(null); setProgress({ done: 0, total: all.length });
+    const out = { dryRun: false, results: [], reviews: [] };
+    try {
+      for (let i = 0; i < all.length; i += PUSH_NOW_EACH) {
+        const part = all.slice(i, i + PUSH_NOW_EACH);
+        try {
+          const r = await api.pushAskNow(part);
+          out.dryRun = !!r.dryRun;
+          out.results.push(...(r.results || []));
+          out.reviews.push(...(r.reviews || []));
+        } catch (e) {
+          out.results.push({ key: `part-${i}`, entryNo: '', outcome: 'failed', error: `${part.length} lines not pushed: ${e?.message || 'the push did not go through'}` });
+        }
+        setProgress({ done: Math.min(all.length, i + part.length), total: all.length });
+        setResult({ ...out, results: [...out.results] });
+      }
+      onDone?.(out);
+      return out;
+    } catch (e) {
+      setError(e?.message || 'The push did not go through.');
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, error, result, progress, run, reset: () => { setResult(null); setError(''); setProgress(null); } };
+}
+
+/** "Pushing 40 of 120 lines" - one quiet line, the working ring beside it. */
+export function PushProgress({ progress, busy }) {
+  if (!progress || !busy) return null;
+  return <div role="status" style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Pushing {progress.done} of {progress.total} {progress.total === 1 ? 'line' : 'lines'} - each entry is read from Intacct, checked and sent.</div>;
+}
+
 // A live push edits the books in Intacct: press and hold (11/11/2026 Accounting
 // pass, picture 10). One reclass holds HOLD_RECORD_MS, several HOLD_MAJOR_MS.
 export const holdPush = (count, go) => dialog.confirm(
   count > 1 ? `Push ${count} reclass changes to Intacct? This edits the books and cannot be taken back here.` : 'Push this reclass to Intacct? This edits the books and cannot be taken back here.',
   { title: 'Push To Intacct?', hold: true, holdMs: count > 1 ? HOLD_MAJOR_MS : HOLD_RECORD_MS, confirmText: 'Push To Intacct', doneText: 'Pushed', holdIcon: Send, onConfirm: go });
 
-const OUTCOME = { edited: 'Edited in Intacct', already_done: 'Already done in Intacct - marked pushed', dry_run: 'Recorded what would be sent (push switched off)', failed: 'Did not go through', stale: 'Changed in Intacct since the preview - nothing sent', unconfirmed: 'Sent, but Intacct reads back differently - check it in Intacct', not_tried: 'Not tried' };
+const OUTCOME = { edited: 'Edited in Intacct', already_done: 'Already done in Intacct - marked pushed', dry_run: 'Recorded what would be sent (push switched off)', failed: 'Did not go through', stale: 'Changed in Intacct since the preview - nothing sent', unconfirmed: 'Sent, but Intacct reads back differently - check it in Intacct', not_tried: 'Not tried', held: 'Held - nothing was sent' };
 
+const OK_OUTCOMES = ['edited', 'already_done', 'dry_run'];
 export function PushResult({ result }) {
   if (!result) return null;
+  const rows = result.results || [];
+  const ok = rows.filter((x) => OK_OUTCOMES.includes(x.outcome)).length;
+  const shown = rows.length > 8 ? rows.filter((x) => !OK_OUTCOMES.includes(x.outcome)) : rows;
   return (
     <div role="status" style={{ fontSize: 13, display: 'grid', gap: 2 }}>
-      {(result.results || []).map((x) => (
+      {rows.length > 8 && <div>{ok} of {rows.length} entries went through{rows.length - ok ? ` - ${rows.length - ok} did not, listed below` : ''}.</div>}
+      {shown.map((x) => (
         <div key={x.key} style={{ color: ['edited', 'already_done', 'dry_run'].includes(x.outcome) ? 'var(--ok-fg, #15803d)' : 'var(--bad-fg, #dc2626)' }}>
           Entry {x.entryNo || x.key}: {OUTCOME[x.outcome] || x.outcome}{x.error ? ` - ${x.error}` : ''}
         </div>

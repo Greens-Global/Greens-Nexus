@@ -437,10 +437,27 @@ export function OffboardModal({ employee: e, companyName, initial = null, onClos
   const [exportRequested, setExportRequested] = useState(false);
   const [extra, setExtra] = useState({});
   const [preview, setPreview] = useState(null);
+  const [refused, setRefused] = useState('');
   const [ack, setAck] = useState(false);
   const [busy, setBusy] = useState('');
   const [mail, setMail] = useState(null);
-  const set = (k, v) => { setF(p => ({ ...p, [k]: v })); setPreview(null); };
+  const set = (k, v) => { setF(p => ({ ...p, [k]: v })); setPreview(null); setRefused(''); };
+  // What Review answers - the summary, or why not - lands under a form taller
+  // than the window, so it is brought into view (12/22/2026: "click review
+  // nothing happens"). Only the sheet's own body scrolls, never the page.
+  const answerRef = useRef(null);
+  useEffect(() => {
+    const el = answerRef.current;
+    if (!el || !(preview || refused)) return;
+    let box = el.parentElement;
+    while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+    if (!box || box === document.body || box === document.documentElement) return;
+    box.scrollTo?.({ top: box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 12, behavior: 'smooth' });
+  }, [preview, refused]);
+  // No separation package set up for their company: the offboarding goes ahead
+  // without paperwork, and the box says so instead of being refused at Review.
+  const noPackage = ctx?.packageReady === false;
+  const sending = f.send_package && !noPackage;
   const name = [e.firstName, e.lastName].filter(Boolean).join(' ');
   const nameOf = em => people.find(p => p.email === em)?.name || em;
   const today = ctx?.today || todayIso();
@@ -449,19 +466,19 @@ export function OffboardModal({ employee: e, companyName, initial = null, onClos
   const covered = (ctx?.reports || []).filter(r => r.kind === 'backup');
   const needsManager = reports.length > 0 && !reportsTo;
   const body = () => ({
-    inputs: { ...f, merge: extra, offboarding: { mailboxAction: mailbox, delegateTo: mailbox === 'share' ? trustees : [],
+    inputs: { ...f, send_package: sending, merge: extra, offboarding: { mailboxAction: mailbox, delegateTo: mailbox === 'share' ? trustees : [],
       exportRequested, handoverTo, handoverIncludeCompleted: includeCompleted, reportsTo } },
     excluded_ack: ack,
   });
   const missing = (preview?.unresolved || []).filter(k => !(extra[k] || '').trim());
 
   async function review() {
-    setBusy('preview');
+    setBusy('preview'); setRefused('');
     try {
       const p = await api.previewOffboard(e.id, body());
       setPreview(p);
       setExtra(prev => Object.fromEntries((p.unresolved || []).map(k => [k, prev[k] || ''])));
-    } catch (err) { toastErr(err?.message || 'Could not prepare the offboarding.'); }
+    } catch (err) { setRefused(err?.message || 'Could not prepare the offboarding.'); }
     setBusy('');
   }
   async function go() {
@@ -532,8 +549,8 @@ export function OffboardModal({ employee: e, companyName, initial = null, onClos
             <div style={{ marginTop: 10, borderRadius: 10, padding: '9px 12px', fontSize: 13,
               background: immediate ? 'hsla(var(--color-red),0.08)' : 'hsla(var(--color-blue),0.08)' }}>
               {immediate
-                ? <>{f.last_day === today ? 'Today' : `${usDay(f.last_day)} is already past`}: their access ends as soon as you confirm, and the paperwork goes to their <b>personal email</b>{e.personalEmail ? ` (${e.personalEmail})` : ' - none on file yet'}.</>
-                : <>They keep their access through {usDay(f.last_day)}; the morning after, Nexus marks them Left by itself. The paperwork goes to their <b>work email</b>{e.workEmail ? ` (${e.workEmail})` : ''} - if it is still unsigned when their account closes, it moves to their personal email. The offboarding checklist starts now.</>}
+                ? <>{f.last_day === today ? 'Today' : `${usDay(f.last_day)} is already past`}: their access ends as soon as you confirm{sending && <>, and the paperwork goes to their <b>personal email</b>{e.personalEmail ? ` (${e.personalEmail})` : ' - none on file yet'}</>}.</>
+                : <>They keep their access through {usDay(f.last_day)}; the morning after, Nexus marks them Left by itself. {sending && <>The paperwork goes to their <b>work email</b>{e.workEmail ? ` (${e.workEmail})` : ''} - if it is still unsigned when their account closes, it moves to their personal email. </>}The offboarding checklist starts now.</>}
             </div>
           ) : <div style={hint}>Pick their last day. A day ahead keeps their access through it; today ends it as soon as you confirm.</div>}
           <label style={lbl}>Reason (kept on the record)</label>
@@ -596,13 +613,15 @@ export function OffboardModal({ employee: e, companyName, initial = null, onClos
             <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, cursor: 'pointer' }}>
               <input type="checkbox" checked={f.start_checklist} onChange={ev => set('start_checklist', ev.target.checked)} style={{ accentColor: 'var(--pine)' }} /> Start the offboarding checklist
             </label>
-            <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, cursor: 'pointer' }}>
-              <input type="checkbox" checked={f.send_package} onChange={ev => set('send_package', ev.target.checked)} style={{ accentColor: 'var(--pine)' }} /> Send the separation package through Nexus Sign
+            <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, cursor: noPackage ? 'default' : 'pointer', color: noPackage ? 'var(--muted)' : undefined }}>
+              <input type="checkbox" checked={sending} disabled={noPackage} onChange={ev => set('send_package', ev.target.checked)} style={{ accentColor: 'var(--pine)' }} /> Send the separation package through Nexus Sign
             </label>
+            {noPackage && <div style={{ ...hint, marginTop: -4, paddingLeft: 21 }}>No separation package is set up for {companyName || 'their company'} yet, so they are offboarded without paperwork. Add one under Settings &gt; Hiring &amp; Onboarding &gt; Hiring Documents.</div>}
           </div>
 
+          {refused && !preview && <div ref={answerRef} role="alert"><Problem>{refused}</Problem></div>}
           {preview && (
-            <div style={{ marginTop: 18, border: '1px solid var(--line)', borderRadius: 12, padding: '12px 14px', background: 'var(--mist)' }}>
+            <div ref={answerRef} style={{ marginTop: 18, border: '1px solid var(--line)', borderRadius: 12, padding: '12px 14px', background: 'var(--mist)' }}>
               <div style={{ fontWeight: 800, fontSize: 13 }}>{preview.immediate ? `${name} leaves today` : `${name} leaves on ${usDay(preview.lastDay)}`}</div>
               {preview.package && preview.engine === 'documents' ? (
                 <>
