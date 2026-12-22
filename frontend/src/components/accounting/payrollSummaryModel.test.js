@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { employeeFromDescription, pickEmployees, resolveNoEmployee, summarize, tableOf } from './payrollSummaryModel';
+import { emailsByEmployee, employeeFromDescription, nameKey, pickEmployees, resolveNoEmployee, summarize, tableOf } from './payrollSummaryModel';
 
 // Payroll Summary (CR-09): the PYRJ import laid out as QuickBooks' Payroll
 // Summary - one employee's pay date as the import writes it (payrollConvert.js).
@@ -89,5 +89,18 @@ describe('yearBack', () => {
     expect(yearBack('2026-01-01')).toBe('2025-01-01');
     expect(yearBack('2026-11-05')).toBe('2025-11-05');
     expect(yearBack('2028-02-29')).toBe('2027-02-28');
+  });
+});
+
+describe('emailsByEmployee (photos in the employee filter)', () => {
+  it('reads a ledger name the way Employee Compensation does', () => {
+    expect(nameKey('Shah, Nishita')).toBe('nishita shah');
+    expect(nameKey('E-0047--Nishita Shah')).toBe('nishita shah');
+    expect(nameKey('  nishita   shah ')).toBe('nishita shah');
+  });
+  it('names an email only when one person in People has the name', () => {
+    const employees = [{ key: 'E-1', name: 'Shah, Urmi' }, { key: 'E-2', name: 'Bhole, Vinod' }, { key: 'E-3', name: 'Nobody Here' }, { key: '', name: 'No Employee on the Line' }];
+    const people = [{ email: 'Urmi.Shah@x.com', name: 'Urmi Shah' }, { email: 'a@x.com', name: 'Vinod Bhole' }, { email: 'b@x.com', name: 'Vinod Bhole' }];
+    expect(emailsByEmployee(employees, people)).toEqual({ 'E-1': 'urmi.shah@x.com' });
   });
 });
