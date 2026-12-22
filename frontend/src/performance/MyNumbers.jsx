@@ -86,7 +86,7 @@ export default function MyNumbers({ email = '', start = '', end = '', title = 'M
   const span = out?.period ? `${formatDate(out.period.start)} to ${formatDate(out.period.readTo || out.period.end)}` : '';
   if (bare) {
     return (
-      <div style={{ display: 'grid', gap: 8 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
         {span && <div style={{ ...muted, fontSize: 12 }}>{span}</div>}
         {body}
       </div>

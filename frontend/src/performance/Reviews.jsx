@@ -50,7 +50,7 @@ export function ReviewList({ items, onOpen, showPerson = false, empty = 'No revi
 
 function Section({ title, children, aside }) {
   return (
-    <section style={{ border: '1px solid var(--line)', borderRadius: 12, padding: 14, display: 'grid', gap: 12, minWidth: 0 }}>
+    <section style={{ border: '1px solid var(--line)', borderRadius: 12, padding: 14, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12, minWidth: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <span style={{ fontSize: 13, fontWeight: 700 }}>{title}</span>
         {aside}
