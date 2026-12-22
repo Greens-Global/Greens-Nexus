@@ -31,7 +31,7 @@ export function cleanMarkets(d) {
     rates,
     missing: Array.isArray(d?.missing) ? d.missing.map(String) : [],
     stale: !!d?.stale,
-    markets: { enabled: !!m.enabled, quotes, at: fin(m.at) ? m.at : null },
+    markets: { enabled: !!m.enabled, quotes, asOf: typeof m.asOf === 'string' ? m.asOf : '' },
     refiSpreadPct: fin(d?.refiSpreadPct) && d.refiSpreadPct >= 0 && d.refiSpreadPct <= 10 ? d.refiSpreadPct : 2,
   };
 }

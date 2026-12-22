@@ -5,7 +5,7 @@ const DATA = {
   asOf: { rates: '2026-12-21' },
   rates: { fedFunds: { low: 4, high: 4.25, effective: 4.14 }, sofr: { pct: 4.18, prev: 4.17, avg30: 4.03 }, prime: { pct: 7.25 },
     t2: { pct: 4.86, prev: 4.81 }, t5: { pct: 4.86 }, t10: { pct: 5.02, prev: 4.98 }, mortgage30: { pct: 7.15, prev: 7.23, asOf: '2026-12-17' } },
-  markets: { enabled: false, quotes: [] },
+  markets: { enabled: true, asOf: '2026-12-18', quotes: [{ symbol: 'SP500', name: 'S&P 500', price: 7301.33, changePct: 1.46 }, { symbol: 'VIXCLS', name: 'VIX (Volatility)', price: 17.39, changePct: -14.67 }] },
 };
 vi.mock('../api', () => ({ api: { markets: vi.fn(() => Promise.resolve(DATA)) } }));
 
@@ -19,14 +19,15 @@ describe('Markets & Rates', () => {
     const v = marketRows(DATA);
     expect(v.rates.map((r) => r.label)).toEqual(['Fed Funds Target', 'SOFR', 'Prime', '2-Year Treasury', '5-Year Treasury', '10-Year Treasury', '30-Year Mortgage']);
     expect(v.curve).toBe('The yield curve is normal: the 10-Year is 16 bp over the 2-Year.');
-    expect(v.marketsOn).toBe(false);
+    expect(v.markets.map((r) => [r.label, r.change])).toEqual([['S&P 500', '+1.46%'], ['VIX (Volatility)', '-14.67%']]);
     expect(marketRows({ ...DATA, rates: { ...DATA.rates, t2: { pct: 5.2 } } }).curve).toMatch(/inverted: the 10-Year is 18 bp under/);
   });
 
-  it('renders the rates and says when the indexes are not set up', async () => {
+  it('renders the rates and the index closes with their day', async () => {
     render(<MarketsWidget />);
     expect(await screen.findByText('SOFR')).toBeTruthy();
-    expect(screen.getByText(/market data key is set up/)).toBeTruthy();
+    expect(screen.getByText('S&P 500')).toBeTruthy();
+    expect(screen.getByText(/Index closes 12\/18\/2026/)).toBeTruthy();
   });
 
   it('junk from the server means fewer rows, never a crash', () => {

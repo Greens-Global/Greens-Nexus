@@ -10,9 +10,9 @@ Rates are public and free, and open to everyone signed in (Neil, 12/21/2026):
   Prime                           Fed funds top + 3.00% (accounting_loan_plans)
   2-, 5- and 10-Year Treasury     US Treasury daily par yield curve
   30-Year mortgage                Freddie Mac's weekly survey (PMMS)
-Stock indexes come from Financial Modeling Prep, only when the server carries
-NEXUS_FMP_API_KEY (an Azure setting); without it `markets.enabled` is false and
-the tile shows rates alone.
+Stock indexes are the St. Louis Fed's FRED (Neil, 12/21/2026: "I want a free
+solution nothing chargeable"): the last close of the S&P 500, Dow, Nasdaq and
+VIX, free and with no key - a day behind, never live, and the tile says so.
 
 It never fails (Neil, 12/21/2026: "bulletproof and doesn't fail ever"):
   - every source is read at once, each with a short timeout, in a thread;
@@ -29,12 +29,10 @@ import csv
 import io
 import json
 import math
-import os
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Callable, Optional
-from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
@@ -50,21 +48,20 @@ router = APIRouter(prefix="/markets", tags=["markets"])
 SOFR2_URL = "https://markets.newyorkfed.org/api/rates/secured/sofr/last/2.json"
 SOFRAI_URL = "https://markets.newyorkfed.org/api/rates/secured/sofrai/last/1.json"
 PMMS_URL = "https://www.freddiemac.com/pmms/docs/PMMS_history.csv"
-FMP_URL = "https://financialmodelingprep.com/stable/quote"
-INDEXES = [("^GSPC", "S&P 500"), ("^DJI", "Dow Jones"), ("^IXIC", "Nasdaq"), ("^VIX", "VIX (Volatility)")]
+FRED_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
+INDEXES = [("SP500", "S&P 500"), ("DJIA", "Dow Jones"), ("NASDAQCOM", "Nasdaq"), ("VIXCLS", "VIX (Volatility)")]
 TIMEOUT = httpx.Timeout(8.0, connect=4.0)
 RATES_TTL = 30 * 60.0
 RETRY_AFTER = 5 * 60.0          # a source that failed waits this long before it is asked again
 STALE_OK = 24 * 3600.0
-_EASTERN = ZoneInfo("America/New_York")
 # What a loan coming due would be refinanced at on Accounting > Loans: the
 # 10-Year + this spread (Neil, 12/21/2026). One value, Settings > Accounting.
 REFI_KEY = "accounting.refi_spread_pct"
 REFI_DEFAULT = 2.0
 
 
-def _get(url: str, **params) -> httpx.Response:
-    r = httpx.get(url, params=params or None, timeout=TIMEOUT, follow_redirects=True, headers={"User-Agent": "GreensNexus/1.0 (rates)"})
+def _get(url: str, ua: Optional[str] = "GreensNexus/1.0 (rates)", **params) -> httpx.Response:
+    r = httpx.get(url, params=params or None, timeout=TIMEOUT, follow_redirects=True, headers={"User-Agent": ua} if ua else None)
     r.raise_for_status()
     return r
 
@@ -236,44 +233,50 @@ async def current_rates() -> dict:
     return {"rates": rates, "missing": missing, "stale": stale}
 
 
-def market_open(now: Optional[datetime] = None) -> bool:
-    t = (now or datetime.now(_EASTERN)).astimezone(_EASTERN)
-    return t.weekday() < 5 and (9, 30) <= (t.hour, t.minute) < (16, 0)
+def parse_fred(text: str) -> dict:
+    """FRED's CSV (a date column, one column per index; a day not yet published is blank) ->
+    {symbol: quote} with the last close and its change from the close before. Raises on nothing."""
+    rows = list(csv.reader(io.StringIO(text)))
+    head = [h.strip() for h in rows[0]] if rows else []
+    out = {}
+    for sym, name in INDEXES:
+        if sym not in head:
+            continue
+        i, seen = head.index(sym), []
+        for r in rows[1:]:
+            try:
+                v, day = float(r[i]), _day(r[0])
+            except (IndexError, ValueError):
+                continue                # "" or "." = no close that day
+            if math.isfinite(v) and v > 0:
+                seen.append((day, v))
+        if seen:
+            (day, v), prev = seen[-1], (seen[-2][1] if len(seen) > 1 else None)
+            out[sym] = {"symbol": sym, "name": name, "price": v, "asOf": day,
+                        "changePct": round((v / prev - 1) * 100, 2) if prev else None}
+    if not out:
+        raise ValueError("no index closes")
+    return out
 
 
-def parse_quote(symbol: str, name: str, data) -> Optional[dict]:
-    q = data[0] if isinstance(data, list) and data else None
-    if not isinstance(q, dict):
-        return None             # an error answer ({"Error Message": ...}) or nothing
-    price = float(q.get("price"))
-    if not math.isfinite(price) or price <= 0:
-        return None
-    chg = q.get("changePercentage", q.get("changesPercentage"))
-    try:
-        chg = float(chg)
-        chg = chg if math.isfinite(chg) else None
-    except (TypeError, ValueError):
-        chg = None
-    at = q.get("timestamp")
-    return {"symbol": symbol, "name": name, "price": price, "changePct": chg, "at": at if isinstance(at, (int, float)) else None}
+def _fred() -> dict:
+    since = (date.today() - timedelta(days=14)).isoformat()
+    # FRED's firewall stalls a User-Agent it does not know (12/21/2026); httpx's own passes.
+    return parse_fred(_get(FRED_URL, ua=None, id=",".join(s for s, _ in INDEXES), cosd=since).text)
 
 
-def _quote_sources(key: str):
-    # shortcut: one call per index (the starter plans refuse a batch) - 4 calls a refresh.
-    return [(sym, (sym,), (lambda s=sym, n=nm: {s: parse_quote(s, n, _get(FMP_URL, symbol=s, apikey=key).json())})) for sym, nm in INDEXES]
+INDEX_SOURCES = [("Stock Indexes", tuple(s for s, _ in INDEXES), _fred)]
 
 
-async def current_quotes(key: str) -> dict:
-    ttl = 300.0 if market_open() else 3600.0
-    sources = _quote_sources(key)
-    if time.monotonic() - _quotes.read_at >= ttl:
+async def current_quotes() -> dict:
+    if time.monotonic() - _quotes.read_at >= RATES_TTL:
         async with _quotes.lock:
-            if time.monotonic() - _quotes.read_at >= ttl:
-                await asyncio.to_thread(_read_sources, sources, _quotes, time.monotonic())
+            if time.monotonic() - _quotes.read_at >= RATES_TTL:
+                await asyncio.to_thread(_read_sources, INDEX_SOURCES, _quotes, time.monotonic())
                 _quotes.read_at = time.monotonic()
-    got, _missing, _stale = _view(_quotes, sources, time.monotonic())
+    got, _missing, _stale = _view(_quotes, INDEX_SOURCES, time.monotonic())
     quotes = [got[s] for s, _ in INDEXES if s in got]
-    return {"enabled": True, "quotes": quotes, "at": max((q["at"] or 0 for q in quotes), default=None) or None}
+    return {"enabled": True, "quotes": quotes, "asOf": max((q["asOf"] for q in quotes), default="")}
 
 
 def refi_spread(db) -> float:
@@ -325,21 +328,15 @@ async def save_refi_spread(body: SpreadBody, user: dict = Depends(require_module
 
 @router.get("")
 async def markets(user: dict = Depends(get_current_user)):
-    """{asOf: {rates}, rates: {...}, missing: [...], stale, markets: {enabled, quotes, at}, refiSpreadPct}.
+    """{asOf: {rates}, rates: {...}, missing: [...], stale, markets: {enabled, quotes, asOf}, refiSpreadPct}.
     Always a 200: each part that cannot be had is empty, never an error."""
-    try:
-        r = await current_rates()
-    except Exception as e:  # noqa: BLE001
-        print(f"[markets] rates: {e.__class__.__name__}")
+    r, m = await asyncio.gather(current_rates(), current_quotes(), return_exceptions=True)   # read side by side
+    if isinstance(r, BaseException):
+        print(f"[markets] rates: {r.__class__.__name__}")
         r = {"rates": {}, "missing": [s[0] for s in SOURCES], "stale": False}
-    m = {"enabled": False, "quotes": [], "at": None}
-    key = os.getenv("NEXUS_FMP_API_KEY", "").strip()
-    if key:
-        try:
-            m = await current_quotes(key)
-        except Exception as e:  # noqa: BLE001
-            print(f"[markets] quotes: {e.__class__.__name__}")
-            m = {"enabled": True, "quotes": [], "at": None}
+    if isinstance(m, BaseException):
+        print(f"[markets] quotes: {m.__class__.__name__}")
+        m = {"enabled": True, "quotes": [], "asOf": ""}
     try:
         spread = await asyncio.to_thread(_read_spread)
     except Exception as e:  # noqa: BLE001 - the database out for a moment never blanks the rates

@@ -3532,9 +3532,11 @@ it - the data is public; never placed on a board by itself), Underwriting (the
 Capital tab's lines, four rule figures, the package's "Rates on" line) and
 Accounting > Loans ("variable rates under today's SOFR", the refinance line)
 all read it through `readMarkets` / `useMarketRates` - never a second fetch of
-a rate. Rates are the New York Fed, the Treasury and Freddie Mac (free, no key);
-the indexes are Financial Modeling Prep only while `NEXUS_FMP_API_KEY` is set
-on the server (off until then - say so, never a sample figure). It must never
+a rate. Rates are the New York Fed, the Treasury and Freddie Mac; the indexes are the
+last close from the St. Louis Fed's FRED, a day behind and said so - all free,
+no key (Neil, 12/21/2026: "I want a free solution nothing chargeable": never a
+paid market data feed or key). FRED stalls a User-Agent it does not know, so
+its read sends httpx's own. It must never
 fail (Neil: "bulletproof and doesn't fail ever"): sources read at once with
 short timeouts, each keeping its last good value for a day, one read at a time
 per worker, a failed source left alone for five minutes, every number checked

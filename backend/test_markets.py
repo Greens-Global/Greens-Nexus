@@ -2,8 +2,6 @@
 the sources' own shapes, copied 12/21/2026."""
 import asyncio
 import unittest
-from datetime import datetime
-from zoneinfo import ZoneInfo
 
 from routers import markets as m
 
@@ -40,12 +38,6 @@ class Parsers(unittest.TestCase):
         self.assertEqual(got["fedFunds"]["high"], 4.25)
         self.assertEqual(got["prime"], {"pct": 7.25, "asOf": "2026-12-18"})
 
-    def test_market_hours_are_new_york_weekdays(self):
-        ny = ZoneInfo("America/New_York")
-        self.assertTrue(m.market_open(datetime(2026, 12, 21, 10, 0, tzinfo=ny)))
-        self.assertFalse(m.market_open(datetime(2026, 12, 21, 16, 0, tzinfo=ny)))
-        self.assertFalse(m.market_open(datetime(2026, 12, 19, 11, 0, tzinfo=ny)))  # Saturday
-
     def test_unbelievable_numbers_never_get_through(self):
         for bad in ("NaN", "inf", "-12", "400", "", None, "abc"):
             with self.assertRaises((ValueError, TypeError)):
@@ -56,11 +48,20 @@ class Parsers(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.parse_effr(bad_effr)
 
-    def test_an_error_answer_from_the_index_source_is_no_quote(self):
-        self.assertIsNone(m.parse_quote("^GSPC", "S&P 500", {"Error Message": "Invalid API KEY."}))
-        self.assertIsNone(m.parse_quote("^GSPC", "S&P 500", []))
-        q = m.parse_quote("^GSPC", "S&P 500", [{"price": 7348.56, "changesPercentage": "0.64", "timestamp": 1797889439}])
-        self.assertEqual((q["price"], q["changePct"], q["at"]), (7348.56, 0.64, 1797889439))
+    def test_index_closes_from_fred(self):
+        text = ("observation_date,SP500,DJIA,NASDAQCOM,VIXCLS\n"
+                "2026-12-17,7196.60,48973.79,24420.180,20.38\n"
+                "2026-12-18,7301.33,49574.63,24888.180,.\n"
+                "2026-12-21,,49799.83,NaN,\n")
+        q = m.parse_fred(text)
+        self.assertEqual((q["SP500"]["price"], q["SP500"]["asOf"], q["SP500"]["changePct"]), (7301.33, "2026-12-18", 1.46))
+        self.assertEqual(q["DJIA"]["asOf"], "2026-12-21")
+        self.assertEqual(q["NASDAQCOM"]["price"], 24888.18)          # NaN skipped
+        self.assertEqual(q["VIXCLS"]["price"], 20.38)                # "." and blank skipped
+        with self.assertRaises(ValueError):
+            m.parse_fred("<html>down</html>")
+        with self.assertRaises(ValueError):
+            m.parse_fred("")
 
 
 def _src(name, keys, fn):
@@ -106,19 +107,19 @@ class Keeping(unittest.TestCase):
 
 class Route(unittest.TestCase):
     def test_the_route_answers_even_when_everything_is_down(self):
-        real_rates, real_spread = m.current_rates, m._read_spread
+        real_rates, real_spread, real_quotes = m.current_rates, m._read_spread, m.current_quotes
         async def boom():
             raise RuntimeError("x")
         def boom_db():
             raise RuntimeError("db")
-        m.current_rates, m._read_spread = boom, boom_db
+        m.current_rates, m._read_spread, m.current_quotes = boom, boom_db, boom
         try:
             out = asyncio.run(m.markets(user={"email": "a@b.c"}))
         finally:
-            m.current_rates, m._read_spread = real_rates, real_spread
+            m.current_rates, m._read_spread, m.current_quotes = real_rates, real_spread, real_quotes
         self.assertEqual(out["rates"], {})
         self.assertEqual(out["refiSpreadPct"], 2.0)
-        self.assertFalse(out["markets"]["enabled"])
+        self.assertEqual(out["markets"]["quotes"], [])
 
 
 class Spread(unittest.TestCase):

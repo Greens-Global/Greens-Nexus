@@ -2,13 +2,13 @@
 // estate developers and people that need to see how the overall stock market
 // is doing"). One read, `GET /markets` (backend/markets.py): the US rates a
 // loan is priced from (New York Fed, US Treasury, Freddie Mac - public, free,
-// no key) and the index levels (only when the server has a market data key).
+// no key) and the indexes' last close (St. Louis Fed FRED - free, a day behind).
 // Read only, nothing stored; the 11/17 look - rows and hairlines, a change is
 // colored words, never a tile or a pill.
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { cleanMarkets } from '../lib/marketRates';
-import { formatDate, formatTime } from '../lib/datetime';
+import { formatDate } from '../lib/datetime';
 import { DashCard } from './widgets.jsx';
 import { noteStyle } from './workdayWidgets.jsx';
 
@@ -49,7 +49,7 @@ export function marketRows(raw) {
     up: q.changePct > 0, down: q.changePct < 0,
   }));
   const missing = data.missing.length ? `Not read just now: ${data.missing.join(', ')}.` : (data.stale ? 'Showing the last rates read; the sources did not answer just now.' : '');
-  return { rates, curve, markets, marketsOn: !!m.enabled, ratesAsOf: data.asOf.rates, marketsAt: m.at || null, missing };
+  return { rates, curve, markets, ratesAsOf: data.asOf.rates, marketsAsOf: m.asOf || '', missing };
 }
 
 function Row({ row, market }) {
@@ -86,7 +86,7 @@ export function MarketsWidget() {
   }
   const foot = [
     v.ratesAsOf && `Rates as of ${formatDate(v.ratesAsOf)}`,
-    v.marketsAt && `Markets ${formatTime(new Date(v.marketsAt * 1000))}`,
+    v.marketsAsOf && `Index closes ${formatDate(v.marketsAsOf)}`,
   ].filter(Boolean).join(' · ');
 
   return (
@@ -98,9 +98,9 @@ export function MarketsWidget() {
         </div>
         <div>
           <div style={heading}>Markets</div>
-          {v.marketsOn
+          {v.markets.length
             ? v.markets.map((r) => <Row key={r.key} row={r} market />)
-            : <div style={{ fontSize: 12, color: 'var(--muted)', padding: '6px 0', borderTop: '1px solid var(--line)' }}>Index levels show once a market data key is set up.</div>}
+            : <div style={{ fontSize: 12, color: 'var(--muted)', padding: '6px 0', borderTop: '1px solid var(--line)' }}>Index closes could not be read just now.</div>}
           {v.curve && <><div style={{ ...heading, marginTop: 14 }}>Yield Curve</div><div style={{ fontSize: 13, color: 'var(--ink)', padding: '6px 0', borderTop: '1px solid var(--line)', lineHeight: 1.5 }}>{v.curve}</div></>}
         </div>
       </div>
