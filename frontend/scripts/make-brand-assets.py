@@ -20,6 +20,9 @@ writes what the app uses, so nothing is traced or edited by hand:
                                        white square (launchers crop circles)
   public/icons/apple-touch-icon-180.png  opaque white square (iOS rounds it)
   public/favicon-32.png                the browser tab
+  src/assets/favicon-dev.png           the browser tab on the dev site: a white
+                                       N on the dev bar's blue (Neil,
+                                       12/21/2026), so the two are told apart
 
 nexus-badge-96.png (the notification badge) stays the white N: a badge must
 be one flat color, and the ring is not.
@@ -34,6 +37,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "brand-src"
 BRAND = ROOT / "public" / "brand"
 ICONS = ROOT / "public" / "icons"
+DEV_ICON = ROOT / "src" / "assets" / "favicon-dev.png"
 WHITE = (255, 255, 255, 255)
 BLACK_MAX = 60   # r+g+b at or under this is the baked-in background
 
@@ -76,6 +80,19 @@ def tile(mark: Image.Image, size: int, radius_ratio: float, pad_ratio: float, tr
     return img.resize((size, size), Image.LANCZOS)
 
 
+def dev_tab(mark: Image.Image, size: int) -> Image.Image:
+    """A white N on a blue tile: the dev site's browser tab."""
+    s = size * 4
+    img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    ImageDraw.Draw(img).rounded_rectangle((0, 0, s - 1, s - 1), radius=int(s * 0.2), fill=(26, 71, 158, 255))
+    pad = int(s * 0.12)
+    n = fit(mark, s - 2 * pad)
+    white = Image.new("RGBA", n.size, WHITE)
+    white.putalpha(n.getchannel("A"))
+    img.alpha_composite(white, (pad, pad))
+    return img.resize((size, size), Image.LANCZOS)
+
+
 def main() -> None:
     BRAND.mkdir(parents=True, exist_ok=True)
     ICONS.mkdir(parents=True, exist_ok=True)
@@ -114,6 +131,8 @@ def main() -> None:
     tile(n_mark, 512, 0.0, 0.20, False).save(ICONS / "nexus-maskable-512.png", optimize=True)
     tile(n_mark, 180, 0.0, 0.14, False).convert("RGB").save(ICONS / "apple-touch-icon-180.png", optimize=True)
     fit(n_mark, 64).save(ROOT / "public" / "favicon-32.png", optimize=True)
+    DEV_ICON.parent.mkdir(parents=True, exist_ok=True)
+    dev_tab(n_mark, 64).save(DEV_ICON, optimize=True)
 
     for p in [*sorted(BRAND.glob("*.png")), *sorted(ICONS.glob("*.png")), ROOT / "public" / "favicon-32.png"]:
         im = Image.open(p)

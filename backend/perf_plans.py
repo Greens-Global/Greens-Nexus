@@ -8,8 +8,9 @@ gives, a start and an end date. The flow is the probation rule
 company's HR contact, an administrator / owner, a Full HR grant, in
 People scope) FINALIZES.
 
-  Draft      the employee's direct manager (or HR) writes it. Only they and
-             HR see it.
+  Draft      anyone who leads the person (their manager, whoever is above
+             them, a principal - performance.over) or HR writes it. Only the
+             writer, the manager and HR see it.
   With HR    the manager sends it to HR (HR's own drafts skip this).
   Active     HR starts it: the employee gets a bell, reads it and clicks
              Acknowledge (with optional comments). Acknowledging means they
@@ -21,7 +22,8 @@ People scope) FINALIZES.
 
 WHO SEES WHAT - the employee (once started; never a draft), their manager
 when it was drafted, their manager now, whoever drafted it, and HR for the
-company. Not the rest of the reporting chain: a plan is between the three.
+company, and a principal (Neil, 12/21/2026). Not the rest of the reporting
+chain: a plan is between them.
 Nothing is ever deleted; a draft that is dropped is closed as Canceled.
 """
 from __future__ import annotations
@@ -75,7 +77,8 @@ class Seat:
         self.employee = me == _low(p.employee_email)
         emp = perf.employee(db, p.employee_email)
         now_mgr = _low(emp.manager_email) if emp else ""
-        self.manager = not self.employee and me in {_low(p.manager_email), now_mgr, _low(p.created_by)} - {""}
+        self.manager = not self.employee and (me in {_low(p.manager_email), now_mgr, _low(p.created_by)} - {""}
+                                              or perf.principal(db, me))
         self.hr = not self.employee and perf.hr_for(db, user, p.company_id or "")
         started = p.status in ("active", "closed") and bool(p.started_at)
         self.any = not user.get("external") and (self.manager or self.hr or (self.employee and started))
@@ -118,7 +121,7 @@ def create(db: Session, user: dict, *, employee: str, title: str = "", reason: s
     emp = perf.employee(db, who)
     if emp is None or not perf._active(emp) or who == me:
         raise HTTPException(400, "Pick someone on your team.")
-    if not (perf.is_direct_manager(db, me, who) or perf.hr_for_person(db, user, who)):
+    if not (perf.over(db, me, who) or perf.hr_for_person(db, user, who)):
         raise HTTPException(403, "An improvement plan is drafted by the person's manager or HR.")
     P = models.PerfPlan
     if db.query(P).filter(P.employee_email == who, P.status.in_(("draft", "proposed", "active"))).first() is not None:

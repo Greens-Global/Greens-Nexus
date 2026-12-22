@@ -15,14 +15,20 @@ WHO SEES WHAT
     company goal - everyone in the company, plus HR for it.
     A manager sees only their own team (the Oct 6 rule): someone outside
     their reporting line is never visible to them, whatever their role.
+    A PRINCIPAL sees everyone on staff (Neil, 12/21/2026: "If I'm a founding
+    principal, it should be for everybody") - `principal`, by the job title on
+    their People record; `over` is the one question "may this person lead that
+    one here": anyone above them in the line, or a principal. Pay is not part
+    of it - a bonus line and a bonus plan keep their own rule (perf_bonus).
   1:1s - the manager and the direct report, nobody else; the manager's
     private notes are the manager's alone and never leave the server for
     anyone else.
 
 WHO MAY CHANGE WHAT
-  personal goal - created by the person for themselves, by their manager for
-    a direct report, or by HR; edited / checked in by the owner, their manager
-    chain or HR;
+  personal goal - created by the person for themselves, by anyone above them
+    in the line (Neil, 12/22/2026: "every manager should be able to set
+    goals"), by a principal, or by HR; edited / checked in by the same people.
+    One set by somebody else asks the person: I'm In or Talk It Over.
   department goal - created by HR, or by a manager for their own department
     (owned by themselves); company goal - HR only.
   A goal is never deleted, only archived; check-ins are history.
@@ -48,6 +54,7 @@ from __future__ import annotations
 import asyncio
 import calendar
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 from zoneinfo import ZoneInfo
@@ -114,8 +121,30 @@ def employee(db: Session, email: str) -> Optional[models.NexusEmployee]:
     e = _low(email)
     if not e:
         return None
+    if "perf_people" in db.info:
+        return db.info["perf_people"].get(e)
     return (db.query(models.NexusEmployee)
             .filter(func.lower(models.NexusEmployee.work_email) == e).first())
+
+
+@contextmanager
+def people_in_hand(db: Session):
+    """For a read about many people: everyone's record in one statement
+    instead of one each (a statement is a round trip). Only while the block
+    runs - a write must always see the database."""
+    if "perf_people" in db.info:
+        yield
+        return
+    by: dict = {}
+    for e in db.query(models.NexusEmployee).all():
+        em = _low(e.work_email)
+        if em and (em not in by or (_active(e) and not _active(by[em]))):
+            by[em] = e
+    db.info["perf_people"] = by
+    try:
+        yield
+    finally:
+        db.info.pop("perf_people", None)
 
 
 def name_of(db: Session, email: str) -> str:
@@ -156,13 +185,57 @@ def is_above(db: Session, viewer: str, email: str) -> bool:
     return bool(v) and v != _low(email) and v in chain(db, email)
 
 
+def on_staff(emp) -> bool:
+    """Works here and can open Performance: active and internal. Guests and
+    outside people (family, a household account, a partner) are never on
+    anyone's team here - they cannot reach the module at all."""
+    return _active(emp) and (emp.identity_type or "internal") == "internal" and bool(_low(emp.work_email))
+
+
+# Everyone's performance is a principal's to open (Neil, 12/21/2026).
+PRINCIPAL_TITLES = {"founding principal", "managing principal", "principal"}
+
+
+def principal(db: Session, email: str) -> bool:
+    """A Founding Principal, Managing Principal or Principal on staff - the
+    job title on their People record."""
+    key = ("perf_principal", _low(email))
+    if key not in db.info:
+        emp = employee(db, email)
+        db.info[key] = on_staff(emp) and " ".join((emp.job_title or "").lower().split()) in PRINCIPAL_TITLES
+    return db.info[key]
+
+
+def over(db: Session, viewer: str, email: str) -> bool:
+    """May `viewer` lead `email` here - set a goal or a KPI, hold a 1:1, start
+    a plan: anyone above them in the line, or a principal for anyone on staff."""
+    v, e = _low(viewer), _low(email)
+    if not v or not e or v == e:
+        return False
+    return is_above(db, v, e) or (principal(db, v) and on_staff(employee(db, e)))
+
+
+def company_staff(db: Session) -> list:
+    """Everyone on staff at a company on the list - a principal's Everyone
+    Else. A shared mailbox filed under no company is not a person here."""
+    ids = {i for (i,) in db.query(models.HrEntity.id).all()}
+    out, seen = [], set()
+    for e in db.query(models.NexusEmployee).all():
+        em = _low(e.work_email)
+        if on_staff(e) and (e.company or "") in ids and em not in seen:
+            seen.add(em)
+            out.append(e)
+    return out
+
+
 def direct_reports(db: Session, manager: str) -> list:
     m = _low(manager)
     if not m:
         return []
     rows = (db.query(models.NexusEmployee)
             .filter(func.lower(models.NexusEmployee.manager_email) == m).all())
-    return [e for e in rows if _active(e) and _low(e.work_email) and _low(e.work_email) != m]
+    out = {_low(e.work_email): e for e in rows if on_staff(e) and _low(e.work_email) != m}
+    return list(out.values())
 
 
 def below(db: Session, manager: str) -> list:
@@ -172,7 +245,7 @@ def below(db: Session, manager: str) -> list:
     rows = db.query(models.NexusEmployee).all()
     under: dict = {}
     for e in rows:
-        if _active(e) and _low(e.work_email) and _low(e.manager_email):
+        if on_staff(e) and _low(e.manager_email):
             under.setdefault(_low(e.manager_email), []).append(e)
     out, seen, todo = [], {m}, [m]
     while todo:
@@ -249,11 +322,11 @@ def companies_out(db: Session, reach) -> list:
 
 def can_see_person(db: Session, user: dict, email: str) -> bool:
     """A person's numbers, goals and reviews: the person, their reporting
-    chain, HR for their company - never a peer."""
+    chain, a principal, HR for their company - never a peer."""
     me, who = _low(user.get("email")), _low(email)
     if user.get("external") or not who:
         return False
-    return who == me or is_above(db, me, who) or hr_for_person(db, user, who)
+    return who == me or over(db, me, who) or hr_for_person(db, user, who)
 
 
 def require_internal(user: dict) -> None:
@@ -332,10 +405,19 @@ def _metric_def(g):
     company or department goal is read by the whole company or department,
     and would publish its owner's own numbers to them (a stray key on one is
     ignored here, so no read can ever show it)."""
-    import perf_metrics
     if not getattr(g, "metric_key", "") or (g.level or "personal") != "personal":
         return None
-    return perf_metrics.METRICS.get(g.metric_key or "")
+    import perf_kpis
+    from sqlalchemy.orm import object_session
+    return perf_kpis.definition(object_session(g), g.metric_key, g.company_id or "")
+
+
+def reach_goal(g, md) -> bool:
+    """A goal to GET a site figure or an entered KPI somewhere: progress runs
+    from where it stood when the goal was set, and it is done the day it gets
+    there. A Nexus rate is judged over its whole period, as before."""
+    import perf_kpis
+    return md is not None and perf_kpis.reaches(g.metric_key or "", md[3])
 
 
 def progress(g: models.PerfGoal) -> int:
@@ -345,6 +427,14 @@ def progress(g: models.PerfGoal) -> int:
     md = _metric_def(g)
     if md is not None:
         target = float(g.target_value or 0)
+        if reach_goal(g, md):
+            start = float(g.start_value or 0)
+            if getattr(g, "reached_at", "") or (cur <= target if md[2] == "low" else cur >= target):
+                return 100
+            span = (start - target) if md[2] == "low" else (target - start)
+            gone = (start - cur) if md[2] == "low" else (cur - start)
+            # Never 100 before it is there: 99.6% is "nearly", not Done.
+            return int(max(0, min(99, round(gone / span * 100)))) if span > 0 else 0
         if md[2] == "low":
             return 100 if cur <= target else 0
         if target <= 0:
@@ -406,10 +496,17 @@ def refresh_metric(db: Session, g: models.PerfGoal, today: Optional[str] = None)
     current_value; returns whether the number applies to them at all."""
     if _metric_def(g) is None:
         return True
+    import perf_kpis
     import perf_metrics
     from datetime import date as _d
     today = today or local_today()
     start, end = measured_window(g, today)
+    if g.metric_key not in perf_metrics.METRICS:
+        v = perf_kpis.reading(db, g.owner_email, g.metric_key, start, end, today, g.kpi_site or "")
+        if v is None:
+            return False
+        g.current_value = v
+        return True
     try:
         m = perf_metrics.metric(db, g.owner_email, g.metric_key, start, end, today=_d.fromisoformat(today))
     except (KeyError, ValueError):
@@ -431,6 +528,14 @@ def computed_status(g: models.PerfGoal, today: Optional[str] = None, applies: bo
         return "no_data"
     start, end = goal_period(g)
     ended = bool(end) and today > end
+    if reach_goal(g, md):
+        if progress(g) >= 100:
+            return "done"
+        share = _elapsed(start, end, today)
+        if ended:
+            return "behind"
+        p = progress(g)
+        return "on_track" if share is None or p >= share * 100 else "at_risk" if p >= 70 * share else "behind"
     if md is not None and (md[3] in ("rate", "now") or md[2] == "low"):
         # A rate, a point-in-time number or a "less is better" count is
         # judged as it stands; it is Done only once the period is over with
@@ -460,6 +565,83 @@ def computed_status(g: models.PerfGoal, today: Optional[str] = None, applies: bo
     if p >= expected:
         return "on_track"
     return "at_risk" if p >= 0.7 * expected else "behind"
+
+
+def asked(g: models.PerfGoal) -> bool:
+    """Somebody else set these terms and the person has not said I'm In."""
+    return (g.level or "personal") == "personal" and bool(g.asked_by) and not g.accepted_at and not g.archived_at and not g.reached_at
+
+
+def settle_reached(db: Session, g: models.PerfGoal, status: str) -> bool:
+    """The day a goal is first met: stamped once, and whoever leads the
+    person hears right away. A by-hand goal moved back below its target is
+    open again and may be reached again."""
+    if (g.level or "personal") != "personal" or g.archived_at:
+        return False
+    if status != "done":
+        if g.reached_at and _metric_def(g) is None:
+            g.reached_at = g.celebrated_at = ""
+        return False
+    if g.reached_at:
+        return False
+    import notify_rollup
+    today = local_today()
+    g.reached_at = now_iso()
+    emp = employee(db, g.owner_email)
+    to = {_low(emp.manager_email) if emp is not None else "", _low(g.asked_by)} - {"", _low(g.owner_email)}
+    for who in to:
+        notify_rollup.upsert_rollup(
+            db, recipient=who, key=f"perf-goal-reached:{today}", title="Goal Reached",
+            line=f"{name_of(db, g.owner_email)} reached a goal{early_words(g, today)}: {g.title}. A word from you goes a long way.",
+            action={"view": "myhr", "sub": f"performance:goal:{g.id}"}, company=g.company_id or "")
+    return True
+
+
+def goals_to_answer(db: Session, email: str) -> list:
+    """Goals somebody set with this person that wait on their I'm In or Talk
+    It Over (one they are already talking over waits on the other side)."""
+    rows = db.query(models.PerfGoal).filter(models.PerfGoal.owner_email == _low(email), models.PerfGoal.asked_by != "",
+                                            models.PerfGoal.archived_at == "").all()
+    return [g for g in rows if asked(g) and not g.talk_at]
+
+
+# The asks around a goal and a 1:1, one notice each (bell_checks/performance.py
+# settles them once they are answered).
+GOAL_NEW, GOAL_TALK, ONE_ON_ONE_ASK = "perf-goal-new:", "perf-goal-talk:", "perf-1on1-ask:"
+
+
+def settle_answer_bells(db: Session, g: models.PerfGoal) -> None:
+    """A goal was answered, or its terms changed: the person's "New Goal"
+    notices close once nothing else waits on them, and the "Let's Talk" one
+    once there is nothing to talk over. The caller commits."""
+    import notify_rollup
+    if not [x for x in goals_to_answer(db, g.owner_email) if x.id != g.id or (asked(g) and not g.talk_at)]:
+        N = models.NexusNotification
+        for (k,) in db.query(N.ref_id).filter(N.recipient == _low(g.owner_email), N.ref_id.like(f"{GOAL_NEW}%"),
+                                              or_(N.actioned == False, N.actioned.is_(None))).distinct().all():   # noqa: E712
+            notify_rollup.resolve_rollup(db, recipient=_low(g.owner_email), key=k, title="Goals Answered",
+                                         line="You answered every goal set with you.")
+    if not g.talk_at and g.asked_by:
+        notify_rollup.resolve_rollup(db, recipient=_low(g.asked_by), key=f"{GOAL_TALK}{g.id}", title="Goal Talked Over",
+                                     line=f"{name_of(db, g.owner_email)}: {g.title}.")
+
+
+def local_day(stamp: str) -> str:
+    """The Pacific day of a UTC stamp - the company's own clock."""
+    dt = _parse_any(stamp)
+    return dt.astimezone(zone(DEFAULT_TZ)).date().isoformat() if dt is not None else (stamp or "")[:10]
+
+
+def early_words(g: models.PerfGoal, on: str = "") -> str:
+    """" 9 days early" - or nothing when it was on or after the day, or so
+    far ahead (a due date left at six months) that it says nothing."""
+    from datetime import date as _d
+    _s, end = goal_period(g)
+    on = on or (local_day(g.reached_at) if g.reached_at else "")
+    if not end or not on:
+        return ""
+    n = (_d.fromisoformat(end) - _d.fromisoformat(on)).days
+    return f" {n} {'day' if n == 1 else 'days'} early" if 0 < n <= 45 else ""
 
 
 def is_open(g: models.PerfGoal, today: Optional[str] = None) -> bool:
@@ -495,7 +677,7 @@ def can_approve_goal(db: Session, user: dict, g: models.PerfGoal) -> bool:
         return False
     if me == _low(g.owner_email):
         return False
-    return is_direct_manager(db, me, g.owner_email) or hr_for(db, user, g.company_id or "")
+    return over(db, me, g.owner_email) or hr_for(db, user, g.company_id or "")
 
 
 # The manager's "Goals to Approve" bell (routers/performance), one rollup a
@@ -555,7 +737,7 @@ def can_see_goal(db: Session, user: dict, g: models.PerfGoal, me_emp=None) -> bo
     if g.level == "department" and me_emp is not None and my_company == (g.company_id or "") \
             and _low(me_emp.department) and _low(me_emp.department) == _low(g.department):
         return True
-    return is_above(db, me, g.owner_email)
+    return over(db, me, g.owner_email)
 
 
 def is_direct_manager(db: Session, viewer: str, email: str) -> bool:
@@ -565,8 +747,8 @@ def is_direct_manager(db: Session, viewer: str, email: str) -> bool:
 
 
 def can_edit_goal(db: Session, user: dict, g: models.PerfGoal) -> bool:
-    """The owner, their DIRECT manager and HR change a goal; anyone higher
-    up the chain reads it (Oct 29 2026 spec: the manager's manager reads)."""
+    """The owner, anyone above them in the line, a principal and HR change a
+    goal (Neil, 12/22/2026 - before, the manager's manager only read it)."""
     return not g.archived_at and may_change_goal(db, user, g)
 
 
@@ -579,7 +761,7 @@ def may_change_goal(db: Session, user: dict, g: models.PerfGoal) -> bool:
         return True
     if g.level == "company":
         return _low(g.owner_email) == me
-    return _low(g.owner_email) == me or is_direct_manager(db, me, g.owner_email)
+    return _low(g.owner_email) == me or over(db, me, g.owner_email)
 
 
 def _would_cycle(db: Session, goal_id: str, parent_id: str) -> bool:
@@ -639,9 +821,9 @@ def check_create(db: Session, user: dict, level: str, owner: str, company_id: st
     # personal
     if owner == me or hr_for(db, user, cid):
         return owner, cid, owner_emp.department or ""
-    if _low(owner_emp.manager_email) == me:
+    if over(db, me, owner):
         return owner, cid, owner_emp.department or ""
-    raise HTTPException(403, "You can set goals for yourself and the people who report to you.")
+    raise HTTPException(403, "You can set goals for yourself and the people on your team.")
 
 
 def goal_out(db: Session, user: dict, g: models.PerfGoal, *, names: Optional[dict] = None,
@@ -662,6 +844,11 @@ def goal_out(db: Session, user: dict, g: models.PerfGoal, *, names: Optional[dic
     md = _metric_def(g)
     start, end = goal_period(g)
     can_edit = can_edit_goal(db, user, g)
+    import perf_kpis
+    ask = asked(g)
+    mine = owner == _low(user.get("email"))
+    if g.asked_by and g.asked_by not in names:
+        names[g.asked_by] = name_of(db, g.asked_by)
     return {
         "id": g.id, "level": g.level, "companyId": g.company_id or "", "department": g.department or "",
         "ownerEmail": owner, "ownerName": names[owner], "title": g.title, "description": g.description or "",
@@ -677,6 +864,15 @@ def goal_out(db: Session, user: dict, g: models.PerfGoal, *, names: Optional[dic
         "createdBy": g.created_by or "", "createdAt": g.created_at or "", "updatedAt": g.updated_at or "",
         "canEdit": can_edit, "canCheckIn": can_edit and md is None, "canApprove": can_approve_goal(db, user, g),
         "canRestore": bool(g.archived_at) and may_change_goal(db, user, g),
+        # Where a measured goal's number comes from, in words.
+        "kpiFrom": ((f"Cubby ({perf_kpis.site_name(db, g.kpi_site)})" if perf_kpis.is_site(g.metric_key) else
+                     "a number entered once a month" if perf_kpis.is_manual(g.metric_key) else
+                     perf_kpis.SOURCE.get(g.metric_key, "Nexus").split(".")[0]) if md else ""),
+        "kpiSite": g.kpi_site or "",
+        "asked": ask, "askedBy": g.asked_by or "", "askedByName": names.get(g.asked_by, "") if g.asked_by else "",
+        "acceptedAt": g.accepted_at or "", "talkAt": g.talk_at or "", "talkNote": g.talk_note or "",
+        "canAnswer": ask and mine, "reachedAt": g.reached_at or "", "reachedNote": g.reached_note or "",
+        "early": early_words(g).strip() if g.reached_at else "",
     }
 
 
@@ -703,6 +899,7 @@ def apply_checkin(db: Session, g: models.PerfGoal, by: str, value, status: str, 
     row = models.PerfGoalCheckin(id=new_id(), goal_id=g.id, by_email=_low(by), at=now,
                                  value=g.current_value, status=g.status, note=(note or "").strip()[:4000])
     db.add(row)
+    settle_reached(db, g, g.status)
     return row
 
 
@@ -828,14 +1025,14 @@ def local_label(at_utc: str, tz: str) -> str:
 
 
 def pair_current(db: Session, s: models.PerfOneOnOne) -> bool:
-    """Is this still a manager and their direct report, both still here? A
-    1:1 whose report moved to another manager (or either person left) stops
-    making meetings and reminders and becomes read-only history."""
+    """Does one of them still lead the other, both still here? A 1:1 whose
+    report moved out from under the person holding it (or either person left)
+    stops making meetings and reminders and becomes read-only history."""
     key = ("perf_pair", s.id)
     if key in db.info:
         return db.info[key]
     rep_emp, mgr_emp = employee(db, s.report_email), employee(db, s.manager_email)
-    ok = _active(rep_emp) and _active(mgr_emp) and _low(rep_emp.manager_email) == _low(s.manager_email)
+    ok = _active(rep_emp) and _active(mgr_emp) and over(db, s.manager_email, s.report_email)
     db.info[key] = ok
     return ok
 
@@ -864,6 +1061,28 @@ def require_side(s: Optional[models.PerfOneOnOne], user: dict) -> str:
 
 # ── Reminders ────────────────────────────────────────────────────────────────
 
+def may_remind(db: Session, emails: list, now: Optional[datetime] = None) -> set:
+    """Who of these a reminder may reach right now (Neil, 12/21/2026: it
+    should be compliant). Somebody who clocks in and out is reminded only
+    while they are on the clock - reading about their goals is work. Whoever
+    has not punched in two weeks is not on a time clock, and hears any time."""
+    from routers.my_team import _iso, _open_shifts
+    now = now or datetime.now(timezone.utc)
+    ems = sorted({_low(e) for e in emails if e})
+    if not ems:
+        return set()
+    P = models.TimePunch
+    clocks = {_low(e) for (e,) in db.query(P.employee_email).filter(
+        P.employee_email.in_(ems), P.voided == 0, P.at >= _iso(now - timedelta(days=14))).distinct().all()}
+    return (set(ems) - clocks) | (set(_open_shifts(db, sorted(clocks), now)) if clocks else set())
+
+
+def _told(db: Session, who: str, key: str, about: str) -> bool:
+    """Did this person's notice already carry these words?"""
+    N = models.NexusNotification
+    return any(about in (b or "") for (b,) in db.query(N.body).filter(N.recipient == who, N.ref_id == key).all())
+
+
 def _remind_agendas(db: Session, now: datetime) -> int:
     """A 1:1 tomorrow with an empty agenda: one notice per person per day."""
     import notify_rollup
@@ -883,12 +1102,19 @@ def _remind_agendas(db: Session, now: datetime) -> int:
         if not settings_for_company(db, s.company_id or "")["oneOnOneReminder"]:
             continue
         has = db.query(models.PerfAgendaItem.id).filter(models.PerfAgendaItem.meeting_id == m.id).first()
-        m.agenda_nudged_at = now_iso()
         if has:
+            m.agenda_nudged_at = now_iso()
             continue
         day = at.astimezone(z).date().isoformat()
         when = local_label(m.at, s.time_zone)
-        for me, other in ((s.manager_email, s.report_email), (s.report_email, s.manager_email)):
+        both = ((s.manager_email, s.report_email), (s.report_email, s.manager_email))
+        now_ok = may_remind(db, [s.manager_email, s.report_email], now)
+        heard = {me for me, other in both if _told(db, me, f"perf-1on1-agenda:{day}", f"Your 1:1 with {name_of(db, other)} is tomorrow ({when})")}
+        if len(heard | now_ok) == 2:
+            m.agenda_nudged_at = now_iso()       # both have heard, or do now
+        for me, other in both:
+            if me in heard or me not in now_ok:
+                continue
             notify_rollup.upsert_rollup(
                 db, recipient=me, key=f"perf-1on1-agenda:{day}", title="Add to Your 1:1 Agenda",
                 line=f"Your 1:1 with {name_of(db, other)} is tomorrow ({when}) and the agenda is empty.",
@@ -905,10 +1131,11 @@ def _remind_checkins(db: Session, now: datetime) -> int:
     rows = (db.query(models.PerfGoal)
             .filter(models.PerfGoal.archived_at == "", models.PerfGoal.metric_key == "").all())
     today = local_today()
+    ok = may_remind(db, [g.owner_email for g in rows], now)
     by_owner: dict = {}
     for g in rows:
         owner = _low(g.owner_email)
-        if not owner or not is_open(g, today):
+        if not owner or owner not in ok or not is_open(g, today):
             continue
         days = settings_for_company(db, g.company_id or "")["checkinEveryDays"]
         if days <= 0:
@@ -957,11 +1184,12 @@ def refresh_measured_goals(db: Session, now: Optional[datetime] = None) -> int:
         if last is not None and now - last < timedelta(hours=REFRESH_HOURS):
             continue
         _s, end = goal_period(g)
-        if end and end < today and g.status in ("done", "behind"):
+        if end and end < today and g.status in ("done", "behind") and (g.reached_at or g.status == "behind"):
             continue
         applies = refresh_metric(db, g, today)
         g.status = computed_status(g, today, applies)
         g.updated_at = now_iso()
+        settle_reached(db, g, g.status)
         n += 1
     return n
 

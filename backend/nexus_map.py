@@ -258,7 +258,9 @@ def open_pulls() -> dict:
                       "asOf": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
             testing = testing_pulls()
             if testing is not None:
-                answer["testing"] = testing
+                # The list is capped; the count is every change (the dev bar's
+                # "Not in Production", What's New).
+                answer["testing"], answer["testingTotal"] = testing
         except (changelog_prs.GitHubError, httpx.HTTPError, ValueError) as exc:
             # Names the address and the status only - never the token.
             print(f"[nexus-map] open pull requests not read: {type(exc).__name__}: {exc}")
@@ -297,10 +299,13 @@ def _merge_title(ref: dict) -> str:
     return changelog_prs._SQUASH_RE.sub("", subject).strip() or subject
 
 
-def _read_testing(client, table) -> list:
+def _read_testing(client, table) -> tuple[list, int]:
+    """The newest MAX_TESTING changes on dev and not in production, and how
+    many there are in all."""
     head = ((changelog_prs._get(client, f"/branches/{DEV_BRANCH}") or {}).get("commit") or {}).get("sha") or ""
     cmp = changelog_prs._compare(client, MAIN_BRANCH, head or DEV_BRANCH)
     refs = changelog_prs._change_refs(changelog_prs._mainline(cmp.get("commits") or [], head))
+    total = len(refs)
     refs = list(reversed(refs))[:MAX_TESTING]     # newest first
     asked = 0
     out = []
@@ -320,12 +325,13 @@ def _read_testing(client, table) -> list:
                     else f"https://github.com/{changelog_prs._repo()}/commit/{ref.get('sha', '')}"),
             "modules": _merged_touched.get(number) if number else None,
         })
-    return out
+    return out, total
 
 
-def testing_pulls() -> list | None:
-    """What is on the dev site and not in production, newest first; None when
-    GitHub does not say (the map then counts the updates still on dev)."""
+def testing_pulls() -> tuple[list, int] | None:
+    """What is on the dev site and not in production, newest first, and how
+    many in all; None when GitHub does not say (the map then counts the
+    updates still on dev)."""
     try:
         with changelog_prs._client() as client:
             return _read_testing(client, homes())

@@ -8,6 +8,7 @@ import { PACKAGE_SECTIONS } from '../engine/defaults';
 import { buildPackage, packageExtras } from '../package/build';
 import { DataTable, Lines } from '../ui';
 import { HINT, TONE, problemOf } from '../lib';
+import { useMarketRates } from '../../lib/marketRates';
 import { Figure } from '../charts';
 
 function Block({ b }) {
@@ -51,12 +52,13 @@ export default function PackageTab({ deal, model, result, scenarios, update, toa
   const scenario = scenarios.find((s) => s.isOpen);
   // The study the run read, so a market rule is judged in every year of When to Sell as it is on screen.
   const study = result.market?.market || null;
+  const rates = useMarketRates();
   // The sensitivity pages are the model run again many times: a beat after the numbers settle.
   useEffect(() => {
     let live = true;
-    const t = setTimeout(() => { const e = packageExtras(model, study); if (live) setExtras(e); }, 250);
+    const t = setTimeout(() => { const e = packageExtras(model, study, rates); if (live) setExtras(e); }, 250);
     return () => { live = false; clearTimeout(t); };
-  }, [model, study]);
+  }, [model, study, rates]);
   // What was received on the deal, for the Packages Received section. A read that fails leaves the section out.
   const [received, setReceived] = useState(null);
   useEffect(() => {
@@ -73,7 +75,7 @@ export default function PackageTab({ deal, model, result, scenarios, update, toa
     try {
       const { packageFileName, packagePdf } = await import('../package/pdf');
       if (kind === 'pdf') {
-        const full = buildPackage({ deal, scenario, model, result, extras: extras || packageExtras(model, study), received, today: new Date().toISOString() });
+        const full = buildPackage({ deal, scenario, model, result, extras: extras || packageExtras(model, study, rates), received, today: new Date().toISOString() });
         const bytes = await packagePdf(full);
         saveBlob(new Blob([bytes], { type: 'application/pdf' }), packageFileName(deal.name, 'pdf'));
       } else {

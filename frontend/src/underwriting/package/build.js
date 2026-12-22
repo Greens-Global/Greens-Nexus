@@ -36,9 +36,9 @@ const catLabel = (k) => BUDGET_CATEGORIES.find((c) => c.key === k)?.label || 'Ot
 const place = (deal) => [deal.address, [deal.city, deal.state].filter(Boolean).join(', ')].filter(Boolean).join(', ');
 
 /** The heavy part (the model run again ~50 times), kept apart so a screen can work it out a beat later. */
-export function packageExtras(model, market = null) {
+export function packageExtras(model, market = null, rates = null) {
   const out = { grid: null, tornado: null, sell: null };
-  try { out.sell = whenToSell(model, { market }); } catch { /* the package still builds without it */ }
+  try { out.sell = whenToSell(model, { market, rates }); } catch { /* the package still builds without it */ }
   try {
     const hasRent = model.components.some((c) => c.units.length || c.leases.length);
     if (hasRent) out.grid = { ...sensitivityGrid(model, { x: { key: 'exit_cap' }, y: { key: 'rent' }, metric: 'levered_irr' }), x: 'exit_cap', y: 'rent' };
@@ -410,7 +410,18 @@ function debt({ model, result }) {
       ],
     },
     ...chart(coverageSpec(result, model), 'Debt Coverage by Year', "Net operating income over that year's debt service."),
+    ...ratesLine(result),
   ];
+}
+
+/** "Rates on 12/21/2026: ..." - today's rates beside the loans (Neil, 12/21/2026). Nothing when none were read. */
+export function ratesLine(result) {
+  const k = result.metrics;
+  if (k.t10_today === null || k.t10_today === undefined) return [];
+  const bp = (v) => `${Math.abs(Math.round(v * 10000))} bp ${v >= 0 ? 'over' : 'under'} it`;
+  const parts = [`10-Year Treasury ${pct(k.t10_today, 2)}`, k.sofr_today !== null && `SOFR ${pct(k.sofr_today, 2)}`].filter(Boolean).join(', ');
+  const vs = [k.loan_over_t10 !== null && `the loan rate is ${bp(k.loan_over_t10)}`, k.exit_cap_over_t10 !== null && `the exit cap rate ${bp(k.exit_cap_over_t10)}`].filter(Boolean);
+  return [{ type: 'p', text: `Rates${result.ratesAsOf ? ` on ${day(result.ratesAsOf)}` : ''}: ${parts}${vs.length ? ` - ${vs.join(' and ')}` : ''}.` }];
 }
 
 /** When to Sell: the read, the picture and a row a year. Nothing until the extras are worked out. */

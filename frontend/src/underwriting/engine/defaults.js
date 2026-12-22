@@ -155,6 +155,12 @@ export const METRICS = [
   // which leaves our exit cap rate more room - so higher reads as the better side.
   { key: 'price_vs_comps', label: 'Our Price vs. Comparable Sales', fmt: 'pct', better: 'low', market: true },
   { key: 'comp_cap', label: 'Comparable Sales Cap Rate', fmt: 'pct', better: 'high', market: true },
+  // Today's US rates (GET /markets, Neil 12/21/2026). They move no dollar either; with no rates read, no figure.
+  // A cap rate well over the 10-Year is the usual cushion; a loan rate over it is what the lender charges for risk.
+  { key: 'exit_cap_over_t10', label: 'Exit Cap Over the 10-Year', fmt: 'pct', better: 'high', rates: true },
+  { key: 'loan_over_t10', label: 'Loan Rate Over the 10-Year', fmt: 'pct', better: 'low', rates: true },
+  { key: 't10_today', label: '10-Year Treasury Today', fmt: 'pct', better: 'low', rates: true },
+  { key: 'sofr_today', label: 'SOFR Today', fmt: 'pct', better: 'low', rates: true },
 ];
 export const metricDef = (key) => METRICS.find((m) => m.key === key);
 

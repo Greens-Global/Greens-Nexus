@@ -5990,6 +5990,8 @@ class HrChecklistItem(Base):
     # Which condition ticked it when done_by is "Nexus" (Oct 23 2026), e.g.
     # "An ID document is on file" - the proof of what was on record and when.
     done_reason  = Column(String, default="")
+    # Someone unticked it after Nexus did: its conditions never tick it again.
+    signal_off   = Column(Boolean, default=False)
 
 
 class AccountingLoanSchedule(Base):
@@ -6826,6 +6828,7 @@ class CubbyDailySnapshot(Base):
     vacant_potential_cents = Column(BigInteger, default=0)
     past_due_cents         = Column(BigInteger, default=0)
     past_due_tenants       = Column(Integer, default=0)
+    renters_total          = Column(Integer, default=0)          # rented units with mailboxes - what autopay_count is out of
     autopay_count          = Column(Integer, default=0)
     captured_at            = Column(String, default="")          # UTC iso of the last pull that day
 
@@ -9318,6 +9321,20 @@ class PerfGoal(Base):
     period_end       = Column(String, default="")                      # YYYY-MM-DD (due_on mirrors it)
     approved_at      = Column(String, default="")                      # '' = Proposed
     approved_by      = Column(String, default="")
+    # A goal is a KPI's to measure and the person's to agree to (Neil,
+    # 12/21/2026). metric_key also takes a site figure ("site:occupancy") or
+    # an entered KPI ("manual:<slug>") - perf_kpis.py; kpi_site is the Cubby
+    # facility ids a site figure reads (comma list). asked_by = who set these
+    # terms when it was not the person: they answer I'm In (accepted_at) or
+    # Talk It Over (talk_at). reached_at = the day it was first met.
+    kpi_site         = Column(String, default="")
+    asked_by         = Column(String, default="")
+    accepted_at      = Column(String, default="")
+    talk_at          = Column(String, default="")
+    talk_note        = Column(Text, default="")
+    reached_at       = Column(String, default="")
+    reached_note     = Column(Text, default="")                        # what made the difference - the person's words
+    celebrated_at    = Column(String, default="")                      # they have seen the "You did it" card
 
 
 class PerfGoalCheckin(Base):
@@ -9487,6 +9504,10 @@ class PerfReview(Base):
     calibrated_from      = Column(String, default="")
     calibrated_by        = Column(String, default="")
     calibrated_at        = Column(String, default="")
+    # A principal's second review beside the manager's (Neil, 12/22/2026: the
+    # manager's rating is the official one): {email: {answers, rating,
+    # submittedAt, updatedAt}}, one per principal.
+    second_reviews       = Column(JSON, default=dict)
 
 
 class ExtraTimeClaim(Base):
@@ -10298,6 +10319,7 @@ class PerfKpi(Base):
     unit        = Column(String, default="rating")                 # % | count | per100 | rating
     direction   = Column(String, default="high")                   # high | low (which way is better)
     active      = Column(Boolean, default=True)                    # retired KPIs stay on past versions
+    shared      = Column(Boolean, default=True)                    # False = a manager's own, for their people (perf_kpis.py)
     created_by  = Column(String, default="")
     created_at  = Column(String, default="")
 
@@ -11578,3 +11600,39 @@ class DevGuardSkip(Base):
     target  = Column(String, default="")               # host and path, no query string
     people  = Column(String, default="")               # the addresses it would have reached
     summary = Column(String, default="")               # an email's subject, a chat's id
+
+
+# ── Performance: KPIs for a person or a role, and wins (Neil, 12/21/2026) ────
+# perf_kpis.py / perf_wins.py. New tables - RLS on dev and prod at release
+# (explicit lines in main.py too).
+
+class PerfKpiTarget(Base):
+    """A KPI given to ONE person (email) or to everyone holding a job role
+    (role_id), with its target. Set by whoever leads the person; for a role,
+    by HR or a principal. Never deleted - ended, so last month still reads
+    against the target it had."""
+    __tablename__ = "hr_perf_kpi_targets"
+    id         = Column(String, primary_key=True)                  # uuid
+    company_id = Column(String, default="", index=True)
+    email      = Column(String, default="", index=True)            # '' = the role's
+    role_id    = Column(String, default="", index=True)            # NexusGroup.id (is_job_role)
+    kpi_key    = Column(String, nullable=False)                    # perf_metrics key | site:<x> | manual:<slug>
+    target     = Column(Float, default=0)
+    kpi_site   = Column(String, default="")                        # site figures: Cubby facility ids (comma list), '' = the person's own
+    created_by = Column(String, default="")
+    created_at = Column(String, default="")
+    ended_at   = Column(String, default="")
+    ended_by   = Column(String, default="")
+
+
+class PerfWin(Base):
+    """A win a person wrote down themselves. The rest of My Wins - goals
+    reached, kudos, a KPI's best month - is read from where it lives."""
+    __tablename__ = "hr_perf_wins"
+    id         = Column(String, primary_key=True)                  # uuid
+    company_id = Column(String, default="", index=True)
+    email      = Column(String, default="", index=True)
+    text       = Column(Text, default="")
+    on_day     = Column(String, default="")                        # YYYY-MM-DD
+    created_at = Column(String, default="")
+    removed_at = Column(String, default="")
