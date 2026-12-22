@@ -7441,6 +7441,13 @@ class AccountingAmaLineReview(Base):
     # ama_review.LINE_FIELDS (department, vendor, customer, employee, project,
     # item). {} = none. Same review, preview and push as the GL and the memo.
     field_changes    = Column(JSON, default=dict)
+    # Neil, 12/21/2026 (Charmi agreed): "one more column that says who should
+    # answer. And then it gets literally assigned to the individual". The
+    # person (work email, '' = nobody yet), who set it and when. Kept in Nexus
+    # only - never sent to Intacct, never part of a push.
+    answer_by        = Column(String, default="", index=True)
+    answer_set_by    = Column(String, default="")
+    answer_set_at    = Column(String, default="")
 
 
 class ShiftNoShowAlert(Base):

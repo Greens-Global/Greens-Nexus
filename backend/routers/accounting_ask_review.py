@@ -8,6 +8,9 @@ still to be confirmed are in accounting_assumptions.py.
     and entity limit as every Accounting read).
   - GET  /accounting/ask/gl-accounts  the chart for the GL picker (any viewer).
   - PUT  /accounting/ask/lines/note  Notes on one line.
+  - PUT  /accounting/ask/lines/answer-by  Who Should Answer one line (Neil,
+    12/21/2026): a person with AMA access, or nobody. Nexus only, never sent
+    to Intacct; the person gets ONE bell per assigner, rewritten in place.
   - POST /accounting/ask/lines/reclass  pick the GL (and a vendor or
     customer): a pending reclass, Awaiting Bookkeeper. Anyone who reaches the
     entity proposes; from then on only a bookkeeper edits it.
@@ -40,21 +43,23 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import accounting_assumptions as assumptions
 import ama_review
+import bell_settle
 import intacct_client
 import intacct_gl
 import models
-from auth import company_of, require_module_grant
+from auth import _LEVELS, _MODULE_LEVEL_RANK, _module_level, company_of, level_for, require_module_grant
 from database import SessionLocal
 from routers import accounting
 from routers.accounting import _limit
 from bell_checks import accounting as bell_accounting
-from routers.accounting_ask import (_GL, _ISO, NOTIFY_TYPE, _accounts, _chart, _load_settings, _names, _reach,
-                                    _r2, _short, _text, caller)
+from routers.accounting_ask import (_EMAIL, _GL, _ISO, NOTIFY_TYPE, _accounts, _chart, _load_settings, _names,
+                                    _reach, _reach_fn, _r2, _short, _text, caller)
 
 router = APIRouter(prefix="/accounting/ask", tags=["Accounting"], dependencies=[Depends(require_module_grant("accounting", "viewer"))])
 
@@ -145,6 +150,10 @@ class LineBody(BaseModel):
 
 class NoteBody(LineBody):
     note: Optional[str] = ""
+
+
+class AnswerByBody(LineBody):
+    person: Optional[str] = ""             # a work email; '' = nobody yet
 
 
 class ReclassBody(LineBody):
@@ -264,6 +273,120 @@ async def save_note(body: NoteBody, who: dict = Depends(caller)):
             if (r.note or "") != note:
                 now = _now()
                 r.note, r.note_by, r.note_at, r.updated_at = note, me, now, now
+            _commit(db)
+            return _detail(db, r)
+        finally:
+            db.close()
+    return await asyncio.to_thread(work)
+
+
+# ── Who Should Answer ───────────────────────────────────────────────────────
+# Neil, 12/21/2026 (Charmi agreed): "one more column that says who should
+# answer. And then it gets literally assigned to the individual" - the lines
+# Charmi cannot answer go to the person who can, and each person sees what is
+# theirs. Kept in Nexus only: never sent to Intacct, never part of a push.
+ANSWER_TYPE = "acct_ama_answer"
+ANSWER_TITLE = "AMA Lines To Answer"
+
+
+def answer_ref(assigner: str) -> str:
+    """The one bell a person has from one assigner (ref_id)."""
+    return f"ama-answer:{(assigner or '').lower()}"
+
+
+def answer_action() -> str:
+    """The bell opens AMA on the lines that are the reader's to answer."""
+    return json.dumps({"view": "accounting", "sub": "ama", "label": "Open My Lines", "amaAnswerBy": "me"})
+
+
+def _assigned_count(db: Session, recipient: str, assigner: str) -> int:
+    return (db.query(models.AccountingAmaLineReview)
+            .filter(models.AccountingAmaLineReview.answer_by == recipient,
+                    models.AccountingAmaLineReview.answer_set_by == assigner).count())
+
+
+def _answer_bell(db: Session, recipient: str, assigner: str, ring: bool) -> None:
+    """ONE bell per person per assigner, rewritten in place (CLAUDE.md): it
+    says how many lines that assigner has left for them. `ring` = a line was
+    just given to them (the bell reopens, unread); otherwise only its count
+    moves, and it is settled when none is left. Never to yourself."""
+    recipient, assigner = (recipient or "").lower(), (assigner or "").lower()
+    if not recipient or recipient == assigner:
+        return
+    db.flush()                                    # autoflush is off: the count must see this request's change
+    n = _assigned_count(db, recipient, assigner)
+    ref = answer_ref(assigner)
+    row = (db.query(models.NexusNotification)
+           .filter(models.NexusNotification.type == ANSWER_TYPE, models.NexusNotification.ref_id == ref,
+                   models.NexusNotification.recipient == recipient)
+           .with_for_update().first())
+    if n == 0:
+        if row:
+            bell_settle.settle(db, ref_id=ref, recipients=[recipient], types=(ANSWER_TYPE,))
+        return
+    name = _names(db, [assigner]).get(assigner) or assigner
+    lines = f"{n} {'line' if n == 1 else 'lines'}"
+    title = f"{ANSWER_TITLE}: {lines}"
+    body = f"{name} asked you to answer {lines} on Ask My Accountant."
+    now = _now()
+    if row:
+        row.title, row.body, row.item_name, row.action = title, body, lines, answer_action()
+        if ring:
+            row.requested_by, row.created_at = assigner, now
+            row.read_by, row.closed_by, row.actioned = "", "", False
+        return
+    if not ring:
+        return
+    db.add(models.NexusNotification(
+        id=str(uuid.uuid4()), type=ANSWER_TYPE, recipient=recipient, title=title, body=body, ref_id=ref,
+        item_name=lines, requested_by=assigner, action=answer_action(), actioned=False, read_by="",
+        company=company_of(recipient, db), created_at=now,
+    ))
+
+
+def _may_answer(db: Session, email: str, entity: str, reach_of) -> None:
+    """Who may be named: the AMA access rule - on the curated Nexus People
+    list and working here, the Accounting grant (or an administrator), and
+    Accounting access that reaches the line's entity. A plain 400 otherwise."""
+    emp = db.query(models.NexusEmployee).filter(func.lower(models.NexusEmployee.work_email) == email).first()
+    if not emp or (emp.deleted_at or "") or (emp.status or "active") in ("inactive", "offboarded", "left"):
+        raise HTTPException(status_code=400, detail="Pick the person who should answer from the Nexus People list.")
+    level = level_for(email, db)
+    if level < _LEVELS["administrator"] and _module_level(email, "accounting", db) < _MODULE_LEVEL_RANK["viewer"]:
+        raise HTTPException(status_code=400, detail="That person does not have Accounting access, so they could not see this line.")
+    allowed = accounting.allowed_entities({"email": email, "level": level}, db)
+    if allowed is not None and entity not in reach_of(allowed):
+        raise HTTPException(status_code=400, detail="That person's Accounting access does not include this line's entity.")
+
+
+@router.put("/lines/answer-by")
+async def save_answer_by(body: AnswerByBody, who: dict = Depends(caller)):
+    """Who Should Answer one line - anyone who reaches its entity sets it.
+    Only a person on the Nexus People list with Accounting access that reaches
+    the line's entity (the accountant rule, accounting_ask._accountant_ok) may
+    be named; anyone else is a 400 with the reason."""
+    fields = _line_fields(body)
+    await _limit(who, fields["entity_code"], None)      # 403 outside the caller's entities
+    person = _text(body.person, 200).lower()
+    if person and not _EMAIL.match(person):
+        raise HTTPException(status_code=400, detail="Pick the person from the Nexus People list.")
+    reach_of = await _reach_fn(person) if person else None
+    me = who["email"]
+
+    def work():
+        db = SessionLocal()
+        try:
+            if person:
+                _may_answer(db, person, fields["entity_code"], reach_of)
+            r = _get_or_new(db, fields)
+            was, was_by = (r.answer_by or "").lower(), (r.answer_set_by or "").lower()
+            if was != person:
+                now = _now()
+                r.answer_by, r.answer_set_by, r.answer_set_at, r.updated_at = person, (me if person else ""), (now if person else ""), now
+                if person:
+                    _answer_bell(db, person, me, ring=True)
+                if was:
+                    _answer_bell(db, was, was_by, ring=False)
             _commit(db)
             return _detail(db, r)
         finally:
