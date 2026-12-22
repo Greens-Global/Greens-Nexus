@@ -29,7 +29,7 @@ class OfferOrderTests(OfferCase):
     def _preview_text(self, **where):
         r = self.client.post("/hr/candidates/cand-1/offer/preview", json={
             "inputs": {"worker_type": "employee", "employment_type": "full_time", "job_title": "Analyst", "role_id": "jr-ord", **where,
-                       "start_date": "2030-11-02", "offer_expires": "2030-10-28", "work_location": "Irvine, CA",
+                       "start_date": "2030-11-02", "offer_expires": "2030-10-28", "backup_manager_email": HR, "work_location": "Irvine, CA",
                        "merge": {"probation_period": "90 days"}, "jd_template_id": "t-jd"},
             "pay": {"base": 85000, "payBasis": "salary", "frequency": "annual", "currency": "USD"}})
         self.assertEqual(r.status_code, 200, r.text)
