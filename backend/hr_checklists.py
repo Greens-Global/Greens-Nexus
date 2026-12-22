@@ -28,6 +28,7 @@ Graph; every query is local, so the daily pass runs inside asyncio.to_thread.
 import json
 import uuid
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, or_
 
@@ -94,7 +95,26 @@ def norm_items(items: list) -> list:
 
 
 def _today() -> date:
-    return datetime.now(timezone.utc).date()
+    """Today on the company's clock (12/21/2026) - in UTC a step due today read
+    Overdue from 4:00 PM Pacific.
+    shortcut: California for every company; a step at an India company turns
+    late up to half a day after its own midnight, never before."""
+    return datetime.now(ZoneInfo("America/Los_Angeles")).date()
+
+
+def _day(stamp: str) -> str:
+    """The company day (YYYY-MM-DD) of a stored UTC timestamp; a plain date
+    stays as it is."""
+    s = (stamp or "").strip()
+    if len(s) <= 10:
+        return s
+    try:
+        at = datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except ValueError:
+        return s[:10]
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=timezone.utc)
+    return at.astimezone(ZoneInfo("America/Los_Angeles")).date().isoformat()
 
 
 def _parse(d: str):
@@ -105,8 +125,8 @@ def _parse(d: str):
 
 
 def us_date(d: str) -> str:
-    """YYYY-MM-DD -> MM/DD/YYYY for notification text (house format)."""
-    p = _parse(d)
+    """YYYY-MM-DD, or a timestamp's own day -> MM/DD/YYYY (house format)."""
+    p = _parse(_day(d))
     return p.strftime("%m/%d/%Y") if p else ""
 
 
@@ -519,10 +539,13 @@ def _setting_raw(db, key: str) -> str:
     return row.value if row and row.value else ""
 
 
-def role_owners(db, entity_id: str) -> dict:
-    """{role: [emails]} for HR / IT / Accounting at this company, and
+def role_owners(db, entity_id: str, with_backup: bool = False) -> dict:
+    """{role: [email]} for HR / IT / Accounting at this company, and
     "dept:<id>" for each other department ticked to own steps: the
-    department's head and backup (whoever of them is active). ONE setup, no
+    department's head, else its backup when the head is not active - ONE
+    person (Neil, 12/21/2026; before, both got every step and neither owned
+    it). Late steps go up to HR instead (escalate_to). `with_backup`: both, for
+    a notice that is not a step (Records Audit). ONE setup, no
     people list kept inside checklists (Neil, Oct 22 4:41-5:42, 35:07): an
     empty role falls back in resolve_owners to HR, the HR contact, then the
     Global Admins."""
@@ -531,8 +554,38 @@ def role_owners(db, entity_id: str) -> dict:
     for role, d in pairs:
         people = active_people(db, [d.lead_email, d.backup_email])
         if people:
-            out[role] = people
+            out[role] = people if with_backup else people[:1]
     return out
+
+
+def drop_left(db, emails) -> list:
+    """`emails` without anyone who has left: every People row for the address
+    says Left. An address People does not know stays - it may be a new hire's."""
+    want = email_list(emails)
+    if not want:
+        return []
+    seen = {}
+    for em, status in (db.query(NexusEmployee.work_email, NexusEmployee.status)
+                       .filter(func.lower(NexusEmployee.work_email).in_(want)).all()):
+        seen.setdefault(em.lower(), set()).add(status)
+    return [e for e in want if seen.get(e) != {"offboarded"}]
+
+
+# An exit the person started or knows of. Any other (a termination, someone who
+# stopped coming in) must never put an offboarding step on THEIR task list.
+EXIT_THEY_KNOW = ("resignation", "retirement")
+
+
+def step_role(role: str, cl: HrChecklist, emp: NexusEmployee) -> str:
+    """Who does an employee's own step on this checklist: the manager, once
+    the person has left or when the exit is not theirs to know yet (12/21/2026:
+    scheduling a termination emailed them "Final Time Sheet Submitted Before
+    Lockout")."""
+    role = norm_role(role)
+    if role == "employee" and (emp.status == "offboarded"
+                               or (cl.kind == "offboarding" and cl.exit_type not in EXIT_THEY_KNOW)):
+        return "manager"
+    return role
 
 
 def role_label(db, role: str) -> str:
@@ -566,32 +619,33 @@ def resolve_owner(db, role: str, emp: NexusEmployee, owners: dict, entity: HrEnt
 
 
 def resolve_owners(db, role: str, emp: NexusEmployee, owners: dict, entity: HrEntity) -> list:
-    """Everyone who owns a checklist step of this role - all of them on the
-    step's task, so whichever closes it closes it for the rest. Nobody is ever
-    left without an owner (Neil, Oct 22): a manager step with no manager goes
-    to the head of the person's department, then HR; HR is the department,
-    then the company's HR contact; anything still unowned goes to the Global
-    Admins. An employee step waits for the person's work email."""
+    """Who owns a checklist step of this role - one person, as a list (Neil,
+    12/21/2026). Nobody is ever left without an owner (Neil, Oct 22): a manager
+    step with no manager (or one who left) goes to the head of the person's
+    department, then HR; a department with nobody goes to HR; HR is the
+    department, then the company's HR contact; the last stop is ONE of the
+    Global Admins, never all of them. An employee step waits for the person's
+    work email."""
     role = norm_role(role)
     if role == "employee":
         return email_list(resolve_owner(db, role, emp, owners, entity))
     if role == "manager":
-        found = email_list(emp.manager_email)
+        found = drop_left(db, emp.manager_email)
         if not found and emp.department and emp.company:
             dept = next((d for d in db.query(HrDepartment).filter(HrDepartment.company_id == emp.company)
                          if (d.name or "").strip().lower() == emp.department.strip().lower()), None)
             found = active_people(db, [dept.lead_email, dept.backup_email]) if dept else []
-            found = [e for e in found if e != (emp.work_email or "").lower()]   # never their own manager step
+            found = [e for e in found if e != (emp.work_email or "").lower()][:1]   # never their own manager step
         if not found:
             role = "hr"
         else:
             return found
     found = email_list(owners.get(role))
-    if not found and role.startswith(DEPT_PREFIX):
+    if not found and role != "hr":
         found, role = email_list(owners.get("hr")), "hr"   # nobody active there, or no longer ticked: HR
     if not found and role == "hr" and entity is not None:
-        found = email_list(entity.hr_contact_email)
-    return found or global_admins(db)
+        found = drop_left(db, entity.hr_contact_email)
+    return found or global_admins(db)[:1]
 
 
 def owners_of(it) -> list:
@@ -662,14 +716,14 @@ class _StepContext:
         self.owners = role_owners(db, cl.company or "")
         self.entity = db.query(HrEntity).filter(HrEntity.id == cl.company).first() if cl.company else None
         self.country = person_country(db, emp)
-        self.created = (cl.created_at or "")[:10] or _today().isoformat()
+        self.created = _day(cl.created_at) or _today().isoformat()
 
     def due(self, row: dict) -> str:
         return due_for(self.cl.anchor_date, self.created, row.get("anchor", "S"),
                        int(row.get("offset") or 0), bool(row.get("bd")), self.hol)
 
     def owners_for(self, role: str) -> list:
-        return resolve_owners(self.db, role, self.emp, self.owners, self.entity)
+        return resolve_owners(self.db, step_role(role, self.cl, self.emp), self.emp, self.owners, self.entity)
 
     def new_item(self, row: dict, sort_order: int) -> HrChecklistItem:
         it = HrChecklistItem(
@@ -865,7 +919,7 @@ def move_anchor(db, cl: HrChecklist, anchor_date: str, by: str = "nexus") -> boo
         return False
     cl.anchor_date = day
     hol = _holidays(db, cl.company or "")
-    created = (cl.created_at or "")[:10] or _today().isoformat()
+    created = _day(cl.created_at) or _today().isoformat()
     for it in db.query(HrChecklistItem).filter(HrChecklistItem.checklist_id == cl.id).all():
         if it.status == "open" and not it.due_manual and it.anchor in ("S", "X"):
             it.due_date = due_for(day, created, it.anchor, it.offset or 0, bool(it.business_days), hol)
@@ -946,13 +1000,70 @@ def refresh_person(db, employee_id: str, by: str = "nexus") -> list:
 
 def start_on_hire(db, emp: NexusEmployee, by: str, role_id: str = None) -> None:
     """Hook for the hiring pipeline (Hired -> employee in Onboarding), with the
-    steps of the role they were hired into. Never lets a checklist problem
-    block the hire itself."""
+    steps of the role they were hired into. In a savepoint: a checklist
+    problem never blocks, or undoes, the hire itself."""
+    db.flush()
+    sp = db.begin_nested()
     try:
         if not open_checklist(db, emp.id, "onboarding"):
             start(db, emp, "onboarding", by=by, role_id=role_id or None)
+        sp.commit()
     except Exception as e:   # noqa: BLE001 - best effort by design
+        sp.rollback()
         print(f"[checklists] onboarding checklist not started for {emp.id}: {e}")
+
+
+NEW_HIRE_DAYS = 14        # started this recently (or not yet) = a new hire, not a record being filled in
+
+
+def is_joining(emp: NexusEmployee, days: int = NEW_HIRE_DAYS) -> bool:
+    """Someone of ours who starts soon or started in the last `days` days."""
+    sd = _parse(emp.start_date or "")
+    return bool(sd and (emp.identity_type or "internal") == "internal" and emp.company
+                and emp.status in ("active", "onboarding") and sd >= _today() - timedelta(days=days))
+
+
+def start_when_added(db, emp: NexusEmployee, by: str) -> None:
+    """Added by hand in People (Neil, 12/21/2026): their onboarding checklist
+    starts as it does from Hiring. Production had none for any of the three
+    people added that way. Someone who started longer ago is a record being
+    filled in - the board names them instead (without_list)."""
+    if is_joining(emp):
+        start_on_hire(db, emp, by)
+
+
+def without_list(db, scope=None, days: int = 90) -> list:
+    """People who joined in the last `days` days (or are about to) and never
+    had an onboarding checklist - what the board names. One that was canceled
+    counts as had: HR said no."""
+    q = db.query(NexusEmployee).filter(NexusEmployee.status.in_(("active", "onboarding")),
+                                       NexusEmployee.start_date >= (_today() - timedelta(days=days)).isoformat())
+    if scope is not None:
+        q = q.filter(NexusEmployee.company.in_(scope))
+    people = [e for e in q.all() if is_joining(e, days)]
+    if not people:
+        return []
+    had = {r[0] for r in db.query(HrChecklist.employee_id)
+           .filter(HrChecklist.kind == "onboarding", HrChecklist.employee_id.in_([e.id for e in people]))}
+    return sorted((e for e in people if e.id not in had), key=lambda e: e.start_date)
+
+
+def close_for_leaver(db, emp: NexusEmployee, by: str = "nexus") -> int:
+    """They left: every open checklist that is not their offboarding closes,
+    and its owners' tasks with it - nobody is asked for a leaver's 90-Day
+    Check-In. Flushes; the caller commits."""
+    lists = db.query(HrChecklist).filter(HrChecklist.employee_id == emp.id, HrChecklist.status == "open",
+                                         HrChecklist.kind != "offboarding").all()
+    for cl in lists:
+        cancel_list(db, cl, emp, by)
+    return len(lists)
+
+
+def cancel_list(db, cl: HrChecklist, emp: NexusEmployee, by: str = "nexus") -> None:
+    cl.status, cl.closed_at = "cancelled", _now()
+    db.flush()
+    sync_tasks(db, cl, emp, by=by)
+    db.flush()
 
 
 # --- Completion signals ----------------------------------------------------
@@ -989,9 +1100,32 @@ def _sig_contract_end(db, emp, arg):
     return bool((emp.contractor or {}).get("contract_end"))
 
 
+def _since(emp) -> str:
+    """Paper signed before this day is from an earlier time here (sync sets it
+    for the checklist being read). '' = any day counts."""
+    return getattr(emp, "_evidence_since", "") or ""
+
+
+def evidence_since(db, cl: HrChecklist, emp: NexusEmployee) -> str:
+    """A rehire's onboarding never counts what they signed before they last
+    left; a promotion's, nothing older than 60 days before it started."""
+    if cl.kind == "promotion":
+        made = _parse(cl.created_at or "") or _today()
+        return (made - timedelta(days=60)).isoformat()
+    if cl.kind != "onboarding" or cl.audit:
+        return ""
+    from models import HrLifeEvent
+    rows = (db.query(HrLifeEvent.effective_date)
+            .filter(HrLifeEvent.employee_id == emp.id, HrLifeEvent.kind == "separation",
+                    HrLifeEvent.apply_status == "applied").all())
+    left = max([(r[0] or "")[:10] for r in rows] or [""])
+    return left if left < (cl.created_at or "9999")[:10] else ""
+
+
 def _sig_provisioned(db, emp, arg):
-    return (db.query(HrProvisionRun)
-            .filter(HrProvisionRun.employee_id == emp.id, HrProvisionRun.status == "done")
+    return (db.query(HrProvisionRun.id)
+            .filter(HrProvisionRun.employee_id == emp.id, HrProvisionRun.status == "done",
+                    func.coalesce(HrProvisionRun.finished_at, "") >= _since(emp))
             .first()) is not None
 
 
@@ -1009,7 +1143,8 @@ def _person_envelopes(db, emp, cand_ids):
     who = HrSignRequest.employee_id == emp.id
     if cand_ids:
         who = or_(who, HrSignRequest.candidate_id.in_(cand_ids))
-    return db.query(HrSignRequest).filter(HrSignRequest.status.in_(("pending", "completed")), who).all()
+    return db.query(HrSignRequest).filter(HrSignRequest.status.in_(("pending", "completed")), who,
+                                          func.coalesce(HrSignRequest.created_at, "") >= _since(emp)).all()
 
 
 def _form_docs(req):
@@ -1072,7 +1207,8 @@ def _sig_envelope(db, emp, arg):
         who = or_(who, HrSignRequest.candidate_id.in_(cand_ids))
     if (db.query(HrSignRequest.id)
             .join(HrSignTemplate, HrSignTemplate.id == HrSignRequest.template_id)
-            .filter(HrSignRequest.status == "completed", HrSignTemplate.kind.in_(kinds), who)
+            .filter(HrSignRequest.status == "completed", HrSignTemplate.kind.in_(kinds), who,
+                    func.coalesce(HrSignRequest.completed_at, "") >= _since(emp))
             .first()) is not None:
         return True
     # Offers and hiring packets built from Documents (Oct 14) have no Nexus
@@ -1088,7 +1224,8 @@ def _sig_envelope(db, emp, arg):
     if cand_ids:
         owner = or_(owner, HrLifeEvent.candidate_id.in_(cand_ids))
     return (db.query(HrLifeEvent.id)
-            .filter(HrLifeEvent.kind.in_(events), HrLifeEvent.status == "completed", owner)
+            .filter(HrLifeEvent.kind.in_(events), HrLifeEvent.status == "completed", owner,
+                    func.coalesce(HrLifeEvent.completed_at, "") >= _since(emp))
             .first()) is not None
 
 
@@ -1238,6 +1375,16 @@ def _signal_met(db, emp, sig: str, item_id: str = "") -> bool:
         return False
 
 
+def _back_from_leave(cl: HrChecklist, emp: NexusEmployee, it: HrChecklistItem) -> bool:
+    """A leave's "Status is Active" step means they came BACK: it needs a
+    change to Active after the checklist started, not that they are still
+    Active on the day it did. True for every other step."""
+    if cl.kind != "inactive" or "status_active" not in signal_list(it.signal):
+        return True
+    return any(isinstance(x, dict) and x.get("to") == "active" and str(x.get("at") or "") > (cl.created_at or "")
+               for x in (emp.status_log or []))
+
+
 def sync(db, cl: HrChecklist, emp: NexusEmployee = None) -> bool:
     """Bring an open checklist up to date. Returns True if anything changed.
     Caller commits. autoflush is off, so the item list is read once and every
@@ -1256,7 +1403,7 @@ def sync(db, cl: HrChecklist, emp: NexusEmployee = None) -> bool:
         if sd and sd != cl.anchor_date and _parse(sd):
             cl.anchor_date = sd
             hol = _holidays(db, cl.company)
-            created = (cl.created_at or "")[:10]
+            created = _day(cl.created_at)
             for it in items:
                 if it.status == "open" and not it.due_manual and it.anchor == "S":
                     it.due_date = due_for(sd, created, "S", it.offset, it.business_days, hol)
@@ -1264,12 +1411,20 @@ def sync(db, cl: HrChecklist, emp: NexusEmployee = None) -> bool:
 
     # 2. Open steps follow Role Owners as they stand now: an owner not known at
     #    the start, or one added / swapped since. A hand-set owner stays.
+    #    unless they left - then the step is the role's again (12/21/2026: a
+    #    leaver kept being reminded).
+    for it in items:
+        if it.status == "open" and it.owner_manual:
+            still = drop_left(db, owners_of(it))
+            if still != owners_of(it):
+                it.owner_manual, changed = bool(still), True
+                set_owners(it, still)
     auto = [it for it in items if it.status == "open" and not it.owner_manual]
     if auto:
         owners = role_owners(db, cl.company)
         entity = db.query(HrEntity).filter(HrEntity.id == cl.company).first() if cl.company else None
         for it in auto:
-            found = resolve_owners(db, it.owner_role, emp, owners, entity)
+            found = resolve_owners(db, step_role(it.owner_role, cl, emp), emp, owners, entity)
             if found and found != owners_of(it):
                 set_owners(it, found)
                 changed = True
@@ -1277,8 +1432,10 @@ def sync(db, cl: HrChecklist, emp: NexusEmployee = None) -> bool:
     # 3. Rows Nexus can tick by itself. A signal only ever ticks; it never
     #    re-opens a row a person closed.
     #    Any one of a step's conditions is enough; the step keeps which one.
+    #    A step someone unticked stays theirs to tick (signal_off).
+    emp._evidence_since = evidence_since(db, cl, emp)
     for it in items:
-        if it.status != "open":
+        if it.status != "open" or it.signal_off or not _back_from_leave(cl, emp, it):
             continue
         hit = next((sig for sig in signal_list(it.signal) if _signal_met(db, emp, sig, it.id)), None)
         if hit:
@@ -1617,6 +1774,28 @@ def task_due_changed(db, task, by: str, exclude_ids=None) -> bool:
     return True
 
 
+def task_reassigned(db, task, by: str, exclude_ids=None) -> bool:
+    """A checklist subtask was handed to someone else in Tasks: the step is
+    theirs, like an owner HR picks on the step (12/21/2026 - before, the next
+    sync gave it back). Returns True when a step moved. The caller commits."""
+    if task is None or not task.parent_task_id:
+        return False
+    it = db.query(HrChecklistItem).filter(HrChecklistItem.task_id == task.id).first()
+    if it is None or it.status != "open":
+        return False
+    from routers.task_util import task_assignees
+    people = email_list(task_assignees(task))
+    if not people or _key(people) == _key(owners_of(it)):
+        return False
+    set_owners(it, people)
+    it.owner_manual = True
+    db.flush()
+    cl = db.query(HrChecklist).filter(HrChecklist.id == it.checklist_id).first()
+    if cl is not None:
+        sync_tasks(db, cl, by=(by or "").lower(), exclude_ids={task.id} if exclude_ids is None else exclude_ids)
+    return True
+
+
 def comments_for(db, items: list) -> dict:
     """{step id: [comment]} - ONE thread per step, shared with Tasks (Pranshu,
     Oct 20): a comment on the step's subtask shows on the step, and a comment
@@ -1678,6 +1857,7 @@ def task_completed(db, task, done: bool, by: str, exclude_ids=None) -> bool:
         if done and it.status == "open":
             it.status, it.done_by, it.done_at, it.done_reason = "done", who, now, ""
         elif not done and it.status == "done":
+            it.signal_off = bool(it.signal)         # unticked by a person: Nexus leaves it to them
             it.status, it.done_by, it.done_at, it.done_reason = "open", "", "", ""
     if not task.parent_task_id and done:
         for sub in db.query(models.Task).filter(models.Task.id.in_([s.task_id for s in steps if s.task_id])).all():
@@ -1826,17 +2006,30 @@ def _upsert_notification(db, *, recipient: str, ref_id: str, title: str, body: s
         # the Closed list the settling put it in. One the person only closed
         # themselves (not actioned) stays closed, as before.
         row.closed_by = ",".join(x for x in (row.closed_by or "").split(",") if x and x != recipient)
-    elif row.title == title and row.body == body and (row.created_at or "")[:10] == _today().isoformat():
+    elif row.title == title and row.body == body and _day(row.created_at) == _today().isoformat():
         return
     row.title, row.body, row.read_by, row.actioned = title, body, "", False
     row.created_at = _now()
+
+
+ESCALATE_DAYS = 3         # a step this late is HR's to chase too
+
+
+def escalate_to(db, cl: HrChecklist, owners: list) -> list:
+    """Who hears that a step is `ESCALATE_DAYS` late besides its owner: the
+    head of HR, or HR's backup when the late step is the head's own (Neil,
+    12/21/2026: one owner per step, late ones go up to HR)."""
+    d = owner_departments(db, cl.company or "").get("hr")
+    chain = active_people(db, [d.lead_email, d.backup_email]) if d is not None else []
+    return [e for e in chain if e not in owners][:1]
 
 
 def due_by_owner(db, cl: HrChecklist, hr_team) -> dict:
     """{recipient: [open steps due tomorrow or earlier]} - who a checklist's
     reminder is for today. Rows nobody owns go to the company's HR contact,
     else the HR team (`hr_team`: the list, or a callable that reads it - only
-    called when such a row needs it). The ONE answer remind() rings by and
+    called when such a row needs it). A step ESCALATE_DAYS late is on HR's
+    list as well (escalate_to). The ONE answer remind() rings by and
     settle_reminders() settles by."""
     if cl.status != "open":
         return {}
@@ -1849,14 +2042,17 @@ def due_by_owner(db, cl: HrChecklist, hr_team) -> dict:
         return {}
     fallback = None
     by_owner = {}
+    very_late = (_today() - timedelta(days=ESCALATE_DAYS)).isoformat()
     for it in items:
-        people = owners_of(it)
+        people = drop_left(db, owners_of(it))
         if not people:
             if fallback is None:
                 entity = db.query(HrEntity).filter(HrEntity.id == cl.company).first() if cl.company else None
                 fallback = ([entity.hr_contact_email.lower()] if entity and entity.hr_contact_email
                             else list(hr_team() if callable(hr_team) else hr_team))
             people = fallback
+        if it.due_date <= very_late:
+            people = [*people, *escalate_to(db, cl, people)]
         for r in people:
             by_owner.setdefault(r, []).append(it)
     return by_owner
@@ -1919,6 +2115,7 @@ def remind(db, cl: HrChecklist, emp: NexusEmployee, hr_team: list) -> int:
     # Each step is a subtask on its owner's My Tasks (sync_tasks) - the place an
     # owner without People access opens. Workday shows no checklist (Oct 28 2026).
     action = {"view": "tasks", "sub": "mine"}
+    names = name_map(db, [e for rows in by_owner.values() for r in rows for e in owners_of(r)])
     sent = 0
     for recipient, rows in by_owner.items():
         rows.sort(key=lambda x: x.due_date)
@@ -1927,7 +2124,9 @@ def remind(db, cl: HrChecklist, emp: NexusEmployee, hr_team: list) -> int:
         for r in rows[:5]:
             tag = "Overdue" if r.due_date < today.isoformat() else (
                 "Due Today" if r.due_date == today.isoformat() else "Due Tomorrow")
-            lines.append(f"- {r.title} ({tag}, {us_date(r.due_date)})")
+            theirs = owners_of(r)                # someone else's, on HR's list because it is late
+            whose = "" if not theirs or recipient in theirs else f" - with {names.get(theirs[0], '') or theirs[0]}"
+            lines.append(f"- {r.title} ({tag}, {us_date(r.due_date)}){whose}")
         if len(rows) > 5:
             lines.append(f"- and {len(rows) - 5} more")
         title = f"{label}: {who} - {len(rows)} Step{'s' if len(rows) != 1 else ''} " + (
@@ -1949,18 +2148,28 @@ def run_daily() -> int:
     try:
         hr_team = _hr_team_emails(db)
         for cl in db.query(HrChecklist).filter(HrChecklist.status == "open").all():
-            emp = db.query(NexusEmployee).filter(NexusEmployee.id == cl.employee_id).first()
+            # A person removed from People takes their checklists with them; a
+            # leaver keeps only the offboarding one (close_for_leaver).
+            emp = (db.query(NexusEmployee).execution_options(include_deleted=True)
+                   .filter(NexusEmployee.id == cl.employee_id).first())
             if emp is None:
                 continue
+            cid, sp = cl.id, db.begin_nested()   # one checklist's database error is its own
             try:
+                if emp.deleted_at or (emp.status == "offboarded" and cl.kind != "offboarding"):
+                    cancel_list(db, cl, emp)
+                    sp.commit()
+                    continue
                 reconcile(db, cl, emp)       # a template change missed by a save (safety net)
                 sync(db, cl, emp)
                 db.flush()
-                new_tasks += sync_tasks(db, cl, emp)
-                if cl.status == "open" and not remind_off:
-                    sent += remind(db, cl, emp, hr_team)
+                made = sync_tasks(db, cl, emp)
+                rang = remind(db, cl, emp, hr_team) if cl.status == "open" and not remind_off else 0
+                sp.commit()
+                new_tasks, sent = new_tasks + made, sent + rang
             except Exception as e:   # noqa: BLE001 - one checklist never stops the pass
-                print(f"[checklists] {cl.id} skipped: {e}")
+                sp.rollback()
+                print(f"[checklists] {cid} skipped: {e}")
         db.commit()
         from task_notify import notify_task_event
         for tid in new_tasks:          # already off the event loop (run in a thread)

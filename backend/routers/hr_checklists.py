@@ -255,6 +255,8 @@ def update_item(iid: str, body: ItemPatch, background: BackgroundTasks = None,
             raise HTTPException(400, "status must be open, done or na")
         if body.status == "na" and not (body.note or it.note or "").strip():
             raise HTTPException(400, "Say why this step does not apply")
+        if body.status == "open" and it.status == "done" and it.signal:
+            it.signal_off = True              # unticked by a person: Nexus leaves it to them
         it.status = body.status
         if body.status == "open":
             it.done_by, it.done_at = "", ""
@@ -399,8 +401,11 @@ def board(user: dict = Depends(require_hr_read), db: Session = Depends(get_db)):
     if scope is not None:
         q = q.filter(HrChecklist.company.in_(scope))
     lists = q.all()
+    # Joined lately with no onboarding checklist at all (Neil, 12/21/2026).
+    missing = [{"employeeId": e.id, "name": hc.full_name(e), "startDate": (e.start_date or "")[:10],
+                "joining": hc.is_joining(e)} for e in hc.without_list(db, scope)]
     if not lists:
-        return {"rows": []}
+        return {"rows": [], "missing": missing}
     emps = {e.id: e for e in db.query(NexusEmployee)
             .filter(NexusEmployee.id.in_([c.employee_id for c in lists])).all()}
     items = (db.query(HrChecklistItem)
@@ -441,7 +446,7 @@ def board(user: dict = Depends(require_hr_read), db: Session = Depends(get_db)):
         })
     # Most urgent first: anything late, then the nearest date.
     out.sort(key=lambda r: (-r["overdue"], r["anchorDate"] or "9999-12-31", r["name"]))
-    return {"rows": out}
+    return {"rows": out, "missing": missing}
 
 
 # --- Onboarding Audit (Neil, Oct 22) ----------------------------------------
@@ -661,7 +666,7 @@ def checklist_record(cid: str, user: dict = Depends(require_hr_read), db: Sessio
     who = lambda em: f"{names.get(em, '') or em} ({em})" if names.get(em) else em  # noqa: E731
     status = {"open": "Open", "done": "Done", "na": "N/A"}
     rows = [["Person", hc.full_name(emp)], ["Company", ent.name if ent else ""], ["Record", label],
-            ["Started", hc.us_date(cl.created_at)], ["Status", {"open": "In Progress", "done": "Complete"}.get(cl.status, "Cancelled")],
+            ["Started", hc.us_date(cl.created_at)], ["Status", {"open": "In Progress", "done": "Complete"}.get(cl.status, "Canceled")],
             ["Downloaded", hc.us_date(hc._now())], [],
             ["Phase", "Step", "Owner", "Status", "Due", "Closed By", "Closed On", "How"]]
     for i in items:

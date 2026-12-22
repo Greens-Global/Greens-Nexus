@@ -30,9 +30,10 @@ import { setPendingOpen } from '../lib/pendingOpen';
 import { usePeopleDirectory, useEntities } from '../lib/queries';
 import { SkeletonBlocks, Spinner } from './AsyncState';
 import PersonSearchSelect from './PersonSearchSelect';
-import { Modal, DateField, ChipMultiSelect } from '../tasks/components';
+import { Modal, DateField, ChipMultiSelect, localTodayISO } from '../tasks/components';
 import { COUNTRIES, countryName } from '../lib/countries';
 import ProgressTrack from '../ui/ProgressTrack';
+import LoadingButton from '../ui/LoadingButton';
 import { SummaryLine, plural } from '../people/SummaryLine';
 
 // Work OS tokens (style.css --wk-*), so the light themes and dark mode come
@@ -423,7 +424,7 @@ function ChecklistCard({ cl, canEdit, myEmail = '', people, onReplace, toastOk, 
   async function cancel() {
     if (!await dialog.confirm(`Cancel this ${cl.kindLabel.toLowerCase()} checklist? Its steps are kept as history and nobody is reminded any more.`,
       { title: 'Cancel Checklist', confirmText: 'Cancel Checklist', cancelText: 'Keep It', danger: true })) return;
-    try { onReplace(await api.cancelChecklist(cl.id)); toastOk('Checklist cancelled.'); }
+    try { onReplace(await api.cancelChecklist(cl.id)); toastOk('Checklist canceled.'); }
     catch (e) { toastErr(e?.message || 'Could not cancel the checklist.'); }
   }
   async function reopen() {
@@ -748,13 +749,42 @@ function anchorPhrase(r) {
   return `${verb} ${formatDate(r.anchorDate)} · ${when}`;
 }
 
-export function ChecklistBoard({ entities = [], onOpen }) {
+// Who joined lately and has no onboarding checklist (Neil, 12/21/2026: none of
+// the three people added by hand had one). Someone just joining gets the
+// checklist; someone already settled in gets the Onboarding Audit, dated from
+// today, so a list is never born two months late.
+function NoListYet({ people, onStarted, onOpen, canStart }) {
+  const [failed, setFailed] = useState('');
+  if (!people.length) return null;
+  const start = p => (p.joining
+    ? api.startChecklist(p.employeeId, { kind: 'onboarding', anchor_date: p.startDate })
+    : api.startOnboardingAudits([p.employeeId])
+  ).then(() => { setFailed(''); return onStarted; }, e => { setFailed(e?.message || `Could not start a checklist for ${p.name}.`); throw e; });
+  return (
+    <div data-no-list="" style={{ marginBottom: 18, fontSize: 13, color: 'var(--wk-ink)' }}>
+      <div style={{ fontWeight: 600, paddingBottom: 6 }}>
+        {people.length === 1 ? '1 person who joined lately has' : `${people.length} people who joined lately have`} no onboarding checklist
+      </div>
+      {people.map(p => (
+        <div key={p.employeeId} style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', minHeight: 44, borderTop: '1px solid var(--wk-line2)' }}>
+          <button type="button" onClick={() => onOpen?.(p.employeeId)} style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 600, color: 'var(--wk-brand)', cursor: 'pointer' }}>{p.name}</button>
+          <span style={{ color: 'var(--wk-dim)', flex: 1, minWidth: 130 }}>{p.startDate > localTodayISO() ? 'Starts' : 'Started'} {formatDate(p.startDate)}</span>
+          {canStart && <LoadingButton onClick={() => start(p)} doneLabel="Started" busyLabel="Starting…" style={ghostBtn}>{p.joining ? 'Start Checklist' : 'Start an Audit'}</LoadingButton>}
+        </div>
+      ))}
+      {failed && <div role="alert" style={{ color: 'var(--bad-fg)', paddingTop: 6 }}>{failed}</div>}
+    </div>
+  );
+}
+
+export function ChecklistBoard({ entities = [], onOpen, canStart = false }) {
   const [rows, setRows] = useState(null);   // null = loading, false = failed
+  const [missing, setMissing] = useState([]);   // joined lately, no onboarding checklist at all
   const [kind, setKind] = useState('all');
   const [company, setCompany] = useState('');
   const [focus, setFocus] = useState('');   // '' | 'overdue' | 'mine' | 'unassigned'
   const load = useCallback(() => {
-    api.getChecklistBoard().then(r => setRows(r.rows || [])).catch(() => setRows(false));
+    api.getChecklistBoard().then(r => { setRows(r.rows || []); setMissing(r.missing || []); }).catch(() => setRows(false));
   }, []);
   useEffect(load, [load]);
 
@@ -791,6 +821,8 @@ export function ChecklistBoard({ entities = [], onOpen }) {
         { key: 'mine', words: `${mine} waiting on you`, title: unassigned ? `Your steps - ${unassigned} unassigned` : 'Your steps', pressed: focus === 'mine', onClick: () => pickFocus('mine') },
       ]} />
 
+      <NoListYet people={missing} onStarted={load} onOpen={onOpen} canStart={canStart} />
+
       <section style={{ ...card, overflow: 'hidden' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '12px 16px', borderBottom: '1px solid var(--wk-line2)' }}>
           <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--wk-ink)', flex: '1 1 160px' }}>
@@ -815,7 +847,7 @@ export function ChecklistBoard({ entities = [], onOpen }) {
             <span className="dk-chip dk-chip--brand" style={{ width: 40, height: 40 }}><ListChecks /></span>
             <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--wk-ink)' }}>No one is joining or leaving right now</div>
             <div style={{ fontSize: 13, color: 'var(--wk-dim)', maxWidth: 440, lineHeight: 1.5 }}>
-              Mark a candidate Hired in Hiring to start an onboarding checklist, Offboard someone to start offboarding, or change their status to Inactive to start leave.
+              Hire someone in Hiring or add them in People to start an onboarding checklist, Offboard someone to start offboarding, or change their status to Inactive to start leave.
             </div>
           </div>
         ) : !shown.length ? (
@@ -1007,7 +1039,7 @@ function DepartmentOwnersCard({ entityId, people, onOpenDepartments, onTicked, t
         <div style={{ flex: '1 1 300px', minWidth: 0 }}>
           <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, fontFamily: FONT, color: 'var(--wk-ink)' }}>Who Does Each Step</h3>
           <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--wk-dim)', lineHeight: 1.5, maxWidth: '75ch' }}>
-            HR, IT and Accounting steps go to the head and the backup of the department of that name in Departments - both get the task, and either one closing it closes it.
+            HR, IT and Accounting steps go to the head of the department of that name in Departments, or to its backup when the head is no longer active. A step 3 days late goes up to the head of HR too.
             Manager steps go to the person&apos;s reports-to (no reports-to: their department head). Anything nobody owns goes to the Super Administrators ({admins}).
           </p>
         </div>

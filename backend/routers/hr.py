@@ -515,6 +515,9 @@ def create_employee(body: EmployeeIn, user: dict = Depends(require_hr_write), db
     # added without one, it starts when the start date is filled in.
     import hr_probation
     hr_probation.start_for_new_hire(db, row, user["email"], "Added in People")
+    # And their onboarding checklist, as from Hiring (Neil, 12/21/2026).
+    import hr_checklists
+    hr_checklists.start_when_added(db, row, user["email"])
     workflows.emit(db, "employee.hired", subject=row, actor=user["email"], extra={"how": "people"})
     # If this person was previously removed from Nexus, clear the tombstone so a
     # deliberate re-add is honored and future M365 syncs treat them normally.

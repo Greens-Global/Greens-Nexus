@@ -3705,6 +3705,9 @@ def update_task(task_id: str, upd: TaskUpdate, background_tasks: BackgroundTasks
     if (t.due_on or "")[:10] != (auto_before.get("due_on") or ""):
         import hr_checklists
         hr_checklists.task_due_changed(db, t, user["email"])
+    if t.hr_checklist and ("assignee_email" in data or "assignee_emails" in data):
+        import hr_checklists
+        hr_checklists.task_reassigned(db, t, user["email"])
 
     # Completing a recurring task rolls the series forward to the next occurrence.
     spawned = _after_completed(db, t, user, prev_completed)
@@ -4969,6 +4972,9 @@ def bulk_update(body: BulkUpdate, user: dict = Depends(get_current_user), db: Se
         if (t.due_on or "")[:10] != (auto_before[t.id].get("due_on") or ""):
             import hr_checklists
             hr_checklists.task_due_changed(db, t, user["email"], exclude_ids=batch_ids_set)
+        if t.hr_checklist and now_assignees != set(prev_assignees):
+            import hr_checklists
+            hr_checklists.task_reassigned(db, t, user["email"], exclude_ids=batch_ids_set)
 
     # Completing in bulk is completing (Oct 21 2026): each recurring task rolls
     # forward and each ticket's task tells its ticket, through the same

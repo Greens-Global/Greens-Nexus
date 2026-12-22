@@ -1915,6 +1915,24 @@ keep the diff minimal.
   HR letters (`hr_letters.py`) are signed by the company signatory only and
   the employee never signs (Neil, Oct 27 2026) - a letter is the company's
   statement, not a pre-signed document sent for the employee's signature.
+- **Checklists reach everyone and have one owner (Neil, 12/21/2026,
+  `hr_checklists.py`, `components/HrChecklists.jsx`).** Onboarding starts from
+  Hiring AND when someone is added in People (`start_when_added`: ours, with a
+  company, starting soon or started in the last 14 days); the board names
+  anyone who joined in the last 90 days with none (`without_list`) and starts
+  it, or an Onboarding Audit once they are settled in. A step has ONE owner:
+  the department's head, the backup only when the head is not active (never
+  both), HR for a department with nobody, and one Global Admin last - never
+  all of them; two people share a step only when someone picks two. A step 3
+  days late (`ESCALATE_DAYS`) is on the head of HR's reminder too, and HR's
+  backup's when it is the head's own. An employee's own step is their
+  manager's once they left, and on any exit but a resignation or retirement:
+  scheduling a termination must never reach the person. Nobody who left keeps
+  a step, a reminder or an open onboarding list (`close_for_leaver`, the daily
+  pass). What a person does sticks: a step handed over in Tasks
+  (`task_reassigned`), one unticked after Nexus ticked it (`signal_off`).
+  Paper from before someone last left never ticks a rehire's steps
+  (`evidence_since`). A checklist's day is Pacific, never UTC.
 - Probation (Neil, Oct 27 2026, `hr_probation.py`): JSON on the person
   (`nexus_employees.probation`); `{}` = Not Tracked. Only new employees, by
   start date: new hires (a hired candidate, or added in People with a start
