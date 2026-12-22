@@ -734,6 +734,11 @@ def _load_for_push(ids: list[str], reach: Optional[set], me: str) -> tuple[list[
         db.close()
 
 
+# How many entries are read from, or pushed to, Intacct at the same time
+# (12/23/2026). Intacct limits a company's requests at once; two stays under
+# the lowest limit it sets.
+READ_AT_ONCE = 2
+
 ENTRY_GONE = ("the ledger no longer has this entry - it was changed in Intacct after this change was proposed. "
               "Nothing was sent. Check it in Intacct, and propose the change again if the line is still on Ask My Accountant.")
 
@@ -750,6 +755,12 @@ async def _read_one(rv: dict, use_intacct: bool) -> tuple[dict, Optional[int]]:
         # ledger copy no longer holds it when the entry was changed in Intacct
         # after the change was proposed (the sync stores it again).
         if e.upstream_status == 404:
+            # 12/23/2026 (Urmi, IA-1272689): read the entry straight from
+            # Intacct by its own number; the line is the ONE line on the AMA
+            # account with the same amount (find_line), else it is held.
+            got = await _read_from_intacct(rv) if use_intacct else None
+            if got is not None:
+                return got
             raise HTTPException(status_code=409, detail=f"Entry {rv['entryNo'] or '?'}: {ENTRY_GONE}") from e
         raise HTTPException(status_code=e.status_code, detail=f"Entry {rv['entryNo'] or '?'}: {e.detail}") from e
     if not use_intacct:
@@ -769,6 +780,26 @@ async def _read_one(rv: dict, use_intacct: bool) -> tuple[dict, Optional[int]]:
     except intacct_client.IntacctError as e:
         raise HTTPException(status_code=424, detail=f"Entry {rv['entryNo']}: {e}")
     return batch, ama_review.find_line(batch, rv, rec)
+
+
+_ENTRY_NO = re.compile(r"^IA-(\d+)$")
+
+
+async def _read_from_intacct(rv: dict) -> Optional[tuple[dict, Optional[int]]]:
+    """The entry read from Intacct by its own record number (the ledger's
+    IA-<number>) when the ledger copy has not caught up. None when it cannot
+    be read or the AMA line is not exactly one line in it."""
+    m = _ENTRY_NO.match(str(rv.get("entryNo") or "").strip())
+    if not m:
+        return None
+    try:
+        batch = await asyncio.to_thread(intacct_client.reread_gl_batch, m.group(1))
+        if assumptions.AMA_EDIT_CARD and intacct_client.is_card_summary(batch):
+            batch["card"] = await asyncio.to_thread(intacct_client.read_card_transactions, batch["prBatchKey"])
+    except intacct_client.IntacctError:
+        return None
+    idx = ama_review.find_line(batch, rv)
+    return (batch, idx) if idx is not None else None
 
 
 def _display_name(me: str) -> str:
@@ -801,14 +832,23 @@ async def _plan(rvs: list[dict], use_intacct: bool, closed: str, me: str) -> lis
     """Each entry the lines sit on, read, checked, with its one update."""
     groups: dict[str, dict] = {}
     unread: list[dict] = []
-    for rv in rvs:
+    # 12/23/2026 ("up the speed"): the lines are read READ_AT_ONCE at a time,
+    # not one after another; what is made of them keeps the order picked.
+    gate = asyncio.Semaphore(READ_AT_ONCE)
+
+    async def read(rv):
+        async with gate:
+            try:
+                return rv, await _read_one(rv, use_intacct), ""
+            except HTTPException as e:
+                return rv, None, str(e.detail)
+    for rv, got, why in await asyncio.gather(*(read(rv) for rv in rvs)):
         # One entry that cannot be read is held with its reason; the others
         # still preview and push (12/22/2026: one changed entry stopped five).
-        try:
-            batch, idx = await _read_one(rv, use_intacct)
-        except HTTPException as e:
-            unread.append({"rv": rv, "why": str(e.detail)})
+        if got is None:
+            unread.append({"rv": rv, "why": why})
             continue
+        batch, idx = got
         key = str(batch.get("recordNo") or rv["entryId"])
         g = groups.get(key)
         if g is None:
@@ -929,13 +969,67 @@ def _log(db: Session, **kw) -> None:
     db.add(models.AccountingAmaPushLog(id=str(uuid.uuid4()), at=_now(), **kw))
 
 
+async def _push_entry(entry: dict, group: list[dict], use_intacct: bool, closed: str, me: str, live: bool) -> dict:
+    """One previewed entry: read again, sent only if it reads exactly as
+    previewed, then read back to confirm."""
+    res = {"entry": entry, "rvs": group, "outcome": "", "error": "", "response": "", "after": {}, "sent": {}, "xml": "", "before": {}}
+    try:
+        fresh = await _plan(group, use_intacct, closed, me)
+    except HTTPException as e:
+        fresh, res["outcome"], res["error"] = [], "failed", str(e.detail)
+    if not res["outcome"]:
+        f = fresh[0] if len(fresh) == 1 else None
+        res["before"] = f["before"] if f else {}
+        if f is not None and str(f["key"]).startswith("unread:"):
+            res["outcome"], res["error"] = "failed", " ".join(f["problems"])
+        elif f is None or f["fingerprint"] != entry["fingerprint"] or f["update"] != entry["update"]:
+            res["outcome"], res["error"] = "stale", "The entry changed in Intacct since the preview. Nothing was sent - preview again."
+        elif f["problems"]:
+            res["outcome"], res["error"] = "failed", " ".join(f["problems"])
+        elif f["alreadyDone"]:
+            res["outcome"] = "already_done"
+        else:
+            res["sent"], res["xml"] = f["update"], _xml(f["update"])
+            if not live:
+                res["outcome"] = "dry_run"
+            elif f["update"].get("kind") == "card":
+                try:
+                    res["response"] = await asyncio.to_thread(intacct_client.update_card_transaction, f["update"])
+                except intacct_client.IntacctError as e:
+                    res["outcome"], res["error"], res["response"] = "failed", ama_review.plain_intacct_error(str(e)), str(e)   # Intacct's own words stay in the log
+                if not res["outcome"]:
+                    try:
+                        after = await asyncio.to_thread(intacct_client.reread_card_transaction, f["update"]["recordNo"])
+                        res["after"] = after
+                        off = ama_review.verify_card_after(f["update"], after)
+                        res["outcome"], res["error"] = ("unconfirmed", " ".join(off)) if off else ("edited", "")
+                    except intacct_client.IntacctError as e:
+                        res["outcome"], res["error"] = "unconfirmed", f"Intacct took the update, but reading the card transaction back failed: {e}"
+            else:
+                try:
+                    res["response"] = await asyncio.to_thread(intacct_client.update_gl_batch, f["update"])
+                except intacct_client.IntacctError as e:
+                    res["outcome"], res["error"], res["response"] = "failed", ama_review.plain_intacct_error(str(e)), str(e)   # Intacct's own words stay in the log
+                if not res["outcome"]:
+                    try:
+                        after = await asyncio.to_thread(intacct_client.reread_gl_batch, f["update"]["recordNo"])
+                        res["after"] = after
+                        changed = {int(i): set(v) for i, v in (f.get("changedFields") or {}).items()}
+                        off = ama_review.verify_after(f["update"], after, set(f.get("memoLines") or []), changed)
+                        off += ama_review.records_moved(f["before"], after)
+                        res["outcome"], res["error"] = ("unconfirmed", " ".join(off)) if off else ("edited", "")
+                    except intacct_client.IntacctError as e:
+                        res["outcome"], res["error"] = "unconfirmed", f"Intacct took the update, but reading the entry back failed: {e}"
+    return res
+
+
 @router.post("/reviews/push")
 async def push_batch(body: PushBody, who: dict = Depends(caller)):
     """Push the lines of one preview: each entry is read again and must match
     the preview exactly, then (switch on) the original entry is updated in
     Intacct and read back to confirm; (switch off) what would be sent is
-    logged and nothing leaves Nexus. Stops at the first entry that does not
-    go through; that line and the ones after it stay with the bookkeeper."""
+    logged and nothing leaves Nexus. Each entry goes on its own: one that does
+    not go through stays with the bookkeeper and the others still go."""
     ids = _ids(body.ids)
     live, use_intacct = _live_and_source()
     reach = await _reach(who)
@@ -988,63 +1082,18 @@ async def push_batch(body: PushBody, who: dict = Depends(caller)):
     rvs, planned, closed = await asyncio.to_thread(claim)
     by_id = {rv["id"]: rv for rv in rvs}
 
-    results, stop = [], False
-    for entry in planned:
+    # 12/23/2026 (Neil: "we need to up the speed"; Urmi's screens full of
+    # "Not tried"): each entry is pushed on its own - read again, sent, read
+    # back - READ_AT_ONCE at a time. One that does not go through no longer
+    # stops the others: an entry is never sent unless it still reads exactly
+    # as previewed, so the others do not depend on it.
+    gate = asyncio.Semaphore(READ_AT_ONCE)
+
+    async def push_one(entry):
         group = [by_id[i] for i in entry.get("reviewIds") or [] if i in by_id]
-        if stop:
-            results.append({"entry": entry, "rvs": group, "outcome": "not_tried", "error": "Not tried - an earlier entry in this push did not go through."})
-            continue
-        res = {"entry": entry, "rvs": group, "outcome": "", "error": "", "response": "", "after": {}, "sent": {}, "xml": "", "before": {}}
-        try:
-            fresh = await _plan(group, use_intacct, closed, me)
-        except HTTPException as e:
-            fresh, res["outcome"], res["error"] = [], "failed", str(e.detail)
-        if not res["outcome"]:
-            f = fresh[0] if len(fresh) == 1 else None
-            res["before"] = f["before"] if f else {}
-            if f is not None and str(f["key"]).startswith("unread:"):
-                res["outcome"], res["error"] = "failed", " ".join(f["problems"])
-            elif f is None or f["fingerprint"] != entry["fingerprint"] or f["update"] != entry["update"]:
-                res["outcome"], res["error"] = "stale", "The entry changed in Intacct since the preview. Nothing was sent - preview again."
-            elif f["problems"]:
-                res["outcome"], res["error"] = "failed", " ".join(f["problems"])
-            elif f["alreadyDone"]:
-                res["outcome"] = "already_done"
-            else:
-                res["sent"], res["xml"] = f["update"], _xml(f["update"])
-                if not live:
-                    res["outcome"] = "dry_run"
-                elif f["update"].get("kind") == "card":
-                    try:
-                        res["response"] = await asyncio.to_thread(intacct_client.update_card_transaction, f["update"])
-                    except intacct_client.IntacctError as e:
-                        res["outcome"], res["error"], res["response"] = "failed", ama_review.plain_intacct_error(str(e)), str(e)   # Intacct's own words stay in the log
-                    if not res["outcome"]:
-                        try:
-                            after = await asyncio.to_thread(intacct_client.reread_card_transaction, f["update"]["recordNo"])
-                            res["after"] = after
-                            off = ama_review.verify_card_after(f["update"], after)
-                            res["outcome"], res["error"] = ("unconfirmed", " ".join(off)) if off else ("edited", "")
-                        except intacct_client.IntacctError as e:
-                            res["outcome"], res["error"] = "unconfirmed", f"Intacct took the update, but reading the card transaction back failed: {e}"
-                else:
-                    try:
-                        res["response"] = await asyncio.to_thread(intacct_client.update_gl_batch, f["update"])
-                    except intacct_client.IntacctError as e:
-                        res["outcome"], res["error"], res["response"] = "failed", ama_review.plain_intacct_error(str(e)), str(e)   # Intacct's own words stay in the log
-                    if not res["outcome"]:
-                        try:
-                            after = await asyncio.to_thread(intacct_client.reread_gl_batch, f["update"]["recordNo"])
-                            res["after"] = after
-                            changed = {int(i): set(v) for i, v in (f.get("changedFields") or {}).items()}
-                            off = ama_review.verify_after(f["update"], after, set(f.get("memoLines") or []), changed)
-                            off += ama_review.records_moved(f["before"], after)
-                            res["outcome"], res["error"] = ("unconfirmed", " ".join(off)) if off else ("edited", "")
-                        except intacct_client.IntacctError as e:
-                            res["outcome"], res["error"] = "unconfirmed", f"Intacct took the update, but reading the entry back failed: {e}"
-        if res["outcome"] not in ("edited", "already_done", "dry_run"):
-            stop = True
-        results.append(res)
+        async with gate:
+            return await _push_entry(entry, group, use_intacct, closed, me, live)
+    results = list(await asyncio.gather(*(push_one(e) for e in planned)))
 
     def finish():
         db = SessionLocal()
