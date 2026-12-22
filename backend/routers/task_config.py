@@ -821,6 +821,34 @@ class CustomFieldBody(BaseModel):
     # Formula columns (Oct 22 2026) - type "formula" only.
     formula: Optional[str] = None
     formula_format: Optional[dict] = None
+    # PATCH only: the project lists the screen started from (see _merge_projects).
+    base_project_ids: Optional[list] = None
+    base_required_project_ids: Optional[list] = None
+
+
+def _merge_projects(f: models.TaskCustomField, data: dict) -> None:
+    """Put the caller's change to a field's projects on top of the projects it
+    is on NOW. A screen sends the whole list, read when its tab loaded, so a
+    project somebody else added the field to since would be taken off it. With
+    the list it started from, only what the caller added or took off is
+    applied. An empty list is "every project", never "none left"."""
+    def ids(v):
+        return [p for p in (v or []) if p]
+    base, base_req = data.pop("base_project_ids", None), data.pop("base_required_project_ids", None)
+    if base is None or "project_ids" not in data:
+        return
+    base, sent, now = ids(base), ids(data["project_ids"]), ids(f.project_ids)
+    if set(sent) == set(base) or (base and not now and set(base) <= set(sent)):
+        data["project_ids"] = now          # they changed nothing, or it is on theirs already
+    elif sent and set(now) != set(base):
+        merged = [p for p in now if p in sent or p not in base] + [p for p in sent if p not in base and p not in now]
+        if not (now and base and merged):
+            raise HTTPException(409, "This field's projects were changed by someone else. Reload the page and try again.")
+        data["project_ids"] = merged
+    if (sent or not base) and "required_project_ids" in data and base_req is not None:
+        old, new, cur = ids(base_req), ids(data["required_project_ids"]), ids(f.required_project_ids)
+        data["required_project_ids"] = ([p for p in cur if p in new or p not in old]
+                                        + [p for p in new if p not in old and p not in cur])
 
 
 def _co(row) -> str:
@@ -1018,10 +1046,12 @@ def create_custom_field(body: CustomFieldBody, user: dict = Depends(get_current_
 @router.patch("/task-custom-fields/{field_id}")
 def update_custom_field(field_id: str, body: CustomFieldBody, user: dict = Depends(get_current_user),
                         db: Session = Depends(get_db)):
-    f = db.query(models.TaskCustomField).filter(models.TaskCustomField.id == field_id).first()
+    f = (db.query(models.TaskCustomField).filter(models.TaskCustomField.id == field_id)
+         .with_for_update().populate_existing().first())
     if not f:
         raise HTTPException(404, "Custom field not found")
     data = body.model_dump(exclude_unset=True, exclude={"id"})
+    _merge_projects(f, data)
     # Only what actually CHANGES is an edit (Oct 21 2026). The Manage > Fields
     # form sends the whole field back - name, type, options and all - so
     # without this a walled manager ticking one of their own projects on a

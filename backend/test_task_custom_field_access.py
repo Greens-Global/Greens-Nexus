@@ -181,6 +181,36 @@ class CustomFieldAccessTests(unittest.TestCase):
                          ("Supplier", "select", [], True))
         self.assertEqual(self._refused(self._update, BOSS, "f-scoped", name=" "), 422)
 
+    def test_a_stale_list_never_takes_the_field_off_another_project(self):
+        # Manager B put it on p-org after A's tab loaded; A adds p-mine from the old list.
+        self._update(BOSS, "f-scoped", project_ids=["p-other", "p-org"], base_project_ids=["p-other"])
+        out = self._update(EDITOR, "f-scoped", project_ids=["p-other", "p-mine"], base_project_ids=["p-other"])
+        self.assertEqual(out["projectIds"], ["p-other", "p-org", "p-mine"])
+        # ... and a form opened back then that changes only the name leaves them all.
+        self._update(BOSS, "f-scoped", required_project_ids=["p-org"])
+        out = self._update(BOSS, "f-scoped", name="Supplier", project_ids=["p-other"], base_project_ids=["p-other"],
+                           required_project_ids=["p-other"], base_required_project_ids=[])
+        self.assertEqual((out["name"], out["projectIds"], out["requiredProjectIds"]),
+                         ("Supplier", ["p-other", "p-org", "p-mine"], ["p-org", "p-other"]))
+        # What the caller took off does come off.
+        out = self._update(BOSS, "f-scoped", project_ids=["p-org"], base_project_ids=["p-other", "p-org"])
+        self.assertEqual(out["projectIds"], ["p-org", "p-mine"])
+
+    def test_a_stale_list_never_makes_a_field_every_projects(self):
+        # They kept p-org, which somebody took it off since: nothing is left,
+        # and an empty list would mean every project.
+        self.assertEqual(self._refused(self._update, BOSS, "f-scoped", project_ids=["p-org"],
+                                       base_project_ids=["p-other", "p-org"]), 409)
+        self.assertEqual(self._projects("f-scoped"), ["p-other"])
+        # Added to a project of a field that is on every project by now: it is there already.
+        self.assertEqual(self._update(BOSS, "f-global", project_ids=["p-org", "p-mine"],
+                                      base_project_ids=["p-org"])["projectIds"], [])
+        # A form opened while it was on every project, saved for its name only.
+        self.assertEqual(self._update(BOSS, "f-scoped", name="Supplier", project_ids=[], base_project_ids=[])["projectIds"],
+                         ["p-other"])
+        # Every project, asked for on purpose, still is.
+        self.assertEqual(self._update(BOSS, "f-scoped", project_ids=[], base_project_ids=["p-org"])["projectIds"], [])
+
     def test_a_missing_field_is_404(self):
         self.assertEqual(self._refused(self._update, BOSS, "f-nope", project_ids=["p-mine"]), 404)
 
