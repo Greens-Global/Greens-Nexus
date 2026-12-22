@@ -64,13 +64,13 @@ export default function BulkActionBar({ selected, clearSel, store, people, locke
   // pinned to the list's bottom with the task bar's "+" sitting on top of it.
   const place = isMobile
     ? { position: 'fixed', left: 12, right: 12, bottom: 'calc(64px + env(safe-area-inset-bottom) + 18px)', zIndex: 2500, padding: '8px 10px' }
-    : { position: 'absolute', left: '50%', bottom: 22, transform: 'translateX(-50%)', zIndex: 30, padding: '10px 14px', maxWidth: 'min(96vw, 1180px)' };
+    // A computer: as wide as its controls, never wider than the list it sits
+    // over (left/right + fit-content - 96vw ignored the left menu). Past that
+    // it wraps inside the one bar; a sideways scroll hid Delete and the X
+    // behind a scroll bar (12/22/2026).
+    : { position: 'absolute', left: 12, right: 12, bottom: 22, width: 'fit-content', maxWidth: 1180, marginInline: 'auto', zIndex: 30, padding: '10px 14px', flexWrap: 'wrap', justifyContent: 'center', rowGap: 8 };
   return (
-    /* One row: the controls grew when Assign/Move To became searchable
-       pickers and the bar wrapped Delete onto a second line, which reads as
-       two bars. It scrolls sideways rather than wrapping when it runs out
-       of room. */
-    <div className="nx-scroll" style={{ ...place, background: NX.primary, color: '#fff', borderRadius: 12, display: 'flex', alignItems: 'center', gap: 8, boxShadow: '0 10px 30px rgba(0,0,0,0.28)', flexWrap: 'nowrap', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+    <div className={isMobile ? 'nx-scroll' : undefined} style={{ flexWrap: 'nowrap', overflowX: isMobile ? 'auto' : 'visible', ...place, background: NX.primary, color: '#fff', borderRadius: 12, display: 'flex', alignItems: 'center', gap: 8, boxShadow: '0 10px 30px rgba(0,0,0,0.28)', WebkitOverflowScrolling: 'touch' }}>
       <span style={{ fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap', flexShrink: 0 }}>{selected.size} selected</span>
       <select onChange={(e) => { if (e.target.value) { bulkUpdate([...selected], { status: e.target.value }); clearSel(); } }} defaultValue="" style={selStyle}>
         <option value="" disabled>Status…</option>
@@ -189,9 +189,12 @@ export default function BulkActionBar({ selected, clearSel, store, people, locke
             onPick={(id) => { sections.move([...selected], id).catch((e) => dialog.alert(e?.message || 'Could not move the tasks.')); clearSel(); }} />
         </span>
       )}
+      {/* Kept together so a wrap never leaves Delete alone on a line. */}
+      <span style={{ ...keep, alignItems: 'center', gap: 8 }}>
       <button onClick={duplicate} title="Duplicate the selected tasks" style={{ ...btn('ghost'), color: '#fff', flexShrink: 0 }}><Copy size={14} />Duplicate</button>
       <button onClick={async () => { if (await dialog.confirm(`Delete ${selected.size} task(s)?`, { title: 'Delete Tasks', confirmText: 'Delete', danger: true })) { const ids = [...selected]; clearSel(); deleteSelectedTasks(store, ids).catch(() => {}); } }} style={{ ...btn('ghost'), color: '#fff', flexShrink: 0 }}><Trash2 size={15} />Delete</button>
       <button onClick={clearSel} title="Clear Selection" aria-label="Clear Selection" style={{ ...btn('ghost'), color: '#fff', padding: 5, flexShrink: 0 }}><X size={16} /></button>
+      </span>
     </div>
   );
 }
