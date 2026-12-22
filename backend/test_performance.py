@@ -103,8 +103,10 @@ class GoalTests(PerfCase):
         # A manager for a direct report.
         g = self.goal(U(MGR), owner_email=EMP, title="Close 40 tickets", measure="number", target_value=40)
         self.assertEqual((g["ownerEmail"], g["targetValue"], g["progress"]), (EMP, 40, 0))
-        # Not for someone else's report, even as a skip-level manager or a peer.
-        for who, target in ((PEER, EMP), (OTHER_MGR, EMP), (BOSS, EMP)):
+        # And for anyone further down their line (Neil, 12/22/2026).
+        self.assertEqual(self.goal(U(BOSS), owner_email=EMP, title="From above")["ownerEmail"], EMP)
+        # Not for someone outside their line, nor a peer, nor upward.
+        for who, target in ((PEER, EMP), (OTHER_MGR, EMP), (EMP, MGR)):
             with self.assertRaises(HTTPException) as e:
                 self.goal(U(who), owner_email=target)
             self.assertEqual(e.exception.status_code, 403)
@@ -333,18 +335,14 @@ class GoalTests(PerfCase):
         called.assert_not_called()
         self.assertEqual((out["measuredByNexus"], out["metricKey"]), (False, ""))
 
-    def test_the_manager_s_manager_reads_but_does_not_change(self):
+    def test_everyone_above_a_person_may_change_and_approve_their_goal(self):
+        """Neil, 12/22/2026: "every manager should be able to set goals" - it
+        was the direct manager only. Another line still sees nothing."""
         g = self.goal(U(EMP), title="Proposed by Erin")
-        self.assertTrue(self.see(U(BOSS), g["id"]))
         out = api.get_goal(g["id"], U(BOSS), self.db)
-        self.assertEqual((out["canEdit"], out["canApprove"]), (False, False))
-        for call in (lambda: api.approve_goal(g["id"], U(BOSS), self.db),
-                     lambda: api.update_goal(g["id"], api.GoalPatch(title="x"), U(BOSS), self.db),
-                     lambda: api.archive_goal(g["id"], False, U(BOSS), self.db),
-                     lambda: api.check_in(g["id"], api.CheckinIn(value=5), U(BOSS), self.db)):
-            with self.assertRaises(HTTPException) as e:
-                call()
-            self.assertEqual(e.exception.status_code, 403)
+        self.assertEqual((out["canEdit"], out["canApprove"]), (True, True))
+        self.assertFalse(self.see(U(OTHER_MGR), g["id"]))
+        self.assertFalse(self.see(U(PEER), g["id"]))
         self.assertTrue(api.get_goal(g["id"], U(MGR), self.db)["canApprove"])      # the direct manager does
         self.assertTrue(api.get_goal(g["id"], U(HR), self.db)["canApprove"])       # and HR
 
@@ -362,9 +360,9 @@ class GoalTests(PerfCase):
         g = self.goal(U(MGR), owner_email=EMP, title="To archive")
         api.archive_goal(g["id"], False, U(MGR), self.db)
         self.assertTrue(api.get_goal(g["id"], U(EMP), self.db)["canRestore"])
-        self.assertFalse(api.get_goal(g["id"], U(BOSS), self.db)["canRestore"])       # reads only
+        self.assertTrue(api.get_goal(g["id"], U(BOSS), self.db)["canRestore"])        # anyone above them
         with self.assertRaises(HTTPException):
-            api.archive_goal(g["id"], True, U(BOSS), self.db)
+            api.archive_goal(g["id"], True, U(OTHER_MGR), self.db)
 
     def test_goal_dates_and_the_measured_window_are_bounded(self):
         import perf_metrics
@@ -480,8 +478,8 @@ class OneOnOneTests(PerfCase):
             return api.create_one_on_one(api.OneOnOneIn(report_email=EMP, start_local=start, time_zone="America/Los_Angeles",
                                                         cadence=cadence), U(MGR), self.db)
 
-    def test_only_a_manager_with_a_direct_report(self):
-        for who in (EMP, BOSS, PEER, OTHER_MGR):
+    def test_only_with_someone_on_their_team(self):
+        for who in (EMP, PEER, OTHER_MGR):
             with self.assertRaises(HTTPException) as e:
                 with mock.patch("routers.hr_interviews._graph_create_meeting", side_effect=_graph_off):
                     api.create_one_on_one(api.OneOnOneIn(report_email=EMP if who != EMP else PEER,
