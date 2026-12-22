@@ -450,7 +450,7 @@ def _sees_sites(db, user: dict) -> list:
     return [f for f in facilities(db) if perf.principal(db, me) or ops_access.sees(reached, f)]
 
 
-def options(db, user: dict, people: list) -> dict:
+def options(db, user: dict, people: list, site: str = "") -> dict:
     """The KPI list of the goal form and Add KPI, for the people picked: each
     KPI with where it comes from and - for one person - where they stand
     today; the sites the caller may pick, and each person's own."""
@@ -469,7 +469,7 @@ def options(db, user: dict, people: list) -> dict:
               "confirmed": bool(mine[e])} for e in ems]
     out = []
     if seen:
-        site = sites[0]["site"] if one else ""
+        site = (clean_site(db, site) if all(f in seen for f in site_list(site)) else "") or (sites[0]["site"] if one else "")
         for k, (label, unit, good, kind, desc) in SITE.items():
             v = site_value(db, k, site, today[:8] + "01", today) if site else None
             out.append({"key": k, "group": "A Storage Site", "label": label, "unit": unit, "good": good, "description": desc,

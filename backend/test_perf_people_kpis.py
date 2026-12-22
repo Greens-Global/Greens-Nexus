@@ -226,7 +226,7 @@ class KpiTests(Case):
     def test_a_site_is_suggested_and_never_guessed(self):
         self.snap(F1, self.today, 91)
         self.db.commit()
-        o = api.kpi_options(EMP, U(MGR, 3), self.db)
+        o = api.kpi_options(EMP, "", U(MGR, 3), self.db)
         self.assertEqual(o["people"], [{"email": EMP, "name": "Erin Test", "site": F1, "confirmed": False}])
         occ = next(k for k in o["kpis"] if k["key"] == "site:occupancy")
         self.assertEqual((occ["now"], occ["from"]), ("91%", "Escondido, from Cubby"))
@@ -331,7 +331,7 @@ class KpiTests(Case):
         # It is Lea's, for her people - not in HR's library, not offered to another manager.
         import perf_scorecards as sc
         self.assertNotIn(key, {k["key"] for k in sc.library(self.db, CO)})
-        self.assertNotIn(key, {k["key"] for k in api.kpi_options(OUT, U(P2), self.db)["kpis"]})
+        self.assertNotIn(key, {k["key"] for k in api.kpi_options(OUT, "", U(P2), self.db)["kpis"]})
         self.refused(lambda: api.end_kpi(row["targetId"], U(OUT), self.db), 404)
         api.end_kpi(row["targetId"], U(LEAD), self.db)
         self.fresh()
@@ -348,7 +348,7 @@ class KpiTests(Case):
         self.db.commit()
         self.refused(lambda: self.give(U(LEAD, 3), kpi="site:occupancy", target=93, people=[EMP], site=F2))
         self.fresh()
-        self.refused(lambda: api.kpi_options(OUT, U(LEAD, 3), self.db), 404)
+        self.refused(lambda: api.kpi_options(OUT, "", U(LEAD, 3), self.db), 404)
 
 
 class PageTests(Case):
@@ -360,6 +360,18 @@ class PageTests(Case):
                                        [{"kind": "goal", "title": "a"}, {"kind": "kudos", "title": "Thanked by Pat"}], "Escondido is 91% rented.")
         self.assertEqual((hello, words), ("Good quarter so far, Erin.", "Escondido is 91% rented. You reached one goal and one person thanked you. "
                                           "2 of 3 KPIs are on target this month."))
+
+    def test_someone_on_an_improvement_plan_reads_facts_not_praise(self):
+        self.db.add(models.PerfWin(id="w1", email=EMP, text="Fixed the gate", on_day=self.today.isoformat(), created_at=perf.now_iso(), removed_at=""))
+        self.db.add(models.PerfKudos(id="k1", from_email=PEER, to_email=EMP, company_id=CO, message="Thanks", created_at=perf.now_iso(), hidden_at=""))
+        self.db.commit()
+        self.assertEqual(api.my_home(U(EMP), self.db)["hello"], "Good quarter so far, Erin.")
+        self.db.add(models.PerfPlan(id="pl", company_id=CO, employee_email=EMP, status="active"))
+        self.db.commit()
+        self.fresh()
+        self.assertEqual(api.my_home(U(EMP), self.db)["hello"], "Hello, Erin.")
+        self.db.query(models.PerfPlan).delete()
+        self.db.commit()
 
     def test_wins_are_theirs_and_ones_they_wrote_can_go(self):
         now = perf.now_iso()

@@ -156,6 +156,10 @@ def home(db, user: dict) -> dict:
     first = ((emp.first_name if emp else "") or perf.name_of(db, me).split(" ")[0] or "").strip()
     first = "" if "@" in first else first
     hello, sentence = words(first, kpis, wins, _site_line(db, me, kpis, q_start, today))
+    if db.query(models.PerfPlan.id).filter(models.PerfPlan.employee_email == me, models.PerfPlan.status == "active").first() is not None:
+        # Someone on an improvement plan reads the facts, never "good quarter":
+        # the page must not say the opposite of what they were told in writing.
+        hello = f"Hello, {first}." if first else "Hello."
     floor = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
     mgr = _low(emp.manager_email) if emp is not None else ""
     fresh = [g for g in mine if g.reached_at and not g.celebrated_at and g.reached_at >= floor]

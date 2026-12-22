@@ -28,7 +28,8 @@ export function scoreColor(n) {
   return n == null ? '#64748b' : n >= 90 ? NX.green : n >= 60 ? NX.amber : NX.red;
 }
 
-function RateModal({ item, person, month, onClose, onSaved, toastErr }) {
+// Also a KPI somebody enters once a month (Kpis.jsx) - that one has no weight.
+export function RateModal({ item, person, month, onClose, onSaved, toastErr }) {
   const [value, setValue] = useState(item.rating?.value ?? '');
   const [reason, setReason] = useState(item.rating?.reason || '');
   const [busy, setBusy] = useState(false);
@@ -40,13 +41,13 @@ function RateModal({ item, person, month, onClose, onSaved, toastErr }) {
   };
   const ok = value !== '' && reason.trim();
   return (
-    <Modal title={`Rate ${item.name}`} onClose={onClose} isDirty={!!reason}
+    <Modal title={item.weight === undefined ? `${item.name} - ${monthLabel(month)}` : `Rate ${item.name}`} onClose={onClose} isDirty={!!reason}
       footer={<><button type="button" className="secondary-btn" onClick={onClose}>Cancel</button>
-        <button type="button" className="primary-btn" disabled={!ok || busy} onClick={save}>{busy ? 'Saving...' : 'Save Rating'}</button></>}>
+        <button type="button" className="primary-btn" disabled={!ok || busy} onClick={save}>{busy ? 'Saving...' : item.weight === undefined ? 'Save' : 'Save Rating'}</button></>}>
       <div style={{ display: 'grid', gap: 12 }}>
-        <div style={muted}>{monthLabel(month)}. Target {item.target}{item.unit === '%' ? '%' : ''}, weight {item.weight}%. {rating ? 'Rate from 1 to 5.' : item.unit === '%' ? 'A percentage from 0 to 100.' : 'A number.'}</div>
+        <div style={muted}>{monthLabel(month)}. Target {item.target}{item.unit === '%' ? '%' : ''}{item.weight === undefined ? '' : `, weight ${item.weight}%`}. {rating ? 'Rate from 1 to 5.' : item.unit === '%' ? 'A percentage from 0 to 100.' : 'A number.'}</div>
         <label style={{ display: 'grid', gap: 4 }}>
-          <span style={LBL}>Rating</span>
+          <span style={LBL}>{item.weight === undefined ? 'The Number' : 'Rating'}</span>
           {rating ? (
             <div role="radiogroup" aria-label="Rating" style={{ display: 'flex', gap: 6 }}>
               {[1, 2, 3, 4, 5].map(n => (

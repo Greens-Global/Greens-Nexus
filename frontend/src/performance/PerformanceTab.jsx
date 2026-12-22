@@ -1,21 +1,24 @@
-// Workday > Performance, made simple (Neil, Oct 29 2026: "this really needs
+// Workday > Performance. Me is the teammate's page (MyHome.jsx, Neil,
+// 12/21/2026), My Team everyone the viewer leads (TeamPeople.jsx): direct
+// reports first, their teams under them, everyone else for a principal.
+// Made simple before that (Neil, Oct 29 2026: "this really needs
 // to be easy and it needs to provide some real metrics from Nexus"). One
 // page: My Numbers, My Goals, My Review, My 1:1s. A manager also gets My
 // Team - their direct reports with a few numbers, goal status and where
 // their review is - and opens any of them on the same page the employee sees.
 import { useCallback, useEffect, useState } from 'react';
-import { CalendarClock, Plus, ChevronLeft, ClipboardCheck, Target } from 'lucide-react';
+import { CalendarClock, Gauge, Plus, ChevronLeft, ClipboardCheck, Target } from 'lucide-react';
 import { api } from '../api';
 import { Avatar } from '../tasks/components';
 import { SkeletonBlocks, ErrorBanner } from '../components/AsyncState';
-import { useIsMobile } from '../lib/useIsMobile';
-import { formatDateTime } from '../lib/datetime';
 import { OneOnOneList, NewOneOnOneModal, OneOnOneModal } from './OneOnOnes';
-import { ReviewList, ReviewStage, ReviewModal } from './Reviews';
+import { ReviewList, ReviewModal } from './Reviews';
 import PersonPerformance from './PersonPerformance';
 import { Segmented } from './MyNumbers';
 import TeamPeople from './TeamPeople';
-import { GoalFormModal } from './Goals';
+import { GoalDetailModal, GoalFormModal } from './Goals';
+import { KpiFormModal } from './Kpis';
+import MyHome, { Head, QuickLine } from './MyHome';
 import NewButton from '../components/NewButton';
 import { card, cardHead, HD, muted, parsePerfSub } from './lib';
 import { BonusReviewCard } from './BonusRuns';
@@ -26,7 +29,6 @@ import { PlanCard } from './Plans';
 // `focus`: { sub } from a bell or link (TimeClock), used once - onFocusUsed
 // clears it so coming back to the tab does not reopen it.
 export default function PerformanceTab({ focus = null, onFocusUsed, toastOk, toastErr }) {
-  const phone = useIsMobile('(max-width: 900px)');
   const [ctx, setCtx] = useState(null);
   const [err, setErr] = useState('');
   const [oneOnOnes, setOneOnOnes] = useState(null);
@@ -41,6 +43,9 @@ export default function PerformanceTab({ focus = null, onFocusUsed, toastOk, toa
   const [person, setPerson] = useState(null);
   // Add Goal from My Team: { owners: [emails] } | null.
   const [goalFor, setGoalFor] = useState(null);
+  const [kpiFor, setKpiFor] = useState(null);       // Add KPI: { people: [emails] } | null
+  const [homeRound, setHomeRound] = useState(0);    // a goal changed in its sheet - the page reads again
+  const [asking, setAsking] = useState(false);
   const [openFeedback, setOpenFeedback] = useState(initial.feedback || '');
   const [openKudos, setOpenKudos] = useState(initial.kudos || '');
   // Give Kudos opened from outside the card (the header's Quick Actions); kudosRound reloads the card after one is sent.
@@ -68,10 +73,19 @@ export default function PerformanceTab({ focus = null, onFocusUsed, toastOk, toa
 
   const loadOneOnOnes = useCallback(() => api.perfOneOnOnes().then(setOneOnOnes).catch(() => setOneOnOnes([])), []);
   const loadReviews = useCallback(() => api.perfReviews().then(setReviews).catch(() => setReviews({ mine: [], team: [] })), []);
-  // The month's score rides along on each row (perf_scores); a failed score read leaves the column blank.
-  const loadTeam = useCallback(() => Promise.all([api.perfPeople(), api.perfTeamScores().catch(() => [])])
-    .then(([rows, scores]) => setTeam(rows.map(p => ({ ...p, score: (Array.isArray(scores) ? scores : []).find(s => s.email === (p.email || '').toLowerCase())?.score ?? null }))))
-    .catch(() => setTeam([])), []);
+  // The people first; their numbers, KPIs and scores land on the rows after - the list never waits on them.
+  const loadTeam = useCallback(() => {
+    const blank = () => null;
+    return Promise.resolve(api.perfPeople()).then((rows) => {
+      const list = Array.isArray(rows) ? rows : [];
+      setTeam((old) => list.map((p) => { const was = (old || []).find((x) => x.email === p.email); return { ...p, numbers: was?.numbers, kpis: was?.kpis, score: was?.score ?? null }; }));
+      if (!list.length) return;
+      Promise.all([Promise.resolve(api.perfPeopleNumbers()).catch(blank), Promise.resolve(api.perfTeamScores()).catch(blank)]).then(([nums, scores]) => {
+        const by = Object.fromEntries((Array.isArray(scores) ? scores : []).map((x) => [x.email, x.score]));
+        setTeam((now) => (now || []).map((p) => ({ ...p, numbers: nums?.[p.email]?.numbers || [], kpis: nums?.[p.email]?.kpis, score: by[p.email] ?? null })));
+      });
+    }).catch(() => setTeam([]));
+  }, []);
   const loadCtx = useCallback(() => api.perfMe().then(setCtx).catch(e => setErr(e?.message || 'Could not load Performance.')), []);
   useEffect(() => { loadCtx(); loadOneOnOnes(); loadReviews(); }, [loadCtx, loadOneOnOnes, loadReviews]);
   // A principal has My Team even with nobody reporting to them: everyone is theirs to open.
@@ -101,10 +115,11 @@ export default function PerformanceTab({ focus = null, onFocusUsed, toastOk, toa
     const m = byEmail[p.manager];
     return `Reports to ${p.managerName || m?.name || p.manager}${m?.manager === ctx.email ? ', who reports to you' : ''}`;
   };
-  const start = (key) => (key === 'goal' ? setGoalFor({ owners: [] }) : setNewOneOnOne({ reportEmail: '' }));
+  const start = (key) => (key === 'goal' ? setGoalFor({ owners: [] }) : key === 'kpi' ? setKpiFor({ people: [] }) : setNewOneOnOne({ reportEmail: '' }));
   const newButton = (
     <NewButton onPick={start} items={[
       { key: 'goal', label: 'Goal', hint: 'For one person or several at once', Icon: Target },
+      { key: 'kpi', label: 'KPI', hint: 'A number to keep an eye on, for a person or a team', Icon: Gauge },
       { key: '1on1', label: '1:1', hint: 'A one-on-one meeting, once or repeating', Icon: CalendarClock },
     ]} />
   );
@@ -125,7 +140,7 @@ export default function PerformanceTab({ focus = null, onFocusUsed, toastOk, toa
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginLeft: 'auto', minHeight: 40 }}><Plus size={14} /> Set Up a 1:1</button>
             </div>
             <PersonPerformance key={person.email} ctx={ctx} email={person.email} name={person.name} reviews={theirReviews}
-              canAdd onChanged={changed} toastOk={toastOk} toastErr={toastErr}
+              canAdd people={team} onThank={g => setGiveKudos({ to: g.ownerEmail })} onChanged={changed} toastOk={toastOk} toastErr={toastErr}
               under={<KudosCard ctx={ctx} person={person.email} name={person.name} toastOk={toastOk} toastErr={toastErr} />}
               extra={(
                 <>
@@ -156,32 +171,47 @@ export default function PerformanceTab({ focus = null, onFocusUsed, toastOk, toa
           </div>
         )
       ) : (
-        <PersonPerformance ctx={ctx} reviews={reviews?.mine || []} openGoalId={openGoal} openReviewId={view === 'me' ? openReview : ''}
-          onChanged={changed} toastOk={toastOk} toastErr={toastErr} wide={!phone}
-          top={<PlanCard self focusId={openPlan} toastOk={toastOk} toastErr={toastErr} />}
+        <MyHome ctx={ctx} round={homeRound} onOpenGoal={g => setOpenGoal(g.id)} onChanged={changed} toastOk={toastOk} toastErr={toastErr}
           under={<KudosCard key={`${openKudos}:${kudosRound}`} ctx={ctx} focusId={openKudos} toastOk={toastOk} toastErr={toastErr} />}
-          extra={<FeedbackCard ctx={ctx} focusId={openFeedback} toastOk={toastOk} toastErr={toastErr} />} aside={(
-          <section style={card} aria-label="My 1:1s">
-            <div style={cardHead}>
-              <span className="wkc-chip"><CalendarClock size={14} /></span>
-              <span style={HD}>My 1:1s</span>
-              {hasTeam && (
-                <button type="button" className="secondary-btn" onClick={() => setNewOneOnOne({ reportEmail: '' })}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginLeft: 'auto', minHeight: 36 }}><Plus size={14} /> Set Up a 1:1</button>
+          aside={(
+            <section aria-label="My 1:1s">
+              <Head title="My 1:1s">
+                {hasTeam && <button type="button" className="nx-me-link" onClick={() => setNewOneOnOne({ reportEmail: '' })}>Set Up a 1:1</button>}
+              </Head>
+              <div style={{ paddingTop: 12 }}>
+                {oneOnOnes === null ? <SkeletonBlocks count={1} height={52} /> : (
+                  <OneOnOneList items={oneOnOnes} onOpen={s => setOpenSeries(s.id)} empty={ctx.manager ? `None booked with ${ctx.manager.name.split(' ')[0]} yet.` : 'No 1:1s yet.'} />
+                )}
+                {ctx.manager && oneOnOnes && !oneOnOnes.some(s => s.current && s.side === 'report') && (asking
+                  ? <QuickLine label="Ask for a 1:1" placeholder="Anything you want to cover? (optional)" sendLabel="Ask" optional onClose={() => setAsking(false)}
+                      onSend={async (t) => { try { const r = await api.perfOneOnOneAsk(t); toastOk?.(`${r?.manager || ctx.manager.name} has been asked.`); } catch (e) { toastErr?.(e?.message || 'Could not send it.'); throw e; } }} />
+                  : <button type="button" className="nx-me-link" style={{ marginTop: 8 }} onClick={() => setAsking(true)}>Ask for a 1:1</button>)}
+              </div>
+            </section>
+          )}
+          after={(
+            <>
+              <PlanCard self focusId={openPlan} toastOk={toastOk} toastErr={toastErr} />
+              {(reviews?.mine || []).length > 0 && (
+                <section style={card} aria-label="My Reviews">
+                  <div style={cardHead}><span className="wkc-chip"><ClipboardCheck size={14} /></span><span style={HD}>My Reviews</span></div>
+                  <ReviewList items={[...reviews.mine].sort((a, b) => (a.stage === 'complete') - (b.stage === 'complete'))} onOpen={r => setOpenReview(r.id)} />
+                </section>
               )}
-            </div>
-            {oneOnOnes === null ? <SkeletonBlocks count={2} height={52} /> : (
-              <OneOnOneList items={oneOnOnes} onOpen={s => setOpenSeries(s.id)}
-                empty={ctx.manager ? `No 1:1s yet - ${ctx.manager.name} sets them up.` : 'No 1:1s yet.'} />
-            )}
-            {(oneOnOnes || []).some(s => s.next?.at) && (
-              <div style={{ ...muted, fontSize: 12, marginTop: 8 }}>Next: {formatDateTime((oneOnOnes.find(s => s.next?.at) || {}).next.at)}</div>
-            )}
-          </section>
-        )} />
+              <FeedbackCard ctx={ctx} focusId={openFeedback} toastOk={toastOk} toastErr={toastErr} />
+            </>
+          )} />
       )}
 
-      {view === 'team' && openReview && (
+      {openGoal && (
+        <GoalDetailModal goalId={openGoal} ctx={ctx} onClose={() => setOpenGoal('')} onChanged={() => { setHomeRound(n => n + 1); changed(); }}
+          onThank={g => { setOpenGoal(''); setGiveKudos({ to: g.ownerEmail }); }} toastOk={toastOk} toastErr={toastErr} />
+      )}
+      {kpiFor && (
+        <KpiFormModal ctx={ctx} people={team || []} defaults={kpiFor} toastErr={toastErr} onClose={() => setKpiFor(null)}
+          onSaved={() => { setKpiFor(null); toastOk?.('KPI added.'); loadTeam(); }} />
+      )}
+      {openReview && (
         <ReviewModal reviewId={openReview} onClose={() => { setOpenReview(''); changed(); }} toastOk={toastOk} toastErr={toastErr} />
       )}
       {goalFor && (
@@ -189,11 +219,11 @@ export default function PerformanceTab({ focus = null, onFocusUsed, toastOk, toa
           onSaved={() => { setGoalFor(null); toastOk?.('Goal added.'); loadTeam(); }} />
       )}
       {giveKudos && ctx && (
-        <GiveKudosModal me={ctx.email} onClose={() => setGiveKudos(false)} toastErr={toastErr}
+        <GiveKudosModal me={ctx.email} to={giveKudos.to || ''} onClose={() => setGiveKudos(false)} toastErr={toastErr}
           onGiven={(k) => { setGiveKudos(false); toastOk?.(`Kudos sent to ${k.toName}.`); setKudosRound(n => n + 1); }} />
       )}
       {newOneOnOne && (
-        <NewOneOnOneModal ctx={ctx} reportEmail={newOneOnOne.reportEmail} onClose={() => setNewOneOnOne(null)} toastOk={toastOk} toastErr={toastErr}
+        <NewOneOnOneModal ctx={ctx} people={team} reportEmail={newOneOnOne.reportEmail} onClose={() => setNewOneOnOne(null)} toastOk={toastOk} toastErr={toastErr}
           onCreated={(s) => { setNewOneOnOne(null); loadOneOnOnes(); setOpenSeries(s.id); }} />
       )}
       {openSeries && (

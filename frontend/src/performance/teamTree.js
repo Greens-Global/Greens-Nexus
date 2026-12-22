@@ -63,6 +63,8 @@ export const SHOW = [
   { key: 'no_goals', label: 'No Goals', test: (p) => !p.goals?.total },
 ];
 
+export const kpiWords = (k) => (!k?.total ? '' : !k.measured ? 'No number yet' : `${k.met} of ${k.measured} on target`);
+
 export function matches(p, q) {
   const hay = `${p.name} ${p.title || ''} ${p.department || ''} ${p.companyName || ''} ${p.managerName || ''}`.toLowerCase();
   return q.trim().toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));

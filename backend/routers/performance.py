@@ -752,10 +752,10 @@ def remove_win(wid: str, user: dict = Depends(get_current_user), db: Session = D
 # ── KPIs (perf_kpis.py) ──────────────────────────────────────────────────────
 
 @router.get("/kpi-options")
-def kpi_options(people: str = "", user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+def kpi_options(people: str = "", site: str = "", user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """What a goal or a KPI can be measured by, for the people picked."""
     _me(user)
-    return perf_kpis.options(db, user, [p for p in (people or "").split(",") if p.strip()][:200])
+    return perf_kpis.options(db, user, [p for p in (people or "").split(",") if p.strip()][:200], site)
 
 
 @router.get("/kpi-roles")

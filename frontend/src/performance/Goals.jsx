@@ -5,7 +5,7 @@
 // employee's own goal is Proposed until their manager approves it. At most
 // five open goals each. The server decides who may see and change what.
 import { useEffect, useMemo, useState } from 'react';
-import { Target, Plus, Archive, Pencil, ArrowUpRight, Check, Sparkles } from 'lucide-react';
+import { Target, Plus, Archive, Award, Pencil, ArrowUpRight, Check, Sparkles } from 'lucide-react';
 import { api } from '../api';
 import { Modal, DateField, PersonSelect, PersonMultiSelect, usePeople } from '../tasks/components';
 import { StatusLabel } from '../components/StatusLabel';
@@ -13,7 +13,7 @@ import { LoadingState, ErrorBanner } from '../components/AsyncState';
 import { formatDate, formatDateTime, toDateInputValue } from '../lib/datetime';
 import ProgressTrack, { clampProgress, dueTrackState } from '../ui/ProgressTrack';
 import { goalTeams } from './teamTree';
-import { KpiPicker } from './Kpis';
+import { KpiPicker, SitePick, sitesOf, useKpiOptions } from './Kpis';
 import { GOAL_STATUS, LEVEL_LABEL, MEASURES, measureText, LBL, muted, TAP } from './lib';
 
 // Performance's progress bar is the one progress track (live accent,
@@ -110,6 +110,7 @@ function levelsFor(ctx) {
 // `defaults.owners` = [emails] preselects who it is for (a manager's team).
 export function GoalFormModal({ ctx, goal = null, defaults = {}, parents = [], people: reach = null, onClose, onSaved, toastErr }) {
   const editing = !!goal;
+  const [sites, setSites] = useState(goal?.kpiSite ? { [goal.ownerEmail]: goal.kpiSite } : {});
   const people = usePeople();
   // From My Team: who it is for comes first, one person or many, and only
   // people the viewer may set a goal for.
@@ -135,7 +136,12 @@ export function GoalFormModal({ ctx, goal = null, defaults = {}, parents = [], p
   const personal = f.level === 'personal';
   // A Nexus number measures a PERSONAL goal only - a company or department
   // goal is read by everyone in it and would publish its owner's numbers.
-  const metric = personal ? (pick && ctx?.kpis ? ctx.kpis : metrics).find(m => m.key === f.metricKey) : undefined;
+  // The KPIs that can measure it for who it is for, with where they stand today
+  // (Kpis.jsx); a server that does not answer leaves the plain list.
+  const opts = useKpiOptions(f.owners.length ? f.owners : [ctx?.email].filter(Boolean), personal, Object.values(sites).length === 1 ? Object.values(sites)[0] : '');
+  const kpis = personal && opts?.kpis?.length ? opts.kpis : null;
+  const metric = personal ? (kpis || metrics).find(m => m.key === f.metricKey) : undefined;
+  const siteKpi = String(f.metricKey || '').startsWith('site:');
   // Who it is for: yourself, or - for a manager - one or several direct reports.
   const forChoices = useMemo(() => {
     const me = { email: ctx?.email, name: `${ctx?.name || ctx?.email} (Me)` };
@@ -145,6 +151,7 @@ export function GoalFormModal({ ctx, goal = null, defaults = {}, parents = [], p
   const parentChoices = parents.filter(p => p.id !== goal?.id && !p.archived);
   const needsTarget = !!metric || f.measure === 'number';
   const dirty = !!(f.title || f.description);
+  const forMe = !pick && (!f.owners.length || (f.owners.length === 1 && f.owners[0] === ctx?.email));
 
   async function save() {
     if (!f.title.trim()) { setErr('Give the goal a title.'); return; }
@@ -154,6 +161,7 @@ export function GoalFormModal({ ctx, goal = null, defaults = {}, parents = [], p
     const body = {
       title: f.title.trim(), description: f.description, due_on: f.dueOn || '', parent_id: f.parentId || '',
       metric_key: personal ? (f.metricKey || '') : '',
+      ...(siteKpi && kpis ? (editing ? { kpi_site: sitesOf(opts, sites)[goal.ownerEmail] || '' } : { kpi_sites: sitesOf(opts, sites) }) : {}),
       ...(metric ? { target_value: Number(f.targetValue) } : {
         measure: f.measure, unit: f.unit, target_value: f.measure === 'number' ? Number(f.targetValue) : undefined, start_value: 0,
       }),
@@ -189,17 +197,18 @@ export function GoalFormModal({ ctx, goal = null, defaults = {}, parents = [], p
         )}
         <label style={field}>
           <span style={LBL}>Goal</span>
-          <input className="form-input" value={f.title} onChange={e => set('title')(e.target.value)} placeholder={pick ? 'What should they achieve?' : 'What do you want to achieve?'}
+          <input className="form-input" value={f.title} onChange={e => set('title')(e.target.value)} placeholder={forMe ? 'What do you want to achieve?' : 'What should they achieve?'}
             autoFocus={!pick || f.owners.length > 0} style={{ fontSize: /* type-ok: iOS zooms a field under 16px */ 16 }} />
         </label>
-        {pick && personal && ctx?.kpis && (
+        {kpis && (
           <div style={field}>
             <span style={{ ...LBL, marginBottom: 4 }}>Measured By</span>
-            <KpiPicker kpis={ctx.kpis} value={f.metricKey} onChange={set('metricKey')} />
+            <KpiPicker kpis={kpis} value={f.metricKey} onChange={set('metricKey')} noneLabel="Not a KPI" noneHint={forMe ? 'You update the progress yourself' : 'They update the progress by hand'} />
+            {siteKpi && <div style={{ marginTop: 10 }}><SitePick opts={opts} sites={sites} onChange={setSites} /></div>}
           </div>
         )}
         <div className="nx-kpi-target" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
-          {!(pick && personal && ctx?.kpis) && <label style={field}>
+          {!kpis && <label style={field}>
             <span style={LBL}>Measured By</span>
             <select className="form-input" value={personal ? f.metricKey : BY_HAND} onChange={e => set('metricKey')(e.target.value)} style={{ fontSize: /* type-ok: iOS zooms a field under 16px */ 16 }}>
               <option value={BY_HAND}>{pick ? 'Updated by Hand' : "I'll Update It"}</option>
@@ -222,7 +231,7 @@ export function GoalFormModal({ ctx, goal = null, defaults = {}, parents = [], p
             <label style={field}>
               <span style={LBL}>{metric?.good === 'low' ? 'Target (At Most)' : 'Target'}{metric?.unit ? ` (${metric.unit})` : ''}</span>
               <input className="form-input" type="number" inputMode="decimal" value={f.targetValue} onChange={e => set('targetValue')(e.target.value)}
-                placeholder={metric?.unit === '%' ? '95' : '40'} style={{ fontSize: /* type-ok: iOS zooms a field under 16px */ 16 }} />
+                placeholder={metric?.now ? `Now ${metric.now}` : metric?.unit === '%' ? '95' : '40'} style={{ fontSize: /* type-ok: iOS zooms a field under 16px */ 16 }} />
             </label>
           )}
           <div style={field}>
@@ -275,7 +284,7 @@ export function GoalFormModal({ ctx, goal = null, defaults = {}, parents = [], p
           </label>
         )}
         {!more ? (
-          <button type="button" className="secondary-btn" onClick={() => setMore(true)} style={{ alignSelf: 'flex-start' }}>Add a Note or Link It to a Bigger Goal</button>
+          <button type="button" className="secondary-btn" onClick={() => setMore(true)} style={{ alignSelf: 'flex-start' }}>{parentChoices.length ? 'Say Why It Matters or Link It to a Bigger Goal' : 'Say Why It Matters'}</button>
         ) : (<>
           {parentChoices.length > 0 && (
             <label style={{ ...field, maxWidth: 420 }}>
@@ -287,9 +296,9 @@ export function GoalFormModal({ ctx, goal = null, defaults = {}, parents = [], p
             </label>
           )}
           <label style={{ ...field, flex: 1 }} className="nx-fill">
-            <span style={LBL}>Note</span>
+            <span style={LBL}>Why It Matters</span>
             <textarea className="form-input" value={f.description} onChange={e => set('description')(e.target.value)}
-              placeholder="What does done look like?" style={{ fontFamily: 'inherit', fontSize: /* type-ok: iOS zooms a field under 16px */ 16 }} />
+              placeholder={forMe ? 'What does done look like?' : 'They see this under the goal. What will it make better?'} style={{ fontFamily: 'inherit', fontSize: /* type-ok: iOS zooms a field under 16px */ 16 }} />
           </label>
         </>)}
       </div>
@@ -333,7 +342,7 @@ function CheckinForm({ goal, onSaved, toastErr }) {
   );
 }
 
-export function GoalDetailModal({ goalId, ctx, parents = [], onClose, onChanged, toastOk, toastErr }) {
+export function GoalDetailModal({ goalId, ctx, parents = [], onClose, onChanged, onThank, toastOk, toastErr }) {
   const [g, setG] = useState(null);
   const [err, setErr] = useState('');
   const [editing, setEditing] = useState(false);
@@ -358,11 +367,16 @@ export function GoalDetailModal({ goalId, ctx, parents = [], onClose, onChanged,
       toastOk?.('Goal approved.');
     } catch (e) { toastErr?.(e?.message || 'Could not approve the goal.'); }
   }
+  // I'm In: the person says yes to a goal somebody set with them.
+  async function accept() {
+    try { const out = await api.perfGoalAccept(g.id); api.perfGoal(g.id).then(changed).catch(() => changed(out)); toastOk?.('You\'re in.'); }
+    catch (e) { toastErr?.(e?.message || 'Could not save that.'); }
+  }
+  const mine = !!g && g.ownerEmail === ctx?.email;
   if (editing && g) {
     return <GoalFormModal ctx={ctx} goal={g} parents={parents} onClose={() => setEditing(false)} toastErr={toastErr}
       onSaved={() => { setEditing(false); api.perfGoal(g.id).then(changed).catch(() => {}); toastOk?.('Goal saved.'); }} />;
   }
-  const meta = GOAL_STATUS[g?.status] || GOAL_STATUS.on_track;
   return (
     <Modal title={g ? g.title : 'Goal'} onClose={onClose}
       footer={g?.canEdit || g?.canRestore || g?.canApprove ? <>
@@ -383,13 +397,27 @@ export function GoalDetailModal({ goalId, ctx, parents = [], onClose, onChanged,
             <span style={muted}>{[g.level !== 'personal' ? `${LEVEL_LABEL[g.level]} Goal` : '', g.ownerName, g.dueOn ? `Due ${formatDate(g.dueOn)}` : ''].filter(Boolean).join(' · ')}</span>
           </div>
           {g.proposed && <div style={muted}>{g.canApprove ? 'Proposed - approve it so it counts as agreed.' : 'Proposed - waiting for your manager to approve it.'}</div>}
+          {g.canAnswer && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 13 }}>{g.askedByName} set this with you{g.talkAt ? ', and you are talking it over' : ''}.</span>
+              <button type="button" className="primary-btn" onClick={accept} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Check size={14} /> I&apos;m In</button>
+            </div>
+          )}
+          {!mine && g.asked && <div style={muted}>{g.talkAt ? `${g.ownerName} would like to talk this over${g.talkNote ? `: "${g.talkNote}"` : '.'}` : `Waiting for ${g.ownerName} to say I'm In.`}</div>}
+          {g.acceptedAt && <div style={muted}>{mine ? 'You' : g.ownerName} said I&apos;m In on {formatDateTime(g.acceptedAt)}.</div>}
+          {g.reachedAt && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', fontSize: 14, fontWeight: 600 }}>
+              <span>Reached {formatDate(g.reachedAt)}{g.early ? `, ${g.early}` : ''}.{g.reachedNote ? ` ${g.reachedNote}` : ''}</span>
+              {!mine && onThank && <button type="button" className="secondary-btn" onClick={() => onThank(g)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Award size={14} /> Give {g.ownerName.split(' ')[0]} Kudos</button>}
+            </div>
+          )}
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <span style={{ flex: 1 }}><ProgressBar value={g.progress} status={g.status} dueOn={g.dueOn} label={`${g.title} progress`} /></span>
             <span style={{ fontSize: 13, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{measureText(g)}</span>
           </div>
           {g.measuredByNexus && (
             <div style={{ ...muted, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <Sparkles size={13} /> Measured by Nexus: {g.metricLabel}, {formatDate(g.periodStart)} to {formatDate(g.periodEnd)}. It updates by itself.
+              <Sparkles size={13} /> Measured by {g.metricLabel}{g.kpiFrom ? ` (${g.kpiFrom})` : ''}, {formatDate(g.periodStart)} to {formatDate(g.periodEnd)}. It updates by itself.
             </div>
           )}
           {g.description && <div style={{ fontSize: 13, lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>{g.description}</div>}
@@ -415,7 +443,7 @@ export function GoalDetailModal({ goalId, ctx, parents = [], onClose, onChanged,
               {!g.checkins?.length ? <div style={muted}>No updates yet.</div> : (
                 <div style={{ display: 'grid', gap: 8 }}>
                   {g.checkins.map(c => (
-                    <div key={c.id} style={{ borderLeft: `3px solid ${(GOAL_STATUS[c.status] || meta).color}`, padding: '4px 0 4px 10px' }}>
+                    <div key={c.id} style={{ borderTop: '1px solid var(--line)', padding: '8px 0 0' }}>
                       <div style={{ fontSize: 12, color: 'var(--muted)' }}>
                         {formatDateTime(c.at)} · {c.byName}{c.value !== null && c.value !== undefined ? ` · ${measureText({ ...g, currentValue: c.value })}` : ''}
                       </div>

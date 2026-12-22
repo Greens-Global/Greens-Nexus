@@ -45,9 +45,10 @@ export function OneOnOneList({ items, onOpen, empty = 'No 1:1s yet.' }) {
 
 const field = { display: 'grid', gap: 5, minWidth: 0 };
 
-export function NewOneOnOneModal({ ctx, reportEmail = '', onClose, onCreated, toastOk, toastErr }) {
-  const reports = useMemo(() => (ctx?.reports || []).map(r => ({ email: r.email, name: r.name })), [ctx]);
-  const [who, setWho] = useState(reportEmail || reports[0]?.email || '');
+// `people`: everyone the viewer leads (My Team), when that is more than who reports straight to them.
+export function NewOneOnOneModal({ ctx, people = null, reportEmail = '', onClose, onCreated, toastOk, toastErr }) {
+  const reports = useMemo(() => ((people?.length ? people : ctx?.reports) || []).map(r => ({ email: r.email, name: r.name })), [ctx, people]);
+  const [who, setWho] = useState(reportEmail || (ctx?.reports || [])[0]?.email || '');
   const [day, setDay] = useState('');
   const [time, setTime] = useState('10:00');
   const [length, setLength] = useState(30);

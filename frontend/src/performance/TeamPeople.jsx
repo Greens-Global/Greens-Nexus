@@ -13,7 +13,7 @@ import { ReviewStage } from './Reviews';
 import { Segmented } from './MyNumbers';
 import { scoreColor } from './Score';
 import { GOAL_STATUS, muted } from './lib';
-import { buildTree, everyoneUnder, matches, SHOW } from './teamTree';
+import { buildTree, everyoneUnder, kpiWords, matches, SHOW } from './teamTree';
 
 const low = (s) => String(s || '').toLowerCase();
 const people = (n) => `${n} ${n === 1 ? 'person' : 'people'}`;
@@ -66,9 +66,10 @@ function PersonRow({ p, depth = 0, team = 0, open = false, onToggle, onOpen, onA
         <span className="nx-team-cell">
           {numbers.length ? numbers.map((n, i) => (
             <span key={n.key} title={n.label}>{i > 0 && <span className="nx-team-dot" aria-hidden="true"> · </span>}<b>{n.display}</b> {SHORT[n.key] || n.label}</span>
-          )) : <span className="nx-team-none">No numbers yet</span>}
+          )) : <span className="nx-team-none">{p.numbers ? 'No numbers yet' : ''}</span>}
         </span>
       )}
+      {!phone && cols.kpi && <span className="nx-team-cell">{kpiWords(p.kpis) || <span className="nx-team-none">None yet</span>}</span>}
       {!phone && <span className="nx-team-cell"><GoalWords g={p.goals} /></span>}
       {!phone && cols.score && <span className="nx-team-cell" style={{ fontWeight: 700, color: scoreColor(p.score) }}>{p.score ?? '-'}</span>}
       {!phone && cols.review && <span className="nx-team-cell">{p.review ? <ReviewStage stage={p.review.stage} /> : '-'}</span>}
@@ -102,18 +103,18 @@ function Head({ title, note, cols, phone }) {
   return (
     <div className="nx-team-head" style={{ gridTemplateColumns: cols.template }}>
       <span className="nx-team-title"><h3>{title}</h3><span>{note}</span></span>
-      {!phone && <><span>This Quarter</span><span>Goals</span>{cols.score && <span>Score</span>}{cols.review && <span>Review</span>}{cols.one && <span>Next 1:1</span>}</>}
+      {!phone && <><span>This Quarter</span>{cols.kpi && <span>KPIs</span>}<span>Goals</span>{cols.score && <span>Score</span>}{cols.review && <span>Review</span>}{cols.one && <span>Next 1:1</span>}</>}
     </div>
   );
 }
 
 // `everyone`: the viewer sees past their own line. `actions` ends the first
 // line (the + New button); `lead` starts it (the Me / My Team switch).
-export default function TeamPeople({ rows, me, everyone = false, lead = null, actions = null, onOpen, onAddGoal, openAtFirst = [] }) {
+export default function TeamPeople({ rows, me, everyone = false, lead = null, actions = null, onOpen, onAddGoal }) {
   const phone = useIsMobile('(max-width: 760px)');
   const [q, setQ] = useState('');
   const [show, setShow] = useState('all');
-  const [opened, setOpened] = useState(() => new Set(openAtFirst.map(low)));
+  const [opened, setOpened] = useState(() => new Set());
   const tree = useMemo(() => buildTree(rows || [], me), [rows, me]);
   const toggle = (em) => setOpened((s) => { const n = new Set(s); if (n.has(em)) n.delete(em); else n.add(em); return n; });
 
@@ -123,8 +124,8 @@ export default function TeamPeople({ rows, me, everyone = false, lead = null, ac
   const flat = q.trim() || show !== 'all';
   const found = flat ? all.filter((p) => picked.test(p) && matches(p, q)) : [];
   const has = (k) => all.some(k);
-  const cols = { score: has((p) => p.score != null), review: has((p) => p.review), one: has((p) => p.nextOneOnOne?.at) };
-  cols.template = phone ? 'minmax(0, 1fr) auto auto' : ['minmax(210px, 1.35fr)', '112px', 'minmax(0, 1.5fr)', 'minmax(110px, .8fr)',
+  const cols = { kpi: has((p) => p.kpis?.total > 0), score: has((p) => p.score != null), review: has((p) => p.review), one: has((p) => p.nextOneOnOne?.at) };
+  cols.template = phone ? 'minmax(0, 1fr) auto auto' : ['minmax(210px, 1.35fr)', '112px', 'minmax(0, 1.5fr)', cols.kpi && 'minmax(96px, .7fr)', 'minmax(110px, .8fr)',
     cols.score && '60px', cols.review && 'minmax(0, .8fr)', cols.one && 'minmax(0, .9fr)', '104px'].filter(Boolean).join(' ');
   const row = { onOpen, onAddGoal, cols, phone };
   const under = tree.under.size - tree.direct.length;

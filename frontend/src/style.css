@@ -12953,32 +12953,34 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .nx-me-head { display: flex; align-items: center; gap: 12px; min-height: 38px; margin-top: 28px; padding-bottom: 8px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .nx-me-head h3 { margin: 0; font-size: 18px; font-weight: 700; color: var(--ink); letter-spacing: -.01em; }
 .nx-me-head > span, .nx-me-sub { font-size: 13px; color: var(--muted); }
-.nx-me-goal { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 132px; gap: 24px; align-items: center; padding: 16px 0; border-bottom: 1px solid color-mix(in srgb, var(--line), transparent 35%); }
+.nx-me-goal { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 140px; gap: 24px; align-items: center; padding: 16px 0; border-bottom: 1px solid color-mix(in srgb, var(--line), transparent 35%); }
 .nx-me-title { padding: 0; border: none; background: none; font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); text-align: left; cursor: pointer; }
 .nx-me-why { font-size: 13px; color: var(--ink); margin-top: 5px; line-height: 1.5; }
-.nx-me-measure { font-size: 13px; color: var(--muted); margin-bottom: 6px; font-variant-numeric: tabular-nums; }
-.nx-me-measure b { font-size: 18px; color: var(--ink); }
+.nx-me-measure { font-size: 15px; font-weight: 600; color: var(--ink); margin-bottom: 6px; font-variant-numeric: tabular-nums; }
 .nx-me-acts { display: grid; gap: 6px; justify-items: stretch; }
 .nx-me-acts button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; }
 .nx-me-kpi { display: grid; grid-template-columns: minmax(0, 1.5fr) 64px minmax(0, .7fr) minmax(0, 1fr) 96px; gap: 16px; align-items: center; padding: 11px 0; border-bottom: 1px solid color-mix(in srgb, var(--line), transparent 35%); }
 .nx-me-state { font-size: 13px; font-weight: 600; text-align: right; color: var(--muted); }
 .nx-me-state.is-met { color: var(--wk-brand); }
-.nx-me-win { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; padding: 12px 0; border-bottom: 1px solid color-mix(in srgb, var(--line), transparent 35%); }
+.nx-me-win { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 10px; padding: 12px 0; border-bottom: 1px solid color-mix(in srgb, var(--line), transparent 35%); }
 .nx-me-win svg { color: var(--wk-brand); margin-top: 2px; }
+.nx-me-now { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.nx-me-quick { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 12px 0; }
+.nx-me-quick input { flex: 1 1 200px; min-width: 0; }
 .nx-me-link { padding: 0; border: none; background: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--wk-brand); cursor: pointer; }
 @media (max-width: 760px) {
   .nx-me-cols { grid-template-columns: minmax(0, 1fr); }
   .nx-me-goal { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .nx-me-acts { grid-template-columns: 1fr 1fr; }
+  .nx-me-acts { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+  .nx-me-link { min-height: 32px; }
   .nx-me-acts button { min-height: 44px; }
   .nx-me-kpi { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; }
   .nx-me-kpi > :nth-child(3) { display: none; }
 }
 .nx-kpi-pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 36px; }
-.nx-kpi-foot { grid-column: 1 / -1; display: flex; align-items: center; gap: 24px; }
+.nx-kpi-foot { grid-column: 1 / -1; }
 .nx-kpi-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; padding: 9px 0; border: none; background: none; font: inherit; color: var(--ink);
   text-align: left; cursor: pointer; border-top: 1px solid color-mix(in srgb, var(--line), transparent 25%); }
-.nx-kpi-foot .nx-kpi-row { width: auto; border-top: none; }
 .nx-kpi-row i { width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--muted); }
 .nx-kpi-row[aria-checked="true"] i { border: 5px solid var(--wk-brand); }
 .nx-kpi-row b { display: block; font-size: 14px; font-weight: 600; }
