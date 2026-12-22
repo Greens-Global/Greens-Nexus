@@ -12,6 +12,7 @@ Binds its own throwaway SQLite. Run ONE file per process:
 """
 import os
 import tempfile
+import threading
 import unittest
 from datetime import date, timedelta
 
@@ -22,6 +23,7 @@ os.environ.setdefault("NEXUS_SKIP_AUTH", "true")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+import after_saved  # noqa: E402
 import auth  # noqa: E402
 import cache  # noqa: E402
 import database  # noqa: E402
@@ -91,6 +93,7 @@ FINAL = (_T + timedelta(days=190)).isoformat()
 class ChecklistTests(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(main.app)
+        self._wait, after_saved.WAIT_SEC = after_saved.WAIT_SEC, 0.02   # _start waits for its thread
         self._skip, auth.SKIP_AUTH = auth.SKIP_AUTH, True
         self._email = os.environ.get("NEXUS_DEV_EMAIL")
         db = database.SessionLocal()
@@ -115,6 +118,7 @@ class ChecklistTests(unittest.TestCase):
         _as(HR)
 
     def tearDown(self):
+        after_saved.WAIT_SEC = self._wait
         auth.SKIP_AUTH = self._skip
         if self._email is None:
             os.environ.pop("NEXUS_DEV_EMAIL", None)
@@ -138,6 +142,11 @@ class ChecklistTests(unittest.TestCase):
     def _start(self, eid, kind="onboarding", **extra):
         r = self.client.post(f"/hr/checklists/employee/{eid}", json={"kind": kind, **extra})
         self.assertEqual(r.status_code, 201, r.text)
+        # The new tasks' emails go out from a thread after the save
+        # (after_saved.py). A pass started while it still writes is refused at
+        # once by SQLite ("database is locked"), so let it finish first.
+        for t in [t for t in threading.enumerate() if t.name == "after-saved"]:
+            t.join(timeout=20)
         return r.json()
 
     def _row(self, cl, key):
