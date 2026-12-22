@@ -75,17 +75,28 @@ export const commentStamp = (task) => `${task?.modifiedAt || ''}:${(task?.commen
 
 /** The comments, read once per task, again on every reload(), and again when
  *  `stamp` moves (commentStamp - somebody else commented while the task is
- *  open). A failed read keeps what was read before and says so.
+ *  open). A failed read keeps what was read before and says so. Posting moves
+ *  the stamp while reload() is still reading, so an answer is dropped only
+ *  when a later one is already on screen, never because another was asked for
+ *  - or your own comment waited for the second read.
  *  -> [comments (null until a read lands), reload, failed] */
 export function useTaskComments(taskId, getComments, stamp = '') {
   const [state, setState] = useState({ for: null, list: null, failed: false });
   const [tick, setTick] = useState(0);
   const read = useRef(getComments);
   useEffect(() => { read.current = getComments; });
+  const order = useRef({ task: null, asked: 0, shown: 0 });
   useEffect(() => {
     let live = true;
+    const o = order.current;
+    o.task = taskId;
+    const turn = o.asked += 1;
     Promise.resolve(read.current?.(taskId))
-      .then((r) => { if (live) setState({ for: taskId, list: Array.isArray(r) ? r : [], failed: false }); })
+      .then((r) => {
+        if (o.task !== taskId || turn < o.shown) return;
+        o.shown = turn;
+        setState({ for: taskId, list: Array.isArray(r) ? r : [], failed: false });
+      })
       .catch(() => { if (live) setState((s) => ({ for: taskId, list: s.for === taskId ? s.list : null, failed: true })); });
     return () => { live = false; };
   }, [taskId, tick, stamp]);
