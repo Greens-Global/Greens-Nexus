@@ -11,12 +11,13 @@ import { principalAccounts } from './LoanDialogs';
 const ACCOUNTS = { principal: [
   { code: '27100', title: 'F&M Loan', section: 'liability', balance: 10 }, { code: '10100', title: 'Operating Bank', section: 'asset', balance: 5 },
   { code: '13503', title: 'Greens Global (AR)', section: 'asset', receivable: true, unused: true, balance: 0 }, { code: '13000', title: 'Accounts Receivable', section: 'asset', receivable: true, balance: 7 },
+  { code: '15708', title: 'GPK Investments - (NR)', section: 'asset', receivable: true, balance: 3 },
 ] };
 
 describe('principalAccounts', () => {
-  it('liabilities, then every AR code by number; other assets only for a loan given', () => {
-    expect(principalAccounts(ACCOUNTS).map((a) => a.code)).toEqual(['27100', '13000', '13503']);
-    expect(principalAccounts(ACCOUNTS, '', { given: true }).map((a) => a.code)).toEqual(['27100', '13000', '13503', '10100']);
+  it('liabilities, then every AR and NR code by number; other assets only for a loan given', () => {
+    expect(principalAccounts(ACCOUNTS).map((a) => a.code)).toEqual(['27100', '13000', '13503', '15708']);
+    expect(principalAccounts(ACCOUNTS, '', { given: true }).map((a) => a.code)).toEqual(['27100', '13000', '13503', '15708', '10100']);
     expect(principalAccounts(null, '999')[0].code).toBe('999');
   });
   it('a typed number leads; a typed name finds it too', () => {
@@ -37,7 +38,7 @@ describe('GlAccountPick', () => {
     render(<Box onPick={onPick} onEscape={onEscape} />);
     const box = screen.getByLabelText('Account');
     fireEvent.focus(box);
-    expect(screen.getByText('Owed to the Entity (AR)')).toBeTruthy();
+    expect(screen.getByText('Owed to the Entity (AR and NR)')).toBeTruthy();
     fireEvent.change(box, { target: { value: '13503' } });
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(onPick).toHaveBeenLastCalledWith('13503');
