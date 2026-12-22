@@ -734,12 +734,24 @@ def _load_for_push(ids: list[str], reach: Optional[set], me: str) -> tuple[list[
         db.close()
 
 
+ENTRY_GONE = ("the ledger no longer has this entry - it was changed in Intacct after this change was proposed. "
+              "Nothing was sent. Check it in Intacct, and propose the change again if the line is still on Ask My Accountant.")
+
+
 async def _read_one(rv: dict, use_intacct: bool) -> tuple[dict, Optional[int]]:
     """The entry an AMA line sits on, read in full: from Intacct when it is
     set up on this server, else the Nexus ledger copy (a dry run only)."""
     if not _UUID.match(rv["entryId"] or ""):
         raise HTTPException(status_code=409, detail=f"Entry {rv['entryNo'] or '?'}: the line has no ledger entry to read. Make this change in Intacct.")
-    ledger = await accounting._acct_get("/api/internal/entry", {"id": rv["entryId"]})
+    try:
+        ledger = await accounting._acct_get("/api/internal/entry", {"id": rv["entryId"]})
+    except accounting.UpstreamError as e:
+        # 12/22/2026: "Accounting service: entry not found" named no entry. The
+        # ledger copy no longer holds it when the entry was changed in Intacct
+        # after the change was proposed (the sync stores it again).
+        if e.upstream_status == 404:
+            raise HTTPException(status_code=409, detail=f"Entry {rv['entryNo'] or '?'}: {ENTRY_GONE}") from e
+        raise HTTPException(status_code=e.status_code, detail=f"Entry {rv['entryNo'] or '?'}: {e.detail}") from e
     if not use_intacct:
         batch = ama_review.ledger_entry(ledger)
         return batch, ama_review.find_line(batch, rv)
@@ -788,8 +800,15 @@ async def _location_parents() -> dict:
 async def _plan(rvs: list[dict], use_intacct: bool, closed: str, me: str) -> list[dict]:
     """Each entry the lines sit on, read, checked, with its one update."""
     groups: dict[str, dict] = {}
+    unread: list[dict] = []
     for rv in rvs:
-        batch, idx = await _read_one(rv, use_intacct)
+        # One entry that cannot be read is held with its reason; the others
+        # still preview and push (12/22/2026: one changed entry stopped five).
+        try:
+            batch, idx = await _read_one(rv, use_intacct)
+        except HTTPException as e:
+            unread.append({"rv": rv, "why": str(e.detail)})
+            continue
         key = str(batch.get("recordNo") or rv["entryId"])
         g = groups.get(key)
         if g is None:
@@ -835,6 +854,13 @@ async def _plan(rvs: list[dict], use_intacct: bool, closed: str, me: str) -> lis
             "reviewIds": sorted(rv["id"] for _, rv in g["targets"]), "memoLines": sorted(memo_lines),
             "changedFields": {str(i): sorted(f) for i, f in changed.items()},
             "ids": sorted(g["ids"]),
+        })
+    for u in unread:
+        rv = u["rv"]
+        out.append({
+            "key": f"unread:{rv['id']}", "entryNo": rv.get("entryNo") or "", "journal": "", "date": "", "state": "", "title": "", "source": "",
+            "fingerprint": "", "before": {}, "update": {}, "xml": "", "changes": [], "lineCount": 0, "alreadyDone": False,
+            "problems": [u["why"]], "reviewIds": [], "memoLines": [], "changedFields": {}, "ids": [rv["id"]],
         })
     return out
 
@@ -976,7 +1002,9 @@ async def push_batch(body: PushBody, who: dict = Depends(caller)):
         if not res["outcome"]:
             f = fresh[0] if len(fresh) == 1 else None
             res["before"] = f["before"] if f else {}
-            if f is None or f["fingerprint"] != entry["fingerprint"] or f["update"] != entry["update"]:
+            if f is not None and str(f["key"]).startswith("unread:"):
+                res["outcome"], res["error"] = "failed", " ".join(f["problems"])
+            elif f is None or f["fingerprint"] != entry["fingerprint"] or f["update"] != entry["update"]:
                 res["outcome"], res["error"] = "stale", "The entry changed in Intacct since the preview. Nothing was sent - preview again."
             elif f["problems"]:
                 res["outcome"], res["error"] = "failed", " ".join(f["problems"])
