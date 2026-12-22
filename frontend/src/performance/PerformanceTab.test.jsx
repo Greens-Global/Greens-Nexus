@@ -146,6 +146,15 @@ describe('Workday > Performance > Me (12/21/2026)', () => {
     await waitFor(() => expect(m.perfGoalAccept).toHaveBeenCalledWith('g1'));
   });
 
+  it('a goal Nexus measures says where it started', async () => {
+    m.perfMe.mockResolvedValue(CTX);
+    m.perfOneOnOnes.mockResolvedValue([]);
+    m.perfGoals.mockResolvedValue([{ ...GOAL, measuredByNexus: true, metricKey: 'site:occupancy', metricGood: 'high', unit: '%', startValue: 91.1, currentValue: 91.1, targetValue: 93, progress: 0, status: 'on_track' }]);
+    render(<PerformanceTab />);
+    expect(await screen.findByText('91.1% of 93%')).toBeTruthy();
+    expect(screen.getByText('On track - started at 91.1%')).toBeTruthy();
+  });
+
   it('a goal reached is a moment, once', async () => {
     m.perfMe.mockResolvedValue(CTX);
     m.perfGoals.mockResolvedValue([]);

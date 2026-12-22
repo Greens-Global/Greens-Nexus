@@ -9,10 +9,9 @@ import { Avatar } from '../tasks/components';
 import { SkeletonBlocks } from '../components/AsyncState';
 import { useIsMobile } from '../lib/useIsMobile';
 import { formatDateTime } from '../lib/datetime';
-import { ReviewStage } from './Reviews';
 import { Segmented } from './MyNumbers';
 import { scoreColor } from './Score';
-import { GOAL_STATUS, muted } from './lib';
+import { GOAL_STATUS, REVIEW_STAGE, muted } from './lib';
 import { buildTree, everyoneUnder, kpiWords, matches, SHOW } from './teamTree';
 
 const low = (s) => String(s || '').toLowerCase();
@@ -72,7 +71,7 @@ function PersonRow({ p, depth = 0, team = 0, open = false, onToggle, onOpen, onA
       {!phone && cols.kpi && <span className="nx-team-cell">{kpiWords(p.kpis) || <span className="nx-team-none">None yet</span>}</span>}
       {!phone && <span className="nx-team-cell"><GoalWords g={p.goals} /></span>}
       {!phone && cols.score && <span className="nx-team-cell" style={{ fontWeight: 700, color: scoreColor(p.score) }}>{p.score ?? '-'}</span>}
-      {!phone && cols.review && <span className="nx-team-cell">{p.review ? <ReviewStage stage={p.review.stage} /> : '-'}</span>}
+      {!phone && cols.review && <span className="nx-team-cell">{p.review ? <b style={{ fontWeight: 500 }}>{REVIEW_STAGE[p.review.stage]?.label || p.review.stage}</b> : '-'}</span>}
       {!phone && cols.one && <span className="nx-team-cell">{p.nextOneOnOne?.at ? (p.nextOneOnOne.label || formatDateTime(p.nextOneOnOne.at)) : <span className="nx-team-none">None booked</span>}</span>}
       <button type="button" className="nx-team-add" onClick={() => onAddGoal(p)} aria-label={`Add a goal for ${p.name}`}>
         <Plus size={14} />{phone ? '' : 'Add Goal'}

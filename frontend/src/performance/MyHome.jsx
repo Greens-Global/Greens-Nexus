@@ -35,6 +35,8 @@ const first = (n) => String(n || '').split(' ')[0];
 export function GoalLine({ g, onOpen, onAccept, onTalk }) {
   const by = first(g.askedByName);
   const last = !g.measuredByNexus && g.status !== 'done' && g.lastCheckinAt ? `last update ${formatDate(g.lastCheckinAt)}` : '';
+  // The track runs from where the number stood, so the line says where that was.
+  const from = g.measuredByNexus && g.startValue && g.status !== 'done' ? `started at ${Number(g.startValue).toLocaleString('en-US', { maximumFractionDigits: 1 })}${g.unit || ''}` : '';
   return (
     <div className="nx-me-goal" data-goal={g.id} role="listitem">
       <div style={{ minWidth: 0 }}>
@@ -47,7 +49,7 @@ export function GoalLine({ g, onOpen, onAccept, onTalk }) {
       <div style={{ minWidth: 0 }}>
         <div className="nx-me-measure">{measureText(g)}</div>
         <ProgressTrack value={(g.progress || 0) / 100} state={g.status === 'done' ? 'done' : 'live'} label={`${g.title} progress`} valueText={`${g.progress}%`} />
-        <div className="nx-me-sub" style={{ marginTop: 6 }}>{[g.status === 'done' && g.early ? `Done, ${g.early}` : GOAL_WORD[g.status] || g.statusLabel, last].filter(Boolean).join(' - ')}</div>
+        <div className="nx-me-sub" style={{ marginTop: 6 }}>{[g.status === 'done' && g.early ? `Done, ${g.early}` : GOAL_WORD[g.status] || g.statusLabel, from, last].filter(Boolean).join(' - ')}</div>
       </div>
       <div className="nx-me-acts">
         {g.canAnswer ? (
@@ -101,7 +103,7 @@ export function GoalWin({ goal, name, onSeen, onThank }) {
   return (
     <div ref={ref} className="nx-kudos-moment" role="dialog" aria-label="Goal reached">
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-        <PartyPopper size={22} aria-hidden="true" style={{ color: 'var(--wk-brand)', flexShrink: 0, marginTop: 1 }} />
+        <PartyPopper size={22} aria-hidden="true" style={{ color: 'var(--wk-brand-ink)', flexShrink: 0, marginTop: 1 }} />
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 18, fontWeight: 700 }}>You did it{name ? `, ${name}` : ''}.</div>
           <div style={{ fontSize: 13, marginTop: 3, overflowWrap: 'anywhere' }}>{goal.title}{goal.early ? ` - ${goal.early}` : ''}. {goal.manager ? `${goal.manager} has been told, and it` : 'It'} is saved in My Wins.</div>
