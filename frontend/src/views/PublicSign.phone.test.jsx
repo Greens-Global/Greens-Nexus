@@ -109,7 +109,7 @@ describe('a session that timed out', () => {
     render(<PublicSign token="tok" />);
     await screen.findByTestId('pdf');
     const phone = document.querySelector('input[aria-label], input');
-    fireEvent.change(phone, { target: { value: '949 555 0100' } });
+    fireEvent.change(phone, { target: { value: '+1 949 555 0100' } });
     // The deadline passes; the phone comes back to the tab.
     queue.push({ ...base, gate: 'otp', consentAt: '2026-12-10T10:00:00Z', otpChannels: [{ channel: 'email', masked: 'd***@x.com' }] });
     await act(async () => { await new Promise(r => setTimeout(r, 1100)); window.dispatchEvent(new Event('focus')); });
@@ -124,6 +124,6 @@ describe('a session that timed out', () => {
     queue.push(docPayload);
     fireEvent.click(screen.getByRole('button', { name: /Verify & Continue/ }));
     await screen.findByTestId('pdf');
-    await waitFor(() => expect(document.querySelector('input').value).toBe('949 555 0100'));
+    await waitFor(() => expect(document.querySelector('input').value).toBe('+1 (949) 555-0100'));
   });
 });
