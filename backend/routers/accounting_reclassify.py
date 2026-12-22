@@ -160,6 +160,14 @@ class Target(BaseModel):
     accountTitle: Optional[str] = ""
     department: Optional[dict] = None         # {id, name}
     location: Optional[dict] = None           # {id, name}
+    # Neil, 12/23/2026 ("without all dimensions it has no value"): every
+    # field AMA's push changes on a line (ama_review.LINE_FIELDS) and the memo.
+    vendor: Optional[dict] = None
+    customer: Optional[dict] = None
+    employee: Optional[dict] = None
+    project: Optional[dict] = None
+    item: Optional[dict] = None
+    memo: Optional[str] = ""                  # '' = the memo stays
 
 
 class StageBody(BaseModel):
@@ -216,15 +224,26 @@ async def _target(who: dict, to: Target) -> tuple[str, str, dict]:
             if acct not in chart:
                 raise HTTPException(status_code=400, detail=f"{acct} is not an account on the ledger.")
             title = chart[acct] or title
-    picks = {k: v for k, v in (("department", _pick(to.department, "department")), ("location", _pick(to.location, "location"))) if v}
-    if not acct and not picks:
-        raise HTTPException(status_code=400, detail="Pick a new account, department or location.")
-    return acct, title, picks
+    picks = {}
+    for k in ama_review.LINE_FIELDS:
+        v = _pick(getattr(to, k, None), ama_review.LINE_FIELDS[k][1].lower())
+        if v:
+            picks[k] = v
+    memo = _text(to.memo, 1000)
+    if not acct and not picks and not memo:
+        raise HTTPException(status_code=400, detail="Pick a new account, a field or a memo.")
+    return acct, title, picks, memo
 
 
 def _words(acct: str, title: str, picks: dict) -> str:
+    """The change in words. `picks` may carry the memo under "memo" (a batch's
+    changes keep it there)."""
     bits = [f"account {acct}{(' ' + title) if title else ''}" if acct else ""]
-    bits += [f"{ama_review.LINE_FIELDS[k][1].lower()} {v['id']}{(' ' + v['name']) if v.get('name') else ''}" for k, v in picks.items()]
+    for k, v in picks.items():
+        if k == "memo":
+            bits.append("memo as before" if v.get("id") == "(as before)" else f'memo "{v.get("name") or ""}"')
+        elif k in ama_review.LINE_FIELDS:
+            bits.append(f"{ama_review.LINE_FIELDS[k][1].lower()} {v['id']}{(' ' + v['name']) if v.get('name') else ''}")
     return ", ".join(b for b in bits if b)
 
 
@@ -295,7 +314,7 @@ async def stage(body: StageBody, who: dict = Depends(caller)):
         raise HTTPException(status_code=400, detail="A line was picked twice.")
     for code in sorted({f["entity_code"] for f in picked}):
         await _limit(who, code, None)                 # 403 outside the caller's entity access
-    acct, title, picks = await _target(who, body.to)
+    acct, title, picks, memo = await _target(who, body.to)
     if "location" in picks:
         name = dict(picks["location"])
         await _check_location(who, name, "")          # an entity the caller reads; its name is the ledger's
@@ -318,9 +337,10 @@ async def stage(body: StageBody, who: dict = Depends(caller)):
             if edit_of:
                 _batch_or_404(db, edit_of, reach)
             now = _now()
-            staged = [(f, acct, title, picks) for f in picked]
+            staged = [(f, acct, title, picks, memo) for f in picked]
             rows = _stage_rows(db, me, staged, now, "Reclassify")
-            b = _new_batch(db, me, now, staged, rows, acct, title, picks, edit_of=edit_of)
+            kept = {**picks, **({"memo": {"id": "", "name": memo}} if memo else {})}
+            b = _new_batch(db, me, now, staged, rows, acct, title, kept, edit_of=edit_of)
             for r in rows:
                 ama_review.log(r, me, f"In batch {b.ref}", now)
             db.commit()
@@ -476,6 +496,29 @@ async def lines_now(batch_id: str, who: dict = Depends(caller)):
             "missing": [ln["entryNo"] for ln, hit in found if not hit]}
 
 
+def _befores_of(review_ids: list[str]) -> dict:
+    """{review id: {kind: (value before, its name)}} from the newest push
+    that edited each line in Intacct - the preview it pushed showed both."""
+    from routers.accounting_ask_review import _history_rows
+    want = set(review_ids)
+    if not want:
+        return {}
+    db = SessionLocal()
+    try:
+        logs = (db.query(models.AccountingAmaPushLog).filter(models.AccountingAmaPushLog.outcome == "edited", models.AccountingAmaPushLog.mode == "live")
+                .order_by(models.AccountingAmaPushLog.at.desc()).limit(5000).all())
+        logs = [x for x in logs if want & set(x.review_ids or [])]
+        out: dict = {}
+        for row in _history_rows(db, logs, None):
+            for ln in row["lines"]:
+                rid = ln.get("reviewId")
+                if rid in want and rid not in out:
+                    out[rid] = {c["kind"]: (c["before"], c.get("beforeName") or "") for c in ln["changes"]}
+        return out
+    finally:
+        db.close()
+
+
 @router.post("/batches/{batch_id}/undo")
 async def undo(batch_id: str, who: dict = Depends(caller)):
     """Put a batch back: its pushed lines get a new batch that changes back
@@ -495,7 +538,12 @@ async def undo(batch_id: str, who: dict = Depends(caller)):
             f"Entr{'y' if len(missing) == 1 else 'ies'} {', '.join(missing[:5])}{' and more' if len(missing) > 5 else ''} could not be found in the books as "
             "pushed - the books may not have caught up with Intacct yet. Try again in a few minutes, or put them back in Intacct."))
     changes = dict(b.changes or {})
-    staged = []
+    # Vendor, customer, employee, project, item and the memo (12/23/2026):
+    # what the line held before is the push's own preview (the push log), as
+    # Push History's Undo reads it. A field empty before cannot be emptied.
+    others = [k for k in changes if k not in ("department", "location")]
+    befores = await asyncio.to_thread(_befores_of, [ln["reviewId"] for ln, _ in found]) if others else {}
+    staged, empty = [], []
     for ln, hit in found:
         now_line = _now_line(ln, hit)
         f = _clean_line(LinePick(id=now_line["id"], entryId=ln["entryId"], entryNo=ln["entryNo"], accountNo=now_line["accountNo"],
@@ -508,7 +556,21 @@ async def undo(batch_id: str, who: dict = Depends(caller)):
             picks["department"] = {"id": ln["department"], "name": ""}
         if "location" in changes and ln.get("entity"):
             picks["location"] = {"id": ln["entity"], "name": ""}
-        staged.append((f, acct, ln.get("accountTitle", "") if acct else "", picks))
+        memo = ""
+        had = befores.get(ln["reviewId"], {})
+        for k in others:
+            before = had.get(k)
+            if not before or not before[0]:
+                empty.append(f"{'Memo' if k == 'memo' else ama_review.LINE_FIELDS[k][1]} on entry {ln['entryNo']}")
+            elif k == "memo":
+                memo = before[0][:1000]
+            else:
+                picks[k] = {"id": before[0], "name": before[1]}
+        staged.append((f, acct, ln.get("accountTitle", "") if acct else "", picks, memo))
+    if empty:
+        raise HTTPException(status_code=409, detail=(
+            f"{'; '.join(empty[:5])}{' and more' if len(empty) > 5 else ''} {'was' if len(empty) == 1 else 'were'} empty before this batch "
+            "or Nexus has no record of it, and a push cannot empty a field. Put it back in Intacct."))
 
     def work():
         db = SessionLocal()

@@ -23,8 +23,8 @@ vi.mock('../../api', () => ({
     getAskPushHistory: vi.fn(),
     undoAskPush: vi.fn(),
     editAskPush: vi.fn(),
-    previewAskPush: vi.fn(),
-    pushAskBatch: vi.fn(),
+    pushAskNow: vi.fn(),
+    markAskChecked: vi.fn(),
     getAskGlAccounts: vi.fn(async () => ({ accounts: [{ code: '61000', title: 'Repairs' }, { code: '40100', title: 'Rental Income' }] })),
     getAccountingDimensionValues: vi.fn(async () => ({ values: [] })),
     getAccountingPrefs: vi.fn(async () => ({ prefs: {} })),
@@ -64,27 +64,46 @@ describe('AmaPushPage - Ready', () => {
     render(<AmaPushPage />);
     expect(await screen.findByText('IA-rv-1')).toBeTruthy();
     expect(screen.getAllByText(/63501 Ask My Accountant/).length).toBe(3);
-    expect(screen.getByText(/Up to 2 changes at a time/)).toBeTruthy();
+    expect(screen.getByText(/Up to 2 changes a push/)).toBeTruthy();
     expect(screen.getByText(/3 changes waiting/)).toBeTruthy();
   });
 
-  it('Select All ticks no more than one push takes, then previews and pushes through AMA\'s own routes', async () => {
-    api.previewAskPush.mockResolvedValue({ previewId: 'pv-1', live: true, source: 'intacct', pushIds: ['rv-1'], heldIds: ['rv-2'],
-      entries: [{ key: '5001', entryNo: 'IA-rv-1', ids: ['rv-1'], changes: [], problems: [], lineCount: 2 },
-        { key: '5002', entryNo: 'IA-rv-2', ids: ['rv-2'], changes: [], problems: ['The entry is in a closed period.'], lineCount: 2 }] });
-    api.pushAskBatch.mockResolvedValue({ results: [{ key: '5001', entryNo: 'IA-rv-1', outcome: 'edited' }], reviews: [] });
+  it('Select All ticks no more than one push takes, and ONE press reads, checks and pushes', async () => {
+    api.pushAskNow.mockResolvedValue({ results: [{ key: '5001', entryNo: 'IA-rv-1', outcome: 'edited', error: '' },
+      { key: '5002', entryNo: 'IA-rv-2', outcome: 'held', error: 'The entry is in a closed period.' }],
+    reviews: [{ id: 'rv-1', status: 'Pushed' }, { id: 'rv-2', status: 'Awaiting Bookkeeper' }] });
     render(<AmaPushPage />);
     await screen.findByText('IA-rv-1');
     fireEvent.click(screen.getByLabelText('Select All - up to 2'));
     expect(screen.getByLabelText('Pick entry IA-rv-1').checked).toBe(true);
     expect(screen.getByLabelText('Pick entry IA-rv-2').checked).toBe(true);
     expect(screen.getByLabelText('Pick entry IA-rv-3').disabled).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Preview Change' }));
-    await waitFor(() => expect(api.previewAskPush).toHaveBeenCalledWith(['rv-1', 'rv-2']));
-    expect(await screen.findByText(/Held: The entry is in a closed period/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Push To Intacct \(1\)/ }));
-    await waitFor(() => expect(api.pushAskBatch).toHaveBeenCalledWith('pv-1', ['rv-1']));
+    expect(screen.queryByRole('button', { name: 'Preview Change' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Push To Intacct \(2\)/ }));
+    await waitFor(() => expect(api.pushAskNow).toHaveBeenCalledWith(['rv-1', 'rv-2']));
     expect(held[0].hold).toBe(true);
+    expect(await screen.findByText(/Held - nothing was sent - The entry is in a closed period/)).toBeTruthy();
+  });
+
+  it('sends a big push ten lines a call', async () => {
+    const rows = Array.from({ length: 23 }, (_, i) => ready(`rv-${i}`));
+    api.getAskPushReady.mockResolvedValue({ mayPush: true, limit: 200, live: true, rows });
+    api.pushAskNow.mockImplementation(async (ids) => ({ results: ids.map((id) => ({ key: id, entryNo: id, outcome: 'edited', error: '' })), reviews: [] }));
+    render(<AmaPushPage />);
+    await screen.findByText('IA-rv-1');
+    fireEvent.click(screen.getByLabelText('Select All - up to 200'));
+    fireEvent.click(screen.getByRole('button', { name: /Push To Intacct \(23\)/ }));
+    await waitFor(() => expect(api.pushAskNow).toHaveBeenCalledTimes(3));
+    expect(api.pushAskNow.mock.calls.map((c) => c[0].length)).toEqual([10, 10, 3]);
+    expect(await screen.findByText(/23 of 23 entries went through/)).toBeTruthy();
+  });
+
+  it('a change waiting on a check in Intacct is marked checked', async () => {
+    api.getAskPushReady.mockResolvedValue({ mayPush: true, limit: 2, live: true, rows: [ready('rv-1', { status: 'Check In Intacct', pushError: 'new record numbers' })] });
+    api.markAskChecked.mockResolvedValue({});
+    render(<AmaPushPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Checked In Intacct' }));
+    await waitFor(() => expect(api.markAskChecked).toHaveBeenCalledWith('rv-1'));
   });
 
   it('narrows to what the search box names', async () => {
@@ -124,16 +143,17 @@ describe('AmaPushPage - History', () => {
 
   it('a waiting Undo is pushed from the history', async () => {
     api.getAskPushHistory.mockResolvedValue({ total: 1, rows: [historyRow({ mayUndo: false, undo: { state: 'waiting', ids: ['rv-9'], by: 'charmi@x.com', byName: 'Charmi Desai', at: '2026-12-21T18:00:00Z' } })], limitPerPush: 2, live: true, people: [] });
-    api.previewAskPush.mockResolvedValue({ previewId: null, live: true, pushIds: [], heldIds: ['rv-9'], entries: [] });
+    api.pushAskNow.mockResolvedValue({ results: [{ key: '1', entryNo: '1', outcome: 'edited', error: '' }], reviews: [] });
     render(<AmaPushPage initialView="history" />);
     fireEvent.click(await screen.findByRole('button', { name: /Push The Undo/ }));
-    await waitFor(() => expect(api.previewAskPush).toHaveBeenCalledWith(['rv-9']));
-    expect(screen.getByText(/Undo waiting to be pushed/)).toBeTruthy();
+    const sheet = await screen.findByRole('dialog', { name: 'Push To Intacct' });
+    fireEvent.click(within(sheet).getByRole('button', { name: /Push To Intacct \(1\)/ }));
+    await waitFor(() => expect(api.pushAskNow).toHaveBeenCalledWith(['rv-9']));
   });
 
-  it('Edit & Push Again stages the picked change, then previews it', async () => {
+  it('Edit & Push Again stages the picked change, then pushes it', async () => {
     api.editAskPush.mockResolvedValue({ reviewIds: ['rv-7'], pushLimit: 2 });
-    api.previewAskPush.mockResolvedValue({ previewId: 'pv-2', live: true, pushIds: ['rv-7'], heldIds: [], entries: [] });
+    api.pushAskNow.mockResolvedValue({ results: [], reviews: [] });
     render(<AmaPushPage initialView="history" />);
     fireEvent.click(await screen.findByRole('button', { name: /Edit & Push Again/ }));
     const sheet = screen.getByRole('dialog', { name: 'Edit & Push Again' });
@@ -141,8 +161,10 @@ describe('AmaPushPage - History', () => {
     fireEvent.focus(box);
     fireEvent.change(box, { target: { value: '40100' } });
     fireEvent.click(await within(sheet).findByText('Rental Income'));
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Preview Change' }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Continue To Push' }));
     await waitFor(() => expect(api.editAskPush).toHaveBeenCalledWith('log-1', { lines: [{ reviewId: 'rv-1', fields: {}, account: { id: '40100', name: 'Rental Income' } }] }));
-    await waitFor(() => expect(api.previewAskPush).toHaveBeenCalledWith(['rv-7']));
+    const push = await screen.findByRole('dialog', { name: 'Push To Intacct' });
+    fireEvent.click(within(push).getByRole('button', { name: /Push To Intacct \(1\)/ }));
+    await waitFor(() => expect(api.pushAskNow).toHaveBeenCalledWith(['rv-7']));
   });
 });
