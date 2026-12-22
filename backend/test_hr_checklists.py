@@ -1717,6 +1717,15 @@ class ReachesTheRightPersonTests(unittest.TestCase):
         bell = self._db(lambda db: db.query(models.NexusNotification).filter_by(type="hr_checklist", ref_id=cl["id"], recipient=HR).one().body)
         self.assertIn(" - with Staff 3", bell)            # says whose it is
 
+    def test_a_late_step_with_no_hr_department_goes_up_to_the_hr_contact(self):
+        cl = self._start(self._person())
+        its = self._row(cl, "ON-12")["id"]
+        self._set(models.HrChecklistItem, {"id": its}, due_date=(hc._today() - timedelta(days=3)).isoformat())
+        due = self._db(lambda db: {k: {r.id for r in v} for k, v in hc.due_by_owner(
+            db, db.query(models.HrChecklist).filter_by(id=cl["id"]).one(), [HR]).items()})
+        self.assertIn(its, due[HRC])
+        self.assertIn(its, due[IT])
+
     def test_someone_added_in_people_gets_a_list_and_the_board_names_who_has_none(self):
         base = {"last_name": "Hand", "company": CO_A, "manager_email": MANAGER, "status": "active"}
         r = self.client.post("/hr/employees", json={**base, "first_name": "New", "start_date": _T.isoformat()})

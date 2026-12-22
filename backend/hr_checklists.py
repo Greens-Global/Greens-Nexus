@@ -2017,10 +2017,13 @@ ESCALATE_DAYS = 3         # a step this late is HR's to chase too
 
 def escalate_to(db, cl: HrChecklist, owners: list) -> list:
     """Who hears that a step is `ESCALATE_DAYS` late besides its owner: the
-    head of HR, or HR's backup when the late step is the head's own (Neil,
+    head of HR (else the company's HR contact), or HR's backup when the late
+    step is the head's own (Neil,
     12/21/2026: one owner per step, late ones go up to HR)."""
     d = owner_departments(db, cl.company or "").get("hr")
     chain = active_people(db, [d.lead_email, d.backup_email]) if d is not None else []
+    if not chain and cl.company:       # no HR department there: the company's HR contact
+        chain = drop_left(db, db.query(HrEntity.hr_contact_email).filter(HrEntity.id == cl.company).scalar())
     return [e for e in chain if e not in owners][:1]
 
 
