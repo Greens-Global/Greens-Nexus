@@ -1359,7 +1359,13 @@ async def review(from_: Optional[str] = Query(default=None, alias="from"), to: O
     `closed` flag - the screen hides those unless Show Closed Loans - and the
     totals by lender and by entity and the maturities ahead, of the open
     loans. Read fresh every time (Oct 6): only the ledger reads under it are
-    cached, so a loan added anywhere shows on the next open."""
+    cached, so a loan added anywhere shows on the next open.
+
+    12/22/2026 (the accounting audit, item 8: about 40 seconds on the first
+    open - 76 ledger reads for 35 loans): this route reads 8 at a time, as a
+    background scan does, instead of a request's 4. The screen shows the last
+    answer it kept while this one is read."""
+    _PARALLEL.set(8)
     f, t = period(from_, to, month)
     t12 = trailing_from(t)
     picked = await _picked(scope, entities)

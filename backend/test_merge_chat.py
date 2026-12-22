@@ -124,6 +124,17 @@ class MergeChatTests(unittest.TestCase):
         self._hook(_pr(merged=False))
         self.assertEqual(self._rows(), [])
 
+    def test_production_posts_merges_into_either_branch_and_dev_posts_none(self):
+        # Dev may not post to Teams (dev_guard.py answers as if it had).
+        for site, expected in (("greens-nexus-api-dev", []),
+                               ("greens-nexus-api", ["github-pr:dev:42", "github-pr:main:43"])):
+            with mock.patch.dict(os.environ, {"WEBSITE_SITE_NAME": site}), \
+                 mock.patch("github_notify.notify_global_admins") as bell:
+                self.assertEqual(self._hook(_pr()).status_code, 200)
+                self.assertEqual(self._hook(_pr(43, "main")).status_code, 200)
+            self.assertEqual(sorted(r.ticket_id for r in self._rows()), expected)
+            self.assertEqual(bell.call_count, 1)              # the bell stays with its own branch
+
     def test_production_wording(self):
         html = merge_chat.chat_html(_pr(branch="main")["pull_request"], "main")
         self.assertIn("Merged to Production", html)
