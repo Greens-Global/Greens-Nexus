@@ -1,0 +1,131 @@
+{
+ "form": "form_1065",
+ "title": "Form 1065",
+ "taxYear": 2025,
+ "sections": [
+  {
+   "key": "8825",
+   "title": "Form 8825",
+   "name": "Rental Real Estate Income and Expenses",
+   "page": "Rental Real Estate Income and Expenses of a",
+   "lines": [
+    {"id": "r2a", "num": "2a", "label": "Gross rents", "find": "Gross rents", "sign": 1},
+    {"id": "r2b", "num": "2b", "label": "Other income related to the rental", "find": "Other income related to rental", "sign": 1},
+    {"id": "r3", "num": "3", "label": "Advertising", "find": "Advertising", "sign": -1},
+    {"id": "r4", "num": "4", "label": "Auto and travel", "find": "Auto and travel", "sign": -1},
+    {"id": "r5", "num": "5", "label": "Cleaning and maintenance", "find": "Cleaning and maintenance", "sign": -1},
+    {"id": "r6", "num": "6", "label": "Commissions", "find": "Commissions", "sign": -1},
+    {"id": "r7", "num": "7", "label": "Insurance", "find": "Insurance", "sign": -1},
+    {"id": "r8", "num": "8", "label": "Interest", "find": "Interest", "sign": -1},
+    {"id": "r9", "num": "9", "label": "Legal and other professional fees", "find": "Legal and other professional", "sign": -1},
+    {"id": "r10", "num": "10", "label": "Real estate taxes", "find": "Real estate taxes", "sign": -1},
+    {"id": "r11", "num": "11", "label": "Repairs", "find": "Repairs", "sign": -1},
+    {"id": "r12", "num": "12", "label": "Utilities", "find": "Utilities", "sign": -1},
+    {"id": "r13", "num": "13", "label": "Wages and salaries", "find": "Wages and salaries", "sign": -1},
+    {"id": "r14", "num": "14", "label": "Depreciation", "find": "Depreciation", "sign": -1},
+    {"id": "r17", "num": "17", "label": "Other deductions (Schedule A)", "find": "Other deductions", "sign": -1},
+    {"id": "r20a", "num": "20a", "label": "Total rental income", "find": "Total rental real estate income\\. Add", "calc": ["r2a", "r2b"], "total": true},
+    {"id": "r20b", "num": "20b", "label": "Total rental expenses", "find": "Total rental real estate expenses\\. Add", "calc": ["r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r17"], "total": true, "abs": true},
+    {"id": "r21", "num": "21", "label": "Net gain or loss from selling rental property (Form 4797)", "find": "Net gain \\(loss\\) from Form 4797", "sign": 1},
+    {"id": "r22a", "num": "22a", "label": "Rental income from other partnerships (Schedule K-1)", "find": "Net income \\(loss\\) from rental real estate activities from partnerships", "sign": 1},
+    {"id": "r23", "num": "23", "label": "Net rental real estate income", "find": "Net rental real estate income \\(loss\\)\\. Combine", "calc": ["r20a", "-r20b", "r21", "r22a"], "total": true, "key": true}
+   ]
+  },
+  {
+   "key": "p1",
+   "title": "Form 1065, Page 1",
+   "name": "Business Income and Deductions",
+   "page": "U\\.S\\. Return of Partnership Income",
+   "lines": [
+    {"id": "p1a", "num": "1a", "label": "Gross receipts or sales", "find": "Gross receipts or sales", "sign": 1},
+    {"id": "p1b", "num": "1b", "label": "Returns and allowances", "find": "Less returns and allowances", "sign": -1},
+    {"id": "p2", "num": "2", "label": "Cost of goods sold", "find": "Cost of goods sold", "sign": -1},
+    {"id": "p4", "num": "4", "label": "Income from other partnerships", "find": "Ordinary income \\(loss\\) from other", "sign": 1},
+    {"id": "p6", "num": "6", "label": "Net gain or loss from Form 4797", "find": "Net gain \\(loss\\) from Form 4797", "sign": 1},
+    {"id": "p7", "num": "7", "label": "Other income", "find": "Other income \\(loss\\)", "sign": 1},
+    {"id": "p8", "num": "8", "label": "Total income", "find": "Total income \\(loss\\)", "calc": ["p1a", "-p1b", "-p2", "p4", "p6", "p7"], "total": true},
+    {"id": "p9", "num": "9", "label": "Salaries and wages", "find": "Salaries and wages", "sign": -1},
+    {"id": "p10", "num": "10", "label": "Guaranteed payments to partners", "find": "Guaranteed payments to", "sign": -1},
+    {"id": "p11", "num": "11", "label": "Repairs and maintenance", "find": "Repairs and maintenance", "sign": -1},
+    {"id": "p12", "num": "12", "label": "Bad debts", "find": "Bad debts", "sign": -1},
+    {"id": "p13", "num": "13", "label": "Rent", "find": "Rent", "sign": -1},
+    {"id": "p14", "num": "14", "label": "Taxes and licenses", "find": "Taxes and licenses", "sign": -1},
+    {"id": "p15", "num": "15", "label": "Interest", "find": "Interest", "sign": -1},
+    {"id": "p16a", "num": "16a", "label": "Depreciation", "find": "Depreciation", "sign": -1},
+    {"id": "p18", "num": "18", "label": "Retirement plans", "find": "Retirement plans", "sign": -1},
+    {"id": "p19", "num": "19", "label": "Employee benefit programs", "find": "Employee benefit", "sign": -1},
+    {"id": "p20", "num": "20", "label": "Energy efficient commercial buildings deduction", "find": "Energy efficient", "sign": -1},
+    {"id": "p21", "num": "21", "label": "Other deductions", "find": "Other deductions", "sign": -1},
+    {"id": "p22", "num": "22", "label": "Total deductions", "find": "Total deductions\\. Add", "calc": ["p9", "p10", "p11", "p12", "p13", "p14", "p15", "p16a", "p18", "p19", "p20", "p21"], "total": true},
+    {"id": "p23", "num": "23", "label": "Ordinary business income", "find": "Ordinary business income \\(loss\\)\\. Subtract", "calc": ["p8", "-p22"], "total": true, "key": true}
+   ]
+  },
+  {
+   "key": "K",
+   "title": "Schedule K",
+   "name": "Items Passed Through to the Partners",
+   "page": "Partners'? ?'? Distributive Share Items",
+   "lines": [
+    {"id": "k4c", "num": "4c", "label": "Guaranteed payments to partners", "find": "Total\\. Add lines 4a and 4b", "sign": 1},
+    {"id": "k5", "num": "5", "label": "Interest income", "find": "Interest income", "sign": 1},
+    {"id": "k6a", "num": "6a", "label": "Ordinary dividends", "find": "Ordinary dividends", "sign": 1},
+    {"id": "k6b", "num": "6b", "label": "Qualified dividends (part of line 6a)", "find": "Qualified dividends", "sign": 1, "memo": true},
+    {"id": "k7", "num": "7", "label": "Royalties", "find": "Royalties", "sign": 1},
+    {"id": "k8", "num": "8", "label": "Net short-term capital gain or loss", "find": "Net short-term capital gain", "sign": 1},
+    {"id": "k9a", "num": "9a", "label": "Net long-term capital gain or loss", "find": "Net long-term capital gain", "sign": 1},
+    {"id": "k10", "num": "10", "label": "Net section 1231 gain or loss", "find": "Net section 1231", "sign": 1},
+    {"id": "k11", "num": "11", "label": "Other income", "find": "Other income \\(loss\\)", "sign": 1},
+    {"id": "k12", "num": "12", "label": "Section 179 deduction", "find": "Section 179 deduction", "sign": -1},
+    {"id": "k13a", "num": "13a", "label": "Cash contributions", "find": "Cash contributions", "sign": -1},
+    {"id": "k13c", "num": "13c", "label": "Investment interest expense", "find": "Investment interest", "sign": -1},
+    {"id": "k13e", "num": "13e", "label": "Other deductions", "find": "Other deductions", "sign": -1},
+    {"id": "k18b", "num": "18b", "label": "Tax-exempt income", "find": "Other tax-exempt income", "sign": 1, "off": true}
+   ]
+  },
+  {
+   "key": "M1",
+   "title": "Schedule M-1",
+   "name": "From the Books to the Return",
+   "page": "Reconciliation of Income",
+   "lines": [
+    {"id": "m1", "num": "1", "label": "Net income per books", "find": "Net income \\(loss\\) per books", "calc": ["@net"], "total": true},
+    {"id": "m3", "num": "3", "label": "Guaranteed payments to partners", "find": "Guaranteed payments \\(other", "calc": ["k4c"]},
+    {"id": "m4b", "num": "4b", "label": "Meals that are not deductible", "find": "Travel and entertainment", "calc": ["@half"]},
+    {"id": "m4", "num": "4", "label": "Other expenses not on the return", "find": "", "sign": -1, "off": true},
+    {"id": "m6", "num": "6", "label": "Income not on the return", "find": "", "calc": ["k18b"]},
+    {"id": "m9", "num": "9", "label": "Income per return", "find": "", "calc": ["p23", "r23", "k5", "k6a", "k7", "k8", "k9a", "k10", "k11", "-k12", "-k13a", "-k13c", "-k13e", "k4c"], "total": true, "key": true}
+   ]
+  },
+  {
+   "key": "L",
+   "title": "Schedule L",
+   "name": "Balance Sheet, End of the Year",
+   "basis": "bs",
+   "page": "Balance Sheets? per Books",
+   "lines": [
+    {"id": "l1", "num": "1", "label": "Cash", "find": "Cash", "sign": 1},
+    {"id": "l2a", "num": "2a", "label": "Accounts receivable", "find": "Trade notes and accounts receivable", "sign": 1},
+    {"id": "l3", "num": "3", "label": "Inventories", "find": "Inventories", "sign": 1},
+    {"id": "l6", "num": "6", "label": "Other current assets", "find": "Other current assets", "sign": 1},
+    {"id": "l7a", "num": "7a", "label": "Loans to partners", "find": "Loans to partners", "sign": 1},
+    {"id": "l7b", "num": "7b", "label": "Mortgage and real estate loans", "find": "Mortgage and real estate loans", "sign": 1},
+    {"id": "l8", "num": "8", "label": "Other investments", "find": "Other investments", "sign": 1},
+    {"id": "l9a", "num": "9a", "label": "Buildings and other depreciable assets", "find": "Buildings and other depreciable", "sign": 1},
+    {"id": "l9b", "num": "9b", "label": "Less accumulated depreciation", "find": "Less accumulated depreciation", "sign": 1, "contra": true},
+    {"id": "l11", "num": "11", "label": "Land", "find": "Land \\(net", "sign": 1},
+    {"id": "l12a", "num": "12a", "label": "Intangible assets", "find": "Intangible assets", "sign": 1},
+    {"id": "l12b", "num": "12b", "label": "Less accumulated amortization", "find": "Less accumulated amortization", "sign": 1, "contra": true},
+    {"id": "l13", "num": "13", "label": "Other assets", "find": "Other assets", "sign": 1},
+    {"id": "l14", "num": "14", "label": "Total assets", "find": "Total assets", "calc": ["l1", "l2a", "l3", "l6", "l7a", "l7b", "l8", "l9a", "l9b", "l11", "l12a", "l12b", "l13"], "total": true, "key": true},
+    {"id": "l15", "num": "15", "label": "Accounts payable", "find": "Accounts payable", "sign": 1},
+    {"id": "l16", "num": "16", "label": "Mortgages and notes due in less than 1 year", "find": "Mortgages, notes, bonds payable in less than", "sign": 1},
+    {"id": "l17", "num": "17", "label": "Other current liabilities", "find": "Other current liabilities", "sign": 1},
+    {"id": "l19a", "num": "19a", "label": "Loans from partners", "find": "Loans from partners", "sign": 1},
+    {"id": "l19b", "num": "19b", "label": "Mortgages and notes due in 1 year or more", "find": "Mortgages, notes, bonds payable in 1 year", "sign": 1},
+    {"id": "l20", "num": "20", "label": "Other liabilities", "find": "Other liabilities", "sign": 1},
+    {"id": "l21", "num": "21", "label": "Partners' capital accounts", "find": "Partners' capital accounts", "sign": 1},
+    {"id": "l22", "num": "22", "label": "Total liabilities and capital", "find": "Total liabilities and capital", "calc": ["l15", "l16", "l17", "l19a", "l19b", "l20", "l21"], "total": true}
+   ]
+  }
+ ]
+}
