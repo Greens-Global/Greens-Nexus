@@ -2232,7 +2232,7 @@ export const api = {
   getTaskTablePrefs:   ()             => req("/task-prefs"),
   saveTaskTablePrefs:  (table, data)  => req(`/task-prefs/${encodeURIComponent(table)}`, { method: "PUT", body: JSON.stringify(data) }),
   resetTaskTablePrefs: (table)        => req(`/task-prefs/${encodeURIComponent(table)}`, { method: "DELETE" }),
-  resetAllTaskTablePrefs: ()          => req("/task-prefs", { method: "DELETE" }),
+  resetTaskTableColumns: ()           => req("/task-prefs/reset-columns", { method: "POST" }),
 
   // Guided-tour "seen" state - server-side so it follows the PERSON, not the
   // browser (a localStorage flag re-triggered the auto-tour on every new
