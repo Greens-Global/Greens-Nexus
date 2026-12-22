@@ -55,7 +55,7 @@ from auth import company_scope, get_current_user, module_owner_acts_as, require_
 from database import get_db
 from routers.task_util import (
     _emp_company_map, gen_id, is_manager, now_iso, task_assignees, task_company, task_is_visible,
-    task_visible_to, visible_project_ids, ParentSight,
+    task_visible_to, visible_project_ids, ParentSight, MAX_SUBTASK_DEPTH,
 )
 
 # The Tasks router's own gate: the same three dependencies, so My Day is
@@ -347,11 +347,38 @@ def _is_occurrence(t) -> bool:
     return bool(rec) or (t.status or "") == "recurring"
 
 
+def _under_an_occurrence(db: Session, rows: list) -> set:
+    """The ids in `rows` that sit, at any depth, under a repeating task made
+    at the same moment: the subtasks its next occurrence brought along
+    (tasks._carry_subtasks). They name whoever raised them as creator, so they
+    would read as handed over each time the task is ticked done."""
+    T = models.Task
+    at = {t.id: t.created_at or "" for t in rows}
+    above = {t.id: t.parent_task_id for t in rows if t.parent_task_id}
+    out: set = set()
+    for _ in range(MAX_SUBTASK_DEPTH):
+        if not above:
+            break
+        up = {r.id: r for r in db.query(T.id, T.parent_task_id, T.recurrence, T.created_at)
+              .filter(T.id.in_(set(above.values()))).all()}
+        nxt = {}
+        for tid, pid in above.items():
+            p = up.get(pid)
+            if p is None or (p.created_at or "") != at[tid]:
+                continue
+            if isinstance(p.recurrence, dict) and p.recurrence.get("freq"):
+                out.add(tid)
+            elif p.parent_task_id:
+                nxt[tid] = p.parent_task_id
+        above = nxt
+    return out
+
+
 def _recently_assigned(db: Session, me: str, rows: list) -> dict:
     """{task id: when} for my open tasks somebody else put me on in the last
     RECENT_DAYS:
-    - created for me by someone else - not a recurring task's next occurrence,
-      which the schedule makes and nobody hands over;
+    - created for me by someone else - not a recurring task's next occurrence
+      or a subtask it brought along, which nobody hands over;
     - or an assignee change by someone else whose recorded change (field
       history) shows me ADDED. A row with no recorded change cannot say who
       was added, so it does not count."""
@@ -359,9 +386,11 @@ def _recently_assigned(db: Session, me: str, rows: list) -> dict:
         return {}
     cutoff = (datetime.now(timezone.utc) - timedelta(days=RECENT_DAYS)).isoformat()
     out: dict = {}
-    for t in rows:
-        if ((t.created_at or "") >= cutoff and (t.created_by or "").lower() != me
-                and not _is_occurrence(t)):
+    new = [t for t in rows if (t.created_at or "") >= cutoff and (t.created_by or "").lower() != me
+           and not _is_occurrence(t)]
+    came_along = _under_an_occurrence(db, new)
+    for t in new:
+        if t.id not in came_along:
             out[t.id] = t.created_at
     ids = [t.id for t in rows]
     for i in range(0, len(ids), 500):

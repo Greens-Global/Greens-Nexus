@@ -239,7 +239,7 @@ def _extend(request: Request, db, *, user: dict, task_id: str, new_due: str, bt:
     when = task_due.us_date(picked.isoformat())
     if _extend_mode(t) == "propose":
         tasks_router.propose_due(tasks_router.DueProposal(due_on=picked.isoformat()), task_id, user=user, db=db)
-        who = task_due.requester_of(t)
+        who = next(iter(task_due.deciders_of(db, t)), "")
         return f"Asked {_name(db, who) if who else 'the requester'} to move the due date to {when}"
     saved = tasks_router.update_task(task_id, tasks_router.TaskUpdate(due_on=picked.isoformat()), bt, user=user, db=db)
     if saved.get("dueAgreement") == task_due.REQUESTED:
@@ -419,7 +419,7 @@ def action_page(token: str = "", do: str = "comment"):
             import task_due
             from datetime import date, timedelta
             if _extend_mode(t) == "propose":
-                who = task_due.requester_of(t)
+                who = next(iter(task_due.deciders_of(db, t)), "")
                 how = (f"{escape(_name(db, who)) if who else 'Whoever asked for this task'} set this date and it is "
                        "not agreed yet, so your new date is sent to them to accept.")
             else:
