@@ -42,7 +42,8 @@ BOOK2 = "book2.amarev.test@greensglobal.com"        # accounting:viewer, bookkee
 LIMITED = "limited.amarev.test@greensglobal.com"    # accounting:editor, entity 56000 only
 EVERYONE = (EDITOR, ANSWER, BOOK, BOOK2, LIMITED)
 GROUPS = {"grp-amarev-e": ("accounting:editor", (EDITOR, LIMITED)), "grp-amarev-v": ("accounting:viewer", (ANSWER, BOOK, BOOK2))}
-ENTITIES = [{"code": "15000", "name": "Greens Escondido", "parent_code": None}, {"code": "56000", "name": "MCD Services", "parent_code": None}]
+ENTITIES = [{"code": "15000", "name": "Greens Escondido", "parent_code": None}, {"code": "56000", "name": "MCD Services", "parent_code": None},
+            {"code": "15001", "name": "Greens Escondido Storage", "parent_code": "15000"}]
 CHART = [("11000", "Chase Checking"), ("11050", "Wells Checking"), ("61000", "Repairs"), ("40100", "Rental Income"), ("63501", "? Ask My Accountant")]
 ENTRY_A = str(uuid.uuid5(uuid.NAMESPACE_URL, "IA-1294340"))
 
@@ -821,23 +822,85 @@ class EditOriginalTests(_Base):
     def test_a_location_alone_goes_to_the_line_and_nothing_else_moves(self):
         assumptions.AMA_PUSH_TO_INTACCT = True
         _as(ANSWER)
-        r = self.client.post("/accounting/ask/lines/reclass", json={**body("L1"), "fields": {"location": {"id": "56000", "name": "typed"}}})
+        # 15001 is a location of entity 15000: the entry still balances within each entity.
+        r = self.client.post("/accounting/ask/lines/reclass", json={**body("L1"), "fields": {"location": {"id": "15001", "name": "typed"}}})
         self.assertEqual(r.status_code, 200, r.text)
         rv = r.json()
-        self.assertEqual((rv["toAccount"], rv["fields"]["location"]), ("", {"id": "56000", "name": "MCD Services"}))   # the ledger's name
+        self.assertEqual((rv["toAccount"], rv["fields"]["location"]), ("", {"id": "15001", "name": "Greens Escondido Storage"}))   # the ledger's name
         _as(BOOK)
         entry, res = self._push_one(rv)
         ch = entry["changes"][0]
-        self.assertEqual([(f["kind"], f["before"], f["after"]) for f in ch["fields"]], [("location", "15000", "56000")])
+        self.assertEqual([(f["kind"], f["before"], f["after"]) for f in ch["fields"]], [("location", "15000", "15001")])
         self.assertEqual(res["results"][0]["outcome"], "edited", res)
         lines = self.fake.batches["5001"]["lines"]
-        self.assertEqual([(x["ACCOUNTNO"], x["LOCATION"], x["TRX_AMOUNT"]) for x in lines], [("63501", "56000", "3000.00"), ("11000", "15000", "3000.00")])
+        self.assertEqual([(x["ACCOUNTNO"], x["LOCATION"], x["TRX_AMOUNT"]) for x in lines], [("63501", "15001", "3000.00"), ("11000", "15000", "3000.00")])
+
+    # Entry 94919 (Charmi, 12/18/2026): Intacct refused a line moved into
+    # another entity - "must be balanced across entities". It stops at Preview.
+    def test_a_line_moved_into_another_entity_stops_at_preview(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        _as(ANSWER)
+        r = self.client.post("/accounting/ask/lines/reclass", json={**body("L1"), "fields": {"location": {"id": "56000"}}})
+        self.assertEqual(r.status_code, 200, r.text)
+        rv = r.json()
+        _as(BOOK)
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+        self.assertFalse(pv["ok"])
+        problems = " ".join(pv["entries"][0]["problems"])
+        self.assertIn("out of balance within each entity", problems)
+        self.assertIn("Keep the line in entity 15000", problems)
+        self.assertIn("Entity 15000 would be 3,000.00 out, entity 56000 would be 3,000.00 out", problems)
+        self.assertNotIn("\u2014", problems)
+        if pv["previewId"]:
+            r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": [rv["id"]]})
+        self.assertEqual(self.fake.updates(), [])                                         # never sent
+        self.assertEqual(self.fake.batches["5001"]["lines"][0]["LOCATION"], "15000")
+
+    def test_intacct_refusing_across_entities_reads_plainly(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        rv = self._propose()
+        raw = ("Journal entries typically require a source entity, or must be balanced across entities. If you're processing an "
+               "inter-entity transaction, add the missing source entity.")
+        self.fake.fail_update = raw
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+        self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": [rv["id"]]})
+        out = self._review(rv["id"])
+        self.assertIn("would no longer balance within each entity", out.push_error)
+        self.assertNotIn("typically require", out.push_error)
+        log = self._log()[0]
+        self.assertEqual(log[0], "failed")
+        self.assertIn("typically require a source entity", log[7])                       # Intacct's own words stay in the log
 
     def test_a_location_is_only_one_the_person_can_read(self):
         _as(LIMITED)                                                                      # 56000 only
         r = self.client.post("/accounting/ask/lines/reclass", json={**body("L3", entity="56000", entry="IA-9"), "fields": {"location": {"id": "15000"}}})
         self.assertEqual(r.status_code, 400)
         self.assertIn("not a location you can move this line to", r.json()["detail"])
+
+    def test_entity_balance_of_entry_94919(self):
+        # 1,200.00 debit in 30000, credit in 30001 (a location of 30000) - the reclass moved the credit to 32001 (entity 32000).
+        parents = {"30001": "30000", "30002": "30000", "32001": "32000"}
+        batch = ama_review.ledger_entry({"entry": {"id": "E", "entry_no": "94919"}, "lines": [
+            {"id": "a", "gl_code": "11455", "debit": 1200, "location": "30000"}, {"id": "b", "gl_code": "63501", "credit": 1200, "location": "30001"}]})
+        rv = {"id": "r", "reclassRef": "R-1", "accountNo": "63501", "toAccount": "40212", "amount": -1200, "fields": {"location": {"id": "32001"}}}
+        self.assertTrue(ama_review.moves_location(batch, [(1, rv)]))
+        upd = ama_review.edit_update(batch, [(1, rv)], "me")
+        why = ama_review.entity_balance_problems(batch, upd, parents)
+        self.assertEqual(len(why), 1)
+        self.assertIn("Keep the line in entity 30000", why[0])
+        self.assertIn("Entity 30000 would be 1,200.00 out, entity 32000 would be 1,200.00 out", why[0])
+        same = {**rv, "fields": {"location": {"id": "30002"}}}                              # another location of 30000: fine
+        self.assertEqual(ama_review.entity_balance_problems(batch, ama_review.edit_update(batch, [(1, same)], "me"), parents), [])
+        # A location whose entity cannot be told (the books did not answer) stops too.
+        self.assertIn("could not tell which entity", ama_review.entity_balance_problems(batch, ama_review.edit_update(batch, [(1, same)], "me"), {})[0])
+        # No location moved: the entry goes back as Intacct already holds it, nothing to check.
+        plain = {**rv, "fields": {}}
+        self.assertFalse(ama_review.moves_location(batch, [(1, plain)]))
+        self.assertEqual(ama_review.entity_balance_problems(batch, ama_review.edit_update(batch, [(1, plain)], "me"), {}), [])
+        # Intacct's refusal in plain words; anything else as Intacct said it.
+        self.assertIn("would no longer balance within each entity",
+                      ama_review.plain_intacct_error("Intacct: Journal entries typically require a source entity, or must be balanced across entities."))
+        self.assertEqual(ama_review.plain_intacct_error("Intacct: The period is closed"), "Intacct: The period is closed")
 
     def test_a_location_may_change_only_when_asked(self):
         batch = ama_review.ledger_entry({"entry": {"id": "E", "entry_no": "1"}, "lines": [

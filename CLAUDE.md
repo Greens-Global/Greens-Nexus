@@ -63,7 +63,10 @@ turns the request rate limiter off for pytest runs; its own tests switch it on.
 - One branch = one task, not one module. Born from fresh `dev`, merged via PR
   within a day or two, then deleted. If it can't merge by tomorrow evening, the
   task was too big — split it.
-- Announce in team chat before merging to `dev` (someone may be mid-testing).
+- Every merge into `dev` or `main` posts itself to Teams, IT > -Announcements
+  (Neil, 12/22/2026, `backend/merge_chat.py`, `docs/Merge-Notices.md`), as the
+  person who merged. Never also post a merge by hand; start the PR description
+  with a plain sentence of what changed - that first paragraph is the post.
 - Never commit directly to `dev`/`main`. Never commit `.env*` files.
 
 ## File ownership

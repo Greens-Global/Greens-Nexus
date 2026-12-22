@@ -651,6 +651,17 @@ def _xml(update: dict) -> str:
     return intacct_client.cctransaction_update_xml(update) if update.get("kind") == "card" else intacct_client.glbatch_update_xml(update)
 
 
+async def _location_parents() -> dict:
+    """{location: parent} as the books keep them ({} when the ledger is not
+    answering - a location under an entity then cannot be told, and the push
+    stops rather than guess)."""
+    try:
+        data = await accounting._acct_get("/api/internal/reports/locations", {})
+    except HTTPException:
+        return {}
+    return {str(e.get("code") or ""): str(e.get("parent_code") or "") for e in data.get("entities") or [] if e.get("code")}
+
+
 async def _plan(rvs: list[dict], use_intacct: bool, closed: str, me: str) -> list[dict]:
     """Each entry the lines sit on, read, checked, with its one update."""
     groups: dict[str, dict] = {}
@@ -673,6 +684,7 @@ async def _plan(rvs: list[dict], use_intacct: bool, closed: str, me: str) -> lis
             if done:
                 g["done"].append(rv["id"])
     by = await asyncio.to_thread(_display_name, me) if any(g["targets"] for g in groups.values()) else me
+    parents: Optional[dict] = None
     out = []
     for g in groups.values():
         b = g["batch"]
@@ -686,6 +698,11 @@ async def _plan(rvs: list[dict], use_intacct: bool, closed: str, me: str) -> lis
             update = ama_review.edit_update(b, g["targets"], by) if g["targets"] else {}
             if update and not ama_review.amounts_unchanged(b, update, memo_lines, changed):
                 g["problems"].append("The change would alter an amount or another field. Nothing was changed.")
+            if update and ama_review.moves_location(b, g["targets"]):
+                # Entry 94919 (12/18/2026): a line moved into another entity is refused by Intacct.
+                if parents is None:
+                    parents = await _location_parents()
+                g["problems"] += ama_review.entity_balance_problems(b, update, parents)
         out.append({
             "key": g["key"], "entryNo": b.get("batchNo") or next((rv["entryNo"] for _, rv in g["targets"]), ""), "journal": b.get("journal") or "",
             "date": b.get("date") or "", "state": b.get("state") or "", "title": b.get("title") or "", "source": b.get("source") or "",
@@ -850,7 +867,7 @@ async def push_batch(body: PushBody, who: dict = Depends(caller)):
                     try:
                         res["response"] = await asyncio.to_thread(intacct_client.update_card_transaction, f["update"])
                     except intacct_client.IntacctError as e:
-                        res["outcome"], res["error"] = "failed", str(e)
+                        res["outcome"], res["error"], res["response"] = "failed", ama_review.plain_intacct_error(str(e)), str(e)   # Intacct's own words stay in the log
                     if not res["outcome"]:
                         try:
                             after = await asyncio.to_thread(intacct_client.reread_card_transaction, f["update"]["recordNo"])
@@ -863,7 +880,7 @@ async def push_batch(body: PushBody, who: dict = Depends(caller)):
                     try:
                         res["response"] = await asyncio.to_thread(intacct_client.update_gl_batch, f["update"])
                     except intacct_client.IntacctError as e:
-                        res["outcome"], res["error"] = "failed", str(e)
+                        res["outcome"], res["error"], res["response"] = "failed", ama_review.plain_intacct_error(str(e)), str(e)   # Intacct's own words stay in the log
                     if not res["outcome"]:
                         try:
                             after = await asyncio.to_thread(intacct_client.reread_gl_batch, f["update"]["recordNo"])

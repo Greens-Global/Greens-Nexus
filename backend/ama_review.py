@@ -38,6 +38,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 import accounting_assumptions as assumptions
+import legal_entities
 import models
 
 AWAITING = "Awaiting Bookkeeper"
@@ -615,6 +616,92 @@ def records_moved(before: dict, after: dict) -> list[str]:
     if was == now:
         return []
     return ["The entry's lines have new record numbers in Intacct. Check that its bank transaction is still matched."]
+
+
+# ── Each entity must still balance (12/22/2026, entry 94919) ────────────────
+# Intacct refused Charmi's push of entry 94919 on 12/18/2026: "Journal
+# entries typically require a source entity, or must be balanced across
+# entities." The entry was 1,200.00 debit in 30000 and 1,200.00 credit in
+# 30001 (a location of entity 30000 - one entity, balanced); the reclass
+# moved the credit line to location 32001 (entity 32000), so 30000 and 32000
+# were each 1,200.00 out. Nexus now works the entities out before anything
+# is sent: a change of location that leaves any entity out of balance stops
+# at Preview, and a location whose entity cannot be told stops too. Nexus
+# never adds a source entity of its own - that is an inter-entity entry, a
+# person's call in Intacct.
+CROSS_ENTITY = ("This change would leave the entry out of balance within each entity, and Intacct refuses that. "
+                "Keep the line in entity {keep}, or change a line in the other entity to match. Nothing was sent.")
+
+
+def entity_of(code: str, parents: dict) -> str:
+    """The legal entity a location rolls up to ('' when it cannot be told):
+    a code ending in 000 is its own entity; a location goes up the books'
+    parents (legal_entities.main_of)."""
+    code = str(code or "").strip()
+    if not code:
+        return ""
+    if legal_entities.is_main_code(code):
+        return code
+    return legal_entities.main_of(code, parents or {})
+
+
+def _nets(lines: list[tuple[str, float]], parents: dict) -> tuple[dict, list[str]]:
+    nets, unknown = {}, []
+    for loc, amt in lines:
+        ent = entity_of(loc, parents)
+        if not ent:
+            unknown.append(loc or "(none)")
+            continue
+        nets[ent] = round(nets.get(ent, 0.0) + amt, 2)
+    return nets, unknown
+
+
+def entity_balance_problems(batch: dict, update: dict, parents: dict) -> list[str]:
+    """Why an update must not be sent because of its entities ([] = fine).
+    Asked only when the update moves a line to another location: an entry
+    sent back with every location as read is the entry Intacct already took."""
+    before = batch.get("lines") or []
+    after = update.get("lines") or []
+    if len(before) != len(after):
+        return []          # amounts_unchanged refuses this already
+    if all(str(line_value(b, "LOCATION")) == str(a.get("LOCATION") or "").strip() for b, a in zip(before, after)):
+        return []
+    rows = []
+    for a in after:
+        try:
+            amt = round(float(a.get("TRX_AMOUNT") or 0), 2)
+        except ValueError:
+            amt = 0.0
+        rows.append((str(a.get("LOCATION") or "").strip(), amt * (-1 if str(a.get("TR_TYPE")) == "-1" else 1)))
+    nets, unknown = _nets(rows, parents)
+    if unknown:
+        return [f"Nexus could not tell which entity location {', '.join(sorted(set(unknown)))} belongs to, so it cannot check "
+                "that the entry still balances within each entity. Nothing was sent. Make this change in Intacct."]
+    off = {e: v for e, v in nets.items() if abs(v) >= 0.005}
+    if not off:
+        return []
+    was, _ = _nets([(line_value(b, "LOCATION"), signed(b)) for b in before], parents)
+    keep = ", ".join(sorted(e for e in was if e)) or "it was in"
+    words = ", ".join(f"entity {e} would be {abs(v):,.2f} out" for e, v in sorted(off.items()))
+    return [CROSS_ENTITY.format(keep=keep) + f" ({words[0].upper() + words[1:]}.)"]
+
+
+def moves_location(batch: dict, targets: list[tuple[int, dict]]) -> bool:
+    """A reclass in `targets` changes a line's location."""
+    return any("LOCATION" in field_changes(rv) and field_changes(rv)["LOCATION"]["id"] != line_value(batch["lines"][i], "LOCATION")
+               for i, rv in targets)
+
+
+_CROSS_ENTITY_REFUSAL = re.compile(r"source entity|balanced across entities", re.I)
+
+
+def plain_intacct_error(message: str) -> str:
+    """Intacct's own words, said plainly where Nexus knows what they mean."""
+    msg = str(message or "")
+    if _CROSS_ENTITY_REFUSAL.search(msg):
+        return ("Intacct refused the change: the entry would no longer balance within each entity. Keep the line in its "
+                "entity, or change a line in the other entity to match. Nothing was changed in Intacct.")
+    return msg
 
 
 # ── Shapes ───────────────────────────────────────────────────────────────────

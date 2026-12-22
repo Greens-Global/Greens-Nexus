@@ -5,7 +5,7 @@ routers/asana_webhook.py's X-Hook-Signature check).
 Two jobs, one receiver:
   - Tells every Global Admin when a pull request is merged into `dev` (deploys
     to dev.nexus.greensglobal.com) or `main` (nexus.greensglobal.com), and
-    posts it to the team's Teams chat when merge_chat.py is set up.
+    posts it to the IT team's Announcements channel in Teams (merge_chat.py).
   - Brings the changelog sweep forward so the merged commits land as Pending
     Review "What's New" entries within minutes, instead of waiting for the
     daily backstop or for someone to press "Generate from git".
@@ -150,8 +150,8 @@ async def github_webhook(request: Request, background_tasks: BackgroundTasks,
              f"deploying to {site}.\n{url}",
         ref_id=str(number),
     )
-    # The team chat hears about it too (merge_chat.py; off until its two
-    # settings are set). Queued off the loop; the post goes after the answer.
+    # IT > -Announcements in Teams hears about it too (merge_chat.py). Queued
+    # off the loop; the post goes after the answer.
     import merge_chat
     row = await asyncio.to_thread(merge_chat.queue, db, pr, base_ref)
     if row is not None:
