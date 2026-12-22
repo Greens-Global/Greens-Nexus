@@ -74,7 +74,7 @@ jobs:
   test-backend-all:
     name: Backend Tests (every file, one per process)
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90   # the run takes 40 to 60; at 60 it was cut off, and a release needs it green
     defaults:
       run:
         working-directory: backend
