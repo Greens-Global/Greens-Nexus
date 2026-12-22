@@ -6519,6 +6519,7 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
     # Management. Items owns the transition; we stamp the counts on the log entry.
     items_returned = None
     teams_left = []
+    cleared = {}
     handover = None
     if did_change and body.status == "offboarded" and row.work_email:
         from routers.items import force_return_person
@@ -6580,6 +6581,16 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
         teams_left = leave_task_teams(db, row.work_email)
         if entry is not None and teams_left:
             entry["teamsLeft"] = teams_left
+        # Projects, shift teams, portfolios, followed tasks, Egnyte sign-in
+        # (Pranshu, 12/22/2026). Its own savepoint: the offboarding goes on.
+        try:
+            import leaver_cleanup
+            with db.begin_nested():
+                cleared = leaver_cleanup.clear(db, row.work_email, to_email)
+            if entry is not None and any(cleared.values()):
+                entry["cleared"] = cleared
+        except Exception as e:   # noqa: BLE001
+            print(f"[hr] leaver clean-up skipped for {row.id}: {e}")
     row.status = body.status
     row.status_log = log
     row.updated_at = now
@@ -6676,7 +6687,7 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
         egnyte_wiring.place_folder_later(row.id)
 
     return {**_serialize(row, db=db), "m365": m365, "items": items_returned, "handover": handover,
-            "teamsLeft": teams_left}
+            "teamsLeft": teams_left, "cleared": cleared}
 
 
 # ---------------------------------------------------------------------------

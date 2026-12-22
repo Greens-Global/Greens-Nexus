@@ -189,6 +189,25 @@ class ValidationTests(unittest.TestCase):
 
 
 # ── The daily scan reading the saved config ─────────────────────────────────
+class HrTeamTests(_Base):
+    def test_workday_access_is_not_hr_and_a_leaver_is_dropped(self):
+        import reminders
+        db = database.SessionLocal()
+        try:
+            g = db.query(models.NexusGroup).filter(models.NexusGroup.id == GRP_VIEW).first()
+            g.allowed_modules = "tasks:editor,myhr:viewer"
+            db.commit()
+            team = reminders._hr_team_emails(db)
+            self.assertIn(HR, team)
+            self.assertNotIn(HRV, team)
+            db.add(models.NexusEmployee(id=EMP_ID, first_name="H", last_name="R", work_email=HR,
+                                        status="offboarded", deleted_at=""))
+            db.commit()
+            self.assertNotIn(HR, reminders._hr_team_emails(db))
+        finally:
+            db.close()
+
+
 class ScanTests(_Base):
     def _subject(self, *, visa_in=None, contract_in=None):
         db = database.SessionLocal()
