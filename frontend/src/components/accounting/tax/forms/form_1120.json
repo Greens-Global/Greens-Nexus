@@ -1,0 +1,88 @@
+{
+ "form": "form_1120",
+ "title": "Form 1120",
+ "taxYear": 2025,
+ "sections": [
+  {
+   "key": "p1",
+   "title": "Form 1120, Page 1",
+   "name": "Income and Deductions",
+   "page": "U\\.S\\. Corporation Income Tax Return",
+   "lines": [
+    {"id": "c1a", "num": "1a", "label": "Gross receipts or sales", "find": "Gross receipts or sales", "sign": 1},
+    {"id": "c1b", "num": "1b", "label": "Returns and allowances", "find": "Less returns and allowances", "sign": -1},
+    {"id": "c2", "num": "2", "label": "Cost of goods sold", "find": "Cost of goods sold", "sign": -1},
+    {"id": "c4", "num": "4", "label": "Dividends", "find": "Dividends and inclusions", "sign": 1},
+    {"id": "c5", "num": "5", "label": "Interest", "find": "Interest", "sign": 1},
+    {"id": "c6", "num": "6", "label": "Gross rents", "find": "Gross rents", "sign": 1},
+    {"id": "c7", "num": "7", "label": "Gross royalties", "find": "Gross royalties", "sign": 1},
+    {"id": "c8", "num": "8", "label": "Capital gain net income", "find": "Capital gain net income", "sign": 1},
+    {"id": "c9", "num": "9", "label": "Net gain or loss from Form 4797", "find": "Net gain or \\(loss\\) from Form 4797", "sign": 1},
+    {"id": "c10", "num": "10", "label": "Other income", "find": "Other income", "sign": 1},
+    {"id": "c11", "num": "11", "label": "Total income", "find": "Total income\\. Add", "calc": ["c1a", "-c1b", "-c2", "c4", "c5", "c6", "c7", "c8", "c9", "c10"], "total": true},
+    {"id": "c12", "num": "12", "label": "Compensation of officers", "find": "Compensation of officers", "sign": -1},
+    {"id": "c13", "num": "13", "label": "Salaries and wages", "find": "Salaries and wages", "sign": -1},
+    {"id": "c14", "num": "14", "label": "Repairs and maintenance", "find": "Repairs and maintenance", "sign": -1},
+    {"id": "c15", "num": "15", "label": "Bad debts", "find": "Bad debts", "sign": -1},
+    {"id": "c16", "num": "16", "label": "Rents", "find": "Rents", "sign": -1},
+    {"id": "c17", "num": "17", "label": "Taxes and licenses", "find": "Taxes and licenses", "sign": -1},
+    {"id": "c18", "num": "18", "label": "Interest expense", "find": "Interest", "sign": -1},
+    {"id": "c19", "num": "19", "label": "Charitable contributions", "find": "Charitable contributions", "sign": -1},
+    {"id": "c20", "num": "20", "label": "Depreciation", "find": "Depreciation from Form 4562", "sign": -1},
+    {"id": "c22", "num": "22", "label": "Advertising", "find": "Advertising", "sign": -1},
+    {"id": "c23", "num": "23", "label": "Pension and profit-sharing plans", "find": "Pension, profit", "sign": -1},
+    {"id": "c24", "num": "24", "label": "Employee benefit programs", "find": "Employee benefit", "sign": -1},
+    {"id": "c25", "num": "25", "label": "Energy efficient commercial buildings deduction", "find": "Energy efficient", "sign": -1},
+    {"id": "c26", "num": "26", "label": "Other deductions (statement)", "find": "Other deductions", "sign": -1},
+    {"id": "c27", "num": "27", "label": "Total deductions", "find": "Total deductions\\. Add", "calc": ["c12", "c13", "c14", "c15", "c16", "c17", "c18", "c19", "c20", "c22", "c23", "c24", "c25", "c26"], "total": true},
+    {"id": "c28", "num": "28", "label": "Taxable income before net operating losses", "find": "Taxable income before net operating loss", "calc": ["c11", "-c27"], "total": true, "key": true}
+   ]
+  },
+  {
+   "key": "M1",
+   "title": "Schedule M-1",
+   "name": "From the Books to the Return",
+   "page": "Reconciliation of Income \\(Loss\\) per Books",
+   "lines": [
+    {"id": "m1", "num": "1", "label": "Net income per books", "find": "Net income \\(loss\\) per books", "calc": ["@net"], "total": true},
+    {"id": "m5c", "num": "5c", "label": "Meals that are not deductible", "find": "Travel and entertainment", "calc": ["@half"]},
+    {"id": "m2", "num": "2", "label": "Federal income tax and other items not deducted", "find": "Federal income tax per books", "sign": -1, "off": true},
+    {"id": "m7", "num": "7", "label": "Income not on the return", "find": "", "sign": 1, "off": true},
+    {"id": "m10", "num": "10", "label": "Income per return", "find": "", "calc": ["c28"], "total": true, "key": true}
+   ]
+  },
+  {
+   "key": "L",
+   "title": "Schedule L",
+   "name": "Balance Sheet, End of the Year",
+   "basis": "bs",
+   "page": "Balance Sheets? per Books",
+   "lines": [
+    {"id": "l1", "num": "1", "label": "Cash", "find": "Cash", "sign": 1},
+    {"id": "l2a", "num": "2a", "label": "Accounts receivable", "find": "Trade notes and accounts receivable", "sign": 1},
+    {"id": "l3", "num": "3", "label": "Inventories", "find": "Inventories", "sign": 1},
+    {"id": "l6", "num": "6", "label": "Other current assets", "find": "Other current assets", "sign": 1},
+    {"id": "l7", "num": "7", "label": "Loans to shareholders", "find": "Loans to shareholders", "sign": 1},
+    {"id": "l8", "num": "8", "label": "Mortgage and real estate loans", "find": "Mortgage and real estate loans", "sign": 1},
+    {"id": "l9", "num": "9", "label": "Other investments", "find": "Other investments", "sign": 1},
+    {"id": "l10a", "num": "10a", "label": "Buildings and other depreciable assets", "find": "Buildings and other depreciable", "sign": 1},
+    {"id": "l10b", "num": "10b", "label": "Less accumulated depreciation", "find": "Less accumulated depreciation", "sign": 1, "contra": true},
+    {"id": "l12", "num": "12", "label": "Land", "find": "Land \\(net", "sign": 1},
+    {"id": "l13a", "num": "13a", "label": "Intangible assets", "find": "Intangible assets", "sign": 1},
+    {"id": "l13b", "num": "13b", "label": "Less accumulated amortization", "find": "Less accumulated amortization", "sign": 1, "contra": true},
+    {"id": "l14", "num": "14", "label": "Other assets", "find": "Other assets", "sign": 1},
+    {"id": "l15", "num": "15", "label": "Total assets", "find": "Total assets", "calc": ["l1", "l2a", "l3", "l6", "l7", "l8", "l9", "l10a", "l10b", "l12", "l13a", "l13b", "l14"], "total": true, "key": true},
+    {"id": "l16", "num": "16", "label": "Accounts payable", "find": "Accounts payable", "sign": 1},
+    {"id": "l17", "num": "17", "label": "Mortgages and notes due in less than 1 year", "find": "Mortgages, notes, bonds payable in less than", "sign": 1},
+    {"id": "l18", "num": "18", "label": "Other current liabilities", "find": "Other current liabilities", "sign": 1},
+    {"id": "l19", "num": "19", "label": "Loans from shareholders", "find": "Loans from shareholders", "sign": 1},
+    {"id": "l20", "num": "20", "label": "Mortgages and notes due in 1 year or more", "find": "Mortgages, notes, bonds payable in 1 year", "sign": 1},
+    {"id": "l21", "num": "21", "label": "Other liabilities", "find": "Other liabilities", "sign": 1},
+    {"id": "l22", "num": "22", "label": "Capital stock", "find": "Capital stock", "sign": 1},
+    {"id": "l23", "num": "23", "label": "Additional paid-in capital", "find": "Additional paid-in capital", "sign": 1},
+    {"id": "l25", "num": "25", "label": "Retained earnings", "find": "Retained earnings", "sign": 1},
+    {"id": "l28", "num": "28", "label": "Total liabilities and shareholders' equity", "find": "Total liabilities and shareholders", "calc": ["l16", "l17", "l18", "l19", "l20", "l21", "l22", "l23", "l25"], "total": true}
+   ]
+  }
+ ]
+}

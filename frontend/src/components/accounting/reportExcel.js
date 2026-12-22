@@ -24,7 +24,7 @@ const colName = (n) => { let s = ''; let x = n; while (x >= 0) { s = String.from
 const ref = (c, r) => `${colName(c)}${r}`;
 
 // Cell styles, by index (see STYLES_XML): what each kind of cell looks like.
-const S = { text: 0, bold: 1, title: 2, muted: 3, num: 4, numTotal: 5, numGrand: 6, header: 7, headerNum: 8, pct: 9, pctTotal: 10, sectionText: 11, sectionNum: 12, date: 13, dateHeader: 8 };
+export const S = { text: 0, bold: 1, title: 2, muted: 3, num: 4, numTotal: 5, numGrand: 6, header: 7, headerNum: 8, pct: 9, pctTotal: 10, sectionText: 11, sectionNum: 12, date: 13, dateHeader: 8 };
 
 const NUM_FMT = '#,##0.00;(#,##0.00);"-"';
 const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -299,9 +299,9 @@ function sheetXml({ rows, widths, headerRow }) {
 </worksheet>`;
 }
 
-/** The workbook bytes (Uint8Array) for one statement. */
-export async function buildStatementWorkbook({ title, result, entities = [] }) {
-  const laid = statementCells({ title, result, entities });
+/** The workbook bytes (Uint8Array) for one statement; `laid` = a sheet already laid out as statementCells does. */
+export async function buildStatementWorkbook({ title, result, entities = [], laid: own = null }) {
+  const laid = own || statementCells({ title, result, entities });
   const sheetName = (result.def?.label || 'Statement').replace(/[\\/?*[\]:]/g, ' ').slice(0, 31);
   const zip = new JSZip();
   zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
