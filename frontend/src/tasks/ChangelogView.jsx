@@ -26,7 +26,7 @@ import {
   Link2, Maximize2, Minimize2, Pencil, Send, Bug, Flame, ShieldAlert, TrendingUp,
   Wrench, ArrowUpCircle, Upload, Eye, GitPullRequest, Trash2, AlertTriangle,
   RefreshCw, MessageSquare, Pin, Copy, Lightbulb, Server,
-  SlidersHorizontal, MoreHorizontal, ChevronLeft, Bell, BellRing, Waypoints, Activity, MapPin, Shapes, List, Hammer,
+  SlidersHorizontal, MoreHorizontal, ChevronLeft, Bell, BellRing, Waypoints, Activity, MapPin, Shapes, List, Hammer, Rocket,
 } from 'lucide-react';
 import { api } from '../api';
 import { useRole } from '../contexts/RoleContext';
@@ -67,6 +67,8 @@ const StatusSheet = lazy(() => import('../status/StatusSheet'));
 const NexusMap = lazy(() => import('../nexusMap/NexusMap'));
 // Who built Nexus (Neil, 12/16/2026): Administrators only, its own chunk.
 const BuildersTab = lazy(() => import('../builders/BuildersTab'));
+// Is dev ready for production (Neil, 12/21/2026): Super Administrators only.
+const ReleaseTab = lazy(() => import('../release/ReleaseTab'));
 
 // ── Change-type / environment / status metadata (ported from changelogMeta.ts) ──
 const CHANGE_TYPE_META = {
@@ -190,11 +192,14 @@ const TABS = [
   // it took over from Known Issues. Everyone inside reads it.
   { key: 'status', label: 'Status', icon: Activity, inside: true },
 ];
-const TAB_KEYS = new Set([...TABS.map((t) => t.key), 'builders']);
+const TAB_KEYS = new Set([...TABS.map((t) => t.key), 'builders', 'release']);
 // The Map's own address keys, dropped when another tab is opened.
 const MAP_QUERY = { at: '', show: '', span: '', update: '', as: '' };
 // A Status bell opens /whats-new/status (the "Fixed" bell, the Down message).
 const STATUS_SUB = 'status';
+// The dev bar's "Updates Not in Production" opens /whats-new/release: the
+// Release tab for a Super Administrator, the Map's Changes for everyone else.
+const RELEASE_SUB = 'release';
 const MAP_LINKS = { read: readQuery, write: writeQuery };
 const whenReleased = (entry) => instant(releasedKey(entry));
 
@@ -219,13 +224,16 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
   const nameOf = useNameResolver();
   const isAdmin = canEdit && !!can?.('manager');
   const seesBuilders = !isExternal && (role.myLevel || 0) >= 4;
+  const seesRelease = !isExternal && (role.myLevel || 0) >= 5;
 
   const [entries, setEntries] = useState([]);
   const tabs = useMemo(() => TABS.filter((t) => !t.inside || !isExternal), [isExternal]);
   const [tabState, setTabState] = useState(() => { const t = readQuery().get('tab'); return activeSub === STATUS_SUB ? 'status' : TAB_KEYS.has(t) ? t : 'whats-new'; });
   useEffect(() => { if (activeSub === STATUS_SUB) setTabState('status'); }, [activeSub]);
-  const tab = tabs.some((t) => t.key === tabState) || (tabState === 'builders' && seesBuilders) ? tabState : 'whats-new';
-  const setTab = (t) => { setTabState(t); writeQuery({ tab: t === 'whats-new' ? '' : t, ...(t === 'map' ? null : MAP_QUERY) }); };
+  const tab = tabs.some((t) => t.key === tabState) || (tabState === 'builders' && seesBuilders) || (tabState === 'release' && seesRelease) ? tabState : 'whats-new';
+  // Leaving Release drops it from the address, so the bar's next press is heard.
+  const leaveRelease = () => { if (activeSub === RELEASE_SUB) onSubChange?.(null); };
+  const setTab = (t) => { leaveRelease(); setTabState(t); writeQuery({ tab: t === 'whats-new' ? '' : t, ...(t === 'map' ? null : MAP_QUERY) }); };
   // This reader: since when updates are new to them, and what they follow.
   const [me, setMe] = useState({ sinceAt: '', subscription: { modules: [], categories: [], digest: false } });
   useEffect(() => { api.getTaskChangelogMe?.()?.then?.((r) => r && setMe(r))?.catch?.(() => {}); }, []);
@@ -235,7 +243,13 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
   // One update open in full - from a shared link (?entry=), a related
   // update, the Most Reacted list, or a screen's "See What's Changed".
   // A bell notice opens /whats-new/<id> (the update is the view's sub).
-  const entrySub = activeSub === STATUS_SUB ? null : activeSub;
+  useEffect(() => {
+    if (activeSub !== RELEASE_SUB) return;
+    setManaging(false);
+    if (seesRelease) setTabState('release');
+    else { writeQuery({ show: 'changes' }); setTabState('map'); }
+  }, [activeSub, seesRelease]);
+  const entrySub = activeSub === STATUS_SUB || activeSub === RELEASE_SUB ? null : activeSub;
   const [openId, setOpenId] = useState(() => readQuery().get('entry') || entrySub || null);
   useEffect(() => { if (entrySub) setOpenId(entrySub); }, [entrySub]);
   const openEntry = (id) => { setOpenId(id); writeQuery({ entry: id }); };
@@ -440,8 +454,9 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
     // Builders (Neil, 12/16/2026): who built Nexus - Administrators and
     // above, before Manage (the server answers 403 to anyone else).
     ...(seesBuilders ? [{ key: 'builders', label: 'Builders', Icon: Hammer }] : []),
+    ...(seesRelease ? [{ key: 'release', label: 'Release', Icon: Rocket }] : []),
     ...(isAdmin ? [{ key: 'manage', label: 'Manage', Icon: ClipboardCheck, count: pendingCount || undefined, countTone: 'red' }] : []),
-  ], [tabs, isAdmin, pendingCount, seesBuilders]);
+  ], [tabs, isAdmin, pendingCount, seesBuilders, seesRelease]);
   // ONE "+ New" for the module, the same on every tab: an update (for those
   // who write them), a feature request (everyone), and what Status takes.
   const { snap: statusSnap } = useStatus(!isExternal);
@@ -491,7 +506,7 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
           tabs as the standard strip in the page. Phones keep their header
           row and swipeable strip. */}
       {!isMobile && <ModuleTabs tabs={headerTabs} active={managing ? 'manage' : tab}
-        onChange={(k) => { if (k === 'manage') setManaging(true); else { setManaging(false); setTab(k); } }} />}
+        onChange={(k) => { if (k === 'manage') { leaveRelease(); setManaging(true); } else { setManaging(false); setTab(k); } }} />}
       {isMobile && (<>
       <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 10 : 12, padding: isMobile ? '10px 12px' : '14px 16px', borderBottom: `1px solid ${NX.border}`, background: NX.surface }}>
         <Sparkles size={isMobile ? 18 : 20} style={{ color: NX.blueInk, flexShrink: 0 }} />
@@ -588,6 +603,13 @@ export default function Changelog({ activeSub = null, onSubChange } = {}) {
             <WidgetBoundary name="builders" resetKey={tab} fallback={<ErrorBanner message="Builders could not be drawn." onRetry={() => window.location.reload()} />}>
               <Suspense fallback={<LoadingState label="Loading Builders" minHeight={320} />}>
                 <BuildersTab actions={tabActions} />
+              </Suspense>
+            </WidgetBoundary>
+          )}
+          {!managing && tab === 'release' && (
+            <WidgetBoundary name="release" resetKey={tab} fallback={<ErrorBanner message="Release could not be drawn." onRetry={() => window.location.reload()} />}>
+              <Suspense fallback={<LoadingState label="Loading Release" minHeight={320} />}>
+                <ReleaseTab actions={tabActions} />
               </Suspense>
             </WidgetBoundary>
           )}
@@ -1110,17 +1132,18 @@ function WeekPlaces({ entries, picked, onPick }) {
 // (GET /nexus-map/pulls). No answer, or nothing open, and it is not drawn.
 function ComingNext({ onOpenMap }) {
   const [pulls, setPulls] = useState(null);
+  const [ahead, setAhead] = useState(0);   // on dev, not in production yet
   useEffect(() => {
     let live = true;
-    Promise.resolve().then(() => api.nexusMapPulls?.()).then((a) => { if (live && a?.enabled) setPulls(a.pulls || []); }).catch(() => {});
+    Promise.resolve().then(() => api.nexusMapPulls?.()).then((a) => { if (live && a?.enabled) { setPulls(a.pulls || []); setAhead(a.testingTotal || 0); } }).catch(() => {});
     return () => { live = false; };
   }, []);
   // A release to production is a batch of work already listed, not new work.
   const built = useMemo(() => (pulls || []).filter((p) => p.base !== 'main'), [pulls]);
-  if (!built.length) return null;
+  if (!built.length && !ahead) return null;
   return (
     <section data-latest-coming aria-label="Coming next">
-      <h3 style={RAIL_H}><span style={railTitle}>Coming Next</span><span style={railNote}>{built.length} being built</span></h3>
+      <h3 style={RAIL_H}><span style={railTitle}>Coming Next</span><span style={railNote}>{[built.length ? `${built.length} being built` : '', ahead ? `${ahead} not in production yet` : ''].filter(Boolean).join(' - ')}</span></h3>
       {built.slice(0, 3).map((p) => (
         <div key={p.number} style={{ padding: '9px 2px', borderBottom: `1px solid ${NX.border}` }}>
           <div style={{ fontSize: 13, fontWeight: 500, lineHeight: 1.4, color: NX.ink, ...clamp(2) }}>{p.title}</div>
@@ -1129,7 +1152,7 @@ function ComingNext({ onOpenMap }) {
       ))}
       {onOpenMap && (
         <button type="button" onClick={onOpenMap} style={{ ...quietToggle(false), color: NX.blueInk, marginTop: 6 }}>
-          See {built.length > 3 ? `All ${built.length}` : 'Them'} on the Map<ArrowRight size={14} aria-hidden="true" />
+          See {built.length > 3 && !ahead ? `All ${built.length}` : 'Them'} on the Map<ArrowRight size={14} aria-hidden="true" />
         </button>
       )}
     </section>
