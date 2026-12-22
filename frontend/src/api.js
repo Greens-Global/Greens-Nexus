@@ -2703,6 +2703,12 @@ export const api = {
   pushAskBatch:        (previewId, ids) => req('/accounting/ask/reviews/push', { method: 'POST', body: JSON.stringify({ previewId, ids }), timeoutMs: 180_000 }),
   getAskPushLog:       (reviewId = '') => req(`/accounting/ask/push-log${reviewId ? `?review=${encodeURIComponent(reviewId)}` : ''}`),
   exportAskReclasses:  (id = '')  => reqBlob(`/accounting/ask/reviews/export.csv${id ? `?id=${encodeURIComponent(id)}` : ''}`),
+  // Push Reclasses as its own page (Neil, 12/21/2026): what waits, the push
+  // history, and Undo / Edit & Push Again (they stage; the push is the one above).
+  getAskPushReady:     ()         => req('/accounting/ask/push-ready'),
+  getAskPushHistory:   (p = {})   => req(`/accounting/ask/push-history?${new URLSearchParams(Object.entries(p).filter(([, v]) => v !== '' && v !== null && v !== undefined))}`),
+  undoAskPush:         (id)       => req(`/accounting/ask/push-log/${encodeURIComponent(id)}/undo`, { method: 'POST', timeoutMs: 120_000 }),
+  editAskPush:         (id, body) => req(`/accounting/ask/push-log/${encodeURIComponent(id)}/edit`, { method: 'POST', body: JSON.stringify(body), timeoutMs: 120_000 }),
   // ── Dashboard Essentials tiles (Oct 7): My Work, My Team, Announcements.
   //    routers/my_work.py, my_team.py (supervisor+), announcements.py.
   //    My Day reads getMyBriefing / actOnMyBriefing; My Time reads

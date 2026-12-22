@@ -18,8 +18,8 @@ import { linesFile } from './linesExport';
 import EntryDetail from './EntryDetail';
 import { takePendingOpen } from '../../lib/pendingOpen';
 import AskAccountantDialog, { LineFacts, PersonSelect, amountText, usePeople } from './AskAccountantDialog';
-import { AWAITING, FieldCell, GlCell, amaSheetWidth, cellEditable, MemoCell, changeSummary, NoteCell, OtherSideCell, PushBatchDialog, ReclassCell, ReclassDialog, missingEntries, otherSideText, reclassLabel, sideFor, useOffsets } from './AmaReclass';
-import { AMA_PUSH_BATCH_LIMIT_DEFAULT, AMA_RECLASS_MODE_DEFAULT, AMA_SHOW_ACCOUNT_COLUMN } from './assumptions';
+import { AWAITING, FieldCell, GlCell, amaSheetWidth, cellEditable, MemoCell, changeSummary, NoteCell, OtherSideCell, ReclassCell, ReclassDialog, missingEntries, otherSideText, reclassLabel, sideFor, useOffsets } from './AmaReclass';
+import { AMA_RECLASS_MODE_DEFAULT, AMA_SHOW_ACCOUNT_COLUMN } from './assumptions';
 import { Avatar, DateField } from '../../tasks/components';
 import { dialog } from '../../ui/dialog';
 import LoadingButton from '../../ui/LoadingButton';
@@ -779,7 +779,7 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
     else dialog.alert('That change is not among the lines on screen. Check the entity and the filters.', { title: 'Change Not Found' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wantReclass, loading, data, all]);
-  const [pushing, setPushing] = useState(false);
+  const openPushPage = () => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'accounting', sub: 'ama-push' } }));
   const exportAs = async (format) => {
     setBusy(format);
     try {
@@ -849,11 +849,14 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
         <TableViewBar view={view} />
         <div className="acct-bar-end">
           {/* The bookkeeper's work waiting stays on the row longest, as MRE's Exceptions. */}
-          {bookkeeper && reclassMode !== 'new_entry' && awaiting.length > 0 && (
+          {bookkeeper && reclassMode !== 'new_entry' && (
             // Always on the row, never folded into More (Neil, 12/22/2026: "the
             // push to Intacct button is getting hidden on smaller screens").
-            <button type="button" className="secondary-btn" onClick={() => setPushing(true)} title="Push Reclasses" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, height: 30, padding: '0 10px', flexShrink: 0 }}>
-              <Send size={14} /> Push<span className="acct-bar-label"> Reclasses</span> ({awaiting.length})
+            // It opens Push Reclasses, a page of its own (Neil, 12/21/2026:
+            // "instead of making this pop up ... a totally different page") -
+            // with nothing waiting it still opens the push history.
+            <button type="button" className="secondary-btn" onClick={openPushPage} title="Push Reclasses" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, height: 30, padding: '0 10px', flexShrink: 0 }}>
+              <Send size={14} /> Push<span className="acct-bar-label"> Reclasses</span>{awaiting.length > 0 ? ` (${awaiting.length})` : ''}
             </button>
           )}
           <BarMore level={4}>
@@ -1001,10 +1004,6 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
       {reclassing && (
         <ReclassDialog key={`reclass:${reclassing.id}`} row={all.find((r) => r.id === reclassing.id) || reclassing} side={(all.find((r) => r.id === reclassing.id) || reclassing).otherSide}
           isBookkeeper={bookkeeper} pushToIntacct={!!data?.pushToIntacct} reclassMode={reclassMode} canMoveGl={amaCodes.has(reclassing.accountNo)} onClose={() => setReclassing(null)} onSaved={(rv) => reclassSaved(reclassing, rv)} />
-      )}
-      {pushing && (
-        <PushBatchDialog rows={awaiting} limit={data?.pushBatchLimit || AMA_PUSH_BATCH_LIMIT_DEFAULT} live={!!data?.pushToIntacct}
-          onClose={() => setPushing(false)} onDone={(r) => { (r?.reviews || []).forEach((rv) => { const row = all.find((x) => x.reclass?.id === rv.id); if (row) reclassSaved(row, rv); }); }} />
       )}
       {asking && (
         <AskAccountantDialog line={asking} onClose={() => setAsking(null)}
