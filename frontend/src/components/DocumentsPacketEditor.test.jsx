@@ -65,6 +65,18 @@ describe('DocumentsPacketEditor', () => {
     expect(screen.getByText('Ready To Send?')).toBeTruthy();                   // back on the checklist after saving
   });
 
+  it('a refused save says why beside Save, outside the scrolling list', async () => {
+    save.mockRejectedValueOnce(new Error('HR is set to sign, but nothing needs it.'));
+    render(<DocumentsPacketEditor {...props} packet={packet} />);
+    fireEvent.click(screen.getByRole('tab', { name: /Documents/ }));
+    fireEvent.click(screen.getByText('Save Packet'));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('HR is set to sign');
+    expect(alert.nextElementSibling.textContent).toContain('Save Packet');
+    fireEvent.click(screen.getByText('Save Packet'));                         // saved this time: the reason goes
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
+
   it('a new packet walks the steps, says what is missing only on Continue, and saves the team document', async () => {
     save.mockClear();
     render(<DocumentsPacketEditor {...props} packet={null} />);

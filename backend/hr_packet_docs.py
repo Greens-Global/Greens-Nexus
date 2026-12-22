@@ -621,6 +621,11 @@ def config_problems(db: Session, setting: HrPacketSetting, snaps: Optional[list]
                 continue
             if step["role"] == SUBJECT_ROLE:
                 out.append(f'No document has a signature block for The Person ("{step["key"]}") - add one in Documents.')
+            elif step["role"] == "hr" and setting.event == "hire" and setting.country == "US" \
+                    and setting.worker_type == "employee":
+                # Usually Form I-9 was just unticked: HR's step was there to sign it.
+                out.append("HR is set to sign, but nothing in this packet needs HR's signature. Tick Form I-9 on the "
+                           "Documents step, or on Who Signs change HR to Gets A Copy or remove that step.")
             else:
                 out.append(f'{role_label(step["role"])} signs as "{step["key"]}", but no document has a signature '
                            f'block for "{step["key"]}" - add one in Documents, or make the step Approves or Gets A Copy.')

@@ -274,7 +274,7 @@ export function DocumentsPacketEditor({ packet, event, eventLabel, companyId: st
     // Everything checked before saving - the first problem opens its step.
     const bad = STEPS.find(([k]) => stepProblems(k).length);
     if (bad) { setStep(bad[0]); setTried(true); return; }
-    setBusy(true);
+    setBusy(true); setServerProblems([]);
     try {
       const saved = await api.saveDocumentsPacket({
         id: p.id, entity_id: companyId || '', event, name: p.name.trim(), role_ids: p.roleIds,
@@ -780,8 +780,14 @@ export function DocumentsPacketEditor({ packet, event, eventLabel, companyId: st
 
         <div style={{ overflowY: 'auto', flex: 1, padding: '0 28px 24px' }}>
           {body}
-          {shown.map(x => <Problem key={x}>{x}</Problem>)}
         </div>
+
+        {/* Above Save, never at the end of the scroll: a refused save looked like nothing happened (12/23/2026). */}
+        {shown.length > 0 && (
+          <div role="alert" style={{ padding: '0 28px 12px', maxHeight: '30%', overflowY: 'auto', flexShrink: 0 }}>
+            {shown.map(x => <Problem key={x}>{x}</Problem>)}
+          </div>
+        )}
 
         <div style={{ padding: '14px 28px', borderTop: '1px solid var(--line)', display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0 }}>
           {stepIndex > 0 && step !== 'ready' && (

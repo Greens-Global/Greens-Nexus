@@ -172,6 +172,14 @@ class PacketDocsTests(unittest.TestCase):
         body.update(kw)
         return self.client.put("/hr/packets/documents", json=body)
 
+    def test_unticking_the_i9_says_what_to_do_with_hrs_step(self):
+        flow = [{"key": "company", "role": "hr", "action": "sign"},
+                {"key": "employee", "role": "employee", "action": "sign"},
+                {"key": "copy", "role": "hr", "action": "sign", "once": True}]
+        us = dict(event="hire", country="US", worker_type="employee", flow=flow)
+        self.assertEqual([p for p in self._problems(**us, federal_forms=["i9"]) if "HR is set" in p], [])
+        self.assertTrue(any("Tick Form I-9" in p for p in self._problems(**us, federal_forms=["w4"])))
+
     def test_a_copied_role_packet_may_change_who_it_is_for_but_not_clash(self):
         """Copy From (Neil, Oct 22): the same role as employee and as contractor,
         or in another country, are two packets; the same hires twice is refused."""
