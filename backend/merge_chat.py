@@ -16,8 +16,9 @@ named a chat that no longer existed, and 191 notices never went out. When the
 person who merged has no Teams session in Nexus, one of the other developers
 (changelog_prs.GITHUB_PEOPLE) posts it; the message always says who merged.
 
-Each backend only hears about its own branch (task_config.deployment_branch):
-the dev API posts merges into dev, the prod API merges into main.
+PRODUCTION posts every merge, into dev and main alike (Neil, 12/22/2026): the
+dev API may not post to Teams (dev_guard.py) - its posts were answered as sent
+and never arrived - so it queues none.
 
 Delivery rides the ticket Teams queue (`ticket_teams_message`, kind
 "merge_chat", `ticket_id` = "github-pr:<branch>:<number>") like the feature
