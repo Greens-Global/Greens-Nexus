@@ -195,8 +195,10 @@ describe('Nexus Sign external signing page', () => {
     // has to be a promise about the click (Sagar, Sep 22 2026).
     const next = await screen.findByRole('button', { name: /Next field:/i });
     expect(next.textContent).toMatch(/NEXT/);
-    expect(next.textContent).toMatch(/Signature/i);
-    expect(next.textContent).not.toMatch(/Insurance confirmed/);
+    // It stands at the optional name box: every empty box is a stop now
+    // (Neil, 12/22/2026), and the next one down the page is the checkbox.
+    expect(next.textContent).toMatch(/Insurance confirmed/);
+    expect(next.textContent).not.toMatch(/Optional/);
   });
 
   it('reads END at the last field, and goes to the finish bar', async () => {
@@ -205,7 +207,8 @@ describe('Nexus Sign external signing page', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Start signing/i }));
     // Step on to the last field: from there nothing follows, so the tab stops
     // promising a next field and offers the end of the document instead.
-    fireEvent.click(await screen.findByRole('button', { name: /Next field:/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Next field:.*Insurance/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Next field:.*Signature/i }));
     const end = await screen.findByRole('button', { name: /Go to the end of the document/i });
     expect(end.textContent.replace(/\s+/g, ' ').trim()).toBe('END');
 

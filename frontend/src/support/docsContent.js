@@ -1225,7 +1225,8 @@ export const DOCS = [
           'A PDF with no fields of its own gets Suggested Fields: Nexus reads its Signature, By, Date, Name and Initials lines and places a field on each, with one line saying what it placed and Undo.',
           'To send the same paper to many people, turn on Send To Many, paste or type the list (up to 100), place the fields once for Each Person and send - each person gets their own envelope. Anyone who could not be sent stays on the list with the reason.',
           'Click Send. Signers get an email link and no login is needed. Nexus Sign then opens Sent Requests with your new envelope open.',
-          'Signing: a bar pinned to the top of the screen always shows how many required fields are done (click it for the list of what is left) and Finish, which turns on once every required field is filled. The yellow START / NEXT tab walks through the fields, and Finish is also under the document.',
+          'Signing: a bar pinned to the top of the screen always shows how many required fields are done (click it for the list of what is left) and Finish, which turns on once every required field is filled. The yellow START / NEXT tab stops at every empty field down the pages, optional ones too, and Finish is also under the document.',
+          'A signer can leave halfway: answers save as they type, and the same link opens again at the first empty field. A private answer such as a Social Security number comes back as a mask (Saved ***-**-6789). The signature itself is added again. Links in the document open in a new tab, and a packet\'s pages are numbered as one, matching its contents page.',
         ],
       },
       {

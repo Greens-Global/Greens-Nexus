@@ -196,7 +196,7 @@ export default function ExternalActivate({ token }) {
                   : 'We emailed you a 6-digit code. Check spam if you don\'t see it.'}
             </p>
             <input style={{ ...field, fontSize: 24, letterSpacing: 10, textAlign: 'center', fontWeight: 700 }}
-              inputMode="numeric" autoFocus maxLength={6} placeholder="______" value={code}
+              inputMode="numeric" autoFocus placeholder="______" value={code}
               onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
               onKeyDown={e => { if (e.key === 'Enter' && code.length === 6) verify(); }} />
             {error && <div style={{ margin: '10px 0 0', fontSize: 13, fontWeight: 600, color: '#b91c1c' }}>{error}</div>}
@@ -225,7 +225,7 @@ export default function ExternalActivate({ token }) {
               Email verified. We texted a 6-digit code to {sentTo?.hint || 'your phone'} - enter it to finish.
             </p>
             <input style={{ ...field, fontSize: 24, letterSpacing: 10, textAlign: 'center', fontWeight: 700 }}
-              inputMode="numeric" autoFocus maxLength={6} placeholder="______" value={code}
+              inputMode="numeric" autoFocus placeholder="______" value={code}
               onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
               onKeyDown={e => { if (e.key === 'Enter' && code.length === 6) verifyPhone(); }} />
             {error && <div style={{ margin: '10px 0 0', fontSize: 13, fontWeight: 600, color: '#b91c1c' }}>{error}</div>}

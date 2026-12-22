@@ -10,6 +10,18 @@ import { useReducedMotion } from '../../lib/motion';
 const BASE_SCALE = 1.6;
 const MAX_PX = 3200;   // the widest a page is ever drawn, in pixels
 
+// The web and email links on a page, as fractions of it. pdf.js gives `url` only
+// for a safe address; anything else stays plain ink.
+async function pageLinks(page) {
+  const vp = page.getViewport({ scale: 1 });
+  const found = await page.getAnnotations().catch(() => []);
+  return found.filter(a => a.subtype === 'Link' && a.url).map(a => {
+    const [x1, y1, x2, y2] = vp.convertToViewportRectangle(a.rect);
+    return { url: a.url, x: Math.min(x1, x2) / vp.width, y: Math.min(y1, y2) / vp.height,
+      w: Math.abs(x2 - x1) / vp.width, h: Math.abs(y2 - y1) / vp.height };
+  });
+}
+
 async function drawPage(pdf, n, scale) {
   const page = await pdf.getPage(n);
   const vp = page.getViewport({ scale });
@@ -29,7 +41,10 @@ async function drawPage(pdf, n, scale) {
 // `labels={false}` drops the "Page 2 of 5" line over each page for a caller
 // that says it in its own toolbar from `onPageInView(index, count)` - over the
 // first page that line sat under the field editor's zoom buttons (12/01/2026).
-export function PdfDoc({ url, file, zoom = 1, renderOverlay, onPageSeen, onPageCount, labels = true, onPageInView, maxWidth = 980 }) {
+// `links` makes the page's own links open (signing only: in an editor they
+// would take the click that places a field). `firstPage` / `totalPages` number
+// a packet's documents as one run, the way its contents page does.
+export function PdfDoc({ url, file, zoom = 1, renderOverlay, onPageSeen, onPageCount, labels = true, onPageInView, maxWidth = 980, links = false, firstPage = 1, totalPages = 0 }) {
   const reduce = useReducedMotion();
   // The page most in view, for onPageInView: one observer over every page.
   const pageEls = useRef([]);
@@ -61,13 +76,13 @@ export function PdfDoc({ url, file, zoom = 1, renderOverlay, onPageSeen, onPageC
         const pdf = await pdfjs.getDocument({ data: buf }).promise;
         const out = [];
         for (let i = 1; i <= pdf.numPages; i++) {
-          out.push({ dataUrl: await drawPage(pdf, i, BASE_SCALE) });
+          out.push({ dataUrl: await drawPage(pdf, i, BASE_SCALE), links: links ? await pageLinks(await pdf.getPage(i)) : [] });
         }
         if (live) { pdfRef.current = pdf; setPages(out); onPageCount?.(out.length); }
       } catch (e) { if (live) setError(e?.message || 'Could not render the PDF.'); }
     })();
     return () => { live = false; };
-  }, [url, file]);
+  }, [url, file, links]);
 
   const pageCount = pages ? pages.length : 0;
   useEffect(() => {
@@ -88,7 +103,7 @@ export function PdfDoc({ url, file, zoom = 1, renderOverlay, onPageSeen, onPageC
       for (let i = 1; i <= pdf.numPages && live; i++) {
         const dataUrl = await drawPage(pdf, i, scale);
         if (!live || pdfRef.current !== pdf) return;
-        setPages(ps => (ps ? ps.map((p, k) => (k === i - 1 ? { dataUrl } : p)) : ps));
+        setPages(ps => (ps ? ps.map((p, k) => (k === i - 1 ? { ...p, dataUrl } : p)) : ps));
       }
     }, 250);
     return () => { live = false; clearTimeout(t); };
@@ -139,8 +154,12 @@ export function PdfDoc({ url, file, zoom = 1, renderOverlay, onPageSeen, onPageC
           }}
           style={{ position: 'relative', width: `${Math.round(zoom * 100)}%`, maxWidth, boxShadow: '0 2px 12px rgba(0,0,0,0.14)', borderRadius: 4, background: '#fff' }}>
           <img src={p.dataUrl} alt={`Page ${i + 1}`} style={{ width: '100%', display: 'block', borderRadius: 4 }} draggable={false} />
+          {(p.links || []).map((l, k) => (
+            <a key={k} href={l.url} target="_blank" rel="noopener noreferrer" title={l.url} aria-label={`Open ${l.url}`}
+              style={{ position: 'absolute', left: `${l.x * 100}%`, top: `${l.y * 100}%`, width: `${l.w * 100}%`, height: `${l.h * 100}%` }} />
+          ))}
           {renderOverlay?.(i)}
-          {labels && <span style={{ position: 'absolute', top: -19, right: 2, fontSize: 11, color: 'var(--muted)', fontWeight: 600 }}>Page {i + 1} of {pages.length}</span>}
+          {labels && <span style={{ position: 'absolute', top: -19, right: 2, fontSize: 11, color: 'var(--muted)', fontWeight: 600 }}>Page {firstPage + i} of {totalPages || pages.length}</span>}
         </div>
       ))}
     </div>

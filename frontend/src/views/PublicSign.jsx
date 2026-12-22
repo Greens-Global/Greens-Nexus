@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { FileSignature, CheckCircle, XCircle, AlertTriangle, Lock, Download, Clock, Mail, Phone } from 'lucide-react';
 import { API_BASE } from '../api';
 import { SigningDoc } from '../components/ESign';
+import { SIGN_GREEN } from '../components/esign/signerColors';
 // US date format everywhere in user-facing copy (CLAUDE.md) - the expiry read
 // as 2026-09-25 to the signer.
 import { formatDate } from '../lib/datetime';
@@ -74,6 +75,18 @@ export default function PublicSign({ token }) {
   // Returning a signed paper copy. Multipart, like the upload fields, and on
   // success the payload reloads so the page shows the completed state rather
   // than the signing screen the person just stepped out of.
+  const saveApi = useCallback(
+    (field_values, opts) => pfetch(`/esign/public/${token}/progress`,
+      { method: 'POST', body: JSON.stringify({ field_values, access_code: code }), ...opts }),
+    [token, code]);
+
+  // Green on the page itself, so its popups are green too.
+  useEffect(() => {
+    const root = document.documentElement.style;
+    for (const [k, v] of Object.entries(SIGN_GREEN)) root.setProperty(k, v);
+    return () => { for (const k of Object.keys(SIGN_GREEN)) root.removeProperty(k); };
+  }, []);
+
   const historyApi = useCallback(
     () => pfetch(`/esign/public/${token}/history`, { code }),
     [token, code]);
@@ -449,7 +462,7 @@ export default function PublicSign({ token }) {
       )}
       <SigningDoc payload={payload} busy={busy} onSubmit={submit} onAct={act} onDecline={decline}
         gateApi={gateApi} onCleared={() => load()} uploadApi={uploadApi} paperApi={paperApi}
-        historyApi={historyApi} copyApi={copyApi} fieldError={fieldError} finishSlot={finishSlot}
+        historyApi={historyApi} saveApi={saveApi} copyApi={copyApi} fieldError={fieldError} finishSlot={finishSlot}
         about={phoneSigning ? <>{senderLines}{details}</> : null} />
     </>,
     gated ? 760 : 1140);
