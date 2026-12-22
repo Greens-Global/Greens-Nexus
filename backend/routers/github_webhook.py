@@ -28,7 +28,8 @@ even for a merge into the other branch - a "merged to main" notification
 landing in the dev DB, invisible to anyone on nexus.greensglobal.com.
 task_config.deployment_branch() gates each deployment to the one branch its own
 database's admins actually care about, via WEBSITE_SITE_NAME - the exact "dev"
-(anywhere in the name) vs prod split app_url.py already uses.
+(anywhere in the name) vs prod split app_url.py already uses. The Teams post is
+the one exception: production makes it for both branches (merge_chat.py).
 
 THE DRAFTING HANDOFF. This request does no generation of its own: it moves the
 persisted due time in changelog_auto.py and returns. GitHub allows a webhook
@@ -130,6 +131,14 @@ async def github_webhook(request: Request, background_tasks: BackgroundTasks,
     if not target:
         return {"ok": True}
     env_branch = deployment_branch()
+    # IT > -Announcements in Teams hears about a merge into EITHER branch from
+    # production alone: dev may not post to Teams (dev_guard.py). Queued off
+    # the loop; the post goes after the answer.
+    if env_branch != "dev":
+        import merge_chat
+        row = await asyncio.to_thread(merge_chat.queue, db, pr, base_ref)
+        if row is not None:
+            background_tasks.add_task(merge_chat.deliver_now, row.id)
     if env_branch and base_ref != env_branch:
         # This deployment's DB isn't the one whose admins should hear about a
         # merge into the OTHER branch - the other backend's own webhook call
@@ -150,12 +159,6 @@ async def github_webhook(request: Request, background_tasks: BackgroundTasks,
              f"deploying to {site}.\n{url}",
         ref_id=str(number),
     )
-    # IT > -Announcements in Teams hears about it too (merge_chat.py). Queued
-    # off the loop; the post goes after the answer.
-    import merge_chat
-    row = await asyncio.to_thread(merge_chat.queue, db, pr, base_ref)
-    if row is not None:
-        background_tasks.add_task(merge_chat.deliver_now, row.id)
     if base_ref == "dev":   # Build Mode (Oct 24 2026): pins this PR fixed -> "Fixed - Verify" (off the loop, like the draft)
         from routers import dev_notes
         await asyncio.to_thread(dev_notes.mark_fixed_for_pr, db, number, pr.get("merge_commit_sha") or "")

@@ -10,11 +10,15 @@ It comes from the GitHub webhook Nexus already has (`/webhooks/github`, which
 bells the Super Administrators), so it covers every merge - the GitHub button,
 a terminal, anyone's Claude. Code: `backend/merge_chat.py`.
 
+**Production posts them all**, merges into `dev` included: the dev site never
+sends to Teams (`backend/dev_guard.py`), and GitHub tells both sites about every
+merge. So a change to this code takes effect with the next production release.
+
 ## Nothing to Set Up
 
 - **Where:** `CHANNEL` in `backend/merge_chat.py`. To move it, change that line.
 - **Who it posts as:** the person who merged. If they have no Teams session in
-  Nexus on that site, another developer posts it, and the message still says
+  Nexus (production), another developer posts it, and the message still says
   who merged. The developers are `GITHUB_PEOPLE` in `backend/changelog_prs.py`:
   a new developer is one line there.
 - `NEXUS_MERGE_CHAT_TOPIC` and `NEXUS_MERGE_CHAT_POSTERS` in Azure are no
