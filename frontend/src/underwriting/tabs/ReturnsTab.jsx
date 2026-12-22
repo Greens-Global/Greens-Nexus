@@ -8,6 +8,7 @@ import { DataTable, Field, Fields, Lines, Num, Pick, Section } from '../ui';
 import { HINT, TONE, count, fmtBy, money, monthWords, mult, pct } from '../lib';
 import { CashChart, Figure, FigureRow, Tornado } from '../charts';
 import { equityFlowSpec, profitBridgeSpec, whenToSellSpec } from '../viz/specs';
+import { useMarketRates } from '../../lib/marketRates';
 import { cashFlowRows, cellText } from '../package/cashflow';
 
 /** Run something heavy a beat after the model settles, so typing never waits on it. */
@@ -64,7 +65,8 @@ function Sensitivity({ model, result, market }) {
   const x = has(xKey) ? xKey : drivers[0]?.key;
   const y = has(yKey) && yKey !== x ? yKey : drivers.find((d) => d.key !== x)?.key;
   const mKey = metrics.some((d) => d.key === metric) ? metric : 'levered_irr';
-  const grid = useSettled(() => (x && y ? sensitivityGrid(model, { x: { key: x }, y: { key: y }, metric: mKey }, { market }) : null), [model, market, x, y, mKey]);
+  const rates = useMarketRates();
+  const grid = useSettled(() => (x && y ? sensitivityGrid(model, { x: { key: x }, y: { key: y }, metric: mKey }, { market, rates }) : null), [model, market, rates, x, y, mKey]);
   const rule = model.criteria.find((c) => c.metric === mKey);
   const fails = (v) => (rule && v !== null ? (rule.op === '>=' ? v < rule.value - 1e-9 : v > rule.value + 1e-9) : false);
   if (!x || !y) return <div style={{ ...HINT, padding: '10px 0' }}>Add a price, income or a loan to see how the answer moves.</div>;
@@ -132,7 +134,8 @@ function PriceGoal({ model, update }) {
 
 /** Every year we could sell in: the model run again with the hold set to it. The plan is the bold row. */
 function WhenToSell({ model, market, update }) {
-  const out = useSettled(() => whenToSell(model, { market }), [model, market]);
+  const rates = useMarketRates();
+  const out = useSettled(() => whenToSell(model, { market, rates }), [model, market, rates]);
   if (!out) return <div style={{ ...HINT, padding: '14px 0' }}>Working it out...</div>;
   if (!out.best) return <div style={{ ...HINT, padding: '10px 0' }}>Add a price and income to see what each year of holding earns.</div>;
   const read = whenToSellRead(out);

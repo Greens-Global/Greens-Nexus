@@ -7,6 +7,9 @@
 // is the component its module owns, borrowed by AdminConsole.jsx.
 import { useCallback, useEffect, useState } from 'react';
 import { useGroupDirty } from '../lib/groupDirty';
+import { useDraft } from '../lib/useDraft';
+import SaveRow from '../components/SaveRow';
+import { NumberBox, SettingRow } from '../components/settings/SettingsUI';
 import { Check } from 'lucide-react';
 import { api } from '../api';
 import { useRole } from '../contexts/RoleContext';
@@ -104,6 +107,40 @@ export function UnitRulesPanel() {
   if (err) return <ErrorBanner message={err} onRetry={load} />;
   if (!rules) return <SkeletonBlocks count={2} height={44} borderRadius={10} />;
   return <UnitClasses rules={rules} canEdit={canAccessModule('operations', 'manager', 'editor')} onSaved={load} />;
+}
+
+// ── Accounting > Refinance Spread (Neil, 12/21/2026) ────────────────────────
+// What Accounting > Loans prices a loan coming due at: today's 10-Year + this.
+export function RefiSpreadPanel() {
+  const [saved, setSaved] = useState(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => {
+    setErr('');
+    api.markets().then((d) => setSaved(String(d?.refiSpreadPct ?? 2))).catch((e) => setErr(e?.message || 'Could not load the spread.'));
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  const { draft, setDraft, dirty, reset } = useDraft(saved);
+  const bad = draft === '' || draft == null || !(Number(draft) >= 0 && Number(draft) <= 10);
+  const save = async () => {
+    if (bad) return;
+    setBusy(true); setErr('');
+    try { const r = await api.saveRefiSpread(Number(draft)); setSaved(String(r.refiSpreadPct)); }
+    catch (e) { setErr(e?.message || 'Could not save the spread.'); }
+    finally { setBusy(false); }
+  };
+  useGroupDirty(dirty, save);
+  if (saved == null && err) return <ErrorBanner message={err} onRetry={load} />;
+  if (saved == null) return <SkeletonBlocks count={1} height={44} borderRadius={10} />;
+  return (
+    <div>
+      <SettingRow title="Refinance Spread"
+        desc="Accounting > Loans says what the loans due in the next 24 months would cost a year more refinanced at today's 10-Year Treasury plus this."
+        control={<NumberBox value={draft ?? ''} onChange={setDraft} min={0} max={10} step="0.05" unit="%" label="Refinance spread" width={84} />} />
+      {err && <div role="alert" style={{ color: 'var(--danger, #b42318)', fontSize: 12, marginTop: 6 }}>{err}</div>}
+      <SaveRow dirty={dirty} busy={busy} onSave={save} onDiscard={reset} saveDisabled={bad} />
+    </div>
+  );
 }
 
 // ── Workforce Analytics > App & Website Ratings ──────────────────────────────

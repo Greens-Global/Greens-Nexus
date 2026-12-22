@@ -13,7 +13,7 @@ import { requestReportDrill } from './drill';
 import LinesPanel from './LinesPanel';
 import NewButton from '../NewButton';
 import AnchoredMenu from '../AnchoredMenu';
-import { GROUPS, NEEDS, STATUSES, expectedPaid, groupLoans, maturityWords, missingTerms, needsOk, owedTotal, owing, periodMonths, statusOk, summaryParts } from './loansView';
+import { GROUPS, NEEDS, STATUSES, expectedPaid, groupLoans, marketLine, maturityWords, missingTerms, needsOk, owedTotal, owing, periodMonths, statusOk, summaryParts, underIndex } from './loansView';
 import { downloadBlob, iso, presetRange } from './reportModel';
 import { useAccountingPrefs } from './prefs';
 import { linesFile } from './linesExport';
@@ -32,6 +32,7 @@ import { offerBody, offersFor } from './loanTermModel';
 import { WarnMark } from './warnMark';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import { createPortal } from 'react-dom';
+import { useMarketRates } from '../../lib/marketRates';
 
 // Accounting -> Loans & Financing (Neil and Charmi, 10/02: "Nothing has been
 // done on Loans & Financing for me to review"). The loans table was empty on
@@ -518,7 +519,8 @@ export default function LoansTab({ canEdit = false }) {
   const error = loading ? null : res.error;      // Error | null
   const review = res.data;
 
-  const all = useMemo(() => review?.loans || [], [review]);
+  const rates = useMarketRates();
+  const all = useMemo(() => (review?.loans || []).map((r) => (underIndex(r, rates) ? { ...r, underIndex: true } : r)), [review, rates]);
   const asOf = review?.to || period.to;
   const filtered = useMemo(() => visibleLoans(all, { type, text, status, needs, lenders, matures, asOf }), [all, type, text, status, needs, lenders, matures, asOf]);
   // Neil, 12/11/2026: Entities, Lenders and Internal or External are on the bar;
@@ -928,6 +930,7 @@ export default function LoansTab({ canEdit = false }) {
               <button type="button" className="pick" onClick={clearSentencePicks}>Show All</button>
             </span>
           )}
+          {rates?.t10 && <div className="quiet" style={{ marginTop: 4, fontSize: 12 }}>{marketLine(all, rates, { asOf })}</div>}
         </div>
       ) : loading ? <span className="nx-skel" role="status" aria-label="Loading" style={{ display: 'block', width: 420, maxWidth: '100%', height: 12, borderRadius: 6 }} /> : null)}
 

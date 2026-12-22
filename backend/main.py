@@ -6652,3 +6652,5 @@ from routers import ir_underwriting as ir_underwriting_router  # noqa: E402 - no
 app.include_router(ir_underwriting_router.router)  # /investor-relations/underwriting: Start the Raise from an Underwriting deal under contract (Neil, 12/10/2026)
 from routers import builders as builders_router  # noqa: E402 - no table: a file the deploy wrote
 app.include_router(builders_router.router)  # GET /whats-new/builders: who built Nexus, Administrators only (Neil, 12/16/2026)
+from routers import markets as markets_router  # noqa: E402 - no table: public rates, read and kept in memory
+app.include_router(markets_router.router)  # GET /markets: today's US rates and the stock indexes, everyone signed in (Neil, 12/21/2026)

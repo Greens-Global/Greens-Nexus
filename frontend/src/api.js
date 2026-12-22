@@ -2274,6 +2274,9 @@ export const api = {
   // ── Weather widget (Sep 29) - Open-Meteo through the API, see routers/weather.py ──
   weather:          (lat, lon, units = 'imperial') => req(`/weather?lat=${lat}&lon=${lon}&units=${units}`),
   weatherPlaces:    (q)         => req(`/weather/places?q=${encodeURIComponent(q)}`),
+  // Markets & Rates (12/21/2026) - backend/routers/markets.py
+  markets:          ()          => req('/markets'),
+  saveRefiSpread:   (pct)       => req('/markets/refi-spread', { method: 'PUT', body: JSON.stringify({ pct }) }),
   weatherPlaceName: (lat, lon)  => req(`/weather/place-name?lat=${lat}&lon=${lon}`),
 
   // ── Timecard Notes column (Charmi, Sep 29) - manager/HR note per day; read

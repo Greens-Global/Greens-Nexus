@@ -38,6 +38,23 @@ function annualIndex(basePct, byYear, n) {
   return out;
 }
 
+/** Today's rates as figures (ratios), from `opts.rates` = lib/marketRates.js's
+ *  `{ t10: { pct }, sofr: { pct } }`. No rates = every figure null. The loan is
+ *  the first one with a rate. */
+export function ratesFigures(r, m) {
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const t10 = num(r?.t10?.pct);
+  const sofr = num(r?.sofr?.pct);
+  const loan = (m.loans || []).find((l) => Number(l.ratePct) > 0 && Number.isFinite(Number(l.ratePct)));
+  const cap = Number(m.exit?.capRatePct);
+  return {
+    t10_today: t10 === null ? null : t10 / 100,
+    sofr_today: sofr === null ? null : sofr / 100,
+    exit_cap_over_t10: t10 === null || !(cap > 0) ? null : (cap - t10) / 100,
+    loan_over_t10: t10 === null || !loan ? null : (Number(loan.ratePct) - t10) / 100,
+  };
+}
+
 export function runModel(raw, opts = {}) {
   const m = opts.normalized ? raw : normalizeModel(raw);
   const warnings = [];
@@ -65,6 +82,7 @@ export function runModel(raw, opts = {}) {
   // things to check. With no study every market figure is "no figure".
   const mkt = opts.market ? marketFigures(opts.market, m, { today: opts.today }) : null;
   const mktMetrics = mkt ? mkt.metrics : NO_MARKET_METRICS;
+  const rateMetrics = ratesFigures(opts.rates, m);
 
   const scope0 = {
     price: P.price, nrsf_planned: plannedSf, units_planned: plannedUnits, nrsf_existing: existingSf, units_existing: existingUnits,
@@ -72,6 +90,7 @@ export function runModel(raw, opts = {}) {
     rent_vs_market: mktMetrics.rent_vs_market ?? 0, sf_per_person: mktMetrics.sf_per_person ?? 0, comp_occ: mktMetrics.comp_occ ?? 0,
     new_supply: mktMetrics.new_supply ?? 0, comp_count: mktMetrics.comp_count ?? 0,
     price_vs_comps: mktMetrics.price_vs_comps ?? 0, comp_cap: mktMetrics.comp_cap ?? 0,
+    ...Object.fromEntries(Object.entries(rateMetrics).map(([k, v]) => [k, v ?? 0])),
   };
   const varErrors = {};
   for (const v of m.variables) {
@@ -530,6 +549,7 @@ export function runModel(raw, opts = {}) {
     expense_ratio: years[0]?.egi > 0 ? years[0].opex / years[0].egi : null,
     rent_vs_market: mktMetrics.rent_vs_market, sf_per_person: mktMetrics.sf_per_person, comp_occ: mktMetrics.comp_occ,
     new_supply: mktMetrics.new_supply, price_vs_comps: mktMetrics.price_vs_comps, comp_cap: mktMetrics.comp_cap,
+    ...rateMetrics,
   };
   if (mkt) for (const w of mkt.warnings) warn(w.text, w.where);
 
@@ -562,5 +582,6 @@ export function runModel(raw, opts = {}) {
     equity: { contributed, distributed }, waterfall: wf, metrics, custom, lineErrors, varErrors, scope: mscope,
     sizes: { plannedSf, plannedUnits, existingSf, existingUnits },
     market: mkt,
+    ratesAsOf: rateMetrics.t10_today === null ? null : (opts.rates?.asOf || null),
   };
 }

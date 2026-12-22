@@ -95,6 +95,16 @@ can test. The formula language is arithmetic, comparisons, `and` / `or` /
 `eval`. A name it does not know is an error shown beside the line, never a
 silent zero.
 
+Today's rates (12/21/2026, `GET /markets`, `lib/marketRates.js`) are four more
+figures a rule or a formula can read: Exit Cap Over the 10-Year
+(`exit_cap_over_t10`), Loan Rate Over the 10-Year (`loan_over_t10`, the first
+loan with a rate), 10-Year Treasury Today (`t10_today`) and SOFR Today
+(`sofr_today`). Like the market study's they move no dollar, and with no rates
+read there is no figure (a rule on one then does not pass). The Capital tab
+says each loan's rate and the exit cap rate against today's 10-Year, and the
+package's Debt section ends with one line, "Rates on <date>: ...". The saved
+headline is worked out with the rates the screen had at the save.
+
 ## The market study and competitor tracking
 
 `engine/market.js` is the ONE place the market figures are worked out
