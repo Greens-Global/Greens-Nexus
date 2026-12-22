@@ -580,12 +580,19 @@ class FakeIntacct:
             key = _re.search(r"RECORDKEY = '(\d+)'", fn).group(1)
             return httpx.Response(200, text=self._ok(self._data("CCTRANSACTIONENTRY", self.cards[key]["lines"])))
         if fn.startswith("<update><CCTRANSACTION>"):
-            key = _re.search(r"<RECORDNO>(\d+)</RECORDNO>", fn).group(1)
+            # Intacct's real answer (12/23/2026, entry 4417).
+            return httpx.Response(200, text=("<response><control><status>success</status></control><operation><authentication><status>success</status>"
+                                             "</authentication><result><status>failure</status><errormessage><error><description2>API operation "
+                                             "'UPDATE' cannot be performed on objects of type cctransaction</description2>"
+                                             "</error></errormessage></result></operation></response>"))
+        if fn.startswith("<update_cctransaction "):
+            key = _re.search(r'key="(\d+)"', fn).group(1)
             c = self.cards[key]
             back = {"GLACCOUNTNO": "ACCOUNTNO", "PAYMENTAMOUNT": "TRX_AMOUNT"}
-            for old_line, item in zip(c["lines"], _re.findall(r"<CCPAYITEM>(.*?)</CCPAYITEM>", fn)):
+            for num, item in _re.findall(r'<updateccpayitem line_num="(\d+)">(.*?)</updateccpayitem>', fn):
+                old_line = c["lines"][int(num) - 1]
                 for k, v in _re.findall(r"<(\w+)>([^<]*)</\1>", item):
-                    old_line[back.get(k, k)] = v
+                    old_line[back.get(k.upper(), k.upper())] = v
             # Intacct makes the summary again from the card lines.
             for gl in self.batches["5001"]["lines"]:
                 if gl["LINE_NO"] == "1":
@@ -608,7 +615,7 @@ class FakeIntacct:
             ]}
 
     def updates(self):
-        return [c for c in self.calls if c.startswith("<update>")]
+        return [c for c in self.calls if c.startswith("<update>") or c.startswith("<update_cctransaction ")]
 
     def creates(self):
         return [c for c in self.calls if c.startswith("<create>")]
@@ -1175,8 +1182,12 @@ class EditOriginalTests(_Base):
         self.assertEqual(r.status_code, 200, r.text)
         sent = self.fake.updates()
         self.assertEqual(len(sent), 1)
-        self.assertTrue(sent[0].startswith("<update><CCTRANSACTION><RECORDNO>801</RECORDNO>"), sent[0])
-        self.assertIn("<DESCRIPTION>Tape</DESCRIPTION><PAYMENTAMOUNT>20.00</PAYMENTAMOUNT>", sent[0])     # the other line as read
+        # 12/23/2026: Intacct changes a card transaction only through the legacy
+        # update_cctransaction, a line by its number - and only the changed line goes.
+        self.assertTrue(sent[0].startswith('<update_cctransaction key="801"><updateccpayitems><updateccpayitem line_num="1">'), sent[0])
+        self.assertIn("<glaccountno>61000</glaccountno>", sent[0])
+        self.assertNotIn('line_num="2"', sent[0])                       # the other line is left as it is
+        self.assertNotIn("Tape", sent[0])
         self.assertNotIn("GLBATCH", sent[0])
         self.assertEqual(self._review(rv["id"]).reclass_status, "Pushed")
         self.assertEqual(self._log()[-1][0], "edited")
@@ -1266,7 +1277,7 @@ class EditOriginalTests(_Base):
 
         def moved(fake, url, body):
             out = real_call(fake, url, body)
-            if "<update><CCTRANSACTION>" in body:
+            if "<update_cctransaction " in body:
                 fake.cards["801"]["lines"][1]["DEPT"] = "9999"           # Intacct's copy moved, nothing sent asked it to
             return out
         intacct_client._default_post = lambda url, body: moved(self.fake, url, body)
@@ -1501,3 +1512,15 @@ class PushPageTests(_Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CardUpdateXmlTest(unittest.TestCase):
+    """12/23/2026: the legacy update_cctransaction, only the changed lines, numbered from 1."""
+
+    def test_only_the_changed_line_goes_by_its_number(self):
+        xml = intacct_client.cctransaction_update_xml({"recordNo": "801", "changed": [1], "lines": [
+            {"GLACCOUNTNO": "63501", "PAYMENTAMOUNT": "5.00", "LOCATIONID": "10001"},
+            {"GLACCOUNTNO": "63203", "PAYMENTAMOUNT": "93.01", "LOCATIONID": "12001", "DEPARTMENTID": "1000", "ALLOCATION": ""}]})
+        self.assertEqual(xml, '<update_cctransaction key="801"><updateccpayitems><updateccpayitem line_num="2">'
+                              "<glaccountno>63203</glaccountno><paymentamount>93.01</paymentamount><departmentid>1000</departmentid>"
+                              "<locationid>12001</locationid></updateccpayitem></updateccpayitems></update_cctransaction>")
