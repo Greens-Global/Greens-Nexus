@@ -573,8 +573,19 @@ def normalize_field_options(options, ) -> list:
     editors still send plain strings today, so both shapes have to read back the
     same or every existing select field would render blank. A missing color is
     assigned from the palette by position rather than left empty, so a field
-    always has usable chips."""
+    always has usable chips.
+
+    An option with no id takes its label as one - unless a renamed option was
+    made with that very name (it keeps its id, and tasks still store it)."""
     out = []
+    taken = {str(o["id"]) for o in (options or []) if isinstance(o, dict) and o.get("id")}
+
+    def new_id(label: str) -> str:
+        oid, n = label, 2
+        while oid in taken:
+            oid, n = f"{label} ({n})", n + 1
+        return oid
+
     for i, o in enumerate(options or []):
         if o is None:
             continue   # str(None) is "None", which would become a real option
@@ -582,7 +593,7 @@ def normalize_field_options(options, ) -> list:
             label = str(o.get("label") or o.get("id") or "").strip()
             if not label:
                 continue
-            opt = {"id": str(o.get("id") or label), "label": label,
+            opt = {"id": str(o.get("id") or new_id(label)), "label": label,
                    "color": o.get("color") or _FIELD_PALETTE[i % len(_FIELD_PALETTE)]}
             # An Intacct entity number beside the name (Neil, 12/17/2026:
             # type the entity's number to pick it - tasks/entityCodes.js).
@@ -593,7 +604,7 @@ def normalize_field_options(options, ) -> list:
         else:
             label = str(o).strip()
             if label:
-                out.append({"id": label, "label": label, "color": _FIELD_PALETTE[i % len(_FIELD_PALETTE)]})
+                out.append({"id": new_id(label), "label": label, "color": _FIELD_PALETTE[i % len(_FIELD_PALETTE)]})
     return out
 
 
