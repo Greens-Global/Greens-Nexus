@@ -1,0 +1,44 @@
+{
+ "form": "ca_568",
+ "title": "CA Form 568",
+ "taxYear": 2025,
+ "sections": [
+  {
+   "key": "568",
+   "title": "CA Form 568, Side 1",
+   "name": "Limited Liability Company Fee and Tax",
+   "page": "Limited Liability Company Return of Income",
+   "lines": [
+    {"id": "f1", "num": "1", "label": "Total income", "find": "Total income from Schedule IW", "calc": ["@income"], "total": true},
+    {"id": "f2", "num": "2", "label": "Limited liability company fee", "find": "Limited liability company fee", "calc": ["@llcfee"]},
+    {"id": "f3", "num": "3", "label": "Annual limited liability company tax", "find": "annual limited liability company tax", "calc": ["@llctax"], "key": true, "total": true}
+   ]
+  },
+  {
+   "key": "E",
+   "title": "Schedule E",
+   "name": "For the Owner's Form 1040",
+   "lines": [
+    {"id": "e3", "num": "3", "label": "Rents received", "find": "", "sign": 1},
+    {"id": "e5", "num": "5", "label": "Advertising", "find": "", "sign": -1},
+    {"id": "e6", "num": "6", "label": "Auto and travel", "find": "", "sign": -1},
+    {"id": "e7", "num": "7", "label": "Cleaning and maintenance", "find": "", "sign": -1},
+    {"id": "e8", "num": "8", "label": "Commissions", "find": "", "sign": -1},
+    {"id": "e9", "num": "9", "label": "Insurance", "find": "", "sign": -1},
+    {"id": "e10", "num": "10", "label": "Legal and other professional fees", "find": "", "sign": -1},
+    {"id": "e11", "num": "11", "label": "Management fees", "find": "", "sign": -1},
+    {"id": "e12", "num": "12", "label": "Mortgage interest", "find": "", "sign": -1},
+    {"id": "e14", "num": "14", "label": "Repairs", "find": "", "sign": -1},
+    {"id": "e16", "num": "16", "label": "Taxes", "find": "", "sign": -1},
+    {"id": "e17", "num": "17", "label": "Utilities", "find": "", "sign": -1},
+    {"id": "e18", "num": "18", "label": "Depreciation", "find": "", "sign": -1},
+    {"id": "e19", "num": "19", "label": "Other", "find": "", "sign": -1},
+    {"id": "e20", "num": "20", "label": "Total expenses", "find": "", "calc": ["e5", "e6", "e7", "e8", "e9", "e10", "e11", "e12", "e14", "e16", "e17", "e18", "e19"], "total": true},
+    {"id": "e21", "num": "21", "label": "Rental income", "find": "", "calc": ["e3", "-e20"], "total": true, "key": true},
+    {"id": "ei", "num": "Sch B", "label": "Interest income (Schedule B)", "find": "", "sign": 1},
+    {"id": "eo", "num": "Sch 1", "label": "Other income", "find": "", "sign": 1},
+    {"id": "ex", "num": "-", "label": "Expenses not on the return", "find": "", "sign": -1, "off": true}
+   ]
+  }
+ ]
+}

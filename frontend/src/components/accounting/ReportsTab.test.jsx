@@ -257,9 +257,7 @@ describe('ReportsTab controls', () => {
     await screen.findByText('Rental Income');
     const report = screen.getByLabelText('Report');
     expect(report.tagName).toBe('SELECT');
-    expect([...report.options].map((o) => o.textContent)).toEqual(['Income Statement', 'Balance Sheet', 'Trial Balance', 'General Ledger', 'Credit Card Activity', 'Bank Activity', 'Cash Position', 'Flux Analysis', 'Statement of Cash Flows', 'Budget vs. Actual', 'Spend by Vendor', 'Schedule C (Draft)',
-      // 11/19/2026 (Charmi): the rest of the tax forms.
-      'Schedule E (Draft)', 'Form 1065 (Draft)', 'Form 1065 Schedule L (Draft)', 'Form 1120 (Draft)', 'Form 1120 Schedule L (Draft)', 'CA Form 568 (Draft)', 'Form 1040 (Draft)']);
+    expect([...report.options].map((o) => o.textContent)).toEqual(['Income Statement', 'Balance Sheet', 'Trial Balance', 'General Ledger', 'Credit Card Activity', 'Bank Activity', 'Cash Position', 'Flux Analysis', 'Statement of Cash Flows', 'Budget vs. Actual', 'Spend by Vendor']);
     expect(screen.queryByText('Profit & Loss')).toBeNull();
     // 09/25: the report reloads by itself on every change, so no Refresh button stood here. 10/23 gave each table its
     // own re-read (Sync); step 2 of the 12/06/2026 plan names that one button Refresh on every screen.

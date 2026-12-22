@@ -2325,8 +2325,10 @@ export const api = {
     req(`/accounting/manual-entries?from=${from}&to=${to}${locations.length ? `&locations=${encodeURIComponent(locations.join(','))}` : ''}${journals.length ? `&journals=${encodeURIComponent(journals.join(','))}` : ''}${user ? `&user=${encodeURIComponent(user)}` : ''}${edited ? '' : '&edited=false'}`, { timeoutMs: 120_000 }),
   getAccountingFluxNotes:  (entity, period) => req(`/accounting/flux-notes?entity=${encodeURIComponent(entity || 'all')}&period=${encodeURIComponent(period)}`),
   saveAccountingFluxNote:  (body)           => req('/accounting/flux-notes', { method: 'PUT', body: JSON.stringify(body) }),
-  // 10/27 item 18: Schedule C (Draft) account-to-line mapping, kept in Nexus only. entity '' = every entity.
-  getAccountingTaxLines:   (form = 'schedule_c', entity = '') => req(`/accounting/tax-lines?form=${encodeURIComponent(form)}${entity ? `&entity=${encodeURIComponent(entity)}` : ''}`),
+  // Accounting > Tax Returns (Neil, 12/22/2026): what each company files, the CPA's numbers, notes and estimates, and a person's own line for an account.
+  getAccountingTaxReturns: (year)           => req(`/accounting/tax-returns?year=${year}`),
+  saveAccountingTaxProfile: (code, body)    => req(`/accounting/tax-returns/profiles/${encodeURIComponent(code)}`, { method: 'PUT', body: JSON.stringify(body) }),
+  saveAccountingTaxReturn: (code, year, body) => req(`/accounting/tax-returns/${encodeURIComponent(code)}/${year}`, { method: 'PUT', body: JSON.stringify(body) }),
   saveAccountingTaxLines:  (body)           => req('/accounting/tax-lines', { method: 'PUT', body: JSON.stringify(body) }),
 
   // ── Accounting, Oct 2 (Charmi and Neil, 10/01 call) ──

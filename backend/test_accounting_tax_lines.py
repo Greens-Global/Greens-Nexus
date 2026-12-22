@@ -1,6 +1,6 @@
-"""Accounting > Reports > Schedule C (draft): the account-to-line mapping
-(10/27 triage item 18) - as tests. A row says which Schedule C line one GL
-account adds into, for one entity or every entity; the Accounting grant
+"""Accounting > Tax Returns: a person's own line for an account (10/27's table,
+12/22/2026's forms) - as tests. A row says which line of a form one GL account
+goes on, for one entity or every entity; the Accounting grant
 reads, its editor level writes; a limited person writes their own entities
 only. Kept in Nexus - the accounting service is a recorder and is never
 written to.
@@ -92,29 +92,29 @@ class TaxLineTests(unittest.TestCase):
         finally:
             db.close()
 
-    def _put(self, entity, lines, form="schedule_c"):
+    def _put(self, entity, lines, form="form_1065"):
         return self.client.put("/accounting/tax-lines", json={"form": form, "entity": entity, "lines": [{"accountNo": a, "line": l} for a, l in lines]})
 
     def test_save_read_override_and_remove(self):
         _as(EDITOR)
-        r = self._put("", [("60100", "8"), ("62101", "21"), ("66000", "skip")])
+        r = self._put("", [("60100", "r3"), ("62101", "r11"), ("66000", "skip")])
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(sorted((x["accountNo"], x["line"], x["entity"]) for x in r.json()["lines"]),
-                         [("60100", "8", ""), ("62101", "21", ""), ("66000", "skip", "")])
+                         [("60100", "r3", ""), ("62101", "r11", ""), ("66000", "skip", "")])
         # An entity's own row overrides the every-entity one; both come back for that entity.
-        self.assertEqual(self._put("15000", [("62101", "22")]).status_code, 200)
+        self.assertEqual(self._put("15000", [("62101", "r9")]).status_code, 200)
         _as(VIEWER)
-        got = self.client.get("/accounting/tax-lines?form=schedule_c&entity=15000").json()
+        got = self.client.get("/accounting/tax-lines?form=form_1065&entity=15000").json()
         self.assertEqual(sorted((x["accountNo"], x["line"], x["entity"]) for x in got["lines"]),
-                         [("60100", "8", ""), ("62101", "21", ""), ("62101", "22", "15000"), ("66000", "skip", "")])
+                         [("60100", "r3", ""), ("62101", "r11", ""), ("62101", "r9", "15000"), ("66000", "skip", "")])
         self.assertTrue(all(x["by"] == EDITOR for x in got["lines"]))
         # Every entity only, without a name.
         self.assertEqual(len(self.client.get("/accounting/tax-lines").json()["lines"]), 3)
         # The same account again replaces; an empty line removes; others stay.
         _as(EDITOR)
-        self._put("", [("60100", "18"), ("66000", "")])
+        self._put("", [("60100", "r7"), ("66000", "")])
         lines = {x["accountNo"]: x["line"] for x in self.client.get("/accounting/tax-lines").json()["lines"]}
-        self.assertEqual(lines, {"60100": "18", "62101": "21"})
+        self.assertEqual(lines, {"60100": "r7", "62101": "r11"})
         db = database.SessionLocal()
         try:
             self.assertEqual(db.query(models.AccountingTaxLine).filter(models.AccountingTaxLine.entity == "", models.AccountingTaxLine.account_no == "60100").count(), 1)
@@ -123,44 +123,37 @@ class TaxLineTests(unittest.TestCase):
 
     def test_viewer_reads_only_and_bad_input_is_refused(self):
         _as(VIEWER)
-        self.assertEqual(self.client.get("/accounting/tax-lines").json(), {"form": "schedule_c", "entity": "", "lines": []})
-        self.assertEqual(self._put("", [("60100", "8")]).status_code, 403)
+        self.assertEqual(self.client.get("/accounting/tax-lines").json(), {"form": "form_1065", "entity": "", "lines": []})
+        self.assertEqual(self._put("", [("60100", "r3")]).status_code, 403)
         _as(EDITOR)
-        self.assertEqual(self._put("", [("60100", "99")]).status_code, 400)
-        self.assertEqual(self._put("", [("", "8")]).status_code, 400)
-        self.assertEqual(self._put("", [("60100", "8")], form="form_1120s").status_code, 400)
+        self.assertEqual(self._put("", [("60100", "r99")]).status_code, 400)
+        self.assertEqual(self._put("", [("", "r3")]).status_code, 400)
+        self.assertEqual(self._put("", [("60100", "r3")], form="schedule_c").status_code, 400)   # retired 12/22/2026
         # A line of another form is refused (11/19/2026).
         self.assertEqual(self._put("", [("60100", "k5")], form="form_1120").status_code, 400)
-        self.assertEqual(self._put("bad code!", [("60100", "8")]).status_code, 400)
+        self.assertEqual(self._put("bad code!", [("60100", "r3")]).status_code, 400)
         self.assertEqual(self.client.get("/accounting/tax-lines?form=nope").status_code, 400)
 
     def test_every_tax_form_keeps_its_own_mapping(self):
-        """11/19/2026 (Charmi): Schedule E, 1065 (with Schedule K / L lines),
-        1120, CA 568 and the 1040's entity rows, each under its own form."""
         _as(EDITOR)
-        self.assertEqual(self._put("", [("40100", "3"), ("60100", "11")], form="schedule_e").status_code, 200)
-        self.assertEqual(self._put("", [("80100", "k5"), ("10100", "l1"), ("40100", "r2")], form="form_1065").status_code, 200)
-        self.assertEqual(self._put("", [("40100", "6")], form="form_1120").status_code, 200)
-        self.assertEqual(self._put("", [("40100", "rent")], form="ca_568").status_code, 200)
-        self.assertEqual(self._put("15000", [("return", "schedule_e")], form="form_1040").status_code, 200)
-        bad = self._put("15000", [("return", "8")], form="form_1040")
-        self.assertEqual(bad.status_code, 400, bad.text)
+        self.assertEqual(self._put("", [("80100", "k5"), ("40100", "r2a")], form="form_1065").status_code, 200)
+        self.assertEqual(self._put("", [("40100", "s1a")], form="form_1120s").status_code, 200)
+        self.assertEqual(self._put("", [("40100", "c6")], form="form_1120").status_code, 200)
+        self.assertEqual(self._put("", [("40100", "e3")], form="ca_568").status_code, 200)
+        # A worked out line (a total) and a Schedule L line are never stored.
+        self.assertEqual(self._put("", [("40100", "r23")], form="form_1065").status_code, 400)
+        self.assertEqual(self._put("", [("10100", "l1")], form="form_1065").status_code, 400)
         _as(VIEWER)
         by_form = {f: {x["accountNo"]: x["line"] for x in self.client.get(f"/accounting/tax-lines?form={f}&entity=15000").json()["lines"]}
-                   for f in ("schedule_c", "schedule_e", "form_1065", "form_1120", "ca_568", "form_1040")}
-        self.assertEqual(by_form["schedule_c"], {})
-        self.assertEqual(by_form["schedule_e"], {"40100": "3", "60100": "11"})
-        self.assertEqual(by_form["form_1065"], {"80100": "k5", "10100": "l1", "40100": "r2"})
-        self.assertEqual(by_form["form_1120"], {"40100": "6"})
-        self.assertEqual(by_form["ca_568"], {"40100": "rent"})
-        self.assertEqual(by_form["form_1040"], {"return": "schedule_e"})
+                   for f in ("form_1065", "form_1120s", "form_1120", "ca_568")}
+        self.assertEqual(by_form, {"form_1065": {"80100": "k5", "40100": "r2a"}, "form_1120s": {"40100": "s1a"}, "form_1120": {"40100": "c6"}, "ca_568": {"40100": "e3"}})
 
     def test_limited_caller_stays_inside_their_entities(self):
         _as(LIMITED)
-        self.assertEqual(self._put("15000", [("62101", "21")]).status_code, 200)
-        self.assertEqual(self._put("15900", [("62101", "21")]).status_code, 200)
-        self.assertEqual(self._put("12000", [("62101", "21")]).status_code, 403)
-        self.assertEqual(self._put("", [("62101", "21")]).status_code, 403)
+        self.assertEqual(self._put("15000", [("62101", "r11")]).status_code, 200)
+        self.assertEqual(self._put("15900", [("62101", "r11")]).status_code, 200)
+        self.assertEqual(self._put("12000", [("62101", "r11")]).status_code, 403)
+        self.assertEqual(self._put("", [("62101", "r11")]).status_code, 403)
         self.assertEqual(self.client.get("/accounting/tax-lines?entity=12000").status_code, 403)
         self.assertEqual(self.client.get("/accounting/tax-lines?entity=15000").status_code, 200)
 
@@ -174,7 +167,7 @@ class TaxLineTests(unittest.TestCase):
             return await real(path, params)
         accounting._acct_get = spy
         _as(EDITOR)
-        self._put("", [("60100", "8")])
+        self._put("", [("60100", "r3")])
         self.assertTrue(all(p.endswith("/reports/locations") for p in calls), calls)
 
 

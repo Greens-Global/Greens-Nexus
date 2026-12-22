@@ -1,89 +1,76 @@
-"""Accounting > Reports > Tax (Charmi, 11/19/2026: "We need Sch C, Sch E,
-1040, 1065, form 568, 1120") - as tests. The forms live in one data file
-each (frontend/src/components/accounting/taxForms/*.json); the API keeps the
-lines it may store in tax_forms.py. These tests hold the two together and
-check each file is a well-formed form.
+"""Accounting > Tax Returns: the forms (Neil, 12/22/2026) - as tests. Each form
+is one data file (frontend/src/components/accounting/tax/forms/*.json); the API
+keeps the lines it may store in tax_forms.py. These tests hold the two together,
+check each file is a well-formed form, and pin the line numbers of the 2025
+forms the filed returns use.
 
     python -m pytest test_tax_forms.py -q      (one file per process)
 """
 import json
 import pathlib
+import re
 import unittest
 
 import tax_forms
+import tax_profile_seed
 from routers import accounting_tax_lines
 
-DIR = pathlib.Path(__file__).resolve().parent.parent / "frontend" / "src" / "components" / "accounting" / "taxForms"
-FILES = {"schedule_c", "schedule_e", "form_1065", "form_1120", "ca_568", "form_1040"}
+DIR = pathlib.Path(__file__).resolve().parent.parent / "frontend" / "src" / "components" / "accounting" / "tax" / "forms"
+FILES = {"form_1065", "form_1120s", "form_1120", "ca_568"}
+SPECIAL = {"@net", "@half", "@income", "@llcfee", "@llctax"}
 
 
 def load(name):
     return json.loads((DIR / f"{name}.json").read_text(encoding="utf-8"))
 
 
-def mappable(form):
-    lines = {r["line"] for rep in form["reports"] for r in rep["rows"] if "sign" in r}
-    lines |= {r["line"] for r in form.get("returns", [])}
-    return lines | {"skip"}
+def lines(form):
+    return [(s, line) for s in form["sections"] for line in s["lines"]]
 
 
 class TaxFormFiles(unittest.TestCase):
-    def test_every_form_has_its_file_and_the_api_stores_exactly_its_lines(self):
+    def test_the_api_stores_exactly_the_lines_an_account_can_go_on(self):
         self.assertEqual({p.stem for p in DIR.glob("*.json")}, FILES)
         self.assertEqual(set(tax_forms.FORMS), FILES)
         for name in FILES:
             with self.subTest(form=name):
-                self.assertEqual(mappable(load(name)), tax_forms.FORMS[name])
+                own = {line["id"] for s, line in lines(load(name)) if "sign" in line and s.get("basis") != "bs"}
+                self.assertEqual(own | {"skip"}, tax_forms.FORMS[name])
         self.assertIs(accounting_tax_lines.FORMS, tax_forms.FORMS)
 
     def test_each_file_is_a_well_formed_form(self):
         for name in FILES:
             form = load(name)
             with self.subTest(form=name):
-                self.assertEqual(form["form"], name)
-                self.assertEqual(form["taxYear"], 2025)
-                self.assertIn(2026, form["years"])
-                for rep in form["reports"]:
-                    ids = [r["line"] for r in rep["rows"] if "line" in r]
-                    self.assertEqual(len(ids), len(set(ids)), f"{rep['key']}: a line id twice")
-                    known = set(ids)
-                    groups = {r.get("group") for r in rep["rows"] if "sign" in r}
-                    for r in rep["rows"]:
-                        if "heading" in r:
-                            continue
-                        kinds = [k for k in ("sign", "calc", "manual", "fee", "fixed", "from") if k in r]
-                        self.assertEqual(len(kinds), 1, f"{rep['key']} line {r['line']}: one kind only, got {kinds}")
-                        self.assertTrue(r["label"] and "—" not in r["label"], f"{rep['key']} line {r['line']}: plain hyphens")
-                        for tok in r.get("calc", []):
-                            t = tok.lstrip("-")
-                            if t.startswith("@group:"):
-                                self.assertIn(t[7:], groups, f"{rep['key']}: no group {t}")
-                            elif t.startswith(("@pos:", "@neg:")):
-                                self.assertIn(t[5:], known)
-                            elif t.startswith("@"):
-                                self.assertIn(t, {"@net", "@skipnet", "@unmappednet", "@income"})
-                            else:
-                                self.assertIn(t, known, f"{rep['key']} line {r['line']}: unknown line {t}")
-                        if "fee" in r:
-                            self.assertIn(r["fee"], known)
-                            self.assertTrue(rep.get("feeTiers"))
-                    for label, line, *_ in rep.get("summary", []):
-                        self.assertIn(line, known, f"{rep['key']} summary {label}")
-                # Every suggested line is a line the form can store.
-                for section, rules in (form.get("suggest") or {}).items():
-                    if section in ("never",):
-                        continue
-                    sets = rules.items() if isinstance(rules, dict) else [(section, rules)]
-                    for _sec, rr in sets:
-                        for _rx, line in rr:
-                            if line:    # '' = deliberately no suggestion - the account waits for review
-                                self.assertIn(line, tax_forms.FORMS[name], f"{name} suggests {line}")
+                self.assertEqual((form["form"], form["taxYear"]), (name, 2025))
+                ids = [line["id"] for _, line in lines(form)]
+                self.assertEqual(len(ids), len(set(ids)), "a line id twice")
+                for section, line in lines(form):
+                    self.assertEqual(("sign" in line) + ("calc" in line), 1, line["id"])
+                    self.assertTrue(line["label"] and "—" not in line["label"] and line["num"], line["id"])
+                    re.compile(line.get("find", ""))
+                    for tok in line.get("calc", []):
+                        t = tok.lstrip("-")
+                        self.assertTrue(t in ids or t in SPECIAL, f"{line['id']}: unknown {tok}")
 
-    def test_the_california_llc_fee_tiers(self):
-        rep = load("ca_568")["reports"][0]
-        self.assertEqual(rep["feeTiers"], [[250000, 0], [500000, 900], [1000000, 2500], [5000000, 6000], [None, 11790]])
-        annual = next(r for r in rep["rows"] if r.get("line") == "s3")
-        self.assertEqual(annual["fixed"], 800)
+    def test_the_december_2025_form_8825_and_the_2025_schedule_k(self):
+        """The drafts used the old numbers; these are the ones on the filed 2025 returns."""
+        num = {line["id"]: line["num"] for _, line in lines(load("form_1065"))}
+        self.assertEqual([num[i] for i in ("r2a", "r8", "r9", "r10", "r11", "r17", "r20a", "r23")], ["2a", "8", "9", "10", "11", "17", "20a", "23"])
+        label = {line["id"]: line["label"] for _, line in lines(load("form_1065"))}
+        self.assertEqual((label["r8"], label["r10"], label["r11"]), ("Interest", "Real estate taxes", "Repairs"))
+        self.assertEqual([num[i] for i in ("k4c", "k13a", "k13c", "k13e", "p21", "p23")], ["4c", "13a", "13c", "13e", "21", "23"])
+
+    def test_the_seed_names_real_forms_and_never_overlaps(self):
+        for code, (form, book, activity, state, end) in tax_profile_seed.FILED.items():
+            with self.subTest(entity=code):
+                self.assertIn(form, tax_forms.FORMS)
+                self.assertIn(book, tax_forms.BOOKS)
+                self.assertEqual(bool(activity), form == "form_1065")
+                self.assertRegex(end or "12-31", r"^\d\d-\d\d$")
+                self.assertTrue(not state or len(state) == 2)
+        groups = [set(tax_profile_seed.FILED), set(tax_profile_seed.PEOPLE), set(tax_profile_seed.NO_US_RETURN)]
+        self.assertEqual(sum(map(len, groups)), len(set().union(*groups)))
 
 
 if __name__ == "__main__":

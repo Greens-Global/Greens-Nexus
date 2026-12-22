@@ -1,17 +1,16 @@
-"""Accounting > Reports > Tax (draft): the account-to-line mapping
-(Neil, Viral, 10/27 triage item 18 - "map each and every account number ...
-with whatever the mapping code we have") - Schedule C first, every tax form
-of the engine since 11/19/2026 (tax_forms.py).
+"""Accounting > Tax Returns: where one GL account goes on a tax form, when a
+person says something other than the Greens account map (Neil, 12/22/2026; the
+table is the 10/27 one).
 
-The figures come from the ledger through routers/accounting.py like every
-other statement; only the mapping lives here, in Nexus's own table
-(accounting_tax_lines). Nothing is written to Intacct. A mapping row says
-which line of the form one GL account adds into, for one entity or for every
-entity ('' - an entity's own row overrides it). Reading takes the Accounting
-grant; writing takes its editor level, like the flux notes. A person limited
-to certain entities reads every mapping that applies to theirs and writes
-their own entities' rows only - the every-entity mapping needs unlimited
-access.
+The map itself - which line each account of the chart goes on, from the
+workpapers behind the filed returns - is the screen's (tax/accountMap.js).
+Only a person's own choice is stored here, in Nexus's own table
+(accounting_tax_lines): one GL account, one line of one form, for one entity
+or for every entity ('' - an entity's own row overrides it). The figures come
+from the ledger through routers/accounting.py; nothing is written to Intacct.
+Reading takes the Accounting grant, writing its editor level. A person limited
+to certain entities reads what applies to theirs and writes their own
+entities' rows only - the every-entity row needs unlimited access.
 """
 import asyncio
 import re
@@ -30,10 +29,8 @@ from routers.accounting import entity_scope
 
 router = APIRouter(prefix="/accounting/tax-lines", tags=["Accounting"], dependencies=[Depends(require_module_grant("accounting", "viewer"))])
 
-# The lines an account can add into, per form (tax_forms.py - Schedule C,
-# Schedule E, Forms 1065, 1120, 1040 and CA 568, 11/19/2026); the worked out
-# lines are not stored. "skip" = not on this form. On the 1040 the "account"
-# is the row `return` of an entity: Schedule C or Schedule E.
+# The lines an account can go on, per form (tax_forms.py); the worked out lines
+# are not stored. "skip" = left off the return on purpose.
 FORMS = tax_forms.FORMS
 _ENTITY = re.compile(r"^[A-Za-z0-9_-]{1,20}$")
 _ACCOUNT = re.compile(r"^[A-Za-z0-9._-]{1,40}$")
@@ -74,7 +71,7 @@ def _ser(r) -> dict:
 
 
 @router.get("")
-async def list_lines(form: str = "schedule_c", entity: str = "", scope: dict = Depends(entity_scope)):
+async def list_lines(form: str = "form_1065", entity: str = "", scope: dict = Depends(entity_scope)):
     """The mapping for every entity, plus `entity`'s own rows when one is named."""
     form, entity = _form(form), _entity(entity)
     if entity and scope["allowed"] is not None and entity not in await accounting._with_children(scope["allowed"]):
@@ -97,7 +94,7 @@ class LinePick(BaseModel):
 
 
 class LinesBody(BaseModel):
-    form: str = "schedule_c"
+    form: str = "form_1065"
     entity: str = ""
     lines: list[LinePick]
 

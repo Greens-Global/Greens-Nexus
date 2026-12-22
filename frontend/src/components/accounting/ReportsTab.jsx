@@ -29,7 +29,7 @@ import { Panels, preloadPanels } from './tableView/load';
 import { distinctValues, pickHit } from './tableView/model';
 import {
   EMPTY_DIMS, FLUX_AMOUNT_TARGETS, FLUX_STATUS_FILTERS, NUM_OPS, POPOVER_DIMS, REPORTS, activeColumns, bookOptions, canBothBooks, canPickAccounts, canPickBook, canUseDims, cellHow, cellText, columnModes, columnsForPicks, csvFileName, csvRows,
-  reportTitle, defaultConfig, downloadBlob, downloadCsv, entityText, filterChips, filterFlux, fluxAmountOn, fluxNoteOf, hideInactive, hideZeroCash, iso, numberFilterHit, STATEMENT_KEYS, TAX_REPORT_KEYS, periodText, presetLabel, reportDef, reportNote, reportPages, resolveConfig, runReport, setUserBooks, withFluxNotes,
+  reportTitle, defaultConfig, downloadBlob, downloadCsv, entityText, filterChips, filterFlux, fluxAmountOn, fluxNoteOf, hideInactive, hideZeroCash, iso, numberFilterHit, STATEMENT_KEYS, periodText, presetLabel, reportDef, reportNote, reportPages, resolveConfig, runReport, setUserBooks, withFluxNotes,
   viewConfig, periodOf, ACTIVITY_REPORTS, activityConfig, isActivity, needsEntityList, countDims,
 } from './reportModel';
 
@@ -56,8 +56,6 @@ function HeadFunnel({ view, col }) {
   );
 }
 
-// 10/27 item 18: the Schedule C line mapping editor, loaded when opened.
-const ScheduleCMapping = lazy(() => import('./ScheduleCMapping'));
 // 12/10/2026 (Neil): the Flow view of a report that is money moving, loaded on first use.
 const FlowView = lazy(() => import('./FlowView'));
 // 10/27 item 17: Spend by Vendor's own Vendors button - the Filters vendor list on its own.
@@ -389,9 +387,6 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
   // figures stay on screen until the new ones land (the General Ledger too),
   // so the scroll position, an open popup and the filters stay put.
   const ts = useTableSync();
-  // A saved Schedule C mapping reads the report again (item 18).
-  const [reload, setReload] = useState(0);
-  const [mapping, setMapping] = useState(false);
   const lastTick = useRef(ts.tick);
   const [syncLoad, setSyncLoad] = useState(false);
   const [linesSync, setLinesSync] = useState(0);
@@ -418,7 +413,7 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
     if (!started.current) { started.current = true; run(); return undefined; }
     const t = setTimeout(run, 250);
     return () => clearTimeout(t);
-  }, [key, entityDep, ts.tick, reload]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, entityDep, ts.tick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Memorized reports.
   const [saved, setSaved] = useState([]);
@@ -536,7 +531,7 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
   const chips = filterChips(config, entities, dimNames);
   const entityLabel = entityText(config, entities);
   // A column of one entity drills into that entity, whatever the report covers.
-  // A drill may carry several entities (a tax form's column: the entities that file on it, 11/25/2026).
+  // A drill may carry several entities (11/25/2026).
   const drillEntities = drill?.entity ? [drill.entity] : drill?.entities?.length ? drill.entities : config.entities;
   const drillEntityLabel = drill?.entity ? entityText({ entities: [drill.entity] }, entities) : drill?.entities?.length ? entityText({ entities: drill.entities }, entities) : entityLabel;
   const glBusy = loading && !syncLoad && (config.report === 'general-ledger' || isActivity(config));
@@ -930,7 +925,7 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
             onChange={(dims) => { const mode = columnsForPicks(config, dims); setCollapsed(new Set()); patch({ dims, ...(mode ? { cols: mode } : {}) }); }} />
           </BarMore>
         )}
-        {(config.report === 'vendor-spend' || (canUseDims(config) && DIM_COL_KINDS[cols]) || TAX_REPORT_KEYS.has(config.report)) && (
+        {(config.report === 'vendor-spend' || (canUseDims(config) && DIM_COL_KINDS[cols])) && (
         <BarMore level={4}>
         {/* Item 17 (Charmi, 10/26): pull the report by vendor name - type a name or number, tick several. */}
         {config.report === 'vendor-spend' && (
@@ -942,13 +937,6 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
         {config.report !== 'vendor-spend' && canUseDims(config) && DIM_COL_KINDS[cols] && (
           <FiltersButton dims={config.dims} onNames={onNames} showHistorical={!!prefs.showHistoricalAccounts}
             kinds={DIM_COL_KINDS[cols].kinds} label={DIM_COL_KINDS[cols].label} onChange={(dims) => patch({ dims })} />
-        )}
-        {/* Item 18: which line of the form each account adds into (every tax form, 11/19/2026). */}
-        {TAX_REPORT_KEYS.has(config.report) && (
-          <button type="button" onClick={() => setMapping(true)} disabled={!shown?.mapRows} title={config.report === 'tax-1040' ? 'Which schedule each entity files on' : 'Which line of the form each account adds into'}
-            style={{ ...control, display: 'inline-flex', alignItems: 'center', gap: 6, cursor: shown?.mapRows ? 'pointer' : 'default', fontWeight: 600 }}>
-            <Pencil size={13} /> Line Mapping{shown?.mapRows?.some((r) => !r.line) ? ` (${shown.mapRows.filter((r) => !r.line).length} Not Mapped)` : ''}
-          </button>
         )}
         </BarMore>
         )}
@@ -1062,13 +1050,6 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
           onClose={() => setSending(null)} onDone={(text, url) => { setSending(null); setSent({ text, url }); }} />
       )}
 
-      {mapping && shown?.mapRows && (
-        <Suspense fallback={null}>
-          <ScheduleCMapping rows={shown.mapRows} entity={shown.mapEntity || ''} entityLabel={entityLabel} canEdit={canEdit} taxForm={shown.taxForm}
-            onClose={() => setMapping(false)} onSaved={() => { setMapping(false); setReload((n) => n + 1); }} />
-        </Suspense>
-      )}
-
       {managing && (
         <SavedReportsManager reports={saved} activeId={activeSaved?.id} nameOf={nameOf} onClose={() => setManaging(false)}
           onOpen={openSaved} onRename={renameSaved} onShare={shareSaved} onDelete={deleteSaved} />
@@ -1175,7 +1156,7 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
           <div className={`acct-report-wrap${full ? '' : ' acct-scroll-box'}`} data-testid="report-box" style={{ opacity: loading ? 0.6 : 1, ...(full ? { maxHeight: 'calc(100vh - 190px)' } : {}) }} onCopy={copyRaw}>
             {/* Oct 23 (Viral, item 10): the whole heading block - names and filter
                 boxes - pins to the top of the box (acct-sticky-head, style.css). */}
-            <table ref={setTableEl} className={`acct-report acct-rpt acct-sticky-head${shown.glLabel ? ' acct-gl' : ''}${shown.taxForm ? ' acct-tax' : ''}${shown.flux ? ' acct-flux' : ''}`}
+            <table ref={setTableEl} className={`acct-report acct-rpt acct-sticky-head${shown.glLabel ? ' acct-gl' : ''}${shown.flux ? ' acct-flux' : ''}`}
               style={{ '--acct-row-py': DENSITIES.find((d) => d.key === density)?.py || '5px', ...(shown.flux ? { '--acct-flux-note-w': `${widths.width('note') || FLUX_NOTE_W}px`, '--acct-flux-flag-w': `${widths.width('flag') || FLUX_FLAG_W}px` } : {}) }}>
               <colgroup>
                 {headCols.map((c) => <col key={c.key} style={widths.width(c.key) ? { width: widths.width(c.key), minWidth: widths.width(c.key) } : undefined} />)}
