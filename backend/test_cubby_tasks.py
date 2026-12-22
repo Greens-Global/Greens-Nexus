@@ -408,6 +408,123 @@ def test_a_refused_push_is_retried_and_its_error_shown(world):
     assert cubby_tasks.push_pending()["sent"] == 1 and _link("task_11").push_error == ""
 
 
+def test_a_push_with_no_answer_is_read_before_it_is_sent_again(world):
+    _one(world, "task_p")
+    _close_switch()
+    _edit(_tasks()["task_p"].id, completed=True)
+    world.write_ok = False
+    assert cubby_tasks.push_pending()["failed"] == 1
+    world.write_ok, world.api_status = True, {"task_p": "COMPLETED"}       # it had landed after all
+    assert cubby_tasks.push_pending()["sent"] == 1
+    assert len(world.writes) == 1 and _link("task_p").status == "COMPLETED"
+
+
+def _close_switch(on=True):
+    db = SessionLocal()
+    try:
+        cubby_tasks.save(db, {"closeInCubby": on}, ADMIN)
+    finally:
+        db.close()
+
+
+def test_a_task_finished_here_is_not_reopened_from_an_old_list(world):
+    _one(world, "task_p")
+    t = _tasks()["task_p"]
+    _close_switch()
+    _edit(t.id, completed=True)
+    assert cubby_tasks.push_pending()["sent"] == 1
+    # Sync Now reuses the list Cubby gave before the push: the task is still on it.
+    world.api_status = {"task_p": "COMPLETED"}
+    s = cubby_tasks.after_sync(None, trigger="manual")
+    assert s["reopenedFromCubby"] == 0 and s["errors"] == []
+    assert _tasks()["task_p"].completed and _link("task_p").status == "COMPLETED"
+    # Cubby really says open again: reopened there.
+    world.api_status = {"task_p": "OPEN"}
+    assert cubby_tasks.after_sync(None, trigger="manual")["reopenedFromCubby"] == 1
+    assert not _tasks()["task_p"].completed and _link("task_p").status == "OPEN"
+
+
+def test_a_task_reopened_here_is_not_closed_from_an_old_warehouse_row(world):
+    _one(world, "task_p")
+    t = _tasks()["task_p"]
+    _close_switch()
+    for done in (True, False):
+        _edit(t.id, completed=done)
+        cubby_tasks.push_pending()
+    world.api_open, world.api_status = {}, {"task_p": "OPEN"}       # neither has caught up with the reopening
+    world.wh["task_p"]["status"] = "COMPLETED"
+    assert world.sync()["completedFromCubby"] == 0
+    assert not _tasks()["task_p"].completed
+
+
+def test_a_tick_taken_back_before_it_was_sent_never_reopens_cubby(world):
+    for tid in ("task_p", "task_q"):
+        world.api_open[tid] = _api_task(tid, "Check the gate")
+        world.wh[tid] = _wh_task(tid, "Check the gate", people=["Amy Bolanos"])
+    world.sync()
+    for tid in ("task_p", "task_q"):
+        for done in (True, False):
+            _edit(_tasks()[tid].id, completed=done)
+        assert _link(tid).push_status == "OPEN"
+    # Staff close one of them in Cubby while the switch is off; Cubby still lists the other.
+    del world.api_open["task_p"]
+    world.wh["task_p"]["status"] = "COMPLETED"
+    world.sync()
+    assert _tasks()["task_p"].completed and _link("task_p").push_status == "" == _link("task_q").push_status
+    _close_switch()
+    assert cubby_tasks.push_pending()["sent"] == 0 and world.writes == []
+    # ... and inside one minute, before any sync saw it.
+    for done in (True, False):
+        _edit(_tasks()["task_q"].id, completed=done)
+    assert cubby_tasks.push_pending() == {"status": "ok", "sent": 0, "failed": 0}
+    assert world.writes == [] and _link("task_q").push_status == ""
+
+
+def test_a_task_reopened_while_cubby_is_answering_is_still_sent(world, monkeypatch):
+    _one(world, "task_p")
+    t = _tasks()["task_p"]
+    _close_switch()
+    _edit(t.id, completed=True)
+    real = ops_cubby_push.set_task_status
+
+    def answers_slowly(db, tid, status, gate):
+        monkeypatch.setattr(ops_cubby_push, "set_task_status", real)
+        _edit(t.id, completed=False)
+        return real(db, tid, status, gate)
+    monkeypatch.setattr(ops_cubby_push, "set_task_status", answers_slowly)
+    cubby_tasks.push_pending()
+    link = _link("task_p")
+    assert (link.status, link.push_status) == ("COMPLETED", "OPEN")
+    cubby_tasks.push_pending()
+    assert [w["status"] for w in world.writes] == ["COMPLETED", "OPEN"] and _link("task_p").push_status == ""
+
+
+def test_a_value_cleared_in_cubby_is_cleared_here(world):
+    world.api_open = {"task_c": _api_task("task_c", "Call back", desc="Ask for the key")}
+    world.wh = {"task_c": _wh_task("task_c", "Call back", people=["Amy Bolanos"])}
+    world.sync()
+    world.api_open["task_c"] = {**_api_task("task_c", "Call back", due=None, desc=None), "updatedAt": "2026-10-31T10:00:00Z"}
+    assert world.sync()["updated"] == 1
+    t = _tasks()["task_c"]
+    assert (t.due_on or "", t.description or "") == ("", "")
+    # A date somebody gives it here afterwards stands: Cubby had none before either.
+    _edit(t.id, due_on="2026-12-01")
+    world.api_open["task_c"]["updatedAt"] = "2026-11-01T10:00:00Z"
+    world.sync()
+    assert _tasks()["task_c"].due_on == "2026-12-01"
+
+
+def test_a_cubby_change_waits_for_somebody_to_act_as(world, monkeypatch):
+    _one(world, "task_p")
+    world.api_open["task_p"] = _api_task("task_p", "New name", due="2026-11-20", updated="2026-10-31T10:00:00Z")
+    with monkeypatch.context() as m:
+        m.setattr(cubby_tasks, "_run_as", lambda *a: None)
+        assert world.sync()["noCreator"] == [FAC]
+    assert world.sync()["updated"] == 1
+    t = _tasks()["task_p"]
+    assert (t.title, t.due_on) == ("New name - A014", "2026-11-20")
+
+
 def test_a_completion_that_came_from_cubby_is_never_sent_back(world):
     world.api_open = {"task_12": _api_task("task_12", "D013 mislocked")}
     world.wh = {"task_12": _wh_task("task_12", "D013 mislocked", people=["Amy Bolanos"])}
