@@ -366,6 +366,9 @@ def card_update(batch: dict, targets: list[tuple[int, dict]], closed_through: st
                 else:
                     why.append(f"{rv['reclassRef']}: {f} is not a field of a card transaction line. Make this change in Intacct.")
         lines.append(w)
+    for (_, li) in picks:
+        if str(t["lines"][li]["write"].get("ALLOCATION") or "").strip():
+            why.append("This card line is split by an allocation, which Intacct does not let Nexus change. Make this change in Intacct.")
     for c, w in zip(t["lines"], lines):
         if abs(_r2(c["write"].get("PAYMENTAMOUNT")) - _r2(w.get("PAYMENTAMOUNT"))) >= 0.005:
             why.append("The change would alter an amount. Nothing was changed.")

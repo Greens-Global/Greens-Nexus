@@ -662,22 +662,35 @@ def reread_card_transaction(record_no: str, post: Optional[Poster] = None) -> di
 
 
 def cctransaction_update_xml(update: dict) -> str:
-    """The <update><CCTRANSACTION> function (pure): the card transaction's
-    RECORDNO and EVERY line, as read but for the changed fields."""
-    items = "".join("<CCPAYITEM>" + _cc_item_xml(ln) + "</CCPAYITEM>" for ln in update.get("lines") or [])
-    return (f"<update><CCTRANSACTION><RECORDNO>{escape(str(update['recordNo']))}</RECORDNO>"
-            f"<CCPAYITEMS>{items}</CCPAYITEMS></CCTRANSACTION></update>")
+    """The legacy <update_cctransaction> function (pure). 12/23/2026: Intacct
+    refuses the generic <update><CCTRANSACTION> ("API operation 'UPDATE'
+    cannot be performed on objects of type cctransaction", entry 4417) - a
+    card transaction is changed only through update_cctransaction, its lines
+    by line number (updateccpayitem line_num, 1 = the first line). Only the
+    CHANGED lines are sent, each with every field it was read with; the lines
+    left out stay as they are, and the push reads every line back."""
+    lines = update.get("lines") or []
+    changed = update.get("changed")
+    picks = range(len(lines)) if changed is None else sorted(int(i) for i in changed)
+    items = "".join(f'<updateccpayitem line_num="{i + 1}">' + _cc_item_xml(lines[i]) + "</updateccpayitem>" for i in picks)
+    return (f'<update_cctransaction key="{escape(str(update["recordNo"]), {chr(34): "&quot;"})}">'
+            f"<updateccpayitems>{items}</updateccpayitems></update_cctransaction>")
+
+
+# The legacy update writes these, lower case, in this order (no allocation).
+CC_LEGACY_ORDER = ("GLACCOUNTNO", "DESCRIPTION", "PAYMENTAMOUNT", "DEPARTMENTID", "LOCATIONID", "CUSTOMERID", "VENDORID",
+                   "EMPLOYEEID", "PROJECTID", "ITEMID", "CLASSID", "CONTRACTID", "WAREHOUSEID", "BILLABLE")
 
 
 def _cc_item_xml(line: dict) -> str:
     out = []
-    for k in CC_WRITE_ORDER:
+    for k in CC_LEGACY_ORDER:
         v = line.get(k)
         if v is None or not str(v).strip():
             continue
         if k == "PAYMENTAMOUNT":
             v = _amount(v)
-        out.append(f"<{k}>{escape(str(v))}</{k}>")
+        out.append(f"<{k.lower()}>{escape(str(v))}</{k.lower()}>")
     return "".join(out)
 
 
