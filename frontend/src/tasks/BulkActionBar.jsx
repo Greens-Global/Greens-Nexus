@@ -10,6 +10,7 @@ import { SearchSelect } from './components';
 import BulkDatesPanel from './BulkDatesPanel';
 import { CustomFieldInput } from './TaskDetailDrawer';
 import AnchoredMenu from '../components/AnchoredMenu';
+import LoadingButton from '../ui/LoadingButton';
 import { LabelPill, canonicalLabel, labelKey, labelsInUse, mergeLabelLists, useLabelColors } from './labels';
 import { dialog } from '../ui/dialog';
 
@@ -28,6 +29,9 @@ export default function BulkActionBar({ selected, clearSel, store, people, locke
   const [labelMode, setLabelMode] = useState('');   // 'add' | 'remove' | ''
   const addLabelRef = useRef(null);
   const removeLabelRef = useRef(null);
+  // Copies are made one at a time: a second press meanwhile made a second set.
+  const [duplicating, setDuplicating] = useState(false);
+  const copying = useRef(false);
   if (!selected.size) return null;
   const { tasks, bulkUpdate } = store;
   const fields = bulkFieldsFor(store.customFields, tasks, selected);
@@ -48,6 +52,8 @@ export default function BulkActionBar({ selected, clearSel, store, people, locke
   const keep = { display: 'inline-flex', flexShrink: 0 };
   const selStyle = { ...inputStyle, width: 'auto', padding: '5px 8px', background: 'rgba(255,255,255,0.14)', color: '#fff', border: '1px solid rgba(255,255,255,0.3)', flexShrink: 0 };
   const duplicate = async () => {
+    if (copying.current) return;
+    copying.current = true; setDuplicating(true);
     const picked = tasks.filter((t) => selected.has(t.id));
     // A copy can be refused - say a project now requires a field the
     // original never had (Oct 13 2026) - and that used to vanish silently.
@@ -56,6 +62,7 @@ export default function BulkActionBar({ selected, clearSel, store, people, locke
       await store.createTask(duplicateTaskData(t)).catch((e) => { failed.push(`"${t.title}": ${e?.message || 'could not be copied'}`); });
     }
     if (failed.length) dialog.alert(`${failed.length} of ${picked.length} could not be duplicated:\n${failed.slice(0, 5).join('\n')}`);
+    copying.current = false; setDuplicating(false);
     clearSel();
   };
   // Phones: the bar takes the floating MobileTaskBar's slot (the parent hides
@@ -189,7 +196,8 @@ export default function BulkActionBar({ selected, clearSel, store, people, locke
             onPick={(id) => { sections.move([...selected], id).catch((e) => dialog.alert(e?.message || 'Could not move the tasks.')); clearSel(); }} />
         </span>
       )}
-      <button onClick={duplicate} title="Duplicate the selected tasks" style={{ ...btn('ghost'), color: '#fff', flexShrink: 0 }}><Copy size={14} />Duplicate</button>
+      <LoadingButton className="" onClick={duplicate} busy={duplicating} busyLabel="Duplicating…" doneLabel="Duplicated" icon={<Copy size={14} />}
+        title="Duplicate the selected tasks" style={{ ...btn('ghost'), color: '#fff', flexShrink: 0 }}>Duplicate</LoadingButton>
       <button onClick={async () => { if (await dialog.confirm(`Delete ${selected.size} task(s)?`, { title: 'Delete Tasks', confirmText: 'Delete', danger: true })) { const ids = [...selected]; clearSel(); deleteSelectedTasks(store, ids).catch(() => {}); } }} style={{ ...btn('ghost'), color: '#fff', flexShrink: 0 }}><Trash2 size={15} />Delete</button>
       <button onClick={clearSel} title="Clear Selection" aria-label="Clear Selection" style={{ ...btn('ghost'), color: '#fff', padding: 5, flexShrink: 0 }}><X size={16} /></button>
     </div>
