@@ -13,6 +13,7 @@ import { api } from '../api';
 import { analyze, headline } from './engine/analyze';
 import { normalizeModel } from './engine/defaults';
 import { normalizeMarket } from './engine/market';
+import { useMarketRates } from '../lib/marketRates';
 import { clone, problemOf } from './lib';
 
 const SAVE_AFTER_MS = 1200;
@@ -75,13 +76,18 @@ export default function useDeal(dealId, { canEdit }) {
     } catch (e) { if (alive.current) setError(problemOf(e, 'Could not open this deal.')); }
   }, [dealId, open]);
 
+  // Today's rates for the rules that read them (one read a page, lib/marketRates.js).
+  const rates = useMarketRates();
+  const ratesRef = useRef(rates);
+  ratesRef.current = rates;
+
   // What the engine makes of the model. Deferred, so typing never waits on it.
   const deferred = useDeferredValue(model);
   const deferredMarket = useDeferredValue(market);
   const result = useMemo(() => {
     if (!deferred) return null;
-    try { return analyze(deferred, { market: deferredMarket }); } catch (e) { return { failed: e?.message || 'The model could not be worked out.' }; }
-  }, [deferred, deferredMarket]);
+    try { return analyze(deferred, { market: deferredMarket, rates }); } catch (e) { return { failed: e?.message || 'The model could not be worked out.' }; }
+  }, [deferred, deferredMarket, rates]);
 
   const flush = useCallback(async () => {
     clearTimeout(timer.current);
@@ -89,7 +95,7 @@ export default function useDeal(dealId, { canEdit }) {
     const sid = activeRef.current;
     const m = modelRef.current;
     let results = {};
-    try { results = headline(analyze(m, { market: marketRef.current })); } catch { /* a model that cannot run still saves */ }
+    try { results = headline(analyze(m, { market: marketRef.current, rates: ratesRef.current })); } catch { /* a model that cannot run still saves */ }
     savingRef.current = true; dirtyRef.current = false;
     if (alive.current) setSave((s) => ({ ...s, state: 'saving' }));
     try {
@@ -245,7 +251,7 @@ export default function useDeal(dealId, { canEdit }) {
     await flush();
     const m = normalizeModel(fromModel || modelRef.current);
     let results = {};
-    try { results = headline(analyze(m, { market: marketRef.current })); } catch { /* saved without a headline */ }
+    try { results = headline(analyze(m, { market: marketRef.current, rates: ratesRef.current })); } catch { /* saved without a headline */ }
     const out = await api.uwAddScenario(dealId, { name, model: m, results });
     const sc = { ...out.scenario, model: m };
     setScenarios((list) => [...list, sc]);

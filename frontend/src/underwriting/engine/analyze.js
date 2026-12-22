@@ -42,10 +42,10 @@ function withPrice(model, price) {
  * must-have rule passes - or null when none in that range does. A lower
  * price only ever helps, so a bisection finds it.
  */
-export function maxPassingPrice(model, { lo = 0.4, hi = 1.5, market = null, today } = {}) {
+export function maxPassingPrice(model, { lo = 0.4, hi = 1.5, market = null, rates = null, today } = {}) {
   const base = model.purchase.price;
   if (!(base > 0)) return null;
-  const ok = (p) => mustsPass(runModel(withPrice(model, p), { normalized: true, market, today }));
+  const ok = (p) => mustsPass(runModel(withPrice(model, p), { normalized: true, market, rates, today }));
   if (!ok(base * lo)) return null;
   if (ok(base * hi)) return base * hi;
   let a = base * lo; let b = base * hi;
@@ -68,7 +68,7 @@ export function verdictFor(res, opts = {}) {
   const price = res.model.purchase.price;
   if (!musts.length) return { verdict: 'none', checks, failing, targetPrice: null, line: 'No must-have rules are set, so there is nothing to judge this deal against.' };
   if (musts.every((c) => c.value === null)) return { verdict: 'none', checks, failing: [], targetPrice: null, line: 'Not enough is filled in to judge this deal yet.' };
-  const target = maxPassingPrice(res.model, { market: opts.market, today: opts.today });
+  const target = maxPassingPrice(res.model, { market: opts.market, rates: opts.rates, today: opts.today });
   if (!failing.length) {
     return { verdict: 'pursue', checks, failing, targetPrice: target, line: `Passes all ${musts.length} must-have ${musts.length === 1 ? 'rule' : 'rules'}.` };
   }
@@ -82,7 +82,7 @@ export function verdictFor(res, opts = {}) {
 /** One run and its verdict. `opts.market` is the deal's market study, when it has one. */
 export function analyze(raw, opts = {}) {
   const model = normalizeModel(raw);
-  const res = runModel(model, { normalized: true, market: opts.market || null, today: opts.today });
+  const res = runModel(model, { normalized: true, market: opts.market || null, rates: opts.rates || null, today: opts.today });
   return { ...res, verdict: verdictFor(res, opts) };
 }
 
@@ -144,7 +144,7 @@ export function usefulDrivers(model) {
 // `opts.market` is the deal's market study, when it has one: without it a figure that reads the
 // market (Our Rents vs. Competitors, or a formula of ours built on one) would have no answer
 // here while the rail beside it shows one.
-const runOpts = (opts) => ({ normalized: true, market: opts?.market || null, today: opts?.today });
+const runOpts = (opts) => ({ normalized: true, market: opts?.market || null, rates: opts?.rates || null, today: opts?.today });
 
 function moved(model, moves, opts) {
   const m = clone(model);

@@ -46,10 +46,10 @@ export function SwitchRow({ id, title, label, desc, checked, onChange, disabled 
 }
 
 // A small number box with its unit after it - never squeezed under it.
-export function NumberBox({ value, onChange, onBlur, onKeyDown, min = 0, max = 999, unit, label, width = 76, disabled = false }) {
+export function NumberBox({ value, onChange, onBlur, onKeyDown, min = 0, max = 999, step = '1', unit, label, width = 76, disabled = false }) {
   return (
     <span className="nx-set-number">
-      <input className="form-input" type="number" min={min} max={max} step="1" value={value} disabled={disabled}
+      <input className="form-input" type="number" min={min} max={max} step={step} value={value} disabled={disabled}
         aria-label={label} onChange={(e) => onChange?.(e.target.value)} onBlur={onBlur} onKeyDown={onKeyDown} style={{ width }} />
       {unit && <span className="nx-set-number-unit">{unit}</span>}
     </span>

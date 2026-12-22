@@ -10,6 +10,7 @@ import {
   Bookmark, Plus, Link2, Lock,
   PenLine, Contact, ShoppingCart, Cake, UserMinus,
   Ticket as TicketIcon, CloudSun, Search, HardHat, Building2, GraduationCap, Award,
+  TrendingUp,
 } from 'lucide-react';
 import { formatTime, formatDayLong } from '../lib/datetime';
 import { api } from '../api';
@@ -35,6 +36,8 @@ const lazyPanel = (name) => lazy(() => import('./panels.jsx').then(m => ({ defau
 const QuickActionModal = lazy(() => import('./QuickActionModals.jsx'));
 // Weather (Sep 29) loads with the first Weather tile, not with every dashboard.
 const WeatherWidget = lazy(() => import('./weatherWidget.jsx'));
+// Markets & Rates (Neil, 12/21/2026) loads with its first tile too.
+const MarketsWidget = lazy(() => import('./marketsWidget.jsx'));
 // Refresher (Neil, 11/07/2026): three questions a day from the courses this
 // person passed - lazy, so kb.css (its styles) loads only with the tile.
 const RefresherWidget = lazy(() => import('./refresherWidget.jsx'));
@@ -1242,6 +1245,8 @@ export const WIDGETS = {
   // opens it (administrators bypass, same rule as the Accounting screen and
   // the backend's require_module_grant). No minRole: a Viewer-level grant is enough.
   'find-transaction': { title: 'Find a Transaction', cat: 'Accounting', icon: Search, size: { w: 4, h: 3 }, limits: { minW: 3, minH: 3, maxW: 6, maxH: 5 }, render: FindTransactionWidget, module: 'accounting', moduleLabel: 'Accounting', phoneFit: 'shrink' },
+  // Markets & Rates (Neil, 12/21/2026): offered, never placed on a board by itself.
+  markets: { title: 'Markets & Rates', aka: ['Interest Rates', 'Stock Market', 'SOFR', 'Treasury'], cat: 'Finance', icon: TrendingUp, size: { w: 8, h: 7 }, limits: { minW: 4, minH: 4, maxW: 12, maxH: 9 }, render: MarketsWidget },
 };
 
 // May this person see (render, or pick from the gallery) a widget? Role level
