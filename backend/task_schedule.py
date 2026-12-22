@@ -24,6 +24,7 @@ the notifications (routers/tasks.reschedule_task).
 """
 from __future__ import annotations
 
+import heapq
 from collections import deque
 from datetime import date, timedelta
 from typing import Callable
@@ -348,29 +349,44 @@ def _place(db: Session, t: models.Task, cache: dict, actor: str, kids: list, pre
             "to": {"start": t.start_on, "due": t.due_on}}
 
 
-def _blockers_first(ids: list, rows: dict) -> list:
-    """`ids` with every task after the tasks it waits on that are in the same
-    list, so one pass places a predecessor before its successor; a loop
-    among them keeps its order."""
-    pending = [i for i in ids if i in rows]
-    out, placed = [], set()
-    while pending:
-        ready = [i for i in pending if not any(b in rows and b in pending for b in (rows[i].blocked_by_ids or []) if b != i)]
-        if not ready:
-            ready = pending[:1]
-        out += ready
-        placed.update(ready)
-        pending = [i for i in pending if i not in placed]
+def _in_order(ids: list, rows: dict, children: dict) -> list:
+    """`ids` with every task after the tasks it waits on, and a parent after
+    its subtasks, so each is placed once and by dates that are final. Among
+    the rest the order given holds; so does it for a loop, which is entered
+    at its first task."""
+    at = {tid: n for n, tid in enumerate(ids) if tid in rows}
+    after: dict = {i: set() for i in at}          # what is placed after i
+    waits = {}
+    for i in at:
+        before = {x for x in [*(rows[i].blocked_by_ids or []), *(k.id for k in children.get(i, []))] if x in at and x != i}
+        waits[i] = len(before)
+        for x in before:
+            after[x].add(i)
+    ready = [at[i] for i in at if not waits[i]]
+    heapq.heapify(ready)
+    left, out = dict(at), []
+    while left:
+        i = ids[heapq.heappop(ready)] if ready else next(iter(left))
+        if i not in left:
+            continue
+        del left[i]
+        out.append(i)
+        for x in after[i]:
+            waits[x] -= 1
+            if not waits[x]:
+                heapq.heappush(ready, at[x])
     return out
 
 
 def reschedule_successors(db: Session, changed: models.Task, *, actor: str, also=(), can_edit=None) -> list[dict]:
     """Place every auto task that `changed` reaches: `changed` itself when it
-    is auto, then level by level through the tasks it blocks (blocking_ids)
-    and its parent, each task once, MAX_AUTO_TASKS in all, going no further
-    past a manual task, one that did not move, or one `can_edit` refuses
-    (the actor's editor check - a task that is not theirs to move is left
-    where it is and the walk stops there). `also` is extra ids to start from
+    is auto, then through the tasks it blocks (blocking_ids) and its parent,
+    going no further past a manual task, one that did not move, or one
+    `can_edit` refuses (the actor's editor check - a task that is not theirs
+    to move is left where it is and nothing past it moves). What can be
+    reached is read first, level by level, MAX_AUTO_TASKS in all; then each
+    task is placed ONCE, after everything it is placed by (_in_order) - a task
+    reached by a short way and a long one waits for the long one. `also` is extra ids to start from
     (the parent a subtask just left). Runs inside the caller's transaction -
     flushed first so its queries see the edit that caused it - with the
     project's tasks read once up front (_pool_for) and each level's other
@@ -385,17 +401,12 @@ def reschedule_successors(db: Session, changed: models.Task, *, actor: str, also
     pool: dict = {changed.id: changed}
     pooled: set = set()          # tasks whose subtasks the pool already holds
     children: dict = {}
-    visited: set = set()
-    frontier = [(changed.id, True)] + [(i, True) for i in also if i]
-    while frontier and len(visited) < MAX_AUTO_TASKS:
-        ids, roots = [], set()
-        for tid, root in frontier:
-            if tid and tid not in visited and tid not in ids:
-                ids.append(tid)
-            if root:
-                roots.add(tid)
-        ids = ids[:MAX_AUTO_TASKS - len(visited)]
-        visited.update(ids)
+    roots = [changed.id] + [i for i in also if i]
+    found: dict = {}             # every task that can be reached, in the order met
+    frontier = list(roots)
+    while frontier and len(found) < MAX_AUTO_TASKS:
+        ids = [i for i in dict.fromkeys(frontier) if i and i not in found][:MAX_AUTO_TASKS - len(found)]
+        found.update(dict.fromkeys(ids))
         # This level's rows, then what its auto tasks are placed by - the
         # subtasks and predecessors not already in hand - one query each.
         missing = [i for i in ids if i not in pool]
@@ -413,20 +424,22 @@ def reschedule_successors(db: Session, changed: models.Task, *, actor: str, also
             children.setdefault(k.parent_task_id, []).append(k)
         need = {p for a in autos for p in (a.blocked_by_ids or []) if p and p not in pool}
         pool.update({r.id: r for r in _live(db, list(need))})
-        nxt = []
-        for tid in _blockers_first(ids, pool):
-            t = pool[tid]
-            moved = None
-            if is_auto(t) and not t.completed:
-                if can_edit is not None and tid != changed.id and not can_edit(t):
-                    continue
-                moved = _place(db, t, cache, actor, children.get(t.id, []),
-                               [pool[p] for p in (t.blocked_by_ids or []) if p in pool])
-                if moved is not None:
-                    moves.append(moved)
-            if tid in roots or moved is not None:
-                nxt += [(s, False) for s in (t.blocking_ids or []) if s]
-                if t.parent_task_id:
-                    nxt.append((t.parent_task_id, False))
-        frontier = nxt
+        onward = {a.id for a in autos}.union(roots)
+        frontier = [x for i in ids if i in pool and i in onward
+                    for x in [*(pool[i].blocking_ids or []), pool[i].parent_task_id] if x]
+    reached = set(roots)
+    for tid in _in_order(list(found), pool, children):
+        if tid not in reached:
+            continue
+        t = pool[tid]
+        moved = None
+        if is_auto(t) and not t.completed:
+            if can_edit is not None and tid != changed.id and not can_edit(t):
+                continue
+            moved = _place(db, t, cache, actor, children.get(t.id, []),
+                           [pool[p] for p in (t.blocked_by_ids or []) if p in pool])
+            if moved is not None:
+                moves.append(moved)
+        if tid in roots or moved is not None:
+            reached.update(x for x in [*(t.blocking_ids or []), t.parent_task_id] if x)
     return moves
