@@ -440,10 +440,11 @@ def _add_task_comment(args, user, db, bg):
 
 
 def _add_to_my_day(args, user, db, bg):
-    from routers import my_work
-    from routers.task_my_day import MyDayTask, add_to_my_day
-    day = args.get("day") or my_work.local_today(int(args.get("tz_offset_min") or 0))
+    from routers.task_my_day import MyDayTask, add_to_my_day, day_for
     u = _tasks_user(user, db)
+    # Their own today, never a later day: an assistant's "today" is often UTC's,
+    # and tomorrow's date would start a new list over today's.
+    day = min(args.get("day") or "9999", day_for(db, u["email"].lower()))
     add_to_my_day(MyDayTask(day=day, task_id=args["task_id"]), u, db)
     _record(db, user, "add_to_my_day", args["task_id"], 1,
             {"kind": "my_day_remove", "day": day, "task_id": args["task_id"]})

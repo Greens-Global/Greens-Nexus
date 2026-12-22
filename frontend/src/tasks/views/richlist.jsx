@@ -716,7 +716,7 @@ function AddFieldMenu({ createCustomField, allCustomFields, updateCustomField, l
     const ids = (f.projectIds || []).filter(Boolean);
     setAdding(f.id); setAddError('');
     try {
-      await updateCustomField(f.id, { projectIds: [...ids, lockedProjectId] });
+      await updateCustomField(f.id, { projectIds: [...ids, lockedProjectId], base_project_ids: ids });
       reset(); close();
     } catch (e) {
       setAdding('');

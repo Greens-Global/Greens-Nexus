@@ -14,8 +14,8 @@ A key that no longer exists is dropped by the client at read time, which is
 what lets a retired column disappear without a migration here.
 """
 import json
+import logging
 import re
-import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -25,6 +25,9 @@ from sqlalchemy.orm import Session
 from auth import get_current_user
 from database import get_db
 from models import TaskTablePref
+from routers.task_my_day import _locked_row   # the one lock on a person's row
+
+log = logging.getLogger("nexus.task_prefs")
 
 router = APIRouter(prefix="/task-prefs", tags=["Task Prefs"], dependencies=[Depends(get_current_user)])
 
@@ -65,26 +68,29 @@ ROW_COLORS_TABLE = "rowColors"
 # opened wide on dev and narrow on production for the same person).
 VIEW_SIZE_TABLE = "view-size"
 MAX_SWITCHES = 60
+# My Tasks' own Custom sections (SCREEN_NAMES below).
+MAX_SECTIONS = 200
+MAX_SECTION_NAME = 200
+MAX_FILED = 2000
+# What Reset Columns takes off a table (COLUMN_KEYS in tableCols.jsx).
+COLUMN_KEYS = ("order", "widths", "hidden")
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _row(db: Session, email: str, create: bool = False) -> TaskTablePref | None:
-    row = db.query(TaskTablePref).filter(TaskTablePref.owner_email == email).first()
-    if row is None and create:
-        row = TaskTablePref(id=str(uuid.uuid4()), owner_email=email, prefs={},
-                            created_at=_now(), updated_at=_now())
-        db.add(row)
-        db.flush()
-    return row
+def _row(db: Session, email: str, lock: bool = False) -> TaskTablePref | None:
+    q = db.query(TaskTablePref).filter(TaskTablePref.owner_email == email)
+    if lock:   # as task_my_day._row: re-read under the lock, never trusted from before it
+        q = q.with_for_update().populate_existing()
+    return q.first()
 
 
 class TablePrefIn(BaseModel):
-    # Names this model does not list are KEPT on the body (and still dropped
-    # by `_clean`) so the one table whose names are the client's own - Full
-    # Width's module switches - can read them (`_clean_switches`).
+    # Names this model does not list are KEPT on the body, for Full Width's
+    # module switches (`_clean_switches`) and the screens' own settings
+    # (`SCREEN_NAMES`). Any other is dropped by `_clean`, with a line in the log.
     model_config = ConfigDict(extra="allow")
 
     order:     list[str] | None = None
@@ -93,7 +99,8 @@ class TablePrefIn(BaseModel):
     collapsed: list[str] | None = None   # group sections they keep closed
     view:      str | None = None         # list | board | calendar | ...
     group:     str | None = None         # what the list is grouped by
-    sort:      dict | None = None        # {"key": ..., "dir": "asc"|"desc"}
+    # {"key": ..., "dir": "asc"|"desc"}; the Approvals inbox's is one word.
+    sort:      dict | str | None = None
     data:      dict | None = None        # opaque, client-owned (charts, Home layout, project views)
     # {scope: {"show": bool, "cols": {column: agg}}} - the totals row per
     # project (scope = project id, "_" for a list on no project).
@@ -165,6 +172,106 @@ def _clean_switches(raw: dict | None) -> dict:
     return out
 
 
+# ── Settings one screen keeps under a name of its own ───────────────────────
+# Each cleaner answers what to store, or None for "not that kind of value".
+def _switch(v):
+    return v if isinstance(v, bool) else None
+
+
+def _word_or_blank(v):
+    """One lowercase word; '' is a real choice here ("the default")."""
+    return v if isinstance(v, str) and (v == "" or _WORD.fullmatch(v)) else None
+
+
+def _sections(v):
+    """My Tasks' own Custom sections (frontend/src/tasks/customSections.js):
+    their names in order, and which task is filed in which. Past the cap the
+    tasks filed first go back to No Section, so an old list never stops a
+    save."""
+    if not isinstance(v, dict):
+        return None
+    out, ids = [], set()
+    for sec in v.get("list") if isinstance(v.get("list"), list) else []:
+        sid = str(sec.get("id") or "").strip() if isinstance(sec, dict) else ""
+        name = str(sec.get("name") or "").strip()[:MAX_SECTION_NAME] if sid else ""
+        if not name or len(sid) > MAX_KEY or sid in ids:
+            continue
+        ids.add(sid)
+        out.append({"id": sid, "name": name})
+        if len(out) >= MAX_SECTIONS:
+            break
+    raw = v.get("assign") if isinstance(v.get("assign"), dict) else {}
+    assign = {t: sid for t, sid in raw.items() if t and len(t) <= MAX_KEY and isinstance(sid, str) and sid in ids}
+    return {"list": out, "assign": dict(list(assign.items())[-MAX_FILED:])}
+
+
+def _views(v):
+    """Saved Property views: whole documents the client owns, like `data`."""
+    if not isinstance(v, list):
+        return None
+    _check_size(v)
+    return [x for x in v if isinstance(x, dict)]
+
+
+def _weights(v):
+    """The Program table's column widths, kept as weights."""
+    if not isinstance(v, dict):
+        return None
+    return {k: w for k, w in list(v.items())[:MAX_COLS]
+            if k and len(k) <= MAX_KEY and isinstance(w, (int, float)) and not isinstance(w, bool)
+            and 0 < w <= MAX_WIDTH}
+
+
+# (table, name): the names a screen passes to useTableValue that TablePrefIn
+# does not list. A name missing here is dropped and lost at the next reload -
+# test_task_prefs reads every call in frontend/src and fails on one.
+SCREEN_NAMES = {
+    ("mytasks", "customSections"): _sections,
+    ("portfolios", "showUnassigned"): _switch,
+    ("tickets-v3", "rows"): _word_or_blank,
+    ("asset-portfolio", "mode"): _word_or_blank,
+    ("asset-portfolio", "views"): _views,
+    ("asset-overview", "scope"): _word_or_blank,
+    ("approvals-inbox", "sort"): _word_or_blank,
+    ("approvals-inbox", "groupBy"): _word_or_blank,
+    ("approvals-inbox", "groupsStart"): _word_or_blank,
+    ("construction-program", "colWidths"): _weights,
+    ("documents", "ruler"): _switch,
+    ("timesheet", "hideEmpty"): _switch,
+}
+
+
+def _check_size(doc) -> None:
+    try:
+        raw = json.dumps(doc)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "data must be JSON")
+    if len(raw.encode("utf-8")) > MAX_DATA_BYTES:
+        raise HTTPException(400, "That is too much to save here")
+
+
+def _clean_screen(table: str, body: TablePrefIn) -> dict:
+    """The names this table's screen owns (SCREEN_NAMES), and a line in the log
+    for each one nothing here keeps - twice now a dropped name read as saved
+    until the person reloaded (Full Width, My Tasks' own sections)."""
+    out: dict = {}
+    sent = dict(body.model_extra or {})
+    if isinstance(body.sort, str):
+        sent["sort"] = body.sort
+    for name, val in sent.items():
+        if val is None:
+            continue
+        cleaner = SCREEN_NAMES.get((table, name))
+        if cleaner is None and table == VIEW_SIZE_TABLE:
+            continue   # Full Width's switches: _clean_switches decides
+        kept = cleaner(val) if cleaner else None
+        if kept is None:
+            log.warning("[TaskPrefs] not kept: table %.64r, name %.64r (%s)", table, name, type(val).__name__)
+        else:
+            out[name] = kept
+    return out
+
+
 def _clean(body: TablePrefIn) -> dict:
     """Keep only what we can store safely. Anything out of range is dropped
     rather than rejected - a single bad width should not cost someone the
@@ -204,7 +311,7 @@ def _clean(body: TablePrefIn) -> dict:
         v = (val or "").strip()
         if v and len(v) <= MAX_KEY and (name in ("view", "group") or _WORD.fullmatch(v)):
             out[name] = v
-    if body.sort is not None:
+    if isinstance(body.sort, dict):
         key = str(body.sort.get("key", "")).strip()
         direction = str(body.sort.get("dir", "asc")).strip().lower()
         if key and len(key) <= MAX_KEY and direction in ("asc", "desc"):
@@ -212,12 +319,7 @@ def _clean(body: TablePrefIn) -> dict:
     if body.data is not None:
         # Stored whole, replaced whole: the client sends the full document each
         # time, so a stale partial can never be merged over a newer one here.
-        try:
-            raw = json.dumps(body.data)
-        except (TypeError, ValueError):
-            raise HTTPException(400, "data must be JSON")
-        if len(raw.encode("utf-8")) > MAX_DATA_BYTES:
-            raise HTTPException(400, "That is too much to save here")
+        _check_size(body.data)
         out["data"] = body.data
     if body.totals is not None:
         out["totals"] = _clean_totals(body.totals)
@@ -255,11 +357,13 @@ def set_table_prefs(table: str, body: TablePrefIn,
     table = (table or "").strip()
     if not table or len(table) > MAX_KEY:
         raise HTTPException(400, "Invalid table id")
-    row = _row(db, user["email"].lower(), create=True)
+    # Locked: a save is read, changed and written back whole, so two at once
+    # (one drag, one sort) would otherwise keep only the later one.
+    row = _locked_row(db, user["email"].lower())
     prefs = dict(row.prefs or {})
     if table not in prefs and len(prefs) >= MAX_TABLES:
         raise HTTPException(400, "Too many saved table layouts")
-    clean = _clean(body)
+    clean = {**_clean(body), **_clean_screen(table, body)}
     # The one document here that is not opaque: the person's own row-color
     # rules (Oct 22 2026), which My Tasks evaluates and the rule editor reads.
     # Same validator as a project's rules, so a hand-made PUT cannot store a
@@ -283,7 +387,7 @@ def set_table_prefs(table: str, body: TablePrefIn,
 @router.delete("/{table}")
 def reset_table_prefs(table: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """Put ONE table back to its defaults."""
-    row = _row(db, user["email"].lower())
+    row = _row(db, user["email"].lower(), lock=True)
     if not row:
         return {"prefs": {}}
     prefs = dict(row.prefs or {})
@@ -294,18 +398,30 @@ def reset_table_prefs(table: str, user: dict = Depends(get_current_user), db: Se
     return {"prefs": prefs}
 
 
+@router.post("/reset-columns")
+def reset_columns(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Reset Columns: every table's column order, widths and hidden columns go
+    back to their defaults. Nothing else in the document is touched - it also
+    holds Home's layout, charts, each project's view, saved searches, a
+    person's own sections and other modules' settings."""
+    row = _row(db, user["email"].lower(), lock=True)
+    if not row:
+        return {"prefs": {}}
+    kept = {}
+    for table, saved in (row.prefs or {}).items():
+        rest = {k: v for k, v in saved.items() if k not in COLUMN_KEYS} if isinstance(saved, dict) else saved
+        if rest:
+            kept[table] = rest
+    row.prefs = kept
+    row.updated_at = _now()
+    db.commit()
+    return {"prefs": kept}
+
+
 @router.delete("")
 def reset_all_prefs(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Put every table back to its defaults - the "restore all" the UI offers.
-    The row-color settings stay (see below)."""
-    row = _row(db, user["email"].lower())
-    kept = {}
-    if row:
-        # The person's own row-color rules are not a column arrangement and
-        # are not what "restore all" offers - kept, so a rule on a field
-        # deleted since (stored, so allowed) is never lost to a column reset.
-        kept = {k: v for k, v in (row.prefs or {}).items() if k == ROW_COLORS_TABLE}
-        row.prefs = kept
-        row.updated_at = _now()
-        db.commit()
-    return {"prefs": kept}
+    """The same reset, under the call a browser tab opened before
+    `/reset-columns` still makes. That tab then sends the rest of the document
+    back table by table; keeping it here means nothing is lost when one of
+    those does not land."""
+    return reset_columns(user=user, db=db)

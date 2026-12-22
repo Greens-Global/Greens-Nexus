@@ -938,7 +938,20 @@ def _sync(db, cfg: dict, facility_ids) -> dict:
                 if t is not None:
                     s["notes"] += _post_notes(db, user, link, t, wh_notes.get(tid) or [])
                 continue
+            if link.status != "OPEN" and link.pushed_at and cubby_status(tid) != "OPEN":
+                # Finished here and sent to Cubby after this list was read
+                # (Sync Now reuses the last one): old news, not a reopening.
+                continue
             t = db.query(models.Task).filter(models.Task.id == link.nexus_task_id).first()
+            # Who acts, before the link takes Cubby's new values: with nobody
+            # to act they must still read as new on the next run.
+            user = _run_as(db, cfg, projects.get(cfg["projects"].get(fid, "")) or _project_of(db, t)) if t else None
+            if t is not None and user is None:
+                if fid not in s["noCreator"]:
+                    s["noCreator"].append(fid)
+                link.last_seen_at = at
+                db.commit()
+                continue
             cubby_changed = (data.get("updatedAt") or "") != (link.cubby_updated_at or "")
             known = {"title": named(link.title, link.unit_name), "due_on": link.due_date or "",
                      "description": link.cubby_description}
@@ -959,12 +972,6 @@ def _sync(db, cfg: dict, facility_ids) -> dict:
                 link.status = "OPEN"
                 db.commit()
                 continue
-            user = _run_as(db, cfg, projects.get(cfg["projects"].get(fid, "")) or _project_of(db, t))
-            if user is None:
-                if fid not in s["noCreator"]:
-                    s["noCreator"].append(fid)
-                db.commit()
-                continue
             if link.status != "OPEN":
                 _set_completed(db, user, t, False, "reopened in Cubby")
                 s["reopenedFromCubby"] += 1
@@ -980,8 +987,8 @@ def _sync(db, cfg: dict, facility_ids) -> dict:
                 s["reassigned"] += 1
             s["notes"] += _post_notes(db, user, link, t, wh_notes.get(tid) or [])
             link.status = "OPEN"
-            if link.push_status == "COMPLETED" and not bool(t.completed):
-                link.push_status = ""            # Cubby and Nexus agree again
+            if link.push_status and not bool(t.completed):
+                _nothing_to_send(link)           # Cubby and Nexus agree again
             link.updated_at = at
             db.commit()
         except Exception as e:  # noqa: BLE001 - one task never stops the rest
@@ -999,7 +1006,7 @@ def _sync(db, cfg: dict, facility_ids) -> dict:
             continue
         wh = wh_tasks.get(tid)
         final = str((wh or {}).get("status") or "").upper()
-        if final in ("", "OPEN"):
+        if final in ("", "OPEN") or link.pushed_at:   # the warehouse may be behind what we sent
             try:
                 final = cubby_status(tid)
             except Exception as e:  # noqa: BLE001 - ask again next run
@@ -1010,6 +1017,9 @@ def _sync(db, cfg: dict, facility_ids) -> dict:
         try:
             t = db.query(models.Task).filter(models.Task.id == link.nexus_task_id).first()
             link.status = final
+            # A tick taken back before it was ever sent left "OPEN" waiting:
+            # sent now, it would reopen what Cubby just closed.
+            _nothing_to_send(link)
             link.updated_at = at
             if t is not None and not bool(t.completed):
                 user = _run_as(db, cfg, _project_of(db, t))
@@ -1294,11 +1304,13 @@ def _refresh_fields(db, user: dict, t, data: dict, link, known: dict) -> bool:
     title = named(data.get("title"), link.unit_name) if (data.get("title") or "").strip() else ""
     if title and title != (t.title or ""):
         upd["title"] = title
+    # Blank counts when Cubby had one before: cleared there, cleared here.
     desc = (data.get("description") or "").strip()
-    if desc and desc != (t.description or "") and desc != _plain(t.description):
+    if (desc or known.get("description")) and desc != (t.description or "") and desc != _plain(t.description):
         upd["description"] = desc
     due = (data.get("dueDate") or "")[:10]
-    if due and due != (t.due_on or "")[:10]:
+    # ... except on a task somebody made repeat here, which has to keep one.
+    if (due or (known.get("due_on") and not tasks_router._clearing_stops_series(t))) and due != (t.due_on or "")[:10]:
         upd["due_on"] = due
     cubbys = {"title": title, "description": desc, "due_on": due}
     upd = {k: v for k, v in upd.items() if known.get(k) is None or known[k] != cubbys[k]}
@@ -1564,6 +1576,10 @@ def wire(session_factory) -> None:
                 print(f"[cubby-tasks] queue {obj.id}: {type(e).__name__}")
 
 
+def _nothing_to_send(link) -> None:
+    link.push_status, link.push_attempts, link.push_error = "", 0, ""
+
+
 def push_pending(limit: int = 50) -> dict:
     """Send queued completions / reopenings to Cubby. Off (the switch, the
     job switch) = everything waits. Blocking."""
@@ -1585,20 +1601,35 @@ def push_pending(limit: int = 50) -> dict:
         sent = failed = 0
         for link in rows:
             want = link.push_status
+            if not want or want == link.status:
+                # Ticked and unticked before anything was sent: Cubby already
+                # says so, and a write could undo what somebody did there.
+                _nothing_to_send(link)
+                db.commit()
+                continue
             try:
-                ops_cubby_push.set_task_status(db, link.task_id, want, close_in_cubby_on)
+                # A call that failed may still have landed (no answer is not a
+                # no): Cubby is read before anything is sent again.
+                if not link.push_attempts or cubby_status(link.task_id) != want:
+                    ops_cubby_push.set_task_status(db, link.task_id, want, close_in_cubby_on)
             except ops_cubby_push.PushOff:
                 break
             except Exception as e:  # noqa: BLE001 - CubbyError and anything on the way
+                db.refresh(link)
+                if link.push_status != want:
+                    continue                     # changed again meanwhile: that waits its own turn
                 link.push_attempts = int(link.push_attempts or 0) + 1
                 link.push_error = f"{getattr(e, 'message', '') or type(e).__name__}"[:300]
                 link.updated_at = _now()
                 failed += 1
                 db.commit()
                 continue
+            # Someone may have ticked it again while Cubby was answering: what
+            # they did last keeps waiting (as push_edits).
+            db.refresh(link)
             link.status = want
-            link.push_status = ""
-            link.push_error = ""
+            if link.push_status == want:
+                _nothing_to_send(link)
             link.pushed_at = _now()
             link.updated_at = link.pushed_at
             sent += 1

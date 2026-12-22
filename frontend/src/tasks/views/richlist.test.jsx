@@ -591,7 +591,7 @@ describe('+ Column > Existing Fields', () => {
     expect(screen.queryByText('Recommended')).not.toBeInTheDocument();
     expect(screen.queryByText('Global')).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('Budget'));
-    expect(update).toHaveBeenCalledWith('f2', { projectIds: ['p2', 'p3', 'p1'] });
+    expect(update).toHaveBeenCalledWith('f2', { projectIds: ['p2', 'p3', 'p1'], base_project_ids: ['p2', 'p3'] });
   });
 
   // A new field made from a project's list is scoped to that project: the

@@ -8,7 +8,7 @@ vi.mock('../api', () => ({
     getTaskTablePrefs: vi.fn(() => Promise.resolve({ prefs: {} })),
     saveTaskTablePrefs: vi.fn(() => Promise.resolve({})),
     resetTaskTablePrefs: vi.fn(() => Promise.resolve({})),
-    resetAllTaskTablePrefs: vi.fn(() => Promise.resolve({})),
+    resetTaskTableColumns: vi.fn(() => Promise.resolve({})),
   },
 }));
 
@@ -318,14 +318,12 @@ describe('resetAllTablePrefs', () => {
     // The button's own reason to exist is gone...
     expect(screen.getByTestId('has').textContent).toBe('false');
     // ...but nobody has been thrown back to a view they did not choose.
-    expect(api.resetAllTaskTablePrefs).toHaveBeenCalled();
-    expect(api.saveTaskTablePrefs).toHaveBeenCalledWith('projects', { view: 'grid' });
-    expect(api.saveTaskTablePrefs).toHaveBeenCalledWith('mytasks', { group: 'date', sort: { key: 'due', dir: 'desc' } });
-  });
-
-  it('sends nothing back for a table that was only ever column state', async () => {
-    act(() => __setTablePrefsCache({ projects: { order: ['due', 'name'] } }));
-    await act(async () => { await resetAllTablePrefs(); });
+    expect(JSON.parse(localStorage.getItem('nexus.taskTablePrefs'))).toEqual({
+      projects: { view: 'grid' }, mytasks: { group: 'date', sort: { key: 'due', dir: 'desc' } },
+    });
+    // One call, and nothing sent back: a save per table raced the others and
+    // the last one to land won.
+    expect(api.resetTaskTableColumns).toHaveBeenCalledTimes(1);
     expect(api.saveTaskTablePrefs).not.toHaveBeenCalled();
   });
 });

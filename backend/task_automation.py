@@ -80,7 +80,7 @@ from sqlalchemy.orm import Session
 import models
 from routers.task_util import (
     gen_id, now_iso, log_activity, task_assignees, set_task_assignees, email_list,
-    create_comment, fire_task_event, task_notify, row_company,
+    create_comment, fire_task_event, person_problem, task_notify, row_company,
 )
 import task_due
 import task_history
@@ -301,6 +301,7 @@ def validate_rule(trigger: dict | None, conditions: list | None, actions: list |
         elif kind in ("assign_to", "add_assignee", "add_follower"):
             if not (isinstance(value, str) and "@" in value):
                 raise HTTPException(422, "Pick a person for the assign action")
+            _check_person(db, value, company_id)
         elif kind == "set_priority" and value not in PRIORITIES:
             raise HTTPException(422, "Pick a priority")
         elif kind in ("set_status", "add_tag", "add_comment") and not (isinstance(value, str) and value.strip()):
@@ -695,6 +696,10 @@ def _apply_action(db: Session, t: models.Task, action: dict, res: Result, *, tod
         current = task_assignees(t)
         if (kind == "assign_to" and current == [who]) or (kind == "add_assignee" and who in current):
             return ""
+        # Somebody who left since the rule was written, or is outside: the
+        # task keeps the people it has, as the same edit by hand is refused.
+        if why := person_problem(db, t, who):
+            return f"could not assign to {who}: {why}"
         set_task_assignees(t, [who] if kind == "assign_to" else current + [who])
         res.changed["assignee_emails"] = task_assignees(t)
         return f"assigned to {who}" if kind == "assign_to" else f"added {who} as an assignee"
@@ -703,6 +708,8 @@ def _apply_action(db: Session, t: models.Task, action: dict, res: Result, *, tod
         followers = email_list(t.follower_emails)
         if who in followers:
             return ""
+        if why := person_problem(db, t, who):
+            return f"could not add {who} as a collaborator: {why}"
         t.follower_emails = followers + [who]
         res.changed["follower_emails"] = t.follower_emails
         return f"added {who} as a collaborator"
@@ -1238,8 +1245,9 @@ def run_scheduled(db: Session, today_iso: str) -> int:
         return 0
     today = date.fromisoformat(today_iso[:10])
     # lazy: routers.tasks imports this module
+    import task_schedule
     from routers.tasks import (_check_dependency_gate, _resolve_completed, _land_completion,
-                               _log_completed, _after_completed)
+                               _log_completed, _after_completed, _auto_gates, _announce_auto_moves)
     fired = 0
     scan_budget: dict = {}   # company -> create_task budget for this whole call (MAX_CREATES_PER_SCAN)
     per_task: dict = {}      # task id -> tasks created from it this call, every rule (MAX_CREATES_PER_TASK)
@@ -1279,7 +1287,7 @@ def run_scheduled(db: Session, today_iso: str) -> int:
         deferred: list = []   # tasks left for the next scan (the company's create budget is spent)
         for t in rows:
             key = f"{rule.id}:{t.id}:{target}"
-            if key in done:
+            if key in done or (t.due_on or "")[:10] != target:   # moved along by one before it
                 continue
             made_by_rule = t.id in rule_made
             actions = [a for a in all_actions if not (made_by_rule and a.get("type") == "create_task")]
@@ -1358,6 +1366,17 @@ def run_scheduled(db: Session, today_iso: str) -> int:
                                     title="Due Date Extended" if entry.get("extension") else "Due Date Changed",
                                     body=f"{t.title} - due {_us(t.due_on or '')}", task_id=t.id,
                                     nexus_action={"view": "tasks", "sub": "mine", "label": "View task"})
+                # ... a checklist step takes the date (its next sync would put
+                # the old one back), and the automatic tasks that follow it are
+                # placed again - as its owner, who may not move all of them.
+                auto_moves = []
+                if "due_on" in res.changed:
+                    import hr_checklists
+                    hr_checklists.task_due_changed(db, t, AUTOMATION_ACTOR)
+                    owner = next((u for e in run.fallbacks if (u := _person_user(db, e))), None)
+                    if owner:
+                        auto_moves = task_schedule.reschedule_successors(
+                            db, t, actor=AUTOMATION_ACTOR, can_edit=_auto_gates(db, owner)[0])
                 # Field history, as the rule (the completion lands on the
                 # "completed" row above rather than a second line).
                 task_history.record(db, t, hist_before, AUTOMATION_ACTOR)
@@ -1383,6 +1402,7 @@ def run_scheduled(db: Session, today_iso: str) -> int:
                                         dedupe_key=key)
                 db.commit()
                 run_after_commit(db, res)
+                _announce_auto_moves(auto_moves, AUTOMATION_ACTOR)
                 if lines:
                     fire_task_event(t.id, "updated")
                     fired += 1

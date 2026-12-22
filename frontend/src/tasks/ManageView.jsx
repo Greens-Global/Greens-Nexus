@@ -968,7 +968,11 @@ function FieldsTab({ store }) {
       ))}
       {adding && <FieldModal projects={projects} store={store} onClose={() => setAdding(false)} onSave={async (d) => { await createCustomField(d); setAdding(false); }} />}
       {editing && <FieldModal projects={projects} store={store} field={editing} onClose={() => setEditing(null)}
-        onSave={async (d) => { await updateCustomField(editing.id, d); setEditing(null); }} />}
+        onSave={async (d) => {
+          // The lists the form opened on, so a project added elsewhere since stays.
+          await updateCustomField(editing.id, { ...d, base_project_ids: editing.projectIds || [], base_required_project_ids: editing.requiredProjectIds || [] });
+          setEditing(null);
+        }} />}
     </div>
   );
 }

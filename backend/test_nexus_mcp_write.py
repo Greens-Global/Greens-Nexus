@@ -4,6 +4,7 @@ anything that reaches other people; the module's own rules; a daily cap; undo.""
 import json
 import os
 import tempfile
+from datetime import timedelta
 
 _tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 _tmp.close()
@@ -368,6 +369,24 @@ def test_teams_places_puts_channels_first_and_says_what_each_is(monkeypatch):
     assert [(p["kind"], p["type"]) for p in out["places"]] == [
         ("channel", "Channel in the Operations team"), ("channel", "Channel in the Operations team"),
         ("chat", "Group chat")]
+
+
+def test_my_day_is_the_persons_own_today_not_utcs():
+    # After 4 PM Pacific the UTC default filed under tomorrow and emptied today's list.
+    import item_due
+    _add(_task("t1"), _task("t2", title="Paint"))
+    zone = "Pacific/Pago_Pago"                                # UTC-11: behind UTC for all but one hour a day
+    with database.SessionLocal() as db:
+        db.query(m.NexusEmployee).filter_by(work_email=ANA).update({"time_zone": zone})
+        db.commit()
+    today = item_due.local_today(zone)
+    hdr = _hdr()
+    for args in ({"task_id": "t1"}, {"task_id": "t2", "day": (today + timedelta(days=1)).isoformat()}):
+        err, out = _tool(hdr, "add_to_my_day", **args)
+        assert not err and today.strftime("%m/%d/%Y") in out["summary"], out
+    with database.SessionLocal() as db:
+        doc = db.query(m.TaskTablePref).filter_by(owner_email=ANA).one().my_day
+    assert (doc["day"], doc["added"]) == (today.isoformat(), ["t2", "t1"])
 
 
 def test_message_html_escapes_and_keeps_shape():
