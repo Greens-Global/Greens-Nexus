@@ -87,20 +87,4 @@ describe('Reports, 10/27 triage', () => {
     fireEvent.click(opts[0]);
     await waitFor(() => expect(api.getAccountingBuckets.mock.calls.some(([q]) => q.by === 'vendor' && q.dims?.vendor?.includes('V01200'))).toBe(true));
   });
-
-  it('Schedule C: lines from the mapping, unmapped accounts for review, and Line Mapping saves in Nexus', async () => {
-    render(<ReportsTab report="schedule-c" />);
-    expect(await screen.findByText('Line 8 - Advertising')).toBeTruthy();
-    expect(screen.getByText('Line 31 - Net profit or (loss)')).toBeTruthy();
-    expect(screen.getAllByText(/Not Mapped - Pick a Line/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/Form 4562 is not worked out here/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Line Mapping \(1 Not Mapped\)/ }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText(/Every entity/)).toBeTruthy();
-    fireEvent.change(within(dialog).getByLabelText('Line for 69000 Miscellaneous'), { target: { value: '27b' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Save (1)' }));
-    await waitFor(() => expect(api.saveAccountingTaxLines).toHaveBeenCalledWith({ form: 'schedule_c', entity: '', lines: [{ accountNo: '69000', line: '27b' }] }));
-    // The report reads again with the new mapping.
-    await waitFor(() => expect(api.getAccountingTaxLines.mock.calls.length).toBeGreaterThanOrEqual(2));
-  });
 });
