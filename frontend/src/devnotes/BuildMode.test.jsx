@@ -114,10 +114,11 @@ describe('BuildMode', () => {
     await screen.findByRole('toolbar', { name: 'Build Mode tools' }, { timeout: 4000 });
     expect(screen.getByTestId('bm-overlay').style.pointerEvents).toBe('auto');
     fireEvent.click(screen.getByRole('button', { name: /^Browse/ }));
-    expect(screen.getByTestId('bm-overlay').style.pointerEvents).toBe('none');
+    // On a loaded CI machine the overlay follows the click a beat later (failed twice on 12/21/2026).
+    await waitFor(() => expect(screen.getByTestId('bm-overlay').style.pointerEvents).toBe('none'));
     expect(screen.getByText(/Browse: use Nexus as usual/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /^Comment/ }));
-    expect(screen.getByTestId('bm-overlay').style.pointerEvents).toBe('auto');
+    await waitFor(() => expect(screen.getByTestId('bm-overlay').style.pointerEvents).toBe('auto'));
   });
 
   it('Done counts my open comments on every screen, by module, and opens the Queue', async () => {
