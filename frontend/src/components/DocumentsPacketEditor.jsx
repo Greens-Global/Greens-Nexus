@@ -289,7 +289,7 @@ export function DocumentsPacketEditor({ packet, event, eventLabel, companyId: st
         ...(event === 'hire' ? { field_sources: p.fieldSources } : {}),
       });
       // Stay open on the checklist: what is still missing shows at once.
-      setP(x => ({ ...x, id: saved.id }));
+      setP(x => ({ ...x, id: saved.id, flow: saved.flow || x.flow }));
       setReadiness(saved.readiness || []);
       setStep('ready'); setTried(false);
       onSaved(saved);

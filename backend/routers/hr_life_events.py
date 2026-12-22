@@ -497,6 +497,7 @@ def save_documents_packet(body: DocumentsPacketIn, user: dict = Depends(require_
     # signers in the signing order.
     ids = list(row.doc_template_ids or []) + [t for t in hpd.all_block_ids(row) if t not in (row.doc_template_ids or [])]
     snaps, snap_problems = hpd.load_snaps(db, ids)
+    row.flow = hpd.claim_blocks(row.flow, snaps)
     # Who fills each variable (Nov 3 2026), checked against the documents it now holds.
     # A save that does not send them (an older screen) keeps the stored ones.
     sent = body.field_sources is not None
