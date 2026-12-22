@@ -726,6 +726,7 @@ export function ProjectModal({ form, setForm, people, portfolios, onClose, onSav
   // in Safari/Edge). Skipping autoFocus on mobile avoids triggering that
   // keyboard-open scroll entirely - desktop keeps the autofocus convenience.
   const isMobile = useIsMobile();
+  const [wasOpen] = useState(() => !!form.id && form.accessLevel === 'org');
 
   // Teams currently assigned to this project (none yet for a brand-new one),
   // staged locally until Save so create and edit behave the same way.
@@ -1017,6 +1018,10 @@ export function ProjectModal({ form, setForm, people, portfolios, onClose, onSav
               </button>
             ))}
           </div>
+          {/* Neil, 12/22/2026: a project made private takes its tasks with it. */}
+          {wasOpen && form.accessLevel === 'restricted' && (
+            <div style={{ fontSize: 13, color: NX.dim, marginTop: 8 }}>The tasks in this project go private too.</div>
+          )}
         </div>
 
 
