@@ -72,6 +72,15 @@ class TasksLevelTests(unittest.TestCase):
         self.assertEqual(self.client.post(f"/task-project-templates/{tid}/use", json={"name": "Yard 3"}).status_code,
                          201)
 
+    def test_a_viewer_cannot_start_a_task_from_a_template(self):
+        kit.as_(MGR)
+        task = self.client.post("/tasks", json={"title": "Monthly gate check"}).json()["id"]
+        tid = self.client.post(f"/tasks/{task}/as-template", json={"name": "Gate Check"}).json()["id"]
+        kit.as_(VIEWER)
+        self.assertEqual(self.client.post(f"/task-templates/{tid}/use", json={"title": "Copy"}).status_code, 403)
+        kit.as_(EDITOR)
+        self.assertEqual(self.client.post(f"/task-templates/{tid}/use", json={"title": "Copy"}).status_code, 201)
+
     def test_manager_with_a_viewer_grant_keeps_creating(self):
         kit.as_(MGR)
         self.assertEqual(self.client.post("/tasks", json={"title": "Fix the gate"}).status_code, 201)

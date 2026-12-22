@@ -23,7 +23,7 @@ from json_response import rendered_in_thread
 from notify_company import notification_company
 from auth import get_current_user, require_level, require_manager, require_any_module_grant, module_owner_acts_as
 from routers.task_util import (now_iso, gen_id, is_manager, require_project_access, assert_row_wall,
-                               config_admits, config_company_for_new, assert_config_editable)
+                               config_admits, config_company_for_new, assert_config_editable, require_task_creator)
 from changelog_prs import known_developer, people_only
 import ai_switch
 import task_automation
@@ -366,7 +366,10 @@ def save_task_as_template(task_id: str, body: SaveAsTemplateBody, user: dict = D
                 .filter(models.Task.parent_task_id == t.id,
                         (models.Task.deleted_at == "") | (models.Task.deleted_at.is_(None)))
                 .order_by(models.Task.position).all())
-        for s in kids:
+        # A subtask kept private from the caller stays out of a blueprint
+        # everybody can read.
+        from routers.tasks import _openable_tasks
+        for s in _openable_tasks(db, user, kids):
             sub = {"title": s.title, "priority": s.priority or "medium", "type": s.type or "task",
                    "dueOffsetDays": _days_between(t.due_on, s.due_on) if (t.due_on and s.due_on) else None,
                    "estimateHours": s.estimate_hours}
@@ -407,7 +410,7 @@ class UseTemplateBody(BaseModel):
 
 @router.post("/task-templates/{template_id}/use", status_code=201)
 def use_template(template_id: str, body: UseTemplateBody, background_tasks: BackgroundTasks,
-                 user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+                 user: dict = Depends(require_task_creator), db: Session = Depends(get_db)):
     """Start a task from a template: the main task through create_task (its
     permission, required-field and notification rules), and its subtasks and
     checklists in the same commit. Subtask due dates land as far from the new
