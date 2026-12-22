@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
+import { localTodayISO } from '../tasks/components';
 
 // Onboarding / offboarding checklists: the profile tab renders a checklist
 // grouped by phase with owners and US dates, ticking a step calls the API, the
@@ -216,6 +217,27 @@ describe('Checklists by company and role', () => {
 });
 
 describe('ChecklistBoard', () => {
+  // Neil, 12/21/2026: people added by hand had no checklist, and nothing said so.
+  it('names who joined lately with no checklist and starts the right kind', async () => {
+    const day = localTodayISO();
+    api.getChecklistBoard.mockResolvedValue({ rows: [], missing: [
+      { employeeId: 'e-new', name: 'Denise Example', startDate: day, joining: true },
+      { employeeId: 'e-old', name: 'Tyron Example', startDate: '2026-10-05', joining: false }] });
+    const kept = { list: api.startChecklist, audits: api.startOnboardingAudits };
+    api.startChecklist = vi.fn(() => Promise.resolve({}));
+    api.startOnboardingAudits = vi.fn(() => Promise.resolve({}));
+    const { rerender } = render(<ChecklistBoard canStart />);
+    expect(await screen.findByText('2 people who joined lately have no onboarding checklist')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Start Checklist/ }));
+    expect(api.startChecklist).toHaveBeenCalledWith('e-new', { kind: 'onboarding', anchor_date: day });
+    fireEvent.click(screen.getByRole('button', { name: /Start an Audit/ }));
+    expect(api.startOnboardingAudits).toHaveBeenCalledWith(['e-old']);
+    rerender(<ChecklistBoard />);              // a viewer reads it, with nothing to press
+    expect(screen.queryByRole('button', { name: /Start/ })).toBeNull();
+    api.getChecklistBoard.mockResolvedValue({ rows: BOARD });
+    Object.assign(api, { startChecklist: kept.list, startOnboardingAudits: kept.audits });
+  });
+
   it('shows everyone in progress with counts and their next step, and opens a person', async () => {
     const onOpen = vi.fn();
     render(<ChecklistBoard entities={[{ id: 'co-a', name: 'Greens' }]} onOpen={onOpen} />);

@@ -576,7 +576,7 @@ def rating_reminders(db, today: date | None = None) -> int:
     period = today.strftime("%Y-%m")
     sent = 0
     for mgr, ems in _rated_by(db).items():
-        missing = missing_ratings(db, sorted(ems), [period])
+        missing = _unentered(db, ems, period)
         if not missing:
             continue
         names = sorted({m["name"] for m in missing})
@@ -603,6 +603,17 @@ def _rated_by(db) -> dict:
             if emp is None or not perf._active(emp) or not (emp.manager_email or "").strip():
                 continue
             by.setdefault((emp.manager_email or "").lower(), set()).add(em)
+    # And whoever has a KPI somebody enters once a month (perf_kpis.py).
+    T = models.PerfKpiTarget
+    live = db.query(T).filter(T.ended_at == "", T.kpi_key.like(f"{sc.MANUAL_PREFIX}%")).all()
+    ems = {t.email for t in live if t.email}
+    ids = sorted({t.role_id for t in live if t.role_id})
+    if ids:
+        ems |= {(e or "").lower() for (e,) in db.query(models.NexusGroupMember.email).filter(models.NexusGroupMember.group_id.in_(ids)).all()}
+    for em in sorted(ems):
+        emp = perf.employee(db, em)
+        if perf.on_staff(emp) and (emp.manager_email or "").strip():
+            by.setdefault((emp.manager_email or "").strip().lower(), set()).add(em)
     return by
 
 
@@ -611,7 +622,16 @@ def unrated_for(db, manager: str, period: str, by: dict | None = None) -> list:
     the reminder asks `manager` about - the reminder's own rule. `by` is
     _rated_by's answer when the caller already has it."""
     ems = (by if by is not None else _rated_by(db)).get((manager or "").lower())
-    return missing_ratings(db, sorted(ems), [period]) if ems else []
+    return _unentered(db, ems, period) if ems else []
+
+
+def _unentered(db, ems, period: str) -> list:
+    """What the reminder asks for: the manual KPIs a scorecard scores, and
+    the ones given to a person or their role (perf_kpis.py), once each."""
+    import perf_kpis
+    out = missing_ratings(db, sorted(ems), [period])
+    have = {(m["email"], m["kpi"]) for m in out}
+    return out + [m for m in perf_kpis.missing_entries(db, sorted(ems), period) if (m["email"], m["kpi"]) not in have]
 
 
 def settle_rating_bell(db, email: str, period: str) -> bool:

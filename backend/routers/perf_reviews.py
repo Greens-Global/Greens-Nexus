@@ -221,6 +221,12 @@ class ManagerIn(BaseModel):
     submit: Optional[bool] = False
 
 
+class SecondIn(BaseModel):
+    answers: Optional[dict] = None
+    rating: Optional[str] = ""
+    submit: Optional[bool] = False
+
+
 class NoteIn(BaseModel):
     note: Optional[str] = ""
 
@@ -259,7 +265,8 @@ def my_reviews(user: dict = Depends(get_current_user), db: Session = Depends(get
         out.sort(key=lambda x: x["periodEnd"] or "", reverse=True)
         return {"mine": [], "team": out}
     own = db.query(models.PerfReview).filter(models.PerfReview.employee_email == me).all()
-    team_emails = sorted({(e.work_email or "").lower() for e in perf.below(db, me)})
+    team_emails = sorted({(e.work_email or "").lower() for e in (
+        perf.company_staff(db) if perf.principal(db, me) else perf.below(db, me))} - {me})
     team = (db.query(models.PerfReview).filter(models.PerfReview.employee_email.in_(team_emails or [""])).all()
             if team_emails else [])
     writes = db.query(models.PerfReview).filter(models.PerfReview.manager_email == me).all()
@@ -314,6 +321,16 @@ def save_manager(rid: str, body: ManagerIn, user: dict = Depends(get_current_use
     kw = {k: getattr(body, f) for k, f in (("answers", "answers"), ("goal_scores", "goal_scores"), ("rating", "rating"),
                                            ("promotion", "promotion_ready"), ("private_note", "private_note")) if f in sent}
     pr.save_manager(db, user, r, cycle, **kw, submit=bool(body.submit))
+    db.commit()
+    return _review_out(db, user, rid)
+
+
+@router.put("/reviews/{rid}/second")
+def save_second(rid: str, body: SecondIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """A principal's second review, beside the manager's (12/22/2026)."""
+    _me(user)
+    r, cycle, _a = _locked(db, user, rid)
+    pr.save_second(db, user, r, cycle, answers=body.answers, rating=body.rating or "", submit=bool(body.submit))
     db.commit()
     return _review_out(db, user, rid)
 

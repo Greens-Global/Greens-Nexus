@@ -662,17 +662,26 @@ class ChecklistTests(unittest.TestCase):
         finally:
             db.close()
 
-    def test_several_owners_share_one_task_and_any_of_them_closes_the_step(self):
-        self._set_dept("d-it-a", backup_email=HRC)            # the IT head and their backup
+    def test_a_step_has_one_owner_and_one_shared_in_tasks_closes_for_all(self):
+        self._set_dept("d-it-a", backup_email=HRC)            # the backup is there for when the head is not
         cl = self._start(self._person())
         it_rows = [i for i in cl["items"] if i["ownerRole"] == "it"]
         self.assertTrue(it_rows)
+        self.assertTrue(all(i["ownerEmails"] == [IT] for i in it_rows))    # Neil, 12/21/2026: one owner
+        # someone adds a second person on the subtasks in Tasks: the steps are shared
+        self._grant_tasks(IT, HRC)
+        _as(IT)
+        for i in it_rows:
+            r = self.client.patch(f"/tasks/{self._step(i['id']).task_id}", json={"assignee_emails": [IT, HRC]})
+            self.assertEqual(r.status_code, 200, r.text)
+        _as(HR)
+        it_rows = [i for i in self.client.get(f"/hr/checklists/employee/{cl['employeeId']}").json()["checklists"][0]["items"]
+                   if i["ownerRole"] == "it"]
         self.assertTrue(all(i["ownerEmails"] == [IT, HRC] for i in it_rows))
         subs = [self._task(self._step(i["id"]).task_id) for i in it_rows]
         self.assertTrue(all(sorted(s.assignee_emails) == sorted([IT, HRC]) for s in subs))
         self.assertEqual({s.parent_task_id for s in subs}, {self._cl_task(cl["id"])})   # the checklist's task
         # either owner closing their subtask closes the step
-        self._grant_tasks(HRC)
         _as(HRC)
         self.assertEqual(self.client.patch(f"/tasks/{subs[0].id}", json={"completed": True}).status_code, 200)
         self.assertEqual(self._step(it_rows[0]["id"]).status, "done")
@@ -1442,8 +1451,9 @@ if __name__ == "__main__":
 
 
 class DepartmentOwnerTests(unittest.TestCase):
-    """Neil, Oct 22: HR / IT / Accounting steps go to the department's head AND
-    backup; a manager step with no manager goes to the department head; and
+    """Neil, 12/21/2026: HR / IT / Accounting steps go to ONE person, the
+    department's head - the backup when the head is not here; a manager step
+    with no manager goes to the department head; and
     nothing is ever left without an owner - the Global Admins are last."""
     setUp = ChecklistTests.setUp
     tearDown = ChecklistTests.tearDown
@@ -1457,11 +1467,11 @@ class DepartmentOwnerTests(unittest.TestCase):
         return sorted(e.strip() for e in (row.get("ownerEmails") or row["ownerEmail"]).split(",") if e.strip()) \
             if isinstance(row.get("ownerEmails"), str) else sorted(row.get("ownerEmails") or [row["ownerEmail"]])
 
-    def test_head_and_backup_own_department_steps(self):
+    def test_the_head_owns_department_steps_the_backup_when_the_head_is_gone(self):
         self._dept("d-hr", "Human Resources", lead=HR, backup=SCOPED)
         self._set_dept("d-it-a", lead_email=MANAGER)
         cl = self._start(self._person())
-        self.assertEqual(self._owners(self._row(cl, "ON-20")), sorted([HR, SCOPED]))   # beats the HR contact
+        self.assertEqual(self._owners(self._row(cl, "ON-20")), [HR])   # beats the HR contact
         self.assertEqual(self._owners(self._row(cl, "ON-12")), [MANAGER])
         # the packet signer for "HR" is the HR head too, then its backup, then the HR contact
         db = database.SessionLocal()
@@ -1506,13 +1516,13 @@ class DepartmentOwnerTests(unittest.TestCase):
             e.manager_email, e.department, e.work_email, e.status = "", "Construction", MANAGER + ".x", "onboarding"
             db.commit()
             emp = db.query(models.NexusEmployee).filter(models.NexusEmployee.id == eid).first()
-            self.assertEqual(sorted(hc.resolve_owners(db, "manager", emp, {}, None)), sorted([MANAGER, IT]))
+            self.assertEqual(hc.resolve_owners(db, "manager", emp, {}, None), [MANAGER])
             emp.work_email = MANAGER                              # they ARE the head: only the backup
             self.assertEqual(hc.resolve_owners(db, "manager", emp, {}, None), [IT])
         finally:
             db.close()
 
-    def test_a_new_backup_moves_open_steps_and_bad_people_are_refused(self):
+    def test_a_backup_takes_the_open_steps_when_the_head_leaves_and_bad_people_are_refused(self):
         self._dept("d-hr", "Human Resources", lead=HR)
         cl = self._start(self._person())
         self.assertEqual(self._owners(self._row(cl, "ON-20")), [HR])
@@ -1524,7 +1534,16 @@ class DepartmentOwnerTests(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
         again = self.client.get(f"/hr/checklists/employee/{cl['employeeId']}").json()
         rows = [i for c in again["checklists"] for i in c["items"] if i["key"] == "ON-20"]
-        self.assertEqual(self._owners(rows[0]), sorted([HR, SCOPED]))
+        self.assertEqual(self._owners(rows[0]), [HR])           # a backup alone moves nothing
+        db = database.SessionLocal()
+        try:
+            db.query(models.NexusEmployee).filter_by(work_email=HR).update({"status": "offboarded"})
+            db.commit()
+        finally:
+            db.close()
+        again = self.client.get(f"/hr/checklists/employee/{cl['employeeId']}").json()
+        rows = [i for c in again["checklists"] for i in c["items"] if i["key"] == "ON-20"]
+        self.assertEqual(self._owners(rows[0]), [SCOPED])
 
     def test_another_department_ticked_owns_steps_and_unticked_hands_them_to_hr(self):
         # Pranshu, Oct 23: HR, IT and Accounting by default; any other department ticked owns steps too.
@@ -1545,7 +1564,7 @@ class DepartmentOwnerTests(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
         cl = self._start(self._person())
         row = self._row(cl, "E-1")
-        self.assertEqual((self._owners(row), row["ownerRoleLabel"]), (sorted([MANAGER, IT]), "Estimating"))
+        self.assertEqual((self._owners(row), row["ownerRoleLabel"]), ([MANAGER], "Estimating"))
         self.client.put(f"/hr/checklists/step-departments?entity_id={CO_A}", json={"department_ids": []})
         row = next(i for i in self.client.get("/hr/checklists/employee/emp-new").json()["checklists"][0]["items"] if i["key"] == "E-1")
         self.assertEqual(self._owners(row), [HR])                      # unticked: HR's head takes it
@@ -1563,3 +1582,166 @@ class DepartmentOwnerTests(unittest.TestCase):
             self.assertEqual(r.status_code, 200, r.text)
         cl = self._start(self._person())
         self.assertEqual(self._row(cl, "ON-12")["ownerEmail"], MANAGER)
+
+
+class ReachesTheRightPersonTests(unittest.TestCase):
+    """Neil, 12/21/2026 (the Checklists review): everyone who joins gets a
+    list, each step has one owner who is still here, and what a person does by
+    hand sticks."""
+    setUp = ChecklistTests.setUp
+    tearDown = ChecklistTests.tearDown
+    _person = ChecklistTests._person
+    _start = ChecklistTests._start
+    _row = ChecklistTests._row
+    _dept = ChecklistTests._dept
+    _set_dept = ChecklistTests._set_dept
+    _grant_tasks = ChecklistTests._grant_tasks
+    _step = ChecklistTests._step
+
+    def _db(self, fn):
+        db = database.SessionLocal()
+        try:
+            out = fn(db)
+            db.commit()
+            return out
+        finally:
+            db.close()
+
+    def _set(self, model, where, **vals):
+        self._db(lambda db: db.query(model).filter_by(**where).update(vals))
+
+    def _items(self, eid):
+        return {i["key"]: i for c in self.client.get(f"/hr/checklists/employee/{eid}").json()["checklists"] for i in c["items"]}
+
+    def test_a_termination_never_puts_a_step_on_the_persons_own_list(self):
+        for exit_type, owner in (("termination", MANAGER), ("resignation", "jane.checklist.test@greensglobal.com")):
+            eid = self._person(f"emp-{exit_type}", work_email=owner if exit_type == "resignation" else "fired.checklist.test@greensglobal.com")
+            cl = self._start(eid, "offboarding", anchor_date=_T.isoformat(), exit_type=exit_type)
+            row = self._row(cl, "OFF-12")
+            self.assertEqual(row["ownerEmail"], owner, exit_type)
+            mails = self._db(lambda db: [t.assignee_emails for t in db.query(models.Task).filter(
+                models.Task.id.in_([self._step(i["id"]).task_id for i in cl["items"]])).all()])
+            if exit_type == "termination":
+                self.assertFalse([m for m in mails if "fired.checklist.test@greensglobal.com" in m])
+
+    def test_nobody_who_left_keeps_a_step_or_a_reminder(self):
+        eid = self._person()
+        cl = self._start(eid)
+        it = self._row(cl, "ON-12")
+        self.client.patch(f"/hr/checklists/items/{it['id']}", json={"owner_email": SCOPED, "due_date": _T.isoformat()})
+        self.assertEqual(self._items(eid)["ON-12"]["ownerEmail"], SCOPED)
+        self._set(models.NexusEmployee, {"work_email": SCOPED}, status="offboarded")
+        due = self._db(lambda db: hc.due_by_owner(db, db.query(models.HrChecklist).filter_by(id=cl["id"]).one(), [HR]))
+        self.assertNotIn(SCOPED, due)
+        self.assertEqual(self._items(eid)["ON-12"]["ownerEmail"], IT)          # the role's again
+
+    def test_a_step_handed_over_in_tasks_stays_handed_over(self):
+        eid = self._person()
+        cl = self._start(eid)
+        self._grant_tasks(IT)
+        _as(IT)
+        sub = self._step(self._row(cl, "ON-12")["id"]).task_id
+        r = self.client.patch(f"/tasks/{sub}", json={"assignee_emails": [MANAGER], "assignee_email": MANAGER})
+        self.assertEqual(r.status_code, 200, r.text)
+        _as(HR)
+        self.assertEqual(self._items(eid)["ON-12"]["ownerEmail"], MANAGER)     # opened: synced again
+
+    def test_a_step_a_person_unticked_stays_unticked(self):
+        eid = self._person()
+        cl = self._start(eid)
+        self._set(models.NexusEmployee, {"id": eid}, manager_email=MANAGER)
+        first = self._items(eid)["ON-01"]
+        self.assertEqual((first["status"], first["doneBy"]), ("done", "Nexus"))
+        self.client.patch(f"/hr/checklists/items/{self._row(cl, 'ON-01')['id']}", json={"status": "open"})
+        self.assertEqual(self._items(eid)["ON-01"]["status"], "open")
+
+    def test_a_rehires_old_papers_do_not_count(self):
+        eid = self._person()
+        def old(db):
+            db.add(models.HrLifeEvent(id="ev-offer-old", kind="offer", employee_id=eid, status="completed",
+                                      completed_at="2024-01-05T10:00:00+00:00"))
+            db.add(models.HrLifeEvent(id="ev-left", kind="separation", employee_id=eid, status="completed",
+                                      apply_status="applied", effective_date="2025-06-30"))
+        self._db(old)
+        cl = self._start(eid)
+        self.assertEqual(self._items(eid)["ON-02"]["status"], "open")
+        self._db(lambda db: db.add(models.HrLifeEvent(id="ev-offer-new", kind="offer", employee_id=eid, status="completed",
+                                                      completed_at="2026-12-01T10:00:00+00:00")))
+        self.assertEqual(self._items(eid)["ON-02"]["status"], "done")
+        self.assertTrue(cl["id"])
+
+    def test_back_from_leave_needs_them_to_come_back(self):
+        eid = self._person()
+        self._set(models.NexusEmployee, {"id": eid}, status="active")
+        self._start(eid, "inactive", anchor_date=_T.isoformat())
+        self.assertEqual(self._items(eid)["IN-09"]["status"], "open")
+        self._set(models.NexusEmployee, {"id": eid},
+                  status_log=[{"from": "inactive", "to": "active", "at": "2099-01-01T00:00:00+00:00"}])
+        self.assertEqual(self._items(eid)["IN-09"]["status"], "done")
+
+    def test_a_leavers_and_a_removed_persons_onboarding_closes(self):
+        for eid, gone in (("emp-left", {"status": "offboarded"}), ("emp-removed", {"deleted_at": "2026-12-01T00:00:00+00:00"})):
+            cl = self._start(self._person(eid))
+            self._db(lambda db: db.query(models.NexusEmployee).execution_options(include_deleted=True)
+                     .filter(models.NexusEmployee.id == eid).update(gone))
+            hc.run_daily()
+            row, open_tasks = self._db(lambda db: (
+                db.query(models.HrChecklist).filter_by(id=cl["id"]).one().status,
+                db.query(models.Task).filter(models.Task.id.in_([self._step(i["id"]).task_id for i in cl["items"]]),
+                                             models.Task.completed.is_(False)).count()))
+            self.assertEqual((row, open_tasks), ("cancelled", 0), eid)
+
+    def test_three_days_late_goes_up_to_hr_then_to_hrs_backup(self):
+        self._dept("d-hr", "Human Resources", lead=HR, backup=SCOPED)
+        eid = self._person()
+        cl = self._start(eid)
+        day = lambda n: (hc._today() - timedelta(days=n)).isoformat()   # noqa: E731
+        its, hrs = self._row(cl, "ON-12")["id"], self._row(cl, "ON-20")["id"]
+        due = lambda: self._db(lambda db: {k: {r.id for r in v} for k, v in hc.due_by_owner(  # noqa: E731
+            db, db.query(models.HrChecklist).filter_by(id=cl["id"]).one(), [HR]).items()})
+        self._set(models.HrChecklistItem, {"id": its}, due_date=day(2))
+        self._set(models.HrChecklistItem, {"id": hrs}, due_date=day(2))
+        got = due()
+        self.assertIn(its, got[IT])
+        self.assertNotIn(its, got.get(HR, set()))
+        self.assertNotIn(SCOPED, got)
+        self._set(models.HrChecklistItem, {"id": its}, due_date=day(3))
+        self._set(models.HrChecklistItem, {"id": hrs}, due_date=day(3))
+        got = due()
+        self.assertIn(its, got[HR])                       # IT's late step: the head of HR hears
+        self.assertIn(its, got[IT])
+        self.assertIn(hrs, got[SCOPED])                   # HR's own late step: HR's backup hears
+        self.assertNotIn(its, got[SCOPED])
+        self._db(lambda db: hc.remind(db, db.query(models.HrChecklist).filter_by(id=cl["id"]).one(),
+                                      db.query(models.NexusEmployee).filter_by(id=eid).one(), [HR]))
+        bell = self._db(lambda db: db.query(models.NexusNotification).filter_by(type="hr_checklist", ref_id=cl["id"], recipient=HR).one().body)
+        self.assertIn(" - with Staff 3", bell)            # says whose it is
+
+    def test_a_late_step_with_no_hr_department_goes_up_to_the_hr_contact(self):
+        cl = self._start(self._person())
+        its = self._row(cl, "ON-12")["id"]
+        self._set(models.HrChecklistItem, {"id": its}, due_date=(hc._today() - timedelta(days=3)).isoformat())
+        due = self._db(lambda db: {k: {r.id for r in v} for k, v in hc.due_by_owner(
+            db, db.query(models.HrChecklist).filter_by(id=cl["id"]).one(), [HR]).items()})
+        self.assertIn(its, due[HRC])
+        self.assertIn(its, due[IT])
+
+    def test_someone_added_in_people_gets_a_list_and_the_board_names_who_has_none(self):
+        base = {"last_name": "Hand", "company": CO_A, "manager_email": MANAGER, "status": "active"}
+        r = self.client.post("/hr/employees", json={**base, "first_name": "New", "start_date": _T.isoformat()})
+        self.assertEqual(r.status_code, 200, r.text)
+        new = r.json()["id"]
+        r = self.client.post("/hr/employees", json={**base, "first_name": "Weeks", "start_date": (_T - timedelta(days=40)).isoformat()})
+        weeks = r.json()["id"]
+        r = self.client.post("/hr/employees", json={**base, "first_name": "Years", "start_date": "2019-01-01"})
+        years = r.json()["id"]
+        lists = lambda e: self.client.get(f"/hr/checklists/employee/{e}").json()["checklists"]   # noqa: E731
+        self.assertEqual([c["kind"] for c in lists(new)], ["onboarding"])
+        self.assertEqual((lists(weeks), lists(years)), ([], []))
+        missing = {m["employeeId"]: m["joining"] for m in self.client.get("/hr/checklists/board").json()["missing"]}
+        self.assertEqual(missing, {weeks: False})
+
+    def test_today_and_closed_on_are_the_company_day(self):
+        self.assertEqual(hc._day("2026-12-22T01:30:00+00:00"), "2026-12-21")   # 5:30 PM Pacific
+        self.assertEqual(hc.us_date("2026-12-22T01:30:00+00:00"), "12/21/2026")
+        self.assertEqual(hc.us_date("2026-12-22"), "12/22/2026")

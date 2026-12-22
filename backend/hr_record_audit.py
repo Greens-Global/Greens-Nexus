@@ -154,7 +154,7 @@ def company_report(db, entity_id: str = None, scope=None, checked: list = None) 
 def recipients(db, entity: HrEntity) -> list:
     """The HR department's head and backup, else the HR contact, else the Global Admins."""
     stand_in = NexusEmployee(company=entity.id, work_email="", manager_email="")
-    return hc.resolve_owners(db, "hr", stand_in, hc.role_owners(db, entity.id), entity)
+    return hc.resolve_owners(db, "hr", stand_in, hc.role_owners(db, entity.id, with_backup=True), entity)
 
 
 def _text(company: str, rows: list) -> tuple:

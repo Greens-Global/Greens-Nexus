@@ -12536,6 +12536,90 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .nx-qs-save-note { margin-right: auto; font-size: 12px; color: var(--muted); }
 @media (max-width: 640px) { .nx-qs-save-note { flex-basis: 100%; } }
 
+/* Performance > My Team (Neil, 12/21/2026): one register of people - hairlines
+   between rows, a team opens under its lead, no boxes. */
+.nx-team-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.nx-team-new { margin-left: auto; display: inline-flex; gap: 8px; }
+.nx-team-search { display: inline-flex; align-items: center; gap: 8px; flex: 0 1 260px; min-width: 180px; height: 38px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--muted); }
+.nx-team-search:focus-within { border-color: var(--wk-brand); }
+.nx-team-search input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; color: var(--ink); font: inherit; font-size: 13px; }
+.nx-team-head { display: grid; gap: 16px; align-items: baseline; margin-top: 26px; padding-bottom: 9px; border-bottom: 1px solid var(--line);
+  font-size: 12px; font-weight: 600; color: var(--muted); }
+.nx-team-title { grid-column: 1 / span 2; display: flex; align-items: baseline; gap: 12px; font-size: 13px; font-weight: 400; flex-wrap: wrap; }
+.nx-team-title h3 { margin: 0; font-size: 18px; font-weight: 700; color: var(--ink); letter-spacing: -.01em; }
+.nx-team-row { position: relative; display: grid; gap: 16px; align-items: center; min-height: 58px; padding: 8px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line), transparent 35%); transition: background .12s; }
+.nx-team-row:hover { background: color-mix(in srgb, var(--card), var(--ink) 3%); }
+.nx-team-who { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.nx-team-name { display: block; padding: 0; border: none; background: none; font-family: inherit; font-size: 14px; font-weight: 600; color: var(--ink);
+  text-align: left; cursor: pointer; }
+.nx-team-name::after { content: ''; position: absolute; inset: 0; }
+.nx-team-name:focus-visible { outline: none; }
+.nx-team-name:focus-visible::after { outline: 2px solid var(--wk-brand); outline-offset: -2px; border-radius: 8px; }
+.nx-team-sub { display: block; font-size: 12px; color: var(--muted); margin-top: 1px; }
+.nx-team-cell { font-size: 13px; min-width: 0; font-variant-numeric: tabular-nums; }
+.nx-team-cell b { font-weight: 600; }
+.nx-team-dot, .nx-team-none { color: var(--muted); }
+.nx-team-toggle, .nx-team-add { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 4px; min-height: 34px; padding: 0 9px;
+  border: none; border-radius: 8px; background: transparent; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.nx-team-toggle { color: var(--ink); margin-left: -9px; }
+.nx-team-add { color: var(--wk-brand-ink, var(--wk-brand)); justify-self: end; }
+.nx-team-toggle:hover, .nx-team-add:hover { background: color-mix(in srgb, var(--card), var(--ink) 7%); }
+.nx-team-toggle:focus-visible, .nx-team-add:focus-visible { outline: 2px solid var(--wk-brand); outline-offset: -2px; }
+@media (max-width: 760px) {
+  .nx-team-row, .nx-team-head { gap: 6px; }
+  .nx-team-title { grid-column: 1 / -1; }
+  .nx-team-bar > :first-child { order: -2; }
+  .nx-team-new { order: -1; }
+  .nx-team-search { flex: 1 1 100%; height: 44px; }
+  .nx-team-search input { font-size: 16px; /* type-ok: iOS zooms a field under 16px */ }
+  .nx-team-toggle, .nx-team-add { min-height: 44px; min-width: 40px; justify-content: center; margin-left: 0; }
+}
+/* Performance > Me (Neil, 12/21/2026): wins first, plain words, hairlines. */
+.nx-me h2 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -.015em; color: var(--ink); }
+.nx-me header p { margin: 6px 0 0; font-size: 15px; line-height: 1.55; color: var(--muted); max-width: 900px; text-wrap: pretty; }
+.nx-me-cols { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr); gap: 0 56px; align-items: start; }
+.nx-me-head { display: flex; align-items: center; gap: 12px; min-height: 38px; margin-top: 28px; padding-bottom: 8px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.nx-me-head h3 { margin: 0; font-size: 18px; font-weight: 700; color: var(--ink); letter-spacing: -.01em; }
+.nx-me-head > span, .nx-me-sub { font-size: 13px; color: var(--muted); }
+.nx-me-goal { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 140px; gap: 24px; align-items: center; padding: 16px 0; border-bottom: 1px solid color-mix(in srgb, var(--line), transparent 35%); }
+.nx-me-title { padding: 0; border: none; background: none; font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); text-align: left; cursor: pointer; }
+.nx-me-why { font-size: 13px; color: var(--ink); margin-top: 5px; line-height: 1.5; }
+.nx-me-measure { font-size: 15px; font-weight: 600; color: var(--ink); margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+.nx-me-acts { display: grid; gap: 6px; justify-items: stretch; }
+.nx-me-acts button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; }
+.nx-me-kpi { display: grid; grid-template-columns: minmax(0, 1.5fr) 64px minmax(0, .7fr) minmax(0, 1fr) 96px; gap: 16px; align-items: center; padding: 11px 0; border-bottom: 1px solid color-mix(in srgb, var(--line), transparent 35%); }
+.nx-me-state { font-size: 13px; font-weight: 600; text-align: right; color: var(--muted); }
+.nx-me-state.is-met { color: var(--wk-brand-ink); }
+.nx-me-win { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 10px; padding: 12px 0; border-bottom: 1px solid color-mix(in srgb, var(--line), transparent 35%); }
+.nx-me-win > svg { color: var(--wk-brand-ink); margin-top: 2px; }
+.nx-me-now { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.nx-me-quick { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 12px 0; }
+.nx-me-quick input { flex: 1 1 200px; min-width: 0; }
+.nx-me-link { padding: 0; border: none; background: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--wk-brand-ink); cursor: pointer; }
+@media (max-width: 760px) {
+  .nx-me-cols { grid-template-columns: minmax(0, 1fr); }
+  .nx-me-goal { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .nx-me-acts { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+  .nx-me-link { min-height: 32px; }
+  .nx-me-acts button { min-height: 44px; }
+  .nx-me-kpi { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; }
+  .nx-me-kpi > :nth-child(3) { display: none; }
+}
+.nx-kpi-pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 36px; }
+.nx-kpi-foot { grid-column: 1 / -1; }
+.nx-kpi-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; padding: 9px 0; border: none; background: none; font: inherit; color: var(--ink);
+  text-align: left; cursor: pointer; border-top: 1px solid color-mix(in srgb, var(--line), transparent 25%); }
+.nx-kpi-row i { width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--muted); }
+.nx-kpi-row[aria-checked="true"] i { border: 5px solid var(--wk-brand); }
+.nx-kpi-row b { display: block; font-size: 14px; font-weight: 600; }
+.nx-kpi-row small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+.nx-kpi-row em { font-style: normal; font-size: 15px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.nx-kpi-row:focus-visible { outline: 2px solid var(--wk-brand); outline-offset: 2px; border-radius: 6px; }
+.nx-kpi-field { display: grid; gap: 7px; min-width: 0; }
+@media (max-width: 760px) { .nx-kpi-pick { grid-template-columns: minmax(0, 1fr) !important; } }
+
 /* ── Accounting reports: the readability pass (Neil, 12/09/2026: "Build it all
    as one PR together"; plan https://claude.ai/artifact/5mGedf6waD69zV1bdma289) ──
    Looks and layout only - no figure, calculation or permission changes. The
@@ -12854,26 +12938,94 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .ent-missing { font-size: var(--fs-label, 12px); color: var(--text-secondary); margin: 8px 0 0; }
 
 /* The dev bar (Neil, 12/18/2026, components/DevBar.jsx): the dev site only,
-   fixed above the Act As bar. Solid violet - a color no other Nexus bar uses
-   (Act As is the live orange, the news bar green, Location Is Off red, the
-   priority notice yellow) - white words, no button. Its height is --nx-dev-h,
-   added into --nx-announce-h above. */
+   fixed above the Act As bar. 12/21/2026 (Neil: "fully featured like ... New
+   in Nexus ... keep it blue"): the news bar's build in deep blue - soft light
+   from the left, a lit bottom edge, one sheen across it once it lands and a
+   slow drift of light behind the words. Every stop stays at 36% lightness or
+   under, so the white words keep 6:1 and up. Blue is a color no other Nexus bar
+   uses (Act As is the live orange, the news bar green, Location Is Off red,
+   the priority notice yellow). Its height is --nx-dev-h, added into
+   --nx-announce-h above. */
 .nx-dev-bar {
-  position: fixed; top: 0; left: 0; right: 0; z-index: 152;
-  display: flex; align-items: center; gap: 10px; padding: 8px 18px;
-  background: #5b3fd1; color: #fff; font-family: var(--wk-font, 'Inter', sans-serif);
-  font-size: var(--fs-label, 12px); line-height: 1.35;
-  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, .2);
+  position: fixed; top: 0; left: 0; right: 0; z-index: 152; overflow: hidden;
+  background:
+    radial-gradient(90% 220% at 0% 0%, rgba(255, 255, 255, .12), transparent 55%),
+    linear-gradient(100deg, hsl(228, 70%, 30%) 0%, hsl(222, 72%, 36%) 45%, hsl(212, 78%, 34%) 78%, hsl(200, 80%, 30%) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .10), inset 0 -1px 0 rgba(0, 0, 0, .18), 0 2px 6px -2px rgba(8, 22, 70, .35);
+  color: #fff; font-family: var(--wk-font, 'Inter', sans-serif);
 }
-.nx-dev-icon { flex: none; }
-.nx-dev-label { font-size: var(--fs-body, 13px); font-weight: 700; white-space: nowrap; }
-.nx-dev-rule { flex: none; width: 1px; height: 16px; background: rgba(255, 255, 255, .4); }
-.nx-dev-text { margin: 0; min-width: 0; }
-.nx-dev-short { display: none; }
+.nx-dev-bar::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; pointer-events: none;
+  background: linear-gradient(90deg, transparent 0%, rgba(147, 197, 253, .35) 18%, rgba(191, 219, 254, .75) 50%, rgba(125, 211, 252, .4) 82%, transparent 100%);
+}
+.nx-dev-bar::before {
+  content: ''; position: absolute; top: -60%; bottom: -60%; left: 0; width: 55%; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(191, 219, 254, .16), rgba(191, 219, 254, .05) 55%, transparent);
+  transform: translateX(-20%);
+  animation: fb-aurora 18s 1.8s ease-in-out infinite alternate both;
+}
+.nx-dev-row {
+  position: relative; display: flex; align-items: center; gap: 12px; padding: 6px 10px 6px 18px;
+  font-size: var(--fs-body, 13px); line-height: 1.35;
+}
+.nx-dev-row::after {
+  content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 42%; pointer-events: none;
+  background:
+    linear-gradient(100deg, transparent 38%, rgba(255, 255, 255, .26) 50%, transparent 62%),
+    linear-gradient(100deg, transparent 10%, rgba(255, 255, 255, .07) 50%, transparent 90%);
+  opacity: 0; transform: translateX(-110%) skewX(-12deg);
+  animation: fb-flash 1.25s .6s cubic-bezier(.65, 0, .35, 1) both;
+}
+.nx-dev-icon { flex: none; animation: fb-spark .7s .25s cubic-bezier(.34, 1.56, .64, 1) both; }
+.nx-dev-label { flex: none; font-weight: 700; white-space: nowrap; }
+.nx-dev-rule { flex: none; width: 1px; height: 18px; background: rgba(255, 255, 255, .35); }
+.nx-dev-text {
+  flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: rgba(255, 255, 255, .92);
+}
+.nx-dev-btn {
+  display: inline-flex; align-items: center; gap: 6px; flex: none;
+  background: #fff; color: hsl(224, 70%, 32%); border: 0; border-radius: 9px;
+  padding: 6px 12px; font-size: var(--fs-body, 13px); font-weight: 700; font-family: inherit; white-space: nowrap; cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .12);
+  transition: transform .15s ease, box-shadow .15s ease, background-color .15s ease;
+}
+.nx-dev-btn:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(0, 0, 0, .2); background: hsl(220, 80%, 97%); }
+.nx-dev-btn:active { transform: scale(.97); }
+.nx-dev-btn.is-quiet { background: transparent; color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .55); }
+.nx-dev-btn.is-quiet:hover { background: rgba(255, 255, 255, .14); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .8); }
+.nx-dev-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .nx-dev-bar::before, .nx-dev-row::after, .nx-dev-icon { animation: none; }
+  .nx-dev-row::after { opacity: 0; }
+}
 @media (max-width: 900px) {
-  .nx-dev-long { display: none; }
-  .nx-dev-short { display: inline; }
-  .nx-dev-bar { padding-top: max(8px, env(safe-area-inset-top)); }
+  /* A phone (Neil, 12/21/2026: "I don't want it so big"): one thin line, the
+     name on the left, which opens the rest (DevSheet.jsx), and Open in
+     Production in words on the right. The link is the full height
+     of the bar, so it is still easy to press. */
+  .nx-dev-text, .nx-dev-rule, .nx-dev-btn.is-quiet { display: none; }
+  .nx-dev-row { padding: env(safe-area-inset-top) 0 0 12px; gap: 8px; min-height: 32px; }
+  .nx-dev-label { flex: 1; min-width: 0; }
+  .nx-dev-more {
+    align-self: stretch; display: flex; align-items: center; gap: 4px; padding: 0 0 2px; border: 0; background: none;
+    color: inherit; font: inherit; font-weight: 700; text-align: left; cursor: pointer;
+  }
+  .nx-dev-more > span { overflow: hidden; text-overflow: ellipsis; }
+  .nx-dev-more > svg { flex: none; }
+  .nx-dev-more:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
+  .nx-dev-btn, .nx-dev-btn:hover {
+    align-self: stretch; min-height: 32px; padding: 0 12px 2px; border-radius: 0; background: transparent; color: #fff;
+    box-shadow: none; transform: none; font-size: var(--fs-label, 12px); font-weight: 600;
+  }
+  .nx-dev-btn:focus-visible { outline-offset: -3px; }
+}
+/* The narrowest phones: the name in full matters more than the flask. */
+@media (max-width: 374px) {
+  .nx-dev-icon { display: none; }
+  .nx-dev-row { gap: 0; }
+  .nx-dev-more { font-size: var(--fs-label, 12px); }
+  .nx-dev-btn { padding-left: 6px; }
 }
 @media print { .nx-dev-bar { display: none; } }
 

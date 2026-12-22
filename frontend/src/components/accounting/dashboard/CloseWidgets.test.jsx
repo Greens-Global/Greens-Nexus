@@ -39,7 +39,7 @@ vi.mock('../../../contexts/RoleContext', () => ({ useRole: () => ({ canAccessMod
 // The panel has its own tests (ReconPanel.test.jsx); here, what it is opened with.
 vi.mock('./ReconPanel', () => ({ default: (p) => <div data-testid="recon-panel">{p.row.name}|{p.fullLink || 'no-link'}|{p.entityName}|{String(p.canEdit)}|{String(p.canManage)}</div> }));
 
-import { ActivityWidget, FluxWidget, IcWidget, ReconWidget, activityLink, reconColumns } from './CloseWidgets';
+import { ActivityWidget, FluxWidget, IcWidget, LastReconciled, ReconWidget, activityLink, reconColumns } from './CloseWidgets';
 import { requestReportDrill } from '../drill';
 
 describe('ReconWidget', () => {
@@ -102,6 +102,18 @@ describe('ReconWidget', () => {
     expect(screen.getAllByText('No Intacct bank record').length).toBeGreaterThanOrEqual(2);
     // A mortgage with nothing yet still reads "Never".
     expect(screen.getAllByText('Never').length).toBeGreaterThanOrEqual(1);
+  });
+
+  // Neil, 12/21/2026: the record exists, under another entity - named with its
+  // date, still not reconciled here, and the same words in the filter and export.
+  it('names the entity that keeps the Intacct record', () => {
+    const row = { key: 'gl:9@65000', type: 'Bank', name: 'GG 7546', thru: null, source: null, mark: null, status: 'Behind',
+      intacctOther: 'GG Inc Exp Chkg 7546', intacctOtherEntity: 'Greens Global, Inc.', intacctOtherThru: '2026-11-30' };
+    const { container } = render(<LastReconciled r={row} />);
+    expect(container.textContent).toBe('Kept Under Greens Global, Inc.Reconciled 11/30/2026 · GG Inc Exp Chkg 7546');
+    const last = reconColumns(() => '').find((c) => c.key === 'last');
+    expect(last.text(row)).toBe('Kept Under Greens Global, Inc.');
+    expect(last.text({ ...row, intacctOther: '' })).toBe('No Intacct bank record');
   });
 
   it('carries the dashboard months, the Cash book and a one-entity scope', () => {

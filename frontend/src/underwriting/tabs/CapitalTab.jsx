@@ -8,10 +8,14 @@ import LibraryMenu from '../LibraryMenu';
 import { Figure, FigureRow } from '../charts';
 import { capitalStackSpec, coverageSpec, usesSpec } from '../viz/specs';
 import { StrategyMenu } from './BuildTab';
+import { useMarketRates, spreadWords } from '../../lib/marketRates';
 
 const fundingOf = (key) => LOAN_FUNDINGS.find((f) => f.key === key) || LOAN_FUNDINGS[0];
 
-function Loan({ l, i, n, model, result, update }) {
+// The typed rate against today's market (12/21/2026): words only, nothing moves.
+const rateHint = (pct, r) => [spreadWords(pct, r?.t10, '10-Year'), r?.sofr && `SOFR ${r.sofr.pct.toFixed(2)}%`].filter(Boolean).join(' · ');
+
+function Loan({ l, i, n, model, result, update, rates }) {
   const out = result.loans.find((x) => x.id === l.id);
   const set = (fn) => update((m) => { fn(m.loans[i]); });
   const f = (key) => (v) => set((x) => { x[key] = v; });
@@ -53,7 +57,7 @@ function Loan({ l, i, n, model, result, update }) {
           : <Field label={l.sizing.type === 'ltv' ? 'Loan to Value' : 'Loan to Cost'}>{(id) => <Num id={id} kind="pct" value={l.sizing.pct} min={0} max={100} onChange={z('pct')} />}</Field>}
         {refi && <Field label="Funds in Month" hint={monthWords(model, l.startMonth)}>{(id) => <Num id={id} kind="int" value={l.startMonth} min={1} onChange={(v) => f('startMonth')(Math.max(1, Math.round(v)))} />}</Field>}
         {refi && <Field label="Valued at a Cap Rate Of" hint="Blank uses the exit cap rate.">{(id) => <Num id={id} kind="pct" allowNull value={l.capRatePct} onChange={f('capRatePct')} />}</Field>}
-        <Field label="Interest Rate">{(id) => <Num id={id} kind="pct" value={l.ratePct} min={0} onChange={f('ratePct')} />}</Field>
+        <Field label="Interest Rate" hint={rateHint(l.ratePct, rates)}>{(id) => <Num id={id} kind="pct" value={l.ratePct} min={0} onChange={f('ratePct')} />}</Field>
         <Field label="Interest Only For" hint={draws ? 'After the build is finished.' : 'From funding.'}>{(id) => <Num id={id} kind="months" value={l.ioMonths} min={0} onChange={(v) => f('ioMonths')(Math.max(0, Math.round(v)))} />}</Field>
         <Field label="Amortization" hint="0 = interest only for the whole term.">{(id) => <Num id={id} kind="years" value={l.amortYears} min={0} onChange={f('amortYears')} />}</Field>
         <Field label="Term" hint="Due then unless refinanced or sold first.">{(id) => <Num id={id} kind="months" value={l.termMonths} min={0} onChange={(v) => f('termMonths')(Math.max(0, Math.round(v)))} />}</Field>
@@ -90,6 +94,7 @@ function Loan({ l, i, n, model, result, update }) {
 
 export default function CapitalTab({ deal, model, result, update, replace, canEdit, addScenario, toastOk, toastErr }) {
   const E = model.equity; const X = model.exit; const k = result.metrics; const wf = result.waterfall;
+  const rates = useMarketRates();
   const add = (funding) => update((m) => {
     const name = funding === 'draws' ? 'Construction Loan' : funding === 'refi' ? 'Refinance' : 'Acquisition Loan';
     m.loans.push(loan({ id: uid('n'), name, funding, sizing: { type: funding === 'draws' ? 'ltc' : 'ltv', pct: funding === 'draws' ? 60 : 65 }, startMonth: funding === 'refi' ? 36 : 0, amortYears: funding === 'draws' ? 0 : 25, termMonths: funding === 'draws' ? 36 : 120 }));
@@ -117,7 +122,7 @@ export default function CapitalTab({ deal, model, result, update, replace, canEd
           <MenuButton label="Add a Loan" Icon={Plus} items={LOAN_FUNDINGS.map((f) => ({ key: f.key, label: f.label, hint: f.hint, onPick: () => add(f.key) }))} />
         </>}>
         {model.loans.length === 0 && <div style={{ ...HINT, padding: '12px 0' }}>No debt: the whole deal is paid for with equity.</div>}
-        {model.loans.map((l, i) => <Loan key={l.id} l={l} i={i} n={model.loans.length} model={model} result={result} update={update} />)}
+        {model.loans.map((l, i) => <Loan key={l.id} l={l} i={i} n={model.loans.length} model={model} result={result} update={update} rates={rates} />)}
         {model.loans.length > 0 && (
           <Lines style={{ marginTop: 14 }} rows={[
             ['Most Debt at One Time', money(k.debt)],
@@ -146,7 +151,7 @@ export default function CapitalTab({ deal, model, result, update, replace, canEd
 
       <Section title="The Sale" hint={`At the end of year ${model.general.holdYears} (the hold is set on Summary).`}>
         <Fields>
-          <Field label="Exit Cap Rate">{(id) => <Num id={id} kind="pct" value={X.capRatePct} min={0} onChange={(v) => update((m) => { m.exit.capRatePct = v; })} />}</Field>
+          <Field label="Exit Cap Rate" hint={spreadWords(X.capRatePct, rates?.t10, '10-Year')}>{(id) => <Num id={id} kind="pct" value={X.capRatePct} min={0} onChange={(v) => update((m) => { m.exit.capRatePct = v; })} />}</Field>
           <Field label="Applied To">
             {(id) => <Pick id={id} field value={X.noiBasis} options={[{ key: 'forward', label: "The Buyer's Next 12 Months" }, { key: 'trailing', label: 'Our Last 12 Months' }]} onChange={(v) => update((m) => { m.exit.noiBasis = v; })} />}
           </Field>

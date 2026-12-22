@@ -75,6 +75,7 @@ export const FILE_HOMES = [
   [/^lib\/(changelog\w*|whatsNew\w*)\.js$/, 'whats-new'],
   [/^nexusMap\//, 'whats-new'],
   [/^builders\//, 'whats-new'],
+  [/^release\//, 'whats-new'],
   // The left menu is the map's source of names, never What's New's own file.
   [/^components\/(Sidebar|MobileMenu|navOrder)\.jsx?$/, SHELL],
   [/^components\/(ESign|esign\/)/, 'documents'],
@@ -145,6 +146,7 @@ export const SERVER_FAMILIES = {
   doc: 'documents',
   changelog: 'whats-new',
   builder: 'whats-new',
+  release: 'whats-new',
   hiring: 'hr',
   perf: 'hr',
   timesheet: 'myhr',
@@ -159,11 +161,10 @@ export const SERVER_FAMILIES = {
   investor: 'investor-relations',
   marketing: 'marketing',
   accounting: 'accounting',
-  // The shell's own: the bell's push, sign-in, the request plumbing.
-  push: SHELL, sentdm: SHELL, middleware: SHELL, json: SHELL, auth: SHELL, build: SHELL,
-  // main.py is the app itself (12/22/2026: a Settings route added there
-  // handed it to Settings, and with it everything it loads - the Nexus MCP).
-  main: SHELL,
+  // The shell's own: the bell's push, sign-in, the request plumbing - and
+  // main.py, which brings in every server file: when one Settings file came to
+  // own it (12/21/2026) it handed Settings 40 files that are not its own.
+  main: SHELL, push: SHELL, sentdm: SHELL, middleware: SHELL, json: SHELL, auth: SHELL, build: SHELL,
 };
 
 // Outside systems. `clients` are server or screen files that ARE the

@@ -26,6 +26,7 @@ export const NEEDS = [
   { key: 'wiring', label: 'Check Wiring', test: (r) => r.wiring === 'missing' },
   { key: 'unread', label: 'Not Read', test: (r) => r.wiring === 'unread' },
   { key: 'debit', label: 'Debit Balance', test: (r) => !!r.debitBalance },
+  { key: 'under-index', label: 'Under Today\'s SOFR', test: (r) => !!r.underIndex },
 ];
 export const needsOk = (r, needs = 'any') => (NEEDS.find((n) => n.key === needs) || NEEDS[0]).test(r);
 
@@ -164,8 +165,33 @@ export function summaryParts(rows, { status = 'open', from, to, asOf, maturesIn,
   if (missing) parts.push({ key: 'missing', text: `${missing} missing terms`, tone: 'warn', pick: { needs: 'missing' } });
   if (interest) parts.push({ key: 'interest', text: `${interest} with no interest account`, tone: 'warn', pick: { needs: 'interest' } });
   if (wiring) parts.push({ key: 'wiring', text: `${wiring} to check the wiring`, tone: 'warn', pick: { needs: 'wiring' } });
+  const under = count((r) => r.underIndex);
+  if (under) parts.push({ key: 'under-index', text: `${under} variable ${under === 1 ? 'rate' : 'rates'} under today's SOFR`, tone: 'bad', pick: { needs: 'under-index' } });
   if (debit) parts.push({ key: 'debit', text: `${debit} debit ${debit === 1 ? 'balance' : 'balances'} not in the total`, tone: 'warn', pick: { needs: 'debit' } });
   if (offers) parts.push({ key: 'offers', text: `terms for ${offers} in Asset Management`, pick: { offers: true } });
   if (closedHidden) parts.push({ key: 'closed', text: `${closedHidden} closed not shown`, tone: 'muted', pick: { status: 'all' } });
   return parts;
+}
+
+// Today's market against the loans (12/21/2026, GET /markets through
+// lib/marketRates). A variable loan typed under SOFR alone cannot be priced
+// right - its rate is out of date. Rules, words only; nothing is changed.
+export const underIndex = (r, rates) => !!rates?.sofr && !r.closed && r.rateType === 'variable'
+  && r.ratePct != null && Number(r.ratePct) < rates.sofr.pct;
+
+/** One quiet line: today's indexes, and what the loans due within `months`
+ *  would cost a year more refinanced at the 10-Year + `spreadPct`. */
+export function marketLine(rows, rates, { asOf, spreadPct = rates?.refiSpreadPct ?? 2, months = 24 } = {}) {
+  if (!rates?.t10) return '';
+  const head = [rates.sofr && `SOFR ${rates.sofr.pct.toFixed(2)}%`, rates.prime && `Prime ${rates.prime.pct.toFixed(2)}%`, `10-Year ${rates.t10.pct.toFixed(2)}%`].filter(Boolean).join(', ');
+  const at = String(asOf || '').slice(0, 10);
+  const until = at ? `${Number(at.slice(0, 4)) + Math.floor((Number(at.slice(5, 7)) - 1 + months) / 12)}-${String(((Number(at.slice(5, 7)) - 1 + months) % 12) + 1).padStart(2, '0')}${at.slice(7)}` : '';
+  const due = rows.filter((r) => !r.closed && r.kind !== 'given' && r.maturity && at && String(r.maturity).slice(0, 10) >= at
+    && String(r.maturity).slice(0, 10) <= until && Number(r.owed) > 0 && Number(r.ratePct) > 0);   // a 0% rate is a missing rate, not a cheap one
+  const refi = rates.t10.pct + spreadPct;
+  const more = due.reduce((t, r) => t + Number(r.owed) * (refi - Number(r.ratePct)) / 100, 0);
+  const tail = due.length
+    ? ` - refinanced at the 10-Year + ${spreadPct.toFixed(2)}% (${refi.toFixed(2)}%), the ${due.length} ${due.length === 1 ? 'loan' : 'loans'} due in the next ${months} months would cost about ${formatAmount(Math.round(more))} a year ${more >= 0 ? 'more' : 'less'} in interest`
+    : '';
+  return `Today: ${head}${tail}.`;
 }

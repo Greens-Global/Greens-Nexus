@@ -2274,6 +2274,9 @@ export const api = {
   // ── Weather widget (Sep 29) - Open-Meteo through the API, see routers/weather.py ──
   weather:          (lat, lon, units = 'imperial') => req(`/weather?lat=${lat}&lon=${lon}&units=${units}`),
   weatherPlaces:    (q)         => req(`/weather/places?q=${encodeURIComponent(q)}`),
+  // Markets & Rates (12/21/2026) - backend/routers/markets.py
+  markets:          ()          => req('/markets'),
+  saveRefiSpread:   (pct)       => req('/markets/refi-spread', { method: 'PUT', body: JSON.stringify({ pct }) }),
   weatherPlaceName: (lat, lon)  => req(`/weather/place-name?lat=${lat}&lon=${lon}`),
 
   // ── Timecard Notes column (Charmi, Sep 29) - manager/HR note per day; read
@@ -3426,6 +3429,22 @@ export const api = {
   perfGoalCheckin: (id, data) => req(`/performance/goals/${encodeURIComponent(id)}/checkins`, { method: "POST", body: JSON.stringify(data) }),
   perfGoalArchive: (id, restore = false) => req(`/performance/goals/${encodeURIComponent(id)}/archive?restore=${restore ? "true" : "false"}`, { method: "POST" }),
   perfTeam: () => req("/performance/team"),
+  perfPeople: () => req("/performance/people"),
+  perfPeopleNumbers: () => req("/performance/people/numbers"),
+  // The teammate's page, goals answered, wins and KPIs (12/21/2026) - perf_wins.py, perf_kpis.py.
+  perfHome: () => req("/performance/home"),
+  perfWinAdd: (text) => req("/performance/wins", { method: "POST", body: JSON.stringify({ text }) }),
+  perfWinRemove: (id) => req(`/performance/wins/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  perfGoalAccept: (id) => req(`/performance/goals/${encodeURIComponent(id)}/accept`, { method: "POST" }),
+  perfGoalTalk: (id, note = "") => req(`/performance/goals/${encodeURIComponent(id)}/talk`, { method: "POST", body: JSON.stringify({ note }) }),
+  perfGoalCelebrated: (id, note = "") => req(`/performance/goals/${encodeURIComponent(id)}/celebrated`, { method: "POST", body: JSON.stringify({ note }) }),
+  perfKpiOptions: (people = [], site = "") => req(`/performance/kpi-options?${new URLSearchParams({ people: people.join(","), site }).toString()}`),
+  perfKpiRoles: () => req("/performance/kpi-roles"),
+  perfPersonKpis: (person = "") => req(`/performance/person-kpis?person=${encodeURIComponent(person || "")}`),
+  perfKpiGive: (data) => req("/performance/kpi-targets", { method: "POST", body: JSON.stringify(data) }),
+  perfKpiEnd: (id) => req(`/performance/kpi-targets/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  perfOneOnOneAsk: (note = "") => req("/performance/one-on-ones/ask", { method: "POST", body: JSON.stringify({ note }) }),
+  perfReviewSecond: (id, data) => req(`/performance/reviews/${encodeURIComponent(id)}/second`, { method: "PUT", body: JSON.stringify(data) }),
   perfOneOnOnes: () => req("/performance/one-on-ones"),
   perfOneOnOne: (id) => req(`/performance/one-on-ones/${encodeURIComponent(id)}`),
   perfOneOnOneCreate: (data) => req("/performance/one-on-ones", { method: "POST", body: JSON.stringify(data), timeoutMs: 60000 }),
@@ -4441,3 +4460,5 @@ api.saveAssetMapLink = (id, link) => req(`/property-assets/${encodeURIComponent(
   .then((r) => { _getCache.delete('/property-assets/place-index'); return r; });
 // What's New > Builders (Neil, 12/16/2026): who built Nexus, counted from git by the API deploy. Administrators only.
 api.whatsNewBuilders = () => req('/whats-new/builders');
+// What's New > Release (Neil, 12/21/2026): is dev ready for production - Super Administrators only, read only.
+api.whatsNewRelease = () => req('/whats-new/release');

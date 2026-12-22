@@ -17,6 +17,9 @@ export const GOAL_STATUS = {
 };
 export const GOAL_STATUS_KEYS = ['behind', 'at_risk', 'on_track', 'done', 'no_data'];
 
+// A KPI against its target, in words (backend/perf_kpis.status_of).
+export const KPI_WORD = { met: 'On target', partly: 'Close', missed: 'Not there yet', unmeasured: 'No number yet' };
+
 export const LEVEL_LABEL = { company: 'Company', department: 'Department', personal: 'Personal' };
 
 // "I'll update it" goals - how the number is kept.
@@ -53,7 +56,7 @@ export function measureText(g) {
   if (g.measuredByNexus) {
     if (g.status === 'no_data') return `Target ${num(g.targetValue)}${g.unit}`;
     const low = g.metricGood === 'low';
-    return `${num(g.currentValue)}${g.unit} ${low ? `- target ${num(g.targetValue)} or fewer` : `of ${num(g.targetValue)}${g.unit}`}`;
+    return `${num(g.currentValue)}${g.unit} ${low ? `- target ${num(g.targetValue)}${g.unit} or ${g.unit ? 'less' : 'fewer'}` : `of ${num(g.targetValue)}${g.unit}`}`;
   }
   if (g.measure === 'done') return Number(g.currentValue) >= 1 ? 'Done' : 'Not Done';
   if (g.measure === 'number') return `${num(g.currentValue)} of ${num(g.targetValue)}${g.unit ? ` ${g.unit}` : ''}`;
