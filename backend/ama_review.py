@@ -715,6 +715,10 @@ def review_out(r: models.AccountingAmaLineReview, names: dict, pusher_list=None)
         "lineId": r.line_id or "", "accountNo": r.account_no or "", "accountTitle": r.account_title or "", "date": r.entry_date or "",
         "amount": _r2(r.amount), "description": r.description or "", "departmentId": r.department_id or "",
         "note": r.note or "", "noteBy": r.note_by or "", "noteByName": n(r.note_by), "noteAt": r.note_at or "",
+        # Who Should Answer (Neil, 12/21/2026): Nexus only, never in a push.
+        "answerBy": getattr(r, "answer_by", "") or "", "answerByName": n(getattr(r, "answer_by", "")),
+        "answerSetBy": getattr(r, "answer_set_by", "") or "", "answerSetByName": n(getattr(r, "answer_set_by", "")),
+        "answerSetAt": getattr(r, "answer_set_at", "") or "",
         "status": r.reclass_status or "", "reclassRef": r.reclass_ref or "",
         "toAccount": r.to_account or "", "toAccountTitle": r.to_account_title or "",
         "partyKind": r.party_kind or "", "partyId": r.party_id or "", "partyName": r.party_name or "", "reclassMemo": r.reclass_memo or "",
@@ -729,7 +733,8 @@ def review_out(r: models.AccountingAmaLineReview, names: dict, pusher_list=None)
 
 
 def review_names(r: models.AccountingAmaLineReview) -> list:
-    return [r.note_by, r.proposed_by, r.approved_by, *[h.get("by") for h in (r.history or []) if isinstance(h, dict)]]
+    return [r.note_by, r.proposed_by, r.approved_by, getattr(r, "answer_by", ""), getattr(r, "answer_set_by", ""),
+            *[h.get("by") for h in (r.history or []) if isinstance(h, dict)]]
 
 
 def log(r: models.AccountingAmaLineReview, by: str, event: str, at: Optional[str] = None) -> None:
@@ -826,6 +831,10 @@ def load_reviews(db: Session, reach: Optional[set], names_of) -> list[dict]:
     return [review_out(r, names, who_push) for r in rows]
 
 
+# Who Should Answer, as every AMA row carries it ('' = nobody yet).
+ANSWER_KEYS = ("answerBy", "answerByName", "answerSetBy", "answerSetByName", "answerSetAt")
+
+
 def apply_reviews(rows: list[dict], reviews: list[dict]) -> None:
     """Each AMA row gets its Notes and reclass (`note`, `reclass`). A pushed
     reclass resolves a bare line; the reclass entry's own AMA line is Resolved
@@ -835,6 +844,8 @@ def apply_reviews(rows: list[dict], reviews: list[dict]) -> None:
     for r in rows:
         rv = by_ref.get(row_ref(r))
         r["note"] = rv["note"] if rv else ""
+        for k in ANSWER_KEYS:
+            r[k] = rv[k] if rv else ""
         r["reclass"] = rv if rv and rv["status"] else None
         # A memo change alone leaves the line on the AMA account: still open.
         if rv and rv["status"] == PUSHED and rv.get("toAccount") and r.get("kind") == "line":

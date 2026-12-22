@@ -2694,6 +2694,8 @@ export const api = {
   getAskOffsets:       (entryIds) => req(`/accounting/ask/offsets?entries=${encodeURIComponent(entryIds.join(','))}`, { timeoutMs: 120_000 }),
   getAskGlAccounts:    ()         => req('/accounting/ask/gl-accounts'),
   saveAskNote:         (body)     => req('/accounting/ask/lines/note', { method: 'PUT', body: JSON.stringify(body) }),
+  // Who Should Answer a line (Neil, 12/21/2026): Nexus only, never sent to Intacct.
+  saveAskAnswerBy:     (body)     => req('/accounting/ask/lines/answer-by', { method: 'PUT', body: JSON.stringify(body) }),
   proposeAskReclass:   (body)     => req('/accounting/ask/lines/reclass', { method: 'POST', body: JSON.stringify(body) }),
   sendBackAskReclass:  (id, note = '') => req(`/accounting/ask/reviews/${encodeURIComponent(id)}/send-back`, { method: 'POST', body: JSON.stringify({ note }) }),
   pushAskReclass:      (id, previewId = '') => req(`/accounting/ask/reviews/${encodeURIComponent(id)}/push`, { method: 'POST', body: JSON.stringify({ previewId }), timeoutMs: 120_000 }),
