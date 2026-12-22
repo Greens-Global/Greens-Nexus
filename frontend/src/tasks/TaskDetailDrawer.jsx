@@ -8,9 +8,10 @@
 // Activity layout below. Ported originally from the export's
 // features/task-detail/* into this module's inline-style idiom, wired to the
 // real TasksContext store + api.js.
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import TaskSheetDesk from './taskSheet/TaskSheetDesk';
+import { commentStamp, useTaskComments } from './taskSheet/threadModel';
 import {
   ArrowLeft, ArrowRightToLine, CornerDownRight, GripVertical, Copy, CheckCircle2, Circle, XCircle, ChevronDown, ChevronRight,
   Diamond, Repeat, ThumbsUp, Trash2, Link2, X, Clock, ShieldCheck,
@@ -430,6 +431,7 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
     Promise.resolve(done).then(() => setTimeout(() => {
       const now = latest.current;
       if (now.activeId !== doneId || !now.taskById[doneId]?.completed) return;
+      commitTyping();   // a description half typed is saved before its box goes
       goBack(doneId);
     }, 650));
   };
@@ -527,6 +529,12 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
   const patch = (p) => {
     const prev = {};
     for (const k of Object.keys(p)) prev[k] = task[k];
+    // A field that was empty goes back as an explicit blank: left out, a save
+    // that merges the values would keep the new one.
+    if (p.customFieldValues) {
+      const had = task.customFieldValues || {};
+      prev.customFieldValues = { ...Object.fromEntries(Object.keys(p.customFieldValues).filter((k) => !(k in had)).map((k) => [k, ''])), ...had };
+    }
     const taskIdNow = activeId;
     const result = updateTask(taskIdNow, p);
     Promise.resolve(result).then(
@@ -612,7 +620,10 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
     Promise.resolve(deleteTask(gone)).catch((e) => {
       dialog.alert(`"${name}" was not deleted.${e?.message ? ` ${e.message}` : ''}`, { title: sub ? 'Subtask Not Deleted' : 'Task Not Deleted' });
     });
-    goBack(gone);
+    // Straight out when there is nowhere to step back to: requestClose still
+    // sees the draft cleared above and would ask about words that are gone,
+    // over a sheet that draws nothing.
+    if (backTarget(gone)) goBack(gone); else exitNow();
   };
 
   // A phone stacks the Overview (which holds its own Attachments block) and
@@ -1834,7 +1845,7 @@ function OverviewTab({ task, patch, readOnly = false, canComment = true, canEdit
             ? <div className="nx-rich-view" data-testid="description-read-only" style={{ color: NX.ink }} dangerouslySetInnerHTML={{ __html: richBodyHtml(task.description, nameOf) }} />
             : <div style={{ fontSize: 13, color: NX.faint }}>No description.</div>
         ) : (
-          <DescriptionInput task={task} value={task.description || ''} refresh={refresh}
+          <DescriptionInput key={task.id} task={task} value={task.description || ''} refresh={refresh}
             onCommit={(v) => !sameDoc(v, task.description) && patch({ description: v })} />
         )}
       </Section>
@@ -2048,7 +2059,13 @@ export function useCommentDraft(taskId) {
     assignTo: d.assignTo || '',
     setAssignTo: (v) => set({ assignTo: v }),
     clear,
-    restore: (sent) => set(sent),
+    // A comment that did not post comes back in front of whatever was typed
+    // or staged while it was on its way.
+    restore: (sent) => set((cur) => ({
+      text: isEmptyDoc(cur.text) ? sent.text : `${sent.text}${cur.text}`,
+      files: [...(sent.files || []), ...(cur.files || [])],
+      assignTo: cur.assignTo || sent.assignTo,
+    })),
   };
 }
 
@@ -2080,28 +2097,30 @@ function UnsentPrompt({ drafts, taskById, activeId, onKeep, onDiscard, onSent })
   const title = one ? DRAFT_TITLE[drafts[0].kind] : 'Unsent Work';
   const sendLabel = one ? DRAFT_SEND[drafts[0].kind] : kinds.every((k) => k === 'comment' || k === 'reply') ? 'Post All' : 'Send All';
 
-  const sendOne = async (d) => {
+  // `said` collects what the person still has to hear once the sheet is gone.
+  const sendOne = async (d, said) => {
     const text = d.text || '';
     if (d.kind === 'comment') {
       const c = await addComment(d.taskId, text, d.assignTo ? { assignee_email: d.assignTo } : {});
-      if (d.files?.length && c?.id) await uploadPendingAttachments(d.taskId, c.id, d.files);
+      if (d.files?.length && c?.id) {
+        const bad = await uploadPendingAttachments(d.taskId, c.id, d.files);
+        if (bad.length) {
+          said.push(`The comment posted, but ${bad.length === 1 ? 'this file' : `${bad.length} files`} did not attach: ${bad.map((x) => `"${x.file.name}"`).join(', ')}. ${bad[0].error} Open the task and add ${bad.length === 1 ? 'it' : 'them'} again from Attachments.`);
+        }
+      }
+      if (c?.notReached?.length) said.push(notReachedText(c.notReached));
     } else if (d.kind === 'reply') {
-      await addComment(d.taskId, text, { parent_id: d.parentId });
+      const c = await addComment(d.taskId, text, { parent_id: d.parentId });
+      if (c?.notReached?.length) said.push(notReachedText(c.notReached));
     } else if (d.kind === 'edit') {
       await api.editTaskComment(d.commentId, { body: text });
     } else if (d.kind === 'checklist') {
       const res = await api.addTaskChecklistItems(d.taskId, { title: text.trim() });
       if (res?.task) applyServerTask?.(res.task);
     } else if (d.kind === 'subtask') {
-      // The Subtasks tab's own defaults (SubtasksTab.add): the main task's
-      // people, project, team, priority and field values; no due date.
       const t = taskById[d.taskId];
       if (!t) return;
-      await createTask({
-        title: text.trim(), parentTaskId: t.id, projectId: t.projectId, teamId: t.teamId,
-        followerIds: [...(t.followerIds || [])], customFieldValues: { ...(t.customFieldValues || {}) },
-        assigneeIds: taskAssignees(t), status: 'not_started', priority: t.priority || 'medium', type: 'task',
-      });
+      await createTask(subtaskFromDraft(t, d));
     }
     clearDraft(d.key);
   };
@@ -2111,13 +2130,17 @@ function UnsentPrompt({ drafts, taskById, activeId, onKeep, onDiscard, onSent })
     if (busy) return;
     setBusy(true);
     setError('');
+    const said = [];
     try {
-      for (const d of drafts) await sendOne(d);
+      for (const d of drafts) await sendOne(d, said);
       onSent();
     } catch (e) {
       // What went is cleared; what did not stays, and the prompt stays.
       setError(e?.message || 'That did not send. Try again.');
-    } finally { setBusy(false); }
+    } finally {
+      setBusy(false);
+      if (said.length) dialog.alert(said.join('\n\n'), { title: 'Comment Posted' });
+    }
   };
 
   return (
@@ -2164,6 +2187,26 @@ function UnsentPrompt({ drafts, taskById, activeId, onKeep, onDiscard, onSent })
 
 // What the line under a comment box says when the comment did not post.
 export const commentFailure = (e) => `Your comment did not post. ${e?.message || 'Try again.'}`;
+// Who a posted comment named that cannot open the task (the server's
+// `notReached`): said to the writer, or they would think the person was told.
+export function notReachedText(people) {
+  const names = (people || []).map((p) => p?.name || p?.email).filter(Boolean);
+  if (!names.length) return '';
+  const who = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+  return `${who} can't see this task, so they were not told. Add them as ${names.length === 1 ? 'a collaborator' : 'collaborators'} to include them.`;
+}
+export const NotReachedLine = ({ text }) => (text
+  ? <div role="status" data-testid="comment-not-reached" style={{ fontSize: 12, color: NX.dim, marginTop: 6 }}>{text}</div> : null);
+
+// The comments did not load: said, with a way to ask again - never "No
+// comments yet". What was read before stays on screen (`kept`).
+export const CommentsNotLoaded = ({ onRetry, kept = false }) => (
+  <div role="alert" data-testid="comments-not-loaded" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, fontSize: 13, color: NX.dim, padding: '4px 0 8px' }}>
+    <span>Comments could not be loaded.{kept ? ' Showing the last ones read.' : ''}</span>
+    <button type="button" onClick={onRetry} style={{ ...btn('outline'), padding: '3px 8px', fontSize: 12 }}>Try Again</button>
+  </div>
+);
+
 // A "did not post" / "was not added" line under a box. It belongs to the task
 // it was said on: stepping to another task (a subtask, its main task) shows
 // that task's box without it.
@@ -2288,9 +2331,39 @@ function QuickComment({ task, addComment, getComments, nameOf, myEmail, onViewAl
   );
 }
 
+// A description whose save is out or was refused, by person and task, until
+// one goes through: { html, failed }. Outside the box, so a save that fails
+// after the sheet stepped to another task or closed still has its words when
+// the task is opened again.
+const unsavedDescriptions = new Map();
+
+/** Keyed by the task wherever it is used: the editor's undo history and an
+ *  upload still on its way belong to the task they were started on. */
 export function DescriptionInput({ task, value, onCommit, refresh, ...rest }) {
-  const [v, setV] = useState(value);
-  useEffect(() => setV(value), [value]);
+  const { myEmail } = useTasks();
+  const heldKey = `${myEmail || ''}:${task.id}`;
+  const held = unsavedDescriptions.get(heldKey);
+  const [v, setV] = useState(() => held?.html ?? value);
+  // The saved text the box was last in step with. A new one (another person's
+  // save, or the put-back of a refused one) is taken only while nothing here
+  // is typed and unsaved.
+  const [base, setBase] = useState(value);
+  if (value !== base && !held && (sameDoc(v, base) || sameDoc(v, value))) { setBase(value); setV(value); }
+  const [, redraw] = useReducer((n) => n + 1, 0);
+  const notSaved = !!held?.failed && !sameDoc(v, value);
+
+  const commit = (html) => {
+    const saving = onCommit(html);
+    // Nothing to save: it reads as the saved text again.
+    if (typeof saving?.then !== 'function') { unsavedDescriptions.delete(heldKey); redraw(); return; }
+    const mine = { html, failed: false };
+    unsavedDescriptions.set(heldKey, mine);
+    saving.then(
+      () => { if (unsavedDescriptions.get(heldKey) === mine) { unsavedDescriptions.delete(heldKey); setBase(html); redraw(); } },
+      () => { mine.failed = true; redraw(); },
+    );
+  };
+  const type = (html) => { if (held?.failed) unsavedDescriptions.set(heldKey, { html, failed: true }); setV(html); };
 
   // "+ → Attach file" puts the file on the TASK (so it shows in Attachments and
   // syncs to Asana) and hands the stored URL back so the editor can embed it.
@@ -2306,15 +2379,24 @@ export function DescriptionInput({ task, value, onCommit, refresh, ...rest }) {
   };
 
   return (
-    <RichDescription
-      value={v}
-      onChange={setV}
-      recordLinks
-      onCommit={(html) => onCommit(html)}
-      onAttachFile={attach}
-      minHeight={90}
-      {...rest}
-    />
+    <>
+      <RichDescription
+        value={v}
+        onChange={type}
+        recordLinks
+        onCommit={commit}
+        unsaved={!!held?.failed}
+        onAttachFile={attach}
+        minHeight={90}
+        {...rest}
+      />
+      {notSaved && (
+        <div role="alert" data-testid="description-not-saved" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, fontSize: 12, color: NX.redInk, marginTop: 6 }}>
+          <span>Your description was not saved. Your words are still here.</span>
+          <button type="button" onClick={() => commit(v)} style={{ ...btn('outline'), padding: '3px 8px', fontSize: 12 }}>Try Again</button>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -2367,7 +2449,7 @@ function DiscussionPane({ task, taskId, nameOf, myEmail, getComments, addComment
 
 // ── Comments ────────────────────────────────────────────────────────────────
 function CommentsTab({ task, nameOf, myEmail, getComments, addComment, focusComment = null, canComment = true, canPin = true }) {
-  const [comments, setComments] = useState(null);
+  const [comments, reload, readFailed] = useTaskComments(task.id, getComments, commentStamp(task));
   // A voice note still recording in the box: Send waits for Stop.
   const [voiceRec, setVoiceRec] = useState(false);
   const listRef = useRef(null);
@@ -2391,10 +2473,8 @@ function CommentsTab({ task, nameOf, myEmail, getComments, addComment, focusComm
   const people = usePeople();
   const [attachments, reloadAttachments] = useCommentAttachments(task.id);
   const uploads = useCommentUploads(task.id, reloadAttachments);
-  const reload = () => getComments(task.id).then(setComments).catch(() => setComments([]));
-  useEffect(() => { reload(); /* eslint-disable-next-line */ }, [task.id]);
-
   const [postError, setPostError] = useFailureLine(task.id);
+  const [notReached, setNotReached] = useFailureLine(task.id);
   const submit = async () => {
     if (isEmptyDoc(body)) return;
     const sent = { text: body, assignTo, files: pending };
@@ -2405,10 +2485,11 @@ function CommentsTab({ task, nameOf, myEmail, getComments, addComment, focusComm
     // Refused: the words come back into the box instead of vanishing, and
     // the line under it says it did not post.
     if (!c) { restore(sent); setPostError(commentFailure(why)); return; }
+    setNotReached(notReachedText(c.notReached));
     if (sent.files.length) await uploads.upload(c.id, sent.files);
     reload();
   };
-  const handlers = useCommentHandlers(task, addComment, reload, { canComment, canPin });
+  const handlers = useCommentHandlers(task, addComment, reload, { canComment, canPin, onPosted: (c) => setNotReached(notReachedText(c?.notReached)) });
 
   // Pinned threads first, then oldest first; a resolved thread renders folded
   // (CommentThread) so finished action items stop taking the room.
@@ -2417,12 +2498,13 @@ function CommentsTab({ task, nameOf, myEmail, getComments, addComment, focusComm
   return (
     <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
       {canComment && <div data-nx-noguard onPaste={(e) => onPasteStage(e, setPending)}>
-        <RichDescription value={body} onChange={setBody} onSubmit={submit}
-          mentionPeople={people} minHeight={64} recordLinks
+        <RichDescription key={task.id} value={body} onChange={setBody} onSubmit={submit}
+          mentionPeople={people} minHeight={64} recordLinks keepVoiceOnLeave
           onStageFiles={(fs) => setPending((p) => [...p, ...fs])} onRecordingChange={setVoiceRec} />
         <PendingAttachments files={pending} setFiles={setPending} />
         <FailedUploads failed={uploads.failed} onRetry={uploads.retry} onDismiss={uploads.dismiss} />
         {postError && <div role="alert" style={{ fontSize: 12, color: NX.redInk, marginTop: 6 }}>{postError}</div>}
+        <NotReachedLine text={notReached} />
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 8 }}>
           <span style={{ fontSize: 11, color: NX.faint }}>
             Type <b>@</b> to mention someone - they'll get an email.
@@ -2432,7 +2514,8 @@ function CommentsTab({ task, nameOf, myEmail, getComments, addComment, focusComm
             style={{ ...btn('primary'), opacity: isEmptyDoc(body) || voiceRec ? 0.5 : 1 }}>{assignTo ? 'Assign Comment' : 'Send'}</button>
         </div>
       </div>}
-      {comments === null ? <LoadingState />
+      {readFailed && <CommentsNotLoaded onRetry={reload} kept={!!comments?.length} />}
+      {comments === null ? (readFailed ? null : <LoadingState />)
         : list.length === 0 ? <div style={{ color: NX.faint, fontSize: 13, textAlign: 'center', padding: 24 }}>No comments yet.</div>
           : <div ref={listRef} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             {list.map((th) => <CommentThread key={th.root.id} thread={th} taskId={task.id} nameOf={nameOf} myEmail={myEmail} people={people} attachments={attachments} recordLinks {...handlers} />)}
@@ -2451,7 +2534,8 @@ function CommentsTab({ task, nameOf, myEmail, getComments, addComment, focusComm
 // A reply or an edit that fails REJECTS: the thread (CommentThread) keeps the
 // box open with the words in it and says so there - it used to show an alert
 // and then clear the draft and close the box all the same.
-export function useCommentHandlers(task, addComment, reload, { canComment = true, canPin = true } = {}) {
+// `onPosted(comment)`: what the server answered to a reply that posted.
+export function useCommentHandlers(task, addComment, reload, { canComment = true, canPin = true, onPosted = null } = {}) {
   const quiet = (p) => p.catch((e) => { if (e?.message) dialog.alert(e.message); });
   const all = {
     onPin: async (c) => { await quiet(api.editTaskComment(c.id, { pinned: !c.pinned })); reload(); },
@@ -2465,7 +2549,7 @@ export function useCommentHandlers(task, addComment, reload, { canComment = true
       });
       if (ok) reload();
     },
-    onReply: async (root, html) => { await addComment(task.id, html, { parent_id: root.id }); reload(); },
+    onReply: async (root, html) => { const c = await addComment(task.id, html, { parent_id: root.id }); onPosted?.(c); reload(); },
     onReact: async (c, emoji) => { await quiet(api.reactTaskComment(c.id, emoji)); reload(); },
     onResolve: async (c, v) => { await quiet(api.editTaskComment(c.id, { resolved: v })); reload(); },
     onAssign: async (c, email) => { await quiet(api.editTaskComment(c.id, { assignee_email: email })); reload(); },
@@ -2494,11 +2578,18 @@ export function AssignToggle({ value, onChange, people, nameOf }) {
 // (Oct 22 2026, task_history.py).
 const ACTIVITY_FILTERS = [['all', 'All Activity'], ['fields', 'Field Changes']];
 export function ActivityTab({ taskId, nameOf }) {
-  const [rows, setRows] = useState(null);
+  // The rows carry their task: an answer for the task just left (the sheet
+  // stepped to a subtask) never shows on this one.
+  const [got, setGot] = useState(null);   // { taskId, rows }
+  const rows = got?.taskId === taskId ? got.rows : null;
   const [filter, setFilter] = useState('all');
   const { customFields = [] } = useTasks();
   const ctx = useHistoryCtx(nameOf);
-  useEffect(() => { api.getTaskActivity(taskId).then(setRows).catch(() => setRows([])); }, [taskId]);
+  useEffect(() => {
+    let live = true;
+    api.getTaskActivity(taskId).catch(() => []).then((list) => { if (live) setGot({ taskId, rows: list }); });
+    return () => { live = false; };
+  }, [taskId]);
   const shown = useMemo(() => {
     const list = rows || [];
     return (filter === 'fields' ? list.filter((a) => a.change) : groupFieldChanges(list, customFields)).slice().reverse();
@@ -2886,6 +2977,25 @@ function FacePicker({ value, people, onChange, label, disabled = false }) {
 // `desk` (the computer's task sheet, 12/11/2026): a title shows in full (two
 // lines at most), the row's move and open marks show on hover, and the add
 // row is a plus and words.
+/** The subtask the add row makes from its draft - shared with the close
+ *  prompt, so both send the date, people, priority and repeat picked there.
+ *  A new subtask is its main task's child (Neil, Oct 14 2026): it starts with
+ *  the main task's assignees, collaborators, project, team, priority and
+ *  field values (the Entity), and repeats with it - all changeable on the
+ *  subtask afterwards. No due date unless one is picked. */
+const subtaskFromDraft = (task, d) => {
+  const rec = d.recurrence || {};
+  return {
+    title: (d.text || '').trim(), parentTaskId: task.id, projectId: task.projectId, teamId: task.teamId,
+    followerIds: [...(task.followerIds || [])],
+    customFieldValues: { ...(task.customFieldValues || {}) },
+    assigneeIds: d.assigneeIds ?? taskAssignees(task), dueOn: d.dueOn || '', status: rec.freq ? 'recurring' : 'not_started',
+    priority: d.priority || task.priority || 'medium', type: 'task',
+    ...(rec.freq || rec.skip ? { recurrence: rec } : {}),
+  };
+};
+const SUBTASK_PICKS = ['dueOn', 'assigneeIds', 'priority', 'recurrence'];
+
 export function SubtasksTab({ task, subtasks, createTask, updateTask, people, onOpenSub, onMoveSub = null, hideHeading, canAdd = true, canEditParent = true, canEditTask = null, desk = false }) {
   const rowEditable = (s) => (canEditTask ? canEditTask(s) : true);
   // Reordering writes every sibling's position and the main task's order.
@@ -2894,13 +3004,19 @@ export function SubtasksTab({ task, subtasks, createTask, updateTask, people, on
   // Subtasks tab share it, and closing the drawer asks before losing it.
   const [titleDraft, setTitleDraft, clearTitle] = useTaskDraft(draftKey(task.id, 'subtask'), { taskId: task.id, kind: 'subtask' });
   const title = titleDraft.text || '';
-  const setTitle = (v) => (v ? setTitleDraft({ text: v }) : clearTitle());
-  const [dueOn, setDueOn] = useState('');
+  const setTitle = (v) => setTitleDraft({ text: v });
+  // What is picked for it is part of the draft, so the close prompt adds the
+  // subtask the row shows, not one without its date or people.
+  const dueOn = titleDraft.dueOn || '';
+  const setDueOn = (v) => setTitleDraft({ dueOn: v });
   // Who it is for: the main task's assignees until changed here.
-  const [assignees, setAssignees] = useState(null);
-  const [priority, setPriority] = useState('');
+  const assignees = titleDraft.assigneeIds ?? null;
+  const setAssignees = (v) => setTitleDraft({ assigneeIds: v });
+  const priority = titleDraft.priority || '';
+  const setPriority = (v) => setTitleDraft({ priority: v });
   // How it repeats: with the main task ({}) until changed in its calendar.
-  const [rec, setRec] = useState({});
+  const rec = titleDraft.recurrence || {};
+  const setRec = (v) => setTitleDraft({ recurrence: v });
   const done = subtasks.filter((s) => s.completed).length;
   const forWhom = assignees ?? taskAssignees(task);
   const pri = priority || task.priority || 'medium';
@@ -2911,10 +3027,6 @@ export function SubtasksTab({ task, subtasks, createTask, updateTask, people, on
     recurrence: r, status: r?.freq ? 'recurring' : (s.status === 'recurring' ? 'not_started' : s.status),
   });
 
-  // A new subtask is its main task's child (Neil, Oct 14 2026): it starts
-  // with the main task's assignees, collaborators, project, team, priority
-  // and field values (the Entity), and repeats with it - all changeable on
-  // the subtask afterwards. No due date unless one is picked here.
   // One add at a time (a ref: Enter twice lands before the first render),
   // and the row empties only once the subtask is in - a refused add keeps
   // the name, date, people and priority, and says so under the row.
@@ -2922,17 +3034,22 @@ export function SubtasksTab({ task, subtasks, createTask, updateTask, people, on
   const [addBusy, setAddBusy] = useState(false);
   const [addError, setAddError] = useFailureLine(task.id);
   const add = async () => {
-    const t = title.trim(); if (!t || adding.current) return;
+    if (!title.trim() || adding.current) return;
+    const sent = titleDraft;
     adding.current = true; setAddBusy(true); setAddError('');
     try {
-      await createTask({
-        title: t, parentTaskId: task.id, projectId: task.projectId, teamId: task.teamId,
-        followerIds: [...(task.followerIds || [])],
-        customFieldValues: { ...(task.customFieldValues || {}) },
-        assigneeIds: forWhom, dueOn, status: rec.freq ? 'recurring' : 'not_started', priority: pri, type: 'task',
-        ...(rec.freq || rec.skip ? { recurrence: rec } : {}),
-      });
-      setTitle(''); setDueOn(''); setAssignees(null); setPriority(''); setRec({});
+      await createTask(subtaskFromDraft(task, sent));
+      const now = getDraft(draftKey(task.id, 'subtask'));
+      if (now === sent) clearTitle();
+      else {
+        // The next one was started while this one was being added: only what
+        // was sent is taken out of the row.
+        const text = now.text || '';
+        setTitleDraft({
+          text: text.startsWith(sent.text) ? text.slice(sent.text.length).trimStart() : text,
+          ...Object.fromEntries(SUBTASK_PICKS.filter((k) => now[k] === sent[k]).map((k) => [k, undefined])),
+        });
+      }
     } catch (e) {
       setAddError(`The subtask was not added. ${e?.message || 'Try again.'}`);
     } finally { adding.current = false; setAddBusy(false); }

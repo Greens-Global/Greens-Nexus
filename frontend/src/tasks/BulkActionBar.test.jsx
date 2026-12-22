@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import BulkActionBar from './BulkActionBar';
 import { bulkFieldsFor } from './lib';
 
@@ -97,5 +97,24 @@ describe('BulkActionBar - one row on a phone', () => {
       expect(item.parentElement).toBe(bar);
       expect(item.style.flexShrink).toBe('0');
     }
+  });
+});
+
+describe('BulkActionBar - Duplicate', () => {
+  it('makes one set of copies however often it is pressed while they are made', async () => {
+    const waiting = [];
+    const createTask = vi.fn(() => new Promise((r) => { waiting.push(r); }));
+    const clearSel = vi.fn();
+    const store = { tasks, customFields: [], bulkUpdate: vi.fn(), createTask, statusOrder: [], statusMeta: {}, projects: [] };
+    render(<BulkActionBar selected={new Set(['a', 'b'])} clearSel={clearSel} store={store} people={[]} />);
+    const press = () => screen.getByTitle('Duplicate the selected tasks');
+    fireEvent.click(press());
+    expect(press()).toBeDisabled();
+    fireEvent.click(press());
+    expect(createTask).toHaveBeenCalledTimes(1);
+    await act(async () => { waiting.shift()({ id: 'a2' }); });
+    await act(async () => { waiting.shift()({ id: 'b2' }); });
+    expect(createTask).toHaveBeenCalledTimes(2);
+    expect(clearSel).toHaveBeenCalledTimes(1);
   });
 });
