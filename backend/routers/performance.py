@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 import auth
 import models
+import perf_kpis
 import perf_metrics
 import performance as perf
 import scoped_settings
@@ -53,6 +54,8 @@ def my_context(user: dict = Depends(get_current_user), db: Session = Depends(get
         "reports": [perf.person_out(db, e) for e in reports],
         "team": [perf.person_out(db, e) for e in team],
         "hasTeam": bool(reports),
+        "seesEveryone": perf.principal(db, me),
+        "canSetRoleKpis": perf.principal(db, me) or reach is not False,
         "isHr": reach is not False,
         "hrCompanies": perf.companies_out(db, reach) if reach is not False else [],
         "settings": perf.settings_for(db, me),
@@ -74,7 +77,9 @@ class GoalIn(BaseModel):
     company_id: Optional[str] = ""
     department: Optional[str] = ""
     measure: Optional[str] = "percent"
-    metric_key: Optional[str] = ""        # measured by Nexus (perf_metrics.METRICS); '' = by hand
+    metric_key: Optional[str] = ""        # the KPI that measures it (perf_kpis.definition); '' = by hand
+    kpi_site: Optional[str] = ""          # a site KPI: the Cubby facility ids (comma list) for everyone it is for
+    kpi_sites: Optional[dict] = None      # or one per person: {email: facility ids}
     start_value: Optional[float] = 0
     target_value: Optional[float] = None
     unit: Optional[str] = ""
@@ -85,6 +90,7 @@ class GoalIn(BaseModel):
 
 
 class GoalPatch(BaseModel):
+    kpi_site: Optional[str] = None
     title: Optional[str] = None
     description: Optional[str] = None
     owner_email: Optional[str] = None
@@ -116,11 +122,26 @@ def _day(s: Optional[str]) -> str:
     return v
 
 
-def _metric_key(key: Optional[str]) -> str:
+def _metric_key(db: Session, key: Optional[str]) -> str:
     k = (key or "").strip()
-    if k and k not in perf_metrics.METRICS:
-        raise HTTPException(400, "Pick one of the Nexus numbers, or I'll Update It.")
+    if k and perf_kpis.definition(db, k) is None:
+        raise HTTPException(400, "Pick one of the KPIs, or update it by hand.")
     return k
+
+
+def _baseline(db: Session, owner: str, metric: str, site: str, target: float, today: str) -> float:
+    """Where a site figure or an entered KPI stands the day the goal is set -
+    progress runs from here. A target it already meets is no goal."""
+    d = perf_kpis.definition(db, metric)
+    perf_kpis.check_target(d, target)
+    if not perf_kpis.reaches(metric, d[3]):
+        return 0.0
+    now = perf_kpis.reading(db, owner, metric, (date.fromisoformat(today) - timedelta(days=62)).isoformat(), today, today, site)
+    if now is None:
+        return 0.0
+    if (now <= target) if d[2] == "low" else (now >= target):
+        raise HTTPException(400, f"{d[0]} is already at {perf_kpis.display(now, d[1])} for {perf.name_of(db, owner)} - pick a target to reach.")
+    return now
 
 
 GOAL_OLDEST_START_DAYS = 3 * 366
@@ -240,7 +261,7 @@ def list_goals(scope: str = "mine", person: str = "", company: str = "", archive
         who = (person or "").strip().lower()
         if not who:
             raise HTTPException(400, "Pick a person.")
-        if who != me and not (perf.is_above(db, me, who) or perf.hr_for_person(db, user, who)):
+        if who != me and not (perf.over(db, me, who) or perf.hr_for_person(db, user, who)):
             raise HTTPException(404, "Person not found")
         rows = q.filter(models.PerfGoal.owner_email == who, models.PerfGoal.level == "personal").all()
     else:
@@ -276,7 +297,8 @@ def get_goal(gid: str, user: dict = Depends(get_current_user), db: Session = Dep
 def _new_goal(db: Session, user: dict, me: str, body: GoalIn, level: str, owner_email: str) -> models.PerfGoal:
     import notify_rollup
     owner, cid, dept = perf.check_create(db, user, level, owner_email, body.company_id, body.department)
-    metric = _metric_key(body.metric_key)
+    metric = _metric_key(db, body.metric_key)
+    site = ""
     if metric and level != "personal":
         raise HTTPException(400, "Only a personal goal is measured by a Nexus number.")
     if level == "personal":
@@ -284,7 +306,9 @@ def _new_goal(db: Session, user: dict, me: str, body: GoalIn, level: str, owner_
     if metric:
         if body.target_value is None:
             raise HTTPException(400, "Set the target.")
-        measure, start, target = "number", 0.0, float(body.target_value)
+        measure, target = "number", float(body.target_value)
+        site = perf_kpis.site_for(db, user, metric, owner, {k.strip().lower(): v for k, v in (body.kpi_sites or {}).items()}, body.kpi_site or "")
+        start = _baseline(db, owner, metric, site, target, perf.local_today())
     else:
         measure = (body.measure or "percent").strip()
         start, target = _measure_values(measure, body.start_value, body.target_value)
@@ -300,7 +324,8 @@ def _new_goal(db: Session, user: dict, me: str, body: GoalIn, level: str, owner_
     proposed = perf.needs_approval(db, me, owner, level)
     g = models.PerfGoal(id=gid, level=level, company_id=cid, department=dept, owner_email=owner,
                         title=(body.title or "").strip()[:300], description=(body.description or "").strip()[:4000],
-                        measure=measure, metric_key=metric, start_value=start, target_value=target, current_value=start,
+                        measure=measure, metric_key=metric, kpi_site=site, asked_by=me if (owner != me and level == "personal") else "",
+                        accepted_at="", talk_at="", talk_note="", reached_at="", reached_note="", celebrated_at="", start_value=start, target_value=target, current_value=start,
                         unit=("" if metric else (body.unit or "").strip()[:40]), status="on_track",
                         start_on=p_start, due_on=p_end, period_start=p_start, period_end=p_end,
                         parent_id=perf.check_parent(db, user, gid, body.parent_id), created_by=me,
@@ -309,9 +334,17 @@ def _new_goal(db: Session, user: dict, me: str, body: GoalIn, level: str, owner_
     db.add(g)
     if owner != me:
         notify_rollup.upsert_rollup(
-            db, recipient=owner, key=f"perf-goal-new:{today}", title="New Goal for You",
-            line=f"{perf.name_of(db, me)} set a goal for you: {g.title}.",
+            db, recipient=owner, key=f"{perf.GOAL_NEW}{today}", title="New Goal for You",
+            line=f"{perf.name_of(db, me)} set a goal with you: {g.title}. Say I'm In, or talk it over.",
             action={"view": "myhr", "sub": "performance"}, company=cid)
+        # Their direct manager hears when somebody above sets it (12/21/2026).
+        emp = perf.employee(db, owner)
+        mgr = (emp.manager_email or "").strip().lower() if emp is not None else ""
+        if level == "personal" and mgr and mgr not in (me, owner):
+            notify_rollup.upsert_rollup(
+                db, recipient=mgr, key=f"perf-goal-set-above:{today}", title="Goals Set on Your Team",
+                line=f"{perf.name_of(db, me)} set a goal for {perf.name_of(db, owner)}: {g.title}.",
+                action={"view": "myhr", "sub": "performance:team"}, company=cid)
     elif proposed:
         mgr = (perf.employee(db, owner).manager_email or "").strip().lower()
         notify_rollup.upsert_rollup(
@@ -370,6 +403,7 @@ def update_goal(gid: str, body: GoalPatch, user: dict = Depends(get_current_user
         raise HTTPException(403, "You can't change this goal.")
     data = body.model_dump(exclude_unset=True)
     before = (g.title, g.target_value, g.due_on, g.start_on, g.metric_key, g.measure)
+    was_kpi = (g.metric_key, g.kpi_site, g.target_value)
     if "title" in data:
         t = (data["title"] or "").strip()
         if not t:
@@ -385,7 +419,9 @@ def update_goal(gid: str, body: GoalPatch, user: dict = Depends(get_current_user
     if "metric_key" in data:
         if data["metric_key"] and g.level != "personal":
             raise HTTPException(400, "Only a personal goal is measured by a Nexus number.")
-        g.metric_key = _metric_key(data["metric_key"])
+        g.metric_key = _metric_key(db, data["metric_key"])
+        if not g.metric_key:
+            g.kpi_site = ""
         if g.metric_key:
             g.measure, g.start_value, g.unit = "number", 0.0, ""
             if data.get("target_value") is not None:
@@ -401,6 +437,14 @@ def update_goal(gid: str, body: GoalPatch, user: dict = Depends(get_current_user
         if measure != g.measure:
             g.current_value = start
         g.measure, g.start_value, g.target_value = measure, start, target
+    if g.metric_key and ("kpi_site" in data or not was_kpi[0] or was_kpi[0] != g.metric_key):
+        g.kpi_site = perf_kpis.site_for(db, user, g.metric_key, g.owner_email, {}, data.get("kpi_site") or (g.kpi_site if was_kpi[0] == g.metric_key else ""))
+    if g.metric_key and was_kpi != (g.metric_key, g.kpi_site, g.target_value):
+        fresh = was_kpi[:2] != (g.metric_key, g.kpi_site)
+        base = _baseline(db, g.owner_email, g.metric_key, g.kpi_site or "", float(g.target_value or 0), perf.local_today())
+        if fresh:
+            g.start_value = base          # a new target keeps where it started; a new KPI starts now
+        g.reached_at = g.celebrated_at = ""
     if "unit" in data:
         g.unit = (data["unit"] or "").strip()[:40]
     if "start_on" in data:
@@ -417,6 +461,16 @@ def update_goal(gid: str, body: GoalPatch, user: dict = Depends(get_current_user
     # The person changing what was agreed sends it back for approval.
     me = (user.get("email") or "").strip().lower()
     changed = before != (g.title, g.target_value, g.due_on, g.start_on, g.metric_key, g.measure)
+    if changed and me != (g.owner_email or "") and g.level == "personal":
+        was_by, g.talk_at, g.talk_note = g.asked_by, "", ""
+        if was_by:
+            perf.settle_answer_bells(db, g)                     # nothing left to talk over
+        g.asked_by, g.accepted_at = me, ""                      # new terms, a new yes
+        import notify_rollup
+        notify_rollup.upsert_rollup(
+            db, recipient=g.owner_email, key=f"{perf.GOAL_NEW}{perf.local_today()}", title="New Goal for You",
+            line=f"{perf.name_of(db, me)} changed a goal with you: {g.title}. Say I'm In, or talk it over.",
+            action={"view": "myhr", "sub": "performance"}, company=g.company_id or "")
     if g.approved_at and me == (g.owner_email or "") and changed \
             and perf.needs_approval(db, me, g.owner_email, g.level):
         g.approved_at, g.approved_by = "", ""
@@ -428,6 +482,80 @@ def update_goal(gid: str, body: GoalPatch, user: dict = Depends(get_current_user
             action={"view": "myhr", "sub": "performance:team"}, company=g.company_id or "", open_only=True)
     db.commit()
     return perf.goal_out(db, user, g)
+
+
+class TalkIn(BaseModel):
+    note: Optional[str] = ""
+
+
+def _own_asked_goal(db: Session, user: dict, gid: str) -> models.PerfGoal:
+    g = _goal_or_404(db, user, gid)
+    if (g.owner_email or "") != _me(user):
+        raise HTTPException(403, "Only the person it is for answers a goal.")
+    if not perf.asked(g):
+        raise HTTPException(409, "This goal is not waiting on you.")
+    return g
+
+
+@router.post("/goals/{gid}/accept")
+def accept_goal(gid: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """I'm In: the person agrees to a goal somebody set with them - on the
+    record, with the day."""
+    import notify_rollup
+    me = _me(user)
+    g = _own_asked_goal(db, user, gid)
+    g.accepted_at = g.updated_at = perf.now_iso()
+    g.talk_at = ""
+    perf.settle_answer_bells(db, g)
+    notify_rollup.upsert_rollup(
+        db, recipient=g.asked_by, key=f"perf-goal-in:{perf.local_today()}", title="They're In",
+        line=f"{perf.name_of(db, me)} said I'm In: {g.title}.",
+        action={"view": "myhr", "sub": f"performance:goal:{g.id}"}, company=g.company_id or "")
+    db.commit()
+    return perf.goal_out(db, user, g)
+
+
+@router.post("/goals/{gid}/talk")
+def talk_goal(gid: str, body: TalkIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Talk It Over: whoever set it hears why, and it goes on the agenda of
+    the next 1:1 between them when there is one. The goal stays as it is
+    until they agree or it is changed."""
+    import notify_rollup
+    me = _me(user)
+    g = _own_asked_goal(db, user, gid)
+    note = " ".join((body.note or "").split())[:500]
+    g.talk_at = g.updated_at = perf.now_iso()
+    g.talk_note = note
+    perf.settle_answer_bells(db, g)
+    S, M = models.PerfOneOnOne, models.PerfMeeting
+    s = db.query(S).filter(S.report_email == me, S.manager_email == g.asked_by, S.status == "active").first()
+    m = (db.query(M).filter(M.series_id == s.id, M.status == "scheduled", M.at > _now_utc()).order_by(M.at).first()) if s is not None else None
+    if m is not None and perf.pair_current(db, s):
+        top = db.query(models.PerfAgendaItem).filter(models.PerfAgendaItem.meeting_id == m.id).count()
+        db.add(models.PerfAgendaItem(id=perf.new_id(), meeting_id=m.id, text=f"My goal: {g.title}" + (f" - {note}" if note else ""),
+                                     by_email=me, done=False, position=float(top + 1), created_at=perf.now_iso()))
+    notify_rollup.upsert_rollup(
+        db, recipient=g.asked_by, key=f"{perf.GOAL_TALK}{g.id}", title="Let's Talk About a Goal", replace=True,
+        line=f"{perf.name_of(db, me)} would like to talk over the goal \"{g.title}\"." + (f" \"{note}\"" if note else "")
+             + (f" It is on the agenda for {perf.local_label(m.at, s.time_zone)}." if m is not None else ""),
+        action={"view": "myhr", "sub": f"performance:goal:{g.id}"}, company=g.company_id or "")
+    db.commit()
+    return {**perf.goal_out(db, user, g), "onAgenda": m is not None}
+
+
+@router.post("/goals/{gid}/celebrated")
+def celebrated(gid: str, body: TalkIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The "You did it" card was seen; a word on what made the difference is
+    kept with the win."""
+    g = _goal_or_404(db, user, gid)
+    if (g.owner_email or "") != _me(user) or not g.reached_at:
+        raise HTTPException(404, "Goal not found")
+    g.celebrated_at = perf.now_iso()
+    note = " ".join((body.note or "").split())[:300]
+    if note:
+        g.reached_note = note
+    db.commit()
+    return {"ok": True}
 
 
 @router.post("/goals/{gid}/checkins", status_code=201)
@@ -461,6 +589,8 @@ def archive_goal(gid: str, restore: bool = False, user: dict = Depends(get_curre
             raise HTTPException(403, "You can't change this goal.")
         g.archived_at, g.archived_by = perf.now_iso(), me
         perf.settle_goal_bells(db, g.owner_email)
+        g.talk_at = ""
+        perf.settle_answer_bells(db, g)
     g.updated_at = perf.now_iso()
     db.commit()
     return perf.goal_out(db, user, g)
@@ -484,13 +614,10 @@ def _highlights(db: Session, emails: list) -> dict:
             for em, card in cards.items()}
 
 
-@router.get("/team")
-def my_team(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    """My direct reports (Neil, Oct 29 2026: the manager's own team): a few
-    of their Nexus numbers, their goals by status, the review they are in,
-    the goals waiting on my Approve, and our next 1:1."""
-    me = _me(user)
-    people = perf.direct_reports(db, me)
+def _people_rows(db: Session, me: str, people: list, *, numbers: bool) -> list:
+    """People as My Team lists them: their goals by status, the review they
+    are in, the goals waiting on an Approve, our next 1:1 - and, on the short
+    direct list, a few of their Nexus numbers."""
     emails = sorted({(e.work_email or "").lower() for e in people})
     goals = (db.query(models.PerfGoal).filter(models.PerfGoal.owner_email.in_(emails or [""]),
                                               models.PerfGoal.archived_at == "",
@@ -521,7 +648,7 @@ def my_team(user: dict = Depends(get_current_user), db: Session = Depends(get_db
         open_reviews[r.employee_email] = {"id": r.id, "stage": r.stage, "stageLabel": pr.STAGE_LABELS.get(r.stage, r.stage),
                                           "cycleName": c.name, "yours": (r.manager_email or "") == me}
     today = perf.local_today()
-    numbers = _highlights(db, emails)
+    shown = _highlights(db, emails) if numbers else {}
     _prefetch(db, goals, today)
     out = []
     for e in people:
@@ -531,8 +658,8 @@ def my_team(user: dict = Depends(get_current_user), db: Session = Depends(get_db
         for g in gs:
             k = perf.computed_status(g, today, perf.refresh_metric(db, g, today))
             st[k] = st.get(k, 0) + 1
-        out.append({**perf.person_out(db, e), "direct": True,
-                    "numbers": numbers.get(em, []),
+        out.append({**perf.person_out(db, e), "direct": (e.manager_email or "").strip().lower() == me,
+                    "numbers": shown.get(em, []),
                     "goals": {"total": len(gs), "onTrack": st.get("on_track", 0), "atRisk": st.get("at_risk", 0),
                               "behind": st.get("behind", 0), "done": st.get("done", 0),
                               "proposed": sum(1 for g in gs if not g.approved_at),
@@ -541,6 +668,178 @@ def my_team(user: dict = Depends(get_current_user), db: Session = Depends(get_db
                     "nextOneOnOne": nxt.get(em)})
     out.sort(key=lambda r: r["name"].lower())
     return out
+
+
+@router.get("/team")
+def my_team(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """My direct reports (Neil, Oct 29 2026: the manager's own team)."""
+    me = _me(user)
+    return _people_rows(db, me, perf.direct_reports(db, me), numbers=True)
+
+
+def _reach(db: Session, me: str) -> list:
+    """Whose performance is mine to open in My Team: everyone below me, all
+    the way down - and, for a principal, everyone on staff."""
+    out = {(e.work_email or "").strip().lower(): e for e in perf.below(db, me)}
+    if perf.principal(db, me):
+        for e in perf.company_staff(db):
+            out.setdefault((e.work_email or "").strip().lower(), e)
+    out.pop(me, None)
+    return list(out.values())
+
+
+@router.get("/people")
+def my_people(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """My Team (Neil, 12/21/2026: "not just your direct reports, although
+    that should be directly at the top"): everyone the caller leads, each
+    with who they report to - the screen arranges them. Numbers and KPIs come
+    after it (/people/numbers), so the list is never waiting on them."""
+    me = _me(user)
+    with perf.people_in_hand(db):
+        rows = _people_rows(db, me, _reach(db, me), numbers=False)
+        cos = {i: n for i, n in db.query(models.HrEntity.id, models.HrEntity.name).all()}
+        for r in rows:
+            r["managerName"] = perf.name_of(db, r["manager"]) if r["manager"] else ""
+            r["companyName"] = cos.get(r["company"], "") or ""
+        return rows
+
+
+@router.get("/people/numbers")
+def people_numbers(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """{email: {numbers, kpis}} for the same people, one batched pass."""
+    me = _me(user)
+    with perf.people_in_hand(db):
+        ems = sorted({(e.work_email or "").strip().lower() for e in _reach(db, me)})
+        shown, kpis = _highlights(db, ems) if ems else {}, perf_kpis.for_people(db, ems)
+        return {em: {"numbers": shown.get(em, []), "kpis": perf_kpis.counts(kpis.get(em, []))} for em in ems}
+
+
+# ── The teammate's page ──────────────────────────────────────────────────────
+
+@router.get("/home")
+def my_home(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """What a person's own page opens with (perf_wins.py)."""
+    _me(user)
+    import perf_wins
+    out = perf_wins.home(db, user)
+    db.commit()
+    return out
+
+
+class WinIn(BaseModel):
+    text: str = ""
+
+
+@router.post("/wins", status_code=201)
+def add_win(body: WinIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    _me(user)
+    import perf_wins
+    w = perf_wins.add(db, user, body.text)
+    db.commit()
+    return {"id": f"own:{w.id}"}
+
+
+@router.delete("/wins/{wid}")
+def remove_win(wid: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Only one the person wrote themselves - the rest is a record elsewhere."""
+    _me(user)
+    import perf_wins
+    perf_wins.remove(db, user, wid)
+    db.commit()
+    return {"ok": True}
+
+
+# ── KPIs (perf_kpis.py) ──────────────────────────────────────────────────────
+
+@router.get("/kpi-options")
+def kpi_options(people: str = "", user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """What a goal or a KPI can be measured by, for the people picked."""
+    _me(user)
+    return perf_kpis.options(db, user, [p for p in (people or "").split(",") if p.strip()][:200])
+
+
+@router.get("/kpi-roles")
+def kpi_roles(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The job roles the caller may give a KPI to (HR and principals only)."""
+    _me(user)
+    M, G = models.NexusGroupMember, models.NexusGroup
+    held: dict = {}
+    for (gid,) in db.query(M.group_id).all():
+        held[gid] = held.get(gid, 0) + 1
+    rows = db.query(G).filter(G.is_job_role == 1).order_by(G.name).all()
+    return [{"id": g.id, "name": g.name, "people": held.get(g.id, 0)} for g in rows if held.get(g.id) and perf_kpis.may_set_role(db, user, g)]
+
+
+@router.get("/person-kpis")
+def person_kpis(person: str = "", user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """One person's KPIs this month, and whether the caller may change them."""
+    me = _me(user)
+    who = (person or me).strip().lower()
+    if not perf.can_see_person(db, user, who):
+        raise HTTPException(404, "Person not found")
+    rows = perf_kpis.for_people(db, [who], trends=True)[who]
+    may = who != me and perf_kpis.may_set_person(db, user, who)
+    for r in rows:
+        r["canEnd"] = may and r["kind"] == "person"
+        r["canEnter"] = may and r["entered"]
+    return {"kpis": rows, "counts": perf_kpis.counts(rows), "canAdd": may}
+
+
+class KpiGiveIn(BaseModel):
+    kpi: Optional[str] = ""              # an existing KPI's key
+    name: Optional[str] = ""             # or a new one somebody enters once a month
+    description: Optional[str] = ""
+    unit: Optional[str] = "%"
+    direction: Optional[str] = "high"
+    target: Optional[float] = None
+    people: Optional[list] = None
+    role_id: Optional[str] = ""
+    site: Optional[str] = ""
+    sites: Optional[dict] = None
+
+
+@router.post("/kpi-targets", status_code=201)
+def give_kpi(body: KpiGiveIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Add KPI (Neil, 12/22/2026): to people the caller leads, or - HR and
+    principals only - to a whole job role."""
+    me = _me(user)
+    if body.target is None:
+        raise HTTPException(400, "Set the target.")
+    people = [str(p).strip().lower() for p in (body.people or []) if str(p).strip()]
+    key = (body.kpi or "").strip()
+    if not key:
+        import perf_scorecards as sc
+        if not (body.name or "").strip():
+            raise HTTPException(400, "Name the KPI.")
+        # Checked before it is made: nobody leaves a KPI behind that they
+        # could not give to anyone.
+        if body.role_id:
+            role = db.get(models.NexusGroup, body.role_id)
+            if role is None or not perf_kpis.may_set_role(db, user, role):
+                raise HTTPException(403, "A KPI for a whole role is set by HR or a principal.")
+            cid = role.company_id or ""
+        else:
+            if not people or any(p == me or not perf_kpis.may_set_person(db, user, p) for p in people):
+                raise HTTPException(403, "You can set KPIs for the people on your team.")
+            cos = {(perf.employee(db, p).company or "") for p in people}
+            cid = cos.pop() if len(cos) == 1 else ""
+        unit = body.unit if body.unit in ("%", "count") else "%"
+        key = sc.create_manual_kpi(db, user, cid, (body.name or "")[:120], (body.description or "")[:500], unit, body.direction or "high",
+                                   shared=False).key
+        db.flush()
+    rows = perf_kpis.give(db, user, kpi=key, target=body.target, people=people, role_id=body.role_id or "",
+                          sites={str(k).strip().lower(): str(v) for k, v in (body.sites or {}).items()}, site=body.site or "")
+    db.commit()
+    return {"kpi": key, "given": len(rows)}
+
+
+@router.delete("/kpi-targets/{tid}")
+def end_kpi(tid: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The KPI stops for this person (or role) - ended, never deleted."""
+    _me(user)
+    perf_kpis.end(db, user, db.get(models.PerfKpiTarget, tid))
+    db.commit()
+    return {"ok": True}
 
 
 # ── My Numbers ───────────────────────────────────────────────────────────────
@@ -716,15 +1015,16 @@ def list_one_on_ones(user: dict = Depends(get_current_user), db: Session = Depen
 
 @router.post("/one-on-ones", status_code=201)
 def create_one_on_one(body: OneOnOneIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    """A manager sets up a 1:1 with a direct report. The Teams meeting (a
+    """Whoever leads someone (their manager, anyone above, a principal) sets
+    up a 1:1 with them. The Teams meeting (a
     series when it repeats) goes on the manager's calendar through Microsoft
     Graph; if Graph refuses (no consent yet, no secret), the 1:1 is still
     made in Nexus and says why there is no Teams link."""
     me = _me(user)
     report = (body.report_email or "").strip().lower()
     emp = perf.employee(db, report)
-    if emp is None or (emp.manager_email or "").strip().lower() != me or report == me:
-        raise HTTPException(403, "1:1s are set up by a manager with someone who reports to them.")
+    if emp is None or report == me or not perf.over(db, me, report):
+        raise HTTPException(403, "1:1s are set up with someone on your team.")
     cadence = (body.cadence or "once").strip()
     if cadence not in perf.CADENCES:
         raise HTTPException(400, "Pick how often it repeats.")
@@ -744,6 +1044,9 @@ def create_one_on_one(body: OneOnOneIn, user: dict = Depends(get_current_user), 
     db.add(s)
     db.add(models.PerfMeeting(id=perf.new_id(), series_id=s.id, at=perf.utc_str(first), status="scheduled",
                               created_at=now, agenda_nudged_at=""))
+    import notify_rollup as _nr
+    _nr.resolve_rollup(db, recipient=me, key=f"{perf.ONE_ON_ONE_ASK}{report}", title="1:1 Set Up",
+                       line=f"Your 1:1 with {perf.name_of(db, report)} is set up.")
     # Graph (blocking HTTP) - this is a sync endpoint, so FastAPI already runs
     # it in a worker thread, never on the event loop.
     from routers.hr_interviews import _graph_create_meeting
@@ -767,6 +1070,28 @@ def create_one_on_one(body: OneOnOneIn, user: dict = Depends(get_current_user), 
         action={"view": "myhr", "sub": f"performance:1on1:{s.id}"}, company=s.company_id or "", replace=True)
     db.commit()
     return _series_out(db, s, "manager", meetings=True)
+
+
+class AskIn(BaseModel):
+    note: Optional[str] = ""
+
+
+@router.post("/one-on-ones/ask")
+def ask_one_on_one(body: AskIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Ask for a 1:1: the person's manager hears, and sets it up."""
+    import notify_rollup
+    me = _me(user)
+    emp = perf.employee(db, me)
+    mgr = (emp.manager_email or "").strip().lower() if emp is not None else ""
+    if not mgr or mgr == me:
+        raise HTTPException(400, "Nobody is set as your manager in People.")
+    note = " ".join((body.note or "").split())[:300]
+    notify_rollup.upsert_rollup(
+        db, recipient=mgr, key=f"{perf.ONE_ON_ONE_ASK}{me}", title="1:1 Requested", replace=True,
+        line=f"{perf.name_of(db, me)} asked for a 1:1 with you." + (f" \"{note}\"" if note else ""),
+        action={"view": "myhr", "sub": "performance:1on1:new"}, company=(emp.company or ""))
+    db.commit()
+    return {"ok": True, "manager": perf.name_of(db, mgr)}
 
 
 @router.get("/one-on-ones/{sid}")

@@ -228,7 +228,10 @@ def my_score(person: str = "", month: str = "", user: dict = Depends(get_current
         raise HTTPException(404, "Person not found")
     out = ps.score(db, who, month)
     import perf_bonus
-    out["bonusPlan"] = perf_bonus.plan_summary(db, (out.get("role") or {}).get("id", ""), out.get("score"), out.get("overTarget") or 0, who, out.get("end") or "")
+    # A bonus is pay: a principal reads the score of someone outside their
+    # line, never what it pays (Neil, 12/21/2026).
+    pays = who == me or perf.is_above(db, me, who) or perf.hr_for_person(db, user, who)
+    out["bonusPlan"] = None if not pays else perf_bonus.plan_summary(db, (out.get("role") or {}).get("id", ""), out.get("score"), out.get("overTarget") or 0, who, out.get("end") or "")
     return out
 
 

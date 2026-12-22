@@ -197,9 +197,10 @@ class PlanTests(Case):
         out = api.close_plan(p["id"], api.CloseIn(outcome="met", note="Every close on time", results={exp: "met"}), U(HR), self.db)
         self.assertEqual((out["status"], out["outcome"], out["expectations"][0]["result"]), ("closed", "met", "met"))
 
-    def test_one_open_plan_and_only_their_manager_or_hr(self):
+    def test_one_open_plan_and_only_whoever_leads_them_or_hr(self):
         self.refused(lambda: self.draft(PEER), 403)
-        self.refused(lambda: self.draft(BOSS), 403)                            # skip-level drafts nothing
+        p = self.draft(BOSS)                                                   # anyone above them may (12/22/2026)
+        api.close_plan(p["id"], api.CloseIn(outcome="canceled"), U(BOSS), self.db)
         self.draft()
         self.refused(lambda: self.draft(HR), 409)
 

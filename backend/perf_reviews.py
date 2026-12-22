@@ -46,6 +46,13 @@ WHO SEES WHAT
   the writer       the self review once submitted, everything they write;
   above the writer (the reporting chain) the review once the manager
                    submitted it, the self review once shared;
+  a principal      everything the writer sees - and may write the review in
+                   the manager's place, or add a SECOND REVIEW beside it
+                   (Neil, 12/22/2026: "principals can also write someone's
+                   review or a secondary review"; "manager's" is the official
+                   rating). A second review is its author's until submitted;
+                   then HR and the writer read it, and the employee once the
+                   review is shared, under the principal's own name;
   HR for the company everything;
   anybody else - 404.
 """
@@ -274,13 +281,16 @@ class Access:
         self.employee = me == _low(r.employee_email)
         self.manager = not self.employee and bool(r.manager_email) and me == _low(r.manager_email)
         self.hr = not self.employee and perf.hr_for(db, user, r.company_id or "")
-        self.chain = not self.employee and not self.manager and perf.is_above(db, me, r.employee_email)
-        self.any = not user.get("external") and (self.employee or self.manager or self.hr or self.chain) \
+        self.principal = (not self.employee and not self.manager and perf.principal(db, me)
+                          and perf.over(db, me, r.employee_email))
+        self.chain = (not self.employee and not self.manager and not self.principal
+                      and perf.is_above(db, me, r.employee_email))
+        self.any = not user.get("external") and (self.employee or self.manager or self.hr or self.chain or self.principal) \
             and (r.stage != "removed" or self.hr)
 
     @property
     def writer(self) -> bool:
-        return self.manager or self.hr
+        return self.manager or self.hr or self.principal
 
 
 def access_or_404(db: Session, user: dict, r: Optional[models.PerfReview]) -> Access:
@@ -431,6 +441,68 @@ def save_manager(db: Session, user: dict, r: models.PerfReview, cycle: models.Pe
         _tell(db, to, f"perf-review-hr:{cycle.id}", "Reviews Ready to Share",
               f"{perf.name_of(db, a.me)} finished the review of {perf.name_of(db, r.employee_email)} ({cycle.name}).",
               f"performance:review:{r.id}", cycle.company_id)
+
+
+# ── A principal's second review ──────────────────────────────────────────────
+
+def may_second(db: Session, a: Access, r: models.PerfReview) -> bool:
+    """A principal - never on their own review, and not beside a review they
+    wrote themselves - until the review is shared."""
+    return (not a.employee and r.stage in OPEN_STAGES and perf.principal(db, a.me)
+            and a.me not in (_low(r.manager_email), _low(r.manager_submitted_by)))
+
+
+def save_second(db: Session, user: dict, r: models.PerfReview, cycle: models.PerfReviewCycle, *, answers, rating: str,
+                submit: bool) -> None:
+    """The same three questions and the same four words, under the
+    principal's own name. The manager's rating stays the official one."""
+    a = access_or_404(db, user, r)
+    if not a.any or not perf.principal(db, a.me) or a.employee:
+        raise HTTPException(403, "A second review is written by a principal.")
+    _open_cycle(cycle)
+    if a.me in (_low(r.manager_email), _low(r.manager_submitted_by)):
+        raise HTTPException(409, "You write this person's review - a second review comes from someone else.")
+    if r.stage not in OPEN_STAGES:
+        raise HTTPException(409, "This review was already shared.")
+    rating = (rating or "").strip()
+    if rating and rating not in RATING_LABELS:
+        raise HTTPException(400, "Pick Exceeds, Meets, Partly Meets or Below.")
+    ans = clean_answers(answers)
+    if submit and not (rating and _answered(ans)):
+        raise HTTPException(400, "Pick a rating and answer at least one question first.")
+    rows = dict(r.second_reviews or {})
+    was = rows.get(a.me) or {}
+    rows[a.me] = {"answers": ans, "rating": rating, "updatedAt": _now(),
+                  "submittedAt": (was.get("submittedAt") or _now()) if submit else ""}
+    r.second_reviews = rows
+    r.updated_at = _now()
+    if submit and not was.get("submittedAt"):
+        _round(r, a.me, "second_submitted")
+        for to in set(hr_recipients(db, cycle) if r.stage == "ready" else [r.manager_email]) - {"", a.me}:
+            _tell(db, to, f"perf-review-second:{cycle.id}", "Second Review Added",
+                  f"{perf.name_of(db, a.me)} added a second review of {perf.name_of(db, r.employee_email)} ({cycle.name}).",
+                  f"performance:review:{r.id}", cycle.company_id)
+
+
+def submitted_seconds(r: models.PerfReview) -> list:
+    """[(email, row)] of the second reviews that are in, oldest first."""
+    rows = [(em, x) for em, x in (r.second_reviews or {}).items() if (x or {}).get("submittedAt")]
+    return sorted(rows, key=lambda t: t[1]["submittedAt"])
+
+
+def second_reviews_out(db: Session, r: models.PerfReview, a: Access) -> list:
+    """The ones in, for whoever reads the manager's part - the employee once
+    shared - and the caller's own draft."""
+    reads = r.stage in ("shared", "complete") if a.employee else (a.hr or a.manager or a.principal or r.stage not in OPEN_STAGES[:2])
+    out = []
+    for em, x in sorted((r.second_reviews or {}).items(), key=lambda t: (t[1] or {}).get("submittedAt") or "9"):
+        if em != a.me and not (reads and x.get("submittedAt")):
+            continue
+        emp = perf.employee(db, em)
+        out.append({"email": em, "name": perf.name_of(db, em), "title": (emp.job_title if emp else "") or "",
+                    "mine": em == a.me, "answers": x.get("answers") or {}, "rating": x.get("rating") or "",
+                    "ratingLabel": RATING_LABELS.get(x.get("rating") or "", ""), "submittedAt": x.get("submittedAt") or ""})
+    return out
 
 
 def return_review(db: Session, user: dict, r: models.PerfReview, cycle: models.PerfReviewCycle, note: str) -> None:
@@ -587,6 +659,17 @@ def build_pdf(db: Session, r: models.PerfReview, cycle: models.PerfReviewCycle) 
                 continue
             line(f"{who}:", "Helvetica-Oblique", 9.5, 12, indent=8)
             line((ans.get("text") or "").strip() or "-", size=9.5, gap=12, indent=16)
+        space(6)
+    for em, x in submitted_seconds(r):
+        emp = perf.employee(db, em)
+        title = (emp.job_title or "").strip() if emp else ""
+        line(f"Second Review - {perf.name_of(db, em)}{', ' + title if title else ''}", "Helvetica-Bold", 11, 15)
+        line(f"Rating: {RATING_LABELS.get(x.get('rating') or '', 'Not rated')} (the overall rating above is the official one)", size=9.5, gap=12, indent=8)
+        for q in QUESTIONS:
+            text = (((x.get("answers") or {}).get(q["id"]) or {}).get("text") or "").strip()
+            if text:
+                line(q["text"], "Helvetica-Oblique", 9.5, 12, indent=8)
+                line(text, size=9.5, gap=12, indent=16)
         space(6)
     if r.goals_snapshot:
         line("Goals", "Helvetica-Bold", 11, 15)
@@ -763,7 +846,7 @@ def _remind_review(db: Session, r: models.PerfReview, cycle: models.PerfReviewCy
     if r.stage == "self_review" and cycle.self_due:
         for key, when, title in (("soonSelf", _add_days(cycle.self_due, -SOON_DAYS), "Self Review Due Soon"),
                                  ("dueSelf", cycle.self_due, "Self Review Due Today")):
-            if on >= when and on <= cycle.self_due and _mark(r, key):
+            if on >= when and on <= cycle.self_due and _reach_now(db, r.employee_email) and _mark(r, key):
                 _tell(db, r.employee_email, f"perf-review:{cycle.id}", title,
                       f"{cycle.name}: your self review is due {us_date(cycle.self_due)}.",
                       f"performance:review:{r.id}", cycle.company_id, replace=True)
@@ -778,6 +861,13 @@ def _remind_review(db: Session, r: models.PerfReview, cycle: models.PerfReviewCy
                           f"performance:review:{r.id}", cycle.company_id)
                 sent += 1
     return sent
+
+
+def _reach_now(db: Session, email: str) -> bool:
+    """A reminder to somebody on a time clock waits until they are on it
+    (performance.may_remind). Theirs to write is three short questions, and
+    that is work."""
+    return bool(perf.may_remind(db, [email]))
 
 
 def has_left(emp) -> bool:
@@ -837,7 +927,7 @@ def cycle_out(db: Session, cycle: models.PerfReviewCycle, counts: Optional[dict]
 def review_out(db: Session, user: dict, r: models.PerfReview, cycle: models.PerfReviewCycle, a: Access) -> dict:
     """The review as THIS viewer may see it."""
     shared = r.stage in ("shared", "complete")
-    show_self = a.employee or ((a.hr or a.manager) and bool(r.self_submitted_at)) or (a.chain and shared)
+    show_self = a.employee or ((a.hr or a.manager or a.principal) and bool(r.self_submitted_at)) or (a.chain and shared)
     show_mgr = (not a.employee) or shared
     if a.chain and r.stage in ("self_review", "manager_review"):
         show_mgr = False
@@ -854,7 +944,7 @@ def review_out(db: Session, user: dict, r: models.PerfReview, cycle: models.Perf
         "goals": [g if show_mgr else {k: v for k, v in g.items() if k != "score"}
                   for g in (r.goals_snapshot if r.goals_snapshot else goals_for(db, r.employee_email, cycle))],
         "employeeComment": r.employee_comment or "",
-        "role": {"employee": a.employee, "manager": a.manager, "hr": a.hr, "chain": a.chain},
+        "role": {"employee": a.employee, "manager": a.manager, "hr": a.hr, "chain": a.chain, "principal": a.principal},
         "can": {
             "editSelf": a.employee and r.stage == "self_review" and cycle.status != "closed",
             "editManager": writing,
@@ -867,8 +957,8 @@ def review_out(db: Session, user: dict, r: models.PerfReview, cycle: models.Perf
             "reassign": live and a.hr and r.stage in OPEN_STAGES,
             "acknowledge": a.employee and r.stage == "shared",
             # Make This a Goal: the goal-create rule (performance.check_create) -
-            # their direct manager or HR, never a reviewer HR picked otherwise.
-            "addGoal": live and a.writer and (perf.is_direct_manager(db, a.me, r.employee_email)
+            # whoever leads them or HR, never a reviewer HR picked otherwise.
+            "addGoal": live and a.writer and (perf.over(db, a.me, r.employee_email)
                                               or perf.hr_for_person(db, user, r.employee_email)),
         },
     }
@@ -884,8 +974,15 @@ def review_out(db: Session, user: dict, r: models.PerfReview, cycle: models.Perf
             out["calibratedFromLabel"] = RATING_LABELS.get(r.calibrated_from or "", "")
     # The private note: HR, and the writer while it is theirs. Never the
     # employee, never the chain above the writer.
-    if a.hr or a.manager:
+    if a.hr or a.manager or a.principal:
         out["privateNote"] = r.manager_private_note or ""
+    out["secondReviews"] = second_reviews_out(db, r, a)
+    out["can"]["secondReview"] = live and may_second(db, a, r)
+    # What went well, ready when they start theirs (perf_wins.py) - and beside
+    # the form for whoever writes the manager's part.
+    if cycle.period_start and cycle.period_end and (a.employee or a.writer) and r.stage in OPEN_STAGES:
+        import perf_wins
+        out["wins"] = perf_wins.for_period(db, r.employee_email, cycle.period_start, max(cycle.period_end, today()))[:30]
     if not a.employee:
         out["history"] = [{**h, "byName": perf.name_of(db, h.get("by")) if h.get("by") else "Nexus"} for h in (r.history or [])]
     if a.employee and r.stage == "shared" and r.sign_request_id:

@@ -2070,6 +2070,23 @@ def _perf_goals(db: Session, user: dict, ctx: dict) -> list:
     return out
 
 
+@source("perf_goal_answer", "Goals Set With You", "people", acts=True)
+def _perf_goal_answer(db: Session, user: dict, ctx: dict) -> list:
+    """A goal somebody set with the caller, waiting on I'm In or Talk It Over
+    (Neil, 12/21/2026 - performance.goals_to_answer)."""
+    import performance as perf
+    if user.get("external"):
+        return []
+    out = []
+    for g in perf.goals_to_answer(db, user.get("email")):
+        due = g.period_end or g.due_on or ""
+        by = _name(db, ctx, g.asked_by)
+        out.append(row("perf_goal_answer", g.id, title="A Goal Set With You", for_name=by, detail=f"{by}: {_short(g.title)}",
+                       created_at=g.updated_at or g.created_at, actions=(a_open("Answer"),), scope="act",
+                       link={"view": "myhr", "sub": "performance"}, facts=(("Goal", g.title), ("Due", _us_day(due) if due else ""))))
+    return out
+
+
 # Performance feedback and improvement plans (Neil, Oct 29 2026): asks for
 # feedback waiting on the caller (perf_feedback.waiting_feedback), and plans
 # waiting on them (perf_plans.waiting_on) - their own to acknowledge, and as
