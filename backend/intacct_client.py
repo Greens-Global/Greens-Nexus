@@ -414,7 +414,9 @@ def _open(post: Optional[Poster], verb: str, fresh: bool = False):
     if keep and not fresh:
         with _kept_lock:
             k = _kept.get("s")
-            if k and k["who"] == who and time.monotonic() - k["at"] < SESSION_KEEP_SECONDS:
+            # The same sign-in through the same sender: a test that swaps the
+            # sender (a fake Intacct) never reuses another one's session.
+            if k and k["who"] == who and k.get("post") is post and time.monotonic() - k["at"] < SESSION_KEEP_SECONDS:
                 return post, k["url"], {**creds, "_session": k["sid"], "_reused": True}, f"<sessionid>{escape(k['sid'])}</sessionid>"
     session = _call(post, DEFAULT_ENDPOINT, creds, _login_xml(creds), "<getAPISession/>")
     api = session.find("data/api")
@@ -424,7 +426,7 @@ def _open(post: Optional[Poster], verb: str, fresh: bool = False):
     url = _allowed_endpoint(((api.findtext("endpoint") or "").strip() if api is not None else "") or DEFAULT_ENDPOINT)
     if keep:
         with _kept_lock:
-            _kept["s"] = {"who": who, "sid": sid.strip(), "url": url, "at": time.monotonic()}
+            _kept["s"] = {"who": who, "post": post, "sid": sid.strip(), "url": url, "at": time.monotonic()}
     creds = {**creds, "_session": sid.strip()}   # scrubbed from any error text too
     return post, url, creds, f"<sessionid>{escape(sid.strip())}</sessionid>"
 

@@ -179,6 +179,67 @@ class ReclassifyTests(base._Base):
         self.assertEqual(r.status_code, 409, r.text)
         self.assertIn("caught up", r.json()["detail"])
 
+    # ── One press (Neil, 12/23/2026: "fold into push"), every field ──
+    def _one_press(self, ids, expect=200):
+        r = self.client.post("/accounting/ask/reviews/push-now", json={"ids": ids})
+        self.assertEqual(r.status_code, expect, r.text)
+        return r.json()
+
+    def test_one_press_reads_and_pushes_every_field_and_the_memo(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        st = self._stage(["L1b"], {"account": "11050", "vendor": {"id": "V100", "name": "Acme"}, "item": {"id": "HC01", "name": ""},
+                                   "memo": "Moved to Wells"})
+        self.assertIn('memo "Moved to Wells"', st["batch"]["change"])
+        res = self._one_press(st["reviewIds"])
+        self.assertEqual([x["outcome"] for x in res["results"]], ["edited"], res)
+        sent = self.fake.updates()[0]
+        for bit in ("<ACCOUNTNO>11050</ACCOUNTNO>", "<VENDORID>V100</VENDORID>", "<ITEMID>HC01</ITEMID>", "Moved to Wells"):
+            self.assertIn(bit, sent)
+        self.assertEqual(self._batches()["batches"][0]["state"], "Pushed - confirmed in Intacct")
+
+    def test_one_press_holds_an_entry_with_a_reason_and_sends_nothing(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        st = self._stage(["L1b"], {"account": "11050"})
+        assumptions.AMA_BOOKS_CLOSED_THROUGH = "2026-12-31"
+        res = self._one_press(st["reviewIds"])
+        self.assertEqual(res["results"][0]["outcome"], "held", res)
+        self.assertEqual(self.fake.updates(), [])
+        self.assertEqual(self._batches()["batches"][0]["state"], "Waiting to push")
+
+    def test_one_press_takes_ten_lines_a_call(self):
+        self._one_press([f"00000000-0000-4000-8000-{i:012d}" for i in range(11)], expect=400)
+
+    def test_undo_puts_the_memo_back_from_the_push(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        st = self._stage(["L1b"], {"memo": "Moved to Wells"})
+        self._one_press(st["reviewIds"])
+        r = self.client.post(f"/accounting/reclassify/batches/{st['batch']['id']}/undo")
+        self.assertEqual(r.status_code, 200, r.text)
+        self._one_press(r.json()["reviewIds"])
+        self.assertIn("DDA Withdrawal", self.fake.updates()[-1])
+
+    def test_undo_refuses_a_field_that_was_empty_before(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        st = self._stage(["L1b"], {"vendor": {"id": "V100", "name": "Acme"}})
+        self._one_press(st["reviewIds"])
+        r = self.client.post(f"/accounting/reclassify/batches/{st['batch']['id']}/undo")
+        self.assertEqual(r.status_code, 409, r.text)
+        self.assertIn("Vendor on entry", r.json()["detail"])
+
+    def test_checked_in_intacct_marks_it_pushed(self):
+        st = self._stage(["L1b"], {"account": "11050"})
+        rid = st["reviewIds"][0]
+        self.assertEqual(self.client.post(f"/accounting/ask/reviews/{rid}/checked").status_code, 409)   # not waiting on a check
+        db = database.SessionLocal()
+        try:
+            db.query(models.AccountingAmaLineReview).filter(models.AccountingAmaLineReview.id == rid).update({"reclass_status": "Check In Intacct"})
+            db.commit()
+        finally:
+            db.close()
+        r = self.client.post(f"/accounting/ask/reviews/{rid}/checked")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self._batches()["batches"][0]["state"], "Pushed - confirmed in Intacct")
+
     def test_lines_now_for_edit_and_push_again(self):
         assumptions.AMA_PUSH_TO_INTACCT = True
         st = self._stage(["L1b"], {"account": "11050"})
