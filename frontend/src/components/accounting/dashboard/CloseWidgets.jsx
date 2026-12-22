@@ -385,11 +385,11 @@ export function LastReconciled({ r }) {
     // The record is another entity's: say whose and when, and never count it
     // here - these are postings on that account filed under this entity.
     if (r.intacctOther) {
-      const when = r.intacctOtherThru ? `reconciled ${fmtMDY(r.intacctOtherThru)}` : 'never reconciled';
+      const when = r.intacctOtherThru ? `Reconciled ${fmtMDY(r.intacctOtherThru)}` : 'Never reconciled';
       return (
-        <span title={`Intacct keeps this account as ${r.intacctOther} under ${r.intacctOtherEntity || 'another entity'}, ${when}. This row is what is posted to the account under this entity.`}>
+        <span title={`Intacct keeps this account as ${r.intacctOther} under ${r.intacctOtherEntity || 'another entity'}. ${when}. This row is what is posted to the account under this entity.`}>
           <span style={{ color: 'var(--text-secondary)' }}>{noRecordText(r)}</span>
-          <div style={subLine}>{r.intacctOther} · {when}</div>
+          <div style={subLine}>{when} · {r.intacctOther}</div>
         </span>
       );
     }

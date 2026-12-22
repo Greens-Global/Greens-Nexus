@@ -110,7 +110,7 @@ describe('ReconWidget', () => {
     const row = { key: 'gl:9@65000', type: 'Bank', name: 'GG 7546', thru: null, source: null, mark: null, status: 'Behind',
       intacctOther: 'GG Inc Exp Chkg 7546', intacctOtherEntity: 'Greens Global, Inc.', intacctOtherThru: '2026-11-30' };
     const { container } = render(<LastReconciled r={row} />);
-    expect(container.textContent).toBe('Kept Under Greens Global, Inc.GG Inc Exp Chkg 7546 · reconciled 11/30/2026');
+    expect(container.textContent).toBe('Kept Under Greens Global, Inc.Reconciled 11/30/2026 · GG Inc Exp Chkg 7546');
     const last = reconColumns(() => '').find((c) => c.key === 'last');
     expect(last.text(row)).toBe('Kept Under Greens Global, Inc.');
     expect(last.text({ ...row, intacctOther: '' })).toBe('No Intacct bank record');
