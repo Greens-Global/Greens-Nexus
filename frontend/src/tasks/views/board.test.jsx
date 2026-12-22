@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import BoardView from './board';
 import { wipStorageKey } from '../lib';
+import { dialog } from '../../ui/dialog';
 
 // Render-smoke for the Board view (the crash's sibling - it also caps/renders
 // tasks per column). Mounting it with real data shape catches render crashes
@@ -159,5 +160,66 @@ describe('From Cubby on the Board (Neil, 12/14/2026)', () => {
     expect(container.querySelector('[data-board-lane="medium"]').textContent).not.toContain('B123');
     rerender(board({ visible: mockTasks, group: 'priority', columns: 'status' }));
     expect(keys()).toEqual(['high', 'medium']);
+  });
+});
+
+// A status is offered on the boards of the projects it belongs to, so a task
+// carrying another project's status had no column at all (12/22/2026).
+describe('statuses that belong to another project', () => {
+  const review = { id: 'st-1', label: 'Review', color: '#123456', projectIds: ['p1'] };
+  const mine = [
+    { ...mockTasks[0], id: 'r', title: 'In review', status: 'st-1', projectId: 'p1' },
+    { ...mockTasks[0], id: 'q', title: 'Same project', projectId: 'p1' },
+    { ...mockTasks[0], id: 'z', title: 'Other project', projectId: 'p2' },
+  ];
+  const dt = { dataTransfer: { effectAllowed: '', dropEffect: '', setData: () => {} } };
+  const column = (key) => document.querySelector(`[data-board-column="${key}"]`);
+  const myBoard = (over = {}) => {
+    const s = { ...store, tasks: mine, taskById: Object.fromEntries(mine.map((t) => [t.id, t])), customStatuses: [review], setStatus: vi.fn(), ...over };
+    render(<BoardView visible={mine} ctx={ctx} store={s} onOpen={() => {}} defaultAssigneeId="me@x.com" />);
+    return s;
+  };
+
+  it('still shows the task, in a column named for its status', () => {
+    myBoard();
+    expect(column('st-1').textContent).toContain('Review');
+    expect(column('st-1').textContent).toContain('In review');
+    // Not a place to start a task in: it would belong to no project there.
+    expect(column('st-1').querySelector('[title="Add Task"]')).toBeNull();
+    expect(column('not_started').querySelector('[title="Add Task"]')).toBeTruthy();
+  });
+
+  it("takes only its own project's tasks", () => {
+    const s = myBoard();
+    const drag = (title) => {
+      fireEvent.dragStart(screen.getByText(title).closest('[data-task-row]'), dt);
+      fireEvent.drop(column('st-1'), dt);
+    };
+    drag('Other project');
+    expect(s.setStatus).not.toHaveBeenCalled();
+    drag('Same project');
+    expect(s.setStatus).toHaveBeenCalledWith('q', 'st-1');
+  });
+
+  const addColumn = async (createCustomStatus, projectId) => {
+    render(<BoardView visible={mockTasks} ctx={ctx} store={{ ...store, createCustomStatus }} onOpen={() => {}} lockedProjectId={projectId} defaultAssigneeId="" />);
+    fireEvent.click(screen.getByText('Add Column'));
+    fireEvent.change(screen.getByPlaceholderText('Column name'), { target: { value: 'Permitting' } });
+    await act(async () => { fireEvent.keyDown(screen.getByPlaceholderText('Column name'), { key: 'Enter' }); });
+  };
+
+  it("Add Column on a project's board makes the status for that project", async () => {
+    const create = vi.fn(() => Promise.resolve({}));
+    await addColumn(create, 'p1');
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ label: 'Permitting', projectIds: ['p1'] }));
+    expect(screen.queryByPlaceholderText('Column name')).toBeNull();
+  });
+
+  it('says so when the person may not add one, and keeps the name', async () => {
+    const say = vi.spyOn(dialog, 'alert').mockImplementation(() => Promise.resolve());
+    await addColumn(() => Promise.reject(Object.assign(new Error('Insufficient permissions'), { status: 401 })), 'p1');
+    expect(say).toHaveBeenCalledWith('Only a manager can add a column to the board.');
+    expect(screen.getByPlaceholderText('Column name').value).toBe('Permitting');
+    say.mockRestore();
   });
 });
