@@ -310,6 +310,10 @@ def role_for(db, emp: NexusEmployee) -> str:
              .first())
         if g:
             return g.id
+    import leaver_cleanup
+    held = leaver_cleanup.access_held(emp.status or "", emp.status_log)   # the role Offboard took them out of
+    if held.get("jobRoleId"):
+        return held["jobRoleId"]
     c = (db.query(HrCandidate.role_id).filter(HrCandidate.employee_id == emp.id, HrCandidate.role_id != "")
          .order_by(HrCandidate.updated_at.desc()).first())
     return c.role_id if c else ""

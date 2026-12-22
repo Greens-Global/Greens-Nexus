@@ -1,10 +1,10 @@
 """What still named a person after Offboard (Pranshu, 12/22/2026: people who
-left were still on projects, a shift team and a portfolio).
+left were still on projects, a shift team and a portfolio) - and, since the
+same day, their job role and Access Groups (`drop_access`; replaces "nothing
+is removed by itself" of 12/05/2026 for someone who becomes Left).
 
-Offboard (routers/hr.apply_status_change) calls `clear` in its own session,
+Offboard (routers/hr.apply_status_change) calls both in its own session,
 after the task handover. NOT here, on purpose:
-  - job roles and Access Groups: an Administrator's own press and hold
-    (Neil, 12/05/2026, person_holds.leave_groups);
   - usual hours (shift_assignments): the last Time Sheet is often finished
     after they left and reads them - the briefing skips leavers instead;
   - asana_* rows, finished tasks, punches, comments: the record.
@@ -17,6 +17,7 @@ People who left before this existed are cleaned by hand, once:
 Uses DATABASE_URL like the app. Take a backup first.
 """
 import argparse
+import json
 
 from sqlalchemy import String, cast, func
 
@@ -73,6 +74,67 @@ def clear(db, email: str, to_email: str = "") -> dict:
     return out
 
 
+def works_elsewhere(db, emp) -> bool:
+    """Another People record with this email that has not left: the address is still someone's."""
+    E = models.NexusEmployee
+    return db.query(E.id).filter(func.lower(E.work_email) == _low(emp.work_email), E.id != emp.id,
+                                 E.status != "offboarded").first() is not None
+
+
+def drop_access(db, emp, actor: str = "") -> dict:
+    """Take a leaver out of their job role and every Access Group. What they
+    held is returned for the status entry (a rehire is set up again by hand,
+    the checklist and the last Time Sheet still read it); {} = nothing held.
+    The tier goes back to Employee with the role, as Remove From Role does
+    (jobroles.unassign_job_role). The caller commits, then clears the caches."""
+    from routers.task_util import now_iso
+    em = _low(emp.work_email)
+    G, M, R = models.NexusGroup, models.NexusGroupMember, models.NexusRole
+    held = (db.query(G).join(M, M.group_id == G.id).filter(func.lower(M.email) == em).order_by(G.name).all()
+            if em else [])
+    if not held:
+        return {}
+    role = next((g for g in held if g.is_job_role), None)
+    out = {"jobRoleId": role.id if role else "", "jobRole": role.name if role else "",
+           "groups": [g.name or "Group" for g in held if not g.is_job_role],
+           "noTimeClock": next((g.name or "a role" for g in held if g.time_tracking_exempt == 1), "")}
+    db.query(M).filter(func.lower(M.email) == em).delete(synchronize_session="fetch")
+    if role:
+        tier = db.query(R).filter(func.lower(R.email) == em).first()
+        if tier is not None and tier.role != "employee":
+            out["tier"] = tier.role
+            tier.role, tier.assigned_by, tier.tier_pinned = "employee", actor or "offboard", False
+        db.add(models.AuditLog(timestamp=now_iso(), user_email=_low(actor), user_role="", action="Changed role",
+                               resource_type="employee", resource_id=emp.id,
+                               details=json.dumps({"employee": em, "from": role.name, "to": "No role",
+                                                   "reason": "Left the company", "via": "offboard"})))
+    return out
+
+
+def forget(emails) -> None:
+    """Drop the cached roles and grants, once the change is committed."""
+    import auth
+    import cache
+    for em in emails:
+        auth.invalidate_role_cache(_low(em))
+    cache.module_grants.invalidate()
+
+
+def access_held(status: str, status_log) -> dict:
+    """What `drop_access` recorded for someone who is Left now, else {}."""
+    if status != "offboarded":
+        return {}
+    entry = next((x for x in (status_log or []) if isinstance(x, dict) and x.get("to") == "offboarded"), {})
+    return entry.get("access") or {}
+
+
+def access_words(done: dict) -> str:
+    bits = [f"the {done['jobRole']} job role"] if done.get("jobRole") else []
+    if done.get("groups"):
+        bits.append(f"{len(done['groups'])} access group(s)")
+    return " and ".join(bits)
+
+
 def words(done: dict) -> str:
     """'4 project(s), 1 shift team(s)' - '' when there was nothing."""
     names = {"shiftTeams": "shift team(s)", "projects": "project(s)", "portfolios": "portfolio(s) handed over",
@@ -99,11 +161,25 @@ def run(db, apply: bool = False) -> list:
         to = resolve_handover_target(db, em, (log.get("offboarding") or {}).get("handoverTo") or "")
         teams = leave_task_teams(db, em)
         done = clear(db, em, to)
-        what = ", ".join(x for x in (f"task teams: {'; '.join(teams)}" if teams else "", words(done)) if x)
+        access = drop_access(db, people[-1], "leaver_cleanup")
+        if access:      # on every record of theirs, so whichever is read knows
+            for e in people:
+                log, first = [], True
+                for x in (e.status_log or []):
+                    mine = first and isinstance(x, dict) and x.get("to") == "offboarded"
+                    log.append({**x, "access": access} if mine else x)
+                    first = first and not mine
+                e.status_log = log
+        what = ", ".join(x for x in (f"task teams: {'; '.join(teams)}" if teams else "", words(done),
+                                     access_words(access)) if x)
         if what:
             out.append((em, to, what))
         db.flush()
-    db.commit() if apply else db.rollback()
+    if not apply:
+        db.rollback()
+        return out
+    db.commit()
+    forget([em for em, _to, _what in out])
     return out
 
 

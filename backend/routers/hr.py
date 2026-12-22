@@ -5772,6 +5772,10 @@ def adopt_pending_role(db: Session, emp: NexusEmployee, by: str, ev=None) -> Non
                 .filter(NexusGroupMember.email == email, NexusGroup.is_job_role == 1).first())
     if has_role:
         return
+    # Offboard took their role away: a rehire's role is picked by hand, never
+    # handed back by a profile save (12/22/2026). A new packet (`ev`) still is.
+    if ev is None and any(isinstance(x, dict) and x.get("access") for x in (emp.status_log or [])):
+        return
     if ev is None:
         # The signed offer letter (Oct 14) or the hiring packet - whichever
         # signed last carries the role they were hired into.
@@ -6327,9 +6331,8 @@ def _graph_revoke_sessions(token: str, m365_id: str) -> None:
 
 def leave_task_teams(db: Session, email: str) -> list:
     """Take a leaver off every Task Team roster (Charmi, 12/14/2026); the
-    teams stay. Access Groups are NOT touched here - they are an
-    Administrator's own press and hold on Offboard (Neil, 12/05/2026,
-    person_holds.leave_groups). Caller commits. Returns the team names."""
+    teams stay. Job role and Access Groups: leaver_cleanup.drop_access.
+    Caller commits. Returns the team names."""
     from models import TaskTeam
     em = (email or "").strip().lower()
     if not em:
@@ -6519,7 +6522,7 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
     # Management. Items owns the transition; we stamp the counts on the log entry.
     items_returned = None
     teams_left = []
-    cleared = {}
+    cleared, access = {}, {}
     handover = None
     if did_change and body.status == "offboarded" and row.work_email:
         from routers.items import force_return_person
@@ -6583,14 +6586,25 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
             entry["teamsLeft"] = teams_left
         # Projects, shift teams, portfolios, followed tasks, Egnyte sign-in
         # (Pranshu, 12/22/2026). Its own savepoint: the offboarding goes on.
+        import leaver_cleanup
         try:
-            import leaver_cleanup
             with db.begin_nested():
                 cleared = leaver_cleanup.clear(db, row.work_email, to_email)
             if entry is not None and any(cleared.values()):
                 entry["cleared"] = cleared
         except Exception as e:   # noqa: BLE001
             print(f"[hr] leaver clean-up skipped for {row.id}: {e}")
+        # Job role and Access Groups (Pranshu, 12/22/2026). A failure is said
+        # on the exit (apply_separation_now), never passed over.
+        try:
+            if not leaver_cleanup.works_elsewhere(db, row):
+                with db.begin_nested():
+                    access = leaver_cleanup.drop_access(db, row, actor)
+                if entry is not None and access:
+                    entry["access"] = access
+        except Exception as e:   # noqa: BLE001
+            access = {"error": True}
+            print(f"[hr] access not removed for {row.id}: {e}")
     row.status = body.status
     row.status_log = log
     row.updated_at = now
@@ -6669,7 +6683,9 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
     # a minute later (auth._external_record keeps its answer for 60 seconds).
     if did_change and row.work_email and "offboarded" in (body.status, prev_status):
         import auth
+        import leaver_cleanup
         auth.invalidate_external_cache(row.work_email)
+        leaver_cleanup.forget([row.work_email])
     if did_change and row.m365_id and body.status in ("active", "onboarding") \
             and prev_status in ("inactive", "offboarded"):
         # Coming back from inactive/left - restore sign-in (best-effort). Only
@@ -6687,7 +6703,7 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
         egnyte_wiring.place_folder_later(row.id)
 
     return {**_serialize(row, db=db), "m365": m365, "items": items_returned, "handover": handover,
-            "teamsLeft": teams_left, "cleared": cleared}
+            "teamsLeft": teams_left, "cleared": cleared, "access": access}
 
 
 # ---------------------------------------------------------------------------

@@ -6,8 +6,8 @@
     out, HR's No Equipment Confirmed (OFF-30) is there instead.
   * Open Nexus Sign Envelopes Re-Routed Or Voided (OFF-08) only for someone
     with an envelope still waiting on them, and it ticks once none is.
-  * Becoming Left takes them off every Task Team (Access Groups stay the
-    Administrator's own press and hold - Neil, 12/05/2026).
+  * Becoming Left takes them off every Task Team (and, since
+    12/22/2026, out of their job role and Access Groups).
   * A leaver Nexus never linked to Microsoft 365 is looked up by work email
     and blocked; no account at all is a plain note, not an error.
 
@@ -212,7 +212,7 @@ class LeftTests(Base):
             status="offboarded", reason="Resigned", effectiveDate="2026-12-14",
             offboarding={"mailboxAction": "share", "freeUpLicense": True}), HR)
 
-    def test_left_takes_them_off_every_task_team_and_leaves_access_groups(self):
+    def test_left_takes_them_off_every_task_team_and_access_group(self):
         self.db.add(models.TaskTeam(id="t1", name="IT Team", member_emails=[LEAVER, HR], approval_status="approved"))
         self.db.add(models.TaskTeam(id="t2", name="Mine", member_emails=[LEAVER.upper()], approval_status="personal"))
         self.db.add(models.TaskTeam(id="t3", name="Other", member_emails=[HR], approval_status="approved"))
@@ -226,7 +226,7 @@ class LeftTests(Base):
         self.assertEqual(self.db.get(models.TaskTeam, "t1").member_emails, [HR])
         self.assertEqual(self.db.get(models.TaskTeam, "t2").member_emails, [])
         self.assertEqual(self.db.get(models.TaskTeam, "t3").member_emails, [HR])
-        self.assertEqual(self.db.query(models.NexusGroupMember).count(), 1)   # Neil 12/05: never by code
+        self.assertEqual(self.db.query(models.NexusGroupMember).count(), 0)
         log = self.emp().status_log[-1]
         self.assertEqual(log["teamsLeft"], ["A personal team", "IT Team"])
 
@@ -268,6 +268,62 @@ class LeftTests(Base):
         self.assertEqual(out["cleared"], {"shiftTeams": 1, "projects": 1, "portfolios": 1, "tasksOwned": 1,
                                           "tasksFollowed": 1, "egnyte": 1})
         self.assertEqual(self.emp().status_log[0]["cleared"], out["cleared"])
+
+    def _access(self):
+        self.db.add_all([
+            models.NexusGroup(id="r1", name="Site Lead", is_job_role=1, tier="manager", time_tracking_exempt=1),
+            models.NexusGroup(id="g1", name="Operations"),
+            models.NexusGroupMember(group_id="r1", email=LEAVER), models.NexusGroupMember(group_id="g1", email=LEAVER),
+            models.NexusGroupMember(group_id="g1", email=HR)])
+        self.db.merge(models.NexusRole(email=LEAVER, role="manager", tier_pinned=True))
+        self.db.commit()
+
+    def _assert_no_access(self):
+        self.db.expire_all()
+        self.assertEqual([m.email for m in self.db.query(models.NexusGroupMember).all()], [HR])
+        self.assertEqual(self.db.get(models.NexusRole, LEAVER).role, "employee")
+
+    def test_left_takes_them_out_of_their_job_role_and_access_groups(self):
+        from routers import timeclock
+        self._access()
+        hr._graph_find_user = lambda t, em: ""
+        out = self.leave()
+        self._assert_no_access()
+        self.assertEqual(out["access"], {"jobRoleId": "r1", "jobRole": "Site Lead", "groups": ["Operations"],
+                                         "noTimeClock": "Site Lead", "tier": "manager"})
+        self.assertEqual(self.emp().status_log[0]["access"], out["access"])
+        # What still reads the role after they left.
+        self.assertEqual(hc.role_for(self.db, self.emp()), "r1")
+        self.assertTrue(timeclock.is_time_tracking_exempt(self.db, LEAVER))
+        self.assertIn(LEAVER, timeclock.time_tracking_exempt_emails(self.db))
+        # Back again: nothing comes back by itself.
+        self.emp().status = "active"
+        self.db.commit()
+        hr.adopt_pending_role(self.db, self.emp(), HR)
+        self.assertFalse(timeclock.is_time_tracking_exempt(self.db, LEAVER))
+        self._assert_no_access()
+
+    def test_an_address_still_in_use_keeps_its_access(self):
+        self._access()
+        self.db.add(models.NexusEmployee(id="emp-2", first_name="Lee", last_name="Ver", work_email=LEAVER,
+                                         status="active", deleted_at=""))
+        self.db.commit()
+        hr._graph_find_user = lambda t, em: ""
+        self.assertEqual(self.leave()["access"], {})
+        self.assertEqual(self.db.query(models.NexusGroupMember).count(), 3)
+
+    def test_the_script_takes_past_leavers_out_too_and_keeps_the_record(self):
+        import leaver_cleanup
+        self._access()
+        e = self.emp()
+        e.status, e.status_log = "offboarded", [{"to": "offboarded", "from": "active"}]
+        self.db.commit()
+        plan = leaver_cleanup.run(self.db)
+        self.assertEqual(self.db.query(models.NexusGroupMember).count(), 3)      # dry run
+        self.assertIn("the Site Lead job role and 1 access group(s)", plan[0][2])
+        self.assertEqual(leaver_cleanup.run(self.db, apply=True), plan)
+        self._assert_no_access()
+        self.assertEqual(self.emp().status_log[0]["access"]["jobRole"], "Site Lead")
 
     def test_a_failed_clean_up_never_stops_the_offboarding(self):
         import leaver_cleanup
