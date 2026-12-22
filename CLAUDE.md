@@ -1296,7 +1296,9 @@ keep the diff minimal.
   `release_readiness.py`).** On the dev site only (the SERVER says,
   `lib/devSite.js`): the blue Development Environment bar - never a close
   button (Neil) - with the updates not in production, the alerts dev held back
-  in the last 7 days (Administrators) and Open in Production; and the browser
+  in the last 7 days (Administrators) and Open in Production (a phone gets one
+  thin line - Neil: "I don't want it so big" - whose name opens the same facts,
+  `components/DevSheet.jsx`); and the browser
   tab reads "DEV · Nexus" with a blue icon. How many updates are on `dev` and
   not on `main` is ONE count, `testingTotal` on `GET /nexus-map/pulls` - the
   bar, What's New > Latest (Coming Next) and Release read it, never a second

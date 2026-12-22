@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { onComputer, onPhone } from '../tasks/changelogTestWindow';
 
 const { site, api } = vi.hoisted(() => ({ site: { dev: true, copiedAt: '' }, api: { getDevGuard: vi.fn(), nexusMapPulls: vi.fn() } }));
 vi.mock('../api', () => ({ api }));
@@ -41,6 +42,23 @@ describe('DevBar', () => {
     render(<DevBar />);
     fireEvent.click(await screen.findByRole('button', { name: /41 Updates Not in Production/ }));
     expect(heard.mock.calls[0][0].detail).toEqual({ view: 'whats-new', sub: 'release' });
+  });
+
+  // A phone (Neil, 12/21/2026): one thin line; its name opens the rest.
+  it('opens the details from its name on a phone, and goes on from there', async () => {
+    onPhone();
+    api.getDevGuard.mockResolvedValue({ alertsThisWeek: 12 });
+    api.nexusMapPulls.mockResolvedValue({ enabled: true, testingTotal: 41 });
+    const heard = vi.fn();
+    window.addEventListener('nexus:navigate', heard, { once: true });
+    render(<DevBar />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Development Environment' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Development Environment' });
+    fireEvent.click(await within(sheet).findByRole('button', { name: /Alerts Held This Week/ }));
+    expect(heard.mock.calls[0][0].detail).toEqual({ view: 'admin-console', sub: 'access:dev-testers' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    onComputer();
   });
 
   it('words the copy day', () => {

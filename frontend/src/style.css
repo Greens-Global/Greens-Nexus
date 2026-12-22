@@ -12916,14 +12916,32 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
   .nx-dev-row::after { opacity: 0; }
 }
 @media (max-width: 900px) {
-  /* A phone: the name says it; the sentence and the held-back count stay on
-     the computer. */
+  /* A phone (Neil, 12/21/2026: "I don't want it so big"): one thin line, the
+     name on the left, which opens the rest (DevSheet.jsx), and Open in
+     Production in words on the right. The link is the full height
+     of the bar, so it is still easy to press. */
   .nx-dev-text, .nx-dev-rule, .nx-dev-btn.is-quiet { display: none; }
-  .nx-dev-label { flex: 1; }
-  .nx-dev-row { padding: max(6px, env(safe-area-inset-top)) 6px 6px 12px; gap: 9px; }
-  /* The button keeps its name for a screen reader; the eye gets the icon. */
-  .nx-dev-btn { padding: 0; width: 34px; height: 34px; justify-content: center; }
-  .nx-dev-btn-word { display: none; }
+  .nx-dev-row { padding: env(safe-area-inset-top) 0 0 12px; gap: 8px; min-height: 32px; }
+  .nx-dev-label { flex: 1; min-width: 0; }
+  .nx-dev-more {
+    align-self: stretch; display: flex; align-items: center; gap: 4px; padding: 0 0 2px; border: 0; background: none;
+    color: inherit; font: inherit; font-weight: 700; text-align: left; cursor: pointer;
+  }
+  .nx-dev-more > span { overflow: hidden; text-overflow: ellipsis; }
+  .nx-dev-more > svg { flex: none; }
+  .nx-dev-more:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
+  .nx-dev-btn, .nx-dev-btn:hover {
+    align-self: stretch; min-height: 32px; padding: 0 12px 2px; border-radius: 0; background: transparent; color: #fff;
+    box-shadow: none; transform: none; font-size: var(--fs-label, 12px); font-weight: 600;
+  }
+  .nx-dev-btn:focus-visible { outline-offset: -3px; }
+}
+/* The narrowest phones: the name in full matters more than the flask. */
+@media (max-width: 374px) {
+  .nx-dev-icon { display: none; }
+  .nx-dev-row { gap: 0; }
+  .nx-dev-more { font-size: var(--fs-label, 12px); }
+  .nx-dev-btn { padding-left: 6px; }
 }
 @media print { .nx-dev-bar { display: none; } }
 
