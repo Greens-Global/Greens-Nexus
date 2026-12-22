@@ -61,9 +61,26 @@ describe('tileCounts', () => {
     ], TODAY);
     expect(c.soon).toBe(2);
   });
+  it('a repeat still to come is not "more this week" - the sentence never contradicts itself (12/22/2026)', () => {
+    const rows = [t({ dueOn: '2026-10-26', recurrence: { freq: 'weekly' } })];
+    const say = leadParts(tileCounts(rows, TODAY), focusCounts(rows, TODAY).focus);
+    expect(say.head).toBe('Nothing needs you now');
+    expect(say.phrases.map((p) => p.pick)).toEqual(['today', 'overdue']);
+    // One due today, or being worked on, is live work.
+    expect(tileCounts([t({ dueOn: TODAY, status: 'recurring' }), t({ dueOn: '2026-10-26', status: 'in_progress', recurrence: { freq: 'weekly' } })], TODAY).week).toBe(2);
+  });
 });
 
 describe('upcomingGroups', () => {
+  it('repeats still to come stand apart, last, so the week lists what the sentence counted', () => {
+    const rows = [
+      t({ id: 'today', dueOn: TODAY, status: 'recurring' }), t({ id: 'rep', dueOn: '2026-10-24', recurrence: { freq: 'daily' } }),
+      t({ id: 'one', dueOn: '2026-10-26' }),
+    ];
+    const { groups } = upcomingGroups(rows, TODAY, 6);
+    expect(groups.map((g) => [g.label, g.rows.map((r) => r.id)])).toEqual([['Today', ['today']], ['This Week', ['one']], ['Recurring', ['rep']]]);
+    expect(tileCounts(rows, TODAY).week).toBe(2);
+  });
   it('groups Today / Tomorrow / This Week / Later in the window, urgent first in a day, undated apart', () => {
     const rows = [
       t({ id: 'a', dueOn: TODAY, priority: 'low', title: 'b' }), t({ id: 'b', dueOn: TODAY, priority: 'urgent', title: 'a' }),
