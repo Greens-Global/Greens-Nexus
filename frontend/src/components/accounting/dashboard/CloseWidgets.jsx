@@ -116,6 +116,9 @@ export function CloseWidget({ onOpenClose }) {
 const RECON_STATUS_RANK = { Difference: 0, Behind: 1, 'In progress': 2, Reconciled: 3 };
 const reconStatusRank = (s) => RECON_STATUS_RANK[s] ?? 1;
 const noIntacctRecord = (r) => r.key?.startsWith('gl:') && r.source !== 'intacct' && !r.mark && !r.thru;
+/** A row Intacct has no record for here, in words: the entity that does have it
+ *  (12/21/2026), else that there is none. */
+const noRecordText = (r) => (r.intacctOther ? `Kept Under ${r.intacctOtherEntity || 'Another Entity'}` : 'No Intacct bank record');
 const hasDiff = (r) => Math.abs(Number(r.diff) || 0) >= 0.005;
 /** Below this width the Entity column folds under the account's name. */
 const RECON_FOLD_PX = 860;
@@ -139,9 +142,9 @@ export function reconColumns(entityOf, entityUnder = false) {
     {
       key: 'last', label: 'Last Reconciled', type: 'date',
       value: (r) => r.thru || '',
-      text: (r) => (r.thru ? fmtMDY(r.thru) : noIntacctRecord(r) ? 'No Intacct bank record' : 'Never'),
+      text: (r) => (r.thru ? fmtMDY(r.thru) : noIntacctRecord(r) ? noRecordText(r) : 'Never'),
       placeholder: 'MM/DD/YYYY',
-      exportAs: [{ label: 'Last Reconciled', width: 110, get: (r) => (r.thru ? fmtMDY(r.thru) : noIntacctRecord(r) ? 'No Intacct bank record' : 'Never') }],
+      exportAs: [{ label: 'Last Reconciled', width: 110, get: (r) => (r.thru ? fmtMDY(r.thru) : noIntacctRecord(r) ? noRecordText(r) : 'Never') }],
     },
     { key: 'stmt', label: 'Reconciled Balance', type: 'amount', num: true, value: (r) => (r.thru ? Number(r.stmt) : null), width: 150 },
     { key: 'book', label: 'Current Balance', type: 'amount', num: true, value: (r) => Number(r.book), width: 140 },
@@ -378,12 +381,21 @@ const subLine = { fontSize: 11, color: 'var(--text-muted)', maxWidth: 220, overf
 
 /** The Last Reconciled cell: the date (MM/DD/YYYY) and, under it, where it came from. */
 export function LastReconciled({ r }) {
-  const noIntacct = r.key?.startsWith('gl:') && r.source !== 'intacct' && !r.mark && !r.thru;
-  if (noIntacct) {
+  if (noIntacctRecord(r)) {
+    // The record is another entity's: say whose and when, and never count it
+    // here - these are postings on that account filed under this entity.
+    if (r.intacctOther) {
+      const when = r.intacctOtherThru ? `reconciled ${fmtMDY(r.intacctOtherThru)}` : 'never reconciled';
+      return (
+        <span title={`Intacct keeps this account as ${r.intacctOther} under ${r.intacctOtherEntity || 'another entity'}, ${when}. This row is what is posted to the account under this entity.`}>
+          <span style={{ color: 'var(--text-secondary)' }}>{noRecordText(r)}</span>
+          <div style={subLine}>{r.intacctOther} · {when}</div>
+        </span>
+      );
+    }
     return (
       <span title="This ledger cash account has no bank or credit card record in Intacct, so Intacct keeps no reconciliation for it">
         <span style={{ color: 'var(--text-muted)' }}>No Intacct bank record</span>
-        {r.intacctOther ? <div style={subLine}>Intacct has {r.intacctOther} at another entity</div> : null}
       </span>
     );
   }
@@ -391,7 +403,7 @@ export function LastReconciled({ r }) {
     <>
       {r.thru ? fmtMDY(r.thru) : 'Never'}
       {r.source === 'intacct' ? (
-        <div style={subLine} title={`${r.intacctRef ? `Intacct · ${r.intacctRef}\n` : ''}${r.intacctAsOf ? `Read from Intacct ${formatDateTime(r.intacctAsOf)}` : 'Read from Intacct'}${r.intacctMatch === 'gl' ? ' - matched on the GL account; Intacct gave this account no entity' : ''}`}>Intacct{r.intacctRef ? ` · ${r.intacctRef}` : ''}</div>
+        <div style={subLine} title={`${r.intacctRef ? `Intacct · ${r.intacctRef}\n` : ''}${r.intacctAsOf ? `Read from Intacct ${formatDateTime(r.intacctAsOf)}` : 'Read from Intacct'}${r.intacctMatch === 'gl' ? ` - matched on the GL account; Intacct keeps it under ${r.intacctOtherEntity || 'no entity'}` : ''}`}>Intacct{r.intacctRef ? ` · ${r.intacctRef}` : ''}</div>
       ) : r.source === 'nexus' && r.nexus ? (
         <div style={subLine} title="Reconciled in Nexus (never sent to Intacct)">Nexus · {r.nexus.reconciledBy || r.nexus.savedBy}</div>
       ) : r.mark ? <div style={subLine}>{r.mark.marked_by} · {formatDateTime(r.mark.marked_at)}</div> : null}
