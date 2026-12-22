@@ -11,7 +11,7 @@
 // `saved`: the mask of a private answer kept from an earlier visit - the box
 // stays empty and says so; typing replaces it.
 import { useState } from 'react';
-import { applyMask, formatCount, formatPlaceholder, formatInputMode } from '../../lib/fieldFormats';
+import { applyMask, fieldFormat, formatCount, formatPlaceholder, formatInputMode } from '../../lib/fieldFormats';
 
 // Where the note sits: under the box, left-aligned with it on the left half
 // of the page, hugging the page's right edge on the right half.
@@ -22,7 +22,7 @@ function noteAnchor(style) {
 }
 
 export default function SignTextField({ field: f, value, onChange, disabled = false, style, inputStyle, error = '', innerRef, saved = '' }) {
-  const fmt = f.format || '';
+  const fmt = fieldFormat(f);
   const [focused, setFocused] = useState(false);
   const count = fmt && !error && focused ? formatCount(fmt, value) : '';
   const note = error || count;

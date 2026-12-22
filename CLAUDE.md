@@ -63,7 +63,10 @@ turns the request rate limiter off for pytest runs; its own tests switch it on.
 - One branch = one task, not one module. Born from fresh `dev`, merged via PR
   within a day or two, then deleted. If it can't merge by tomorrow evening, the
   task was too big — split it.
-- Announce in team chat before merging to `dev` (someone may be mid-testing).
+- Every merge into `dev` or `main` posts itself to Teams, IT > -Announcements
+  (Neil, 12/22/2026, `backend/merge_chat.py`, `docs/Merge-Notices.md`), as the
+  person who merged. Never also post a merge by hand; start the PR description
+  with a plain sentence of what changed - that first paragraph is the post.
 - Never commit directly to `dev`/`main`. Never commit `.env*` files.
 
 ## File ownership
@@ -3066,6 +3069,21 @@ keep the diff minimal.
   Needs A Look only. A Missed month is handled in Exceptions, never in
   Completeness, which keeps to how the line is set up. Never add a second
   note store, a state beyond the two, or a fix that applies by itself.
+
+- **Reclassify Transactions (Neil, 12/18/2026; Urmi asked, built 12/22/2026,
+  `routers/accounting_reclassify.py`, `components/accounting/ReclassifyTab.jsx`).**
+  Accounting > Trackers, beside Ask My Accountant, for Accounting at Full only:
+  any account's lines for a period (This Year by default), many ticked at once
+  and given a new account, department or location. Neil's calls: any GL
+  account, no second approver, the push limit is AMA's setting (200 at most),
+  every batch kept (`accounting_reclass_batches`: who, when, each line as it
+  was), and a bookkeeper (the AMA Bookkeepers list - Nexus has no Controller
+  role) may Undo or Edit & Push Again. There is ONE write path: a batch stages
+  AMA's own change records (`AccountingAmaLineReview`) and goes through AMA's
+  preview and push, editing the ORIGINAL Intacct entry and reading it back -
+  never an amount or a date, never a second push. Undo is a new batch that
+  puts each line back as the batch found it, previewed and pushed the same
+  way. Never add a reclass write around it.
 
 - **Nexus Status (Neil, 12/10/2026, `routers/status.py`, `frontend/src/status/`,
   `docs/Nexus-Status.md`, plan https://claude.ai/artifact/NxH8dvarVc2NXHxorNEj8L).**

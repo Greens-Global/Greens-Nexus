@@ -34,6 +34,9 @@ export function openNotificationTarget(action) {
     setPendingOpen('amaReclass', t);
     fire('nexus:open-ama-reclass', t);
   }
+  // AMA Lines To Answer (Neil, 12/21/2026): the AMA tab opens on the lines
+  // that are the reader's to answer (Who Should Answer: Me).
+  if (action.amaAnswerBy) { setPendingOpen('amaAnswerBy', action.amaAnswerBy); fire('nexus:ama-answer-by', { who: action.amaAnswerBy }); }
   // A punch-fix request names its row: People > Time > Punch requests, with
   // that request highlighted (Neil, 10/02). It wins over the timecard keys
   // the same action carries for older clients.

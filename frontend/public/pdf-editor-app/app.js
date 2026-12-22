@@ -1385,6 +1385,8 @@
             if (e && e.target && e.target._measureCaption && typeof _updateLeaderFor === 'function') {
                 _updateLeaderFor(e.target);
             }
+            // Text dropped with a form's line through it is lifted onto the line.
+            if (e && e.target && e.target.type === 'textbox' && !e.target._calloutBody) _restOnLine(e.target);
             saveAnnotationState();
         });
         // Where each measurement stood when the drag began, so its label and the
@@ -2532,6 +2534,59 @@
         }
     }
 
+    // ── Text on a form's printed line ──
+    // The top of the thin printed line (a form's blank) nearest to `near`, among
+    // those crossing x0..x1 between y0 and y1; null when there is none. Read from
+    // the page's pixels, so a scan works like a drawn line. Words, thick bars and
+    // shading are not lines. shortcut: a dotted leader is not seen as one, join
+    // its dots here if forms with them turn up.
+    function _printedLineAt(x0, x1, y0, y1, near, minRun) {
+        const pc = dom.pdfCanvas;
+        if (!pc || !pc.width) return null;
+        const k = pc.width / (fabricCanvas.getWidth() || 1);   // page px per canvas px
+        const thick = Math.ceil(3 * state.zoom * k);           // 3 points at most
+        const left = Math.max(0, Math.floor(x0 * k)), top = Math.max(0, Math.floor(y0 * k) - thick - 1);
+        const w = Math.min(pc.width, Math.ceil(x1 * k)) - left;
+        const h = Math.min(pc.height, Math.ceil(y1 * k) + thick + 2) - top;
+        if (w <= 0 || h <= 0) return null;
+        let data;
+        try { data = pc.getContext('2d').getImageData(left, top, w, h).data; } catch (_) { return null; }
+        const inked = (y) => {
+            for (let x = 0, run = 0; x < w; x++) {
+                const i = (y * w + x) * 4;
+                // Lighter than _contentSnap's: a hairline is drawn as two gray rows.
+                run = data[i] + data[i + 1] + data[i + 2] < 660 ? run + 1 : 0;
+                if (run >= minRun * k) return true;
+            }
+            return false;
+        };
+        let best = null;
+        for (let y = 0; y < h; y++) {
+            if (!inked(y)) continue;
+            const start = y;
+            while (y + 1 < h && inked(y + 1)) y++;
+            const at = (top + start) / k;
+            if (y - start + 1 > thick || at < y0 || at > y1) continue;
+            if (best === null || Math.abs(at - near) < Math.abs(best - near)) best = at;
+        }
+        return best;
+    }
+    // Rest typed text on the printed line it was put on, instead of across it.
+    // `clickY` = where a new box was clicked; without it, only a line running
+    // through the letters counts.
+    function _restOnLine(t, clickY) {
+        if (t.angle) return;
+        const size = t.fontSize * (t.scaleY || 1);
+        const baseline = t.top + size * _TEXT_BASELINE;
+        const from = clickY === undefined ? baseline - size * 0.6 : clickY - size * 0.3;
+        const words = t.text ? t.calcTextWidth() * (t.scaleX || 1) : size;
+        const line = _printedLineAt(t.left - size, t.left + words + size * 3, from, baseline + size * 0.15,
+            clickY === undefined ? baseline : clickY, Math.max(size * 2.5, 36 * state.zoom));
+        if (line === null) return;
+        t.set({ top: line - size * (0.15 + _TEXT_BASELINE) });
+        t.setCoords();
+    }
+
     // ── Text Tool ──
     function handleCanvasClick(opt) {
         // Image tool still armed (the picker was canceled): a click on the page
@@ -2582,6 +2637,7 @@
         });
         text._isNewText = true;   // so an empty one can be auto-removed on blur (A6)
         text._maxRight = fabricCanvas.getWidth() - margin;   // clamp reference
+        _restOnLine(text, pointer.y);
 
         _isRestoring = true;      // don't snapshot the empty placeholder yet
         fabricCanvas.add(text);
@@ -11986,7 +12042,10 @@
         active.forEach((obj) => {
             const t = obj.type;
             if (t === 'i-text' || t === 'text' || t === 'textbox') {
+                // A new size grows up from the baseline, not down over the line below.
+                if (props.fontSize && !obj.angle) obj.top -= (props.fontSize - obj.fontSize) * (obj.scaleY || 1) * _TEXT_BASELINE;
                 obj.set(props);
+                obj.setCoords();
                 // While typing, fabric applies per-character styles — update
                 // them too or the change is invisible until editing ends.
                 if (obj.isEditing && obj.setSelectionStyles) {

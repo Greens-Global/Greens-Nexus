@@ -24,8 +24,9 @@ inside their company reach, and the person's manager line (Neil's call).
 
 Nothing here changes anything. The one action beside it - Remove From Access
 Groups, on Offboard - is the caller's own press and hold and runs the Roles
-& Access route's own checks per group (`leave_groups`); nothing is removed
-by code.
+& Access route's own checks per group (`leave_groups`), for before the
+last day; becoming Left removes them all (leaver_cleanup.drop_access,
+12/22/2026).
 """
 from __future__ import annotations
 
@@ -265,7 +266,7 @@ def _groups(db, emp, reader):
     return {"count": len(rows), "words": _n(len(rows), "access group or job role", "access groups and job roles"),
             "items": [{"title": g.name or "Group", "detail": "Job Role" if g.is_job_role else "Access Group"} for g in rows],
             "link": {"view": "admin-console", "sub": "access"},
-            "note": "Nothing is removed by itself. A job role changes through Change Role."}
+            "note": "Becoming Left takes them out of all of these. The exit record keeps the names."}
 
 
 # ── the one read ─────────────────────────────────────────────────────────────

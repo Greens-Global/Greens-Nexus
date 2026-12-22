@@ -6,8 +6,8 @@
     out, HR's No Equipment Confirmed (OFF-30) is there instead.
   * Open Nexus Sign Envelopes Re-Routed Or Voided (OFF-08) only for someone
     with an envelope still waiting on them, and it ticks once none is.
-  * Becoming Left takes them off every Task Team (Access Groups stay the
-    Administrator's own press and hold - Neil, 12/05/2026).
+  * Becoming Left takes them off every Task Team (and, since
+    12/22/2026, out of their job role and Access Groups).
   * A leaver Nexus never linked to Microsoft 365 is looked up by work email
     and blocked; no account at all is a plain note, not an error.
 
@@ -19,6 +19,7 @@ import os
 import tempfile
 import unittest
 from datetime import date, timedelta
+from unittest import mock
 
 _tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 _tmp_db.close()
@@ -42,7 +43,9 @@ LAST_DAY = (date.today() + timedelta(days=10)).isoformat()
 def _wipe(db):
     for m in (models.HrChecklistItem, models.HrChecklist, models.HrChecklistTemplate, models.NexusSetting,
               models.Item, models.ItemCheckout, models.HrSignRequest, models.HrSignParty, models.Task,
-              models.TaskTeam, models.NexusGroupMember, models.NexusGroup, models.NexusNotification):
+              models.TaskTeam, models.NexusGroupMember, models.NexusGroup, models.NexusNotification,
+              models.ShiftGroupMember, models.ShiftAssignment, models.EgnyteUserToken, models.TaskPortfolio,
+              models.TaskProject):
         db.query(m).delete(synchronize_session=False)
     db.query(models.NexusEmployee).execution_options(include_deleted=True).delete(synchronize_session=False)
     db.commit()
@@ -209,7 +212,7 @@ class LeftTests(Base):
             status="offboarded", reason="Resigned", effectiveDate="2026-12-14",
             offboarding={"mailboxAction": "share", "freeUpLicense": True}), HR)
 
-    def test_left_takes_them_off_every_task_team_and_leaves_access_groups(self):
+    def test_left_takes_them_off_every_task_team_and_access_group(self):
         self.db.add(models.TaskTeam(id="t1", name="IT Team", member_emails=[LEAVER, HR], approval_status="approved"))
         self.db.add(models.TaskTeam(id="t2", name="Mine", member_emails=[LEAVER.upper()], approval_status="personal"))
         self.db.add(models.TaskTeam(id="t3", name="Other", member_emails=[HR], approval_status="approved"))
@@ -223,9 +226,132 @@ class LeftTests(Base):
         self.assertEqual(self.db.get(models.TaskTeam, "t1").member_emails, [HR])
         self.assertEqual(self.db.get(models.TaskTeam, "t2").member_emails, [])
         self.assertEqual(self.db.get(models.TaskTeam, "t3").member_emails, [HR])
-        self.assertEqual(self.db.query(models.NexusGroupMember).count(), 1)   # Neil 12/05: never by code
+        self.assertEqual(self.db.query(models.NexusGroupMember).count(), 0)
         log = self.emp().status_log[-1]
         self.assertEqual(log["teamsLeft"], ["A personal team", "IT Team"])
+
+    def _leftovers(self):
+        self.db.add_all([
+            models.ShiftGroupMember(id="m1", group_id="sg", employee_email=LEAVER),
+            models.ShiftGroupMember(id="m2", group_id="sg", employee_email=HR),
+            models.ShiftAssignment(id="a1", employee_email=LEAVER, shift_id="s1"),
+            models.EgnyteUserToken(id="e1", email=LEAVER, access_token_enc="x"),
+            models.TaskPortfolio(id="f1", name="Dev", owner_email=LEAVER),
+            models.TaskProject(id="p1", name="Site", owner_email=HR, member_emails=[LEAVER.upper(), HR],
+                               member_roles={LEAVER: "editor", HR: "owner"}, follower_emails=[LEAVER]),
+            models.TaskProject(id="p2", name="Other", owner_email=HR, member_emails=[HR], member_roles={HR: "owner"}),
+            models.Task(id="k1", title="Open", owner_email=LEAVER, follower_emails=[LEAVER, HR], completed=False),
+            models.Task(id="k2", title="Done", owner_email=LEAVER, follower_emails=[LEAVER], completed=True)])
+        self.db.add(models.NexusEmployee(id="emp-h", first_name="Hed", last_name="R", work_email=HR,
+                                         status="active", deleted_at=""))
+        self.emp().manager_email = HR
+        self.db.commit()
+
+    def _assert_cleared(self):
+        self.db.expire_all()
+        db, m = self.db, models
+        self.assertEqual([x.id for x in db.query(m.ShiftGroupMember).all()], ["m2"])
+        self.assertEqual(db.query(m.EgnyteUserToken).count(), 0)
+        self.assertEqual(db.get(m.TaskPortfolio, "f1").owner_email, HR)
+        p = db.get(m.TaskProject, "p1")
+        self.assertEqual((p.member_emails, p.member_roles, p.follower_emails), ([HR], {HR: "owner"}, []))
+        k1, k2 = db.get(m.Task, "k1"), db.get(m.Task, "k2")
+        self.assertEqual((k1.owner_email, k1.follower_emails), (HR, [HR]))
+        self.assertEqual((k2.owner_email, k2.follower_emails), (LEAVER, [LEAVER]))   # finished = the record
+        self.assertEqual(db.query(m.ShiftAssignment).count(), 1)                     # the last Time Sheet reads it
+
+    def test_left_clears_projects_shift_teams_portfolios_follows_and_egnyte(self):
+        self._leftovers()
+        hr._graph_find_user = lambda t, em: ""
+        out = self.leave()
+        self._assert_cleared()
+        self.assertEqual(out["cleared"], {"shiftTeams": 1, "projects": 1, "portfolios": 1, "tasksOwned": 1,
+                                          "tasksFollowed": 1, "egnyte": 1})
+        self.assertEqual(self.emp().status_log[0]["cleared"], out["cleared"])
+
+    def _access(self):
+        self.db.add_all([
+            models.NexusGroup(id="r1", name="Site Lead", is_job_role=1, tier="manager", time_tracking_exempt=1),
+            models.NexusGroup(id="g1", name="Operations"),
+            models.NexusGroupMember(group_id="r1", email=LEAVER), models.NexusGroupMember(group_id="g1", email=LEAVER),
+            models.NexusGroupMember(group_id="g1", email=HR)])
+        self.db.merge(models.NexusRole(email=LEAVER, role="manager", tier_pinned=True))
+        self.db.commit()
+
+    def _assert_no_access(self):
+        self.db.expire_all()
+        self.assertEqual([m.email for m in self.db.query(models.NexusGroupMember).all()], [HR])
+        self.assertEqual(self.db.get(models.NexusRole, LEAVER).role, "employee")
+
+    def test_left_takes_them_out_of_their_job_role_and_access_groups(self):
+        from routers import timeclock
+        self._access()
+        hr._graph_find_user = lambda t, em: ""
+        out = self.leave()
+        self._assert_no_access()
+        self.assertEqual(out["access"], {"jobRoleId": "r1", "jobRole": "Site Lead", "groups": ["Operations"],
+                                         "noTimeClock": "Site Lead", "tier": "manager"})
+        self.assertEqual(self.emp().status_log[0]["access"], out["access"])
+        # What still reads the role after they left.
+        self.assertEqual(hc.role_for(self.db, self.emp()), "r1")
+        self.assertTrue(timeclock.is_time_tracking_exempt(self.db, LEAVER))
+        self.assertIn(LEAVER, timeclock.time_tracking_exempt_emails(self.db))
+        # Back again: nothing comes back by itself.
+        self.emp().status = "active"
+        self.db.commit()
+        hr.adopt_pending_role(self.db, self.emp(), HR)
+        self.assertFalse(timeclock.is_time_tracking_exempt(self.db, LEAVER))
+        self._assert_no_access()
+
+    def test_an_address_still_in_use_keeps_its_access(self):
+        self._access()
+        self.db.add(models.NexusEmployee(id="emp-2", first_name="Lee", last_name="Ver", work_email=LEAVER,
+                                         status="active", deleted_at=""))
+        self.db.commit()
+        hr._graph_find_user = lambda t, em: ""
+        self.assertEqual(self.leave()["access"], {})
+        self.assertEqual(self.db.query(models.NexusGroupMember).count(), 3)
+
+    def test_the_script_takes_past_leavers_out_too_and_keeps_the_record(self):
+        import leaver_cleanup
+        self._access()
+        e = self.emp()
+        e.status, e.status_log = "offboarded", [{"to": "offboarded", "from": "active"}]
+        self.db.commit()
+        plan = leaver_cleanup.run(self.db)
+        self.assertEqual(self.db.query(models.NexusGroupMember).count(), 3)      # dry run
+        self.assertIn("the Site Lead job role and 1 access group(s)", plan[0][2])
+        self.assertEqual(leaver_cleanup.run(self.db, apply=True), plan)
+        self._assert_no_access()
+        self.assertEqual(self.emp().status_log[0]["access"]["jobRole"], "Site Lead")
+
+    def test_a_failed_clean_up_never_stops_the_offboarding(self):
+        import leaver_cleanup
+        self._leftovers()
+        hr._graph_find_user = lambda t, em: ""
+        with mock.patch.object(leaver_cleanup, "clear", side_effect=RuntimeError("no")):
+            self.leave()
+        self.db.expire_all()
+        self.assertEqual(self.emp().status, "offboarded")
+
+    def test_people_who_left_before_are_cleaned_by_the_script_dry_run_first(self):
+        import leaver_cleanup
+        self._leftovers()
+        self.db.add(models.TaskTeam(id="t1", name="IT Team", member_emails=[LEAVER, HR], approval_status="approved"))
+        self.db.commit()
+        self.assertEqual(leaver_cleanup.run(self.db, apply=True), [])     # nobody has left yet
+        self.emp().status = "offboarded"
+        self.db.commit()
+        plan = leaver_cleanup.run(self.db)
+        self.db.expire_all()
+        self.assertEqual(self.db.get(models.TaskPortfolio, "f1").owner_email, LEAVER)   # dry run wrote nothing
+        self.assertEqual(self.db.get(models.TaskTeam, "t1").member_emails, [LEAVER, HR])
+        self.assertEqual(self.db.query(models.ShiftGroupMember).count(), 2)
+        self.assertEqual(leaver_cleanup.run(self.db, apply=True), plan)
+        self.assertEqual((plan[0][0], plan[0][1]), (LEAVER, HR))
+        self._assert_cleared()
+        self.assertEqual(self.db.get(models.TaskTeam, "t1").member_emails, [HR])
+        self.assertEqual(leaver_cleanup.run(self.db), [])
 
     def test_an_unlinked_leaver_is_found_by_email_linked_and_blocked(self):
         hr._graph_find_user = lambda t, em: "entra-123" if em == LEAVER else ""

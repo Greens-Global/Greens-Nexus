@@ -25,6 +25,13 @@ Each kind answers from the record it names - never from age:
   AMA Reclass Sent Back
                       acct_ama, ref_id = the review, the proposer's. Owed while
                       it stays sent back; a new pick settles it.
+  AMA Lines To Answer
+                      acct_ama_answer, ref_id = "ama-answer:<assigner email>"
+                      (routers/accounting_ask_review.py, Who Should Answer -
+                      Neil, 12/21/2026). One per person per assigner; owed
+                      while that assigner still has a line named to them.
+                      Handed to someone else or cleared, with none left, settles
+                      it (the route settles it at once; this is the backstop).
   Link Requested      link_request, ref_id = str(ExternalLinkRequest id)
                       (routers/external_links.py, the Links module). Belled to
                       every Links admin; owed while the request is open.
@@ -125,6 +132,24 @@ def _ama_reclass(db, row, memo):
     if status in (ama_review.PUSHING, ama_review.CHECK):
         return None                        # in flight, or a bookkeeper still has to look in Intacct
     return False                           # sent back, pushed, or cleared
+
+
+# ── Ask My Accountant: lines to answer ───────────────────────────────────────
+
+AMA_ANSWER = "acct_ama_answer"
+
+
+@check("accounting_ama_answer", lambda N: N.type == AMA_ANSWER)
+def _ama_answer(db, row, memo):
+    import models
+    ref = row.ref_id or ""
+    if not ref.startswith("ama-answer:"):
+        return None
+    assigner = ref.split(":", 1)[1]
+    left = (db.query(models.AccountingAmaLineReview)
+            .filter(models.AccountingAmaLineReview.answer_by == row.recipient,
+                    models.AccountingAmaLineReview.answer_set_by == assigner).first())
+    return None if left else False         # still named: a line on the ledger may be answered or not - cannot tell
 
 
 # ── Links: a link someone asked for ──────────────────────────────────────────

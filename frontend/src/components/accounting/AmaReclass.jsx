@@ -493,7 +493,7 @@ export function usePushFlow(onDone) {
 
 // A live push edits the books in Intacct: press and hold (11/11/2026 Accounting
 // pass, picture 10). One reclass holds HOLD_RECORD_MS, several HOLD_MAJOR_MS.
-const holdPush = (count, go) => dialog.confirm(
+export const holdPush = (count, go) => dialog.confirm(
   count > 1 ? `Push ${count} reclass changes to Intacct? This edits the books and cannot be taken back here.` : 'Push this reclass to Intacct? This edits the books and cannot be taken back here.',
   { title: 'Push To Intacct?', hold: true, holdMs: count > 1 ? HOLD_MAJOR_MS : HOLD_RECORD_MS, confirmText: 'Push To Intacct', doneText: 'Pushed', holdIcon: Send, onConfirm: go });
 
@@ -631,7 +631,7 @@ const matches = (o, q) => !q || q.split(/\s+/).filter(Boolean).every((w) => plai
 
 /** One field's new value: a search box with its list under it, or what was
  *  picked with a way back to "keep it as it is". */
-function SearchPick({ id, source, label, value, onChange, placeholder, exclude = '' }) {
+export function SearchPick({ id, source, label, value, onChange, placeholder, exclude = '' }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const partner = source === 'vendor' || source === 'customer';

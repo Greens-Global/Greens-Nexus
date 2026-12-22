@@ -217,6 +217,13 @@ class ShiftPathTests(_Case):
         self.assertEqual(self._recipients(), [("sam@greensglobal.com",)])
         self.assertEqual(len(self._logs("sam@greensglobal.com")), 1)
 
+    def test_someone_who_left_gets_none_though_their_usual_hours_remain(self):
+        self._emp("left@greensglobal.com", status="offboarded")
+        self._preset("left@greensglobal.com", start="09:00")
+        self._config(includeNoShift=True, defaultSendTime="07:00")
+        self.assertEqual(self._scan(), 0)
+        self.assertEqual(self.sent, [])
+
     def test_shift_later_today_is_not_sent_early_at_the_default_time(self):
         # 5:00 PM shift: trigger 2:30 PM. At 7:10 AM nothing goes out, even with
         # the no-shift default due - they have a shift today.

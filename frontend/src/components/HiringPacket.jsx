@@ -26,6 +26,7 @@ import { Spinner, LoadingState } from './AsyncState';
 import PersonSearchSelect from './PersonSearchSelect';
 import { TimeField } from '../tasks/components';
 import { leadsFor } from './HiringSchedule';
+import { payFrequencyOptions } from '../lib/payFrequency';
 import { REPORTS_TO } from './OfferModal';
 import { SignModal } from './ESign';
 import DetailsFormFields from './DetailsFormFields';
@@ -76,7 +77,6 @@ export function EmailPreviewModal({ event, entityId = '', templateId = '', note 
   );
 }
 const EMPLOYMENT_TYPES = [['full_time', 'Full-Time'], ['part_time', 'Part-Time'], ['contractor', 'Contractor'], ['intern', 'Intern']];
-const FREQUENCIES = [['annual', 'Per Year'], ['monthly', 'Per Month'], ['semimonthly', 'Twice A Month'], ['biweekly', 'Every Two Weeks'], ['weekly', 'Per Week']];
 
 const lbl = { fontSize: 11, fontWeight: 700, color: 'var(--muted)', display: 'block', margin: '12px 0 4px', textTransform: 'uppercase', letterSpacing: '.04em' };
 const hint = { fontSize: 12, color: 'var(--muted)', marginTop: 4, lineHeight: 1.5 };
@@ -439,7 +439,7 @@ export function SendHiringPacketModal({ candidate: c, canSeePay, onClose, onSent
   }, []);
   const setD = (k, v) => setDetails(p => ({ ...p, [k]: v }));
   const [answers, setAnswers] = useState({});        // the packet's own Details Form (Oct 14)
-  const [pay, setPay] = useState({ base: '', payBasis: 'salary', frequency: 'annual', currency: 'USD' });
+  const [pay, setPay] = useState({ base: '', payBasis: 'salary', frequency: 'monthly', currency: 'USD' });
   const [extra, setExtra] = useState({});          // fields the template needs that Nexus can't fill
   const [preview, setPreview] = useState(null);
   const [ack, setAck] = useState(false);
@@ -602,7 +602,7 @@ export function SendHiringPacketModal({ candidate: c, canSeePay, onClose, onSent
             {pay.payBasis === 'salary' && (
               <div><label style={lbl}>Frequency</label>
                 <select className="form-input" style={{ width: '100%' }} value={pay.frequency} onChange={e => setP('frequency', e.target.value)}>
-                  {FREQUENCIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  {payFrequencyOptions(pay.frequency).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select></div>
             )}
             <div><label style={lbl}>Currency</label>

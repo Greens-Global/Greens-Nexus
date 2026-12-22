@@ -19,6 +19,7 @@ import unittest
 
 import database
 import hr_life_events as hle
+import hr_packet_docs as hpd
 import models
 import role_change as rc
 from routers.documents import _clean_field_defs
@@ -77,7 +78,7 @@ class OfferCase(ReviewCase):
 
     def _offer(self, **inputs):
         body = {"inputs": {"worker_type": "employee", "employment_type": "full_time", "job_title": "Analyst",
-                           "start_date": "2030-11-02", "offer_expires": "2030-10-28", "manager_email": MGR,
+                           "start_date": "2030-11-02", "offer_expires": "2030-10-28", "manager_email": MGR, "backup_manager_email": HR,
                            "work_location": "Irvine, CA", "merge": {"probation_period": "90 days"},
                            "jd_template_id": "t-jd", "new_role_duties": "Reconciles accounts.", **inputs},
                 "pay": {"base": 85000, "payBasis": "salary", "frequency": "annual", "currency": "USD"}}
@@ -343,7 +344,7 @@ class AdditionalDocumentsTests(OfferCase):
 
         r = self.client.patch(f"/hr/life-events/{offer['id']}/values", json={"inputs": {"extra_docs": ["t-addendum"]}})
         self.assertEqual(r.status_code, 200, r.text)
-        self.assertEqual(r.json()["offer"]["addedDocs"], [{"id": "t-addendum", "name": "Accommodation Addendum", "reworded": False}])
+        self.assertEqual(r.json()["offer"]["addedDocs"], [{"id": "t-addendum", "name": "Accommodation Addendum", "reworded": False, "isPdf": False}])
         # The offer itself is the same documents as before - the addendum is the packet's.
         self.assertEqual([d["templateName"] for d in r.json()["documents"]], [d["templateName"] for d in before["documents"]])
         # Everything else HR entered is still there.
@@ -356,7 +357,7 @@ class AdditionalDocumentsTests(OfferCase):
         mine = _doc(_p("Addendum for ", "{{full_name}}", ": Tuesdays off for appointments."), _sig("employee"))
         r = self.client.put(url, json={"content": mine})
         self.assertEqual(r.status_code, 200, r.text)
-        self.assertEqual(r.json()["offer"]["addedDocs"], [{"id": "t-addendum", "name": "Accommodation Addendum", "reworded": True}])
+        self.assertEqual(r.json()["offer"]["addedDocs"], [{"id": "t-addendum", "name": "Accommodation Addendum", "reworded": True, "isPdf": False}])
         self.assertTrue(self.client.get(url).json()["reworded"])
         # Who signs it is the template's: a wording with the signature spot gone is refused.
         r = self.client.put(url, json={"content": _doc(_p("No signature here."))})
@@ -386,6 +387,38 @@ class AdditionalDocumentsTests(OfferCase):
         self._send_and_sign(offer["id"])
         r = self.client.patch(f"/hr/life-events/{offer['id']}/values", json={"inputs": {"extra_docs": []}})
         self.assertEqual(r.status_code, 409, r.text)
+
+    def test_a_pdf_uploaded_for_this_hire_goes_in_their_packet_and_nowhere_else(self):
+        import io
+        from pypdf import PdfWriter
+        w, buf = PdfWriter(), io.BytesIO()
+        w.add_blank_page(612, 792)
+        w.write(buf)
+        offer = self._offer().json()
+        up = f"/hr/life-events/{offer['id']}/added/upload"
+        r = self.client.post(up, files={"file": ("notes.txt", b"hello", "text/plain")})
+        self.assertEqual(r.status_code, 400, r.text)
+        r = self.client.post(up, files={"file": ("Parking Agreement.pdf", buf.getvalue(), "application/pdf")})
+        self.assertEqual(r.status_code, 200, r.text)
+        doc = r.json()["offer"]["addedDocs"][0]
+        self.assertEqual((doc["name"], doc["isPdf"]), ("Parking Agreement", True))
+        # Not in the library, and not readable by its id.
+        self.assertNotIn(doc["id"], [t["id"] for t in self.client.get("/documents/templates").json()])
+        self.assertEqual(self.client.get(f"/documents/templates/{doc['id']}").status_code, 404)
+        self.assertEqual(self.client.get(f"/documents/templates/{doc['id']}/versions").status_code, 404)
+        self.assertNotIn(doc["id"], [x["id"] for x in self.client.get("/documents/search", params={"q": "Parking"}).json()])
+        # Its page is not wording, so there is nothing to reword.
+        self.assertEqual(self.client.get(f"/hr/life-events/{offer['id']}/added/{doc['id']}/wording").status_code, 409)
+        # Adding another keeps it; it cannot be put on someone else's offer.
+        r = self.client.patch(f"/hr/life-events/{offer['id']}/values", json={"inputs": {"extra_docs": [doc["id"]]}})
+        self.assertEqual(r.status_code, 200, r.text)
+        self._send_and_sign(offer["id"])
+        self.db.expire_all()
+        hire = self.db.query(models.HrLifeEvent).filter_by(candidate_id="cand-1", kind="hire").one()
+        setting = self.db.query(models.HrPacketSetting).filter_by(id=hire.setting_id).one()
+        self.assertIn(doc["id"], [s.tpl.id for s in hpd.event_plan(self.db, hire, setting, sender=HR, can_see_pay=True)["snaps"]])
+        # Once the offer is out, nothing more is uploaded to it.
+        self.assertEqual(self.client.post(up, files={"file": ("x.pdf", buf.getvalue(), "application/pdf")}).status_code, 409)
 
     def test_a_document_taken_off_takes_its_wording_with_it(self):
         db = database.SessionLocal()
@@ -536,7 +569,7 @@ class PreviewTests(OfferCase):
 
     def _preview(self):
         body = {"inputs": {"worker_type": "employee", "employment_type": "full_time", "job_title": "Analyst",
-                           "start_date": "2030-11-02", "offer_expires": "2030-10-28", "manager_email": MGR,
+                           "start_date": "2030-11-02", "offer_expires": "2030-10-28", "manager_email": MGR, "backup_manager_email": HR,
                            "work_location": "Irvine, CA", "merge": {"probation_period": "90 days"},
                            "jd_template_id": "t-jd", "new_role_duties": "Reconciles accounts.",
                            "work_start": "09:00", "work_end": "17:00"},

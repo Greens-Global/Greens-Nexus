@@ -30,12 +30,12 @@ import { DateField, Modal } from '../tasks/components';
 import HoldButton, { HOLD_MAJOR_MS } from '../ui/HoldButton';
 import { dialog } from '../ui/dialog';
 import PersonHolds from './PersonHolds';
+import { payFrequencyLabel, payFrequencyOptions } from '../lib/payFrequency';
 
 const lbl = { fontSize: 11, fontWeight: 700, color: 'var(--muted)', display: 'block', margin: '12px 0 4px', textTransform: 'uppercase', letterSpacing: '.04em' };
 const hint = { fontSize: 12, color: 'var(--muted)', marginTop: 4, lineHeight: 1.5 };
-const FREQUENCIES = [['annual', 'Per Year'], ['monthly', 'Per Month'], ['semimonthly', 'Twice A Month'], ['biweekly', 'Every Two Weeks'], ['weekly', 'Per Week']];
 const payUnit = (p) => (p.payBasis === 'hourly' ? 'hourly' : p.frequency || 'annual');
-const perWords = (p) => (p.payBasis === 'hourly' ? 'an hour' : ((FREQUENCIES.find(([v]) => v === payUnit(p)) || [])[1] || '').toLowerCase());
+const perWords = (p) => (p.payBasis === 'hourly' ? 'an hour' : payFrequencyLabel(payUnit(p)).toLowerCase());
 const amount = (n) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
 
 /** Increased By beside New Pay (Pranshu, 12/15/2026): the new pay less the
@@ -161,7 +161,7 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, asMan
   const payOnly = mode === 'pay_change';
   const [roles, setRoles] = useState(null);
   const [f, setF] = useState({ role_id: '', effective_date: todayIso(), reason: '', salary_text: '' });
-  const [pay, setPay] = useState({ base: '', payBasis: 'salary', frequency: 'annual', currency: 'USD' });
+  const [pay, setPay] = useState({ base: '', payBasis: 'salary', frequency: 'monthly', currency: 'USD' });
   const [extra, setExtra] = useState({});
   const [preview, setPreview] = useState(null);
   const [ack, setAck] = useState(false);
@@ -292,7 +292,7 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, asMan
                 </select></div>
               {pay.payBasis === 'salary' && <div><label style={lbl}>Frequency</label>
                 <select className="form-input" style={{ width: '100%' }} value={pay.frequency} onChange={ev => setP('frequency', ev.target.value)}>
-                  {FREQUENCIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  {payFrequencyOptions(pay.frequency).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select></div>}
               <div><label style={lbl}>Currency</label>
                 <select className="form-input" style={{ width: '100%' }} value={pay.currency} onChange={ev => setP('currency', ev.target.value)} aria-label="Currency">

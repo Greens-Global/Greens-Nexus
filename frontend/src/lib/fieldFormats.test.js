@@ -1,5 +1,7 @@
-import { describe, it, expect } from 'vitest';
-import { applyMask, formatCount, formatPlaceholder, formatInputMode, FORMAT_KEYS } from './fieldFormats';
+import { describe, it, expect, vi } from 'vitest';
+import { applyMask, fieldFormat, formatCount, formatPlaceholder, formatInputMode, FORMAT_KEYS } from './fieldFormats';
+
+vi.mock('./worldClockZones', () => ({ LOCAL_TZ: 'America/Los_Angeles' }));
 
 // Federal forms in Nexus Sign (Neil, 11/02/2026): a text field may carry a
 // `format` - the box masks as the signer types, and the server's formats.check
@@ -7,8 +9,23 @@ import { applyMask, formatCount, formatPlaceholder, formatInputMode, FORMAT_KEYS
 
 describe('fieldFormats', () => {
   it('lists exactly the server formats', () => {
-    expect(FORMAT_KEYS).toEqual(['ssn', 'routing', 'account', 'ein', 'zip', 'date_mmddyyyy', 'date_or_na', 'alien_number', 'i94', 'passport', 'money', 'percent', 'number']);
+    expect(FORMAT_KEYS.filter((k) => k !== 'phone')).toEqual(['ssn', 'routing', 'account', 'ein', 'zip', 'date_mmddyyyy', 'date_or_na', 'alien_number', 'i94', 'passport', 'money', 'percent', 'number']);
     expect(applyMask('number', '-1,2a50.5.0x')).toBe('-1,250.50');
+  });
+  it('a box named for a phone number formats itself; the server has no rule for it', () => {
+    expect(fieldFormat({ label: 'Mobile Phone' })).toBe('phone');
+    expect(fieldFormat({ label: "Employee's Telephone Number" })).toBe('phone');
+    expect(fieldFormat({ label: 'Phone Type' })).toBe('');
+    expect(fieldFormat({ label: 'Full Name' })).toBe('');
+    expect(fieldFormat({ label: 'Phone', format: 'ssn' })).toBe('ssn');
+    // typed one key at a time, the way a person does
+    const type = (keys) => [...keys].reduce((v, k) => applyMask('phone', v + k), '');
+    expect(type('5551234567')).toBe('+1 (555) 123-4567');
+    expect(type('15551234567')).toBe('+1 (555) 123-4567');
+    expect(type('+919876543210')).toBe('+91 98765 43210');
+    expect(applyMask('phone', '(555) 123-4567')).toBe('+1 (555) 123-4567');
+    expect(applyMask('phone', 'N/A')).toBe('N/A');
+    expect(applyMask('phone', '')).toBe('');
   });
   it('masks an SSN as ###-##-#### while typing and never past nine digits', () => {
     expect(applyMask('ssn', '1')).toBe('1');

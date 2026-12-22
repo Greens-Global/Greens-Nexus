@@ -14,7 +14,8 @@ import { linesFile } from './linesExport';
 import { useAccountingPrefs } from './prefs';
 import { matchPeople } from '../../lib/peopleSearch';
 import { useListNav } from '../../lib/listNav';
-import { NO_EMPLOYEE, pickEmployees, resolveNoEmployee, summarize, tableOf, yearBack } from './payrollSummaryModel';
+import { Avatar } from '../../tasks/components';
+import { NO_EMPLOYEE, emailsByEmployee, pickEmployees, resolveNoEmployee, summarize, tableOf, yearBack } from './payrollSummaryModel';
 import {
   PAYROLL_SUMMARY_DEFAULT_PRESET, PAYROLL_SUMMARY_EMPLOYEES_AS, PAYROLL_SUMMARY_EMPLOYEE_FROM_DESCRIPTION, PAYROLL_SUMMARY_FALLBACK_MAX_LINES, PAYROLL_SUMMARY_JOURNAL,
 } from './assumptions';
@@ -53,6 +54,16 @@ function EmployeePicker({ employees, value, onChange }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const ref = useRef(null);
+  // The People directory (cached - the same read every avatar shares) names
+  // each employee's work email, and so their photo (Neil, 10/27/2026).
+  const [people, setPeople] = useState([]);
+  useEffect(() => {
+    if (!open || people.length) return undefined;
+    let alive = true;
+    Promise.resolve().then(() => api.getPeopleDirectory()).then((d) => { if (alive) setPeople(Array.isArray(d) ? d : []); }).catch(() => {});
+    return () => { alive = false; };
+  }, [open, people.length]);
+  const emails = useMemo(() => emailsByEmployee(employees, people), [employees, people]);
   useEffect(() => {
     if (!open) return undefined;
     const close = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
@@ -81,7 +92,9 @@ function EmployeePicker({ employees, value, onChange }) {
           </div>
           {shown.map((e, i) => (
             <label key={e.key || '~none'} {...nav.optionProps(i)} aria-selected={value.includes(e.key)} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer' }}>
-              <input type="checkbox" checked={value.includes(e.key)} onChange={() => toggle(e.key)} /> {e.name}
+              <input type="checkbox" checked={value.includes(e.key)} onChange={() => toggle(e.key)} />
+              {e.key !== NO_EMPLOYEE && <span aria-hidden="true" style={{ display: 'inline-flex' }}><Avatar email={emails[e.key] || ''} name={e.name} size={20} card={false} /></span>}
+              {e.name}
             </label>
           ))}
         </div>
