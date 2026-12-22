@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 
 import httpx
 from fastapi import Depends, HTTPException
-from sqlalchemy import String, cast, func, or_
+from sqlalchemy import String, cast, func, inspect, or_
 from sqlalchemy.orm import Session
 
 from auth import get_current_user
@@ -1385,6 +1385,16 @@ def create_comment(db: Session, task, *, actor_email: str, author_email: str = "
                     created_at=now_iso(), edited_at="", pinned=False,
                     parent_id=root.id if root is not None else "", reactions={},
                     assignee_email=assignee, resolved_at="", resolved_by="")
+    # Two comments at the same moment each appended to the lists they had read,
+    # and the second save dropped the first from the card's count. The row is
+    # locked, then its lists read again - except one this request has already
+    # changed, which only it holds.
+    state = inspect(task)
+    if state.persistent:
+        db.query(Task.id).filter(Task.id == task.id).with_for_update().first()
+        stale = [k for k in ("comment_ids", "activity_ids") if not state.attrs[k].history.has_changes()]
+        if stale:
+            db.refresh(task, stale)
     db.add(c)
     task.comment_ids = list(task.comment_ids or []) + [cid]
     task.modified_at = now_iso()   # so a delta fetch (GET /tasks/delta) picks this task up

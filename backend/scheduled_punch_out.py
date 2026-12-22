@@ -122,6 +122,7 @@ def fire(db, row) -> bool:
                 .filter(TimePunch.employee_email == email, TimePunch.voided == 0)
                 .order_by(TimePunch.at.desc()).first())
         tz = (last.tz_offset_min or 0) if last else 0
+        punched = False
         if (last and last.kind != "out" and (last.at or "") < at
                 and (tc._parse_iso(at) - tc._parse_iso(last.at)) <= timedelta(minutes=tc._MAX_SHIFT_MIN)):
             lat, lng, acc = m.get("lat", ""), m.get("lng", ""), int(m.get("accuracy_m") or 0)
@@ -133,6 +134,7 @@ def fire(db, row) -> bool:
                               ip=m.get("ip", ""), user_agent=m.get("ua", ""), source="web",
                               created_by=email, created_at=tc._now_iso(), **geo)
             db.add(punch)
+            punched = True
             if geo["geo_status"] == "out_of_fence":          # the same notice a hand-made clock-out sends
                 emp = db.query(NexusEmployee).filter(NexusEmployee.work_email == email).first()
                 if emp and emp.manager_email:
@@ -147,6 +149,8 @@ def fire(db, row) -> bool:
         db.refresh(row)
         tc._day_report(db, row, tz)
         db.commit()
+        if punched:
+            tc._stop_task_timer(db, email, at)
     finally:
         audit_capture.end_request(_tok)
     if row.channel_id and row.html and not row.sent:

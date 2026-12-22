@@ -920,14 +920,24 @@ def _sync_hierarchy(db: Session, t: models.Task, data: dict, prev_parent: str, p
         still points here becomes a top-level task.
     Only the ends this PATCH moved are touched."""
     now = now_iso()
+
+    def _parent_now(pid):
+        """The parent with its list as it is now: update_task has locked the
+        row, but may have read it before waiting for the lock, and a subtask
+        added meanwhile would be written over. One already changed in this
+        request is current and is left alone."""
+        row = db.query(models.Task).filter(models.Task.id == pid).first()
+        if row is not None and not db.is_modified(row):
+            db.refresh(row, ["subtask_ids"])
+        return row
     if "parent_task_id" in data and (t.parent_task_id or "") != prev_parent:
         if prev_parent:
-            old = db.query(models.Task).filter(models.Task.id == prev_parent).first()
+            old = _parent_now(prev_parent)
             if old is not None and t.id in (old.subtask_ids or []):
                 old.subtask_ids = [x for x in old.subtask_ids if x != t.id]
                 old.modified_at = now
         if t.parent_task_id:
-            new = db.query(models.Task).filter(models.Task.id == t.parent_task_id).first()
+            new = _parent_now(t.parent_task_id)
             if new is not None and t.id not in (new.subtask_ids or []):
                 new.subtask_ids = list(new.subtask_ids or []) + [t.id]
                 new.modified_at = now
@@ -940,7 +950,7 @@ def _sync_hierarchy(db: Session, t: models.Task, data: dict, prev_parent: str, p
             if (child.parent_task_id or "") == t.id:
                 continue
             if child.parent_task_id:
-                old = db.query(models.Task).filter(models.Task.id == child.parent_task_id).first()
+                old = _parent_now(child.parent_task_id)
                 if old is not None and child.id in (old.subtask_ids or []):
                     old.subtask_ids = [x for x in old.subtask_ids if x != child.id]
                     old.modified_at = now
@@ -1518,6 +1528,12 @@ def _apply_completion(t: models.Task, new_completed: bool, prev_completed: bool,
         t.completed_at = ""
         if t.status in ("completed", MISSED):
             t.status = "not_started"
+        # An occurrence that already made its next copy is an older open copy
+        # once it is reopened, which the hourly scan closes as Missed. Someone
+        # wants this one open: the same marker a reopened Missed copy carries.
+        rec = t.recurrence if isinstance(t.recurrence, dict) else {}
+        if rec.get("nextOccurrenceId") and not rec.get("closedAsMissed"):
+            t.recurrence = {**rec, "closedAsMissed": now_iso()}
 
 
 # ── The completion path, shared ──────────────────────────────────────────────
@@ -1707,6 +1723,14 @@ def _next_due(base_iso: str, rec: dict) -> str:
     return (base + timedelta(days=interval)).isoformat()
 
 
+def _raised_by(t: models.Task, user: dict) -> str:
+    """Who a repeating task's next copy names as its creator: whoever raised
+    the work, never the person who happened to tick this one done - the
+    creator is who the due-date rules treat as the requester
+    (task_due.requester_of)."""
+    return t.created_by or t.owner_email or user["email"]
+
+
 def _spawn_next_occurrence(db: Session, t: models.Task, user: dict,
                            next_due_override: str = "", skip_locked: bool = False,
                            notify: bool = True, carry_open=frozenset(),
@@ -1826,7 +1850,7 @@ def _spawn_next_occurrence(db: Session, t: models.Task, user: dict,
         completed=False,
         completed_at="",
         comment_ids=[], attachment_ids=[], activity_ids=[],
-        created_at=now, modified_at=now, created_by=user["email"],
+        created_at=now, modified_at=now, created_by=_raised_by(t, user),
         # Its board card shows the same kind of thing - not a picked image,
         # which stays with this occurrence's files.
         card_preview=task_card_preview.copyable(getattr(t, "card_preview", "")),
@@ -1835,7 +1859,7 @@ def _spawn_next_occurrence(db: Session, t: models.Task, user: dict,
     # The checklist travels with the series, every line unticked: a recurring
     # "monthly close" is the same steps each month.
     _copy_checklist(db, t.id, nxt, user, now)
-    nxt.subtask_ids = _carry_subtasks(db, t, nxt, user, carry_open)
+    nxt.subtask_ids = _carry_subtasks(db, t, nxt, user, carry_open, pending)
     nxt.subtask_order = t.subtask_order or ""
     if parent is not None:
         parent.subtask_ids = list(parent.subtask_ids or []) + [nid]
@@ -1956,7 +1980,9 @@ def _lock_task_rows(db: Session, ids, skip_locked: bool = False) -> dict:
 def _spawn_write_ids(db: Session, t: models.Task, pending: Optional[dict] = None) -> list:
     """The existing task rows rolling `t` forward writes besides `t`: the
     parent occurrence a subtask's copy is listed under, and `t`'s own live
-    subtasks (moved to the new occurrence, or closed with a Missed one).
+    subtasks at every level (moved to the new occurrence, or closed with a
+    Missed one) - see _travels. Ids only, so the rows themselves are first
+    read after the lock.
     Rows only added in this request are not in the database to lock."""
     from sqlalchemy import inspect as sa_inspect
     ids = []
@@ -1964,8 +1990,36 @@ def _spawn_write_ids(db: Session, t: models.Task, pending: Optional[dict] = None
         parent = _current_occurrence(db, t.parent_task_id, pending)
         if parent is not None and sa_inspect(parent).persistent:
             ids.append(parent.id)
-    ids += [r[0] for r in db.query(models.Task.id).filter(models.Task.parent_task_id == t.id).all()]
+    frontier, seen = [t.id], {t.id}
+    for _ in range(MAX_SUBTASK_DEPTH):
+        if not frontier:
+            break
+        rows = [r for r in db.query(models.Task.id, models.Task.recurrence)
+                .filter(models.Task.parent_task_id.in_(frontier)).all() if r[0] not in seen]
+        seen.update(r[0] for r in rows)
+        ids += [r[0] for r in rows]
+        frontier = [r[0] for r in rows if not (isinstance(r[1], dict) and r[1].get("freq"))]
     return ids
+
+
+def _travels(db: Session, t: models.Task) -> dict:
+    """{parent id: its live subtasks, in order} at every level under `t` -
+    what goes with a repeating task. Nothing below a subtask on a schedule of
+    its own (`freq`): that branch is its own series'."""
+    kids: dict = {}
+    frontier, seen = [t.id], {t.id}
+    for _ in range(MAX_SUBTASK_DEPTH):
+        if not frontier:
+            break
+        rows = [s for s in db.query(models.Task)
+                .filter(models.Task.parent_task_id.in_(frontier),
+                        (models.Task.deleted_at == "") | (models.Task.deleted_at.is_(None)))
+                .order_by(models.Task.position).all() if s.id not in seen]
+        seen.update(s.id for s in rows)
+        for s in rows:
+            kids.setdefault(s.parent_task_id, []).append(s)
+        frontier = [s.id for s in rows if not (isinstance(s.recurrence, dict) and s.recurrence.get("freq"))]
+    return kids
 
 
 def _current_occurrence(db: Session, task_id: str, pending: Optional[dict] = None) -> Optional[models.Task]:
@@ -1984,7 +2038,9 @@ def _current_occurrence(db: Session, task_id: str, pending: Optional[dict] = Non
     return cur
 
 
-def _carry_subtasks(db: Session, t: models.Task, nxt: models.Task, user: dict, carry_open=frozenset()) -> list:
+def _carry_subtasks(db: Session, t: models.Task, nxt: models.Task, user: dict, carry_open=frozenset(),
+                    pending: Optional[dict] = None, tree: Optional[dict] = None,
+                    shift: Optional[int] = None) -> list:
     """The subtasks of a recurring task come along to its next occurrence
     (Neil, Oct 14 2026: a yearly tax return is the same eleven steps every
     year - they had to be typed in again each time). Each one starts open
@@ -1995,18 +2051,21 @@ def _carry_subtasks(db: Session, t: models.Task, nxt: models.Task, user: dict, c
     it makes its own next copies (_spawn_next_occurrence). `carry_open` are
     subtasks completed in the SAME bulk call as the main task: they count as
     open, as they were when it rolled - the result matches completing the
-    main task first and the subtask after. Returns the ids now under `nxt`."""
-    subs = (db.query(models.Task)
-            .filter(models.Task.parent_task_id == t.id,
-                    (models.Task.deleted_at == "") | (models.Task.deleted_at.is_(None)))
-            .order_by(models.Task.position).all())
-    shift = None
-    if t.due_on and nxt.due_on:
-        try:
-            shift = (datetime.strptime(nxt.due_on[:10], "%Y-%m-%d")
-                     - datetime.strptime(t.due_on[:10], "%Y-%m-%d")).days
-        except ValueError:
-            shift = None
+    main task first and the subtask after. `pending`: the copies made here are
+    added to it (see _task_by_id). Returns the ids now under `nxt`.
+
+    The subtasks of a subtask come along the same way, every level by the
+    same rules: `tree` (_travels) and `shift` (the days the MAIN task moved)
+    are this function's own, handed down to each level."""
+    if tree is None:
+        tree = _travels(db, t)
+        if t.due_on and nxt.due_on:
+            try:
+                shift = (datetime.strptime(nxt.due_on[:10], "%Y-%m-%d")
+                         - datetime.strptime(t.due_on[:10], "%Y-%m-%d")).days
+            except ValueError:
+                shift = None
+    subs = tree.get(t.id, [])
     now = nxt.created_at or now_iso()
     ids = []
     moved = []
@@ -2046,10 +2105,15 @@ def _carry_subtasks(db: Session, t: models.Task, nxt: models.Task, user: dict, c
             is_milestone=bool(s.is_milestone), approval_status="none",
             completed=False, completed_at="",
             comment_ids=[], attachment_ids=[], activity_ids=[],
-            created_at=now, modified_at=now, created_by=user["email"],
+            created_at=now, modified_at=now, created_by=_raised_by(s, user),
         )
         db.add(sub)
+        if pending is not None:
+            pending[sid] = sub
         _copy_checklist(db, s.id, sub, user, now)
+        if tree.get(s.id):
+            sub.subtask_ids = _carry_subtasks(db, s, sub, user, carry_open, pending, tree, shift)
+            sub.subtask_order = s.subtask_order or ""
         ids.append(sid)
     if moved:
         t.subtask_ids = [x for x in (t.subtask_ids or []) if x not in moved]
@@ -2070,11 +2134,10 @@ def _close_as_missed(db: Session, t: models.Task, why: str) -> None:
                  entity_title=t.title, detail=f"Closed as Missed - {why}")
     # The status move lands on the closed_missed row just written.
     task_history.record(db, t, before, "system", only={"status"})
-    # Its open subtasks go with it - the next occurrence brought fresh copies
-    # (_carry_subtasks), and the old ones would otherwise sit open beside them.
-    for s in (db.query(models.Task)
-              .filter(models.Task.parent_task_id == t.id, models.Task.completed == False,  # noqa: E712
-                      (models.Task.deleted_at == "") | (models.Task.deleted_at.is_(None))).all()):
+    # Its open subtasks go with it, every level - the next occurrence brought
+    # fresh copies (_carry_subtasks), and the old ones would otherwise sit open
+    # beside them.
+    for s in [s for level in _travels(db, t).values() for s in level if not s.completed]:
         if isinstance(s.recurrence, dict) and s.recurrence.get("freq"):
             continue  # on a schedule of its own - it closes by its own dates
         sub_before = task_history.snapshot(s)
@@ -2454,6 +2517,7 @@ def export_tasks_excel(
     try:
         from openpyxl import Workbook
         from openpyxl.styles import Font, PatternFill, Alignment
+        from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
     except ImportError:
         raise HTTPException(500, "openpyxl not installed - run: pip install openpyxl")
 
@@ -2463,6 +2527,24 @@ def export_tasks_excel(
         parents = ParentSight(db, rows, user=user)
         rows = [t for t in rows if task_is_visible(t, user, visible, parents)]
 
+    # A parent is named, and a subtask's project read, from what the caller
+    # can see only: someone holding a subtask of a private task must not read
+    # that task's title here.
+    seen_rows = {t.id: t for t in rows}
+
+    def _home(t):
+        """The row whose project this one is in: its top-level task's, as the
+        screens read it (lib.js effectiveProjectId) - an imported subtask has
+        no project of its own. Its own when the task above has none."""
+        top = t
+        for _ in range(MAX_SUBTASK_DEPTH):
+            up = seen_rows.get(top.parent_task_id or "")
+            if up is None:
+                break
+            top = up
+        return top if top.project_id or any(top.project_ids or []) else t
+    home = {t.id: _home(t) for t in rows}
+
     # -- Filters (empty = no constraint; several values = match ANY) ----------
     want_projects = _csv_set(project_id)
     want_statuses = _csv_set(status)
@@ -2471,8 +2553,8 @@ def export_tasks_excel(
 
     if want_projects:
         rows = [t for t in rows
-                if t.project_id in want_projects
-                or want_projects & set(t.project_ids or [])]
+                if home[t.id].project_id in want_projects
+                or want_projects & set(home[t.id].project_ids or [])]
     if want_statuses:
         rows = [t for t in rows if (t.status or "not_started") in want_statuses]
     if want_priorities:
@@ -2518,7 +2600,6 @@ def export_tasks_excel(
     for s in db.query(models.TaskCustomStatus).all():
         status_label[s.id] = s.label
     priority_label = {"low": "Low", "medium": "Medium", "high": "High", "urgent": "Urgent"}
-    titles = {t.id: (t.title or "") for t in db.query(models.Task).all()}
 
     def us_date(iso):
         """MM/DD/YYYY - US format everywhere in user-facing output (CLAUDE.md)."""
@@ -2530,7 +2611,7 @@ def export_tasks_excel(
             return iso
 
     # Grouped by project, then due date - blank dues last rather than first.
-    rows.sort(key=lambda t: (projects.get(t.project_id or "", "zzz").lower(),
+    rows.sort(key=lambda t: (projects.get(home[t.id].project_id or "", "zzz").lower(),
                              t.due_on or "9999-99-99", (t.title or "").lower()))
 
     wb = Workbook()
@@ -2551,13 +2632,15 @@ def export_tasks_excel(
         cell.alignment = Alignment(horizontal="center")
 
     for t in rows:
-        extra = [projects.get(p, "") for p in (t.project_ids or []) if p and p != t.project_id]
-        project_cell = ", ".join(x for x in [projects.get(t.project_id or "", "")] + extra if x)
+        at = home[t.id]
+        extra = [projects.get(p, "") for p in (at.project_ids or []) if p and p != at.project_id]
+        project_cell = ", ".join(x for x in [projects.get(at.project_id or "", "")] + extra if x)
+        parent = seen_rows.get(t.parent_task_id or "")
         collaborators = [e for e in (t.follower_emails or []) if e]
-        ws.append([
+        cells = [
             t.code or t.id,
             t.title or "",
-            titles.get(t.parent_task_id or "", ""),
+            (parent.title or "") if parent is not None else "",
             project_cell,
             ", ".join(person(a) or a for a in task_assignees(t)) or "Unassigned",
             ", ".join(task_assignees(t)),
@@ -2570,7 +2653,13 @@ def export_tasks_excel(
             "Yes" if t.completed else "No",
             us_date(t.created_at),
             us_date(t.modified_at),
-        ])
+        ]
+        # What people typed is text and only text: one control character (a
+        # line break pasted from Word) fails the whole file, and a title that
+        # starts with "=" would be written as a live formula.
+        ws.append([ILLEGAL_CHARACTERS_RE.sub("", str(c or "")) for c in cells])
+        for cell in ws[ws.max_row]:
+            cell.data_type = "s"
 
     ws.freeze_panes = "A2"
     ws.auto_filter.ref = f"A1:{ws.cell(row=1, column=len(headers)).column_letter}{max(ws.max_row, 1)}"
@@ -3259,8 +3348,9 @@ def _create_task(body: TaskCreate, background_tasks: BackgroundTasks, user: dict
         # counter, never after (see _lock_task_rows).
         _lock_task_rows(db, [parent.id])
         # Its level as it is now, under the lock: a parent made private while
-        # this request was on its way makes a private subtask.
-        db.refresh(parent, ["access_level"])
+        # this request was on its way makes a private subtask. Its list too,
+        # or a subtask added at the same moment is written off it.
+        db.refresh(parent, ["access_level", "subtask_ids"])
     # Company wall: stamp the creator's company so the task is fixed on their side
     # of the wall even if they later change companies (task_util.task_company falls
     # back to deriving it for legacy/sync rows that were never stamped).
@@ -3431,7 +3521,18 @@ def update_task(task_id: str, upd: TaskUpdate, background_tasks: BackgroundTasks
     if "project_id" in data and (data["project_id"] or "") != (t.project_id or "") and "section_id" not in data:
         data["section_id"] = ""
     if "custom_field_values" in data:
-        data["custom_field_values"] = coerce_custom_field_values(db, data["custom_field_values"])
+        if set(data) == {"custom_field_values"}:
+            # A cell or the task sheet saving one field: read the values again
+            # under the row lock, so two people setting two fields at once
+            # both land. Never with other fields in the edit - those may lock
+            # more rows, and rows are locked in id order (_lock_task_rows).
+            _lock_task_rows(db, [t.id])
+            db.refresh(t, ["custom_field_values"])
+        # Merged, as bulk_update does: the browser sends every value it holds,
+        # and one somebody else set meanwhile is not in it. A field is cleared
+        # by sending it empty, never by leaving it out.
+        data["custom_field_values"] = _merge_custom_field_values(db, t.custom_field_values,
+                                                                 data["custom_field_values"])
     if "actual_hours" in data and int(t.time_entry_count or 0) > 0:
         raise HTTPException(409, "This task's time comes from its time entries - add or edit an entry instead.")
     prev_parent = t.parent_task_id or ""
@@ -4022,7 +4123,7 @@ def respond_due(body: DueAnswer, task_id: str, user: dict = Depends(get_current_
         return _due_done(db, t, moves, me)
     if (t.due_agreement or "") != "proposed" or not isinstance(t.due_proposal, dict):
         raise HTTPException(409, "There is no proposed date to answer.")
-    if me != task_due.requester_of(t) and not is_manager(user):
+    if me not in task_due.deciders_of(db, t) and not is_manager(user):
         raise HTTPException(403, "Only whoever requested this task, or a manager, can answer the proposal.")
     counter = (body.counter_on or "")[:10]
     if counter:
@@ -5004,18 +5105,27 @@ def bulk_update(body: BulkUpdate, user: dict = Depends(get_current_user), db: Se
     # ticket's "All Tasks ... Done" one per ticket.
     completing = [t for t in rows if t.completed and not before[t.id][1]]
     batch_ids = {t.id for t in completing}
-    by_id_batch = {t.id: t for t in completing}
+    # The steps between a main task and a subtask further down may not be in
+    # the batch, so the tasks above are read too (only when something repeats).
+    parent_of = {t.id: t.parent_task_id or "" for t in completing}
+    for _ in range(MAX_SUBTASK_DEPTH if any(_will_roll(t, True) for t in completing) else 0):
+        above = {p for p in parent_of.values() if p and p not in parent_of}
+        if not above:
+            break
+        parent_of.update({i: "" for i in above})
+        parent_of.update({r[0]: r[1] or "" for r in db.query(models.Task.id, models.Task.parent_task_id)
+                          .filter(models.Task.id.in_(above)).all()})
 
     def _depth(t):
-        d, seen, cur = 0, {t.id}, t
-        while cur.parent_task_id in by_id_batch and cur.parent_task_id not in seen:
-            seen.add(cur.parent_task_id)
-            cur = by_id_batch[cur.parent_task_id]
+        d, seen, cur = 0, {t.id}, parent_of.get(t.id)
+        while cur and cur not in seen:
+            seen.add(cur)
+            cur = parent_of.get(cur)
             d += 1
         return d
     completing.sort(key=lambda t: (_depth(t), t.id))
     next_due_for: dict[str, list] = {}
-    made: dict = {}   # occurrences made in this call, for the subtasks after them (_task_by_id)
+    made: dict = {}   # occurrences (and their subtasks) made in this call, for the subtasks after them (_task_by_id)
     for t in completing:
         nxt = _after_completed(db, t, user, before[t.id][1], notify=False, carry_open=frozenset(batch_ids),
                                pending=made)
@@ -5402,16 +5512,19 @@ def _running_for(db: Session, email: str) -> Optional[models.TaskTimeEntry]:
             .order_by(models.TaskTimeEntry.started_at.desc()).first())
 
 
-def _stop_entry(db: Session, e: models.TaskTimeEntry, *, note: str = "", billable: Optional[bool] = None) -> models.Task:
-    """Close a running entry at now, rounding UP to the minute (a 20-second
-    timer is a minute, not nothing)."""
-    from datetime import datetime, timezone
-    start = datetime.fromisoformat(e.started_at)
-    if start.tzinfo is None:
-        start = start.replace(tzinfo=timezone.utc)
-    secs = max(0, (datetime.now(timezone.utc) - start).total_seconds())
-    e.minutes = max(1, int(-(-secs // 60)))
-    e.ended_at = now_iso()
+def _utc(stamp: str) -> datetime:
+    at = datetime.fromisoformat((stamp or "").replace("Z", "+00:00"))
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+
+
+def _stop_entry(db: Session, e: models.TaskTimeEntry, *, note: str = "", billable: Optional[bool] = None,
+                at: Optional[datetime] = None) -> models.Task:
+    """Close a running entry at now (or at `at`, never before it started),
+    rounding UP to the minute (a 20-second timer is a minute, not nothing)."""
+    start = _utc(e.started_at)
+    end = max(start, at or datetime.now(timezone.utc))
+    e.minutes = max(1, int(-(-(end - start).total_seconds() // 60)))
+    e.ended_at = end.isoformat()
     if note:
         e.note = (note or "")[:1000]
     if billable is not None:
@@ -5428,6 +5541,31 @@ def _stop_entry(db: Session, e: models.TaskTimeEntry, *, note: str = "", billabl
         db, type="time_logged", actor_email=e.person_email, entity_id=t.id, entity_code=t.code,
         entity_title=t.title, detail=f"tracked {_fmt_minutes(e.minutes)}")]
     return t
+
+
+def stop_timer_at_clock_out(db: Session, email: str, at: str) -> None:
+    """A task timer never outlives the shift (Neil, 12/07/2026): stop the
+    person's running timer at the clock-out's own time (`at`, a punch's UTC
+    stamp). The one helper for every clock-out. Called AFTER the punch is
+    committed and in a transaction of its own, so a timer problem - or a task
+    row somebody else holds - can never fail or hold up a punch."""
+    try:
+        me = (email or "").strip().lower()
+        e = _running_for(db, me)
+        if e is None:
+            return
+        out = _utc(at)
+        # A clock-out that arrives late (the phone's offline queue) says
+        # nothing about a timer started on the next shift.
+        if _utc(e.started_at) > out and _clocked_in(db, me):
+            return
+        t = _stop_entry(db, e, note="Stopped at clock-out", at=out)
+        db.commit()
+        if t is not None:
+            fire_task_event(t.id, "updated")
+    except Exception as err:   # noqa: BLE001 - the punch already landed
+        db.rollback()
+        logging.getLogger(__name__).warning("timer stop at clock-out skipped: %s", err)
 
 
 def _fmt_minutes(m: int) -> str:
@@ -5468,11 +5606,24 @@ def time_on_tasks(start: str = "", end: str = "", user: dict = Depends(get_curre
     scope = _visible_emails(db, user) if int(user.get("level") or 0) >= 3 else {me}
     q = db.query(models.TaskTimeEntry).filter(
         models.TaskTimeEntry.ended_at != "",
-        models.TaskTimeEntry.started_at >= d0.isoformat(),
-        models.TaskTimeEntry.started_at < (d1 + timedelta(days=1)).isoformat())
+        # A day wider on each side: the stamp is UTC, the days are the person's.
+        models.TaskTimeEntry.started_at >= (d0 - timedelta(days=1)).isoformat(),
+        models.TaskTimeEntry.started_at < (d1 + timedelta(days=2)).isoformat())
     if scope is not None:
         q = q.filter(models.TaskTimeEntry.person_email.in_(list(scope)))
     entries = q.all()
+    zones = item_due.Zones(db).expect({e.person_email for e in entries})
+
+    def _day_of(e) -> str:
+        """The day on the person's own clock, as the punches beside it are
+        dated. A typed entry already names its day."""
+        if (e.source or "") == "manual":
+            return e.started_at[:10]
+        try:
+            return item_due.local_today(zones.get(e.person_email), datetime.fromisoformat(e.started_at)).isoformat()
+        except ValueError:
+            return e.started_at[:10]
+    entries = [e for e in entries if d0.isoformat() <= _day_of(e) <= d1.isoformat()]
     tasks = {t.id: t for t in (db.query(models.Task).execution_options(include_deleted=True)
              .filter(models.Task.id.in_({e.task_id for e in entries})).all() if entries else [])}
     pids = {(t.project_id or "") for t in tasks.values()}

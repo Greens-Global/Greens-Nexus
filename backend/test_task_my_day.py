@@ -326,6 +326,15 @@ class SuggestionTests(Base):
         self.assertEqual(self.group(got, "inProgress"), [doing.id])
         self.assertEqual(self.group(got, "recentlyAssigned"), [recent.id])
 
+    def test_the_subtasks_a_repeating_task_brings_along_are_not_handed_over(self):
+        # They name whoever raised them, even when I ticked the last one done.
+        made = _days_ago(1)
+        main = self.task(title="Weekly close", assignee=ME, created_at=made, recurrence={"freq": "weekly"})
+        step = self.task(title="Step", assignee=ME, created_at=made, parent_task_id=main.id)
+        self.task(title="Sub-step", assignee=ME, created_at=made, parent_task_id=step.id)
+        added = self.task(title="Added since", assignee=ME, created_at=_days_ago(0.5), parent_task_id=main.id)
+        self.assertEqual(self.group(self.get(), "recentlyAssigned"), [added.id])
+
     def test_reassigned_to_me_recently_by_someone_else(self):
         handed = self.task(title="Handed over", assignee=ME, created_at=_days_ago(40))
         took = self.task(title="I took it", assignee=ME, created_at=_days_ago(40))

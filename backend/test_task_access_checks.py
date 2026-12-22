@@ -360,7 +360,7 @@ class RequiredFieldTests(Base):
 
     def test_clearing_a_required_value_is_refused(self):
         t = self.task(project_id=self.p.id, access_level="org", custom_field_values={"prop": "Escondido"})
-        self.assertEqual(self.code(lambda: self.patch(t, OWNER, custom_field_values={})), 422)
+        self.assertEqual(self.code(lambda: self.patch(t, OWNER, custom_field_values={"prop": ""})), 422)
         self.assertEqual(self.code(lambda: T.bulk_update(
             T.BulkUpdate(ids=[t.id], patch={"custom_field_values": {"prop": ""}}), user=OWNER, db=self.db)), 422)
         self.db.expire_all()
@@ -374,7 +374,8 @@ class RequiredFieldTests(Base):
         T.bulk_update(T.BulkUpdate(ids=[t2.id], patch={"project_id": self.q.id}), user=OWNER, db=self.db)
         # ...but moving AND clearing the value in one go is still a clear.
         t3 = self.task(project_id=self.p.id, access_level="org", custom_field_values={"prop": "Escondido"})
-        self.assertEqual(self.code(lambda: self.patch(t3, OWNER, project_id=self.q.id, custom_field_values={})), 422)
+        self.assertEqual(self.code(lambda: self.patch(t3, OWNER, project_id=self.q.id,
+                                                      custom_field_values={"prop": ""})), 422)
 
 
 class BatchCostTests(Base):
