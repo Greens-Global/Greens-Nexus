@@ -200,7 +200,7 @@ describe('SendHiringPacketModal with a packet built from Documents', () => {
     expect(screen.getByText('Start Hiring Packet - Jane Doe')).toBeTruthy();
     expect(screen.getByText('Work Days')).toBeTruthy();
     expect(screen.getByText('Job Description')).toBeTruthy();
-    expect(screen.getByText('Legal First Name *')).toBeTruthy();
+    expect(screen.getByText('Legal First Name')).toBeTruthy();
     expect(screen.queryByText('Review Packet')).toBeNull();
     await waitFor(() => expect(screen.getByText('Generate Documents').closest('button').disabled).toBe(false));
     fireEvent.click(screen.getByText('Generate Documents'));

@@ -228,7 +228,7 @@ class JourneyTests(OfferCase):
         self.assertEqual(page["prefill"]["first_name"], "Jen")          # what the offer already knew
         self.assertNotIn("salary", str(page))                            # never pay
         r = self.client.post(f"/hr/intake/public/{token}", json={"values": {
-            "first_name": "Jane", "last_name": "Doe", "phone": "555-0100", "address": "12 Pine St",
+            "first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St",
             "answers": {"pan_number": "ABCDE1234F"}}})
         self.assertEqual(r.status_code, 200, r.text)
         # Submit And Continue (Pranshu, 11/04/2026): the packet opens for signing at once - no HR
@@ -555,7 +555,7 @@ class BuildingBlockTests(OfferCase):
         packet = self.db.query(models.HrLifeEvent).filter_by(candidate_id="cand-1", kind="hire").one()
         token = re.search(r"/intake/([A-Za-z0-9_\-]+)", self._wait_for_mail()[2]).group(1)
         r = self.client.post(f"/hr/intake/public/{token}", json={"values": {
-            "first_name": "Jane", "last_name": "Doe", "phone": "555-0100", "address": "12 Pine St",
+            "first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St",
             "answers": {"pan_number": "ABCDE1234F"}}})
         self.assertEqual(r.status_code, 200, r.text)
         titles = sorted(d.title for d in self.db.query(models.Document).filter_by(life_event_id=packet.id))
@@ -701,7 +701,7 @@ class SubmitAndContinueTests(OfferCase):
         html = self._wait_for_mail()[2]
         token = re.search(r"/intake/([A-Za-z0-9_\-]+)", html).group(1)
         r = self.client.post(f"/hr/intake/public/{token}", json={"values": {
-            "first_name": "Jane", "last_name": "Doe", "phone": "555-0100", "address": "12 Pine St",
+            "first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St",
             "answers": {"pan_number": "ABCDE1234F"}}})
         self.assertEqual(r.status_code, 200, r.text)
         packet = self.db.query(models.HrLifeEvent).filter_by(candidate_id="cand-1", kind="hire").one()

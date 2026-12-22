@@ -21,7 +21,7 @@ class ReleaseGuardTests(OfferCase):
         self._send_and_sign(offer["id"])
         token = re.search(r"/intake/([A-Za-z0-9_\-]+)", self._wait_for_mail()[2]).group(1)
         r = self.client.post(f"/hr/intake/public/{token}", json={"values": {
-            "first_name": "Jane", "last_name": "Doe", "phone": "555-0100", "address": "12 Pine St",
+            "first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St",
             "answers": {"pan_number": "ABCDE1234F"}}})
         self.assertEqual(r.status_code, 200, r.text)
         return r, self.db.query(models.HrLifeEvent).filter_by(candidate_id="cand-1", kind="hire").one()

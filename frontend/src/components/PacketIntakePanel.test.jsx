@@ -42,7 +42,7 @@ describe('PacketIntakePanel', () => {
     expect(preview.mock.calls[0][0]).toMatchObject({ doc_template_ids: ['t1'], details_form: [{ label: 'Nationality' }] });
     expect(preview.mock.calls[0][0].details_form).toHaveLength(1);
     expect(screen.getByText('Always Asked')).toBeTruthy();
-    expect(screen.getByText(/Legal First Name \*/)).toBeTruthy();
+    expect(screen.getByText(/Preferred Name \(optional\)/)).toBeTruthy();
     const pan = screen.getByTestId('field-pan_number');
     expect(screen.getByLabelText('PAN Number: Intake Form').checked).toBe(true);          // ticked = on the intake form
     expect(screen.getByLabelText('PAN Number: Required').checked).toBe(true);

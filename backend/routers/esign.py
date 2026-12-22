@@ -3278,6 +3278,11 @@ def _render_payload(db: Session, req: HrSignRequest, party: HrSignParty) -> dict
         # A private answer comes back as its mask; its value stays here.
         payload["myValues"], payload["savedMasks"] = _draft_for_screen(req, party)
 
+    if (getattr(req, "link_kind", "") or "") == "life_event":
+        # Edit My Details on a hiring packet nobody has signed yet (12/22/2026).
+        import hr_life_events as hle
+        payload["canEditDetails"] = hle.signer_edit(db, req, party) is not None
+
     def sign_url(path):
         resp = _storage_signed_url(_DOC_BUCKET, path)
         return resp.json().get("url", "") if resp.is_success else ""

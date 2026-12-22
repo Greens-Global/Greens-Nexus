@@ -583,7 +583,7 @@ export default function App() {
     const token = window.location.pathname.split('/').filter(Boolean)[1] || '';
     return (
       <Suspense fallback={<ViewLoading minHeight="100dvh" />}>
-        <PublicIntake token={token} />
+        <PublicIntake token={token} edit={new URLSearchParams(window.location.search).has('edit')} />
       </Suspense>
     );
   }

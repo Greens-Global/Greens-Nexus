@@ -11670,3 +11670,30 @@ class AccountingReclassBatch(Base):
     entities      = Column(String, default="")                  # comma list, for the reach check
     undo_of       = Column(String, default="", index=True)
     edit_of       = Column(String, default="", index=True)
+
+
+class HrHireFile(Base):
+    """A paper a new hire uploaded before signing their hiring packet
+    (12/22/2026, hire_documents.py) - a driver's license, a PAN card, a voided
+    check - or their word that they will show HR another one. ONE row per
+    document per hire: a new file replaces the one before it, and the replaced
+    file is deleted from storage. The bytes live in the private Nexus Sign
+    bucket, then the person's Egnyte folder. New table - RLS on dev and prod."""
+    __tablename__ = "hr_hire_files"
+    __table_args__ = (UniqueConstraint("event_id", "doc_id", name="uq_hr_hire_files_doc"),)
+    id              = Column(String, primary_key=True)            # uuid
+    event_id        = Column(String, nullable=False, index=True)  # the hiring packet's HrLifeEvent
+    doc_id          = Column(String, nullable=False)              # its row in inputs.wanted_docs
+    label           = Column(String, default="")
+    name            = Column(String, default="")                  # their own file name
+    storage_path    = Column(String, default="")
+    content_type    = Column(String, default="")
+    size_bytes      = Column(Integer, default=0)
+    sha256          = Column(String, default="")
+    show_another    = Column(Integer, default=0)                  # 1 = they show HR another document
+    uploaded_at     = Column(String, default="")
+    filing_status   = Column(String, default="", index=True)      # '' | pending | filed | failed
+    filing_path     = Column(String, default="")
+    filing_error    = Column(String, default="")
+    filing_next_at  = Column(String, default="")
+    filing_attempts = Column(Integer, default=0)

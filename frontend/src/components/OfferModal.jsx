@@ -18,6 +18,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileSignature, AlertTriangle, CheckCircle, ArrowRight, ArrowLeft, Check, Info } from 'lucide-react';
 import { api } from '../api';
+import { WantedDocsList, namedDocs } from './hiring/WantedDocs';
 import { jdTemplates } from '../lib/templateCategories';
 import { currencyOptions } from '../asset/lib/currency';
 import { usePeopleDirectory } from '../lib/queries';
@@ -196,6 +197,10 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
     return () => { alive = false; };
   }, [c.id, who.worker_type, who.country, who.region, roleId, chosenId, isOther, f.department]);
 
+  // Documents We Need From Them (12/22/2026): the country's list until HR changes it for this offer.
+  const [docEdits, setDocEdits] = useState(null);      // { country, rows }
+  const wantedDocs = docEdits?.country === who.country ? docEdits.rows : opts?.documentsWanted || [];
+
   const letter = opts?.offerLetter || null;
   const packet = opts?.hiringPacket || null;
   const prints = new Set([...(letter?.prints || []), ...(packet?.prints || [])]);
@@ -281,7 +286,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
                 offer_from: fromEmail !== undefined ? 'person' : fromKind, offer_from_email: fromEmail || '',
                 ...timing, hours_in: twoZones ? timing.hours_in : 'company',
                 jd_template_id: jdFile || jdOff ? '' : jdId, new_role_duties: isOther ? newDuties.trim() : '',
-                packet_id: chosenId, merge: plain },
+                packet_id: chosenId, merge: plain, wanted_docs: namedDocs(wantedDocs) },
       pay: canSeePay && String(pay.base).trim() ? { ...pay, base: Number(pay.base) } : null,
       pay_values: Object.keys(payQs).length ? payQs : null,
       details: { first_name: person.first_name.trim(), last_name: person.last_name.trim(), ...(prints.has('address') ? { address: person.address.trim() } : {}) },
@@ -458,6 +463,10 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
         {!jdOff && !jdFile && !isOther && pickedRole && !pickedRole.hasDuties && !roleJd && (
           <Warn>{pickedRole.name} has no job description yet - type its duties or upload a file under Settings &gt; People &amp; Access &gt; Roles.</Warn>
         )}
+
+        <div style={lbl}>Documents We Need From Them</div>
+        <WantedDocsList rows={wantedDocs} onChange={rows => setDocEdits({ country: who.country, rows })} />
+        <div style={hint}>{wantedDocs.length ? 'Uploaded after their details form, before they sign the hiring packet. It stays locked until every Required one is in.' : 'Nothing to upload - they go straight from their details to signing.'}</div>
 
         <div style={hint}>Anything else {whom === 'this hire' ? 'they need' : `${whom} needs`} - an addendum, for example - is added on the next screen, once the letter is created.</div>
       </div>
@@ -651,7 +660,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
             const id = `of-q-${q.token}`;
             return (
               <div key={q.token}>
-                <label style={lbl} htmlFor={id}>{q.label}{q.required ? ' *' : ''}</label>
+                <label style={lbl} htmlFor={id}>{q.label}{q.required ? '' : ' (optional)'}</label>
                 {q.type === 'choice' && q.options?.length ? (
                   <select id={id} className="form-input" style={{ width: '100%' }} disabled={locked} value={answers[q.token] || ''} onChange={e => setAnswers(a => ({ ...a, [q.token]: e.target.value }))}>
                     <option value="">-</option>{q.options.map(o => <option key={o} value={o}>{o}</option>)}

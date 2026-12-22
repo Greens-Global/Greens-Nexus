@@ -18,6 +18,7 @@ import { api } from '../api';
 import { formatDate, formatDateTime, formatHHMM } from '../lib/datetime';
 import { Spinner, LoadingState } from './AsyncState';
 import DetailsFormFields from './DetailsFormFields';
+import { GENDERS } from '../lib/genders';
 import SignOnceModal from './SignOnceModal';
 import OwnWordingBuilder from './hiring/OwnWordingBuilder';
 import AddDocumentsSheet from './hiring/AddDocumentsSheet';
@@ -392,6 +393,14 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
               {field('Legal First Name', 'first_name')}
               {field('Legal Last Name', 'last_name')}
               {field('Preferred Name', 'preferred_name')}
+              {!isOffer && isHire && dateBox('Date of Birth', 'dob')}
+              {!isOffer && isHire && (
+                <div><label style={lbl} htmlFor="rv-gender">Gender</label>
+                  <select id="rv-gender" className="form-input" style={{ width: '100%' }} value={form.gender || ''} onChange={e => set('gender', e.target.value)}>
+                    <option value="">Choose...</option>
+                    {GENDERS.map(g => <option key={g} value={g}>{g}</option>)}
+                  </select></div>
+              )}
               {field('Phone', 'phone')}
               <div style={{ gridColumn: '1 / -1' }}>{field('Current Address', 'address')}</div>
               {!isOffer && <div style={{ gridColumn: '1 / -1' }}>{field('Permanent Address', 'permanent_address')}</div>}
@@ -454,6 +463,8 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
               <div>
                 <Row k="Legal Name" v={[d.first_name, d.last_name].filter(Boolean).join(' ')} />
                 {d.preferred_name && <Row k="Preferred Name" v={d.preferred_name} />}
+                {d.dob && <Row k="Date of Birth" v={formatDate(d.dob)} />}
+                {d.gender && <Row k="Gender" v={d.gender} />}
                 <Row k="Phone" v={d.phone} />
                 <Row k="Address" v={d.address} />
                 {d.permanent_address && <Row k="Permanent Address" v={d.permanent_address} />}

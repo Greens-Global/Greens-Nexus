@@ -421,6 +421,11 @@ export default function PublicSign({ token }) {
         )}
       </div>
       {narrow ? (!phoneSigning && senderLines && <div style={{ margin: '-6px 0 10px' }}>{senderLines}</div>) : senderCard(payload.sender)}
+      {payload.canEditDetails && !gated && payload.myTurn && (
+        <div style={{ margin: phoneSigning ? '10px 2px' : '-6px 0 12px' }}>
+          <a href={`/intake/${encodeURIComponent(token)}?edit=1`} style={{ fontSize: 13, fontWeight: 600, color: 'var(--dk-green-ink, #15803d)' }}>Edit My Details</a>
+        </div>
+      )}
       {!phoneSigning && (
         <details style={{ margin: '0 0 12px' }}>
           <summary style={{ cursor: 'pointer', fontSize: 12, color: 'var(--muted, #6b7280)', fontWeight: 600 }}>
