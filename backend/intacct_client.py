@@ -27,6 +27,8 @@ from __future__ import annotations
 
 import os
 import re
+import threading
+import time
 import uuid
 from typing import Callable, Optional
 from urllib.parse import urlparse
@@ -74,7 +76,7 @@ def configured() -> bool:
 def _scrub(text: str, creds: dict) -> str:
     out = str(text or "")
     for v in creds.values():
-        if v and len(v) >= 3:
+        if isinstance(v, str) and len(v) >= 3:
             out = out.replace(v, "***")
     return " ".join(out.split())[:500]
 
@@ -153,6 +155,12 @@ def _call(post: Poster, url: str, creds: dict, auth_xml: str, function_xml: str)
         raise IntacctError(f"Intacct: {_error_text(root, creds)}")
     auth = op.find("authentication")
     if auth is not None and (auth.findtext("status") or "").strip().lower() == "failure":
+        if creds.get("_reused") and not creds.get("_retried"):
+            # A kept session Intacct no longer takes: nothing ran - sign in
+            # again and send the same request once.
+            _forget_session()
+            post2, url2, creds2, sess2 = _open(post, "sent", fresh=True)
+            return _call(post2, url2, {**creds2, "_retried": True}, sess2, function_xml)
         raise IntacctError(f"Intacct sign-in failed: {_error_text(op, creds)}")
     result = op.find("result")
     if result is None:
@@ -380,17 +388,45 @@ def _uncarried(row: dict, carried: tuple) -> list:
     return sorted(out)
 
 
-def _open(post: Optional[Poster], verb: str):
+# 12/23/2026 (Neil: "we need to up the speed"): every read and every update
+# signed in to Intacct again - one extra round trip each, four or five a
+# pushed entry. A session is kept for SESSION_KEEP_SECONDS and shared by the
+# server's threads; one Intacct refuses is dropped and the request sent once
+# more on a new one (a refused sign-in ran nothing). Only with the real
+# poster - a test's own poster always signs in.
+SESSION_KEEP_SECONDS = 300
+_kept: dict = {}
+_kept_lock = threading.Lock()
+
+
+def _forget_session() -> None:
+    with _kept_lock:
+        _kept.clear()
+
+
+def _open(post: Optional[Poster], verb: str, fresh: bool = False):
     creds = _creds()
     if not all(creds[k] for k in REQUIRED_ENV):
         raise IntacctError("Intacct is not configured on this server.")
+    keep = post is None or post is _default_post
     post = post or _default_post
+    who = tuple(creds.get(k) or "" for k in sorted(creds))
+    if keep and not fresh:
+        with _kept_lock:
+            k = _kept.get("s")
+            # The same sign-in through the same sender: a test that swaps the
+            # sender (a fake Intacct) never reuses another one's session.
+            if k and k["who"] == who and k.get("post") is post and time.monotonic() - k["at"] < SESSION_KEEP_SECONDS:
+                return post, k["url"], {**creds, "_session": k["sid"], "_reused": True}, f"<sessionid>{escape(k['sid'])}</sessionid>"
     session = _call(post, DEFAULT_ENDPOINT, creds, _login_xml(creds), "<getAPISession/>")
     api = session.find("data/api")
     sid = (api.findtext("sessionid") if api is not None else "") or ""
     if not sid.strip():
         raise IntacctError(f"Intacct did not open a session. Nothing was {verb}.")
     url = _allowed_endpoint(((api.findtext("endpoint") or "").strip() if api is not None else "") or DEFAULT_ENDPOINT)
+    if keep:
+        with _kept_lock:
+            _kept["s"] = {"who": who, "post": post, "sid": sid.strip(), "url": url, "at": time.monotonic()}
     creds = {**creds, "_session": sid.strip()}   # scrubbed from any error text too
     return post, url, creds, f"<sessionid>{escape(sid.strip())}</sessionid>"
 
@@ -510,9 +546,30 @@ def glbatch_update_xml(update: dict) -> str:
     ids = update.get("lineRecords") or []
     rows = update.get("lines") or []
     keep = len(ids) == len(rows) and all(_NUM.match(str(i)) for i in ids)
-    lines = "".join("<GLENTRY>" + (f"<RECORDNO>{escape(str(ids[n]))}</RECORDNO>" if keep else "") + _carry_xml(ln, ENTRY_CARRY)
+    lines = "".join("<GLENTRY>" + (f"<RECORDNO>{escape(str(ids[n]))}</RECORDNO>" if keep else "") + _carry_xml(_written(ln), ENTRY_CARRY)
                     + "</GLENTRY>" for n, ln in enumerate(rows))
     return f"<update><GLBATCH>{head}<ENTRIES>{lines}</ENTRIES></GLBATCH></update>"
+
+
+_EXCH = ("EXCH_RATE_DATE", "EXCH_RATE_TYPE_ID", "EXCHANGE_RATE")
+
+
+def _written(line: dict) -> dict:
+    """A line as an update writes it. 12/23/2026 (entries 89993 and 92557, Neil
+    and Urmi): Intacct READS a line in the books' own currency with rate type
+    -1 and rate 1, and REFUSES -1 on a write ("Exchange Rate Type is not
+    valid"). A line at a rate of 1 leaves the three exchange fields off -
+    Intacct keeps them as they are; every one of the 21 journal edits that went
+    through was sent without them. A line at any other rate is a real foreign
+    currency and keeps them, as read."""
+    rate = str(line.get("EXCHANGE_RATE") or "").strip()
+    try:
+        at_one = rate == "" or float(rate) == 1.0
+    except ValueError:
+        at_one = False
+    if not at_one:
+        return line
+    return {k: v for k, v in line.items() if k not in _EXCH}
 
 
 def update_gl_batch(update: dict, post: Optional[Poster] = None) -> str:

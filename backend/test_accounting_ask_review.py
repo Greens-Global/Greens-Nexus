@@ -557,7 +557,7 @@ class FakeIntacct:
             key = _re.search(r"RECORDNO = '(\d+)'", fn).group(1)
             return httpx.Response(200, text=self._ok(self._data("GLBATCH", [self.batches[key]["head"]] if key in self.batches else [])))
         if fn.startswith("<update><GLBATCH>"):
-            if self.fail_update:
+            if self.fail_update and (not getattr(self, "fail_only", "") or f"<RECORDNO>{self.fail_only}</RECORDNO>" in fn.split("<ENTRIES>")[0]):
                 return httpx.Response(200, text=("<response><control><status>success</status></control><operation><authentication><status>success</status>"
                                                  f"</authentication><result><status>failure</status><errormessage><error><description2>{self.fail_update}</description2>"
                                                  "</error></errormessage></result></operation></response>"))
@@ -1333,6 +1333,47 @@ class EditOriginalTests(_Base):
         finally:
             accounting._acct_get = real
 
+    # 12/23/2026 (Urmi, IA-1272689): the ledger copy had not caught up, so
+    # the entry is read from Intacct by its own number instead.
+    def test_an_entry_the_ledger_no_longer_has_is_read_from_intacct(self):
+        import copy
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        b = copy.deepcopy(self.fake.batches.pop("5002"))
+        b["head"]["RECORDNO"] = "1293973"
+        for ln in b["lines"]:
+            ln["BATCHNO"] = "1293973"
+        self.fake.batches["1293973"] = b
+        rv = self._propose("L2")
+        real = accounting._acct_get
+
+        async def gone(path, params):
+            if path.endswith("/entry") and params.get("id") == rv["entryId"]:
+                raise accounting.UpstreamError(404, "Accounting service: entry not found")
+            return await real(path, params)
+        accounting._acct_get = gone
+        try:
+            pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+            self.assertEqual(pv["pushIds"], [rv["id"]], pv)
+            r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": pv["pushIds"]})
+            self.assertEqual([x["outcome"] for x in r.json()["results"]], ["edited"])
+        finally:
+            accounting._acct_get = real
+
+    # 12/23/2026 (Urmi: rows full of "Not tried"): an entry Intacct refuses no
+    # longer stops the others in the same push.
+    def test_one_entry_refused_does_not_stop_the_others(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        assumptions.AMA_PUSH_BATCH_LIMIT = 4
+        a, b = self._propose("L1"), self._propose("L2")
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [a["id"], b["id"]]}).json()
+        self.assertEqual(sorted(pv["pushIds"]), sorted([a["id"], b["id"]]))
+        self.fake.fail_update, self.fake.fail_only = "Refused", "5001"
+        r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": pv["pushIds"]})
+        got = sorted(x["outcome"] for x in r.json()["results"])
+        self.assertEqual(got, ["edited", "failed"], r.json())
+        self.assertNotEqual(self._review(a["id"]).reclass_status, "Pushed")
+        self.assertEqual(self._review(b["id"]).reclass_status, "Pushed")
+
     def test_a_line_already_moved_in_intacct_is_marked_pushed_without_sending(self):
         assumptions.AMA_PUSH_TO_INTACCT = True
         rv = self._propose()
@@ -1552,3 +1593,25 @@ class CardUpdateXmlTest(unittest.TestCase):
         self.assertEqual(xml, '<update_cctransaction key="801"><updateccpayitems><updateccpayitem line_num="2">'
                               "<glaccountno>63203</glaccountno><paymentamount>93.01</paymentamount><departmentid>1000</departmentid>"
                               "<locationid>12001</locationid></updateccpayitem></updateccpayitems></update_cctransaction>")
+
+
+class ExchangeRateOnUpdateTest(unittest.TestCase):
+    """12/23/2026 (entries 89993, 92557): Intacct refuses its own rate type -1 on a write."""
+
+    def _xml(self, rate, rtype):
+        line = {"ACCOUNTNO": "11301", "CURRENCY": "USD", "TRX_AMOUNT": "650.00", "TR_TYPE": "-1", "LOCATION": "30000",
+                "EXCH_RATE_DATE": "06/08/2026", "EXCH_RATE_TYPE_ID": rtype, "EXCHANGE_RATE": rate}
+        other = dict(line, ACCOUNTNO="71101", TR_TYPE="1")
+        return intacct_client.glbatch_update_xml({"recordNo": "1252601", "lines": [line, other]})
+
+    def test_a_line_at_a_rate_of_one_goes_without_the_exchange_fields(self):
+        xml = self._xml("1", "-1")
+        self.assertNotIn("EXCH_RATE_TYPE_ID", xml)
+        self.assertNotIn("EXCHANGE_RATE", xml)
+        self.assertNotIn("EXCH_RATE_DATE", xml)
+        self.assertIn("<CURRENCY>USD</CURRENCY>", xml)
+
+    def test_a_real_foreign_rate_keeps_them(self):
+        xml = self._xml("83.12", "Intacct Daily Rate")
+        self.assertIn("<EXCHANGE_RATE>83.12</EXCHANGE_RATE>", xml)
+        self.assertIn("<EXCH_RATE_TYPE_ID>Intacct Daily Rate</EXCH_RATE_TYPE_ID>", xml)
