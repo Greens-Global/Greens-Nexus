@@ -13,6 +13,7 @@ import { LoadingState, ErrorBanner } from '../components/AsyncState';
 import { formatDate, formatDateTime, toDateInputValue } from '../lib/datetime';
 import ProgressTrack, { clampProgress, dueTrackState } from '../ui/ProgressTrack';
 import { goalTeams } from './teamTree';
+import { KpiPicker } from './Kpis';
 import { GOAL_STATUS, LEVEL_LABEL, MEASURES, measureText, LBL, muted, TAP } from './lib';
 
 // Performance's progress bar is the one progress track (live accent,
@@ -134,7 +135,7 @@ export function GoalFormModal({ ctx, goal = null, defaults = {}, parents = [], p
   const personal = f.level === 'personal';
   // A Nexus number measures a PERSONAL goal only - a company or department
   // goal is read by everyone in it and would publish its owner's numbers.
-  const metric = personal ? metrics.find(m => m.key === f.metricKey) : undefined;
+  const metric = personal ? (pick && ctx?.kpis ? ctx.kpis : metrics).find(m => m.key === f.metricKey) : undefined;
   // Who it is for: yourself, or - for a manager - one or several direct reports.
   const forChoices = useMemo(() => {
     const me = { email: ctx?.email, name: `${ctx?.name || ctx?.email} (Me)` };
@@ -191,8 +192,14 @@ export function GoalFormModal({ ctx, goal = null, defaults = {}, parents = [], p
           <input className="form-input" value={f.title} onChange={e => set('title')(e.target.value)} placeholder={pick ? 'What should they achieve?' : 'What do you want to achieve?'}
             autoFocus={!pick || f.owners.length > 0} style={{ fontSize: /* type-ok: iOS zooms a field under 16px */ 16 }} />
         </label>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
-          <label style={field}>
+        {pick && personal && ctx?.kpis && (
+          <div style={field}>
+            <span style={{ ...LBL, marginBottom: 4 }}>Measured By</span>
+            <KpiPicker kpis={ctx.kpis} value={f.metricKey} onChange={set('metricKey')} />
+          </div>
+        )}
+        <div className="nx-kpi-target" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+          {!(pick && personal && ctx?.kpis) && <label style={field}>
             <span style={LBL}>Measured By</span>
             <select className="form-input" value={personal ? f.metricKey : BY_HAND} onChange={e => set('metricKey')(e.target.value)} style={{ fontSize: /* type-ok: iOS zooms a field under 16px */ 16 }}>
               <option value={BY_HAND}>{pick ? 'Updated by Hand' : "I'll Update It"}</option>
@@ -202,7 +209,7 @@ export function GoalFormModal({ ctx, goal = null, defaults = {}, parents = [], p
                 </optgroup>
               )}
             </select>
-          </label>
+          </label>}
           {!metric && (
             <label style={field}>
               <span style={LBL}>Kept As</span>
@@ -225,7 +232,7 @@ export function GoalFormModal({ ctx, goal = null, defaults = {}, parents = [], p
             </span>
           </div>
         </div>
-        {metric && <div style={{ ...muted, fontSize: 12, marginTop: -6 }}>{metric.description}. Nexus keeps the number - no check-ins needed.</div>}
+        {metric && <div style={{ ...muted, fontSize: 12, marginTop: -6 }}>{metric.description ? `${metric.description}. ` : ''}Nexus keeps the number - no check-ins needed.</div>}
         {!editing && levels.length > 1 && (
           <label style={{ ...field, maxWidth: 260 }}>
             <span style={LBL}>Type</span>
