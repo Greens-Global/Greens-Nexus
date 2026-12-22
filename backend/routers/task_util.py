@@ -842,13 +842,27 @@ def assert_team_wall(db: Session, user: dict, team, scope=_UNSET) -> None:
     assert_row_wall(db, user, team, company=team_company(db, team), scope=scope)
 
 
+def guest_on_project(db: Session, user: dict, project) -> bool:
+    """Is this outside guest really on `project`: on its Share panel, on a
+    team it is shared with, or given a task in it."""
+    email = (user.get("email") or "").lower()
+    return (any((k or "").lower() == email for k in (project.member_roles or {}))
+            or project.id in visible_project_ids(db, user))
+
+
 def require_project_access(db: Session, user: dict, project, min_role: str) -> None:
     """require_project_role for an endpoint that acts ON a project (its
     settings, its sharing, moving work into it): the company wall first - a
     manager clears every role check, so without it a manager could edit or
-    fill another company's project - then the role."""
+    fill another company's project - then the role.
+
+    An outside guest must be ON the project first (12/22/2026): the role reads
+    an org-wide project as "editor" for everyone, but org-wide means everyone
+    inside - 404, as it is not in their project list either."""
     if project is not None:
         assert_row_wall(db, user, project)
+        if user.get("external") and not guest_on_project(db, user, project):
+            raise HTTPException(404, "Project not found")
     require_project_role(db, user, project, min_role)
 
 

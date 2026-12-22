@@ -3231,9 +3231,14 @@ def _create_task(body: TaskCreate, background_tasks: BackgroundTasks, user: dict
             raise HTTPException(404, "Task not found")
     if not project and parent is not None:
         project = project_for_task(db, parent)
-    # The company wall on the project too: a manager clears the role check, so
-    # without it a task could be created inside another company's project.
-    require_project_access(db, user, project, "editor")
+    if user.get("external") and parent is not None and project is project_for_task(db, parent):
+        # A guest adding a subtask to a task they are on: the task, checked
+        # just above, is their way in - they need not be on its whole project.
+        require_project_role(db, user, project, "editor")
+    else:
+        # The company wall on the project too: a manager clears the role check, so
+        # without it a task could be created inside another company's project.
+        require_project_access(db, user, project, "editor")
     # Normalizes tags/followers in place too, so the row is written clean rather
     # than needing a later PATCH to tidy it.
     validate_task_payload(db, body.__dict__, task_id=tid)
