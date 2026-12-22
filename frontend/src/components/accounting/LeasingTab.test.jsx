@@ -187,7 +187,7 @@ describe('LeasingTab', () => {
 // the customer card, expired and inactive leases, the export menu, the sync.
 describe('LeasingTab - the 10/04 feedback', () => {
   const prepaid = { ...roll.rows[1], months: months([cell('01', 'paid', 6400, { balance: -3200 }), cell('02', 'paid', 3200), cell('03', 'paid', 3200), cell('04', 'paid', 3200)]), balanceToDate: -3200 };
-  const ended = { lease: lease({ id: 'L3', propertyName: 'Suite 300, Escondido', tenantName: 'Old Tenant LLC', customerId: 'C00100', status: 'ended', leaseEnd: '2026-02-28' }), months: months([cell('01', 'paid', 3200), cell('02', 'paid', 3200)]), balanceToDate: 0, monthsBehind: 0, owed: 0, lateFees: 0, expired: true, customerActive: true };
+  const ended = { lease: lease({ id: 'L3', propertyName: 'Suite 300, Escondido', tenantName: 'Old Tenant LLC', customerId: 'C00100', status: 'ended', leaseEnd: '2026-02-28' }), months: [cell('01', 'paid', 3200), cell('02', 'paid', 3200), ...Array.from({ length: 10 }, (_, i) => ({ month: `2026-${String(i + 3).padStart(2, '0')}`, inForce: false }))], balanceToDate: 0, monthsBehind: 0, owed: 0, lateFees: 0, expired: true, customerActive: true };
   const gone = { lease: lease({ id: 'L4', propertyName: 'Suite 400, Escondido', tenantName: 'Closed Co', customerId: 'C00101' }), months: months([cell('01', 'paid', 3200)]), balanceToDate: 0, monthsBehind: 0, owed: 0, lateFees: 0, expired: false, customerActive: false };
   const full = { ...roll, rows: [{ ...roll.rows[0], expired: false, customerActive: true, lease: lease({ teamNote: { text: 'Promised by the 15th', by: 'charmi@greensglobal.com', byName: 'Charmi Desai', at: '2026-10-01T16:00:00Z' } }) }, { ...prepaid, expired: false, customerActive: true }, ended, gone], linked: [] };
   beforeEach(() => { api.getLeasingRentRollFor.mockResolvedValue(full); });
@@ -235,7 +235,8 @@ describe('LeasingTab - the 10/04 feedback', () => {
     expect(screen.queryByRole('columnheader', { name: 'Landlord' })).toBeNull();
     // Back on the Income Roll, its view is untouched.
     fireEvent.click(screen.getByRole('tab', { name: /^All Income/ }));
-    expect(await screen.findByText(/Received - 2 sources/)).toBeTruthy();
+    // 12/04/2026: the lease that ended in February stays for its two paid months.
+    expect(await screen.findByText(/Received - 3 sources/)).toBeTruthy();
   });
 
   it('adds a Total column and a Balance, where a prepayment is a credit', async () => {
@@ -249,22 +250,30 @@ describe('LeasingTab - the 10/04 feedback', () => {
     const paidAhead = screen.getByText('47385 RCR, Temecula').closest('tr');
     expect(within(paidAhead).getByText('16,000.00')).toBeTruthy();
     expect(within(paidAhead).getByText('(3,200.00)')).toBeTruthy();
-    // The grand total row: received and the balance over the leases shown.
-    const grand = screen.getByText(/Received - 2 sources/).closest('tr');
-    expect(within(grand).getByText('24,955.00')).toBeTruthy();
+    // The grand total row: received and the balance over the leases shown
+    // (the ended Suite 300 lease included for its two paid months, 12/04/2026).
+    const grand = screen.getByText(/Received - 3 sources/).closest('tr');
+    expect(within(grand).getByText('31,355.00')).toBeTruthy();
     expect(within(grand).getByText('400.00')).toBeTruthy();
   });
 
   it('shows only active leases until Customize > Show Inactive Leases, and the text filter finds them', async () => {
-    // Oct 14 (Urmi): ended, expired and vacant leases and inactive payers are
-    // hidden by default, behind ONE switch.
+    // Oct 14 (Urmi): vacant leases, inactive payers and ended leases with
+    // nothing this year are hidden by default, behind ONE switch. 12/04/2026
+    // (Charmi): an ended lease with months this year stays, marked Ended in
+    // words, its months after the end a dash.
     const vacant = { lease: lease({ id: 'L5', propertyName: 'Suite 500, Escondido', tenantName: '', customerId: '', status: 'vacant' }), months: months([]), balanceToDate: 0, monthsBehind: 0, owed: 0, lateFees: 0, expired: false, customerActive: true };
-    api.getLeasingRentRollFor.mockResolvedValue({ ...full, rows: [...full.rows, vacant] });
+    const longGone = { lease: lease({ id: 'L6', propertyName: 'Suite 600, Escondido', tenantName: 'Long Gone Inc', customerId: 'C00102', status: 'ended', leaseEnd: '2025-06-30' }), months: Array.from({ length: 12 }, (_, i) => ({ month: `2026-${String(i + 1).padStart(2, '0')}`, inForce: false })), balanceToDate: 0, monthsBehind: 0, owed: 0, lateFees: 0, expired: true, customerActive: true };
+    api.getLeasingRentRollFor.mockResolvedValue({ ...full, rows: [...full.rows, vacant, longGone] });
     render(<LeasingTab canEdit />);
     await screen.findByText('910 SECR - Ste 100, San Clemente');
-    expect(screen.queryByText('Suite 300, Escondido')).toBeNull();
+    const ended = screen.getByText('Suite 300, Escondido').closest('tr');
+    expect(within(ended).getByTestId('lease-ended').textContent).toBe(' · Ended 02/28/2026');
+    expect(within(ended).queryByText('Expired')).toBeNull();
+    expect(within(ended).getAllByText('3,200').length).toBeGreaterThanOrEqual(2);
     expect(screen.queryByText('Suite 400, Escondido')).toBeNull();
     expect(screen.queryByText('Suite 500, Escondido')).toBeNull();
+    expect(screen.queryByText('Suite 600, Escondido')).toBeNull();
     expect(screen.getByText(/3 inactive leases hidden/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Customize/ }));
     expect(screen.queryByLabelText(/Show Expired/)).toBeNull();
@@ -273,16 +282,16 @@ describe('LeasingTab - the 10/04 feedback', () => {
     fireEvent.click(toggle);
     const inactive = (await screen.findByText('Suite 400, Escondido')).closest('tr');
     expect(within(inactive).getByText('Inactive')).toBeTruthy();
-    const expired = screen.getByText('Suite 300, Escondido').closest('tr');
-    expect(within(expired).getByText('Expired')).toBeTruthy();
     expect(screen.getByText('Suite 500, Escondido')).toBeTruthy();
-    // Off again: the text filter still finds the ended lease, marked.
+    expect(within(screen.getByText('Suite 600, Escondido').closest('tr')).getByTestId('lease-ended')).toBeTruthy();
+    // Off again: the text filter still finds the ended lease with nothing this year, marked.
     fireEvent.click(screen.getByLabelText(/Show Inactive Leases/));
-    await waitFor(() => expect(screen.queryByText('Suite 300, Escondido')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Suite 600, Escondido')).toBeNull());
+    expect(screen.getByText('Suite 300, Escondido')).toBeTruthy();
     // The search is a box that says what it finds (step 2 of the 12/06/2026 plan).
     expect(screen.getByRole('textbox', { name: 'Filter by property, payer or account' }).placeholder).toBe('Find a property or payer');
-    fireEvent.change(screen.getByRole('textbox', { name: 'Filter by property, payer or account' }), { target: { value: 'old tenant' } });
-    expect(within(screen.getByText('Suite 300, Escondido').closest('tr')).getByText('Expired')).toBeTruthy();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Filter by property, payer or account' }), { target: { value: 'long gone' } });
+    expect(within(screen.getByText('Suite 600, Escondido').closest('tr')).getByTestId('lease-ended')).toBeTruthy();
   });
 
   it('narrows to the tenants picked, to the months picked, and asks for the entities picked', async () => {
