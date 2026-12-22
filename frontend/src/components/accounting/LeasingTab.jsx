@@ -247,6 +247,17 @@ const blankMonth = (c) => !c || !c.inForce || ((c.status === 'outside' || c.offC
 const leaseLike = (t) => (t || 'lease') === 'lease' || t === 'cam';
 /** Not an active lease (Urmi, 10/14): ended, vacant, past its end, or the payer is inactive in Intacct. */
 const inactiveRow = (r) => !!r.expired || r.customerActive === false || (r.lease?.status || 'active') !== 'active';
+/** An ended lease: ended by hand, or past its end date (a vacant space is not a lease that ended). */
+const endedRow = (r) => (r.lease?.status || 'active') === 'ended' || (!!r.expired && (r.lease?.status || 'active') !== 'vacant');
+/** Whether a row has anything in the year: a month in force that expected or received money. */
+const hasFigures = (r) => (r.months || []).some((c) => c && c.inForce && (Math.abs(c.received || 0) > 0.005 || (c.expected || 0) > 0.005));
+/** Whether Show Inactive Leases being off hides the row. An ended lease stays
+ *  on the sheet for a year it has anything in - its months in force keep their
+ *  figures, the months after it ended are dashes - and reads Ended on its row
+ *  (Charmi, 12/04/2026; the Expense Roll's ended lines, 11/18/2026). Its
+ *  customer is often inactive in Intacct once the tenant leaves, so that does
+ *  not hide it either. The switch brings back the rest. */
+const hiddenRow = (r, showInactive) => !showInactive && inactiveRow(r) && !(endedRow(r) && hasFigures(r));
 /** The notes written on single months, as one line: "Mar: text; Jun: text". */
 const monthNotesText = (row) => (row.months || []).filter((c) => c.note).map((c) => `${MONTHS[Number(c.month.slice(5, 7)) - 1]}: ${c.note}`).join('; ');
 /** How an overpayment was applied to a month, in words (Oct 22). */
@@ -376,10 +387,10 @@ const OUTSTANDING_FILTERS = filterColumnsOf(OUTSTANDING_COLUMNS);
 const PAYER_FILTERS = filterColumnsOf(PAYER_COLUMNS, { instead: { dates: PAYER_COLUMNS.find((c) => c.key === 'dates').text } });
 
 /** Chips for a row: Expired (an ended lease) and Inactive (the customer is inactive in Intacct). */
-function StandingChips({ row }) {
+function StandingChips({ row, endedInWords = false }) {
   return (
     <>
-      {row.expired && <StatusLabel size="sm" color="#64748b" label="Expired" title="The lease has ended" style={{ marginLeft: 6 }} />}
+      {row.expired && !endedInWords && <StatusLabel size="sm" color="#64748b" label="Expired" title="The lease has ended" style={{ marginLeft: 6 }} />}
       {row.customerActive === false && <StatusLabel size="sm" color="#dc2626" label="Inactive" title="The customer is inactive in Intacct" style={{ marginLeft: 6 }} />}
     </>
   );
@@ -492,7 +503,7 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
       if (!rowInStates(r, states, [spanFrom, spanTo])) return false;
       // A text filter finds inactive leases too (marked); otherwise Customize decides.
       if (s) return [l.propertyName, l.tenantName, r.customer?.name, l.landlord, l.region, l.customerId, l.teamNote?.text, monthNotesText(r), TYPE_LABEL[typeOf(r)]].some((v) => (v || '').toLowerCase().includes(s));
-      if (!showInactive && inactiveRow(r) && !picked.has(l.customerId)) return false;
+      if (hiddenRow(r, showInactive) && !picked.has(l.customerId)) return false;
       return true;
     });
     // The ledger's income account rows have no payer: picking payers leaves them out.
@@ -517,7 +528,7 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
     const f = rowFigures(r, span);
     return { expected: t.expected + f.expected, received: t.received + f.received, balance: t.balance + f.balance };
   }, { expected: 0, received: 0, balance: 0 }), [rollRows, span]);
-  const hidden = showInactive ? 0 : (roll?.rows || []).filter(inactiveRow).length;
+  const hidden = (roll?.rows || []).filter((r) => hiddenRow(r, showInactive)).length;
   const customers = useMemo(() => {
     const by = new Map();
     (roll?.rows || []).forEach((r) => { if (r.lease.customerId && !by.has(r.lease.customerId)) by.set(r.lease.customerId, { code: r.lease.customerId, name: tenantOf(r), off: inactiveRow(r) }); });
@@ -612,7 +623,7 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
       setTypes([]);
       setStates([]);
       rollFilters.clear();
-      if (inactiveRow(r) && !showInactive) setPrefs({ mriShowInactiveLeases: true });
+      if (hiddenRow(r, showInactive)) setPrefs({ mriShowInactiveLeases: true });
     }
     setFocus((f) => ({ id: g.id, n: (f?.n || 0) + 1 }));
   };
@@ -672,7 +683,7 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
             </BarMore>
             <BarMore level={1} active={showInactive ? 1 : 0}>
             <CustomizeButton {...cz} active={showInactive}>
-              {[['mriShowInactiveLeases', showInactive, 'Show Inactive Leases', 'Ended, expired and vacant leases, and payers inactive in Intacct. The text filter finds them either way.']].map(([k, on, text, hint]) => (
+              {[['mriShowInactiveLeases', showInactive, 'Show Inactive Leases', 'Vacant leases, payers inactive in Intacct, and ended leases with nothing this year - an ended lease stays for the months it ran. The text filter finds them either way.']].map(([k, on, text, hint]) => (
                 <label key={k} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 13, cursor: 'pointer' }}>
                   <input type="checkbox" checked={on} onChange={(e) => setPrefs({ [k]: e.target.checked })} style={{ marginTop: 2 }} />
                   <span>{text}<span style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)' }}>{hint}</span></span>
@@ -1156,9 +1167,11 @@ function RentRoll({ view, filters = null, rows, span, figures, year, thisMonth, 
                           {l.egnyteUrl && <a href={l.egnyteUrl} target="_blank" rel="noreferrer" aria-label={`Documents of ${l.propertyName} in Egnyte`} title={`Documents: ${l.egnyteFolder}`} style={{ display: 'inline-flex', color: 'var(--wk-brand-ink, #2b45e1)', flexShrink: 0 }}><FolderOpen size={13} /></a>}
                           {canEdit && <button type="button" onClick={() => onLease(l)} aria-label={`Edit ${l.propertyName}`} title="Edit" style={{ ...icon, padding: 2, flexShrink: 0 }}><Pencil size={12} /></button>}
                         </span>
-                        <StandingChips row={r} />
+                        <StandingChips row={r} endedInWords />
                         <PossiblyEndedChip flag={l.possiblyEnded} kind="mri" />
-                        <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}><TenantName row={r} />{l.status === 'ended' ? ` · ended ${l.leaseEnd ? formatDate(l.leaseEnd) : ''}` : ''}</div>
+                        {/* 12/04/2026 (Charmi): an ended lease stays for the months it
+                            ran and says so in words on its own line - never a pill. */}
+                        <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}><TenantName row={r} />{endedRow(r) ? <span data-testid="lease-ended"> · Ended{l.leaseEnd ? ` ${formatDate(l.leaseEnd)}` : ''}</span> : ''}</div>
                       </>,
                     ),
                     type: <td><TypeChip type={typeOf(r)} /></td>,
