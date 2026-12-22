@@ -198,6 +198,47 @@ class ReminderScanTests(_DB):
                 task_notify._due_reminders_once(self.db, now_utc=NOON_PT)
                 self.assertEqual(len(self.sent), expect)
 
+    def test_skipped_weekend_reminder_arrives_on_monday(self):
+        """Due Friday: first overdue Saturday, and every weekly repeat is a
+        Saturday too - with weekends skipped nothing was ever sent."""
+        friday = date(2026, 9, 18)
+        for freq, expect in (("once", ["2026-09-21"]),
+                             ("weekly", ["2026-09-21", "2026-09-28", "2026-10-05"])):
+            for due in (friday, friday + timedelta(days=1)):
+                with self.subTest(freq=freq, due=due):
+                    self.db.query(models.Task).delete()
+                    self.db.commit()
+                    self._prefs(skipWeekends=True, overdueFrequency=freq)
+                    self._task(due_offset=(due - TODAY).days)
+                    self.sent.clear()
+                    for d in range(-3, 18):
+                        task_notify._due_reminders_once(self.db, now_utc=NOON_PT + timedelta(days=d))
+                    self.assertEqual([s["idem_suffix"] for s in self.sent if s["event_type"] == "overdue"], expect)
+
+    def test_reminders_follow_the_persons_own_zone_until_they_pick_one_here(self):
+        self.db.query(models.NexusEmployee).delete()
+        emp = models.NexusEmployee(id=gen_id(), first_name="S", work_email=ME, status="active",
+                                   time_zone="Asia/Kolkata")
+        self.db.add(emp)
+        self.db.commit()
+        self.addCleanup(lambda: (self.db.query(models.NexusEmployee).delete(), self.db.commit()))
+        t = self._task(due_offset=-1)
+        nine_am_india = datetime(2026, 9, 21, 3, 30, tzinfo=timezone.utc)
+        task_notify._due_reminders_once(self.db, now_utc=nine_am_india)
+        self.assertEqual([s["idem_suffix"] for s in self.sent], ["2026-09-21"])
+
+        # Muting, or saving the form with the zone it showed, picks nothing.
+        tnp.mute_task(self.db, ME, t.id)
+        shown = tnp.load(self.db, ME)
+        self.assertEqual(shown["timezone"], "Asia/Kolkata")
+        tnp.save(self.db, ME, {**shown, "reminderHour": 7})
+        emp.time_zone = "America/New_York"
+        self.db.commit()
+        self.assertEqual(tnp.load(self.db, ME)["timezone"], "America/New_York")
+        # A zone picked here wins.
+        tnp.save(self.db, ME, {"timezone": "Europe/London"})
+        self.assertEqual(tnp.load(self.db, ME)["timezone"], "Europe/London")
+
     def test_muted_task_gets_no_reminder(self):
         t = self._task(due_offset=-1)
         tnp.mute_task(self.db, ME, t.id)

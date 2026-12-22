@@ -1398,7 +1398,7 @@ def run_scheduled(db: Session, today_iso: str) -> int:
                     # asyncio.to_thread), so the email goes inline. Lazy:
                     # task_notify imports this module.
                     import task_notify as _mail
-                    _mail.notify_task_event(t.id, "assigned", AUTOMATION_ACTOR)
+                    _mail.notify_task_event(t.id, "assigned", AUTOMATION_ACTOR, new_assignees=added)
             except Exception as e:
                 db.rollback()
                 db.add(models.TaskAutomationRun(

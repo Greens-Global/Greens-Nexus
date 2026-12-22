@@ -319,8 +319,7 @@ def project_url(base_url: str, project_id: str) -> str:
 # ── The grouped bell ─────────────────────────────────────────────────────────
 
 def _local_day(person: _Person | None) -> str:
-    """The follower's own calendar day (their email settings' time zone,
-    America/Los_Angeles by default), so the day's notice turns over at their
+    """The follower's own calendar day (their email settings' time zone), so the day's notice turns over at their
     midnight."""
     p = person.prefs() if person is not None else prefs_mod.normalize(None)
     return prefs_mod.local_now(p).date().isoformat()

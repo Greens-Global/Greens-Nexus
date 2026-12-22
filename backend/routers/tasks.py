@@ -3737,7 +3737,8 @@ def update_task(task_id: str, upd: TaskUpdate, background_tasks: BackgroundTasks
     _announce_auto_moves(auto_moves, user["email"], background_tasks.add_task)
 
     if wanted is not None and (set(task_assignees(t)) - prev_assignees):
-        background_tasks.add_task(notify_task_event, t.id, "assigned", user["email"])
+        background_tasks.add_task(notify_task_event, t.id, "assigned", user["email"],
+                                  new_assignees=sorted(set(task_assignees(t)) - prev_assignees))
     if t.completed and not prev_completed:
         background_tasks.add_task(notify_task_event, t.id, "completed", user["email"])
     for f in (set(t.follower_emails or []) - prev_followers):
@@ -5167,7 +5168,10 @@ def add_comment(task_id: str, body: CommentCreate, background_tasks: BackgroundT
     if (hiring_screening.note_from_comment(db, t.id, user["email"], c.body or "")
             or hiring_decision.vote_from_comment(db, t.id, user["email"], c.body or "")):
         db.commit()
-    return comment_to_dict(c)
+    out = comment_to_dict(c)
+    if getattr(c, "not_reached", None):
+        out["notReached"] = c.not_reached   # mentioned, but they cannot open the task: not told
+    return out
 
 
 @router.patch("/comments/{comment_id}")
