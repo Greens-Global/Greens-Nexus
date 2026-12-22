@@ -510,9 +510,30 @@ def glbatch_update_xml(update: dict) -> str:
     ids = update.get("lineRecords") or []
     rows = update.get("lines") or []
     keep = len(ids) == len(rows) and all(_NUM.match(str(i)) for i in ids)
-    lines = "".join("<GLENTRY>" + (f"<RECORDNO>{escape(str(ids[n]))}</RECORDNO>" if keep else "") + _carry_xml(ln, ENTRY_CARRY)
+    lines = "".join("<GLENTRY>" + (f"<RECORDNO>{escape(str(ids[n]))}</RECORDNO>" if keep else "") + _carry_xml(_written(ln), ENTRY_CARRY)
                     + "</GLENTRY>" for n, ln in enumerate(rows))
     return f"<update><GLBATCH>{head}<ENTRIES>{lines}</ENTRIES></GLBATCH></update>"
+
+
+_EXCH = ("EXCH_RATE_DATE", "EXCH_RATE_TYPE_ID", "EXCHANGE_RATE")
+
+
+def _written(line: dict) -> dict:
+    """A line as an update writes it. 12/23/2026 (entries 89993 and 92557, Neil
+    and Urmi): Intacct READS a line in the books' own currency with rate type
+    -1 and rate 1, and REFUSES -1 on a write ("Exchange Rate Type is not
+    valid"). A line at a rate of 1 leaves the three exchange fields off -
+    Intacct keeps them as they are; every one of the 21 journal edits that went
+    through was sent without them. A line at any other rate is a real foreign
+    currency and keeps them, as read."""
+    rate = str(line.get("EXCHANGE_RATE") or "").strip()
+    try:
+        at_one = rate == "" or float(rate) == 1.0
+    except ValueError:
+        at_one = False
+    if not at_one:
+        return line
+    return {k: v for k, v in line.items() if k not in _EXCH}
 
 
 def update_gl_batch(update: dict, post: Optional[Poster] = None) -> str:
