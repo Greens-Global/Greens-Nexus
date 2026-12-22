@@ -14,6 +14,10 @@ vi.mock('../../api', () => ({
       { bucket: 'E-0200', account_no: '23700', title: 'Payroll Liability', section: 'liability', debit: 0, credit: 4000 },
     ] })),
     searchAccountingLedger: vi.fn(async () => ({ rows: [], total: 0 })),
+    getPeopleDirectory: vi.fn(async () => [
+      { email: 'urmi.shah@greensglobal.com', name: 'Urmi Shah', photoUrl: 'https://example.supabase.co/storage/v1/object/public/people/urmi.png' },
+      { email: 'vinod.a@greensglobal.com', name: 'Vinod Bhole' }, { email: 'vinod.b@greensglobal.com', name: 'Vinod Bhole' },
+    ]),
     getAccountingPrefs: vi.fn(async () => ({ prefs: {} })),
     saveAccountingPrefs: vi.fn(async (p) => ({ prefs: p })),
   },
@@ -54,13 +58,25 @@ describe('Payroll Summary', () => {
     expect(screen.getByRole('table').querySelector('thead th').textContent).toBe('Employee');
   });
 
+  // Neil, 10/27/2026: the employee filter shows each person's photo, the app's own Avatar.
+  it('shows the People photo beside an employee whose name one person in People has, initials otherwise', async () => {
+    render(<PayrollSummary />);
+    await screen.findByRole('table');
+    fireEvent.click(screen.getByRole('button', { name: 'Employees' }));
+    const label = (name) => screen.getByRole('checkbox', { name }).closest('label');
+    await waitFor(() => expect(label('Shah, Urmi').querySelector('img')?.getAttribute('src')).toMatch(/urmi\.png$/));
+    // Two People rows named Vinod Bhole: no guess, the initials.
+    expect(label('Bhole, Vinod').querySelector('img')).toBeNull();
+    expect(label('Bhole, Vinod').querySelector('[data-avatar]').textContent).toBe('BV');
+  });
+
   it('finds an employee by any part of the name and Enter picks the top match', async () => {
     render(<PayrollSummary />);
     await screen.findByRole('table');
     fireEvent.click(screen.getByRole('button', { name: 'Employees' }));
     const find = screen.getByLabelText('Find an employee');
     fireEvent.change(find, { target: { value: 'urm' } });
-    expect(screen.getAllByRole('checkbox').map((c) => c.closest('label').textContent.trim())).toEqual(['Shah, Urmi']);
+    expect(screen.getAllByRole('checkbox').map((c) => c.closest('label').lastChild.textContent.trim())).toEqual(['Shah, Urmi']);
     fireEvent.keyDown(find, { key: 'Enter' });
     await waitFor(() => expect([...screen.getByRole('table').querySelectorAll('thead th')].map((th) => th.textContent)).toEqual(['Payroll Item', 'Shah, Urmi', 'Total']));
   });

@@ -38,6 +38,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 import accounting_assumptions as assumptions
+import legal_entities
 import models
 
 AWAITING = "Awaiting Bookkeeper"
@@ -617,7 +618,110 @@ def records_moved(before: dict, after: dict) -> list[str]:
     return ["The entry's lines have new record numbers in Intacct. Check that its bank transaction is still matched."]
 
 
+# ── Each entity must still balance (12/22/2026, entry 94919) ────────────────
+# Intacct refused Charmi's push of entry 94919 on 12/18/2026: "Journal
+# entries typically require a source entity, or must be balanced across
+# entities." The entry was 1,200.00 debit in 30000 and 1,200.00 credit in
+# 30001 (a location of entity 30000 - one entity, balanced); the reclass
+# moved the credit line to location 32001 (entity 32000), so 30000 and 32000
+# were each 1,200.00 out. Nexus now works the entities out before anything
+# is sent: a change of location that leaves any entity out of balance stops
+# at Preview, and a location whose entity cannot be told stops too. Nexus
+# never adds a source entity of its own - that is an inter-entity entry, a
+# person's call in Intacct.
+CROSS_ENTITY = ("This change would leave the entry out of balance within each entity, and Intacct refuses that. "
+                "Keep the line in entity {keep}, or change a line in the other entity to match. Nothing was sent.")
+
+
+def entity_of(code: str, parents: dict) -> str:
+    """The legal entity a location rolls up to ('' when it cannot be told):
+    a code ending in 000 is its own entity; a location goes up the books'
+    parents (legal_entities.main_of)."""
+    code = str(code or "").strip()
+    if not code:
+        return ""
+    if legal_entities.is_main_code(code):
+        return code
+    return legal_entities.main_of(code, parents or {})
+
+
+def _nets(lines: list[tuple[str, float]], parents: dict) -> tuple[dict, list[str]]:
+    nets, unknown = {}, []
+    for loc, amt in lines:
+        ent = entity_of(loc, parents)
+        if not ent:
+            unknown.append(loc or "(none)")
+            continue
+        nets[ent] = round(nets.get(ent, 0.0) + amt, 2)
+    return nets, unknown
+
+
+def entity_balance_problems(batch: dict, update: dict, parents: dict) -> list[str]:
+    """Why an update must not be sent because of its entities ([] = fine).
+    Asked only when the update moves a line to another location: an entry
+    sent back with every location as read is the entry Intacct already took."""
+    before = batch.get("lines") or []
+    after = update.get("lines") or []
+    if len(before) != len(after):
+        return []          # amounts_unchanged refuses this already
+    if all(str(line_value(b, "LOCATION")) == str(a.get("LOCATION") or "").strip() for b, a in zip(before, after)):
+        return []
+    rows = []
+    for a in after:
+        try:
+            amt = round(float(a.get("TRX_AMOUNT") or 0), 2)
+        except ValueError:
+            amt = 0.0
+        rows.append((str(a.get("LOCATION") or "").strip(), amt * (-1 if str(a.get("TR_TYPE")) == "-1" else 1)))
+    nets, unknown = _nets(rows, parents)
+    if unknown:
+        return [f"Nexus could not tell which entity location {', '.join(sorted(set(unknown)))} belongs to, so it cannot check "
+                "that the entry still balances within each entity. Nothing was sent. Make this change in Intacct."]
+    off = {e: v for e, v in nets.items() if abs(v) >= 0.005}
+    if not off:
+        return []
+    was, _ = _nets([(line_value(b, "LOCATION"), signed(b)) for b in before], parents)
+    keep = ", ".join(sorted(e for e in was if e)) or "it was in"
+    words = ", ".join(f"entity {e} would be {abs(v):,.2f} out" for e, v in sorted(off.items()))
+    return [CROSS_ENTITY.format(keep=keep) + f" ({words[0].upper() + words[1:]}.)"]
+
+
+def moves_location(batch: dict, targets: list[tuple[int, dict]]) -> bool:
+    """A reclass in `targets` changes a line's location."""
+    return any("LOCATION" in field_changes(rv) and field_changes(rv)["LOCATION"]["id"] != line_value(batch["lines"][i], "LOCATION")
+               for i, rv in targets)
+
+
+_CROSS_ENTITY_REFUSAL = re.compile(r"source entity|balanced across entities", re.I)
+
+
+def plain_intacct_error(message: str) -> str:
+    """Intacct's own words, said plainly where Nexus knows what they mean."""
+    msg = str(message or "")
+    if _CROSS_ENTITY_REFUSAL.search(msg):
+        return ("Intacct refused the change: the entry would no longer balance within each entity. Keep the line in its "
+                "entity, or change a line in the other entity to match. Nothing was changed in Intacct.")
+    return msg
+
+
 # ── Shapes ───────────────────────────────────────────────────────────────────
+def ledger_line_id(x: dict) -> str:
+    """A ledger line's id (the entry read names it `id`, older reads `line_id`)."""
+    return str(x.get("id") or x.get("line_id") or "")
+
+
+def line_now(lines: list[dict], line_id: str, account: str, amount) -> Optional[dict]:
+    """A pushed line as the books hold it now, among its entry's ledger lines:
+    by its line id, else - a push can give the line a new id - the ONE line on
+    `account` with the same amount. None when it cannot be told. Shared by
+    Reclassify's Undo / Edit and Push Reclasses' Undo / Edit."""
+    hit = next((x for x in lines if ledger_line_id(x) == line_id), None)
+    if hit is None:
+        cands = [x for x in lines if str(x.get("gl_code") or "") == account and _r2(_r2(x.get("debit")) - _r2(x.get("credit"))) == _r2(amount)]
+        hit = cands[0] if len(cands) == 1 else None
+    return hit
+
+
 def review_out(r: models.AccountingAmaLineReview, names: dict, pusher_list=None) -> dict:
     n = lambda e: names.get((e or "").lower(), "")  # noqa: E731
     return {
@@ -628,6 +732,10 @@ def review_out(r: models.AccountingAmaLineReview, names: dict, pusher_list=None)
         "lineId": r.line_id or "", "accountNo": r.account_no or "", "accountTitle": r.account_title or "", "date": r.entry_date or "",
         "amount": _r2(r.amount), "description": r.description or "", "departmentId": r.department_id or "",
         "note": r.note or "", "noteBy": r.note_by or "", "noteByName": n(r.note_by), "noteAt": r.note_at or "",
+        # Who Should Answer (Neil, 12/21/2026): Nexus only, never in a push.
+        "answerBy": getattr(r, "answer_by", "") or "", "answerByName": n(getattr(r, "answer_by", "")),
+        "answerSetBy": getattr(r, "answer_set_by", "") or "", "answerSetByName": n(getattr(r, "answer_set_by", "")),
+        "answerSetAt": getattr(r, "answer_set_at", "") or "",
         "status": r.reclass_status or "", "reclassRef": r.reclass_ref or "",
         "toAccount": r.to_account or "", "toAccountTitle": r.to_account_title or "",
         "partyKind": r.party_kind or "", "partyId": r.party_id or "", "partyName": r.party_name or "", "reclassMemo": r.reclass_memo or "",
@@ -642,7 +750,8 @@ def review_out(r: models.AccountingAmaLineReview, names: dict, pusher_list=None)
 
 
 def review_names(r: models.AccountingAmaLineReview) -> list:
-    return [r.note_by, r.proposed_by, r.approved_by, *[h.get("by") for h in (r.history or []) if isinstance(h, dict)]]
+    return [r.note_by, r.proposed_by, r.approved_by, getattr(r, "answer_by", ""), getattr(r, "answer_set_by", ""),
+            *[h.get("by") for h in (r.history or []) if isinstance(h, dict)]]
 
 
 def log(r: models.AccountingAmaLineReview, by: str, event: str, at: Optional[str] = None) -> None:
@@ -739,6 +848,10 @@ def load_reviews(db: Session, reach: Optional[set], names_of) -> list[dict]:
     return [review_out(r, names, who_push) for r in rows]
 
 
+# Who Should Answer, as every AMA row carries it ('' = nobody yet).
+ANSWER_KEYS = ("answerBy", "answerByName", "answerSetBy", "answerSetByName", "answerSetAt")
+
+
 def apply_reviews(rows: list[dict], reviews: list[dict]) -> None:
     """Each AMA row gets its Notes and reclass (`note`, `reclass`). A pushed
     reclass resolves a bare line; the reclass entry's own AMA line is Resolved
@@ -748,6 +861,8 @@ def apply_reviews(rows: list[dict], reviews: list[dict]) -> None:
     for r in rows:
         rv = by_ref.get(row_ref(r))
         r["note"] = rv["note"] if rv else ""
+        for k in ANSWER_KEYS:
+            r[k] = rv[k] if rv else ""
         r["reclass"] = rv if rv and rv["status"] else None
         # A memo change alone leaves the line on the AMA account: still open.
         if rv and rv["status"] == PUSHED and rv.get("toAccount") and r.get("kind") == "line":

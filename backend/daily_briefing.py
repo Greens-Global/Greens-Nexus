@@ -2763,6 +2763,8 @@ def _scan_once() -> int:
         employees = (db.query(models.NexusEmployee)
                      .filter(models.NexusEmployee.work_email != "").all())
         for emp in employees:
+            if (emp.status or "") == "offboarded":   # usual hours outlive them; the email must not (12/22/2026)
+                continue
             try:
                 # Each employee gets its own short transaction so the lock is
                 # held only for this employee's check, not the whole scan -

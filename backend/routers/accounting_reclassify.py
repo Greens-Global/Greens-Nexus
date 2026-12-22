@@ -228,12 +228,15 @@ def _words(acct: str, title: str, picks: dict) -> str:
     return ", ".join(b for b in bits if b)
 
 
-def _stage_rows(db: Session, me: str, staged: list[tuple[dict, str, str, dict]], now: str, note: str) -> list[models.AccountingAmaLineReview]:
+def _stage_rows(db: Session, me: str, staged: list[tuple], now: str, note: str, undo_of: str = "") -> list[models.AccountingAmaLineReview]:
     """Each line's change on its AMA review: Awaiting Bookkeeper, theirs to
     push (a bookkeeper's own change needs no approval, so nobody is belled).
-    `staged` = [(line fields, new account, its title, field picks)]."""
+    `staged` = [(line fields, new account, its title, field picks[, new memo])].
+    Push Reclasses' Undo and Edit (accounting_ask_review) stage here too;
+    `undo_of` names the push-log row an Undo puts back."""
     out, busy = [], []
-    for fields, acct, title, picks in staged:
+    for fields, acct, title, picks, *rest in staged:
+        memo = rest[0] if rest else ""
         fields = {k: v for k, v in fields.items() if not k.startswith("_")}
         r = _get_or_new(db, fields)
         if (r.reclass_status or "") in _LIVE:
@@ -244,15 +247,16 @@ def _stage_rows(db: Session, me: str, staged: list[tuple[dict, str, str, dict]],
             setattr(r, k, v)
         r.to_account, r.to_account_title = acct, title
         r.party_kind, r.party_id, r.party_name = "", "", ""
-        r.reclass_memo, r.new_memo = "", ""
+        r.reclass_memo, r.new_memo = "", memo
         r.field_changes = picks
+        r.undo_of = undo_of
         # Always a new reference: a batch that held this line before sees it
         # as changed again later, never as its own.
         r.reclass_ref = ama_review.new_reclass_ref()
         r.reclass_status, r.proposed_by, r.proposed_at, r.review_note = ama_review.AWAITING, me, now, ""
         r.approved_by, r.approved_at, r.push_mode, r.intacct_ref, r.push_error = "", "", "", "", ""
         r.updated_at = now
-        ama_review.log(r, me, f"{note}: {_words(acct, title, picks)}", now)
+        ama_review.log(r, me, f"{note}: {', '.join(x for x in (_words(acct, title, picks), 'memo changed' if memo else '') if x)}", now)
         out.append(r)
     if busy:
         raise HTTPException(status_code=409, detail=f"{', '.join(busy[:5])}{' and more' if len(busy) > 5 else ''} {'is' if len(busy) == 1 else 'are'} being pushed right now. Wait for it to finish.")
@@ -417,9 +421,7 @@ async def batches(who: dict = Depends(caller)):
     return await asyncio.to_thread(work)
 
 
-def _lid(x: dict) -> str:
-    """A ledger line's id (the entry read names it `id`, older reads `line_id`)."""
-    return str(x.get("id") or x.get("line_id") or "")
+_lid = ama_review.ledger_line_id
 
 
 async def _lines_now(b: models.AccountingReclassBatch, reviews: dict) -> list[tuple[dict, dict]]:
@@ -437,12 +439,7 @@ async def _lines_now(b: models.AccountingReclassBatch, reviews: dict) -> list[tu
         except HTTPException:
             out.append((ln, {}))
             continue
-        lines = data.get("lines") or []
-        hit = next((x for x in lines if _lid(x) == ln["lineId"]), None)
-        if hit is None:
-            acct = b.to_account or ln["account"]
-            cands = [x for x in lines if str(x.get("gl_code") or "") == acct and _r2(_r2(x.get("debit")) - _r2(x.get("credit"))) == _r2(ln["amount"])]
-            hit = cands[0] if len(cands) == 1 else None
+        hit = ama_review.line_now(data.get("lines") or [], ln["lineId"], b.to_account or ln["account"], ln["amount"])
         out.append((ln, hit or {}))
     return out
 

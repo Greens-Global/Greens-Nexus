@@ -3579,6 +3579,15 @@ def apply_separation_now(db: Session, ev: HrLifeEvent) -> dict:
         bits.append(f"{ho['reassigned']} task(s) handed over")
     if (out or {}).get("teamsLeft"):
         bits.append(f"taken off {len(out['teamsLeft'])} task team(s)")
+    import leaver_cleanup
+    also = leaver_cleanup.words((out or {}).get("cleared") or {})
+    if also:
+        bits.append(f"also cleared: {also}")
+    access = (out or {}).get("access") or {}
+    if access.get("error"):
+        bits.append("their job role and Access Groups could not be removed - take them out in Settings > People & Access")
+    elif access:
+        bits.append(f"removed from {leaver_cleanup.access_words(access)}")
     if moved:
         bits.append(moved)
     asks = handed.get("notices", 0)

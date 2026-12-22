@@ -3997,6 +3997,18 @@ def exempt_via(db: Session, email: str, flag: str) -> str:
     return rows[0].name or "a role"
 
 
+def _left_no_clock(db: Session, email: str = "") -> dict:
+    """{email: role} for leavers whose role said No Time Clock when Offboard
+    took them out of it: their last Time Sheet is still none (12/22/2026)."""
+    import leaver_cleanup
+    q = db.query(NexusEmployee.work_email, NexusEmployee.status, NexusEmployee.status_log).filter(
+        NexusEmployee.status == "offboarded")
+    if email:
+        q = q.filter(func.lower(NexusEmployee.work_email) == email.strip().lower())
+    held = {(em or "").strip().lower(): leaver_cleanup.access_held(st, log).get("noTimeClock") for em, st, log in q.all()}
+    return {em: role for em, role in held.items() if em and role}
+
+
 def _is_exempt(db: Session, email: str, flag: str) -> bool:
     return own_exempt(db, email, flag) or bool(exempt_via(db, email, flag))
 
@@ -4045,7 +4057,7 @@ def time_tracking_exempt_via(db: Session, email: str) -> str:
 
 def is_time_tracking_exempt(db: Session, email: str) -> bool:
     """True when the person, or any group they belong to, is time-tracking exempt."""
-    return _is_exempt(db, email, "time_tracking_exempt")
+    return _is_exempt(db, email, "time_tracking_exempt") or bool(email and _left_no_clock(db, email))
 
 
 def time_tracking_exempt_emails(db: Session) -> set:
@@ -4056,7 +4068,7 @@ def time_tracking_exempt_emails(db: Session) -> set:
     if gids:
         out |= {(m.email or "").strip().lower() for m in db.query(NexusGroupMember.email)
                 .filter(NexusGroupMember.group_id.in_(gids)).all() if m.email}
-    return out
+    return out | set(_left_no_clock(db))
 
 
 def _is_bod_exempt(db: Session, email: str) -> bool:

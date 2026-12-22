@@ -68,16 +68,20 @@ def _us_day(iso: str) -> str:
 
 
 def _hr_team_emails(db) -> list:
+    """Everyone with a People (`hr`) grant who has not left. The grant is
+    matched whole: "hr:" also sits inside Workday's "myhr:", which sent every
+    New Starter bell to nearly everyone (12/22/2026)."""
+    from hr_checklists import drop_left
     out = set()
     for g in db.query(NexusGroup).all():
-        if "hr:" in (g.allowed_modules or ""):
+        if any(m.strip().lower().startswith("hr:") for m in (g.allowed_modules or "").split(",")):
             for m in (
                 db.query(NexusGroupMember)
                 .filter(NexusGroupMember.group_id == g.id)
                 .all()
             ):
                 out.add(m.email.lower())
-    return sorted(out)
+    return drop_left(db, sorted(out))
 
 
 def _already_sent(db, ntype: str, ref_id: str, recipient: str) -> bool:
@@ -454,12 +458,13 @@ def run_chain_verification(db) -> int:
 def _admin_emails(db) -> list:
     """Administrators, for integrity alerts - the same group-grant idiom
     _hr_team_emails uses, but scoped to the admin module."""
+    from hr_checklists import drop_left
     out = set()
     for g in db.query(NexusGroup).all():
         if "admin:" in (g.allowed_modules or ""):
             for m in db.query(NexusGroupMember).filter(NexusGroupMember.group_id == g.id).all():
                 out.add(m.email.lower())
-    return sorted(out)
+    return drop_left(db, sorted(out))
 
 
 def run_daily_scan() -> int:

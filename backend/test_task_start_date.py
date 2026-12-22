@@ -69,10 +69,10 @@ ACTOR = {"email": "actor@greensglobal.com", "level": 1}
 TODAY = item_due.local_today(item_due.DEFAULT_TZ).isoformat()
 
 # Someone whose own day is never the UTC day at the moment the test runs:
-# fourteen hours ahead in the second half of the UTC day, eleven behind in
-# the first.
+# fourteen hours ahead from 10:00 UTC on, eleven behind before that (eleven
+# behind is already the UTC day from 11:00).
 FAR = {"email": "far@greensglobal.com", "level": 1}
-FAR_ZONE = "Pacific/Kiritimati" if datetime.now(timezone.utc).hour >= 12 else "Pacific/Pago_Pago"
+FAR_ZONE = "Pacific/Kiritimati" if datetime.now(timezone.utc).hour >= 10 else "Pacific/Pago_Pago"
 
 
 class _StartDateCase(unittest.TestCase):

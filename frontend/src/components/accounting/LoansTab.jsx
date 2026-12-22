@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Calculator, ChevronDown, ChevronRight, Database, FileText, FolderOpen, FolderUp, Gauge, Landmark, ListFilter, Mail, MoreHorizontal, PenLine, Pencil } from 'lucide-react';
 import { api } from '../../api';
+import { getCached, putCached } from '../../lib/offline/store';
 import Amount, { formatAmount, parseAmountInput } from './Amount';
-import { formatDate } from '../../lib/datetime';
+import { formatDate, formatDateTime } from '../../lib/datetime';
 import { BarMore, BarSearch, ControlBar, CustomizeButton, DENSITIES, EntitiesPicker, ExportMenu, Pager, PeriodStepper, SyncButton, ValuesPicker, control, fitSelect, widest } from './reportControls';
 import { useCustomizePrefs, useFitHeight, usePaged } from './tableHooks';
 import { TableViewBar, ViewHead, useTableView, viewCells, viewTable } from './tableView';
@@ -493,11 +494,23 @@ export default function LoansTab({ canEdit = false }) {
   const [box, setBox] = useState(null);
   const fit = useFitHeight(box);   // item 05: the loans scroll inside their own box
   const key = JSON.stringify([period.from, period.to, picked, reloads, ts.tick]);
+  // The accounting audit, 12/22/2026 (item 8): the first open waited about 40
+  // seconds on the ledger. The last answer for the same start and entities is
+  // kept on this device for this person (the offline store: cleared on sign
+  // out and Act As) and shown at once, said in a quiet line, while the fresh
+  // one is read - the fresh answer always replaces it, so a loan added
+  // anywhere still shows (Oct 6).
+  const keptName = `accounting:loans-review:${period.from}|${[...picked].sort().join(',')}`;
   useEffect(() => {
     let alive = true;
+    if (!res.data) {
+      getCached(keptName).then((hit) => {
+        if (alive && hit?.data) setRes((cur) => (cur.data ? cur : { key: 'kept', data: hit.data, error: null, keptAt: hit.savedAt }));
+      });
+    }
     const read = api.getLoansReviewSlow || api.getLoansReview;
     ts.read(() => read({ from: period.from, to: period.to, entities: picked }))
-      .then((d) => { if (alive) setRes({ key, data: d, error: null }); })
+      .then((d) => { if (alive) { setRes({ key, data: d, error: null }); putCached(keptName, d); } })
       .catch((e) => { if (alive) setRes({ key, data: null, error: e }); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -940,6 +953,7 @@ export default function LoansTab({ canEdit = false }) {
           <button type="button" onClick={() => setSent(null)} style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontSize: 12, color: 'var(--text-muted)', cursor: 'pointer', textDecoration: 'underline' }}>Dismiss</button>
         </div>
       )}
+      {loading && res.keptAt && <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Showing the copy from {formatDateTime(res.keptAt)} - reading the ledger again.</div>}
       {(review?.notes || []).length > 0 && <div style={{ fontSize: 13, color: 'var(--warn-fg)' }}><WarnMark />{review.notes.join(' · ')} - open again to retry.</div>}
       {view === 'loans' && offersOpen && offers.length > 0 && <LoanTermOffers offers={offers} busy={filling} onApply={fillOffers} onClose={() => setOffersOpen(false)} />}
 

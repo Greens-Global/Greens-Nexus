@@ -2695,6 +2695,8 @@ export const api = {
   getAskOffsets:       (entryIds) => req(`/accounting/ask/offsets?entries=${encodeURIComponent(entryIds.join(','))}`, { timeoutMs: 120_000 }),
   getAskGlAccounts:    ()         => req('/accounting/ask/gl-accounts'),
   saveAskNote:         (body)     => req('/accounting/ask/lines/note', { method: 'PUT', body: JSON.stringify(body) }),
+  // Who Should Answer a line (Neil, 12/21/2026): Nexus only, never sent to Intacct.
+  saveAskAnswerBy:     (body)     => req('/accounting/ask/lines/answer-by', { method: 'PUT', body: JSON.stringify(body) }),
   proposeAskReclass:   (body)     => req('/accounting/ask/lines/reclass', { method: 'POST', body: JSON.stringify(body) }),
   sendBackAskReclass:  (id, note = '') => req(`/accounting/ask/reviews/${encodeURIComponent(id)}/send-back`, { method: 'POST', body: JSON.stringify({ note }) }),
   pushAskReclass:      (id, previewId = '') => req(`/accounting/ask/reviews/${encodeURIComponent(id)}/push`, { method: 'POST', body: JSON.stringify({ previewId }), timeoutMs: 120_000 }),
@@ -2704,6 +2706,12 @@ export const api = {
   pushAskBatch:        (previewId, ids) => req('/accounting/ask/reviews/push', { method: 'POST', body: JSON.stringify({ previewId, ids }), timeoutMs: 180_000 }),
   getAskPushLog:       (reviewId = '') => req(`/accounting/ask/push-log${reviewId ? `?review=${encodeURIComponent(reviewId)}` : ''}`),
   exportAskReclasses:  (id = '')  => reqBlob(`/accounting/ask/reviews/export.csv${id ? `?id=${encodeURIComponent(id)}` : ''}`),
+  // Push Reclasses as its own page (Neil, 12/21/2026): what waits, the push
+  // history, and Undo / Edit & Push Again (they stage; the push is the one above).
+  getAskPushReady:     ()         => req('/accounting/ask/push-ready'),
+  getAskPushHistory:   (p = {})   => req(`/accounting/ask/push-history?${new URLSearchParams(Object.entries(p).filter(([, v]) => v !== '' && v !== null && v !== undefined))}`),
+  undoAskPush:         (id)       => req(`/accounting/ask/push-log/${encodeURIComponent(id)}/undo`, { method: 'POST', timeoutMs: 120_000 }),
+  editAskPush:         (id, body) => req(`/accounting/ask/push-log/${encodeURIComponent(id)}/edit`, { method: 'POST', body: JSON.stringify(body), timeoutMs: 120_000 }),
   // ── Dashboard Essentials tiles (Oct 7): My Work, My Team, Announcements.
   //    routers/my_work.py, my_team.py (supervisor+), announcements.py.
   //    My Day reads getMyBriefing / actOnMyBriefing; My Time reads

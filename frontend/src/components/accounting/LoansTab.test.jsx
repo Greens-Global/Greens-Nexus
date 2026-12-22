@@ -63,6 +63,13 @@ const proposals = {
 const scanning = (done, total) => ({ scanning: true, done, total, startedAt: '2026-10-02T18:00:00Z' });
 const ENTITIES = [{ code: '15000', name: 'Greens Escondido, LLC.' }, { code: '56000', name: 'MCD Services, Inc.' }, { code: '12000', name: 'Greens Global, Inc.' }, { code: 'H13000', name: '(H) Old Holdings LLC' }];
 
+// The last answer kept on this device (the accounting audit, 12/22/2026, item 8).
+const kept = vi.hoisted(() => ({ hit: null, saved: [] }));
+vi.mock('../../lib/offline/store', () => ({
+  getCached: vi.fn(async () => kept.hit),
+  putCached: vi.fn(async (name, data) => { kept.saved.push({ name, data }); return true; }),
+}));
+
 vi.mock('../../api', () => ({
   api: {
     getLoansReview: vi.fn(async () => review),
@@ -97,6 +104,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   resetAccountingPrefs();
   try { localStorage.clear(); } catch { /* private */ }
+  kept.hit = null;
+  kept.saved = [];
   api.getLoansReview.mockImplementation(async () => review);
   api.getLoanProposalsAsOf.mockImplementation(async () => proposals);
   api.getLoanHistory.mockImplementation(async (_id, { from }) => history(from));
@@ -118,6 +127,24 @@ const showBoxes = () => fireEvent.click(screen.getByRole('button', { name: 'Colu
 // The standard table view's panels load on first use (10/23 item 01): fetched
 // once up front, so a busy run never waits on them inside a test.
 beforeAll(async () => { await import('./tableView/panels'); }, 30000);
+describe('LoansTab - the first open', () => {
+  // The accounting audit, 12/22/2026 (item 8): about 40 seconds before any loan
+  // showed. The last answer is shown at once, said in a quiet line, and the
+  // fresh one replaces it when the ledger answers.
+  it('shows the kept copy while the ledger is read, then the fresh answer', async () => {
+    kept.hit = { data: { ...review, loans: [loan({ lender: 'Kept Lender' })] }, savedAt: '2026-12-22T16:00:00Z' };
+    let answer;
+    api.getLoansReview.mockImplementation(() => new Promise((r) => { answer = r; }));
+    render(<LoansTab canEdit />);
+    expect((await screen.findAllByText('Kept Lender')).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Showing the copy from .* - reading the ledger again/)).toBeTruthy();
+    await act(async () => { answer(review); });
+    await waitFor(() => expect(screen.queryByText('Kept Lender')).toBeNull());
+    expect(screen.queryByText(/reading the ledger again/)).toBeNull();
+    expect(kept.saved.at(-1).data).toBe(review);
+  });
+});
+
 describe('LoansTab', () => {
   it('lists the open loans with the columns asked for, closed ones hidden', async () => {
     render(<LoansTab canEdit />);
