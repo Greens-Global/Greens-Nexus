@@ -123,7 +123,7 @@ export default function PublicVaultShare({ token }) {
         {info && !ended && !shown && sent && (<>
           <p style={{ fontSize: 14, color: ink, margin: '0 0 8px' }}>We sent a 6-digit code to <b>{sent.target}</b>. It works for 10 minutes.</p>
           {sent.devCode && <p style={{ fontSize: 12, color: '#92400e', background: '#fef3c7', padding: '6px 10px', borderRadius: 8 }}>Local test: the code is {sent.devCode}.</p>}
-          <input style={input} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="000000" autoFocus aria-label="One-time code"
+          <input style={input} inputMode="numeric" autoComplete="one-time-code" placeholder="000000" autoFocus aria-label="One-time code"
             value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} onKeyDown={(e) => { if (e.key === 'Enter') authenticate(); }} />
           <div style={{ marginTop: 14, display: 'flex', justifyContent: 'space-between', gap: 8 }}>
             <button type="button" style={ghost} onClick={() => { setSent(null); setError(''); }}>Back</button>

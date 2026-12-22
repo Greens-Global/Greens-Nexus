@@ -106,6 +106,7 @@ KNOWN_PUBLIC = {
                                            # token pattern, revocable by rotating their salt; only what they may
                                            # read (changelog_reach.visible), no-store, in SENSITIVE_PREFIXES
     "/esign/public/{token}/sign",          # + access-code lockout
+    "/esign/public/{token}/progress",      # + access-code lockout, consent and one-time code
     "/esign/public/{token}/decline",       # + per-IP guessing throttle
     "/esign/public/{token}/download",
     # UETA section 8 retention copy - same token credential, same access-code

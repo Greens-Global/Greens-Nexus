@@ -308,7 +308,7 @@ export function VaultOtpModal({ onClose, onVerified, title = "Verify Your Identi
       <label style={{ display: "block", marginBottom: 10 }}>
         <span className="cv-label">Enter the 6-digit code</span>
         <input value={code} onChange={(e) => { setCode(e.target.value.replace(/\D/g, "").slice(0, 6)); setError(""); }}
-          placeholder="000 000" maxLength={6} className="cv-ipt cv-mono" style={{ ...codeInput, marginTop: 5 }} autoFocus
+          placeholder="000 000" className="cv-ipt cv-mono" style={{ ...codeInput, marginTop: 5 }} autoFocus
           inputMode="numeric" autoComplete="one-time-code" aria-label="6-digit code"
           onKeyDown={(e) => e.key === "Enter" && code.length === 6 && verify()} />
       </label>
@@ -633,7 +633,7 @@ export function PersonalLockGate({ userEmail, onClose, onUnlocked }) {
       <CodeSent target={challenge?.target} devCode={challenge?.devCode} />
       <label style={{ display: "block", marginBottom: 10 }}>
         <span className="cv-label">Enter the 6-digit code</span>
-        <input value={code} onChange={(e) => { setCode(e.target.value.replace(/\D/g, "").slice(0, 6)); setError(""); }} placeholder="000 000" maxLength={6} className="cv-ipt cv-mono" style={{ ...codeInput, marginTop: 5 }} autoFocus
+        <input value={code} onChange={(e) => { setCode(e.target.value.replace(/\D/g, "").slice(0, 6)); setError(""); }} placeholder="000 000" className="cv-ipt cv-mono" style={{ ...codeInput, marginTop: 5 }} autoFocus
           onKeyDown={(e) => e.key === "Enter" && code.length === 6 && setStep("new-password")} />
       </label>
       {error && <div style={{ fontSize: 12, color: "var(--cv-rose)", marginBottom: 8 }}>{error}</div>}
