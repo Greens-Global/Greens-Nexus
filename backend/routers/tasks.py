@@ -6000,11 +6000,42 @@ def list_attachments(task_id: str, user: dict = Depends(get_current_user), db: S
     versions are GET /tasks/attachments/{id}/versions; `versionCount` says
     whether there are any."""
     _wall_task(db, user, task_id)   # company wall
-    rows = db.query(models.TaskAttachment).filter(models.TaskAttachment.task_id == task_id).all()
+    return _files_out(db.query(models.TaskAttachment).filter(models.TaskAttachment.task_id == task_id).all())
+
+
+def _files_out(rows) -> list:
     # groupAddedBy: who uploaded the file's FIRST version - with an editor,
     # the only one who may upload a new version (add_attachment_version).
     return [{**attachment_to_dict(a), "versionCount": n, "groupAddedBy": _nz(first.added_by)}
             for a, n, first in current_versions(rows)]
+
+
+MAX_FILE_LISTS = 500   # tasks one POST /tasks/attachments/list answers for
+
+
+class AttachmentListBody(BaseModel):
+    taskIds: list[str] = []
+
+
+@router.post("/attachments/list")
+def list_attachments_of(body: AttachmentListBody, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The files of many tasks in one read, for the Files view (it used to ask
+    task by task, on every refresh). A POST only because the ids do not fit an
+    address; it writes nothing. The same tasks list_attachments answers for: one
+    the caller cannot see, or that is gone, is left out."""
+    ids = list(dict.fromkeys(i for i in body.taskIds if i))
+    if len(ids) > MAX_FILE_LISTS:
+        raise HTTPException(422, f"At most {MAX_FILE_LISTS} tasks at a time.")
+    tasks = wall_tasks(db, user, _tasks_by_ids(db, ids))
+    if tasks and not is_manager(user):
+        visible, parents = visible_project_ids(db, user), ParentSight(db, tasks, user=user)
+        # The lists' rule first (no read per task), then the rest of _wall_task's.
+        tasks = [t for t in tasks if task_is_visible(t, user, visible, parents)
+                 or task_visible_to(db, user, t, visible, parents)]
+    if not tasks:
+        return []
+    return _files_out(db.query(models.TaskAttachment)
+                      .filter(models.TaskAttachment.task_id.in_([t.id for t in tasks])).all())
 
 
 _URL_SCHEME_RE = re.compile(r"^https?://", re.I)
