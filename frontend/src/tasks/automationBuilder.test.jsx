@@ -2,6 +2,9 @@
 // triggers and actions (Oct 22 2026): custom field pickers, Create Task,
 // Move to Project and Send Email. The vocabulary itself is covered by
 // automationRules.test.js; the engine by backend test_task_automation_gaps.py.
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 
@@ -168,5 +171,62 @@ describe('custom field trigger and condition', () => {
     save();
     expect(onSave).not.toHaveBeenCalled();
     expect(screen.getByText('Pick the custom field the rule watches.')).toBeTruthy();
+  });
+});
+
+// The boxes used to hand back an object the form read as nothing, so no rule
+// naming a project, team or field could be saved (12/22/2026). The rule built
+// here is the one test_task_automation_gaps.py saves and runs on the server.
+describe('project, team and custom field boxes', () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const { rule: expected } = JSON.parse(readFileSync(join(here, '../../../backend/task_rule_form_cases.json'), 'utf8'));
+  // The nth box still showing `placeholder`, then the option called `label`.
+  const pick = (placeholder, label, nth = 0) => {
+    fireEvent.click(screen.getAllByRole('button', { name: placeholder })[nth]);
+    const rows = [...document.querySelectorAll('.nx-menu-row')].filter((r) => r.textContent === label);
+    expect(rows.length).toBe(1);
+    fireEvent.click(rows[0]);
+  };
+  const choose = (from, to) => fireEvent.change(screen.getAllByDisplayValue(from).at(-1), { target: { value: to } });
+
+  it('saves the rule that was picked', () => {
+    const onSave = vi.fn();
+    const teams = [{ id: 'team1', name: 'Site Crew' }];
+    render(<RuleModal rule={null} ctx={{ ...ctx, teams }} onClose={() => {}} onSave={onSave} />);
+    fireEvent.change(screen.getByPlaceholderText(/Escalate anything/), { target: { value: 'Route it' } });
+    choose('When status changes', 'custom_field_changed');
+    pick('Choose a custom field', 'Budget Status');
+    choose('Any value', 'over');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add Condition' }));
+    pick('Choose a project', 'Ops');
+    fireEvent.click(screen.getByRole('button', { name: 'Add Condition' }));
+    choose('Project', 'team');
+    pick('Choose a team', 'Site Crew');
+    fireEvent.click(screen.getByRole('button', { name: 'Add Condition' }));
+    choose('Project', 'custom_field');
+    pick('Choose a custom field', 'Budget Status');
+    choose('Choose an option', 'over');
+
+    choose('Set Priority', 'create_task');
+    pick('Same Project', 'Build');
+    fireEvent.click(screen.getByRole('button', { name: 'Add Action' }));
+    choose('Set Priority', 'set_custom_field');
+    pick('Choose a custom field', 'Budget Status');
+    choose('Clear the Field', 'ok');
+    fireEvent.click(screen.getByRole('button', { name: 'Add Action' }));
+    choose('Set Priority', 'move_to_project');
+    pick('Choose a project', 'Build');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add Rule' }));
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.mock.calls[0][0]).toEqual(expected);
+  });
+
+  it('picks the project a trigger watches, and Any Project again', () => {
+    const onSave = open({ name: 'Moved', enabled: true, trigger: { type: 'moved_to_project', value: 'p1' }, conditions: [], actions: [{ type: 'set_priority', value: 'high' }] });
+    pick('Ops', 'Build');
+    save();
+    expect(onSave.mock.calls[0][0].trigger).toEqual({ type: 'moved_to_project', value: 'p2' });
   });
 });

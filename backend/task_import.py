@@ -562,7 +562,9 @@ def _parse_field(ctx: _Context, r: _Row, f, value) -> None:
         else:
             r.warnings.append(f"{name} \"{text}\" is not Yes or No - left empty.")
     elif kind in ("select", "multiselect"):
-        options = {_norm(o["label"]): o["label"] for o in normalize_field_options(f.options or [])}
+        # The id, never the name: a renamed option keeps its old id, which can
+        # be another option's name now.
+        options = {_norm(o["label"]): o["id"] for o in normalize_field_options(f.options or [])}
         picked = []
         for label in ([text] if kind == "select" else _split(text)):
             hit = options.get(_norm(label))
@@ -894,6 +896,12 @@ def _create(ctx: _Context, body, good: list[_Row], used_sections: set, used_opti
         add = [{"label": lbl} for key, lbl in opts.items() if key not in have]
         if add:
             f.options = normalize_field_options(list(f.options or []) + add)
+        # The options this import adds were matched by name; store their ids.
+        ids = {o["label"]: o["id"] for o in normalize_field_options(f.options or []) if o["label"] in opts.values()}
+        for r in good:
+            if any(f_id == fid for f_id, _ in r.new_opts):
+                v = r.values[fid]
+                r.values[fid] = [ids.get(x, x) for x in v] if isinstance(v, list) else ids.get(v, v)
         ctx.defs[fid] = f
 
     rules = task_automation._enabled_rules(db)

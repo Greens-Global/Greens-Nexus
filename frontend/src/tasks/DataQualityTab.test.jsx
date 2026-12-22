@@ -111,4 +111,56 @@ describe('Data Quality table', () => {
     fireEvent.click(screen.getByText('All Gaps (2)'));
     expect(screen.queryByText(/Overdue More Than/)).toBeNull();
   });
+
+  const pick = (from, to) => { fireEvent.click(screen.getByText(from)); fireEvent.click(screen.getByText(to)); };
+  const tick = (title) => fireEvent.click(screen.getByText(title).closest('.nx-row-hover').querySelector('input[type=checkbox]'));
+
+  it('the batch is the ticked rows on screen (12/22/2026)', () => {
+    const s = store();
+    const { rerender } = render(<DataQualityTab store={s} />);
+    tick('Test');
+    tick('No date');
+    expect(screen.getByText('2 selected')).toBeTruthy();
+    pick('All Gaps (2)', 'Missing Due Date (1)');
+    expect(screen.getByText('1 selected')).toBeTruthy();
+    fireEvent.change(screen.getByDisplayValue('Priority…'), { target: { value: 'low' } });
+    expect(s.bulkUpdate).toHaveBeenCalledWith(['b'], { priority: 'low' });
+    // A ticked row whose gap was just fixed is off the list, and the batch.
+    pick('Missing Due Date (1)', 'All Gaps (2)');
+    tick('Test');
+    rerender(<DataQualityTab store={{ ...s, tasks: s.tasks.map((t) => (t.id === 'a' ? { ...t, teamId: 't1' } : t)) }} />);
+    expect(screen.queryByText(/ selected$/)).toBeNull();
+  });
+
+  it("reads a subtask's project from its parent", () => {
+    const full = { dueOn: '2026-12-01', priority: 'low', teamId: 't1', assigneeIds: ['s@x.com'] };
+    const tasks = [
+      { id: 'p', title: 'Parent', projectId: 'p1', ...full },
+      { id: 's1', title: 'Whole subtask', projectId: '', parentTaskId: 'p', ...full },
+      { id: 's2', title: 'Undated subtask', projectId: '', parentTaskId: 'p', ...full, dueOn: '' },
+      { id: 'x', title: 'Loose task', projectId: '', ...full },
+    ];
+    render(<DataQualityTab store={store({ tasks, taskById: Object.fromEntries(tasks.map((t) => [t.id, t])) })} />);
+    expect(screen.queryByText('Whole subtask')).toBeNull();
+    expect(screen.getByText('Undated subtask').closest('.nx-row-hover').textContent).toContain('Test Project');
+    fireEvent.click(screen.getByText('All Gaps (2)'));
+    expect(screen.getByText('Missing Project (1)')).toBeTruthy();
+  });
+
+  it('keeps its place when the tasks refresh, and still shows rows when the list shrinks', () => {
+    const many = Array.from({ length: 200 }, (_, i) => ({ id: `t${i}`, title: `Task ${String(i).padStart(3, '0')}`, dueOn: '', projectId: 'p1', priority: 'low', teamId: 't1', assigneeIds: ['s@x.com'] }));
+    const s = store({ tasks: many });
+    const { container, rerender } = render(<DataQualityTab store={s} />);
+    const box = container.querySelector('.nx-scroll');
+    box.scrollTop = 3800;
+    fireEvent.scroll(box);
+    expect(screen.getByText('Task 100')).toBeTruthy();
+    rerender(<DataQualityTab store={{ ...s, tasks: [...many] }} />);
+    expect(box.scrollTop).toBe(3800);
+    expect(screen.getByText('Task 100')).toBeTruthy();
+    rerender(<DataQualityTab store={{ ...s, tasks: many.slice(0, 20) }} />);
+    expect(screen.getByText('Task 019')).toBeTruthy();
+    fireEvent.click(screen.getByTitle('Sort by Priority'));
+    expect(box.scrollTop).toBe(0);
+  });
 });

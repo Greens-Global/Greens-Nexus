@@ -682,8 +682,12 @@ export const fieldsForProjectEntity = (customFields) =>
   (customFields || []).filter((f) => (f.appliesTo || []).includes('project'));
 
 // The chosen option object for a select value, so callers can render its color.
-export const fieldOption = (field, value) =>
-  (field?.options || []).find((o) => (o?.id ?? o) === value || (o?.label ?? o) === value) || null;
+// The id is asked first: an option keeps its id when it is renamed, so one
+// option's name can be the id another one was made with.
+export const fieldOption = (field, value) => {
+  const opts = field?.options || [];
+  return opts.find((o) => (o?.id ?? o) === value) || opts.find((o) => (o?.label ?? o) === value) || null;
+};
 
 // A project row -> the shape the Edit Project form holds. Lives here rather than
 // in ProjectsView so both that screen and the project workspace's own Edit

@@ -758,10 +758,15 @@ export function ProjectModal({ form, setForm, people, portfolios, onClose, onSav
       const toAssign = teamIds.filter((tid) => !wasAssigned.includes(tid));
       const toUnassign = wasAssigned.filter((tid) => !teamIds.includes(tid));
       const projectsOf = (tid) => teamProjectIds(teams.find((t) => t.id === tid));
+      const refused = [];
       await Promise.all([
-        ...toAssign.map((tid) => updateTeam(tid, { project_ids: [...projectsOf(tid), pid] }).catch(() => {})),
-        ...toUnassign.map((tid) => updateTeam(tid, { project_ids: projectsOf(tid).filter((x) => x !== pid) }).catch(() => {})),
+        ...toAssign.map((tid) => updateTeam(tid, { project_ids: [...projectsOf(tid), pid] }).catch((e) => refused.push([tid, e]))),
+        ...toUnassign.map((tid) => updateTeam(tid, { project_ids: projectsOf(tid).filter((x) => x !== pid) }).catch((e) => refused.push([tid, e]))),
       ]);
+      // The project itself is saved: say which teams did not change, then close.
+      if (refused.length) {
+        dialog.alert(`The project was saved, but its teams did not change (${refused.map(([tid]) => teams.find((t) => t.id === tid)?.name || 'a team').join(', ')}): ${refused[0][1]?.message || 'please try again.'}`);
+      }
       onSaved(project);
     } catch (e) {
       setSaving(false);

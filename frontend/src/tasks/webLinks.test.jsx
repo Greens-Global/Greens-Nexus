@@ -240,7 +240,7 @@ describe('links in the task drawer', () => {
 
 describe('the Files view', () => {
   it('lists a link with its website, opening in a new tab - no download, no viewer', async () => {
-    api.getTaskAttachments = vi.fn(() => Promise.resolve([LINK]));
+    api.getTaskAttachmentsOf = vi.fn(() => Promise.resolve([{ ...LINK, taskId: task.id }]));
     render(<FilesView tasks={[task]} onOpen={() => {}} nameOf={(e) => e} />);
     const a = await screen.findByTestId('files-web-link');
     expect(a.getAttribute('href')).toBe(LINK.url);

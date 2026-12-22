@@ -127,6 +127,65 @@ class Base(unittest.TestCase):
         return [a.detail for a in self.db.query(models.TaskActivity).order_by(models.TaskActivity.at).all()]
 
 
+class ManyTasksTests(Base):
+    """POST /tasks/attachments/list: the Files view's one read."""
+    def many(self, ids, user=OWNER):
+        return T.list_attachments_of(T.AttachmentListBody(taskIds=ids), user=user, db=self.db)
+
+    def test_answers_as_the_single_read_does_for_every_task_at_once(self):
+        other = self.task()
+        a = self.attach()
+        self.version(a["id"])
+        self.attach(name="b.pdf", t=other)
+        got = self.many([self.t.id, other.id, self.t.id, "gone", ""])
+        self.assertEqual({r["id"]: r for r in got}, {r["id"]: r for r in self.listed() + self.listed(t=other)})
+        self.assertEqual(len(got), 2)
+        self.assertEqual([r["versionCount"] for r in got if r["taskId"] == self.t.id], [2])
+
+    def test_leaves_out_what_the_caller_could_not_open(self):
+        private = self.task(access_level="restricted")
+        mine = self.task(project_id="", access_level="restricted", assignee_email=OUTSIDER["email"],
+                         assignee_emails=[OUTSIDER["email"]])
+        foreign = self.task(project_id="", company_id=COB)
+        parent = self.task(access_level="restricted")
+        sub = self.task(project_id="", parent_task_id=parent.id, access_level="restricted")
+        ids = [private.id, mine.id, foreign.id, sub.id]
+        for t in (private, mine, foreign, sub):
+            self.db.add(models.TaskAttachment(id=gen_id(), task_id=t.id, name="x", url="data:x", added_at=now_iso()))
+        self.db.commit()
+        self.arm_walls()
+        for user in (OUTSIDER, VIEWER, OWNER, AMGR, {**OUTSIDER, "external": True}):
+            one_by_one = set()
+            for i in ids:
+                try:
+                    one_by_one |= {r["taskId"] for r in T.list_attachments(i, user=user, db=self.db)}
+                except HTTPException:
+                    pass
+            self.assertEqual({r["taskId"] for r in self.many(ids, user)}, one_by_one, user)
+        self.assertEqual({r["taskId"] for r in self.many(ids, OUTSIDER)}, {mine.id})
+        self.assertNotIn(foreign.id, {r["taskId"] for r in self.many(ids, AMGR)})
+
+    def test_reads_do_not_grow_with_the_tasks_and_are_capped(self):
+        from sqlalchemy import event
+        ids = [self.task().id for _ in range(30)]
+        sent = []
+
+        def count(*_a):
+            sent.append(1)
+
+        def statements(some):
+            sent.clear()
+            self.many(some, VIEWER)
+            return len(sent)
+        self.many(ids[:1], VIEWER)   # the settings row is cached from here
+        event.listen(database.engine, "before_cursor_execute", count)
+        try:
+            self.assertEqual(statements(ids[:2]), statements(ids))
+        finally:
+            event.remove(database.engine, "before_cursor_execute", count)
+        self.assertEqual(self.code(lambda: self.many([str(i) for i in range(T.MAX_FILE_LISTS + 1)])), 422)
+
+
 class VersionTests(Base):
     def test_versions_number_up_and_the_list_shows_only_the_latest(self):
         a = self.attach()
