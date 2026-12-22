@@ -352,8 +352,8 @@ export default function MyTasksView({ onNavigate, actions }) {
   // Person / Project / Collaborator sorts order by the NAME on screen, not the
   // email or uuid underneath it - these are the resolvers that do that.
   const sortCtx = useMemo(
-    () => ({ nameOf, projectName: store.projectName, teamName: store.teamName }),
-    [nameOf, store.projectName, store.teamName],
+    () => ({ nameOf, projectName: store.projectName, teamName: store.teamName, statusOrder: store.statusOrder }),
+    [nameOf, store.projectName, store.teamName, store.statusOrder],
   );
   const [openId, setOpenId] = useState(taskIdFromUrl);
   // The link is used once: off the address, so another tab does not open it again.

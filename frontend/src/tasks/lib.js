@@ -836,7 +836,6 @@ const SORTERS = {
   title: (a, b) => (a.title || '').localeCompare(b.title || ''),
   dueOn: (a, b) => (a.dueOn || '9999').localeCompare(b.dueOn || '9999'),
   priority: (a, b) => PRIORITY_ORDER.indexOf(a.priority) - PRIORITY_ORDER.indexOf(b.priority),
-  status: (a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status),
   estimate: byNum((t) => t.estimateHours),
   actual: byNum((t) => t.actualHours),
   // The Timeline column draws a bar from start to due, so it reads as start
@@ -850,6 +849,19 @@ const SORTERS = {
 // view (nameOf/projectName/teamName); without it these degrade to the id,
 // which is exactly what they did before.
 const CTX_SORTERS = {
+  // The built-in statuses, then the custom ones in their own order
+  // (ctx.statusOrder), then any status neither knows, each kept together.
+  // Missed is in no order - nobody can pick it - and sits with Completed.
+  status: (ctx) => {
+    const order = ctx.statusOrder || STATUS_ORDER;
+    const rank = (s) => {
+      if (s === 'missed') return order.indexOf('completed') + 0.5;
+      const n = order.indexOf(s);
+      return n < 0 ? order.length : n;
+    };
+    const of = (t) => t.status || 'not_started';
+    return (a, b) => rank(of(a)) - rank(of(b)) || of(a).localeCompare(of(b));
+  },
   assignee: (ctx) => byText((t) => taskAssignees(t).map((e) => ctx.nameOf?.(e) || e).join(', ')),
   project: (ctx) => byText((t) => (t.projectId ? (ctx.projectName?.(t.projectId) || t.projectId) : '')),
   team: (ctx) => byText((t) => (t.teamId ? (ctx.teamName?.(t.teamId) || t.teamId) : '')),
