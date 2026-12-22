@@ -633,14 +633,15 @@ def local_day(stamp: str) -> str:
 
 
 def early_words(g: models.PerfGoal, on: str = "") -> str:
-    """" 9 days early" - or nothing when it was on or after the day."""
+    """" 9 days early" - or nothing when it was on or after the day, or so
+    far ahead (a due date left at six months) that it says nothing."""
     from datetime import date as _d
     _s, end = goal_period(g)
     on = on or (local_day(g.reached_at) if g.reached_at else "")
     if not end or not on:
         return ""
     n = (_d.fromisoformat(end) - _d.fromisoformat(on)).days
-    return f" {n} {'day' if n == 1 else 'days'} early" if n > 0 else ""
+    return f" {n} {'day' if n == 1 else 'days'} early" if 0 < n <= 45 else ""
 
 
 def is_open(g: models.PerfGoal, today: Optional[str] = None) -> bool:
@@ -864,7 +865,7 @@ def goal_out(db: Session, user: dict, g: models.PerfGoal, *, names: Optional[dic
         "canEdit": can_edit, "canCheckIn": can_edit and md is None, "canApprove": can_approve_goal(db, user, g),
         "canRestore": bool(g.archived_at) and may_change_goal(db, user, g),
         # Where a measured goal's number comes from, in words.
-        "kpiFrom": ((f"{perf_kpis.site_name(db, g.kpi_site)}, from Cubby" if perf_kpis.is_site(g.metric_key) else
+        "kpiFrom": ((f"Cubby ({perf_kpis.site_name(db, g.kpi_site)})" if perf_kpis.is_site(g.metric_key) else
                      "a number entered once a month" if perf_kpis.is_manual(g.metric_key) else
                      perf_kpis.SOURCE.get(g.metric_key, "Nexus").split(".")[0]) if md else ""),
         "kpiSite": g.kpi_site or "",

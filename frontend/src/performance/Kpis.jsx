@@ -35,7 +35,13 @@ export function useKpiOptions(people, on = true, site = '') {
   return on ? got.data : {};
 }
 
-export function KpiPicker({ kpis, value, onChange, noneLabel = '', noneHint = '' }) {
+// `lead` - for one person: the KPIs they have a number for come first and the
+// rest wait behind one line, so the target is never a long scroll away.
+export function KpiPicker({ kpis: every, value, onChange, noneLabel = '', noneHint = '', lead = false }) {
+  const [all, setAll] = useState(false);
+  const has = every.filter((k) => k.now || k.always || k.key === value);
+  const fold = lead && !all && every.some((k) => k.now) && every.length - has.length > 1;
+  const kpis = fold ? has : every;
   const groups = [...new Set(kpis.map((k) => k.group))];
   const row = (key, name, sub, now, word) => (
     <button key={key || 'none'} type="button" role="radio" aria-checked={value === key} className="nx-kpi-row" onClick={() => onChange(key)}>
@@ -52,6 +58,7 @@ export function KpiPicker({ kpis, value, onChange, noneLabel = '', noneHint = ''
           {kpis.filter((k) => k.group === g).map((k) => row(k.key, k.label, k.from, k.now, k.nowWord))}
         </div>
       ))}
+      {fold && <div className="nx-kpi-foot"><button type="button" className="nx-me-link" onClick={() => setAll(true)}>Show {every.length - has.length} More They Have No Number For Yet</button></div>}
       {noneLabel && <div className="nx-kpi-foot">{row('', noneLabel, noneHint)}</div>}
     </div>
   );
@@ -142,7 +149,7 @@ export function KpiFormModal({ ctx, people = [], defaults = {}, onClose, onSaved
         </div>
         <div className="nx-kpi-field"><span style={LBL}>What To Track</span>
           {opts === null ? <SkeletonBlocks count={3} height={40} /> : (
-            <KpiPicker kpis={[...list, { key: NEW, group: 'Something Else', label: 'A New KPI', from: 'Whoever leads them enters it once a month, with a short reason', now: '' }]} value={kpi} onChange={setKpi} />
+            <KpiPicker kpis={[...list, { key: NEW, group: 'Something Else', label: 'A New KPI', from: 'Whoever leads them enters it once a month, with a short reason', now: '', always: true }]} value={kpi} onChange={setKpi} lead={!forRole && owners.length === 1} />
           )}
         </div>
         {fresh && (
@@ -186,11 +193,32 @@ export function KpiLine({ k, children = null }) {
   );
 }
 
+// A new target, or stop it for this person (ended, never deleted - giving it again brings it back).
+function KpiChange({ k, email, first, onClose, onSaved, toastErr }) {
+  const [target, setTarget] = useState(k.target);
+  const save = async () => {
+    if (target === '' || Number(target) === k.target) return false;
+    try { await api.perfKpiGive({ kpi: k.key, target: Number(target), people: [email], sites: k.site ? { [email]: k.site } : {} }); return () => onSaved('Target changed.'); }
+    catch (e) { toastErr?.(e?.message || 'Could not save.'); throw e; }
+  };
+  return (
+    <Modal title={k.name} onClose={onClose} isDirty={Number(target) !== k.target} footer={<>
+      <span style={{ marginRight: 'auto' }}><HoldButton label="Stop Tracking" doneLabel="Stopped" onConfirm={() => api.perfKpiEnd(k.targetId)} onDone={() => onSaved(`${k.name} stopped for ${first}.`)} /></span>
+      <button type="button" className="secondary-btn" onClick={onClose}>Cancel</button>
+      <LoadingButton onClick={save}>Save</LoadingButton></>}>
+      <label className="nx-kpi-field"><span style={LBL}>Target{k.good === 'low' ? ' (At Most)' : ''}{k.unit === '%' ? ' (%)' : ''}</span>
+        <input className="form-input" type="number" inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Target" style={{ ...BIG, width: 140 }} /></label>
+      <p style={{ ...muted, margin: '14px 0 0' }}>{first} is at {k.display || 'no number yet'}, {k.from.toLowerCase().startsWith('entered') ? 'entered once a month' : `from ${k.from.replace(/^(.*), from Cubby$/, 'Cubby ($1)')}`}. They are told when the target changes.</p>
+    </Modal>
+  );
+}
+
 // Somebody's KPIs for whoever leads them: add one, enter a month's number, stop one.
 export function PersonKpis({ ctx, email, name, people = null, onCard, toastOk, toastErr }) {
   const [got, setGot] = useState(null);
   const [add, setAdd] = useState(false);
   const [enter, setEnter] = useState(null);
+  const [change, setChange] = useState(null);
   const told = useRef(onCard);
   useEffect(() => { told.current = onCard; });
   const load = useCallback(() => Promise.resolve(api.perfPersonKpis(email)).then((r) => { setGot(r || {}); told.current?.((r?.kpis || []).some((k) => k.kind === 'scorecard')); })
@@ -214,13 +242,14 @@ export function PersonKpis({ ctx, email, name, people = null, onCard, toastOk, t
           {(k.canEnter || k.canEnd) && (
             <span style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 6 }}>
               {k.canEnter && <button type="button" className="nx-me-link" onClick={() => setEnter(k)}><PenLine size={12} style={{ verticalAlign: -1 }} /> {k.value === null ? 'Enter This Month' : 'Change This Month'}</button>}
-              {k.canEnd && <HoldButton size="sm" label="Stop" doneLabel="Stopped" onConfirm={() => api.perfKpiEnd(k.targetId)} onDone={load} />}
+              {k.canEnd && <button type="button" className="nx-me-link" onClick={() => setChange(k)} aria-label={`Change ${k.name}`}>Change</button>}
             </span>
           )}
         </KpiLine>
       ))}
       {add && <KpiFormModal ctx={ctx} people={people || [{ email, name }]} defaults={{ people: [email] }} toastErr={toastErr} onClose={() => setAdd(false)}
         onSaved={() => { setAdd(false); toastOk?.('KPI added.'); load(); }} />}
+      {change && <KpiChange k={change} email={email} first={first} toastErr={toastErr} onClose={() => setChange(null)} onSaved={(m) => { setChange(null); toastOk?.(m); load(); }} />}
       {enter && <RateModal item={{ kpi: enter.key, name: enter.name, unit: enter.unit, target: enter.target, rating: enter.value === null ? null : { value: enter.value, reason: '' } }}
         person={email} month={enter.month} toastErr={toastErr} onClose={() => setEnter(null)} onSaved={() => { setEnter(null); toastOk?.('Saved.'); load(); }} />}
     </section>

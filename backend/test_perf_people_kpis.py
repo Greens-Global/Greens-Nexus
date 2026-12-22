@@ -253,7 +253,7 @@ class KpiTests(Case):
         self.assertEqual(perf_kpis.site_value(self.db, "site:occupancy", f"{F1},{F2}", t, t), 90.7)   # both, added up
         self.give(U(LEAD, 3), kpi="site:past_due", target=4, people=[EMP], site=F1)
         row = perf_kpis.for_people(self.db, [EMP], trends=True)[EMP][0]
-        self.assertEqual((row["status"], row["targetText"], row["trend"]), ("met", "4% or less", f"Down 1.5 points from {last.strftime('%B')}"))
+        self.assertEqual((row["status"], row["targetText"], row["trend"]), ("met", "4% or less", f"Down 1.5 points from {last.strftime('%b')}"))
         old = (self.today - timedelta(days=40)).isoformat()
         self.assertIsNone(perf_kpis.site_value(self.db, "site:occupancy", F2, old, old))                # no count that day
 
@@ -265,7 +265,7 @@ class KpiTests(Case):
                                                                       kpi_site=F1), 400))
         self.fresh()
         g = self.goal(U(LEAD, 3), owner_email=EMP, title="93% rented", metric_key="site:occupancy", target_value=93, kpi_site=F1, due_on=due)
-        self.assertEqual((g["startValue"], g["progress"], g["kpiFrom"], g["measuredByNexus"], g["canCheckIn"]), (89, 0, "Escondido, from Cubby", True, False))
+        self.assertEqual((g["startValue"], g["progress"], g["kpiFrom"], g["measuredByNexus"], g["canCheckIn"]), (89, 0, "Cubby (Escondido)", True, False))
         snap = self.db.get(models.CubbyDailySnapshot, f"{F1}:{self.today.isoformat()}")
         snap.units_rented = 91
         self.db.commit()

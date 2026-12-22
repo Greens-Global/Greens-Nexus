@@ -203,7 +203,7 @@ export function GoalFormModal({ ctx, goal = null, defaults = {}, parents = [], p
         {kpis && (
           <div style={field}>
             <span style={{ ...LBL, marginBottom: 4 }}>Measured By</span>
-            <KpiPicker kpis={kpis} value={f.metricKey} onChange={set('metricKey')} noneLabel="Not a KPI" noneHint={forMe ? 'You update the progress yourself' : 'They update the progress by hand'} />
+            <KpiPicker kpis={kpis} value={f.metricKey} onChange={set('metricKey')} lead={f.owners.length < 2} noneLabel="Not a KPI" noneHint={forMe ? 'You update the progress yourself' : 'They update the progress by hand'} />
             {siteKpi && <div style={{ marginTop: 10 }}><SitePick opts={opts} sites={sites} onChange={setSites} /></div>}
           </div>
         )}

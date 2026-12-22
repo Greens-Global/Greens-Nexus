@@ -367,7 +367,7 @@ def for_people(db, emails: list, *, trends: bool = False, today: str = "") -> di
         return {}
     start, end = today[:8] + "01", today
     p_start, p_end = _prev_month(start)
-    month = date.fromisoformat(p_end).strftime("%B")
+    month = date.fromisoformat(p_end).strftime("%b")
     roles = roles_of(db, ems)
     targets = live_targets(db, ems)
     # Scorecards in force, for the roles these people hold.

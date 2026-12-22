@@ -34,7 +34,7 @@ const first = (n) => String(n || '').split(' ')[0];
 
 export function GoalLine({ g, onOpen, onAccept, onTalk }) {
   const by = first(g.askedByName);
-  const last = !g.measuredByNexus && g.lastCheckinAt ? `last update ${formatDate(g.lastCheckinAt)}` : '';
+  const last = !g.measuredByNexus && g.status !== 'done' && g.lastCheckinAt ? `last update ${formatDate(g.lastCheckinAt)}` : '';
   return (
     <div className="nx-me-goal" data-goal={g.id} role="listitem">
       <div style={{ minWidth: 0 }}>
@@ -138,7 +138,7 @@ export default function MyHome({ ctx, round = 0, onOpenGoal, onChanged, toastOk,
   const mine = useMemo(() => (goals || []).filter((g) => g.level === 'personal'), [goals]);
   const shared = useMemo(() => (goals || []).filter((g) => g.level !== 'personal'), [goals]);
   const asked = mine.filter((g) => g.canAnswer && !g.talkAt);
-  const list = [...asked, ...mine.filter((g) => !asked.includes(g))];
+  const list = [...asked, ...mine.filter((g) => !asked.includes(g)).sort((a, b) => (a.status === 'done') - (b.status === 'done'))];
   const full = mine.filter((g) => g.status !== 'done').length >= (ctx?.maxGoals || 5);
   const kpis = home?.kpis || [];
   const wins = home?.wins || [];
@@ -170,7 +170,7 @@ export default function MyHome({ ctx, round = 0, onOpenGoal, onChanged, toastOk,
                       onSend={async (t) => { const r = await act(api.perfGoalTalk(g.id, t)); toastOk?.(r?.onAgenda ? `${first(g.askedByName)} has it, and it is on your next 1:1.` : `${first(g.askedByName)} has it.`); }} />}
                   </div>
                 ))}
-                {!list.length && <div style={{ ...muted, padding: '16px 0' }}>Pick one thing you want to be proud of this quarter. Your manager can add one with you, too.</div>}
+                {!list.length && <div style={{ ...muted, padding: '16px 0' }}>No goals yet. Add one, or your manager can add one with you.</div>}
               </div>
             )}
           </section>

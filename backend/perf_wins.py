@@ -115,7 +115,7 @@ def words(first: str, kpis: list, wins: list, site_line: str = "") -> tuple:
     out = [site_line] if site_line else []
     if did:
         out.append(f"{_join(did)}.")
-    if c["measured"]:
+    if c["met"] * 2 > c["measured"]:                    # the page's own line says the count either way
         out.append(f"{c['met']} of {c['measured']} KPIs {'is' if c['measured'] == 1 else 'are'} on target this month.")
     return hello, " ".join(out) or "Pick one thing you want to be proud of this quarter."
 

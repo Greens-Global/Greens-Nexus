@@ -12943,7 +12943,7 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
   .nx-team-bar > :first-child { order: -2; }
   .nx-team-new { order: -1; }
   .nx-team-search { flex: 1 1 100%; height: 44px; }
-  .nx-team-search input { font-size: 16px; }
+  .nx-team-search input { font-size: 16px; /* type-ok: iOS zooms a field under 16px */ }
   .nx-team-toggle, .nx-team-add { min-height: 44px; min-width: 40px; justify-content: center; margin-left: 0; }
 }
 /* Performance > Me (Neil, 12/21/2026): wins first, plain words, hairlines. */
@@ -12963,7 +12963,7 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .nx-me-state { font-size: 13px; font-weight: 600; text-align: right; color: var(--muted); }
 .nx-me-state.is-met { color: var(--wk-brand); }
 .nx-me-win { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 10px; padding: 12px 0; border-bottom: 1px solid color-mix(in srgb, var(--line), transparent 35%); }
-.nx-me-win svg { color: var(--wk-brand); margin-top: 2px; }
+.nx-me-win > svg { color: var(--wk-brand); margin-top: 2px; }
 .nx-me-now { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .nx-me-quick { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 12px 0; }
 .nx-me-quick input { flex: 1 1 200px; min-width: 0; }

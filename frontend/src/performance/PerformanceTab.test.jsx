@@ -119,7 +119,7 @@ describe('Workday > Performance > Me (12/21/2026)', () => {
     m.perfOneOnOnes.mockResolvedValue([]);
     render(<PerformanceTab />);
     expect(await screen.findByText('Hello, Erin.')).toBeTruthy();
-    expect(await screen.findByText(/proud of this quarter/)).toBeTruthy();
+    expect(await screen.findByText(/your manager can add one with you/)).toBeTruthy();
     expect(await screen.findByText('On-Time Arrival')).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'My KPIs' })).toBeNull();
     expect(screen.queryByText(/KPI scorecard/)).toBeNull();              // never a setting they cannot open
