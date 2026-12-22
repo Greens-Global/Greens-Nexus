@@ -2893,6 +2893,7 @@ def person_profile(email: str, user: dict = Depends(get_current_user), db: Sessi
                 "dueOn": _nz(t.due_on), "assigneeId": _nz(t.assignee_email),
                 "dueExtensionCount": int(t.due_extension_count or 0),
                 "projectId": _nz(t.project_id), "cubbyTaskId": _nz(t.cubby_task_id),
+                "teamsWork": email in others.get(t.id, set()),     # listed, never in their figures
                 "projectName": project_names.get(t.project_id or "", "")}
 
     def newest(items):
@@ -2921,7 +2922,12 @@ def person_profile(email: str, user: dict = Depends(get_current_user), db: Sessi
                      [t for t in rows if on_it(t, email) and on_it(t, me)])
 
     today = _today_for(db, email)     # overdue on the person's own day, not the server's
-    open_assigned = [t for t in assigned if not t.completed]
+    # The figures count the person's OWN work: a Cubby team's task is its
+    # finisher's, and while it is open nobody's yet. The lists show them all.
+    import cubby_tasks
+    others = cubby_tasks.not_their_work(db, assigned)
+    own = [t for t in assigned if email not in others.get(t.id, set())]
+    open_assigned = [t for t in own if not t.completed]
     projects = [p for p in walled_projects
                 if (manager or p.id in visible) and not p.archived
                 and (email in email_list(p.member_emails)
@@ -2945,7 +2951,7 @@ def person_profile(email: str, user: dict = Depends(get_current_user), db: Sessi
         },
         "stats": {
             "open": len(open_assigned),
-            "completed": len([t for t in assigned if t.completed]),
+            "completed": len([t for t in own if t.completed]),
             "overdue": len([t for t in open_assigned if t.due_on and t.due_on[:10] < today]),
         },
         "tasks": {"assigned": newest(assigned), "assignedByYou": newest(assigned_by_you),
@@ -2956,7 +2962,7 @@ def person_profile(email: str, user: dict = Depends(get_current_user), db: Sessi
         # How they do against deadlines (task_due.person_record). Only for a
         # manager or the person themselves - a colleague's lateness is not
         # something every peer should be able to read.
-        "deadlineRecord": (task_due.person_record(assigned, email, tz=item_due.zone_for(db, email))
+        "deadlineRecord": (task_due.person_record(own, email, tz=item_due.zone_for(db, email))
                            if (manager or me == email) else None),
     }
 

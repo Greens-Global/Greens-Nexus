@@ -1602,6 +1602,32 @@ def test_the_weekly_counts_a_team_task_for_its_finisher_only(world):
         db.close()
 
 
+def test_performance_and_the_persons_page_count_a_team_task_for_its_finisher_only(world):
+    import perf_metrics
+    from routers.tasks import person_profile
+    _ops(world, "m1", "m2")
+    _unassigned(world, 3, due="2026-11-05")
+    db = SessionLocal()
+    try:
+        # Amy finishes one, late; the other two are still open, and nobody's yet.
+        tid = db.query(models.Task).filter_by(cubby_task_id="task_u0").one().id
+        update_task(tid, TaskUpdate(completed=True), BackgroundTasks(), {"email": AMY, "level": 3, "role": "manager"}, db)
+        got = perf_metrics._tasks(db, [AMY, SAGAR], "2020-01-01", "2099-01-01", "2099-01-01")
+        assert (got[AMY]["tasks_done"]["value"], got[AMY]["tasks_on_time"]["value"]) == (1, 0)
+        assert got[AMY]["tasks_overdue"]["value"] == 0
+        assert got[SAGAR] == perf_metrics._tasks(db, ["nobody@x.com"], "2020-01-01", "2099-01-01", "2099-01-01")["nobody@x.com"]
+        amy = person_profile(AMY, user=ADMIN, db=db)
+        assert amy["stats"] == {"open": 0, "completed": 1, "overdue": 0}
+        assert len(amy["tasks"]["assigned"]) == 3                        # the lists still show them all
+        assert [r["teamsWork"] for r in amy["tasks"]["assigned"]].count(True) == 2
+        sagar = person_profile(SAGAR, user=ADMIN, db=db)
+        assert sagar["stats"] == {"open": 0, "completed": 0, "overdue": 0}
+        import task_due
+        assert sagar["deadlineRecord"] == task_due.person_record([], SAGAR)
+    finally:
+        db.close()
+
+
 def test_the_team_queries_shape_rows(monkeypatch):
     seen = []
 

@@ -69,7 +69,9 @@ export default function PersonView({ email, name, onBack, onOpenProject, onViewA
   // number listed. The filter then CASCADES (Sagar, Oct 27): every tab below
   // shows and counts only the matching tasks, and switching tabs keeps it -
   // it used to clear on a tab click and leave the counts unfiltered.
-  const matches = (t) => (!statusFilter ? true
+  // A Cubby team's task counts for whoever finished it, not for everyone on
+  // the team (`teamsWork`): listed under All, in none of the three figures.
+  const matches = (t) => (!statusFilter ? true : t.teamsWork ? false
     : statusFilter === 'completed' ? t.completed
       : statusFilter === 'overdue' ? (!t.completed && t.dueOn && t.dueOn < today)
         : !t.completed); // 'open'
@@ -99,7 +101,7 @@ export default function PersonView({ email, name, onBack, onOpenProject, onViewA
   // The rollup counts the same rows the list shows - the ASSIGNED bucket,
   // overdue by the viewer's own today - so a number clicked is the number
   // listed (the server's stats used its own clock and a capped list).
-  const assignedRows = data?.tasks?.assigned;
+  const assignedRows = data?.tasks?.assigned?.filter((t) => !t.teamsWork);
   const stats = !assignedRows ? (data?.stats || {}) : {
     open: assignedRows.filter((t) => !t.completed).length,
     overdue: assignedRows.filter((t) => !t.completed && t.dueOn && t.dueOn < today).length,
