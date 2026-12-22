@@ -117,7 +117,7 @@ export function RefiSpreadPanel() {
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => {
     setErr('');
-    api.markets().then((d) => setSaved(String(d?.refiSpreadPct ?? 2))).catch((e) => setErr(e?.message || 'Could not load the spread.'));
+    api.markets().then((d) => setSaved(Number(Number.isFinite(d?.refiSpreadPct) ? d.refiSpreadPct : 2).toFixed(2))).catch((e) => setErr(e?.message || 'Could not load the spread.'));
   }, []);
   useEffect(() => { load(); }, [load]);
   const { draft, setDraft, dirty, reset } = useDraft(saved);
@@ -125,7 +125,7 @@ export function RefiSpreadPanel() {
   const save = async () => {
     if (bad) return;
     setBusy(true); setErr('');
-    try { const r = await api.saveRefiSpread(Number(draft)); setSaved(String(r.refiSpreadPct)); }
+    try { const r = await api.saveRefiSpread(Number(draft)); setSaved(Number(r.refiSpreadPct).toFixed(2)); }
     catch (e) { setErr(e?.message || 'Could not save the spread.'); }
     finally { setBusy(false); }
   };
@@ -134,7 +134,7 @@ export function RefiSpreadPanel() {
   if (saved == null) return <SkeletonBlocks count={1} height={44} borderRadius={10} />;
   return (
     <div>
-      <SettingRow title="Refinance Spread"
+      <SettingRow title="Spread Over the 10-Year"
         desc="Accounting > Loans says what the loans due in the next 24 months would cost a year more refinanced at today's 10-Year Treasury plus this."
         control={<NumberBox value={draft ?? ''} onChange={setDraft} min={0} max={10} step="0.05" unit="%" label="Refinance spread" width={84} />} />
       {err && <div role="alert" style={{ color: 'var(--danger, #b42318)', fontSize: 12, marginTop: 6 }}>{err}</div>}
