@@ -9,7 +9,7 @@
 // sentence can run 60 characters) and a box on the right half of the page
 // anchors its note to the page's right edge, so it never runs off the page.
 import { useState } from 'react';
-import { applyMask, formatCount, formatPlaceholder, formatInputMode } from '../../lib/fieldFormats';
+import { applyMask, fieldFormat, formatCount, formatPlaceholder, formatInputMode } from '../../lib/fieldFormats';
 
 // Where the note sits: under the box, left-aligned with it on the left half
 // of the page, hugging the page's right edge on the right half.
@@ -20,7 +20,7 @@ function noteAnchor(style) {
 }
 
 export default function SignTextField({ field: f, value, onChange, disabled = false, style, inputStyle, error = '', innerRef }) {
-  const fmt = f.format || '';
+  const fmt = fieldFormat(f);
   const [focused, setFocused] = useState(false);
   const count = fmt && !error && focused ? formatCount(fmt, value) : '';
   const note = error || count;
