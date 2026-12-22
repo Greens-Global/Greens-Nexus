@@ -398,6 +398,7 @@ async def propose(body: ReclassBody, who: dict = Depends(caller)):
                 r.reclass_status, r.proposed_by, r.proposed_at, r.review_note = ama_review.AWAITING, me, now, ""
                 bell_accounting.settle_sent_back(db, r.id)    # a new pick answers "Sent Back" - before the rewrite below
                 r.approved_by, r.approved_at, r.push_mode, r.intacct_ref = "", "", "", ""
+                r.undo_of = ""          # a change of its own is not an Undo
                 ama_review.log(r, me, f"Proposed {what}", now)
                 pick = f"GL {to}{(' ' + title) if title else ''}{party_txt}" if to else ""
                 said = ", ".join(x for x in (pick or party_txt.lstrip(", "), "a new memo" if memo_to else "", pick_txt) if x)
@@ -658,9 +659,10 @@ async def _plan(rvs: list[dict], use_intacct: bool, closed: str, me: str) -> lis
         key = str(batch.get("recordNo") or rv["entryId"])
         g = groups.get(key)
         if g is None:
-            g = groups[key] = {"key": key, "batch": batch, "targets": [], "problems": list(ama_review.entry_problems(batch, closed)), "done": []}
+            g = groups[key] = {"key": key, "batch": batch, "targets": [], "problems": list(ama_review.entry_problems(batch, closed)), "done": [], "ids": []}
         elif ama_review.fingerprint(batch) != ama_review.fingerprint(g["batch"]):
             g["problems"].append("The entry changed while it was being read. Preview again.")
+        g["ids"].append(rv["id"])
         why, done = ama_review.line_problem(g["batch"], idx, rv)
         if why:
             g["problems"].append(f"{rv['reclassRef']}: {why}")
@@ -692,13 +694,16 @@ async def _plan(rvs: list[dict], use_intacct: bool, closed: str, me: str) -> lis
             "alreadyDone": len(g["done"]) == len(g["targets"]) and bool(g["targets"]), "problems": g["problems"],
             "reviewIds": sorted(rv["id"] for _, rv in g["targets"]), "memoLines": sorted(memo_lines),
             "changedFields": {str(i): sorted(f) for i, f in changed.items()},
+            "ids": sorted(g["ids"]),
         })
     return out
 
 
 def _public(entry: dict) -> dict:
     """A planned entry as the screen sees it (no raw read)."""
-    return {k: entry[k] for k in ("key", "entryNo", "journal", "date", "state", "title", "source", "changes", "lineCount", "alreadyDone", "problems", "update")}
+    # `ids`: every picked line on the entry, held or not - Push Reclasses
+    # shows a held line's reasons from its own entry.
+    return {k: entry[k] for k in ("key", "entryNo", "journal", "date", "state", "title", "source", "changes", "lineCount", "alreadyDone", "problems", "update", "ids")}
 
 
 def _live_and_source() -> tuple[bool, bool]:
@@ -975,3 +980,411 @@ async def export_csv(id: Optional[str] = None, who: dict = Depends(caller)):
     text = await asyncio.to_thread(work)
     return Response(content=text, media_type="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="ama-reclasses-intacct-gl.csv"'})
+
+
+# ── Push Reclasses: its own page (Neil, 12/21/2026) ──────────────────────────
+# "instead of making this pop up, you should turn this into a totally
+# different page, so we still have the option to filter ... we might be
+# doing hundreds at the same time"; "is there a history anywhere? ... we need
+# to see so that we can audit that"; "we need an option for undo and edit".
+# Read-only lists here; Undo and Edit & Push Again only STAGE a change (the
+# same AMA change record, through Reclassify's _stage_rows) - it then goes
+# through the ordinary POST /reviews/preview and /reviews/push, so the closed
+# period, the entity checks and the read-back are the ones every push takes.
+#
+#   - GET  /accounting/ask/push-ready     every change waiting to be pushed.
+#   - GET  /accounting/ask/push-history   the push log, filtered and paged.
+#   - POST /accounting/ask/push-log/{id}/undo   stage the lines back as the log's before.
+#   - POST /accounting/ask/push-log/{id}/edit   stage a new change on the lines as pushed.
+_PACIFIC = "America/Los_Angeles"
+_HISTORY_PAGE = 100
+# What a log row's outcome reads as, and the filter it answers to.
+OUTCOME_GROUP = {"edited": "pushed", "already_done": "pushed", "failed": "failed", "stale": "failed",
+                 "unconfirmed": "check", "dry_run": "dry_run"}
+
+
+def _pacific_day(at: str) -> str:
+    """A UTC stamp's day on the company's clock (YYYY-MM-DD)."""
+    from zoneinfo import ZoneInfo
+    try:
+        return datetime.fromisoformat((at or "").replace("Z", "+00:00")).astimezone(ZoneInfo(_PACIFIC)).date().isoformat()
+    except ValueError:
+        return (at or "")[:10]
+
+
+def _ready_changes(r: models.AccountingAmaLineReview) -> list[dict]:
+    """A waiting change, field by field: what the line holds as Nexus last
+    read it (when Nexus knows) and what it becomes. The preview reads the
+    real before from Intacct."""
+    out = []
+    if r.to_account:
+        out.append({"label": "Account", "before": " ".join(x for x in (r.account_no, r.account_title) if x),
+                    "after": " ".join(x for x in (r.to_account, r.to_account_title) if x)})
+    known = {"location": r.entity_code or "", "department": r.department_id or ""}
+    for f, v in ama_review.field_changes(_rv(r)).items():
+        kind = v["kind"]
+        out.append({"label": ama_review.LINE_FIELDS[kind][1], "before": known.get(kind, ""),
+                    "after": " ".join(x for x in (v["id"], v.get("name") or "") if x)})
+    if r.new_memo:
+        out.append({"label": "Memo", "before": "", "after": r.new_memo})
+    return out
+
+
+@router.get("/push-ready")
+async def push_ready(who: dict = Depends(caller)):
+    """Every change waiting to be pushed that the caller reaches (Awaiting
+    Bookkeeper or Check In Intacct - the ones the push takes), newest first.
+    A person who may not push gets `mayPush: false` and no rows."""
+    reach = await _reach(who)
+    me = who["email"]
+
+    def work():
+        db = SessionLocal()
+        try:
+            who_push = ama_review.pushers(db)
+            base = {"limit": assumptions.AMA_PUSH_BATCH_LIMIT, "live": bool(assumptions.AMA_PUSH_TO_INTACCT),
+                    "mode": assumptions.AMA_RECLASS_MODE, "me": me}
+            if me not in who_push:
+                return {**base, "mayPush": False, "rows": []}
+            rows = [r for r in db.query(models.AccountingAmaLineReview)
+                    .filter(models.AccountingAmaLineReview.reclass_status.in_(_EDITABLE)).all()
+                    if reach is None or (r.entity_code or "") in reach]
+            rows.sort(key=lambda r: (r.proposed_at or "", r.id), reverse=True)
+            names = _names(db, [e for r in rows for e in (r.proposed_by,)])
+            own_blocked = not assumptions.AMA_BOOKKEEPER_MAY_APPROVE_OWN
+            out = []
+            for r in rows:
+                o = ama_review.review_out(r, names, who_push)
+                o.pop("history", None)
+                o["changes"] = _ready_changes(r)
+                o["undoOf"] = r.undo_of or ""
+                o["blocked"] = "Another bookkeeper has to approve a change you proposed." if own_blocked and (r.proposed_by or "").lower() == me else ""
+                out.append(o)
+            return {**base, "mayPush": True, "rows": out}
+        finally:
+            db.close()
+    return await asyncio.to_thread(work)
+
+
+def _change_rows(c: dict) -> list[dict]:
+    """One preview change (ama_review.changes_of) as {label, before, after} rows."""
+    out = []
+    if (c.get("accountAfter") or "") != (c.get("accountBefore") or ""):
+        out.append({"kind": "account", "label": "Account", "before": c.get("accountBefore") or "", "beforeName": c.get("accountBeforeTitle") or "",
+                    "after": c.get("accountAfter") or "", "afterName": c.get("accountAfterTitle") or ""})
+    for kind, label in (("vendor", "Vendor"), ("customer", "Customer")):
+        b, a = c.get(f"{kind}Before") or "", c.get(f"{kind}After") or ""
+        if a != b:
+            out.append({"kind": kind, "label": label, "before": b, "beforeName": "", "after": a, "afterName": ""})
+    for f in c.get("fields") or []:
+        out.append({"kind": f.get("kind") or "", "label": f.get("label") or "", "before": f.get("before") or "", "beforeName": "",
+                    "after": f.get("after") or "", "afterName": f.get("afterName") or ""})
+    mb, ma = c.get("memoBefore") or "", c.get("memoAfter") or ""
+    if ma != mb:
+        out.append({"kind": "memo", "label": "Memo", "before": mb, "beforeName": "", "after": ma, "afterName": ""})
+    return out
+
+
+def _log_changes(x: models.AccountingAmaPushLog, previews: dict) -> list[dict]:
+    """What a push changed, line by line, as the preview it pushed showed it
+    (the push sends only a preview whose entry still read the same)."""
+    p = previews.get(x.preview_id or "")
+    entry = next((e for e in (p.entries if p else None) or [] if str(e.get("key")) == str(x.entry_key)), None)
+    return list((entry or {}).get("changes") or [])
+
+
+def _log_visible(x: models.AccountingAmaPushLog, reviews: dict, reach: Optional[set]) -> bool:
+    """A log row is shown to someone who reaches every line it pushed."""
+    if reach is None:
+        return True
+    ids = list(x.review_ids or [])
+    return bool(ids) and all(i in reviews and (reviews[i].entity_code or "") in reach for i in ids)
+
+
+def _undo_state(x: models.AccountingAmaPushLog, undos: list) -> Optional[dict]:
+    """The Undo staged for a log row: waiting, being pushed, or done."""
+    if not undos:
+        return None
+    states = {u.reclass_status or "" for u in undos}
+    state = ("pushed" if states <= {ama_review.PUSHED} else "check" if ama_review.CHECK in states
+             else "pushing" if ama_review.PUSHING in states else "waiting" if states & {ama_review.AWAITING} else "withdrawn")
+    return {"state": state, "ids": sorted(u.id for u in undos if (u.reclass_status or "") in _EDITABLE),
+            "by": undos[0].proposed_by or "", "at": max(u.proposed_at or "" for u in undos)}
+
+
+def _is_undo(x: models.AccountingAmaPushLog, reviews: dict) -> bool:
+    return any((r.undo_of or "") and (r.proposed_at or "") <= (x.at or "") for r in (reviews.get(i) for i in x.review_ids or []) if r)
+
+
+def _why_not_undo(x: models.AccountingAmaPushLog, changes: list, is_undo: bool, undo: Optional[dict]) -> str:
+    if x.outcome != "edited" or x.mode != "live":
+        return "Only a push that edited Intacct can be undone."
+    if is_undo:
+        return "This push was itself an Undo. Change the line again instead."
+    if not changes:
+        return "Nexus does not have this push's preview, so it cannot tell what to put back."
+    if undo and undo["state"] in ("pushed", "pushing", "check"):
+        return "This push has already been undone."
+    return ""
+
+
+def _history_rows(db: Session, logs: list, reach: Optional[set]) -> list[dict]:
+    ids = {i for x in logs for i in (x.review_ids or [])}
+    reviews = {r.id: r for r in db.query(models.AccountingAmaLineReview).filter(models.AccountingAmaLineReview.id.in_(ids)).all()} if ids else {}
+    logs = [x for x in logs if _log_visible(x, reviews, reach)]
+    pids = {x.preview_id for x in logs if x.preview_id}
+    previews = {p.id: p for p in db.query(models.AccountingAmaPushPreview).filter(models.AccountingAmaPushPreview.id.in_(pids)).all()} if pids else {}
+    log_ids = [x.id for x in logs]
+    undos: dict = {}
+    if log_ids:
+        for u in db.query(models.AccountingAmaLineReview).filter(models.AccountingAmaLineReview.undo_of.in_(log_ids)).all():
+            undos.setdefault(u.undo_of, []).append(u)
+    out = []
+    for x in logs:
+        changes = _log_changes(x, previews)
+        is_undo = _is_undo(x, reviews)
+        undo = _undo_state(x, undos.get(x.id, []))
+        why = _why_not_undo(x, changes, is_undo, undo)
+        first = reviews.get((x.review_ids or [""])[0])
+        out.append({
+            "id": x.id, "at": x.at, "day": _pacific_day(x.at), "by": x.by, "entryKey": x.entry_key, "entryNo": x.entry_no,
+            "mode": x.mode, "source": x.source, "outcome": x.outcome, "group": OUTCOME_GROUP.get(x.outcome, x.outcome), "error": x.error or "",
+            "reviewIds": list(x.review_ids or []), "entity": (first.entity_code if first else "") or "",
+            "description": (first.description if first else "") or "", "date": (first.entry_date if first else "") or "",
+            "lines": [{"reviewId": c.get("reviewId") or "", "lineNo": c.get("lineNo") or "", "amount": c.get("amount") or 0,
+                       "reclassRef": c.get("reclassRef") or "", "changes": _change_rows(c)} for c in changes],
+            "isUndo": is_undo, "undo": undo, "mayUndo": not why and not (undo and undo["state"] == "waiting"), "whyNotUndo": why,
+            "mayEdit": x.outcome in ("edited", "already_done") and x.mode == "live" and bool(changes),
+        })
+    return out
+
+
+@router.get("/push-history")
+async def push_history(from_: Optional[str] = Query(None, alias="from"), to: Optional[str] = None, by: Optional[str] = None,
+                       outcome: Optional[str] = None, q: Optional[str] = None, offset: int = 0, limit: int = _HISTORY_PAGE,
+                       who: dict = Depends(caller)):
+    """Every push-log row the caller reaches (bookkeepers, as GET /push-log),
+    newest first: when, who, the entry, what changed line by line (before ->
+    after), the outcome, and whether it may be undone. `from` / `to` are
+    Pacific days; `outcome` = pushed | failed | check | dry_run. Read-only."""
+    reach = await _reach(who)
+    me = who["email"]
+    f, t = _text(from_, 10), _text(to, 10)
+    if (f and not _ISO.match(f)) or (t and not _ISO.match(t)):
+        raise HTTPException(status_code=400, detail="Dates must be dates (YYYY-MM-DD).")
+    who_by = (_text(by, 200) or "").lower()
+    group = _text(outcome, 20)
+    words = [w for w in (_text(q, 200) or "").lower().split() if w]
+    offset, limit = max(0, int(offset or 0)), max(1, min(int(limit or _HISTORY_PAGE), 500))
+
+    def work():
+        db = SessionLocal()
+        try:
+            _must_keep(db, me)
+            qy = db.query(models.AccountingAmaPushLog)
+            # A day's stamps run from about 08:00 UTC that day to 08:00 the next: widen, then cut by the Pacific day.
+            if f:
+                qy = qy.filter(models.AccountingAmaPushLog.at >= (datetime.fromisoformat(f) - timedelta(days=1)).date().isoformat())
+            if t:
+                qy = qy.filter(models.AccountingAmaPushLog.at < (datetime.fromisoformat(t) + timedelta(days=2)).date().isoformat())
+            if who_by:
+                qy = qy.filter(models.AccountingAmaPushLog.by == who_by)
+            logs = qy.order_by(models.AccountingAmaPushLog.at.desc(), models.AccountingAmaPushLog.id).all()
+            logs = [x for x in logs if (not f or _pacific_day(x.at) >= f) and (not t or _pacific_day(x.at) <= t)
+                    and (not group or OUTCOME_GROUP.get(x.outcome, x.outcome) == group)]
+            rows = _history_rows(db, logs, reach)
+            if words:
+                rows = [r for r in rows if all(w in " ".join([r["entryNo"], r["description"], r["entity"], r["error"]]
+                                                             + [f"{c['before']} {c['beforeName']} {c['after']} {c['afterName']}" for ln in r["lines"] for c in ln["changes"]]).lower()
+                                               for w in words)]
+            people = sorted({x.by for x in db.query(models.AccountingAmaPushLog.by).distinct().all() if x.by})
+            names = _names(db, [*people, *(r["by"] for r in rows), *((r["undo"] or {}).get("by", "") for r in rows)])
+            page = rows[offset:offset + limit]
+            for r in page:
+                r["byName"] = names.get((r["by"] or "").lower(), "")
+                if r["undo"]:
+                    r["undo"]["byName"] = names.get((r["undo"]["by"] or "").lower(), "")
+            return {"total": len(rows), "offset": offset, "limit": limit, "rows": page, "limitPerPush": assumptions.AMA_PUSH_BATCH_LIMIT,
+                    "live": bool(assumptions.AMA_PUSH_TO_INTACCT),
+                    "people": [{"email": e, "name": names.get(e, "")} for e in people]}
+        finally:
+            db.close()
+    return await asyncio.to_thread(work)
+
+
+class EditLine(BaseModel):
+    reviewId: str
+    account: Optional[dict] = None            # {id, name}: the line's account as it should be
+    fields: Optional[dict] = None             # {kind: {id, name}} for ama_review.LINE_FIELDS
+    memo: Optional[str] = ""
+
+
+class EditBody(BaseModel):
+    lines: list[EditLine]
+
+
+def _load_log(log_id: str, reach: Optional[set], me: str) -> tuple:
+    db = SessionLocal()
+    try:
+        _must_keep(db, me)
+        x = db.query(models.AccountingAmaPushLog).filter(models.AccountingAmaPushLog.id == log_id).first()
+        if not x:
+            raise HTTPException(status_code=404, detail="That push is not in the log.")
+        row = next(iter(_history_rows(db, [x], reach)), None)
+        if row is None:
+            raise HTTPException(status_code=404, detail="That push is not in the log.")
+        reviews = {r.id: r for r in db.query(models.AccountingAmaLineReview).filter(models.AccountingAmaLineReview.id.in_(x.review_ids or [])).all()}
+        db.expunge_all()
+        return x, row, reviews
+    finally:
+        db.close()
+
+
+async def _lines_now_of(row: dict, reviews: dict) -> list[tuple[dict, dict, dict]]:
+    """Each line of a push as the books hold it now: (its log line, its
+    review, the staged line fields). The line must still read as the push
+    left it - else the books have not caught up, or it was changed since."""
+    from routers.accounting_reclassify import LinePick, _clean_line, _now_line
+    out, behind = [], []
+    for ln in row["lines"]:
+        r = reviews.get(ln["reviewId"])
+        if r is None:
+            behind.append(row["entryNo"])
+            continue
+        acct_after = next((c["after"] for c in ln["changes"] if c["kind"] == "account"), "") or r.to_account or r.account_no
+        try:
+            data = await accounting._acct_get("/api/internal/entry", {"id": r.entry_id})
+        except HTTPException:
+            data = {}
+        hit = ama_review.line_now(data.get("lines") or [], r.line_id, acct_after, r.amount)
+        if not hit or str(hit.get("gl_code") or "") != acct_after:
+            behind.append(r.entry_no or row["entryNo"])
+            continue
+        base = {"entryId": r.entry_id, "entryNo": r.entry_no, "date": r.entry_date, "vendor": "", "description": r.description or ""}
+        now = _now_line(base, hit)
+        fields = _clean_line(LinePick(id=now["id"], entryId=r.entry_id, entryNo=r.entry_no, accountNo=now["accountNo"], accountTitle=now["accountTitle"],
+                                      date=r.entry_date, amount=now["amount"], description=now["description"], entity=now["entity"],
+                                      department=now["department"]))
+        out.append((ln, r, fields))
+    if behind:
+        names = sorted(set(behind))
+        raise HTTPException(status_code=409, detail=(
+            f"Entr{'y' if len(names) == 1 else 'ies'} {', '.join(names[:5])}{' and more' if len(names) > 5 else ''} could not be found in the books as "
+            "pushed - the books may not have caught up with Intacct yet, or the line was changed again since. Try again in a few minutes, or change it in Intacct."))
+    return out
+
+
+def _stage_now(log_id: str, reach: Optional[set], me: str, staged: list, note: str, undo: bool) -> dict:
+    from routers.accounting_reclassify import _stage_rows
+    db = SessionLocal()
+    try:
+        _must_keep(db, me)
+        if undo:
+            # Checked again inside the write: two presses never stage two Undos.
+            x = db.query(models.AccountingAmaPushLog).filter(models.AccountingAmaPushLog.id == log_id).first()
+            again = _undo_state(x, db.query(models.AccountingAmaLineReview).filter(models.AccountingAmaLineReview.undo_of == log_id).all())
+            if again and again["state"] != "withdrawn":
+                raise HTTPException(status_code=409, detail="This push already has an Undo. Push it from the history.")
+        now = _now()
+        rows = _stage_rows(db, me, staged, now, note, undo_of=log_id if undo else "")
+        for r in rows:
+            _must_reach_move(r, reach)
+        db.commit()
+        return {"reviewIds": [r.id for r in rows], "pushLimit": assumptions.AMA_PUSH_BATCH_LIMIT}
+    finally:
+        db.close()
+
+
+@router.post("/push-log/{log_id}/undo")
+async def undo_push(log_id: str, who: dict = Depends(caller)):
+    """Put a push back: each line it changed gets a change to what the line
+    held before (the preview the push sent), staged on AMA's change record -
+    then previewed and pushed like any other (POST /reviews/preview,
+    /reviews/push). Nothing goes to Intacct from here. Who: the people who
+    may push. A field that was empty before cannot be emptied by a push, so
+    such a push is refused with the reason (put it back in Intacct)."""
+    reach = await _reach(who)
+    me = who["email"]
+    x, row, reviews = await asyncio.to_thread(_load_log, log_id, reach, me)
+    if row["whyNotUndo"]:
+        raise HTTPException(status_code=409, detail=row["whyNotUndo"])
+    if row["undo"] and row["undo"]["state"] == "waiting":
+        return {"reviewIds": row["undo"]["ids"], "pushLimit": assumptions.AMA_PUSH_BATCH_LIMIT, "existing": True}
+    found = await _lines_now_of(row, reviews)
+    staged, empty = [], []
+    for ln, r, fields in found:
+        acct, title, picks, memo = "", "", {}, ""
+        for c in ln["changes"]:
+            if not c["before"]:
+                empty.append(f"{c['label']} on entry {r.entry_no or row['entryNo']}")
+            elif c["kind"] == "account":
+                acct, title = c["before"], c["beforeName"]
+            elif c["kind"] == "memo":
+                memo = c["before"][:1000]
+            elif c["kind"] in ama_review.LINE_FIELDS:
+                picks[c["kind"]] = {"id": c["before"], "name": c["beforeName"]}
+        if acct or picks or memo:
+            staged.append((fields, acct, title, picks, memo))
+    if empty:
+        raise HTTPException(status_code=409, detail=(
+            f"{'; '.join(empty[:5])} {'was' if len(empty) == 1 else 'were'} empty before this push, and a push cannot empty a field. "
+            "Put it back in Intacct."))
+    if not staged:
+        raise HTTPException(status_code=400, detail="Nothing in this push to put back.")
+    return await asyncio.to_thread(_stage_now, log_id, reach, me, staged, f"Undo of the push of entry {row['entryNo'] or row['entryKey']}", True)
+
+
+@router.post("/push-log/{log_id}/edit")
+async def edit_push(log_id: str, body: EditBody, who: dict = Depends(caller)):
+    """Edit & Push Again: a new change on the lines of a push, as the books
+    hold them now (each line's account, its other fields, its memo), staged
+    on AMA's change record and then previewed and pushed like any other."""
+    reach = await _reach(who)
+    me = who["email"]
+    x, row, reviews = await asyncio.to_thread(_load_log, log_id, reach, me)
+    if not row["mayEdit"]:
+        raise HTTPException(status_code=409, detail="Only a push that edited Intacct can be edited and pushed again.")
+    want = {ln.reviewId: ln for ln in body.lines}
+    if not want or set(want) - {ln["reviewId"] for ln in row["lines"]}:
+        raise HTTPException(status_code=400, detail="Pick the lines of this push to change.")
+    try:
+        chart = {a["code"]: a["title"] for a in await _chart(who)}
+    except HTTPException:
+        chart = None
+    found = await _lines_now_of({**row, "lines": [ln for ln in row["lines"] if ln["reviewId"] in want]}, reviews)
+    staged = []
+    for ln, r, fields in found:
+        w = want[ln["reviewId"]]
+        acct = _text(str((w.account or {}).get("id") or ""), 40)
+        title = _text(str((w.account or {}).get("name") or ""), 200)
+        if acct:
+            if not _GL.match(acct):
+                raise HTTPException(status_code=400, detail="Pick the account.")
+            if chart is not None:
+                if acct not in chart:
+                    raise HTTPException(status_code=400, detail=f"{acct} is not an account on the ledger.")
+                title = chart[acct] or title
+            if acct == fields["account_no"]:
+                acct, title = "", ""
+        picks = {}
+        for k, v in (w.fields or {}).items():
+            k = str(k or "").strip().lower()
+            if k not in ama_review.LINE_FIELDS or not isinstance(v, dict):
+                raise HTTPException(status_code=400, detail=f"{k or 'That field'} is not a field Nexus changes on a line.")
+            pid = _text(str(v.get("id") or ""), 40)
+            if not pid:
+                continue
+            if not _PARTY.match(pid):
+                raise HTTPException(status_code=400, detail=f"Pick the {ama_review.LINE_FIELDS[k][1].lower()}.")
+            picks[k] = {"id": pid, "name": _text(str(v.get("name") or ""), 200)}
+        if "location" in picks:
+            if picks["location"]["id"] == fields["entity_code"]:
+                picks.pop("location")
+            else:
+                await _check_location(who, picks["location"], fields["entity_code"])
+        memo = _text(w.memo, 1000)
+        if acct or picks or memo:
+            staged.append((fields, acct, title, picks, memo))
+    if not staged:
+        raise HTTPException(status_code=400, detail="Pick what the lines should change to.")
+    return await asyncio.to_thread(_stage_now, log_id, reach, me, staged, f"Edit & Push Again of entry {row['entryNo'] or row['entryKey']}", False)

@@ -618,6 +618,23 @@ def records_moved(before: dict, after: dict) -> list[str]:
 
 
 # ── Shapes ───────────────────────────────────────────────────────────────────
+def ledger_line_id(x: dict) -> str:
+    """A ledger line's id (the entry read names it `id`, older reads `line_id`)."""
+    return str(x.get("id") or x.get("line_id") or "")
+
+
+def line_now(lines: list[dict], line_id: str, account: str, amount) -> Optional[dict]:
+    """A pushed line as the books hold it now, among its entry's ledger lines:
+    by its line id, else - a push can give the line a new id - the ONE line on
+    `account` with the same amount. None when it cannot be told. Shared by
+    Reclassify's Undo / Edit and Push Reclasses' Undo / Edit."""
+    hit = next((x for x in lines if ledger_line_id(x) == line_id), None)
+    if hit is None:
+        cands = [x for x in lines if str(x.get("gl_code") or "") == account and _r2(_r2(x.get("debit")) - _r2(x.get("credit"))) == _r2(amount)]
+        hit = cands[0] if len(cands) == 1 else None
+    return hit
+
+
 def review_out(r: models.AccountingAmaLineReview, names: dict, pusher_list=None) -> dict:
     n = lambda e: names.get((e or "").lower(), "")  # noqa: E731
     return {
