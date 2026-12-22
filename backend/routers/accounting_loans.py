@@ -1413,7 +1413,10 @@ async def review(from_: Optional[str] = Query(default=None, alias="from"), to: O
     }
 
 
-_RECEIVABLE = re.compile(r"receivable|\(a/?r\)", re.I)
+# Money owed TO the entity: a title saying Receivable (Notes Receivable too),
+# (AR), or (NR) - the 157xx notes receivable, e.g. "15708 GPK Investments - (NR)"
+# (Urmi, 12/20/2026: they never showed in the picker).
+_RECEIVABLE = re.compile(r"receivable|\([an]/?r\)", re.I)
 
 
 async def _chart() -> list[dict]:
@@ -1425,7 +1428,7 @@ async def _chart() -> list[dict]:
 
 
 def is_receivable(section: str, title: str) -> bool:
-    """An AR code: an asset account titled Receivable or (AR)."""
+    """An AR or NR code: an asset account titled Receivable, (AR) or (NR)."""
     return section == "asset" and bool(_RECEIVABLE.search(title or ""))
 
 

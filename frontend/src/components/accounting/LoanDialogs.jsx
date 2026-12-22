@@ -303,20 +303,21 @@ export function editBody(loan, start, d) {
   return body;
 }
 
-/** The principal accounts offered: what the entity owes, then every AR code
- *  (Charmi, 12/18/2026 - the AR side was missing). A loan already given out
+/** The principal accounts offered: what the entity owes, then every AR and NR
+ *  code - `receivable` is the server's one rule (Charmi, 12/18/2026 - the AR
+ *  side was missing; Urmi, 12/20/2026 - the (NR) notes too). A loan already given out
  *  keeps the entity's other asset accounts too. `picked` stays on the list. */
 export function principalAccounts(accounts, picked = '', { given = false, title = '' } = {}) {
   const all = accounts?.principal || [];
   const list = [
     ...all.filter((a) => a.section === 'liability').map((a) => ({ ...a, group: 'Owed by the Entity' })),
-    ...all.filter((a) => a.receivable).sort((a, b) => a.code.localeCompare(b.code)).map((a) => ({ ...a, group: 'Owed to the Entity (AR)' })),
+    ...all.filter((a) => a.receivable).sort((a, b) => a.code.localeCompare(b.code)).map((a) => ({ ...a, group: 'Owed to the Entity (AR and NR)' })),
     ...(given ? all.filter((a) => a.section === 'asset' && !a.receivable).map((a) => ({ ...a, group: 'Other Assets' })) : []),
   ];
   return picked && !list.some((a) => a.code === picked) ? [{ code: picked, title: title || '(not on this entity\'s ledger)' }, ...list] : list;
 }
 const isAsset = (accounts, code) => !!code && (accounts?.principal || []).some((a) => a.code === code && a.section === 'asset');
-const GIVEN_HINT = 'An AR account: this is money owed to the entity. It shows as a loan given and stays out of the total owed.';
+const GIVEN_HINT = 'An AR or NR account: this is money owed to the entity. It shows as a loan given and stays out of the total owed.';
 
 export function EditLoanDialog({ loan, to, onClose, onSaved }) {
   const [start] = useState(() => editStart(loan));

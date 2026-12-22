@@ -152,6 +152,7 @@ def _search(p):
 
 CHART = [{"account_no": "10100", "title": "Operating Bank", "section": "asset", "active": True}, {"account_no": "13000", "title": "Accounts Receivable", "section": "asset", "active": True},
          {"account_no": "13503", "title": "Greens Global (AR)", "section": "asset", "active": True}, {"account_no": "13599", "title": "Old (AR)", "section": "asset", "active": False},
+         {"account_no": "15708", "title": "GPK Investments - (NR)", "section": "asset", "active": True},
          {"account_no": "27200", "title": "Bank of the West Loan 7788", "section": "liability", "active": True}, {"account_no": "27900", "title": "Old Wells Fargo Loan", "section": "liability", "active": True}]
 
 
@@ -898,7 +899,7 @@ class EndpointTests(unittest.TestCase):
         url = "/accounting/loans/accounts?entity=15000&to=2026-09-30"
         a = self.client.get(url).json()
         ar = {x["code"]: x for x in a["principal"] if x["receivable"]}
-        self.assertEqual(sorted(ar), ["13000", "13503"])           # not the bank, not the inactive one
+        self.assertEqual(sorted(ar), ["13000", "13503", "15708"])  # not the bank, not the inactive one; the (NR) note too
         self.assertTrue(ar["13503"]["unused"])
         self.fail_chart = True
         a = self.client.get(url).json()
@@ -918,6 +919,36 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual((row["balance"], row["debitBalance"]), (30000.0, False))
         self.assertEqual((d["summary"]["balance"], d["summary"]["givenBalance"], d["summary"]["givenLoans"]), (before, 30000.0, 1))
         self.assertEqual(sum(g["balance"] for g in d["byEntity"]), before)
+
+    # ── NR accounts (Urmi, 12/20/2026) ──────────────────────────────────────
+    def test_the_receivable_rule_takes_nr_and_notes_receivable(self):
+        r = accounting_loans.is_receivable
+        self.assertTrue(r("asset", "GPK Investments - (NR)"))
+        self.assertTrue(r("asset", "Oversite (N/R)"))
+        self.assertTrue(r("asset", "Notes Receivable - Affiliate"))
+        self.assertTrue(r("asset", "Greens Global (AR)"))
+        self.assertFalse(r("asset", "Operating Bank"))
+        self.assertFalse(r("asset", "NRG Deposit"))               # the letters alone are not a note
+        self.assertFalse(r("liability", "GPK Investments - (NR)"))  # only money owed TO the entity
+
+    def test_a_loan_on_an_nr_account_is_one_given_out(self):
+        _as(EDITOR)
+        before = self._review()["summary"]["balance"]
+        r = self.client.post("/accounting/loans/manual", json={"lender": "GPK Investments", "entityCode": "15000", "glAccount": "15708", "internal": True})
+        self.assertEqual((r.status_code, r.json()["row"]["kind"]), (201, "given"), r.text)
+        LEDGER["15000"].append(("2026-01-05", "15708", "GPK Investments - (NR)", 25000.0, 0.0, "E-NR"))
+        self.addCleanup(LEDGER["15000"].pop)
+        accounting_loans._SCAN.clear()
+        d = self._review()
+        row = next(x for x in d["loans"] if x["glAccount"] == "15708")
+        self.assertEqual((row["kind"], row["balance"], row["debitBalance"]), ("given", 25000.0, False))
+        self.assertEqual((d["summary"]["balance"], d["summary"]["givenBalance"], d["summary"]["givenLoans"]), (before, 25000.0, 1))
+        self.assertEqual(sum(g["balance"] for g in d["byEntity"]), before)
+        # Posted to now, it is offered from the trial balance and still marked receivable.
+        a = self.client.get("/accounting/loans/accounts?entity=15000&to=2026-09-30").json()
+        nr = next(x for x in a["principal"] if x["code"] == "15708")
+        self.assertTrue(nr["receivable"])
+        self.assertFalse(nr.get("unused", False))
 
     def test_changing_the_principal_account_changes_what_the_loan_is(self):
         _as(EDITOR)
