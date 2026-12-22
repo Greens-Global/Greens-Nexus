@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { crisisCheck } from '../../lib/crisisSupport';
-import { CalendarDays, ListChecks, MessageCircleQuestion, Plus, Send, Settings, Trash2, UserRound, X } from 'lucide-react';
+import { CalendarDays, ListChecks, MessageCircleQuestion, Plus, Send, Settings, Trash2, UserCheck, UserRound, X } from 'lucide-react';
 import { api } from '../../api';
 import { formatDate, formatDateTime } from '../../lib/datetime';
 import Amount, { formatAmount } from './Amount';
@@ -24,6 +24,7 @@ import { Avatar, DateField } from '../../tasks/components';
 import { dialog } from '../../ui/dialog';
 import LoadingButton from '../../ui/LoadingButton';
 import { isBypassing } from '../../lib/dialogGuard';
+import { ANSWER_KEYS, AnswerByCell, answerMatches, answerOptions } from './AmaAnswerBy';
 
 // Accounting -> Reporting -> AMA, Ask My Accountant (Neil, 10/15: "AMA means
 // Ask My Accountant"; the agreements screen first built under the name is
@@ -145,6 +146,8 @@ export const GRID_COLUMNS = [
   { key: 'project', label: 'Project-Job', text: (r) => r.project || '', width: 170, off: true },
   // Kept in Nexus only - never sent to Intacct (Neil, 12/02/2026); the Memo is what goes back.
   { key: 'notes', label: 'Note', text: (r) => r.note || '', width: 180 },
+  // Who Should Answer (Neil, 12/21/2026): a person per line, kept in Nexus only.
+  { key: 'answerBy', label: 'Who Should Answer', text: (r) => person(r.answerByName, r.answerBy), width: 200 },
   { key: 'question', label: 'Question', text: (r) => r.question || '', width: 240 },
   { key: 'askedBy', label: 'Asked By', text: (r) => person(r.askedByName, r.askedBy) },
   { key: 'accountant', label: 'Accountant', text: (r) => person(r.accountantName, r.accountant) },
@@ -199,7 +202,7 @@ const MINE = {
 // boxes, so a refresh, Back or a link sent to someone opens the same view. The
 // period stays the person's own, saved with their layout. A value at its
 // default is left out, and other screens' words in the address are kept.
-const URL_KEYS = ['entity', 'status', 'whose', 'q', 'cols'];
+const URL_KEYS = ['entity', 'status', 'whose', 'q', 'cols', 'answer'];
 
 /** The filters an address carries (anything unknown falls back to the default). */
 export function amaFiltersFrom(search) {
@@ -220,17 +223,25 @@ export function amaFiltersFrom(search) {
     mine: whose && MINE[whose] ? whose : 'all',
     text: (p.get('q') || '').slice(0, 200),
     cols,
+    // Who Should Answer: me, nobody or a person's email; anything else is anyone.
+    answer: answerPick(p.get('answer')),
   };
 }
 
+const answerPick = (v) => {
+  const x = String(v || '').trim().toLowerCase().slice(0, 200);
+  return x === 'me' || x === 'nobody' || /^[^@\s]+@[^@\s]+$/.test(x) ? x : 'all';
+};
+
 /** The address's query for these filters, keeping every other word in it. */
-export function amaSearchFor(search, { entity = '', status = 'Open', mine = 'all', text = '', cols = {} } = {}) {
+export function amaSearchFor(search, { entity = '', status = 'Open', mine = 'all', text = '', cols = {}, answer = 'all' } = {}) {
   const p = new URLSearchParams(search || '');
   URL_KEYS.forEach((k) => p.delete(k));
   if (entity) p.set('entity', entity);
   if (status && status !== 'Open') p.set('status', status);
   if (mine && mine !== 'all') p.set('whose', mine);
   if (text.trim()) p.set('q', text);
+  if (answer && answer !== 'all') p.set('answer', answer);
   const set = Object.fromEntries(Object.entries(cols || {}).filter(([k, v]) => columnFilterSet(GRID_COLUMNS.find((c) => c.key === k), v)));
   if (Object.keys(set).length) p.set('cols', JSON.stringify(set));
   const out = p.toString();
@@ -242,11 +253,12 @@ const onAmaPage = () => typeof window !== 'undefined' && /\/ama\/?$/.test(window
 const firstFilters = () => (onAmaPage() ? amaFiltersFrom(window.location.search) : amaFiltersFrom(''));
 
 /** The rows a status, a "mine" choice and the filter box let through. */
-export function visibleRows(rows, { status = 'Open', mine = 'all', me = '', text = '' } = {}) {
+export function visibleRows(rows, { status = 'Open', mine = 'all', me = '', text = '', answer = 'all' } = {}) {
   const q = text.trim().toLowerCase();
   return (rows || []).filter((r) => (status === 'All' || r.status === status)
     && (mine === 'all' || !MINE[mine] || MINE[mine](r, me))
-    && (!q || [r.entityCode, r.entryNo, r.accountNo, r.accountTitle, r.description, r.memo, r.cardMemo, r.party, r.department, r.vendor, r.customer, r.employee, r.item, r.project, r.docNo, r.journal, r.custom, r.question, r.askedByName, r.askedBy, r.accountantName, r.accountant, String(r.amount), r.note, otherSideText(r.otherSide)]
+    && answerMatches(r, answer, me)
+    && (!q || [r.entityCode, r.entryNo, r.accountNo, r.accountTitle, r.description, r.memo, r.cardMemo, r.party, r.department, r.vendor, r.customer, r.employee, r.item, r.project, r.docNo, r.journal, r.custom, r.question, r.askedByName, r.askedBy, r.accountantName, r.accountant, r.answerByName, r.answerBy, String(r.amount), r.note, otherSideText(r.otherSide)]
       .some((v) => String(v || '').toLowerCase().includes(q))));
 }
 
@@ -650,6 +662,9 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
   const [status, setStatus] = useState(start.status);
   const [mine, setMine] = useState(start.mine);
   const [text, setText] = useState(start.text);
+  // Who Should Answer (Neil, 12/21/2026); the bell's Open My Lines picks Me.
+  const [answer, setAnswer] = useState(() => (takePendingOpen('amaAnswerBy') ? 'me' : start.answer));
+  const people = usePeople();
   const [reloads, setReloads] = useState(0);
   const [res, setRes] = useState({ key: null, data: null, error: null });
   // The row in the side panel. The bell's "Open AMA" names a question
@@ -664,12 +679,17 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
   // CR-13: Notes and reclasses saved since the list was read (no ledger
   // re-read for each), the line in the GL Reclass dialog, and the Other
   // Side read for the rows on screen.
-  const [saved, setSaved] = useState({ notes: {}, reclasses: {} });
+  const [saved, setSaved] = useState({ notes: {}, reclasses: {}, answers: {} });
   const [reclassing, setReclassing] = useState(null);
   const offsets = useOffsets();
 
   useEffect(() => {
     api.getAccountingLocations?.().then((x) => setEntities(x?.entities || [])).catch(() => setEntities([]));
+  }, []);
+  useEffect(() => {
+    const onMine = () => { takePendingOpen('amaAnswerBy'); setAnswer('me'); };
+    window.addEventListener('nexus:ama-answer-by', onMine);
+    return () => window.removeEventListener('nexus:ama-answer-by', onMine);
   }, []);
   useEffect(() => {
     const onOpen = (e) => { const id = e.detail?.id; if (id) { takePendingOpen('amaThread'); setOpen({ id, kind: 'thread', status: '' }); } };
@@ -694,7 +714,7 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
   useEffect(() => {
     let alive = true;
     ts.read(() => api.getAskItems({ entity, from, to }))
-      .then((d) => { if (alive) { setRes({ key, data: d, error: null }); setSaved({ notes: {}, reclasses: {} }); } })
+      .then((d) => { if (alive) { setRes({ key, data: d, error: null }); setSaved({ notes: {}, reclasses: {}, answers: {} }); } })
       .catch((e) => { if (alive) setRes({ key, data: null, error: e }); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -708,28 +728,29 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
     ...r,
     note: r.id in saved.notes ? saved.notes[r.id] : (r.note || ''),
     reclass: r.id in saved.reclasses ? saved.reclasses[r.id] : (r.reclass || null),
+    ...(saved.answers[r.id] || {}),
     otherSide: sideFor(r, offsets.map),
   })), [data, saved, offsets.map]);
   // Whose, the filter box, the column filters and the standard table view
   // (10/23 meeting, item 01) narrow the rows; the status tabs count what they
   // leave, so a count is always what its tab shows. Newest first unless the
   // view sorts otherwise.
-  const shownLines = useMemo(() => visibleRows(all, { status: 'All', mine, me, text }), [all, mine, me, text]);
+  const shownLines = useMemo(() => visibleRows(all, { status: 'All', mine, me, text, answer }), [all, mine, me, text, answer]);
   // The column filters (Oct 22; columnFilters.jsx, shared with MRE).
   const { typed, setFilter, clear: clearTyped, filtering, rows: boxed } = useColumnFilters(shownLines, GRID_COLUMNS, start.cols);
   useEffect(() => {
     if (!onAmaPage()) return;
     try {
-      const url = `${window.location.pathname}${amaSearchFor(window.location.search, { entity, status, mine, text, cols: typed })}${window.location.hash}`;
+      const url = `${window.location.pathname}${amaSearchFor(window.location.search, { entity, status, mine, text, cols: typed, answer })}${window.location.hash}`;
       if (url !== `${window.location.pathname}${window.location.search}${window.location.hash}`) window.history.replaceState(window.history.state, '', url);
     } catch { /* not in a browser */ }
-  }, [entity, status, mine, text, typed]);
+  }, [entity, status, mine, text, typed, answer]);
   // The 12/14/2026 order reaches everyone once (Neil: "Everyone's ask my
   // accountant should reset to the new default once"); saved views are kept.
   const view = useTableView('ama-questions', AMA_VIEW_COLUMNS, boxed, { sort: AMA_SORT, resetOnce: AMA_LAYOUT_RESET, ready: accountingPrefsLoaded() });
   const narrowed = view.rows;
   const rows = useMemo(() => narrowed.filter((r) => status === 'All' || r.status === status), [narrowed, status]);
-  const paged = usePaged(rows, custom.pageSize, [status, mine, text, entity, from, to, typed, view.state]);
+  const paged = usePaged(rows, custom.pageSize, [status, mine, text, answer, entity, from, to, typed, view.state]);
   // The dimensions with nothing in the lines in view fold away until Show All
   // Columns (12/14/2026, FOLDABLE); a column being filtered or sorted by stays.
   const [allCols, setAllCols] = useState(false);
@@ -803,6 +824,12 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
       .finally(() => setBusy(''));
   };
   const noteSaved = (r, rv) => setSaved((s) => ({ ...s, notes: { ...s.notes, [r.id]: rv?.note ?? '' } }));
+  const answerSaved = (r, rv) => setSaved((s) => ({ ...s, answers: { ...s.answers, [r.id]: Object.fromEntries(ANSWER_KEYS.map((k) => [k, rv?.[k] || ''])) } }));
+  // The people the lines name, Me and Nobody Yet; a person picked from an address stays in the list.
+  const answerChoices = useMemo(() => {
+    const opts = answerOptions(all, me);
+    return opts.some((o) => o.value === answer) ? opts : [...opts, { value: answer, label: answer }];
+  }, [all, me, answer]);
   const reclassSaved = (r, rv) => {
     setSaved((s) => ({ ...s, reclasses: { ...s.reclasses, [r.id]: rv } }));
     if (rv?.status === 'Pushed') load();        // the line (and any question on it) is Resolved now
@@ -842,6 +869,10 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
         {/* One dropdown, not four chips (Neil, 12/02/2026: "removing the chips and putting them into a dropdown so we get more room"). */}
         <MenuPicker ariaLabel="Status" value={status} onChange={setStatus} Icon={ListChecks}
           options={STATUS_FILTERS.map((st) => ({ value: st, label: st === 'All' ? 'All Lines' : st, count: counts[st] ?? (loading ? '' : 0) }))} />
+        {/* Who Should Answer (Neil, 12/21/2026): on the first line, never folded into More. */}
+        <MenuPicker ariaLabel="Who Should Answer" value={answer} onChange={setAnswer} Icon={UserCheck} active={answer !== 'all'}
+          title={answer === 'all' ? 'Who Should Answer: Anyone' : `Who Should Answer: ${answerChoices.find((o) => o.value === answer)?.label || answer}`}
+          options={answerChoices} />
         <BarMore level={2} active={mine !== 'all' ? 1 : 0}>
         <MenuPicker ariaLabel="Whose" value={mine} onChange={setMine} Icon={UserRound} active={mine !== 'all'}
           options={Object.entries(WHOSE).map(([k, v]) => ({ value: k, label: v }))} />
@@ -980,6 +1011,7 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
                         custom: <td style={w('custom')} title={r.custom || undefined}>{r.custom || dash}</td>,
                         amount: <td style={w('amount', num)}><Amount value={r.amount} /></td>,
                         notes: <td style={w('notes', {})}><NoteCell key={`${r.id}:${r.note}`} row={r} onSaved={noteSaved} /></td>,
+                        answerBy: <td style={w('answerBy', {})}><AnswerByCell row={r} people={people} onSaved={answerSaved} /></td>,
                         reclass: <td style={w('reclass', { minWidth: 220 })}>{amaCodes.has(r.accountNo) && cellEditable(r.reclass, bookkeeper)
                           ? <GlCell row={r} isBookkeeper={bookkeeper} reclassMode={reclassMode} skip={amaCodes} onSaved={reclassSaved} onMore={setReclassing} />
                           : amaCodes.has(r.accountNo) || r.reclass ? <ReclassCell row={r} canMoveGl={amaCodes.has(r.accountNo)} onOpen={setReclassing} /> : dash}</td>,

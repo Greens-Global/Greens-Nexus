@@ -197,7 +197,7 @@ describe('AskAccountantTab', () => {
     // 12/14/2026 (Neil): what the line is, then its Amount and Pick GL Account,
     // the other dimensions, the note and the question; the hidden ones last.
     expect(t.columns.map((c) => c.label)).toEqual(['Date', 'Source Account', 'Description', 'Vendor', 'Customer', 'Amount', 'Pick GL Account', 'Department', 'Employee', 'Custom',
-      'Item', 'Project-Job', 'Note', 'Question', 'Asked By', 'Accountant', 'Status', 'Last Reply', 'Memo', 'Entity', 'Entry', 'Doc No', 'Journal', 'Debit', 'Credit']);
+      'Item', 'Project-Job', 'Note', 'Who Should Answer', 'Question', 'Asked By', 'Accountant', 'Status', 'Last Reply', 'Memo', 'Entity', 'Entry', 'Doc No', 'Journal', 'Debit', 'Credit']);
     const col = (label) => t.columns.findIndex((c) => c.label === label);
     expect(['Date', 'Description', 'Amount', 'Question', 'Asked By', 'Entity', 'Entry'].map((l) => t.rows[0][col(l)])).toEqual(['09/15/2026', 'Home Depot card', 125, 'Which property is this for?', 'Val Viewer', '15000', 'GJ-100']);
     const withSide = { ...rows[0], note: 'Laborers', otherSide: { shown: [], all: [{ accountNo: '11000', accountTitle: 'Chase Checking', amount: -125 }] }, reclass: { toAccount: '61000', status: 'Awaiting Bookkeeper' } };

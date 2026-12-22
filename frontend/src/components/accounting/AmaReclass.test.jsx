@@ -348,8 +348,8 @@ describe('Ask My Accountant, 12/17/2026', () => {
 
   it('the filters read from and write to the address, keeping other words', () => {
     expect(amaFiltersFrom('?entity=30001&status=Answered&whose=asked&q=chase&cols=%7B%22vendor%22%3A%22home%22%7D')).toEqual({
-      entity: '30001', status: 'Answered', mine: 'asked', text: 'chase', cols: { vendor: 'home' } });
-    expect(amaFiltersFrom('?status=Nope&whose=x&cols=bad')).toEqual({ entity: '', status: 'Open', mine: 'all', text: '', cols: {} });
+      entity: '30001', status: 'Answered', mine: 'asked', text: 'chase', cols: { vendor: 'home' }, answer: 'all' });
+    expect(amaFiltersFrom('?status=Nope&whose=x&cols=bad')).toEqual({ entity: '', status: 'Open', mine: 'all', text: '', cols: {}, answer: 'all' });
     expect(amaSearchFor('?event=7', { entity: '30001', status: 'Open', mine: 'all', text: '', cols: { vendor: 'home', memo: '' } }))
       .toBe('?event=7&entity=30001&cols=%7B%22vendor%22%3A%22home%22%7D');
     expect(amaSearchFor('?entity=30001&status=All', {})).toBe('');

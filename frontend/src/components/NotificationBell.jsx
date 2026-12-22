@@ -584,6 +584,11 @@ export default function NotificationBell({ onNavigate }) {
       openNotificationTarget({ amaReclassId: reclass, amaReclassDate: n.action?.amaReclassDate || '' });
       return;
     }
+    // AMA Lines To Answer: the AMA list on the reader's own lines.
+    if (n.action?.amaAnswerBy) {
+      openNotificationTarget({ amaAnswerBy: n.action.amaAnswerBy });
+      return;
+    }
     if (n.type === 'acct_ama' && (n.action?.amaThreadId || n.refId)) {
       openNotificationTarget({ amaThreadId: n.action?.amaThreadId || n.refId });
       return;
