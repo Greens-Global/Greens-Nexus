@@ -4339,6 +4339,8 @@ def _run_migrations():
         "ALTER TABLE cubby_daily_snapshots ADD COLUMN IF NOT EXISTS renters_total INTEGER DEFAULT 0",
         "ALTER TABLE hr_perf_kpi_targets ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE hr_perf_wins ENABLE ROW LEVEL SECURITY",
+        # Reclassify Transactions (12/22/2026): a new table, RLS at boot.
+        "ALTER TABLE accounting_reclass_batches ENABLE ROW LEVEL SECURITY",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -6684,3 +6686,5 @@ from routers import markets as markets_router  # noqa: E402 - no table: public r
 app.include_router(markets_router.router)  # GET /markets: today's US rates and the stock indexes, everyone signed in (Neil, 12/21/2026)
 from routers import release_readiness as release_router  # noqa: E402 - no table: reads GitHub, writes nothing
 app.include_router(release_router.router)  # GET /whats-new/release: is dev ready for production, Super Administrators only (Neil, 12/21/2026)
+from routers import accounting_reclassify  # noqa: E402
+app.include_router(accounting_reclassify.router)  # Accounting > Trackers > Reclassify Transactions: many lines to a new account at once, through AMA's push (Neil, 12/18/2026)
