@@ -1,8 +1,8 @@
 """Merge notices in the team chat (merge_chat.py).
 
-Pins: off until both settings are set; one post per merged PR even when
-GitHub redelivers; a Build Mode Merge To Dev is not announced twice; the
-post goes out as the first poster who can, and a failure keeps its reason.
+Pins: on with no server setting; one post per merged PR even when GitHub
+redelivers; it goes to the IT team's channel as the person who merged, else
+as another developer, and a failure keeps its reason.
 
 Run with: python -m unittest test_merge_chat -v
 """
@@ -59,9 +59,6 @@ def _pr(number=42, branch="dev", merged=True, body=BODY):
         "html_url": f"https://github.com/x/y/pull/{number}"}}
 
 
-ON = {"NEXUS_MERGE_CHAT_TOPIC": "Nexus Dev Team", "NEXUS_MERGE_CHAT_POSTERS": "a@x.com, b@x.com"}
-
-
 class MergeChatTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -103,15 +100,8 @@ class MergeChatTests(unittest.TestCase):
             db.close()
 
     # ── When it posts ──────────────────────────────────────────────────────
-    def test_off_until_both_settings_are_set(self):
-        with mock.patch.dict(os.environ, {"NEXUS_MERGE_CHAT_TOPIC": "Nexus Dev Team",
-                                          "NEXUS_MERGE_CHAT_POSTERS": ""}):
-            self.assertEqual(self._hook(_pr()).status_code, 200)
-        self.assertEqual(self._rows(), [])
-
     def test_a_merged_pr_queues_one_notice(self):
-        with mock.patch.dict(os.environ, ON):
-            self._hook(_pr())
+        self._hook(_pr())
         rows = self._rows()
         self.assertEqual(len(rows), 1)
         r = rows[0]
@@ -119,34 +109,20 @@ class MergeChatTests(unittest.TestCase):
         self.assertIn("Merged to Dev", r.html)
         self.assertIn("Ship &lt;it&gt;", r.html)              # escaped
         self.assertIn("https://github.com/x/y/pull/42", r.html)
-        self.assertIn("Merged by Vlow2k from feature/ship-it", r.html)
+        self.assertIn("Merged by Visesh Lodha from feature/ship-it", r.html)
         self.assertIn("Tasks Home: the Updates line is bold See the pin", r.html)
         self.assertNotIn("Generated with", r.html)
         self.assertIn("no Teams session", r.send_error)       # inline attempt ran, kept its reason
         self.assertEqual(r.sent, 0)
 
     def test_a_redelivered_webhook_posts_once(self):
-        with mock.patch.dict(os.environ, ON):
-            self._hook(_pr())
-            self._hook(_pr())
+        self._hook(_pr())
+        self._hook(_pr())
         self.assertEqual(len(self._rows()), 1)
 
     def test_an_unmerged_pr_posts_nothing(self):
-        with mock.patch.dict(os.environ, ON):
-            self._hook(_pr(merged=False))
+        self._hook(_pr(merged=False))
         self.assertEqual(self._rows(), [])
-
-    def test_build_mode_merge_is_not_announced_twice(self):
-        db = database.SessionLocal()
-        db.add(models.TicketTeamsMessage(
-            id="bm1", ticket_id="sess", agent_email="a@x.com", requester_email="a@x.com", kind="build_mode",
-            html="<p><strong>Merging To Dev</strong> · <a href='https://github.com/x/y/pull/42'>PR #42</a></p>"))
-        db.commit()
-        db.close()
-        with mock.patch.dict(os.environ, ON):
-            self._hook(_pr(42))
-            self._hook(_pr(420))          # a different PR whose number starts the same still posts
-        self.assertEqual([r.ticket_id for r in self._rows()], ["github-pr:dev:420"])
 
     def test_production_wording(self):
         html = merge_chat.chat_html(_pr(branch="main")["pull_request"], "main")
@@ -154,76 +130,40 @@ class MergeChatTests(unittest.TestCase):
         self.assertIn("nexus.greensglobal.com", html)
 
     # ── Delivery ───────────────────────────────────────────────────────────
-    def test_delivers_as_the_first_poster_who_can_and_remembers_the_chat(self):
-        with mock.patch.dict(os.environ, ON):
-            self._hook(_pr())
-            db = database.SessionLocal()
-            row = db.query(models.TicketTeamsMessage).filter(models.TicketTeamsMessage.kind == merge_chat.KIND).first()
-            tokens = {"a@x.com": None, "b@x.com": "tok-b"}
-            with mock.patch("bff_session.graph_token_for_email", side_effect=lambda _db, e: tokens[e]), \
-                 mock.patch("feature_requests.find_chat", return_value="chat-1") as find, \
-                 mock.patch("teams_post.send_chat_message") as send:
-                self.assertTrue(merge_chat.deliver(db, row))
-            find.assert_called_once_with("tok-b", "Nexus Dev Team")
-            send.assert_called_once()
-            self.assertEqual(send.call_args[0][1], "chat-1")
-            self.assertEqual((row.sent, row.agent_email, row.send_error), (1, "b@x.com", ""))
-            self.assertEqual(merge_chat._cached_chat_id(db), "chat-1")
-            db.close()
+    def _deliver(self, tokens, channel="channel|team-1|19:abc@thread.tacv2"):
+        db = database.SessionLocal()
+        self.addCleanup(db.close)
+        row = db.query(models.TicketTeamsMessage).filter(models.TicketTeamsMessage.kind == merge_chat.KIND).first()
+        with mock.patch("bff_session.graph_token_for_email", side_effect=lambda _db, e, _s: tokens.get(e)), \
+             mock.patch.object(merge_chat, "find_channel", return_value=channel) as find, \
+             mock.patch("teams_post.send_channel_message") as send:
+            ok = merge_chat.deliver(db, row)
+        return db, row, ok, find, send
 
-    def test_nobody_in_the_chat_keeps_the_reason(self):
-        with mock.patch.dict(os.environ, ON):
-            self._hook(_pr())
-            db = database.SessionLocal()
-            row = db.query(models.TicketTeamsMessage).filter(models.TicketTeamsMessage.kind == merge_chat.KIND).first()
-            with mock.patch("bff_session.graph_token_for_email", return_value="tok"), \
-                 mock.patch("feature_requests.find_chat", return_value=""), \
-                 mock.patch("teams_post.send_chat_message") as send:
-                self.assertFalse(merge_chat.deliver(db, row))
-            send.assert_not_called()
-            self.assertEqual(row.sent, 0)
-            self.assertIn("not in a chat named Nexus Dev Team", row.send_error)
-            db.close()
+    def test_posts_to_the_channel_as_the_person_who_merged(self):
+        self._hook(_pr())
+        me = "visesh.lodha@greensglobal.com"
+        db, row, ok, find, send = self._deliver({me: "tok-v", "neil@greensglobal.com": "tok-n"})
+        self.assertTrue(ok)
+        find.assert_called_once_with("tok-v", "IT", "-Announcements")
+        self.assertEqual(send.call_args[0][:3], ("tok-v", "team-1", "19:abc@thread.tacv2"))
+        self.assertEqual((row.sent, row.agent_email, row.send_error), (1, me, ""))
+        self.assertEqual(merge_chat._cached_chat_id(db), "channel|team-1|19:abc@thread.tacv2")
 
-    # ── A channel in a Team ────────────────────────────────────────────────
-    def test_team_and_channel_topic_posts_to_the_channel(self):
-        env = dict(ON, NEXUS_MERGE_CHAT_TOPIC="IT > IT Development Team")
-        with mock.patch.dict(os.environ, env):
-            self.assertEqual(merge_chat.channel_target(), ("IT", "IT Development Team"))
-            self._hook(_pr())
-            db = database.SessionLocal()
-            row = db.query(models.TicketTeamsMessage).filter(models.TicketTeamsMessage.kind == merge_chat.KIND).first()
-            with mock.patch("bff_session.graph_token_for_email", return_value="tok") as mint, \
-                 mock.patch.object(merge_chat, "find_channel", return_value="channel|team-1|19:abc@thread.tacv2") as find, \
-                 mock.patch("feature_requests.find_chat") as chat, \
-                 mock.patch("teams_post.send_channel_message") as send:
-                self.assertTrue(merge_chat.deliver(db, row))
-            self.assertEqual(mint.call_args[0][2], __import__("bff_session").GRAPH_CHANNEL_SCOPES)
-            find.assert_called_once_with("tok", "IT", "IT Development Team")
-            chat.assert_not_called()
-            self.assertEqual(send.call_args[0][1:3], ("team-1", "19:abc@thread.tacv2"))
-            self.assertEqual(row.sent, 1)
-            self.assertEqual(merge_chat._cached_chat_id(db), "channel|team-1|19:abc@thread.tacv2")
-            db.close()
+    def test_another_developer_posts_when_the_merger_is_signed_out(self):
+        self._hook(_pr())
+        _db, row, ok, _find, send = self._deliver({"neil@greensglobal.com": "tok-n"})
+        self.assertTrue(ok)
+        self.assertEqual(send.call_args[0][0], "tok-n")
+        self.assertIn("Merged by Visesh Lodha", send.call_args[0][3])
 
-    def test_a_cached_chat_is_not_used_for_a_channel_topic(self):
-        with mock.patch.dict(os.environ, dict(ON, NEXUS_MERGE_CHAT_TOPIC="IT > Dev")):
-            self._hook(_pr())
-            db = database.SessionLocal()
-            row = db.query(models.TicketTeamsMessage).filter(models.TicketTeamsMessage.kind == merge_chat.KIND).first()
-            row.chat_id = "19:oldchat@thread.v2"
-            with mock.patch("bff_session.graph_token_for_email", return_value="tok"), \
-                 mock.patch.object(merge_chat, "find_channel", return_value="") as find, \
-                 mock.patch("teams_post.send_channel_message") as send:
-                self.assertFalse(merge_chat.deliver(db, row))
-            self.assertEqual(find.call_count, 2)     # each poster looks for the channel
-            send.assert_not_called()
-            self.assertIn("no channel Dev in a team named IT", row.send_error)
-            db.close()
-
-    def test_a_plain_name_stays_a_chat(self):
-        with mock.patch.dict(os.environ, ON):
-            self.assertEqual(merge_chat.channel_target(), ("", ""))
+    def test_nobody_in_the_channel_keeps_the_reason(self):
+        self._hook(_pr())
+        _db, row, ok, _find, send = self._deliver({"neil@greensglobal.com": "tok-n"}, channel="")
+        self.assertFalse(ok)
+        send.assert_not_called()
+        self.assertEqual(row.sent, 0)
+        self.assertIn("no Teams session", row.send_error)
 
     def test_summary_takes_the_first_paragraph_only(self):
         self.assertEqual(merge_chat.summary("Fixes the clock.\nAnd the bell.\n\nMore later."),
