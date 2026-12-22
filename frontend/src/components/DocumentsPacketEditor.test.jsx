@@ -77,6 +77,22 @@ describe('DocumentsPacketEditor', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   });
 
+  it('a signing step is named by the role picked for it', async () => {
+    save.mockClear();
+    const cat = { ...catalog, flowRoles: [...catalog.flowRoles, { key: 'it', label: 'IT' }] };
+    const flow = [{ key: 'employee', role: 'employee', action: 'sign' }, { key: 'copy', role: 'hr', action: 'sign' }];
+    render(<DocumentsPacketEditor {...props} catalog={cat} packet={{ ...packet, docTemplateIds: ['t-ca'], flow }} />);
+    fireEvent.click(screen.getByRole('tab', { name: /Who Signs/ }));
+    expect(screen.queryByText('Copy')).toBeNull();                             // an old "copy" step reads HR too
+    expect(screen.getByText('HR', { selector: 'div' })).toBeTruthy();
+    fireEvent.change(screen.getAllByLabelText('Role')[1], { target: { value: 'it' } });
+    expect(screen.getByText('IT', { selector: 'div' })).toBeTruthy();
+    fireEvent.click(screen.getByText(/Add Someone/));
+    fireEvent.click(screen.getByText('Save Packet'));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls[0][0].flow.map(s => s.key).sort()).toEqual(['employee', 'hr', 'it']);
+  });
+
   it('a new packet walks the steps, says what is missing only on Continue, and saves the team document', async () => {
     save.mockClear();
     render(<DocumentsPacketEditor {...props} packet={null} />);
@@ -97,7 +113,7 @@ describe('DocumentsPacketEditor', () => {
     expect(screen.getAllByText('Administration CA').length).toBeGreaterThan(0);
     fireEvent.click(screen.getByText('Continue'));
     expect(screen.getByText('Who signs, and who checks?')).toBeTruthy();
-    expect(screen.getByText('Company')).toBeTruthy();                           // a step per signature spot
+    expect(screen.getByText('HR', { selector: 'div' })).toBeTruthy();          // a step per signature spot, named by its role
     fireEvent.click(screen.getByText('Save Packet'));
     await waitFor(() => expect(save).toHaveBeenCalled());
     expect(save.mock.calls[0][0]).toMatchObject({ name: 'India Contractor Hire', worker_type: 'contractor', country: 'IN',
