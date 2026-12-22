@@ -10,7 +10,7 @@ Acting As someone never changes the list: it is IT's.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -25,6 +25,16 @@ from database import get_db
 router = APIRouter(prefix="/dev-guard", tags=["dev-guard"])
 
 MAX_TESTERS = 50
+# What the dev bar counts as an alert held back (Neil, 12/21/2026: "this
+# week"): sends to people - never a refused write to an outside system.
+ALERT_KINDS = ("email", "teams", "calendar", "push", "sms")
+
+
+def alerts_this_week(db: Session, now: datetime | None = None) -> int:
+    since = ((now or datetime.now(timezone.utc)) - timedelta(days=7)).isoformat()
+    return (db.query(func.count(models.DevGuardSkip.id))
+            .filter(models.DevGuardSkip.at >= since, models.DevGuardSkip.kind.in_(ALERT_KINDS))
+            .scalar() or 0)
 
 
 @router.get("")
@@ -37,6 +47,7 @@ def read_guard(limit: int = 100, user: dict = Depends(require_administrator), db
         "testers": dev_guard._parse(row.value if row else ""),
         "envTesters": sorted(dev_guard._from_env()),
         "skipped": db.query(func.count(models.DevGuardSkip.id)).scalar() or 0,
+        "alertsThisWeek": alerts_this_week(db),
         "rows": [{"at": r.at, "kind": r.kind, "method": r.method, "target": r.target,
                   "people": r.people, "summary": r.summary} for r in rows],
     }

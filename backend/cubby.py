@@ -464,6 +464,8 @@ def save_snapshots(payload: dict) -> None:
             row.past_due_cents = f["pastDue"]["total"]
             row.past_due_tenants = f["pastDue"]["tenants"]
             row.autopay_count = f["autoPay"]
+            # Autopay counts mailbox renters too, so its percent is out of these.
+            row.renters_total = f["units"]["rented"] + int((f.get("mailboxes") or {}).get("rented") or 0)
             row.captured_at = stamp
         db.commit()
     finally:

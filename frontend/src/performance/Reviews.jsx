@@ -16,6 +16,7 @@ import { LoadingState, ErrorBanner } from '../components/AsyncState';
 import { formatDate, formatDateTime } from '../lib/datetime';
 import { useIsMobile } from '../lib/useIsMobile';
 import { ProgressBar, GoalStatus, GoalFormModal } from './Goals';
+import { WinLine } from './MyHome';
 import MyNumbers, { Segmented } from './MyNumbers';
 import { REVIEW_STAGE, RATINGS, GOAL_SCORES, QUESTIONS, LBL, muted, TAP, measureText } from './lib';
 
@@ -49,7 +50,7 @@ export function ReviewList({ items, onOpen, showPerson = false, empty = 'No revi
 
 function Section({ title, children, aside }) {
   return (
-    <section style={{ border: '1px solid var(--line)', borderRadius: 12, padding: 14, display: 'grid', gap: 12, minWidth: 0 }}>
+    <section style={{ border: '1px solid var(--line)', borderRadius: 12, padding: 14, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12, minWidth: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <span style={{ fontSize: 13, fontWeight: 700 }}>{title}</span>
         {aside}
@@ -109,8 +110,16 @@ function GoalsBeside({ goals, scores, onScore, editable }) {
   );
 }
 
+// A self review never starts from a blank page (Neil, 12/21/2026): with nothing
+// written yet, "What went well?" opens with their own wins for the period.
+export function winsAnswer(wins) {
+  return (wins || []).slice(0, 8).map(w => `- ${w.title}${w.line && w.kind !== 'own' ? ` (${w.line})` : ''}`).join('\n');
+}
+
 function SelfPart({ r, onSaved, toastOk, toastErr }) {
-  const [answers, setAnswers] = useState(r.selfAnswers || {});
+  const blank = !Object.values(r.selfAnswers || {}).some(a => (a?.text || '').trim());
+  const started = r.can.editSelf && blank ? winsAnswer(r.wins) : '';
+  const [answers, setAnswers] = useState(started ? { ...r.selfAnswers, well: { text: started } } : r.selfAnswers || {});
   const [busy, setBusy] = useState(false);
   const edit = r.can.editSelf;
   async function save(submit) {
@@ -129,6 +138,7 @@ function SelfPart({ r, onSaved, toastOk, toastErr }) {
     <Section title={r.role.employee ? 'Your Self Review' : 'Self Review'}
       aside={r.selfSubmittedAt ? <span style={muted}>Submitted {formatDateTime(r.selfSubmittedAt)}</span>
         : edit ? <span style={muted}>Due {formatDate(r.cycle.selfDue)}</span> : null}>
+      {started && <div style={muted}>We started this with your wins. Change it any way you like.</div>}
       <Questions answers={answers} onChange={setAnswers} readOnly={!edit} />
       {edit && (
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -208,6 +218,46 @@ function ManagerPart({ r, scores, onSaved, toastOk, toastErr }) {
       )}
     </Section>
   );
+}
+
+// A principal's second review (Neil, 12/22/2026), under their own name. The
+// manager's rating is the official one, and the form says so.
+function SecondForm({ r, onSaved, onClose, toastOk, toastErr }) {
+  const mine = (r.secondReviews || []).find(s => s.mine);
+  const [answers, setAnswers] = useState(mine?.answers || {});
+  const [rating, setRating] = useState(mine?.rating || '');
+  const [busy, setBusy] = useState(false);
+  async function save(submit) {
+    setBusy(true);
+    try {
+      onSaved(await api.perfReviewSecond(r.id, { answers, rating, submit }));
+      toastOk?.(submit ? 'Your second review is in.' : 'Draft saved - only you see it.');
+      if (submit) onClose?.();
+    } catch (e) { toastErr?.(e?.message || 'Could not save.'); }
+    finally { setBusy(false); }
+  }
+  return (
+    <Section title="Your Second Review" aside={<span style={muted}>{r.managerName}&apos;s rating stays the official one</span>}>
+      <Questions answers={answers} onChange={setAnswers} />
+      <div style={{ display: 'grid', gap: 6 }}>
+        <span style={{ fontSize: 13, fontWeight: 600 }}>Your Rating</span>
+        <Segmented label="Your Rating" value={rating} onChange={setRating} options={RATINGS} />
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <button type="button" className="secondary-btn" disabled={busy} onClick={() => save(false)} style={TAP}>Save Draft</button>
+        <button type="button" className="primary-btn" disabled={busy || !rating} title={!rating ? 'Pick your rating first' : undefined} onClick={() => save(true)} style={TAP}>{mine?.submittedAt ? 'Save Changes' : 'Submit'}</button>
+      </div>
+    </Section>
+  );
+}
+
+function SecondReviews({ rows }) {
+  return rows.map(s => (
+    <Section key={s.email} title="Second Review" aside={<span style={muted}>{[s.name, s.title, s.submittedAt && formatDateTime(s.submittedAt)].filter(Boolean).join(' · ')}</span>}>
+      <Questions answers={s.answers} readOnly />
+      <div style={{ fontSize: 13 }}><b style={{ fontWeight: 600 }}>{s.name.split(' ')[0]}&apos;s rating:</b> {s.ratingLabel || 'Not rated'}. The overall rating is the manager&apos;s.</div>
+    </Section>
+  ));
 }
 
 function HrPart({ r, onSaved, onRemoved, toastOk, toastErr }) {
@@ -296,6 +346,8 @@ export function ReviewModal({ reviewId, onClose, onChanged, toastOk, toastErr })
   const [r, setR] = useState(null);
   const [err, setErr] = useState('');
   const [scores, setScores] = useState({});
+  // A principal who is not the manager says first which one they are writing.
+  const [writing, setWriting] = useState('');
   useEffect(() => {
     let live = true;
     api.perfReview(reviewId).then(x => { if (live) { setR(x); setScores(x.goalScores || {}); } })
@@ -303,7 +355,12 @@ export function ReviewModal({ reviewId, onClose, onChanged, toastOk, toastErr })
     return () => { live = false; };
   }, [reviewId]);
   const saved = (x) => { setR(x); setScores(x.goalScores || scores); onChanged?.(x); };
-  const scoring = !!r?.can.editManager;
+  const choose = !!r && !!r.role.principal && (r.can.editManager || r.can.secondReview);
+  const second = choose && (writing === 'second' || (!writing && (r.secondReviews || []).some(s => s.mine)));
+  const seconds = (r?.secondReviews || []).filter(s => s.submittedAt && !(second && s.mine));
+  // What the manager's part shows to a principal who has not picked it: what is there, to read.
+  const shownManager = r && choose && writing !== 'manager' ? { ...r, can: { ...r.can, editManager: false } } : r;
+  const scoring = !!shownManager?.can.editManager;
   return (
     <Modal title={r ? `${r.cycle.name} - ${r.employeeName}` : 'Review'} onClose={onClose} width="80vw"
       footer={<button type="button" className="primary-btn" onClick={onClose}>Done</button>}>
@@ -326,6 +383,11 @@ export function ReviewModal({ reviewId, onClose, onChanged, toastOk, toastErr })
               <Section title="Goals">
                 <GoalsBeside goals={r.goals} scores={scoring ? scores : r.goalScores} onScore={setScores} editable={scoring} />
               </Section>
+              {!r.role.employee && r.wins?.length > 0 && (
+                <Section title="Their Wins" aside={<span style={muted}>This period</span>}>
+                  <div>{r.wins.slice(0, 8).map(w => <WinLine key={w.id} w={w} />)}</div>
+                </Section>
+              )}
               {r.peerFeedback && (
                 <Section title="Feedback From Colleagues" aside={<span style={{ ...muted, display: 'inline-flex', alignItems: 'center', gap: 4 }}><Lock size={12} aria-hidden="true" /> Never shown to them</span>}>
                   <ReviewFeedback r={r} me={r.role.manager ? r.managerEmail : ''} toastOk={toastOk} toastErr={toastErr}
@@ -335,7 +397,16 @@ export function ReviewModal({ reviewId, onClose, onChanged, toastOk, toastErr })
             </div>
             <div style={{ display: 'grid', gap: 14, minWidth: 0 }}>
               <SelfPart r={r} onSaved={saved} toastOk={toastOk} toastErr={toastErr} />
-              <ManagerPart r={r} scores={scores} onSaved={saved} toastOk={toastOk} toastErr={toastErr} />
+              {choose && (
+                <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <span style={{ ...muted, flex: '1 1 200px' }}>{r.managerName} writes this review. You can add your own beside it, or write it for them.</span>
+                  {r.can.secondReview && !second && <button type="button" className="secondary-btn" onClick={() => setWriting('second')}>{seconds.some(s => s.mine) ? 'Change My Second Review' : 'Add a Second Review'}</button>}
+                  {r.can.editManager && writing !== 'manager' && <button type="button" className="secondary-btn" onClick={() => setWriting('manager')}>Write It Instead</button>}
+                </div>
+              )}
+              <ManagerPart key={scoring ? 'edit' : 'read'} r={shownManager} scores={scores} onSaved={saved} toastOk={toastOk} toastErr={toastErr} />
+              {second && r.can.secondReview && <SecondForm r={r} onSaved={saved} onClose={() => setWriting('done')} toastOk={toastOk} toastErr={toastErr} />}
+              <SecondReviews rows={seconds} />
               {r.employeeComment && !r.can.acknowledge && <Section title="Employee Comments"><div style={{ fontSize: 13, whiteSpace: 'pre-wrap' }}>{r.employeeComment}</div></Section>}
               {r.can.acknowledge && <Acknowledge r={r} onClose={onClose} toastErr={toastErr} />}
               <HrPart r={r} onSaved={saved} onRemoved={() => { onChanged?.(); onClose?.(); }} toastOk={toastOk} toastErr={toastErr} />

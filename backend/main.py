@@ -1787,6 +1787,18 @@ def _run_migrations():
             "ALTER TABLE leases ADD COLUMN space VARCHAR DEFAULT ''",
             # A Time Sheet closed early (Neil, 12/16/2026) - see the Postgres list.
             "ALTER TABLE timesheet_reviews ADD COLUMN closed_early JSON DEFAULT '{}'",
+            # Performance: a goal's KPI, say-so and finish, second reviews, a manager's own KPIs (Neil, 12/21/2026).
+            "ALTER TABLE hr_perf_goals ADD COLUMN kpi_site VARCHAR DEFAULT ''",
+            "ALTER TABLE hr_perf_goals ADD COLUMN asked_by VARCHAR DEFAULT ''",
+            "ALTER TABLE hr_perf_goals ADD COLUMN accepted_at VARCHAR DEFAULT ''",
+            "ALTER TABLE hr_perf_goals ADD COLUMN talk_at VARCHAR DEFAULT ''",
+            "ALTER TABLE hr_perf_goals ADD COLUMN reached_at VARCHAR DEFAULT ''",
+            "ALTER TABLE hr_perf_goals ADD COLUMN celebrated_at VARCHAR DEFAULT ''",
+            "ALTER TABLE hr_perf_goals ADD COLUMN talk_note TEXT DEFAULT ''",
+            "ALTER TABLE hr_perf_goals ADD COLUMN reached_note TEXT DEFAULT ''",
+            "ALTER TABLE hr_perf_reviews ADD COLUMN second_reviews JSON DEFAULT '{}'",
+            "ALTER TABLE hr_perf_kpis ADD COLUMN shared BOOLEAN DEFAULT 1",
+            "ALTER TABLE cubby_daily_snapshots ADD COLUMN renters_total INTEGER DEFAULT 0",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4311,6 +4323,20 @@ def _run_migrations():
         # day worked and how it is signed. models.TimesheetReview.closed_early,
         # timesheet_review.close_early.
         "ALTER TABLE timesheet_reviews ADD COLUMN IF NOT EXISTS closed_early JSONB DEFAULT '{}'::jsonb",
+        # Performance: a goal's KPI, say-so and finish, second reviews, a manager's own KPIs (Neil, 12/21/2026).
+        "ALTER TABLE hr_perf_goals ADD COLUMN IF NOT EXISTS kpi_site VARCHAR DEFAULT ''",
+        "ALTER TABLE hr_perf_goals ADD COLUMN IF NOT EXISTS asked_by VARCHAR DEFAULT ''",
+        "ALTER TABLE hr_perf_goals ADD COLUMN IF NOT EXISTS accepted_at VARCHAR DEFAULT ''",
+        "ALTER TABLE hr_perf_goals ADD COLUMN IF NOT EXISTS talk_at VARCHAR DEFAULT ''",
+        "ALTER TABLE hr_perf_goals ADD COLUMN IF NOT EXISTS reached_at VARCHAR DEFAULT ''",
+        "ALTER TABLE hr_perf_goals ADD COLUMN IF NOT EXISTS celebrated_at VARCHAR DEFAULT ''",
+        "ALTER TABLE hr_perf_goals ADD COLUMN IF NOT EXISTS talk_note TEXT DEFAULT ''",
+        "ALTER TABLE hr_perf_goals ADD COLUMN IF NOT EXISTS reached_note TEXT DEFAULT ''",
+        "ALTER TABLE hr_perf_reviews ADD COLUMN IF NOT EXISTS second_reviews JSON DEFAULT '{}'",
+        "ALTER TABLE hr_perf_kpis ADD COLUMN IF NOT EXISTS shared BOOLEAN DEFAULT TRUE",
+        "ALTER TABLE cubby_daily_snapshots ADD COLUMN IF NOT EXISTS renters_total INTEGER DEFAULT 0",
+        "ALTER TABLE hr_perf_kpi_targets ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE hr_perf_wins ENABLE ROW LEVEL SECURITY",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -6654,3 +6680,5 @@ from routers import builders as builders_router  # noqa: E402 - no table: a file
 app.include_router(builders_router.router)  # GET /whats-new/builders: who built Nexus, Administrators only (Neil, 12/16/2026)
 from routers import markets as markets_router  # noqa: E402 - no table: public rates, read and kept in memory
 app.include_router(markets_router.router)  # GET /markets: today's US rates and the stock indexes, everyone signed in (Neil, 12/21/2026)
+from routers import release_readiness as release_router  # noqa: E402 - no table: reads GitHub, writes nothing
+app.include_router(release_router.router)  # GET /whats-new/release: is dev ready for production, Super Administrators only (Neil, 12/21/2026)

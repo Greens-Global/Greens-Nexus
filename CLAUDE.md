@@ -1291,6 +1291,25 @@ keep the diff minimal.
   and more professional" - never fold the quiet modules away. Phones keep
   their cards and their own header (a follow-up). Tests that need the phone
   layout call `changelogTestWindow.onPhone()`.
+- **Dev is told apart, and the release stays on GitHub (Neil, 12/21/2026,
+  `components/DevBar.jsx`, `lib/devTab.js`, `release/ReleaseTab.jsx`,
+  `release_readiness.py`).** On the dev site only (the SERVER says,
+  `lib/devSite.js`): the blue Development Environment bar - never a close
+  button (Neil) - with the updates not in production, the alerts dev held back
+  in the last 7 days (Administrators) and Open in Production (a phone gets one
+  thin line - Neil: "I don't want it so big" - whose name opens the same facts,
+  `components/DevSheet.jsx`); and the browser
+  tab reads "DEV · Nexus" with a blue icon. How many updates are on `dev` and
+  not on `main` is ONE count, `testingTotal` on `GET /nexus-map/pulls` - the
+  bar, What's New > Latest (Coming Next) and Release read it, never a second
+  one. What's New > Release (Super Administrators, `GET /whats-new/release`)
+  says whether dev is ready: the checks on dev, production fixes missing from
+  dev, new database tables, what is waiting and who built it. It READS only: a
+  part GitHub would not answer is named and is never "ready". A person merges
+  the release on GitHub - never add a "sync to production" button, a merge to
+  `main` or a token that can write to it (the dev site is the thing being
+  tested), and never a copy of production into dev on demand (it would wipe
+  testing under way).
 - **What's New > Builders (Neil, 12/16/2026: "Administrators", "its own" tab,
   keep Written With Claude; `builders/BuildersTab.jsx`,
   `routers/builders.py`).** Who built Nexus: share of the code in Nexus
@@ -1775,8 +1794,45 @@ keep the diff minimal.
   Documents under My Schedule"). A phone's order is `TimeClock.jsx`'s and did
   not change. Performance: Kudos is the full width of the page right under
   the score ("should be full width and under My Score so it's more
-  prominent") - `PersonPerformance`'s `under`, on a person's own page and on
-  a team member's - never back in the right column with My 1:1s.
+  prominent") - on a person's own page under My KPIs, where the score was
+  (`MyHome`'s `under`), and on a team member's (`PersonPerformance`'s) - never
+  back in the right column with My 1:1s.
+- **Performance: whose, KPIs, and a page that feels like a win (Neil,
+  12/21-22/2026: "not just your direct reports, although that should be
+  directly at the top"; "make this feel fun and exciting and not horrible ...
+  compliant but the culture of it should be good and feel like a real win").**
+  WHOSE: `performance.over` is the ONE question "may this person lead that one
+  here" - a goal, a KPI, a 1:1, feedback, a plan: anyone above them in the
+  line (every manager, all the way down), or a PRINCIPAL for anyone on staff
+  (`performance.principal`: the job title on People is Founding Principal,
+  Managing Principal or Principal; never a guest). Never `is_direct_manager`
+  for a new rule. It never opens PAY: a bonus line and a bonus plan keep
+  `is_above` / HR. An improvement plan is read by its writer, the manager, HR
+  and a principal, not the whole line. My Team (`TeamPeople.jsx`,
+  `teamTree.js`, `GET /performance/people`) is one list: Direct Reports first,
+  each opening to their team, then Everyone Else for a principal; Add Goal is
+  on every row; a column nobody has anything in is not drawn.
+  KPIS are ONE list (`perf_kpis.py`, `Kpis.jsx`) behind a goal's measure, a
+  person's page and their review: Nexus's own numbers (`perf_metrics`), a
+  storage site's (`site:*`, from the daily Cubby counts - percents and counts
+  only) and ones entered once a month (`manual:*`). A manager, a principal or
+  HR gives one to their own people; a whole ROLE is HR's or a principal's
+  only. The role's scorecard (bonuses) wins over a person's target, which
+  wins over a role's. The site is never guessed: Nexus suggests, whoever saves
+  confirms. A goal on a site figure or an entered KPI runs from where it stood
+  and is done the day it gets there; a Nexus rate is judged over its period.
+  THE PAGE (`MyHome.jsx`, `perf_wins.py`): opens on what went well by RULES (no
+  AI) and praises only what happened - someone on an improvement plan reads
+  the facts, never "Good quarter". A goal somebody else set asks I'm In or
+  Talk It Over (`asked_by` / `accepted_at` / `talk_at`; new terms ask again);
+  a goal reached is stamped once, tells the manager and shows one card with
+  confetti; My Wins fills itself and starts the self review. The teammate
+  reads the SAME status their manager reads, in plain words without red -
+  never softened into something else, never a ranking against other people.
+  A reminder to somebody on a time clock waits until they are on it
+  (`performance.may_remind`). A principal may write a review in the manager's
+  place or add a SECOND REVIEW beside it (`PerfReview.second_reviews`) - the
+  manager's rating is the official one. `test_perf_people_kpis.py` pins it.
 - **Federal forms (Neil, 11/02/2026, `backend/federal_forms/`,
   `docs/Federal-Forms.md`):** Form W-4, Form I-9 (Section 2 by HR) and the
   Direct Deposit Authorization are filled and signed in Nexus Sign - from

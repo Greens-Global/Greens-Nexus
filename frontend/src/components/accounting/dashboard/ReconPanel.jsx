@@ -62,10 +62,10 @@ function Fact({ label, children, color }) {
 
 /** Where the row's status comes from, in words. */
 function sourceText(r) {
-  if (r.source === 'intacct') return `Intacct · ${r.intacctRef}${r.intacctMatch === 'gl' ? ' (matched on the GL account; Intacct gave it no entity)' : ''}`;
+  if (r.source === 'intacct') return `Intacct · ${r.intacctRef}${r.intacctMatch === 'gl' ? ` (matched on the GL account; Intacct keeps it under ${r.intacctOtherEntity || 'no entity'})` : ''}`;
   if (r.source === 'nexus') return 'Reconciled in Nexus';
   if (r.source === 'mark') return r.mark ? `Marked in Nexus by ${r.mark.marked_by}` : 'Marked in Nexus';
-  if (r.key?.startsWith('gl:')) return r.intacctOther ? `No Intacct bank record at this entity (Intacct has ${r.intacctOther} at another entity)` : 'No Intacct bank record';
+  if (r.key?.startsWith('gl:')) return r.intacctOther ? `No Intacct bank record at this entity (Intacct has ${r.intacctOther} under ${r.intacctOtherEntity || 'another entity'})` : 'No Intacct bank record';
   return r.liability ? 'Not reconciled in Nexus yet' : '-';
 }
 
