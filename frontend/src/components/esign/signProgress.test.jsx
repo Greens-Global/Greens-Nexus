@@ -36,7 +36,7 @@ const payload = {
   partyId: 'p1', requestId: 'r1', title: 'Packet', status: 'pending', source: 'pdf', myTurn: true, myRole: 'a',
   myPartyRole: 'signer', myName: 'Ana Diaz', myStatus: 'viewed', parties: [], gate: '', consentAt: 'x', otpChannels: [],
   pdfUrl: '/a.pdf',
-  fields: [field('Phone', 0.6), field('Nickname', 0.2, { required: false }), field('SSN', 0.4, { format: 'ssn', sensitive: true })],
+  fields: [field('City', 0.6), field('Nickname', 0.2, { required: false }), field('SSN', 0.4, { format: 'ssn', sensitive: true })],
   documents: [{ id: 'd1', title: 'W-4', pdfUrl: '/b.pdf', fields: [] }],
 };
 
@@ -56,24 +56,24 @@ describe('answers save as they are typed', () => {
   it('sends them a few seconds after the last change, and at once when the page is hidden', async () => {
     const saveApi = vi.fn(async () => ({ ok: true }));
     mount({ saveApi });
-    const box = await screen.findByPlaceholderText('Phone');
+    const box = await screen.findByPlaceholderText('City');
     vi.useFakeTimers();
     fireEvent.change(box, { target: { value: '949' } });
     fireEvent.change(box, { target: { value: '949 555' } });
     expect(saveApi).not.toHaveBeenCalled();
     await act(async () => { await vi.advanceTimersByTimeAsync(7000); });
     expect(saveApi).toHaveBeenCalledTimes(1);
-    expect(saveApi.mock.calls[0][0]).toEqual({ Phone: '949 555' });
+    expect(saveApi.mock.calls[0][0]).toEqual({ City: '949 555' });
     fireEvent.change(box, { target: { value: '949 555 0100' } });
     Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
     delete document.visibilityState;
-    expect(saveApi).toHaveBeenLastCalledWith({ Phone: '949 555 0100' }, { keepalive: true });
+    expect(saveApi).toHaveBeenLastCalledWith({ City: '949 555 0100' }, { keepalive: true });
   });
 
   it('says so when a save fails', async () => {
     mount({ saveApi: vi.fn(async () => { throw new Error('offline'); }) });
-    const box = await screen.findByPlaceholderText('Phone');
+    const box = await screen.findByPlaceholderText('City');
     vi.useFakeTimers();
     fireEvent.change(box, { target: { value: '9' } });
     await act(async () => { await vi.advanceTimersByTimeAsync(7000); });
@@ -86,19 +86,19 @@ describe('coming back', () => {
     mount({ saveApi: vi.fn() }, { ...payload, myValues: { Nickname: 'Annie' }, savedMasks: { SSN: '***-**-6789' } });
     expect((await screen.findByDisplayValue('Annie'))).toBeTruthy();
     expect(screen.getByPlaceholderText('Saved ***-**-6789').value).toBe('');
-    // Nickname and SSN are answered, so it stops at Phone and nothing follows.
+    // Nickname and SSN are answered, so it stops at City and nothing follows.
     await screen.findByRole('button', { name: /Go to the end of the document/i });
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
   });
 });
 
 describe('Start visits every empty box, down the page', () => {
-  it('goes Nickname (optional), SSN, Phone', async () => {
+  it('goes Nickname (optional), SSN, City', async () => {
     mount();
-    await screen.findByPlaceholderText('Phone');
+    await screen.findByPlaceholderText('City');
     fireEvent.click(await screen.findByRole('button', { name: /Start signing/i }));
     fireEvent.click(await screen.findByRole('button', { name: /Next field: SSN/i }));
-    fireEvent.click(await screen.findByRole('button', { name: /Next field: Phone/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Next field: City/i }));
     await screen.findByRole('button', { name: /Go to the end of the document/i });
   });
 });
