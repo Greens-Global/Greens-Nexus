@@ -67,3 +67,17 @@ describe('Edit Project: icon and color', () => {
     expect(store.updateProject.mock.calls[0][1].icon).toBe('');
   });
 });
+
+describe('Edit Project: who can access', () => {
+  const line = 'The tasks in this project go private too.';
+  it('says the tasks go private too, only when an open project is being made private', () => {
+    render(<Harness project={project({ accessLevel: 'org' })} />);
+    expect(screen.queryByText(line)).toBeNull();
+    fireEvent.click(screen.getByText('Collaborators only'));
+    expect(screen.getByText(line)).toBeTruthy();
+  });
+  it('and never on a project that is private already', () => {
+    render(<Harness project={project()} />);
+    expect(screen.queryByText(line)).toBeNull();
+  });
+});

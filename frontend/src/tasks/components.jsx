@@ -1111,10 +1111,16 @@ function ShareProjectModal({ project, teams, people, onClose }) {
       <div style={{ fontSize: 13, fontWeight: 700, color: NX.ink, marginBottom: 8 }}>Access Settings</div>
       <select value={project.accessLevel || 'org'} disabled={busy}
         onChange={(e) => run(() => updateProject(project.id, { access_level: e.target.value }))}
-        style={{ ...inputStyle, width: '100%', marginBottom: 16 }}>
+        style={{ ...inputStyle, width: '100%', marginBottom: (project.accessLevel || 'org') === 'org' ? 8 : 16 }}>
         <option value="restricted">Private - only people/teams listed below</option>
         <option value="org">Org-wide - everyone at Nexus can see this project</option>
       </select>
+      {/* Neil, 12/22/2026: a project made private takes its tasks with it. */}
+      {(project.accessLevel || 'org') === 'org' && (
+        <div style={{ fontSize: 13, color: NX.dim, lineHeight: 1.5, marginBottom: 16 }}>
+          If you make this project private, the tasks in it go private too.
+        </div>
+      )}
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
         <span style={{ fontSize: 13, fontWeight: 700, color: NX.ink }}>Who Has Access</span>
