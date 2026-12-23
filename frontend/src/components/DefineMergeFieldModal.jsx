@@ -128,7 +128,7 @@ export default function DefineMergeFieldModal({ initialLabel = '', existingDef =
       <div className="nx-popup" style={cardStyle} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={title}>
         <div style={{ padding: '18px 20px', borderBottom: '1px solid var(--line)', fontSize: 15, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           {title}
-          <button onClick={onCancel} style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'flex' }}><X size={18} /></button>
+          <button aria-label="Close" onClick={onCancel} style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'flex' }}><X size={18} /></button>
         </div>
         <div style={{ padding: 20 }}>
           <div style={field}>

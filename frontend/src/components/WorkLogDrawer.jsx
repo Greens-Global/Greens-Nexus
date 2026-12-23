@@ -143,7 +143,7 @@ export default function WorkLogDrawer({ email, date, name = '', onClose }) {
             <div style={{ fontSize: 15, fontWeight: 800 }}>Work Log</div>
             <div style={{ fontSize: 12, color: 'var(--muted)' }}>{name ? `${name} · ` : ''}{niceDate}</div>
           </div>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
+          <button aria-label="Close" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
         </div>
 
         <div style={{ flex: 1, overflowY: 'auto', padding: '18px 20px' }}>

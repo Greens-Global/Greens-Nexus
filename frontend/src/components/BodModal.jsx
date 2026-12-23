@@ -381,7 +381,7 @@ export default function BodModal({ mode = 'bod', required = false, onSent, onSki
             <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800 }}>{M.title}</h3>
             <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>{M.sub}</p>
           </div>
-          <button onClick={() => (required ? onClose() : guard.requestClose())} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
+          <button data-nx-asks="" aria-label="Close" onClick={() => (required ? onClose() : guard.requestClose())} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
         </div>
 
         <div style={{ padding: '16px 22px', display: 'flex', flexDirection: 'column', gap: 12, flex: 1, minHeight: 0, overflowY: 'auto' }}>

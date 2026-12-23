@@ -79,7 +79,7 @@ export function PersonalLinkModal({ modal, setModal, save, saving, existingLinks
       <div className="modal-content nx-popup" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
           <h3>{mode === 'add' ? 'Add Personal Link' : 'Edit Personal Link'}</h3>
-          <button className="close-btn" onClick={guard.requestClose}><X size={16} /></button>
+          <button data-nx-asks="" aria-label="Close" className="close-btn" onClick={guard.requestClose}><X size={16} /></button>
         </div>
         <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
           <p style={{ fontSize: 12, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 6, margin: 0 }}>

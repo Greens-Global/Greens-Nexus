@@ -32,7 +32,7 @@ export default function ExportTimeModal({ name, email, start, end, onClose, onEx
   const bad = when === 'custom' && (!from || !to || from > to);
   const go = () => onExport({ who, layout, ...(who === 'one' ? { email } : {}), ...(range[0] ? { start: range[0], end: range[1] } : {}) });
   return (
-    <Modal title="Export Time" onClose={onClose} footer={(
+    <Modal title="Export Time" noguard onClose={onClose} footer={(
       <>
         <button type="button" className="secondary-btn" onClick={onClose}>Cancel</button>
         <button type="button" className="primary-btn" disabled={bad} onClick={go}>Download CSV</button>

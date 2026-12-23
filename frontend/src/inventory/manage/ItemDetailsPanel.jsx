@@ -74,7 +74,7 @@ export function ItemDetailsPanel({ item, customFields, canEdit, onClose, onSaved
             <div style={{ fontWeight:700, fontSize:15, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{item.name}</div>
             <div style={{ fontSize:12, color:'var(--muted)', fontFamily:'ui-monospace,Menlo,monospace' }}>{item.serialNumber || '-'}</div>
           </div>
-          <button onClick={guard.requestClose} style={{ background:'none', border:'none', cursor:'pointer', color:'var(--muted)', display:'flex', padding:4 }}><X size={18} /></button>
+          <button data-nx-asks="" aria-label="Close" onClick={guard.requestClose} style={{ background:'none', border:'none', cursor:'pointer', color:'var(--muted)', display:'flex', padding:4 }}><X size={18} /></button>
         </div>
 
         <div style={{ overflowY:'auto', flex:1, padding:'14px 22px' }}>

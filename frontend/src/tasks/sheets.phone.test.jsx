@@ -347,7 +347,8 @@ describe('Back closes the top sheet on a phone', () => {
     await act(async () => { window.history.back(); });
     await settle();
     expect(screen.getByRole('dialog', { name: 'Drawer' })).toBeInTheDocument();
-    expect(screen.getByText('Save your changes?')).toBeInTheDocument();
+    // This sheet has no way to save, so it does not offer one (12/22/2026).
+    expect(screen.getByText('Discard Unsaved Changes?')).toBeInTheDocument();
     // Its entry is back, so the next Back still lands on the sheet.
     expect(window.history.state.nxSheet).toBeTruthy();
     fireEvent.click(screen.getByText('Discard'));

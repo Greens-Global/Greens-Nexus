@@ -120,7 +120,7 @@ function DrawerHelpTopic({ value, deptName, onCommit, subValue = '', onCommitSub
 function DeskShell({ inline, header, onClose, rootRef, className, children }) {
   if (!inline) {
     return (
-      <Modal title="Ticket" onClose={onClose} header={header} width={RECORD_SHEET_WIDTH} bodyStyle={{ padding: 0, overflow: 'hidden' }}>
+      <Modal title="Ticket" asks onClose={onClose} header={header} width={RECORD_SHEET_WIDTH} bodyStyle={{ padding: 0, overflow: 'hidden' }}>
         <div ref={rootRef} className={className} data-testid="ticket-screen">{children}</div>
       </Modal>
     );

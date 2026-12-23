@@ -32,6 +32,7 @@ import { accountRowExplain, countsMonth, leaseBalanceExplain, leaseLinesOpen, le
 import { PlaceIndexProvider, usePlaces } from '../../lib/placeIndex';
 import LeaseProperty from './LeaseProperty';
 import LeaseMatch from './LeaseMatch';
+import { isBypassing } from '../../lib/dialogGuard';
 
 // Accounting -> Leasing: leases and monthly recurring income (Neil and
 // Charmi, Sep 25). Rent was tracked in a workbook and chased by hand; this is
@@ -901,7 +902,7 @@ function MultiPicker({ label: aria, allLabel, noun, Icon, options, value, onChan
           {!shown.length && <div style={{ fontSize: 13, color: 'var(--text-muted)', padding: 6 }}>{options.length ? 'No match.' : empty}</div>}
         </div>
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
-          <button type="button" className="primary-btn" style={{ fontSize: '0.75rem', padding: '3px 12px' }} onClick={() => setOpen(false)}>Done</button>
+          <button data-nx-keeps="" type="button" className="primary-btn" style={{ fontSize: '0.75rem', padding: '3px 12px' }} onClick={() => setOpen(false)}>Done</button>
         </div>
       </PopoverPanel>
     </div>
@@ -1420,7 +1421,7 @@ function MonthDetail({ cell, canEdit, onClose, onSaved }) {
   const [leaving, setLeaving] = useState(false);
   const live = useRef({ entry: false, unsaved: false, leaving: false });
   useEffect(() => { live.current = { entry: !!entry, unsaved: edits && dirty, leaving }; }, [entry, edits, dirty, leaving]);
-  const tryClose = useCallback(() => { if (live.current.unsaved) setLeaving(true); else onClose(); }, [onClose]);
+  const tryClose = useCallback(() => { if (live.current.unsaved && !isBypassing()) setLeaving(true); else onClose(); }, [onClose]);
   useEffect(() => {
     const onKey = (e) => {
       if (e.key !== 'Escape' || live.current.entry) return;
@@ -1510,7 +1511,7 @@ function LeaseEditor({ lease, replacing, canDelete, onClose, onSaved, onDirty, f
   const [leaving, setLeaving] = useState(false);
   const live = useRef({ unsaved: false, leaving: false });
   useEffect(() => { live.current = { unsaved: dirty, leaving }; onDirty?.(dirty); }, [dirty, leaving]); // eslint-disable-line react-hooks/exhaustive-deps
-  const tryClose = useCallback(() => { if (live.current.unsaved) setLeaving(true); else onClose(); }, [onClose]);
+  const tryClose = useCallback(() => { if (live.current.unsaved && !isBypassing()) setLeaving(true); else onClose(); }, [onClose]);
   useEffect(() => {
     api.getLeasingCustomers().then((d) => setCustomers(d?.customers || [])).catch(() => setCustomers([]));
     api.getAccountingLocations().then((d) => setEntities(d?.entities || [])).catch(() => setEntities([]));

@@ -143,7 +143,7 @@ export default function LeasingFromLedger({ onClose, onCreated, pollMs = POLL_MS
           )}
         </div>
         <div className="modal-footer" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', padding: '10px 24px 16px' }}>
-          <button type="button" className="secondary-btn" onClick={done ? onCreated : onClose}>{done ? 'Done' : 'Cancel'}</button>
+          <button data-nx-keeps="" type="button" className="secondary-btn" onClick={done ? onCreated : onClose}>{done ? 'Done' : 'Cancel'}</button>
           {!done && rows.length > 0 && <button type="button" className="primary-btn" disabled={busy || !count} onClick={create}>{busy ? 'Creating...' : `Create ${count} ${count === 1 ? 'Lease' : 'Leases'}`}</button>}
         </div>
       </div>
@@ -206,7 +206,7 @@ export function RentAccountsPicker({ value, onChange, lookedFor }) {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 8 }}>
           <button type="button" className="secondary-btn" style={{ fontSize: '0.75rem', padding: '3px 12px' }} onClick={() => setDraft([])}>Use Titles</button>
           <span style={{ flex: 1, fontSize: 11, color: 'var(--text-muted)' }}>{draft.length ? `${draft.length} picked` : 'Nothing picked: the titles decide.'}</span>
-          <button type="button" className="primary-btn" style={{ fontSize: '0.75rem', padding: '3px 12px' }} onClick={() => { setOpen(false); if (draft.join(',') !== value.join(',')) onChange([...draft].sort()); }}>Done</button>
+          <button data-nx-keeps="" type="button" className="primary-btn" style={{ fontSize: '0.75rem', padding: '3px 12px' }} onClick={() => { setOpen(false); if (draft.join(',') !== value.join(',')) onChange([...draft].sort()); }}>Done</button>
         </div>
       </PopoverPanel>
     </div>

@@ -260,13 +260,13 @@ function RatingsModal({ seed, onClose, onChanged, unrated }) {
             <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>Rate apps &amp; websites</h3>
             <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>Sets the productive / neutral / unproductive split across the dashboard. Also under Settings &gt; Workforce Analytics.</p>
           </div>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
+          <button aria-label="Close" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
         </div>
         <div style={{ padding: '16px 22px', overflowY: 'auto' }}>
           {companies.length > 0 && (
             <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14, fontSize: 13 }}>
               <span style={{ fontWeight: 600 }}>Applies to</span>
-              <select className="form-input" value={companyId} onChange={e => setCompanyId(e.target.value)} style={{ fontSize: 13, minWidth: 200 }}>
+              <select className="form-input" data-nx-noguard="" value={companyId} onChange={e => setCompanyId(e.target.value)} style={{ fontSize: 13, minWidth: 200 }}>
                 <option value="">Every company</option>
                 {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>

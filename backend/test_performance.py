@@ -203,6 +203,30 @@ class GoalTests(PerfCase):
         done = self.goal(U(EMP), measure="done")["id"]
         self.assertEqual(api.check_in(done, api.CheckinIn(value=1, status="on_track"), U(EMP), self.db)["status"], "done")
 
+    def test_whoever_wrote_an_update_can_correct_it(self):
+        g = self.goal(U(EMP), measure="number", start_value=0, target_value=40)["id"]
+        api.check_in(g, api.CheckinIn(value=10, note="Slow start"), U(EMP), self.db)
+        out = api.check_in(g, api.CheckinIn(value=40, note="Tehre"), U(EMP), self.db)
+        self.assertEqual(out["status"], "done")
+        new, old = out["checkins"]
+        self.assertEqual((new["mine"], new["newest"], old["newest"], new["editedAt"]), (True, True, False, ""))
+        # The newest one's number moves the goal with it, and a goal below its target is open again.
+        out = api.edit_check_in(g, new["id"], api.CheckinIn(value=20, note="There"), U(EMP), self.db)
+        self.assertEqual((out["currentValue"], out["checkins"][0]["value"], out["checkins"][0]["note"]), (20, 20, "There"))
+        self.assertNotEqual(out["status"], "done")
+        self.assertEqual(self.db.get(models.PerfGoal, g).reached_at, "")
+        self.assertTrue(out["checkins"][0]["editedAt"])
+        # An older one: its words, never its number.
+        out = api.edit_check_in(g, old["id"], api.CheckinIn(note="A slow start"), U(EMP), self.db)
+        self.assertEqual((out["checkins"][1]["note"], out["checkins"][1]["value"], out["currentValue"]), ("A slow start", 10, 20))
+        with self.assertRaises(HTTPException) as e:
+            api.edit_check_in(g, old["id"], api.CheckinIn(value=5), U(EMP), self.db)
+        self.assertEqual(e.exception.status_code, 409)
+        with self.assertRaises(HTTPException) as e:                            # not even their manager rewrites it
+            api.edit_check_in(g, new["id"], api.CheckinIn(note="Mine"), U(MGR), self.db)
+        self.assertEqual(e.exception.status_code, 403)
+        self.assertFalse(api.get_goal(g, U(MGR), self.db)["checkins"][0]["mine"])
+
     def test_status_from_progress_against_time(self):
         from datetime import date
         g = models.PerfGoal(id="x", level="personal", owner_email=EMP, measure="percent", current_value=0,
@@ -548,6 +572,50 @@ class OneOnOneTests(PerfCase):
         self.assertIn(EMP, t.assignee_emails or [t.assignee_email])
         with self.assertRaises(HTTPException):
             api.add_action(mid, api.ActionIn(text="x", owner_email=PEER), BackgroundTasks(), U(MGR), self.db)
+
+    def test_an_action_item_can_be_changed_and_its_task_follows(self):
+        s = self.make()
+        mid = s["meetings"][0]["id"]
+        out = api.add_action(mid, api.ActionIn(text="Draft the plan", owner_email=EMP, due_on="2027-01-20"),
+                             BackgroundTasks(), U(MGR), self.db)
+        a = out["meetings"][0]["actions"][0]
+        tid = a["taskId"]
+        out = api.update_action(a["id"], api.ActionPatch(text="Draft the Q1 plan", owner_email=MGR, due_on="2027-01-25"),
+                                BackgroundTasks(), U(EMP), self.db)            # it is theirs to do, so theirs to change
+        a = out["meetings"][0]["actions"][0]
+        self.assertEqual((a["text"], a["owner"], a["dueOn"]), ("Draft the Q1 plan", MGR, "2027-01-25"))
+        t = self.db.get(models.Task, tid)
+        self.assertEqual((t.title, t.due_on, t.assignee_emails), ("Draft the Q1 plan", "2027-01-25", [MGR]))
+        self.assertIn(EMP, t.follower_emails)
+        # Now the manager's, added by the manager: the report reads it, ticks nothing off the words.
+        self.assertFalse(api.get_one_on_one(s["id"], U(EMP), self.db)["meetings"][0]["actions"][0]["canEdit"])
+        for call in (lambda: api.update_action(a["id"], api.ActionPatch(text="x y z"), BackgroundTasks(), U(EMP), self.db),
+                     lambda: api.remove_action(a["id"], U(EMP), self.db)):
+            with self.assertRaises(HTTPException) as e:
+                call()
+            self.assertEqual(e.exception.status_code, 403)
+        for bad in (api.ActionPatch(text="  "), api.ActionPatch(owner_email=PEER)):
+            with self.assertRaises(HTTPException) as e:
+                api.update_action(a["id"], bad, BackgroundTasks(), U(MGR), self.db)
+            self.assertEqual(e.exception.status_code, 400)
+        out = api.update_action(a["id"], api.ActionPatch(due_on=""), BackgroundTasks(), U(MGR), self.db)
+        self.assertEqual(out["meetings"][0]["actions"][0]["dueOn"], "")
+        self.assertFalse(self.db.get(models.Task, tid).due_on)
+        out = api.remove_action(a["id"], U(MGR), self.db)
+        self.assertEqual(out["meetings"][0]["actions"], [])
+        self.assertIsNotNone(self.db.get(models.Task, tid))                    # the task is Tasks' to delete
+
+    def test_an_action_item_without_a_task(self):
+        s = self.make()
+        out = api.add_action(s["meetings"][0]["id"], api.ActionIn(text="Call the vendor", owner_email=EMP, make_task=False),
+                             BackgroundTasks(), U(EMP), self.db)
+        aid = out["meetings"][0]["actions"][0]["id"]
+        out = api.update_action(aid, api.ActionPatch(text="Call both vendors", done=True), BackgroundTasks(), U(EMP), self.db)
+        a = out["meetings"][0]["actions"][0]
+        self.assertEqual((a["text"], a["done"], a["canEdit"]), ("Call both vendors", True, True))
+        with self.assertRaises(HTTPException) as e:                            # nobody outside the two of them
+            api.update_action(aid, api.ActionPatch(text="Hello there"), BackgroundTasks(), U(PEER), self.db)
+        self.assertEqual(e.exception.status_code, 404)
 
     def test_a_moved_report_makes_the_1on1_history(self):
         s = self.make()

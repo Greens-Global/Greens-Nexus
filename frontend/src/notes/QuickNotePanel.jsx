@@ -175,7 +175,7 @@ export default function QuickNotePanel({ onClose, seed = '' }) {
   return createPortal(
     <>
       <div className="nt-qn-overlay" onClick={onClose} aria-hidden="true" />
-      <aside ref={panelRef} className="nt-qn" role="dialog" aria-modal="true" aria-label="Quick Note">
+      <aside ref={panelRef} className="nt-qn" data-nx-noguard="" role="dialog" aria-modal="true" aria-label="Quick Note">
         <div className="nt-qn-head">
           <div style={{ flex: '1 1 auto', minWidth: 0 }}>
             <div className="nt-qn-title">Quick Note</div>

@@ -3,7 +3,7 @@
 // shared notes, the manager's private notes (the server never sends them to
 // the report) and action items that become Tasks.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Video, Plus, Check, Trash2, CalendarClock, Lock, AlertTriangle } from 'lucide-react';
+import { Video, Plus, Check, CalendarClock, Lock, AlertTriangle } from 'lucide-react';
 import { api } from '../api';
 import { Modal, DateField, TimeField, PersonSelect } from '../tasks/components';
 import { StatusLabel } from '../components/StatusLabel';
@@ -12,6 +12,8 @@ import { formatDate, formatDateTime } from '../lib/datetime';
 import { NX } from '../tasks/theme';
 import { CADENCES, localTimeZone, LBL, muted } from './lib';
 import DictateButton from '../components/DictateButton';
+import { confirmDiscard, dropWork, hasDirtyDialog } from '../lib/dialogGuard';
+import { EditLine, RowButtons } from './EditLine';
 
 const MEETING_STATUS = {
   scheduled: { label: 'Scheduled', color: NX.blue },
@@ -119,8 +121,19 @@ export function NewOneOnOneModal({ ctx, people = null, reportEmail = '', onClose
   );
 }
 
-function Agenda({ meeting, series, onChange, toastErr }) {
+// A talking point reworded where it stands - by whoever added it.
+function PointEdit({ item, onSave, onClose }) {
+  const [text, setText] = useState(item.text);
+  return (
+    <EditLine label={`Edit ${item.text}`} disabled={!text.trim()} onClose={onClose} onSave={() => onSave(text.trim())}>
+      <input className="form-input" autoFocus value={text} onChange={e => setText(e.target.value)} aria-label="Talking Point" />
+    </EditLine>
+  );
+}
+
+function Agenda({ meeting, series, onChange, toastOk, toastErr }) {
   const [text, setText] = useState('');
+  const [edit, setEdit] = useState('');
   const pointRef = useRef(null);
   const open = meeting.status !== 'canceled';
   const run = (p) => p.then(onChange).catch(e => toastErr?.(e?.message || 'Could not save that.'));
@@ -129,15 +142,19 @@ function Agenda({ meeting, series, onChange, toastErr }) {
       <div style={{ ...LBL, marginBottom: 6 }}>Agenda</div>
       {!meeting.agenda.length && <div style={{ ...muted, marginBottom: 6 }}>Nothing on the agenda yet - add what you want to talk about.</div>}
       <div style={{ display: 'grid', gap: 4 }}>
-        {meeting.agenda.map(a => (
+        {meeting.agenda.map(a => a.id === edit ? (
+          <PointEdit key={a.id} item={a} onClose={() => setEdit('')} onSave={async (t) => {
+            try { onChange(await api.perfAgendaUpdate(a.id, { text: t })); toastOk?.('Talking point changed.'); }
+            catch (e) { toastErr?.(e?.message || 'Could not save that.'); throw e; }
+          }} />
+        ) : (
           <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
             <input type="checkbox" checked={a.done} aria-label={`Talked about: ${a.text}`}
               onChange={e => run(api.perfAgendaUpdate(a.id, { done: e.target.checked }))} />
             <span style={{ flex: 1, textDecoration: a.done ? 'line-through' : 'none', color: a.done ? 'var(--muted)' : 'var(--ink)' }}>{a.text}</span>
             <span style={{ ...muted, fontSize: 12 }}>{a.byName}</span>
-            {a.mine && meeting.status === 'scheduled' && (
-              <button type="button" className="secondary-btn" aria-label={`Remove ${a.text}`} title="Remove"
-                onClick={() => run(api.perfAgendaRemove(a.id))} style={{ padding: 4 }}><Trash2 size={13} /></button>
+            {a.mine && series.current && meeting.status !== 'canceled' && (
+              <RowButtons what={a.text} onEdit={() => setEdit(a.id)} onRemove={meeting.status === 'scheduled' ? () => run(api.perfAgendaRemove(a.id)) : null} />
             )}
           </div>
         ))}
@@ -154,11 +171,41 @@ function Agenda({ meeting, series, onChange, toastErr }) {
   );
 }
 
-function Actions({ meeting, series, onChange, toastErr }) {
+// An action item changed where it stands (Neil, 12/22/2026): the words, whose
+// it is, the due date. One that is a Task changes there too.
+function ActionEdit({ item, pair, onSave, onClose }) {
+  const [text, setText] = useState(item.text);
+  const [owner, setOwner] = useState(item.owner);
+  const [due, setDue] = useState(item.dueOn || '');
+  return (
+    <EditLine label={`Edit ${item.text}`} disabled={!text.trim()} onClose={onClose}
+      onSave={() => onSave({ text: text.trim(), owner_email: owner, due_on: due || '' })}>
+      <input className="form-input" autoFocus value={text} onChange={e => setText(e.target.value)} aria-label="Action Item" />
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+        <span style={{ minWidth: 170 }}><PersonSelect value={owner} onChange={setOwner} people={pair} allowNone={false} ariaLabel="Owner" /></span>
+        <span className="form-input" style={{ display: 'inline-flex', alignItems: 'center', width: 160 }}>
+          <DateField value={due} onChange={setDue} placeholder="No due date" style={{ width: '100%' }} />
+        </span>
+        {item.taskCode && <span style={{ ...muted, fontSize: 12 }}>Task {item.taskCode} changes with it.</span>}
+      </div>
+    </EditLine>
+  );
+}
+
+function Actions({ meeting, series, onChange, toastOk, toastErr }) {
   const me = series.side === 'manager' ? series.managerEmail : series.reportEmail;
   const pair = [{ email: series.managerEmail, name: series.managerName }, { email: series.reportEmail, name: series.reportName }];
   const [text, setText] = useState('');
+  const [edit, setEdit] = useState('');
   const itemRef = useRef(null);
+  async function change(a, data) {
+    try { onChange(await api.perfActionUpdate(a.id, data)); toastOk?.('Action item changed.'); }
+    catch (err) { toastErr?.(err?.message || 'Could not change the action item.'); throw err; }
+  }
+  function remove(a) {
+    api.perfActionRemove(a.id).then((out) => { onChange(out); toastOk?.(a.taskCode ? `Taken off this 1:1. Task ${a.taskCode} is still in Tasks.` : 'Action item removed.'); })
+      .catch(err => toastErr?.(err?.message || 'Could not remove the action item.'));
+  }
   const [owner, setOwner] = useState(series.reportEmail);
   const [due, setDue] = useState('');
   const [makeTask, setMakeTask] = useState(true);
@@ -178,12 +225,15 @@ function Actions({ meeting, series, onChange, toastErr }) {
       <div style={{ ...LBL, marginBottom: 6 }}>Action Items</div>
       {!meeting.actions.length && <div style={{ ...muted, marginBottom: 6 }}>No action items.</div>}
       <div style={{ display: 'grid', gap: 4 }}>
-        {meeting.actions.map(a => (
+        {meeting.actions.map(a => a.id === edit ? (
+          <ActionEdit key={a.id} item={a} pair={pair} onClose={() => setEdit('')} onSave={(data) => change(a, data)} />
+        ) : (
           <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, flexWrap: 'wrap' }}>
             <input type="checkbox" checked={a.done} aria-label={`Done: ${a.text}`}
               onChange={e => api.perfActionUpdate(a.id, { done: e.target.checked }).then(onChange).catch(err => toastErr?.(err?.message || 'Could not update it.'))} />
             <span style={{ flex: 1, minWidth: 140, textDecoration: a.done ? 'line-through' : 'none' }}>{a.text}</span>
             <span style={{ ...muted, fontSize: 12 }}>{[a.owner === me ? 'You' : a.ownerName, a.dueOn ? `Due ${formatDate(a.dueOn)}` : '', a.taskCode ? `Task ${a.taskCode}` : ''].filter(Boolean).join(' · ')}</span>
+            {a.canEdit && series.current && meeting.status !== 'canceled' && <RowButtons what={a.text} onEdit={() => setEdit(a.id)} onRemove={() => remove(a)} />}
           </div>
         ))}
       </div>
@@ -235,7 +285,7 @@ function MeetingPane({ meeting, series, onChange, toastOk, toastErr }) {
             style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginLeft: 'auto', textDecoration: 'none' }}><Video size={14} /> Join Teams Meeting</a>
         )}
       </div>
-      <Agenda meeting={meeting} series={series} onChange={onChange} toastErr={toastErr} />
+      <Agenda meeting={meeting} series={series} onChange={onChange} toastOk={toastOk} toastErr={toastErr} />
       {/* A mic on each (Oct 30 2026): say the notes during or right after the 1:1. */}
       <div className="nx-fill" style={{ display: 'flex', flexDirection: 'column', gap: 5, flex: 1 }}>
         <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -266,7 +316,7 @@ function MeetingPane({ meeting, series, onChange, toastOk, toastErr }) {
           <button type="button" className="secondary-btn" disabled={busy} onClick={() => patch({ status: 'canceled' }, 'Meeting canceled in Nexus.')}>Cancel This One</button>
         )}
       </div>
-      <Actions meeting={meeting} series={series} onChange={onChange} toastErr={toastErr} />
+      <Actions meeting={meeting} series={series} onChange={onChange} toastOk={toastOk} toastErr={toastErr} />
     </div>
   );
 }
@@ -286,6 +336,12 @@ export function OneOnOneModal({ seriesId, onClose, onChanged, toastOk, toastErr 
     try { update(await api.perfOneOnOneEnd(s.id)); toastOk?.('1:1 ended - its notes stay here.'); }
     catch (e) { toastErr?.(e?.message || 'Could not end the 1:1.'); }
   }
+  // Another meeting replaces what is on screen, typed notes included: ask first.
+  const goTo = (id) => {
+    if (id === pick) return;
+    if (!hasDirtyDialog()) { setPick(id); return; }
+    confirmDiscard().then((ok) => { if (ok) { dropWork(); setPick(id); } });
+  };
   const meeting = s?.meetings?.find(m => m.id === pick) || null;
   const nowUtc = new Date().toISOString().slice(0, 19);
   const upcoming = (s?.meetings || []).filter(m => m.status === 'scheduled' && m.at >= nowUtc).reverse();
@@ -310,7 +366,7 @@ export function OneOnOneModal({ seriesId, onClose, onChanged, toastOk, toastErr 
               <div key={label} style={{ display: 'grid', gap: 3, marginBottom: 8 }}>
                 <div style={LBL}>{label}</div>
                 {list.map(m => (
-                  <button key={m.id} type="button" onClick={() => setPick(m.id)} aria-current={m.id === pick ? 'true' : undefined}
+                  <button key={m.id} type="button" onClick={() => goTo(m.id)} aria-current={m.id === pick ? 'true' : undefined}
                     style={{ textAlign: 'left', padding: '7px 9px', borderRadius: 8, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13,
                       background: m.id === pick ? 'var(--wk-brand-tint)' : 'transparent', color: m.id === pick ? 'var(--wk-brand-ink)' : 'var(--ink)', fontWeight: m.id === pick ? 700 : 500 }}>
                     {formatDateTime(m.at)}{m.status !== 'scheduled' ? ` · ${MEETING_STATUS[m.status]?.label || m.status}` : ''}

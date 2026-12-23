@@ -280,9 +280,10 @@ def get_goal(gid: str, user: dict = Depends(get_current_user), db: Session = Dep
     for c in hist:
         if c.by_email not in names:
             names[c.by_email] = perf.name_of(db, c.by_email)
-    out["checkins"] = [{"id": c.id, "at": c.at, "by": c.by_email, "byName": names[c.by_email],
+    me = (user.get("email") or "").strip().lower()
+    out["checkins"] = [{"id": c.id, "mine": out["canEdit"] and (c.by_email or "") == me, "newest": i == 0, "editedAt": c.edited_at or "", "at": c.at, "by": c.by_email, "byName": names[c.by_email],
                         "value": c.value, "status": c.status, "statusLabel": perf.STATUS_LABELS.get(c.status, c.status),
-                        "note": c.note or ""} for c in hist]
+                        "note": c.note or ""} for i, c in enumerate(hist)]
     kids = (db.query(models.PerfGoal).filter(models.PerfGoal.parent_id == g.id, models.PerfGoal.archived_at == "").all())
     today = perf.local_today()
 
@@ -571,6 +572,21 @@ def check_in(gid: str, body: CheckinIn, user: dict = Depends(get_current_user), 
     return get_goal(gid, user, db)
 
 
+@router.patch("/goals/{gid}/checkins/{cid}")
+def edit_check_in(gid: str, cid: str, body: CheckinIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Correct a progress update you wrote (performance.edit_checkin)."""
+    me = _me(user)
+    g = _goal_or_404(db, user, gid)
+    if not perf.can_edit_goal(db, user, g):
+        raise HTTPException(403, "You can't change this goal.")
+    c = db.get(models.PerfGoalCheckin, cid)
+    if c is None or c.goal_id != g.id:
+        raise HTTPException(404, "Update not found")
+    perf.edit_checkin(db, g, c, me, body.value, body.note)
+    db.commit()
+    return get_goal(gid, user, db)
+
+
 @router.post("/goals/{gid}/archive")
 def archive_goal(gid: str, restore: bool = False, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """Goals are never deleted - archived (and restored) instead."""
@@ -737,6 +753,15 @@ def add_win(body: WinIn, user: dict = Depends(get_current_user), db: Session = D
     w = perf_wins.add(db, user, body.text)
     db.commit()
     return {"id": f"own:{w.id}"}
+
+
+@router.patch("/wins/{wid}")
+def reword_win(wid: str, body: WinIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    _me(user)
+    import perf_wins
+    perf_wins.reword(db, user, wid, body.text)
+    db.commit()
+    return {"ok": True}
 
 
 @router.delete("/wins/{wid}")
@@ -919,6 +944,15 @@ class ActionIn(BaseModel):
 
 class ActionPatch(BaseModel):
     done: Optional[bool] = None
+    text: Optional[str] = None
+    owner_email: Optional[str] = None
+    due_on: Optional[str] = None
+
+
+def _may_edit_action(s: models.PerfOneOnOne, a: models.PerfActionItem, me: str) -> bool:
+    """Who rewords, hands over, re-dates or takes off an action item: whoever
+    added it, whoever it is for, or the manager."""
+    return me in (a.by_email, a.owner_email, s.manager_email)
 
 
 def _series_or_404(db: Session, user: dict, sid: str) -> tuple:
@@ -961,7 +995,9 @@ def _meeting_out(db: Session, s: models.PerfOneOnOne, m: models.PerfMeeting, sid
         "agenda": [{"id": a.id, "text": a.text or "", "by": a.by_email, "byName": names.get(a.by_email, a.by_email),
                     "done": bool(a.done), "mine": a.by_email == (s.manager_email if side == "manager" else s.report_email)}
                    for a in agenda],
-        "actions": [{"id": a.id, "text": a.text or "", "owner": a.owner_email, "ownerName": names.get(a.owner_email, a.owner_email),
+        "actions": [{"id": a.id, "text": a.text or "",
+                     "canEdit": _may_edit_action(s, a, s.manager_email if side == "manager" else s.report_email),
+                     "owner": a.owner_email, "ownerName": names.get(a.owner_email, a.owner_email),
                      "dueOn": a.due_on or "", "taskId": a.task_id or "",
                      "taskCode": (tasks[a.task_id].code if a.task_id in tasks else ""),
                      "done": bool(tasks[a.task_id].completed) if a.task_id in tasks else bool(a.done)}
@@ -1326,23 +1362,66 @@ def add_action(mid: str, body: ActionIn, background_tasks: BackgroundTasks,
 @router.patch("/actions/{aid}")
 def update_action(aid: str, body: ActionPatch, background_tasks: BackgroundTasks,
                   user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Tick an action item. One that is a Task is completed through the task
-    module's own update, so the task's rules (who may complete it) apply."""
-    _me(user)
+    """Tick, reword, hand over or re-date an action item (Neil, 12/22/2026:
+    "a way to edit all actions"). One that is a Task changes through the task
+    module's own update, so the task's rules apply and the two never disagree."""
+    me = _me(user)
     a = db.get(models.PerfActionItem, aid)
     if a is None:
         raise HTTPException(404, "Not found")
     m, s, side = _meeting_or_404(db, user, a.meeting_id)
     perf.require_live(db, s)
-    if body.done is None:
+    data = body.model_dump(exclude_unset=True)
+    new, task = {}, {}
+    if data.get("text") is not None:
+        text = data["text"].strip()[:2000]
+        if not text:
+            raise HTTPException(400, "Type the action item.")
+        if text != (a.text or ""):
+            new["text"], task["title"] = text, text[:300]
+    if data.get("owner_email") is not None:
+        owner = data["owner_email"].strip().lower()
+        if owner not in (s.manager_email, s.report_email):
+            raise HTTPException(400, "An action item belongs to one of the two of you.")
+        if owner != a.owner_email:
+            new["owner_email"] = owner
+            task["assignee_emails"] = [owner]
+            task["follower_emails"] = [s.report_email if owner == s.manager_email else s.manager_email]
+    if "due_on" in data:
+        due = _day(data["due_on"])
+        if due != (a.due_on or ""):
+            new["due_on"], task["due_on"] = due, due or None
+    if new and not _may_edit_action(s, a, me):
+        raise HTTPException(403, "Only whoever added it, whoever it is for, or the manager can change an action item.")
+    if data.get("done") is not None:
+        new["done"] = bool(data["done"])
+        task["status"] = "completed" if new["done"] else "not_started"
+    if not new:
         return _series_out(db, s, side, meetings=True)
     t = db.get(models.Task, a.task_id) if a.task_id else None
-    if t is not None:
+    if t is not None and not t.deleted_at:
         from routers import tasks as tasks_router
-        tasks_router.update_task(t.id, tasks_router.TaskUpdate(status="completed" if body.done else "not_started"),
-                                 background_tasks, user, db)
+        tasks_router.update_task(t.id, tasks_router.TaskUpdate(**task), background_tasks, user, db)
     a = db.get(models.PerfActionItem, aid)
-    a.done = bool(body.done)
+    for k, v in new.items():
+        setattr(a, k, v)
+    db.commit()
+    return _series_out(db, s, side, meetings=True)
+
+
+@router.delete("/actions/{aid}")
+def remove_action(aid: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Take an action item off the 1:1. Its Task, when it has one, stays in
+    Tasks - it is deleted there, by the task's own rules."""
+    me = _me(user)
+    a = db.get(models.PerfActionItem, aid)
+    if a is None:
+        raise HTTPException(404, "Not found")
+    m, s, side = _meeting_or_404(db, user, a.meeting_id)
+    perf.require_live(db, s)
+    if not _may_edit_action(s, a, me):
+        raise HTTPException(403, "Only whoever added it, whoever it is for, or the manager can take an action item off.")
+    db.delete(a)
     db.commit()
     return _series_out(db, s, side, meetings=True)
 

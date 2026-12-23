@@ -35,7 +35,7 @@ export default function AddDocumentsSheet({ chosen, inOffer, inPacket, firstName
       footer={(exit) => (<>
         <span style={{ flex: 1, fontSize: 13, color: 'var(--muted)' }}>{ticked.length ? `${ticked.length} for ${who}` : 'Nothing ticked'}</span>
         <button type="button" className="secondary-btn" onClick={exit} disabled={busy}>Cancel</button>
-        <button type="button" className="primary-btn" onClick={done} disabled={busy} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+        <button data-nx-keeps="" type="button" className="primary-btn" onClick={done} disabled={busy} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           {busy ? <Spinner size={13} /> : null} Done
         </button>
       </>)}>

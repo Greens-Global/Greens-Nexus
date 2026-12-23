@@ -550,7 +550,7 @@ export function ImportWizard({ depts, sites = [], departments = [], people, myEm
     <Modal title="Import Logins From a Spreadsheet" onClose={onClose} isDirty={step > 0 && step < 3} width="clamp(560px, 64vw, 920px)"
       footer={<>
         {error && <span style={{ color: "var(--cv-bad)", fontSize: 13, marginRight: "auto" }}>{error}</span>}
-        {step === 3 ? <button type="button" className="cv-btn-dark" onClick={onClose}>Done</button> : (<>
+        {step === 3 ? <button data-nx-keeps="" type="button" className="cv-btn-dark" onClick={onClose}>Done</button> : (<>
           <button type="button" className="cv-btn" onClick={onClose}>Cancel</button>
           {step > 0 && <button type="button" className="cv-btn" onClick={() => setStep(step - 1)}>Back</button>}
           {step === 1 && <button type="button" className="cv-btn-dark" onClick={() => setStep(2)} disabled={!mapOk}>Review {mapped.length} Row{mapped.length === 1 ? "" : "s"}</button>}

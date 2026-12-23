@@ -403,7 +403,7 @@ export default function WordTemplateWizard({ categories, onClose, onOpen, toastE
             <>
               <button type="button" className="secondary-btn" onClick={preview} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><Eye size={13} /> Preview With Sample Person</button>
               <button type="button" className="secondary-btn" onClick={() => onOpen?.(created.id)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><ExternalLink size={13} /> Open In Editor</button>
-              <button type="button" className="primary-btn" onClick={onClose}>Done</button>
+              <button data-nx-keeps="" type="button" className="primary-btn" onClick={onClose}>Done</button>
             </>
           )}
         </div>

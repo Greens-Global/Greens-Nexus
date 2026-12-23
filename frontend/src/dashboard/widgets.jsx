@@ -411,7 +411,7 @@ function LinksFolderAllModal({ title, links, itemType, colorFor, onOpen, onClose
       <div className="modal-content nx-popup" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
           <h3>{title}</h3>
-          <button className="close-btn" onClick={onClose}><X size={16} /></button>
+          <button aria-label="Close" className="close-btn" onClick={onClose}><X size={16} /></button>
         </div>
         <div style={{ padding: '20px 24px' }}>
           <div className="scroll-tabs" style={{ display: 'flex', flexWrap: 'nowrap', gap: 14, overflowX: 'auto', paddingBottom: 4 }}>

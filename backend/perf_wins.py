@@ -82,11 +82,23 @@ def add(db, user: dict, text: str) -> models.PerfWin:
     return w
 
 
-def remove(db, user: dict, wid: str) -> None:
+def _own(db, user: dict, wid: str) -> models.PerfWin:
     w = db.get(models.PerfWin, wid)
     if w is None or w.email != _low(user.get("email")) or w.removed_at:
         raise HTTPException(404, "Win not found")
-    w.removed_at = perf.now_iso()
+    return w
+
+
+def reword(db, user: dict, wid: str, text: str) -> None:
+    w = _own(db, user, wid)
+    text = " ".join((text or "").split())
+    if len(text) < 3:
+        raise HTTPException(400, "Say what went well.")
+    w.text = text[:300]
+
+
+def remove(db, user: dict, wid: str) -> None:
+    _own(db, user, wid).removed_at = perf.now_iso()
 
 
 def _count(n: int, one: str, many: str) -> str:

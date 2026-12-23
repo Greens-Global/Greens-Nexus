@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { isBypassing } from '../../lib/dialogGuard';
+import { isBypassing, confirmDiscard, hasDirtyDialog } from '../../lib/dialogGuard';
 import { X } from 'lucide-react';
 import { statusColor, statusLabel } from './format';
 import UnsavedChangesPrompt from '../../components/UnsavedChangesPrompt';
@@ -66,7 +66,12 @@ export function EmptyState({ icon: Icon, title, sub, children }) {
 export function Modal({ title, onClose, children, isDirty = false, onSave }) {
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
-  const requestClose = () => { if (isDirty && !isBypassing()) setConfirming(true); else onClose(); };
+  const requestClose = () => {
+    if (isBypassing()) { onClose(); return; }
+    if (isDirty) { setConfirming(true); return; }
+    if (hasDirtyDialog()) { confirmDiscard().then((ok) => { if (ok) onClose(); }); return; }
+    onClose();
+  };
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') requestClose(); };
     window.addEventListener('keydown', onKey);
@@ -78,11 +83,11 @@ export function Modal({ title, onClose, children, isDirty = false, onSave }) {
     try { await onSave(); } finally { setSaving(false); setConfirming(false); }
   };
   return (
-    <div className="modal-overlay" onClick={e => { if (e.target === e.currentTarget) requestClose(); }}>
+    <div className="modal-overlay" data-nx-dirty={isDirty ? '1' : undefined} data-nx-asks={isDirty ? '' : undefined} onClick={e => { if (e.target === e.currentTarget) requestClose(); }}>
       <div className="modal-content nx-popup">
         <div className="modal-header">
           <h3>{title}</h3>
-          <button type="button" className="close-btn" onClick={requestClose}><X size={18} /></button>
+          <button type="button" className="close-btn" aria-label="Close" data-nx-asks="" onClick={requestClose}><X size={18} /></button>
         </div>
         {children}
       </div>

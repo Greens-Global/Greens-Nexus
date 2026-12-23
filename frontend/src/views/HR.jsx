@@ -534,7 +534,7 @@ function ProvisionModal({ employee: e, onClose, onDone, toastErr }) {
       <div style={{ background: 'var(--card)', borderRadius: 16, width: 'max(min(100%, 560px), 72vw)', maxWidth: '100%', minHeight: 'min(60vh, 90dvh)', maxHeight: '90dvh', display: 'flex', flexDirection: 'column', boxShadow: 'var(--shadow-lg)' }}>
         <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--line)', display: 'flex', alignItems: 'center', flexShrink: 0 }}>
           <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, flex: 1 }}>Provision Accounts - {fullName(e)}</h3>
-          <button onClick={onClose} disabled={busy} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
+          <button aria-label="Close" onClick={onClose} disabled={busy} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
         </div>
         <div style={{ overflowY: 'auto', flex: 1, padding: '18px 24px', display: 'flex', flexDirection: 'column' }}>
           {!result ? (<>
@@ -608,7 +608,7 @@ function ProvisionModal({ employee: e, onClose, onDone, toastErr }) {
               {busy ? <Spinner size={14} /> : <CheckCircle size={14} />}
               {busy ? 'Provisioning…' : 'Provision Now'}
             </button>
-          </>) : <button className="primary-btn" onClick={onClose}>Done</button>}
+          </>) : <button data-nx-keeps="" className="primary-btn" onClick={onClose}>Done</button>}
         </div>
       </div>
     </div>
