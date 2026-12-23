@@ -285,7 +285,7 @@ def _upsert_review(db: Session, location_id: str, rv: dict, known: dict):
     # Still the reply Nexus posted -> keep who posted it. Changed or removed in
     # Google itself -> nobody in Nexus can be named for it.
     if new_reply != (row.reply_text or "") or new_time != (row.reply_updated_at or ""):
-        row.replied_by, row.replied_at = "", ""
+        row.replied_by = row.replied_at = row.replied_via = ""
     row.reply_text, row.reply_updated_at, row.synced_at = new_reply, new_time, now_iso()
     db.add(row)
     return None if existing else row
@@ -443,7 +443,7 @@ def review_dict(r: models.MarketingReview, loc_titles: dict, names: dict) -> dic
         "replied": bool(r.reply_text), "reply": r.reply_text, "replyUpdatedAt": r.reply_updated_at,
         # Who answered, from Nexus. Blank on a reply made in Google directly.
         "repliedBy": r.replied_by, "repliedByName": names.get(r.replied_by, r.replied_by),
-        "repliedAt": r.replied_at,
+        "repliedAt": r.replied_at, "repliedVia": r.replied_via or "",
     }
 
 
@@ -454,7 +454,7 @@ REVIEW_SORTS = ("newest", "oldest", "highest", "lowest")
 
 def list_reviews(db: Session, *, replied: str = "", location_id: str = "", search: str = "",
                  limit: int = 200, offset: int = 0, hide: list | None = None, only: list | None = None,
-                 sort: str = "newest", rating: int = 0) -> dict:
+                 sort: str = "newest", rating: int = 0, since: str = "") -> dict:
     """`rating` 1-5 lists only reviews with that many stars; 0 = every
     rating. The Unreplied / Replied / All counts follow EVERY filter the
     list does - the stars and the search words (12/09/2026: "1 Star" and
@@ -464,6 +464,7 @@ def list_reviews(db: Session, *, replied: str = "", location_id: str = "", searc
     never a sort of the loaded page alone. replied = "yes" | "no" | "" (all) - the Replied /
     Unreplied split Neil asked for. `search` matches the review, the
     reviewer and the reply across EVERY review, not just a loaded page.
+    `since` (a UTC stamp like Google's) keeps the reviews left from then on.
     An excluded location's reviews are listed only when it is asked for.
     `hide` = listings outside the caller's location groups (marketing_reach),
     `only` = the listings the filter bar picked (None = every one)."""
@@ -478,6 +479,9 @@ def list_reviews(db: Session, *, replied: str = "", location_id: str = "", searc
     if rating in (1, 2, 3, 4, 5):
         base = base.filter(models.MarketingReview.rating == rating)
         q = q.filter(models.MarketingReview.rating == rating)
+    if since:
+        base = base.filter(models.MarketingReview.reviewed_at >= since)
+        q = q.filter(models.MarketingReview.reviewed_at >= since)
     search = (search or "").strip()[:100]
     if search:
         like = "%" + search.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
@@ -509,14 +513,37 @@ def list_reviews(db: Session, *, replied: str = "", location_id: str = "", searc
     return {"total": total, "counts": counts, "reviews": [review_dict(r, titles, names) for r in rows]}
 
 
-def _log(db: Session, review_id: str, action: str, actor: str, text: str, ok: bool, error: str = "") -> None:
+def _log(db: Session, review_id: str, action: str, actor: str, text: str, ok: bool, error: str = "",
+         via: str = "") -> None:
     db.add(models.MarketingReviewAction(id=gen_id(), review_id=review_id, action=action, actor_email=(actor or "").lower(),
-                                  text=text, ok=ok, error=error[:500], at=now_iso()))
+                                  text=text, ok=ok, error=error[:500], at=now_iso(), via=via))
 
 
-def reply(db: Session, review_id: str, text: str, actor: str) -> dict:
+def read_again(db: Session, review_id: str):
+    """One review as Google has it NOW, written over our copy (the sync's own
+    _upsert_review) - for a reply prepared outside the screen, where what the
+    person was shown may be half an hour old."""
+    r = db.get(models.MarketingReview, review_id)
+    if not r:
+        raise GbpError("That review is no longer here - sync and try again.", 404)
+    _, token = _token(db)
+    try:
+        rv = gbp_client.get_review(token, r.external_id)
+    except GbpError as e:
+        if e.status == 404:
+            raise GbpError("Google no longer has that review.", 404)
+        raise
+    _upsert_review(db, r.location_id, {**rv, "name": r.external_id}, {r.external_id: r})
+    if r.reply_text:
+        _settle_low_bells(db, [r.id])
+    db.commit()
+    return r
+
+
+def reply(db: Session, review_id: str, text: str, actor: str, via: str = "") -> dict:
     """Post the reply, or replace the existing one (Google keeps one reply
-    per review). Recorded only once Google accepts it; a refusal is logged
+    per review). `via` = the assistant it was posted with, blank by hand.
+    Recorded only once Google accepts it; a refusal is logged
     with Google's reason and re-raised."""
     text = (text or "").strip()
     if not text:
@@ -534,13 +561,13 @@ def reply(db: Session, review_id: str, text: str, actor: str) -> dict:
         rv = _settle(token, r.external_id, e,
                      lambda rv: ((rv.get("reviewReply") or {}).get("comment") or "").strip() == text)
         if rv is None:
-            _log(db, r.id, action, actor, text, False, str(e))
+            _log(db, r.id, action, actor, text, False, str(e), via)
             db.commit()
             raise
         out = rv.get("reviewReply") or {}
     r.reply_text, r.reply_updated_at = out.get("comment") or text, out.get("updateTime") or now_iso()
-    r.replied_by, r.replied_at = (actor or "").lower(), now_iso()
-    _log(db, r.id, action, actor, text, True)
+    r.replied_by, r.replied_at, r.replied_via = (actor or "").lower(), now_iso(), via
+    _log(db, r.id, action, actor, text, True, via=via)
     _settle_low_bells(db, [r.id])
     db.commit()
     return review_dict(r, place_names(db), _names(db, {r.replied_by}))
@@ -599,7 +626,7 @@ def delete_reply(db: Session, review_id: str, actor: str) -> None:
             _log(db, r.id, "delete", actor, old, False, str(e))
             db.commit()
             raise
-    r.reply_text = r.reply_updated_at = r.replied_by = r.replied_at = ""
+    r.reply_text = r.reply_updated_at = r.replied_by = r.replied_at = r.replied_via = ""
     _log(db, r.id, "delete", actor, old, True)
     db.commit()
 
@@ -609,7 +636,7 @@ def history(db: Session, review_id: str) -> list:
             .order_by(models.MarketingReviewAction.at.desc()).all())
     names = _names(db, {a.actor_email for a in rows})
     return [{"action": a.action, "by": a.actor_email, "byName": names.get(a.actor_email, a.actor_email),
-             "text": a.text, "ok": bool(a.ok), "error": a.error, "at": a.at} for a in rows]
+             "text": a.text, "via": a.via or "", "ok": bool(a.ok), "error": a.error, "at": a.at} for a in rows]
 
 
 # ── Locations and the listing ────────────────────────────────────────────────

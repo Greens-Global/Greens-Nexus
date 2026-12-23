@@ -32,6 +32,27 @@ describe('Connect an AI app', () => {
     expect(screen.queryByRole('checkbox')).toBeNull();
   });
 
+  it('names Google reviews only to someone with Marketing', async () => {
+    api.nexusMcpOauthRequest.mockResolvedValue({ client: 'Claude', returnsTo: 'claude.ai', canWrite: true, email: 'a@x.com', marketing: 2 });
+    const first = render(<ConnectAi />);
+    await screen.findByText('Connect Claude to Nexus');
+    expect(first.container.textContent).toMatch(/Knowledge Base and your locations\u2019 Google reviews as a@x\.com/);
+    expect(first.container.textContent).toMatch(/answer Google reviews in public/);
+    first.unmount();
+    api.nexusMcpOauthRequest.mockResolvedValue({ client: 'Claude', returnsTo: 'claude.ai', canWrite: true, email: 'a@x.com', marketing: 0 });
+    const { container } = render(<ConnectAi />);
+    await screen.findByText('Connect Claude to Nexus');
+    expect(container.textContent).not.toMatch(/Google reviews/);
+  });
+
+  it('says ChatGPT reaches Marketing and nothing else', async () => {
+    api.nexusMcpOauthRequest.mockResolvedValue({ client: 'ChatGPT', returnsTo: 'chatgpt.com', canWrite: true, email: 'a@x.com', marketing: 2, marketingOnly: true });
+    const { container } = render(<ConnectAi />);
+    await screen.findByText('Connect ChatGPT to Nexus');
+    expect(container.textContent).toMatch(/nothing else in Nexus/);
+    expect(container.textContent).not.toMatch(/tickets/);
+  });
+
   it('renders an error, never a blank page, when the request is bad', async () => {
     api.nexusMcpOauthRequest.mockRejectedValue(new Error('This sign-in has expired.'));
     render(<ConnectAi />);

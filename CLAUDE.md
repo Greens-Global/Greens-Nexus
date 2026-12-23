@@ -1127,6 +1127,18 @@ keep the diff minimal.
   Actions" list. The 11/17 look applies: sentences, not tiles; `.mktg-card`
   is a top hairline, never a box.
 
+- **Google reviews from a person's own Claude or ChatGPT (Neil, 12/22/2026,
+  `backend/nexus_mcp_marketing.py`, `docs/Nexus-MCP.md` "Google Reviews", plan
+  https://claude.ai/artifact/X6kgu7zb5dTixzUfJWzDBh).** An assistant has
+  EXACTLY its person's Nexus access (Neil: "only same access that they would
+  have in nexus"): the Marketing grant and `marketing_reach`, asked at every
+  call - never an assistant-only setting or a second rule. A reply is previewed,
+  confirmed with a one-use code, and stopped when the review changed on Google
+  meanwhile; several at once are 10 at most, 3 stars and up. No AI mark on
+  Google; Nexus says "using Claude" (`replied_via`). ChatGPT reaches Marketing's
+  tools and NOTHING else (`MARKETING_ONLY`). Leads, posts, photos, the listing
+  and ad changes are not on the MCP.
+
 - **The Nexus Map (Neil, 12/09/2026, plan
   https://claude.ai/artifact/UzreP78WktssPAv7TMBEv3; `frontend/scripts/nexus-map/`,
   `frontend/src/nexusMap/`).** What's New > Map is a picture of THIS copy of

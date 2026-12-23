@@ -1805,6 +1805,9 @@ def _run_migrations():
             "ALTER TABLE accounting_ama_line_reviews ADD COLUMN answer_set_by VARCHAR DEFAULT ''",
             "ALTER TABLE accounting_ama_line_reviews ADD COLUMN answer_set_at VARCHAR DEFAULT ''",
             "ALTER TABLE accounting_ama_line_reviews ADD COLUMN undo_of VARCHAR DEFAULT ''",
+            # 12/22/2026: the assistant a Google reply was posted with (nexus_mcp_marketing.py).
+            "ALTER TABLE marketing_reviews ADD COLUMN replied_via VARCHAR DEFAULT ''",
+            "ALTER TABLE marketing_review_actions ADD COLUMN via VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4356,6 +4359,9 @@ def _run_migrations():
         # Tax Returns (Neil, 12/22/2026): two new tables, RLS at boot.
         "ALTER TABLE accounting_tax_profiles ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE accounting_tax_returns ENABLE ROW LEVEL SECURITY",
+        # 12/22/2026: the assistant a Google reply was posted with (nexus_mcp_marketing.py).
+        "ALTER TABLE marketing_reviews ADD COLUMN IF NOT EXISTS replied_via VARCHAR DEFAULT ''",
+        "ALTER TABLE marketing_review_actions ADD COLUMN IF NOT EXISTS via VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't

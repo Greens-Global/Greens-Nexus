@@ -232,8 +232,13 @@ def test_chatgpt_whole_dance(monkeypatch):
                       json={"client_name": "ChatGPT", "redirect_uris": [CHATGPT]}).json()["client_id"]
     req = parse_qs(urlparse(_req(cid, redirect=CHATGPT).headers["location"]).query)["req"][0]
     CURRENT["user"] = {"email": ANA, "role": "employee", "level": 1}
+    # Marketing and nothing else (Neil, 12/22/2026): no Marketing, nothing to connect.
+    assert client.get("/nexus-mcp/oauth/request", params={"req": req}).status_code == 403
+    assert client.post("/nexus-mcp/oauth/approve", json={"req": req, "allow": True}).status_code == 403
+    monkeypatch.setattr(auth, "_grants_for", lambda email, db: {"marketing": 2})
     shown = client.get("/nexus-mcp/oauth/request", params={"req": req}).json()
     assert shown["client"] == "ChatGPT" and shown["returnsTo"] == "chatgpt.com"
+    assert shown["marketingOnly"] is True and shown["marketing"] == 2 and shown["canWrite"] is True
     back = client.post("/nexus-mcp/oauth/approve", json={"req": req, "allow": True}).json()["redirect"]
     q = parse_qs(urlparse(back).query)
     assert back.startswith(CHATGPT) and q["state"] == ["st8"]
