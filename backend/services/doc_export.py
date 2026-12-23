@@ -1077,10 +1077,26 @@ def _tab_row(b: dict, style, content_width: float):
     return table
 
 
+def _page_table(data, widths):
+    """A Table whose row may run onto the next page, but only a row taller
+    than a whole page (a job description kept in one cell, 12/23/2026) - it
+    raised a LayoutError and the document could not be printed. Any other row
+    still moves to the next page in one piece."""
+    from reportlab.platypus import Table
+
+    class PageTable(Table):
+        def split(self, avail_width, avail_height):
+            page = getattr(getattr(self, "_frame", None), "_aH", 0)
+            self.splitInRow = int(bool(page) and max(self._rowHeights or [0]) > page)
+            return super().split(avail_width, avail_height)
+
+    return PageTable(data, colWidths=widths)
+
+
 def _blocks_to_flow(blocks: list, body_style, styles, content_width: float, anchors=None) -> list:
     from reportlab.lib import colors
     from reportlab.lib.units import mm
-    from reportlab.platypus import Paragraph, Spacer, Table, TableStyle, PageBreak, ListFlowable, ListItem
+    from reportlab.platypus import Paragraph, Spacer, TableStyle, PageBreak, ListFlowable, ListItem
     flow = []
     for b in blocks or []:
         t = b["type"]
@@ -1147,7 +1163,7 @@ def _blocks_to_flow(blocks: list, body_style, styles, content_width: float, anch
                             style_cmds.append(("BACKGROUND", (ci, ri), (c2, r2), colors.HexColor(cell["background"])))
                         except ValueError:
                             pass
-                tbl = Table(data, colWidths=col_widths)
+                tbl = _page_table(data, col_widths)
                 tbl.setStyle(TableStyle(style_cmds))
                 flow.append(tbl)
                 flow.append(Spacer(1, 3 * mm))
@@ -1174,7 +1190,7 @@ def _blocks_to_flow(blocks: list, body_style, styles, content_width: float, anch
             flow.append(Spacer(1, 3 * mm))
         elif t == "textbox":
             inner = _blocks_to_flow(b.get("blocks"), body_style, styles, content_width * 0.9, anchors) or [Paragraph("", body_style)]
-            tbl = Table([[inner]], colWidths=[content_width])
+            tbl = _page_table([[inner]], [content_width])
             tbl.setStyle(TableStyle([
                 ("BOX", (0, 0), (-1, -1), 1, colors.HexColor("#9ca3af")),
                 ("LEFTPADDING", (0, 0), (-1, -1), 8), ("RIGHTPADDING", (0, 0), (-1, -1), 8),
