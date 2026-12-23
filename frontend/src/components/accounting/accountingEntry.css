@@ -25,7 +25,9 @@
 /* A cell that takes a change: the words are the button. */
 .acct-entry-grid td.acct-cell-edit { position: relative; padding: 0; }
 .acct-cell-edit > button:first-child { display: block; width: 100%; min-height: 0; padding: var(--acct-row-py) 7px; border: 0; background: transparent; font: inherit; line-height: 1.35; color: inherit; text-align: left; cursor: text; overflow-wrap: anywhere; }
-.acct-cell-edit > button:first-child:hover, .acct-cell-edit > button:first-child:focus-visible { box-shadow: inset 0 0 0 1px var(--wk-brand); outline: none; }
+.acct-cell-edit > button:first-child:hover { box-shadow: inset 0 0 0 1px var(--wk-brand); }
+/* The keyboard's ring, inside the cell so the next one never covers it. */
+.acct-cell-edit > button:first-child:focus-visible, .acct-pick-box:focus-visible, .ama-pick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .acct-cell-none { color: var(--text-muted); opacity: .6; }
 .acct-entry-grid td.is-open { padding: 2px; }
 .acct-cell-undo { position: absolute; right: 4px; top: 3px; border: 0; padding: 1px 5px; border-radius: 5px; background: var(--bg-card); font: inherit; font-size: var(--fs-meta); font-weight: 600; color: var(--text-secondary); cursor: pointer; opacity: 0; }
@@ -39,7 +41,7 @@
 .acct-lines tbody tr td.is-changed, .acct-lines tbody tr:nth-child(even) td.is-changed { background: color-mix(in srgb, var(--ok-fg) 10%, var(--bg-card)); }
 
 /* The box a change is typed in, and its list. */
-.acct-pick-box { width: 100%; box-sizing: border-box; height: 28px; padding: 0 8px; border: 1.5px solid var(--wk-brand); border-radius: 7px; background: var(--bg-card); color: var(--text-primary); font: inherit; outline: none; }
+.acct-pick-box { width: 100%; box-sizing: border-box; height: 28px; padding: 0 8px; border: 1.5px solid var(--wk-brand); border-radius: 7px; background: var(--bg-card); color: var(--text-primary); font: inherit; }
 .acct-pick-list { position: fixed; z-index: 1300; max-height: 240px; overflow-y: auto; background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 8px; box-shadow: var(--shadow-md, 0 8px 24px rgba(15, 23, 42, .14)); font-size: var(--fs-body); font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
 .acct-pick-list [role="option"] { padding: 6px 10px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .acct-pick-list [role="option"][aria-selected="true"] { background: var(--bg-secondary); }
@@ -61,7 +63,7 @@
 .ama-row.is-changed .ama-to { background: color-mix(in srgb, var(--ok-fg) 10%, var(--nx-surface)); }
 .ama-pick { flex: 1; min-width: 0; min-height: 30px; padding: 4px 10px; display: flex; align-items: center; gap: 8px; border: 0; border-radius: 7px; background: transparent; font: inherit; color: var(--nx-faint); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .ama-pick > span { flex: 1; min-width: 0; }
-.ama-row:not(.is-changed) .ama-pick:hover, .ama-pick:focus-visible { background: var(--nx-hover); color: var(--nx-ink); outline: none; }
+.ama-row:not(.is-changed) .ama-pick:hover, .ama-pick:focus-visible { background: var(--nx-hover); color: var(--nx-ink); }
 .ama-row.is-changed .ama-pick { color: var(--ok-fg); font-weight: 600; }
 .ama-still { padding: 4px 10px; color: var(--nx-faint); overflow-wrap: anywhere; }
 .ama-row.is-changed .ama-still { color: var(--ok-fg); font-weight: 600; }
@@ -77,6 +79,9 @@
 /* The list's own Note and Who Should Answer boxes, at the column's width. */
 .tsk-det .ama-own { display: block; }
 .tsk-det .ama-own, .tsk-det .ama-own > * { min-width: 0 !important; width: 100%; box-sizing: border-box; }
+
+/* The question box's ring is its frame's, as in Tasks (.tsk-comp:focus-within). */
+.ama-words:focus-visible { outline: none; }
 
 /* The sheet itself: the Tasks sheet's width for a line, the window's for an entry. */
 .ama-sheet { scrollbar-gutter: auto; display: flex; flex-direction: column; overflow: hidden; transition: width .22s var(--ease-out, ease-out); }

@@ -231,9 +231,9 @@ function Composer({ row, thread, me, people, words, setWords, onSend, busy }) {
   const send = () => (words.trim() && (thread || accountant) ? onSend(accountant) : false);
   return (
     <div className="tsk-comp">
-      <textarea value={words} onChange={(e) => setWords(e.target.value)} rows={2} maxLength={4000} aria-label={thread ? 'Reply' : 'Question'}
+      <textarea className="ama-words" value={words} onChange={(e) => setWords(e.target.value)} rows={2} maxLength={4000} aria-label={thread ? 'Reply' : 'Question'}
         placeholder={!thread ? 'Ask a question about this line' : same(me, thread.accountant) ? 'Answer the question' : 'Write a reply'}
-        style={{ display: 'block', width: '100%', boxSizing: 'border-box', border: 0, outline: 'none', background: 'transparent', color: 'var(--nx-ink)', resize: 'none', padding: '12px 14px 4px', font: 'inherit', fontSize: 14, lineHeight: 1.55 }} />
+        style={{ display: 'block', width: '100%', boxSizing: 'border-box', border: 0, background: 'transparent', color: 'var(--nx-ink)', resize: 'none', padding: '12px 14px 4px', font: 'inherit', fontSize: 14, lineHeight: 1.55 }} />
       <div className="tsk-crow">
         {!thread && (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--nx-dim)' }}>
