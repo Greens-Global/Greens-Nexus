@@ -785,7 +785,7 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
   const amaCodes = useMemo(() => new Set((data?.accounts || []).map((a) => a.code)), [data]);
   // Every field of a line can be proposed for change (Neil, 12/02/2026); only
   // a line on an Ask My Accountant account may move to another GL.
-  const changeOf = (r) => (r.entryId || r.entryNo ? setReclassing : undefined);
+  const changeOf = (r) => ((r.entryId || r.entryNo) && !r.readOnly ? setReclassing : undefined);
   const bookkeeper = !!data?.isBookkeeper;
   // CR-13 rework: the push edits the original entry, a few lines at a time.
   const reclassMode = data?.reclassMode || AMA_RECLASS_MODE_DEFAULT;
@@ -929,7 +929,7 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
           {data.ledgerError && <span style={{ color: 'var(--bad-fg, #dc2626)' }}>The ledger could not be read: {data.ledgerError}</span>}
           {data.cardMemosReading > 0 && (
             <span>
-              Reading {data.cardMemosReading.toLocaleString('en-US')} credit card {data.cardMemosReading === 1 ? 'description' : 'descriptions'} from Intacct. Refresh in a few minutes to see them.
+              Reading {data.cardMemosReading.toLocaleString('en-US')} combined {data.cardMemosReading === 1 ? 'line' : 'lines'} from Intacct. Refresh in a few minutes to see every charge.
             </span>
           )}
           {outside && (

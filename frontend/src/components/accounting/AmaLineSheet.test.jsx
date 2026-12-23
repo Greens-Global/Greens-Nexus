@@ -102,6 +102,19 @@ describe('the fields (pure)', () => {
   });
 });
 
+// Charmi, 12/23/2026: every charge of a combined card entry is a row of its own.
+describe('one charge of a combined line', () => {
+  const part = (over) => charge({ id: 'line:cc:7', lineId: 'cc:7', summaryLineId: 'L1', summaryAmount: 100, amount: 40, debit: 40, charge: true, ...over });
+  it('is never taken for the ledger line the charges make up', () => {
+    expect(matchLine(entry().lines, part())).toBeNull();
+    expect(matchLine(entry().lines, part({ amount: 100, debit: 100 }))).toBeNull();
+  });
+  it('a part of a bill says it is changed in Intacct', () => {
+    const row = part({ lineId: 'gd:7', readOnly: 'Change it in Intacct' });
+    expect(lockedWhy({ row, ama: true }, null, { isBookkeeper: true })).toBe('Change it in Intacct');
+  });
+});
+
 describe('one line', () => {
   it('shows all nine fields, the amount and date to read only, and the original beside the change', async () => {
     sheet();

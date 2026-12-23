@@ -45,6 +45,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 import accounting_assumptions as assumptions
+import ama_card_memos
 import ama_review
 import models
 from auth import require_module_grant
@@ -137,7 +138,14 @@ async def lines(account: str, from_: Optional[str] = Query(None, alias="from"), 
         "account": acct, "from": f, "to": t, "location": location, "locations": locations, "q": _text(q, 120) or None,
         "offset": max(0, offset), "limit": max(1, min(limit, _LINE_PAGE))})
     rows = [_line_out(r, acct) for r in data.get("rows") or [] if not r.get("statistical") and r.get("line_id")]
-    return {"from": f, "to": t, "account": acct, "total": int(data.get("total") or len(rows)), "offset": max(0, offset), "lines": rows}
+    # Charmi, 12/23/2026: a combined line is its charges here too. `next` = the
+    # ledger lines read so far (a split adds rows, never ledger lines).
+    named = [{**r, "lineId": r["id"]} for r in rows]
+    reading = await ama_card_memos.attach(named)
+    shown = [{**r, "id": r["lineId"], "description": r["memo"] or r.get("cardMemo") or r["description"]} if r.get("charge") else r
+             for r in await ama_card_memos.split(named)]
+    return {"from": f, "to": t, "account": acct, "total": int(data.get("total") or len(rows)), "offset": max(0, offset),
+            "next": max(0, offset) + len(data.get("rows") or []), "reading": reading, "lines": shown}
 
 
 # ── Staging ─────────────────────────────────────────────────────────────────
@@ -194,6 +202,8 @@ def _clean_line(p: LinePick) -> dict:
     day = _text(p.date, 10)
     if day and not _ISO.match(day):
         raise HTTPException(status_code=400, detail="A picked line's date must be a date (YYYY-MM-DD).")
+    if ama_review.is_detail(lid):
+        raise HTTPException(status_code=409, detail=f"Entry {p.entryNo or '?'}: {ama_review.DETAIL_WHY}")
     acct = _text(p.accountNo, 40)
     if not _GL.match(acct):
         raise HTTPException(status_code=400, detail="A picked line has no account.")
@@ -453,6 +463,9 @@ async def _lines_now(b: models.AccountingReclassBatch, reviews: dict) -> list[tu
     out = []
     for ln, s in zip(b.lines or [], _line_states(b, reviews)):
         if s != "pushed":
+            continue
+        if ama_review.charge_no(ln["lineId"]):
+            out.append((ln, ama_review.charge_now(ln["lineId"], b.to_account or ln["account"], ln["amount"], ln["entity"], ln["department"], b.changes)))
             continue
         try:
             data = await accounting._acct_get("/api/internal/entry", {"id": ln["entryId"]})

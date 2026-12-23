@@ -577,6 +577,10 @@ class FakeIntacct:
             rows = [c["head"] for c in self.cards.values() if c["head"].get(m.group(1)) == m.group(2)]
             return httpx.Response(200, text=self._ok(self._data("CCTRANSACTION", rows)))
         if fn.startswith("<readByQuery><object>CCTRANSACTIONENTRY</object>"):
+            one = _re.search(r"RECORDNO = '(\d+)'", fn)
+            if one:
+                rows = [ln for c in self.cards.values() for ln in c["lines"] if ln["RECORDNO"] == one.group(1)]
+                return httpx.Response(200, text=self._ok(self._data("CCTRANSACTIONENTRY", rows)))
             key = _re.search(r"RECORDKEY = '(\d+)'", fn).group(1)
             return httpx.Response(200, text=self._ok(self._data("CCTRANSACTIONENTRY", self.cards[key]["lines"])))
         if fn.startswith("<update><CCTRANSACTION>"):
@@ -1239,6 +1243,64 @@ class EditOriginalTests(_Base):
         self.assertNotIn("GLBATCH", sent[0])
         self.assertEqual(self._review(rv["id"]).reclass_status, "Pushed")
         self.assertEqual(self._log()[-1][0], "edited")
+
+    # Charmi, 12/23/2026: every charge of a combined card entry is pushed on its own.
+    def _charge(self, line_id, amount, **kw):
+        _as(ANSWER)
+        r = self.client.post("/accounting/ask/lines/reclass", json={**body(line_id, amount=amount), "toAccount": "61000", **kw})
+        self.assertEqual(r.status_code, 200, r.text)
+        _as(BOOK)
+        return r.json()
+
+    def test_each_charge_of_a_combined_card_entry_is_changed_on_its_own_line(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        assumptions.AMA_PUSH_BATCH_LIMIT = 5
+        self.fake.card_summary()
+        lines = self.fake.cards["801"]["lines"]
+        lines[0].update(TRX_AMOUNT="1500.00", AMOUNT="1500.00")
+        lines[1].update(ACCOUNTNO="63501", TRX_AMOUNT="1500.00", AMOUNT="1500.00")      # two charges alike: told apart by number
+        rv = self._charge("cc:8012", 1500.0)
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+        self.assertTrue(pv["ok"], pv)
+        up = pv["entries"][0]["update"]
+        self.assertEqual((up["kind"], up["recordNo"], up["changed"]), ("card", "801", [1]))
+        r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": [rv["id"]]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual([ln["ACCOUNTNO"] for ln in lines], ["63501", "61000"])
+        self.assertEqual([ln["TRX_AMOUNT"] for ln in lines], ["1500.00", "1500.00"])
+        self.assertEqual((self._review(rv["id"]).reclass_status, self._log()[-1][0]), ("Pushed", "edited"))
+        # ... and Undo puts that charge, and only it, back.
+        log = self.client.get("/accounting/ask/push-history").json()["rows"][0]
+        self.assertTrue(log["mayUndo"], log)
+        u = self.client.post(f"/accounting/ask/push-log/{log['id']}/undo")
+        self.assertEqual(u.status_code, 200, u.text)
+        ids = u.json()["reviewIds"]
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": ids}).json()
+        self.assertTrue(pv["ok"], pv)
+        self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": ids})
+        self.assertEqual([ln["ACCOUNTNO"] for ln in lines], ["63501", "63501"])
+
+    def test_a_charge_that_changed_moved_or_is_gone_is_refused(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        self.fake.card_summary()
+        line = self.fake.cards["801"]["lines"][0]
+        rv = self._charge("cc:8011", 3000.0)
+        problems = lambda: " ".join(self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()["entries"][0]["problems"])  # noqa: E731
+        line["TRX_AMOUNT"] = "2999.00"
+        self.assertIn("amount", problems())
+        line.update(TRX_AMOUNT="3000.00", LOCATIONID="56000")
+        self.assertIn("on entity 56000", problems())
+        line.update(LOCATIONID="15000", ACCOUNTNO="70000")
+        self.assertIn("changed elsewhere", problems())
+        line["RECORDNO"] = "8099"
+        self.assertIn("no longer has this card charge", problems())
+        self.assertEqual(self.fake.updates(), [])
+
+    def test_a_part_of_a_bill_is_not_changed_from_nexus(self):
+        _as(ANSWER)
+        r = self.client.post("/accounting/ask/lines/reclass", json={**body("gd:1"), "toAccount": "61000"})
+        self.assertEqual(r.status_code, 409, r.text)
+        self.assertIn("make this change in Intacct", r.json()["detail"])
 
     def test_a_card_summary_line_that_matches_no_or_two_card_lines_is_refused(self):
         assumptions.AMA_PUSH_TO_INTACCT = True

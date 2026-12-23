@@ -249,7 +249,7 @@ def reclassed(t: dict, read: dict) -> Optional[bool]:
         return False
     # Item 06: a question moved to a card charge, on a read that came back
     # with the batch summary line instead (charges not read) - not reclassed.
-    if str(t.get("lineId") or "").startswith("cc:") and (t["entryNo"], t["accountNo"], str(t["date"])[:10]) in read.get("entries", ()):
+    if str(t.get("lineId") or "").startswith((ama_review.CHARGE, ama_review.DETAIL)) and (t["entryNo"], t["accountNo"], str(t["date"])[:10]) in read.get("entries", ()):
         return False
     return thread_key(t) not in read["keys"]
 
@@ -619,6 +619,8 @@ async def list_items(entity: Optional[str] = None, from_: Optional[str] = Query(
     if codes:
         try:
             lines = await _ama_lines(who, entity, from_, to, codes)
+            # Charmi, 12/23/2026: every charge of a combined line is a row of its own.
+            lines = await ama_card_memos.split(lines)
             read_ok = True
         except HTTPException as e:
             ledger_error = str(e.detail)
@@ -649,8 +651,11 @@ async def list_items(entity: Optional[str] = None, from_: Optional[str] = Query(
     asked_ids = {t["lineId"] for t in threads if t["lineId"]}
     asked_keys = {thread_key(t) for t in threads}
     rows = list(threads)
+    # A question on a charge names that charge; two charges alike are two rows.
+    asked_loose = {thread_key(t) for t in threads if not ama_review.charge_no(t["lineId"])}
     for ln in lines:
-        if (ln["lineId"] and ln["lineId"] in asked_ids) or line_key(ln["entryNo"], ln["accountNo"], ln["amount"], ln["date"]) in asked_keys:
+        keys = asked_loose if ln.get("charge") else asked_keys
+        if (ln["lineId"] and ln["lineId"] in asked_ids) or line_key(ln["entryNo"], ln["accountNo"], ln["amount"], ln["date"]) in keys:
             continue
         if ln["lineId"] in stood_for:
             continue

@@ -253,6 +253,8 @@ function Composer({ row, thread, me, people, words, setWords, onSend, busy }) {
 export function matchLine(lines, row) {
   const hit = lines.find((l) => String(l.id) === row.lineId);
   if (hit) return hit;
+  // One charge of a combined line: the ledger holds only the line they make up.
+  if (row.summaryLineId && lines.some((l) => String(l.id) === row.summaryLineId)) return null;
   const amt = Math.round((Number(row.amount) || 0) * 100);
   const like = lines.filter((l) => String(l.gl_code) === row.accountNo && Math.round(((Number(l.debit) || 0) - (Number(l.credit) || 0)) * 100) === amt);
   return like.length === 1 ? like[0] : null;
@@ -350,7 +352,7 @@ export default function AmaLineSheet({
     const listed = new Map();
     const apart = new Set();                              // accounts whose charges the ledger keeps as one line
     rows.filter((r) => r.entryId === row.entryId && r.lineId).forEach((r) => { const m = matchLine(ledger, r); if (m) listed.set(String(m.id), r); else apart.add(r.accountNo); });
-    return ledger.map((l) => {
+    const all = ledger.map((l) => {
       if (l === mine) return { ...own, ledgerId: String(l.id) };
       const g = intacct.find((x) => x.record_no && x.record_no === l.intacct_record_no);
       const made = lineFromEntry(l, g, { ...(entry.data.entry || {}), id: row.entryId }, journal);
@@ -358,6 +360,8 @@ export default function AmaLineSheet({
       const r = known || { ...made, amount: (Number(l.debit) || 0) - (Number(l.credit) || 0), departmentId: l.department || '', memo: l.description && l.description !== entry.data.entry?.narration ? l.description : made.memo };
       return { key: String(l.id), ledgerId: String(l.id), row: r, ama: !!amaCodes?.has(String(l.gl_code)), asked: false, source: !!money && String(l.gl_code) === money, split: !known && apart.has(String(l.gl_code)) };
     });
+    // A charge the ledger has no line for is still the line this sheet is about.
+    return mine ? all : [own, ...all];
   }, [row, rows, entry.data, amaCodes]);
   const reviews = useMemo(() => {
     const out = Object.fromEntries(lines.filter((l) => l.row.reclass?.status).map((l) => [l.key, l.row.reclass]));
@@ -501,6 +505,7 @@ export default function AmaLineSheet({
 /** An Ask My Accountant line, or one a question stands on: AMA's own rule for who may change it. */
 function lockedFor(line, rv, isBookkeeper) {
   if (line.source) return 'The bank or card side of the entry - it follows the charge';
+  if (line.row.readOnly) return line.row.readOnly;
   if (line.split) return 'Several card charges in one line - change each charge from the list';
   if (!line.row.entryId && !line.row.entryNo) return 'This line has no journal entry';
   if (!Number(line.row.amount)) return 'This line holds no amount';

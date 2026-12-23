@@ -58,7 +58,7 @@ class Explain(unittest.TestCase):
         self.assertEqual(h.explain(own), {"what": own, "fix": "", "raw": ""})
         out = h.explain("R-360d11e9: No credit card transaction line matches this summary line (account and amount). Make this change in Intacct.")
         self.assertNotIn("R-360d11e9", out["what"])
-        self.assertIn("Make this change in Intacct", out["fix"])
+        self.assertIn("make this change in Intacct", out["fix"])
 
     def test_check_in_intacct_never_says_nothing_changed(self):
         moved = h.explain("The entry's lines have new record numbers in Intacct. Check that its bank transaction is still matched.", check=True)

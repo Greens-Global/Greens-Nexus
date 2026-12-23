@@ -82,6 +82,7 @@ export function fieldState(line, rv, draft, key) {
  *  My Accountant account; `source` = it is the money side of the entry. */
 export function lockedWhy(line, rv, { isBookkeeper = false } = {}) {
   if (line.source) return 'The bank or card side of the entry - it follows the charge';
+  if (line.row.readOnly) return line.row.readOnly;
   if (!Number(line.row.amount)) return 'This line holds no amount';
   if (landed(rv)) return 'Already changed in Intacct';
   if (rv?.status === CHECK) return 'Check this line in Intacct first';

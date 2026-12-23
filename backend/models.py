@@ -11601,6 +11601,10 @@ class AccountingAmaCardMemo(Base):
     memo    = Column(String, default="")           # the card line's description
     status  = Column(String, default="")           # found | none (no single matching card line)
     read_at = Column(String, default="")
+    # Charmi, 12/23/2026: every charge behind the line - {"of": the line's
+    # amount when read, "list": [{id, amount, memo, vendorId, departmentId}]}.
+    # NULL = not read for its charges yet.
+    charges = Column(JSON, default=None)
 
 
 class DevGuardSkip(Base):
