@@ -1472,6 +1472,16 @@ keep the diff minimal.
   counts for its finisher in Performance and on the person page too
   (`cubby_tasks.not_their_work`), and Cubby is READ before a push that failed
   is sent again.
+- **Tasks screens, 12/22/2026 (Neil, PR #1631).** The bulk action bar is ONE
+  line, always (Neil: "still keep it one line"): when the words do not fit,
+  Dates, Duplicate and Delete become icons (named on hover) and the label
+  buttons read + Label / - Label - measured (`BulkActionBar.jsx`), never
+  wrapped onto two lines and never cut off. Row Colors is not a header
+  button: a project's rules are under the project's "..." menu > Row
+  Colors... (its editors), My Tasks' own beside Group (List, Board and
+  Calendar). A comment with no reactions has no reaction line: Add Reaction
+  waits in the comment's hover tools, and the reactions show under the
+  comment once there is one.
 - **The Tickets desk is queues, not tiles** (Neil, 10/31/2026): the main
   page's tabs (`tickets/queues.js`, in this order: Mine, Unassigned, Needs
   Reply, Due Soon, Waiting, All Open, Done, then To Route / To Approve /
