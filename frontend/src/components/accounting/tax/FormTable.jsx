@@ -47,7 +47,7 @@ export default function FormTable({ sections, columns, compare = false, why = {}
                   return (
                     <td key={c.key} className={`txr-fig${c.quiet ? ' is-cpa' : ''}${c.key === 'cpa' && off ? ' is-off' : ''}${c.hide ? ' txr-hide' : ''}`}>
                       {editing === key ? <Estimate value={v} label={`${l.label}, ${c.label}`} onClose={() => setEditing('')} onSave={(n) => { setEditing(''); if (n === null || n !== Math.round(v || 0)) c.edit(l, n); }} />
-                        : v === null || v === undefined ? '' : can ? <button type="button" className="txr-edit" title={c.typed?.(l) ? 'Typed here. Click to change it.' : 'Estimated from last year. Click to type your own.'} onClick={() => setEditing(key)}>{fig(v)}{c.typed?.(l) ? '*' : ''}</button> : fig(v)}
+                        : v === null || v === undefined ? '' : can ? <button type="button" className="txr-edit" title={c.typed?.(l) ? 'Typed here. Click to change it, or empty it to go back to the estimate.' : 'Estimated from last year. Click to type your own.'} onClick={() => setEditing(key)}>{fig(v)}{c.typed?.(l) ? '*' : ''}</button> : fig(v)}
                     </td>
                   );
                 })}
