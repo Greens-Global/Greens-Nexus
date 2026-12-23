@@ -1809,6 +1809,8 @@ def _run_migrations():
             # 12/22/2026: the assistant a Google reply was posted with (nexus_mcp_marketing.py).
             "ALTER TABLE marketing_reviews ADD COLUMN replied_via VARCHAR DEFAULT ''",
             "ALTER TABLE marketing_review_actions ADD COLUMN via VARCHAR DEFAULT ''",
+            # 12/23/2026: every charge behind a combined AMA line (ama_card_memos.py).
+            "ALTER TABLE accounting_ama_card_memos ADD COLUMN charges JSON",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4365,6 +4367,8 @@ def _run_migrations():
         # 12/22/2026: the assistant a Google reply was posted with (nexus_mcp_marketing.py).
         "ALTER TABLE marketing_reviews ADD COLUMN IF NOT EXISTS replied_via VARCHAR DEFAULT ''",
         "ALTER TABLE marketing_review_actions ADD COLUMN IF NOT EXISTS via VARCHAR DEFAULT ''",
+        # 12/23/2026: every charge behind a combined AMA line (ama_card_memos.py).
+        "ALTER TABLE accounting_ama_card_memos ADD COLUMN IF NOT EXISTS charges JSON",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't

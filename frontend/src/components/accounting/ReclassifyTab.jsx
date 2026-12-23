@@ -141,11 +141,12 @@ export default function ReclassifyTab() {
   const rows = editing ? editing.lines : (lines?.lines || []);
   const pickedRows = rows.filter((l) => picked.includes(l.id));
   const pickedTotal = Math.round(pickedRows.reduce((s, l) => s + l.amount, 0) * 100) / 100;
-  const allShown = rows.length > 0 && rows.every((l) => picked.includes(l.id));
+  const open = rows.filter((l) => !l.readOnly);          // a part of a bill or check is changed in Intacct
+  const allShown = open.length > 0 && open.every((l) => picked.includes(l.id));
   const limit = info?.pushLimit || 5;
   const max = Math.min(info?.maxLines || 200, limit);   // one press takes them all
   const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
-  const toggleShown = () => setPicked((p) => (allShown ? p.filter((id) => !rows.some((l) => l.id === id)) : [...new Set([...p, ...rows.map((l) => l.id)])]));
+  const toggleShown = () => setPicked((p) => (allShown ? p.filter((id) => !rows.some((l) => l.id === id)) : [...new Set([...p, ...open.map((l) => l.id)])]));
   const changing = !!(to.account || to.memo.trim() || LINE_FIELDS.some((f) => to[f.kind]));
   const live = info?.live !== false;
 
@@ -234,6 +235,7 @@ export default function ReclassifyTab() {
             <div style={{ fontSize: 13, padding: '0 2px 8px' }}>
               <strong>{lines.total} {lines.total === 1 ? 'line' : 'lines'}</strong> in <span className="acct-code">{acct.accountNo}</span>{acct.title}, {formatDate(from)} - {formatDate(until)}
               {q ? <span style={muted}> matching "{q}"</span> : <>, {money(acct.total)}</>}.
+              {lines.reading > 0 && <span style={muted}> Reading {lines.reading} combined {lines.reading === 1 ? 'line' : 'lines'} from Intacct - refresh in a few minutes to see every charge.</span>}
             </div>
           )}
           {linesError && <div role="alert" style={bad}>{linesError}</div>}
@@ -249,8 +251,8 @@ export default function ReclassifyTab() {
                 <tbody>
                   {!rows.length && <tr><td colSpan={8} style={{ ...muted, fontSize: 13 }}>No lines{q ? ` match "${q}"` : ' in this period'}.</td></tr>}
                   {rows.map((l) => (
-                    <tr key={l.id} className={picked.includes(l.id) ? 'is-picked' : ''} onClick={() => toggle(l.id)}>
-                      <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={picked.includes(l.id)} onChange={() => toggle(l.id)} aria-label={`Pick ${l.entryNo} ${l.vendor || l.description || ''}`.trim()} /></td>
+                    <tr key={l.id} className={picked.includes(l.id) ? 'is-picked' : ''} onClick={() => !l.readOnly && toggle(l.id)}>
+                      <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={picked.includes(l.id)} disabled={!!l.readOnly} title={l.readOnly || undefined} onChange={() => toggle(l.id)} aria-label={`Pick ${l.entryNo} ${l.vendor || l.description || ''}`.trim()} /></td>
                       <td>{formatDate(l.date)}</td>
                       <td onClick={(e) => e.stopPropagation()}>
                         <button type="button" className="rc-entry" title="Open the entry" onClick={() => setEntry({ id: l.entryId, no: l.entryNo })}>{l.entryNo}</button>
@@ -266,11 +268,11 @@ export default function ReclassifyTab() {
               </EdgeTable>
             </div>
           )}
-          {!editing && lines && lines.lines.length < lines.total && (
+          {!editing && lines && (lines.next ?? lines.lines.length) < lines.total && (
             <div style={{ fontSize: 13, padding: '8px 2px', display: 'flex', gap: 10, alignItems: 'baseline' }}>
-              <span style={muted}>Showing {lines.lines.length} of {lines.total}.</span>
-              <button type="button" className="secondary-btn" disabled={more} onClick={() => loadLines(lines.lines.length)} style={small}>
-                {more ? 'Reading...' : `Show ${Math.min(PAGE, lines.total - lines.lines.length)} More`}
+              <span style={muted}>Showing {lines.next ?? lines.lines.length} of {lines.total}.</span>
+              <button type="button" className="secondary-btn" disabled={more} onClick={() => loadLines(lines.next ?? lines.lines.length)} style={small}>
+                {more ? 'Reading...' : `Show ${Math.min(PAGE, lines.total - (lines.next ?? lines.lines.length))} More`}
               </button>
             </div>
           )}

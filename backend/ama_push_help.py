@@ -97,11 +97,11 @@ def _refused(text: str, row: dict, other: str) -> tuple[str, str]:
     if _CROSS.search(text):
         return _cross_entity(text, row, other)
     if "no credit card transaction line matches" in low:
-        return ("Nexus can't find the card transaction line behind this entry (same account and amount).",
-                "Make this change in Intacct. Pushing again won't help.")
+        return ("Nexus can't find one card charge with this account and amount: the line may be several charges together.",
+                "Refresh Ask My Accountant. If each charge now has its own row, push those; if not, make this change in Intacct.")
     if "credit card lines match this summary line" in low:
         return ("More than one card transaction line has this account and amount, so Nexus can't tell which one to change.",
-                "Make this change in Intacct. Pushing again won't help.")
+                "Refresh Ask My Accountant. If each charge now has its own row, push those; if not, make this change in Intacct.")
     if "changed in intacct since the preview" in low:
         return "The entry changed in Intacct after it was previewed. Nothing was sent.", "Push again."
     if not low.startswith("intacct:"):

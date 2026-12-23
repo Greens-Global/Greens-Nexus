@@ -296,9 +296,61 @@ def card_txn_problems(t: dict, closed_through: str) -> list[str]:
     return out
 
 
+# ── One charge of a combined line (Charmi, 12/23/2026) ──────────────────────
+# "If there are multiple entries in Credit card transaction, all of them need
+# to show up in AMA. We cannot do half in Intacct and few in Nexus." The list
+# shows each charge as a row of its own (ama_card_memos.split), named by
+# Intacct's own number for the card line; a push reads THAT card transaction
+# and changes THAT line - nothing is matched by amount.
+CHARGE, DETAIL = "cc:", "gd:"
+DETAIL_WHY = ("This is one part of an entry Intacct made from a bill, check or deposit. Nexus shows it but cannot change it - "
+              "make this change in Intacct on the bill, check or deposit itself.")
+
+
+def charge_no(line_id: str) -> str:
+    """Intacct's number of the card line a row stands on, '' for any other row."""
+    s = str(line_id or "")
+    return s[len(CHARGE):] if s.startswith(CHARGE) and s[len(CHARGE):].isdigit() else ""
+
+
+def is_detail(line_id: str) -> bool:
+    return str(line_id or "").startswith(DETAIL)
+
+
+def charge_now(line_id: str, account: str, amount, entity: str, department: str, picks: Optional[dict]) -> dict:
+    """A pushed charge as its push left it, shaped as a ledger line - for Undo
+    and Edit, which push reads and checks again on the card transaction."""
+    picks, amount = picks or {}, _r2(amount)
+    return {"id": line_id, "gl_code": account, "debit": max(amount, 0.0), "credit": max(-amount, 0.0),
+            "location": (picks.get("location") or {}).get("id") or entity, "department": (picks.get("department") or {}).get("id") or department}
+
+
+def charge_batch(txn: dict, rv: dict) -> dict:
+    """The card transaction a charge is on, read as an entry of its own: its
+    lines are the card lines, so the checks, the preview and the read-back are
+    the ones every card push goes through."""
+    mine = CHARGE + charge_no(rv["lineId"])
+    lines = []
+    for c in txn.get("lines") or []:
+        w, ref = c["write"], CHARGE + str(c.get("recordNo") or "")
+        raw = _r2(w.get("PAYMENTAMOUNT"))
+        # The list's side of the line it stands on (a refund may read either way).
+        side = _r2(rv["amount"]) if ref == mine else raw
+        lines.append({"recordNo": ref, "lineNo": c.get("lineNo") or "", "accountNo": w.get("GLACCOUNTNO") or "", "accountTitle": "",
+                      "trType": -1 if side < 0 else 1, "amount": abs(raw), "location": w.get("LOCATIONID") or "", "department": w.get("DEPARTMENTID") or "",
+                      "memo": w.get("DESCRIPTION") or "", "vendorId": w.get("VENDORID") or "", "customerId": w.get("CUSTOMERID") or "",
+                      "carry": {k: w[v] for k, v in _CARD_FIELD.items() if w.get(v)}, "uncarried": []})
+    return {"recordNo": f"card-{txn['recordNo']}", "batchNo": rv.get("entryNo") or "", "journal": "", "date": txn.get("date") or rv.get("date") or "",
+            "title": txn.get("description") or "", "state": txn.get("state") or "", "module": "11.CM", "source": "intacct",
+            "lines": lines, "card": [txn], "charge": True}
+
+
 def _card_hits(batch: dict, idx: int) -> list[tuple[int, int]]:
     """Every card line that could be behind summary line `idx`: the one match
-    rule, for a push and for the words the list shows."""
+    rule, for a push and for the words the list shows. A charge's own row IS
+    its card line."""
+    if batch.get("charge"):
+        return [(0, idx)]
     ln = batch["lines"][idx]
     loc, dept = str(ln.get("location") or "").strip(), str(ln.get("department") or "").strip()
     hits = []
