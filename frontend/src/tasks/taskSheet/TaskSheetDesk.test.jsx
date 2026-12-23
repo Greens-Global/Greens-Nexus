@@ -74,6 +74,20 @@ describe('the task sheet on a computer', () => {
     await waitFor(() => expect(screen.getAllByTestId('task-thread-event').length).toBe(1));
   });
 
+  // Neil, 12/23/2026: an x takes a person off in one press; no Message or Call there.
+  it('each assignee and collaborator has an x that takes just them off', async () => {
+    state = makeStore({ ...task, assigneeIds: [ME, 'bo@x.com'], followerIds: ['cy@x.com', 'di@x.com'] });
+    render(<TaskDetailDrawer taskId="t1" onClose={() => {}} />);
+    const fields = screen.getByTestId('task-fields');
+    fireEvent.click(within(fields).getByRole('button', { name: 'Remove bo@x.com' }));
+    expect(state.updateTask).toHaveBeenCalledWith('t1', { assigneeIds: [ME] });
+    fireEvent.click(within(fields).getByRole('button', { name: 'Remove cy@x.com' }));
+    expect(state.updateTask).toHaveBeenCalledWith('t1', { followerIds: ['di@x.com'] });
+    expect(screen.queryByPlaceholderText('Search people…')).toBeNull();     // the people menu stays shut
+    expect(fields.querySelector('.nx-person-actions')).toBeNull();
+    await waitFor(() => expect(state.offerUndo).toHaveBeenCalledWith('Changes saved', expect.any(Function)));
+  });
+
   it('More Details opens the rest, and stays open for the next task', () => {
     state = makeStore();
     const { unmount } = render(<TaskDetailDrawer taskId="t1" onClose={() => {}} />);
