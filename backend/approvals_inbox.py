@@ -1646,6 +1646,7 @@ def _ama_reclasses(db: Session, user: dict, ctx: dict) -> list:
     Review opens the line's Change This Line on Accounting > AMA, where the
     preview and the held Push live; nothing is pushed from this list."""
     import json
+    import ama_push_help
     import ama_review
     from auth import require_module_grant
     from routers.accounting import entity_scope
@@ -1687,7 +1688,7 @@ def _ama_reclasses(db: Session, user: dict, ctx: dict) -> list:
                        facts=(("Entry", r.entry_no or ""), ("Entity", r.entity_code or ""),
                               ("Date", _us_day(r.entry_date) if r.entry_date else ""), ("Amount", amount),
                               ("Change", what), ("To Account", f"{r.to_account} {r.to_account_title or ''}".strip() if r.to_account else ""),
-                              ("Status", r.reclass_status or ""), ("Intacct Said", r.push_error or ""),
+                              ("Status", r.reclass_status or ""), ("Last Push", ama_push_help.sentence(ama_push_help.explain(r.push_error, check=check, row=ama_push_help.row_of(r)))),
                               ("Reference", r.reclass_ref or ""))))
     return out
 

@@ -82,7 +82,7 @@ describe('AmaPushPage - Ready', () => {
     fireEvent.click(screen.getByRole('button', { name: /Push To Intacct \(2\)/ }));
     await waitFor(() => expect(api.pushAskNow).toHaveBeenCalledWith(['rv-1', 'rv-2']));
     expect(held[0].hold).toBe(true);
-    expect(await screen.findByText(/Held - nothing was sent - The entry is in a closed period/)).toBeTruthy();
+    expect(await screen.findByText(/Held - nothing was sent\. The entry is in a closed period/)).toBeTruthy();
   });
 
   it('sends a big push ten lines a call', async () => {
@@ -104,6 +104,18 @@ describe('AmaPushPage - Ready', () => {
     render(<AmaPushPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Checked In Intacct' }));
     await waitFor(() => expect(api.markAskChecked).toHaveBeenCalledWith('rv-1'));
+  });
+
+  it('an error says what happened, how to fix it, and keeps Intacct\'s message behind a link', async () => {
+    const raw = 'Intacct: Exchange Rate Type is not valid [Support ID: abc]';
+    api.getAskPushReady.mockResolvedValue({ mayPush: true, limit: 2, live: true, rows: [ready('rv-1', { pushError: raw,
+      pushHelp: { what: 'Intacct refused the exchange rate Nexus sent.', fix: 'Push again.', raw } })] });
+    render(<AmaPushPage />);
+    expect(await screen.findByText(/Intacct refused the exchange rate Nexus sent\./)).toBeTruthy();
+    expect(screen.getByText('How to fix it:').parentElement.textContent).toBe('How to fix it: Push again.');
+    expect(screen.queryByText(/Support ID/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: "Intacct's Message" }));
+    expect(screen.getByText(raw)).toBeTruthy();
   });
 
   it('narrows to what the search box names', async () => {

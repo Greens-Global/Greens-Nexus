@@ -260,7 +260,7 @@ def closed_problems(day, closed_through: str, what: str = "The entry") -> list[s
 # account, same amount, and the same location and department where the
 # summary carries them - or nothing is sent.
 _CARD_FIELD = {"ACCOUNTNO": "GLACCOUNTNO", "DESCRIPTION": "DESCRIPTION", "LOCATION": "LOCATIONID", "DEPARTMENT": "DEPARTMENTID",
-               "VENDORID": "VENDORID", "CUSTOMERID": "CUSTOMERID", "EMPLOYEEID": "EMPLOYEEID", "PROJECTID": "PROJECTID", "ITEMID": "ITEMID"}
+               "VENDORID": "VENDORID", "CUSTOMERID": "CUSTOMERID", "EMPLOYEEID": "EMPLOYEEID", "CLASSID": "CLASSID", "ITEMID": "ITEMID"}
 
 
 def card_route(batch: dict) -> bool:
@@ -431,7 +431,9 @@ LINE_FIELDS = {
     "vendor": ("VENDORID", "Vendor"),
     "customer": ("CUSTOMERID", "Customer"),
     "employee": ("EMPLOYEEID", "Employee"),
-    "project": ("PROJECTID", "Project-Job"),
+    # Our Project-Job is Intacct's CLASS dimension, renamed (12/23/2026, entry
+    # 93307: sent as PROJECTID, Intacct took the entry and left it blank).
+    "project": ("CLASSID", "Project-Job"),
     "item": ("ITEMID", "Item"),
 }
 _TOP = {"VENDORID": "vendorId", "CUSTOMERID": "customerId", "DEPARTMENT": "department", "LOCATION": "location"}
@@ -698,18 +700,6 @@ def moves_location(batch: dict, targets: list[tuple[int, dict]]) -> bool:
                for i, rv in targets)
 
 
-_CROSS_ENTITY_REFUSAL = re.compile(r"source entity|balanced across entities", re.I)
-
-
-def plain_intacct_error(message: str) -> str:
-    """Intacct's own words, said plainly where Nexus knows what they mean."""
-    msg = str(message or "")
-    if _CROSS_ENTITY_REFUSAL.search(msg):
-        return ("Intacct refused the change: the entry would no longer balance within each entity. Keep the line in its "
-                "entity, or change a line in the other entity to match. Nothing was changed in Intacct.")
-    return msg
-
-
 # ── Shapes ───────────────────────────────────────────────────────────────────
 def ledger_line_id(x: dict) -> str:
     """A ledger line's id (the entry read names it `id`, older reads `line_id`)."""
@@ -729,6 +719,7 @@ def line_now(lines: list[dict], line_id: str, account: str, amount) -> Optional[
 
 
 def review_out(r: models.AccountingAmaLineReview, names: dict, pusher_list=None) -> dict:
+    import ama_push_help          # it reads this module's LINE_FIELDS
     n = lambda e: names.get((e or "").lower(), "")  # noqa: E731
     return {
         # Proposed by someone who may push: no approval, theirs to push.
@@ -751,6 +742,7 @@ def review_out(r: models.AccountingAmaLineReview, names: dict, pusher_list=None)
         "reviewNote": r.review_note or "",
         "approvedBy": r.approved_by or "", "approvedByName": n(r.approved_by), "approvedAt": r.approved_at or "",
         "pushMode": r.push_mode or "", "intacctRef": r.intacct_ref or "", "pushError": r.push_error or "",
+        "pushHelp": ama_push_help.explain(r.push_error, check=(r.reclass_status or "") == CHECK, row=ama_push_help.row_of(r)),
         "history": list(r.history or []),
     }
 

@@ -919,8 +919,13 @@ class EditOriginalTests(_Base):
         pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
         self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": [rv["id"]]})
         out = self._review(rv["id"])
-        self.assertIn("would no longer balance within each entity", out.push_error)
-        self.assertNotIn("typically require", out.push_error)
+        self.assertIn("typically require", out.push_error)                                # kept as Intacct said it
+        said = next(r for r in self.client.get("/accounting/ask/push-ready").json()["rows"] if r["id"] == rv["id"])["pushHelp"]
+        self.assertIn("out of balance between two entities", said["what"])
+        self.assertIn("inter-entity entry", said["fix"])
+        self.assertIn("typically require", said["raw"])
+        hist = self.client.get("/accounting/ask/push-history").json()["rows"][0]
+        self.assertEqual(hist["help"], said)                                              # one rule, both screens
         log = self._log()[0]
         self.assertEqual(log[0], "failed")
         self.assertIn("typically require a source entity", log[7])                       # Intacct's own words stay in the log
@@ -951,10 +956,6 @@ class EditOriginalTests(_Base):
         plain = {**rv, "fields": {}}
         self.assertFalse(ama_review.moves_location(batch, [(1, plain)]))
         self.assertEqual(ama_review.entity_balance_problems(batch, ama_review.edit_update(batch, [(1, plain)], "me"), {}), [])
-        # Intacct's refusal in plain words; anything else as Intacct said it.
-        self.assertIn("would no longer balance within each entity",
-                      ama_review.plain_intacct_error("Intacct: Journal entries typically require a source entity, or must be balanced across entities."))
-        self.assertEqual(ama_review.plain_intacct_error("Intacct: The period is closed"), "Intacct: The period is closed")
 
     def test_a_location_may_change_only_when_asked(self):
         batch = ama_review.ledger_entry({"entry": {"id": "E", "entry_no": "1"}, "lines": [
@@ -980,7 +981,7 @@ class EditOriginalTests(_Base):
                          {"department": ("4100", "4200"), "employee": ("", "E104"), "project": ("", "P7"), "item": ("", "LOCK")})
         self.assertEqual(res["results"][0]["outcome"], "edited", res)
         ln = self.fake.batches["5001"]["lines"][0]
-        self.assertEqual((ln["ACCOUNTNO"], ln["DEPARTMENT"], ln["EMPLOYEEID"], ln["PROJECTID"], ln["ITEMID"], ln["CUSTOMERID"], ln["DESCRIPTION"]),
+        self.assertEqual((ln["ACCOUNTNO"], ln["DEPARTMENT"], ln["EMPLOYEEID"], ln["CLASSID"], ln["ITEMID"], ln["CUSTOMERID"], ln["DESCRIPTION"]),
                          ("61000", "4200", "E104", "P7", "LOCK", "C0012", "Plumber, unit 14"))
         other = self.fake.batches["5001"]["lines"][1]
         self.assertNotIn("DEPARTMENT", other)                                             # the other line exactly as read
@@ -1000,7 +1001,7 @@ class EditOriginalTests(_Base):
         pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
         r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": [rv["id"]]})
         self.assertEqual(r.status_code, 424)
-        self.assertIn("DEPARTMENT 4100 in Intacct, 4200 sent", r.json()["detail"])
+        self.assertIn("kept Department 4100 on line 1 (4200 was sent)", r.json()["detail"])
         self.assertEqual(self._review(rv["id"]).reclass_status, "Check In Intacct")
 
     def test_only_the_asked_fields_may_change(self):
@@ -1072,7 +1073,7 @@ class EditOriginalTests(_Base):
         self.fake.batches["5001"]["head"]["WHENMODIFIED"] = "10/23/2026 08:00:00"
         r = self.client.post(f"/accounting/ask/reviews/{rv['id']}/push", json={"previewId": pv["previewId"]})
         self.assertEqual(r.status_code, 409)
-        self.assertIn("changed in Intacct since the preview", r.json()["detail"])
+        self.assertIn("changed in Intacct after it was previewed", r.json()["detail"])
         self.assertEqual(self.fake.updates(), [])
         self.assertEqual(self._log()[0][0], "stale")
         out = self._review(rv["id"])
@@ -1207,7 +1208,7 @@ class EditOriginalTests(_Base):
             r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": [rv["id"]]})
             self.assertEqual(len(self.fake.updates()), 1)
             self.assertEqual(r.status_code, 424, r.text)
-            self.assertIn("bank transaction is still matched", r.text)
+            self.assertIn("Intacct renumbered a line", r.text)
             self.assertEqual(self._review(rv["id"]).reclass_status, "Check In Intacct")
         finally:
             assumptions.AMA_EDIT_BANK_SOURCE = False
