@@ -113,7 +113,7 @@ describe('LedgerSearch grid', () => {
     await within(panel).findByTestId('entry-facts');
     expect(within(panel).getByRole('button', { name: /Open Full/ })).toBeTruthy();
     const facts = within(panel).getByTestId('entry-facts').textContent;
-    expect(facts).toContain('Total22.46');
+    expect(panel.textContent).toContain('22.46 on ');
     expect(facts).toContain('PayeeV00225 American Express');
     expect(api.getAccountingEntry).toHaveBeenCalledWith('e1');
     // The lines behind stay on screen and clickable: another line swaps the panel.
@@ -419,9 +419,9 @@ describe('LedgerSearch grid', () => {
     const dialog = await screen.findByRole('dialog', { name: /Journal entry/ });
     await within(dialog).findByText('Supplies');
     expect(within(dialog).getAllByRole('columnheader').map((h) => h.textContent))
-      .toEqual(['Account', 'Debit', 'Credit', 'Department', 'Entity', 'Memo', 'Vendor', 'Project-Job', 'Item', 'Employee', 'Customer', '']);
+      .toEqual(['', 'Account', 'Debit', 'Credit', 'Department', 'Location', 'Memo', 'Project-Job', 'Customer', 'Vendor', 'Employee', 'Item', '']);   // Intacct's order (Neil, 12/22/2026)
     const row = within(dialog).getByText('Supplies').closest('tr');
-    expect([...row.cells].map((c) => c.textContent)).toEqual(['71100General', '22.46', '', 'Personal', 'Rajesh and D', 'Amazon Marketplace Pay', 'V00225 American Express', 'Valley Center', 'Supplies', '', '', '']);   // the last cell: Ask My Accountant (Oct 15)
+    expect([...row.cells].map((c) => c.textContent)).toEqual(['1', '71100General', '22.46', '', 'Personal', 'Rajesh and D', 'Amazon Marketplace Pay', 'Valley Center', '', 'V00225 American Express', '', 'Supplies', '']);   // the last cell: Ask My Accountant (Oct 15)
   });
 
   it('opens the entry the dashboard tile handed over on top of the lines, once', async () => {

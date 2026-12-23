@@ -352,8 +352,8 @@ export default function MyTasksView({ onNavigate, actions }) {
   // Person / Project / Collaborator sorts order by the NAME on screen, not the
   // email or uuid underneath it - these are the resolvers that do that.
   const sortCtx = useMemo(
-    () => ({ nameOf, projectName: store.projectName, teamName: store.teamName }),
-    [nameOf, store.projectName, store.teamName],
+    () => ({ nameOf, projectName: store.projectName, teamName: store.teamName, statusOrder: store.statusOrder }),
+    [nameOf, store.projectName, store.teamName, store.statusOrder],
   );
   const [openId, setOpenId] = useState(taskIdFromUrl);
   // The link is used once: off the address, so another tab does not open it again.
@@ -390,7 +390,21 @@ export default function MyTasksView({ onNavigate, actions }) {
   const switchView = (next) => { setView(next); setFilters(EMPTY_FILTER); };
   // Dashboard KPI tiles / bar charts drill into the List view pre-filtered to
   // whatever slice was clicked (e.g. "Overdue" -> List filtered to due=overdue).
-  const goFiltered = (patch) => { setFilters({ ...EMPTY_FILTER, ...patch }); setView('list'); };
+  // Total and Team count finished work too, which the list leaves out unless a
+  // status asks for it - so those two ask for every status they counted.
+  const goFiltered = (patch) => {
+    const everyStatus = patch.statuses || patch.due ? {} : { statuses: [...new Set(allMine.map((t) => t.status))] };
+    setFilters({ ...EMPTY_FILTER, ...everyStatus, ...patch }); setView('list');
+  };
+  // A saved view brings its filters and sort with it. The list of saved views
+  // is shared with the project lists, so a grouping or a view My Tasks does not
+  // have is left alone (a Board view's group is its lanes).
+  const applyView = (v) => {
+    setFilters({ ...EMPTY_FILTER, ...(v.filters || {}) });
+    if (v.sort) setSort(v.sort);
+    if (v.view !== 'board' && MY_GROUP_OPTIONS.some((g) => g.key === v.group)) setGroup(v.group);
+    if (VIEW_TABS.some((t) => t.key === v.view)) setView(v.view);
+  };
 
   const wantsCompleted = filters.statuses.includes('completed');
   // Subtasks assigned to me are rows here, as in Asana's My Tasks - see
@@ -530,12 +544,6 @@ export default function MyTasksView({ onNavigate, actions }) {
             columns={MY_TASK_EXPORT_COLS(store, nameOf)}
           />
         )}
-        {!isMobile && view !== 'myday' && view !== 'waiting' && view !== 'recent' && (
-          <button type="button" onClick={() => setColorsOpen(true)} title="Color your rows by their data - only you see these"
-            style={{ ...btn('outline'), padding: '0 10px', height: CONTROL_H, fontSize: CONTROL_FS, color: NX.dim, gap: 5 }}>
-            <Palette size={13} />Row Colors
-          </button>
-        )}
         {/* The module's Manage and + New (views/Tasks.jsx), on a computer -
             on this line, not a row of their own (Neil, 12/08/2026). */}
         {!isMobile && actions?.(null)}
@@ -555,13 +563,21 @@ export default function MyTasksView({ onNavigate, actions }) {
             }}><tb.icon size={15} /> {tb.label}</button>
           ))}
         </div>
-        {view === 'list' && (
+        {(view === 'list' || view === 'board' || view === 'calendar') && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', overflowX: 'visible', flexWrap: 'wrap' }}>
-            <ProductivityBar filters={filters} setFilters={setFilters} sort={sort} setSort={setSort} hideAssignee current={{ view, group }} onApplyView={(v) => { if (v.group) setGroup(v.group); }} onOpenTask={setOpenId} />
+            {view === 'list' && (<>
+            <ProductivityBar filters={filters} setFilters={setFilters} sort={sort} setSort={setSort} hideAssignee current={{ view, group }} onApplyView={applyView} onOpenTask={setOpenId} />
             <select value={group} onChange={(e) => setGroup(e.target.value)} style={{ ...inputStyle, width: 'auto', flexShrink: 0, cursor: 'pointer', height: CONTROL_H, fontSize: CONTROL_FS, padding: '0 8px' }}>
               {['date', 'status', 'priority', 'project', 'assignee', 'section', 'none'].map((g) => <option key={g} value={g}>Group: {g === 'date' ? 'Due Date' : g === 'none' ? 'None' : g === 'section' ? 'Custom' : g[0].toUpperCase() + g.slice(1)}</option>)}
             </select>
             <ResetColumnsButton style={{ height: CONTROL_H }} />
+            </>)}
+            {/* Beside Group By, with the other ways to arrange the list - not
+                in the header (Neil, 12/22/2026). */}
+            <button type="button" onClick={() => setColorsOpen(true)} title="Color your rows by their data - only you see these"
+              style={{ ...btn('outline'), padding: '0 10px', height: CONTROL_H, fontSize: CONTROL_FS, color: NX.dim, gap: 5 }}>
+              <Palette size={13} />Row Colors
+            </button>
           </div>
         )}
       </div>
@@ -611,7 +627,7 @@ export default function MyTasksView({ onNavigate, actions }) {
                       <div style={{ display: 'flex', alignItems: 'center', background: NX.surface2, boxShadow: `inset 0 -1px 0 ${NX.border}`, paddingRight: 10 }}>
                         <button onClick={() => toggleGroup(g.key)} style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, padding: '6px 16px', border: 'none', background: 'transparent', fontSize: 13, fontWeight: 700, color: g.tone === 'late' ? NX.red : NX.ink, cursor: 'pointer', textAlign: 'left', fontFamily: FONT }}>
                           <ChevronDown size={14} style={{ color: NX.faint, transform: isCol ? 'rotate(-90deg)' : 'none', transition: 'transform 0.15s', flexShrink: 0 }} />
-                          {g.label} <span style={{ color: NX.faint, fontWeight: 600, fontSize: 12 }}>{g.tasks.length} item{g.tasks.length !== 1 ? 's' : ''}</span>
+                          {g.label || (g.key === 'all' ? 'All Tasks' : '')} <span style={{ color: NX.faint, fontWeight: 600, fontSize: 12 }}>{g.tasks.length} item{g.tasks.length !== 1 ? 's' : ''}</span>
                         </button>
                         {g.key === 'overdue' && group === 'date' && g.tasks.length > 0 && (
                           <button type="button" onClick={() => setCleaning(g.tasks)} title="Go through the overdue tasks one at a time"
@@ -695,7 +711,7 @@ export default function MyTasksView({ onNavigate, actions }) {
             <MobileFilters
               filters={filters} setFilters={setFilters} sort={sort} setSort={setSort}
               group={group} setGroup={setGroup} groupOptions={MY_GROUP_OPTIONS} hideAssignee
-              current={{ view, group }} onApplyView={(v) => { if (v.group) setGroup(v.group); }}
+              current={{ view, group }} onApplyView={applyView}
               rowColors={() => setColorsOpen(true)}
               onClose={onClose}
             />

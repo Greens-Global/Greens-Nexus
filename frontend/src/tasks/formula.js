@@ -19,7 +19,7 @@
 // "#Error" with the reason, and nothing else on the list is affected.
 import { formatDate } from '../lib/datetime';
 import { emailToName } from '../lib/utils';
-import { localISO, todayISO, fieldsForTask } from './lib';
+import { localISO, todayISO, fieldsForTask, fieldOption } from './lib';
 import { noMinusZero } from '../lib/numberText';
 
 export const MAX_LENGTH = 2000;
@@ -604,7 +604,7 @@ export function runFormula(src, { field = () => { throw new FormulaError('No fie
 const BLANK = Object.freeze({ value: null, error: '' });
 
 function optionLabel(field, id) {
-  const o = (field.options || []).find((x) => (x?.id ?? x) === id || (x?.label ?? x) === id);
+  const o = fieldOption(field, id);
   return o ? String(o.label ?? o) : String(id);
 }
 

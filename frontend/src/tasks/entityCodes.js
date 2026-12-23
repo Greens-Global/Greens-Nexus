@@ -2,8 +2,8 @@
 // their name (Neil, 12/17/2026: "when adding an entity to a task ... we
 // should be able to type the Intacct entity number that correlates"). The
 // number lives ON the option, so every task screen can find "56000" with no
-// extra read; the stored value stays the option's name, so filters, rules,
-// exports and history read exactly as before.
+// extra read; the stored value stays the option's id (its first name - a rename
+// keeps it), so filters, rules, exports and history read exactly as before.
 //
 // Pure: no React, no network.
 

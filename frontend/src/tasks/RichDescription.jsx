@@ -135,6 +135,12 @@ export default function RichDescription({
   dictateButton = true,
   handleRef = null,
   onDictationChange = null,
+  // The last commit did not save: leaving the box commits again, though
+  // nothing was typed since.
+  unsaved = false,
+  // Stepping away while a voice note records keeps it: it is staged through
+  // onStageFiles as if Stop had been pressed (a task's comment boxes).
+  keepVoiceOnLeave = false,
 }) {
   const [addOpen, setAddOpen] = useState(false);
   const [ai, setAi] = useState(null);   // { busy, error, suggestion, original }
@@ -168,7 +174,7 @@ export default function RichDescription({
     // No focus(): on a phone that would pop the keyboard up over the words.
     if (text) ed.chain().insertContentAt(at, text).run();
   });
-  const voice = useVoiceRecorder((file) => onStageFiles?.([file]));
+  const voice = useVoiceRecorder((file) => onStageFiles?.([file]), { keepOnLeave: keepVoiceOnLeave });
   useReportRecording(voice.recording, onRecordingChange);
   const recordingRef = useRef(false);
   const [waitForStop, setWaitForStop] = useState(false);
@@ -182,6 +188,8 @@ export default function RichDescription({
   // description used to hand back '<p></p>' for '', which saved the task,
   // said "Changes saved" and told its people the description had changed.
   const settledRef = useRef(null);
+  const unsavedRef = useRef(unsaved);
+  useEffect(() => { unsavedRef.current = unsaved; }, [unsaved]);
 
   const editor = useEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -191,7 +199,7 @@ export default function RichDescription({
     onUpdate: ({ editor: ed }) => { onChange?.(ed.getHTML()); mentionScanRef.current(ed); },
     onBlur: ({ editor: ed }) => {
       const html = ed.getHTML();
-      if (html === settledRef.current) return;
+      if (html === settledRef.current && !unsavedRef.current) return;
       settledRef.current = html;
       onCommit?.(html);
     },

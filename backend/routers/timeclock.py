@@ -1405,24 +1405,26 @@ def my_status(tz_offset_min: int = 0, user: dict = Depends(get_current_user), db
     }
 
 
-def _handover_shared_pc(db: Session, dev, tz_offset_min: int) -> None:
+def _handover_shared_pc(db: Session, dev, tz_offset_min: int) -> tuple:
     """A new employee is taking over a shared PC still bound to someone who left
     without clocking out. Close that person's forgotten shift with a pay-safe,
     flagged auto clock-out (source='auto_eod' - the pay engine holds its segment
     at 0 minutes and blocks sign-off until a human confirms the real end time,
     exactly like the nightly EOD sweep, so nobody is paid for a shift they walked
     away from) and free the device. If the previous person's session is already
-    closed (a stale binding), just release the device."""
+    closed (a stale binding), just release the device. Returns (who, when) of
+    the clock-out it wrote, ("", "") for none - the caller stops that person's
+    task timer once this has committed."""
     prev = (dev.active_email or "").strip()
     dev.active_email = ""
     dev.active_session_id = ""
     if not prev:
-        return
+        return "", ""
     last = (db.query(TimePunch)
             .filter(TimePunch.employee_email == prev, TimePunch.voided == 0)
             .order_by(TimePunch.at.desc()).first())
     if not last or last.kind == "out":
-        return   # not clocked in (stale binding) - nothing to close
+        return "", ""   # not clocked in (stale binding) - nothing to close
     now = _now_iso()
     at = now
     _lt = _parse_iso(last.at)
@@ -1434,6 +1436,17 @@ def _handover_shared_pc(db: Session, dev, tz_offset_min: int) -> None:
                      geo_status="", source="auto_eod",
                      note="Auto clock-out - another employee started a shift on this shared PC",
                      created_by="system", created_at=now))
+    return prev, at
+
+
+def _stop_task_timer(db: Session, email: str, at: str) -> None:
+    """The person's running task timer stops at their clock-out's own time
+    (Time on Tasks, Neil, 12/07/2026) - every clock-out calls this right AFTER
+    its commit (tasks.stop_timer_at_clock_out), so it never costs a punch."""
+    if not email:
+        return
+    from routers.tasks import stop_timer_at_clock_out
+    stop_timer_at_clock_out(db, email, at)
 
 
 def _lock_person(db: Session, email: str) -> None:
@@ -1521,12 +1534,13 @@ def punch(body: PunchIn, request: Request,
     # A break's end pairs too (12/11/2026): someone coming back from a break at
     # another store PC moves to that PC; back at the same PC nothing changes.
     pending_bind = None
+    handed_over = ("", "")
     if body.kind in ("in", "break_end") and (body.pair_nonce or "").strip():
         pending_bind = _resolve_pairing(db, body.pair_nonce.strip(), email)
         if pending_bind:
             _pairing, _dev = pending_bind
             if _dev.active_email and _dev.active_email != email:
-                _handover_shared_pc(db, _dev, body.tz_offset_min or 0)
+                handed_over = _handover_shared_pc(db, _dev, body.tz_offset_min or 0)
     now = _now_iso()
     # The BOD/EOD message gate opens BEFORE the punch is sent, so the minutes
     # spent writing the day message used to fall outside the recorded time
@@ -1602,17 +1616,6 @@ def punch(body: PunchIn, request: Request,
                             TimeBod.local_date == _shift_day(db, email, row.at, row.tz_offset_min or 0)).first())
         prompt_eod = eod_done is None
         close_track_session(db, email, "clock_out")  # tracking never outlives the shift
-        # A task timer never outlives the shift either (Time on Tasks, Neil,
-        # 12/07/2026): clocking out stops it at the punch, through Tasks' own
-        # stop so the task's hours roll up as usual. Best-effort - a timer
-        # problem never blocks a clock-out.
-        try:
-            from routers.tasks import _running_for, _stop_entry
-            _running = _running_for(db, email.lower())
-            if _running is not None:
-                _stop_entry(db, _running, note="Stopped at clock-out")
-        except Exception as _e:   # noqa: BLE001
-            print(f"[timeclock] timer stop at clock-out skipped: {_e}")
     # Shared-PC binding: claim the device on clock-IN (it now belongs to this
     # employee's session; screenshots + heartbeat attribute to them), and release
     # it on clock-OUT (freed for the next person to clock in on the same machine).
@@ -1646,6 +1649,9 @@ def punch(body: PunchIn, request: Request,
         except Exception as _ce_err:  # noqa: BLE001 - a notice never costs a punch
             print(f"[timesheet-review] closed-early notice for {email}: {_ce_err}")
     db.commit()
+    _stop_task_timer(db, *handed_over)
+    if body.kind == "out":
+        _stop_task_timer(db, email, row.at)
     return {"punch": _serialize(row), "allowed": _allowed_kinds(body.kind),
             "firstInToday": first_in_today, "promptEod": prompt_eod,
             # A clock-in with no location raises the red Needs Attention bar
@@ -1815,6 +1821,8 @@ def self_manual_punch(body: SelfPunchIn, user: dict = Depends(get_current_user),
     _early_punch_alert(db, row, email)
     _notify_offline_punch(db, row)
     db.commit()
+    if row.kind == "out":
+        _stop_task_timer(db, email, row.at)
     return _serialize(row)
 
 
@@ -7038,6 +7046,8 @@ def track_clock(body: TrackClockIn, request: Request, dev: AgentDevice = Depends
     else:
         close_track_session(db, email, "clock_out")
     db.commit()
+    if body.kind == "out":
+        _stop_task_timer(db, email, now)
     return {"kind": body.kind, "clockedIn": body.kind == "in", "at": now,
             "geoStatus": geo["geo_status"], "trackable": _live_consent(db, email) is not None}
 

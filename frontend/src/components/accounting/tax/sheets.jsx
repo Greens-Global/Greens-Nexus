@@ -51,7 +51,7 @@ function Figure({ id, value, onChange }) {
 // ── The CPA's return ─────────────────────────────────────────────────────────
 // Read here, in this browser: the PDF is never sent anywhere (it carries the
 // owners' Social Security numbers). Only the lines a person sees below are saved.
-export function CpaSheet({ name, year, profile, saved, ret, pl, onClose, onSaved }) {
+export function CpaSheet({ name, code, companies = [], year, profile, saved, ret, pl, onClose, onSaved }) {
   const start = useMemo(() => Object.fromEntries(Object.entries(saved?.cpa || {}).map(([k, v]) => [k, String(v)])), [saved]);
   const [lines, setLines] = useState(start);
   const [source, setSource] = useState(saved?.source || '');
@@ -69,7 +69,7 @@ export function CpaSheet({ name, year, profile, saved, ret, pl, onClose, onSaved
     if (!file) return;
     setError(''); setNote([]); setReading(true);
     try {
-      const [{ pdfLines, isPdfFile }, { formOf, aboutReturn, readReturn }] = await Promise.all([import('../../../underwriting/intake/pdfReader'), import('./readReturn')]);
+      const [{ pdfLines, isPdfFile }, { formOf, aboutReturn, companyOf, readReturn }] = await Promise.all([import('../../../underwriting/intake/pdfReader'), import('./readReturn')]);
       if (!isPdfFile(file.name)) throw new Error('Choose the return as a PDF.');
       const { pages, scan } = await pdfLines(file);
       if (scan) { setTyping(true); throw new Error('This PDF is a scan, so its numbers cannot be read. Type the lines below, or ask the CPA for the PDF their software makes.'); }
@@ -78,7 +78,8 @@ export function CpaSheet({ name, year, profile, saved, ret, pl, onClose, onSaved
       const found = readReturn(pages, profile.form).lines;
       if (!Object.keys(found).length) { setTyping(true); throw new Error('No lines of this form were found in the PDF. Type them below.'); }
       const about = aboutReturn(pages);
-      setNote([about.year && about.year !== year ? `This return is for ${about.year}, and you are on ${year}.` : '', about.book && about.book !== profile.book ? `It was prepared on the ${about.book === 'cash' ? 'Cash' : 'Accrual'} book. ${name} is set to ${profile.book === 'cash' ? 'Cash' : 'Accrual'}.` : ''].filter(Boolean));
+      const whose = companyOf(pages, companies);
+      setNote([whose && whose.code !== code ? `This looks like the return of ${whose.name}, not ${name}. Check before you save.` : '', about.year && about.year !== year ? `This return is for ${about.year}, and you are on ${year}.` : '', about.book && about.book !== profile.book ? `It was prepared on the ${about.book === 'cash' ? 'Cash' : 'Accrual'} book. ${name} is set to ${profile.book === 'cash' ? 'Cash' : 'Accrual'}.` : ''].filter(Boolean));
       setLines(Object.fromEntries(Object.entries(found).map(([k, v]) => [k, String(v)])));
       // Only the name of the file, and never one that has a number in it that could be a person's.
       setSource(/\d{3}-\d{2}-\d{4}/.test(file.name) ? 'The CPA\'s PDF' : file.name.slice(0, 200));

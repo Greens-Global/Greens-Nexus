@@ -6280,6 +6280,7 @@ class MarketingReview(Base):
     replied_by       = Column(String, default="")
     replied_at       = Column(String, default="")
     synced_at        = Column(String, default="")
+    replied_via      = Column(String, default="")        # the assistant it was posted with ("Claude"), blank = by hand
 
 
 class MarketingReviewAction(Base):
@@ -6294,6 +6295,7 @@ class MarketingReviewAction(Base):
     ok          = Column(Boolean, default=True)
     error       = Column(String, default="")
     at          = Column(String, default="")
+    via         = Column(String, default="")    # the assistant it was made with ("Claude"), blank = by hand
 
 
 class MarketingListingAction(Base):

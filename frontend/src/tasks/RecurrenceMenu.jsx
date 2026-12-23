@@ -117,13 +117,18 @@ export function RecurrenceMenu({ value, seedDate, onChange, close, subtask = fal
     if (cur.count != null) r.count = cur.count;
     onChange(r);
   };
+  // A step opens with a day already lit or a mode already selected, so that
+  // IS the pick: it is applied as the step opens. Left for a click, clicking
+  // the lit Monday did nothing and the task never repeated.
+  const seed = ruleFromDate(seedDate);
+  const openStep = (name, base) => { if (value?.freq !== name) pickFreq({ freq: name, ...base }); setStep(name); };
   const recSel = { ...inputStyle, width: 'auto', padding: '5px 8px', fontSize: 12, cursor: 'pointer' };
   const back = <Item onClick={() => setStep('root')}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><ChevronLeft size={14} /> Back</span></Item>;
   const freq = value?.freq;
   const canFollow = subtask && !!mainRule?.freq;
 
   if (step === 'weekly') {
-    const cur = freq === 'weekly' ? value : {};
+    const cur = freq === 'weekly' ? value : { dayOfWeek: seed.weekday };
     const days = cur.daysOfWeek ?? (cur.dayOfWeek != null ? [cur.dayOfWeek] : [1]);
     const toggle = (i) => { const next = toggleDay(days, i); if (next !== days) pickFreq({ freq: 'weekly', daysOfWeek: next }); };
     return (<>
@@ -138,7 +143,7 @@ export function RecurrenceMenu({ value, seedDate, onChange, close, subtask = fal
   // (recurrence.js): "Day 15" / "Last Day", or "the Fourth Friday" - applied
   // as each one changes.
   if (step === 'monthly') {
-    const cur = freq === 'monthly' ? monthRuleOf(value) : { dayOfMonth: 1 };
+    const cur = freq === 'monthly' ? monthRuleOf(value) : { dayOfMonth: seed.dayOfMonth };
     return (<>
       {back}
       <div style={{ padding: '4px 10px 10px', display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -181,7 +186,7 @@ export function RecurrenceMenu({ value, seedDate, onChange, close, subtask = fal
     </>);
   }
   if (step === 'custom') {
-    const cur = freq === 'custom' ? value : {};
+    const cur = freq === 'custom' ? value : { dayOfWeek: seed.weekday };
     const unit = cur.unit || 'week';
     const interval = cur.interval || 1;
     const days = cur.daysOfWeek ?? (cur.dayOfWeek != null ? [cur.dayOfWeek] : [1]);
@@ -239,11 +244,11 @@ export function RecurrenceMenu({ value, seedDate, onChange, close, subtask = fal
     )}
     <Item on={off} onClick={() => { onChange(canFollow ? { skip: true } : (subtask ? {} : null)); done(); }}>Does not repeat</Item>
     <Item on={freq === 'daily'} onClick={() => { pickFreq({ freq: 'daily' }); done(); }}>Daily</Item>
-    <Item on={freq === 'weekly'} more onClick={() => setStep('weekly')}>Weekly</Item>
-    <Item on={freq === 'monthly'} more onClick={() => setStep('monthly')}>Monthly</Item>
-    <Item on={freq === 'yearly'} more onClick={() => setStep('yearly')}>Yearly</Item>
+    <Item on={freq === 'weekly'} more onClick={() => openStep('weekly', { daysOfWeek: [seed.weekday] })}>Weekly</Item>
+    <Item on={freq === 'monthly'} more onClick={() => openStep('monthly', { dayOfMonth: seed.dayOfMonth })}>Monthly</Item>
+    <Item on={freq === 'yearly'} more onClick={() => openStep('yearly')}>Yearly</Item>
     <Item on={freq === 'periodic'} more onClick={() => setStep('periodic')}>Periodically</Item>
-    <Item on={freq === 'custom'} more onClick={() => setStep('custom')}>Custom</Item>
+    <Item on={freq === 'custom'} more onClick={() => openStep('custom', { unit: 'week', interval: 1, daysOfWeek: [seed.weekday] })}>Custom</Item>
     {subtask && freq && (
       <div style={{ padding: '4px 10px', fontSize: 12, color: NX.faint }}>Its own schedule - each copy goes under the main task.</div>
     )}

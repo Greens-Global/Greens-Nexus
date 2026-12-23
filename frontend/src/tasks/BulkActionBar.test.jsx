@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import BulkActionBar from './BulkActionBar';
 import { bulkFieldsFor } from './lib';
 
@@ -97,5 +97,55 @@ describe('BulkActionBar - one row on a phone', () => {
       expect(item.parentElement).toBe(bar);
       expect(item.style.flexShrink).toBe('0');
     }
+  });
+});
+
+describe('BulkActionBar - Duplicate', () => {
+  it('makes one set of copies however often it is pressed while they are made', async () => {
+    const waiting = [];
+    const createTask = vi.fn(() => new Promise((r) => { waiting.push(r); }));
+    const clearSel = vi.fn();
+    const store = { tasks, customFields: [], bulkUpdate: vi.fn(), createTask, statusOrder: [], statusMeta: {}, projects: [] };
+    render(<BulkActionBar selected={new Set(['a', 'b'])} clearSel={clearSel} store={store} people={[]} />);
+    const press = () => screen.getByTitle('Duplicate the selected tasks');
+    fireEvent.click(press());
+    expect(press()).toBeDisabled();
+    fireEvent.click(press());
+    expect(createTask).toHaveBeenCalledTimes(1);
+    await act(async () => { waiting.shift()({ id: 'a2' }); });
+    await act(async () => { waiting.shift()({ id: 'b2' }); });
+    expect(createTask).toHaveBeenCalledTimes(2);
+    expect(clearSel).toHaveBeenCalledTimes(1);
+  });
+});
+
+// A project with a section picker and custom fields needs more than the bar's
+// own 1180px: it went to icons, back to words and round again until React
+// stopped the Tasks screen (12/22/2026).
+describe('BulkActionBar - one line on a computer', () => {
+  const sized = (words, host) => {
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function w() {
+      return this.classList.contains('nx-scroll') ? (this.textContent.includes('Duplicate') ? words : 900) : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function w() {
+      return this.classList.contains('nx-scroll') ? Math.min(this.textContent.includes('Duplicate') ? words : 900, 1180) : host;
+    });
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  };
+  const show = () => render(<BulkActionBar selected={new Set(['a'])} clearSel={vi.fn()} people={[]}
+    store={{ tasks, customFields: [], bulkUpdate: vi.fn(), createTask: vi.fn(), statusOrder: [], statusMeta: {}, projects: [] }} />);
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  it('settles on icons when the words need more than the bar may have, however wide the window', () => {
+    sized(1240, 1700);
+    show();
+    expect(screen.queryByText('Duplicate')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Duplicate' })).toBeTruthy();
+  });
+
+  it('keeps the words when they fit', () => {
+    sized(1100, 1400);
+    show();
+    expect(screen.getByText('Duplicate')).toBeTruthy();
   });
 });

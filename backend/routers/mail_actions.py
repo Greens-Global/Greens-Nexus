@@ -22,6 +22,7 @@ recurrence roll-forward apply as in the app.
 from __future__ import annotations
 
 import asyncio
+import unicodedata
 from html import escape
 
 import jwt as pyjwt
@@ -132,6 +133,31 @@ def _user_for(request: Request, email: str, db) -> dict:
     return auth.apply_external_policy(request, {"email": email, "role": role, "level": level})
 
 
+def _user_on(request: Request, email: str, t, db) -> dict:
+    """_user_for, for someone who may still open `t` - else a 403. The token
+    proves the email was ours; it does not outlive the person's sight of the
+    task (they left, or were taken off a private one)."""
+    from routers.task_util import assert_task_wall, task_visible_to
+    from task_project_follow import person_user
+    user = _user_for(request, email, db)
+    who = person_user(db, email)   # a Tasks Full grant sees every task here too
+    try:
+        assert_task_wall(db, who, t)
+        seen = task_visible_to(db, who, t)
+    except HTTPException:
+        seen = False
+    if not seen:
+        raise HTTPException(403, "You can no longer open this task.")
+    return user
+
+
+def _today(db, email: str):
+    """The day on this person's own clock - the server's is UTC, already
+    tomorrow on a California afternoon."""
+    import item_due
+    return item_due.local_today(item_due.zone_for(db, email))
+
+
 def _perform(request: Request, db, *, user: dict, task_id: str, action: str, text: str,
              bt: BackgroundTasks) -> str:
     """Apply one action as `user`; returns the confirmation line. HTTPException
@@ -232,14 +258,14 @@ def _extend(request: Request, db, *, user: dict, task_id: str, new_due: str, bt:
         picked = date.fromisoformat((new_due or "").strip()[:10])
     except ValueError:
         raise HTTPException(422, "Pick a new due date.")
-    if picked < date.today():
+    if picked < _today(db, user["email"]):
         raise HTTPException(422, "Pick a date from today onward.")
     if picked.isoformat() == (t.due_on or "")[:10]:
         raise HTTPException(422, "Pick a date different from the current due date.")
     when = task_due.us_date(picked.isoformat())
     if _extend_mode(t) == "propose":
         tasks_router.propose_due(tasks_router.DueProposal(due_on=picked.isoformat()), task_id, user=user, db=db)
-        who = task_due.requester_of(t)
+        who = next(iter(task_due.deciders_of(db, t)), "")
         return f"Asked {_name(db, who) if who else 'the requester'} to move the due date to {when}"
     saved = tasks_router.update_task(task_id, tasks_router.TaskUpdate(due_on=picked.isoformat()), bt, user=user, db=db)
     if saved.get("dueAgreement") == task_due.REQUESTED:
@@ -283,6 +309,18 @@ async def card_action(request: Request, token: str = "", action: str = ""):
     return await asyncio.to_thread(_card_action_sync, request, info, token, action, text)
 
 
+_PLAIN_PUNCTUATION = str.maketrans({"\u2013": "-", "\u2014": "-", "\u2018": "'", "\u2019": "'",
+                                    "\u201c": '"', "\u201d": '"', "\u2026": "..."})
+
+
+def _status_header(message: str) -> str:
+    """One plain ASCII line: a header cannot carry the dash, curly quote or
+    emoji a status label or project name may hold, and failing on it would
+    answer 500 for a change that was saved."""
+    plain = unicodedata.normalize("NFKD", message.translate(_PLAIN_PUNCTUATION))
+    return " ".join(plain.encode("ascii", "ignore").decode().split())[:200]
+
+
 def _card_action_sync(request: Request, info: dict, token: str, action: str, text: str):
     db = SessionLocal()
     bt = BackgroundTasks()
@@ -291,7 +329,10 @@ def _card_action_sync(request: Request, info: dict, token: str, action: str, tex
             performer = info["recipient"]   # laptop only: no Outlook to sign the call
         else:
             performer = am_performer(request.headers.get("authorization", ""), db)
-        user = _user_for(request, performer, db)
+        t = db.query(models.Task).filter(models.Task.id == info["task_id"]).first()
+        if not t:
+            raise HTTPException(404, "Task not found")
+        user = _user_on(request, performer, t, db)
         outcome = _perform(request, db, user=user, task_id=info["task_id"], action=action, text=text, bt=bt)
         card = _fresh_card(db, info["task_id"], info["recipient"], token, f"{outcome} by you.")
     except HTTPException as e:
@@ -299,13 +340,13 @@ def _card_action_sync(request: Request, info: dict, token: str, action: str, tex
     finally:
         db.close()
     return JSONResponse(card, background=bt, headers={
-        "CARD-UPDATE-IN-BODY": "true", "CARD-ACTION-STATUS": outcome})
+        "CARD-UPDATE-IN-BODY": "true", "CARD-ACTION-STATUS": _status_header(outcome)})
 
 
 def _card_error(message: str, status: int) -> JSONResponse:
     # Outlook shows CARD-ACTION-STATUS under the card when the call fails.
     return JSONResponse({"detail": message}, status_code=status,
-                        headers={"CARD-ACTION-STATUS": message[:200]})
+                        headers={"CARD-ACTION-STATUS": _status_header(message)})
 
 
 # ── Fallback page (non-Outlook clients) ──────────────────────────────────────
@@ -329,6 +370,11 @@ def _task_header(t) -> str:
     return (f"<h2 style='margin:0 0 4px;font-size:18px'>{escape(t.title or 'Task')}</h2>"
             f"<p style='margin:0 0 16px;font-size:13px;color:#6b7280'>"
             f"<a href='{escape(app_url())}/tasks/mine?task={escape(t.id)}' style='color:#1f7a40;font-weight:600'>Open in Nexus</a></p>")
+
+
+def _closed_page(e: HTTPException) -> HTMLResponse:
+    """Nothing about the task: not its title, not its comments."""
+    return _page("Task Not Available", f"<p>{escape(str(e.detail))}</p>")
 
 
 _RECENT_COMMENTS = 5
@@ -367,7 +413,7 @@ _BTN = ("display:inline-block;border:none;border-radius:8px;background:#1f7a40;c
 
 
 @router.get("/page", response_class=HTMLResponse)
-def action_page(token: str = "", do: str = "comment"):
+def action_page(token: str = "", do: str = "comment", request: Request = None):
     info = tma.verify_token(token)
     if not info:
         return _page("Link Expired", "<p>This link has expired. Open the task in Nexus instead.</p>")
@@ -376,6 +422,10 @@ def action_page(token: str = "", do: str = "comment"):
         t = db.query(models.Task).filter(models.Task.id == info["task_id"]).first()
         if not t:
             return _page("Task Not Found", "<p>This task no longer exists.</p>")
+        try:
+            _user_on(request, info["recipient"], t, db)
+        except HTTPException as e:
+            return _closed_page(e)
         do = do if do in _PAGE_TITLES else "comment"
         if do == "react":
             # One click, not two - each emoji is its own form (a shared outer
@@ -417,9 +467,10 @@ def action_page(token: str = "", do: str = "comment"):
                      + ("This task is complete. Reopen it?" if done else "Mark this task as complete?") + "</p>")
         elif do == "extend":
             import task_due
-            from datetime import date, timedelta
+            from datetime import timedelta
+            today = _today(db, info["recipient"])
             if _extend_mode(t) == "propose":
-                who = task_due.requester_of(t)
+                who = next(iter(task_due.deciders_of(db, t)), "")
                 how = (f"{escape(_name(db, who)) if who else 'Whoever asked for this task'} set this date and it is "
                        "not agreed yet, so your new date is sent to them to accept.")
             else:
@@ -427,8 +478,8 @@ def action_page(token: str = "", do: str = "comment"):
             field = (f"<p style='margin:0 0 10px;font-size:14px'>Current due date: "
                      f"<b>{escape(task_due.us_date(t.due_on or '') or 'none')}</b></p>"
                      f"<label style='display:block;font-size:13px;font-weight:600;margin-bottom:6px' for='nx-due'>New Due Date</label>"
-                     f"<input id='nx-due' type='date' name='text' required min='{date.today().isoformat()}' "
-                     f"value='{(date.today() + timedelta(days=7)).isoformat()}' style='width:100%;box-sizing:border-box;"
+                     f"<input id='nx-due' type='date' name='text' required min='{today.isoformat()}' "
+                     f"value='{(today + timedelta(days=7)).isoformat()}' style='width:100%;box-sizing:border-box;"
                      "border:1px solid #d1d5db;border-radius:8px;padding:9px;font:inherit;font-size:14px'>"
                      f"<p style='margin:10px 0 0;font-size:12.5px;color:#6b7280'>{how}</p>")
         form = (f"<form method='post' action='/mail-actions/page'>"
@@ -456,9 +507,12 @@ def _action_page_submit_sync(request: Request, form: dict):
         t = db.query(models.Task).filter(models.Task.id == info["task_id"]).first()
         if not t:
             return _page("Task Not Found", "<p>This task no longer exists.</p>")
+        try:
+            user = _user_on(request, info["recipient"], t, db)
+        except HTTPException as e:
+            return _closed_page(e)
         header = _task_header(t)
         try:
-            user = _user_for(request, info["recipient"], db)
             outcome = _perform(request, db, user=user, task_id=t.id, action=str(form.get("action") or ""),
                                text=str(form.get("text") or ""), bt=bt)
         except HTTPException as e:

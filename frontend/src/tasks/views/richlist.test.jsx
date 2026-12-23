@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, within, act } from '@testing-library/react';
 import RichListView, { peopleStackLayout, taskProjectOptions, ListColumnControls, addableFields } from './richlist';
 import { __setTablePrefsCache } from '../tableCols';
 
@@ -591,7 +591,7 @@ describe('+ Column > Existing Fields', () => {
     expect(screen.queryByText('Recommended')).not.toBeInTheDocument();
     expect(screen.queryByText('Global')).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('Budget'));
-    expect(update).toHaveBeenCalledWith('f2', { projectIds: ['p2', 'p3', 'p1'] });
+    expect(update).toHaveBeenCalledWith('f2', { projectIds: ['p2', 'p3', 'p1'], base_project_ids: ['p2', 'p3'] });
   });
 
   // A new field made from a project's list is scoped to that project: the
@@ -910,5 +910,71 @@ describe('the Timeline cell', () => {
     const labels = [...screen.getByTitle('Start Date').closest('[data-nx-portal], body > div').querySelectorAll('div')]
       .map((d) => d.firstChild).filter((n) => n?.nodeType === 3).map((n) => n.textContent);
     expect(labels).toEqual(['Start', 'Due']);
+  });
+});
+
+// A drag let go inside its own group used to write the group's value onto the
+// task: a shared task lost its other people, a due date moved (12/22/2026).
+describe('dragging a row between and inside groups', () => {
+  const ANA = 'ana@greensglobal.com', BO = 'bo@greensglobal.com', CY = 'cy@greensglobal.com';
+  const base = { ...mockTasks[0], assigneeIds: [] };
+  const dt = () => ({ dataTransfer: { effectAllowed: '', dropEffect: '', setData: () => {} } });
+  const setup = (rows, props = {}) => {
+    const updateTask = vi.fn(() => Promise.resolve({}));
+    const s = { ...store, tasks: rows, taskById: Object.fromEntries(rows.map((t) => [t.id, t])), updateTask };
+    renderList({ visible: rows, store: s, ctx: { ...ctx, nameOf: (e) => e }, sort: { key: 'title', dir: 'asc' }, ...props });
+    return updateTask;
+  };
+  // The nth copy of a row: a shared task stands under each of its people.
+  const rowOf = (id, nth = 0) => document.querySelectorAll(`[data-row-id="${id}"]`)[nth];
+  const drag = async (from, to) => {
+    fireEvent.dragStart(from, dt());
+    fireEvent.dragOver(to, dt());
+    await act(async () => { fireEvent.drop(to, dt()); });
+  };
+  const shared = { ...base, id: 'a', title: 'Shared', assigneeIds: [ANA, BO] };
+  const anas = { ...base, id: 'b', title: 'Anas', assigneeIds: [ANA] };
+  const cys = { ...base, id: 'c', title: 'Cys', assigneeIds: [CY] };
+
+  it('a shared task let go in its own group keeps everyone on it', async () => {
+    const updateTask = setup([shared, anas], { group: 'assignee' });
+    await drag(rowOf('a'), rowOf('b'));
+    await drag(rowOf('a'), rowOf('a'));
+    expect(updateTask).not.toHaveBeenCalled();
+  });
+
+  it('with a manual order it only takes its new place', async () => {
+    const updateTask = setup([{ ...shared, position: 1 }, { ...anas, position: 5 }], { group: 'assignee', sort: { key: 'manual', dir: 'asc' } });
+    await drag(rowOf('a'), rowOf('b'));
+    expect(updateTask.mock.calls).toEqual([['a', { position: 6 }]]);
+  });
+
+  it('moved to another person, that one person is swapped and the others stay', async () => {
+    const updateTask = setup([shared, cys], { group: 'assignee' });
+    await drag(rowOf('a'), rowOf('c'));
+    expect(updateTask).toHaveBeenCalledWith('a', { assigneeIds: [CY, BO] });
+  });
+
+  it('a due date is not moved by a drag inside its own days', async () => {
+    const d = new Date(); d.setDate(d.getDate() + 2);
+    const dueOn = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const updateTask = setup([{ ...base, id: 'a', title: 'A', dueOn }, { ...base, id: 'b', title: 'B', dueOn }], { group: 'date' });
+    await drag(rowOf('a'), rowOf('b'));
+    expect(updateTask).not.toHaveBeenCalled();
+  });
+
+  it('a row dropped on a row in another Custom section is filed there, then placed', async () => {
+    const move = vi.fn(() => Promise.resolve());
+    const customSections = {
+      sections: [{ id: 's1', name: 'One' }, { id: 's2', name: 'Two' }], sectionOf: (t) => t.sectionId,
+      move, personal: false, add() {}, rename() {}, remove() {},
+    };
+    const updateTask = setup(
+      [{ ...base, id: 'a', title: 'A', sectionId: 's1', position: 1 }, { ...base, id: 'b', title: 'B', sectionId: 's2', position: 5 }],
+      { group: 'section', sort: { key: 'manual', dir: 'asc' }, customSections, lockedProjectId: 'p' },
+    );
+    await drag(rowOf('a'), rowOf('b'));
+    expect(move).toHaveBeenCalledWith(['a'], 's2');
+    expect(updateTask.mock.calls).toEqual([['a', { position: 6 }]]);
   });
 });

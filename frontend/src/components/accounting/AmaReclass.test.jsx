@@ -139,18 +139,21 @@ describe('AMA grid (CR-13)', () => {
     render(<AskAccountantTab />);
     // The cell takes a typed GL (12/17/2026); the sheet with every field is behind More.
     fireEvent.click((await screen.findAllByRole('button', { name: 'More changes to IA-1294340' }))[0]);
-    const dlg = await screen.findByRole('dialog', { name: 'Change This Line' });
+    const dlg = await screen.findByRole('dialog', { name: 'Ask My Accountant Question' });
     expect(within(dlg).queryByRole('button', { name: /Approve/ })).toBeNull();
-    fireEvent.change(within(dlg).getByLabelText('GL Account'), { target: { value: 'repa' } });
-    fireEvent.click(await within(dlg).findByRole('option', { name: /61000/ }));
-    fireEvent.change(within(dlg).getByLabelText('Vendor'), { target: { value: 'gre' } });
-    fireEvent.click(await within(dlg).findByRole('option', { name: /V01812/ }));
-    expect(within(dlg).getByRole('button', { name: 'Keep the vendor as it is' })).toBeTruthy();
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Change the GL Account' }));
+    fireEvent.change(within(dlg).getByRole('combobox', { name: 'GL Account' }), { target: { value: 'repa' } });
+    fireEvent.click(await screen.findByRole('option', { name: /61000/ }));
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Change the Vendor' }));
+    fireEvent.change(within(dlg).getByRole('combobox', { name: 'Vendor' }), { target: { value: 'gre' } });
+    fireEvent.click(await screen.findByRole('option', { name: /V01812/ }));
+    expect(within(dlg).getByRole('button', { name: 'Undo the Vendor change' })).toBeTruthy();
+    expect(within(dlg).getByTestId('ama-sentence').textContent).toMatch(/2 changes, not saved yet/);
     fireEvent.click(within(dlg).getByRole('button', { name: 'Send To Bookkeeper' }));
     await waitFor(() => expect(api.proposeAskReclass).toHaveBeenCalledWith(expect.objectContaining({
       lineId: 'L1', toAccount: '61000', partyKind: '', fields: { vendor: { id: 'V01812', name: 'Greens Global, Inc.' } } })));
-    expect(await within(dlg).findByText(/This change is with the bookkeeper/)).toBeTruthy();
-    expect(within(dlg).getByText(/V01812 Greens Global, Inc\./)).toBeTruthy();
+    await waitFor(() => expect(within(dlg).getByTestId('ama-sentence').textContent).toMatch(/2 changes with the bookkeeper/));
+    expect(within(dlg).getByText('V01812 Greens Global, Inc.')).toBeTruthy();
     expect(within(dlg).queryByRole('button', { name: /Push/ })).toBeNull();
     expect(api.pushAskReclass).not.toHaveBeenCalled();
     // The row shows it waiting, the vendor column too.
@@ -372,8 +375,12 @@ describe('Ask My Accountant, 12/17/2026', () => {
 // not close. The two sheets carried the same React key (the line's id), so
 // closing the top one mounted a second line sheet under the first - X closed
 // one and the other stayed.
-describe('the line sheet after Change This Line', () => {
+// A computer has one slide-out for both since 12/22/2026 (AmaLineSheet); a
+// phone keeps the two.
+describe('the line sheet after Change This Line, on a phone', () => {
   it('closes with one press once Change This Line has been closed', async () => {
+    const real = window.matchMedia;
+    vi.spyOn(window, 'matchMedia').mockImplementation((q) => ({ ...real(q), matches: q === '(max-width: 640px)' }));
     api.getAskItems.mockImplementation(async () => items({ canEdit: true, isBookkeeper: true }));
     render(<AskAccountantTab />);
     fireEvent.click((await screen.findByText('DDA Withdrawal')).closest('tr'));
@@ -385,5 +392,6 @@ describe('the line sheet after Change This Line', () => {
     expect(screen.getAllByRole('dialog', { name: 'Ask My Accountant Question' })).toHaveLength(1);
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Ask My Accountant Question' })).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ask My Accountant Question' })).toBeNull());
+    window.matchMedia.mockRestore();
   });
 });

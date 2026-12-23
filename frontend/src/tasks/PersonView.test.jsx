@@ -237,6 +237,22 @@ describe('PersonView render-smoke', () => {
     expect(screen.queryByRole('button', { name: /Show \d+ More/ })).toBeNull();
   });
 
+  it("a Cubby team's task is listed but in none of the person's figures", async () => {
+    const row = (id, over) => ({ id, code: '', title: id, completed: false, status: 'not_started', dueOn: '2020-01-01',
+      assigneeId: 'ashley@greensglobal.com', projectId: '', projectName: '', cubbyTaskId: id, ...over });
+    getPersonProfile.mockResolvedValueOnce({ ...profile, tasks: { ...profile.tasks, assigned: [
+      row('mine', {}), row('team open', { teamsWork: true }), row('team done', { teamsWork: true, completed: true })] } });
+    render(<PersonView {...props} />);
+    const overdue = await screen.findByTitle('Show overdue tasks');
+    expect(overdue.textContent).toContain('1');
+    expect(screen.getByTitle('Show open tasks').textContent).toContain('1');
+    expect(screen.getByTitle('Show completed tasks').textContent).toContain('0');
+    expect(screen.getByText('team open')).toBeInTheDocument();
+    fireEvent.click(overdue);                                    // the number clicked is the number listed
+    expect(screen.getByText('mine')).toBeInTheDocument();
+    expect(screen.queryByText('team open')).toBeNull();
+  });
+
   // Sagar, Oct 27: the Open / Overdue / Completed filter cascades into the
   // tabs - their counts follow it and switching tabs keeps it.
   it('carries the status filter into every tab and its count', async () => {

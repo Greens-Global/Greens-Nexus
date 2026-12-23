@@ -27,3 +27,16 @@ it('lets a facility\'s store manager change who has a Cubby task, and nothing el
   expect(taskRoleFor(t, { projects, email: 'bo@x.com' })).toBe(null);
   expect(taskRoleFor({ ...t, cubbyTaskId: '' }, { projects, email: 'sm@x.com' })).toBe(null);
 });
+
+it('gives whoever answers for a requester who left the buttons on a proposed date', () => {
+  const asked = { ...task, assigneeIds: ['bo@x.com'], assigneeId: 'bo@x.com', dueAgreement: 'proposed' };
+  const proposal = { dueOn: '2026-12-28', by: 'bo@x.com', approvers: ['amy@x.com'] };
+  const { rerender } = render(<DueNegotiation task={{ ...asked, dueProposal: proposal }} />);
+  expect(screen.getByText(/^Accept /)).toBeTruthy();
+  // Not the one who answers: told who does, by name. An older proposal names nobody.
+  rerender(<DueNegotiation task={{ ...asked, dueProposal: { ...proposal, approvers: ['cy@x.com'] } }} />);
+  expect(screen.queryByText(/^Accept /)).toBeNull();
+  expect(screen.getByText(/waiting for cy@x.com to answer/)).toBeTruthy();
+  rerender(<DueNegotiation task={{ ...asked, dueProposal: { ...proposal, approvers: undefined } }} />);
+  expect(screen.getByText(/waiting for neil@x.com to answer/)).toBeTruthy();
+});

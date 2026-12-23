@@ -7,6 +7,7 @@ import { FORMS, linesOf, round2 } from './engine';
 import { ASK_ACCOUNT } from './accountMap';
 
 const money = (n) => `$${Math.abs(Math.round(n)).toLocaleString('en-US')}`;
+const of = (n) => `${n < 0 ? 'loss' : 'income'} of ${money(n)}`;
 /** What a set of accounts adds up to on the return, as the books show it. */
 function spent(ret, codes) {
   const want = new Set(codes);
@@ -29,7 +30,7 @@ export function sumsOff(form, cpa) {
  * [{ key, title, text }] for one return. `cpa` = the CPA's lines (or null),
  * `prior` = last year's return from the books (a projection compares with it).
  */
-export function questions(ret, { cpa = null, prior = null, projected = false } = {}) {
+export function questions(ret, { cpa = null, prior = null, projected = false, year = 0 } = {}) {
   const { profile } = ret;
   const out = [];
   const ask = (key, title, text) => out.push({ key, title, text });
@@ -50,7 +51,7 @@ export function questions(ret, { cpa = null, prior = null, projected = false } =
   const late = spent(ret, ['62705']);
   if (late >= 1000) ask('penalties', `${money(late)} of finance charges may include penalties`, 'Late fees and interest are deductible. Penalties to a government are not.');
   const paid = spent(ret, ['61202']);
-  if (paid >= 50000) ask('commissions', `${money(paid)} was paid in commissions and referrals`, 'Check that each person or company paid $600 or more was sent a Form 1099.');
+  if (paid >= 50000) ask('commissions', `${money(paid)} was paid in commissions and referrals`, `Check that each person or company paid ${year >= 2026 ? '$2,000' : '$600'} or more was sent a Form 1099.`);
   if (profile.form === 'form_1120s' && v('s22') > 10000 && !v('s7')) ask('officer-pay', 'The company made money and paid its officers nothing', 'An S corporation that has profits is expected to pay an officer who works there a reasonable salary.');
   if (filed) {
     const guaranteed = partnership ? filed('k4c') : 0;
@@ -58,7 +59,7 @@ export function questions(ret, { cpa = null, prior = null, projected = false } =
       const twin = [...linesOf(ret.form).values()].find((l) => l.sign && l.section !== 'K' && Math.abs(filed(l.id) - guaranteed) <= 1);
       ask('guaranteed', `The return reports ${money(guaranteed)} of guaranteed payments, and the books have none`, `The partners are taxed on guaranteed payments as income.${twin ? ` It is the same figure as ${twin.sectionTitle} line ${twin.num}, so it may be a data entry slip.` : ''} Ask the CPA who was paid.`);
     }
-    if (filed('m1') && Math.abs(filed('m1') - ret.net) > 50 && !projected) ask('net', `The return starts from ${money(filed('m1'))} of net ${filed('m1') < 0 ? 'loss' : 'income'}, and our books say ${money(ret.net)}`, 'Either the books changed after the return was prepared, or it was prepared from something else.');
+    if (filed('m1') && Math.abs(filed('m1') - ret.net) > 50 && !projected) ask('net', `The return starts from a net ${of(filed('m1'))}, and our books say ${Math.sign(ret.net) === Math.sign(filed('m1')) ? money(ret.net) : `a net ${of(ret.net)}`}`, 'Either the books changed after the return was prepared, or it was prepared from something else.');
     if (partnership && profile.activity !== 'business' && filed('p1a') > 0 && !filed('r2a')) ask('rent-page-1', 'The return has the rent on page 1, not on Form 8825', 'Rent is normally rental real estate. Ask why this company\'s is reported as a business.');
     const due = partnership ? ['l16', 'l19b'] : ['l17', 'l20'];
     if (filed(due[0]) >= 100000 && !filed(due[1])) ask('mortgage', `The return lists ${money(filed(due[0]))} of loans as due within a year`, `If the mortgage matures later than that, it belongs on Schedule L line ${due[1].slice(1)}.`);
@@ -84,7 +85,7 @@ export function questions(ret, { cpa = null, prior = null, projected = false } =
 }
 /** Accounts on no line yet, in one sentence, or '' - the return is not finished while there are any. */
 export function notPlaced(ret) {
-  const rows = ret.unplaced.filter((r) => !r.skipped);
+  const rows = ret.unplaced.filter((r) => !r.skipped && Math.abs(r.amount) >= 1);
   if (!rows.length) return '';
   const ama = rows.filter((r) => r.code === ASK_ACCOUNT);
   if (rows.length === ama.length) return `${money(ama[0].amount)} is still in Ask My Accountant, so it is on no line.`;

@@ -178,6 +178,16 @@ describe('the calendar from the keyboard', () => {
   });
 });
 
+describe('the Share dialog says what going private does', () => {
+  const line = /the tasks in it go private too/;
+  const open = (accessLevel) => {
+    render(<ProjectAccessButton project={{ id: 'p1', name: 'Roof', ownerId: 'neil@x.com', accessLevel }} teams={[]} people={[]} />);
+    fireEvent.click(screen.getByTitle('Share - manage who has access'));
+  };
+  it('while the project is open to everyone', () => { open('org'); expect(screen.getByText(line)).toBeTruthy(); });
+  it('and not once it is private', () => { open('restricted'); expect(screen.queryByText(line)).toBeNull(); });
+});
+
 describe('the Share dialog role menu', () => {
   const project = { id: 'p1', name: 'Roof', ownerId: 'neil@x.com', memberIds: ['sam@x.com'], memberRoles: { 'sam@x.com': 'editor' } };
   const people = [{ email: 'neil@x.com', name: 'Neil Shah' }, { email: 'sam@x.com', name: 'Sam Lee' }];

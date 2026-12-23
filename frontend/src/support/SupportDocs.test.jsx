@@ -21,7 +21,7 @@ const as = (next) => Object.assign(role, { admin: false, supervisor: false, exte
 
 const SupportDocs = (await import('./SupportDocs')).default;
 const { DOCS, DOC_GROUPS } = await import('./docsContent');
-const { shotLegend } = await import('./DocShots');
+const { default: DocShot, shotLegend, SHOT_KEYS } = await import('./DocShots');
 
 const indexButtons = (container) => [...container.querySelectorAll('.docs-index-item')];
 
@@ -163,6 +163,32 @@ describe('Support documentation', () => {
       if (doc.shot) expect(shotLegend(doc.shot).length).toBeGreaterThan(0);
       // Em dashes read as AI-generated (CLAUDE.md) - plain hyphens only.
       expect(JSON.stringify(doc)).not.toMatch(/—/);
+    }
+  });
+
+  // Neil, 12/22/2026: every picture annotated and simple. An article's picture
+  // has a numbered legend of at most five lines; a How-To's picture is numbered
+  // by its steps, so it has none. Every picture is used, and each one draws.
+  it('every picture is used, drawn and annotated', () => {
+    const used = new Set();
+    for (const doc of DOCS) {
+      if (doc.shot) {
+        used.add(doc.shot);
+        expect(SHOT_KEYS).toContain(doc.shot);
+        expect(shotLegend(doc.shot).length).toBeLessThanOrEqual(5);
+      }
+      for (const w of doc.walkthroughs) {
+        if (!w.shot) continue;
+        used.add(w.shot);
+        expect(SHOT_KEYS).toContain(w.shot);
+        expect(shotLegend(w.shot)).toEqual([]);
+      }
+    }
+    expect(SHOT_KEYS.filter((k) => !used.has(k))).toEqual([]);
+    for (const k of SHOT_KEYS) {
+      const { container, unmount } = render(<DocShot shot={k} />);
+      expect(container.textContent.length).toBeGreaterThan(0);
+      unmount();
     }
   });
 });

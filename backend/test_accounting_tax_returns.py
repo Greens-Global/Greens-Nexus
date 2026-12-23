@@ -161,6 +161,16 @@ class TaxReturns(unittest.TestCase):
             self.assertEqual(db.get(models.AccountingTaxProfile, "12000").form, "form_1120")
             self.assertEqual((db.get(models.AccountingTaxProfile, "15000").book, db.get(models.AccountingTaxProfile, "56000").year_end), ("cash", "06-30"))
             self.assertIsNone(tax_profile_seed.apply_once(db))
+            # What Neil confirmed the next day fills only what is still blank, once.
+            db.get(models.AccountingTaxProfile, "64000").book = "accrual"
+            db.commit()
+            self.assertEqual(tax_profile_seed.apply_confirmed_once(db)["filled"], len(tax_profile_seed.CONFIRMED) - 1 + len(tax_profile_seed.ON_PAGE_1))
+            row = db.get(models.AccountingTaxProfile, "56000")
+            self.assertEqual((row.form, row.book, row.year_end), ("form_1120", "cash", "06-30"))
+            self.assertEqual(db.get(models.AccountingTaxProfile, "64000").book, "accrual")
+            self.assertEqual(db.get(models.AccountingTaxProfile, "71000").activity, "rental")
+            self.assertEqual(db.get(models.AccountingTaxProfile, "78000").activity, "business")
+            self.assertIsNone(tax_profile_seed.apply_confirmed_once(db))
         finally:
             db.close()
 
