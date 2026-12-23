@@ -530,12 +530,6 @@ export default function MyTasksView({ onNavigate, actions }) {
             columns={MY_TASK_EXPORT_COLS(store, nameOf)}
           />
         )}
-        {!isMobile && view !== 'myday' && view !== 'waiting' && view !== 'recent' && (
-          <button type="button" onClick={() => setColorsOpen(true)} title="Color your rows by their data - only you see these"
-            style={{ ...btn('outline'), padding: '0 10px', height: CONTROL_H, fontSize: CONTROL_FS, color: NX.dim, gap: 5 }}>
-            <Palette size={13} />Row Colors
-          </button>
-        )}
         {/* The module's Manage and + New (views/Tasks.jsx), on a computer -
             on this line, not a row of their own (Neil, 12/08/2026). */}
         {!isMobile && actions?.(null)}
@@ -555,13 +549,21 @@ export default function MyTasksView({ onNavigate, actions }) {
             }}><tb.icon size={15} /> {tb.label}</button>
           ))}
         </div>
-        {view === 'list' && (
+        {(view === 'list' || view === 'board' || view === 'calendar') && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', overflowX: 'visible', flexWrap: 'wrap' }}>
+            {view === 'list' && (<>
             <ProductivityBar filters={filters} setFilters={setFilters} sort={sort} setSort={setSort} hideAssignee current={{ view, group }} onApplyView={(v) => { if (v.group) setGroup(v.group); }} onOpenTask={setOpenId} />
             <select value={group} onChange={(e) => setGroup(e.target.value)} style={{ ...inputStyle, width: 'auto', flexShrink: 0, cursor: 'pointer', height: CONTROL_H, fontSize: CONTROL_FS, padding: '0 8px' }}>
               {['date', 'status', 'priority', 'project', 'assignee', 'section', 'none'].map((g) => <option key={g} value={g}>Group: {g === 'date' ? 'Due Date' : g === 'none' ? 'None' : g === 'section' ? 'Custom' : g[0].toUpperCase() + g.slice(1)}</option>)}
             </select>
             <ResetColumnsButton style={{ height: CONTROL_H }} />
+            </>)}
+            {/* Beside Group By, with the other ways to arrange the list - not
+                in the header (Neil, 12/22/2026). */}
+            <button type="button" onClick={() => setColorsOpen(true)} title="Color your rows by their data - only you see these"
+              style={{ ...btn('outline'), padding: '0 10px', height: CONTROL_H, fontSize: CONTROL_FS, color: NX.dim, gap: 5 }}>
+              <Palette size={13} />Row Colors
+            </button>
           </div>
         )}
       </div>

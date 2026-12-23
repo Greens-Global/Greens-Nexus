@@ -43,7 +43,7 @@
 /* The parts are parted by white space; only the conversation gets a hairline. */
 .tsk-sec { margin-top: 26px; }
 .tsk-scroll > .tsk-sec:first-child, .tsk-origin + .tsk-sec { margin-top: 0; }
-.tsk-sec.is-thread { margin-top: 30px; padding-top: 22px; border-top: 1px solid var(--nx-border); }
+.tsk-sec.is-thread { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--nx-border); }
 .tsk-h { margin: 0 0 9px; display: flex; align-items: baseline; gap: 8px; font-size: var(--fs-body); font-weight: 700; color: var(--nx-ink); }
 .tsk-count { font-weight: 500; color: var(--nx-faint); font-variant-numeric: tabular-nums; }
 
@@ -70,15 +70,15 @@
 .tsk-files-line button:hover { color: var(--nx-ink); }
 
 /* The conversation's heading and its view switch - words, not tabs. */
-.tsk-thead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.tsk-thead { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .tsk-views { display: inline-flex; align-items: center; gap: 14px; }
 .tsk-views button { border: 0; background: transparent; padding: 2px 0; font-size: var(--fs-label); font-weight: 500; color: var(--nx-dim); cursor: pointer; border-bottom: 1px solid transparent; }
 .tsk-views button:hover { color: var(--nx-ink); }
 .tsk-views button[aria-pressed="true"] { color: var(--nx-ink); font-weight: 600; border-bottom-color: var(--nx-ink); }
 
-.tsk-thread { display: flex; flex-direction: column; gap: 10px; }
+.tsk-thread { display: flex; flex-direction: column; gap: 6px; }
 .tsk-pinned { display: flex; flex-direction: column; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--nx-border2); }
-.tsk-day { display: flex; align-items: center; gap: 14px; margin: 4px 0; font-size: var(--fs-label); color: var(--nx-faint); }
+.tsk-day { display: flex; align-items: center; gap: 14px; margin: 2px 0; font-size: var(--fs-label); color: var(--nx-faint); }
 .tsk-day::before, .tsk-day::after { content: ""; flex: 1; height: 1px; background: var(--nx-border2); }
 .tsk-ev { display: flex; align-items: flex-start; gap: 8px; padding-left: 8px; font-size: var(--fs-label); line-height: 1.5; color: var(--nx-faint); }
 .tsk-ev svg { flex: none; margin-top: 3px; }
