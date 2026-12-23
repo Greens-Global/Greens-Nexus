@@ -106,7 +106,7 @@ export function PfsUnlockPanel({ file, onUnlocked }) {
         <form onSubmit={verify} style={{ display: 'grid', gap: 8, justifyItems: 'start' }}>
           <label htmlFor="pfs-otp" style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Code sent to {sentTo}. It expires in 10 minutes.</label>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <input id="pfs-otp" type="text" inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={6} value={code} aria-label="One-time code"
+            <input id="pfs-otp" type="text" inputMode="numeric" autoComplete="one-time-code" autoFocus value={code} aria-label="One-time code"
               onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="000000"
               style={{ ...control, width: 140, fontSize: 18, letterSpacing: 4, fontVariantNumeric: 'tabular-nums' }} />
             <button type="submit" className="primary-btn" disabled={code.length !== 6 || !!busy} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>

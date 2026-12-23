@@ -1657,6 +1657,7 @@ export const api = {
   mySignConsent:      (pid, data) => req(`/esign/mine/${pid}/consent`, { method: 'POST', body: JSON.stringify(data) }),
   mySignOtpRequest:   (pid, data) => req(`/esign/mine/${pid}/otp/request`, { method: 'POST', body: JSON.stringify(data) }),
   mySignOtpVerify:    (pid, data) => req(`/esign/mine/${pid}/otp/verify`, { method: 'POST', body: JSON.stringify(data) }),
+  mySignProgress:     (pid, data, opts = {}) => req(`/esign/mine/${pid}/progress`, { method: 'POST', body: JSON.stringify(data), ...opts }),
   mySignSubmit:       (pid, data) => req(`/esign/mine/${pid}/sign`, { method: 'POST', body: JSON.stringify(data) }),
   mySignDecline:      (pid, data) => req(`/esign/mine/${pid}/decline`, { method: 'POST', body: JSON.stringify(data) }),
   // Approvers and certified-delivery recipients do NOT sign - they act.

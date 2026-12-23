@@ -2076,6 +2076,9 @@ class HrSignParty(Base):
     signed_at            = Column(String, default="")
     decline_reason       = Column(String, default="")
     field_values         = Column(JSON, default=dict)         # filled text/check/date/initials values
+    # Answers typed before signing (Neil, 12/22/2026): {field id: value}, a
+    # private one as "enc:<token>". Only its own signer ever gets it back.
+    draft_values         = Column(JSON, default=dict)
     # signer | countersigner | witness | approver | certified_delivery | cc.
     # Each behaves differently in the engine - see _ACTING_ROLES in esign.py.
     party_role           = Column(String, default="signer")
