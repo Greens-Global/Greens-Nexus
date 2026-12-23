@@ -190,7 +190,7 @@ export const recordSheetPx = (windowW) => Math.min(windowW - 40, Math.max(960, M
 
 export { LayerLift };
 
-export function Modal({ title, onClose, children, footer, width = '72vw', minHeight = '60vh', isDirty = false, onSave, placement = 'sheet', zIndex: zBase = 4000, backToClose = true, header = null, bodyStyle = null, footerStyle = null, confirmText = '', saveText = 'Save Changes' }) {
+export function Modal({ title, onClose, children, footer, width = '72vw', minHeight = null, isDirty = false, onSave, placement = 'sheet', zIndex: zBase = 4000, backToClose = true, header = null, bodyStyle = null, footerStyle = null, confirmText = '', saveText = 'Save Changes' }) {
   // Phones get a full-screen sheet, the shape the task drawer already uses
   // there. A centered card sized in `vh` does not survive mobile Safari: `vh`
   // is the LARGE viewport (browser chrome hidden), so 7vh of padding plus an
@@ -281,8 +281,8 @@ export function Modal({ title, onClose, children, footer, width = '72vw', minHei
       position: 'fixed', background: 'rgba(17,24,39,0.45)', zIndex,
       ...(vv ? { left: 0, right: 0, top: vv.top, height: vv.height } : { inset: 0 }),
       // A sheet sits against the right edge and runs the full height; a
-      // centered card keeps the old top-aligned padding.
-      display: 'flex', alignItems: sheet ? 'stretch' : 'flex-start', justifyContent: sheet ? 'flex-end' : 'center',
+      // centered card sits in the middle, like every other question (12/23/2026).
+      display: 'flex', alignItems: sheet ? 'stretch' : 'center', justifyContent: sheet ? 'flex-end' : 'center',
       // Following the visual viewport (a landscape phone, a tablet) the
       // vertical padding comes out of what is visible, not 7 large-viewport
       // vh: with the keyboard up a landscape phone shows ~120-150px, and 7vh
@@ -315,10 +315,11 @@ export function Modal({ title, onClose, children, footer, width = '72vw', minHei
           // stands (Neil, 12/11/2026) - under the 72vw floor a ticket ran past
           // its 1320px cap on a window wider than 2200px.
           ? { width: width === RECORD_SHEET_WIDTH ? width : `max(72vw, ${typeof width === 'number' ? `${width}px` : width})`, minWidth: 'min(420px, 100%)', maxWidth: '100%', height: '100%', maxHeight: '100%', borderRadius: '16px 0 0 16px', border: 'none', borderLeft: SHEET_EDGE }
-          // Never under 72vw (CLAUDE.md popup rule), whatever width a caller passes.
-          // 100% of the overlay's padded box. On a desktop that is the same
-          // 86vh as before; pinned to the visual viewport it is what fits.
-          : { width: `max(72vw, ${typeof width === 'number' ? `${width}px` : width})`, minWidth: 'min(420px, 100%)', maxWidth: '100%', maxHeight: vv ? '100%' : '86vh', borderRadius: 16, ...(minHeight ? { minHeight: `min(${minHeight}, 100%)` } : null) }),
+          // A centered card is a QUESTION: the width the caller asks for (480
+          // unless it says), as tall as its words - never the 72% floor (Neil,
+          // 12/23/2026: "this box is way too big"). maxHeight is 100% of the
+          // overlay's padded box: 86vh on a desktop, what fits when pinned.
+          : { width: `min(${width === '72vw' ? '480px' : typeof width === 'number' ? `${width}px` : width}, 100%)`, maxWidth: '100%', maxHeight: vv ? '100%' : '86vh', borderRadius: 16, ...(minHeight && minHeight !== 'auto' && minHeight !== '0' && minHeight !== 0 ? { minHeight: `min(${minHeight}, 100%)` } : null) }),
       }}>
         {header ? header(titleId, requestClose) : (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 20px', borderBottom: `1px solid ${NX.border2}`, flexShrink: 0 }}>
@@ -343,7 +344,8 @@ export function Modal({ title, onClose, children, footer, width = '72vw', minHei
           position: 'fixed', inset: 0, zIndex: 4600, display: 'flex', alignItems: 'center', justifyContent: 'center',
           background: 'rgba(17,24,39,0.25)',
         }}>
-          <div className="nx-popup" style={{
+          <div className="nx-popup nx-center" style={{
+            width: '100%', maxWidth: 440,
             background: NX.surface, borderRadius: 14, padding: 20, display: 'flex', flexDirection: 'column',
             boxShadow: '0 24px 70px rgba(17,24,39,0.30)', border: `1px solid ${NX.border}`,
           }}>

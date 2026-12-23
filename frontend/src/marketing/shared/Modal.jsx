@@ -161,7 +161,7 @@ export default function Modal({ title, onClose, children, width, isDirty = false
         <div ref={confirmRef} tabIndex={-1} data-nx-esc-layer="" onKeyDown={trapTab}
           style={{ position: 'fixed', inset: 0, zIndex: 4600, display: 'flex', alignItems: 'center', justifyContent: 'center', background: alpha(C.black, 0.2) }}
           onClick={(e) => e.stopPropagation()}>
-          <div className="nx-popup" style={{ background: C.white, borderRadius: 14, padding: 20, boxShadow: '0 20px 25px -5px rgba(0,0,0,0.15)', display: 'flex', flexDirection: 'column' }}>
+          <div className="nx-popup nx-center" style={{ width: '100%', maxWidth: 440, background: C.white, borderRadius: 14, padding: 20, boxShadow: '0 20px 25px -5px rgba(0,0,0,0.15)', display: 'flex', flexDirection: 'column' }}>
             <div style={{ fontSize: 15, fontWeight: 600, color: C.gray900, marginBottom: 6 }}>Save your changes?</div>
             <div style={{ fontSize: 13, color: C.gray500, lineHeight: 1.5, marginBottom: 18 }}>
               You have unsaved changes. Closing now will discard them.
