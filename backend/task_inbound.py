@@ -26,7 +26,7 @@ stranger's mail onto a task, or posting the same comment eight times:
 **What is refused**, all logged with a reason rather than silently dropped:
 mail from an address that is not a known Nexus person (matched on the local
 part - Outlook may deliver from the @greensg.onmicrosoft.com relay for the same
-human), a sender who lacks commenter rights on the project, anything
+human), a sender who could not comment on the task in the app, anything
 machine-generated (see is_auto_reply - an out-of-office bouncing off the
 notification that this very comment triggers is the loop to avoid), and a reply
 that resolves to no task.
@@ -34,6 +34,8 @@ that resolves to no task.
 There is no auto-reply telling a rejected sender why. Answering a mailbox that
 just received mail from an auto-responder is how a mail loop starts, and it
 needs its own rate limiting to be safe - a follow-up, deliberately not here.
+Somebody who IS on the task gets a bell instead (_tell_sender): they believe
+they answered.
 
 **Attachments are filed, not inlined.** Bytes go to Supabase storage
 (task_files.py) and become TaskAttachment rows linked to the comment,
@@ -46,13 +48,17 @@ import asyncio
 import uuid
 from datetime import datetime, timezone
 
+from fastapi import HTTPException
+
 import mail_inbound
 import models
 import task_inbound_parse as parse
 import task_notify
 from database import SessionLocal
-from routers.task_util import (can_comment, create_comment, fire_task_event, gen_id,
-                               log_activity, project_for_task)
+from routers.task_util import (create_comment, fire_task_event, gen_id, log_activity,
+                               require_task_role, task_assignees)
+from routers.task_util import task_notify as ring
+from task_project_follow import person_user
 import task_files
 import job_switch
 
@@ -198,6 +204,17 @@ def store_attachments(db, mailbox: str, msg: dict, task, comment_id: str,
     return stored, skips
 
 
+def _tell_sender(db, task, author: str, why: str, title: str = "Your Email Reply Was Not Posted") -> None:
+    """A bell, never an email (see the module docstring), and only to someone
+    on the task: anybody else must not learn what it is called."""
+    on_task = {*task_assignees(task), *((e or "").strip().lower() for e in
+               [task.owner_email, task.created_by, *(task.follower_emails or [])])}
+    if author in on_task:
+        ring(db, kind="task_activity", for_email=author, main_bell=True, title=title,
+             body=f"{task.title} - {why}", task_id=task.id,
+             nexus_action={"view": "tasks", "sub": "mine", "label": "View task"})
+
+
 # ── Ingest ───────────────────────────────────────────────────────────────────
 def ingest_message(db, cfg: dict, msg: dict) -> str:
     """Turn one fetched message into a comment, or into a row explaining why
@@ -261,8 +278,16 @@ def ingest_message(db, cfg: dict, msg: dict) -> str:
     author, why = resolve_author(db, sender)
     if not author:
         return finish("rejected", why)
-    if not can_comment(db, author, project_for_task(db, task)):
-        return finish("rejected", f"{author} does not have commenter access to this project")
+    if not task_notify._is_sendable(db, author):   # an outside guest whose access ended
+        return finish("rejected", f"{author} no longer has access")
+    try:
+        # The drawer's own check, as POST /tasks/{id}/comments asks it.
+        require_task_role(db, person_user(db, author), task, "commenter")
+    except HTTPException as e:
+        if e.status_code == 404:
+            return finish("rejected", f"{author} cannot open this task")
+        _tell_sender(db, task, author, str(e.detail))
+        return finish("rejected", f"{author}: {e.detail}")
 
     raw_html = ((msg.get("uniqueBody") or {}).get("content")
                 or (msg.get("body") or {}).get("content") or "")
@@ -272,20 +297,20 @@ def ingest_message(db, cfg: dict, msg: dict) -> str:
     # inline_is_referenced.
     kept_html = parse.strip_quoted_html(raw_html)
 
-    files = []
-    if msg.get("hasAttachments"):
-        try:
-            files = list_attachments(mailbox_of(cfg), msg.get("id") or "")
-        except Exception as e:
-            print(f"[task-inbound] could not list attachments: {e}")
+    files, note = mail_inbound.list_files(mailbox_of(cfg), msg, kept_html, has_text=bool(body),
+                                          lister=lambda *a: list_attachments(*a))
+    lost = "Its files could not be read. Open the task and add them there."
 
+    if not body and note:
+        _tell_sender(db, task, author, lost)
+        return finish("failed", note)
     if not body and not files:
         return finish("ignored", "reply had no new text (only quoted history or a signature)")
 
     # Added BEFORE the comment so create_comment's commit persists both in one
     # transaction. A crash between them therefore cannot leave a comment with
     # no row - which would let the next pass post it a second time.
-    row.status, row.reason = "posted", ""
+    row.status, row.reason = "posted", note
     db.add(row)
     try:
         # No `defer`: this already runs in a worker thread (see _drain_once),
@@ -295,8 +320,22 @@ def ingest_message(db, cfg: dict, msg: dict) -> str:
         c = create_comment(db, task, actor_email=author, body=body)
     except Exception as e:
         db.rollback()
+        _tell_sender(db, task, author, "Something went wrong. Open the task and add your comment there.")
         return finish("failed", f"could not post the comment: {e}")
+    try:
+        # On a hiring task the comment is a screening note or a vote, as in
+        # routers/tasks.add_comment. It is already posted either way.
+        import hiring_decision
+        import hiring_screening
+        if (hiring_screening.note_from_comment(db, task.id, author, body)
+                or hiring_decision.vote_from_comment(db, task.id, author, body)):
+            db.commit()
+    except Exception as e:
+        db.rollback()
+        row.reason = f"posted, but not recorded on the candidate: {e}"[:500]
     row.comment_id = c.id
+    if note:
+        _tell_sender(db, task, author, lost, title="Files Not Added From Your Email Reply")
 
     if files:
         stored, skips = store_attachments(db, mailbox_of(cfg), msg, task, c.id, author,

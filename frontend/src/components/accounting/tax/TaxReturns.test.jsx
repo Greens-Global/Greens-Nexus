@@ -62,6 +62,34 @@ describe('the list', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
     await waitFor(() => expect(apiMock.saveAccountingTaxProfile).toHaveBeenCalledWith('92000', expect.objectContaining({ form: 'form_1120s', book: 'accrual' })));
   });
+  it('a running year: where every company is heading, against the year before', async () => {
+    render(<TaxReturns sub="tax-returns:2026" onSubChange={() => {}} canEdit />);
+    expect(await screen.findByText('2026 projected: 2 heading for income, 0 for a loss')).toBeTruthy();
+    const oak = screen.getByRole('button', { name: /Oak Storage, LLC/ });
+    expect(oak.textContent).toMatch(/84,300projected/);
+    expect(oak.textContent).toMatch(/The same as 2025/);
+    expect(apiMock.getAccountingBuckets.mock.calls.every(([q]) => q.by === 'month')).toBe(true);
+  });
+  it('one company that cannot be read does not stop the others', async () => {
+    const good = apiMock.getAccountingBuckets.getMockImplementation();
+    apiMock.getAccountingBuckets.mockImplementation(async (q) => { if (q.location === '91000') throw new Error('x'); return good(q); });
+    render(<TaxReturns sub="tax-returns:2026" onSubChange={() => {}} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: /Pine Storage/ }).textContent).toMatch(/Could not read its books/));
+    expect(screen.getByRole('button', { name: /Oak Storage, LLC/ }).textContent).toMatch(/projected/);
+  });
+  it('everything worth asking opens in one place', async () => {
+    answer.returns = [kept({ cpa: { ...CPA, k4c: 5000 } })];
+    render(<TaxReturns sub="tax-returns:2025" onSubChange={() => {}} canEdit />);
+    fireEvent.click(await screen.findByRole('button', { name: /thing.* worth asking the CPA/ }));
+    const sheet = await screen.findByRole('dialog');
+    expect(within(sheet).getByText(/\$5,000 of guaranteed payments/)).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: /Copy All/ })).toBeTruthy();
+  });
+  it('a viewer is not offered Add CPA Returns', async () => {
+    render(<TaxReturns sub="tax-returns:2025" onSubChange={() => {}} />);
+    await screen.findByRole('button', { name: /Oak Storage, LLC/ });
+    expect(screen.queryByRole('button', { name: 'Add CPA Returns' })).toBeNull();
+  });
   it('a failed load says so', async () => {
     apiMock.getAccountingTaxReturns.mockRejectedValue(new Error('x'));
     render(<TaxReturns sub="tax-returns" onSubChange={() => {}} />);
@@ -110,7 +138,18 @@ describe('one return', () => {
     const box = screen.getByLabelText(/Gross rents, Rest of Year/);
     fireEvent.change(box, { target: { value: '60,000' } });
     fireEvent.keyDown(box, { key: 'Enter' });
-    await waitFor(() => expect(apiMock.saveAccountingTaxReturn).toHaveBeenCalledWith('90000', 2026, { rev: 0, estimates: { r2a: 60000 } }));
+    await waitFor(() => expect(apiMock.saveAccountingTaxReturn).toHaveBeenCalledWith('90000', 2026, { rev: 0, estimates: { r2a: 110000 } }));   // 50,000 posted and 60,000 to come
+  });
+  it('figures typed one after another are all kept, each saved on the answer before it', async () => {
+    let rev = 0;
+    apiMock.saveAccountingTaxReturn.mockImplementation(async (entity, year, b) => { if (b.rev !== rev) throw new Error('Someone else saved this'); rev += 1; return kept({ year, rev, cpa: {}, estimates: b.estimates }); });
+    render(<TaxReturns sub="tax-returns:2026:90000" onSubChange={() => {}} canEdit />);
+    await screen.findByText(/2026 is heading for/);
+    const type = (label, value) => { const at = screen.getAllByTitle(/Estimated from last year/).find((x) => x.closest('tr').textContent.includes(label)); fireEvent.click(at); const box = screen.getByLabelText(new RegExp(`${label}, Rest of Year`)); fireEvent.change(box, { target: { value } }); fireEvent.keyDown(box, { key: 'Enter' }); };
+    type('Gross rents', '60000'); type('Real estate taxes', '9000');
+    await waitFor(() => expect(apiMock.saveAccountingTaxReturn.mock.calls.at(-1)[2].estimates).toEqual({ r2a: 110000, r10: 15000 }));
+    expect(await screen.findByText(/2 lines with a \* are typed/)).toBeTruthy();
+    expect(apiMock.getAccountingBuckets).toHaveBeenCalledTimes(1);      // the ledger is read once, not once a figure
   });
   it('a company with no book asks for it and reads nothing', async () => {
     answer.profiles[0].book = '';

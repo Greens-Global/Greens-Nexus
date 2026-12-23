@@ -80,7 +80,7 @@
     {"id": "l21", "num": "21", "label": "Other liabilities", "find": "Other liabilities", "sign": 1},
     {"id": "l22", "num": "22", "label": "Capital stock", "find": "Capital stock", "sign": 1},
     {"id": "l23", "num": "23", "label": "Additional paid-in capital", "find": "Additional paid-in capital", "sign": 1},
-    {"id": "l25", "num": "25", "label": "Retained earnings", "find": "Retained earnings", "sign": 1},
+    {"id": "l25", "num": "25", "label": "Retained earnings", "find": "Retained earnings.{0,6}Unappropriated|^25 Retained earnings", "sign": 1},
     {"id": "l28", "num": "28", "label": "Total liabilities and shareholders' equity", "find": "Total liabilities and shareholders", "calc": ["l16", "l17", "l18", "l19", "l20", "l21", "l22", "l23", "l25"], "total": true}
    ]
   }

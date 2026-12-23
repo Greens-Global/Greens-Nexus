@@ -61,6 +61,14 @@ describe('tileCounts', () => {
     ], TODAY);
     expect(c.soon).toBe(2);
   });
+  it('a repeat still to come is not "more this week" - the sentence never contradicts itself (12/22/2026)', () => {
+    const rows = [t({ dueOn: '2026-10-26', recurrence: { freq: 'weekly' } })];
+    const say = leadParts(tileCounts(rows, TODAY), focusCounts(rows, TODAY).focus);
+    expect(say.head).toBe('Nothing needs you now');
+    expect(say.phrases.map((p) => p.pick)).toEqual(['today', 'overdue']);
+    // One due today, or being worked on, is live work.
+    expect(tileCounts([t({ dueOn: TODAY, status: 'recurring' }), t({ dueOn: '2026-10-26', status: 'in_progress', recurrence: { freq: 'weekly' } })], TODAY).week).toBe(2);
+  });
 });
 
 describe('upcomingGroups', () => {

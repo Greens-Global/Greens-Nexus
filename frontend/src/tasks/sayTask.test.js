@@ -89,6 +89,24 @@ describe('dates', () => {
   });
 });
 
+describe('a weekday beside a written date (12/22/2026)', () => {
+  const on = (text, today = '2026-12-22') => { const r = parseSpokenTask(text, { people, today }); return [r.title, r.dueOn]; };
+  it('the written date is the date, and both phrases leave the name', () => {
+    expect(on('Send the bid by Friday 1/8/2027')).toEqual(['Send the bid', '2027-01-08']);
+    expect(on('Meet the vendor on Friday, January 8, 2027')).toEqual(['Meet the vendor', '2027-01-08']);
+    expect(on('Submit next friday 1/8/2027')).toEqual(['Submit', '2027-01-08']);
+    expect(on('Call the vendor by 1/8/2027 (Friday), high priority')).toEqual(['Call the vendor', '2027-01-08']);
+    expect(on('Close the gate Friday the 13th of November', TODAY)).toEqual(['Close the gate', '2026-11-13']);
+  });
+  it('sets nothing when the two disagree or the date has gone', () => {
+    for (const t of ['Pay it by Friday 1/9/2027', 'Submit next friday 1/8', 'Meet the vendor on Friday, January 8']) expect(on(t)).toEqual([t, '']);
+  });
+  it('inside a name it stays the name, and another date is still read', () => {
+    expect(on("Prep Friday 12/25's agenda")).toEqual(["Prep Friday 12/25's agenda", '']);
+    expect(on('Prep the Friday 12/25 agenda by Monday')).toEqual(['Prep the Friday 12/25 agenda', '2026-12-28']);
+  });
+});
+
 describe('review fixes (10/30): less eager, dates before people', () => {
   it('a weekday or month inside the name stays the name', () => {
     expect(say('Prepare the Monday meeting agenda')).toMatchObject({ title: 'Prepare the Monday meeting agenda', dueOn: '' });

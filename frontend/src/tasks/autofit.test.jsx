@@ -7,7 +7,7 @@ vi.mock('../api', () => ({
     getTaskTablePrefs: vi.fn(() => Promise.resolve({ prefs: {} })),
     saveTaskTablePrefs: vi.fn(() => Promise.resolve({})),
     resetTaskTablePrefs: vi.fn(() => Promise.resolve({})),
-    resetAllTaskTablePrefs: vi.fn(() => Promise.resolve({})),
+    resetTaskTableColumns: vi.fn(() => Promise.resolve({})),
   },
 }));
 

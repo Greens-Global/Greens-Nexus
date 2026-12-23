@@ -51,7 +51,9 @@ export function tileCounts(tasks, today) {
   return {
     overdue: open.filter((t) => day(t.dueOn) && day(t.dueOn) < today).length,
     today: open.filter((t) => day(t.dueOn) === today).length,
-    week: open.filter((t) => day(t.dueOn) >= today && day(t.dueOn) <= week).length,
+    // Live work only, like the lead number: a repeat still to come is the
+    // sentence's "+N recurring", never "more this week".
+    week: open.filter((t) => day(t.dueOn) >= today && day(t.dueOn) <= week && focusBucket(t, today) === 'focus').length,
     inProgress: open.filter((t) => t.status === 'in_progress').length,
     // What the lead number counts and no other phrase names: live work due
     // after this week, not in progress (that has its own phrase).

@@ -1012,7 +1012,10 @@ function ShareProjectModal({ project, teams, people, onClose }) {
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState('editor');
   const [inviteTeam, setInviteTeam] = useState('');
-  const [teamRole, setTeamRole] = useState('editor');
+  // '' = the role the team already has. A team has ONE role, on every project
+  // it is on, so adding it here changes that role only when it is picked.
+  const [teamRole, setTeamRole] = useState('');
+  const [roleOf, setRoleOf] = useState('');   // the team whose role the panel just changed
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -1041,21 +1044,28 @@ function ShareProjectModal({ project, teams, people, onClose }) {
     });
   });
 
-  const setTeamRoleFor = (team, role) => run(() => updateTeam(team.id, { access_role: role }));
+  const setTeamRoleFor = (team, role) => run(async () => {
+    await updateTeam(team.id, { access_role: role });
+    setRoleOf(teamProjectIds(team).length > 1 ? team.name : '');
+  });
 
   // Granting a team access = adding this project to the team's project list.
   // Teams the project already has are filtered out of the picker, so the same
   // team can't be added twice.
   const availableTeams = (teams || []).filter((t) => !teamInProject(t, project.id));
+  const picked = availableTeams.find((t) => t.id === inviteTeam);
+  const pickedRole = picked?.accessRole || 'editor';
+  const newRole = teamRole && picked && teamRole !== pickedRole ? teamRole : '';
+  const roleTeam = newRole && teamProjectIds(picked).length ? picked.name : roleOf;
   const addTeam = () => {
-    const team = availableTeams.find((t) => t.id === inviteTeam);
+    const team = picked;
     if (!team) return;
     run(async () => {
       await updateTeam(team.id, {
         project_ids: [...teamProjectIds(team), project.id],
-        access_role: teamRole,
+        ...(newRole ? { access_role: newRole } : {}),
       });
-      setInviteTeam('');
+      setInviteTeam(''); setTeamRole('');
     });
   };
   // Drop THIS project only. Sending project_id:'' would clear the team's whole
@@ -1099,22 +1109,29 @@ function ShareProjectModal({ project, teams, people, onClose }) {
           how a whole department is granted a project in one step instead of
           inviting each person. */}
       <div style={{ fontSize: 13, fontWeight: 700, color: NX.ink, marginBottom: 8 }}>Add a Team</div>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 16, alignItems: 'flex-start' }}>
+      <div style={{ display: 'flex', gap: 8, marginBottom: roleTeam ? 6 : 16, alignItems: 'flex-start' }}>
         <div style={{ flex: 1 }}>
-          <TeamPicker teams={availableTeams} value={inviteTeam} onChange={setInviteTeam}
+          <TeamPicker teams={availableTeams} value={inviteTeam} onChange={(id) => { if (inviteTeam) setTeamRole(''); setInviteTeam(id); setRoleOf(''); }}
             placeholder={availableTeams.length ? 'Search teams…' : 'Every team already has access'} />
         </div>
-        <RolePicker value={teamRole} onChange={setTeamRole} />
+        <RolePicker value={teamRole || pickedRole} onChange={setTeamRole} />
         <button type="button" disabled={busy || !inviteTeam} onClick={addTeam} style={btn('primary')}>Add</button>
       </div>
+      {roleTeam && <div style={{ fontSize: 12, color: NX.dim, marginBottom: 16 }}>The role applies to every project {roleTeam} is on.</div>}
 
       <div style={{ fontSize: 13, fontWeight: 700, color: NX.ink, marginBottom: 8 }}>Access Settings</div>
       <select value={project.accessLevel || 'org'} disabled={busy}
         onChange={(e) => run(() => updateProject(project.id, { access_level: e.target.value }))}
-        style={{ ...inputStyle, width: '100%', marginBottom: 16 }}>
+        style={{ ...inputStyle, width: '100%', marginBottom: (project.accessLevel || 'org') === 'org' ? 8 : 16 }}>
         <option value="restricted">Private - only people/teams listed below</option>
         <option value="org">Org-wide - everyone at Nexus can see this project</option>
       </select>
+      {/* Neil, 12/22/2026: a project made private takes its tasks with it. */}
+      {(project.accessLevel || 'org') === 'org' && (
+        <div style={{ fontSize: 13, color: NX.dim, lineHeight: 1.5, marginBottom: 16 }}>
+          If you make this project private, the tasks in it go private too.
+        </div>
+      )}
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
         <span style={{ fontSize: 13, fontWeight: 700, color: NX.ink }}>Who Has Access</span>

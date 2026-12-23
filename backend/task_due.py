@@ -35,6 +35,7 @@ import calendar
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import models
@@ -144,21 +145,66 @@ def baseline_of(t: models.Task, current: str | None = None) -> str:
     return ((t.due_on if current is None else current) or "")[:10]
 
 
-def approvers_of(db: Session, t: models.Task) -> list[str]:
-    """Who can approve an extension: the requester (unless they are doing the
-    work themselves) and each assignee's manager."""
-    assignees = task_assignees(t)
-    out = []
+def people_on(db: Session, tasks: list) -> dict:
+    """{email: {"left": bool, "manager": email}} for everyone who may be asked
+    about these tasks' dates - creator, owner, assignees and the assignees'
+    managers - in two reads however many tasks. Left = every People row for
+    the address says so (a rehire's new row counts), as at sign-in. Someone
+    with no People row (cubby@nexus) has not left."""
+    def read(emails) -> dict:
+        E, out = models.NexusEmployee, {}
+        emails = sorted({(e or "").strip().lower() for e in emails} - {""})
+        for em, status, mgr in (db.query(E.work_email, E.status, E.manager_email)
+                                .filter(func.lower(E.work_email).in_(emails)).all() if emails else []):
+            here = (status or "") != "offboarded"
+            was = out.get(em.strip().lower())
+            if was is None or (here and was["left"]):
+                out[em.strip().lower()] = {"left": not here, "manager": (mgr or "").strip().lower()}
+        return out
+    people = read([e for t in tasks for e in (t.created_by, t.owner_email, *task_assignees(t))])
+    people.update(read({p["manager"] for p in people.values()} - set(people)))
+    return people
+
+
+def has_left(people: dict, email: str) -> bool:
+    return bool((people.get(email) or {}).get("left"))
+
+
+def _asked_by(t: models.Task, people: dict) -> str:
+    """The requester while they work here, then the owner - who must not be
+    doing the work themselves, or they would answer their own ask."""
     req = requester_of(t)
-    if req and req not in assignees:
-        out.append(req)
-    if assignees:
-        rows = db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email.in_(assignees)).all()
-        for e in rows:
-            mgr = (e.manager_email or "").strip().lower()
-            if mgr and mgr not in assignees and mgr not in out:
-                out.append(mgr)
+    if req and not has_left(people, req):
+        return req
+    owner = (t.owner_email or "").strip().lower()
+    return owner if owner and not has_left(people, owner) and owner not in task_assignees(t) else ""
+
+
+def _managers_of(t: models.Task, people: dict) -> list[str]:
+    assignees, out = task_assignees(t), []
+    for a in assignees:
+        mgr = (people.get(a) or {}).get("manager") or ""
+        if mgr and mgr not in assignees and mgr not in out and not has_left(people, mgr):
+            out.append(mgr)
     return out
+
+
+def approvers_of(db: Session, t: models.Task, people: dict | None = None) -> list[str]:
+    """Who can approve an extension: the requester (unless they are doing the
+    work themselves) and each assignee's manager - never someone who left."""
+    people = people_on(db, [t]) if people is None else people
+    req = _asked_by(t, people)
+    out = [req] if req and req not in task_assignees(t) else []
+    return out + [m for m in _managers_of(t, people) if m not in out]
+
+
+def deciders_of(db: Session, t: models.Task, people: dict | None = None) -> list[str]:
+    """Who answers a date the assignee proposed: the requester; once they have
+    left, the owner, else each assignee's manager. Offboarding moves the work
+    but not who asked for it, and a question put to them is never answered."""
+    people = people_on(db, [t]) if people is None else people
+    who = _asked_by(t, people)
+    return [who] if who else _managers_of(t, people)
 
 
 def needs_approval(db: Session, t: models.Task, old: str, new: str, actor: str,
@@ -339,17 +385,19 @@ def confirm(db: Session, t: models.Task, actor: str) -> None:
 
 
 def propose(db: Session, t: models.Task, actor: str, due_on: str, note: str = "") -> None:
+    deciders = deciders_of(db, t)
     t.due_agreement = "proposed"
-    t.due_proposal = {"dueOn": due_on[:10], "by": actor, "at": now_iso(), "note": (note or "")[:500]}
+    t.due_proposal = {"dueOn": due_on[:10], "by": actor, "at": now_iso(), "note": (note or "")[:500],
+                      "approvers": deciders}
     detail = f"asked to move the due date from {us_date(t.due_on)} to {us_date(due_on)}"
     if note:
         detail += f": {note[:200]}"
     _log(db, t, "due_proposed", actor, detail)
-    req = requester_of(t)
-    if req and req != actor:
-        task_notify(db, kind="task_due_proposed", for_email=req, title="New Due Date Proposed",
-                    body=f"{t.title} - {us_date(t.due_on)} → {us_date(due_on)}", task_id=t.id,
-                    nexus_action={"view": "tasks", "sub": "mine", "label": "Review"})
+    for who in deciders:
+        if who != actor:
+            task_notify(db, kind="task_due_proposed", for_email=who, title="New Due Date Proposed",
+                        body=f"{t.title} - {us_date(t.due_on)} → {us_date(due_on)}", task_id=t.id,
+                        nexus_action={"view": "tasks", "sub": "mine", "label": "Review"})
 
 
 def respond(db: Session, t: models.Task, actor: str, accept: bool, note: str = "",

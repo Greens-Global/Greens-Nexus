@@ -11,6 +11,7 @@ import os
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
+from unittest import mock
 
 _tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 _tmp_db.close()
@@ -220,6 +221,23 @@ class AgentStretchTests(unittest.TestCase):
         self.assertEqual(me["taskMinutes"], 90)
         self.assertGreater(me["clockMinutes"], 200)
         self.assertEqual(me["noTaskMinutes"], me["clockMinutes"] - 90)
+
+    def test_time_on_tasks_counts_the_persons_own_days(self):
+        # 5:00 PM Pacific on Sunday 12/06 is already Monday in UTC. A typed
+        # entry names its day and stays on it.
+        self.db.query(models.TaskTimeEntry).delete()
+        for eid, at, source in (("sun", "2026-12-07T01:00:00+00:00", "timer"),
+                                ("next", "2026-12-08T03:00:00+00:00", "timer"),
+                                ("typed", "2026-12-07T12:00:00+00:00", "manual")):
+            self.db.add(models.TaskTimeEntry(id=eid, task_id="x", person_email=PRIYA, started_at=at, ended_at=at,
+                                             minutes={"sun": 60, "next": 30, "typed": 5}[eid], source=source))
+        self.db.commit()
+
+        def total(a, b):
+            return tasks.time_on_tasks(start=a, end=b, user={"email": PRIYA, "level": 1}, db=self.db)["totalMinutes"]
+        with mock.patch("item_due.zones_for", lambda db, emails: {e: "America/Los_Angeles" for e in emails}):
+            self.assertEqual(total("2026-11-30", "2026-12-06"), 60)
+            self.assertEqual(total("2026-12-07", "2026-12-13"), 35)
 
     # ── work patterns ────────────────────────────────────────────────────
     def test_meeting_rule_and_pattern_words(self):

@@ -22,6 +22,7 @@ never on the event loop.
 """
 import re
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 
 import httpx
 from sqlalchemy import text as sql_text
@@ -58,6 +59,12 @@ MAX_ATTACHMENTS = 20
 # in the app.
 MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
 
+# How long a message waits, unread, for an attachment list Graph would not give.
+LIST_RETRY = timedelta(hours=1)
+# An inline picture smaller than this, in a reply with words, is read as a
+# signature logo (list_files).
+LOGO_MAX_BYTES = 10 * 1024
+
 _folder_cache: dict[str, str] = {}
 
 
@@ -91,6 +98,36 @@ def get_message(mailbox: str, msg_id: str) -> dict:
 def list_attachments(mailbox: str, msg_id: str) -> list[dict]:
     return _get(f"{GRAPH}/users/{mailbox}/messages/{msg_id}/attachments",
                 {"$select": ATT_FIELDS}).get("value") or []
+
+
+def list_files(mailbox: str, msg: dict, kept_html: str, *, has_text: bool,
+               lister=None) -> tuple[list[dict], str]:
+    """(attachments, note for the log row) of a message being ingested.
+
+    Graph documents `hasAttachments` as FALSE when a message carries only
+    inline images, so a pasted screenshot shows only as a `cid:` in the words
+    kept. Most of those are the logo of a signature no marker let us cut.
+
+    A listing that fails is raised while the message is fresh - it stays
+    unread and the next pass tries again - and after LIST_RETRY goes on
+    without the files, saying so."""
+    inline_only = not msg.get("hasAttachments")
+    if inline_only and "cid:" not in (kept_html or "").lower():
+        return [], ""
+    try:
+        atts = (lister or list_attachments)(mailbox, msg.get("id") or "")
+    except Exception as e:
+        try:
+            came = datetime.fromisoformat((msg.get("receivedDateTime") or "").replace("Z", "+00:00"))
+            fresh = datetime.now(timezone.utc) - came < LIST_RETRY
+        except (TypeError, ValueError):
+            fresh = False
+        if fresh:
+            raise
+        return [], f"the attachments could not be read: {e}"
+    if inline_only and has_text:
+        atts = [a for a in atts if (a.get("size") or 0) >= LOGO_MAX_BYTES]
+    return atts, ""
 
 
 def fetch_attachment_bytes(mailbox: str, msg_id: str, att_id: str) -> bytes:

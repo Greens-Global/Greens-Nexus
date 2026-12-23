@@ -114,7 +114,13 @@ function HowTo({ w, id, open, onToggle }) {
         <span className="docs-howto-title">{w.title}</span>
         <span className="docs-howto-count">{w.steps.length} {w.steps.length === 1 ? 'Step' : 'Steps'}</span>
       </button>
-      {open && <div id={panel} className="docs-howto-panel"><Steps steps={w.steps} /></div>}
+      {open && (
+        <div id={panel} className="docs-howto-panel">
+          {/* A How-To's own picture: its numbers are the step numbers below it. */}
+          {w.shot && <div className="docs-figure-art docs-howto-art"><DocShot shot={w.shot} /></div>}
+          <Steps steps={w.steps} />
+        </div>
+      )}
     </div>
   );
 }

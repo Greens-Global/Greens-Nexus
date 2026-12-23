@@ -1,10 +1,11 @@
 // Accounting > Tax Returns (Neil, 12/22/2026). Every figure here is made up.
 import { describe, expect, it } from 'vitest';
 import { GREENS_MAP } from './accountMap';
-import { FORMS, accountsFor, buildReturn, compareReturn, companyTax, explain, headline, lineChoices, linesOf, llcFee, placeAccount, sameTotal, savedMaps } from './engine';
+import { FORMS, accountsFor, buildReturn, compareReturn, companyTax, cpaOf, explain, filesOnPage1, headline, lineChoices, linesOf, llcFee, netGap, noActivity, placeAccount, sameTotal, savedMaps } from './engine';
 import { questions, notPlaced, sumsOff } from './checks';
 import { closedMonths, monthsOf, projectReturn, yearRange } from './project';
-import { aboutReturn, formOf, readReturn } from './readReturn';
+import { aboutReturn, companyOf, formOf, readReturn } from './readReturn';
+import { askText, judge } from './manySheets';
 import { ready, running, yearsOf } from './data';
 
 const rental = { entity: '90000', form: 'form_1065', activity: 'rental', book: 'cash', state: 'CA' };
@@ -110,6 +111,42 @@ describe('against the CPA\'s return', () => {
     asked.forEach((q) => expect(q.key).toMatch(/^[a-z0-9-]{1,60}$/));   // what the server takes
     asked.forEach((q) => expect(`${q.title}${q.text}`).not.toMatch(/\u2014/));
   });
+  it('a negative cost the return shows as income is named, never a pair of accounts that happens to add up', () => {
+    const books = [{ key: 'revenue', accounts: [acct('40101', 'Storage Income', 9000)] }, { key: 'expense', accounts: [acct('63502', 'Bad Debt', -1500), acct('91201', 'Franchise Tax', 800), acct('62104', 'State Payroll Tax', 700), acct('62103', 'Payroll Tax', 2000)] }];
+    const s = buildReturn({ form: 'form_1120s', book: 'cash', state: 'CA' }, books);
+    const c = compareReturn(s, { s1a: 9000, s5: 1500, s12: 3500, m1: s.net });
+    const why = explain(s, c);
+    expect(why.s5.text).toBe('The return has Bad Debt here. Our books have it on Form 1120-S, Page 1 line 10, the other way around.');
+    expect(why.s5.moves).toEqual([{ code: '63502', line: 's5' }]);
+    expect(Object.values(why).map((w) => w.text).join(' ')).not.toMatch(/Franchise/);
+  });
+  it('how far net income is: from Schedule M-1, from the lines without one, or not known', () => {
+    const { m1, ...small } = filed();
+    expect(netGap(ret, compareReturn(ret, { ...filed(), m1: m1 - 900 }))).toBe(900);
+    expect(netGap(ret, compareReturn(ret, { ...small, r8: 19000 }))).toBe(-1000);     // 1,000 more interest in our books, so 1,000 less income
+    const one = buildReturn({ form: 'ca_568', book: 'cash', state: 'CA' }, PL);
+    const agrees = compareReturn(one, { f1: Math.round(one.income), f2: 0, f3: 800 });
+    expect(agrees.differs).toEqual([]);
+    expect(sameTotal(one, agrees)).toBe(true);
+    expect(netGap(one, compareReturn(one, { f1: 5, f3: 800 }))).toBeNull();            // a Form 568 has no net income to compare
+  });
+  it('a company with no rent whose costs the return has on page 1 is offered page 1; one with rent is asked about', () => {
+    const costs = [{ key: 'expense', accounts: [acct('91201', 'Franchise Tax', 800)] }];
+    expect(filesOnPage1(buildReturn(rental, costs), { p14: 800, m1: -800 })).toBe(true);
+    expect(filesOnPage1(ret, { p1a: 100000, p14: 12000 })).toBe(false);
+    expect(filesOnPage1(buildReturn({ ...rental, activity: 'business' }, costs), { p14: 800 })).toBe(false);
+  });
+  it('a return kept for another form is not compared, and an empty year is said to be empty', () => {
+    expect(cpaOf({ form: 'form_1065', cpa: { r2a: 5 } }, { form: 'form_1120s' })).toBeNull();
+    expect(cpaOf({ form: 'form_1065', cpa: { r2a: 5 } }, rental)).toEqual({ r2a: 5 });
+    expect(noActivity(buildReturn(rental, []))).toBe(true);
+    expect(noActivity(ret)).toBe(false);
+  });
+  it('the Form 1099 floor is $2,000 for what is paid from 2026 on', () => {
+    const paid = buildReturn(rental, [{ key: 'expense', accounts: [acct('61202', 'Commissions', 60000)] }]);
+    const text = (year) => questions(paid, { year }).find((q) => q.key === 'commissions').text;
+    expect([text(2025), text(2026)]).toEqual([expect.stringMatching(/\$600 /), expect.stringMatching(/\$2,000 /)]);
+  });
   it('a return whose own lines do not add up is said', () => {
     expect(sumsOff('form_1065', filed())).toEqual([]);
     expect(sumsOff('form_1065', { ...filed(), r20b: 1 }).map((x) => x.line.id)).toContain('r20b');
@@ -128,7 +165,7 @@ describe('a year still running', () => {
     expect(running(2026, rental, '2026-12-22')).toBe(true);
     expect(running(2025, rental, '2026-12-22')).toBe(false);
     expect(running(2025, { yearEnd: '06-30' }, '2026-03-01')).toBe(true);
-    expect(yearsOf('2026-12-22')).toEqual([2023, 2024, 2025, 2026]);
+    expect(yearsOf('2026-12-22')).toEqual([2024, 2025, 2026]);
     expect(ready({ form: 'form_1065', book: '' })).toBe(false);
   });
   const rows = [
@@ -150,10 +187,19 @@ describe('a year still running', () => {
   });
   it('a typed estimate replaces the guess and the totals follow', () => {
     const p = run({ r14: 3000 }); const plain = run();
+    expect(p.last.value('r2a')).toBe(12000);
     expect(p.rest.value('r14')).toBe(3000);
     expect(p.all.value('r23')).toBeCloseTo(plain.all.value('r23') - 600, 2);
     expect(plain.months.map((m) => m.actual).filter(Boolean)).toHaveLength(11);
     expect(plain.months[11].net).toBe(1000 - 90);     // depreciation is not in the month picture
+  });
+  it('a typed figure is the year\'s, so a month closing never counts it twice', () => {
+    const at = (closed) => projectReturn(rental, rows, { months, closed, typed: { r2a: 15000 } });
+    [6, 9, 11].forEach((closed) => expect(at(closed).all.value('r2a')).toBe(15000));
+    expect(at(6).rest.value('r2a')).toBe(8400);
+    expect(at(11).rest.value('r2a')).toBe(2900);
+    const past = projectReturn(rental, rows, { months, closed: 11, typed: { r2a: 9000 } });   // more than that is posted already
+    expect([past.rest.value('r2a'), past.all.value('r2a')]).toEqual([0, 12100]);
   });
   it('says what moved most against last year', () => {
     const now = buildReturn(rental, [{ key: 'expense', accounts: [acct('62201', 'Property Taxes', 90000)] }]);
@@ -187,6 +233,30 @@ describe('reading the CPA\'s PDF', () => {
     expect(lines.r8).toBeUndefined();
     expect(lines.r9).toBe(750);
   });
+  it('Form 1120: the next line\'s number over its label is not the amount of a blank line', () => {
+    const { lines } = readReturn([['Form 1120 U.S. Corporation Income Tax Return', 'For calendar year 2025', '1 a Gross receipts or sales . . . . . . 1 a 90,000.', '2 Cost of goods sold (attach Form 1125-A) . . . . . 2 40,000.', '6 Gross rents . . . . . . 6', '7', '7 Gross royalties . . . . . . 7', '9 Net gain or (loss) from Form 4797, Part II, line 17 (attach Form 4797) . . . . 9', '10 10', 'Other income (see instructions) . . . .', '12 Compensation of officers (see instructions) . . . . 12', '13', 'D 13 Salaries and wages (less employment credits) . . . . 13 8,000.']], 'form_1120');
+    expect(lines).toMatchObject({ c1a: 90000, c2: 40000, c13: 8000 });
+    ['c6', 'c9', 'c12'].forEach((id) => expect(lines[id], id).toBeUndefined());
+  });
+  it('an amount beside its statement\'s number, and a first year\'s balance sheet', () => {
+    const { lines } = readReturn([drake[0], ['Form 1065 U.S. Return of Partnership Income', '9 Salaries and wages . . . 9 500.', '21 Other deductions (attach statement) . . . . . 21', 'Statement #4 12,600', '22 Total deductions. Add the amounts for lines 9 through 21 . . . . 22', '13,100'],
+      ['Schedule L Balance Sheets per Books Beginning of tax year End of tax year', '1 Cash . . . . .', '81,300', '9a Buildings and other depreciable assets . . . .', '400,000', 'b Less accumulated depreciation . . . .', '9,600 390,400', '15 Accounts payable . . . . .', '640', '17 Other current liabilities (attach statement) . . . . 310 520']]);
+    expect(lines).toMatchObject({ p21: 12600, l1: 81300, l9a: 400000, l9b: 9600, l15: 640, l17: 520, 'l17:open': 310 });
+    expect(lines['l9b:open']).toBeUndefined();
+  });
+  it('a small loss on Schedule M-1 keeps its sign', () => {
+    const { lines } = readReturn([drake[0], ['Schedule M-1 Reconciliation of Income (Loss) per Books', '1 Net income (loss) per books . . . . . . (800) 6 Income recorded on books this year not included', '5 Add lines 1 through 4 . . . . (800)']]);
+    expect(lines.m1).toBe(-800);
+    expect(questions(buildReturn(rental, PL), { cpa: { ...lines, r2a: 1 } }).find((q) => q.key === 'net').title).toBe('The return starts from a net loss of $800, and our books say a net income of $50,700');
+  });
+  it('knows whose return it is, whatever the punctuation, and never takes a partner or the preparer for it', () => {
+    const list = [{ code: '1', name: 'Oak Storage, LLC' }, { code: '2', name: 'Oak Storage Inv 1, LLC' }, { code: '3', name: 'Pat Q. Example MD Inc.' }, { code: '4', name: 'Pine Tax, LLC' }];
+    const pages = (name, partner) => [['Prepared by PINE TAX LLC'], [`Form 1065 ${name}`], [name, 'Schedule K'], ['Schedule K-1', partner, name]];
+    expect(companyOf(pages('OAK STORAGE INV 1 LLC', 'OAK STORAGE LLC'), list)?.code).toBe('2');
+    expect(companyOf(pages('OAK STORAGE LLC', 'PAT EXAMPLE'), list)?.code).toBe('1');
+    expect(companyOf(pages('PAT Q. EXAMPLE, M.D., INC.', 'PAT Q. EXAMPLE'), list)?.code).toBe('3');
+    expect(companyOf([['Invoice 1042']], list)).toBeNull();
+  });
   it('a paper that is not a return reads as nothing', () => {
     expect(formOf([['Invoice 1042', 'Total due 500.00']])).toBe('');
   });
@@ -204,4 +274,32 @@ it('the Excel workpaper holds every line and the accounts under it; the PDF open
   const { PDFDocument } = await import('pdf-lib');
   const doc = await PDFDocument.load(await returnPdf({ name: 'Oak Storage, LLC', year: 2025, sub: 'Cash book.', verdict: 'Agrees.', sections, columns, questions: [{ key: 'a', title: 'One thing', text: 'Why it matters.' }] }));
   expect(doc.getPageCount()).toBeGreaterThan(0);
+});
+
+describe('many returns at once', () => {
+  const found = (x = {}) => ({ form: 'form_1065', lines: { r2a: 100000, r8: 20000 }, book: 'cash', year: 2025, guessed: false, state: 'CA', ...x });
+  const env = (profile, x = {}) => ({ years: [2024, 2025, 2026], byCode: new Map(profile ? [['90000', profile]] : []), kept: null, sections: null, maps: {}, twice: false, ...x });
+  it('says how each one stands, and what it would set up', () => {
+    expect(judge({ code: '90000', found: found() }, env(rental, { sections: PL }))).toMatchObject({ ok: true, say: '2 of 8 lines agree', next: null });
+    const fresh = judge({ code: '90000', found: found() }, env(null));
+    expect(fresh).toMatchObject({ ok: true, say: 'Sets it up: Form 1065 with Form 8825, Cash', next: { form: 'form_1065', book: 'cash', activity: 'rental', state: 'CA' } });
+    expect(judge({ code: '90000', found: found({ form: 'form_1120s', book: '' }) }, env({ entity: '90000', form: 'form_1120s', book: '', state: 'CA' })).warn).toMatch(/does not say Cash or Accrual/);
+  });
+  it('a blank return is a return, and a holding company with its costs on page 1 is set up that way', () => {
+    expect(judge({ code: '90000', found: found({ lines: { m1: 0 }, blank: true }) }, env(rental, { sections: [] }))).toMatchObject({ ok: true, warn: 'No amount was read on it. Save it only if the return is blank.' });
+    const empty = buildReturn(rental, []);
+    expect(compareReturn(empty, { m1: 0 })).toMatchObject({ on: true, count: 0 });
+    expect(sameTotal(empty, compareReturn(empty, { m1: 0 }))).toBe(true);
+    expect(judge({ code: '90000', found: found({ lines: { p14: 800, p21: 200, m1: -1000 } }) }, env(null)).next.activity).toBe('business');
+  });
+  it('holds what a person has to look at first', () => {
+    expect(judge({ code: '', found: found() }, env(rental)).ok).toBe(false);
+    expect(judge({ code: '90000', found: found({ year: 2019 }) }, env(rental)).say).toBe('It is for 2019. This page has 2024 to 2026.');
+    expect(judge({ code: '90000', found: found({ form: 'form_1120' }) }, env(rental)).say).toMatch(/It is Form 1120, and this company is set to Form 1065/);
+    expect(judge({ code: '90000', found: found() }, env(rental, { twice: true })).ok).toBe(false);
+    expect(judge({ code: '90000', found: found({ book: 'accrual' }) }, env(rental)).warn).toBe('Prepared on Accrual, and it is set to Cash.');
+  });
+  it('the questions as plain text, with our notes', () => {
+    expect(askText(2025, [{ name: 'Oak Storage, LLC', open: [{ key: 'a', title: 'One thing', text: 'Why it matters.', note: 'Asked 12/01' }] }])).toBe('2025 tax returns - questions for the CPA\n\nOak Storage, LLC\n- One thing. Why it matters. Our note: Asked 12/01');
+  });
 });

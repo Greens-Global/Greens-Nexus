@@ -3,7 +3,7 @@
 // forms · Activity log · Reporting), ported from the export's manage/ + reporting/
 // screens onto the Nexus inline-style idiom + FastAPI-backed store.
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
-import { LoadingState } from '../components/AsyncState';
+import AsyncSection, { LoadingState } from '../components/AsyncState';
 import {
   Zap, Plus, Trash2, Pencil, ListChecks, FileText, Inbox, Activity as ActivityIcon,
   BarChart3, Download, X, CheckCircle2, Flag, ArrowRightLeft, User, Calendar, MessageSquare,
@@ -66,6 +66,21 @@ function SectionHead({ title, hint, action }) {
     </div>
   );
 }
+
+// A sheet's Save: a refusal keeps the sheet open and is said beside the buttons.
+function useSheetSave(save) {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const run = async (data) => {
+    if (busy) return;
+    setBusy(true); setError('');
+    try { await save(data); } catch (e) { setError(e?.message || 'That could not be saved. Please try again.'); } finally { setBusy(false); }
+  };
+  return { error, busy, run };
+}
+
+const SaveError = ({ children }) => (children
+  ? <span role="alert" style={{ fontSize: 13, color: NX.redInk, marginRight: 'auto' }}>{children}</span> : null);
 
 function RowCard({ children }) {
   return <div style={{ ...card, display: 'flex', alignItems: 'center', gap: 12, padding: 12, marginBottom: 8 }}>{children}</div>;
@@ -317,7 +332,8 @@ function RulesTab({ store }) {
               {r.runCount ? `Ran ${r.runCount} time${r.runCount === 1 ? '' : 's'} · last ${fmtDateTime(r.lastRunAt)}` : 'Never run'}
             </button>
           </div>
-          <Toggle on={!!r.enabled} onChange={() => updateRule(r.id, { enabled: !r.enabled })} />
+          <Toggle on={!!r.enabled} onChange={() => updateRule(r.id, { enabled: !r.enabled })
+            .catch((e) => dialog.alert(e?.message || 'The rule could not be changed.'))} />
           <IconButton icon={Pencil} title="Edit Rule" onClick={() => setEditing(r)} />
           <IconButton icon={Trash2} title="Delete Rule" danger onClick={() => dialog.confirm(`Delete rule "${r.name}"?`, { title: 'Delete Rule?', hold: true, holdMs: HOLD_RECORD_MS, confirmText: 'Delete', doneText: 'Deleted', onConfirm: () => deleteRule(r.id) })} />
         </RowCard>
@@ -387,7 +403,7 @@ function RuleValueInput({ kind, value, onChange, ctx, anyLabel }) {
     const options = [...(anyLabel ? [{ id: '', label: anyLabel }] : []), ...rows.map((r) => ({ id: r.id, label: r.name }))];
     return (
       <div style={{ flex: 1, minWidth: 0 }}>
-        <SearchSelect options={options} value={value ?? ''} onPick={(o) => onChange(o.id)}
+        <SearchSelect options={options} value={value ?? ''} onPick={onChange}
           placeholder={anyLabel || (kind === 'project' ? 'Choose a project' : 'Choose a team')}
           buttonStyle={{ width: '100%' }} />
       </div>
@@ -434,7 +450,7 @@ function CustomFieldPicker({ value, onChange, ctx, writable = false }) {
   return (
     <div style={{ flex: 1, minWidth: 160 }}>
       <SearchSelect options={rows.map((f) => ({ id: f.id, label: f.name }))} value={value || ''}
-        onPick={(o) => onChange(o.id)} placeholder="Choose a custom field" emptyText="No custom fields yet."
+        onPick={onChange} placeholder="Choose a custom field" emptyText="No custom fields yet."
         buttonStyle={{ width: '100%' }} />
     </div>
   );
@@ -657,6 +673,7 @@ export function RuleModal({ rule, ctx, onClose, onSave }) {
   const problem = ruleProblem(draft);
   const triggerDef = TRIGGER_TYPES.find((t) => t.value === draft.trigger.type) || TRIGGER_TYPES[0];
   const [tried, setTried] = useState(false);
+  const { error, busy, run } = useSheetSave(onSave);
 
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }));
   const setTrigger = (type) => set({ trigger: { type, value: defaultTriggerValue(type) } });
@@ -665,8 +682,8 @@ export function RuleModal({ rule, ctx, onClose, onSave }) {
 
   const save = () => {
     setTried(true);
-    if (problem) return;
-    onSave(rulePayload(draft));
+    if (problem) return undefined;
+    return run(rulePayload(draft));
   };
 
   const rowStyle = { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' };
@@ -677,9 +694,9 @@ export function RuleModal({ rule, ctx, onClose, onSave }) {
   return (
     <Modal title={rule ? 'Edit Rule' : 'New Rule'} onClose={onClose} isDirty={dirty} onSave={save} footer={
       <>
-        {tried && problem && <span style={{ fontSize: 13, color: NX.redInk, marginRight: 'auto' }}>{problem}</span>}
+        <SaveError>{(tried && problem) || error}</SaveError>
         <button style={btn('ghost')} onClick={onClose}>Cancel</button>
-        <button style={btn('primary')} onClick={save}>{rule ? 'Save Rule' : 'Add Rule'}</button>
+        <button style={btn('primary')} disabled={busy} onClick={save}>{rule ? 'Save Rule' : 'Add Rule'}</button>
       </>
     }>
       <Field label="Rule name">
@@ -806,12 +823,16 @@ function DaysOffsetInput({ value, onChange }) {
 function RuleRunsModal({ ruleId, rules, onClose }) {
   const [rows, setRows] = useState(null);
   const [filter, setFilter] = useState(ruleId || '');
+  const [failed, setFailed] = useState(false);
+  const [again, setAgain] = useState(0);
   useEffect(() => {
     // Stale rows stay on screen while the next filter loads - no flash to empty.
     let alive = true;
-    api.getTaskAutomationRuns(filter, 100).then((r) => { if (alive) setRows(r || []); }).catch(() => { if (alive) setRows([]); });
+    api.getTaskAutomationRuns(filter, 100)
+      .then((r) => { if (alive) { setRows(r || []); setFailed(false); } })
+      .catch(() => { if (alive) setFailed(true); });
     return () => { alive = false; };
-  }, [filter]);
+  }, [filter, again]);
   const openTask = (id) => { if (id) window.dispatchEvent(new CustomEvent('nexus:open-task', { detail: { taskId: id } })); };
   return (
     <Modal title="Automation Runs" onClose={onClose} footer={<button style={btn('ghost')} onClick={onClose}>Close</button>}>
@@ -822,11 +843,11 @@ function RuleRunsModal({ ruleId, rules, onClose }) {
         </select>
         <span style={{ fontSize: 12, color: NX.faint }}>Newest first, last 100.</span>
       </div>
-      {rows === null ? <LoadingState /> : rows.length === 0 ? (
-        <EmptyState icon={Zap} title="No Runs Yet" hint="A line appears here each time a rule fires on a task." />
-      ) : (
+      <AsyncSection error={failed} loading={rows === null} skeleton={<LoadingState />} isEmpty={!rows?.length}
+        errorMessage="The runs could not be loaded." retryLabel="Try Again" onRetry={() => { setFailed(false); setRows(null); setAgain((n) => n + 1); }}
+        emptyContent={<EmptyState icon={Zap} title="No Runs Yet" hint="A line appears here each time a rule fires on a task." />}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          {rows.map((x) => (
+          {(rows || []).map((x) => (
             <div key={x.id} style={{ ...card, padding: '8px 12px', display: 'flex', gap: 10, alignItems: 'flex-start', fontSize: 13 }}>
               <span style={{ ...iconBadge, width: 26, height: 26, color: x.status === 'error' ? NX.redInk : NX.amber }}>
                 {x.status === 'error' || x.status === 'partial' ? <AlertTriangle size={14} /> : <Zap size={14} />}
@@ -850,7 +871,7 @@ function RuleRunsModal({ ruleId, rules, onClose }) {
             </div>
           ))}
         </div>
-      )}
+      </AsyncSection>
     </Modal>
   );
 }
@@ -947,7 +968,11 @@ function FieldsTab({ store }) {
       ))}
       {adding && <FieldModal projects={projects} store={store} onClose={() => setAdding(false)} onSave={async (d) => { await createCustomField(d); setAdding(false); }} />}
       {editing && <FieldModal projects={projects} store={store} field={editing} onClose={() => setEditing(null)}
-        onSave={async (d) => { await updateCustomField(editing.id, d); setEditing(null); }} />}
+        onSave={async (d) => {
+          // The lists the form opened on, so a project added elsewhere since stays.
+          await updateCustomField(editing.id, { ...d, base_project_ids: editing.projectIds || [], base_required_project_ids: editing.requiredProjectIds || [] });
+          setEditing(null);
+        }} />}
     </div>
   );
 }
@@ -960,6 +985,34 @@ const FIELD_OPTION_COLORS = ['#2563eb', '#0d9488', '#16a34a', '#7c3aed', '#d9770
 // shape, and switching, say, select to number would leave every captured value
 // unreadable. Renaming and rescoping - the reasons anyone opens this - are safe
 // because a task's values are keyed by field id, not by name.
+// An option as an editable row. It carries its id: tasks store the id, so a
+// renamed option keeps every value already picked.
+const optionRows = (field) => {
+  const rows = (field?.options || []).map((o) => (typeof o === 'string'
+    ? { id: o, label: o, color: FIELD_OPTION_COLORS[0] }
+    : { id: o.id || o.label || '', label: o.label || o.id || '', color: o.color || FIELD_OPTION_COLORS[0], code: o.code || '' }));
+  return rows.length ? rows : [{ label: '', color: FIELD_OPTION_COLORS[0] }];
+};
+
+// The rows as the options to save. A new option's id is its name, unless that
+// name is the id an earlier option was made with (renamed or removed since) -
+// tasks still hold that one, and it must not come to mean this option.
+const optionsToSave = (rows, before) => {
+  const kept = rows.filter((o) => o.label.trim());
+  const taken = new Set(kept.map((o) => o.id).filter(Boolean));
+  const makeId = (label) => {
+    const other = (id) => taken.has(id) || before.some((o) => o.id === id && o.label !== label);
+    let id = label;
+    for (let n = 2; other(id); n += 1) id = `${label} (${n})`;
+    taken.add(id);
+    return id;
+  };
+  return kept.map((o) => {
+    const label = o.label.trim();
+    return { id: o.id || makeId(label), label, color: o.color, ...(cleanCode(o.code) ? { code: cleanCode(o.code) } : {}) };
+  });
+};
+
 const APPLIES_TO_OPTS = [
   { value: 'task', label: 'Tasks' },
   { value: 'project', label: 'Projects' },
@@ -986,12 +1039,8 @@ export function FieldModal({ projects = [], field = null, onClose, onSave, store
   const blocked = formulaProblem || nameProblem;
   // A field can apply to tasks, projects, or both at once.
   const [appliesTo, setAppliesTo] = useState(field?.appliesTo?.length ? field.appliesTo : ['task']);
-  const [options, setOptions] = useState(() => {
-    const existing = (field?.options || []).map((o) => (typeof o === 'string'
-      ? { label: o, color: FIELD_OPTION_COLORS[0] }
-      : { label: o.label || o.id || '', color: o.color || FIELD_OPTION_COLORS[0], code: o.code || '' }));
-    return existing.length ? existing : [{ label: '', color: FIELD_OPTION_COLORS[0] }];
-  });
+  const [options, setOptions] = useState(() => optionRows(field));
+  const { error, busy, run } = useSheetSave(onSave);
   // Empty = the field applies to every project, which is how every field
   // behaved before scoping existed. Meaningless when the field doesn't apply
   // to tasks at all (there is no per-task column to scope).
@@ -1014,12 +1063,7 @@ export function FieldModal({ projects = [], field = null, onClose, onSave, store
   const initial = useMemo(() => ({
     name: field?.name || '', description: field?.description || '', type: field?.type || 'text',
     appliesTo: field?.appliesTo?.length ? field.appliesTo : ['task'],
-    options: (() => {
-      const existing = (field?.options || []).map((o) => (typeof o === 'string'
-        ? { label: o, color: FIELD_OPTION_COLORS[0] }
-        : { label: o.label || o.id || '', color: o.color || FIELD_OPTION_COLORS[0], code: o.code || '' }));
-      return existing.length ? existing : [{ label: '', color: FIELD_OPTION_COLORS[0] }];
-    })(),
+    options: optionRows(field),
     projectIds: field?.projectIds || [], required: initialReq.required,
     requiredProjectIds: initialReq.requiredProjectIds,
   }), [field, initialReq]);
@@ -1090,22 +1134,18 @@ export function FieldModal({ projects = [], field = null, onClose, onSave, store
     ? (prev.length > 1 ? prev.filter((k) => k !== kind) : prev)
     : [...prev, kind]));
   const save = () => {
-    if (!name.trim() || nameProblem) return;
+    if (!name.trim() || nameProblem) return undefined;
     if (isFormula) {
-      if (formulaProblem) return;
+      if (formulaProblem) return undefined;
       // Task-side, never required, no options - the server holds it to that too.
-      onSave({ name: name.trim(), description: description.trim(), type, options: [],
+      return run({ name: name.trim(), description: description.trim(), type, options: [],
                project_ids: projectIds, required: false, required_project_ids: [], applies_to: ['task'],
                formula: formula.trim(), formula_format: formulaFormat });
-      return;
     }
-    const opts = OPTION_TYPES.includes(type)
-      ? options.filter((o) => o.label.trim()).map((o) => ({ id: o.label.trim(), label: o.label.trim(), color: o.color,
-          ...(cleanCode(o.code) ? { code: cleanCode(o.code) } : {}) }))
-      : [];
+    const opts = OPTION_TYPES.includes(type) ? optionsToSave(options, optionRows(field)) : [];
     const taskSide = appliesTo.includes('task');
     const scoped = taskSide && projectIds.length > 0;
-    onSave({ name: name.trim(), description: description.trim(), type, options: opts,
+    return run({ name: name.trim(), description: description.trim(), type, options: opts,
              project_ids: taskSide ? projectIds : [],
              // Scoped: only the per-project ticks, and only for projects
              // still on the field. Every project: the switch, or the list.
@@ -1119,8 +1159,9 @@ export function FieldModal({ projects = [], field = null, onClose, onSave, store
   return (
     <Modal title={field ? 'Edit Custom Field' : 'New Custom Field'} onClose={onClose} isDirty={dirty} onSave={name.trim() && !blocked ? save : undefined} footer={
       <>
+        <SaveError>{error}</SaveError>
         <button style={btn('ghost')} onClick={onClose}>Cancel</button>
-        <button style={{ ...btn('primary'), opacity: blocked ? 0.5 : 1 }} disabled={!!blocked} onClick={save}>{field ? 'Save Field' : 'Add Field'}</button>
+        <button style={{ ...btn('primary'), opacity: blocked ? 0.5 : 1 }} disabled={!!blocked || busy} onClick={save}>{field ? 'Save Field' : 'Add Field'}</button>
       </>
     }>
       <Field label="Name">
@@ -1377,13 +1418,15 @@ function StatusModal({ projects = [], status = null, onClose, onSave }) {
   }), [status]);
   const dirty = label !== initial.label || color !== initial.color
     || JSON.stringify(projectIds) !== JSON.stringify(initial.projectIds);
-  const save = () => { if (label.trim()) onSave({ label: label.trim(), color, project_ids: projectIds }); };
+  const { error, busy, run } = useSheetSave(onSave);
+  const save = () => (label.trim() ? run({ label: label.trim(), color, project_ids: projectIds }) : undefined);
 
   return (
     <Modal title={status ? 'Edit Status' : 'New Status'} width={440} onClose={onClose} isDirty={dirty} onSave={label.trim() ? save : undefined} footer={
       <>
+        <SaveError>{error}</SaveError>
         <button style={btn('ghost')} onClick={onClose}>Cancel</button>
-        <button style={btn('primary')} onClick={save}>{status ? 'Save Status' : 'Add Status'}</button>
+        <button style={btn('primary')} disabled={busy} onClick={save}>{status ? 'Save Status' : 'Add Status'}</button>
       </>
     }>
       <Field label="Label"><input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Blocked" style={inputStyle} /></Field>
@@ -1445,6 +1488,7 @@ function TemplateModal({ onClose, onSave }) {
   const [priority, setPriority] = useState('');
   const [status, setStatus] = useState('');
   const [subtasks, setSubtasks] = useState(['']);
+  const { error, busy, run } = useSheetSave(onSave);
 
   const setSub = (i, v) => setSubtasks((prev) => prev.map((s, idx) => (idx === i ? v : s)));
   const save = () => {
@@ -1452,7 +1496,7 @@ function TemplateModal({ onClose, onSave }) {
     const patch = {};
     if (priority) patch.priority = priority;
     if (status) patch.status = status;
-    onSave({
+    run({
       name: name.trim(),
       description: description.trim(),
       patch,
@@ -1463,8 +1507,9 @@ function TemplateModal({ onClose, onSave }) {
   return (
     <Modal title="New Template" onClose={onClose} footer={
       <>
+        <SaveError>{error}</SaveError>
         <button style={btn('ghost')} onClick={onClose}>Cancel</button>
-        <button style={btn('primary')} onClick={save}>Add Template</button>
+        <button style={btn('primary')} disabled={busy} onClick={save}>Add Template</button>
       </>
     }>
       <Field label="Name"><input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. New hire onboarding" style={inputStyle} /></Field>
@@ -1605,15 +1650,17 @@ const KIND_COLOR = { task: NX.blue, project: NX.green, portfolio: NX.purple, tea
 export function DeletedTasksTab({ store, scope = 'all' }) {
   const { nameOf } = store;
   const [rows, setRows] = useState(null);   // null = loading
+  const [failed, setFailed] = useState(false);
   const [busyId, setBusyId] = useState('');
   const [err, setErr] = useState('');
   const [picked, setPicked] = useState(() => new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
 
   const load = () => {
+    setFailed(false);
     api.getRecycleBin(scope === 'mine' ? 'mine' : undefined)
       .then((r) => setRows(Array.isArray(r) ? r : []))
-      .catch(() => setRows([]));
+      .catch(() => setFailed(true));
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, [scope]);
@@ -1726,13 +1773,13 @@ export function DeletedTasksTab({ store, scope = 'all' }) {
           ? 'Tasks you deleted, and tasks you were assigned that someone else deleted. They stay here for 90 days - restore one, or remove it for good.'
           : 'Everything deleted across the workspace. Items stay here for 90 days and can be restored - after that they are removed for good.'} />
       {err && <div style={{ marginBottom: 12, fontSize: 13, color: NX.redInk }}>{err}</div>}
-      {rows === null ? (
-        <LoadingState />
-      ) : rows.length === 0 ? (
-        <EmptyState icon={Trash2} title="Recycle Bin Is Empty"
-          hint={mine
-            ? 'Tasks you delete - and tasks assigned to you that someone else deletes - show up here for 90 days before they are gone for good.'
-            : 'Tasks people delete show up here for 90 days before they are gone for good.'} />
+      {failed || !rows?.length ? (
+        <AsyncSection error={failed} loading={rows === null} skeleton={<LoadingState />} isEmpty
+          errorMessage="The Recycle Bin could not be loaded." retryLabel="Try Again" onRetry={() => { setRows(null); load(); }}
+          emptyContent={<EmptyState icon={Trash2} title="Recycle Bin Is Empty"
+            hint={mine
+              ? 'Tasks you delete - and tasks assigned to you that someone else deletes - show up here for 90 days before they are gone for good.'
+              : 'Tasks people delete show up here for 90 days before they are gone for good.'} />} />
       ) : (
         <div style={{ ...card, padding: 6 }}>
           {/* Select-all and the batch actions, in one row above the list. The
@@ -1811,13 +1858,15 @@ const ACTIVITY_ICON = {
 function ActivityTab({ store }) {
   const { nameOf } = store;
   const [rows, setRows] = useState(null); // null = loading
+  const [failed, setFailed] = useState(false);
+  const [again, setAgain] = useState(0);
   useEffect(() => {
     let alive = true;
     api.getGlobalTaskActivity()
       .then((r) => { if (alive) setRows(Array.isArray(r) ? r : []); })
-      .catch(() => { if (alive) setRows([]); });
+      .catch(() => { if (alive) setFailed(true); });
     return () => { alive = false; };
-  }, []);
+  }, [again]);
 
   // A save's per-field history rows (Oct 22 2026) read as one line here, and
   // one person's bulk edit across many tasks as one expandable line.
@@ -1836,10 +1885,10 @@ function ActivityTab({ store }) {
   return (
     <div>
       <SectionHead title="Activity Log" hint="A running history of everything that happened across tasks and projects." />
-      {rows === null ? (
-        <LoadingState label="Loading activity…" />
-      ) : sorted.length === 0 ? (
-        <EmptyState icon={ActivityIcon} title="No Activity Yet" hint="Actions across the workspace will show up here." />
+      {!sorted.length ? (
+        <AsyncSection error={failed} loading={rows === null} skeleton={<LoadingState label="Loading activity…" />} isEmpty
+          errorMessage="The activity log could not be loaded." retryLabel="Try Again" onRetry={() => { setFailed(false); setAgain((n) => n + 1); }}
+          emptyContent={<EmptyState icon={ActivityIcon} title="No Activity Yet" hint="Actions across the workspace will show up here." />} />
       ) : (
         <div style={{ ...card, padding: 6 }}>
           {sorted.map((e) => {

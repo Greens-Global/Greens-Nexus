@@ -22,7 +22,10 @@
 //             so "lunch for May 5" is a date, not a person called May. A
 //             date already gone (this year's March 2 in October) is left in
 //             the name, never moved to next year - due dates are never in
-//             the past (DateField noPast). A possessive ("tomorrow's
+//             the past (DateField noPast). A weekday beside a written date
+//             ("Friday 11/6", "November 6 (Friday)") is one phrase and the
+//             written date is the date; when the two disagree or it has
+//             gone, nothing is set. A possessive ("tomorrow's
 //             meeting", "this week's report", "Monday's call") is part of
 //             the name, never a date.
 //   Priority  urgent / urgently where they end a phrase ("fix the gate,
@@ -90,6 +93,13 @@ function monthDay(today, m, d, y) {
   return dateOf(today.getFullYear(), m, d);
 }
 
+// A date written out: month and day, or US numbers.
+const WRITTEN_RULES = [
+  [new RegExp(`\\b${MONTH_RE}\\.? (\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?\\b`), (m, t) => monthDay(t, monthIndex(m[1]), Number(m[2]), Number(m[3]) || 0), true],
+  [new RegExp(`\\b(?:the )?(\\d{1,2})(?:st|nd|rd|th)? of ${MONTH_RE}\\b`), (m, t) => monthDay(t, monthIndex(m[2]), Number(m[1]), 0), true],
+  [/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/, (m, t) => monthDay(t, Number(m[1]) - 1, Number(m[2]), Number(m[3]) || 0), true],
+];
+
 // [regex, (match, today) => Date | null, strict] - the first that matches
 // wins. A strict rule counts only after due / by / on / before / until or
 // where it ends the phrase (see `placed`).
@@ -117,10 +127,18 @@ const DATE_RULES = [
     return m[1] === 'this ' && dow === t.getDay() ? t : nextWeekday(t, dow);
   }],
   [new RegExp(`\\b(${WEEKDAYS.join('|')})\\b`), (m, t) => nextWeekday(t, WEEKDAYS.indexOf(m[1])), true],
-  [new RegExp(`\\b${MONTH_RE}\\.? (\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?\\b`), (m, t) => monthDay(t, monthIndex(m[1]), Number(m[2]), Number(m[3]) || 0), true],
-  [new RegExp(`\\b(?:the )?(\\d{1,2})(?:st|nd|rd|th)? of ${MONTH_RE}\\b`), (m, t) => monthDay(t, monthIndex(m[2]), Number(m[1]), 0), true],
-  [/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/, (m, t) => monthDay(t, Number(m[1]) - 1, Number(m[2]), Number(m[3]) || 0), true],
+  ...WRITTEN_RULES,
 ];
+
+// A weekday standing beside a written date, either way round: "Friday
+// 1/8/2027", "next Friday, January 8", "11/6 (Friday)". One phrase, one date.
+const DAY_WORD = `(?:this coming |coming |this |next )?(?:${WEEKDAYS.join('|')})`;
+const BESIDE = '(?:, ?| )\\(?(?:the |on )?';
+const PAIR_RULES = WRITTEN_RULES.flatMap(([re, fn]) => [
+  [new RegExp(`\\b${DAY_WORD}${BESIDE}${re.source}\\)?`), re, fn],
+  [new RegExp(`${re.source}${BESIDE}${DAY_WORD}\\b\\)?`), re, fn],
+]);
+const QUALIFIED = new RegExp(`\\b(?:this|coming|next) (?:${WEEKDAYS.join('|')})\\b`);
 
 // A strict date phrase: led by a due word, or ending the phrase.
 const STRONG_LEAD = /^(?:due|by|on|before|until)\b/;
@@ -239,13 +257,31 @@ export function parseSpokenTask(text, { people = [], today, myEmail = '', ignore
 
   // Dates first: "lunch for May 5" is a date, not a person called May.
   if (!skip.has('date')) {
-    for (const [re, fn, strict] of DATE_RULES) {
+    // A weekday beside a written date: the written one is the date. When the
+    // two disagree, or it has gone, neither is read - not even the weekday.
+    const unread = [];
+    for (const [re, written, fn] of PAIR_RULES) {
+      const g = new RegExp(LEAD + re.source, 'g');
+      let m;
+      while (!out.dueOn && (m = g.exec(lower))) {
+        const end = m.index + m[0].length;
+        if (!free(m.index, end)) continue;
+        const d = fn(written.exec(m[0]), day);
+        const said = WEEKDAYS.findIndex((w) => m[0].includes(w));
+        if (d && d >= day && d.getDay() === said && !POSSESSIVE.test(lower.slice(end)) && (QUALIFIED.test(m[0]) || placed(lower, m))) {
+          out.dueOn = iso(d);
+          take('date', m.index, end, out.dueOn);
+        } else unread.push([m.index, end]);
+      }
+    }
+    const readable = (s, e) => free(s, e) && !unread.some(([a, b]) => s < b && e > a);
+    if (!out.dueOn) for (const [re, fn, strict] of DATE_RULES) {
       const g = new RegExp(LEAD + re.source, 'g');
       let m;
       let hit = false;
       while ((m = g.exec(lower))) {
         if (!m[0]) { g.lastIndex += 1; continue; }
-        if (!free(m.index, m.index + m[0].length) || (strict && !placed(lower, m))) continue;
+        if (!readable(m.index, m.index + m[0].length) || (strict && !placed(lower, m))) continue;
         // A possessive ("tomorrow's meeting", "this week's report",
         // "Monday's call") is part of the name, never a due date.
         if (POSSESSIVE.test(lower.slice(m.index + m[0].length))) continue;

@@ -2,7 +2,7 @@
 // point of the tax reports is to create tax projections"). The closed months
 // are the ledger's; each month left is the larger of what is already posted
 // for it and the same month last year, account by account - depreciation or a
-// property tax already posted for December is actual, never guessed twice. A
+// property tax already posted for December is actual, never guessed twice.
 // An account the books stopped using is not expected again, and one that is new
 // this year goes on at its own average (2026: Texas insurance moved from one
 // account to another, and last December's bill would have counted twice). A
@@ -34,8 +34,10 @@ const asSections = (map) => PL.map((key) => ({ key, accounts: [...map.values()].
 /**
  * rows = GET /accounting/reports/buckets?by=month over this year and the last
  * ([{ account_no, title, section, bucket, debit, credit }]).
- * -> { actual, rest, all: buildReturn results, months: [{ month, actual, net, last }], closed }
- * `typed` = { [lineId]: the rest of the year a person typed }.
+ * -> { actual, rest, all, last: buildReturn results (`last` = the year before), months: [{ month, actual, net, last }], closed }
+ * `typed` = { [lineId]: what the whole year comes to on a line, from the rest of
+ * the year a person typed }: kept as the YEAR so that a month closing never
+ * counts the same money twice. Once more than that is posted, nothing is left.
  */
 export function projectReturn(profile, rows, { months, closed, maps = {}, typed = {} }) {
   const posted = new Map(); const info = new Map();
@@ -48,7 +50,7 @@ export function projectReturn(profile, rows, { months, closed, maps = {}, typed 
     if (!info.has(code)) info.set(code, { code, title: r.title || '', section: r.section });
   });
   const at = (code, m) => posted.get(`${code}|${m}`) || 0;
-  const actual = new Map(); const rest = new Map(); const all = new Map(); const booked = new Set();
+  const actual = new Map(); const rest = new Map(); const all = new Map(); const last = new Map(); const booked = new Set();
   const series = months.map((m, i) => ({ month: m, actual: i < closed, net: 0, last: 0 }));
   info.forEach((a, code) => {
     let done = 0; let left = 0;
@@ -66,13 +68,17 @@ export function projectReturn(profile, rows, { months, closed, maps = {}, typed 
       if (!YEARLY.has(code)) { series[i].net += sign * use; series[i].last += sign * was; }
     });
     actual.set(code, { ...a, amount: done }); rest.set(code, { ...a, amount: left }); all.set(code, { ...a, amount: done + left });
+    last.set(code, { ...a, amount: months.reduce((t, m) => t + at(code, back(m)), 0) });
   });
   const build = (map) => buildReturn(profile, asSections(map), { maps });
-  const out = { actual: build(actual), rest: build(rest), all: build(all), months: series.map((s) => ({ ...s, net: round2(s.net), last: round2(s.last) })), closed, booked: [...booked] };
+  const out = { actual: build(actual), rest: build(rest), all: build(all), last: build(last), months: series.map((s) => ({ ...s, net: round2(s.net), last: round2(s.last) })), closed, booked: [...booked] };
   // A typed estimate replaces a line's rest of the year; the totals follow it.
   const defs = linesOf(FORMS[profile.form]);
   const ids = Object.keys(typed || {}).filter((id) => defs.get(id)?.sign && Number.isFinite(Number(typed[id])));
-  if (ids.length) { withTyped(out.rest, typed, ids, () => 0); withTyped(out.all, typed, ids, (id) => out.actual.value(id)); }
+  if (ids.length) {
+    const left = Object.fromEntries(ids.map((id) => { const n = round2(Number(typed[id]) - out.actual.value(id)); return [id, Number(typed[id]) && Math.sign(n) !== Math.sign(Number(typed[id])) ? 0 : n]; }));
+    withTyped(out.rest, left, ids, () => 0); withTyped(out.all, left, ids, (id) => out.actual.value(id));
+  }
   return out;
 }
 function withTyped(ret, typed, ids, base) {

@@ -76,9 +76,11 @@ function micError(e) {
 
 /**
  * { recording, seconds, error, start(), stop(), cancel() }. stop() hands the
- * clip to onDone(file); cancel() throws it away.
+ * clip to onDone(file); cancel() throws it away. `keepOnLeave`: the box going
+ * away mid-recording hands the clip over too, for a caller whose onDone still
+ * has somewhere to put it (a task's kept draft); others keep nothing.
  */
-export function useVoiceRecorder(onDone) {
+export function useVoiceRecorder(onDone, { keepOnLeave = false } = {}) {
   const [recording, setRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [error, setError] = useState('');
@@ -140,10 +142,11 @@ export function useVoiceRecorder(onDone) {
     return () => clearInterval(t);
   }, [recording, stop]);
 
-  // Leaving the note mid-recording keeps nothing and frees the microphone
-  // (the recorder's onstop stops the tracks).
+  // Leaving the note mid-recording keeps nothing (unless `keepOnLeave`) and
+  // frees the microphone (the recorder's onstop stops the tracks).
+  const keepLeft = useRef(keepOnLeave);
   useEffect(() => () => {
-    keep.current = false;
+    if (!keepLeft.current) keep.current = false;
     const r = rec.current;
     try { r?.stop(); } catch { try { r?.stream?.getTracks().forEach((t) => t.stop()); } catch { /* gone */ } }
   }, []);

@@ -81,15 +81,27 @@ export default function TeamsView({ onNavigate, actions }) {
     [teams],
   );
 
+  // Edit Team opens from the list and from a team's own page.
+  const teamModal = editing && (
+    <TeamModal
+      team={editing.id ? editing : null}
+      onClose={() => setEditing(null)}
+      onDelete={editing.id ? () => dialog.confirm(`Delete "${editing.name}"? This can't be undone.`, { title: 'Delete Team?', hold: true, holdMs: HOLD_MAJOR_MS, confirmText: 'Delete Team', doneText: 'Deleted', onConfirm: async () => { await deleteTeam(editing.id); setEditing(null); } }) : null}
+    />
+  );
+
   if (detailId) {
     const team = teams.find((d) => d.id === detailId);
     if (!team) { setDetailId(null); return null; }
     return (
-      <TeamDetail
-        team={team} teamProjects={projectsOf(team)}
-        onBack={() => setDetailId(null)}
-        onEdit={() => setEditing(team)} onNavigate={onNavigate} actions={actions}
-      />
+      <>
+        <TeamDetail
+          team={team} teamProjects={projectsOf(team)}
+          onBack={() => setDetailId(null)}
+          onEdit={() => setEditing(team)} onNavigate={onNavigate} actions={actions}
+        />
+        {teamModal}
+      </>
     );
   }
 
@@ -191,13 +203,7 @@ export default function TeamsView({ onNavigate, actions }) {
         )}
       </div>
 
-      {editing && (
-        <TeamModal
-          team={editing.id ? editing : null}
-          onClose={() => setEditing(null)}
-          onDelete={editing.id ? () => dialog.confirm(`Delete "${editing.name}"? This can't be undone.`, { title: 'Delete Team?', hold: true, holdMs: HOLD_MAJOR_MS, confirmText: 'Delete Team', doneText: 'Deleted', onConfirm: async () => { await deleteTeam(editing.id); setEditing(null); } }) : null}
-        />
-      )}
+      {teamModal}
     </div>
   );
 }
@@ -561,7 +567,7 @@ export function TeamModal({ team, onClose, onDelete, personal = false }) {
       onClose();
     } catch (e) {
       setSaving(false);
-      dialog.alert('Could not save the team.');
+      dialog.alert(e?.message || 'Could not save the team.');
     }
   };
 
@@ -814,11 +820,13 @@ function TeamOverviewTab({ team, teamProjects, onSeeMembers, onNavigate }) {
   );
 }
 
+const sayRefused = (e) => dialog.alert(e?.message || 'The team could not be changed.');
+
 function AddMemberInline({ team, people, onDone, addButton = false }) {
   const { updateTeam } = useTasks();
   const add = (email) => {
     if (!email) return;
-    updateTeam(team.id, { memberIds: [...(team.memberIds || []), email] }).catch(() => {});
+    updateTeam(team.id, { memberIds: [...(team.memberIds || []), email] }).catch(sayRefused);
     onDone();
   };
   return addButton
@@ -830,7 +838,7 @@ function TeamMembersTab({ team }) {
   const { nameOf, updateTeam } = useTasks();
   const people = usePeople();
   const members = team.memberIds || [];
-  const remove = async (email) => { if (await dialog.confirm(`Remove ${nameOf(email)} from ${team.name}?`, { title: 'Remove Member', confirmText: 'Remove', danger: true })) updateTeam(team.id, { memberIds: members.filter((e) => e !== email) }).catch(() => {}); };
+  const remove = async (email) => { if (await dialog.confirm(`Remove ${nameOf(email)} from ${team.name}?`, { title: 'Remove Member', confirmText: 'Remove', danger: true })) updateTeam(team.id, { memberIds: members.filter((e) => e !== email) }).catch(sayRefused); };
 
   return (
     <div style={{ maxWidth: 640, margin: '0 auto' }}>

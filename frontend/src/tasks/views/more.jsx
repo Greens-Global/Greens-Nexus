@@ -2,7 +2,7 @@
 // gallery), Workload (per-assignee load). Ported from the export's
 // NexusTimelineView / NexusFilesView / NexusWorkloadView to the Nexus idiom.
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { LoadingState } from '../../components/AsyncState';
+import { ErrorBanner, LoadingState } from '../../components/AsyncState';
 import { Diamond, File, FileImage, FileText, Paperclip, Search, AlertTriangle, Download, ChevronDown, ChevronRight, CornerDownRight, ListTree, Check, HardDrive, ExternalLink, Link2, Layers } from 'lucide-react';
 import { api } from '../../api';
 import { NX, FONT, btn, input as inputStyle, STATUS_META } from '../theme';
@@ -555,18 +555,34 @@ function iconFor(kind) {
   if (kind === 'doc') return <FileText size={18} style={{ color: NX.blueInk }} />;
   return <File size={18} style={{ color: NX.dim }} />;
 }
+const FILE_LISTS = 500;   // tasks one read answers for (routers/tasks.py MAX_FILE_LISTS)
+
 export function FilesView({ tasks, onOpen, nameOf }) {
-  const [rows, setRows] = useState(null);
+  const [atts, setAtts] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [again, setAgain] = useState(0);
   const [query, setQuery] = useState('');
   const [view, setView] = useState(null);   // attachment open in the in-app viewer
+  // Read again only when a task with files changed, not on every refresh of the
+  // task list (a new array each time, usually with nothing new in it).
+  const wanted = useMemo(() => tasks.filter((t) => (t.attachmentIds || []).length)
+    .map((t) => `${t.id}|${t.modifiedAt || ''}|${t.attachmentIds.join()}`).sort().join('\n'), [tasks]);
   useEffect(() => {
     let alive = true;
-    const withAtt = tasks.filter((t) => (t.attachmentIds || []).length);
-    if (!withAtt.length) { setRows([]); return; }
-    Promise.all(withAtt.map((t) => api.getTaskAttachments(t.id).then((as) => (as || []).map((a) => ({ a, t }))).catch(() => [])))
-      .then((all) => { if (alive) setRows(all.flat().sort((x, y) => String(y.a.addedAt || '').localeCompare(String(x.a.addedAt || '')))); });
+    const ids = wanted ? wanted.split('\n').map((x) => x.split('|')[0]) : [];
+    const reads = [];
+    for (let i = 0; i < ids.length; i += FILE_LISTS) reads.push(api.getTaskAttachmentsOf(ids.slice(i, i + FILE_LISTS)));
+    Promise.all(reads)
+      .then((all) => { if (alive) { setAtts(all.flat()); setFailed(false); } })
+      .catch(() => { if (alive) setFailed(true); });
     return () => { alive = false; };
-  }, [tasks]);
+  }, [wanted, again]);
+  const rows = useMemo(() => {
+    if (!atts) return null;
+    const byId = new Map(tasks.map((t) => [t.id, t]));
+    return atts.filter((a) => byId.has(a.taskId)).map((a) => ({ a, t: byId.get(a.taskId) }))
+      .sort((x, y) => String(y.a.addedAt || '').localeCompare(String(x.a.addedAt || '')));
+  }, [atts, tasks]);
 
   const files = useMemo(() => {
     if (!rows) return [];
@@ -582,10 +598,16 @@ export function FilesView({ tasks, onOpen, nameOf }) {
           <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: NX.faint }} />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search files or tasks…" style={{ ...inputStyle, paddingLeft: 32 }} />
         </div>
-        <span style={{ fontSize: 12, color: NX.dim }}>{files.length} file{files.length === 1 ? '' : 's'}</span>
+        {rows && <span style={{ fontSize: 12, color: NX.dim }}>{files.length} file{files.length === 1 ? '' : 's'}</span>}
       </div>
-      {rows === null ? <LoadingState />
-        : files.length === 0 ? <EmptyState icon={Paperclip} title="No Attachments Yet" hint="Files attached to any task show up here." />
+      {failed && (
+        <div style={{ marginBottom: 12 }}>
+          <ErrorBanner message={rows ? 'The files could not be refreshed - some may be missing.' : 'The files could not be loaded.'}
+            retryLabel="Try Again" onRetry={() => { setFailed(false); setAgain((n) => n + 1); }} />
+        </div>
+      )}
+      {rows === null ? (failed ? null : <LoadingState />)
+        : files.length === 0 ? (!failed && <EmptyState icon={Paperclip} title="No Attachments Yet" hint="Files attached to any task show up here." />)
           : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 12 }}>
               {files.slice(0, 200).map(({ a, t }) => {

@@ -104,7 +104,7 @@ function ReviewItem({ review, location, canReply, onChange, mark = '' }) {
   async function remove() {
     setErr('')
     await api.deleteGbpReply(review.id)
-    onChange({ ...review, replied: false, reply: '', repliedBy: '', repliedByName: '', repliedAt: '', replyUpdatedAt: '' })
+    onChange({ ...review, replied: false, reply: '', repliedBy: '', repliedByName: '', repliedVia: '', repliedAt: '', replyUpdatedAt: '' })
   }
 
   async function toggleHistory() {
@@ -156,7 +156,7 @@ function ReviewItem({ review, location, canReply, onChange, mark = '' }) {
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
               <span style={{ fontSize: 12, color: C.gray500 }}>
                 {review.repliedBy
-                  ? `Replied by ${review.repliedByName || review.repliedBy} on ${formatDateTime(review.repliedAt)}`
+                  ? `Replied by ${review.repliedByName || review.repliedBy}${review.repliedVia ? ` using ${review.repliedVia}` : ''} on ${formatDateTime(review.repliedAt)}`
                   : `Replied in Google directly${review.replyUpdatedAt ? ` on ${formatDateTime(review.replyUpdatedAt)}` : ''}`}
               </span>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -217,7 +217,7 @@ function ReviewItem({ review, location, canReply, onChange, mark = '' }) {
               ? <div style={{ fontSize: 12, color: C.gray400 }}>Nothing has been done to this review from Nexus yet.</div>
               : history.map((h, i) => (
                 <div key={i} style={{ fontSize: 12, color: h.ok ? C.gray600 : C.red600, padding: '3px 0' }}>
-                  <strong style={{ fontWeight: 500 }}>{h.byName || h.by}</strong> {ACTION_LABEL[h.action] || h.action}
+                  <strong style={{ fontWeight: 500 }}>{h.byName || h.by}</strong> {ACTION_LABEL[h.action] || h.action}{h.via ? ` using ${h.via}` : ''}
                   {' '}&middot; {formatDateTime(h.at)}
                   {!h.ok && <> &middot; Google refused it: {h.error}</>}
                 </div>

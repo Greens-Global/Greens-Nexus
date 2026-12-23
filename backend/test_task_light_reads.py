@@ -241,6 +241,54 @@ class SearchTests(Base):
         self.assertLess(self.built(lambda: T.search_everything(q="zz", limit=6, user=BOSS, db=self.db)), 1)
 
 
+class StatesTests(Base):
+    """GET /tasks/states: up to 50 tasks, answered in a handful of statements."""
+
+    def test_it_admits_exactly_what_opening_each_task_would(self):
+        ids = [t.id for t in self.db.query(models.Task).all()]
+        self.assertGreater(len(ids), 40)
+        for walls in (False, True):
+            self.walls(walls)
+            for user in EVERYONE:
+                want = set()
+                for i in ids[:50] + [self.leaf.id, self.sub.id, self.multi.id]:
+                    try:
+                        want.add(T._wall_task(self.db, user, i).id)
+                    except T.HTTPException:
+                        pass
+                got = set()
+                for i in range(0, len(ids), 50):
+                    got |= set(T.task_states(ids=",".join(ids[i:i + 50]), user=user, db=self.db)["tasks"])
+                self.assertEqual(got & set(ids[:50] + [self.leaf.id, self.sub.id, self.multi.id]), want,
+                                 (user["email"], walls))
+
+    def test_a_private_subtask_is_seen_through_its_ancestors_project(self):
+        deep = self.task("Deep", access_level="restricted", parent_task_id=self.mid.id, owner_email=BOSS["email"])
+        lost = self.task("Lost", access_level="restricted", parent_task_id=self.private.id, owner_email=BOSS["email"])
+        got = T.task_states(ids=f"{deep.id},{lost.id},nothing", user=OUTSIDER, db=self.db)["tasks"]
+        self.assertEqual(set(got), {deep.id})
+
+    def test_the_statements_do_not_grow_with_the_tasks(self):
+        rows = [self.task(f"P{i}", access_level="restricted", project_id=self.shut_proj.id, owner_email=BOSS["email"])
+                for i in range(30)]
+        # ...and subtasks that reach a project only through their parent.
+        rows += [self.task(f"S{i}", access_level="restricted", parent_task_id=self.mid.id, owner_email=BOSS["email"])
+                 for i in range(15)]
+        ids = ",".join(t.id for t in rows)
+        sent = []
+
+        def count(*_a):
+            sent.append(1)
+        event.listen(database.engine, "before_cursor_execute", count)
+        try:
+            self.db.expunge_all()
+            got = T.task_states(ids=ids, user=MEMBER, db=self.db)["tasks"]
+        finally:
+            event.remove(database.engine, "before_cursor_execute", count)
+        self.assertEqual(len(got), 45)
+        self.assertLessEqual(len(sent), 12)
+
+
 def _old_profile(db, user, email):
     """The task half of GET /tasks/people/{email} as it read before."""
     manager = is_manager(user)

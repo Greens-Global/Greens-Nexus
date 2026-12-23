@@ -250,7 +250,7 @@ describe('Help widget', () => {
     fireEvent.change(input, { target: { value: 'request time off' } });
     fireEvent.click(within(await screen.findByRole('list', { name: 'Help results' })).getAllByRole('button')[0]);
     expect(screen.getByRole('heading', { name: 'Request Time Off' })).toBeTruthy();
-    expect(screen.getByText('Click the Time Off tab.')).toBeTruthy();
+    expect(screen.getByText('Open Workday and click the Time Off tab.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Open in Documentation/ }));
     window.removeEventListener('nexus:navigate', onNav);
     expect(navs).toEqual([{ view: 'support', sub: 'documentation' }]);

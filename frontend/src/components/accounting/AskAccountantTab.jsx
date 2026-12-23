@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { crisisCheck } from '../../lib/crisisSupport';
-import { CalendarDays, ListChecks, MessageCircleQuestion, Plus, Send, Settings, Trash2, UserCheck, UserRound, X } from 'lucide-react';
+import { BookOpen, CalendarDays, ListChecks, MessageCircleQuestion, Plus, Send, Settings, Trash2, UserCheck, UserRound, X } from 'lucide-react';
 import { api } from '../../api';
 import { formatDate, formatDateTime } from '../../lib/datetime';
 import Amount, { formatAmount } from './Amount';
@@ -15,6 +15,7 @@ import { notAvailable } from './LoansTab';
 import { downloadBlob } from './reportModel';
 import { ColumnFilterRow, columnFilterSet, columnFiltersActive, filterRowsByColumns, useColumnFilters } from './columnFilters';
 import { linesFile } from './linesExport';
+import AmaLineSheet from './AmaLineSheet';
 import EntryDetail from './EntryDetail';
 import { takePendingOpen } from '../../lib/pendingOpen';
 import AskAccountantDialog, { LineFacts, PersonSelect, amountText, usePeople } from './AskAccountantDialog';
@@ -24,6 +25,7 @@ import { Avatar, DateField } from '../../tasks/components';
 import { dialog } from '../../ui/dialog';
 import LoadingButton from '../../ui/LoadingButton';
 import { isBypassing } from '../../lib/dialogGuard';
+import { useIsMobile } from '../../lib/useIsMobile';
 import { ANSWER_KEYS, AnswerByCell, answerMatches, answerOptions } from './AmaAnswerBy';
 
 // Accounting -> Reporting -> AMA, Ask My Accountant (Neil, 10/15: "AMA means
@@ -327,7 +329,17 @@ export function SplitCharges({ row, canMove, busy, onMove }) {
   );
 }
 
-// ── The side panel: the line, the thread, a reply ───────────────────────────
+/** The ledger has moved the line off Ask My Accountant: say so, with Resolve. */
+const Reclassed = ({ thread: t, isThread, canClose, busy, onResolve }) => (t.reclassed && t.status !== 'Resolved' ? (
+  <div role="note" style={{ fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}>
+    <span style={{ flex: 1 }}>This line is no longer on the Ask My Accountant account in the ledger - it was reclassed in Intacct.</span>
+    {isThread && canClose && (
+      <button type="button" className="primary-btn" disabled={!!busy} onClick={onResolve} style={{ fontSize: 12, height: 28, padding: '0 10px' }}>Resolve</button>
+    )}
+  </div>
+) : null);
+
+// ── The side panel on a phone: the line, the thread, a reply (a computer has AmaLineSheet) ──
 export function ThreadPanel({ row, me, canEdit, onClose, onChanged, onAsk, onReclass, canMoveGl = true }) {
   const isThread = row.kind === 'thread';
   const [thread, setThread] = useState(null);
@@ -389,7 +401,6 @@ export function ThreadPanel({ row, me, canEdit, onClose, onChanged, onAsk, onRec
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', borderBottom: '1px solid var(--border-color)' }}>
           <MessageCircleQuestion size={16} style={{ color: 'var(--wk-brand-ink, #2b45e1)' }} />
           <h3 style={{ margin: 0, fontSize: 15, flex: 1 }}>{isThread ? 'Question' : 'Ask My Accountant Line'}</h3>
-          <StatusChips r={t} />
           <button type="button" onClick={tryClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
         </div>
         <div className="nx-fill" style={{ overflowY: 'auto', padding: '12px 16px', display: 'grid', gap: 12, alignContent: 'start' }}>
@@ -402,8 +413,8 @@ export function ThreadPanel({ row, me, canEdit, onClose, onChanged, onAsk, onRec
             {row.note && <div style={{ fontSize: 13, marginTop: 4 }}><strong>Note: </strong>{row.note}</div>}
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginTop: 6 }}>
               {t.entryId && (
-                <button type="button" className="acct-drill" onClick={() => setEntry({ id: t.entryId, no: t.entryNo })} style={{ fontSize: 13 }}>
-                  Open the Journal Entry
+                <button type="button" className="secondary-btn" onClick={() => setEntry({ id: t.entryId, no: t.entryNo })} style={{ fontSize: 13, height: 30, padding: '0 10px', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <BookOpen size={14} aria-hidden="true" /> Open Journal Entry
                 </button>
               )}
               {onReclass && <ReclassCell row={row} canMoveGl={canMoveGl} onOpen={onReclass} />}
@@ -411,14 +422,7 @@ export function ThreadPanel({ row, me, canEdit, onClose, onChanged, onAsk, onRec
           </div>
           {isThread && <SplitCharges row={row} canMove={canClose} busy={busy}
             onMove={(c) => act(`relink:${c.lineId}`, () => api.relinkAskThread(t.id, c))} />}
-          {t.reclassed && t.status !== 'Resolved' && (
-            <div role="note" style={{ fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}>
-              <span style={{ flex: 1 }}>This line is no longer on the Ask My Accountant account in the ledger - it was reclassed in Intacct.</span>
-              {isThread && canClose && (
-                <button type="button" className="primary-btn" disabled={!!busy} onClick={() => resolve('')} style={{ fontSize: 12, height: 28, padding: '0 10px' }}>Resolve</button>
-              )}
-            </div>
-          )}
+          <Reclassed thread={t} isThread={isThread} canClose={canClose} busy={busy} onResolve={() => resolve('')} />
           {!isThread ? (
             <div style={{ fontSize: 13, color: 'var(--text-secondary)', display: 'grid', gap: 8 }}>
               <span>This line is parked on the Ask My Accountant account and nobody has asked about it yet.</span>
@@ -785,6 +789,12 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
   const bookkeeper = !!data?.isBookkeeper;
   // CR-13 rework: the push edits the original entry, a few lines at a time.
   const reclassMode = data?.reclassMode || AMA_RECLASS_MODE_DEFAULT;
+  // A computer has one slide-out for a line - its question and its changes
+  // together (AmaLineSheet, Neil, 12/22/2026). A phone keeps the panel and
+  // Change This Line, and so does a server that makes new reclass entries.
+  const isPhone = useIsMobile('(max-width: 640px)');
+  const oneSheet = !isPhone && reclassMode !== 'new_entry';
+  const sheetRow = oneSheet ? open || reclassing : null;
   const awaiting = useMemo(() => all.filter((r) => r.reclass?.status === AWAITING), [all]);
   useEffect(() => {
     if (!wantReclass?.id || loading || !data) return;
@@ -1031,9 +1041,16 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
         </div>
       )}
 
-      {open && <ThreadPanel key={`thread:${open.id}`} row={all.find((r) => r.id === open.id) || open} me={me} canEdit={editor} onClose={() => setOpen(null)} onChanged={load} onAsk={(r) => setAsking(r)}
+      {sheetRow && (
+        <AmaLineSheet key={`line:${sheetRow.id}`} row={all.find((r) => r.id === sheetRow.id) || sheetRow} rows={all} me={me} people={people} canEdit={editor} isBookkeeper={bookkeeper}
+          pushToIntacct={!!data?.pushToIntacct} amaCodes={amaCodes} splitCharges={SplitCharges} reclassed={Reclassed}
+          onClose={() => { setOpen(null); setReclassing(null); }} onChanged={load} onNoteSaved={noteSaved} onAnswerSaved={answerSaved}
+          onReviewSaved={(id, rv) => { const r = all.find((x) => x.lineId === id || x.id === id); if (r) reclassSaved(r, rv); }}
+          onAsked={(t) => { setReclassing(null); setOpen({ ...t, kind: 'thread' }); load(); }} />
+      )}
+      {!oneSheet && open && <ThreadPanel key={`thread:${open.id}`} row={all.find((r) => r.id === open.id) || open} me={me} canEdit={editor} onClose={() => setOpen(null)} onChanged={load} onAsk={(r) => setAsking(r)}
         onReclass={changeOf(open)} canMoveGl={amaCodes.has(open.accountNo)} />}
-      {reclassing && (
+      {!oneSheet && reclassing && (
         <ReclassDialog key={`reclass:${reclassing.id}`} row={all.find((r) => r.id === reclassing.id) || reclassing} side={(all.find((r) => r.id === reclassing.id) || reclassing).otherSide}
           isBookkeeper={bookkeeper} pushToIntacct={!!data?.pushToIntacct} reclassMode={reclassMode} canMoveGl={amaCodes.has(reclassing.accountNo)} onClose={() => setReclassing(null)} onSaved={(rv) => reclassSaved(reclassing, rv)} />
       )}

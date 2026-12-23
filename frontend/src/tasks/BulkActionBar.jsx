@@ -2,7 +2,7 @@
 // assignee, move to project, duplicate, delete. Shared by the project workspace
 // (TasksWorkspace) and My Tasks so the two lists batch-edit the same way.
 // Renders nothing when the selection is empty; the parent owns `selected`.
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { CalendarDays, Copy, Tag, Trash2, X } from 'lucide-react';
 import { bulkFieldsFor, duplicateTaskData, deleteSelectedTasks } from './lib';
 import { NX, FONT, btn, input as inputStyle } from './theme';
@@ -12,6 +12,8 @@ import { CustomFieldInput } from './TaskDetailDrawer';
 import AnchoredMenu from '../components/AnchoredMenu';
 import { LabelPill, canonicalLabel, labelKey, labelsInUse, mergeLabelLists, useLabelColors } from './labels';
 import { dialog } from '../ui/dialog';
+
+const BAR_MAX = 1180;   // the bar on a computer is never wider than this
 
 const emptyFor = (f) => (f?.type === 'people' || f?.type === 'multiselect' ? [] : f?.type === 'checkbox' ? false : '');
 const isBlank = (v) => v == null || v === '' || (Array.isArray(v) && v.length === 0);
@@ -28,6 +30,33 @@ export default function BulkActionBar({ selected, clearSel, store, people, locke
   const [labelMode, setLabelMode] = useState('');   // 'add' | 'remove' | ''
   const addLabelRef = useRef(null);
   const removeLabelRef = useRef(null);
+  // Copies are made one at a time: a second press meanwhile made a second set.
+  const [duplicating, setDuplicating] = useState(false);
+  const copying = useRef(false);
+  // One line on a computer (Neil, 12/22/2026): when the words do not fit the
+  // list the bar sits over, Dates, Duplicate and Delete become their icons
+  // and the label buttons shorten - they come back once there is room.
+  const barRef = useRef(null);
+  const fullWidth = useRef(0);
+  const [compact, setCompact] = useState(false);
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    if (!bar || isMobile || typeof ResizeObserver === 'undefined') return undefined;
+    const host = bar.offsetParent || document.body;
+    const check = () => {
+      if (!host.clientWidth) return;   // not on screen: nothing to measure
+      // ONE measure both ways, the bar's own cap included: judged by the
+      // window alone, a bar wider than its cap went compact and back until
+      // React stopped the screen.
+      const room = Math.min(host.clientWidth - 24, BAR_MAX);
+      if (!compact) { fullWidth.current = bar.scrollWidth; if (bar.scrollWidth > room) setCompact(true); }
+      else if (fullWidth.current && fullWidth.current <= room) setCompact(false);
+    };
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(host);
+    return () => ro.disconnect();
+  }, [compact, isMobile, selected.size]);
   if (!selected.size) return null;
   const { tasks, bulkUpdate } = store;
   const fields = bulkFieldsFor(store.customFields, tasks, selected);
@@ -48,6 +77,8 @@ export default function BulkActionBar({ selected, clearSel, store, people, locke
   const keep = { display: 'inline-flex', flexShrink: 0 };
   const selStyle = { ...inputStyle, width: 'auto', padding: '5px 8px', background: 'rgba(255,255,255,0.14)', color: '#fff', border: '1px solid rgba(255,255,255,0.3)', flexShrink: 0 };
   const duplicate = async () => {
+    if (copying.current) return;
+    copying.current = true; setDuplicating(true);
     const picked = tasks.filter((t) => selected.has(t.id));
     // A copy can be refused - say a project now requires a field the
     // original never had (Oct 13 2026) - and that used to vanish silently.
@@ -56,6 +87,7 @@ export default function BulkActionBar({ selected, clearSel, store, people, locke
       await store.createTask(duplicateTaskData(t)).catch((e) => { failed.push(`"${t.title}": ${e?.message || 'could not be copied'}`); });
     }
     if (failed.length) dialog.alert(`${failed.length} of ${picked.length} could not be duplicated:\n${failed.slice(0, 5).join('\n')}`);
+    copying.current = false; setDuplicating(false);
     clearSel();
   };
   // Phones: the bar takes the floating MobileTaskBar's slot (the parent hides
@@ -64,13 +96,16 @@ export default function BulkActionBar({ selected, clearSel, store, people, locke
   // pinned to the list's bottom with the task bar's "+" sitting on top of it.
   const place = isMobile
     ? { position: 'fixed', left: 12, right: 12, bottom: 'calc(64px + env(safe-area-inset-bottom) + 18px)', zIndex: 2500, padding: '8px 10px' }
-    : { position: 'absolute', left: '50%', bottom: 22, transform: 'translateX(-50%)', zIndex: 30, padding: '10px 14px', maxWidth: 'min(96vw, 1180px)' };
+    // A computer: as wide as its controls, never wider than the list it sits
+    // over (left/right + fit-content - 96vw ignored the left menu and Delete
+    // went out of sight, 12/22/2026). `compact` keeps it to that width.
+    : { position: 'absolute', left: 12, right: 12, bottom: 22, width: 'fit-content', maxWidth: BAR_MAX, marginInline: 'auto', zIndex: 30, padding: '10px 14px' };
+  const word = (text) => (compact ? null : text);
+  const iconBtn = (label) => (compact ? { 'aria-label': label, title: label, style: { ...btn('ghost'), color: '#fff', flexShrink: 0, padding: 6 } } : { style: { ...btn('ghost'), color: '#fff', flexShrink: 0 } });
   return (
-    /* One row: the controls grew when Assign/Move To became searchable
-       pickers and the bar wrapped Delete onto a second line, which reads as
-       two bars. It scrolls sideways rather than wrapping when it runs out
-       of room. */
-    <div className="nx-scroll" style={{ ...place, background: NX.primary, color: '#fff', borderRadius: 12, display: 'flex', alignItems: 'center', gap: 8, boxShadow: '0 10px 30px rgba(0,0,0,0.28)', flexWrap: 'nowrap', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+    /* One row; the sideways scroll is only the last resort for a list too
+       narrow even for the icons. */
+    <div ref={barRef} className="nx-scroll" style={{ ...place, background: NX.primary, color: '#fff', borderRadius: 12, display: 'flex', alignItems: 'center', gap: 8, boxShadow: '0 10px 30px rgba(0,0,0,0.28)', flexWrap: 'nowrap', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
       <span style={{ fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap', flexShrink: 0 }}>{selected.size} selected</span>
       <select onChange={(e) => { if (e.target.value) { bulkUpdate([...selected], { status: e.target.value }); clearSel(); } }} defaultValue="" style={selStyle}>
         <option value="" disabled>Status…</option>
@@ -88,7 +123,7 @@ export default function BulkActionBar({ selected, clearSel, store, people, locke
           drawer. */}
       <span style={keep}>
         <SearchSelect placeholder="Assign…" searchPlaceholder="Search people…"
-          buttonStyle={{ ...selStyle, minWidth: 132 }} emptyText="No people in the directory."
+          buttonStyle={{ ...selStyle, minWidth: compact ? 108 : 132 }} emptyText="No people in the directory."
           options={[{ id: '-', label: 'Unassigned' },
                     ...people.map((p) => ({ id: p.email, label: p.name, keywords: p.email }))]}
           onPick={(id) => { bulkUpdate([...selected], { assigneeIds: id === '-' ? [] : [id] }); clearSel(); }} />
@@ -100,7 +135,7 @@ export default function BulkActionBar({ selected, clearSel, store, people, locke
           out: moving work INTO one is nobody's intent. */}
       <span style={keep}>
         <SearchSelect placeholder="Move To…" searchPlaceholder="Search projects…"
-          buttonStyle={{ ...selStyle, minWidth: 140 }} menuMinWidth={300}
+          buttonStyle={{ ...selStyle, minWidth: compact ? 112 : 140 }} menuMinWidth={300}
           emptyText="No other projects to move into."
           options={[{ id: '-', label: 'No project' },
                     ...(store.projects || []).filter((p) => !p.archived && p.id !== lockedProjectId)
@@ -137,8 +172,9 @@ export default function BulkActionBar({ selected, clearSel, store, people, locke
       {store.bulkDates && (
         <span ref={datesRef} style={keep}>
           <button type="button" onClick={() => setDatesOpen((o) => !o)} aria-expanded={datesOpen}
+            aria-label="Dates" title="Change Dates"
             style={{ ...selStyle, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6, fontFamily: FONT }}>
-            <CalendarDays size={14} />Dates…
+            <CalendarDays size={14} />{word('Dates…')}
           </button>
         </span>
       )}
@@ -155,14 +191,16 @@ export default function BulkActionBar({ selected, clearSel, store, people, locke
         <>
           <span ref={addLabelRef} style={keep}>
             <button type="button" onClick={() => setLabelMode((m) => (m === 'add' ? '' : 'add'))} aria-expanded={labelMode === 'add'}
+              aria-label="Add Label" title="Add Label"
               style={{ ...selStyle, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6, fontFamily: FONT }}>
-              <Tag size={14} />Add Label
+              <Tag size={14} />{compact ? '+ Label' : 'Add Label'}
             </button>
           </span>
           <span ref={removeLabelRef} style={keep}>
             <button type="button" onClick={() => setLabelMode((m) => (m === 'remove' ? '' : 'remove'))} aria-expanded={labelMode === 'remove'}
+              aria-label="Remove Label" title="Remove Label"
               style={{ ...selStyle, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6, fontFamily: FONT }}>
-              Remove Label
+              {compact ? '- Label' : 'Remove Label'}
             </button>
           </span>
         </>
@@ -189,8 +227,8 @@ export default function BulkActionBar({ selected, clearSel, store, people, locke
             onPick={(id) => { sections.move([...selected], id).catch((e) => dialog.alert(e?.message || 'Could not move the tasks.')); clearSel(); }} />
         </span>
       )}
-      <button onClick={duplicate} title="Duplicate the selected tasks" style={{ ...btn('ghost'), color: '#fff', flexShrink: 0 }}><Copy size={14} />Duplicate</button>
-      <button onClick={async () => { if (await dialog.confirm(`Delete ${selected.size} task(s)?`, { title: 'Delete Tasks', confirmText: 'Delete', danger: true })) { const ids = [...selected]; clearSel(); deleteSelectedTasks(store, ids).catch(() => {}); } }} style={{ ...btn('ghost'), color: '#fff', flexShrink: 0 }}><Trash2 size={15} />Delete</button>
+      <button onClick={duplicate} disabled={duplicating} title="Duplicate the selected tasks" {...iconBtn('Duplicate')}><Copy size={14} />{word('Duplicate')}</button>
+      <button onClick={async () => { if (await dialog.confirm(`Delete ${selected.size} task(s)?`, { title: 'Delete Tasks', confirmText: 'Delete', danger: true })) { const ids = [...selected]; clearSel(); deleteSelectedTasks(store, ids).catch(() => {}); } }} {...iconBtn('Delete')}><Trash2 size={15} />{word('Delete')}</button>
       <button onClick={clearSel} title="Clear Selection" aria-label="Clear Selection" style={{ ...btn('ghost'), color: '#fff', padding: 5, flexShrink: 0 }}><X size={16} /></button>
     </div>
   );

@@ -6,7 +6,7 @@
 // role, no teams, and a 12-column grid where a reader wanted a summary. The
 // workspace is still one click away ("View All Tasks"), which is the right home
 // for filtering and bulk edits.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, CheckCircle2, ChevronRight, Circle, FolderKanban, Users, AlertTriangle, Plus, Mail, X, CalendarClock } from 'lucide-react';
 import { api } from '../api';
 import { NX, FONT, btn, card, chip } from './theme';
@@ -59,6 +59,13 @@ export default function PersonView({ email, name, onBack, onOpenProject, onViewA
       .catch((e) => { if (live) setErr(e.message || 'Could not load this person.'); });
     return () => { live = false; };
   }, [email, reload]);
+  // The page as it is now, read again behind what is on screen: after a task
+  // was opened (and perhaps changed) or one was assigned from here.
+  const current = useRef(email);
+  useEffect(() => { current.current = email; }, [email]);
+  const refresh = () => api.getPersonProfile(email)
+    .then((d) => { if (current.current === email) setData(d); })
+    .catch(() => {});
 
   const person = data?.person;
   const identity = IDENTITY_META[person?.identityType];
@@ -69,7 +76,9 @@ export default function PersonView({ email, name, onBack, onOpenProject, onViewA
   // number listed. The filter then CASCADES (Sagar, Oct 27): every tab below
   // shows and counts only the matching tasks, and switching tabs keeps it -
   // it used to clear on a tab click and leave the counts unfiltered.
-  const matches = (t) => (!statusFilter ? true
+  // A Cubby team's task counts for whoever finished it, not for everyone on
+  // the team (`teamsWork`): listed under All, in none of the three figures.
+  const matches = (t) => (!statusFilter ? true : t.teamsWork ? false
     : statusFilter === 'completed' ? t.completed
       : statusFilter === 'overdue' ? (!t.completed && t.dueOn && t.dueOn < today)
         : !t.completed); // 'open'
@@ -99,7 +108,7 @@ export default function PersonView({ email, name, onBack, onOpenProject, onViewA
   // The rollup counts the same rows the list shows - the ASSIGNED bucket,
   // overdue by the viewer's own today - so a number clicked is the number
   // listed (the server's stats used its own clock and a capped list).
-  const assignedRows = data?.tasks?.assigned;
+  const assignedRows = data?.tasks?.assigned?.filter((t) => !t.teamsWork);
   const stats = !assignedRows ? (data?.stats || {}) : {
     open: assignedRows.filter((t) => !t.completed).length,
     overdue: assignedRows.filter((t) => !t.completed && t.dueOn && t.dueOn < today).length,
@@ -308,8 +317,8 @@ export default function PersonView({ email, name, onBack, onOpenProject, onViewA
         </div>
       </AsyncSection>
 
-      {openId && <TaskDetailDrawer taskId={openId} onClose={() => setOpenId(null)} />}
-      {creating && <TaskCreate defaults={creating} onClose={() => setCreating(null)} />}
+      {openId && <TaskDetailDrawer taskId={openId} onClose={() => { setOpenId(null); refresh(); }} />}
+      {creating && <TaskCreate defaults={creating} onClose={() => { setCreating(null); refresh(); }} />}
     </div>
   );
 }

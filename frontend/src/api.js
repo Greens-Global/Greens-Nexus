@@ -595,6 +595,8 @@ export const api = {
   taskAiRephrase: (data) => req("/task-ai/rephrase", { method: "POST", body: JSON.stringify(data), timeoutMs: 120000 }),
   taskAiStatus: () => req("/task-ai/status"),
   getTaskAttachments: (id) => req(`/tasks/${id}/attachments`),
+  // The files of up to 500 tasks in one read (the Files view).
+  getTaskAttachmentsOf: (taskIds) => req("/tasks/attachments/list", { method: "POST", body: JSON.stringify({ taskIds }) }),
   addTaskAttachment: (id, data) => req(`/tasks/${id}/attachments`, { method: "POST", body: JSON.stringify(data) }),
   deleteTaskAttachment: (aid) => req(`/tasks/attachments/${aid}`, { method: "DELETE" }),
   // File versions + Egnyte links (Oct 22 2026) - routers/tasks.py.
@@ -2233,7 +2235,7 @@ export const api = {
   getTaskTablePrefs:   ()             => req("/task-prefs"),
   saveTaskTablePrefs:  (table, data)  => req(`/task-prefs/${encodeURIComponent(table)}`, { method: "PUT", body: JSON.stringify(data) }),
   resetTaskTablePrefs: (table)        => req(`/task-prefs/${encodeURIComponent(table)}`, { method: "DELETE" }),
-  resetAllTaskTablePrefs: ()          => req("/task-prefs", { method: "DELETE" }),
+  resetTaskTableColumns: ()           => req("/task-prefs/reset-columns", { method: "POST" }),
 
   // Guided-tour "seen" state - server-side so it follows the PERSON, not the
   // browser (a localStorage flag re-triggered the auto-tour on every new
@@ -2706,6 +2708,8 @@ export const api = {
   // a preview first, then the push of exactly that preview, and its log.
   previewAskPush:      (ids)      => req('/accounting/ask/reviews/preview', { method: 'POST', body: JSON.stringify({ ids }), timeoutMs: 120_000 }),
   pushAskBatch:        (previewId, ids) => req('/accounting/ask/reviews/push', { method: 'POST', body: JSON.stringify({ previewId, ids }), timeoutMs: 180_000 }),
+  pushAskNow:          (ids)      => req('/accounting/ask/reviews/push-now', { method: 'POST', body: JSON.stringify({ ids }), timeoutMs: 300_000 }),
+  markAskChecked:      (id)       => req(`/accounting/ask/reviews/${id}/checked`, { method: 'POST' }),
   getAskPushLog:       (reviewId = '') => req(`/accounting/ask/push-log${reviewId ? `?review=${encodeURIComponent(reviewId)}` : ''}`),
   exportAskReclasses:  (id = '')  => reqBlob(`/accounting/ask/reviews/export.csv${id ? `?id=${encodeURIComponent(id)}` : ''}`),
   // Push Reclasses as its own page (Neil, 12/21/2026): what waits, the push
@@ -4489,3 +4493,7 @@ api.saveAssetMapLink = (id, link) => req(`/property-assets/${encodeURIComponent(
 api.whatsNewBuilders = () => req('/whats-new/builders');
 // What's New > Release (Neil, 12/21/2026): is dev ready for production - Super Administrators only, read only.
 api.whatsNewRelease = () => req('/whats-new/release');
+// Ask My Accountant's slide-out and entry editor (Neil, 12/22/2026, routers/accounting_ask_review.py): the changes
+// Nexus keeps on one entry's lines, and a saved change taken back before it is pushed.
+api.getAskEntryChanges = (entryId) => req(`/accounting/ask/entries/${encodeURIComponent(entryId)}/changes`);
+api.withdrawAskReclass = (id) => req(`/accounting/ask/reviews/${encodeURIComponent(id)}/withdraw`, { method: 'POST' });

@@ -343,6 +343,90 @@ class MailActionEndpointTests(_DBCase):
         self.assertEqual(self._reload(t.id).status, "in_progress")
 
 
+class SightTests(_DBCase):
+    """The link in an old email does not outlive the person's sight of the task."""
+    OTHER = "ana@greensglobal.com"
+
+    def setUp(self):
+        super().setUp()
+        app = FastAPI()
+        app.include_router(mail_actions.router)
+        self.client = TestClient(app)
+        import auth
+        self.db.query(models.NexusEmployee).delete()
+        self.emp = models.NexusEmployee(id=gen_id(), first_name="Ana", work_email=self.OTHER, status="active")
+        self.db.add(self.emp)
+        self.db.commit()
+        auth.invalidate_external_cache()
+        self.addCleanup(auth.invalidate_external_cache)
+        self.t = self._task(title="Hidden Title", access_level="restricted", follower_emails=[self.OTHER])
+        self.db.add(models.TaskComment(id=gen_id(), task_id=self.t.id, author_email=ME, body="<p>SECRET</p>",
+                                       created_at=now_iso(), internal=False))
+        self.db.commit()
+        self.tok = tma.sign_token(self.t.id, self.OTHER)
+
+    def tearDown(self):
+        self.db.query(models.NexusEmployee).delete()
+        self.db.commit()
+        super().tearDown()
+
+    def _answers(self):
+        out = [self.client.get(f"/mail-actions/page?token={self.tok}&do={do}") for do in ("comment", "extend", "mute")]
+        out.append(self.client.post("/mail-actions/page",
+                                    data={"token": self.tok, "action": "comment", "text": "hi"}))
+        out.append(self.client.post(f"/mail-actions/card?token={self.tok}&action=toggle", content="open"))
+        return out
+
+    def _nothing_shown(self, words):
+        for r in self._answers():
+            self.assertNotEqual(r.status_code, 401)
+            self.assertNotIn("Hidden Title", r.text)
+            self.assertNotIn("SECRET", r.text)
+            self.assertIn(words, r.text)
+        self.assertEqual(self.db.query(models.TaskComment).count(), 1)
+
+    def test_someone_on_the_task_still_gets_the_page(self):
+        r = self.client.get(f"/mail-actions/page?token={self.tok}&do=comment")
+        self.assertIn("Hidden Title", r.text)
+        self.assertIn("SECRET", r.text)
+
+    def test_someone_taken_off_a_private_task_is_told_only_that(self):
+        self.t.follower_emails = []
+        self.db.commit()
+        self._nothing_shown("You can no longer open this task.")
+
+    def test_someone_who_left_sees_nothing(self):
+        import auth
+        self.emp.status = "offboarded"
+        self.db.commit()
+        auth.invalidate_external_cache()
+        self._nothing_shown("Your Nexus access ended when you left")
+
+    def test_a_status_label_a_header_cannot_carry_still_answers(self):
+        st = models.TaskCustomStatus(id="waiting_v", label="Waiting \u2013 Vendor\u2019s \u2705", project_ids=[])
+        self.db.add(st)
+        self.db.commit()
+        self.addCleanup(lambda: (self.db.query(models.TaskCustomStatus).delete(), self.db.commit()))
+        r = self.client.post(f"/mail-actions/card?token={tma.sign_token(self.t.id, ME)}&action=status",
+                             content="waiting_v")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.headers["CARD-ACTION-STATUS"], "Status changed to Waiting - Vendor's")
+
+    def test_extend_goes_by_the_persons_own_day(self):
+        import item_due
+        from datetime import date
+        from unittest import mock
+        self.t.due_on, self.t.due_agreement = "2019-12-20", "accepted"
+        self.db.commit()
+        # Their clock still says 01/01/2020, whatever the server's says.
+        with mock.patch.object(item_due, "local_today", return_value=date(2020, 1, 1)):
+            page = self.client.get(f"/mail-actions/page?token={tma.sign_token(self.t.id, ME)}&do=extend").text
+            self.assertIn("min='2020-01-01'", page)
+            r = self.client.post("/mail-actions/page", data={"token": tma.sign_token(self.t.id, ME),
+                                                             "action": "extend", "text": "2020-01-01"})
+        self.assertIn("Due date moved to 01/01/2020", r.text)
+
+
 class ScheduledRecurrenceTests(_DBCase):
     WEEKLY_MON = {"freq": "weekly", "daysOfWeek": [1]}   # 2026-09-14 and 2026-09-21 are Mondays
 

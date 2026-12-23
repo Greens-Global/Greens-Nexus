@@ -21,6 +21,7 @@ vi.mock('../../api', () => ({
     getGbpReviews: vi.fn(),
     getGbpReviewFeed: vi.fn(),
     replyGbpReview: vi.fn(),
+    getGbpReviewHistory: vi.fn(),
     deleteGbpReply: vi.fn(),
     updateGbpListing: vi.fn(),
     startGbpConnect: vi.fn(),
@@ -158,6 +159,20 @@ describe('GbpTab', () => {
     fireEvent.click(screen.getByRole('button', { name: /Post Reply/ }));
     await waitFor(() => expect(api.replyGbpReview).toHaveBeenCalledWith('rv1', 'Sorry about the gate - it is fixed.'));
     expect(await screen.findByText(/Replied by Amy Lee/)).toBeTruthy();
+  });
+
+  it('a reply posted with an assistant says so, on the review and in its history', async () => {
+    api.getGbpStatus.mockResolvedValue(connected);
+    const done = { ...unreplied, replied: true, reply: 'Fixed.', repliedBy: 'amy@greensglobal.com', repliedByName: 'Amy Lee', repliedVia: 'Claude', repliedAt: '2026-10-06T13:00:00Z' };
+    api.replyGbpReview.mockResolvedValue(done);
+    api.getGbpReviewHistory.mockResolvedValue([{ action: 'reply', byName: 'Amy Lee', via: 'Claude', at: '2026-10-06T13:00:00Z', ok: true }]);
+    render(<GbpTab tab="reputation" tabBarProps={tabBarProps} renderSample={() => <p>SAMPLE PAGE</p>} />);
+    await screen.findByText('The gate was broken.');
+    fireEvent.change(screen.getByPlaceholderText(/Write a reply/), { target: { value: 'Fixed.' } });
+    fireEvent.click(screen.getByRole('button', { name: /Post Reply/ }));
+    expect(await screen.findByText(/Replied by Amy Lee using Claude on/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    expect(await screen.findByText(/replied using Claude/)).toBeTruthy();
   });
 
   it('charts every real review and a cloud word searches the whole list', async () => {

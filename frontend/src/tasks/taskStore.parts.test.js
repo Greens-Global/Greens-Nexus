@@ -24,6 +24,16 @@ describe('two-part first load (11/05/2026)', () => {
     expect(out.map((t) => t.id)).toEqual(['a', 'o1', 'o2']);
     expect(out[1].title).toBe('edited since');            // the held copy wins
   });
+  it('the older part replaces a held copy only when it is the newer one', () => {
+    const at = (h) => `2026-12-22T${h}:00:00+00:00`;
+    const held = [{ ...old('o1'), title: 'stale', modifiedAt: at(10) }, { ...old('o2'), title: 'mine', modifiedAt: at(12) }];
+    const out = withOlder(held, [{ ...old('o1'), title: 'changed', modifiedAt: at(11) }, { ...old('o2'), title: 'before', modifiedAt: at(11) }]);
+    expect(out.map((t) => t.title)).toEqual(['changed', 'mine']);
+  });
+  it('a long-done task deleted while the older part was out does not come back with it', () => {
+    const held = [old('o1'), old('o2')];
+    expect(withOlder([held[1]], [old('o1'), old('o2')], held).map((t) => t.id)).toEqual(['o2']);
+  });
 });
 
 // A collection whose fetch failed is handed over with ok = false (11/17/2026):
