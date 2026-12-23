@@ -20,7 +20,7 @@ export default function NoteTemplatePicker({ onPick, onPickNote, onClose, busy =
     return () => { alive = false; };
   }, []);
   return (
-    <Modal title="New From Template" onClose={onClose} placement="center" width="560px" minHeight="0">
+    <Modal title="New From Template" onClose={onClose} placement="center" width="760px" minHeight="0">
       {mine.length > 0 && (<>
         <div className="nt-tpl-kicker">Your Templates</div>
         <div className="nt-tpl-grid" role="group" aria-label="Your Templates" style={{ marginBottom: 16 }}>
