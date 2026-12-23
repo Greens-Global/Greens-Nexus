@@ -91,6 +91,18 @@ function ChangeLine({ c }) {
   );
 }
 
+/** An entity and everything under it (Urmi, 12/23/2026: 10000 picked must show
+ *  10001's changes): the ledger's parent chain, and Intacct's "15001-1" child
+ *  codes - the server's own rule (accounting._with_children). */
+export function entityFamily(entities, code) {
+  const out = new Set([code]);
+  for (let size = 0; size !== out.size;) {
+    size = out.size;
+    entities.forEach((e) => { if (e.code && (out.has(e.parent_code) || [...out].some((c) => e.code.startsWith(`${c}-`)))) out.add(e.code); });
+  }
+  return out;
+}
+
 /** Ready and History, the switch on the first line. */
 function ViewSwitch({ value, onChange }) {
   return (
@@ -172,12 +184,13 @@ function ReadyView({ view, setView, period, setPeriod, custom, setCustom, from, 
     return [...m.entries()].sort(([a], [b]) => a.localeCompare(b));
   }, [all]);
   const people = useMemo(() => [...new Map(all.map((r) => [r.proposedBy, r.proposedByName || r.proposedBy])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [all]);
-  const rows = useMemo(() => all.filter((r) => (!entity || r.entityCode === entity)
+  const family = useMemo(() => (entity ? entityFamily(entities, entity) : null), [entities, entity]);
+  const rows = useMemo(() => all.filter((r) => (!family || family.has(r.entityCode))
     && (!account || r.accountNo === account || r.toAccount === account)
     && (!who || r.proposedBy === who)
     && (!from || (r.date || '') >= from) && (!to || (r.date || '') <= to)
     && words(text).every((w) => `${r.entryNo} ${r.description} ${r.reclassRef} ${(r.changes || []).map((c) => `${c.before} ${c.after}`).join(' ')}`.toLowerCase().includes(w))),
-  [all, entity, account, who, from, to, text]);
+  [all, family, account, who, from, to, text]);
   const pickable = rows.filter((r) => !r.blocked);
   const pickedRows = all.filter((r) => picked.includes(r.id));
   const toggle = (id) => { if (flow.busy) return; flow.reset(); setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= limit ? p : [...p, id])); };
@@ -333,22 +346,25 @@ function HistoryView({ view, setView, period, setPeriod, custom, setCustom, from
         <div className="acct-lines-wrap" style={{ maxHeight: 'none' }}>
           <EdgeTable edges="ama-push-history" className="acct-lines" style={{ width: '100%', tableLayout: 'fixed' }}>
             <thead><tr>
-              <th style={{ width: 170 }}>When</th><th style={{ width: 150 }}>Who</th><th style={{ width: 110 }}>Entry</th><th style={{ width: 90 }}>Entity</th>
+              <th style={{ width: 170 }}>When</th><th style={{ width: 150 }}>Who</th><th style={{ width: 110 }}>Entry</th>
+              <th className="acct-num" style={{ width: 110 }}>Amount</th><th style={{ width: 90 }}>Entity</th>
               <th>What Changed</th><th style={{ width: 320 }}>Outcome</th><th style={{ width: 230 }}>Actions</th>
             </tr></thead>
             <tbody>
-              {!d.rows.length && <tr><td colSpan={7} style={{ ...muted, fontSize: 13 }}>No push matches.</td></tr>}
+              {!d.rows.length && <tr><td colSpan={8} style={{ ...muted, fontSize: 13 }}>No push matches.</td></tr>}
               {d.rows.map((r) => (
                 <tr key={r.id}>
                   <td>{formatPacificDateTime(r.at)}</td>
                   <td style={wrap}>{r.byName || r.by}</td>
                   <td>{r.entryNo || r.entryKey}{r.date ? <div style={{ ...muted, fontSize: 12 }}>{formatDate(r.date)}</div> : null}</td>
+                  {/* Its own column (Urmi, 12/23/2026); several lines show their total here and their own amounts beside each change. */}
+                  <td className="acct-num">{r.lines.length ? money(Math.round(r.lines.reduce((s, ln) => s + (ln.amount || 0), 0) * 100) / 100) : <span style={muted}>-</span>}</td>
                   <td>{r.entity}</td>
                   <td style={{ ...wrap, fontSize: 13 }}>
                     {!r.lines.length && <span style={muted}>Nexus does not have this push's preview.</span>}
                     {r.lines.map((ln) => (
                       <div key={ln.reviewId || ln.lineNo} style={{ padding: '2px 0' }}>
-                        <span style={muted}>Line {ln.lineNo}, {money(ln.amount)}</span>
+                        <span style={muted}>Line {ln.lineNo}{r.lines.length > 1 ? `, ${money(ln.amount)}` : ''}</span>
                         {ln.changes.map((c) => <ChangeLine key={c.label} c={c} />)}
                       </div>
                     ))}
