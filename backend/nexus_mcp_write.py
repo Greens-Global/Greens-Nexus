@@ -52,6 +52,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import models
+import mcp_pictures as P
 import nexus_mcp_marketing as M
 import secret_box
 import ticket_confidential
@@ -105,6 +106,7 @@ def _tool(name, title, level, description, schema, destructive=False):
                             "openWorldHint": False}}
 
 
+_PX = {"type": "integer", "minimum": 0, "maximum": 20000}
 _CONFIRM_NOTE = (" Two steps: call without `confirm` for a preview, show it to the person, and only if they "
                  "agree call again with the code.")
 _ROW = {"type": "object", "additionalProperties": False, "properties": {
@@ -165,13 +167,39 @@ TOOLS = [
           "chat. Use it to find where 'the operations team' or another group talks before post_to_teams - prefer "
           "a channel over a chat when both fit, and say which one it is. Posts nothing.", _obj({"filter": {"type": "string", "maxLength": 100,
                                              "description": "Only places whose name contains these words."}})),
+    _tool("add_picture", "Add a Picture for Teams", 1,
+          "Get a picture or screenshot ready for post_to_teams. Take the screenshot with your own tools and save it as "
+          "a file (PNG, JPEG, WebP or GIF), look at it, then call this: the answer has a one-time address and the "
+          "command that sends the file there. Then name the picture in post_to_teams. Tells nobody by itself.",
+          _obj({"name": {"type": "string", "minLength": 1, "maxLength": 80,
+                         "description": "What it shows, e.g. 'AMA push before and after'."}}, ("name",))),
+    _tool("mark_up_picture", "Mark Up a Picture", 1,
+          "Draw on a picture add_picture took in, to show people where to look: box, circle, arrow (x,y to x2,y2), "
+          "line, highlight, number (a dot with 1, 2, 3), text (a label), and hide (a solid block over anything "
+          "private). `crop` keeps one part. Coordinates are pixels of that picture, from its top left; its upload "
+          "said how wide and tall it is. Gives a NEW picture id and shows it: look at it, and draw again from the "
+          "first picture if a mark is off. Keep words short and off what they point at.",
+          _obj({"picture": {"type": "string", "maxLength": 80, "pattern": P.ID_PATTERN,
+                            "description": "an id add_picture gave"},
+                "marks": {"type": "array", "maxItems": P.MAX_MARKS, "items": _obj({
+                    "type": {"type": "string", "enum": list(P.SHAPES)}, "x": _PX, "y": _PX, "x2": _PX, "y2": _PX,
+                    "text": {"type": "string", "maxLength": 200, "description": "For number and text."},
+                    "color": {"type": "string", "enum": list(P.COLORS), "description": "Default red."}},
+                    ("type", "x", "y"))},
+                "crop": _obj({"x": _PX, "y": _PX, "x2": _PX, "y2": _PX}, ("x", "y", "x2", "y2"))},
+               ("picture", "marks"))),
     _tool("post_to_teams", "Post to Teams", 2,
           "Post a message as the caller into one of their Teams channels or chats (`to` = an id or the exact name "
           "from teams_places). Plain text: a blank line starts a paragraph, lines starting with '- ' are a "
-          "list, **bold** is bold. Everyone in the channel or chat sees it; it cannot be unsent from here."
+          "list, **bold** is bold. `pictures` = ids from add_picture, shown inside the message: a paragraph that is "
+          "only [picture 1] is where the first goes, others stand at the end. Everyone in the channel or chat sees "
+          "it; it cannot be unsent from here."
           + _CONFIRM_NOTE,
           _obj({"to": {"type": "string", "minLength": 2, "maxLength": 400}, "text": {
-              "type": "string", "minLength": 1, "maxLength": 8000}, "confirm": _CONFIRM}, ("to", "text"))),
+              "type": "string", "minLength": 1, "maxLength": 8000},
+                "pictures": {"type": "array", "maxItems": P.MAX_PICTURES, "items": {
+                    "type": "string", "maxLength": 80, "pattern": P.ID_PATTERN,
+                    "description": "an id add_picture gave"}}, "confirm": _CONFIRM}, ("to", "text"))),
     # Marketing (Neil, 12/22/2026): public Google replies, by Marketing's own access rules.
     *M.WRITE_TOOLS,
     _tool("undo_last", "Undo Last Change", 1,
@@ -575,6 +603,23 @@ def _teams_places(args, user, db, bg):
                     "it is (ask if more than one fits) - then post_to_teams with its id."}
 
 
+def _add_picture(args, user, db, bg):
+    from app_url import public_base
+    P.sweep(user["email"])
+    pid, ticket = P.new_ticket(user["email"], args["name"])
+    url = f"{public_base() or os.getenv('NEXUS_LOCAL_API_URL', 'http://localhost:8000')}/nexus-mcp/pictures/{ticket}"
+    return {"picture": pid, "upload": url, "command": f'curl -sS -T "<the file>" "{url}"',
+            "next": f"Send the file to that address within {P.TICKET_MIN} minutes (once; {P.MAX_UPLOAD // 1048576} MB at "
+                    f"most), then pass the picture id in post_to_teams' pictures ({P.MAX_PICTURES} a message)."}
+
+
+def _mark_up_picture(args, user, db, bg):
+    if not args["marks"] and not args.get("crop"):
+        raise HTTPException(422, "Nothing to draw: give marks, a crop, or both.")
+    out, jpeg = P.mark_up(user["email"], args["picture"], args["marks"], args.get("crop"))
+    return {**out, "next": "Look at it. If it reads well, pass this picture id to post_to_teams.", "_look": jpeg}
+
+
 def _post_to_teams(args, user, db, bg, go: bool):
     import teams_places as tp
     found = tp.places(db, user["email"])
@@ -583,15 +628,25 @@ def _post_to_teams(args, user, db, bg, go: bool):
         raise HTTPException(404, why + (" (" + "; ".join(found["missing"]) + ")" if found["missing"] else ""))
     where = (f"the Teams channel {place['name']} ({place.get('type') or 'Channel'})" if place["kind"] == "channel"
              else f"the Teams chat {place['name']} ({place.get('type') or 'Chat'})")
+    ids = args.get("pictures") or []
+    if len(set(ids)) != len(ids):
+        raise HTTPException(422, "The same picture is named twice.")
+    shots = [P.load(user["email"], pid) for pid in ids]      # not uploaded = said now, not after the yes
     if not go:
+        listed = "".join(f"\n[picture {i}] {pid.rsplit('-', 1)[0]} ({' x '.join(map(str, P.size_of(d)))})"
+                         for i, (pid, d) in enumerate(zip(ids, shots), 1))
         return _preview(user, "post_to_teams", args,
                         f"Posts this in {where} as you, with a small \"(via AI assistant)\" line. Everyone there "
-                        f"sees it and it cannot be unsent from here:\n\n{args['text'].strip()}", place=place)
+                        f"sees it and it cannot be unsent from here:\n\n{args['text'].strip()}"
+                        + (f"\n\nWith {len(ids)} picture{'s' if len(ids) > 1 else ''} in it:{listed}" if ids else ""),
+                        place=place)
     try:
-        msg = tp.post(db, user["email"], place, tp.message_html(args["text"], MARK))
+        body = tp.message_html(args["text"], MARK, [P.tag(i, d) for i, d in enumerate(shots, 1)])
+        msg = tp.post(db, user["email"], place, body, **({"hosted": P.hosted(shots)} if shots else {}))
     except Exception as e:  # noqa: BLE001 - Graph's reason is the answer
         raise HTTPException(502, f"Teams did not take it: {str(e)[:200]}")
     _record(db, user, "post_to_teams", (msg or {}).get("id") or "", 1, None)
+    P.forget(user["email"], ids)
     return _done(f"Posted in {where}.", undo_hint=False, link=(msg or {}).get("webUrl") or "")
 
 
@@ -687,7 +742,8 @@ def _undo_last(args, user, db, bg, only=None):
 _LEVEL1 = {"create_my_task": _create_my_task, "complete_task": lambda a, u, d, b: _set_done(a, u, d, b, True),
            "reopen_task": lambda a, u, d, b: _set_done(a, u, d, b, False), "add_task_comment": _add_task_comment,
            "add_to_my_day": _add_to_my_day, "create_note": _create_note, "undo_last": _undo_last,
-           "teams_places": _teams_places}
+           "teams_places": _teams_places, "add_picture": _add_picture,
+           "mark_up_picture": _mark_up_picture}
 _CONFIRMED = {"create_task": _create_task, "update_task": _update_task, "file_ticket": _file_ticket,
               "reply_to_ticket": _reply_to_ticket, "import_tasks": _import_tasks, "post_to_teams": _post_to_teams,
               "reply_to_review": M.reply_to_review, "reply_to_reviews": M.reply_to_reviews}
@@ -704,7 +760,7 @@ def call(name: str, args: dict, user: dict, db: Session, bg: BackgroundTasks, ap
     Raises HTTPException with the reason a
     write was refused; the router turns it into the tool's error text."""
     if name in _LEVEL1:
-        if name not in ("undo_last", "teams_places"):         # neither one adds anything
+        if name not in ("undo_last", "teams_places", "add_picture", "mark_up_picture"):   # none of them adds a record
             _check_cap(db, user["email"], 1)
         return _undo_last(args, user, db, bg, only) if name == "undo_last" else _LEVEL1[name](args, user, db, bg)
     fn = _CONFIRMED[name]
