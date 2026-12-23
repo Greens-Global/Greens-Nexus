@@ -68,10 +68,10 @@ export default function NexusMcpTokens() {
         <strong style={{ color: 'var(--ink)', fontWeight: 600 }}>Claude:</strong> in Claude&apos;s own Connectors, choose
         Add Custom Connector, paste this address and click Connect. You sign in to Nexus and choose what it may do - no token needed.
       </p>
-      {data.chatgpt && data.marketing > 0 && (
+      {data.chatgpt && (
         <p style={hint}>
           <strong style={{ color: 'var(--ink)', fontWeight: 600 }}>ChatGPT:</strong> it needs a Business or Enterprise
-          workspace, on the web, where an admin adds this same address. It reaches your Marketing reviews and numbers and nothing else in Nexus.
+          workspace, on the web, where an admin adds this same address. It has the same access as Claude.
         </p>
       )}
       <p style={code}>{url}</p>

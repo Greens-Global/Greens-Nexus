@@ -12,8 +12,9 @@ authorization spec asks for, kept as small as it can be:
     stored: the client id IS the client's name and return addresses, signed.
     Only Claude's own return addresses and the person's own computer
     (http://localhost / 127.0.0.1, for Claude Code) are accepted;
-    `NEXUS_MCP_OAUTH_REDIRECTS` adds exact others. ChatGPT (Neil, 12/22/2026:
-    yes, Marketing only - `app_of`) reaches Marketing's tools and nothing else: its return addresses (the fixed
+    `NEXUS_MCP_OAUTH_REDIRECTS` adds exact others. ChatGPT
+    has the same access as Claude (Visesh, 12/23/2026; Marketing only before,
+    Neil, 12/22/2026): its return addresses (the fixed
     connector address and its per-connector `/connector/oauth/<id>` ones) only
     while `NEXUS_MCP_CHATGPT=true` - off unless Neil turns it on (12/17/2026:
     what ChatGPT reads goes to OpenAI).
@@ -189,16 +190,6 @@ def app_of(redirect_uri: str) -> str:
     return "ChatGPT" if (urlparse(redirect_uri).hostname or "") == "chatgpt.com" else ""
 
 
-def _marketing(user: dict, claims: dict, db: Session) -> tuple[int, bool]:
-    """(what the person has in Marketing, whether this app gets only that).
-    ChatGPT reaches Marketing and nothing else (Neil, 12/22/2026)."""
-    have, only = M.level(user, db), app_of(claims["r"]) == "ChatGPT"
-    if only and not have:
-        raise HTTPException(403, "ChatGPT reaches Marketing in Nexus and nothing else, and your Nexus access does not "
-                                 "include Marketing")
-    return have, only
-
-
 def _oauth_error(code: str, text: str, status: int = 400) -> JSONResponse:
     return JSONResponse({"error": code, "error_description": text}, status_code=status)
 
@@ -273,10 +264,9 @@ def read_request(req: str, request: Request, user: dict = Depends(auth.get_curre
     _on()
     _person(request, user, db)
     claims = _request(req)
-    have, only = _marketing(user, claims, db)
     return {"client": claims["n"], "returnsTo": urlparse(claims["r"]).netloc or claims["r"],
-            "canWrite": W.enabled_for(user["email"]) and (have > 1 or not only), "email": user["email"],
-            "marketing": have, "marketingOnly": only}
+            "canWrite": W.enabled_for(user["email"]), "email": user["email"],
+            "marketing": M.level(user, db)}
 
 
 class ApproveBody(BaseModel):
@@ -297,7 +287,6 @@ def approve(body: ApproveBody, request: Request, user: dict = Depends(auth.get_c
     state["iss"] = base(request)
     if not body.allow:
         return {"redirect": claims["r"] + sep + urlencode({"error": "access_denied", **state})}
-    _marketing(user, claims, db)
     code = sign("code", {"e": user["email"].lower(), "n": claims["n"], "r": claims["r"], "c": claims["c"],
                          "w": bool(body.can_write and W.enabled_for(user["email"])),
                          "x": int(time.time()) + CODE_SEC, "nn": uuid.uuid4().hex})
@@ -320,11 +309,11 @@ def _still_allowed(db: Session, email: str) -> bool:
     return nexus_mcp.allowed(email, db)
 
 
-def _bell(db: Session, email: str, name: str, writes: bool, only: bool = False) -> None:
+def _bell(db: Session, email: str, name: str, writes: bool) -> None:
     try:
         from routers.items import _notify
         _notify(db, type="nexus_mcp_connected", recipient=email, title="AI App Connected to Nexus",
-                body=f"{name} can now {'read and make changes in' if writes else 'read'} {'Marketing in ' if only else ''}Nexus as you. "
+                body=f"{name} can now {'read and make changes in' if writes else 'read'} Nexus as you. "
                      "Not you? Revoke it under My Profile > Security.", ref_id="nexus-mcp")
         db.commit()
     except Exception:                         # noqa: BLE001 - the bell never undoes the connection
@@ -370,7 +359,7 @@ def token(grant_type: str = Form(""), code: str = Form(""), redirect_uri: str = 
                                resource_type="nexus-mcp", resource_id=g.id, details="{}", ip_address="",
                                module="settings", kind="create"))
         db.commit()
-        _bell(db, email, g.client_name, g.can_write, app_of(g.redirect_uri) == "ChatGPT")
+        _bell(db, email, g.client_name, g.can_write)
         return _tokens(g, raw)
     if grant_type == "refresh_token":
         g = (db.query(models.NexusMcpGrant).filter(models.NexusMcpGrant.refresh_hash == _sha(refresh_token or ""))

@@ -1,7 +1,7 @@
 """Google reviews from a person's own Claude or ChatGPT (nexus_mcp_marketing.py;
 Neil, 12/22/2026: "only same access that they would have in nexus"). Real Access
 Groups and location groups, a fake Google: who sees and who may answer, the
-preview and its code, what stops a reply, undo, and ChatGPT's Marketing-only
+preview and its code, what stops a reply, undo, and ChatGPT's same-as-Claude
 connection."""
 import json
 import os
@@ -311,23 +311,23 @@ def test_the_daily_limit_counts_every_reply(monkeypatch):
     assert err and "limit" in why
 
 
-# ── ChatGPT: Marketing and nothing else ──────────────────────────────────────
-def test_chatgpt_reaches_marketing_only():
+# ── ChatGPT: the same access as Claude (Visesh, 12/23/2026) ──────────────────
+def test_chatgpt_has_the_same_access_as_claude():
+    for who in (NEIL, AMY, SEJ):
+        assert _names(_connect(who, CHATGPT)) == _names(_connect(who)), who
     hdr = _connect(NEIL, CHATGPT)
-    assert _names(hdr) == {"whoami", "undo_last"} | M.READS | M.WRITES
-    for name in ("my_work", "search_tasks", "get_ticket", "search_kb", "underwriting_deals", "create_my_task", "post_to_teams"):
-        assert "nothing else" in _rpc(hdr, "tools/call", {"name": name, "arguments": {}}).json()["error"]["message"], name
-    said = _rpc(hdr, "initialize").json()["result"]["instructions"]
-    assert "Underwriting" not in said and "Marketing" in said
+    assert {"my_work", "search_tasks", "search_kb", "create_note", "post_to_teams"} | M.READS | M.WRITES <= _names(hdr)
+    said = [_rpc(h, "initialize").json()["result"]["instructions"] for h in (hdr, _connect(NEIL))]
+    assert said[0] == said[1]
     _go(hdr, "reply_to_review", id="r1", text="Thank you!")
     assert _row("r1").replied_via == "ChatGPT"
-    assert _names(_connect(SEJ, CHATGPT)) == {"whoami", "undo_last"}
+    # Someone without Marketing reaches the rest, and still never its tools.
+    assert not _names(_connect(SEJ, CHATGPT)) & (M.READS | M.WRITES) and "my_work" in _names(_connect(SEJ, CHATGPT))
 
 
-def test_chatgpt_cannot_undo_what_was_done_through_claude():
+def test_undo_takes_back_the_latest_change_from_either_app():
     assert not _tool(_connect(NEIL), "create_note", title="Mine")[0]
-    assert _tool(_connect(NEIL, CHATGPT), "undo_last")[1]["done"] is False
-    assert _tool(_connect(NEIL), "undo_last")[1]["done"] is True
+    assert _tool(_connect(NEIL, CHATGPT), "undo_last")[1]["done"] is True
 
 
 def test_turning_chatgpt_off_ends_its_connections(monkeypatch):

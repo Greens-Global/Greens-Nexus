@@ -63,10 +63,11 @@ registration stores nothing (the client id is signed) and accepts only
 Claude's return addresses (`https://claude.ai/api/mcp/auth_callback`,
 `https://claude.com/...`) and `http://localhost` / `127.0.0.1` - add exact
 others with `NEXUS_MCP_OAUTH_REDIRECTS`. ChatGPT (12/17/2026) connects only
-while `NEXUS_MCP_CHATGPT=true` on the server, and reaches MARKETING ONLY
-(Neil, 12/22/2026; see Google Reviews) - its fixed address
+while `NEXUS_MCP_CHATGPT=true` on the server, and has the SAME ACCESS AS
+CLAUDE (Visesh, 12/23/2026: "claude and chatgpt should have same access
+level"; Neil had it Marketing only on 12/22/2026) - its fixed address
 `https://chatgpt.com/connector_platform_oauth_redirect` and its per-connector
-`https://chatgpt.com/connector/oauth/<id>` ones; Marketing only, because what ChatGPT reads goes to
+`https://chatgpt.com/connector/oauth/<id>` ones. What ChatGPT reads goes to
 OpenAI. Every reply that sends the
 browser back carries `iss` (RFC 9207), which ChatGPT expects; authorize sends the browser to the
 app's `/connect-ai` page; the code is one-use, five minutes, PKCE S256 only;
@@ -179,9 +180,8 @@ Plan: https://claude.ai/artifact/X6kgu7zb5dTixzUfJWzDBh. Code:
   the person reads the preview.
 - **Never here:** deleting an older reply, posts, photos, the listing, ad
   changes, leads (customers' contact details).
-- **ChatGPT reaches these tools, `whoami` and `undo_last` (its own replies), and
-  nothing else** (`routers.nexus_mcp.MARKETING_ONLY`) - never widen it without
-  Neil. It needs a ChatGPT Business or Enterprise/Edu workspace, on the web,
+- **ChatGPT has the same access as Claude** (Visesh, 12/23/2026): every tool the
+  person has, by the same checks - never a list of its own. It needs a ChatGPT Business or Enterprise/Edu workspace, on the web,
   where an admin adds the address. Turning `NEXUS_MCP_CHATGPT` off ends every
   ChatGPT connection at its next call.
 - Dev cannot write to Google (`dev_guard.py`), so a reply is only ever posted from
@@ -200,4 +200,4 @@ a module in the "Never" list, needs Neil's decision first. A handler that
 writes commits itself (`_call` rolls the session back after every call) and
 is registered with `write=True`, so clients are told it is not read-only;
 `test_one_tool_writes_and_the_list_is_the_list` names every tool that may.
-A new tool is out of ChatGPT's reach unless it is Marketing's.
+A new tool reaches ChatGPT and Claude alike.
