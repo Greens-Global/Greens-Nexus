@@ -430,6 +430,8 @@ async def propose(body: ReclassBody, who: dict = Depends(caller)):
     Bookkeeper. Once it waits, only a bookkeeper changes it (the answerer can
     never push - Charmi, 34:42)."""
     fields = _line_fields(body)
+    if ama_review.is_detail(fields["line_id"]):
+        raise HTTPException(status_code=409, detail=ama_review.DETAIL_WHY)
     await _limit(who, fields["entity_code"], None)
     to = _text(body.toAccount, 40)
     memo_to = _text(body.newMemo, 1000)
@@ -820,6 +822,24 @@ ENTRY_GONE = ("the ledger no longer has this entry - it was changed in Intacct a
 async def _read_one(rv: dict, use_intacct: bool) -> tuple[dict, Optional[int]]:
     """The entry an AMA line sits on, read in full: from Intacct when it is
     set up on this server, else the Nexus ledger copy (a dry run only)."""
+    if ama_review.is_detail(rv["lineId"]):
+        raise HTTPException(status_code=409, detail=f"Entry {rv['entryNo'] or '?'}: {ama_review.DETAIL_WHY}")
+    charge = ama_review.charge_no(rv["lineId"])
+    if charge:
+        # One charge of a combined line (Charmi, 12/23/2026): read by its own number.
+        if not use_intacct or not assumptions.AMA_EDIT_CARD:
+            raise HTTPException(status_code=409, detail=f"Entry {rv['entryNo'] or '?'}: a card charge is changed on its card transaction, which this server cannot do. Make this change in Intacct.")
+        try:
+            txn = await asyncio.to_thread(intacct_client.read_card_charge, charge)
+        except intacct_client.IntacctError as e:
+            raise HTTPException(status_code=424, detail=f"Entry {rv['entryNo'] or '?'}: {e}") from e
+        batch = ama_review.charge_batch(txn, rv)
+        idx = ama_review.find_line(batch, rv, ama_review.CHARGE + charge)
+        # The charge must be the entity's the change was made for (its reach was checked on that).
+        at = batch["lines"][idx]["location"] if idx is not None else ""
+        if at and rv["entityCode"] and at not in (rv["entityCode"], ((rv["fields"] or {}).get("location") or {}).get("id")):
+            raise HTTPException(status_code=409, detail=f"Entry {rv['entryNo'] or '?'}: this card charge is on entity {at} in Intacct now, not {rv['entityCode']}. Nothing was sent. Refresh the list and look again.")
+        return batch, idx
     if not _UUID.match(rv["entryId"] or ""):
         raise HTTPException(status_code=409, detail=f"Entry {rv['entryNo'] or '?'}: the line has no ledger entry to read. Make this change in Intacct.")
     try:
@@ -1726,10 +1746,14 @@ async def _lines_now_of(row: dict, reviews: dict) -> list[tuple[dict, dict, dict
             behind.append(row["entryNo"])
             continue
         acct_after = next((c["after"] for c in ln["changes"] if c["kind"] == "account"), "") or r.to_account or r.account_no
-        try:
-            data = await accounting._acct_get("/api/internal/entry", {"id": r.entry_id})
-        except HTTPException:
-            data = {}
+        if ama_review.charge_no(r.line_id):
+            # A charge is not a ledger line: it is read again, by its own number, when it is pushed.
+            data = {"lines": [ama_review.charge_now(r.line_id, acct_after, r.amount, r.entity_code or "", r.department_id or "", r.field_changes)]}
+        else:
+            try:
+                data = await accounting._acct_get("/api/internal/entry", {"id": r.entry_id})
+            except HTTPException:
+                data = {}
         hit = ama_review.line_now(data.get("lines") or [], r.line_id, acct_after, r.amount)
         if not hit or str(hit.get("gl_code") or "") != acct_after:
             behind.append(r.entry_no or row["entryNo"])

@@ -191,6 +191,30 @@ class EndpointTests(unittest.TestCase):
         self._base, self._key = accounting._ACCT_BASE, accounting._ACCT_KEY
         accounting._ACCT_BASE, accounting._ACCT_KEY = "http://accounting.invalid", "test-key"
 
+    def test_two_card_charges_alike_are_two_rows_and_a_question_stays_on_its_own(self):
+        """Charmi, 12/23/2026: Intacct's combined line, 40.00, is two charges of 20.00."""
+        from unittest import mock
+
+        import ama_card_memos
+        self.lines = [{**ln("L1", debit=40.0), "memo": "", "description": "Credit card transactions(Amex): Batch Summary Entry"}]
+        parts = {"of": 40.0, "list": [{"id": f"cc:{n}", "amount": 20.0, "memo": w, "words": w, "vendorId": ""} for n, w in ((71, "Gasket"), (72, "Descaler"))]}
+        _as(EDITOR)
+        with mock.patch.object(ama_card_memos, "_for_split", lambda want: ({"L1": parts}, set(), set())), \
+                mock.patch.object(ama_card_memos, "attach", mock.AsyncMock(return_value=0)):
+            day = self.lines[0]["entry_date"]
+            get = lambda: self.client.get(f"/accounting/ask/items?from={day}&to={day}").json()  # noqa: E731
+            rows = get()["rows"]
+            self.assertEqual([(r["lineId"], r["memo"], r["amount"]) for r in rows], [("cc:71", "Gasket", 20.0), ("cc:72", "Descaler", 20.0)])
+            db = database.SessionLocal()
+            try:
+                r = rows[0]
+                db.add(models.AccountingAmaThread(id=str(uuid.uuid4()), asked_by=EDITOR, asked_at=day, accountant_email=EDITOR, entity_code=r["entityCode"], status="Open",
+                                                  line_id="cc:71", entry_id=r["entryId"], entry_no=r["entryNo"], account_no=r["accountNo"], entry_date=day, debit=20.0, credit=0.0, question="?"))
+                db.commit()
+            finally:
+                db.close()
+            self.assertEqual(sorted((r["kind"], r["lineId"]) for r in get()["rows"]), [("line", "cc:72"), ("thread", "cc:71")])
+
     def tearDown(self):
         accounting._acct_get = self._get
         accounting._ACCT_BASE, accounting._ACCT_KEY = self._base, self._key

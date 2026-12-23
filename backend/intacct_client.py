@@ -718,6 +718,31 @@ def reread_card_transaction(record_no: str, post: Optional[Poster] = None) -> di
     return found[0]
 
 
+def read_card_charge(line_no: str, post: Optional[Poster] = None) -> dict:
+    """The one card transaction (every line, as read) that card line
+    `line_no` - its own Intacct record number - is on. Reads only."""
+    if not _NUM.match(str(line_no or "")):
+        raise IntacctError("The card charge has no Intacct record number. Nothing was read.")
+    conn = _open(post, "read")
+    rows = _query_all(conn, "CCTRANSACTIONENTRY", f"RECORDNO = '{line_no}'")
+    key = str(rows[0].get("RECORDKEY") or "").strip() if len(rows) == 1 else ""
+    if not _NUM.match(key):
+        raise IntacctError("Intacct no longer has this card charge. Refresh the list and look again.")
+    found = _cc_read(conn, f"RECORDNO = '{key}'")
+    if len(found) != 1:
+        raise IntacctError(f"Intacct has no single card transaction {key}.")
+    return found[0]
+
+
+def read_gl_details(line_nos: list, post: Optional[Poster] = None) -> list:
+    """The GLDETAIL rows behind journal lines (GLENTRY record numbers): one per
+    bill, check, deposit or charge a summary line was made from. Reads only."""
+    nums = [str(n) for n in line_nos if _NUM.match(str(n or ""))]
+    if not nums:
+        return []
+    return _query_all(_open(post, "read"), "GLDETAIL", f"GLENTRYKEY IN ({','.join(nums)})")
+
+
 def cctransaction_update_xml(update: dict) -> str:
     """The legacy <update_cctransaction> function (pure). 12/23/2026: Intacct
     refuses the generic <update><CCTRANSACTION> ("API operation 'UPDATE'
