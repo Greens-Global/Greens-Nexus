@@ -149,7 +149,8 @@ def test_one_tool_writes_and_the_list_is_the_list():
     assert {t["name"] for t in T.TOOLS} == set(T._RUN) == {
         "whoami", "my_work", "search_tasks", "get_task", "search_tickets", "get_ticket", "search_kb", "get_kb_page",
         "underwriting_deals", "underwriting_deal", "underwriting_packages", "underwriting_package_file",
-        "underwriting_reading_format", "underwriting_file_reading"}
+        "underwriting_reading_format", "underwriting_file_reading",
+        "list_reviews", "get_review", "marketing_numbers"}
     # ONE write, Neil's decision of 12/09/2026: a draft package reading. Another needs his word first.
     assert [t["name"] for t in T.TOOLS if not t["annotations"]["readOnlyHint"]] == ["underwriting_file_reading"]
     assert not any(t["annotations"]["destructiveHint"] for t in T.TOOLS)

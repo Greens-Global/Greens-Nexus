@@ -24,6 +24,7 @@ Every write goes through the module's own route function, as the caller, so
 its permission check, company wall, bells and emails are the ones the screen
 uses. Never: deleting, approvals, Time Sheets, signing, pay, HR, Passwords,
 Ask HR tickets, internal ticket notes, settings, Workflows, Act As.
+Marketing's review replies (nexus_mcp_marketing.py) are level 2 too.
 
 A daily cap per person (`NEXUS_MCP_WRITE_DAILY`, default 100 records, UTC
 day) is counted from the AuditLog rows each write leaves
@@ -51,6 +52,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import models
+import nexus_mcp_marketing as M
 import secret_box
 import ticket_confidential
 
@@ -170,9 +172,12 @@ TOOLS = [
           + _CONFIRM_NOTE,
           _obj({"to": {"type": "string", "minLength": 2, "maxLength": 400}, "text": {
               "type": "string", "minLength": 1, "maxLength": 8000}, "confirm": _CONFIRM}, ("to", "text"))),
+    # Marketing (Neil, 12/22/2026): public Google replies, by Marketing's own access rules.
+    *M.WRITE_TOOLS,
     _tool("undo_last", "Undo Last Change", 1,
           f"Take back the caller's latest change made through this connection, within {UNDO_MIN} minutes. "
-          "Tasks go to the Trash; fields go back; a comment is removed. Tickets and replies cannot be undone.",
+          "Tasks go to the Trash; fields go back; a comment is removed; a Google review reply comes off Google. "
+          "Tickets and ticket replies cannot be undone.",
           _obj({}), destructive=True),
 ]
 BY_NAME = {t["name"]: t for t in TOOLS}
@@ -251,8 +256,10 @@ def args_hash(name: str, args: dict) -> str:
     return hashlib.sha256(f"{name}\n{body}".encode()).hexdigest()
 
 
-def make_code(email: str, name: str, args: dict, now: float | None = None) -> str:
-    claims = {"e": email.lower(), "t": name, "h": args_hash(name, args),
+def make_code(email: str, name: str, args: dict, now: float | None = None, state: str = "") -> str:
+    """`state` = a print of what the preview showed, for a tool that must stop
+    when that changed meanwhile (a Google review)."""
+    claims = {"s": state, "e": email.lower(), "t": name, "h": args_hash(name, args),
               "x": int((now or time.time()) + CONFIRM_MIN * 60), "n": uuid.uuid4().hex}
     body = _b64(json.dumps(claims, separators=(",", ":")).encode())
     return body + "." + _b64(hmac.new(_key(), body.encode(), hashlib.sha256).digest())
@@ -384,9 +391,9 @@ def _done(summary: str, undo_hint: bool = True, **extra) -> dict:
     return out
 
 
-def _preview(user: dict, name: str, args: dict, text: str, **extra) -> dict:
+def _preview(user: dict, name: str, args: dict, text: str, state: str = "", **extra) -> dict:
     return {"preview": True, "wouldDo": text, **extra,
-            "confirm": make_code(user["email"], name, args),
+            "confirm": make_code(user["email"], name, args, state=state),
             "next": "Show this to the person. Only if they agree, call the same tool again with the same "
                     f"arguments plus this confirm code (valid {CONFIRM_MIN} minutes, once)."}
 
@@ -624,7 +631,8 @@ def _import_tasks(args, user, db, bg, go: bool, import_id: str = ""):
 
 
 # ── undo ─────────────────────────────────────────────────────────────────────
-def _undo_last(args, user, db, bg):
+def _undo_last(args, user, db, bg, only=None):
+    """`only` = the tools whose changes this connection may take back (None = every one)."""
     from routers import notes, tasks
     from routers.task_my_day import MyDayTask, remove_from_my_day
     since = (datetime.now(timezone.utc) - timedelta(minutes=UNDO_MIN)).isoformat()
@@ -635,7 +643,8 @@ def _undo_last(args, user, db, bg):
                                               models.AuditLog.action.like(DID + "%"),
                                               models.AuditLog.timestamp >= since)
             .order_by(models.AuditLog.timestamp.desc()).all())
-    row = next((r for r in rows if r.id is not None and str(r.id) not in undone), None)
+    row = next((r for r in rows if r.id is not None and str(r.id) not in undone
+                and (only is None or r.action[len(DID):] in only)), None)
     if row is None:
         return {"done": False, "summary": f"Nothing to undo from the last {UNDO_MIN} minutes."}
     undo = (json.loads(row.details or "{}") or {}).get("undo")
@@ -661,14 +670,17 @@ def _undo_last(args, user, db, bg):
         remove_from_my_day(MyDayTask(day=undo["day"], task_id=undo["task_id"]), u, db)
     elif kind == "trash_note":
         notes.trash_note(undo["id"], dict(user), db)
+    elif kind == "review_replies":
+        missed = M.undo(undo["items"], dict(user), db)
     db.add(models.AuditLog(timestamp=datetime.now(timezone.utc).isoformat(), user_email=user["email"],
                            user_role=user.get("role") or "", action=UNDONE, resource_type="nexus-mcp",
                            resource_id=str(row.id), details="{}", ip_address="", module="settings", kind="update"))
     db.commit()
     note = {"trash_tasks": "moved to the Trash (restorable there)", "task_fields": "put back as it was",
             "delete_comment": "comment removed", "my_day_remove": "taken off My Day",
-            "trash_note": "note moved to the Trash"}[kind]
-    return {"done": True, "summary": f"Undid {what}: {note}" + (f" ({missed} already gone)" if missed else "") + "."}
+            "trash_note": "note moved to the Trash", "review_replies": "Google is back as it was before"}[kind]
+    return {"done": True, "summary": f"Undid {what}: {note}" + (f" ({missed} left as they are)" if missed and kind == "review_replies"
+                                                                      else f" ({missed} already gone)" if missed else "") + "."}
 
 
 # ── dispatch ─────────────────────────────────────────────────────────────────
@@ -677,29 +689,38 @@ _LEVEL1 = {"create_my_task": _create_my_task, "complete_task": lambda a, u, d, b
            "add_to_my_day": _add_to_my_day, "create_note": _create_note, "undo_last": _undo_last,
            "teams_places": _teams_places}
 _CONFIRMED = {"create_task": _create_task, "update_task": _update_task, "file_ticket": _file_ticket,
-              "reply_to_ticket": _reply_to_ticket, "import_tasks": _import_tasks, "post_to_teams": _post_to_teams}
+              "reply_to_ticket": _reply_to_ticket, "import_tasks": _import_tasks, "post_to_teams": _post_to_teams,
+              "reply_to_review": M.reply_to_review, "reply_to_reviews": M.reply_to_reviews}
 
 
-def call(name: str, args: dict, user: dict, db: Session, bg: BackgroundTasks) -> dict:
-    """Run one write tool as `user`. Raises HTTPException with the reason a
+def _count(name: str, args: dict) -> int:
+    """How many records one call makes, for the daily cap."""
+    return len(args["rows"]) if name == "import_tasks" else len(args["replies"]) if name == "reply_to_reviews" else 1
+
+
+def call(name: str, args: dict, user: dict, db: Session, bg: BackgroundTasks, app: str = "", only=None) -> dict:
+    """Run one write tool as `user`. `app` = the assistant it came through
+    ("Claude"), `only` = the tools this connection has (None = every one).
+    Raises HTTPException with the reason a
     write was refused; the router turns it into the tool's error text."""
     if name in _LEVEL1:
         if name not in ("undo_last", "teams_places"):         # neither one adds anything
             _check_cap(db, user["email"], 1)
-        return _LEVEL1[name](args, user, db, bg)
+        return _undo_last(args, user, db, bg, only) if name == "undo_last" else _LEVEL1[name](args, user, db, bg)
     fn = _CONFIRMED[name]
     code = args.get("confirm")
     if not code:
         if name != "import_tasks":
-            _check_cap(db, user["email"], 1)
+            _check_cap(db, user["email"], _count(name, args))
         return fn(args, user, db, bg, False)
     claims = read_code(code, user["email"], name, args)
     clean = {k: v for k, v in args.items() if k != "confirm"}
-    _check_cap(db, user["email"], len(clean["rows"]) if name == "import_tasks" else 1)
+    _check_cap(db, user["email"], _count(name, clean))
     claim_id = _claim(db, user["email"], name, claims)
     try:
-        out = (fn(clean, user, db, bg, True, import_id="mcp-" + claims["n"]) if name == "import_tasks"
-               else fn(clean, user, db, bg, True))
+        own = ({"import_id": "mcp-" + claims["n"]} if name == "import_tasks"
+               else {"state": claims.get("s") or "", "app": app} if name in M.WRITES else {})
+        out = fn(clean, user, db, bg, True, **own)
     except Exception:
         _release(db, claim_id)
         raise
