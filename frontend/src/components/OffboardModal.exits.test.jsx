@@ -53,6 +53,37 @@ describe('OffboardModal', () => {
     expect(await screen.findByRole('button', { name: /Offboard Now/ })).toBeTruthy();
   });
 
+  // 12/22/2026: "when we type in everything and click review nothing happens" -
+  // no company had a separation package, the box was ticked anyway, and the
+  // refusal was a toast drawn behind the sheet.
+  const fillAndReview = async () => {
+    fireEvent.click(screen.getByRole('button', { name: /Today - Access Ends Now/ }));
+    pickType();
+    await waitFor(() => expect(screen.getByRole('button', { name: /Review/ }).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: /Review/ }));
+  };
+
+  it('no separation package set up: the box says so and Review goes ahead without paperwork', async () => {
+    context.mockResolvedValue({ reports: [], rolesHeld: [], today: '2026-11-14', packageReady: false });
+    render(<OffboardModal employee={erin} companyName="Greens" onClose={() => {}} onSent={() => {}} toastErr={() => {}} />);
+    expect(await screen.findByText(/No separation package is set up for Greens yet/)).toBeTruthy();
+    const box = screen.getByRole('checkbox', { name: /Send the separation package/ });
+    expect([box.checked, box.disabled]).toEqual([false, true]);
+    await fillAndReview();
+    expect(screen.queryByText(/paperwork goes to their/)).toBeNull();
+    expect(await screen.findByRole('button', { name: /Offboard Now/ })).toBeTruthy();
+    expect(preview.mock.calls[0][1].inputs.send_package).toBe(false);
+  });
+
+  it('a refused Review says why in the sheet, until something is changed', async () => {
+    preview.mockRejectedValue(new Error("Add Erin's personal email first."));
+    render(<OffboardModal employee={erin} companyName="Greens" onClose={() => {}} onSent={() => {}} toastErr={() => {}} />);
+    await fillAndReview();
+    expect((await screen.findByRole('alert')).textContent).toBe("Add Erin's personal email first.");
+    fireEvent.click(screen.getByRole('checkbox', { name: /Send the separation package/ }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('needs who takes over their direct reports', async () => {
     context.mockResolvedValue({ reports: [{ id: 'r1', email: 'rae@x.com', name: 'Rae Port', kind: 'manager' },
       { id: 'r2', email: 'cov@x.com', name: 'Cova Red', kind: 'backup' }], rolesHeld: [], today: '2026-11-14' });
