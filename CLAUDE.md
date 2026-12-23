@@ -3121,7 +3121,21 @@ keep the diff minimal.
   projection is the closed months as posted plus, for each month left, what is
   already posted or the same month last year (`project.js`). The page reads
   like the form (`tax.css`): number, dots, figure, a quiet check when the CPA
-  agrees, words only where a line differs. Personal returns (Form 1040) are
+  agrees, words only where a line differs. Round two (Neil, 12/23/2026: "make this functional and amazing"):
+  the running year's list says where EVERY company is heading (each read by
+  month, four at a time, `readRunning`, laid by `projectReturn`), never "so
+  far". Add CPA Returns takes every PDF at once (`manySheets.jsx`): whose it is
+  is the name at the head of most of its pages (`companyOf`), its form, year and
+  book are on the paper, a person looks and saves, and each goes through the
+  single return's own save - still nothing uploaded. Worth Asking opens every
+  open question in one place to copy; nothing is sent. The books are read once a
+  company and year; the map, a typed figure and a form line are worked out in
+  the browser. A typed "rest of the year" is KEPT as the line's whole year, so a
+  month closing never counts it twice. Only years with whole books are offered
+  (`yearsOf`: six companies' Intacct books begin January 2024). `netGap` is the
+  one answer to "how far is net income", null when a return does not say - never
+  a guess. A new layout of the CPA's PDF is a made-up case in `tax.test.js`,
+  never a real return in the repository. Personal returns (Form 1040) are
   not here yet - Neil's phase two. Nothing is written to Intacct, sent or
   filed.
 

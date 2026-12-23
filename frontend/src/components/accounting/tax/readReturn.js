@@ -17,6 +17,14 @@ const tidy = (row) => String(row || '').replace(/(?:\s*\.){3,}/g, ' … ').repla
 // The next line of the form has begun: "10 Real estate taxes", "20aTotal rental ...", "c Total ...", "1 c 2,310,450."
 const NEXT = /^(?:[A-Z]\s)?(?:\d{1,2}\s?[a-z]?|[a-z])\s*[A-Z("][A-Za-z]/;
 const SUBLINE = /^\d{1,2}\s[a-z]\s/;
+// "Statement #4 12,600" under a label: the amount of a line that sends to a statement.
+const STATEMENT = /^(?:see\s+)?statement\s*#?\s*\d+\s+\(?-?[\d,]+\)?\.?$/i;
+/** A row of nothing but a number that the next label starts with ("7" over "7 Gross royalties", "10 10"): that line's number, not money. */
+const numberOf = (rows, i) => {
+  const t = rows[i].split(' ');
+  if (!/^\d{1,2}[a-z]?$/.test(t[0]) || t.some((x) => x !== t[0])) return false;
+  return t.length > 1 || new RegExp(`^(?:[A-Z]\\s)?${t[0]}\\s?[a-z]?\\s*[A-Z(]`).test(rows[i + 1] || '');
+};
 
 /** One row's amounts: what follows the line's own number when it is printed again, else what reads as money. */
 function rowAmounts(row, num) {
@@ -63,12 +71,14 @@ function readSection(rows, section) {
     if (section.key === 'M1') {
       // Two columns of lines share each row: this line's amount is the first one after its label.
       // ("$ 34 8 Add lines 6 and 7": 34 is the amount and 8 the next line's number; "$ 8 Add" is blank.)
-      const first = /^[^A-Za-z]*?(\(?-?\d{1,3}(?:,\d{3})+\)?)|^[^A-Za-z\d]*(\d{1,3})\.?\s+\d{1,2}\s+[A-Z]/.exec(tail);
+      const first = /^[^A-Za-z]*?(\(?-?\d{1,3}(?:,\d{3})+\)?)|^[^A-Za-z\d(]*(\(?-?\d{1,3}\)?)\.?\s*\d{1,2}\s+[A-Z]/.exec(tail);
       nums = first ? [toNumber(first[1] || first[2])] : [];
       const below = rows[s.row + 1] || '';
       if (!nums.length && BARE.test(below.split(' ')[0]) && /,|\./.test(below.split(' ')[0])) nums = [toNumber(below.split(' ')[0])];
     } else {
       nums = rowAmounts(tail, num);
+      // Schedule L prints this year's and last year's side by side, and one under 1,000 has no comma ("310 310").
+      if (!nums.length && section.basis === 'bs') { const pair = tail.slice(tail.lastIndexOf('…') + 1).trim().split(/\s+/); if (tail.includes('…') && pair.length === 2 && pair.every((t) => /^\(?-?\d{1,3}\)?$/.test(t))) nums = pair.map(toNumber); }
       // "9 9" stands over its label, or the amount ends a row or two under it.
       if (!nums.length && !(next && next.row === s.row)) {
         const up = rows[s.row - 1] || '';
@@ -77,8 +87,11 @@ function readSection(rows, section) {
       // Its number closes the label's own row and nothing follows: only a row of plain figures can still be its amount.
       const closed = new RegExp(`(?:^|[\\s…])${num.replace(/([a-z])$/, '\\s?$1')}$`, 'i').test(tail);
       for (let i = s.row + 1; !nums.length && !(next && next.row === s.row) && i < Math.min(rows.length, s.row + 4); i += 1) {
-        if ((next && i >= next.row) || NEXT.test(rows[i]) || SUBLINE.test(rows[i]) || (closed && /[A-Za-z]{2}/.test(rows[i]))) break;
+        if ((next && i >= next.row) || numberOf(rows, i) || NEXT.test(rows[i]) || SUBLINE.test(rows[i]) || (closed && /[A-Za-z]{2}/.test(rows[i]) && !STATEMENT.test(rows[i]))) break;
+        if (STATEMENT.test(rows[i])) { nums = [toNumber(rows[i].split(' ').pop())]; break; }
         nums = rowAmounts(rows[i], num);
+        // Schedule L does not print a line's number again: three figures or more on a row of their own are its amount ("640").
+        if (!nums.length && section.basis === 'bs' && rows[i].split(' ').every((t) => /^\(?-?\d{3,}\)?$/.test(t))) nums = rows[i].split(' ').map(toNumber);
         // A row of nothing but a small whole number, right under a finished label ("… 5" / "59").
         if (!nums.length && closed && rows[i].split(' ').every((t) => BARE.test(t) && /\d/.test(t)) && !/^\d{1,2}$/.test(rows[i + 1] || '')) nums = rows[i].split(' ').map(toNumber);
       }
@@ -88,6 +101,9 @@ function readSection(rows, section) {
     if (section.basis === 'bs') {
       if (nums.length === 1) { out[id] = Math.abs(nums[0]) * (s.line.contra ? 1 : Math.sign(nums[0]) || 1); if (!s.line.calc) single.push(id); return; }
       // "Less accumulated depreciation" prints (a) the amount and (b) what is left, for each year.
+      // A company's first year has only this year's pair, which the line it comes off tells apart.
+      const cost = s.line.contra && k > 0 ? out[starts[k - 1].line.id] : undefined;
+      if (s.line.contra && nums.length === 2 && cost !== undefined && Math.abs(cost - Math.abs(nums[0]) - nums[1]) <= 2) { out[id] = Math.abs(nums[0]); return; }
       out[id] = s.line.contra ? Math.abs(nums.length >= 4 ? nums[2] : nums[nums.length - 1]) : nums[nums.length - 1];
       out[`${id}:open`] = s.line.contra ? Math.abs(nums[0]) : nums[0];
       return;
@@ -125,6 +141,23 @@ export function formOf(pages) {
   if (/U\.S\. Return of Partnership Income/i.test(all)) return 'form_1065';
   if (/Limited Liability Company Return of Income/i.test(all)) return 'ca_568';
   return '';
+}
+/** A company's name with nothing but its letters and digits: "RAJESH J. SMITH, M.D., INC." and "Rajesh J. Smith MD Inc." are one. */
+export const plainCompany = (name) => String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '').replace(/(?:llc|inc|limitedpartnership|lp|corporation|corp)$/, '');
+/**
+ * Whose return it is, of `companies` [{ code, name }]: a return prints the
+ * company's name at the head of nearly every page, and a partner's or the
+ * preparer's on a few. -> the company, or null when none of them is on it.
+ */
+export function companyOf(pages, companies) {
+  const known = (companies || []).map((c) => ({ c, key: plainCompany(c.name) })).filter((x) => x.key.length > 3).sort((a, b) => b.key.length - a.key.length);
+  const seen = new Map();
+  pages.forEach((page) => {
+    const here = new Set();
+    page.slice(0, 30).forEach((row) => { const flat = String(row).toLowerCase().replace(/[^a-z0-9]/g, ''); const hit = known.find((k) => flat.includes(k.key)); if (hit) here.add(hit.c); });
+    here.forEach((c) => seen.set(c, (seen.get(c) || 0) + 1));
+  });
+  return [...seen].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
 }
 /** The preparer's firm, the year and the book the return says it is on. */
 export function aboutReturn(pages) {

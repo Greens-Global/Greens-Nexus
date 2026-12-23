@@ -123,9 +123,22 @@ button.txr-open[aria-expanded="true"] svg { transform: rotate(90deg); }
 .txr-typed th { text-align: left; padding: 18px 0 5px; font-size: var(--fs-title); font-weight: 600; border-bottom: 1px solid var(--border-hover); }
 .txr-fields { display: grid; grid-template-columns: 170px minmax(0, 340px); gap: 14px 18px; align-items: center; font-size: var(--fs-body); } .txr-fields label { font-weight: 500; } .txr-fields select { height: 34px; width: 100%; border: 1px solid var(--border-hover); border-radius: 8px; padding: 0 10px; font: inherit; background: var(--bg-card); color: var(--text-primary); } .txr-fields small { grid-column: 2; margin-top: -8px; font-size: var(--fs-label); color: var(--text-secondary); line-height: 1.45; }
 
+/* Every CPA return at once, and everything worth asking. */
+.txr-many { list-style: none; margin: 6px 0 0; padding: 0; }
+.txr-many li { display: grid; grid-template-columns: 26px minmax(0, 1.2fr) minmax(0, 1fr) 28px; column-gap: 14px; align-items: center; padding: 11px 0; border-bottom: 1px solid var(--border-color); font-size: var(--fs-body); line-height: 1.45; }
+.txr-many .txr-name { min-width: 0; font-weight: 600; } .txr-many .txr-sub { display: block; margin-top: 3px; font-weight: 400; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.txr-many select { width: 100%; height: 32px; border: 1px solid var(--border-color); border-radius: 7px; padding: 0 8px; font: inherit; font-weight: 600; background: var(--bg-card); color: var(--text-primary); }
+.txr-many .txr-say { color: var(--text-secondary); } .txr-many .txr-say b { display: block; font-weight: 600; color: var(--text-primary); } .txr-many .txr-say em { display: block; font-style: normal; color: var(--warn-fg); }
+.txr-many .txr-x { border: 0; background: none; padding: 6px; color: var(--text-muted); cursor: pointer; line-height: 0; } .txr-many .txr-x:hover { color: var(--text-primary); }
+.txr-note { margin: 3px 0 0; font-size: var(--fs-body); line-height: 1.5; color: var(--text-secondary); }
+.txr-asks { margin-top: 22px; } .txr-asks h3 { margin: 0; padding-bottom: 7px; border-bottom: 1px solid var(--border-hover); font-size: var(--fs-title); font-weight: 600; }
+.txr-asks h3 button { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; } .txr-asks h3 button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.txr-asks .txr-q { padding: 10px 0; border-bottom: 1px solid var(--border-color); }
+
 @media (max-width: 1160px) { .txr-cols { grid-template-columns: minmax(0, 1fr); row-gap: 36px; } .txr-side { border-left: 0; padding-left: 0; position: static; border-top: 1px solid var(--border-color); padding-top: 24px; max-width: 720px; } }
 @media (max-width: 760px) {
   .txr-co { grid-template-columns: 22px minmax(0, 1fr) auto; row-gap: 3px; column-gap: 10px; } .txr-co .txr-say { grid-column: 2 / -1; } .txr-co > svg:last-child { display: none; } .txr-co .txr-name { font-size: var(--fs-read); }
+  .txr-many li { grid-template-columns: 22px minmax(0, 1fr) 30px; row-gap: 5px; } .txr-many .txr-say { grid-column: 2; grid-row: 2; }
   .txr-lead { margin: 20px 0 24px; } .txr-lead h2, .txr-who { font-size: var(--fs-section); } .txr-verdict { font-size: var(--fs-title); margin-top: 14px; }
   .txr-form col.c-num { width: 34px; } .txr-form col.c-fig { width: 82px; } .txr-form col.c-mark { width: 22px; } .txr-form td { font-size: var(--fs-body); height: 38px; } button.txr-open { height: auto; min-height: 38px; align-items: center; } .txr-ask i { display: none; }
 .txr-form td { line-height: 1.3; } .txr-form tr.txr-line td { padding: 5px 0; } .txr-form tr.txr-why p { margin-top: 0; } .txr-form tr.is-key td { font-size: var(--fs-read); }

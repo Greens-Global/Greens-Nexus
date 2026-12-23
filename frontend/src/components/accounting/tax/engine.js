@@ -173,7 +173,7 @@ export function compareReturn(ret, cpa = null) {
       const ours = ret.value(l.id);
       const theirs = read && l.find ? Number(cpa[l.id]) || 0 : null;
       const diff = theirs === null ? null : round2(Math.round(ours) - theirs);
-      return { ...l, section: s.key, ours, cpa: theirs, diff, same: theirs === null ? null : Math.abs(diff) <= ROUNDING, accounts: l.calc ? [] : ret.accounts(l.id), empty: !Math.round(ours) && !theirs };
+      return { ...l, section: s.key, ours, cpa: theirs, said: has(cpa, l.id), diff, same: theirs === null ? null : Math.abs(diff) <= ROUNDING, accounts: l.calc ? [] : ret.accounts(l.id), empty: !Math.round(ours) && !theirs };
     }) };
   });
   const entries = sections.filter((s) => s.read && s.basis !== 'bs').flatMap((s) => s.lines).filter((l) => (l.sign || l.section === '568') && !l.memo && l.cpa !== null && !l.empty);
@@ -181,11 +181,13 @@ export function compareReturn(ret, cpa = null) {
 }
 
 /** Up to three accounts of a line whose figures add to `amount` - what was put somewhere else. */
-export function accountsFor(rows, amount) {
+export function accountsFor(rows, amount, most = 3) {
   const list = rows.filter((r) => Math.sign(r.value) === Math.sign(amount) || !amount).slice(0, 40);
   const near = (n) => Math.abs(n - amount) <= ROUNDING;
   for (let i = 0; i < list.length; i += 1) if (near(list[i].value)) return [list[i]];
+  if (most < 2) return [];
   for (let i = 0; i < list.length; i += 1) for (let j = i + 1; j < list.length; j += 1) if (near(list[i].value + list[j].value)) return [list[i], list[j]];
+  if (most < 3) return [];
   for (let i = 0; i < list.length; i += 1) for (let j = i + 1; j < list.length; j += 1) for (let k = j + 1; k < list.length; k += 1) if (near(list[i].value + list[j].value + list[k].value)) return [list[i], list[j], list[k]];
   return [];
 }
@@ -208,14 +210,29 @@ export function explain(ret, compared, was = null) {
   const is = (rows) => `${names(rows)} ${rows.length === 1 && !/s$/.test(names(rows)) ? 'is' : 'are'}`;
   const say = (l, text, moves = []) => { const cur = out[l.id]; out[l.id] = { text: cur ? `${cur.text} ${text}` : text, moves: [...(cur?.moves || []), ...moves] }; };
   const over = list.filter((l) => l.diff > 0);
-  over.forEach((l) => {
+  // The same money as income on one side and as a negative cost on the other (a recovered bad debt).
+  const turned = new Set();
+  list.filter((l) => l.sign === -1).forEach((l) => {
+    const other = list.find((o) => o.sign === 1 && !out[o.id] && Math.abs(o.diff - l.diff) <= ROUNDING && Math.abs(o.diff) > ROUNDING);
+    if (!other || out[l.id]) return;
+    const [from, to] = Math.abs(l.ours) > Math.abs(l.cpa) ? [l, other] : [other, l];
+    const rows = accountsFor(from.accounts, from.diff);
+    say(to, `The return has ${rows.length ? names(rows) : 'it'} here. Our books have ${rows.length > 1 ? 'them' : 'it'} on ${where(from)}, the other way around.`, rows.map((r) => ({ code: r.code, line: to.id })));
+    turned.add(from.id).add(to.id);
+    say(from, `The return has this on ${where(to)}, the other way around.`);
+  });
+  // One account that explains a line comes before two, and two before three; an account moves to one place only.
+  const used = new Set();
+  [1, 2, 3].forEach((most) => over.forEach((l) => {
+    if (turned.has(l.id)) return;
     for (const other of list.filter((o) => o.diff < 0 && !out[o.id])) {
-      const moved = accountsFor(l.accounts, -other.diff);
+      const moved = accountsFor(l.accounts.filter((r) => !used.has(r.code)), -other.diff, most);
       if (!moved.length) continue;
+      moved.forEach((r) => used.add(r.code));
       say(other, `The return has ${names(moved)} here. Our books have ${moved.length === 1 ? 'it' : 'them'} on ${where(l)}.`, moved.map((r) => ({ code: r.code, line: other.id })));
       say(l, `${is(moved)} on ${where(other)} of the return.`);
     }
-  });
+  }));
   // Two or three lines whose extra adds up to what one other line is short of.
   list.filter((o) => o.diff < 0 && !out[o.id]).forEach((o) => {
     const parts = accountsFor(over.filter((l) => !out[l.id]).map((l) => ({ value: l.diff, l })), -o.diff);
@@ -253,11 +270,33 @@ export function explain(ret, compared, was = null) {
   });
   return out;
 }
-/** Net income is the same on both and only the places differ. */
-export function sameTotal(ret, compared) {
-  const m = compared.sections.find((s) => s.key === 'M1');
-  const line = m?.lines.find((l) => l.id === 'm1');
-  return line?.same === true;
+/**
+ * How far our net income is from the return's: Schedule M-1 says it; a small
+ * partnership's return has no M-1, so the lines that differ are added up, and
+ * a Form 568 has neither unless every line agrees. null = the return does not say.
+ */
+export function netGap(ret, compared) {
+  const line = compared.sections.find((s) => s.key === 'M1')?.lines.find((l) => l.id === 'm1');
+  if (line?.said) return line.diff;
+  if (!compared.differs.length) return 0;
+  const signed = compared.differs.filter((l) => l.sign);
+  return signed.length === compared.differs.length ? round2(signed.reduce((n, l) => n + l.sign * l.diff, 0)) : null;
 }
+/** Net income is the same on both and only the places differ. */
+export const sameTotal = (ret, compared) => { const gap = netGap(ret, compared); return gap !== null && Math.abs(gap) <= ROUNDING; };
+/**
+ * A company with no rent of its own whose CPA puts everything on page 1 (a
+ * holding company): its costs are page 1's here too, once someone says so.
+ * Rent on page 1 is another matter - that is a question for the CPA (checks.js).
+ */
+export function filesOnPage1(ret, cpa) {
+  if (!cpa || ret.form.form !== 'form_1065' || ret.profile.activity === 'business') return false;
+  const some = (key) => ret.form.sections.find((s) => s.key === key).lines.some((l) => Math.abs(Number(cpa[l.id]) || 0) >= 1);
+  return !some('8825') && some('p1') && !Math.round(ret.value('r2a')) && !Math.round(ret.value('r2b')) && !!Math.round(ret.value('r20b'));
+}
+/** Nothing at all in the books for the year. */
+export const noActivity = (ret) => !ret.placed && !ret.unplaced.length;
+/** The CPA's lines kept for a company's year, when they are the form it files (its form may have been changed since). */
+export const cpaOf = (kept, profile) => (kept?.cpa && Object.keys(kept.cpa).length && (!kept.form || kept.form === profile?.form) ? kept.cpa : null);
 /** Each account's figure, kept with the CPA's return so a later change in the books can be named. */
 export const snapshotOf = (pl) => Object.fromEntries((pl || []).flatMap((s) => (s.accounts || []).map((a) => [String(a.account_no), round2(a.amount)])).filter(([code, v]) => code && v));

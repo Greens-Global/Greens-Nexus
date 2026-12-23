@@ -4877,6 +4877,9 @@ def _tier_seeds():
             res = tax_profile_seed.apply_once(db)
             if res is not None:
                 print(f"[startup] tax profiles set for {res['made']} entities")
+            res = tax_profile_seed.apply_confirmed_once(db)   # the methods Neil confirmed, 12/23/2026
+            if res is not None:
+                print(f"[startup] tax profiles filled for {res['filled']} entities")
         except Exception as e:
             db.rollback()
             print(f"[startup] tax profile seed skipped: {e}")
