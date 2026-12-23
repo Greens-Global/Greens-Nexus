@@ -3,7 +3,7 @@ import { api } from '../api';
 import { formatDate, formatDateTime } from '../lib/datetime';
 import { COUNTRIES, countryName } from '../lib/countries';
 import { currencyOptions } from '../asset/lib/currency';
-import { DateField, PersonSelect } from '../tasks/components';
+import { DateField, PersonSelect, localTodayISO } from '../tasks/components';
 import { Spinner } from '../components/AsyncState';
 import StateSelect from '../components/StateSelect';
 import { EmployeeMoreDetails } from '../components/EmployeeCustomFields';
@@ -309,7 +309,7 @@ export default function OverviewTab({
             {editing('personal') ? (
               <div className="pr-facts">
                 <Fact label="Date of Birth">
-                  <DateField value={d.personal.dob} onChange={v => setP('dob', v || '')} title="Date of Birth" placeholder="Pick a date" style={DATE_IN} />
+                  <DateField value={d.personal.dob} onChange={v => setP('dob', v || '')} title="Date of Birth" placeholder="MM/DD/YYYY" max={localTodayISO()} typeable style={DATE_IN} />
                 </Fact>
                 <Fact label="Gender" htmlFor="ov-p-gender">
                   <select id="ov-p-gender" className="form-input" style={BOX} value={d.personal.gender} onChange={ev => setP('gender', ev.target.value)}>
