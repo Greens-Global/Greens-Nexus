@@ -1385,7 +1385,7 @@ const SHOTS = {
             </K.Row>
             <K.Words>Strength: <span style={{ color: K.solid('green'), fontWeight: 700 }}>Strong</span></K.Words>
           </K.Col>
-          <K.Field n={4} label="Link" value="https://login.example.com" />
+          <K.Field n={4} label="Link" value="login.example.com" />
           <K.Mark n={5} block>
             <K.Row gap={12}><K.Field label="Company" value="North County Storage" /><K.Field label="Department" value="Operations" /></K.Row>
           </K.Mark>
