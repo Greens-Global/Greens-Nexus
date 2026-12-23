@@ -175,6 +175,21 @@ def clean_flow(flow) -> list:
     return out
 
 
+def claim_blocks(flow: list, snaps: list) -> list:
+    """The signing order with each unclaimed signature spot given to the step
+    already set to sign for that role. A step added by hand is keyed "copy", so
+    a document's "hr" spot said nobody signs it while HR stood right there
+    (Pranshu, 12/23/2026)."""
+    spots = {k for s in snaps for k in s.signature_roles}
+    out = [dict(s) for s in flow]
+    for key in sorted(spots - {s["key"] for s in out}):
+        roles = {default_role(key, False), default_role(key, True)}
+        step = next((s for s in out if s["action"] == "sign" and s["key"] not in spots and s["role"] in roles), None)
+        if step:
+            step["key"] = key
+    return out
+
+
 # ── the templates a packet prints ────────────────────────────────────────────
 
 _TOKEN_RE = re.compile(r"\{\{\s*([a-z0-9_]+(?:\.[a-z0-9_]+)*)\s*\}\}")
@@ -597,8 +612,9 @@ def config_problems(db: Session, setting: HrPacketSetting, snaps: Optional[list]
         for key in sorted(snap.signature_roles):
             step = by_key.get(key)
             if step is None:
-                out.append(f'"{snap.name}" has a signature block for "{key}", but nobody in the signing '
-                           f'order signs as "{key}" - add a step for it.')
+                role = role_label(default_role(key, "signatory" in snap.tokens))
+                out.append(f'"{snap.name}" has a signature block for "{key}", but nobody in the signing order signs '
+                           f'it - on Who Signs, click Add Someone, then pick {role} and Signs.')
             elif step["action"] != "sign":
                 out.append(f'"{snap.name}" has a signature block for "{key}", but that step '
                            f'{ACTION_LABELS.get(step["action"], "does not sign").lower()} - make it Signs.')
@@ -626,6 +642,11 @@ def config_problems(db: Session, setting: HrPacketSetting, snaps: Optional[list]
                 continue
             if step["role"] == SUBJECT_ROLE:
                 out.append(f'No document has a signature block for The Person ("{step["key"]}") - add one in Documents.')
+            elif step["role"] == "hr" and setting.event == "hire" and setting.country == "US" \
+                    and setting.worker_type == "employee":
+                # Usually Form I-9 was just unticked: HR's step was there to sign it.
+                out.append("HR is set to sign, but nothing in this packet needs HR's signature. Tick Form I-9 on the "
+                           "Documents step, or on Who Signs change HR to Gets A Copy or remove that step.")
             else:
                 out.append(f'{role_label(step["role"])} signs as "{step["key"]}", but no document has a signature '
                            f'block for "{step["key"]}" - add one in Documents, or make the step Approves or Gets A Copy.')
