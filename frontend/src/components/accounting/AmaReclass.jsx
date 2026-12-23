@@ -545,9 +545,31 @@ export const holdPush = (count, go) => dialog.confirm(
   count > 1 ? `Push ${count} reclass changes to Intacct? This edits the books and cannot be taken back here.` : 'Push this reclass to Intacct? This edits the books and cannot be taken back here.',
   { title: 'Push To Intacct?', hold: true, holdMs: count > 1 ? HOLD_MAJOR_MS : HOLD_RECORD_MS, confirmText: 'Push To Intacct', doneText: 'Pushed', holdIcon: Send, onConfirm: go });
 
-const OUTCOME = { edited: 'Edited in Intacct', already_done: 'Already done in Intacct - marked pushed', dry_run: 'Recorded what would be sent (push switched off)', failed: 'Did not go through', stale: 'Changed in Intacct since the preview - nothing sent', unconfirmed: 'Sent, but Intacct reads back differently - check it in Intacct', not_tried: 'Not tried', held: 'Held - nothing was sent' };
+const OUTCOME = { edited: 'Edited in Intacct', already_done: 'Already done in Intacct - marked pushed', dry_run: 'Recorded what would be sent (push switched off)', failed: 'Did not go through', stale: 'Changed in Intacct since the preview - nothing sent', unconfirmed: 'Check it in Intacct', not_tried: 'Not tried', held: 'Held - nothing was sent' };
 
 const OK_OUTCOMES = ['edited', 'already_done', 'dry_run'];
+
+/** A push error in words: what happened, how to fix it, and Intacct's own
+ *  message behind a link (Visesh, 12/23/2026). `help` is the server's
+ *  (ama_push_help.explain) - the one place the words are written. */
+export function PushHelp({ help, error, lead = '', tone = 'var(--bad-fg, #dc2626)' }) {
+  const [open, setOpen] = useState(false);
+  if (!help && !error) return null;
+  const { what, fix, raw } = help || { what: error };
+  return (
+    <span style={{ display: 'block', fontSize: 13, overflowWrap: 'anywhere' }}>
+      <span style={{ color: tone }}>{lead}{what}</span>
+      {fix && <span style={{ display: 'block', color: 'var(--text-primary)' }}><strong>How to fix it: </strong>{fix}</span>}
+      {raw && (
+        <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}
+          style={{ display: 'block', background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 12, color: 'var(--text-secondary)', textDecoration: 'underline' }}>
+          {open ? "Hide Intacct's Message" : "Intacct's Message"}
+        </button>
+      )}
+      {raw && open && <span style={{ display: 'block', fontSize: 12, color: 'var(--text-secondary)' }}>{raw}</span>}
+    </span>
+  );
+}
 export function PushResult({ result }) {
   if (!result) return null;
   const rows = result.results || [];
@@ -557,8 +579,10 @@ export function PushResult({ result }) {
     <div role="status" style={{ fontSize: 13, display: 'grid', gap: 2 }}>
       {rows.length > 8 && <div>{ok} of {rows.length} entries went through{rows.length - ok ? ` - ${rows.length - ok} did not, listed below` : ''}.</div>}
       {shown.map((x) => (
-        <div key={x.key} style={{ color: ['edited', 'already_done', 'dry_run'].includes(x.outcome) ? 'var(--ok-fg, #15803d)' : 'var(--bad-fg, #dc2626)' }}>
-          Entry {x.entryNo || x.key}: {OUTCOME[x.outcome] || x.outcome}{x.error ? ` - ${x.error}` : ''}
+        <div key={x.key} style={{ color: OK_OUTCOMES.includes(x.outcome) ? 'var(--ok-fg, #15803d)' : 'var(--bad-fg, #dc2626)', padding: x.error ? '2px 0 4px' : 0 }}>
+          {x.error
+            ? <PushHelp help={x.help} error={x.error} lead={`Entry ${x.entryNo || x.key}: ${OUTCOME[x.outcome] || x.outcome}. `} />
+            : <>Entry {x.entryNo || x.key}: {OUTCOME[x.outcome] || x.outcome}</>}
         </div>
       ))}
     </div>
@@ -857,7 +881,7 @@ export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassM
             {row.note && <div style={{ fontSize: 13, marginTop: 4 }}><strong>Note: </strong>{row.note}</div>}
           </div>
           {status === 'Sent Back' && rv.reviewNote && <div role="note" style={{ ...bad, color: 'var(--text-primary)' }}>Sent back: {rv.reviewNote}</div>}
-          {rv?.pushError && (status === AWAITING || status === CHECK) && !flow.error && <div role="alert" style={bad}>The last push did not go through: {rv.pushError}</div>}
+          {rv?.pushError && (status === AWAITING || status === CHECK) && !flow.error && <div role="alert"><PushHelp help={rv.pushHelp} error={rv.pushError} lead={status === CHECK ? '' : 'The last push did not go through. '} /></div>}
           {flow.error && <div role="alert" style={bad}>{flow.error}</div>}
           <PushResult result={flow.result} />
           {flow.preview && !dirty && <PreviewTable preview={flow.preview} />}
