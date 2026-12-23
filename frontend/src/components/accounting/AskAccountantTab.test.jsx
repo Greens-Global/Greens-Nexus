@@ -108,12 +108,15 @@ describe('AskAccountantTab', () => {
     expect(screen.getByText('(found by title)')).toBeTruthy();
     // CR-13: Source Account (Other Side until 12/14/2026) in place of the
     // always-AMA Account column, Notes and Pick GL Account. 12/14/2026 (Neil):
-    // Memo, Entity and Entry start hidden; empty dimensions fold away.
-    for (const h of ['Date', 'Source Account', 'Description', 'Vendor', 'Amount', 'Pick GL Account', 'Note', 'Question', 'Asked By', 'Accountant', 'Status', 'Last Reply']) {
+    // Memo and Entry start hidden. 12/23/2026 (Neil): Location and every other
+    // Intacct dimension show, empty or not.
+    for (const h of ['Date', 'Source Account', 'Description', 'Location', 'Vendor', 'Customer', 'Amount', 'Pick GL Account', 'Department', 'Employee', 'Project-Job', 'Item', 'Note', 'Question', 'Asked By', 'Accountant', 'Status', 'Last Reply']) {
       expect(screen.getByRole('columnheader', { name: h })).toBeTruthy();
     }
-    for (const h of ['Memo', 'Entity', 'Entry', 'Employee', 'Custom', 'Other Side', 'Proposed Change']) expect(screen.queryByRole('columnheader', { name: h })).toBeNull();
-    expect(screen.getByTestId('ama-fold-line').textContent).toMatch(/Folded away: Department, Employee, Custom - nothing in these lines/);
+    for (const h of ['Memo', 'Entity', 'Entry', 'Custom', 'Other Side', 'Proposed Change']) expect(screen.queryByRole('columnheader', { name: h })).toBeNull();
+    expect(screen.queryByTestId('ama-fold-line')).toBeNull();
+    // A question carries its location's code only: the name is the entity list's.
+    expect(await within(tr).findByText('15000 Greens Escondido, LLC.')).toBeTruthy();
     expect(screen.queryByRole('columnheader', { name: 'Account' })).toBeNull();
     pickStatus('Answered');
     expect(await screen.findByText('Capitalize?')).toBeTruthy();
@@ -198,10 +201,10 @@ describe('AskAccountantTab', () => {
     const t = exportTable(rows, { from: '2025-10-15', to: '2026-10-15' });
     // 12/14/2026 (Neil): what the line is, then its Amount and Pick GL Account,
     // the other dimensions, the note and the question; the hidden ones last.
-    expect(t.columns.map((c) => c.label)).toEqual(['Date', 'Source Account', 'Description', 'Vendor', 'Customer', 'Amount', 'Pick GL Account', 'Department', 'Employee', 'Custom',
-      'Item', 'Project-Job', 'Note', 'Who Should Answer', 'Question', 'Asked By', 'Accountant', 'Status', 'Last Reply', 'Memo', 'Entity', 'Entry', 'Doc No', 'Journal', 'Debit', 'Credit']);
+    expect(t.columns.map((c) => c.label)).toEqual(['Date', 'Source Account', 'Description', 'Location', 'Vendor', 'Customer', 'Amount', 'Pick GL Account', 'Department', 'Employee',
+      'Project-Job', 'Item', 'Note', 'Who Should Answer', 'Question', 'Asked By', 'Accountant', 'Status', 'Last Reply', 'Memo', 'Custom', 'Entry', 'Doc No', 'Journal', 'Debit', 'Credit']);
     const col = (label) => t.columns.findIndex((c) => c.label === label);
-    expect(['Date', 'Description', 'Amount', 'Question', 'Asked By', 'Entity', 'Entry'].map((l) => t.rows[0][col(l)])).toEqual(['09/15/2026', 'Home Depot card', 125, 'Which property is this for?', 'Val Viewer', '15000', 'GJ-100']);
+    expect(['Date', 'Description', 'Amount', 'Question', 'Asked By', 'Location', 'Entry'].map((l) => t.rows[0][col(l)])).toEqual(['09/15/2026', 'Home Depot card', 125, 'Which property is this for?', 'Val Viewer', '15000', 'GJ-100']);
     const withSide = { ...rows[0], note: 'Laborers', otherSide: { shown: [], all: [{ accountNo: '11000', accountTitle: 'Chase Checking', amount: -125 }] }, reclass: { toAccount: '61000', status: 'Awaiting Bookkeeper' } };
     const out = exportTable([withSide], { from: '2025-10-15', to: '2026-10-15' }).rows[0];
     expect(['Source Account', 'Note', 'Pick GL Account'].map((l) => out[col(l)])).toEqual(['11000 Chase Checking', 'Laborers', '61000 Awaiting Bookkeeper']);
@@ -345,7 +348,7 @@ describe('AskAccountantTab', () => {
     render(<AskAccountantTab />);
     await screen.findByText('Which property is this for?');
     const heads = screen.getAllByRole('columnheader').map((h) => h.getAttribute('aria-label') || h.textContent);
-    expect(heads.slice(0, 7)).toEqual(['Date', 'Source Account', 'Description', 'Vendor', 'Customer', 'Amount', 'Pick GL Account']);
+    expect(heads.slice(0, 8)).toEqual(['Date', 'Source Account', 'Description', 'Location', 'Vendor', 'Customer', 'Amount', 'Pick GL Account']);
     expect(screen.queryByRole('button', { name: /Full (Screen|Width)/ })).toBeNull();
   });
 
