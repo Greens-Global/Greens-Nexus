@@ -13,7 +13,7 @@ vi.mock('../../api', () => ({
     getTaskTablePrefs: () => (serverDown ? Promise.reject(new Error('down')) : Promise.resolve({ prefs: serverPrefs })),
     saveTaskTablePrefs: (...a) => saveTaskTablePrefs(...a),
     resetTaskTablePrefs: () => Promise.resolve({}),
-    resetAllTaskTablePrefs: () => Promise.resolve({}),
+    resetTaskTableColumns: () => Promise.resolve({}),
     getPeopleDirectory: () => Promise.resolve([]),
   },
 }));

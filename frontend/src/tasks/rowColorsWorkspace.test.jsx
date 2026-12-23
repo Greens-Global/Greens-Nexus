@@ -47,6 +47,9 @@ const { default: TasksWorkspace } = await import('./TasksWorkspace');
 const { default: MyTasksView } = await import('./MyTasksView');
 const { __setTablePrefsCache } = await import('./tableCols');
 
+// A project's Row Colors is in its "..." menu (Neil, 12/22/2026).
+const rowColorsItem = () => { fireEvent.click(screen.getByRole('button', { name: 'More Project Actions' })); return screen.getByRole('menuitem', { name: /Row Colors/ }); };
+
 beforeEach(() => { __setTablePrefsCache({}); saveTaskTablePrefs.mockReset(); saveTaskTablePrefs.mockImplementation(() => Promise.resolve({})); });
 
 describe('Row colors in a project', () => {
@@ -58,14 +61,15 @@ describe('Row colors in a project', () => {
     const key = screen.getByTestId('row-color-legend');
     expect(within(key).getByText('Overdue')).toBeInTheDocument();
     expect(within(key).getByRole('switch', { name: 'Show Row Colors' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Row Colors/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More Project Actions' }));
+    expect(screen.queryByRole('menuitem', { name: /Row Colors/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Edit Rules/ })).toBeNull();
   });
 
   it('an editor opens the editor and a change is saved with the rev it was read at', async () => {
     store = makeStore('editor');
     render(<TasksWorkspace lockedProjectId="p1" />);
-    fireEvent.click(screen.getByRole('button', { name: /Row Colors/ }));
+    fireEvent.click(rowColorsItem());
     expect(screen.getByText('Row Colors - Ops')).toBeInTheDocument();
     await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Turn off Overdue' })); });
     expect(store.saveColorRules).toHaveBeenCalledWith('p1', [expect.objectContaining({ id: 'r1', enabled: false })], 'rev-1');
@@ -76,7 +80,7 @@ describe('Row colors across the Oct 22 features', () => {
   it('a team editor gets Row Colors, the same check Import uses', () => {
     store = { ...makeStore('viewer'), teams: [{ id: 'tm', name: 'Crew', projectIds: ['p1'], memberIds: [ME], accessRole: 'editor', approvalStatus: 'approved' }] };
     render(<TasksWorkspace lockedProjectId="p1" />);
-    expect(screen.getByRole('button', { name: /Row Colors/ })).toBeInTheDocument();
+    expect(rowColorsItem()).toBeInTheDocument();
   });
 
   it('colors subtask cards on the Board with Show Subtasks on', async () => {
@@ -107,14 +111,14 @@ describe('My Tasks: the person\'s own rules', () => {
     expect(within(screen.getByTestId('row-color-legend')).getByText('Mine Late')).toBeInTheDocument();
   });
 
-  it('draws the module\'s Manage and + New on its own header line, after Row Colors (12/08/2026)', () => {
+  it('draws Manage and + New on the header line, and Row Colors beside Group By (12/22/2026)', () => {
     store = myStore();
     __setTablePrefsCache({ rowColors: { data: { mine: PERSONAL } } });
     render(<MyTasksView actions={() => <button type="button">Manage</button>} />);
     const manage = screen.getByRole('button', { name: 'Manage' });
     const colors = screen.getByRole('button', { name: /Row Colors/ });
-    expect(manage.parentElement).toBe(colors.parentElement);
-    expect(colors.compareDocumentPosition(manage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(manage.parentElement).not.toBe(colors.parentElement);
+    expect(colors.parentElement.querySelector('select')).toBeTruthy();
   });
 
   it('a malformed document does not take the screen down', () => {

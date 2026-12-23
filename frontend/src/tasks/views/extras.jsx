@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Diamond, Sliders, Check, CalendarDays, CalendarOff, Video, Rocket, PartyPopper, Plus, CheckCircle2, Clock, AlertTriangle, ListTodo } from 'lucide-react';
 import { NX, FONT, btn, input as inputStyle, STATUS_META } from '../theme';
-import { taskStats } from '../lib';
+import { taskAssignees, taskStats } from '../lib';
 import { Card, LightBar, Donut, TrendArea, CustomChartsPanel } from './charts';
 import AnchoredMenu from '../../components/AnchoredMenu';
 import { useRowColorMap } from '../rowColorState';
@@ -357,8 +357,15 @@ export function DashboardView({ tasks, stats: pre, store, scopeKey = 'workspace'
 
   const byAssignee = useMemo(() => {
     const seen = new Map();
-    for (const t of tasks) if (t.assigneeId && !seen.has(t.assigneeId)) seen.set(t.assigneeId, (store.nameOf?.(t.assigneeId) || t.assigneeId).split(' ')[0]);
-    return [...seen.entries()].map(([id, label]) => ({ label, value: tasks.filter((t) => t.assigneeId === id).length, color: NX.blue, key: id })).filter((d) => d.value > 0);
+    // Everyone on a task, as the list the bar opens counts them.
+    for (const t of tasks) {
+      for (const id of taskAssignees(t)) {
+        const d = seen.get(id) || { label: (store.nameOf?.(id) || id).split(' ')[0], value: 0, color: NX.blue, key: id };
+        d.value += 1;
+        seen.set(id, d);
+      }
+    }
+    return [...seen.values()];
   }, [tasks, store]);
 
   const totalEst = tasks.reduce((n, t) => n + (t.estimateHours ?? 0), 0);

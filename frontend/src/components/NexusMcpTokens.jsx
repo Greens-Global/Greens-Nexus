@@ -48,7 +48,7 @@ export default function NexusMcpTokens() {
     <div style={{ marginTop: 22 }}>
       <h4 style={{ margin: '0 0 8px', fontSize: FS.body, fontWeight: 600, color: 'var(--ink)' }}>Connect an AI Assistant</h4>
       <p style={hint}>
-        Let your own AI assistant read your tasks, tickets and the Knowledge Base - only what you can already open.
+        Let your own AI assistant read your tasks, tickets{data.marketing > 0 ? ', the Knowledge Base and your locations\u2019 Google reviews' : ' and the Knowledge Base'} - only what you can already open.
         What it reads leaves Nexus and goes to that assistant&apos;s provider. Treat a token like a password.
       </p>
       {data.canWrite && (
@@ -58,7 +58,8 @@ export default function NexusMcpTokens() {
             Can Make Changes
             <span style={{ display: 'block', color: 'var(--muted)', lineHeight: 1.55 }}>
               The assistant may also add tasks, comments and notes, and - after showing you a preview you agree
-              to - assign tasks, file tickets and reply. Undo works for 15 minutes; tickets and replies cannot be unsent.
+              to - assign tasks, file tickets and reply to them{data.marketing > 1 ? ', and answer Google reviews in public' : ''}.
+              Undo works for 15 minutes; tickets and ticket replies cannot be unsent.
             </span>
           </span>
         </label>
@@ -67,6 +68,12 @@ export default function NexusMcpTokens() {
         <strong style={{ color: 'var(--ink)', fontWeight: 600 }}>Claude:</strong> in Claude&apos;s own Connectors, choose
         Add Custom Connector, paste this address and click Connect. You sign in to Nexus and choose what it may do - no token needed.
       </p>
+      {data.chatgpt && data.marketing > 0 && (
+        <p style={hint}>
+          <strong style={{ color: 'var(--ink)', fontWeight: 600 }}>ChatGPT:</strong> it needs a Business or Enterprise
+          workspace, on the web, where an admin adds this same address. It reaches your Marketing reviews and numbers and nothing else in Nexus.
+        </p>
+      )}
       <p style={code}>{url}</p>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '0 0 18px' }}>
         <button type="button" className="secondary-btn" onClick={() => copy(url, 'Address')}>Copy Address</button>

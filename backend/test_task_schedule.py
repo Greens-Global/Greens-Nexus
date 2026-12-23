@@ -294,6 +294,26 @@ class EngineTests(Base):
         self.assertEqual(self.dates(chain[1]), (WED, WED))
         self.assertEqual(self.dates(chain[519]), (MON, MON))              # beyond the cap: untouched
 
+    def test_a_task_reached_two_ways_waits_for_the_longer_one(self):
+        a, b = self.task("A", MON, MON), self.task("B", TUE, TUE, mode="auto")
+        c, d = self.task("C", WED, WED, mode="auto"), self.task("D", THU, THU, mode="auto")
+        for x, y in ((a, b), (b, c), (c, d), (a, d)):
+            self.link(x, y)
+        self.patch(a, start_on=WED, due_on=WED)
+        nxt = [task_schedule.Calendar().add_working(date.fromisoformat(WED), n).isoformat() for n in (1, 2, 3)]
+        self.assertEqual([self.dates(x) for x in (b, c, d)], [(n, n) for n in nxt])
+
+    def test_a_parent_is_placed_after_the_last_of_its_chained_subtasks(self):
+        p = self.task("P", TUE, THU, mode="auto")
+        b = self.task("B", TUE, TUE, parent_task_id=p.id)
+        c = self.task("C", WED, WED, mode="auto", parent_task_id=p.id)
+        d = self.task("D", THU, THU, mode="auto", parent_task_id=p.id)
+        self.link(b, c)
+        self.link(c, d)
+        self.patch(b, start_on=THU, due_on=THU)
+        self.assertEqual(self.dates(p), (THU, self.dates(d)[1]))
+        self.assertGreater(self.dates(d)[1], self.dates(c)[1])
+
     def test_history_says_auto_and_who_moved_it(self):
         a = self.task("Demo", MON, TUE)
         b = self.task("Footings", MON2, WED2, mode="auto", blocked_by=[a.id], lags={a.id: 2})

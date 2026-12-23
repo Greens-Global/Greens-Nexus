@@ -6,7 +6,7 @@ import { formatDate, formatPacificDateTime } from '../../lib/datetime';
 import { formatAmount } from './Amount';
 import { BarSearch, ControlBar, EntityPicker, MenuPicker } from './reportControls';
 import { EdgeTable } from './columnEdges';
-import { PreviewTable, PushResult, SearchPick, holdPush, usePushFlow } from './AmaReclass';
+import { PushProgress, PushResult, SearchPick, holdPush, usePushNow } from './AmaReclass';
 import { PushSheet, periodDates } from './ReclassifyTab';
 import { DateField } from '../../tasks/components';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
@@ -19,7 +19,7 @@ import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
 // to see so that we can audit that"; "we need an option for undo and edit".
 //
 // ONE push path: Ready ticks changes and runs AMA's own preview and push
-// (usePushFlow -> POST /accounting/ask/reviews/preview, /reviews/push). Undo
+// (usePushNow -> POST /accounting/ask/reviews/push-now, one press). Undo
 // and Edit & Push Again only STAGE a change on the server
 // (/accounting/ask/push-log/{id}/undo | edit) and then go through the same
 // preview and push (Reclassify's PushSheet), so the closed period, the
@@ -158,8 +158,9 @@ function ReadyView({ view, setView, period, setPeriod, custom, setCustom, from, 
     return api.getAskPushReady().then(setD).catch((e) => setError(e?.message || 'Could not read the changes waiting to be pushed.'));
   }, []);
   useEffect(() => { load(); }, [load]);
-  const flow = usePushFlow((r) => { if (r) load(); });
+  const flow = usePushNow(() => load());
   const limit = d?.limit || 1;
+  const [checking, setChecking] = useState('');
   const live = !!d?.live;
   const all = useMemo(() => d?.rows || [], [d]);
   const accounts = useMemo(() => {
@@ -179,15 +180,22 @@ function ReadyView({ view, setView, period, setPeriod, custom, setCustom, from, 
   [all, entity, account, who, from, to, text]);
   const pickable = rows.filter((r) => !r.blocked);
   const pickedRows = all.filter((r) => picked.includes(r.id));
-  const toggle = (id) => { flow.reset(); setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= limit ? p : [...p, id])); };
+  const toggle = (id) => { if (flow.busy) return; flow.reset(); setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= limit ? p : [...p, id])); };
   // Select All takes the first rows on screen, never more than one push holds.
   const shownPicked = pickable.length > 0 && pickable.slice(0, limit).every((r) => picked.includes(r.id));
-  const selectAll = () => { flow.reset(); setPicked(shownPicked ? [] : pickable.slice(0, limit).map((r) => r.id)); };
-  const go = () => {
-    const held = flow.preview?.heldIds || [];
-    return flow.push().then((r) => { if (r) setPicked(held); });
+  const selectAll = () => { if (flow.busy) return; flow.reset(); setPicked(shownPicked ? [] : pickable.slice(0, limit).map((r) => r.id)); };
+  // ONE press (Neil, 12/23/2026): read, check and push - no preview step.
+  // What did not go stays ticked so it can be looked at and pushed again.
+  const go = () => flow.run(picked).then((r) => {
+    if (!r) return;
+    const left = new Set((r.reviews || []).filter((v) => v.status !== 'Pushed').map((v) => v.id));
+    setPicked((p) => p.filter((id) => left.has(id)));
+  });
+  const sendCount = picked.length;
+  const checked = (id) => {
+    setChecking(id); setError('');
+    return api.markAskChecked(id).then(load).catch((e) => setError(e?.message || 'Could not mark it checked.')).finally(() => setChecking(''));
   };
-  const sendCount = (flow.preview?.pushIds || []).length;
   const pickedTotal = Math.round(pickedRows.reduce((s, r) => s + (r.amount || 0), 0) * 100) / 100;
 
   if (d && !d.mayPush) {
@@ -210,12 +218,9 @@ function ReadyView({ view, setView, period, setPeriod, custom, setCustom, from, 
         <MenuPicker ariaLabel="Changed By" value={who} onChange={setWho} Icon={UserRound} active={!!who}
           options={[{ value: '', label: 'Anyone' }, ...people.map(([email, name]) => ({ value: email, label: name || email }))]} />
         <div className="acct-bar-end">
-          <button type="button" className="secondary-btn" disabled={!picked.length || !!flow.busy} onClick={() => flow.load(picked)} style={small}>
-            {flow.busy === 'preview' ? 'Reading Intacct...' : 'Preview Change'}
-          </button>
-          <button type="button" className="primary-btn" disabled={!flow.preview?.previewId || !sendCount || !!flow.busy}
+          <button type="button" className="primary-btn" disabled={!sendCount || flow.busy}
             onClick={() => (live ? holdPush(sendCount, go) : go())} style={{ ...small, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Send size={13} aria-hidden="true" /> {flow.busy === 'push' ? 'Pushing...' : `${live ? 'Push To Intacct' : 'Record Dry Run'}${sendCount ? ` (${sendCount})` : ''}`}
+            <Send size={13} aria-hidden="true" /> {flow.busy ? `Pushing ${flow.progress?.done || 0} of ${flow.progress?.total || sendCount}...` : `${live ? 'Push To Intacct' : 'Record Dry Run'}${sendCount ? ` (${sendCount})` : ''}`}
           </button>
         </div>
       </ControlBar>
@@ -224,12 +229,13 @@ function ReadyView({ view, setView, period, setPeriod, custom, setCustom, from, 
       {d && (
         <div style={{ fontSize: 13, padding: '0 2px', display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'baseline' }}>
           <span>{plural(rows.length, 'change')} waiting{rows.length !== all.length ? ` of ${all.length}` : ''}{picked.length ? ` - ${picked.length} ticked, ${money(pickedTotal)}` : ''}.</span>
-          <span style={muted}>Up to {plural(limit, 'change')} at a time. Preview reads each entry from Intacct and shows exactly what changes; Push sends only that.</span>
+          <span style={muted}>Up to {plural(limit, 'change')} a push. Push reads each entry from Intacct, checks it and sends only the change; an entry with a reason not to go is held and named.</span>
           {!live && <span style={muted}>The Intacct push is switched off on this server - a push only records what it would send.</span>}
         </div>
       )}
       {error && <div role="alert" style={bad}>{error}</div>}
       {flow.error && <div role="alert" style={bad}>{flow.error}</div>}
+      <PushProgress progress={flow.progress} busy={flow.busy} />
       <PushResult result={flow.result} />
       {!d && !error && <div className="nx-skel" style={{ height: 220 }} role="status" aria-label="Reading the changes waiting to be pushed" />}
       {d && (
@@ -244,7 +250,7 @@ function ReadyView({ view, setView, period, setPeriod, custom, setCustom, from, 
               {!rows.length && <tr><td colSpan={8} style={{ ...muted, fontSize: 13 }}>{all.length ? 'No change waiting matches the filters.' : 'Nothing is waiting to be pushed. History shows what was pushed.'}</td></tr>}
               {rows.map((r) => {
                 const on = picked.includes(r.id);
-                const held = heldReasons(flow.preview, r);
+                const held = [];
                 return (
                   <tr key={r.id} className={on ? 'is-picked' : ''}>
                     <td><input type="checkbox" checked={on} disabled={!!r.blocked || (!on && picked.length >= limit)} onChange={() => toggle(r.id)} aria-label={`Pick entry ${r.entryNo}`} /></td>
@@ -255,7 +261,14 @@ function ReadyView({ view, setView, period, setPeriod, custom, setCustom, from, 
                     <td className="acct-num">{money(r.amount)}</td>
                     <td style={{ ...wrap, fontSize: 13 }}>
                       {(r.changes || []).map((c) => <ChangeLine key={c.label} c={{ ...c, known: !!c.before }} />)}
-                      {r.status === 'Check In Intacct' && <div style={{ color: 'var(--warn-fg, #b45309)' }}>Pushed before, but Intacct read back differently - check it in Intacct first.</div>}
+                      {r.status === 'Check In Intacct' && (
+                        <div style={{ color: 'var(--warn-fg, #b45309)' }}>
+                          Pushed before, but Intacct read back differently{r.pushError ? ` (${r.pushError})` : ''}. Check it in Intacct, then{' '}
+                          <button type="button" className="secondary-btn" disabled={checking === r.id} onClick={() => checked(r.id)} style={{ ...small, marginLeft: 2 }}>
+                            {checking === r.id ? 'Marking...' : 'Checked In Intacct'}
+                          </button>
+                        </div>
+                      )}
                       {r.pushError && r.status !== 'Check In Intacct' && <div style={bad}>The last push did not go through: {r.pushError}</div>}
                       {r.blocked && <div style={muted}>{r.blocked}</div>}
                       {held.map((h) => <div key={h} style={bad}>Held: {h}</div>)}
@@ -268,7 +281,6 @@ function ReadyView({ view, setView, period, setPeriod, custom, setCustom, from, 
           </EdgeTable>
         </div>
       )}
-      <PreviewTable preview={flow.preview} />
     </div>
   );
 }
@@ -439,7 +451,7 @@ export function EditSheet({ row, onClose, onStaged }) {
         </div>
         <div className="modal-footer" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', padding: '10px 24px 16px' }}>
           <button type="button" className="secondary-btn" onClick={onClose} style={small}>Close</button>
-          <button type="button" className="primary-btn" disabled={!lines.length || busy} onClick={stage} style={small}>{busy ? 'Getting Ready...' : 'Preview Change'}</button>
+          <button type="button" className="primary-btn" disabled={!lines.length || busy} onClick={stage} style={small}>{busy ? 'Getting Ready...' : 'Continue To Push'}</button>
         </div>
       </div>
     </div>

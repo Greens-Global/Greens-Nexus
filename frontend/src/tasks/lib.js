@@ -682,8 +682,12 @@ export const fieldsForProjectEntity = (customFields) =>
   (customFields || []).filter((f) => (f.appliesTo || []).includes('project'));
 
 // The chosen option object for a select value, so callers can render its color.
-export const fieldOption = (field, value) =>
-  (field?.options || []).find((o) => (o?.id ?? o) === value || (o?.label ?? o) === value) || null;
+// The id is asked first: an option keeps its id when it is renamed, so one
+// option's name can be the id another one was made with.
+export const fieldOption = (field, value) => {
+  const opts = field?.options || [];
+  return opts.find((o) => (o?.id ?? o) === value) || opts.find((o) => (o?.label ?? o) === value) || null;
+};
 
 // A project row -> the shape the Edit Project form holds. Lives here rather than
 // in ProjectsView so both that screen and the project workspace's own Edit
@@ -836,7 +840,6 @@ const SORTERS = {
   title: (a, b) => (a.title || '').localeCompare(b.title || ''),
   dueOn: (a, b) => (a.dueOn || '9999').localeCompare(b.dueOn || '9999'),
   priority: (a, b) => PRIORITY_ORDER.indexOf(a.priority) - PRIORITY_ORDER.indexOf(b.priority),
-  status: (a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status),
   estimate: byNum((t) => t.estimateHours),
   actual: byNum((t) => t.actualHours),
   // The Timeline column draws a bar from start to due, so it reads as start
@@ -850,6 +853,19 @@ const SORTERS = {
 // view (nameOf/projectName/teamName); without it these degrade to the id,
 // which is exactly what they did before.
 const CTX_SORTERS = {
+  // The built-in statuses, then the custom ones in their own order
+  // (ctx.statusOrder), then any status neither knows, each kept together.
+  // Missed is in no order - nobody can pick it - and sits with Completed.
+  status: (ctx) => {
+    const order = ctx.statusOrder || STATUS_ORDER;
+    const rank = (s) => {
+      if (s === 'missed') return order.indexOf('completed') + 0.5;
+      const n = order.indexOf(s);
+      return n < 0 ? order.length : n;
+    };
+    const of = (t) => t.status || 'not_started';
+    return (a, b) => rank(of(a)) - rank(of(b)) || of(a).localeCompare(of(b));
+  },
   assignee: (ctx) => byText((t) => taskAssignees(t).map((e) => ctx.nameOf?.(e) || e).join(', ')),
   project: (ctx) => byText((t) => (t.projectId ? (ctx.projectName?.(t.projectId) || t.projectId) : '')),
   team: (ctx) => byText((t) => (t.teamId ? (ctx.teamName?.(t.teamId) || t.teamId) : '')),
@@ -931,9 +947,9 @@ export function groupAddDefaults(group, key, g = null) {
 
 /** A patch whose customFieldValues is a PARTIAL change (one field set by a
  *  group drag), merged over the task's current values. PATCH /tasks/{id}
- *  REPLACES the whole dict, so sending just the one field erased every other
- *  field value on the task (and can now be refused when a required field
- *  reads as cleared). Anything else in the patch passes through untouched;
+ *  merges too (12/22/2026: a field is cleared by sending it empty, never by
+ *  leaving it out); the whole dict is still sent so the optimistic row on
+ *  screen keeps every other value. Anything else in the patch passes through untouched;
  *  a full dict built from the task already is unchanged by the merge. */
 export function withTaskFields(task, patch) {
   if (!patch || !patch.customFieldValues) return patch;

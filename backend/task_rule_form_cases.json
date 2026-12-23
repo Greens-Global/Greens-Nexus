@@ -1,0 +1,21 @@
+{
+  "about": "One rule built in Manage > Automation Rules by picking from every project, team and custom field box, as the form saves it. automationBuilder.test.jsx builds it by hand; test_task_automation_gaps.py saves and runs it.",
+  "projects": { "ops": "p1", "build": "p2" },
+  "team": "team1",
+  "field": "budget",
+  "rule": {
+    "name": "Route it",
+    "enabled": true,
+    "trigger": { "type": "custom_field_changed", "value": { "fieldId": "budget", "to": "over" } },
+    "conditions": [
+      { "field": "project", "op": "is", "value": "p1" },
+      { "field": "team", "op": "is", "value": "team1" },
+      { "field": "custom_field", "op": "is", "value": "over", "fieldId": "budget" }
+    ],
+    "actions": [
+      { "type": "create_task", "value": { "title": "Follow up: {title}", "projectId": "p2", "asSubtask": false, "assignee": "{assignee}", "dueInDays": "", "priority": "" } },
+      { "type": "set_custom_field", "value": { "fieldId": "budget", "value": "ok" } },
+      { "type": "move_to_project", "value": { "projectId": "p2", "sectionId": "" } }
+    ]
+  }
+}

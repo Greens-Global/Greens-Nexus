@@ -779,7 +779,7 @@ keep the diff minimal.
   other side of an account are Offsets so every band reads one way; an income
   statement whose steps go below zero is drawn as what came in and what it
   paid for, and says so. A report that is a list of balances (Balance Sheet,
-  Trial Balance, ledgers, tax forms) stays a table - a new Flow is one
+  Trial Balance, ledgers) stays a table - a new Flow is one
   builder in `flowModel.js` and one `FLOW_REPORTS` entry. Exports stay the
   table. Colors are the `.acct-flow` tokens (the underwriting kit's checked
   steps); no box, no tiles.
@@ -1093,7 +1093,8 @@ keep the diff minimal.
   alone (`_clean_switches`; 12/16/2026 - it used to drop every one, so a
   choice lived only in the browser it was made in). A new per-person choice
   that is not a column arrangement uses a name the route already knows
-  (`view`, `layout`, `data`) - any other name is dropped without a word.
+  (`view`, `layout`, `data`) or gets its line in `task_prefs.SCREEN_NAMES` -
+  any other name is dropped, with a line in the server's log.
 - **Live accent (Neil, 11/02/2026, DESIGN.md "Live accent"):** green stays
   the brand (primary buttons, active nav, links, the N tile, anything done);
   orange means "in progress / now" only - a running shift, progress still
@@ -1125,6 +1126,18 @@ keep the diff minimal.
   holds create actions only - never Set Budget, Edit Campaign or a "Quick
   Actions" list. The 11/17 look applies: sentences, not tiles; `.mktg-card`
   is a top hairline, never a box.
+
+- **Google reviews from a person's own Claude or ChatGPT (Neil, 12/22/2026,
+  `backend/nexus_mcp_marketing.py`, `docs/Nexus-MCP.md` "Google Reviews", plan
+  https://claude.ai/artifact/X6kgu7zb5dTixzUfJWzDBh).** An assistant has
+  EXACTLY its person's Nexus access (Neil: "only same access that they would
+  have in nexus"): the Marketing grant and `marketing_reach`, asked at every
+  call - never an assistant-only setting or a second rule. A reply is previewed,
+  confirmed with a one-use code, and stopped when the review changed on Google
+  meanwhile; several at once are 10 at most, 3 stars and up. No AI mark on
+  Google; Nexus says "using Claude" (`replied_via`). ChatGPT reaches Marketing's
+  tools and NOTHING else (`MARKETING_ONLY`). Leads, posts, photos, the listing
+  and ad changes are not on the MCP.
 
 - **The Nexus Map (Neil, 12/09/2026, plan
   https://claude.ai/artifact/UzreP78WktssPAv7TMBEv3; `frontend/scripts/nexus-map/`,
@@ -1445,6 +1458,42 @@ keep the diff minimal.
   and hold. Left as they are on purpose: a done task is never late (the
   12/10/2026 test), and "this week" is 7 days on My Tasks and 6 on Home,
   each matching its own label.
+- **Tasks, the 12/22/2026 review (Neil: "build all three").** The rules it
+  settled - keep them. MAKING A PROJECT PRIVATE MAKES ITS TASKS PRIVATE
+  (Neil: "yes"; `task_projects._make_tasks_private`): every task in it that is
+  open to everyone, its subtasks and its binned ones; opening the project
+  again changes no task, and a person may still open ONE task to everyone.
+  A change of project takes the whole subtree along, single or bulk
+  (`tasks._refile_subtree`, one step with Move To), and is refused when a
+  private subtask is not the mover's to open up. A feed, a file or a link
+  that NAMES a task asks who may open it first (`_openable_tasks` for many,
+  `may_be_named_on_task` for a person): thread replies, the Updates card, the
+  export, templates and the email links (`mail_actions._user_on`). An emailed
+  reply passes the drawer's own check (`require_task_role`); a refused one
+  from somebody on the task rings a bell, never an email. PATCH merges custom
+  field values - a field is cleared by sending it EMPTY, never by leaving it
+  out - and a select option keeps its id when it is renamed. The next copy of
+  a repeating task keeps who RAISED the work (never who ticked it), brings
+  every level of subtasks, and a finished copy somebody reopens stays open.
+  Every clock-out stops the task timer at its own time
+  (`tasks.stop_timer_at_clock_out`), after the punch is saved. A per-person
+  screen setting under a new name needs a line in `task_prefs.SCREEN_NAMES`
+  (`test_task_prefs.py` reads every `useTableValue` and fails one that is
+  missing); Reset Columns is one server call. Editors in the task sheet are
+  keyed by task, and typed words survive a refused save. A Cubby team's task
+  counts for its finisher in Performance and on the person page too
+  (`cubby_tasks.not_their_work`), and Cubby is READ before a push that failed
+  is sent again.
+- **Tasks screens, 12/22/2026 (Neil, PR #1631).** The bulk action bar is ONE
+  line, always (Neil: "still keep it one line"): when the words do not fit,
+  Dates, Duplicate and Delete become icons (named on hover) and the label
+  buttons read + Label / - Label - measured (`BulkActionBar.jsx`), never
+  wrapped onto two lines and never cut off. Row Colors is not a header
+  button: a project's rules are under the project's "..." menu > Row
+  Colors... (its editors), My Tasks' own beside Group (List, Board and
+  Calendar). A comment with no reactions has no reaction line: Add Reaction
+  waits in the comment's hover tools, and the reactions show under the
+  comment once there is one.
 - **The Tickets desk is queues, not tiles** (Neil, 10/31/2026): the main
   page's tabs (`tickets/queues.js`, in this order: Mine, Unassigned, Needs
   Reply, Due Soon, Waiting, All Open, Done, then To Route / To Approve /
@@ -3069,6 +3118,48 @@ keep the diff minimal.
   Needs A Look only. A Missed month is handled in Exceptions, never in
   Completeness, which keeps to how the line is set up. Never add a second
   note store, a state beyond the two, or a fix that applies by itself.
+
+- **Tax Returns (Neil, 12/22/2026, `components/accounting/tax/`,
+  `routers/accounting_tax_returns.py`): our books on the lines of each
+  company's return, to project a year and to check the CPA.** It replaced the
+  eight draft tax reports (their links land here). Reports > Tax Returns,
+  `tax-returns:<year>:<entity>`. Our figures are NEVER stored: the ledger is
+  read live and laid on the form by ONE engine (`engine.js buildReturn`), a
+  form is one data file (`forms/*.json`: Form 1065 with the December 2025 Form
+  8825, 1120-S, 1120, CA 568 for a single-owner LLC), an account's line is by
+  account NUMBER (`accountMap.js`, from the workpapers behind the filed 2025
+  returns) unless a person changed it (`accounting_tax_lines`: this company's
+  row, then every company's). A new form or line = the JSON file and
+  `backend/tax_forms.py` together (`test_tax_forms.py`). What a company files
+  and on which book is `accounting_tax_profiles` (seeded once from its 2025
+  return, then changed on the screen); a company with no book set shows no
+  figures - never guess one. The CPA's PDF is read IN THE BROWSER
+  (`readReturn.js`, rules, no AI) and is never uploaded or kept - a return
+  carries Social Security numbers, and the server refuses text that looks like
+  one; only the line amounts a person saw are saved, with their notes and
+  typed estimates (`accounting_tax_returns`, rev guarded, both tables RLS).
+  Why a line differs (`explain`) and what to ask (`checks.js`) are rules, and
+  each is a question for the CPA - never a verdict or a change to a figure. A
+  projection is the closed months as posted plus, for each month left, what is
+  already posted or the same month last year (`project.js`). The page reads
+  like the form (`tax.css`): number, dots, figure, a quiet check when the CPA
+  agrees, words only where a line differs. Round two (Neil, 12/23/2026: "make this functional and amazing"):
+  the running year's list says where EVERY company is heading (each read by
+  month, four at a time, `readRunning`, laid by `projectReturn`), never "so
+  far". Add CPA Returns takes every PDF at once (`manySheets.jsx`): whose it is
+  is the name at the head of most of its pages (`companyOf`), its form, year and
+  book are on the paper, a person looks and saves, and each goes through the
+  single return's own save - still nothing uploaded. Worth Asking opens every
+  open question in one place to copy; nothing is sent. The books are read once a
+  company and year; the map, a typed figure and a form line are worked out in
+  the browser. A typed "rest of the year" is KEPT as the line's whole year, so a
+  month closing never counts it twice. Only years with whole books are offered
+  (`yearsOf`: six companies' Intacct books begin January 2024). `netGap` is the
+  one answer to "how far is net income", null when a return does not say - never
+  a guess. A new layout of the CPA's PDF is a made-up case in `tax.test.js`,
+  never a real return in the repository. Personal returns (Form 1040) are
+  not here yet - Neil's phase two. Nothing is written to Intacct, sent or
+  filed.
 
 - **Reclassify Transactions (Neil, 12/18/2026; Urmi asked, built 12/22/2026,
   `routers/accounting_reclassify.py`, `components/accounting/ReclassifyTab.jsx`).**

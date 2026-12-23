@@ -50,8 +50,8 @@ describe('Accounting view', () => {
     expect(tabNames()).toEqual(expect.arrayContaining(['Reports', 'Trackers']));
     const keys = (g) => g.items.map((i) => i.key);
     const byKey = Object.fromEntries(center.groups.map((g) => [g.key, g]));
-    expect(center.groups.map((g) => g.key)).toEqual(['grp-center', 'grp-financial', 'grp-banking', 'grp-budget', 'grp-audit', 'grp-payroll', 'grp-tax', 'trackers']);
-    expect(keys(byKey['grp-center'])).toEqual(['reports', 'report-builder', 'packages']);
+    expect(center.groups.map((g) => g.key)).toEqual(['grp-center', 'grp-financial', 'grp-banking', 'grp-budget', 'grp-audit', 'grp-payroll', 'trackers']);
+    expect(keys(byKey['grp-center'])).toEqual(['reports', 'report-builder', 'packages', 'tax-returns']);
     // One flyout inside a flyout, and only one: the Income Statement's views
     // (Neil, 12/10/2026 - "it's all related to the income statement").
     const nested = center.groups.flatMap((g) => g.items.filter((i) => i.items).map((i) => i.key));

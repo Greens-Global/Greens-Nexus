@@ -44,7 +44,7 @@ vi.mock('./taskStore', () => ({
   withOlder: (prev) => prev,
   taskSnapshot: () => null,
   rememberTaskData: () => {},
-  loadTaskData: async (apply) => { apply('tickets', [{ id: 'a', subject: 'First' }]); },
+  loadTaskData: async (apply) => { apply('tasks', { tasks: [], serverTime: 's' }); apply('tickets', [{ id: 'a', subject: 'First' }]); },
 }));
 
 import { TasksProvider, useTasks } from './TasksContext';

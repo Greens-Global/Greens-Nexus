@@ -96,6 +96,9 @@ def cache_put(store: dict, key, value, now: float, ttl: float, cap: int) -> None
     store[key] = (now, value)
 
 
+TOO_MANY_LINES = "That covers too many ledger lines to finish in time. Add a word, pick an entity, or narrow the dates."
+
+
 def _upstream_detail(r) -> str:
     """Why the accounting app refused, in words. It answers errors as
     {"ok": false, "error": "..."}; a bare "returned 500" told nobody anything
@@ -105,7 +108,7 @@ def _upstream_detail(r) -> str:
     except Exception:  # noqa: BLE001 - the body may not be JSON
         msg = ""
     if "statement timeout" in msg or "canceling statement" in msg:
-        return "That covers too many ledger lines to finish in time. Add a word, pick an entity, or narrow the dates."
+        return TOO_MANY_LINES
     if msg:
         return f"Accounting service: {msg}"[:300]
     return f"Accounting service returned {r.status_code}"
@@ -119,6 +122,7 @@ class UpstreamError(HTTPException):
     def __init__(self, upstream_status: int, detail: str):
         super().__init__(status_code=424, detail=detail)
         self.upstream_status = upstream_status
+        self.timed_out = detail == TOO_MANY_LINES     # the ledger's time limit: a smaller read may still answer
 
 
 def _acct_get_sync(path: str, params: dict) -> dict:

@@ -208,10 +208,11 @@ export default function AsyncSection({
   errorMessage = "This couldn't be loaded right now - please try again.",
   emptyContent = null,
   onRetry,
+  retryLabel,
   skeleton = <SkeletonBlocks />,
   children,
 }) {
-  if (error) return <ErrorBanner message={errorMessage} onRetry={onRetry} />;
+  if (error) return <ErrorBanner message={errorMessage} onRetry={onRetry} retryLabel={retryLabel} />;
   if (loading) return skeleton;
   if (isEmpty) return emptyContent;
   return children;

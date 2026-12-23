@@ -557,7 +557,7 @@ class FakeIntacct:
             key = _re.search(r"RECORDNO = '(\d+)'", fn).group(1)
             return httpx.Response(200, text=self._ok(self._data("GLBATCH", [self.batches[key]["head"]] if key in self.batches else [])))
         if fn.startswith("<update><GLBATCH>"):
-            if self.fail_update:
+            if self.fail_update and (not getattr(self, "fail_only", "") or f"<RECORDNO>{self.fail_only}</RECORDNO>" in fn.split("<ENTRIES>")[0]):
                 return httpx.Response(200, text=("<response><control><status>success</status></control><operation><authentication><status>success</status>"
                                                  f"</authentication><result><status>failure</status><errormessage><error><description2>{self.fail_update}</description2>"
                                                  "</error></errormessage></result></operation></response>"))
@@ -580,12 +580,19 @@ class FakeIntacct:
             key = _re.search(r"RECORDKEY = '(\d+)'", fn).group(1)
             return httpx.Response(200, text=self._ok(self._data("CCTRANSACTIONENTRY", self.cards[key]["lines"])))
         if fn.startswith("<update><CCTRANSACTION>"):
-            key = _re.search(r"<RECORDNO>(\d+)</RECORDNO>", fn).group(1)
+            # Intacct's real answer (12/23/2026, entry 4417).
+            return httpx.Response(200, text=("<response><control><status>success</status></control><operation><authentication><status>success</status>"
+                                             "</authentication><result><status>failure</status><errormessage><error><description2>API operation "
+                                             "'UPDATE' cannot be performed on objects of type cctransaction</description2>"
+                                             "</error></errormessage></result></operation></response>"))
+        if fn.startswith("<update_cctransaction "):
+            key = _re.search(r'key="(\d+)"', fn).group(1)
             c = self.cards[key]
             back = {"GLACCOUNTNO": "ACCOUNTNO", "PAYMENTAMOUNT": "TRX_AMOUNT"}
-            for old_line, item in zip(c["lines"], _re.findall(r"<CCPAYITEM>(.*?)</CCPAYITEM>", fn)):
+            for num, item in _re.findall(r'<updateccpayitem line_num="(\d+)">(.*?)</updateccpayitem>', fn):
+                old_line = c["lines"][int(num) - 1]
                 for k, v in _re.findall(r"<(\w+)>([^<]*)</\1>", item):
-                    old_line[back.get(k, k)] = v
+                    old_line[back.get(k.upper(), k.upper())] = v
             # Intacct makes the summary again from the card lines.
             for gl in self.batches["5001"]["lines"]:
                 if gl["LINE_NO"] == "1":
@@ -608,7 +615,7 @@ class FakeIntacct:
             ]}
 
     def updates(self):
-        return [c for c in self.calls if c.startswith("<update>")]
+        return [c for c in self.calls if c.startswith("<update>") or c.startswith("<update_cctransaction ")]
 
     def creates(self):
         return [c for c in self.calls if c.startswith("<create>")]
@@ -736,6 +743,53 @@ class EditOriginalTests(_Base):
         self.assertEqual(self.client.get(f"/accounting/ask/push-log?review={rv['id']}").json()["log"][0]["outcome"], "edited")
         _as(ANSWER)
         self.assertEqual(self.client.get("/accounting/ask/push-log").status_code, 403)
+
+    # Neil, 12/22/2026: "When the journal entry opens it should be editable
+    # also there" - the line and the entry read ONE set of changes, and a saved
+    # change can be taken back before it is pushed.
+    def test_an_entrys_changes_and_what_its_pushed_lines_held(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        url = f"/accounting/ask/entries/{ENTRY_A}/changes"
+        _as(ANSWER)
+        self.assertEqual(self.client.get(url).json(), {"changes": [], "mayStage": False})
+        rv = self._propose(newMemo="Laborers paid in cash")
+        got = self.client.get(url).json()["changes"]
+        self.assertEqual([(c["id"], c["lineId"], c["status"], c["toAccount"], c["newMemo"], c["before"]) for c in got],
+                         [(rv["id"], "L1", "Awaiting Bookkeeper", "61000", "Laborers paid in cash", {})])
+        self.assertFalse(self.client.get(url).json()["mayStage"])       # a bookkeeper, but Accounting at Viewer
+        self._push_one(rv)
+        after = self.client.get(url).json()["changes"][0]
+        self.assertEqual((after["status"], after["before"]["account"]["id"]), ("Pushed", "63501"))
+        _as(LIMITED)                                                    # entity 56000 only: nothing of 15000's
+        self.assertEqual(self.client.get(url).json()["changes"], [])
+        self.assertEqual(self.client.get("/accounting/ask/entries/nope/changes").status_code, 400)
+
+    def test_a_saved_change_can_be_taken_back_before_it_is_pushed(self):
+        rv = self._propose(newMemo="Wrong words", fields={"vendor": {"id": "V05126", "name": "Home Depot"}})
+        url = f"/accounting/ask/reviews/{rv['id']}/withdraw"
+        _as(ANSWER)                                                     # with the bookkeeper now: not the proposer's to change
+        self.assertEqual(self.client.post(url).status_code, 403)
+        self.assertTrue(any(t.startswith("AMA Change Awaiting Bookkeeper") for t in self._bells(BOOK)))
+        _as(BOOK)
+        r = self.client.post(url)
+        self.assertEqual(r.status_code, 200, r.text)
+        out = r.json()
+        self.assertEqual((out["status"], out["toAccount"], out["newMemo"], out["fields"]), ("", "", "", {}))
+        self.assertEqual(out["history"][-1]["event"], "Taken back before it was pushed")
+        self.assertEqual(self.client.post(url).status_code, 409)        # nothing left to take back
+        self.assertEqual(self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).status_code, 409)
+        self.assertEqual(self.fake.updates(), [])
+        # The line may be changed again, and sent back it is the proposer's to take back.
+        again = self._propose()
+        self.client.post(f"/accounting/ask/reviews/{again['id']}/send-back", json={"note": "Not repairs"})
+        _as(ANSWER)
+        self.assertEqual(self.client.post(url).json()["status"], "")
+
+    def test_a_pushed_change_is_never_taken_back(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        rv = self._propose()
+        self._push_one(rv)
+        self.assertEqual(self.client.post(f"/accounting/ask/reviews/{rv['id']}/withdraw").status_code, 409)
 
     # Neil, 12/02/2026: "the memo would be able to go back to Intacct" - the
     # Nexus Note never does. A new memo rides the same review and push.
@@ -891,8 +945,8 @@ class EditOriginalTests(_Base):
         self.assertIn("Entity 30000 would be 1,200.00 out, entity 32000 would be 1,200.00 out", why[0])
         same = {**rv, "fields": {"location": {"id": "30002"}}}                              # another location of 30000: fine
         self.assertEqual(ama_review.entity_balance_problems(batch, ama_review.edit_update(batch, [(1, same)], "me"), parents), [])
-        # A location whose entity cannot be told (the books did not answer) stops too.
-        self.assertIn("could not tell which entity", ama_review.entity_balance_problems(batch, ama_review.edit_update(batch, [(1, same)], "me"), {})[0])
+        # A location whose entity cannot be told is left to Intacct, which refuses an unbalanced entry whole (12/23/2026).
+        self.assertEqual(ama_review.entity_balance_problems(batch, ama_review.edit_update(batch, [(1, same)], "me"), {}), [])
         # No location moved: the entry goes back as Intacct already holds it, nothing to check.
         plain = {**rv, "fields": {}}
         self.assertFalse(ama_review.moves_location(batch, [(1, plain)]))
@@ -1175,8 +1229,12 @@ class EditOriginalTests(_Base):
         self.assertEqual(r.status_code, 200, r.text)
         sent = self.fake.updates()
         self.assertEqual(len(sent), 1)
-        self.assertTrue(sent[0].startswith("<update><CCTRANSACTION><RECORDNO>801</RECORDNO>"), sent[0])
-        self.assertIn("<DESCRIPTION>Tape</DESCRIPTION><PAYMENTAMOUNT>20.00</PAYMENTAMOUNT>", sent[0])     # the other line as read
+        # 12/23/2026: Intacct changes a card transaction only through the legacy
+        # update_cctransaction, a line by its number - and only the changed line goes.
+        self.assertTrue(sent[0].startswith('<update_cctransaction key="801"><updateccpayitems><updateccpayitem line_num="1">'), sent[0])
+        self.assertIn("<glaccountno>61000</glaccountno>", sent[0])
+        self.assertNotIn('line_num="2"', sent[0])                       # the other line is left as it is
+        self.assertNotIn("Tape", sent[0])
         self.assertNotIn("GLBATCH", sent[0])
         self.assertEqual(self._review(rv["id"]).reclass_status, "Pushed")
         self.assertEqual(self._log()[-1][0], "edited")
@@ -1266,7 +1324,7 @@ class EditOriginalTests(_Base):
 
         def moved(fake, url, body):
             out = real_call(fake, url, body)
-            if "<update><CCTRANSACTION>" in body:
+            if "<update_cctransaction " in body:
                 fake.cards["801"]["lines"][1]["DEPT"] = "9999"           # Intacct's copy moved, nothing sent asked it to
             return out
         intacct_client._default_post = lambda url, body: moved(self.fake, url, body)
@@ -1293,6 +1351,75 @@ class EditOriginalTests(_Base):
         self.assertEqual(len(self.fake.updates()), 1)
         self.assertEqual(self._review(a["id"]).reclass_status, "Pushed")
         self.assertNotEqual(self._review(b["id"]).reclass_status, "Pushed")
+
+    # 12/22/2026: "Accounting service: entry not found" named no entry and
+    # stopped all five picks. The entry the ledger no longer holds is held,
+    # named, and the others still preview and push.
+    def test_an_entry_the_ledger_no_longer_has_is_named_and_the_rest_still_push(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        assumptions.AMA_PUSH_BATCH_LIMIT = 4
+        a, b = self._propose("L1"), self._propose("L2")
+        real = accounting._acct_get
+
+        async def gone(path, params):
+            if path.endswith("/entry") and params.get("id") == b["entryId"]:
+                raise accounting.UpstreamError(404, "Accounting service: entry not found")
+            return await real(path, params)
+        accounting._acct_get = gone
+        try:
+            pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [a["id"], b["id"]]})
+            self.assertEqual(pv.status_code, 200, pv.text)
+            pv = pv.json()
+            self.assertEqual((pv["pushIds"], pv["heldIds"]), ([a["id"]], [b["id"]]))
+            held = next(e for e in pv["entries"] if b["id"] in e["ids"])
+            self.assertIn("Entry IA-1293973: the ledger no longer has this entry", held["problems"][0])
+            r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": pv["pushIds"]})
+            self.assertEqual([x["outcome"] for x in r.json()["results"]], ["edited"])
+            self.assertEqual(self._review(a["id"]).reclass_status, "Pushed")
+            self.assertNotEqual(self._review(b["id"]).reclass_status, "Pushed")
+        finally:
+            accounting._acct_get = real
+
+    # 12/23/2026 (Urmi, IA-1272689): the ledger copy had not caught up, so
+    # the entry is read from Intacct by its own number instead.
+    def test_an_entry_the_ledger_no_longer_has_is_read_from_intacct(self):
+        import copy
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        b = copy.deepcopy(self.fake.batches.pop("5002"))
+        b["head"]["RECORDNO"] = "1293973"
+        for ln in b["lines"]:
+            ln["BATCHNO"] = "1293973"
+        self.fake.batches["1293973"] = b
+        rv = self._propose("L2")
+        real = accounting._acct_get
+
+        async def gone(path, params):
+            if path.endswith("/entry") and params.get("id") == rv["entryId"]:
+                raise accounting.UpstreamError(404, "Accounting service: entry not found")
+            return await real(path, params)
+        accounting._acct_get = gone
+        try:
+            pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+            self.assertEqual(pv["pushIds"], [rv["id"]], pv)
+            r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": pv["pushIds"]})
+            self.assertEqual([x["outcome"] for x in r.json()["results"]], ["edited"])
+        finally:
+            accounting._acct_get = real
+
+    # 12/23/2026 (Urmi: rows full of "Not tried"): an entry Intacct refuses no
+    # longer stops the others in the same push.
+    def test_one_entry_refused_does_not_stop_the_others(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        assumptions.AMA_PUSH_BATCH_LIMIT = 4
+        a, b = self._propose("L1"), self._propose("L2")
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [a["id"], b["id"]]}).json()
+        self.assertEqual(sorted(pv["pushIds"]), sorted([a["id"], b["id"]]))
+        self.fake.fail_update, self.fake.fail_only = "Refused", "5001"
+        r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": pv["pushIds"]})
+        got = sorted(x["outcome"] for x in r.json()["results"])
+        self.assertEqual(got, ["edited", "failed"], r.json())
+        self.assertNotEqual(self._review(a["id"]).reclass_status, "Pushed")
+        self.assertEqual(self._review(b["id"]).reclass_status, "Pushed")
 
     def test_a_line_already_moved_in_intacct_is_marked_pushed_without_sending(self):
         assumptions.AMA_PUSH_TO_INTACCT = True
@@ -1501,3 +1628,37 @@ class PushPageTests(_Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CardUpdateXmlTest(unittest.TestCase):
+    """12/23/2026: the legacy update_cctransaction, only the changed lines, numbered from 1."""
+
+    def test_only_the_changed_line_goes_by_its_number(self):
+        xml = intacct_client.cctransaction_update_xml({"recordNo": "801", "changed": [1], "lines": [
+            {"GLACCOUNTNO": "63501", "PAYMENTAMOUNT": "5.00", "LOCATIONID": "10001"},
+            {"GLACCOUNTNO": "63203", "PAYMENTAMOUNT": "93.01", "LOCATIONID": "12001", "DEPARTMENTID": "1000", "ALLOCATION": ""}]})
+        self.assertEqual(xml, '<update_cctransaction key="801"><updateccpayitems><updateccpayitem line_num="2">'
+                              "<glaccountno>63203</glaccountno><paymentamount>93.01</paymentamount><departmentid>1000</departmentid>"
+                              "<locationid>12001</locationid></updateccpayitem></updateccpayitems></update_cctransaction>")
+
+
+class ExchangeRateOnUpdateTest(unittest.TestCase):
+    """12/23/2026 (entries 89993, 92557): Intacct refuses its own rate type -1 on a write."""
+
+    def _xml(self, rate, rtype):
+        line = {"ACCOUNTNO": "11301", "CURRENCY": "USD", "TRX_AMOUNT": "650.00", "TR_TYPE": "-1", "LOCATION": "30000",
+                "EXCH_RATE_DATE": "06/08/2026", "EXCH_RATE_TYPE_ID": rtype, "EXCHANGE_RATE": rate}
+        other = dict(line, ACCOUNTNO="71101", TR_TYPE="1")
+        return intacct_client.glbatch_update_xml({"recordNo": "1252601", "lines": [line, other]})
+
+    def test_a_line_at_a_rate_of_one_goes_without_the_exchange_fields(self):
+        xml = self._xml("1", "-1")
+        self.assertNotIn("EXCH_RATE_TYPE_ID", xml)
+        self.assertNotIn("EXCHANGE_RATE", xml)
+        self.assertNotIn("EXCH_RATE_DATE", xml)
+        self.assertIn("<CURRENCY>USD</CURRENCY>", xml)
+
+    def test_a_real_foreign_rate_keeps_them(self):
+        xml = self._xml("83.12", "Intacct Daily Rate")
+        self.assertIn("<EXCHANGE_RATE>83.12</EXCHANGE_RATE>", xml)
+        self.assertIn("<EXCH_RATE_TYPE_ID>Intacct Daily Rate</EXCH_RATE_TYPE_ID>", xml)

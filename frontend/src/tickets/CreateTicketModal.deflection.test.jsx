@@ -59,7 +59,7 @@ describe('CreateTicketModal suggested articles', () => {
     fireEvent.change(title, { target: { value: 'Need PTO next week' } });
     await settle();
     fireEvent.click(screen.getByRole('button', { name: /Request Time Off/ }));
-    expect(screen.getByText('Click the Time Off tab.')).toBeTruthy();
+    expect(screen.getByText('Open Workday and click the Time Off tab.')).toBeTruthy();
     const link = screen.getByRole('link', { name: /Open Full Article/ });
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('href')).toContain('/help-center/documentation?doc=workday');

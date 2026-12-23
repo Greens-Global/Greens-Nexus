@@ -214,7 +214,7 @@ export default function PortfoliosView({ onNavigate, actions }) {
   const visible = useMemo(() => {
     if (!sort?.key) return filtered;
     const val = (pf) => {
-      const r = rollup(pf.projectIds);
+      const r = rollup(portfolioDeepProjectIds(pf, portfolios));   // what the row shows
       switch (sort.key) {
         case 'tasks':    return r.total;
         case 'progress': return r.pct;
@@ -231,7 +231,7 @@ export default function PortfoliosView({ onNavigate, actions }) {
       return String(x).localeCompare(String(y), 'en', { sensitivity: 'base' }) * dir;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filtered, sort, topTasks]);
+  }, [filtered, sort, topTasks, portfolios]);
 
   // A parent's numbers include everything underneath it - see
   // portfolioDeepProjectIds for why that is walked rather than stored.
@@ -258,15 +258,29 @@ export default function PortfoliosView({ onNavigate, actions }) {
   );
 
   // ── Detail view ────────────────────────────────────────────────────────────
+  // Edit Portfolio opens from the list and from a portfolio's own page.
+  const portfolioModal = editing && (
+    <PortfolioModal
+      portfolio={editing.id ? editing : null} defaultParentId={editing.id ? '' : (editing.parentId || '')}
+      people={people} projects={projects}
+      onClose={() => setEditing(null)}
+      onCreate={createPortfolio} onUpdate={updatePortfolio} onDelete={deletePortfolio}
+      afterDelete={() => { setEditing(null); setDetailId(null); }}
+    />
+  );
+
   if (detailId) {
     const pf = portfolios.find((p) => p.id === detailId);
     if (!pf) { setDetailId(null); return null; }
     return (
-      <PortfolioDetail
-        pf={pf} store={store} rollup={rollup} people={people}
-        onBack={() => setDetailId(null)} onNavigate={onNavigate}
-        onEdit={mayEdit(pf) ? () => setEditing(pf) : undefined} actions={actions}
-      />
+      <>
+        <PortfolioDetail
+          pf={pf} store={store} rollup={rollupDeep} people={people}
+          onBack={() => setDetailId(null)} onNavigate={onNavigate}
+          onEdit={mayEdit(pf) ? () => setEditing(pf) : undefined} actions={actions}
+        />
+        {portfolioModal}
+      </>
     );
   }
 
@@ -343,7 +357,7 @@ export default function PortfoliosView({ onNavigate, actions }) {
           <div style={{ display: 'grid', gap: 14, alignItems: 'start', gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))' }}>
             {visible.map((pf) => (
               <PortfolioCard
-                key={pf.id} portfolio={pf} rollup={rollup(pf.projectIds)}
+                key={pf.id} portfolio={pf} rollup={rollupDeep(pf)} subProjects={subProjectCount(pf, portfolios)}
                 memberProjects={(pf.projectIds || []).map((id) => projectById(id)).filter(Boolean)}
                 onOpen={() => setDetailId(pf.id)} onEdit={mayEdit(pf) ? () => setEditing(pf) : undefined}
               />
@@ -445,16 +459,7 @@ export default function PortfoliosView({ onNavigate, actions }) {
         />
       )}
 
-
-      {editing && (
-        <PortfolioModal
-          portfolio={editing.id ? editing : null} defaultParentId={editing.id ? '' : (editing.parentId || '')}
-          people={people} projects={projects}
-          onClose={() => setEditing(null)}
-          onCreate={createPortfolio} onUpdate={updatePortfolio} onDelete={deletePortfolio}
-          afterDelete={() => { setEditing(null); setDetailId(null); }}
-        />
-      )}
+      {portfolioModal}
     </div>
   );
 }
@@ -648,13 +653,18 @@ function ProjectRows({ cols, projects, statsFor, empty, selected, onToggle, onOp
   );
 }
 
+// The numbers take in the portfolios underneath, so the line says how many of
+// the projects behind them are down there.
+const subProjectCount = (pf, all) => new Set(portfolioDeepProjectIds(pf, all).filter((id) => !(pf.projectIds || []).includes(id))).size;
+const subWords = (n) => (n ? `, ${n} more in sub-portfolios` : '');
+
 // ── Grid card ────────────────────────────────────────────────────────────────
 // The grid's answer to a list row: same four facts (name, task rollup,
 // progress, member projects) in the card idiom Teams and Templates use, so
 // switching views changes the shape without changing what is on screen. The
 // projects list is capped for the reason TeamCard caps its own - one portfolio
 // with 20 projects otherwise sets the height of every card in its row.
-function PortfolioCard({ portfolio: pf, rollup: r, memberProjects, onOpen, onEdit }) {
+function PortfolioCard({ portfolio: pf, rollup: r, subProjects = 0, memberProjects, onOpen, onEdit }) {
   const accent = pf.color || NX.purple;
   const shown = memberProjects.slice(0, 6);
   const extra = memberProjects.length - shown.length;
@@ -672,7 +682,7 @@ function PortfolioCard({ portfolio: pf, rollup: r, memberProjects, onOpen, onEdi
             {pf.archived && <span style={{ ...chip(NX.dim, NX.border2), flexShrink: 0 }}>Archived</span>}
           </div>
           <div style={{ fontSize: 12, color: NX.faint, marginTop: 2 }}>
-            {memberProjects.length} project{memberProjects.length === 1 ? '' : 's'}
+            {memberProjects.length} project{memberProjects.length === 1 ? '' : 's'}{subWords(subProjects)}
             {' · '}{r.completed}/{r.total} task{r.total === 1 ? '' : 's'} done
           </div>
         </div>
@@ -878,7 +888,7 @@ function PortfolioDetail({ pf, store, rollup, people, onBack, onNavigate, onEdit
   const [busy, setBusy] = useState(false);
 
   const ids = pf.projectIds || [];
-  const agg = rollup(ids);
+  const agg = rollup(pf);
 
   const saveIds = async (nextIds) => {
     setBusy(true);
@@ -913,7 +923,7 @@ function PortfolioDetail({ pf, store, rollup, people, onBack, onNavigate, onEdit
               <span style={{ fontSize: 18, fontWeight: 700 }}>{pf.name}</span>
               {pf.archived && <span style={chip(NX.dim, NX.border2)}>Archived</span>}
             </div>
-            <div style={{ fontSize: 13, color: NX.dim, marginTop: 2 }}>{rows.length ? ids.length : 0} projects · {agg.total} tasks · {agg.pct}% complete</div>
+            <div style={{ fontSize: 13, color: NX.dim, marginTop: 2 }}>{rows.length ? ids.length : 0} projects{subWords(subProjectCount(pf, store.portfolios))} · {agg.total} tasks · {agg.pct}% complete</div>
           </div>
           {onEdit && <button onClick={onEdit} style={btn('outline')}><Pencil size={15} />Edit Portfolio</button>}
           <button onClick={() => setManaging(true)} style={btn('primary')}><FolderKanban size={15} />Manage Projects</button>

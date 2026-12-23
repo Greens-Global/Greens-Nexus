@@ -139,6 +139,15 @@ describe('Complete', () => {
     expect(screen.getByText('Undo')).toBeTruthy();
   });
 
+  it('Undo puts back the status it had, a custom one included', async () => {
+    api.updateTask.mockImplementation((id, body) => Promise.resolve({ ...SEED.find((t) => t.id === id), status: 'on-hold', ...body }));
+    await mount();
+    await act(async () => { await live.store.updateTask('a', { status: 'on-hold' }); });
+    await complete('a');
+    await act(async () => { fireEvent.click(screen.getByText('Undo')); });
+    expect(api.updateTask).toHaveBeenLastCalledWith('a', { completed: false, status: 'on-hold' });
+  });
+
   it('never says Completed for a save that failed - it says the task was not saved', async () => {
     api.updateTask.mockRejectedValue(new Error("Can't reach Nexus right now."));
     await mount();
@@ -155,6 +164,38 @@ describe('delete', () => {
     await mount();
     await act(async () => { await live.store.deleteTask('b').catch(() => {}); });
     expect(rows()).toBe('a:low,b:low,c:low');
+  });
+
+  describe('a task and its own subtask picked together', () => {
+    const notFound = () => Object.assign(new Error('Task not found'), { status: 404 });
+    const nest = () => act(async () => {
+      live.store.applyServerTask({ id: 'b', parentTaskId: 'a' });
+      live.store.applyServerTask({ id: 'c', parentTaskId: 'b' });
+    });
+
+    it('are deleted with one request, counted as both, and Undo restores the one that was sent', async () => {
+      api.deleteTask.mockImplementation((id) => (id === 'a' ? Promise.resolve(null) : Promise.reject(notFound())));
+      api.restoreTask.mockImplementation((id) => Promise.resolve({ ...SEED.find((t) => t.id === id) }));
+      await mount();
+      await nest();
+      let r;
+      await act(async () => { r = await live.store.deleteTasks(['c', 'a']); });   // 'b' between them was not picked
+      expect(r).toEqual({ deleted: 2, failed: 0, error: null });
+      expect(api.deleteTask.mock.calls).toEqual([['a']]);
+      await act(async () => { fireEvent.click(screen.getByText('Undo')); });
+      expect(api.restoreTask.mock.calls).toEqual([['a']]);
+    });
+
+    it('a refused task still lets its subtask go', async () => {
+      const why = new Error('Not allowed');
+      api.deleteTask.mockImplementation((id) => (id === 'a' ? Promise.reject(why) : Promise.resolve(null)));
+      await mount();
+      await nest();
+      let r;
+      await act(async () => { r = await live.store.deleteTasks(['a', 'b']); });
+      expect(r).toEqual({ deleted: 1, failed: 1, error: why });
+      expect(rows()).toBe('a:low,c:low');
+    });
   });
 
   it('Undo restores the trashed task with its id, never a recreated copy', async () => {

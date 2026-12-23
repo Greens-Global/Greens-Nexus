@@ -8,10 +8,12 @@ gate (Full level on Accounting, no entity limit).
 Binds its own throwaway SQLite. Run ONE file per process:
     python -m pytest test_accounting_compensation.py -q
 """
+import asyncio
 import os
 import tempfile
 import unittest
 import uuid
+from datetime import date
 
 _tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 _tmp_db.close()
@@ -28,8 +30,8 @@ import database  # noqa: E402
 import main  # noqa: E402
 import models  # noqa: E402
 from routers import accounting, accounting_allocations, accounting_compensation  # noqa: E402
-from routers.accounting_compensation import (build_report, by_period, by_vendor, comp_line, comp_part, employee_code, ledger_people,  # noqa: E402
-                                              like_for_like, month_end, month_list, only_them, paycheck_people, rate_in_force, summarize,
+from routers.accounting_compensation import (as_years, build_report, by_period, by_vendor, comp_line, comp_part, employee_code, ledger_people,  # noqa: E402
+                                              like_for_like, month_end, month_list, paycheck_people, rate_in_force, summarize,
                                               with_totals, year_slices)
 
 models.Base.metadata.create_all(bind=database.engine)
@@ -338,13 +340,12 @@ class LedgerReportTests(unittest.TestCase):
         self.assertEqual([a["account"] for a in vendors[0]["accounts"]], ["61108", "61107"])
 
     def test_one_person_read_must_be_theirs_alone(self):
-        whole = {"rows": [{"bucket": "E-0084--Valinda Cranfill", "debit": 100.0, "credit": 40.0}]}
-        only_them(whole, {"rows": [{"bucket": "2026-01-01", "debit": 100.0, "credit": 40.0}]}, "e-0084")
-        for bad_whole, bad_years in (({"rows": [*whole["rows"], {"bucket": "E-0001", "debit": 5.0, "credit": 0.0}]}, {"rows": []}),
-                                     ({"rows": [*whole["rows"], {"bucket": "", "debit": 5.0, "credit": 0.0}]}, {"rows": []}),
-                                     (whole, {"rows": [{"bucket": "2026-01-01", "debit": 9999.0, "credit": 40.0}]})):
+        whole = {"rows": [{"bucket": "E-0084--Valinda Cranfill", "debit": 100.0, "credit": 40.0}], "labels": {"E-0084": "V"}}
+        got = as_years([(2025, whole), (2026, {"rows": []})], "e-0084")
+        self.assertEqual(got, {"rows": [{"bucket": "2025-01-01", "debit": 100.0, "credit": 40.0}], "labels": {"E-0084": "V"}})
+        for other in ("E-0001", "", "2026-01-01"):
             with self.assertRaises(HTTPException) as cm:
-                only_them(bad_whole, bad_years, "E-0084")
+                as_years([(2025, whole), (2026, {"rows": [*whole["rows"], {"bucket": other, "debit": 5.0, "credit": 0.0}]})], "E-0084")
             self.assertEqual(cm.exception.status_code, 424)
 
     def test_rate_in_force_and_year_slices(self):
@@ -419,8 +420,18 @@ class RouteTests(unittest.TestCase):
         async def fake_get(path, params):
             self.calls.append((path, dict(params)))
             if path.endswith("/reports/buckets"):
+                if self.too_long(params):
+                    raise accounting.UpstreamError(500, accounting.TOO_MANY_LINES)
                 return self.buckets(params)
+            if path.endswith("/reports/dimensions"):
+                if self.codes is None:
+                    raise accounting.UpstreamError(500, accounting.TOO_MANY_LINES)
+                return {"ok": True, "values": [{"code": c, "name": ""} for c in self.codes]}
             self.assertTrue(path.endswith("/search"))
+            if "account" not in params:                 # one employee's lines, the newest first
+                if self.first_line is None:
+                    raise accounting.UpstreamError(500, accounting.TOO_MANY_LINES)
+                return {"rows": [{"entry_date": self.first_line if params["offset"] == 2 else "2026-11-30"}], "total": 3}
             line = {"line_id": f"l-{params['account']}", "entry_id": "e1", "entry_no": "PYRJ-12", "entry_date": "2026-03-15" if params["account"] == "61908" else "2026-01-05",
                     "gl_code": params["account"], "account_name": "Bonus", "vendor_name": "", "memo": "Bonus", "debit": 850.0, "credit": 0.0,
                     "doc": "70376e43", "location_name": "(AM) GS -Valley center", "department_name": "Storage", "customer_name": None,
@@ -452,6 +463,12 @@ class RouteTests(unittest.TestCase):
         return {"ok": True, "rows": rows, "labels": {"E-0084": "Valinda Cranfill", "V-77": "Pala Vista Gas"}}
 
     payroll_down = False
+    first_line = "2025-06-05"                           # the employee's first line on this ledger; None = the search does not answer
+    codes = ["E-0084"]                                  # every employee code on this ledger; None = the list does not answer
+
+    def too_long(self, params):
+        """The reads this ledger stops at its time limit."""
+        return False
 
     def tearDown(self):
         accounting_allocations._people_and_cards, accounting._acct_get = self._people, self._get
@@ -559,6 +576,63 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(self.client.get("/accounting/compensation/report?from=2026-12&to=2026-01").status_code, 400)
         self.assertEqual(self.client.get("/accounting/compensation/report?from=0000-01&to=0000-02").status_code, 400, "a year the calendar cannot hold is refused, never a 500")
 
+    # Neil, 12/22/2026: "it keeps bugging out by saying there's too many ledger
+    # lines to finish in time".
+    def test_report_asks_only_for_lines_with_an_employee(self):
+        _as(FULL)
+        whole = self.client.get("/accounting/compensation/report?from=2026-01&to=2026-12").json()
+        self.assertEqual({p.get("employee") for path, p in self.calls if path.endswith("/reports/buckets")}, {"E-0084"})
+        # A list that does not answer, or a code that cannot travel, reads every line: the same report.
+        for codes in (None, [], ["E-0084", "E,1"]):
+            self.codes, self.calls = codes, []
+            d = self.client.get("/accounting/compensation/report?from=2026-01&to=2026-12").json()
+            self.assertEqual({p.get("employee") for path, p in self.calls if path.endswith("/reports/buckets")}, {None}, codes)
+            self.assertEqual(d, whole)
+
+    def test_a_read_the_ledger_stops_is_added_up_from_shorter_ones(self):
+        _as(FULL)
+        whole = self.client.get("/accounting/compensation/report?from=2026-01&to=2026-12").json()
+        self.calls = []
+        self.too_long = lambda p: (date.fromisoformat(p["to"]) - date.fromisoformat(p["from"])).days > 200
+        r = self.client.get("/accounting/compensation/report?from=2026-01&to=2026-12")
+        self.assertEqual((r.status_code, r.json()), (200, whole))
+        reads = [(p["from"], p["to"]) for path, p in self.calls if path.endswith("/reports/buckets") and p["from"] >= "2026" and not p.get("journals")]
+        self.assertEqual(sorted(reads), [("2026-01-01", "2026-07-02"), ("2026-01-01", "2026-12-31"), ("2026-07-03", "2026-12-31")])
+
+    def test_a_ledger_that_never_answers_says_so_plainly(self):
+        _as(FULL)
+        self.too_long = lambda p: True
+        r = self.client.get("/accounting/compensation/report?from=2026-01&to=2026-12")
+        self.assertEqual((r.status_code, r.json()["detail"]), (424, accounting_compensation.LEDGER_BUSY))
+        widths = {(date.fromisoformat(p["to"]) - date.fromisoformat(p["from"])).days for path, p in self.calls if path.endswith("/reports/buckets")}
+        self.assertGreater(min(widths), 88, "never cut finer than quarters")
+
+    def test_only_a_few_reads_reach_the_ledger_at_once(self):
+        now, most = [0], [0]
+
+        async def slow(path, params):
+            now[0] += 1
+            most[0] = max(most[0], now[0])
+            await asyncio.sleep(0.01)
+            now[0] -= 1
+            return {"rows": [], "labels": {}}
+        accounting._acct_get = slow                     # tearDown puts the real one back
+
+        async def run():
+            await asyncio.gather(*[accounting_compensation._buckets((None, None), "2026-01-01", "2026-12-31", "employee") for _ in range(6)])
+        asyncio.run(run())
+        self.assertEqual(most[0], accounting_compensation.LEDGER_READS)
+
+    def test_two_stretches_add_up_to_the_cent(self):
+        row = {"account_no": "61903", "title": "Health", "section": "expense", "bucket": "E-0084"}
+        got = accounting_compensation.add_buckets(
+            {"from": "2026-01-01", "to": "2026-06-30", "rows": [{**row, "debit": 0.1, "credit": 5.05}], "labels": {"E-0084": "V"}},
+            {"from": "2026-07-01", "to": "2026-12-31", "rows": [{**row, "debit": 0.2, "credit": 1.0}, {**row, "bucket": "E-1", "debit": 3.0, "credit": 0}], "labels": {"E-1": "W"}})
+        self.assertEqual([(r["bucket"], r["debit"], r["credit"]) for r in got["rows"]], [("E-0084", 0.3, 6.05), ("E-1", 3.0, 0)])
+        self.assertEqual((got["from"], got["to"], got["labels"]), ("2026-01-01", "2026-12-31", {"E-0084": "V", "E-1": "W"}))
+        self.assertIsNone(accounting_compensation.halves("2026-01-01", "2026-01-01"))
+        self.assertEqual(accounting_compensation.halves("2024-02-28", "2024-02-29"), (("2024-02-28", "2024-02-28"), ("2024-02-29", "2024-02-29")))
+
     def test_report_survives_a_payroll_journal_that_does_not_answer(self):
         _as(FULL)
         self.payroll_down = True
@@ -594,7 +668,9 @@ class RouteTests(unittest.TestCase):
             d = r.json()
             self.assertEqual((d["code"], d["name"], d["email"], d["title"], d["inPeople"], d["failed"]), ("E-0084", "Valinda Cranfill", "valinda@x.com", "Area Manager III", True, []))
             reads = [(p["by"], p.get("journals") or "", p["employee"]) for path, p in self.calls if path.endswith("/reports/buckets")]
-            self.assertEqual(sorted(reads), sorted([("employee", "", "E-0084"), ("year", "", "E-0084"), ("year", "PYRJ", "E-0084"),
+            years = sorted((p["from"], p["to"]) for path, p in self.calls if path.endswith("/reports/buckets") and p["by"] == "employee" and not p.get("journals"))
+            self.assertEqual(years, [("2025-01-01", "2025-12-31"), ("2026-01-01", "2026-12-31"), ("2027-01-01", "2027-01-15")], "a year at a time, from their first line")
+            self.assertEqual(sorted(reads), sorted([("employee", "", "E-0084")] * 3 + [("employee", "PYRJ", "E-0084")] * 3 + [
                                                     ("month", "", "E-0084"), ("month", "PYRJ", "E-0084"), ("vendor", "", "E-0084")]), "every read names the one employee")
             (y,) = d["years"]
             self.assertEqual((y["key"], y["values"]["totalPayroll"], y["values"]["netPay"], y["values"]["support"], y["values"]["workersComp"]), ("2026-01-01", 52973.06, 39755.70, 1087.16, 1854.06))
@@ -611,6 +687,16 @@ class RouteTests(unittest.TestCase):
                 db.commit()
             finally:
                 db.close()
+
+    def test_one_person_when_their_first_line_is_not_known(self):
+        """The search did not answer: every year the books could have is read, the same page."""
+        _as(FULL)
+        url = "/accounting/compensation/person?code=E-0084&from=2026-01&to=2026-12"
+        known = self.client.get(url).json()
+        self.first_line, self.calls = None, []
+        r = self.client.get(url)
+        self.assertEqual((r.status_code, r.json()), (200, known))
+        self.assertEqual(min(p["from"] for path, p in self.calls if path.endswith("/reports/buckets")), "1990-01-01")
 
     def test_one_person_is_refused_when_the_ledger_answers_for_more_than_them(self):
         """If the employee filter were ever ignored, everybody's sums would read as one person's."""

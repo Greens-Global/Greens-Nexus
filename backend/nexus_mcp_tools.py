@@ -8,7 +8,7 @@ Every tool asks its module's own rule for what the caller may see; nothing
 here re-derives one. A new tool must do the same, must not write (another
 write needs Neil's decision first), and must never reach HR, pay, Passwords,
 personal financial statements, investor or accounting data, or a
-confidential (Ask HR) ticket.
+confidential (Ask HR) ticket. Marketing's tools are nexus_mcp_marketing.py.
 """
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ import auth
 import kb_access
 import kb_blocks
 import models
+import nexus_mcp_marketing as M
 import ticket_confidential
 import underwriting_reading
 from routers import kb, my_work, tasks, tickets
@@ -115,6 +116,8 @@ TOOLS = [
                 "name": {**_OPT_TEXT, "description": "A name for a new package, like \"Cedar Ridge - Offering Memorandum\"."},
                 "sender": {**_OPT_TEXT, "description": "Who sent the package, when the documents say."}},
                ("reading",)), write=True),
+    # Marketing (Neil, 12/22/2026): the caller needs the Marketing grant and sees their own locations only.
+    *M.READ_TOOLS,
 ]
 BY_NAME = {t["name"]: t for t in TOOLS}
 
@@ -135,6 +138,8 @@ def check_args(name: str, args: dict) -> str:
         elif rule["type"] == "string":
             if not isinstance(value, str) or len(value.strip()) < rule["minLength"] or len(value) > rule["maxLength"]:
                 return f"{key} must be text of {rule['minLength']} to {rule['maxLength']} characters"
+            if "enum" in rule and value not in rule["enum"]:
+                return f"{key} must be one of: {', '.join(rule['enum'])}"
         elif (isinstance(value, bool) or not isinstance(value, int) or value < rule["minimum"]
               or value > rule.get("maximum", 10_000_000)):
             return f"{key} must be a whole number in range"
@@ -373,7 +378,7 @@ _RUN = {"whoami": _whoami, "my_work": _my_work, "search_tasks": _search_tasks, "
         "search_tickets": _search_tickets, "get_ticket": _get_ticket, "search_kb": _search_kb, "get_kb_page": _get_kb_page,
         "underwriting_deals": _uw_deals, "underwriting_deal": _uw_deal, "underwriting_packages": _uw_packages,
         "underwriting_package_file": _uw_package_file, "underwriting_reading_format": _uw_reading_format,
-        "underwriting_file_reading": _uw_file_reading}
+        "underwriting_file_reading": _uw_file_reading, **M.RUN}
 
 
 def call(name: str, args: dict, user: dict, db: Session):

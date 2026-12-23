@@ -260,7 +260,8 @@ PROCESSORS = [
      "env": ["NEXUS_MCP"], "where": "your own AI assistant", "admin_configured": True,
      "purpose": "Reading Nexus from an AI assistant you connect yourself under Profile > Security.",
      "data": "What you ask it to read, from what you can already open: your work, tasks, tickets and "
-             "Knowledge Base pages. Confidential HR tickets are never included.",
+             "Knowledge Base pages, and with Marketing access your locations' Google reviews. Confidential HR tickets "
+             "are never included.",
      # Sign-in from Claude's connector list returns to these (routers/nexus_mcp_oauth.py, 12/07/2026);
      # ChatGPT's only while NEXUS_MCP_CHATGPT=true (12/17/2026) - what it reads then goes to OpenAI.
      "hosts": ["claude.ai", "claude.com", "chatgpt.com"]},

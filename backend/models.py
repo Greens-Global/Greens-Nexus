@@ -6280,6 +6280,7 @@ class MarketingReview(Base):
     replied_by       = Column(String, default="")
     replied_at       = Column(String, default="")
     synced_at        = Column(String, default="")
+    replied_via      = Column(String, default="")        # the assistant it was posted with ("Claude"), blank = by hand
 
 
 class MarketingReviewAction(Base):
@@ -6294,6 +6295,7 @@ class MarketingReviewAction(Base):
     ok          = Column(Boolean, default=True)
     error       = Column(String, default="")
     at          = Column(String, default="")
+    via         = Column(String, default="")    # the assistant it was made with ("Claude"), blank = by hand
 
 
 class MarketingListingAction(Base):
@@ -8968,16 +8970,16 @@ class DevNoteToken(Base):
 
 
 class AccountingTaxLine(Base):
-    """Which line of a tax form one GL account adds into (Neil, Viral, 10/27
-    triage item 18: Schedule C first; Schedule E, Form 4562 and the 1040 /
-    1120 / 1120-S / 1065 forms later). Kept in Nexus only - the figures stay
+    """Which line of a tax form one GL account goes on, when a person says
+    something other than the Greens account map (Accounting > Tax Returns; the
+    table is 10/27's). Kept in Nexus only - the figures stay
     on the ledger, nothing is written to Intacct. `entity` '' is the mapping
     for every entity; an entity's own row overrides it. `line` is the form's
-    line number ("8", "16a", "27b") or "skip" (not on this form). New table -
+    line id ("r9", "p21", "s12" - tax_forms.py) or "skip" (left off). New table -
     create_all builds it; RLS by the line in main.py and the startup sweep."""
     __tablename__ = "accounting_tax_lines"
     id         = Column(String, primary_key=True)                # uuid
-    form       = Column(String, default="schedule_c", index=True)
+    form       = Column(String, default="form_1065", index=True)
     entity     = Column(String, default="", index=True)          # "" = every entity
     account_no = Column(String, default="", index=True)
     line       = Column(String, default="")
@@ -11678,3 +11680,51 @@ class AccountingReclassBatch(Base):
     entities      = Column(String, default="")                  # comma list, for the reach check
     undo_of       = Column(String, default="", index=True)
     edit_of       = Column(String, default="", index=True)
+
+
+class AccountingTaxProfile(Base):
+    """What one company files (Accounting > Tax Returns, Neil 12/22/2026):
+    the form, the book the return is prepared on, whether its income is rent
+    (Form 8825) or a business of its own, its home state for the state tax
+    line, and the MM-DD its tax year ends ('' = 12-31). `form` is one of
+    tax_forms.FILES - 'person' (files a Form 1040, not here yet) and 'none'
+    (no US return) keep an entity off the list. Set once from the filed 2025
+    returns (tax_profile_seed.py), then by a person. New table - RLS on dev
+    and prod (main.py line too)."""
+    __tablename__ = "accounting_tax_profiles"
+    entity   = Column(String, primary_key=True)     # Intacct entity code
+    form     = Column(String, default="")
+    book     = Column(String, default="")           # '' (not set) | cash | accrual
+    activity = Column(String, default="")           # form_1065: rental | business
+    state    = Column(String, default="")           # CA, TX ... ('' = not set)
+    year_end = Column(String, default="")           # MM-DD, '' = 12-31
+    set_by   = Column(String, default="")
+    set_at   = Column(String, default="")
+
+
+class AccountingTaxReturn(Base):
+    """One company's tax year as Nexus keeps it beside the books (Neil,
+    12/22/2026): the CPA's own numbers by line id (`cpa`), read from their PDF
+    in the browser or typed - the PDF itself is never uploaded or kept, a
+    return carries Social Security numbers; each account's figure the day the
+    CPA's return was added (`snapshot`), so a later change in the books can be
+    named; what was written on each question (`notes`: {key: {text, done, by,
+    at}}); and a projection's typed estimates (`estimates`: {lineId: amount}).
+    Never a figure of our own - those are the ledger's, read live. `rev`
+    guards two people saving at once. New table - RLS on dev and prod."""
+    __tablename__ = "accounting_tax_returns"
+    __table_args__ = (UniqueConstraint("entity", "year", name="uq_accounting_tax_return"),)
+    id         = Column(String, primary_key=True)   # uuid
+    entity     = Column(String, nullable=False, index=True)
+    year       = Column(Integer, nullable=False, index=True)
+    form       = Column(String, default="")         # the form `cpa` was read for
+    cpa        = Column(JSON, default=dict)
+    cpa_source = Column(String, default="")         # the PDF's file name, or "Typed"
+    cpa_by     = Column(String, default="")
+    cpa_at     = Column(String, default="")
+    snapshot   = Column(JSON, default=dict)
+    notes      = Column(JSON, default=dict)
+    estimates  = Column(JSON, default=dict)
+    rev        = Column(Integer, default=1)
+    updated_by = Column(String, default="")
+    updated_at = Column(String, default="")

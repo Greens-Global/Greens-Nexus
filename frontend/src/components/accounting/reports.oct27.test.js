@@ -3,11 +3,10 @@ import { REPORTS, REPORT_VIEWS, columnModes, csvFileName, csvRows, reportDef, re
 import { standardEntries } from './reportCatalog';
 import { filterOptions } from './reportControls';
 import { spendLayout, spendPeriods, vendorSpend, SPEND_MAX_COLUMNS, NO_VENDOR_CAPTION } from './vendorSpend';
-import { lineFor, mapsOf, scheduleC, scheduleCLayout, suggestLine } from './scheduleC';
 
 // Reports Center, 10/27 chat triage: Income Statement by Customer / Job /
 // Department (item 16), Spend by Vendor and the vendor search (item 17),
-// Schedule C (Draft) with its line mapping (item 18).
+// Schedule C became Tax Returns (12/22/2026, tax/).
 
 describe('Income Statement by Customer, Job and Department (item 16)', () => {
   it('opens the Income Statement split one column per customer, Project-Job or department', () => {
@@ -50,15 +49,14 @@ describe('Income Statement by Customer, Job and Department (item 16)', () => {
   it('lists in the Report Center under their own names, with what each does', () => {
     const groups = [{ key: 'grp-financial', label: 'Financial', items: [{ key: 'grp-pnl', label: 'Income Statement', items: [
       { key: 'rpt-pnl-t12', label: 'T12' }, { key: 'rpt-pnl-customer', label: 'Income Statement by Customer' }, { key: 'rpt-pnl-job', label: 'Income Statement by Job' },
-    ] }, { key: 'rpt-vendor-spend', label: 'Spend by Vendor' }] }, { key: 'grp-tax', label: 'Tax', items: [{ key: 'rpt-schedule-c', label: 'Schedule C (Draft)' }] }];
+    ] }, { key: 'rpt-vendor-spend', label: 'Spend by Vendor' }] }, { key: 'grp-lead', label: 'Report Center', items: [{ key: 'tax-returns', label: 'Tax Returns' }] }];
     const rows = standardEntries(groups);
     const by = Object.fromEntries(rows.map((r) => [r.key, r]));
     expect(by['rpt-pnl-t12'].label).toBe('Income Statement, T12');
     expect(by['rpt-pnl-customer'].label).toBe('Income Statement by Customer');
     expect(by['rpt-pnl-job'].about).toMatch(/Project dimension/);
     expect(by['rpt-vendor-spend'].about).toMatch(/vendor/i);
-    expect(by['rpt-schedule-c'].about).toMatch(/IRS Schedule C lines/);
-    expect(by['rpt-schedule-c'].about).not.toMatch(/come later/);
+    expect(by['tax-returns'].about).toMatch(/checked against the CPA's/);
     expect(rows.map((r) => `${r.label} ${r.about || ''}`).join(' ')).not.toMatch(/Profit\s*(&|and)\s*Loss|P&L/i);
   });
 });
@@ -140,86 +138,6 @@ describe('Spend by Vendor (item 17)', () => {
     expect(out.org).toBe('Greens');
     const long = resolveConfig({ report: 'vendor-spend', preset: 'custom', from: '2020-01-01', to: '2026-03-31', cols: 'month' });
     await expect(vendorSpend(api, long, 'accrual')).rejects.toThrow(`up to ${SPEND_MAX_COLUMNS}`);
-  });
-});
-
-describe('Schedule C (Draft) (item 18)', () => {
-  it('suggests a line from the account name and section', () => {
-    expect(suggestLine({ title: 'Rental Income', section: 'revenue' })).toBe('1');
-    expect(suggestLine({ title: 'Sales Returns and Allowances', section: 'revenue' })).toBe('2');
-    expect(suggestLine({ title: 'Interest Income', section: 'other_income' })).toBe('6');
-    expect(suggestLine({ title: 'Materials', section: 'cogs' })).toBe('4');
-    expect(suggestLine({ title: 'Advertising & Marketing', section: 'expense' })).toBe('8');
-    expect(suggestLine({ title: 'Health Insurance', section: 'expense' })).toBe('14');
-    expect(suggestLine({ title: 'General Liability Insurance', section: 'expense' })).toBe('15');
-    expect(suggestLine({ title: 'Mortgage Interest', section: 'other_expense' })).toBe('16a');
-    expect(suggestLine({ title: 'Payroll Taxes', section: 'expense' })).toBe('23');
-    expect(suggestLine({ title: 'Salaries and Wages', section: 'expense' })).toBe('26');
-    expect(suggestLine({ title: 'Equipment Rental', section: 'expense' })).toBe('20a');
-    expect(suggestLine({ title: 'Office Rent', section: 'expense' })).toBe('20b');
-    expect(suggestLine({ title: 'Repairs & Maintenance', section: 'expense' })).toBe('21');
-    expect(suggestLine({ title: 'PG&E Electric', section: 'expense' })).toBe('25');
-    expect(suggestLine({ title: 'Depreciation Expense', section: 'expense' })).toBe('13');
-    expect(suggestLine({ title: 'Miscellaneous', section: 'expense' })).toBe('');
-    expect(suggestLine({ title: 'Federal Income Tax', section: 'other_expense' })).toBe('');
-    expect(suggestLine({ title: 'Cash', section: 'asset' })).toBe('');
-  });
-
-  it('an entity\'s own line beats the every-entity line, which beats the suggestion', () => {
-    const maps = mapsOf([{ accountNo: '61000', line: '21', entity: '' }, { accountNo: '61000', line: '22', entity: '15000' }, { accountNo: '62000', line: '18', entity: '' }, { accountNo: '63000', line: '9', entity: '99999' }], '15000');
-    expect(lineFor({ code: '61000', title: 'Repairs', section: 'expense' }, maps)).toEqual({ line: '22', source: 'entity' });
-    expect(lineFor({ code: '62000', title: 'Repairs', section: 'expense' }, maps)).toEqual({ line: '18', source: 'all' });
-    expect(lineFor({ code: '63000', title: 'Repairs', section: 'expense' }, maps)).toEqual({ line: '21', source: 'suggested' });
-    expect(lineFor({ code: '64000', title: 'Misc', section: 'expense' }, maps)).toEqual({ line: '', source: '' });
-  });
-
-  const sections = [
-    { key: 'revenue', accounts: [{ account_no: '41000', title: 'Rental Income', amount: 10000 }, { account_no: '41900', title: 'Refunds', amount: -500 }] },
-    { key: 'cogs', accounts: [{ account_no: '51000', title: 'Materials', amount: 2000 }] },
-    { key: 'expense', accounts: [{ account_no: '61000', title: 'Advertising', amount: 300 }, { account_no: '62000', title: 'Utilities', amount: 700 }, { account_no: '69000', title: 'Miscellaneous', amount: 50 }, { account_no: '69500', title: 'Owner Draws', amount: 1000 }, { account_no: '69900', title: 'Zero', amount: 0 }] },
-    { key: 'other_income', accounts: [{ account_no: '81000', title: 'Interest Income', amount: 100 }] },
-  ];
-
-  it('fills the form lines and works out lines 3, 5, 7, 28, 29 and 31', () => {
-    const maps = mapsOf([{ accountNo: '69500', line: 'skip', entity: '' }]);
-    const r = scheduleCLayout(sections, maps, { drill: { from: '2026-01-01', to: '2026-12-31', book: 'accrual' }, label: 'Tax Year 2026' });
-    expect(r.lineTotals).toMatchObject({ 1: 10000, 2: 500, 3: 9500, 4: 2000, 5: 7500, 6: 100, 7: 7600, 8: 300, 25: 700, 28: 1000, 29: 6600, 30: 0, 31: 6600 });
-    expect(r.columns).toEqual([{ key: 'amount', label: 'Tax Year 2026', type: 'amount', drill: { from: '2026-01-01', to: '2026-12-31', book: 'accrual' } }]);
-    const labels = r.rows.map((x) => x.label).filter(Boolean);
-    expect(labels).toContain('Line 1 - Gross receipts or sales');
-    expect(labels).toContain('Line 27b - Other expenses');
-    expect(r.rows.find((x) => x.kind === 'grand')).toMatchObject({ label: 'Line 31 - Net profit or (loss)', values: [6600] });
-    // Unmapped accounts are listed for review and add into no line; "skip" is its own list.
-    expect(r.rows.find((x) => x.kind === 'group' && x.label.startsWith('Not Mapped'))).toMatchObject({ count: 1, totals: [50] });
-    expect(r.rows.find((x) => x.kind === 'group' && x.label === 'Not on Schedule C')).toMatchObject({ count: 1, totals: [1000] });
-    expect(r.summary.find((s) => s.label === 'Not Mapped').value).toBe('1');
-    expect(r.mapRows.map((m) => m.code)).not.toContain('69900');
-    expect(r.mapRows.find((m) => m.code === '41900')).toMatchObject({ line: '2', source: 'suggested', suggested: '2' });
-    // A form line account drills into its own lines (the column's window); lines 3 / 5 / 7 / 28 / 29 / 31 do not.
-    const adv = r.rows.find((x) => x.kind === 'account' && x.code === '61000');
-    expect(adv).toMatchObject({ group: 'L8', values: [300] });
-    expect(adv.noDrill).toBeUndefined();
-    expect(r.rows.filter((x) => /^Line (3|5|7|28|29|31) /.test(x.label || '')).every((x) => x.noDrill)).toBe(true);
-    expect(r.notes.join(' ')).toMatch(/Draft working paper.*Form 4562 is not worked out here/);
-  });
-
-  it('reads the income statement and the mapping for the entity picked - and writes nothing', async () => {
-    const api = {
-      getAccountingPnl: vi.fn(async () => ({ sections, org: 'Greens' })),
-      getAccountingTaxLines: vi.fn(async () => ({ lines: [{ accountNo: '69000', line: '27b', entity: '15000' }] })),
-      saveAccountingTaxLines: vi.fn(),
-    };
-    const config = resolveConfig({ report: 'schedule-c', preset: 'custom', from: '2026-01-01', to: '2026-12-31', entities: ['15000'] });
-    const r = await scheduleC(api, config, 'accrual');
-    expect(api.getAccountingPnl).toHaveBeenCalledWith('2026-01-01', '2026-12-31', '15000', null, 'accrual');
-    expect(api.getAccountingTaxLines).toHaveBeenCalledWith('schedule_c', '15000');
-    expect(api.saveAccountingTaxLines).not.toHaveBeenCalled();
-    expect(r.mapEntity).toBe('15000');
-    expect(r.columns[0].label).toBe('Tax Year 2026');
-    expect(r.lineTotals['27b']).toBe(50);
-    const all = await scheduleC(api, resolveConfig({ ...config, entities: ['15000', '12000'] }), 'accrual');
-    expect(all.mapEntity).toBe('');
-    expect(api.getAccountingTaxLines).toHaveBeenLastCalledWith('schedule_c', '');
   });
 });
 

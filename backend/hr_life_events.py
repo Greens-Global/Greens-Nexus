@@ -3267,6 +3267,23 @@ def roles_held(db: Session, email: str) -> list:
     return out
 
 
+def _separation_setting(db: Session, emp: NexusEmployee) -> Optional[HrPacketSetting]:
+    return resolve_setting(db, emp.company or "", "separation", worker_type_of(emp.employment_type),
+                           role_id_for_employee(db, emp))
+
+
+def no_separation_package(company: str) -> str:
+    return (f"No separation package is set up for {company} - add one under Settings > Hiring & Onboarding > "
+            f"Hiring Documents, or offboard without documents.")
+
+
+def separation_package_ready(db: Session, emp: NexusEmployee) -> bool:
+    """Is there a separation package to send this person? The Offboard sheet
+    asks before Review (12/22/2026: with none set up for any company the sheet
+    still ticked Send The Separation Package, and every Review was refused)."""
+    return _separation_setting(db, emp) is not None
+
+
 def plan_separation(db: Session, user: dict, eid: str, inputs: dict, scope, lock: bool = False,
                     allow_left: bool = False) -> dict:
     emp = _load_employee(db, eid, scope, lock=lock)
@@ -3299,8 +3316,7 @@ def plan_separation(db: Session, user: dict, eid: str, inputs: dict, scope, lock
         to, kind_of, why = work, "internal", "they still have their work email until their last day"
     else:
         to, kind_of, why = personal, "external", "they have no work email, so it goes to their personal email"
-    setting = resolve_setting(db, emp.company or "", "separation", worker_type_of(emp.employment_type),
-                              role_id_for_employee(db, emp))
+    setting = _separation_setting(db, emp)
     tpl = (db.query(HrSignTemplate).filter(HrSignTemplate.id == setting.template_id).first()
            if setting else None)
     problems = setting_problems(db, setting) if setting else []
@@ -3324,8 +3340,7 @@ def plan_separation(db: Session, user: dict, eid: str, inputs: dict, scope, lock
         package = True
     elif d["send_package"]:
         if not setting:
-            raise PacketError(f"No separation package is set up for {company} - add one under People > "
-                              f"Settings > Hiring > Hiring Documents, or offboard without documents.", 409)
+            raise PacketError(no_separation_package(company), 409)
         if problems:
             raise PacketError(f"The {company} separation package needs fixing: {problems[0]}", 409)
         if not to:

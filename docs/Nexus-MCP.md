@@ -20,6 +20,8 @@ Build Mode only.
   deal, no model and no market study: a person reviews the draft in Nexus and
   keeps what they tick (`docs/Underwriting.md`, "Packages received"). Never
   widen it.
+- **Marketing's Google reviews and numbers** (Neil, 12/22/2026): see Google
+  Reviews, below.
 - A package's file is handed over as its TEXT, in parts, or - for a scan - as
   one page's picture. A file link never leaves through this server.
 - The ledger stays in: there is no tool for a deal's twelve months from the
@@ -61,10 +63,11 @@ registration stores nothing (the client id is signed) and accepts only
 Claude's return addresses (`https://claude.ai/api/mcp/auth_callback`,
 `https://claude.com/...`) and `http://localhost` / `127.0.0.1` - add exact
 others with `NEXUS_MCP_OAUTH_REDIRECTS`. ChatGPT (12/17/2026) connects only
-while `NEXUS_MCP_CHATGPT=true` on the server - its fixed address
+while `NEXUS_MCP_CHATGPT=true` on the server, and reaches MARKETING ONLY
+(Neil, 12/22/2026; see Google Reviews) - its fixed address
 `https://chatgpt.com/connector_platform_oauth_redirect` and its per-connector
-`https://chatgpt.com/connector/oauth/<id>` ones; off on production until Neil
-decides, because what ChatGPT reads goes to OpenAI. Every reply that sends the
+`https://chatgpt.com/connector/oauth/<id>` ones; Marketing only, because what ChatGPT reads goes to
+OpenAI. Every reply that sends the
 browser back carries `iss` (RFC 9207), which ChatGPT expects; authorize sends the browser to the
 app's `/connect-ai` page; the code is one-use, five minutes, PKCE S256 only;
 a grant (`nexus_mcp_grants`, RLS by the startup sweep - check `get_advisors`
@@ -108,7 +111,7 @@ wall, bells and emails apply.
 | Level | Tools | How |
 |---|---|---|
 | 1 - your own things | `create_my_task`, `complete_task` / `reopen_task` (your own tasks only), `add_task_comment`, `add_to_my_day`, `create_note`, `teams_places` (lists, posts nothing), `undo_last` | Runs at once |
-| 2 - reaches other people | `create_task` (assigned), `update_task`, `file_ticket`, `reply_to_ticket`, `post_to_teams` | Preview first, then a confirm code |
+| 2 - reaches other people | `create_task` (assigned), `update_task`, `file_ticket`, `reply_to_ticket`, `post_to_teams`, `reply_to_review`, `reply_to_reviews` | Preview first, then a confirm code |
 | 3 - many at once | `import_tasks` (50 rows a call) | The preview is the import engine's dry run, then a confirm code |
 
 Underwriting's `underwriting_file_reading` (in `nexus_mcp_tools.py`, not a row
@@ -122,7 +125,8 @@ reviews in Nexus, so there is nothing to preview and nothing to undo.
   (default 100, UTC day; an import counts its rows).
 - **Undo:** `undo_last` takes back the latest change for 15 minutes - tasks
   to the Trash, fields back, comment removed, off My Day, note to the Trash.
-  A ticket or a reply has been emailed: no undo, and the preview says so.
+  A ticket or a ticket reply has been emailed: no undo, and the preview says so.
+  A Google review reply comes off Google, or the one before it goes back.
 - **Marked:** comments and ticket replies end with "(via AI assistant)".
   Every write leaves an AuditLog row `nexus_mcp_did_<tool>` with the record
   id and how to undo it, never the words.
@@ -142,6 +146,51 @@ reviews in Nexus, so there is nothing to preview and nothing to undo.
   "Sent by Nexus" line and "(via AI assistant)". No undo: delete it in
   Teams. No token = the person opens Nexus in the browser and signs in.
 
+## Google Reviews (Neil, 12/22/2026)
+
+"We should be able to manage reviews from within our Claude/chatgpt accounts."
+Plan: https://claude.ai/artifact/X6kgu7zb5dTixzUfJWzDBh. Code:
+`backend/nexus_mcp_marketing.py`.
+
+- **The person's own Nexus access, exactly** (Neil: "only same access that they
+  would have in nexus"). No setting narrows or widens it for assistants. Asked
+  at every call, by Marketing's own rules: the Marketing grant (Viewer reads,
+  Editor replies; an Administrator by tier) and their location groups
+  (`marketing_reach`). A review outside them reads as "Review not found".
+  Someone without Marketing, or with no location of theirs, is not shown the
+  tools.
+- **Reading:** `list_reviews`, `get_review`, `marketing_numbers` (rating,
+  waiting reviews, Business Profile views and calls, Google Ads results).
+- **Replying:** `reply_to_review` (one, or replacing a reply) and
+  `reply_to_reviews` (10 at most, 3 stars and up, no reply yet - a 1 or 2 star
+  review is answered by itself). Both are level 2: a preview, then a one-use
+  code.
+- **Google is read again at the preview and at the yes.** The code carries a
+  print of what was shown; a review whose stars, words or reply changed since is
+  not answered.
+- The preview refuses a blank left in ("{phone}", "[Name]") and points out a link
+  or a phone number that is not the location's.
+- **No AI mark on Google.** Nexus says "Replied by Amy using Claude" on the
+  review and in its History (`replied_via`, `marketing_review_actions.via`); the
+  app is read from the address it returns to, never the name it gives itself.
+- **Undo** for 15 minutes; a reply somebody changed since is left alone.
+- **Medical listings** follow the same access. The tools tell the assistant never
+  to confirm that a reviewer is or was a patient; that is guidance, not a check -
+  the person reads the preview.
+- **Never here:** deleting an older reply, posts, photos, the listing, ad
+  changes, leads (customers' contact details).
+- **ChatGPT reaches these tools, `whoami` and `undo_last` (its own replies), and
+  nothing else** (`routers.nexus_mcp.MARKETING_ONLY`) - never widen it without
+  Neil. It needs a ChatGPT Business or Enterprise/Edu workspace, on the web,
+  where an admin adds the address. Turning `NEXUS_MCP_CHATGPT` off ends every
+  ChatGPT connection at its next call.
+- Dev cannot write to Google (`dev_guard.py`), so a reply is only ever posted from
+  production.
+
+**To give it to someone:** their email goes in `NEXUS_MCP_USERS` and
+`NEXUS_MCP_WRITE_USERS` (staging slot too), then they connect with Can Make
+Changes ticked.
+
 ## Adding a Tool
 
 In `backend/nexus_mcp_tools.py`. Call the module's own read rule, never a
@@ -151,3 +200,4 @@ a module in the "Never" list, needs Neil's decision first. A handler that
 writes commits itself (`_call` rolls the session back after every call) and
 is registered with `write=True`, so clients are told it is not read-only;
 `test_one_tool_writes_and_the_list_is_the_list` names every tool that may.
+A new tool is out of ChatGPT's reach unless it is Marketing's.

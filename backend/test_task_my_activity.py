@@ -252,6 +252,40 @@ class MyActivityTests(unittest.TestCase):
         ])
         self.assertEqual(rows[1]["preview"], "Please call the vendor")
 
+    def test_a_private_task_i_cannot_open_never_shows_through_a_mention_or_a_hand_off(self):
+        me = {"email": ME["email"], "level": 1}
+        named = self._task("TASK-S1", access_level="restricted", owner_email=OTHER, assignee_emails=[OTHER])
+        handed = self._task("TASK-S2", access_level="restricted", owner_email=OTHER, assignee_emails=[OTHER])
+        self._comment(named, OTHER, f'<p><a href="mailto:{ME["email"]}">@Neil</a> private words</p>', 5)
+        self._act(handed, OTHER, type="comment_assigned", at=_ago(8), detail=f"assigned a comment to {ME['email']}")
+        self.db.commit()
+        self.assertEqual(T.my_task_activity(user=me, db=self.db), [])
+        self.assertEqual(len(T.my_task_activity(user=ME, db=self.db)), 2)   # a manager opens every task
+        named.access_level = "org"
+        self.db.commit()
+        self.assertEqual([r["taskId"] for r in T.my_task_activity(user=me, db=self.db)], [named.id])
+
+    def test_being_asked_to_approve_a_date_does_not_open_the_tasks_comments(self):
+        me = {"email": ME["email"], "level": 1}
+        at = _ago(5)
+        t = self._task("TASK-S3", access_level="restricted", owner_email=OTHER, assignee_emails=[OTHER],
+                       due_agreement="requested",
+                       due_proposal={"dueOn": "2027-01-01", "by": OTHER, "at": at, "approvers": [ME["email"]]})
+        self._act(t, OTHER, type="due_extension_requested", at=at, detail="asked to extend")
+        self._comment(t, OTHER, f'<p><a href="mailto:{ME["email"]}">@Neil</a> private words</p>', 6)
+        self.db.commit()
+        rows = T.my_task_activity(user=me, db=self.db)
+        self.assertEqual([([p["kind"] for p in r["parts"]], r["preview"]) for r in rows], [(["extension_ask"], "")])
+
+    def test_a_private_blocker_is_not_named(self):
+        me = {"email": ME["email"], "level": 1}
+        a = self._task("TASK-B9", access_level="restricted", owner_email=OTHER, assignee_emails=[OTHER], completed=True)
+        self._task("TASK-M9", assignee_emails=[ME["email"]], blocked_by_ids=[a.id])
+        self._act(a, OTHER, type="completed", at=_ago(5))
+        self.db.commit()
+        self.assertEqual([r["parts"][0]["detail"] for r in T.my_task_activity(user=me, db=self.db)], [""])
+        self.assertEqual([r["parts"][0]["detail"] for r in T.my_task_activity(user=ME, db=self.db)], ["TASK-B9 title"])
+
     def test_handed_to_someone_whose_address_ends_like_mine_is_not_me(self):
         t = self._task("TASK-A", assignee_emails=[ME["email"]])
         self._act(t, OTHER, type="comment_assigned", at=_ago(5), detail="assigned a comment to oneil@greensglobal.com")

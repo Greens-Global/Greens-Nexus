@@ -42,8 +42,8 @@ export const FIELD_WEIGHTS = {
 // Match quality multipliers.
 const Q_EXACT = 1;
 const Q_SYNONYM = 0.85;
-const Q_PREFIX = 0.75;  // last word still being typed (0.7 fell under MIN_SCORE once the guide grew, Oct 19)
-const Q_FUZZY = 0.75;   // one typo
+const Q_PREFIX = 0.8;   // last word still being typed (0.7, then 0.75, fell under MIN_SCORE as the guide grew - Oct 19, 12/22/2026)
+const Q_FUZZY = 0.76;   // one typo (0.75 fell under MIN_SCORE as the guide grew, 12/22/2026)
 
 // A section needs at least this much to be shown at all. Calibrated in
 // docsSearch.test.js: real questions land well above it, junk far below.
@@ -520,13 +520,16 @@ function parseQuery(text, index) {
 
 // Closest known stem one edit away: synonym words first (they carry a whole
 // group), then the guide's own words, most common first. Null when none.
+// A short word (5 letters or fewer) is never fixed by dropping a letter:
+// "vacaton" is a typo of "vacation", but "movie" is not one of "move".
 function correct(st, rawWord, index) {
+  const fits = (k) => (withinOneEdit(st, k) || withinOneEdit(rawWord, k)) && (rawWord.length > 5 || k.length >= rawWord.length);
   for (const k of index.syn.byKey.keys()) {
-    if (!k.includes(' ') && k.length >= 4 && (withinOneEdit(st, k) || withinOneEdit(rawWord, k))) return k;
+    if (!k.includes(' ') && k.length >= 4 && fits(k)) return k;
   }
   let best = null; let bestDf = 0;
   for (const [v, n] of index.vocab) {
-    if (v.length >= 4 && n > bestDf && (withinOneEdit(st, v) || withinOneEdit(rawWord, v))) { best = v; bestDf = n; }
+    if (v.length >= 4 && n > bestDf && fits(v)) { best = v; bestDf = n; }
   }
   return best;
 }

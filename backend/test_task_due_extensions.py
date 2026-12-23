@@ -206,6 +206,60 @@ class NegotiationTests(DueCase):
         self.db.refresh(t)
         self.assertEqual((t.due_on, t.due_agreement, t.due_proposal), ("2026-09-25", "pending", None))
 
+    def _leaves(self, email):
+        self.db.add(models.NexusEmployee(id=gen_id(), work_email=email, first_name="Gone", status="offboarded"))
+        self.db.commit()
+
+    def _asks(self, user):
+        import approvals_inbox
+        from unittest import mock
+        with mock.patch("approvals_inbox._tasks_family", lambda u, db: dict(u)):
+            return approvals_inbox._task_date_asks(self.db, user, {})
+
+    def _belled(self, kind):
+        return sorted(n.for_email for n in self.db.query(models.TaskNotification)
+                      .filter(models.TaskNotification.kind == kind).all())
+
+    def test_a_requester_who_left_is_never_the_one_asked(self):
+        # Offboarding moves the work, not who asked for it: the question went
+        # to the leaver alone and stayed "proposed" for good.
+        lead = {"email": "lead@greensglobal.com", "level": 1}
+        self._leaves(BOSS["email"])
+        owned = self._create(due_on="2026-09-25", owner_email=lead["email"], title="Has an owner")
+        plain = self._create(due_on="2026-09-25", title="Has none")
+        for t, who in ((owned, lead), (plain, {**MANAGER, "level": 2})):
+            propose_due(DueProposal(due_on="2026-10-02"), t.id, user=SAGAR, db=self.db)
+            rows = self._asks(who)
+            self.assertEqual([r["title"] for r in rows], [f"New Due Date - {t.title}"])
+            respond_due(DueAnswer(accept=True), t.id, user=who, db=self.db)
+            self.db.refresh(t)
+            self.assertEqual((t.due_on, t.due_agreement), ("2026-10-02", "accepted"))
+        self.assertEqual(self._belled("task_due_proposed"), sorted([lead["email"], MANAGER["email"]]))
+
+    def test_an_extension_skips_whoever_left(self):
+        lead = "lead@greensglobal.com"
+        t = self._create(due_on="2026-09-25", owner_email=lead)
+        self.assertEqual(task_due.approvers_of(self.db, t), [BOSS["email"], MANAGER["email"]])
+        self._leaves(BOSS["email"])
+        self.assertEqual(task_due.approvers_of(self.db, t), [lead, MANAGER["email"]])
+        self._leaves(MANAGER["email"])
+        self.assertEqual(task_due.approvers_of(self.db, t), [lead])
+        # A rehire's new row counts them in again.
+        self.db.add(models.NexusEmployee(id=gen_id(), work_email=BOSS["email"], first_name="Back", status="active"))
+        self.db.commit()
+        self.assertEqual(task_due.approvers_of(self.db, t), [BOSS["email"]])
+
+    def test_a_held_extension_moves_on_when_its_approvers_left(self):
+        lead = {"email": "lead@greensglobal.com", "level": 1}
+        t = self._create(due_on="2026-09-25", owner_email=lead["email"])
+        t.due_agreement = task_due.REQUESTED
+        t.due_proposal = {"dueOn": "2026-12-01", "by": SAGAR["email"], "kind": "extension", "number": 3,
+                          "approvers": [BOSS["email"]], "at": "2026-09-20T08:00:00+00:00"}
+        self.db.commit()
+        self.assertEqual(self._asks(lead), [])      # the boss still works here
+        self._leaves(BOSS["email"])
+        self.assertEqual(len(self._asks(lead)), 1)
+
     def test_requester_can_suggest_a_third_date(self):
         t = self._create(due_on="2026-09-25")
         propose_due(DueProposal(due_on="2026-10-02"), t.id, user=SAGAR, db=self.db)

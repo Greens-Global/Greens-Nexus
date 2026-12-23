@@ -13,6 +13,7 @@ went through notify_task_event's send log.
 
 Run with: python -m pytest test_task_automation_gaps.py -q
 """
+import json
 import os
 import tempfile
 import unittest
@@ -222,6 +223,26 @@ class GapsTests(unittest.TestCase):
         self._422(lambda: update_rule(made["id"], RuleBody(actions=[{"type": "move_to_project",
                                                                      "value": {"projectId": pb.id}}]),
                                       user=amgr, db=self.db))
+
+    def test_a_rule_picked_in_the_form_saves_and_runs(self):
+        """task_rule_form_cases.json is what the rule form sends when every
+        project, team and field is picked from its box (none could be
+        until 12/22/2026, so nobody had ever saved one)."""
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "task_rule_form_cases.json")) as fh:
+            case = json.load(fh)
+        for name, pid in case["projects"].items():
+            p = self._project(name.title())
+            p.id = pid
+        self.db.commit()
+        self._field(case["field"], options=[{"id": "ok", "label": "OK"}, {"id": "over", "label": "Over"}])
+        rule = case["rule"]
+        self._rule(rule["name"], rule["trigger"], rule["actions"], conditions=rule["conditions"], user=BOSS)
+        t = self._create(project_id="p1", team_id=case["team"])
+        self._patch(t["id"], custom_field_values={"budget": "over"})
+        row = self._row(t["id"])
+        self.assertEqual((row.project_id, row.custom_field_values), ("p2", {"budget": "ok"}))
+        self.assertEqual({x.title: x.project_id for x in self._tasks()},
+                         {"Fix the gate": "p2", "Follow up: Fix the gate": "p2"})
 
     # ── triggers ────────────────────────────────────────────────────────────
     def test_custom_field_changed_to_a_select_option(self):

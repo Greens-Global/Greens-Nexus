@@ -1805,6 +1805,9 @@ def _run_migrations():
             "ALTER TABLE accounting_ama_line_reviews ADD COLUMN answer_set_by VARCHAR DEFAULT ''",
             "ALTER TABLE accounting_ama_line_reviews ADD COLUMN answer_set_at VARCHAR DEFAULT ''",
             "ALTER TABLE accounting_ama_line_reviews ADD COLUMN undo_of VARCHAR DEFAULT ''",
+            # 12/22/2026: the assistant a Google reply was posted with (nexus_mcp_marketing.py).
+            "ALTER TABLE marketing_reviews ADD COLUMN replied_via VARCHAR DEFAULT ''",
+            "ALTER TABLE marketing_review_actions ADD COLUMN via VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4353,6 +4356,12 @@ def _run_migrations():
         "ALTER TABLE accounting_ama_line_reviews ADD COLUMN IF NOT EXISTS answer_by VARCHAR DEFAULT ''",
         "ALTER TABLE accounting_ama_line_reviews ADD COLUMN IF NOT EXISTS answer_set_by VARCHAR DEFAULT ''",
         "ALTER TABLE accounting_ama_line_reviews ADD COLUMN IF NOT EXISTS answer_set_at VARCHAR DEFAULT ''",
+        # Tax Returns (Neil, 12/22/2026): two new tables, RLS at boot.
+        "ALTER TABLE accounting_tax_profiles ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE accounting_tax_returns ENABLE ROW LEVEL SECURITY",
+        # 12/22/2026: the assistant a Google reply was posted with (nexus_mcp_marketing.py).
+        "ALTER TABLE marketing_reviews ADD COLUMN IF NOT EXISTS replied_via VARCHAR DEFAULT ''",
+        "ALTER TABLE marketing_review_actions ADD COLUMN IF NOT EXISTS via VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -4869,6 +4878,17 @@ def _tier_seeds():
         except Exception as e:
             db.rollback()
             print(f"[startup] Build Mode access seed skipped: {e}")
+        try:
+            import tax_profile_seed   # what each company files, from its 2025 return (Neil, 12/22/2026)
+            res = tax_profile_seed.apply_once(db)
+            if res is not None:
+                print(f"[startup] tax profiles set for {res['made']} entities")
+            res = tax_profile_seed.apply_confirmed_once(db)   # the methods Neil confirmed, 12/23/2026
+            if res is not None:
+                print(f"[startup] tax profiles filled for {res['filled']} entities")
+        except Exception as e:
+            db.rollback()
+            print(f"[startup] tax profile seed skipped: {e}")
         try:
             import dev_access   # Dev is its own access (Neil, 12/18/2026)
             res = dev_access.apply_once(db)
@@ -6444,7 +6464,7 @@ app.include_router(accounting_mre.router)          # Accounting > Reporting > MR
 from routers import accounting_mre_months  # noqa: E402
 app.include_router(accounting_mre_months.router)   # MRE: a note on one month, the Exceptions review, a task for it (Neil, 12/02/2026)
 from routers import accounting_tax_lines  # noqa: E402
-app.include_router(accounting_tax_lines.router)    # Accounting > Reports > Schedule C (draft): account-to-line mapping, Nexus only (10/27 item 18)
+app.include_router(accounting_tax_lines.router)    # Accounting > Tax Returns: a person's own line for an account, Nexus only
 from routers import pfs_access, pfs_affiliates  # noqa: E402
 app.include_router(pfs_access.router)              # Accounting > PFS: one-time code per file, borrower notice, access log (Charmi, 10/04)
 app.include_router(pfs_affiliates.router)          # Accounting > PFS > Affiliated Entities + co-borrower executive profile (Charmi, 10/04)
@@ -6700,3 +6720,5 @@ from routers import release_readiness as release_router  # noqa: E402 - no table
 app.include_router(release_router.router)  # GET /whats-new/release: is dev ready for production, Super Administrators only (Neil, 12/21/2026)
 from routers import accounting_reclassify  # noqa: E402
 app.include_router(accounting_reclassify.router)  # Accounting > Trackers > Reclassify Transactions: many lines to a new account at once, through AMA's push (Neil, 12/18/2026)
+from routers import accounting_tax_returns  # noqa: E402
+app.include_router(accounting_tax_returns.router)  # Accounting > Tax Returns: what each company files, the CPA's numbers, notes and estimates (Neil, 12/22/2026)

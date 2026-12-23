@@ -1609,7 +1609,8 @@ def offboard_context(eid: str, user: dict = Depends(require_hr_write), db: Sessi
     return {"reports": hle.direct_reports(db, emp), "rolesHeld": hle.roles_held(db, emp.work_email),
             "today": hle._today(),
             "scheduled": ({"eventId": sched.id, "lastDay": sched.effective_date} if sched is not None else None),
-            "livePackage": hle.live_package(db, emp.id) is not None}
+            "livePackage": hle.live_package(db, emp.id) is not None,
+            "packageReady": hle.separation_package_ready(db, emp)}
 
 
 class LastDayIn(BaseModel):
