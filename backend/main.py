@@ -201,6 +201,7 @@ def _run_migrations():
             "ALTER TABLE hr_sign_parties ADD COLUMN auth_method VARCHAR DEFAULT ''",
             "ALTER TABLE hr_sign_parties ADD COLUMN auth_factors JSON",
             "ALTER TABLE hr_sign_parties ADD COLUMN failed_auth_count INTEGER DEFAULT 0",
+            "ALTER TABLE hr_sign_parties ADD COLUMN draft_values JSON",
             "ALTER TABLE hr_sign_parties ADD COLUMN signature_digest VARCHAR DEFAULT ''",
             "ALTER TABLE hr_sign_parties ADD COLUMN ial VARCHAR DEFAULT ''",
             "ALTER TABLE hr_sign_parties ADD COLUMN aal VARCHAR DEFAULT ''",
@@ -2039,6 +2040,7 @@ def _run_migrations():
         "ALTER TABLE hr_sign_parties ADD COLUMN IF NOT EXISTS auth_method TEXT DEFAULT ''",
         "ALTER TABLE hr_sign_parties ADD COLUMN IF NOT EXISTS auth_factors JSONB DEFAULT '[]'::jsonb",
         "ALTER TABLE hr_sign_parties ADD COLUMN IF NOT EXISTS failed_auth_count INTEGER DEFAULT 0",
+        "ALTER TABLE hr_sign_parties ADD COLUMN IF NOT EXISTS draft_values JSONB DEFAULT '{}'::jsonb",
         "ALTER TABLE hr_sign_parties ADD COLUMN IF NOT EXISTS signature_digest TEXT DEFAULT ''",
         "ALTER TABLE hr_sign_parties ADD COLUMN IF NOT EXISTS ial TEXT DEFAULT ''",
         "ALTER TABLE hr_sign_parties ADD COLUMN IF NOT EXISTS aal TEXT DEFAULT ''",
@@ -3581,6 +3583,7 @@ def _run_migrations():
         # HR letters an employee requests from My HR (Neil, Oct 27 2026,
         # hr_letters.py). New table - explicit RLS. models.HrLetterRequest.
         "ALTER TABLE hr_letter_requests ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE hr_hire_files ENABLE ROW LEVEL SECURITY",   # a new hire's ID and bank papers (12/22/2026)
         # Duplicate Day (Oct 27 2026): the HR batch that replaced (voided) a
         # punch, so undoing the batch restores it. models.TimePunch.
         "ALTER TABLE time_punches ADD COLUMN IF NOT EXISTS replaced_by_batch TEXT DEFAULT ''",
@@ -6720,5 +6723,7 @@ from routers import release_readiness as release_router  # noqa: E402 - no table
 app.include_router(release_router.router)  # GET /whats-new/release: is dev ready for production, Super Administrators only (Neil, 12/21/2026)
 from routers import accounting_reclassify  # noqa: E402
 app.include_router(accounting_reclassify.router)  # Accounting > Trackers > Reclassify Transactions: many lines to a new account at once, through AMA's push (Neil, 12/18/2026)
+from routers import hire_documents as hire_documents_router  # noqa: E402 - new table hr_hire_files: create_all + RLS line above
+app.include_router(hire_documents_router.router)  # Documents We Need From Them: the list per country, a hire's uploads, Edit My Details (12/22/2026)
 from routers import accounting_tax_returns  # noqa: E402
 app.include_router(accounting_tax_returns.router)  # Accounting > Tax Returns: what each company files, the CPA's numbers, notes and estimates (Neil, 12/22/2026)

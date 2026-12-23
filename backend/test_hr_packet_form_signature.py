@@ -122,7 +122,7 @@ class DetailsFormTests(FormCase):
         page = self.client.get(f"/hr/intake/public/{token}").json()
         self.assertEqual([f["label"] for f in page["form"]],
                          ["Identity", "PAN Number", "Aadhaar Number", "Date Of Birth", "Account Type"])
-        base = {"first_name": "Jane", "last_name": "Doe", "phone": "555-0100", "address": "12 Pine St"}
+        base = {"first_name": "Jane", "last_name": "Doe", "gender": "Female", "phone": "555-0100", "address": "12 Pine St"}
         r = self.client.post(f"/hr/intake/public/{token}", json={"values": {**base, "answers": {"date_of_birth": "1990-01-31"}}})
         self.assertEqual(r.status_code, 400, r.text)
         self.assertIn("PAN Number", r.text)

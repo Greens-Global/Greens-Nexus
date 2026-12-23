@@ -31,7 +31,7 @@ const COLOR = {
 
 // What can be placed. `make` is what the field carries; w / h its first size.
 export const KINDS = [
-  { key: 'text', label: 'Text', hint: 'Any words: a name, an address', Icon: ALargeSmall, w: 0.2, h: 0.024, make: { type: 'text' } },
+  { key: 'text', label: 'Text And Numbers', hint: 'Letters, numbers or both: a name, an address, a phone number', Icon: ALargeSmall, w: 0.2, h: 0.024, make: { type: 'text' } },
   { key: 'number', label: 'Number', hint: 'Digits only', Icon: Hash, w: 0.1, h: 0.024, make: { type: 'text', format: 'number' } },
   { key: 'date', label: 'Date', hint: 'Typed as MM/DD/YYYY', Icon: CalendarDays, w: 0.12, h: 0.024, make: { type: 'text', format: 'date_mmddyyyy' } },
   { key: 'check', label: 'Checkbox', hint: 'Yes or no: ticked or left empty', Icon: CheckSquare, w: 0.018, h: 0.014, make: { type: 'check', required: false } },
@@ -47,12 +47,14 @@ const KIND = Object.fromEntries(KINDS.map(k => [k.key, k]));
 
 // A text box may be held to a shape; the server checks it when they sign.
 const FORMATS = [
-  ['', 'Any Text'], ['number', 'Number'], ['date_mmddyyyy', 'Date (MM/DD/YYYY)'], ['money', 'Dollar Amount'],
+  ['', 'Text And Numbers'], ['number', 'Number'], ['date_mmddyyyy', 'Date (MM/DD/YYYY)'], ['money', 'Dollar Amount'],
   ['percent', 'Percent'], ['zip', 'ZIP Code'], ['ssn', 'Social Security Number'], ['ein', 'Employer ID Number (EIN)'],
   ['routing', 'Bank Routing Number'], ['account', 'Bank Account Number'],
 ];
 const PRIVATE_FORMATS = ['ssn', 'routing', 'account'];
 const AUTO = ['name', 'date'];     // filled by Nexus Sign itself, so never "required"
+
+const isRequired = (f) => f.type !== 'merge' && !AUTO.includes(f.type) && f.required !== false;
 
 /** Which palette row a stored field is. */
 export function kindOf(f) {
@@ -95,11 +97,13 @@ export default function PdfTemplateSheet({ file = null, template = null, default
   const [initial] = useState(() => JSON.stringify([template?.name || defaultName, template?.category || 'hr', template?.content?.fields || []]));
   const [tool, setTool] = useState('');          // the palette row in hand; a click on the page places it
   const [signer, setSigner] = useState(PERSON);
+  const [mustFill, setMustFill] = useState(true);   // Required or Optional, for the next field placed
   const [sel, setSel] = useState('');
   const [variables, setVariables] = useState([]);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState('');
   const dragState = useRef(null);
+  const settingsRef = useRef(null);
 
   // An existing template: its own file, as it is (never the outlined preview).
   const templateId = template?.id || '';
@@ -140,7 +144,7 @@ export default function PdfTemplateSheet({ file = null, template = null, default
     const id = newId();
     // The click is where the answer starts: its left edge, on the line.
     const field = { id, page, w: kind.w, h: kind.h, x: clamp(x, 0, 1 - kind.w), y: clamp(y - kind.h / 2, 0, 1 - kind.h),
-      label: '', required: !AUTO.includes(kind.make.type), ...kind.make };
+      label: '', required: mustFill && !AUTO.includes(kind.make.type), ...kind.make };
     if (field.type !== 'merge') field.role = signer;
     setFields(fs => [...fs, field]);
     setSel(id);
@@ -216,7 +220,11 @@ export default function PdfTemplateSheet({ file = null, template = null, default
           <div key={f.id} data-field={f.id} data-on={on ? '' : undefined} role="group" tabIndex={0}
             aria-label={`${fieldName(f, varLabels)} field${on ? ', selected' : ''}`}
             onPointerDown={(e) => startDrag(e, f, 'move')} onClick={e => e.stopPropagation()}
-            onFocus={() => setSel(f.id)} onKeyDown={(e) => onFieldKey(e, f)}
+            onFocus={() => {
+              setSel(f.id);
+              // Its settings sit under the list of fields, often below the fold.
+              requestAnimationFrame(() => settingsRef.current?.scrollIntoView?.({ block: 'nearest' }));
+            }} onKeyDown={(e) => onFieldKey(e, f)}
             style={{ position: 'absolute', left: `${f.x * 100}%`, top: `${f.y * 100}%`, width: `${f.w * 100}%`, height: `${f.h * 100}%`,
               boxSizing: 'border-box', border: `${on ? 2 : 1.5}px ${f.type === 'merge' ? 'dashed' : 'solid'} ${c.solid}`, background: c.soft,
               borderRadius: 3, cursor: 'grab', touchAction: 'none', display: 'flex', alignItems: 'center', overflow: 'visible',
@@ -224,6 +232,7 @@ export default function PdfTemplateSheet({ file = null, template = null, default
             <span style={{ fontSize: FS.meta, fontWeight: 600, color: c.solid, display: 'inline-flex', alignItems: 'center', gap: 3, paddingLeft: 2,
               pointerEvents: 'none', whiteSpace: 'nowrap', overflow: 'hidden', maxWidth: '100%', lineHeight: 1 }}>
               {f.h >= 0.02 && <Icon size={10} aria-hidden="true" style={{ flexShrink: 0 }} />}
+              {isRequired(f) && <span aria-hidden="true" style={{ color: 'hsl(var(--color-red))' }}>*</span>}
               {f.w >= 0.05 ? fieldName(f, varLabels) : ''}
             </span>
             {on && (
@@ -322,6 +331,12 @@ export default function PdfTemplateSheet({ file = null, template = null, default
           <select id="pt-signer" className="form-input" value={signer} style={{ width: '100%' }} onChange={e => setSigner(e.target.value)}>
             {SIGNERS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
+          <label style={LABEL} htmlFor="pt-must">New Fields Are</label>
+          <select id="pt-must" className="form-input" value={mustFill ? 'required' : 'optional'} style={{ width: '100%' }} onChange={e => setMustFill(e.target.value === 'required')}>
+            <option value="required">Required</option>
+            <option value="optional">Optional</option>
+          </select>
+          <p style={NOTE}>A required field shows a red *. A checkbox starts optional. Click any field on the page to change it.</p>
           <div style={{ marginTop: 10 }}>
             {KINDS.map(k => {
               const on = tool === k.key;
@@ -344,7 +359,7 @@ export default function PdfTemplateSheet({ file = null, template = null, default
           {tool && <p style={{ ...NOTE, color: 'var(--ink)' }}>Click the page to place a {KIND[tool].label}. Click its row again to put it down.</p>}
 
           {selected && (
-            <>
+            <div ref={settingsRef}>
               <hr style={RULE} />
               <h3 style={HEAD}>{selKind.label}</h3>
               {selected.type === 'merge' ? (
@@ -383,6 +398,16 @@ export default function PdfTemplateSheet({ file = null, template = null, default
                     {SIGNERS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                     {!SIGNERS.some(([k]) => k === selected.role) && selected.role && <option value={selected.role}>{words(selected.role)}</option>}
                   </select>
+                  {!AUTO.includes(selected.type) && (
+                    <>
+                      <label style={LABEL} htmlFor="pt-required">Required Or Optional</label>
+                      <select id="pt-required" className="form-input" value={isRequired(selected) ? 'required' : 'optional'} style={{ width: '100%' }}
+                        onChange={e => patch(selected.id, { required: e.target.value === 'required' })}>
+                        <option value="required">{selected.type === 'check' ? 'Required - it must be ticked to finish' : 'Required - they cannot finish with it empty'}</option>
+                        <option value="optional">Optional - they may leave it empty</option>
+                      </select>
+                    </>
+                  )}
                   {selected.type === 'text' && (
                     <>
                       <label style={LABEL} htmlFor="pt-format">Answer</label>
@@ -401,20 +426,13 @@ export default function PdfTemplateSheet({ file = null, template = null, default
                       <p style={NOTE}>One on each line, at least two.</p>
                     </>
                   )}
-                  {!AUTO.includes(selected.type) && (
-                    <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginTop: 12, fontSize: FS.body, cursor: 'pointer' }}>
-                      <input type="checkbox" checked={selected.required !== false} style={{ marginTop: 2, accentColor: 'var(--pine)' }}
-                        onChange={e => patch(selected.id, { required: e.target.checked })} />
-                      <span>{selected.type === 'check' ? 'Required - it must be ticked to finish' : 'Required - they cannot finish with it empty'}</span>
-                    </label>
-                  )}
                 </>
               )}
               <button type="button" className="secondary-btn" onClick={() => remove(selected.id)}
                 style={{ marginTop: 14, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <Trash2 size={13} aria-hidden="true" /> Remove Field
               </button>
-            </>
+            </div>
           )}
 
           <hr style={RULE} />

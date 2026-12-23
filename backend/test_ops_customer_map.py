@@ -156,7 +156,9 @@ def test_no_address_name_or_contact_is_ever_stored(db):
     cols = [c.name for c in models.OpsCustomerPoint.__table__.columns]
     assert cols == ["id", "facility_id", "customer_id", "lat", "lng", "precision", "fingerprint", "geocoded_at"]
     for r in db.query(models.OpsCustomerPoint).all():
-        blob = repr([getattr(r, c) for c in cols])
+        # The stamp and the hash are digits and hex by nature: a "555" in a
+        # time like 22:27:55.5 is not a phone number (12/23/2026, a CI flake).
+        blob = repr([getattr(r, c) for c in cols if c not in ("geocoded_at", "fingerprint")])
         for bit in SECRET_BITS:
             assert bit not in blob, bit
         assert len(r.fingerprint) == 64

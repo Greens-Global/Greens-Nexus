@@ -175,6 +175,21 @@ def clean_flow(flow) -> list:
     return out
 
 
+def claim_blocks(flow: list, snaps: list) -> list:
+    """The signing order with each unclaimed signature spot given to the step
+    already set to sign for that role. A step added by hand is keyed "copy", so
+    a document's "hr" spot said nobody signs it while HR stood right there
+    (Pranshu, 12/23/2026)."""
+    spots = {k for s in snaps for k in s.signature_roles}
+    out = [dict(s) for s in flow]
+    for key in sorted(spots - {s["key"] for s in out}):
+        roles = {default_role(key, False), default_role(key, True)}
+        step = next((s for s in out if s["action"] == "sign" and s["key"] not in spots and s["role"] in roles), None)
+        if step:
+            step["key"] = key
+    return out
+
+
 # ── the templates a packet prints ────────────────────────────────────────────
 
 _TOKEN_RE = re.compile(r"\{\{\s*([a-z0-9_]+(?:\.[a-z0-9_]+)*)\s*\}\}")
@@ -290,6 +305,11 @@ class Snap:
                                updated_at=t.published_at or t.updated_at, created_at=t.created_at)
 
 
+# DocTemplate.status of a PDF HR uploaded for one hire alone (Neil, 12/22/2026):
+# it goes with that packet and never shows in the template library.
+ONE_OFF = "one_off"
+
+
 def load_snaps(db: Session, template_ids: list) -> tuple:
     """(snaps, problems) for the templates, in order. A template that is
     missing, not active or never published is a problem, never empty output."""
@@ -300,7 +320,7 @@ def load_snaps(db: Session, template_ids: list) -> tuple:
         if not tpl:
             problems.append("A document in this packet no longer exists in Documents - remove it from the packet.")
             continue
-        if tpl.status != "active":
+        if tpl.status not in ("active", ONE_OFF):
             problems.append(f'"{tpl.name}" is {tpl.status} in Documents - publish it, or take it out of the packet.')
             continue
         try:
@@ -592,8 +612,9 @@ def config_problems(db: Session, setting: HrPacketSetting, snaps: Optional[list]
         for key in sorted(snap.signature_roles):
             step = by_key.get(key)
             if step is None:
-                out.append(f'"{snap.name}" has a signature block for "{key}", but nobody in the signing '
-                           f'order signs as "{key}" - add a step for it.')
+                role = role_label(default_role(key, "signatory" in snap.tokens))
+                out.append(f'"{snap.name}" has a signature block for "{key}", but nobody in the signing order signs '
+                           f'it - on Who Signs, click Add Someone, then pick {role} and Signs.')
             elif step["action"] != "sign":
                 out.append(f'"{snap.name}" has a signature block for "{key}", but that step '
                            f'{ACTION_LABELS.get(step["action"], "does not sign").lower()} - make it Signs.')
@@ -621,6 +642,11 @@ def config_problems(db: Session, setting: HrPacketSetting, snaps: Optional[list]
                 continue
             if step["role"] == SUBJECT_ROLE:
                 out.append(f'No document has a signature block for The Person ("{step["key"]}") - add one in Documents.')
+            elif step["role"] == "hr" and setting.event == "hire" and setting.country == "US" \
+                    and setting.worker_type == "employee":
+                # Usually Form I-9 was just unticked: HR's step was there to sign it.
+                out.append("HR is set to sign, but nothing in this packet needs HR's signature. Tick Form I-9 on the "
+                           "Documents step, or on Who Signs change HR to Gets A Copy or remove that step.")
             else:
                 out.append(f'{role_label(step["role"])} signs as "{step["key"]}", but no document has a signature '
                            f'block for "{step["key"]}" - add one in Documents, or make the step Approves or Gets A Copy.')
@@ -652,7 +678,6 @@ def _local_hours(inputs: dict):
         return None
     from datetime import date, datetime
     from zoneinfo import ZoneInfo
-    from form_entry_pdf import zone_name
     try:
         day = date.fromisoformat(str(inputs.get("start_date") or "")[:10])
     except ValueError:
@@ -666,7 +691,8 @@ def _local_hours(inputs: dict):
     la, lb = a.astimezone(dst), b.astimezone(dst)
     moved = la.utcoffset() != a.utcoffset()
     clock = lambda t: _clock(t.strftime("%H:%M"))   # noqa: E731
-    return (clock(la), clock(lb), zone_name(own or typed, la), zone_name(typed, a) if moved else "",
+    # PDT in summer, PST in winter, by the start date (Neil, 12/22/2026: "so that it auto updates").
+    return (clock(la), clock(lb), la.strftime("%Z"), a.strftime("%Z") if moved else "",
             (la.date() - a.date()).days)
 
 
@@ -711,11 +737,13 @@ def _added_docs(db: Session, ev, d: dict) -> dict:
                               for t in d.get("extra_docs") or []], "packetName": "", "packetDocIds": []}
     if ev.kind != "offer":
         return {}
-    names = {t.id: t.name for t in db.query(DocTemplate).filter(DocTemplate.id.in_(d.get("extra_docs") or [""])).all()}
+    rows = db.query(DocTemplate).filter(DocTemplate.id.in_(d.get("extra_docs") or [""])).all()
+    names, pdfs = {t.id: t.name for t in rows}, {t.id for t in rows if pdf_templates.is_pdf(t.content)}
     packet = (db.query(HrPacketSetting).filter(HrPacketSetting.id == d.get("hire_packet_id")).first()
               if d.get("hire_packet_id") else None)
     own = d.get("own_wording") or {}
-    return {"addedDocs": [{"id": t, "name": names.get(t, "A template that is archived or gone"), "reworded": t in own}
+    return {"addedDocs": [{"id": t, "name": names.get(t, "A template that is archived or gone"), "reworded": t in own,
+                           "isPdf": t in pdfs}
                           for t in d.get("extra_docs") or []],
             "packetName": (packet.name if packet is not None else "") or "",
             "packetDocIds": template_ids_for(packet, {**d, "extra_docs": []}, "hire") if packet is not None else []}
@@ -1010,6 +1038,12 @@ def person_values(ev) -> dict:
     out = {k: str(i[k]).strip() for k in PERSON_KEYS if str(i.get(k) or "").strip()}
     if out.get("first_name") or out.get("last_name"):
         out["full_name"] = f"{out.get('first_name', '')} {out.get('last_name', '')}".strip()
+    # Date of Birth and Gender are asked once, on the form: a document prints
+    # them whatever it calls them.
+    import hr_life_events as hle
+    for field, v in (("dob", hle.us_date(i.get("dob") or "")), ("gender", i.get("gender") or "")):
+        if v:
+            out.update({k: v for k in hle._PROFILE_KEYS[field]})
     return out
 
 
@@ -1333,10 +1367,14 @@ def review_out(db: Session, ev, user: dict, *, can_see_pay: bool) -> dict:
            # ...and as whom, when it is not as the verifier: the screen says "Checked and sent by <them>".
            "sendsAs": ({"name": name_of(db, me) or me, "roleLabel": "made this offer"}
                        if sends and p["verifier"]["email"] != me else None),
-           "details": {k: v for k, v in (ev.intake or {}).items() if k != "answers"},
+           # A manager here through Hiring never reads the birthday or the gender.
+           "details": {k: v for k, v in (ev.intake or {}).items()
+                       if k != "answers" and not (user.get("hiring_reach") and k in ("dob", "gender"))},
            # The packet's Details Form with what was entered (Sensitive ones
            # only for Pay & Benefits), and the Signs Once steps (Oct 14).
-           "answers": ser_answers(p["form"], event_answers(ev), can_see_pay),
+           "answers": [{**a, "value": "", "locked": True}
+                       if user.get("hiring_reach") and (hle._asks(a, "dob") or hle._asks(a, "gender")) else a
+                       for a in ser_answers(p["form"], event_answers(ev), can_see_pay)],
            "signOnce": [{**s, "isMe": s["email"] == me} for s in p.get("signOnce") or []],
            "extra": dict((ev.inputs or {}).get("extra") or {}),
            "seen": {e["documentId"]: e.get("version", 1) for e in ev.documents or []}}
@@ -2396,9 +2434,10 @@ def intake_preview(db: Session, template_ids: list, details_form, entity_id: str
                       "replaces": [names[t] for t in ids if t not in mine and t in names],
                       "asks": [f["label"] for f in role_view.details_form
                                if f.get("key") not in asked and f.get("type") != "heading"]})
-    return {"standard": hle.intake_standard_fields(view.tokens),
+    form = hle.required_form(view.details_form)
+    return {"standard": hle.intake_standard_fields(view.tokens, form),
             "form": [{**f, "documents": printed_in(f.get("key")), "packetOnly": f.get("key") not in view.derived_keys}
-                     for f in view.details_form],
+                     for f in form],
             "hrAtOffer": [{**q, "documents": printed_in(q["token"])} for q in hr_questions(snaps)],
             # Every variable the documents print and who fills it (Nov 3 2026) - the table on the packet.
             "fields": field_rows(snaps, own, choices),

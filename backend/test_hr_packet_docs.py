@@ -172,6 +172,26 @@ class PacketDocsTests(unittest.TestCase):
         body.update(kw)
         return self.client.put("/hr/packets/documents", json=body)
 
+    def test_an_hr_step_added_by_hand_signs_the_documents_hr_spot(self):
+        person, by_hand = {"key": "employee", "role": "employee", "action": "sign"}, {"key": "copy", "role": "hr", "action": "sign", "once": True}
+        r = self._save(name="By Hand", region="NV", worker_type="employee", flow=[person, by_hand])
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual([(s["key"], s["role"], s["action"], bool(s.get("once"))) for s in r.json()["flow"]],
+                         [("employee", "employee", "sign", False), ("company", "hr", "sign", True)])      # the documents' own spot
+        # Somebody else's step is never handed HR's signature, and a copy never signs.
+        for other in ({"key": "copy", "role": "it", "action": "sign"}, {"key": "copy", "role": "hr", "action": "copy"}):
+            r = self._save(name="Other", region="AZ", worker_type="employee", flow=[person, other])
+            self.assertEqual(r.status_code, 400)
+            self.assertIn("pick HR and Signs", r.json()["detail"])
+
+    def test_unticking_the_i9_says_what_to_do_with_hrs_step(self):
+        flow = [{"key": "company", "role": "hr", "action": "sign"},
+                {"key": "employee", "role": "employee", "action": "sign"},
+                {"key": "copy", "role": "hr", "action": "sign", "once": True}]
+        us = dict(event="hire", country="US", worker_type="employee", flow=flow)
+        self.assertEqual([p for p in self._problems(**us, federal_forms=["i9"]) if "HR is set" in p], [])
+        self.assertTrue(any("Tick Form I-9" in p for p in self._problems(**us, federal_forms=["w4"])))
+
     def test_a_copied_role_packet_may_change_who_it_is_for_but_not_clash(self):
         """Copy From (Neil, Oct 22): the same role as employee and as contractor,
         or in another country, are two packets; the same hires twice is refused."""

@@ -24,8 +24,10 @@ let review = base;
 const printInPerson = vi.fn(() => Promise.resolve({ blob: new Blob(['%PDF']), filename: 'Jane Doe - To Sign.pdf' }));
 const verify = vi.fn(() => Promise.resolve({ id: 'ev1', status: 'sent', senderPartyId: '' }));
 const patchValues = vi.fn(() => Promise.resolve(review));
+const uploadAdded = vi.fn();
 vi.mock('../api', () => ({
   api: {
+    uploadAddedDocument: (...a) => uploadAdded(...a),
     getPacketReview: () => Promise.resolve(review),
     regeneratePacket: () => Promise.resolve(review),
     verifyAndSendPacket: (...a) => verify(...a),
@@ -164,6 +166,23 @@ describe('PacketReview', () => {
     review = { ...base, canVerify: false, isVerifier: true, problems: ['Nobody holds HR to verify this packet.'] };
     render(<PacketReview eventId="ev1" onClose={noop} onChanged={noop} onSignNow={noop} toastOk={noop} toastErr={noop} />);
     await waitFor(() => expect(screen.getByText('Nobody holds HR to verify this packet.')).toBeTruthy());
+  });
+
+  // Neil, 12/22/2026: a file of HR's own, for this hire only.
+  it('uploads a PDF for this hire, listed without Edit because a PDF has no wording', async () => {
+    const offer = { ...base, event: { ...base.event, kind: 'offer', title: 'Offer Letter' }, canVerify: true, isVerifier: true,
+      offer: { ...base.offer, addedDocs: [], packetName: 'Analyst Hiring', packetDocIds: [] } };
+    review = offer;
+    uploadAdded.mockResolvedValueOnce({ ...offer, offer: { ...offer.offer, addedDocs: [{ id: 't-up', name: 'Parking Agreement', isPdf: true }] } });
+    render(<PacketReview eventId="ev1" onClose={noop} onChanged={noop} onSignNow={noop} toastOk={noop} toastErr={noop} />);
+    const file = new File(['%PDF'], 'Parking Agreement.pdf', { type: 'application/pdf' });
+    fireEvent.change(await screen.findByLabelText('Upload a PDF for this hire'), { target: { files: [file] } });
+    const list = await screen.findByRole('list', { name: 'Additional documents' });
+    expect(uploadAdded).toHaveBeenCalledWith('ev1', file);
+    expect(list.textContent).toContain('Parking Agreement');
+    expect(within(list).queryByRole('button', { name: /Edit For Jane/ })).toBeNull();
+    expect(within(list).getByRole('button', { name: 'Remove Parking Agreement' })).toBeTruthy();
+    review = base;
   });
 
   // Additional Documents (Pranshu, 12/18/2026): on an offer's review, a section like Read The

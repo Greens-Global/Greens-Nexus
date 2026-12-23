@@ -147,6 +147,7 @@ const EmployeeCustomFieldsSettings = lazy(() => import('../components/EmployeeCu
 // Probation (Oct 27 2026): the length, the reminder and the letters - a default, and each company's own.
 const ProbationSettings = lazy(() => import('../components/HrProbation').then(m => ({ default: m.ProbationSettings })));
 // Employee Handbook (Neil, 12/02/2026): the link California employees open from Workday > My Documents.
+const DocumentsWantedSettings = lazy(() => import('../components/DocumentsWantedSettings'));
 const EmployeeHandbookSettings = lazy(() => import('../components/EmployeeHandbookSettings'));
 // Offboarding Handover (12/05/2026): who a leaver's open work goes to when nobody is named.
 const OffboardHandoverSettings = lazy(() => import('../components/OffboardHandoverSettings'));
@@ -607,6 +608,10 @@ const GROUPS = [
     needs: { role: 'administrator', grant: ['hr', 'editor'], people: true },
     sub: 'How long new hires are on probation, when the manager and the HR contact are reminded before it ends, and the confirmation and extension letters the employee signs.',
     keywords: 'probation length months reminder confirmation extension letter end employment new hire trial period' },
+  { id: 'documents-wanted', subject: 'hiring', face: 'org', scope: 'org', icon: Upload, title: 'Documents We Need From Them', flush: true,
+    needs: { role: 'administrator', grant: ['hr', 'editor'], people: true },
+    sub: 'The ID and bank papers a new hire uploads before signing their hiring packet, one list per country. Make An Offer starts from it and can change it for that person.',
+    keywords: 'documents upload required optional id driver license social security pan aadhaar voided check bank proof new hire country' },
   { id: 'employee-handbook', subject: 'hiring', face: 'org', scope: 'org', icon: FileText, title: 'Employee Handbook', flush: true,
     needs: { role: 'administrator', grant: ['hr', 'editor'], people: true },
     sub: 'The handbook link California employees open from Workday > My Documents. Contractors, and employees in any other state or country, never see it.',
@@ -2256,6 +2261,7 @@ function SettingsBody({ subject, group, company, home = false, onNavigate, onDir
       case 'hiring-setup':         return <LazyPanelSection key={key} id={id} Panel={HiringSetupCheck} chrome={chrome} />;
       case 'interview-questionnaires': return <HiringSetupSection key={key} id={id} Modal={QuestionnairesModal} label="Open Questionnaires" chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'checklist-library':    return <LazyPanelSection key={key} id={id} Panel={ChecklistLibrary} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
+      case 'documents-wanted':     return <LazyPanelSection key={key} id={id} Panel={DocumentsWantedSettings} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'employee-handbook':    return <LazyPanelSection key={key} id={id} Panel={EmployeeHandbookSettings} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'offboard-handover':    return <LazyPanelSection key={key} id={id} Panel={OffboardHandoverSettings} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'probation':            return <LazyPanelSection key={key} id={id} Panel={ProbationSettings} chrome={chrome} {...layered} toastOk={toastOk} toastErr={toastErr} company={company} />;

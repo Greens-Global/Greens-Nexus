@@ -1657,6 +1657,7 @@ export const api = {
   mySignConsent:      (pid, data) => req(`/esign/mine/${pid}/consent`, { method: 'POST', body: JSON.stringify(data) }),
   mySignOtpRequest:   (pid, data) => req(`/esign/mine/${pid}/otp/request`, { method: 'POST', body: JSON.stringify(data) }),
   mySignOtpVerify:    (pid, data) => req(`/esign/mine/${pid}/otp/verify`, { method: 'POST', body: JSON.stringify(data) }),
+  mySignProgress:     (pid, data, opts = {}) => req(`/esign/mine/${pid}/progress`, { method: 'POST', body: JSON.stringify(data), ...opts }),
   mySignSubmit:       (pid, data) => req(`/esign/mine/${pid}/sign`, { method: 'POST', body: JSON.stringify(data) }),
   mySignDecline:      (pid, data) => req(`/esign/mine/${pid}/decline`, { method: 'POST', body: JSON.stringify(data) }),
   // Approvers and certified-delivery recipients do NOT sign - they act.
@@ -2781,6 +2782,7 @@ export const api = {
   getPaperworkOf:      (email) => req(`/hr/paperwork?email=${encodeURIComponent(email || '')}`),
   setPaperworkOnFile:  (id, onFile = true) => req(`/hr/employees/${id}/paperwork-on-file`, { method: 'POST', body: JSON.stringify({ on_file: onFile }) }),
   getAddedWording:     (eid, tid) => req(`/hr/life-events/${eid}/added/${encodeURIComponent(tid)}/wording`),
+  uploadAddedDocument: (eid, file) => { const fd = new FormData(); fd.append('file', file); return req(`/hr/life-events/${eid}/added/upload`, { method: 'POST', body: fd, timeoutMs: 120_000 }); },
   saveAddedWording:    (eid, tid, content) => req(`/hr/life-events/${eid}/added/${encodeURIComponent(tid)}/wording`, { method: 'PUT', body: JSON.stringify({ content }) }),
   regeneratePacket:    (eid) => req(`/hr/life-events/${eid}/regenerate`, { method: 'POST' }),
   packetDocumentPdf:   (eid, did) => reqBlob(`/hr/life-events/${eid}/documents/${did}/pdf`),
@@ -3746,8 +3748,8 @@ export const API_BASE = BASE;
 
 // A candidate's details page (/intake/{token}, Oct 14) - no Nexus login; the
 // link's token is the credential, so these are plain fetches.
-async function _publicIntake(token, init) {
-  const res = await fetch(`${BASE}/hr/intake/public/${encodeURIComponent(token)}`, init);
+async function _publicIntake(token, init, path = '') {
+  const res = await fetch(`${BASE}/hr/intake/public/${encodeURIComponent(token)}${path}`, init);
   if (!res.ok) {
     let detail = '';
     try { detail = (await res.json())?.detail; } catch { /* not JSON */ }
@@ -3759,6 +3761,16 @@ export const fetchPublicIntake = (token) => _publicIntake(token);
 export const submitPublicIntake = (token, values) => _publicIntake(token, {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values }),
 });
+// Upload Documents on that same link, and Edit My Details, which carries the
+// person's own signing token instead (12/22/2026, routers/hire_documents.py).
+export const publicIntake = {
+  upload: (token, id, file) => { const fd = new FormData(); fd.append('file', file); return _publicIntake(token, { method: 'POST', body: fd }, `/files/${encodeURIComponent(id)}`); },
+  removeFile: (token, id) => _publicIntake(token, { method: 'DELETE' }, `/files/${encodeURIComponent(id)}`),
+  showAnother: (token, id) => _publicIntake(token, { method: 'POST' }, `/another/${encodeURIComponent(id)}`),
+  finish: (token) => _publicIntake(token, { method: 'POST' }, '/finish'),
+  editPage: (token) => _publicIntake(token, undefined, '/edit'),
+  editSave: (token, values) => _publicIntake(token, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values }) }, '/edit'),
+};
 
 // A login shared OUTSIDE Nexus (/vault-share/{token}, 11/13/2026): no login -
 // the emailed link plus a one-time code (routers/vault_share.py).
@@ -4248,6 +4260,11 @@ api.nexusMcpOauthApprove = (reqToken, allow, canWrite = false) => req('/nexus-mc
 api.nexusMcpGrantRevoke = (id) => req(`/nexus-mcp/grants/${encodeURIComponent(id)}`, { method: 'DELETE' });
 // Settings > Hiring & Onboarding > Employee Handbook (Neil, 12/02/2026): the link California employees open from My Documents.
 api.employeeHandbook = () => req('/hr/employee-handbook');
+api.documentsWanted = () => req('/hr/documents-wanted');
+api.documentsWantedSave = (lists) => req('/hr/documents-wanted', { method: 'PUT', body: JSON.stringify({ lists }) });
+api.saveWantedDocs = (eid, rows) => req(`/hr/life-events/${eid}/wanted-docs`, { method: 'PUT', body: JSON.stringify({ rows }) });
+api.retryHireFiles = (eid) => req(`/hr/life-events/${eid}/hire-files/retry`, { method: 'POST' });
+api.hireFileUrl = (fid) => req(`/hr/hire-files/${fid}/url`);
 api.employeeHandbookSave = (url) => req('/hr/employee-handbook', { method: 'PUT', body: JSON.stringify({ url }) });
 api.myHrHandbook = () => req('/myhr/handbook');   // the handbook folder's files; each opens through myhrEgnyteFile
 // Asset Management placed from a Google Maps link (Neil, 12/02/2026): the work-site reader behind the asset edit gate.

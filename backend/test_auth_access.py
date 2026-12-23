@@ -93,6 +93,11 @@ KNOWN_PUBLIC = {
     "/esign/public/{token}",               # 43-char token is the credential
     "/hr/intake/public/{token}",           # a candidate's details link (Oct 14): 43-char token, sha256 at rest,
                                            # one submit, dies with the offer, same per-IP guessing throttle
+    "/hr/intake/public/{token}/files/{doc_id}",    # Upload Documents on that same details link (12/22/2026): only the
+    "/hr/intake/public/{token}/another/{doc_id}",  # documents HR asked for, 15 MB each, never handed back
+    "/hr/intake/public/{token}/finish",
+    "/hr/intake/public/{token}/edit",      # Edit My Details: the new hire's own signing token, past consent and the
+                                           # one-time code, only while nobody has signed
     "/documents/word-file/{token}/{filename}",  # Open in Word (11/05/2026, routers/doc_word_link.py): desktop Word
                                            # fetches the .docx through the ms-word: URI with no Nexus session, so
                                            # the HMAC-signed token (the document, the person, a 15-minute expiry,
@@ -106,6 +111,7 @@ KNOWN_PUBLIC = {
                                            # token pattern, revocable by rotating their salt; only what they may
                                            # read (changelog_reach.visible), no-store, in SENSITIVE_PREFIXES
     "/esign/public/{token}/sign",          # + access-code lockout
+    "/esign/public/{token}/progress",      # + access-code lockout, consent and one-time code
     "/esign/public/{token}/decline",       # + per-IP guessing throttle
     "/esign/public/{token}/download",
     # UETA section 8 retention copy - same token credential, same access-code

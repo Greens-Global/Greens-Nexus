@@ -16,8 +16,9 @@
 //     hired, and the hiring packet starts by itself.
 // Problems show only when Continue is pressed, on the step they belong to.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FileSignature, AlertTriangle, CheckCircle, ArrowRight, ArrowLeft, Check, Info, RefreshCw } from 'lucide-react';
+import { FileSignature, AlertTriangle, CheckCircle, ArrowRight, ArrowLeft, Check, Info } from 'lucide-react';
 import { api } from '../api';
+import { WantedDocsList, namedDocs } from './hiring/WantedDocs';
 import { jdTemplates } from '../lib/templateCategories';
 import { currencyOptions } from '../asset/lib/currency';
 import { usePeopleDirectory } from '../lib/queries';
@@ -28,9 +29,10 @@ import SheetHead from './hiring/SheetHead';
 import { worksInLabel, docFitsPlace } from '../lib/usStates';
 import WorksInSelect from './WorksInSelect';
 import { leadsFor } from './HiringSchedule';
+import { formatTimeIn, seasonZoneName, zonedInputToUtc } from '../lib/datetime';
+import { payFrequencyOptions } from '../lib/payFrequency';
 
 const OTHER_ROLE = '__other__';
-const FREQUENCIES = [['annual', 'Per Year'], ['monthly', 'Per Month'], ['semimonthly', 'Twice A Month'], ['biweekly', 'Every Two Weeks'], ['weekly', 'Per Week']];
 const COUNTRY_NAMES = { US: 'United States', IN: 'India', CA: 'Canada', GB: 'United Kingdom', AE: 'United Arab Emirates', PH: 'Philippines', MX: 'Mexico', AU: 'Australia' };
 const DAYS = [['mon', 'Mon'], ['tue', 'Tue'], ['wed', 'Wed'], ['thu', 'Thu'], ['fri', 'Fri'], ['sat', 'Sat'], ['sun', 'Sun']];
 // Preview before Create (Neil, 11/04/2026): the letter and job description as they will go, with Back to fix.
@@ -125,6 +127,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pv, setPv] = useState(null);           // the preview: {loading} | {url, unfilled} | {error}
+  const pvTurn = useRef(0);
   const autoMgr = useRef('');                          // the supervisor Nexus filled in, not HR
   // The offer step is two columns while the sheet has the room, one under the other when it does not.
   const colsRef = useRef(null);
@@ -194,6 +197,10 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
     return () => { alive = false; };
   }, [c.id, who.worker_type, who.country, who.region, roleId, chosenId, isOther, f.department]);
 
+  // Documents We Need From Them (12/22/2026): the country's list until HR changes it for this offer.
+  const [docEdits, setDocEdits] = useState(null);      // { country, rows }
+  const wantedDocs = docEdits?.country === who.country ? docEdits.rows : opts?.documentsWanted || [];
+
   const letter = opts?.offerLetter || null;
   const packet = opts?.hiringPacket || null;
   const prints = new Set([...(letter?.prints || []), ...(packet?.prints || [])]);
@@ -210,6 +217,11 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
   const fromEmail = { me: from.me?.email, supervisor: f.manager_email, other: f.from_other }[fromKind];
   const zones = opts?.zones;
   const twoZones = !!zones && zones.company.zone !== zones.local.zone;
+  // The typed hours on each clock, named for the start date (PDT or PST by itself - Neil, 12/22/2026).
+  const typedZone = zones?.[twoZones ? timing.hours_in : 'company']?.zone;
+  const hourAt = (hhmm) => `${zonedInputToUtc(`${f.start_date || today}T${hhmm}`, typedZone)}Z`;
+  const zoneName = (k) => (zones ? seasonZoneName(hourAt(timing.work_start || '09:00'), zones[k].zone) || zones[k].name : '');
+  const hoursIn = (k) => `${formatTimeIn(hourAt(timing.work_start), zones[k].zone)} - ${formatTimeIn(hourAt(timing.work_end), zones[k].zone)} ${zoneName(k)}`;
   const contractor = who.worker_type === 'contractor';
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
   // Supervisor = the role's default, else the department head (Neil, Oct 22). One Nexus
@@ -246,6 +258,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
       f.offer_expires && f.start_date && f.offer_expires > f.start_date && !backdated && 'The offer has to expire on or before the start date.',
       f.offer_expires && f.offer_expires < today && 'The offer has to expire today or later.',
       fromKind === 'other' && !f.from_other && 'Pick who the offer comes from.',
+      !f.backup_manager_email && 'Pick the backup manager - who covers when the manager is out.',
       f.backup_manager_email && f.backup_manager_email === f.manager_email && 'The backup manager has to be someone other than the manager.',
       !jdOff && !jdFile && !jdId && 'Pick the Job Description document.',
       !jdOff && !jdFile && noDuties && (isOther ? 'Type the new role\'s duties.' : `${pickedRole?.name || 'This role'} has no job description yet - add it under Settings > People & Access > Roles.`),
@@ -273,20 +286,24 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
                 offer_from: fromEmail !== undefined ? 'person' : fromKind, offer_from_email: fromEmail || '',
                 ...timing, hours_in: twoZones ? timing.hours_in : 'company',
                 jd_template_id: jdFile || jdOff ? '' : jdId, new_role_duties: isOther ? newDuties.trim() : '',
-                packet_id: chosenId, merge: plain },
+                packet_id: chosenId, merge: plain, wanted_docs: namedDocs(wantedDocs) },
       pay: canSeePay && String(pay.base).trim() ? { ...pay, base: Number(pay.base) } : null,
       pay_values: Object.keys(payQs).length ? payQs : null,
       details: { first_name: person.first_name.trim(), last_name: person.last_name.trim(), ...(prints.has('address') ? { address: person.address.trim() } : {}) },
     };
   };
 
+  // Every visit to this step builds it again, so it always shows the answers as they
+  // stand (Neil, 12/22/2026: "force auto-refresh"); a slower, older build never lands on top.
   async function loadPreview() {
+    const turn = ++pvTurn.current;
     setPv({ loading: true });
     try {
       const out = await api.previewOffer(c.id, offerBody());
+      if (turn !== pvTurn.current) return;
       const bytes = Uint8Array.from(atob(out.pdf || ''), ch => ch.charCodeAt(0));
       setPv({ url: URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), unfilled: out.unfilled || [] });
-    } catch (e) { setPv({ error: e?.message || 'Could not build the preview.' }); }
+    } catch (e) { if (turn === pvTurn.current) setPv({ error: e?.message || 'Could not build the preview.' }); }
   }
   // Each preview's file is let go when the next one replaces it, or on close.
   useEffect(() => () => { if (pv?.url) URL.revokeObjectURL(pv.url); }, [pv]);
@@ -447,6 +464,10 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
           <Warn>{pickedRole.name} has no job description yet - type its duties or upload a file under Settings &gt; People &amp; Access &gt; Roles.</Warn>
         )}
 
+        <div style={lbl}>Documents We Need From Them</div>
+        <WantedDocsList rows={wantedDocs} onChange={rows => setDocEdits({ country: who.country, rows })} />
+        <div style={hint}>{wantedDocs.length ? 'Uploaded after their details form, before they sign the hiring packet. It stays locked until every Required one is in.' : 'Nothing to upload - they go straight from their details to signing.'}</div>
+
         <div style={hint}>Anything else {whom === 'this hire' ? 'they need' : `${whom} needs`} - an addendum, for example - is added on the next screen, once the letter is created.</div>
       </div>
     </div>
@@ -482,7 +503,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
           <div style={{ gridColumn: '1 / -1' }}><label style={lbl} htmlFor="of-addr">Their Address</label>
             <input id="of-addr" className="form-input" style={{ width: '100%' }} value={person.address} onChange={e => setPerson(p => ({ ...p, address: e.target.value }))} /></div>
         )}
-        <div style={{ gridColumn: '1 / -1' }}><label style={lbl} htmlFor="of-loc">Work Location</label>
+        <div style={{ gridColumn: '1 / -1' }}><label style={lbl} htmlFor="of-loc">Work Location(s)</label>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <select id="of-loc" className="form-input" style={{ flex: '0 1 220px' }} value={loc.kind} onChange={e => setLoc(l => ({ ...l, kind: e.target.value }))}>
               <option value="location">At A Location</option>
@@ -519,7 +540,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
         </div>
         {/* Backup Manager, beside it (Pranshu, 12/18/2026): on the profile from day one - never in the letter or the email. */}
         <div>
-          <div style={lbl}>Backup Manager <span style={{ fontWeight: 500, color: 'var(--muted)' }}>(optional)</span></div>
+          <div style={lbl}>Backup Manager</div>
           {f.backup_manager_email ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 38 }}>
               <span style={{ fontSize: 13, fontWeight: 600 }}>{people.find(p => p.email === f.backup_manager_email)?.name || f.backup_manager_email}</span>
@@ -565,8 +586,12 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
           {pay.payBasis === 'salary' && (
             <div><label style={{ ...hint, marginTop: 0, marginBottom: 4, display: 'block' }} htmlFor="of-freq">Every</label>
               <select id="of-freq" className="form-input" style={{ width: '100%' }} value={pay.frequency} onChange={e => setPay(p => ({ ...p, frequency: e.target.value }))}>
-                {FREQUENCIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                {payFrequencyOptions(pay.frequency).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select></div>
+          )}
+          {pay.payBasis === 'hourly' && (
+            <div><div style={{ ...hint, marginTop: 0, marginBottom: 4 }}>Every</div>
+              <div style={{ fontSize: 13, minHeight: 38, display: 'flex', alignItems: 'center' }}>Bi-Weekly</div></div>
           )}
           <div><label style={{ ...hint, marginTop: 0, marginBottom: 4, display: 'block' }} htmlFor="of-cur">Currency</label>
             <select id="of-cur" className="form-input" style={{ width: '100%' }} value={pay.currency} onChange={e => setPay(p => ({ ...p, currency: e.target.value }))}>
@@ -596,14 +621,19 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
             <div style={{ marginTop: 10, maxWidth: 420 }}>
               <label style={{ ...hint, marginTop: 0, marginBottom: 4, display: 'block' }} htmlFor="of-zone">These Hours Are In</label>
               <select id="of-zone" className="form-input" style={{ width: '100%' }} value={timing.hours_in} onChange={e => setTiming(t => ({ ...t, hours_in: e.target.value }))}>
-                <option value="company">Company Time ({zones.company.name})</option>
-                <option value="local">{first === 'They' ? 'Their' : `${first}'s`} Local Time ({zones.local.name})</option>
+                <option value="company">Company Time ({zoneName('company')})</option>
+                <option value="local">{first === 'They' ? 'Their' : `${first}'s`} Local Time ({zoneName('local')})</option>
               </select>
             </div>
           )}
+          {twoZones && timing.work_start && timing.work_end && !timing.timings_text.trim() && (
+            <div style={{ fontSize: 13, fontWeight: 600, marginTop: 10 }}>
+              {first === 'They' ? 'Their' : `${first}'s`} hours: {hoursIn('local')} <span style={{ fontWeight: 400, color: 'var(--muted)' }}>({hoursIn('company')})</span>
+            </div>
+          )}
           {zones && <div style={hint}>{twoZones && timing.hours_in === 'company'
-            ? `The letter and the offer email print the hours in ${first === 'They' ? 'their' : `${first}'s`} local time (${zones.local.name}), with company time (${zones.company.name}) beside them.`
-            : `The letter and the offer email print these hours as ${(twoZones ? zones.local : zones.company).name}.`}</div>}
+            ? `The letter and the offer email print the hours in ${first === 'They' ? 'their' : `${first}'s`} local time (${zoneName('local')}), with company time (${zoneName('company')}) beside them.`
+            : `The letter and the offer email print these hours as ${zoneName(twoZones ? 'local' : 'company')}.`}</div>}
           <label style={{ ...hint, marginTop: 10, marginBottom: 4, display: 'block' }} htmlFor="of-timings">Or Describe The Timings</label>
           <input id="of-timings" className="form-input" style={{ width: '100%' }} value={timing.timings_text}
             onChange={e => setTiming(t => ({ ...t, timings_text: e.target.value }))} placeholder="e.g. Rotating shifts, 40 hours a week" />
@@ -630,7 +660,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
             const id = `of-q-${q.token}`;
             return (
               <div key={q.token}>
-                <label style={lbl} htmlFor={id}>{q.label}{q.required ? ' *' : ''}</label>
+                <label style={lbl} htmlFor={id}>{q.label}{q.required ? '' : ' (optional)'}</label>
                 {q.type === 'choice' && q.options?.length ? (
                   <select id={id} className="form-input" style={{ width: '100%' }} disabled={locked} value={answers[q.token] || ''} onChange={e => setAnswers(a => ({ ...a, [q.token]: e.target.value }))}>
                     <option value="">-</option>{q.options.map(o => <option key={o} value={o}>{o}</option>)}
@@ -658,17 +688,13 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
   // ── step 4: preview ──
   const previewStep = (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100%' }}>
-      <h2 style={h2}>Check the offer before it is made</h2>
+      <h2 style={h2}>Review Offer Letter</h2>
       <p style={lead}>The offer letter and the job description exactly as {first} will get them. Nothing is saved yet - go Back to change an answer.
         To change the wording for {first} alone, press Create Offer Letter, then Edit For {first} on the document.</p>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
-        <button type="button" className="secondary-btn" onClick={loadPreview} disabled={!!pv?.loading} style={smallBtn}>
-          {pv?.loading ? <Spinner size={13} /> : <RefreshCw size={13} />} Refresh
-        </button>
-      </div>
       {jdFile && <div style={hint}>The job description is {pickedRole?.name || 'the role'}&apos;s own file - change it under Settings &gt; People &amp; Access &gt; Roles &gt; Job Description.</div>}
       {pv?.unfilled?.length > 0 && <Warn>These print blank: {pv.unfilled.join(', ')}. Go Back and fill them, or fix the template.</Warn>}
       {pv?.error && <Warn>{pv.error}</Warn>}
+      {pv?.error && <div><button type="button" className="secondary-btn" onClick={loadPreview} style={smallBtn}>Try Again</button></div>}
       <div className="nx-fill" style={{ flex: 1, minHeight: 420, marginTop: 12, border: '1px solid var(--line)', borderRadius: 12, overflow: 'hidden', display: 'flex' }}>
         {/* No viewer toolbar: its pen and text tools looked like editing the offer, and kept nothing (12/16/2026). */}
         {pv?.url ? <iframe title="Offer letter preview" src={`${pv.url}#toolbar=0`} style={{ flex: 1, border: 'none' }} />

@@ -38,6 +38,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
+import hire_documents
 import hr_checklist_seed
 import workflows
 from currency import is_currency, money_prefix
@@ -226,8 +227,9 @@ def clean_pay(pay: Optional[dict]) -> dict:
 def compensation_from_pay(pay: dict, effective: str) -> dict:
     """The employee's compensation record (Pay & Benefits shape) from an
     offer's pay. Annual is stored as monthly, the coarsest frequency the
-    timecard's sync_rate_from_comp understands."""
-    base, freq = pay["base"], pay.get("frequency") or ""
+    timecard's sync_rate_from_comp understands. Hourly is paid bi-weekly
+    (Pranshu, 12/22/2026) - it used to reach People with no frequency."""
+    base, freq = pay["base"], pay.get("frequency") or ("biweekly" if pay["payBasis"] == "hourly" else "")
     if pay["payBasis"] == "salary" and freq == "annual":
         base, freq = round(base / 12, 2), "monthly"
     return {"base": base, "payBasis": pay["payBasis"], "frequency": freq,
@@ -519,6 +521,7 @@ def ser_event(db: Session, ev: HrLifeEvent, *, show_pay: bool) -> dict:
         "engine": "documents" if (ev.documents or ev.status in ("intake", "review")) else "pdf",
         "documents": [{"documentId": d.get("documentId"), "title": d.get("title", "")} for d in (ev.documents or [])],
         "verifiedBy": ev.verified_by or "", "verifiedAt": ev.verified_at or "",
+        "documentsWanted": hire_documents.ser(db, ev),
     }
     if show_pay:
         out["pay"] = ev.pay or {}
@@ -771,6 +774,11 @@ def _reroute_event(db: Session, ev: HrLifeEvent, new_email: str, by: str) -> boo
         # Not sent yet (Oct 14): the packet simply goes to the corrected address.
         ev.subject_email, ev.updated_at = new_email.strip().lower(), _now()
         _stage_note(db, ev, f"{EVENT_TITLES.get(ev.kind, 'Packet')} will go to {ev.subject_email}", by=by)
+        if ev.status == "intake" and (ev.inputs or {}).get("details_saved_at"):
+            # Whoever had the wrong address filled this in: the right person starts clean.
+            ev.intake = {}
+            ev.inputs = {k: v for k, v in ev.inputs.items() if k != "details_saved_at"}
+            hire_documents.forget(db, ev)
         if ev.status == "intake" and ev.intake_token_hash:
             # The details link went to the typo - a fresh one, the old one dead.
             refresh_due(ev)
@@ -995,9 +1003,9 @@ def send_hire(db: Session, user: dict, cid: str, inputs: dict, pay: Optional[dic
 # Verify And Send (hr_packet_docs.verify_and_send). Nothing reaches Nexus Sign
 # before the verifier has checked it.
 
-INTAKE_FIELDS = ("first_name", "last_name", "preferred_name", "phone", "address", "permanent_address",
+INTAKE_FIELDS = ("first_name", "last_name", "preferred_name", "dob", "gender", "phone", "address", "permanent_address",
                  "emergency_name", "emergency_relationship", "emergency_phone")
-INTAKE_REQUIRED = ("first_name", "last_name", "phone", "address")
+INTAKE_REQUIRED = ("first_name", "last_name", "dob", "gender", "phone", "address")
 _INTAKE_MAX = {"address": 300, "permanent_address": 300}
 
 
@@ -1007,6 +1015,13 @@ def clean_intake(values: Optional[dict]) -> dict:
     out = {}
     for k in INTAKE_FIELDS:
         v = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", str((values or {}).get(k) or "")).strip()
+        if k in ("first_name", "last_name", "preferred_name"):
+            v = re.sub(r"\s*[\\/]\s*", " ", v).strip()      # a name becomes a folder's name
+        elif k == "dob":
+            v = _iso_day(v)
+            v = v if "1900-01-01" <= v < _today() else ""
+        elif k == "gender":
+            v = next((g for g in _GENDERS if g.lower() == v.lower()), "")
         if v:
             out[k] = v[:_INTAKE_MAX.get(k, 120)]
     return out
@@ -1167,6 +1182,8 @@ def offer_details(db: Session, cand: HrCandidate, inputs: dict) -> dict:
     elif et in ("", "contractor"):
         et = "full_time"
     d = _hire_details(db, cand, {**inputs, "employment_type": et})
+    if not d["backup_manager_email"]:       # mandatory on an offer (Neil, 12/22/2026)
+        raise PacketError("Pick the backup manager - who covers when the manager is out.")
     country = re.sub(r"[^A-Za-z]", "", str(inputs.get("country") or "")).upper()[:2] or country_of(db, cand.company)
     # The state they work in (Neil, Oct 22: California and Texas get different
     # paperwork) - HR's answer, else the company's when it is the same country.
@@ -1181,6 +1198,12 @@ def offer_details(db: Session, cand: HrCandidate, inputs: dict) -> dict:
     # with the hiring packet (hr_packet_docs.template_ids_for). The role
     # itself is never touched.
     d["extra_docs"] = extra_docs(db, inputs.get("extra_docs"))
+    # Documents We Need From Them (12/22/2026): this offer's own copy of the
+    # list. start_packet_after_offer carries it to the hiring packet.
+    try:
+        d["wanted_docs"] = hire_documents.clean_rows(inputs.get("wanted_docs"))
+    except hire_documents.DocumentsProblem as e:
+        raise PacketError(str(e), e.status)
     # Offer Comes From (Neil, 12/18/2026: "who is hiring, or be able to
     # select"): a named person - whoever is sending it, the supervisor, anyone
     # in Nexus People - or, as before, the head of HR / the department head.
@@ -1212,13 +1235,16 @@ def work_zones(db: Session, company: str, country: str, region: str, hours_in) -
     return {"work_zone": own if hours_in == "local" else company_zone, "local_zone": own}
 
 
-def extra_docs(db: Session, ids) -> list:
-    """The one-off documents picked on an offer: active templates only."""
+def extra_docs(db: Session, ids, event_id: str = "") -> list:
+    """The one-off documents picked on an offer: active templates, and the
+    PDFs uploaded for this very event."""
+    from hr_packet_docs import ONE_OFF
     from models import DocTemplate
     out = []
-    for t in list(dict.fromkeys(str(x) for x in (ids or []) if x))[:10]:
+    for t in list(dict.fromkeys(str(x) for x in (ids or []) if x))[:MAX_ADDED_DOCS]:
         row = db.query(DocTemplate).filter(DocTemplate.id == t).first()
-        if row is None or row.status != "active":
+        mine = row is not None and row.status == ONE_OFF and event_id and event_id in (row.tags or [])
+        if row is None or not (row.status == "active" or mine):
             raise PacketError("A document you added is archived or gone - take it off and pick another.")
         out.append(t)
     return out
@@ -1303,12 +1329,12 @@ def offer_options(db: Session, cand: HrCandidate, worker_type: str, country: str
     out["offerFrom"] = {k: {"email": e, "name": name_of(db, e) if e else ""}
                         for k, e in offer_from_people(db, cand.company, department).items()}
     out["offerFrom"]["department"] = department
+    out["documentsWanted"] = hire_documents.for_country(db, country)
     # The hours' time zones, named as the letter will print them.
     from datetime import datetime
     from zoneinfo import ZoneInfo
-    from form_entry_pdf import zone_name
     z = work_zones(db, cand.company, country, region, "")
-    out["zones"] = {k: {"zone": z[key], "name": zone_name(z[key], datetime.now(ZoneInfo(z[key])))}
+    out["zones"] = {k: {"zone": z[key], "name": datetime.now(ZoneInfo(z[key])).strftime("%Z")}
                     for k, key in (("company", "work_zone"), ("local", "local_zone"))}
     if letter is None:
         out["missing"] = (f"No offer letter is set up for {kind_of_hire(wt, country, region)} at {company} yet - add one "
@@ -1662,32 +1688,60 @@ def intake_by_token(db: Session, token: str, lock: bool = False) -> Optional[HrL
     return q.with_for_update().first() if lock else q.first()
 
 
-def intake_standard_fields(prints=()) -> list:
+def _asks(f: dict, field: str) -> bool:
+    """Is this question the birthday / the gender, whatever it is called?"""
+    return f.get("type") != "heading" and bool({str(f.get("key") or ""), _slug(f.get("label"))} & set(_PROFILE_KEYS[field]))
+
+
+def intake_standard_fields(prints=(), form=()) -> list:
     """The details every intake form asks, whatever the packet. One the
     packet's documents print is required too - left empty it would stop the
-    packet at review as an unfilled detail (Neil, 10/22 56:42)."""
-    return [{"key": k, "required": k in INTAKE_REQUIRED or k in prints} for k in INTAKE_FIELDS]
+    packet at review as an unfilled detail (Neil, 10/22 56:42). Date of Birth
+    and Gender are left to the packet's own question when it has one."""
+    return [{"key": k, "required": k in INTAKE_REQUIRED or k in prints} for k in INTAKE_FIELDS
+            if k not in ("dob", "gender") or not any(_asks(f, k) for f in form)]
 
 
-def intake_public(db: Session, ev: HrLifeEvent) -> dict:
-    """What the candidate's page shows: no pay, nothing beyond the role."""
+def required_form(form: list) -> list:
+    """The packet's own questions, Date of Birth and Gender required: every
+    hire gives both (12/22/2026)."""
+    return [{**f, "required": bool(f.get("required")) or _asks(f, "dob") or _asks(f, "gender")} for f in form]
+
+
+def _private_answer(f: dict, value: str) -> bool:
+    """An answer the page never shows back: only that it is saved. Anything
+    that reads as an ID or account number counts, whatever HR called it."""
+    names = {str(f.get("key") or ""), _slug(f.get("label"))}
+    return bool(f.get("sensitive") or f.get("last4")
+                or names & {*_PROFILE_KEYS["nationalId"], *_BANK_KEYS["number"], *_PAN_KEYS}
+                or (f.get("type") != "date" and len(re.findall(r"\d", str(value))) >= 6))
+
+
+def intake_public(db: Session, ev: HrLifeEvent, editing: bool = False) -> dict:
+    """What the candidate's page shows: no pay, nothing beyond the role. What
+    they typed comes back only while the page is theirs to fill in (`editing`:
+    Edit My Details) - a used or dead link names nothing."""
     entity = db.query(HrEntity).filter(HrEntity.id == ev.entity_id).first() if ev.entity_id else None
     cand = db.query(HrCandidate).filter(HrCandidate.id == ev.candidate_id).first() if ev.candidate_id else None
     expired = bool(ev.intake_expires_on) and ev.intake_expires_on < _today()
     state = ("submitted" if ev.intake_submitted_at else "closed" if ev.status != "intake"
              else "expired" if expired else "open")
+    state = "open" if editing else state
     import hr_packet_docs as hpd
     setting = hpd.event_setting(db, ev)
     # The packet's Details Form plus every Ask The Person variable of its
     # documents (Oct 14) - one form, each question once.
     view = hpd.event_form(db, ev, setting)
+    questions = [f for f in view.details_form if isinstance(f, dict)]
+    if ev.kind in CANDIDATE_KINDS:
+        questions = required_form(questions)
     form = [{k: f.get(k) for k in ("key", "label", "type", "required", "options", "last4", "help", "sensitive",
-                                   "fromTemplate")}
-            for f in view.details_form if isinstance(f, dict)]
+                                   "fromTemplate")} for f in questions]
     # What is already known - from the offer, or an earlier round of this
-    # form - so the person confirms instead of typing it again. Never an
-    # answer to the packet's own questions (some are private).
-    known = {k: str((ev.intake or {}).get(k) or "") for k in INTAKE_FIELDS if str((ev.intake or {}).get(k) or "").strip()}
+    # form - so the person confirms instead of typing it again. A private
+    # answer is only named as saved, never sent back.
+    given = {f["key"]: f for f in form if state == "open" and f.get("key") and str(hpd.event_answers(ev).get(f["key"]) or "").strip()}
+    known = {k: str((ev.intake or {}).get(k) or "") for k in INTAKE_FIELDS if state == "open" and str((ev.intake or {}).get(k) or "").strip()}
     return {"state": state, "company": (entity.legal_name or entity.name) if entity else "",
             "firstName": (cand.first_name if cand else "") or "", "lastName": (cand.last_name if cand else "") or "",
             "phone": (cand.phone if cand else "") or "", "role": (ev.inputs or {}).get("job_title", ""),
@@ -1696,37 +1750,143 @@ def intake_public(db: Session, ev: HrLifeEvent) -> dict:
             # Submit And Continue (11/04/2026): back on this link, they carry on signing.
             "signUrl": hpd.subject_sign_link(db, ev) if ev.intake_submitted_at else "",
             # An employee's name and address are on People already - only the documents' questions.
-            "fields": intake_standard_fields(view.tokens) if ev.kind in CANDIDATE_KINDS else [],
+            "fields": intake_standard_fields(view.tokens, form) if ev.kind in CANDIDATE_KINDS else [],
+            "answers": {k: hpd.event_answers(ev)[k] for k, f in given.items() if not _private_answer(f, hpd.event_answers(ev)[k])},
+            "savedPrivate": [k for k, f in given.items() if _private_answer(f, hpd.event_answers(ev)[k])],
+            # Upload Documents, once the details are saved (12/22/2026).
+            "detailsSaved": bool((ev.inputs or {}).get("details_saved_at")),
+            "documents": hire_documents.public_rows(db, ev) if state == "open" and not editing else [],
             # The packet's own Details Form (Oct 14) - any country, any field.
             "form": form}
 
 
-def submit_intake(db: Session, ev: HrLifeEvent, values: dict) -> None:
-    """The candidate sends their details: saved, the documents generated, and
-    the verifier asked to check them. The caller holds the row lock; commits."""
-    import hr_packet_docs as hpd
+def intake_open(db: Session, ev: HrLifeEvent) -> dict:
+    """The page's own facts while the link still takes answers, else a refusal."""
     info = intake_public(db, ev)
     if info["state"] == "submitted":
         raise PacketError("Your details were already sent to HR - thank you.", 409)
     if info["state"] != "open":
         raise PacketError("This link is no longer active - please contact HR.", 410)
+    return info
+
+
+def _save_details(db: Session, ev: HrLifeEvent, info: dict, values: dict) -> None:
+    """Check what the person typed and keep it on the packet, the candidate
+    card and their profile's name. A private answer left empty stays as saved."""
+    import hr_packet_docs as hpd
     person = clean_intake(values)
-    missing = [f["key"].replace("_", " ") for f in info["fields"] if f["required"] and not person.get(f["key"])]
+    missing = [{"dob": "date of birth"}.get(f["key"], f["key"].replace("_", " "))
+               for f in info["fields"] if f["required"] and not person.get(f["key"])]
     if missing:
         raise PacketError("Please fill in: " + ", ".join(missing) + ".")
+    typed = dict((values or {}).get("answers") or {})
+    keep = tuple(k for k in info["savedPrivate"] if not str(typed.get(k) or "").strip())
     try:
-        answers = hpd.clean_answers(hpd.event_form(db, ev, hpd.event_setting(db, ev)),
-                                    (values or {}).get("answers"), require=True)
+        answers = hpd.clean_answers(hpd.event_form(db, ev, hpd.event_setting(db, ev)), typed, hpd.event_answers(ev),
+                                    require=True, keep=keep)
     except hpd.PacketProblem as e:
         raise PacketError(str(e))
+    left = [f["label"] for f in info["form"] if f.get("key") and f["required"] and not answers.get(f["key"])]
+    if left:
+        raise PacketError(f"Please fill in {left[0]}.")
     if answers:
         person["answers"] = answers
     ev.intake = person
-    ev.subject_name = f"{person['first_name']} {person['last_name']}".strip()
+    if ev.kind in CANDIDATE_KINDS:
+        ev.subject_name = f"{person['first_name']} {person['last_name']}".strip()
+    ev.updated_at = _now()
+    card_from_intake(db, ev)
+    _name_on_profile(db, ev)
+
+
+def _name_on_profile(db: Session, ev: HrLifeEvent) -> None:
+    """Someone hired by their signed offer is on People already: the legal
+    name they give here is theirs there too, and their Egnyte folder follows,
+    so nothing files into a second one."""
+    emp = db.query(NexusEmployee).filter(NexusEmployee.id == ev.employee_id).first() if ev.employee_id else None
+    if emp is None or ev.kind != "hire":
+        return
+    first, last = ev.intake["first_name"], ev.intake["last_name"]
+    legal = f"{emp.first_name or ''} {emp.last_name or ''}".strip()
+    was = (emp.display_name or "").strip() or legal
+    if (emp.first_name, emp.last_name) == (first, last):
+        return
+    emp.first_name, emp.last_name = first, last
+    if (emp.display_name or "").strip() == legal:
+        emp.display_name = f"{first} {last}"
+    if was != legal:
+        return                                    # known by another name: the folder carries that one
+    import after_saved
+    import egnyte_wiring
+    eid = emp.id
+    after_saved.run_when_saved(
+        db, lambda s: s.query(NexusEmployee.id).filter(NexusEmployee.id == eid, NexusEmployee.first_name == first,
+                                                       NexusEmployee.last_name == last).first() is not None,
+        lambda: egnyte_wiring.rename_person_folder(eid, was), tries=30, label="Egnyte folder rename")
+
+
+def submit_intake(db: Session, ev: HrLifeEvent, values: dict) -> None:
+    """The candidate sends their details. When HR asked for documents, the
+    details are saved and the page goes on to Upload Documents (finish_intake
+    is its Continue); otherwise this is the end of the form. The caller holds
+    the row lock; commits."""
+    _save_details(db, ev, intake_open(db, ev), values)
+    if hire_documents.wanted(ev):
+        ev.inputs = {**(ev.inputs or {}), "details_saved_at": _now()}      # reassigned (JSON column)
+        db.commit()
+        return
+    _finish(db, ev, "sent their details")
+
+
+def finish_intake(db: Session, ev: HrLifeEvent) -> None:
+    """Continue on Upload Documents: every Required one is there, so the packet
+    opens. The caller holds the row lock; commits."""
+    if not intake_open(db, ev)["detailsSaved"]:
+        raise PacketError("Please save your details first.", 409)
+    left = hire_documents.missing(db, ev)
+    if left:
+        raise PacketError("Please upload: " + ", ".join(left) + ".")
+    hire_documents.queue(db, ev)
+    _finish(db, ev, "sent their details and documents")
+
+
+def signer_edit(db: Session, req: HrSignRequest, party: HrSignParty) -> Optional[HrLifeEvent]:
+    """Edit My Details (12/22/2026): the hiring packet this signer may still
+    correct their own details on - theirs, after a signed offer, past the
+    consent and the one-time code, and nobody has signed it. Else None."""
+    from routers import esign
+    if (req.link_kind or "") != "life_event" or req.status != "pending" or party.kind != "external" \
+            or (party.access_code or "").strip():
+        return None
+    ev = db.query(HrLifeEvent).filter(HrLifeEvent.id == req.link_id).first()
+    if (ev is None or ev.kind != "hire" or ev.sign_request_id != req.id or not (ev.inputs or {}).get("after_offer")
+            or (ev.inputs or {}).get("in_person") or party.email != (ev.subject_email or "").lower()
+            or esign._gate_state(db, req, party)):
+        return None
+    signed = db.query(HrSignParty.id).filter(HrSignParty.request_id == req.id, HrSignParty.status == "signed").first()
+    return None if signed else ev
+
+
+def save_signer_edit(db: Session, ev: HrLifeEvent, req: HrSignRequest, values: dict) -> None:
+    """The details changed, so the documents do: the unsigned envelope is
+    voided (what was typed in it goes with it) and the packet is made again.
+    Not through the void hook - that one closes the whole packet. The caller
+    holds both row locks; commits."""
+    from routers import esign
+    _save_details(db, ev, intake_public(db, ev, editing=True), values)
+    req.status = "voided"
+    db.query(HrSignParty).filter(HrSignParty.request_id == req.id).update({HrSignParty.draft_values: {}})
+    esign._log(db, req.id, "voided", f"{ev.subject_name} corrected their details - a new packet replaces this one")
+    ev.sign_request_id, ev.verified_by, ev.verified_at = "", "", ""
+    _finish(db, ev, "corrected their details")
+
+
+def _finish(db: Session, ev: HrLifeEvent, did: str) -> None:
+    """Generate the documents and open them for signing, else HR's review. Commits."""
+    import hr_packet_docs as hpd
     ev.intake_submitted_at = ev.updated_at = _now()
     ev.status = "review"
-    card_from_intake(db, ev)
-    _stage_note(db, ev, f"{ev.subject_name} sent their details - documents generated", by="candidate")
+    _stage_note(db, ev, f"{ev.subject_name} {did} - documents generated", by="candidate")
     setting = hpd.event_setting(db, ev)
     db.flush()
     if setting is not None:
@@ -1769,6 +1929,7 @@ def reopen_intake(db: Session, ev: HrLifeEvent, by: str) -> str:
         raise PacketError("The link's date has passed - change Offer Expires first.", 409)
     token = new_intake_token(ev)
     ev.status, ev.updated_at = "intake", _now()
+    ev.inputs = {k: v for k, v in (ev.inputs or {}).items() if k != "details_saved_at"}     # details first again
     _stage_note(db, ev, f"Details link sent again to {ev.subject_email}", by=by)
     db.commit()
     return token
@@ -1878,7 +2039,7 @@ def patch_values(db: Session, ev: HrLifeEvent, user: dict, body: dict, *, can_se
         # Additional Documents, picked on the offer's review (Pranshu, 12/18/2026).
         if ev.kind not in ("offer", "promotion"):
             raise PacketError("Documents are added on an offer or a promotion letter - this packet follows its own settings.", 409)
-        inputs["extra_docs"] = extra_docs(db, new.get("extra_docs"))
+        inputs["extra_docs"] = extra_docs(db, new.get("extra_docs"), ev.id)
         # A document taken off takes its wording for this hire with it.
         gone = set((ev.inputs or {}).get("extra_docs") or []) - set(inputs["extra_docs"])
         if gone and inputs.get("own_wording"):
@@ -1899,7 +2060,9 @@ def patch_values(db: Session, ev: HrLifeEvent, user: dict, body: dict, *, can_se
             raise PacketError("The offer must expire on or before the start date.")
         ev.effective_date = inputs["start_date"]
     if "details" in (body or {}):
-        person = clean_intake(body.get("details"))
+        # Never emptied from here: someone who may not see them sends nothing back.
+        person = {**{k: v for k, v in (ev.intake or {}).items() if k in ("dob", "gender")},
+                  **clean_intake(body.get("details"))}
         if ev.kind in CANDIDATE_KINDS and (not person.get("first_name") or not person.get("last_name")):
             raise PacketError("Enter their legal first and last name.")
         # The Details Form answers: someone without Pay & Benefits never saw
@@ -2076,7 +2239,47 @@ def _added_snap(db: Session, ev: HrLifeEvent, template_id: str):
     snaps, problems = hpd.load_snaps(db, [template_id])
     if not snaps:
         raise PacketError(problems[0] if problems else "That template is archived or gone - take it off and pick another.", 409)
+    import pdf_templates
+    if pdf_templates.is_pdf(snaps[0].content):
+        raise PacketError("This document is a PDF - its page cannot be reworded.", 409)
     return snaps[0]
+
+
+MAX_ADDED_DOCS = 10
+
+
+def add_uploaded_doc(db: Session, ev: HrLifeEvent, user: dict, blob: bytes, filename: str, *, can_see_pay: bool) -> None:
+    """Upload a PDF as an Additional Document for this person alone (Neil,
+    12/22/2026: "she has some custom things she just wants to do an upload").
+    Kept as a PDF template tied to this event and out of the library, so the
+    packet carries it like any other document. The caller holds the row lock;
+    patch_values commits."""
+    import pdf_templates
+    from models import DocTemplate, DocTemplateVersion
+    from hr_packet_docs import ONE_OFF
+    from routers.documents import _publish
+    if ev.status != "review" or ev.kind not in ("offer", "promotion"):
+        raise PacketError("Documents are added while an offer or a promotion letter is being reviewed.", 409)
+    now_added = list((ev.inputs or {}).get("extra_docs") or [])
+    if len(now_added) >= MAX_ADDED_DOCS:
+        raise PacketError(f"Up to {MAX_ADDED_DOCS} documents can be added - take one off first.", 409)
+    try:
+        content = pdf_templates.clean_content({}, pdf_templates.store(blob, filename or "document.pdf"))
+    except pdf_templates.PdfTemplateProblem as e:
+        raise PacketError(str(e))
+    by, now = user["email"].lower(), _now()
+    name = _safe_name(re.sub(r"\.pdf$", "", filename or "", flags=re.I))
+    tpl = DocTemplate(id=str(uuid.uuid4()), name=name, category="general", tags=[ev.id], content=content, field_defs=[],
+                      department="", doc_type="document", signer_roles=[], status=ONE_OFF, version=1,
+                      created_by=by, created_at=now, updated_by=by, updated_at=now)
+    db.add(tpl)
+    db.flush()
+    db.add(DocTemplateVersion(id=str(uuid.uuid4()), template_id=tpl.id, version_no=1, content=content,
+                              edited_by=by, edited_at=now, note="Uploaded for one hire"))
+    db.flush()
+    _publish(db, tpl, by)
+    db.flush()
+    patch_values(db, ev, user, {"inputs": {"extra_docs": [*now_added, tpl.id]}}, can_see_pay=can_see_pay)
 
 
 def added_wording_read(db: Session, ev: HrLifeEvent, template_id: str) -> dict:
@@ -2279,6 +2482,7 @@ def _apply_hire(db: Session, ev: HrLifeEvent, req: HrSignRequest) -> None:
         adopt_pending_pay(db, emp, ev.created_by)
     ev.employee_id = emp.id
     _apply_hire_details(db, ev, emp)
+    hire_documents.queue(db, ev)          # sent before there was a person to file them under
     if emp.work_email:
         from routers.hr import adopt_pending_role
         adopt_pending_role(db, emp, ev.created_by, ev)
@@ -2442,7 +2646,7 @@ def _apply_hire_details(db: Session, ev: HrLifeEvent, emp: NexusEmployee) -> Non
     i = ev.intake or {}
     personal = dict(emp.personal or {})
     for key, field in (("address", "currentAddress"), ("permanent_address", "permanentAddress"),
-                       ("preferred_name", "preferredName")):
+                       ("preferred_name", "preferredName"), ("dob", "dob"), ("gender", "gender")):
         if str(i.get(key) or "").strip():
             personal[field] = str(i[key]).strip()
     if any(str(i.get(k) or "").strip() for k in ("emergency_name", "emergency_relationship", "emergency_phone")):
@@ -4076,6 +4280,11 @@ async def life_events_loop():
             await asyncio.to_thread(hr_letters.process_filing)
         except Exception as e:
             print(f"[life-events] HR letter filing failed: {e}")
+        try:
+            # What new hires uploaded (hire_documents.py, 12/22/2026).
+            await asyncio.to_thread(hire_documents.process_filing)
+        except Exception as e:
+            print(f"[life-events] hire document filing failed: {e}")
         try:
             # Leave year end (Oct 27 2026): once a day, settle each person's
             # last closed leave year - leave_year_end.py. Idempotent.

@@ -81,7 +81,7 @@ def waiting(db, today: date, after_days: int, cands: dict = None) -> dict:
                 if since and since <= cutoff:
                     expired = bool(ev.intake_expires_on) and ev.intake_expires_on < today.isoformat()
                     add(_owners(db, ev, entity),
-                        f"- {name}{co}: has not sent their details form since {us_date(since)}"
+                        f"- {name}{co}: has not {'uploaded their documents' if (ev.inputs or {}).get('details_saved_at') else 'sent their details form'} since {us_date(since)}"
                         f"{' - the link has expired' if expired else ''}. Open their card and click Send Link Again.",
                         ev.candidate_id)
             elif ev.status == "review":

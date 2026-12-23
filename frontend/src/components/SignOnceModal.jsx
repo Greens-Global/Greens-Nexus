@@ -94,8 +94,8 @@ export default function SignOnceModal({ packetId, entityId = '', step, packetNam
             {sent && <span style={{ fontSize: 12, color: 'var(--muted)' }}>Sent to {sent.masked}</span>}
           </div>
           {sent && (
-            <input className="form-input" style={{ width: 180, marginTop: 8, letterSpacing: '.2em', fontSize: 15 }} inputMode="numeric" maxLength={6}
-              placeholder="6-digit code" value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} aria-label="One-time code" />
+            <input className="form-input" style={{ width: 180, marginTop: 8, letterSpacing: '.2em', fontSize: 15 }} inputMode="numeric"
+              placeholder="6-digit code" value={code} onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} aria-label="One-time code" />
           )}
 
           <label style={{ display: 'flex', gap: 9, alignItems: 'flex-start', cursor: 'pointer', fontSize: 13, marginTop: 16 }}>
