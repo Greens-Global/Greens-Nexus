@@ -12,7 +12,7 @@ import LoadingButton from '../../ui/LoadingButton';
 import { dialog } from '../../ui/dialog';
 import { SkeletonBlocks } from '../AsyncState';
 import { AnswerByCell } from './AmaAnswerBy';
-import { AWAITING, CHECK, NoteCell, OtherSideCell, PreviewTable, PushResult, amaSheetWidth, holdPush, reclassLabel } from './AmaReclass';
+import { AWAITING, CHECK, NoteCell, OtherSideCell, PreviewTable, PushHelp, PushResult, amaSheetWidth, holdPush, reclassLabel } from './AmaReclass';
 import AskAccountantDialog, { PersonSelect, amountText, defaultAccountant, lineFromEntry } from './AskAccountantDialog';
 import { EntryGrid, EntryHead, entryFacts } from './EntryGrid';
 import { FieldPick, MemoBox } from './FieldPick';
@@ -172,7 +172,7 @@ function ReviewWords({ rv, edit, lineKey, isBookkeeper }) {
   return (
     <div className="ama-hist">
       {rv.status === 'Sent Back' && rv.reviewNote && <p role="note" className="ama-note is-bad" style={{ marginTop: 0 }}>Sent back: {rv.reviewNote}</p>}
-      {rv.pushError && (rv.status === AWAITING || rv.status === CHECK) && !edit.error && <p role="alert" className="ama-note is-bad" style={{ marginTop: 0 }}>The last push did not go through: {rv.pushError}</p>}
+      {rv.pushError && (rv.status === AWAITING || rv.status === CHECK) && !edit.error && <div role="alert" className="ama-note" style={{ marginTop: 0 }}><PushHelp help={rv.pushHelp} error={rv.pushError} lead={rv.status === CHECK ? '' : 'The last push did not go through. '} /></div>}
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
         <span>Changed by <AvatarName email={rv.proposedBy} name={person(rv.proposedByName, rv.proposedBy)} size={18}><strong>{person(rv.proposedByName, rv.proposedBy)}</strong></AvatarName>{rv.proposedAt ? ` ${formatDateTime(rv.proposedAt)}` : ''}</span>
         {rv.status === 'Pushed' && <span>, approved by <AvatarName email={rv.approvedBy} name={person(rv.approvedByName, rv.approvedBy)} size={18}><strong>{person(rv.approvedByName, rv.approvedBy)}</strong></AvatarName>{rv.approvedAt ? ` ${formatDateTime(rv.approvedAt)}` : ''}</span>}

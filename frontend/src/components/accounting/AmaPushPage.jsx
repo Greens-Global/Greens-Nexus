@@ -6,7 +6,7 @@ import { formatDate, formatPacificDateTime } from '../../lib/datetime';
 import { formatAmount } from './Amount';
 import { BarSearch, ControlBar, EntityPicker, MenuPicker } from './reportControls';
 import { EdgeTable } from './columnEdges';
-import { PushProgress, PushResult, SearchPick, holdPush, usePushNow } from './AmaReclass';
+import { PushHelp, PushProgress, PushResult, SearchPick, holdPush, usePushNow } from './AmaReclass';
 import { PushSheet, periodDates } from './ReclassifyTab';
 import { DateField } from '../../tasks/components';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
@@ -262,14 +262,14 @@ function ReadyView({ view, setView, period, setPeriod, custom, setCustom, from, 
                     <td style={{ ...wrap, fontSize: 13 }}>
                       {(r.changes || []).map((c) => <ChangeLine key={c.label} c={{ ...c, known: !!c.before }} />)}
                       {r.status === 'Check In Intacct' && (
-                        <div style={{ color: 'var(--warn-fg, #b45309)' }}>
-                          Pushed before, but Intacct read back differently{r.pushError ? ` (${r.pushError})` : ''}. Check it in Intacct, then{' '}
-                          <button type="button" className="secondary-btn" disabled={checking === r.id} onClick={() => checked(r.id)} style={{ ...small, marginLeft: 2 }}>
+                        <div style={{ marginTop: 4 }}>
+                          <PushHelp help={r.pushHelp} error={r.pushError || 'Pushed before, but Intacct read back differently.'} tone="var(--warn-fg, #b45309)" />
+                          <button type="button" className="secondary-btn" disabled={checking === r.id} onClick={() => checked(r.id)} style={{ ...small, marginTop: 4 }}>
                             {checking === r.id ? 'Marking...' : 'Checked In Intacct'}
                           </button>
                         </div>
                       )}
-                      {r.pushError && r.status !== 'Check In Intacct' && <div style={bad}>The last push did not go through: {r.pushError}</div>}
+                      {r.pushError && r.status !== 'Check In Intacct' && <div style={{ marginTop: 4 }}><PushHelp help={r.pushHelp} error={r.pushError} lead="The last push did not go through. " /></div>}
                       {r.blocked && <div style={muted}>{r.blocked}</div>}
                       {held.map((h) => <div key={h} style={bad}>Held: {h}</div>)}
                     </td>
@@ -334,7 +334,7 @@ function HistoryView({ view, setView, period, setPeriod, custom, setCustom, from
           <EdgeTable edges="ama-push-history" className="acct-lines" style={{ width: '100%', tableLayout: 'fixed' }}>
             <thead><tr>
               <th style={{ width: 170 }}>When</th><th style={{ width: 150 }}>Who</th><th style={{ width: 110 }}>Entry</th><th style={{ width: 90 }}>Entity</th>
-              <th>What Changed</th><th style={{ width: 220 }}>Outcome</th><th style={{ width: 230 }}>Actions</th>
+              <th>What Changed</th><th style={{ width: 320 }}>Outcome</th><th style={{ width: 230 }}>Actions</th>
             </tr></thead>
             <tbody>
               {!d.rows.length && <tr><td colSpan={7} style={{ ...muted, fontSize: 13 }}>No push matches.</td></tr>}
@@ -356,7 +356,7 @@ function HistoryView({ view, setView, period, setPeriod, custom, setCustom, from
                   </td>
                   <td style={wrap}>
                     <span style={{ color: OUTCOME_TONE[r.group] || 'var(--text-primary)', fontWeight: 600 }}>{OUTCOME_WORDS[r.outcome] || r.outcome}</span>
-                    {r.error && <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{r.error}</div>}
+                    {r.error && <PushHelp help={r.help} error={r.error} tone="var(--text-secondary)" />}
                     {r.undo && <div style={{ fontSize: 12, ...muted }}>{UNDO_WORDS[r.undo.state] || r.undo.state}{r.undo.byName ? ` - ${r.undo.byName}` : ''}{r.undo.at ? `, ${formatPacificDateTime(r.undo.at)}` : ''}</div>}
                   </td>
                   <td>
