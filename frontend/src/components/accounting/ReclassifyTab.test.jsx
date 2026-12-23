@@ -24,14 +24,15 @@ vi.mock('../../api', () => ({
     getReclassifyHistory: vi.fn(),
     getReclassifyLinesNow: vi.fn(),
     undoReclassify: vi.fn(),
-    previewAskPush: vi.fn(),
-    pushAskBatch: vi.fn(),
+    pushAskNow: vi.fn(),
     getAskGlAccounts: vi.fn(async () => ({ accounts: [{ code: '63203', title: 'Fuel' }, { code: '63301', title: 'Car Rental' }] })),
     getAccountingDimensionValues: vi.fn(async () => ({ values: [] })),
     getAccountingPrefs: vi.fn(async () => ({ prefs: {} })),
     saveAccountingPrefs: vi.fn(async () => ({})),
   },
 }));
+
+vi.mock('./EntryDetail', () => ({ default: () => <div data-testid="entry-detail" /> }));
 
 import { api } from '../../api';
 import ReclassifyTab, { changeWords, periodDates } from './ReclassifyTab';
@@ -40,7 +41,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   held.length = 0;
   api.getReclassifyAccounts.mockResolvedValue({ accounts: [{ accountNo: '63203', title: 'Fuel', total: 72190.56 }, { accountNo: '63301', title: 'Car Rental', total: 900 }],
-    mayPush: true, pushLimit: 2, maxLines: 200, live: true });
+    mayPush: true, pushLimit: 200, maxLines: 200, live: true });
   api.getReclassifyLines.mockResolvedValue({ total: 3, lines: [line('L1'), line('L2'), line('L3', { vendor: 'Hertz', description: 'Hertz rental' })] });
 });
 
@@ -54,6 +55,7 @@ describe('periodDates', () => {
   });
   it('says the change in words', () => {
     expect(changeWords({ account: { id: '63301', name: 'Car Rental' }, department: { id: '4500', name: '' } })).toBe('account 63301 Car Rental, department 4500');
+    expect(changeWords({ vendor: { id: 'V1', name: 'Acme' }, memo: 'Moved' })).toBe('vendor V1 Acme, memo "Moved"');
   });
 });
 
@@ -65,15 +67,18 @@ describe('ReclassifyTab', () => {
     expect(api.getReclassifyLines).toHaveBeenCalledWith(expect.objectContaining({ account: '63203', from: expect.stringMatching(/-01-01$/) }));
     fireEvent.click(screen.getByLabelText('Select All Shown'));
     const bar = screen.getByRole('region', { name: 'Change the picked lines' });
-    expect(within(bar).getByText(/3 lines picked/)).toBeTruthy();
-    // Nothing to change yet: Preview Change waits for a pick.
-    expect(within(bar).getByRole('button', { name: 'Preview Change' }).disabled).toBe(true);
+    expect(within(bar).getByText('3 selected of 3')).toBeTruthy();
+    // Every field and the memo can change; nothing picked yet, so Push waits.
+    for (const f of ['Account', 'Vendor', 'Customer', 'Location', 'Department', 'Employee', 'Project-Job', 'Item', 'Memo']) expect(within(bar).getByText(f)).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: /Push To Intacct \(3\)/ }).disabled).toBe(true);
+    // The entry opens beside the list.
+    fireEvent.click(screen.getByRole('button', { name: 'IA-L1' }));
+    expect(await screen.findByTestId('entry-detail')).toBeTruthy();
   });
 
-  it('stages, previews and pushes in turns of the push limit', async () => {
-    api.stageReclassify.mockResolvedValue({ batch: { id: 'b1', ref: 'B-1' }, reviewIds: ['r1', 'r2', 'r3'], pushLimit: 2 });
-    api.previewAskPush.mockImplementation(async (ids) => ({ ok: true, previewId: `p-${ids.join('')}`, pushIds: ids, heldIds: [], entries: [], limit: 2 }));
-    api.pushAskBatch.mockImplementation(async (pid, ids) => ({ results: ids.map((id) => ({ id, outcome: 'edited' })) }));
+  it('ONE press stages the change with the memo and pushes every line, ten a call', async () => {
+    api.stageReclassify.mockResolvedValue({ batch: { id: 'b1', ref: 'B-1' }, reviewIds: ['r1', 'r2', 'r3'] });
+    api.pushAskNow.mockImplementation(async (ids) => ({ results: ids.map((id) => ({ key: id, entryNo: id, outcome: 'edited', error: '' })), reviews: [] }));
     render(<ReclassifyTab />);
     fireEvent.click(await screen.findByRole('button', { name: /63203\s*Fuel/ }));
     await screen.findByText('IA-L1');
@@ -82,18 +87,15 @@ describe('ReclassifyTab', () => {
     fireEvent.focus(within(bar).getByLabelText(/account/i, { selector: 'input' }));
     fireEvent.change(within(bar).getByLabelText(/account/i, { selector: 'input' }), { target: { value: '63301' } });
     fireEvent.click(await within(bar).findByRole('option', { name: /Car Rental/ }));
-    fireEvent.click(within(bar).getByRole('button', { name: 'Preview Change' }));
+    fireEvent.change(within(bar).getByLabelText('Memo'), { target: { value: 'Moved to rentals' } });
+    fireEvent.click(within(bar).getByRole('button', { name: /Push To Intacct \(3\)/ }));
     await waitFor(() => expect(api.stageReclassify).toHaveBeenCalled());
+    expect(held[0].hold).toBe(true);
     const sent = api.stageReclassify.mock.calls[0][0];
     expect(sent.lines.map((x) => x.id)).toEqual(['L1', 'L2', 'L3']);
     expect(sent.to.account).toBe('63301');
-    const sheet = await screen.findByRole('dialog', { name: 'Reclassify Preview' });
-    await waitFor(() => expect(api.previewAskPush).toHaveBeenCalledWith(['r1', 'r2']));
-    fireEvent.click(await within(sheet).findByRole('button', { name: /Push To Intacct \(2\)/ }));
-    await waitFor(() => expect(api.pushAskBatch).toHaveBeenCalledWith('p-r1r2', ['r1', 'r2']));
-    expect(held[0].hold).toBe(true);
-    fireEvent.click(await within(sheet).findByRole('button', { name: 'Preview the Next 1' }));
-    await waitFor(() => expect(api.previewAskPush).toHaveBeenLastCalledWith(['r3']));
+    expect(sent.to.memo).toBe('Moved to rentals');
+    await waitFor(() => expect(api.pushAskNow).toHaveBeenCalledWith(['r1', 'r2', 'r3']));
   });
 
   it('opens the history with its batches', async () => {

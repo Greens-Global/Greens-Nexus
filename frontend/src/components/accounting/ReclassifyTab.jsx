@@ -6,8 +6,9 @@ import { formatDate, formatDateTime } from '../../lib/datetime';
 import { formatAmount } from './Amount';
 import { BarSearch, ControlBar, EntityPicker, MenuPicker } from './reportControls';
 import { EdgeTable } from './columnEdges';
-import { PreviewTable, PushResult, SearchPick, holdPush, usePushFlow } from './AmaReclass';
+import { LINE_FIELDS, PushProgress, PushResult, SearchPick, holdPush, usePushNow } from './AmaReclass';
 import { DateField } from '../../tasks/components';
+import EntryDetail from './EntryDetail';
 import HoldButton, { HOLD_MAJOR_MS } from '../../ui/HoldButton';
 import { dialog } from '../../ui/dialog';
 
@@ -16,10 +17,10 @@ import { dialog } from '../../ui/dialog';
 // Nexus: pick any account, see its lines for the period, tick many and give
 // all of them a new account, department or location at once. The change is
 // staged on AMA's own change record (routers/accounting_reclassify.py) and
-// goes through AMA's preview and push (usePushFlow): the ORIGINAL Intacct
+// goes through AMA's one-press push (usePushNow): the ORIGINAL Intacct
 // entries are edited - never an amount or a date - and read back to confirm.
-// One push takes at most `pushLimit` lines (the AMA setting); a bigger batch
-// is pushed in turns, each previewed. Neil's calls: any GL account, no second
+// One press takes at most `pushLimit` lines (the AMA setting, 200), sent to
+// the server ten at a time with the count on screen. Neil's calls: any GL account, no second
 // approver, every reclass recorded; a bookkeeper may Undo or Edit & Push Again.
 
 const PERIODS = [
@@ -53,7 +54,8 @@ export const pickOf = (l) => ({ id: l.id, entryId: l.entryId, entryNo: l.entryNo
 /** The change in words: "account 63301 Car Rental, department 4500". */
 export function changeWords(to) {
   const one = (word, v) => v && `${word} ${v.id}${v.name ? ` ${v.name}` : ''}`;
-  return [one('account', to.account), one('department', to.department), one('location', to.location)].filter(Boolean).join(', ');
+  return [one('account', to.account), ...LINE_FIELDS.map((f) => one(f.label.toLowerCase(), to[f.kind])),
+    to.memo ? `memo "${to.memo}"` : ''].filter(Boolean).join(', ');
 }
 
 const CSS = `
@@ -64,11 +66,19 @@ const CSS = `
 .rc-accounts button:focus-visible { outline: 2px solid var(--wk-brand, #2b45e1); outline-offset: -2px; }
 .rc-lines td { cursor: pointer; }
 .rc-lines tr.is-picked td { background: var(--wk-brand-tint, #e8f5ee); }
-.rc-bar { position: sticky; bottom: 0; z-index: 3; display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; padding: 10px 12px; background: var(--bg-card); border-top: 1px solid var(--border-color); box-shadow: 0 -6px 16px rgba(15, 23, 42, .06); }
+.rc-bar { position: fixed; z-index: 40; left: 50%; transform: translateX(-50%); bottom: calc(14px + env(safe-area-inset-bottom)); width: min(1280px, calc(100vw - 48px)); box-sizing: border-box; display: grid; gap: 8px; padding: 10px 16px 12px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; box-shadow: 0 10px 30px rgba(15, 23, 42, .16); }
+.rc-bar-fields { max-height: 40vh; overflow-y: auto; }
+.rc-bar-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px 12px; }
 .rc-bar label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 3px; }
+.rc-bar input.rc-memo { width: 100%; height: 30px; padding: 0 10px; border: 1px solid var(--border-color); border-radius: 8px; font: inherit; font-size: 13px; background: var(--bg-card); color: var(--text-primary); box-sizing: border-box; }
+.rc-spacer { height: 210px; }
+.rc-entry { all: unset; cursor: pointer; color: var(--wk-brand-ink, #2b45e1); }
+.rc-entry:hover { text-decoration: underline; }
+.rc-entry:focus-visible { outline: 2px solid var(--wk-brand, #2b45e1); outline-offset: 2px; }
 `;
 
-const NO_CHANGE = { account: null, department: null, location: null };
+const NO_CHANGE = { account: null, ...Object.fromEntries(LINE_FIELDS.map((f) => [f.kind, null])), memo: '' };
+const PICK_SOURCE = { vendor: 'vendor', customer: 'customer' };
 
 /** The screen: accounts on the left, the picked account's lines, and at the
  *  foot the change for every ticked line. */
@@ -93,6 +103,7 @@ export default function ReclassifyTab() {
   const [history, setHistory] = useState(false);
   const [staging, setStaging] = useState(false);
   const [stageError, setStageError] = useState('');
+  const [entry, setEntry] = useState(null);        // the entry opened beside the list
   const [from, until] = periodDates(period, custom);
   const ready = period !== 'custom' || !!(custom.from && custom.to);
 
@@ -131,21 +142,26 @@ export default function ReclassifyTab() {
   const pickedRows = rows.filter((l) => picked.includes(l.id));
   const pickedTotal = Math.round(pickedRows.reduce((s, l) => s + l.amount, 0) * 100) / 100;
   const allShown = rows.length > 0 && rows.every((l) => picked.includes(l.id));
-  const max = info?.maxLines || 200;
   const limit = info?.pushLimit || 5;
+  const max = Math.min(info?.maxLines || 200, limit);   // one press takes them all
   const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const toggleShown = () => setPicked((p) => (allShown ? p.filter((id) => !rows.some((l) => l.id === id)) : [...new Set([...p, ...rows.map((l) => l.id)])]));
-  const changing = !!(to.account || to.department || to.location);
+  const changing = !!(to.account || to.memo.trim() || LINE_FIELDS.some((f) => to[f.kind]));
+  const live = info?.live !== false;
 
+  // ONE press (Neil, 12/23/2026: "fold into push"): hold, the change is
+  // recorded as a batch and pushed at once - each entry read, checked, sent.
   const stage = () => {
     setStaging(true); setStageError('');
+    const fields = Object.fromEntries(LINE_FIELDS.map((f) => [f.kind, to[f.kind]]));
     const body = { lines: pickedRows.map(pickOf), editOf: editing?.batch?.id || '',
-      to: { account: to.account?.id || '', accountTitle: to.account?.name || '', department: to.department, location: to.location } };
+      to: { account: to.account?.id || '', accountTitle: to.account?.name || '', ...fields, memo: to.memo.trim() } };
     return api.stageReclassify(body).then((d) => {
       const n = d.reviewIds.length;
-      setPush({ ids: d.reviewIds, title: `Reclassify ${n} ${n === 1 ? 'Line' : 'Lines'}`, sub: `Batch ${d.batch.ref}: ${changeWords(to)}.` });
+      setPush({ ids: d.reviewIds, auto: true, title: `Reclassify ${n} ${n === 1 ? 'Line' : 'Lines'}`, sub: `Batch ${d.batch.ref}: ${changeWords(to)}.` });
     }).catch((e) => setStageError(e?.message || 'Could not get the change ready.')).finally(() => setStaging(false));
   };
+  const pushNow = () => (live ? holdPush(picked.length, stage) : stage());
   const afterPush = () => {
     setPicked([]); setTo(NO_CHANGE);
     if (editing) setEditing(null); else loadLines(0);
@@ -156,7 +172,9 @@ export default function ReclassifyTab() {
     setEditing({ batch: d.batch, lines: d.lines || [], missing: d.missing || [] });
     setPicked((d.lines || []).map((l) => l.id));
     const ch = d.batch.changes || {};
-    setTo({ account: d.batch.toAccount && !d.batch.undoOf ? { id: d.batch.toAccount, name: d.batch.toTitle || '' } : null, department: ch.department || null, location: ch.location || null });
+    setTo({ ...NO_CHANGE, account: d.batch.toAccount && !d.batch.undoOf ? { id: d.batch.toAccount, name: d.batch.toTitle || '' } : null,
+      ...Object.fromEntries(LINE_FIELDS.map((f) => [f.kind, ch[f.kind] && ch[f.kind].id !== '(as before)' ? ch[f.kind] : null])),
+      memo: ch.memo && ch.memo.id !== '(as before)' ? ch.memo.name || '' : '' });
   }).catch((e) => dialog.alert(e?.message || 'Could not read the lines.', { title: 'Edit & Push Again' }));
   const stopEdit = () => { setEditing(null); setPicked([]); setTo(NO_CHANGE); };
 
@@ -184,7 +202,7 @@ export default function ReclassifyTab() {
       {editing && (
         <div style={{ fontSize: 13, display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap', padding: '0 2px' }}>
           <strong>Editing batch {editing.batch.ref}</strong>
-          <span>{editing.lines.length} {editing.lines.length === 1 ? 'line' : 'lines'} as the books hold them now. Pick the change below, then Preview Change.</span>
+          <span>{editing.lines.length} {editing.lines.length === 1 ? 'line' : 'lines'} as the books hold them now. Pick the change below, then Push To Intacct.</span>
           {editing.missing.length > 0 && <span style={bad}>{editing.missing.join(', ')} not found in the books yet.</span>}
           <button type="button" onClick={stopEdit} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--wk-brand-ink, #2b45e1)', font: 'inherit' }}>Back to the Accounts</button>
         </div>
@@ -234,7 +252,9 @@ export default function ReclassifyTab() {
                     <tr key={l.id} className={picked.includes(l.id) ? 'is-picked' : ''} onClick={() => toggle(l.id)}>
                       <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={picked.includes(l.id)} onChange={() => toggle(l.id)} aria-label={`Pick ${l.entryNo} ${l.vendor || l.description || ''}`.trim()} /></td>
                       <td>{formatDate(l.date)}</td>
-                      <td>{l.entryNo}</td>
+                      <td onClick={(e) => e.stopPropagation()}>
+                        <button type="button" className="rc-entry" title="Open the entry" onClick={() => setEntry({ id: l.entryId, no: l.entryNo })}>{l.entryNo}</button>
+                      </td>
                       <td title={l.vendor} style={cut}>{l.vendor || <span style={muted}>-</span>}</td>
                       <td title={[l.description, l.memo].filter(Boolean).join(' - ')} style={cut}>{l.description || l.memo}</td>
                       <td title={`${l.entity} ${l.entityName || ''}`} style={cut}><span className="acct-code">{l.entity}</span>{l.entityName}</td>
@@ -257,32 +277,40 @@ export default function ReclassifyTab() {
         </section>
       </div>
 
+      {picked.length > 0 && <div className="rc-spacer" aria-hidden="true" />}
       {picked.length > 0 && (
         <div className="rc-bar" role="region" aria-label="Change the picked lines">
-          <div style={{ fontSize: 13, alignSelf: 'center', minWidth: 190 }}>
-            <strong>{picked.length} {picked.length === 1 ? 'line' : 'lines'} picked</strong> - {money(pickedTotal)}
-            <div style={picked.length > max ? bad : muted}>{picked.length > max ? `At most ${max} at a time - untick ${picked.length - max}.` : 'For all of them, change:'}</div>
-          </div>
-          <div style={{ width: 240 }}><label htmlFor="rc-to-account">Account</label>
-            <SearchPick id="rc-to-account" source="gl" label="account" value={to.account} onChange={(v) => setTo((t) => ({ ...t, account: v }))} placeholder="Leave As It Is" exclude={editing ? '' : account} /></div>
-          <div style={{ width: 210 }}><label htmlFor="rc-to-dept">Department</label>
-            <SearchPick id="rc-to-dept" source="department" label="department" value={to.department} onChange={(v) => setTo((t) => ({ ...t, department: v }))} placeholder="Leave As It Is" /></div>
-          <div style={{ width: 210 }}><label htmlFor="rc-to-loc">Location</label>
-            <SearchPick id="rc-to-loc" source="location" label="location" value={to.location} onChange={(v) => setTo((t) => ({ ...t, location: v }))} placeholder="Leave As It Is" /></div>
-          <div style={{ marginLeft: 'auto', display: 'grid', gap: 4, justifyItems: 'end' }}>
-            {stageError && <div role="alert" style={{ ...bad, maxWidth: 420, textAlign: 'right' }}>{stageError}</div>}
-            {info && !info.mayPush && <div style={{ ...muted, fontSize: 12 }}>Only a bookkeeper (Ask My Accountant settings) can reclassify.</div>}
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" className="secondary-btn" onClick={() => { setPicked([]); setStageError(''); }} style={small}>Clear</button>
-              <button type="button" className="primary-btn" disabled={!changing || staging || picked.length > max || !info?.mayPush} onClick={stage} style={small}>
-                {staging ? 'Getting Ready...' : 'Preview Change'}
+          <div style={{ display: 'flex', gap: 12, alignItems: 'baseline', flexWrap: 'wrap', fontSize: 13 }}>
+            <strong>{picked.length} selected of {editing ? rows.length : (lines?.total ?? rows.length)}</strong>
+            <span>{money(pickedTotal)}</span>
+            <span style={picked.length > max ? bad : muted}>{picked.length > max ? `At most ${max} at a time - untick ${picked.length - max}.` : 'For all of them, change what you pick - the rest stays as it is.'}</span>
+            <span style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
+              {stageError && <span role="alert" style={{ ...bad, maxWidth: 420 }}>{stageError}</span>}
+              {info && !info.mayPush && <span style={{ ...muted, fontSize: 12 }}>Only a bookkeeper (Ask My Accountant settings) can reclassify.</span>}
+              <button type="button" className="secondary-btn" onClick={() => { setPicked([]); setTo(NO_CHANGE); setStageError(''); }} style={small}>Clear</button>
+              <button type="button" className="primary-btn" disabled={!changing || staging || picked.length > max || !info?.mayPush} onClick={pushNow}
+                style={{ ...small, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Send size={13} aria-hidden="true" /> {staging ? 'Getting Ready...' : `${live ? 'Push To Intacct' : 'Record Dry Run'} (${picked.length})`}
               </button>
-            </div>
+            </span>
+          </div>
+          <div className="rc-bar-fields">
+            <div><label htmlFor="rc-to-account">Account</label>
+              <SearchPick id="rc-to-account" source="gl" label="account" value={to.account} onChange={(v) => setTo((t) => ({ ...t, account: v }))} placeholder="Leave As It Is" exclude={editing ? '' : account} /></div>
+            {LINE_FIELDS.map((f) => (
+              <div key={f.kind}><label htmlFor={`rc-to-${f.kind}`}>{f.label}</label>
+                <SearchPick id={`rc-to-${f.kind}`} source={PICK_SOURCE[f.kind] || f.kind} label={f.label.toLowerCase()} value={to[f.kind]}
+                  onChange={(v) => setTo((t) => ({ ...t, [f.kind]: v }))} placeholder="Leave As It Is" /></div>
+            ))}
+            <div style={{ gridColumn: 'span 2' }}><label htmlFor="rc-to-memo">Memo</label>
+              <input id="rc-to-memo" className="rc-memo" value={to.memo} maxLength={1000} placeholder="Leave As It Is"
+                onChange={(e) => setTo((t) => ({ ...t, memo: e.target.value }))} /></div>
           </div>
         </div>
       )}
+      {entry && <EntryDetail key={entry.id} entryId={entry.id} entryNo={entry.no} onClose={() => setEntry(null)} panel />}
 
-      {push && <PushSheet push={push} limit={limit} live={info?.live !== false} onClose={() => setPush(null)} onPushed={afterPush} />}
+      {push && <PushSheet push={push} limit={limit} live={live} onClose={() => setPush(null)} onPushed={afterPush} />}
       {history && (
         <HistorySheet onClose={() => setHistory(false)} onEdit={startEdit}
           onPush={(b, ids) => { setHistory(false); setPush({ ids, title: `Push Batch ${b.ref}`, sub: `${b.change}.` }); }} />
@@ -310,51 +338,35 @@ function Sheet({ label, title, sub, children, footer, onClose }) {
   return typeof document === 'undefined' ? body : createPortal(body, document.body);
 }
 
-/** AMA's preview and push, a turn at a time: the next `limit` staged lines
- *  are read from Intacct and shown, one press (and hold) pushes them, then the
- *  next turn. A line the preview holds stays waiting in the history. */
+/** ONE press (Neil, 12/23/2026: "fold into push"): every staged line is
+ *  read from Intacct, checked and pushed in the same step, PUSH_NOW_EACH at a
+ *  time, the count moving as they land. A line held for a reason stays
+ *  waiting with the reason; the others still go. */
 export function PushSheet({ push, limit, live, onClose, onPushed }) {
-  const [left, setLeft] = useState(push.ids);
-  const [done, setDone] = useState(0);
-  const flow = usePushFlow((r) => { if (r) onPushed?.(); });
-  const next = left.slice(0, limit);
-  // The first turn is read as the sheet opens, once.
+  const flow = usePushNow(() => onPushed?.());
+  const ids = push.ids.slice(0, Math.max(1, limit || push.ids.length));
+  const go = () => flow.run(ids);
+  const finished = !!flow.result && !flow.busy;
+  // From the change bar the hold was already given: the push starts at once.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (next.length) flow.load(next); }, []);
-  const sentNow = (flow.preview?.pushIds || []).length;
-  const go = () => {
-    const turn = flow.preview?.ids || next;
-    const count = sentNow;
-    return flow.push().then((r) => {
-      if (!r) return;
-      setDone((n) => n + count);
-      setLeft((l) => l.filter((id) => !turn.includes(id)));
-    });
-  };
-  const total = push.ids.length;
+  useEffect(() => { if (push.auto) go(); }, []);
   return (
-    <Sheet label="Reclassify Preview" title={push.title} onClose={onClose}
-      sub={<>{push.sub} The amounts and dates never change.
-        {total > limit ? ` A push takes ${limit} ${limit === 1 ? 'line' : 'lines'} at a time - ${done} of ${total} pushed so far.` : ''}
+    <Sheet label="Push To Intacct" title={push.title} onClose={onClose}
+      sub={<>{push.sub} The amounts and dates never change. Each entry is read from Intacct, checked and sent only if it still reads as expected.
+        {push.ids.length > ids.length ? ` A push takes ${ids.length} lines - push again for the rest.` : ''}
         {live ? '' : ' The Intacct push is switched off on this server - a push only records what it would send.'}</>}
       footer={<>
-        {!flow.preview && !flow.busy && left.length > 0 && done > 0 && <span style={{ ...muted, fontSize: 13, marginRight: 'auto' }}>{left.length} still to push.</span>}
-        <button type="button" className="secondary-btn" onClick={onClose} style={small}>Close</button>
-        {!flow.preview && left.length > 0 && (
-          <button type="button" className="secondary-btn" disabled={!!flow.busy} onClick={() => flow.load(next)} style={small}>
-            {flow.busy === 'preview' ? 'Reading Intacct...' : `Preview the ${done ? 'Next ' : ''}${next.length}`}
+        <button type="button" className="secondary-btn" onClick={onClose} style={small}>{finished ? 'Done' : 'Close'}</button>
+        {!finished && (
+          <button type="button" className="primary-btn" disabled={flow.busy || !ids.length}
+            onClick={() => (live ? holdPush(ids.length, go) : go())} style={{ ...small, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Send size={13} aria-hidden="true" /> {flow.busy ? `Pushing ${flow.progress?.done || 0} of ${ids.length}...` : `${live ? 'Push To Intacct' : 'Record Dry Run'} (${ids.length})`}
           </button>
         )}
-        <button type="button" className="primary-btn" disabled={!flow.preview?.previewId || !sentNow || !!flow.busy}
-          onClick={() => (live ? holdPush(sentNow, go) : go())} style={{ ...small, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <Send size={13} aria-hidden="true" /> {flow.busy === 'push' ? 'Pushing...' : `${live ? 'Push To Intacct' : 'Record Dry Run'}${sentNow ? ` (${sentNow})` : ''}`}
-        </button>
       </>}>
       {flow.error && <div role="alert" style={bad}>{flow.error}</div>}
-      {flow.busy === 'preview' && <div className="nx-skel" style={{ height: 160 }} role="status" aria-label="Reading the entries from Intacct" />}
+      <PushProgress progress={flow.progress} busy={flow.busy} />
       <PushResult result={flow.result} />
-      {!left.length && done > 0 && <div style={{ fontSize: 13 }}>Every line in this batch has gone through. Reclassify History keeps it.</div>}
-      <PreviewTable preview={flow.preview} />
     </Sheet>
   );
 }
@@ -372,7 +384,7 @@ export function HistorySheet({ onClose, onEdit, onPush }) {
   });
   return (
     <Sheet label="Reclassify History" title="Reclassify History" onClose={onClose}
-      sub="Every reclass made from Reclassify Transactions, newest first. Undo puts the pushed lines back as they were - previewed and pushed like any change - and withdraws lines not pushed yet.">
+      sub="Every reclass made from Reclassify Transactions, newest first. Undo puts the pushed lines back as they were - pushed like any change - and withdraws lines not pushed yet.">
       {error && <div role="alert" style={bad}>{error}</div>}
       {!d && !error && <div className="nx-skel" style={{ height: 160 }} role="status" aria-label="Reading the history" />}
       {d && !d.batches.length && <div style={{ ...muted, fontSize: 13 }}>Nothing has been reclassified here yet.</div>}
