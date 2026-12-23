@@ -34,7 +34,7 @@ export default function OpenFromDocuments({ onPick, onClose }) {
   }, [rows, q]);
 
   return (
-    <Modal title="Open From Documents" onClose={onClose} placement="center">
+    <Modal title="Open From Documents" onClose={onClose} placement="center" width={640} minHeight="60vh">
       <input type="search" className="form-input" placeholder="Search documents" aria-label="Search documents"
         value={q} onChange={(e) => setQ(e.target.value)} style={{ width: '100%', marginBottom: 12 }} />
       <div className="nx-fill" style={{ display: 'block', overflowY: 'auto', minHeight: 200 }}>

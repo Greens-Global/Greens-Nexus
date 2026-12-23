@@ -158,4 +158,12 @@ describe('the question card', () => {
     expect(card.className).not.toContain('nx-popup');
     expect(card.style.maxWidth).toBe('520px');
   });
+
+  it('the stylesheet never gives a question card (.nx-center) the 60% box', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const css = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8').replace(/\r\n/g, '\n');
+    expect(css).toMatch(/\.nx-popup\.nx-popup:not\(\.nx-center\)\s*\{\s*width: \d+vw/);
+    expect(css).not.toMatch(/\.nx-popup\.nx-popup\s*\{\s*width: \d+vw/);
+  });
 });

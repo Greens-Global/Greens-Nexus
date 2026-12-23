@@ -2146,7 +2146,8 @@ function UnsentPrompt({ drafts, taskById, activeId, onKeep, onDiscard, onSent })
   return (
     <div onMouseDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} data-nx-backdrop data-nx-prompt
       style={{ position: 'fixed', inset: 0, zIndex: 4600, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(17,24,39,0.25)', padding: 16, fontFamily: FONT }}>
-      <div role="alertdialog" aria-modal="true" aria-labelledby="nx-unsent-title" className="nx-popup" style={{
+      <div role="alertdialog" aria-modal="true" aria-labelledby="nx-unsent-title" className="nx-popup nx-center" style={{
+        width: '100%', maxWidth: 440,
         background: NX.surface, borderRadius: 14, padding: 20, display: 'flex', flexDirection: 'column',
         boxShadow: '0 24px 70px rgba(17,24,39,0.30)', border: `1px solid ${NX.border}`,
       }}>

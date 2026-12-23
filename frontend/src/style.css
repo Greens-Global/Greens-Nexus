@@ -1413,8 +1413,10 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
    that class's max-width; an inline width/maxWidth/minHeight/maxHeight on the
    panel still beats it, so drop those when adding the class. Phones keep
    their sheet. The doubled class outranks a panel's own later class rule
-   (.bi-modal and the like) without !important. */
-.nx-popup.nx-popup {
+   (.bi-modal and the like) without !important.
+   A QUESTION (.nx-center) is left out: it is a card sized to its words, never
+   the 60% box (Neil, 12/23/2026: "this box is way too big"). */
+.nx-popup.nx-popup:not(.nx-center) {
   width: 72vw;
   min-width: min(420px, 100%);
   max-width: 100%;

@@ -1761,7 +1761,7 @@ function Modal({ title, children, onClose, size, isDirty = false, onSave, closeR
       </div>
       {confirming && (
         <div onClick={e => e.stopPropagation()} style={{ position: 'fixed', inset: 0, zIndex: 1300, display: 'grid', placeItems: 'center', background: 'rgba(0,0,0,0.25)' }}>
-          <div className="nx-popup" style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 14, boxShadow: 'var(--shadow-lg)', padding: 20 }}>
+          <div className="nx-popup nx-center" style={{ width: 'min(440px, calc(100vw - 32px))', background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 14, boxShadow: 'var(--shadow-lg)', padding: 20 }}>
             <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 6 }}>Save your changes?</div>
             <div style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.5, marginBottom: 18 }}>
               You have unsaved changes. Closing now will discard them.
