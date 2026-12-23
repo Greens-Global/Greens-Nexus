@@ -4476,3 +4476,7 @@ api.saveAssetMapLink = (id, link) => req(`/property-assets/${encodeURIComponent(
 api.whatsNewBuilders = () => req('/whats-new/builders');
 // What's New > Release (Neil, 12/21/2026): is dev ready for production - Super Administrators only, read only.
 api.whatsNewRelease = () => req('/whats-new/release');
+// Ask My Accountant's slide-out and entry editor (Neil, 12/22/2026, routers/accounting_ask_review.py): the changes
+// Nexus keeps on one entry's lines, and a saved change taken back before it is pushed.
+api.getAskEntryChanges = (entryId) => req(`/accounting/ask/entries/${encodeURIComponent(entryId)}/changes`);
+api.withdrawAskReclass = (id) => req(`/accounting/ask/reviews/${encodeURIComponent(id)}/withdraw`, { method: 'POST' });

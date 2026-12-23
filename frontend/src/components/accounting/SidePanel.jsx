@@ -16,6 +16,8 @@ import { Maximize2, Minimize2, X } from 'lucide-react';
 // every record starts in the side panel, the list beside it (UI test 10/24 -
 // a remembered Open Full made every later record cover the list). Callers
 // key the panel by record, so another row or the next open starts fresh.
+// `wide` (a journal entry, 12/22/2026) is as wide as its columns need; where
+// that is already the whole window it has no Open Full (accountingEntry.css).
 // Escape is the caller's (it knows whether there are unsaved edits).
 //
 //   <SidePanel label="Change lease" title="910 SECR - Ste 100" caption="..."
@@ -24,10 +26,10 @@ import { Maximize2, Minimize2, X } from 'lucide-react';
 //     <PanelSection title="Tenant Info" caption="Who pays">...</PanelSection>
 //   </SidePanel>
 
-export default function SidePanel({ label, title, caption = null, badges = null, tabs = null, tab = '', onTab, onClose, footer = null, children }) {
+export default function SidePanel({ label, title, caption = null, badges = null, tabs = null, tab = '', onTab, onClose, footer = null, wide = false, children }) {
   const [full, setFull] = useState(false);
   return (
-    <aside className={`acct-side-panel${full ? ' is-full' : ''}`} role="dialog" aria-modal="false" aria-label={label} data-testid="acct-side-panel">
+    <aside className={`acct-side-panel${full ? ' is-full' : ''}${wide ? ' is-entry' : ''}`} role="dialog" aria-modal="false" aria-label={label} data-testid="acct-side-panel">
       <header style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '16px 20px 12px', borderBottom: tabs ? 'none' : '1px solid var(--border-color)' }}>
         <div style={{ minWidth: 0, flex: 1 }}>
           <h3 style={{ margin: 0, fontSize: 15, overflowWrap: 'anywhere' }}>{title}</h3>
@@ -37,7 +39,7 @@ export default function SidePanel({ label, title, caption = null, badges = null,
             </div>
           )}
         </div>
-        <button type="button" className="secondary-btn" onClick={() => setFull((f) => !f)} aria-pressed={full}
+        <button type="button" className="secondary-btn acct-open-full" onClick={() => setFull((f) => !f)} aria-pressed={full}
           title={full ? 'Back to the side panel, the list beside it' : 'Open over the whole screen'}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, padding: '4px 10px', whiteSpace: 'nowrap' }}>
           {full ? <Minimize2 size={13} /> : <Maximize2 size={13} />} {full ? 'Side Panel' : 'Open Full'}

@@ -744,6 +744,53 @@ class EditOriginalTests(_Base):
         _as(ANSWER)
         self.assertEqual(self.client.get("/accounting/ask/push-log").status_code, 403)
 
+    # Neil, 12/22/2026: "When the journal entry opens it should be editable
+    # also there" - the line and the entry read ONE set of changes, and a saved
+    # change can be taken back before it is pushed.
+    def test_an_entrys_changes_and_what_its_pushed_lines_held(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        url = f"/accounting/ask/entries/{ENTRY_A}/changes"
+        _as(ANSWER)
+        self.assertEqual(self.client.get(url).json(), {"changes": [], "mayStage": False})
+        rv = self._propose(newMemo="Laborers paid in cash")
+        got = self.client.get(url).json()["changes"]
+        self.assertEqual([(c["id"], c["lineId"], c["status"], c["toAccount"], c["newMemo"], c["before"]) for c in got],
+                         [(rv["id"], "L1", "Awaiting Bookkeeper", "61000", "Laborers paid in cash", {})])
+        self.assertFalse(self.client.get(url).json()["mayStage"])       # a bookkeeper, but Accounting at Viewer
+        self._push_one(rv)
+        after = self.client.get(url).json()["changes"][0]
+        self.assertEqual((after["status"], after["before"]["account"]["id"]), ("Pushed", "63501"))
+        _as(LIMITED)                                                    # entity 56000 only: nothing of 15000's
+        self.assertEqual(self.client.get(url).json()["changes"], [])
+        self.assertEqual(self.client.get("/accounting/ask/entries/nope/changes").status_code, 400)
+
+    def test_a_saved_change_can_be_taken_back_before_it_is_pushed(self):
+        rv = self._propose(newMemo="Wrong words", fields={"vendor": {"id": "V05126", "name": "Home Depot"}})
+        url = f"/accounting/ask/reviews/{rv['id']}/withdraw"
+        _as(ANSWER)                                                     # with the bookkeeper now: not the proposer's to change
+        self.assertEqual(self.client.post(url).status_code, 403)
+        self.assertTrue(any(t.startswith("AMA Change Awaiting Bookkeeper") for t in self._bells(BOOK)))
+        _as(BOOK)
+        r = self.client.post(url)
+        self.assertEqual(r.status_code, 200, r.text)
+        out = r.json()
+        self.assertEqual((out["status"], out["toAccount"], out["newMemo"], out["fields"]), ("", "", "", {}))
+        self.assertEqual(out["history"][-1]["event"], "Taken back before it was pushed")
+        self.assertEqual(self.client.post(url).status_code, 409)        # nothing left to take back
+        self.assertEqual(self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).status_code, 409)
+        self.assertEqual(self.fake.updates(), [])
+        # The line may be changed again, and sent back it is the proposer's to take back.
+        again = self._propose()
+        self.client.post(f"/accounting/ask/reviews/{again['id']}/send-back", json={"note": "Not repairs"})
+        _as(ANSWER)
+        self.assertEqual(self.client.post(url).json()["status"], "")
+
+    def test_a_pushed_change_is_never_taken_back(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        rv = self._propose()
+        self._push_one(rv)
+        self.assertEqual(self.client.post(f"/accounting/ask/reviews/{rv['id']}/withdraw").status_code, 409)
+
     # Neil, 12/02/2026: "the memo would be able to go back to Intacct" - the
     # Nexus Note never does. A new memo rides the same review and push.
     def _push_one(self, rv):
