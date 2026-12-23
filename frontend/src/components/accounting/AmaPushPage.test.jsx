@@ -33,7 +33,7 @@ vi.mock('../../api', () => ({
 }));
 
 import { api } from '../../api';
-import AmaPushPage, { heldReasons } from './AmaPushPage';
+import AmaPushPage, { entityFamily, heldReasons } from './AmaPushPage';
 
 const historyRow = (over = {}) => ({
   id: 'log-1', at: '2026-12-21T17:30:00Z', day: '2026-12-21', by: 'charmi@x.com', byName: 'Charmi Desai', entryKey: '5001', entryNo: '1294340',
@@ -133,7 +133,29 @@ describe('AmaPushPage - Ready', () => {
   });
 });
 
+describe('a parent entity', () => {
+  it('takes in every entity under it, however deep, and no other', () => {
+    const list = [{ code: '10000' }, { code: '10002', parent_code: '10001' }, { code: '10001', parent_code: '10000' }, { code: '10000-1' }, { code: '56000' }];
+    expect([...entityFamily(list, '10000')].sort()).toEqual(['10000', '10000-1', '10001', '10002']);
+    expect([...entityFamily(list, '10001')].sort()).toEqual(['10001', '10002']);
+  });
+});
+
 describe('AmaPushPage - History', () => {
+  it('shows the amount in its own column before Entity; several lines show the total and their own', async () => {
+    const [ln] = historyRow().lines;
+    api.getAskPushHistory.mockResolvedValue({ total: 2, rows: [historyRow(), historyRow({ id: 'log-2', lines: [ln, { ...ln, reviewId: 'rv-2', lineNo: '2', amount: -500 }] })], limitPerPush: 2, live: true, people: [] });
+    render(<AmaPushPage initialView="history" />);
+    await screen.findAllByText(/Repairs/);
+    const heads = screen.getAllByRole('columnheader').map((h) => h.textContent);
+    const at = heads.indexOf('Amount');
+    expect(heads[at + 1]).toBe('Entity');
+    const cells = screen.getAllByRole('row').slice(1).map((r) => r.children[at].textContent);
+    expect(cells).toEqual(['3,000.00', '2,500.00']);
+    expect(screen.getByText('Line 1')).toBeTruthy();
+    expect(screen.getByText('Line 2, (500.00)')).toBeTruthy();
+  });
+
   it('shows when, who, what changed and the outcome in words', async () => {
     render(<AmaPushPage initialView="history" />);
     const cell = await screen.findByText('1294340');
