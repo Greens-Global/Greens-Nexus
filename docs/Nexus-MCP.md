@@ -8,7 +8,7 @@ Build Mode only.
 
 - Address: `<Nexus API>/nexus-mcp/mcp` (Streamable HTTP, plain JSON).
 - Reads by default (writing: see Making Changes). Read tools: `whoami`, `my_work`, `search_tasks`, `get_task`,
-  `search_tickets`, `get_ticket`, `search_kb`, `get_kb_page`, and for holders of
+  `find_people`, `search_tickets`, `get_ticket`, `search_kb`, `get_kb_page`, and for holders of
   the Underwriting grant `underwriting_deals`, `underwriting_deal`,
   `underwriting_packages`, `underwriting_package_file`,
   `underwriting_reading_format`.
@@ -127,6 +127,14 @@ reviews in Nexus, so there is nothing to preview and nothing to undo.
   to the Trash, fields back, comment removed, off My Day, note to the Trash.
   A ticket or a ticket reply has been emailed: no undo, and the preview says so.
   A Google review reply comes off Google, or the one before it goes back.
+- **People (Neil, 12/23/2026):** `find_people` looks someone up on the People
+  list by name, email, job title or department - the picker's own list
+  (`/myhr/directory`): its company wall, no one who left, a guest only for
+  someone who may assign work to one. `get_task` shows the collaborators beside
+  the assignees. `create_task` takes `collaborators`; `update_task` takes
+  `add_collaborators` and `remove_collaborators`, which change only the people
+  named. Each person is an email or a name; a name that could be two people is
+  refused with both, never guessed.
 - **Marked:** comments and ticket replies end with "(via AI assistant)".
   Every write leaves an AuditLog row `nexus_mcp_did_<tool>` with the record
   id and how to undo it, never the words.

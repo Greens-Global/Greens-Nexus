@@ -147,7 +147,7 @@ def test_protocol():
 
 def test_one_tool_writes_and_the_list_is_the_list():
     assert {t["name"] for t in T.TOOLS} == set(T._RUN) == {
-        "whoami", "my_work", "search_tasks", "get_task", "search_tickets", "get_ticket", "search_kb", "get_kb_page",
+        "whoami", "my_work", "search_tasks", "get_task", "find_people", "search_tickets", "get_ticket", "search_kb", "get_kb_page",
         "underwriting_deals", "underwriting_deal", "underwriting_packages", "underwriting_package_file",
         "underwriting_reading_format", "underwriting_file_reading",
         "list_reviews", "get_review", "marketing_numbers"}
