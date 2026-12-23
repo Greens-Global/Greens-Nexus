@@ -43,7 +43,8 @@ describe('Accounting > AMA from the bell', () => {
     // The lit tab names the page (12/09/2026); the screen has no heading of its own.
     expect((await screen.findByRole('button', { name: /^Trackers/ })).textContent).toBe('TrackersAsk My Accountant');
     expect(await screen.findByRole('dialog', { name: 'Ask My Accountant Question' })).toBeTruthy();
-    expect(await screen.findByText('Charge Card Transaction')).toBeTruthy();
+    // The slide-out's title; the same words are the line's Memo too (12/22/2026).
+    expect(await screen.findByRole('heading', { name: 'Charge Card Transaction' })).toBeTruthy();
   });
 });
 

@@ -361,7 +361,7 @@ export function GlCell({ row, isBookkeeper, reclassMode = AMA_RECLASS_MODE_DEFAU
 }
 
 let glCache = null;
-function useGlAccounts(on = true) {
+export function useGlAccounts(on = true) {
   const [state, setState] = useState(() => (glCache ? { accounts: glCache, error: '' } : null));
   useEffect(() => {
     if (glCache || !on) return undefined;
@@ -375,7 +375,7 @@ function useGlAccounts(on = true) {
 }
 
 /** Vendors or customers matching what is typed (Vendors & Customers' list). */
-function usePartners(kind, q) {
+export function usePartners(kind, q) {
   const [res, setRes] = useState({ key: '', list: [], error: '' });
   const key = `${kind}|${q.trim()}`;
   useEffect(() => {
@@ -635,7 +635,7 @@ export const LINE_FIELDS = [
   { kind: 'project', label: 'Project-Job' },
   { kind: 'item', label: 'Item' },
 ];
-const FIELD_LABEL = Object.fromEntries(LINE_FIELDS.map((f) => [f.kind, f.label]));
+export const FIELD_LABEL = Object.fromEntries(LINE_FIELDS.map((f) => [f.kind, f.label]));
 
 /** {kind: {id, name}} a review sets (its fields, and the older vendor / customer pick). */
 export function picksOf(rv) {
@@ -646,7 +646,7 @@ export function picksOf(rv) {
   return out;
 }
 const pickKey = (picks) => Object.keys(picks).sort().map((k) => `${k}=${picks[k].id}`).join('|');
-const idName = (v) => (v ? `${v.id}${v.name ? ` ${v.name}` : ''}` : '');
+export const idName = (v) => (v ? `${v.id}${v.name ? ` ${v.name}` : ''}` : '');
 
 /** What a review changes, in words: "61000, Vendor, Memo". */
 export function changeSummary(rv) {
@@ -665,7 +665,7 @@ const dimCache = {};
 const readDimension = (kind) => (kind === 'location'
   ? api.getAccountingLocations().then((d) => ({ values: (d?.entities || []).filter((e) => !isHistoricalEntity(e)).map((e) => ({ code: e.code, name: e.name || '' })) }))
   : api.getAccountingDimensionValues(kind));
-function useDimension(kind, on) {
+export function useDimension(kind, on) {
   const [state, setState] = useState(null);
   useEffect(() => {
     if (!on || dimCache[kind]) return undefined;

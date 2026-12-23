@@ -151,7 +151,8 @@ describe('AskAccountantTab', () => {
     fireEvent.click((await screen.findByText('Which property is this for?')).closest('tr'));
     const panel = await screen.findByRole('dialog', { name: 'Ask My Accountant Question' });
     await within(panel).findByRole('list', { name: 'Thread' });
-    expect(within(panel).getByText('Open the Journal Entry')).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: 'Open Journal Entry' })).toBeTruthy();
+    expect(within(panel).queryByText('Open')).toBeNull();      // the status word that read as a dead button (Neil, 12/22/2026)
     expect(within(panel).getByRole('button', { name: 'Resolve' })).toBeTruthy();     // the asker may resolve
     const box = within(panel).getByRole('textbox', { name: 'Reply' });
     fireEvent.change(box, { target: { value: 'Escondido, please.' } });
@@ -180,11 +181,12 @@ describe('AskAccountantTab', () => {
     api.askAccountant.mockImplementation(async (b) => ({ ...detail(), id: 'T9', lineId: b.lineId }));
     render(<AskAccountantTab />);
     fireEvent.click((await screen.findByText('Unknown deposit')).closest('tr'));
-    fireEvent.click(await screen.findByRole('button', { name: /Ask My Accountant/ }));
-    const dialog = await screen.findByRole('dialog', { name: 'Ask My Accountant' });
-    fireEvent.change(within(dialog).getByLabelText('Question'), { target: { value: 'What is this deposit?' } });
-    await waitFor(() => expect(within(dialog).getByLabelText('Accountant')).toHaveTextContent('Ann Accountant'));
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Send Question' }));
+    // Asked in the slide-out itself (Neil, 12/22/2026): no second window.
+    const panel = await screen.findByRole('dialog', { name: 'Ask My Accountant Question' });
+    expect(within(panel).getByTestId('ama-sentence').textContent).toBe('(40.00) on 09/20/2026, nobody has asked about it yet.');
+    fireEvent.change(within(panel).getByLabelText('Question'), { target: { value: 'What is this deposit?' } });
+    await waitFor(() => expect(within(panel).getByLabelText('Accountant')).toHaveTextContent('Ann Accountant'));
+    fireEvent.click(within(panel).getByRole('button', { name: 'Ask My Accountant' }));
     await waitFor(() => expect(api.askAccountant).toHaveBeenCalledWith(expect.objectContaining({ lineId: 'L2', entityCode: '56000', question: 'What is this deposit?', accountant: ACCT, credit: 40 })));
   });
 

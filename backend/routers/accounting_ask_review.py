@@ -569,6 +569,78 @@ async def send_back(review_id: str, body: SendBackBody, who: dict = Depends(call
     return await asyncio.to_thread(work)
 
 
+# ── The entry editor (Neil, 12/22/2026) ─────────────────────────────────────
+# "When the journal entry opens it should be editable also there": the line's
+# slide-out and the whole entry show ONE set of changes, so both read it here.
+# Nothing here writes a change: an AMA line still goes through /lines/reclass,
+# any other line through Reclassify Transactions' /stage, and every push
+# through the previews and pushes below.
+@router.get("/entries/{entry_id}/changes")
+async def entry_changes(entry_id: str, who: dict = Depends(caller)):
+    """{changes: [the change Nexus keeps on each line of one entry, with
+    `before` ({kind: {id, name}}, what a pushed line held)], mayStage: may the
+    caller change a line that is not on an Ask My Accountant account (a
+    bookkeeper with Accounting at Full - Reclassify Transactions' own rule)} -
+    the lines whose entity the caller reaches, the ones with no change left out."""
+    if not _UUID.match(entry_id or ""):
+        raise HTTPException(status_code=400, detail="entry id must be an entry id.")
+    reach = await _reach(who)
+    me = who["email"]
+
+    def work():
+        from routers.accounting_reclassify import _befores_of
+        db = SessionLocal()
+        try:
+            rows = [r for r in db.query(models.AccountingAmaLineReview)
+                    .filter(models.AccountingAmaLineReview.entry_id == entry_id, models.AccountingAmaLineReview.reclass_status != "").all()
+                    if reach is None or (r.entity_code or "") in reach]
+            names = _names(db, [e for r in rows for e in ama_review.review_names(r)])
+            pushers = ama_review.pushers(db)
+            out = [ama_review.review_out(r, names, pushers) for r in rows]
+            full = level_for(me, db) >= _LEVELS["administrator"] or _module_level(me, "accounting", db) >= _MODULE_LEVEL_RANK["full"]
+            may_stage = full and ama_review.may_push(db, me)
+        finally:
+            db.close()
+        befores = _befores_of([c["id"] for c in out if c["status"] == ama_review.PUSHED])
+        for c in out:
+            c["before"] = {k: {"id": v[0], "name": v[1]} for k, v in befores.get(c["id"], {}).items()}
+        return {"changes": out, "mayStage": may_stage}
+    return await asyncio.to_thread(work)
+
+
+@router.post("/reviews/{review_id}/withdraw")
+async def withdraw(review_id: str, who: dict = Depends(caller)):
+    """Take a saved change back before it is pushed: the line reads as it is
+    in Intacct again. While it waits only a bookkeeper may (the rule for
+    changing it - Charmi, 34:42); once sent back, whoever proposed it may too.
+    Nothing is sent to Intacct - nothing was."""
+    reach = await _reach(who)
+    me = who["email"]
+
+    def work():
+        db = SessionLocal()
+        try:
+            r = _get_review(db, review_id, reach, lock=True)
+            status = r.reclass_status or ""
+            if status not in (ama_review.AWAITING, ama_review.SENT_BACK):
+                raise HTTPException(status_code=409, detail="Only a change that has not been pushed can be taken back.")
+            if not ama_review.may_push(db, me) and not (status == ama_review.SENT_BACK and (r.proposed_by or "").lower() == me):
+                raise HTTPException(status_code=403, detail="This change is with the bookkeeper. Only a bookkeeper can take it back now.")
+            now = _now()
+            bell_accounting.settle_reclass(db, r.id)
+            bell_accounting.settle_sent_back(db, r.id)
+            r.reclass_status, r.to_account, r.to_account_title = "", "", ""
+            r.party_kind, r.party_id, r.party_name = "", "", ""
+            r.new_memo, r.reclass_memo, r.field_changes, r.undo_of = "", "", {}, ""
+            r.review_note, r.push_error, r.updated_at = "", "", now
+            ama_review.log(r, me, "Taken back before it was pushed", now)
+            _commit(db)
+            return _detail(db, r)
+        finally:
+            db.close()
+    return await asyncio.to_thread(work)
+
+
 def _entry_of(r: models.AccountingAmaLineReview) -> dict:
     """The NEW reclass entry of 'new_entry' mode (and of every reclass
     recorded for the import file before the edit-the-original rework)."""
