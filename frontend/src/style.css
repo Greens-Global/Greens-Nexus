@@ -3137,17 +3137,6 @@ tr:hover .ama-edit, .ama-edit:focus-visible { opacity: 1; }
 .acct-drill:disabled { cursor: default; color: inherit; text-decoration: none; }
 .acct-report .acct-drill { border: none; background: none; padding: 0; margin: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: var(--border-color); text-underline-offset: 3px; }
 .acct-report .acct-drill:hover { text-decoration-color: var(--wk-brand, #2b45e1); color: var(--wk-brand, #2b45e1); }
-/* Tax forms (Charmi, 11/24/2026, Schedule C / E review: "Add banding. It is
-   spaced out too far wide - can you make it shorter"): the form sits at its
-   own width instead of stretching the line names across the screen, and
-   every other row is shaded so a line reads across to its amount. */
-.acct-report.acct-tax { min-width: 0; }
-.acct-report.acct-tax td.acct-label { max-width: 520px; }
-.acct-report.acct-tax .acct-num { min-width: 120px; }
-.acct-report.acct-tax tbody tr.acct-group td { background: var(--bg-card); font-weight: 600; }
-.acct-report.acct-tax tbody tr:nth-child(even):not(.acct-grand) td { background: var(--acct-band); }
-.acct-report.acct-tax tbody tr.acct-section:not(.acct-group) td { background: var(--bg-secondary); font-weight: 700; }
-.acct-report.acct-tax tbody tr:hover td { background: var(--bg-secondary); }
 .acct-report .acct-resize { position: absolute; top: 0; right: -3px; width: 7px; height: 100%; cursor: col-resize; touch-action: none; }
 .acct-report .acct-resize:hover { background: var(--wk-brand, #2b45e1); opacity: .35; }
 .acct-report th.acct-head { overflow: visible; }
@@ -6953,6 +6942,7 @@ body:has(.docs-root) { overflow-x: clip; }
 .docs-howto-count { flex-shrink: 0; font-size: 12px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
 .docs-howto.open { background: color-mix(in srgb, var(--mist) 45%, transparent); }
 .docs-howto-panel { padding: 4px 20px 20px 44px; animation: docs-reveal .22s cubic-bezier(.16, 1, .3, 1); }
+.docs-howto-art { margin: 8px 0 16px; }
 @keyframes docs-reveal { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 
 /* Stepper: numbered nodes on one rail */
@@ -12650,9 +12640,8 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .acct-report.acct-rpt tbody tr.acct-section.acct-open td { position: sticky; top: var(--acct-head-h, 62px); z-index: 2; background: linear-gradient(var(--bg-secondary), var(--bg-secondary)), var(--bg-card); box-shadow: 0 1px 0 var(--border-color); }
 .acct-report.acct-rpt tbody tr.acct-section.acct-open td.acct-label { z-index: 3; }
 /* A group heading keeps its own shade while it is open and pinned (General
-   Ledger's Bank / Credit Card groups, a tax form's groups). */
+   Ledger's Bank / Credit Card groups). */
 .acct-report.acct-rpt.acct-gl tbody tr.acct-section.acct-group.acct-open td { background: linear-gradient(color-mix(in srgb, var(--bg-secondary), var(--text-primary) 6%), color-mix(in srgb, var(--bg-secondary), var(--text-primary) 6%)), var(--bg-card); }
-.acct-report.acct-rpt.acct-tax tbody tr.acct-section.acct-group.acct-open td { background: var(--bg-card); }
 .acct-report.acct-rpt tbody tr.acct-pin-bottom td { position: sticky; bottom: 0; z-index: 3; background: linear-gradient(var(--wk-brand-tint, #e8ecfd), var(--wk-brand-tint, #e8ecfd)), var(--bg-card); box-shadow: 0 -1px 0 var(--border-color); }
 .acct-report.acct-rpt tbody tr.acct-pin-bottom td.acct-label { z-index: 4; }
 

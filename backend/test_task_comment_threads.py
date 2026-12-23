@@ -128,6 +128,26 @@ class CommentThreadTests(unittest.TestCase):
         self.assertEqual(set(kw["thread_participants"]), {AUTHOR["email"], REPLIER["email"]})
         self.assertTrue(kw["reply"])
 
+    def test_a_voice_taken_off_the_project_no_longer_hears_the_thread(self):
+        root = self._post(AUTHOR, "<p>Which pump?</p>")
+        self._post(REPLIER, "<p>East</p>", parent_id=root["id"])
+        self.project.member_emails = [REPLIER["email"]]
+        self.project.member_roles = {REPLIER["email"]: "editor"}
+        self.db.commit()
+        before = len(self._bells(AUTHOR["email"]))
+        self._post(MANAGER, "<p>Not for Author</p>", parent_id=root["id"])
+        self.assertEqual(len(self._bells(AUTHOR["email"])), before)
+        _a, kw = self._events("commented")[-1]
+        self.assertEqual(kw["thread_participants"], [REPLIER["email"]])
+
+    def test_the_writer_is_told_who_a_mention_did_not_reach(self):
+        def at(*who):
+            return " ".join(f'<a href="mailto:{w}">@x</a>' for w in who)
+        out = self._post(AUTHOR, at(STRANGER["email"], REPLIER["email"], "sales@some-vendor.com"))
+        self.assertEqual(out["notReached"], [{"email": STRANGER["email"], "name": "stranger"}])
+        self.assertEqual(self._bells(STRANGER["email"]), [])
+        self.assertNotIn("notReached", self._post(AUTHOR, at(REPLIER["email"])))
+
     # ── reactions ───────────────────────────────────────────────────────────
     def test_reactions_toggle_and_tell_the_author_once(self):
         root = self._post(AUTHOR)

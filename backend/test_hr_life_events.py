@@ -1134,11 +1134,15 @@ class OffboardTests(LifeEventCase):
         self.assertEqual(self._emp().status, "active")
 
     def test_offboard_without_documents(self):
+        self.assertTrue(hle.separation_package_ready(self.db, self._emp()))
         self.db.query(models.HrPacketSetting).filter_by(event="separation").delete()
         self.db.commit()
         with self.assertRaises(hle.PacketError) as e:
             self._off(hle._today())
         self.assertIn("No separation package", str(e.exception))
+        self.assertIn("Settings > Hiring & Onboarding > Hiring Documents", str(e.exception))
+        # the Offboard sheet asks this first, so it never ticks a package that is not there
+        self.assertFalse(hle.separation_package_ready(self.db, self._emp()))
         ev, _r = self._off(hle._today(), send_package=False)
         self.assertEqual((ev.sign_request_id, self._emp().status), ("", "offboarded"))
 

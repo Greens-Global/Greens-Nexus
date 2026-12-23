@@ -55,6 +55,8 @@ const ManagementFeesTab = screen(() => import('../components/accounting/Manageme
 const AskAccountantTab = screen(() => import('../components/accounting/AskAccountantTab'));
 // 12/22/2026 (Neil, 12/18): Reclassify Transactions - many lines to a new account at once.
 const ReclassifyTab = screen(() => import('../components/accounting/ReclassifyTab'));
+// 12/22/2026 (Neil): Tax Returns - every company's return from our books, checked against the CPA's.
+const TaxReturns = screen(() => import('../components/accounting/tax/TaxReturns'));
 // Push Reclasses, Ask My Accountant's own page (Neil, 12/21/2026: "turn this into a totally different page").
 const AmaPushPage = screen(() => import('../components/accounting/AmaPushPage'));
 // Oct 15 (Charmi + Neil): Profitability and Employee Compensation under Reporting.
@@ -191,19 +193,7 @@ const BASE_TABS = [
       // Oct 23 (Neil, CR-09): QuickBooks' Payroll Summary, from the PYRJ import.
       { key: 'payroll-summary', label: 'Payroll Summary', Icon: ReceiptText },
     ] },
-    // 10/27 item 18 (Neil, Viral): tax forms from the ledger - Schedule C
-    // first; the rest 11/19/2026 (Charmi: "We need Sch C, Sch E, 1040, 1065,
-    // form 568, 1120"), one engine (accounting/taxForms/).
-    { key: 'grp-tax', label: 'Tax', Icon: Landmark, items: [
-      rpt('schedule-c', 'Schedule C (Draft)', FileText),
-      rpt('schedule-e', 'Schedule E (Draft)', FileText),
-      rpt('tax-1040', 'Form 1040 (Draft)', FileText),
-      rpt('tax-1065', 'Form 1065 (Draft)', FileText),
-      rpt('tax-1065-l', 'Form 1065 Schedule L (Draft)', FileText),
-      rpt('tax-568', 'CA Form 568 (Draft)', FileText),
-      rpt('tax-1120', 'Form 1120 (Draft)', FileText),
-      rpt('tax-1120-l', 'Form 1120 Schedule L (Draft)', FileText),
-    ] },
+    { key: 'tax-returns', label: 'Tax Returns', Icon: Calculator },
   ] },
   // 11/11/2026 (picture 2): the day-to-day working tools, not reports - full
   // names. Management Fees is placed here by REPORT_MENU_PLACEMENT.
@@ -287,9 +277,13 @@ function placeItems(items, placement = REPORT_MENU_PLACEMENT) {
 }
 const TABS = placeItems(BASE_TABS);
 // Every `rpt-` key (a statement or a quick view) is Reports, open to a limited person too.
-const LIMITED_TABS = ['reports', 'report-builder', 'packages', 'mri', 'mre', 'loans', 'budget', 'partners', 'customers', 'imports', 'ama', 'mgmt-fees', 'profitability', 'gl-accounts', 'entities', 'manual-je', 'recurring'];
+const LIMITED_TABS = ['reports', 'report-builder', 'packages', 'mri', 'mre', 'loans', 'budget', 'partners', 'customers', 'imports', 'ama', 'mgmt-fees', 'profitability', 'gl-accounts', 'entities', 'manual-je', 'recurring', 'tax-returns'];
 // Links made before a rename still land; a group's own key opens its first item.
-const ALIAS = { leasing: 'mri', financing: 'loans' };
+const ALIAS = { leasing: 'mri', financing: 'loans',
+  // The eight draft tax reports became Tax Returns (Neil, 12/22/2026).
+  ...Object.fromEntries(['schedule-c', 'schedule-e', 'tax-1040', 'tax-1065', 'tax-1065-l', 'tax-568', 'tax-1120', 'tax-1120-l'].map((k) => [`rpt-${k}`, 'tax-returns'])) };
+// Tax Returns: `tax-returns:<year>` and `tax-returns:<year>:<entity>` (read through the entity scope, so open to a limited person too).
+const isTax = (key) => String(key || '').split(':')[0] === 'tax-returns';
 const leafKeys = (items) => items.flatMap((t) => (t.items ? leafKeys(t.items) : [t.key]));
 /**
  * The statements screen (ReportsTab): a `rpt-` key. Oct 23 (Neil, item 05):
@@ -303,7 +297,7 @@ const rptKey = (key) => (String(key || '').startsWith('rpt-') ? key.slice(4).spl
 /** The menu item a sub key lights: `rpt-bank-activity:11310` lights Bank Activity. */
 // Push Reclasses (`ama-push`) is a page of Ask My Accountant: it lights AMA and opens wherever AMA does.
 const AMA_PUSH = 'ama-push';
-const menuKey = (key) => (String(key || '').startsWith('rpt-') ? key.split(':')[0] : entityOf(key) ? 'entities' : key === AMA_PUSH ? 'ama' : key);
+const menuKey = (key) => (String(key || '').startsWith('rpt-') ? key.split(':')[0] : entityOf(key) ? 'entities' : isTax(key) ? 'tax-returns' : key === AMA_PUSH ? 'ama' : key);
 
 /** The statement a `rpt-` key opens: its own, or its quick view's. Unknown -> null. */
 const reportOf = (key) => {
@@ -326,7 +320,7 @@ const SCREEN_OF = {
   'mgmt-fees': ManagementFeesTab, profitability: ProfitabilityReport, compensation: CompensationReport,
   'payroll-summary': PayrollSummary, 'gl-accounts': GlAccountsTab, entities: EntitiesTab, 'manual-je': ManualJournalEntries, recurring: RecurringOverview,
 };
-const screenOf = (key) => (isReports(key) ? ReportsTab : journalOf(key) ? JournalTab : entityOf(key) ? EntityPage : SCREEN_OF[key]);
+const screenOf = (key) => (isReports(key) ? ReportsTab : journalOf(key) ? JournalTab : entityOf(key) ? EntityPage : isTax(key) ? TaxReturns : SCREEN_OF[key]);
 
 export default function Accounting({ activeSub, onSubChange }) {
   // The accounting app is its own grant ("Nexus Accounting App" in Roles &
@@ -409,7 +403,7 @@ export default function Accounting({ activeSub, onSubChange }) {
   };
   const wanted = group ? firstOf(group) : (ALIAS[activeSub] || activeSub);
   // Any statement or quick view lands, in the menu or not (an old rpt-pnl link).
-  const reachable = (k) => leaves.includes(k) || (!!reportOf(k) && allowed(k)) || (!!entityOf(k) && leaves.includes('entities')) || (k === AMA_PUSH && leaves.includes('ama'));
+  const reachable = (k) => leaves.includes(k) || (!!reportOf(k) && allowed(k)) || (!!entityOf(k) && leaves.includes('entities')) || (isTax(k) && leaves.includes('tax-returns')) || (k === AMA_PUSH && leaves.includes('ama'));
   const sub = reachable(wanted) ? wanted : (tabs[0] ? firstOf(tabs[0]) : leaves[0]);
   useEffect(() => { if (access && sub !== activeSub) onSubChange?.(sub); }, [access, sub, activeSub, onSubChange]);
 
@@ -479,6 +473,7 @@ export default function Accounting({ activeSub, onSubChange }) {
       {sub === 'gl-accounts' && <GlAccountsTab />}
       {sub === 'entities' && <EntitiesTab onOpen={(code) => onSubChange?.(`${ENTITY_SUB}${code}`)} />}
       {entityOf(sub) && <EntityPage key={sub} code={entityOf(sub)} onSubChange={onSubChange} />}
+      {isTax(sub) && <TaxReturns sub={sub} onSubChange={onSubChange} canEdit={canEdit} limited={limited} />}
       {journalOf(sub) && <JournalTab key={sub} symbol={journalOf(sub)} />}
       {sub === 'manual-je' && <ManualJournalEntries />}
     </>

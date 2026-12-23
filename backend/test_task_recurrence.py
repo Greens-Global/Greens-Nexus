@@ -316,6 +316,43 @@ class OneOpenOccurrenceTests(unittest.TestCase):
         self.assertFalse(self._get(old).completed)              # not closed again
         self.assertEqual(sorted(x.due_on for x in self._open()), ["2026-09-21", "2026-10-05"])
 
+    def test_a_finished_copy_reopened_after_the_next_one_came_stays_open(self):
+        # Ticked done by mistake and un-ticked: the tick already made the next
+        # copy, so the hourly scan took this one for a stale duplicate.
+        from routers.tasks import bulk_update, BulkUpdate
+        one, two = self._task("2026-09-28"), self._task("2026-09-28", assignee="gm05@greensstorage.com")
+        for tid in (one, two):
+            update_task(tid, TaskUpdate(completed=True), BackgroundTasks(), user=USER, db=self.db)
+        update_task(one, TaskUpdate(completed=False), BackgroundTasks(), user=USER, db=self.db)
+        bulk_update(BulkUpdate(ids=[two], patch={"status": "in_progress"}), user=USER, db=self.db)
+        self._run()
+        self.assertEqual([self._get(t).completed for t in (one, two)], [False, False])
+        self.assertEqual(sorted(x.due_on for x in self._open()), ["2026-09-28"] * 2 + ["2026-10-05"] * 2)
+        # Done again later: no second next copy, and the series carries on.
+        update_task(one, TaskUpdate(completed=True), BackgroundTasks(), user=USER, db=self.db)
+        self.assertEqual(sorted(x.due_on for x in self._open()), ["2026-09-28"] + ["2026-10-05"] * 2)
+        self._run("2026-10-12")
+        self.assertEqual(sorted(x.due_on for x in self._open()), ["2026-09-28"] + ["2026-10-12"] * 2)
+
+    def test_the_next_copy_keeps_who_raised_the_work(self):
+        # Completing it made the person who did the work its requester.
+        import task_due
+        for raised in ({"created_by": "boss@greensglobal.com"}, {"created_by": "", "owner_email": "boss@greensglobal.com"}):
+            tid = self._task("2026-09-28")
+            for k, v in raised.items():
+                setattr(self._get(tid), k, v)
+            self.db.add(models.Task(id=gen_id(), title="Step", parent_task_id=tid, created_by="lead@greensglobal.com",
+                                    created_at=now_iso()))
+            self.db.commit()
+            update_task(tid, TaskUpdate(completed=True), BackgroundTasks(), user=USER, db=self.db)
+            nxt = self._get(self._get(tid).recurrence["nextOccurrenceId"])
+            self.assertEqual(task_due.requester_of(nxt), "boss@greensglobal.com")
+            [step] = self.db.query(models.Task).filter(models.Task.parent_task_id == nxt.id).all()
+            self.assertEqual(step.created_by, "lead@greensglobal.com")
+            made = self.db.query(models.TaskActivity).filter(models.TaskActivity.entity_id == nxt.id,
+                                                             models.TaskActivity.type == "created").one()
+            self.assertEqual(made.actor_email, USER["email"])
+
     def test_a_missed_copy_marked_completed_gets_a_completion_time(self):
         # Finished late through the Status box (12/16/2026): Missed already
         # carries completed = True, so nothing stamped when it was done.
@@ -520,6 +557,63 @@ class SubtasksTravelTests(_SubtaskSeriesBase):
         self.db.expire_all()
         self.assertEqual(self.db.get(models.Task, c.id).status, "missed")
         self.assertEqual(self.db.get(models.Task, a.id).status, "completed")   # finished stays finished
+
+    def test_every_level_of_subtasks_comes_along(self):
+        parent, a, b, c = self._series()
+        g1 = self._add(title="Call the bank", parent_task_id=c.id, position=1.0, due_on="2026-04-01")
+        g2 = self._add(title="Skip me", parent_task_id=c.id, position=0.0, recurrence={"skip": True})
+        self._add(title="Wait on hold", parent_task_id=g1.id, due_on="2026-04-02")
+        self._add(title="Under a skipped one", parent_task_id=g2.id)
+        own = self._add(title="Monthly check", parent_task_id=c.id, position=2.0, due_on="2026-03-01",
+                        recurrence={"freq": "monthly", "dayOfMonth": 1})
+        below_own = self._add(title="Its own step", parent_task_id=own.id)
+        nxt = self._complete(parent)
+
+        def under(pid):
+            return (self.db.query(models.Task).filter(models.Task.parent_task_id == pid)
+                    .order_by(models.Task.position).all())
+        cpa = next(s for s in under(nxt.id) if s.title == "Send to CPA")
+        call, moved = under(cpa.id)
+        # The main task's shift, though the level between has no date.
+        self.assertEqual((call.title, call.due_on), ("Call the bank", "2027-04-01"))
+        self.assertEqual(cpa.subtask_ids, [call.id, own.id])
+        self.assertEqual([(s.title, s.due_on) for s in under(call.id)], [("Wait on hold", "2027-04-02")])
+        # On a schedule of its own: moved, with what is under it, never copied.
+        self.assertEqual(moved.id, own.id)
+        self.assertEqual([s.id for s in under(own.id)], [below_own.id])
+
+    def test_a_missed_occurrence_closes_every_level(self):
+        from routers.tasks import _close_as_missed
+        parent, a, b, c = self._series()
+        grand = self._add(title="Call the bank", parent_task_id=a.id)        # under a finished step
+        great = self._add(title="Wait on hold", parent_task_id=grand.id)
+        own = self._add(title="Monthly check", parent_task_id=c.id, due_on="2026-03-01",
+                        recurrence={"freq": "monthly", "dayOfMonth": 1})
+        _close_as_missed(self.db, parent, "test")
+        self.db.commit()
+        self.db.expire_all()
+        self.assertEqual([self.db.get(models.Task, x.id).status for x in (grand, great, own)],
+                         ["missed", "missed", "not_started"])
+
+    def test_a_main_task_and_a_step_two_levels_down_completed_together(self):
+        # The level between is not in the batch: the main task still rolls
+        # first, and the step's next copy goes under the new middle one.
+        from routers.tasks import bulk_update, BulkUpdate
+        for _ in range(6):          # ids are random, and they used to decide the order
+            for m in (models.Task, models.TaskActivity):
+                self.db.query(m).delete()
+            self.db.commit()
+            parent, a, b, c = self._series()
+            own = self._add(title="Monthly check", parent_task_id=c.id, due_on="2026-03-01",
+                            recurrence={"freq": "monthly", "dayOfMonth": 1})
+            bulk_update(BulkUpdate(ids=[own.id, parent.id], patch={"completed": True}), user=USER, db=self.db)
+            self.db.expire_all()
+            main = self.db.get(models.Task, parent.recurrence["nextOccurrenceId"])
+            cpa = self.db.query(models.Task).filter(models.Task.parent_task_id == main.id,
+                                                    models.Task.title == "Send to CPA").one()
+            nxt = self.db.get(models.Task, own.recurrence["nextOccurrenceId"])
+            self.assertEqual((own.parent_task_id, nxt.parent_task_id), (cpa.id, cpa.id))
+            self.assertEqual(cpa.subtask_ids, [own.id, nxt.id])
 
 
 class SubtaskOwnScheduleTests(_SubtaskSeriesBase):

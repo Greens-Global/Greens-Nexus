@@ -5,11 +5,10 @@ import { SkeletonBlocks } from '../AsyncState';
 import { formatDate } from '../../lib/datetime';
 import { useIsMobile } from '../../lib/useIsMobile';
 import { useAccountingPrefs } from './prefs';
-import Amount, { formatAmount } from './Amount';
+import { formatAmount } from './Amount';
 import AskAccountantDialog, { AskButton, lineFromEntry } from './AskAccountantDialog';
+import { ENTRY_COLUMNS, EntryGrid, EntryHead, entryCell, entryFacts } from './EntryGrid';
 import SidePanel from './SidePanel';
-import { ColumnResizer } from './reportControls';
-import { useColumnWidths } from './tableHooks';
 
 // One journal entry, opened from the entry number on a search result or a
 // report drill-down (Charmi, Sep 24: "we should be able to click on the entry
@@ -31,27 +30,14 @@ import { useColumnWidths } from './tableHooks';
 // Full (SidePanel). Over the lines go the transaction's own facts as Intacct
 // heads its record - date, total, payee, description, reference - then the
 // entries, every dimension a column, as before.
+//
+// 12/22/2026 (Neil: "maybe it should open in a way that matches Intacct and
+// make sure no scrollbars unless required"): the facts and the lines are
+// EntryGrid.jsx - Intacct's order, every column in view at a laptop's width,
+// so the panel is as wide as they need. Here an entry only reads; the entry
+// that can be changed is Ask My Accountant's (AmaLineSheet.jsx).
 
 const BOOK_LABEL = { both: 'Both books', actual_only: 'Accrual only', tax_only: 'Cash only' };
-const named = (name, id) => name || id || '';
-// Oct 14 (Charmi): a vendor's or customer's number before the
-// name - "V00412 Home Depot" - everywhere in the accounting module.
-const numbered = (name, id) => (id && name && name !== id ? `${id} ${name}` : name || id || '');
-
-// The columns, in the order Neil listed them.
-const COLUMNS = [
-  { key: 'account', label: 'Account', width: '16%' },
-  { key: 'debit', label: 'Debit', num: true, width: '7%' },
-  { key: 'credit', label: 'Credit', num: true, width: '7%' },
-  { key: 'department', label: 'Department', width: '9%' },
-  { key: 'location', label: 'Entity', width: '11%' },
-  { key: 'memo', label: 'Memo', width: '13%' },
-  { key: 'vendor', label: 'Vendor', width: '9%' },
-  { key: 'project', label: 'Project-Job', width: '8%' },
-  { key: 'item', label: 'Item', width: '5%' },
-  { key: 'employee', label: 'Employee', width: '6%' },
-  { key: 'customer', label: 'Customer', width: '9%' },
-];
 
 export default function EntryDetail({ entryId, entryNo, onClose, panel = false }) {
   const [data, setData] = useState(null);
@@ -64,8 +50,6 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
   // Oct 15 (Neil): "Ask My Accountant" on any line of the entry.
   const [asking, setAsking] = useState(null);
   const [asked, setAsked] = useState(null);
-  // Each column drags wider or narrower, kept per person (the Accounting report rule).
-  const cw = useColumnWidths('acct-entry-lines', {}, { min: 50 });
 
   useEffect(() => {
     let alive = true;
@@ -91,14 +75,8 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose, asking]);
 
-  const entry = data?.entry;
-  const lines = data?.lines || [];
-  const intacct = data?.intacct || [];
-  const batch = intacct.find((g) => g.batch_no)?.batch_no || '';
-  const journal = intacct.find((g) => g.journal)?.journal || '';
-  const doc = intacct.find((g) => g.doc)?.doc || '';
-  const title = entry?.narration || intacct.find((g) => g.batch_title)?.batch_title || '';
-  const books = [...new Set(lines.map((l) => l.book_tag))];
+  const facts = entryFacts(data);
+  const { entry, lines, intacct, batch, journal, doc, title, books } = facts;
   const ask = (l, g) => setAsking(lineFromEntry(l, g, { ...(entry || {}), id: entryId }, journal));
   const quiet = entry ? [
     entry.entry_no ? `Entry ${entry.entry_no}` : '',
@@ -107,34 +85,6 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
     entry.posted_at ? `Posted ${formatDate(entry.posted_at)}` : '',
     books.length === 1 ? BOOK_LABEL[books[0]] || '' : '',
   ].filter(Boolean).join(' · ') : '';
-
-  // The transaction's head, as Intacct shows it over the entries (15:41).
-  const payee = intacct.map((g) => numbered(g.vendor_name, g.vendor_id) || numbered(g.customer_name, g.customer_id)).find(Boolean) || '';
-  const facts = entry ? [
-    ['Date', formatDate(entry.entry_date)],
-    ['Total', data?.totals ? formatAmount(data.totals.debit) : ''],
-    ['Journal', journal],
-    ['Payee', payee],
-    ['Description', title],
-    ['Reference', doc || entry.entry_no || ''],
-  ].filter(([, v]) => v) : [];
-
-  const cell = (l, g, key) => {
-    switch (key) {
-      case 'account': return <><span className="acct-code">{l.gl_code}</span>{l.account_name}</>;
-      case 'debit': return <Amount value={l.debit} zero="blank" />;
-      case 'credit': return <Amount value={l.credit} zero="blank" />;
-      case 'department': return named(l.department_name, l.department);
-      case 'location': return named(l.location_name, l.location);
-      case 'memo': return l.description || g?.memo || '';
-      case 'vendor': return numbered(g?.vendor_name, g?.vendor_id);
-      case 'project': return named(g?.class_name, g?.class_id || g?.project_id);
-      case 'item': return named(g?.item_name, g?.item_id);
-      case 'employee': return named(g?.employee_name, g?.employee_id);
-      case 'customer': return numbered(g?.customer_name, g?.customer_id);
-      default: return '';
-    }
-  };
 
   const body = (
     <div className={isPhone || panel ? undefined : 'acct-entry-body'} style={panel ? { minWidth: 0 } : { padding: isPhone ? '10px 12px 16px' : '12px 18px 16px', overflow: isPhone ? 'auto' : undefined }}>
@@ -149,17 +99,17 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
         <div style={{ border: '1px solid var(--border-color)', borderRadius: 10, overflow: 'hidden' }}>
           {lines.map((l) => {
             const g = intacct.find((x) => x.record_no && x.record_no === l.intacct_record_no);
-            const facts = COLUMNS.filter((c) => !['account', 'debit', 'credit'].includes(c.key)).map((c) => [c.label, cell(l, g, c.key)]).filter(([, v]) => v);
+            const said = ENTRY_COLUMNS.filter((c) => !['account', 'debit', 'credit'].includes(c.key)).map((c) => [c.label, entryCell(l, g, c.key)]).filter(([, v]) => v);
             return (
               <div key={l.id} style={{ padding: '10px 12px', borderBottom: '1px solid var(--border-color)' }}>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
-                  <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600 }}>{cell(l, g, 'account')}</span>
+                  <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600 }}>{entryCell(l, g, 'account')}</span>
                   <span style={{ fontSize: 14, fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
                     {Number(l.debit) > 0 ? formatAmount(l.debit) : Number(l.credit) > 0 ? `(${formatAmount(l.credit)})` : '0.00'}
                   </span>
                   <AskButton onClick={() => ask(l, g)} />
                 </div>
-                {facts.map(([label, v]) => (
+                {said.map(([label, v]) => (
                   <div key={label} style={{ display: 'flex', gap: 8, fontSize: 12, marginTop: 3 }}>
                     <span style={{ color: 'var(--text-muted)', flex: '0 0 88px' }}>{label}</span>
                     <span style={{ color: 'var(--text-secondary)', minWidth: 0, overflowWrap: 'anywhere' }}>{v}</span>
@@ -177,29 +127,7 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
       {data && (
         <>
           {!isPhone && <div className="acct-lines-wrap acct-entry-box" data-testid="entry-lines-box" style={{ maxHeight: 'none' }}>
-            <table className="acct-lines acct-entry-lines acct-sticky-head" style={{ width: '100%', minWidth: 1180 }}>
-              <colgroup>{COLUMNS.map((c) => <col key={c.key} style={{ width: cw.width(c.key) || c.width }} />)}<col style={{ width: 34 }} /></colgroup>
-              <thead>
-                <tr>{COLUMNS.map((c) => <th key={c.key} scope="col" className={c.num ? 'acct-num' : undefined}>{c.label}<ColumnResizer {...cw.resizer(c.key, c.label)} /></th>)}<th scope="col" aria-label="Ask My Accountant" /></tr>
-              </thead>
-              <tbody>
-                {lines.map((l) => {
-                  const g = intacct.find((x) => x.record_no && x.record_no === l.intacct_record_no);
-                  return (
-                    <tr key={l.id}>
-                      {COLUMNS.map((c) => <td key={c.key} className={c.num ? 'acct-num' : undefined}>{cell(l, g, c.key)}</td>)}
-                      <td style={{ textAlign: 'center', padding: 0 }}><AskButton onClick={() => ask(l, g)} /></td>
-                    </tr>
-                  );
-                })}
-                <tr className="acct-grand">
-                  <td>Total</td>
-                  <td className="acct-num"><Amount value={data.totals.debit} /></td>
-                  <td className="acct-num"><Amount value={data.totals.credit} /></td>
-                  <td colSpan={COLUMNS.length - 2} />
-                </tr>
-              </tbody>
-            </table>
+            <EntryGrid lines={lines} intacct={intacct} totals={data.totals} onAsk={ask} />
           </div>}
           {Math.abs(data.totals.debit - data.totals.credit) >= 0.01 && (
             <div style={{ marginTop: 8, fontSize: 13, color: 'var(--bad-fg, #dc2626)' }}>This entry is out of balance by {formatAmount(data.totals.debit - data.totals.credit)}.</div>
@@ -220,18 +148,9 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
   if (panel) {
     return (
       <>
-        <SidePanel label={`Journal entry ${entryNo || ''}`.trim()} title={entry ? `${formatDate(entry.entry_date)}${journal ? ` · ${journal}` : ''}${title ? ` · ${title}` : ''}` : `Journal Entry ${entryNo || ''}`}
-          caption={entry ? quiet : 'Loading the entry...'} onClose={onClose}>
-          {facts.length > 0 && (
-            <dl className="acct-entry-facts" data-testid="entry-facts" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: '8px 16px', margin: 0, padding: '10px 14px', border: '1px solid var(--border-color)', borderRadius: 10, background: 'var(--bg-card)' }}>
-              {facts.map(([label, v]) => (
-                <div key={label} style={{ minWidth: 0 }}>
-                  <dt style={{ fontSize: 11, color: 'var(--text-muted)' }}>{label}</dt>
-                  <dd style={{ margin: 0, fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }} title={v}>{v}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
+        <SidePanel label={`Journal entry ${entryNo || ''}`.trim()} wide title={`Journal Entry ${entryNo || entry?.entry_no || ''}`.trim()}
+          caption={entry ? `${formatAmount(data.totals.debit)} on ${formatDate(entry.entry_date)}` : 'Loading the entry...'} onClose={onClose}>
+          <EntryHead facts={facts} />
           {body}
         </SidePanel>
         {asking && <AskAccountantDialog line={asking} onClose={() => setAsking(null)} onAsked={(t) => { setAsking(null); setAsked(t); }} />}
@@ -266,6 +185,7 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
             </button>
           </div>
         </div>
+        {!isPhone && entry && <div style={{ padding: '10px 18px 0', flexShrink: 0 }}><EntryHead facts={facts} /></div>}
         {body}
         {asking && <AskAccountantDialog line={asking} onClose={() => setAsking(null)} onAsked={(t) => { setAsking(null); setAsked(t); }} />}
       </div>

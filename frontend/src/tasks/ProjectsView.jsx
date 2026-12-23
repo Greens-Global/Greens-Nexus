@@ -726,6 +726,7 @@ export function ProjectModal({ form, setForm, people, portfolios, onClose, onSav
   // in Safari/Edge). Skipping autoFocus on mobile avoids triggering that
   // keyboard-open scroll entirely - desktop keeps the autofocus convenience.
   const isMobile = useIsMobile();
+  const [wasOpen] = useState(() => !!form.id && form.accessLevel === 'org');
 
   // Teams currently assigned to this project (none yet for a brand-new one),
   // staged locally until Save so create and edit behave the same way.
@@ -757,10 +758,15 @@ export function ProjectModal({ form, setForm, people, portfolios, onClose, onSav
       const toAssign = teamIds.filter((tid) => !wasAssigned.includes(tid));
       const toUnassign = wasAssigned.filter((tid) => !teamIds.includes(tid));
       const projectsOf = (tid) => teamProjectIds(teams.find((t) => t.id === tid));
+      const refused = [];
       await Promise.all([
-        ...toAssign.map((tid) => updateTeam(tid, { project_ids: [...projectsOf(tid), pid] }).catch(() => {})),
-        ...toUnassign.map((tid) => updateTeam(tid, { project_ids: projectsOf(tid).filter((x) => x !== pid) }).catch(() => {})),
+        ...toAssign.map((tid) => updateTeam(tid, { project_ids: [...projectsOf(tid), pid] }).catch((e) => refused.push([tid, e]))),
+        ...toUnassign.map((tid) => updateTeam(tid, { project_ids: projectsOf(tid).filter((x) => x !== pid) }).catch((e) => refused.push([tid, e]))),
       ]);
+      // The project itself is saved: say which teams did not change, then close.
+      if (refused.length) {
+        dialog.alert(`The project was saved, but its teams did not change (${refused.map(([tid]) => teams.find((t) => t.id === tid)?.name || 'a team').join(', ')}): ${refused[0][1]?.message || 'please try again.'}`);
+      }
       onSaved(project);
     } catch (e) {
       setSaving(false);
@@ -1017,6 +1023,10 @@ export function ProjectModal({ form, setForm, people, portfolios, onClose, onSav
               </button>
             ))}
           </div>
+          {/* Neil, 12/22/2026: a project made private takes its tasks with it. */}
+          {wasOpen && form.accessLevel === 'restricted' && (
+            <div style={{ fontSize: 13, color: NX.dim, marginTop: 8 }}>The tasks in this project go private too.</div>
+          )}
         </div>
 
 

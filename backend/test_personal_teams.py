@@ -26,8 +26,9 @@ import database
 import models
 from routers.task_util import gen_id, now_iso, project_role_for, visible_project_ids
 from routers.task_projects import (
-    TeamApprovalBody, TeamBody, create_team, decide_team_approval, delete_team,
-    list_teams, request_team_approval, update_team,
+    DecideBody, MemberRequestBody, ProjectBody, TeamApprovalBody, TeamBody, create_team,
+    decide_member_request, decide_team_approval, delete_team, list_teams, raise_member_request,
+    request_team_approval, restore_from_recycle_bin, update_project, update_team,
 )
 
 
@@ -315,6 +316,74 @@ class PersonalTeamTests(unittest.TestCase):
         t = self._make()
         update_team(t["id"], TeamBody(name="Renamed", project_ids=[]), user=BOSS, db=self.db)
         self.assertEqual(self._team(t["id"]).name, "Renamed")
+
+    # -- a team never hands out more than its change did (12/22/2026) ---------
+    def _share(self, member_roles, **kw):
+        update_project(self.proj.id, ProjectBody(member_roles=member_roles, **kw), user=BOSS, db=self.db)
+
+    def _hand_to_outsider(self):
+        self._share({}, owner_email=OUTSIDER["email"], member_emails=[OUTSIDER["email"]])
+
+    def test_renaming_a_team_gives_nobody_access_back(self):
+        t = self._make()
+        self._hand_to_outsider()
+        update_team(t["id"], TeamBody(name="Roof crew 2"), user=MAKER, db=self.db)
+        self.assertEqual(self._roster(), {OUTSIDER["email"]})
+        self.assertNotIn(self.proj.id, visible_project_ids(self.db, MAKER["email"]))
+
+    def test_a_creator_who_lost_the_project_lets_nobody_new_into_it(self):
+        t = self._make()
+        self._hand_to_outsider()
+        new = "new.person@greensglobal.com"
+        update_team(t["id"], TeamBody(member_emails=[MAKER["email"], MATE["email"], new]), user=MAKER, db=self.db)
+        self.assertEqual(self._roster(), {OUTSIDER["email"]})
+        # Nor by binning the team and taking it back out.
+        delete_team(t["id"], user=MAKER, db=self.db)
+        restore_from_recycle_bin("team", t["id"], user=MAKER, db=self.db)
+        self.assertEqual(self._roster(), {OUTSIDER["email"]})
+        # Its new owner, or a manager, still can.
+        update_team(t["id"], TeamBody(member_emails=[MAKER["email"], new, "x@greensglobal.com"]), user=BOSS, db=self.db)
+        self.assertEqual(self._roster(), {OUTSIDER["email"], "x@greensglobal.com"})
+
+    def test_somebody_removed_on_the_share_panel_stays_removed(self):
+        t = self._make()
+        self._share({}, member_emails=[MAKER["email"]])
+        update_team(t["id"], TeamBody(member_emails=[MAKER["email"], MATE["email"], OUTSIDER["email"]]), user=MAKER, db=self.db)
+        self.assertEqual(self._roster(), {MAKER["email"], OUTSIDER["email"]})
+
+    def test_a_member_in_their_own_right_outlives_the_team(self):
+        for end in ("binned", "approved", "trimmed"):
+            with self.subTest(end):
+                self._share({}, member_emails=[OUTSIDER["email"]])
+                t = self._make(members=[MAKER["email"], MATE["email"], OUTSIDER["email"]])
+                if end == "binned":
+                    delete_team(t["id"], user=MAKER, db=self.db)
+                elif end == "approved":
+                    decide_team_approval(t["id"], TeamApprovalBody(decision="approved"), user=BOSS, db=self.db)
+                else:
+                    update_team(t["id"], TeamBody(member_emails=[]), user=MAKER, db=self.db)
+                self.assertEqual(self._roster(), {OUTSIDER["email"]})
+
+    def test_an_older_team_that_recorded_everyone_keeps_the_invited(self):
+        self._share({MATE["email"]: "editor"})
+        t = self._make()
+        self._team(t["id"]).granted_emails = {self.proj.id: [MAKER["email"], MATE["email"]]}
+        self.db.commit()
+        delete_team(t["id"], user=MAKER, db=self.db)
+        self.assertEqual(self._roster(), {MATE["email"]})
+
+    def test_two_personal_teams_with_one_person_let_go_only_together(self):
+        a, b = self._make(), self._make()
+        delete_team(a["id"], user=MAKER, db=self.db)
+        self.assertIn(MATE["email"], self._roster())
+        delete_team(b["id"], user=MAKER, db=self.db)
+        self.assertEqual(self._roster(), set())
+
+    def test_an_approved_member_request_reaches_a_personal_teams_projects(self):
+        t = self._make()
+        m = raise_member_request(MemberRequestBody(team_id=t["id"], user_email=OUTSIDER["email"]), user=MATE, db=self.db)
+        decide_member_request(m["id"], DecideBody(status="approved"), user={**BOSS, "level": 4}, db=self.db)
+        self.assertIn(OUTSIDER["email"], self._roster())
 
     # -- teams that already existed ----------------------------------------
     def test_a_team_predating_this_reads_as_approved(self):

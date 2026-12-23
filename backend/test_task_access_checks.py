@@ -162,6 +162,15 @@ class StandaloneRestrictedTests(Base):
         self.assertEqual(self.code(lambda: T.delete_comment(c.id, user=OUTSIDER, db=self.db)), 404)
         self.assertEqual(self.code(lambda: T.delete_attachment(a.id, user=OUTSIDER, db=self.db)), 404)
 
+    def test_a_ticket_reply_is_not_this_routes_to_delete(self):
+        c = models.TaskComment(id=gen_id(), task_id="a-ticket", author_email=OUTSIDER["email"], body="x",
+                               created_at=now_iso())
+        self.db.add(c)
+        self.db.commit()
+        for who in (OUTSIDER, MANAGER):
+            self.assertEqual(self.code(lambda: T.delete_comment(c.id, user=who, db=self.db)), 404)
+        self.assertIsNotNone(self.db.get(models.TaskComment, c.id))
+
 
 class DependencyTests(Base):
     def test_blocking_a_task_you_cannot_see_is_refused(self):
@@ -328,6 +337,30 @@ class OpenUpTests(Base):
         t4 = self.task(access_level="org", assignee_emails=[ASSIGNEE["email"]])
         self.assertEqual(self.patch(t4, ASSIGNEE, access_level="restricted")["accessLevel"], "restricted")
 
+    def test_a_blank_level_is_org_and_an_unknown_one_is_refused(self):
+        t = self.secret()
+        for blank in (None, ""):
+            self.assertEqual(self.code(lambda: self.patch(t, ASSIGNEE, access_level=blank)), 403)
+        self.assertEqual(self.code(lambda: self.patch(t, OWNER, access_level="everyone")), 422)
+        self.assertEqual(self.db.get(models.Task, t.id).access_level, "restricted")
+        self.patch(t, OWNER, access_level=None)
+        self.assertEqual(self.db.get(models.Task, t.id).access_level, "org")
+
+    def test_an_assignee_cannot_make_themselves_the_owner_of_a_private_task(self):
+        t = self.secret()
+        self.assertEqual(self.code(lambda: self.patch(t, ASSIGNEE, owner_email=ASSIGNEE["email"])), 403)
+        # The same owner sent back in a full form is no change.
+        self.patch(t, ASSIGNEE, owner_email=OWNER["email"].upper(), title="v2")
+        self.assertEqual(self.patch(t, OWNER, owner_email=FOLLOWER["email"])["ownerId"], FOLLOWER["email"])
+        # A task everyone can see changes hands as before.
+        t2 = self.task(access_level="org", assignee_emails=[ASSIGNEE["email"]])
+        self.assertEqual(self.patch(t2, ASSIGNEE, owner_email=ASSIGNEE["email"])["ownerId"], ASSIGNEE["email"])
+
+    def test_a_new_owner_is_somebody_on_the_people_list(self):
+        t = self.secret()
+        for who in ("someone@elsewhere.com", "leaver@greensglobal.com"):
+            self.assertEqual(self.code(lambda: self.patch(t, OWNER, owner_email=who)), 422)
+
 
 class MoveIntoProjectTests(Base):
     def test_moving_into_a_project_takes_editor_there(self):
@@ -360,7 +393,7 @@ class RequiredFieldTests(Base):
 
     def test_clearing_a_required_value_is_refused(self):
         t = self.task(project_id=self.p.id, access_level="org", custom_field_values={"prop": "Escondido"})
-        self.assertEqual(self.code(lambda: self.patch(t, OWNER, custom_field_values={})), 422)
+        self.assertEqual(self.code(lambda: self.patch(t, OWNER, custom_field_values={"prop": ""})), 422)
         self.assertEqual(self.code(lambda: T.bulk_update(
             T.BulkUpdate(ids=[t.id], patch={"custom_field_values": {"prop": ""}}), user=OWNER, db=self.db)), 422)
         self.db.expire_all()
@@ -374,7 +407,8 @@ class RequiredFieldTests(Base):
         T.bulk_update(T.BulkUpdate(ids=[t2.id], patch={"project_id": self.q.id}), user=OWNER, db=self.db)
         # ...but moving AND clearing the value in one go is still a clear.
         t3 = self.task(project_id=self.p.id, access_level="org", custom_field_values={"prop": "Escondido"})
-        self.assertEqual(self.code(lambda: self.patch(t3, OWNER, project_id=self.q.id, custom_field_values={})), 422)
+        self.assertEqual(self.code(lambda: self.patch(t3, OWNER, project_id=self.q.id,
+                                                      custom_field_values={"prop": ""})), 422)
 
 
 class BatchCostTests(Base):

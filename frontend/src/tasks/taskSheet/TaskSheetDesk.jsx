@@ -34,11 +34,11 @@ import { draftKey, getDraft, hasWords } from '../taskDrafts';
 import { FieldHistoryButton } from '../FieldHistoryPopover';
 import {
   Row, Pop, MenuItem, Section, FieldsLock, SourceTicketLink, CubbyLink, JobRow, DescriptionInput,
-  Approval, AttachmentsTab, SubtasksTab, VIEW_ONLY_TITLE, useCommentAttachments, useCommentHandlers,
+  Approval, AttachmentsTab, SubtasksTab, VIEW_ONLY_TITLE, useCommentAttachments, useCommentHandlers, useFailureLine, notReachedText,
 } from '../TaskDetailDrawer';
 import TaskFields from './TaskFields';
 import TaskThread from './TaskThread';
-import { THREAD_VIEWS, useTaskComments } from './threadModel';
+import { THREAD_VIEWS, commentStamp, useTaskComments } from './threadModel';
 import TaskComposer from './TaskComposer';
 import { taskSentence } from './taskSentence';
 import './taskSheet.css';
@@ -117,9 +117,12 @@ export default function TaskSheetDesk(props) {
   const { statusMeta = {} } = useTasks();
   const readOnly = !canEdit;
   const [view, setView] = useState('all');
-  const [comments, reloadComments] = useTaskComments(task.id, getComments);
+  const [comments, reloadComments, readFailed] = useTaskComments(task.id, getComments, commentStamp(task));
   const [attachments, reloadAttachments] = useCommentAttachments(task.id);
-  const handlers = useCommentHandlers(task, addComment, reloadComments, { canComment, canPin: canEditProject });
+  // Who the last comment or reply named that cannot open the task.
+  const [notReached, setNotReached] = useFailureLine(task.id);
+  const sayNotReached = (c) => setNotReached(notReachedText(c?.notReached));
+  const handlers = useCommentHandlers(task, addComment, reloadComments, { canComment, canPin: canEditProject, onPosted: sayNotReached });
   const sentence = taskSentence(task, { myEmail, nameOf, projectName, statusMeta, shared });
   const hasApproval = !!task.approvalStatus && task.approvalStatus !== 'none';
   const backTitle = trail.length && taskById[trail[trail.length - 1]] ? `Back to ${taskById[trail[trail.length - 1]].title}` : 'Close';
@@ -266,7 +269,7 @@ export default function TaskSheetDesk(props) {
                   : <div style={{ fontSize: 13, color: NX.faint }}>No description.</div>
               ) : (
                 <EditOnFocus>{() => (
-                  <DescriptionInput task={task} value={task.description || ''} refresh={refresh} bare
+                  <DescriptionInput key={task.id} task={task} value={task.description || ''} refresh={refresh} bare
                     placeholder="Add a description - what needs doing and why"
                     onCommit={(v) => !sameDoc(v, task.description) && patch({ description: v })} />
                 )}</EditOnFocus>
@@ -324,12 +327,13 @@ export default function TaskSheetDesk(props) {
                 </div>
               </div>
               <TaskThread task={task} comments={comments} nameOf={nameOf} myEmail={myEmail} attachments={attachments}
-                handlers={handlers} focusComment={focusComment} view={view} />
+                handlers={handlers} focusComment={focusComment} view={view} readFailed={readFailed} onRetry={reloadComments} />
             </div>
           </div>
           <TaskComposer ref={composerRef} task={task} nameOf={nameOf} addComment={addComment} canComment={canComment}
-            reloadAttachments={reloadAttachments}
-            onPosted={() => {
+            reloadAttachments={reloadAttachments} notReached={notReached}
+            onPosted={(c) => {
+              sayNotReached(c);
               reloadComments();
               // The newest comment is at the foot of the page.
               window.requestAnimationFrame?.(() => { const el = scrollRef.current; if (el) el.scrollTop = el.scrollHeight; });

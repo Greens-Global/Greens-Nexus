@@ -146,6 +146,21 @@ class ScheduledPunchOutTests(unittest.TestCase):
         self.assertEqual((held.scheduled_out, held.scheduled_meta), ("", ""))     # nothing left saying it was held
         self.assertEqual(self.db.query(models.NexusNotification).count(), 1)   # the manager's End of Day
 
+    def test_the_release_stops_a_running_task_timer_at_its_time(self):
+        r, _ = self._schedule()
+        when = _at(-timedelta(minutes=1))
+        self.db.query(models.TaskTimeEntry).delete()
+        self.db.add(models.TaskTimeEntry(id="tt", task_id="t", person_email=ME, source="timer", ended_at="",
+                                         started_at=(datetime.now(timezone.utc) - timedelta(minutes=31)).isoformat()))
+        self.db.query(models.TimeBod).filter_by(id=r["id"]).update({"scheduled_out": when, "created_at": when})
+        self.db.commit()
+        with mock.patch("teams_post.deliver_row"):
+            self.assertEqual(spo._run_once(), 1)
+        self.db.expire_all()
+        e = self.db.get(models.TaskTimeEntry, "tt")
+        self.assertEqual((e.ended_at[:19], e.note), (when, "Stopped at clock-out"))
+        self.assertIn(e.minutes, (30, 31))
+
     def test_the_release_is_audited_as_a_hand_made_web_punch(self):
         # Sagar, 12/22/2026: the Audit Log and Activity must not show the
         # released punch as a background job - it reads like the person's own

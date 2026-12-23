@@ -146,7 +146,10 @@ export default function DueNegotiation({ task, inline = false }) {
     }
   } else if (task.dueOn && !task.completed && agreement === 'proposed' && proposal) {
     const proposer = who(proposal.by);
-    if (isRequester) {
+    // Who answers: the requester, or whoever answers for one who left (the
+    // server's task_due.deciders_of). An older proposal names nobody.
+    const deciders = (proposal.approvers || []).length ? proposal.approvers : [requester].filter(Boolean);
+    if (deciders.includes(me)) {
       panel = (
         <Panel color={NX.blue} icon={CalendarClock}>
           <div>
@@ -185,7 +188,7 @@ export default function DueNegotiation({ task, inline = false }) {
     } else {
       panel = (
         <div style={{ fontSize: 12, color: NX.faint }}>
-          {(proposal.by || '').toLowerCase() === me ? 'You' : proposer} proposed {fmtDate(proposal.dueOn)} - waiting for {who(requester)} to answer.
+          {(proposal.by || '').toLowerCase() === me ? 'You' : proposer} proposed {fmtDate(proposal.dueOn)} - waiting for {deciders.length ? deciders.map(who).join(' or ') : 'an answer'}{deciders.length ? ' to answer' : ''}.
         </div>
       );
     }

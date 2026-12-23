@@ -141,6 +141,12 @@ export function TasksProvider({ children }) {
   // row renders the new list; the note is idempotent, so StrictMode's double
   // call is harmless. `setTasks` keeps useState's (value | updater) contract.
   const [tasks, setTasks] = useReducer(tasksReducer, seed?.tasks?.tasks || []);
+  // The latest task list for the loads and the actions below, which need a row
+  // as it was BEFORE an optimistic change without re-creating themselves on
+  // every tasks change (updateTask's identity is a dependency all over the
+  // module).
+  const tasksRef = useRef(tasks);
+  useEffect(() => { tasksRef.current = tasks; }, [tasks]);
   const [projects, setProjects] = useState(seed?.projects || []);
   const [portfolios, setPortfolios] = useState(seed?.portfolios || []);
   const [teams, setTeams] = useState(seed?.teams || []);
@@ -195,13 +201,15 @@ export function TasksProvider({ children }) {
   // A ref, not state: read inside a stable useCallback, must not itself
   // trigger a re-render when it changes.
   const sinceRef = useRef(seed?.tasks?.serverTime || '');
+  // Full task loads on the wire: how many callers wait on one, the list as it
+  // stood when it went out, and whether a refetch was asked for meanwhile.
+  const wireRef = useRef({ loads: 0, held: [], asked: false });
 
   // Where each collection lands. Keyed by the same names taskStore uses, so a
   // new collection needs one line there and one here.
   const applyRef = useRef(null);
   if (!applyRef.current) {
     applyRef.current = {
-      tasks: (v) => { setTasks((prev) => withRecent(prev, v?.tasks || [])); sinceRef.current = v?.serverTime || ''; },
       projects: setProjects, portfolios: setPortfolios, teams: setTeams,
       tickets: (v, ok = true) => { setTickets(v); setTicketsLoaded(true); setTicketsFailed(!ok); }, ticketComponents: setTicketComponents,
       savedViews: setSavedViews, ticketViews: setTicketViews, rules: setRules,
@@ -221,12 +229,76 @@ export function TasksProvider({ children }) {
   const bookmarksRef = useRef(bookmarks);
   bookmarksRef.current = bookmarks;
 
+  // Realtime: refetch tasks (+notifications) on a task_events ping; 45s poll
+  // fallback. Incremental (GET /tasks/delta) rather than a full replace - the
+  // full workspace (~2,400 tasks) doesn't need to cross the wire again just
+  // because ONE task changed. sinceRef only advances on a successful response,
+  // so a failed poll leaves it untouched and the next attempt naturally
+  // re-covers the gap.
+  const refetchTasks = useCallback(async () => {
+    if (!sinceRef.current) {
+      // With no cursor a delta is the whole workspace. A load on its way
+      // covers this ask (landTasks reads the delta after it); one that failed
+      // is asked for again, its recent part only.
+      if (wireRef.current.loads) { wireRef.current.asked = true; return; }
+      const held = tasksRef.current;
+      const v = await api.getTasksDelta('', 'recent');
+      setTasks((prev) => withRecent(prev, v?.tasks || [], held));
+      sinceRef.current = sinceRef.current || v?.serverTime || '';
+      return;
+    }
+    const { tasks: changed, deletedIds, serverTime } = await api.getTasksDelta(sinceRef.current);
+    setTasks((prev) => {
+      const byId = new Map(prev.map((x) => [x.id, x]));
+      for (const t of changed || []) byId.set(t.id, t);
+      // A row the server returns as changed is live, whatever tombstone came
+      // with it: a task deleted and then restored (Undo, the Recycle Bin)
+      // still has its delete-log entry, and dropping it here would make the
+      // restored task vanish until a reload (Oct 21 2026).
+      const live = new Set((changed || []).map((t) => t.id));
+      for (const id of deletedIds || []) if (!live.has(id)) byId.delete(id);
+      return [...byId.values()];
+    });
+    sinceRef.current = serverTime;
+  }, []);
+  // A full load landing. Rows edited, added or deleted here while it was on
+  // the wire keep what the screen shows. They are only known good as of the
+  // cursor from before, so the EARLIER of the two is kept and the delta is
+  // read once from there - it also brings whatever changed meanwhile.
+  const landTasks = useCallback((v) => {
+    const wire = wireRef.current;
+    const { held } = wire;
+    setTasks((prev) => withRecent(prev, v?.tasks || [], held));
+    const had = sinceRef.current;
+    const at = v?.serverTime || '';
+    sinceRef.current = had && at ? (had < at ? had : at) : at || had;
+    wire.loads -= 1;
+    if (wire.loads > 0) return;   // a second caller shares this same answer
+    const again = sinceRef.current && (had || wire.asked);
+    wireRef.current = { loads: 0, held: [], asked: false };
+    if (again) refetchTasks().catch(() => {});
+  }, [refetchTasks]);
+  // The long-done tasks, behind the first part. A failure leaves
+  // `allTasksLoaded` as it was, and the next poll asks again.
+  const olderMissing = useRef(false);
+  const loadOlder = useCallback(async () => {
+    olderMissing.current = false;
+    const held = tasksRef.current;
+    const older = await loadOlderTasks();
+    if (!older) { olderMissing.current = true; return; }
+    if (older.length) setTasks((prev) => withOlder(prev, older, held));
+    setAllTasksLoaded(true);
+  }, []);
+
   const loadCore = useCallback(async () => {
+    if (!wireRef.current.loads) wireRef.current.held = tasksRef.current;
+    wireRef.current.loads += 1;
     let firstPaintLeft = FIRST_PAINT.length;
     let firstPaintFailed = false;
     // `ok` false: that collection's fetch failed and `value` is what was held.
     await loadTaskData((key, value, ok) => {
-      if (key === 'tickets') applyRef.current.tickets(value, ok !== false);
+      if (key === 'tasks') landTasks(value);
+      else if (key === 'tickets') applyRef.current.tickets(value, ok !== false);
       else applyRef.current[key]?.(value);
       if (FIRST_PAINT.includes(key)) {
         if (ok === false) firstPaintFailed = true;
@@ -236,10 +308,8 @@ export function TasksProvider({ children }) {
     });
     setLoadFailed(firstPaintFailed);
     setLoading(false);
-    const older = await loadOlderTasks();
-    if (older.length) setTasks((prev) => withOlder(prev, older));
-    setAllTasksLoaded(true);
-  }, []);
+    await loadOlder();
+  }, [landTasks, loadOlder]);
 
   const loadNotifications = useCallback(async () => {
     setNotifications(await api.getTaskNotifications().catch(() => []));
@@ -262,9 +332,36 @@ export function TasksProvider({ children }) {
     if (Array.isArray(rows)) setSections(rows);
   }, []);
 
+  // `timerGen`: a start or stop here outranks a read that was on the wire.
+  const timerGen = useRef(0);
   const loadRunningTimer = useCallback(async () => {
-    setRunningTimer(await api.getRunningTaskTimer().catch(() => null));
+    const gen = timerGen.current += 1;
+    let now;
+    try { now = await api.getRunningTaskTimer(); } catch { return; }   // keep what is shown
+    if (gen !== timerGen.current) return;
+    setRunningTimer((prev) => (JSON.stringify(prev) === JSON.stringify(now ?? null) ? prev : now ?? null));
   }, []);
+  // Clocking out stops the timer on the server and nothing says so here, so a
+  // timer on screen is read again after any write in this tab and on coming
+  // back to it.
+  useEffect(() => {
+    if (!runningTimer) return undefined;
+    let wait = null;
+    const reread = () => {
+      if (document.visibilityState === 'hidden') return;
+      clearTimeout(wait);
+      wait = setTimeout(loadRunningTimer, 400);
+    };
+    window.addEventListener('nexus:data-written', reread);
+    window.addEventListener('focus', reread);
+    document.addEventListener('visibilitychange', reread);
+    return () => {
+      clearTimeout(wait);
+      window.removeEventListener('nexus:data-written', reread);
+      window.removeEventListener('focus', reread);
+      document.removeEventListener('visibilitychange', reread);
+    };
+  }, [runningTimer, loadRunningTimer]);
 
   useEffect(() => { loadCore(); loadNotifications(); loadBookmarks(); loadSections(); loadRunningTimer(); }, [loadCore, loadNotifications, loadBookmarks, loadSections, loadRunningTimer]);
 
@@ -280,27 +377,6 @@ export function TasksProvider({ children }) {
   }, [tasks, projects, portfolios, teams, tickets, ticketComponents, savedViews, ticketViews,
     rules, templates, projectTemplates, customFields, customStatuses, memberRequests, intakeForms, changelog]);
 
-  // Realtime: refetch tasks (+notifications) on a task_events ping; 45s poll
-  // fallback. Incremental (GET /tasks/delta) rather than a full replace - the
-  // full workspace (~2,400 tasks) doesn't need to cross the wire again just
-  // because ONE task changed. sinceRef only advances on a successful response,
-  // so a failed poll leaves it untouched and the next attempt naturally
-  // re-covers the gap.
-  const refetchTasks = useCallback(async () => {
-    const { tasks: changed, deletedIds, serverTime } = await api.getTasksDelta(sinceRef.current);
-    setTasks((prev) => {
-      const byId = new Map(prev.map((x) => [x.id, x]));
-      for (const t of changed || []) byId.set(t.id, t);
-      // A row the server returns as changed is live, whatever tombstone came
-      // with it: a task deleted and then restored (Undo, the Recycle Bin)
-      // still has its delete-log entry, and dropping it here would make the
-      // restored task vanish until a reload (Oct 21 2026).
-      const live = new Set((changed || []).map((t) => t.id));
-      for (const id of deletedIds || []) if (!live.has(id)) byId.delete(id);
-      return [...byId.values()];
-    });
-    sinceRef.current = serverTime;
-  }, []);
   // A ticket ping's handler (set by the ticket refresh effect further down).
   // Ticket changes ride the same task_events table, marked `kind: "ticket"`
   // (backend ticket_events.py), and so the same ONE channel: a ticket ping
@@ -309,9 +385,12 @@ export function TasksProvider({ children }) {
   const ticketPingRef = useRef(null);
   useEffect(() => {
     let timer = null;
-    const debounced = () => { clearTimeout(timer); timer = setTimeout(() => { refetchTasks(); loadNotifications(); }, 400); };
+    const debounced = () => { clearTimeout(timer); timer = setTimeout(() => { refetchTasks().catch(() => {}); loadNotifications(); }, 400); };
     const onPing = (payload) => (isTicketPing(payload) ? ticketPingRef.current?.() : debounced());
-    const stopPoll = pollWhileVisible(() => { refetchTasks().catch(() => {}); }, 45000);
+    const stopPoll = pollWhileVisible(() => {
+      refetchTasks().catch(() => {});
+      if (olderMissing.current) loadOlder();
+    }, 45000);
     let channel = null;
     if (supabase) {
       // One topic per provider: Realtime returns the already-subscribed channel
@@ -322,7 +401,7 @@ export function TasksProvider({ children }) {
         .subscribe();
     }
     return () => { stopPoll(); clearTimeout(timer); if (channel) supabase?.removeChannel(channel); };
-  }, [refetchTasks, loadNotifications]);
+  }, [refetchTasks, loadOlder, loadNotifications]);
 
   // Projects, portfolios, teams and statuses (12/16/2026). They were read
   // once, on opening the module, and after the person's own changes - so a
@@ -525,12 +604,6 @@ export function TasksProvider({ children }) {
     return created;
   }, [takeDropped]);
 
-  // The latest task list for the actions below, which need the row as it
-  // was BEFORE an optimistic change without re-creating themselves on every
-  // tasks change (updateTask's identity is a dependency all over the module).
-  const tasksRef = useRef(tasks);
-  useEffect(() => { tasksRef.current = tasks; }, [tasks]);
-
   // What a failed save says - for EVERY failure (11/17/2026). A refusal (the
   // server answered: a status) keeps its alert. A save that never reached
   // the server has no `status` (api.js's network error) and used to say
@@ -615,6 +688,9 @@ export function TasksProvider({ children }) {
       setTimeout(() => {
         pendingComplete.current.delete(t.id);
         const recurring = t.status === 'recurring' || !!t.recurrence?.freq;
+        // Undo puts back the status it had: without one the server reopens
+        // every task as Not Started.
+        const back = { completed: false, ...(t.status && t.status !== 'completed' ? { status: t.status } : {}) };
         // "Completed" once the save is in - it used to show first, and a save
         // that then failed left it standing over a task put back to open.
         resolve(updateTask(t.id, { completed: true }).then((saved) => {
@@ -622,7 +698,7 @@ export function TasksProvider({ children }) {
             recurring
               ? `Completed "${(t.title || '').slice(0, 40)}" - next occurrence created`
               : `Completed "${(t.title || '').slice(0, 40)}"`,
-            () => updateTask(t.id, { completed: false }).catch(() => {}),
+            () => updateTask(t.id, back).catch(() => {}),
           );
           return saved;
         }, () => {}));
@@ -709,17 +785,35 @@ export function TasksProvider({ children }) {
   // Several tasks in one go (bulk bar, Data Quality): one batch, ONE toast,
   // and its Undo restores every one that was deleted. A refused delete puts
   // that row back and is counted, never silently dropped. There is no bulk
-  // delete endpoint, so it is one DELETE per task, all at once.
+  // delete endpoint, so it is one DELETE per task, all at once - but a subtask
+  // goes to the Trash WITH its task, so one selected under another is not sent
+  // (its own DELETE would answer "not found"), unless the one above it was
+  // refused.
   // Returns { deleted, failed, error } (counts; error = the first refusal).
   const deleteTasks = useCallback(async (ids) => {
     const list = [...new Set(ids)];
     if (!list.length) return { deleted: 0, failed: 0, error: null };
     const gone = Object.fromEntries(tasksRef.current.filter((t) => list.includes(t.id)).map((t) => [t.id, t]));
     const drop = new Set(list);
+    const parentOf = new Map(tasksRef.current.map((t) => [t.id, t.parentTaskId]));
+    const topOf = (id, ids) => {   // the highest task in `ids` this one sits under, or itself
+      let top = id;
+      const seen = new Set([id]);
+      for (let p = parentOf.get(id); p && !seen.has(p); p = parentOf.get(p)) { seen.add(p); if (ids.has(p)) top = p; }
+      return top;
+    };
     setTasks((prev) => prev.filter((t) => !drop.has(t.id)));   // optimistic
-    const results = await Promise.allSettled(list.map((id) => api.deleteTask(id)));
-    const deletedIds = list.filter((_, i) => results[i].status === 'fulfilled');
-    const failedIds = list.filter((_, i) => results[i].status === 'rejected');
+    const sent = [];               // the DELETEs that landed - what Undo restores
+    const refused = new Map();     // id -> why
+    for (let left = list; left.length;) {
+      const ids = new Set(left);
+      const tops = [...new Set(left.map((id) => topOf(id, ids)))];
+      const results = await Promise.allSettled(tops.map((id) => api.deleteTask(id)));
+      results.forEach((r, i) => { if (r.status === 'fulfilled') sent.push(tops[i]); else refused.set(tops[i], r.reason); });
+      left = left.filter((id) => !refused.has(id) && refused.has(topOf(id, ids)));
+    }
+    const deletedIds = list.filter((id) => !refused.has(id));
+    const failedIds = list.filter((id) => refused.has(id));
     if (failedIds.length) {
       putBack(failedIds.map((id) => gone[id]).filter(Boolean));
       refetchTasks().catch(() => {});
@@ -728,9 +822,9 @@ export function TasksProvider({ children }) {
       const label = deletedIds.length === 1
         ? `Deleted "${(gone[deletedIds[0]]?.title || '').slice(0, 40)}"`
         : `Deleted ${deletedIds.length} tasks`;
-      offerUndo(label, () => { restoreTasks(deletedIds).catch(() => {}); });
+      offerUndo(label, () => { restoreTasks(sent).catch(() => {}); });
     }
-    const error = failedIds.length ? results[list.indexOf(failedIds[0])].reason : null;
+    const error = failedIds.length ? refused.get(failedIds[0]) : null;
     return { deleted: deletedIds.length, failed: failedIds.length, error };
   }, [refetchTasks, offerUndo, putBack, restoreTasks]);
 
@@ -791,8 +885,9 @@ export function TasksProvider({ children }) {
   }, [sayNotSaved]);
 
   // Comments (loaded on demand, cached)
+  // A failed read rejects: [] would say the task has no comments.
   const getComments = useCallback(async (taskId) => {
-    const rows = await api.getTaskComments(taskId).catch(() => []);
+    const rows = (await api.getTaskComments(taskId)) || [];
     // Oldest first. The API orders them now, but every consumer here (the
     // drawer's Comments tab, Overview's "latest 3") reads position as time -
     // Overview literally slices the tail - so sort on arrival rather than
@@ -1138,6 +1233,7 @@ export function TasksProvider({ children }) {
     startTimer: async (taskId) => {
       const r = await api.startTaskTimer(taskId);
       if (r?.stopped?.task) patchLocalTask(r.stopped.task.id, r.stopped.task);
+      timerGen.current += 1;
       setRunningTimer(r ? { entry: r.entry, task: r.task } : null);
       // A timer runs on the shift (Neil, 12/07/2026): clocking out stops it.
       if (r?.clockedIn === false) offerUndo('Timer started - you are not clocked in. Clock in so this time is on your shift.', null);
@@ -1146,7 +1242,13 @@ export function TasksProvider({ children }) {
     stopTimer: async (data = {}) => {
       const r = await api.stopTaskTimer(data);
       if (r?.task) patchLocalTask(r.task.id, r.task);
+      timerGen.current += 1;
       setRunningTimer(null);
+      if (!r) {
+        offerUndo(data.note
+          ? 'Your timer had already stopped, so your note was not added. You can add it to the time entry.'
+          : 'Your timer had already stopped.', null);
+      }
       return r;
     },
     markNotificationRead, markAllNotificationsRead, refresh: loadCore,

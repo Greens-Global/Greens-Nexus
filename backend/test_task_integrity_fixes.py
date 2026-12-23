@@ -1017,5 +1017,106 @@ class ExportFilenameTests(_Case):
         self.assertNotIn("2026-10-21", disposition)
 
 
+class ExportContentTests(_Case):
+    def _sheet(self, user=BOSS, **kw):
+        import asyncio
+        import io
+        from openpyxl import load_workbook
+
+        async def read(r):
+            return b"".join([chunk async for chunk in r.body_iterator])
+        ws = load_workbook(io.BytesIO(asyncio.run(read(export_tasks_excel(user=user, db=self.db, **kw))))).active
+        head = [c.value for c in ws[1]]
+        return {row[1].value: dict(zip(head, row)) for row in ws.iter_rows(min_row=2)}
+
+    def test_a_parent_the_reader_cannot_open_is_not_named(self):
+        secret = self._add("Sell the Austin site", access_level="restricted")
+        self._add("Order the survey", parent_task_id=secret.id, access_level="restricted",
+                  assignee_email=DEAN["email"], assignee_emails=[DEAN["email"]])
+        rows = self._sheet(user=DEAN)
+        self.assertEqual(list(rows), ["Order the survey"])
+        self.assertIsNone(rows["Order the survey"]["Parent Task"].value)
+        # Someone who can open it reads it, whatever the filters leave out.
+        rows = self._sheet(assignee=DEAN["email"])
+        self.assertEqual(rows["Order the survey"]["Parent Task"].value, "Sell the Austin site")
+
+    def test_a_title_is_only_ever_text(self):
+        self._add("=> Call\x0bvendor")
+        cell = self._sheet()["=> Callvendor"]["Task"]
+        self.assertEqual(cell.data_type, "s")
+
+    def test_a_subtask_is_in_its_top_level_tasks_project(self):
+        for pid, name in (("p-a", "Austin"), ("p-b", "Boise")):
+            self.db.add(models.TaskProject(id=pid, name=name, access_level="org"))
+        self.db.commit()
+        main = self._add("Main", project_id="p-b")
+        kid = self._add("Kid", parent_task_id=main.id)                       # imported: no project of its own
+        self._add("Grandkid", parent_task_id=kid.id, project_id="p-a")       # left behind by a move
+        self._add("Loose", project_id="")
+        rows = self._sheet(project_id="p-b")
+        self.assertEqual({k: r["Project"].value for k, r in rows.items()},
+                         {"Main": "Boise", "Kid": "Boise", "Grandkid": "Boise"})
+        self.assertEqual(self._sheet(project_id="p-a"), {})
+
+
+class LostWriteTests(_Case):
+    """Two people on one task at the same moment: this request read the row
+    before the other one committed."""
+
+    def _meanwhile(self, tid, **values):
+        with database.SessionLocal() as other:
+            t = other.get(models.Task, tid)
+            for k, v in values.items():
+                setattr(t, k, v)
+            other.commit()
+
+    def test_a_subtask_added_at_the_same_moment_stays_on_the_list(self):
+        main = self._add("Main")
+        self.assertEqual(main.subtask_ids or [], [])
+        self._meanwhile(main.id, subtask_ids=["theirs"])
+        mine = self._create(title="Mine", parent_task_id=main.id)
+        self.assertEqual(self._row(main.id).subtask_ids, ["theirs", mine["id"]])
+
+    def test_a_move_keeps_what_joined_either_parent_meanwhile(self):
+        one, two = self._add("One"), self._add("Two")
+        kid = self._create(title="Kid", parent_task_id=one.id)
+        self.assertEqual((one.subtask_ids, two.subtask_ids or []), ([kid["id"]], []))
+        self._meanwhile(one.id, subtask_ids=[kid["id"], "theirs"])
+        self._meanwhile(two.id, subtask_ids=["other"])
+        update_task(kid["id"], TaskUpdate(parent_task_id=two.id), BackgroundTasks(), user=BOSS, db=self.db)
+        self.assertEqual((self._row(one.id).subtask_ids, self._row(two.id).subtask_ids),
+                         (["theirs"], ["other", kid["id"]]))
+
+    def test_a_comment_posted_at_the_same_moment_is_counted(self):
+        from routers.task_util import create_comment
+        t = self._add("Talked about")
+        self.assertEqual((t.comment_ids or [], t.activity_ids or []), ([], []))
+        self._meanwhile(t.id, comment_ids=["theirs"], activity_ids=["their-line"])
+        c = create_comment(self.db, t, actor_email=BOSS["email"], body="Mine", notify=False)
+        row = self._row(t.id)
+        self.assertEqual(row.comment_ids, ["theirs", c.id])
+        self.assertEqual(row.activity_ids[0], "their-line")
+
+    def test_two_people_setting_two_fields_both_land(self):
+        self.db.query(models.TaskCustomField).delete()
+        for fid in ("site", "phase", "crew"):
+            self.db.add(models.TaskCustomField(id=fid, name=fid, type="text"))
+        self.db.commit()
+        t = self._add("Fields", custom_field_values={"site": "Austin"})
+        self.assertEqual(t.custom_field_values, {"site": "Austin"})
+        self._meanwhile(t.id, custom_field_values={"site": "Austin", "phase": "2"})
+
+        def save(**values):
+            return update_task(t.id, TaskUpdate(custom_field_values=values), BackgroundTasks(),
+                               user=BOSS, db=self.db)["customFieldValues"]
+        # The sheet sends every value it holds, with the one it is setting.
+        self.assertEqual(save(site="Austin", crew="Ana"), {"site": "Austin", "phase": "2", "crew": "Ana"})
+        # Emptied: "" from a text, select or date box, null from a number or date cell.
+        self.assertEqual(save(site="", phase="2", crew="Ana"), {"phase": "2", "crew": "Ana"})
+        self.assertEqual(save(phase=None, crew="Ana"), {"crew": "Ana"})
+        # Undo of setting one that was empty says so with a blank.
+        self.assertEqual(save(crew=""), {})
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

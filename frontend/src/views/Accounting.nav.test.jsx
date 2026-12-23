@@ -6,7 +6,7 @@ import { useState } from 'react';
 // redrawn 11/11/2026, picture 2): Dashboard (Overview / Cash / Performance /
 // Close), Reports (Report Center, Report Builder, Packages, then one flyout per
 // group - Financial Statements, Ledger & Banking, Budget vs. Actual, Review,
-// Payroll, Tax - and since 12/10/2026 the Income Statement's views in one
+// Payroll, Tax Returns - and since 12/10/2026 the Income Statement's views in one
 // flyout inside Financial Statements), Trackers (the working
 // tools), Financing, Records and Tools. The picked page never widens the bar.
 // The sub keys did not change, so old links land; the ledger search sits in
@@ -47,6 +47,7 @@ vi.mock('../components/accounting/PackagesTab', () => stub('packages'));
 vi.mock('../components/accounting/AccessTab', () => stub('access'));
 vi.mock('../components/accounting/PfsTab', () => stub('pfs'));
 vi.mock('../components/accounting/MriTab', () => stub('mri'));
+vi.mock('../components/accounting/tax/TaxReturns', () => ({ default: ({ sub }) => <div data-testid="tab-tax" data-sub={sub} /> }));
 vi.mock('../components/accounting/MreTab', () => stub('mre'));
 vi.mock('../components/accounting/LoansTab', () => stub('loans'));
 vi.mock('../components/accounting/BudgetTab', () => stub('budget'));
@@ -196,7 +197,7 @@ describe('Accounting navigation', () => {
   it('draws Reports two levels deep, the lead pages first, and the working tools under Trackers (11/11/2026)', async () => {
     render(<Harness start="overview" />);
     fireEvent.click(await screen.findByRole('button', { name: /^Reports/ }));
-    expect(menuLabels('Reports')).toEqual(['Report Center', 'Report Builder', 'Packages', 'Financial Statements', 'Ledger & Banking', 'Budget vs. Actual', 'Review', 'Payroll', 'Tax']);
+    expect(menuLabels('Reports')).toEqual(['Report Center', 'Report Builder', 'Packages', 'Financial Statements', 'Ledger & Banking', 'Budget vs. Actual', 'Review', 'Payroll', 'Tax Returns']);
     fireEvent.mouseEnter(screen.getByRole('menuitem', { name: 'Financial Statements' }));
     expect(menuLabels('Financial Statements')).toEqual([
       'Income Statement', 'Balance Sheet', 'Trial Balance', 'Statement of Cash Flows', 'Cash Position', 'Personal Financial Statements',
@@ -420,7 +421,7 @@ describe('Accounting navigation', () => {
     expect(screen.getByTestId('sub').textContent).toBe('reports');
     const center = await screen.findByTestId('tab-report-center');
     expect(screen.queryByTestId('tab-reports')).toBeNull();
-    expect(center.getAttribute('data-groups')).toBe('Report Center|Financial Statements|Ledger & Banking|Budget vs. Actual|Review|Payroll|Tax|Trackers');
+    expect(center.getAttribute('data-groups')).toBe('Report Center|Financial Statements|Ledger & Banking|Budget vs. Actual|Review|Payroll|Trackers');
     // A memorized report opened from the catalogue lands on its statement.
     fireEvent.click(screen.getByRole('button', { name: 'Open Memorized' }));
     expect(screen.getByTestId('sub').textContent).toBe('rpt-balance-sheet');
@@ -435,7 +436,7 @@ describe('Accounting navigation', () => {
     render(<Harness start="report-builder" />);
     expect(await screen.findByTestId('tab-report-builder')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /^Reports/ }));
-    expect(menuLabels('Reports')).toEqual(['Report Center', 'Report Builder', 'Packages', 'Financial Statements', 'Ledger & Banking', 'Budget vs. Actual', 'Review', 'Tax']);
+    expect(menuLabels('Reports')).toEqual(['Report Center', 'Report Builder', 'Packages', 'Financial Statements', 'Ledger & Banking', 'Budget vs. Actual', 'Review', 'Tax Returns']);
   });
 
   // 12/09/2026 (Neil): no page line under the header - the lit tab names the
@@ -449,6 +450,15 @@ describe('Accounting navigation', () => {
     render(<Harness start="rpt-bank-activity:11310:32000:2026-09-01:2026-09-30" />);
     await screen.findByTestId('tab-reports');
     expect(screen.getByRole('button', { name: /^Reports/ }).textContent).toBe('ReportsBank Activity');
+  });
+
+  it('opens Tax Returns, keeps a return\'s own address, and lands the retired draft reports there (Neil, 12/22/2026)', async () => {
+    const { unmount } = render(<Harness start="tax-returns:2025:90000" />);
+    expect((await screen.findByTestId('tab-tax')).getAttribute('data-sub')).toBe('tax-returns:2025:90000');
+    expect(screen.getByRole('button', { name: /^Reports/ }).textContent).toBe('ReportsTax Returns');
+    unmount();
+    render(<Harness start="rpt-tax-1065-l" />);
+    expect((await screen.findByTestId('tab-tax')).getAttribute('data-sub')).toBe('tax-returns');
   });
 
   it('names nothing for a link that no menu holds', async () => {

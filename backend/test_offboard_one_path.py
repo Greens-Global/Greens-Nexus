@@ -156,6 +156,29 @@ class OffboardIsTheOnlyPath(unittest.TestCase):
         self.assertEqual(r.status_code, 409, r.text)
         self.assertEqual(self.calls, [])
 
+    def test_someone_still_working_here_on_another_record_keeps_their_work(self):
+        # Two People records, one address (12/22/2026): leaving one job is
+        # not leaving - no handover, and they stay on their teams and projects.
+        db = database.SessionLocal()
+        try:
+            db.add(models.NexusEmployee(id="e-second", first_name="Lee", last_name="Ver", work_email=LEAVER,
+                                        company=CO, status="active", deleted_at=""))
+            db.add(models.TaskProject(id="p-kept", name="Theirs", owner_email=BOSS, member_emails=[LEAVER]))
+            db.add(models.TaskTeam(id="t-kept", name="Crew", member_emails=[LEAVER]))
+            db.commit()
+            r = self._offboard(hle._today())
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual(self._row().status, "offboarded")
+            self.assertNotIn("tasks", self._kinds())
+            db.expire_all()
+            self.assertEqual(db.get(models.TaskProject, "p-kept").member_emails, [LEAVER])
+            self.assertEqual(db.get(models.TaskTeam, "t-kept").member_emails, [LEAVER])
+        finally:
+            db.query(models.TaskProject).delete()
+            db.query(models.TaskTeam).delete()
+            db.commit()
+            db.close()
+
     def test_a_termination_date_is_required(self):
         r = self._offboard("")
         self.assertEqual(r.status_code, 400, r.text)

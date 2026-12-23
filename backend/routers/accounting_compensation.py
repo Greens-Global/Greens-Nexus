@@ -133,6 +133,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import event
 from sqlalchemy.orm import Session
@@ -865,14 +866,92 @@ def like_for_like(months: list[str], today: str) -> tuple[list, list, str, str]:
     return cut(year_slices(months), through), cut(year_slices(prior_months), prior_through), through, prior_through
 
 
+# ── Reading the ledger inside its time limit (Neil, 12/22/2026) ──────────────
+# "It keeps bugging out by saying there's too many ledger lines to finish in
+# time". The accounting database stops a statement at 8 seconds. This report
+# sent its four reads at the same moment, each adding up EVERY ledger line of
+# the year only to leave out the ones with no employee, and they slowed each
+# other past the limit (all four canceled together). Now:
+#   - a read asks for the lines that carry an employee (every code on the
+#     ledger), measured at under half the time for the same rows;
+#   - LEDGER_READS of them run at once, the rest wait their turn;
+#   - a read the ledger still stops is asked again as two halves of its dates,
+#     and the halves are added up - the figures are sums, so nothing changes.
+LEDGER_READS = 2
+MAX_SPLITS = 2                  # a year in at most four quarters
+MAX_FILTER_CODES = 600          # they travel in the address
+LEDGER_BUSY = "The ledger is busy and did not answer in time. Wait a moment, then press Retry."
+_READ_SEM: dict[int, asyncio.Semaphore] = {}   # one per event loop (accounting_loans._sem)
+
+
+def _read_sem() -> asyncio.Semaphore:
+    key = id(asyncio.get_running_loop())
+    if key not in _READ_SEM:
+        _READ_SEM.clear()
+        _READ_SEM[key] = asyncio.Semaphore(LEDGER_READS)
+    return _READ_SEM[key]
+
+
+async def _ledger_codes() -> str:
+    """Every employee code on the ledger, for the `employee` filter. '' (no
+    filter: slower, the same figures) when the list cannot be read or cannot
+    travel - a code left out would be a person left out."""
+    try:
+        data = await accounting._acct_get("/api/internal/reports/dimensions", {"kind": "employee"})
+    except (HTTPException, httpx.HTTPError):
+        return ""
+    codes = [str(v.get("code") or "") for v in data.get("values") or []]
+    if not codes or len(codes) > MAX_FILTER_CODES or any(not c.strip() or c != c.strip() or "," in c for c in codes):
+        return ""
+    return ",".join(sorted(codes))
+
+
+def halves(f: str, t: str) -> Optional[tuple]:
+    """((from, to), (from, to)) - the dates cut in two, or None for one day. Pure."""
+    a, b = date.fromisoformat(f), date.fromisoformat(t)
+    if a >= b:
+        return None
+    mid = a + (b - a) // 2
+    return (f, mid.isoformat()), ((mid + timedelta(days=1)).isoformat(), t)
+
+
+def add_buckets(first: dict, second: dict) -> dict:
+    """Two buckets answers for two stretches of dates -> the one answer for
+    both: debits and credits summed per account and bucket. Pure."""
+    rows: dict[tuple, dict] = {}
+    for r in [*(first.get("rows") or []), *(second.get("rows") or [])]:
+        key = (r.get("account_no"), r.get("bucket"))
+        if key in rows:
+            rows[key]["debit"] = _r2(_r2(rows[key].get("debit")) + _r2(r.get("debit")))
+            rows[key]["credit"] = _r2(_r2(rows[key].get("credit")) + _r2(r.get("credit")))
+        else:
+            rows[key] = dict(r)
+    return {**first, "to": second.get("to"), "rows": list(rows.values()), "labels": {**(first.get("labels") or {}), **(second.get("labels") or {})}}
+
+
+async def _in_time(params: dict, splits: int = MAX_SPLITS) -> dict:
+    try:
+        async with _read_sem():
+            return await accounting._acct_get("/api/internal/reports/buckets", params)
+    except accounting.UpstreamError as e:
+        if not e.timed_out:
+            raise
+        cut = halves(params["from"], params["to"]) if splits else None
+        if not cut:
+            raise HTTPException(status_code=424, detail=LEDGER_BUSY) from None
+    one, two = await asyncio.gather(*[_in_time({**params, "from": f, "to": t}, splits - 1) for f, t in cut])
+    return add_buckets(one, two)
+
+
 async def _buckets(scope_loc, f: str, t: str, by: str, payroll: bool = False, employee: str = "") -> dict:
+    """`employee`: one code, or several with commas; '' = every line."""
     location, locs = scope_loc
     params = {"from": f, "to": t, "by": by, "location": location, "locations": locs}
     if employee:
         params["employee"] = employee
     if payroll:
         params["journals"] = ",".join(PAYROLL_JOURNALS)
-    return await accounting._acct_get("/api/internal/reports/buckets", params)
+    return await _in_time(params)
 
 
 def _or_none(answer):
@@ -887,16 +966,17 @@ async def compensation_report(from_: str = Query(alias="from"), to: str = Query(
     the months [from, to] (YYYY-MM, at most 12) and the same months a year
     before, like for like (like_for_like). Per calendar year in each period:
     one buckets read of every journal for what the person cost and one of the
-    payroll journal for their side of pay, all side by side. A payroll-journal
+    payroll journal for their side of pay (_in_time). A payroll-journal
     read that fails leaves Net Pay not known (`paycheckRead` false) - the
     cost side still shows."""
     months = month_list(from_, to)
     cur, prior, through, prior_through = like_for_like(months, pacific_today())
     slices = [("cur", *x) for x in cur] + [("prior", *x) for x in prior]
     where = await _limit(scope, None, None)
+    codes = await _ledger_codes()
     answers = await asyncio.gather(
-        *[_buckets(where, f, t, "employee") for (_k, _y, f, t) in slices],
-        *[_buckets(where, f, t, "employee", payroll=True) for (_k, _y, f, t) in slices], return_exceptions=True)
+        *[_buckets(where, f, t, "employee", employee=codes) for (_k, _y, f, t) in slices],
+        *[_buckets(where, f, t, "employee", payroll=True, employee=codes) for (_k, _y, f, t) in slices], return_exceptions=True)
     full, pj = answers[:len(slices)], [_or_none(a) for a in answers[len(slices):]]
     for a in full:
         if isinstance(a, BaseException):
@@ -1040,16 +1120,47 @@ NOT_ONE_PERSON = ("The ledger answered with more than this one employee's lines,
                   "somebody else's figures. Run it again; if it says this again, tell IT.")
 
 
-def only_them(whole: dict, years: dict, code: str):
-    """Refuse (424) unless the reads are this employee's alone: every bucket
-    of the by-employee read is this code, and the by-year read adds up to the
-    same debits and credits. Never show a sum that might be everybody's."""
-    rows = whole.get("rows") or []
-    if any(employee_code(r.get("bucket")).upper() != code.upper() for r in rows):
+def only_them(answer: dict, code: str):
+    """Refuse (424) unless a by-employee read is this employee's alone: every
+    bucket of it is this code. Never show a sum that might be everybody's."""
+    if any(employee_code(r.get("bucket")).upper() != code.upper() for r in answer.get("rows") or []):
         raise HTTPException(status_code=424, detail=NOT_ONE_PERSON)
-    for k in ("debit", "credit"):
-        if abs(sum(_r2(r.get(k)) for r in rows) - sum(_r2(r.get(k)) for r in years.get("rows") or [])) > 0.05:
-            raise HTTPException(status_code=424, detail=NOT_ONE_PERSON)
+
+
+def as_years(reads: list[tuple], code: str) -> dict:
+    """[(year, that year's by-employee buckets for ONE employee)] -> the one
+    answer by year (bucket YYYY-01-01) by_period takes, each checked to be
+    this employee's alone. Pure."""
+    rows, labels = [], {}
+    for y, a in reads:
+        only_them(a, code)
+        rows += [{**r, "bucket": f"{y}-01-01"} for r in a.get("rows") or []]
+        labels.update(a.get("labels") or {})
+    return {"rows": rows, "labels": labels}
+
+
+async def _ledger_years(scope_loc, code: str, today: str) -> list[tuple[int, str, str]]:
+    """The calendar years to read for one employee, [(year, first day, last
+    day)], from their first line on the ledger through today. Every year at
+    once took the ledger 15 seconds against its limit of 8 (12/22/2026), so
+    each is its own read. The search lists the newest line first: its last
+    line is the first one posted."""
+    location, locs = scope_loc
+
+    async def ask(offset: int) -> dict:
+        async with _read_sem():
+            return await accounting._acct_get("/api/internal/search", {"employee": code, "location": location, "locations": locs, "offset": offset, "limit": 1})
+    first = FIRST_LEDGER_DAY
+    try:
+        newest = await ask(0)
+        total = int(newest.get("total") or 0)
+        if not total:
+            return []
+        oldest = (await ask(total - 1)).get("rows") if total > 1 else newest.get("rows")
+        first = date.fromisoformat(str((oldest or [{}])[0].get("entry_date") or "")[:10]).isoformat()
+    except (HTTPException, httpx.HTTPError, ValueError):
+        pass        # not known: read from the first year the books could have
+    return [(y, f"{y}-01-01", min(f"{y}-12-31", today)) for y in range(int(first[:4]), int(today[:4]) + 1)]
 
 
 @router.get("/person")
@@ -1067,23 +1178,24 @@ async def compensation_person(code: str = Query(...), from_: str = Query(alias="
     first, through = f"{months[0]}-01", min(month_end(months[-1]), today)
     where = await _limit(scope, None, None)
     period = first <= through
-    reads = [_buckets(where, FIRST_LEDGER_DAY, today, "employee", employee=code),
-             _buckets(where, FIRST_LEDGER_DAY, today, "year", employee=code),
-             _buckets(where, FIRST_LEDGER_DAY, today, "year", payroll=True, employee=code)]
+    years_on = await _ledger_years(where, code, today)
+    n = len(years_on)
+    reads = [_buckets(where, f, t, "employee", employee=code) for _y, f, t in years_on]
+    reads += [_buckets(where, f, t, "employee", payroll=True, employee=code) for _y, f, t in years_on]
     if period:
         reads += [_buckets(where, first, through, "month", employee=code),
                   _buckets(where, first, through, "month", payroll=True, employee=code),
                   _buckets(where, first, through, "vendor", employee=code)]
     answers = await asyncio.gather(*reads, return_exceptions=True)
-    for a in answers[:2]:
+    for a in answers[:n]:
         if isinstance(a, BaseException):
             raise a
-    whole, years = answers[0], answers[1]
-    only_them(whole, years, code)
-    got = [_or_none(a) for a in answers[2:]] + [None] * 3
-    pj_years, by_month, pj_months, vendors = got[0], got[1], got[2], got[3]
-    labels = whole.get("labels") or {}
-    ledger_name = next((_own_name(r.get("bucket"), labels) for r in whole.get("rows") or [] if _own_name(r.get("bucket"), labels)), "")
+    keys = [y for y, _f, _t in years_on]
+    years = as_years(list(zip(keys, answers[:n])), code)
+    pj = [_or_none(a) for a in answers[n:2 * n]]
+    pj_years = None if any(a is None for a in pj) else as_years(list(zip(keys, pj)), code)
+    by_month, pj_months, vendors = ([_or_none(a) for a in answers[2 * n:]] + [None] * 3)[:3]
+    ledger_name = next((name for a in answers[:n] for r in a.get("rows") or [] if (name := _own_name(r.get("bucket"), a.get("labels") or {}))), "")
     info, entries, held, failed = await asyncio.to_thread(_person_side, code.upper(), ledger_name)
     if pj_years is None or (period and pj_months is None):
         failed.append("payroll journal")

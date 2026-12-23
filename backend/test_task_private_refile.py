@@ -9,6 +9,9 @@ on the destination alone, and everyone is an editor of an org-wide project:
 so an assignee refused "make this visible to everyone" could publish the same
 task by picking a project.
 
+The subtasks go with their task (12/22/2026): left behind, they stayed with
+the old project's people and went to the Recycle Bin when it was deleted.
+
 Throwaway SQLite, no network.  python -m pytest test_task_private_refile.py
 """
 import os
@@ -70,6 +73,11 @@ class PrivateRefile(unittest.TestCase):
         self.second = models.TaskProject(id="second", name="Also Company Wide", access_level="org",
                                          owner_email=MANAGER["email"], created_at=now, modified_at=now)
         self.db.add_all([self.everyone, self.second])
+        self.db.query(models.TaskSection).delete()
+        for pid in ("p1", "p2"):
+            self.db.add(models.TaskProject(id=pid, name=pid, access_level="restricted", owner_email=OWNER["email"],
+                                           created_at=now, modified_at=now))
+            self.db.add(models.TaskSection(id=f"s-{pid}", project_id=pid, name="Doing", position=0, created_at=now))
         self.db.commit()
         cache.settings_config.invalidate()
 
@@ -157,6 +165,94 @@ class PrivateRefile(unittest.TestCase):
         private = self.task()
         self.bulk([private.id], OWNER, project_id="everyone")
         self.assertEqual(self.db.get(models.Task, private.id).project_id, "everyone")
+
+    # ── the subtasks go too (12/22/2026) ──────────────────────────────────
+    def child(self, parent, **kw):
+        kw.setdefault("access_level", "org")
+        kw.setdefault("project_id", parent.project_id)
+        c = self.task(title=kw.pop("title", "Child"), parent_task_id=parent.id, **kw)
+        parent.subtask_ids = [*(parent.subtask_ids or []), c.id]
+        self.db.commit()
+        return c
+
+    def row(self, t):
+        self.db.expire_all()
+        return self.db.query(models.Task).execution_options(include_deleted=True).filter_by(id=t.id).one()
+
+    def tree(self):
+        main = self.task(title="Main", access_level="org", project_id="p1")
+        kid = self.child(main, section_id="s-p1", team_id="team-1", project_ids=["second"])
+        grand = self.child(kid, title="Grand")
+        blank = self.child(main, title="Blank", project_id="")
+        binned = self.child(main, title="Binned", deleted_at=now_iso())
+        return main, kid, grand, blank, binned
+
+    def check_moved(self, kid, grand, blank, binned):
+        k = self.row(kid)
+        self.assertEqual((k.project_id, k.section_id, k.team_id, k.project_ids), ("p2", "", "", ["second"]))
+        self.assertEqual(self.row(grand).project_id, "p2")
+        self.assertEqual(self.row(blank).project_id, "")      # still reached through its parent
+        self.assertEqual(self.row(binned).project_id, "p2")
+        moved = [a for a in self.db.query(models.TaskActivity).filter_by(entity_id=kid.id).all()
+                 if (a.field_change or {}).get("field") == "projectId"]
+        self.assertEqual([(a.field_change["from"], a.field_change["to"]) for a in moved], [("p1", "p2")])
+
+    def test_one_task_takes_its_subtree(self):
+        main, *rest = self.tree()
+        self.patch(main, OWNER, project_id="p2")
+        self.check_moved(*rest)
+
+    def test_bulk_move_to_takes_each_subtree(self):
+        main, *rest = self.tree()
+        self.bulk([main.id], OWNER, project_id="p2")
+        self.check_moved(*rest)
+
+    def test_a_subtask_in_the_same_batch_as_its_parent_moves_once(self):
+        main, *rest = self.tree()
+        self.bulk([main.id, rest[0].id], OWNER, project_id="p2")
+        self.check_moved(*rest)
+
+    def test_deleting_the_old_project_leaves_the_moved_subtasks_alone(self):
+        from routers import task_projects as P
+        main, kid, grand, *_ = self.tree()
+        self.patch(main, OWNER, project_id="p2")
+        P.delete_project("p1", user=OWNER, db=self.db)
+        for t in (main, kid, grand):
+            self.assertFalse(self.row(t).deleted_at)
+
+    def test_a_private_subtask_the_mover_may_not_open_up_refuses_the_move(self):
+        main = self.task(title="Main", access_level="org")
+        kid = self.child(main, access_level="restricted", owner_email=MANAGER["email"], created_by=MANAGER["email"])
+        self.refused(lambda: self.patch(main, HELPER, project_id="everyone"))
+        self.refused(lambda: self.bulk([main.id], HELPER, project_id="everyone"))
+        self.assertEqual(self.row(main).project_id, "")
+        self.assertFalse(self.sees(BYSTANDER, kid))
+        self.patch(main, MANAGER, project_id="everyone")
+        self.assertEqual(self.row(main).project_id, "everyone")
+
+    def test_moving_and_making_private_in_one_edit_does_both(self):
+        main, kid, *_ = self.tree()
+        self.patch(main, OWNER, project_id="p2", access_level="restricted")
+        k = self.row(kid)
+        self.assertEqual((k.project_id, k.access_level, k.narrowed_by), ("p2", "restricted", main.id))
+
+    def test_bulk_move_to_leaves_a_task_already_there_as_it_is(self):
+        here = self.task(title="Here", access_level="org", project_id="p2", section_id="s-p2", team_id="team-2")
+        there = self.task(title="There", access_level="org", project_id="p1", section_id="s-p1", team_id="team-1")
+        kid = self.child(here, project_id="", team_id="team-2")   # in p2 through its parent
+        self.bulk([here.id, there.id, kid.id], OWNER, project_id="p2")
+        self.assertEqual((self.row(here).section_id, self.row(here).team_id), ("s-p2", "team-2"))
+        self.assertEqual((self.row(there).project_id, self.row(there).section_id, self.row(there).team_id),
+                         ("p2", "", ""))
+        self.assertEqual(self.row(kid).team_id, "team-2")
+
+    def test_a_section_sent_with_the_project_is_kept(self):
+        t = self.task(access_level="org", project_id="p1", section_id="s-p1")
+        self.bulk([t.id], OWNER, project_id="p2", section_id="s-p2")
+        self.assertEqual(self.row(t).section_id, "s-p2")
+        with self.assertRaises(HTTPException) as caught:     # never another project's
+            self.bulk([t.id], OWNER, project_id="p1", section_id="s-p2")
+        self.assertEqual(caught.exception.status_code, 422)
 
 
 if __name__ == "__main__":

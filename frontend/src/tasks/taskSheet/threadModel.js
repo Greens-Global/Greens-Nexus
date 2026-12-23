@@ -69,20 +69,41 @@ export function buildTaskThread({ comments, activity, customFields = [], view = 
   return { pinned, rows };
 }
 
-/** The comments, read once per task and again on every reload().
- *  -> [comments (null while the first read is out), reload] */
-export function useTaskComments(taskId, getComments) {
-  const [state, setState] = useState({ for: null, list: null });
+/** What changes on a task when anybody comments on it, edits, resolves or
+ *  reacts to a comment: the server moves modifiedAt for each. */
+export const commentStamp = (task) => `${task?.modifiedAt || ''}:${(task?.commentIds || []).length}`;
+
+/** The comments, read once per task, again on every reload(), and again when
+ *  `stamp` moves (commentStamp - somebody else commented while the task is
+ *  open). A failed read keeps what was read before and says so. Posting moves
+ *  the stamp while reload() is still reading, so an answer is dropped only
+ *  when a later one is already on screen, never because another was asked for
+ *  - or your own comment waited for the second read.
+ *  -> [comments (null until a read lands), reload, failed] */
+export function useTaskComments(taskId, getComments, stamp = '') {
+  const [state, setState] = useState({ for: null, list: null, failed: false });
   const [tick, setTick] = useState(0);
   const read = useRef(getComments);
   useEffect(() => { read.current = getComments; });
+  const order = useRef({ task: null, asked: 0, shown: 0 });
   useEffect(() => {
     let live = true;
+    const o = order.current;
+    o.task = taskId;
+    const turn = o.asked += 1;
     Promise.resolve(read.current?.(taskId))
-      .then((r) => { if (live) setState({ for: taskId, list: Array.isArray(r) ? r : [] }); })
-      .catch(() => { if (live) setState((s) => ({ for: taskId, list: s.for === taskId && s.list ? s.list : [] })); });
+      .then((r) => {
+        if (o.task !== taskId || turn < o.shown) return;
+        o.shown = turn;
+        setState({ for: taskId, list: Array.isArray(r) ? r : [], failed: false });
+      })
+      .catch(() => { if (live) setState((s) => ({ for: taskId, list: s.for === taskId ? s.list : null, failed: true })); });
     return () => { live = false; };
-  }, [taskId, tick]);
-  const reload = useCallback(() => setTick((n) => n + 1), []);
-  return [state.for === taskId ? state.list : null, reload];
+  }, [taskId, tick, stamp]);
+  const reload = useCallback(() => {
+    setState((s) => (s.failed ? { ...s, failed: false } : s));
+    setTick((n) => n + 1);
+  }, []);
+  const mine = state.for === taskId;
+  return [mine ? state.list : null, reload, mine && state.failed];
 }

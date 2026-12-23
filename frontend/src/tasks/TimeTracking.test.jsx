@@ -68,6 +68,16 @@ describe('TimeTracking', () => {
     expect(screen.getByText(/running on "Other job"/)).toBeInTheDocument();
   });
 
+  it('keeps a typed note when the timer had already stopped (12/22/2026)', async () => {
+    store.runningTimer = { entry: { id: 'e1', taskId: 't1', startedAt: new Date().toISOString(), running: true }, task };
+    store.stopTimer.mockResolvedValue(null);
+    render(<TimeTracking task={task} />);
+    await screen.findByText('No time logged yet.');
+    fireEvent.change(screen.getByLabelText('Timer note'), { target: { value: 'wiring' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Stop/ })); });
+    expect(screen.getByLabelText('Timer note').value).toBe('wiring');
+  });
+
   it('logs typed minutes and hands the task back to the store', async () => {
     calls.add.mockResolvedValue({ entry: { id: 'e9', minutes: 90, note: 'calls', startedAt: '2026-10-10T12:00:00Z', personId: 'me@greensglobal.com' }, task: { ...task, actualHours: 2, timeEntryCount: 1 } });
     render(<TimeTracking task={task} />);

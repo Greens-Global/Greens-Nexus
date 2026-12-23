@@ -181,6 +181,21 @@ class PlumbingCase(_Harness):
         self.assertEqual(out["total"], 1)
         self.assertEqual([r["subject"] for r in out["rows"]], [f"About {C1}"])
 
+    def test_so_does_the_log_of_emailed_replies(self):
+        self.db.query(models.TaskInboundEmail).delete()
+        for tid, co in (("t-in-1", C1), ("t-in-2", C2)):
+            self.db.add(models.Task(id=tid, title=f"Task {co}", company_id=co, created_by=SUPER))
+            self.db.add(models.TaskInboundEmail(id=str(uuid.uuid4()), internet_message_id=tid, task_id=tid,
+                                                subject=f"Re {co}", status="posted", processed_at="2026-11-02T10:00:00"))
+        self.db.add(models.TaskInboundEmail(id=str(uuid.uuid4()), internet_message_id="none", task_id="",
+                                            subject="Matched nothing", status="rejected",
+                                            processed_at="2026-11-02T10:00:00"))
+        self.db.commit()
+        self.assertEqual(self.client.get("/tasks/inbound/log").json()["total"], 3)
+        self._as(ADMIN)
+        out = self.client.get("/tasks/inbound/log").json()
+        self.assertEqual((out["total"], [r["subject"] for r in out["rows"]]), (1, [f"Re {C1}"]))
+
 
 class ScheduledEmailCase(_Harness):
     def test_mode_and_test_recipients_are_a_super_administrator_s(self):

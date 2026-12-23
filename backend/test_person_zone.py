@@ -213,9 +213,12 @@ class PersonZoneTests(unittest.TestCase):
             self.assertEqual(str(sign_in_watch.person_zone(db, SAM)), "Asia/Kolkata")
             self.assertNotEqual(before_item, "Asia/Kolkata")
             self.assertNotEqual(before_kb, "Asia/Kolkata")
-            # Task reminder emails keep their own zone (task_notify_prefs).
+            # Task reminder emails follow it too (12/22/2026), until another
+            # zone is picked for them (task_notify_prefs).
             import task_notify_prefs
-            self.assertEqual(task_notify_prefs.load(db, SAM)["timezone"], task_notify_prefs.DEFAULT_TZ)
+            self.assertEqual(task_notify_prefs.load(db, SAM)["timezone"], "Asia/Kolkata")
+            task_notify_prefs.save(db, SAM, {"timezone": "America/Denver"})
+            self.assertEqual(task_notify_prefs.load(db, SAM)["timezone"], "America/Denver")
         finally:
             kb_core._zones.clear()
             db.close()
