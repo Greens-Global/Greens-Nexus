@@ -50,7 +50,19 @@ BOSS = {"email": "boss@greensglobal.com", "level": 3}
 BEMP = {"email": "bemp@greensglobal.com", "level": 1}
 COA, COB = "co-a", "co-b"
 
-_UTC = datetime.now(timezone.utc).date()
+# One clock for the whole file: a run that crosses midnight UTC would leave
+# TODAY a day behind the server's (GitHub, 12/22/2026).
+_NOW = datetime.now(timezone.utc)
+
+
+class _Clock(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return _NOW.astimezone(tz) if tz else _NOW.replace(tzinfo=None)
+
+
+M.datetime = item_due.datetime = _Clock
+_UTC = _NOW.date()
 TODAY = _UTC.isoformat()
 TOMORROW = (_UTC + timedelta(days=1)).isoformat()
 YESTERDAY = (_UTC - timedelta(days=1)).isoformat()
