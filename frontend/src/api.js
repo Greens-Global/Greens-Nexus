@@ -3480,6 +3480,7 @@ export const api = {
   perfOneOnOne: (id) => req(`/performance/one-on-ones/${encodeURIComponent(id)}`),
   perfOneOnOneCreate: (data) => req("/performance/one-on-ones", { method: "POST", body: JSON.stringify(data), timeoutMs: 60000 }),
   perfOneOnOneEnd: (id) => req(`/performance/one-on-ones/${encodeURIComponent(id)}/end`, { method: "POST", timeoutMs: 60000 }),
+  perfOneOnOneMove: (id, data) => req(`/performance/one-on-ones/${encodeURIComponent(id)}/reschedule`, { method: "POST", body: JSON.stringify(data), timeoutMs: 60000 }),
   perfMeetingUpdate: (id, data) => req(`/performance/meetings/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) }),
   perfAgendaAdd: (meetingId, text) => req(`/performance/meetings/${encodeURIComponent(meetingId)}/agenda`, { method: "POST", body: JSON.stringify({ text }) }),
   perfAgendaUpdate: (id, data) => req(`/performance/agenda/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) }),

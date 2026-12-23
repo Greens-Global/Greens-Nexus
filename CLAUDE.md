@@ -1913,7 +1913,13 @@ keep the diff minimal.
   read. A 1:1's action item - words, whose it is, due date, or taken off - by
   whoever added it, whoever it is for, or the manager; its Task changes with
   it through the task module's own update, and stays in Tasks when the item is
-  taken off. A talking point and a win by whoever wrote it. A goal's progress
+  taken off. A 1:1's day and time by the manager: just this one, or it and
+  every one after (length, how often and title with it). The meeting keeps
+  its agenda, notes and items; Teams moves FIRST and a refusal changes
+  nothing in Nexus; "every one after" ends the old Teams series the day
+  before and makes a new one, so past ones stay on both calendars. One moved
+  by itself keeps its place in the series (`moved_from`) - the next one never
+  lands on the slot it left. A talking point and a win by whoever wrote it. A goal's progress
   update by whoever wrote it, nobody else: the note on any, the number on the
   newest only (the goal moves with it), and it says "edited". Reviews,
   feedback, kudos and started plans are records and keep their own rules.

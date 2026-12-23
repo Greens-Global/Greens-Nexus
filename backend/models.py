@@ -9408,6 +9408,7 @@ class PerfMeeting(Base):
     notes_at         = Column(String, default="")
     done_at          = Column(String, default="")
     agenda_nudged_at = Column(String, default="")                      # "your 1:1 tomorrow has no agenda" sent
+    moved_from       = Column(String, default="")                      # the series' own slot (UTC) when only this one was moved
     created_at       = Column(String, default="")
 
 

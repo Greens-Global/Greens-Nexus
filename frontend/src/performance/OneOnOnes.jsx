@@ -13,6 +13,7 @@ import { NX } from '../tasks/theme';
 import { CADENCES, localTimeZone, LBL, muted } from './lib';
 import DictateButton from '../components/DictateButton';
 import { confirmDiscard, dropWork, hasDirtyDialog } from '../lib/dialogGuard';
+import LoadingButton from '../ui/LoadingButton';
 import { EditLine, RowButtons } from './EditLine';
 
 const MEETING_STATUS = {
@@ -171,6 +172,87 @@ function Agenda({ meeting, series, onChange, toastOk, toastErr }) {
   );
 }
 
+// The day and time boxes read the meeting on this device's clock, as the 1:1 shows it.
+const two = (n) => String(n).padStart(2, '0');
+function dayAndTime(iso) {
+  const d = new Date(iso);
+  return { day: `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`, time: `${two(d.getHours())}:${two(d.getMinutes())}` };
+}
+
+// Change the day or time (Neil, 12/22/2026): this one meeting, or it and every
+// one after. The agenda, notes and action items stay with the meeting, and the
+// Teams invite moves with it - or nothing moves at all.
+export function MoveOneOnOneModal({ series, meeting, onClose, onMoved, toastOk }) {
+  const was = useMemo(() => dayAndTime(meeting.at), [meeting.at]);
+  const repeats = series.cadence !== 'once';
+  const [scope, setScope] = useState('one');
+  const [day, setDay] = useState(was.day);
+  const [time, setTime] = useState(was.time);
+  const [length, setLength] = useState(series.durationMin || 30);
+  const [cadence, setCadence] = useState(series.cadence);
+  const [title, setTitle] = useState(series.title || '');
+  const [err, setErr] = useState('');
+  const whole = !repeats || scope === 'all';
+  const changed = day !== was.day || time !== was.time
+    || (whole && (Number(length) !== (series.durationMin || 30) || cadence !== series.cadence || title.trim() !== (series.title || '')));
+  async function send() {
+    if (!day || !time) { setErr('Pick the day and time.'); return null; }
+    setErr('');
+    try {
+      const out = await api.perfOneOnOneMove(series.id, { meeting_id: meeting.id, start_local: `${day}T${time}`, time_zone: localTimeZone(), scope: whole ? 'all' : 'one',
+        ...(whole ? { cadence, duration_min: Number(length), title: title.trim() } : {}) });
+      toastOk?.(out.teamsMeeting && !out.graphError ? '1:1 changed - the Teams invite moved with it.' : '1:1 changed in Nexus.');
+      return out;
+    } catch (e) { setErr(e?.message || 'Could not change the 1:1.'); throw e; }
+  }
+  const save = async () => { const out = await send(); return out ? () => onMoved(out) : false; };
+  const lengths = [...new Set([15, 30, 45, 60, series.durationMin || 30])].sort((a, b) => a - b);
+  return (
+    <Modal title="Change Day or Time" onClose={onClose} zIndex={4100} isDirty={changed} onSave={() => save().then((f) => typeof f === 'function' && f()).catch(() => {})}
+      footer={<>
+        <button type="button" className="secondary-btn" onClick={onClose}>Cancel</button>
+        <LoadingButton onClick={save} disabled={!changed} busyLabel="Changing…" doneLabel="Changed">Change 1:1</LoadingButton>
+      </>}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 18, flex: 1 }}>
+        {err && <ErrorBanner message={err} />}
+        <div style={{ fontSize: 14 }}>With {series.withName}, now on {formatDateTime(meeting.at)}.</div>
+        {repeats && (
+          <div role="radiogroup" aria-label="What to Change" style={{ display: 'grid', gap: 10 }}>
+            {[['one', 'Just This One', 'The ones after it stay as they are.'],
+              ['all', 'This One and Every One After', 'The day, time, length and how often, from here on. Past ones stay as they were.']].map(([key, label, hint]) => (
+                <label key={key} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
+                  <input type="radio" name="move-scope" data-nx-noguard="" checked={scope === key} onChange={() => setScope(key)} style={{ marginTop: 3 }} />
+                  <span><span style={{ display: 'block', fontSize: 14, fontWeight: 600 }}>{label}</span><span style={muted}>{hint}</span></span>
+                </label>
+              ))}
+          </div>
+        )}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
+          <div style={field}>
+            <span style={LBL}>Day</span>
+            <span className="form-input" style={{ display: 'flex', alignItems: 'center' }}>
+              <DateField value={day} onChange={(v) => setDay(v || '')} noPast placeholder="Pick a day" title="Day" style={{ width: '100%' }} />
+            </span>
+          </div>
+          <label style={field}><span style={LBL}>Time</span><TimeField value={time} onChange={setTime} ariaLabel="Time" /></label>
+          {whole && <>
+            <label style={field}>
+              <span style={LBL}>Length</span>
+              <select className="form-input" value={length} onChange={e => setLength(e.target.value)}>{lengths.map(m => <option key={m} value={m}>{m} Minutes</option>)}</select>
+            </label>
+            <label style={field}>
+              <span style={LBL}>Repeats</span>
+              <select className="form-input" value={cadence} onChange={e => setCadence(e.target.value)}>{CADENCES.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}</select>
+            </label>
+          </>}
+        </div>
+        {whole && <label style={field}><span style={LBL}>Title</span><input className="form-input" value={title} onChange={e => setTitle(e.target.value)} /></label>}
+        <div style={{ ...muted, lineHeight: 1.5 }}>The agenda, notes and action items stay with the meeting. {series.withName.split(' ')[0]} gets a notice in Nexus{series.teamsMeeting ? ' and the changed invite from Outlook' : ''}.</div>
+      </div>
+    </Modal>
+  );
+}
+
 // An action item changed where it stands (Neil, 12/22/2026): the words, whose
 // it is, the due date. One that is a Task changes there too.
 function ActionEdit({ item, pair, onSave, onClose }) {
@@ -265,6 +347,7 @@ function MeetingPane({ meeting, series, onChange, toastOk, toastErr }) {
   const privRef = useRef(null);
   const [priv, setPriv] = useState(meeting.privateNotes || '');
   const [busy, setBusy] = useState(false);
+  const [moving, setMoving] = useState(false);
   const isManager = series.side === 'manager';
   const live = !!series.current;
   const dirty = shared !== meeting.sharedNotes || (isManager && priv !== (meeting.privateNotes || ''));
@@ -312,11 +395,17 @@ function MeetingPane({ meeting, series, onChange, toastOk, toastErr }) {
             <Check size={14} /> Mark as Done
           </button>
         )}
+        {live && meeting.status === 'scheduled' && isManager && new Date(meeting.at) > new Date() && (
+          <button type="button" className="secondary-btn" disabled={busy} onClick={() => setMoving(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <CalendarClock size={14} /> Change Day or Time
+          </button>
+        )}
         {live && meeting.status === 'scheduled' && isManager && (
           <button type="button" className="secondary-btn" disabled={busy} onClick={() => patch({ status: 'canceled' }, 'Meeting canceled in Nexus.')}>Cancel This One</button>
         )}
       </div>
       <Actions meeting={meeting} series={series} onChange={onChange} toastOk={toastOk} toastErr={toastErr} />
+      {moving && <MoveOneOnOneModal series={series} meeting={meeting} toastOk={toastOk} onClose={() => setMoving(false)} onMoved={(out) => { setMoving(false); onChange(out); }} />}
     </div>
   );
 }
@@ -361,6 +450,9 @@ export function OneOnOneModal({ seriesId, onClose, onChanged, toastOk, toastErr 
             )}
             {!s.teamsMeeting && s.current && (
               <div style={{ fontSize: 12, color: NX.amber, marginBottom: 6, lineHeight: 1.4 }}>No Teams meeting: {s.graphError || 'Microsoft did not answer.'}</div>
+            )}
+            {s.teamsMeeting && s.graphError && s.current && (
+              <div style={{ fontSize: 12, color: NX.amber, marginBottom: 6, lineHeight: 1.4 }}>{s.graphError}</div>
             )}
             {[['Upcoming', upcoming], ['Past', past]].map(([label, list]) => list.length > 0 && (
               <div key={label} style={{ display: 'grid', gap: 3, marginBottom: 8 }}>

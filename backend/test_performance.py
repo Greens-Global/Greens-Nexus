@@ -661,6 +661,128 @@ class OneOnOneTests(PerfCase):
             api.update_meeting(mid, api.MeetingPatch(status="canceled"), U(MGR), self.db)
         self.assertEqual(seen, {"org": MGR, "ev": "occ-7"})
 
+    def _live(self, cadence="weekly"):
+        """A 1:1 with a Teams series, and a stand-in for Microsoft that keeps what it was sent."""
+        calls, made = [], []
+
+        class R:
+            def __init__(self, code=200, value=()):
+                self.status_code, self._v = code, list(value)
+
+            def json(self):
+                return {"value": self._v}
+
+        def create(*a, **k):
+            made.append({"start": a[5], "minutes": a[6], **k})
+            return {"eventId": f"ev-{len(made)}", "joinUrl": f"https://teams/{len(made)}"}
+
+        for target, new in (("routers.hr_interviews._graph_create_meeting", create), ("routers.hr._graph_token", lambda: "t"), ("routers.hr_interviews._graph_token", lambda: "t"),
+                            ("httpx.get", lambda url, **k: calls.append(("get", url, k.get("params"))) or R(200, [{"id": "occ-1"}])),
+                            ("httpx.patch", lambda url, **k: calls.append(("patch", url, k["json"])) or R(self.patch_code)),
+                            ("httpx.delete", lambda url, **k: calls.append(("delete", url, None)) or R(204))):
+            p = mock.patch(target, side_effect=new)
+            p.start()
+            self.addCleanup(p.stop)
+        self.patch_code = 200
+        start = datetime.now(timezone.utc) + timedelta(days=3)
+        s = api.create_one_on_one(api.OneOnOneIn(report_email=EMP, start_local=start.strftime("%Y-%m-%dT17:00"), time_zone="UTC",
+                                                 cadence=cadence), U(MGR), self.db)
+        return s, start.replace(hour=17, minute=0, second=0, microsecond=0), calls, made
+
+    def move(self, s, when, who=MGR, **more):
+        return api.reschedule_one_on_one(s["id"], api.RescheduleIn(meeting_id=s["meetings"][0]["id"], start_local=when.strftime("%Y-%m-%dT%H:%M"),
+                                                                   time_zone="UTC", **more), U(who), self.db)
+
+    def test_moving_just_this_one_keeps_the_series(self):
+        s, at, calls, made = self._live()
+        mid = s["meetings"][0]["id"]
+        api.add_agenda(mid, api.AgendaIn(text="Gate repair"), U(EMP), self.db)
+        out = self.move(s, at - timedelta(days=1))                              # a day EARLIER than its slot
+        m = out["meetings"][0]
+        self.assertEqual((m["id"], m["at"], m["movedFrom"]), (mid, perf.utc_str(at - timedelta(days=1)), perf.utc_str(at)))
+        self.assertEqual([a["text"] for a in m["agenda"]], ["Gate repair"])
+        self.assertEqual((calls[-1][0], calls[-1][1].endswith("/events/occ-1"), len(made)), ("patch", True, 1))
+        self.assertEqual(calls[-1][2]["start"], {"dateTime": (at - timedelta(days=1)).strftime("%Y-%m-%dT17:00:00"), "timeZone": "UTC"})
+        # Once it is over the next one is the FOLLOWING week, never the slot it left.
+        row = self.db.get(models.PerfOneOnOne, s["id"])
+        nxt = perf.ensure_upcoming(self.db, row, at - timedelta(hours=20))
+        self.assertEqual(nxt.at, perf.utc_str(at + timedelta(days=7)))
+        self.db.rollback()
+        bell = self.db.query(models.NexusNotification).filter_by(recipient=EMP).all()
+        self.assertEqual([n.title for n in bell if n.title.startswith("1:1")], ["1:1 Changed"])
+        # Back to its own time: moved from nowhere.
+        self.assertEqual(self.move(s, at)["meetings"][0]["movedFrom"], "")
+
+    def test_a_move_has_to_make_sense(self):
+        s, at, calls, _ = self._live()
+        for when, code in ((at + timedelta(days=7), 400), (datetime.now(timezone.utc) - timedelta(days=1), 400)):
+            with self.assertRaises(HTTPException) as e:
+                self.move(s, when)
+            self.assertEqual(e.exception.status_code, code)
+        for who, code in ((EMP, 403), (PEER, 404)):
+            with self.assertRaises(HTTPException) as e:
+                self.move(s, at + timedelta(days=1), who=who)
+            self.assertEqual(e.exception.status_code, code)
+        self.assertEqual(calls, [])
+        api.update_meeting(s["meetings"][0]["id"], api.MeetingPatch(status="done"), U(MGR), self.db)
+        with self.assertRaises(HTTPException) as e:
+            self.move(s, at + timedelta(days=1))
+        self.assertEqual(e.exception.status_code, 409)
+
+    def test_microsoft_refusing_leaves_both_as_they_were(self):
+        s, at, _calls, _made = self._live()
+        self.patch_code = 503
+        with self.assertRaises(HTTPException) as e:
+            self.move(s, at + timedelta(days=1))
+        self.assertEqual(e.exception.status_code, 502)
+        self.db.rollback()
+        with mock.patch("routers.hr_interviews._graph_create_meeting", side_effect=_graph_off), self.assertRaises(HTTPException) as e:
+            self.move(s, at + timedelta(days=1), scope="all", cadence="biweekly")
+        self.assertEqual(e.exception.status_code, 502)
+        out = api.get_one_on_one(s["id"], U(MGR), self.db)
+        self.assertEqual((out["meetings"][0]["at"], out["cadence"], out["joinUrl"]), (perf.utc_str(at), "weekly", "https://teams/1"))
+
+    def test_changing_this_one_and_every_one_after(self):
+        s, at, calls, made = self._live()
+        new = at + timedelta(days=1, hours=-2)
+        out = self.move(s, new, scope="all", cadence="biweekly", duration_min=45, title="Weekly with Erin")
+        self.assertEqual((out["cadence"], out["durationMin"], out["title"], out["joinUrl"]), ("biweekly", 45, "Weekly with Erin", "https://teams/2"))
+        self.assertEqual([m["at"] for m in out["meetings"]], [perf.utc_str(new)])      # the same meeting, moved
+        self.assertEqual((made[1]["start"], made[1]["minutes"], made[1]["recurrence"]["pattern"]["interval"]), (new.strftime("%Y-%m-%dT15:00:00"), 45, 2))
+        self.assertEqual((calls[-1][0], calls[-1][1].endswith("/events/ev-1")), ("delete", True))   # no old one had happened
+        row = self.db.get(models.PerfOneOnOne, s["id"])
+        self.assertEqual(perf.ensure_upcoming(self.db, row, new + timedelta(hours=2)).at, perf.utc_str(new + timedelta(days=14)))
+
+    def test_a_series_under_way_ends_the_day_before_the_change(self):
+        s, at, calls, _made = self._live()
+        row = self.db.get(models.PerfOneOnOne, s["id"])
+        row.first_local = (at - timedelta(days=28)).strftime("%Y-%m-%dT17:00")          # four weeks in
+        self.db.commit()
+        self.move(s, at + timedelta(days=1), scope="all")
+        rng = calls[-1][2]["recurrence"]["range"]
+        self.assertEqual((rng["startDate"], rng["endDate"]), ((at - timedelta(days=28)).date().isoformat(), datetime.now(timezone.utc).date().isoformat()))
+        self.assertLess(rng["endDate"], at.date().isoformat())
+
+    def test_an_old_series_that_would_not_go_is_said(self):
+        s, at, _calls, _made = self._live()
+        with mock.patch("httpx.delete", side_effect=OSError("down")):
+            out = self.move(s, at + timedelta(days=1), scope="all")
+        self.assertIn("still on your calendar", out["graphError"])
+        self.assertEqual(out["joinUrl"], "https://teams/2")
+
+    def test_only_the_length_or_the_name_keeps_the_same_teams_meeting(self):
+        s, at, calls, made = self._live()
+        out = self.move(s, at, scope="all", duration_min=60, title="Longer")
+        self.assertEqual((len(made), calls[-1][0], calls[-1][2]["subject"], out["durationMin"], out["joinUrl"]), (1, "patch", "Longer", 60, "https://teams/1"))
+        self.assertEqual(calls[-1][2]["end"]["dateTime"], (at + timedelta(minutes=60)).strftime("%Y-%m-%dT%H:%M:00"))
+
+    def test_a_one_off_moves_and_can_start_repeating(self):
+        s, at, calls, made = self._live("once")
+        out = self.move(s, at + timedelta(days=30))                             # nothing after it to run into
+        self.assertEqual((out["meetings"][0]["at"], len(made), calls[-1][0]), (perf.utc_str(at + timedelta(days=30)), 1, "patch"))
+        out = self.move(s, at + timedelta(days=2), scope="all", cadence="weekly")
+        self.assertEqual((out["cadence"], len(made), calls[-1][0]), ("weekly", 2, "delete"))
+
     def test_an_ended_1on1_is_read_only(self):
         s = self.make()
         mid = s["meetings"][0]["id"]

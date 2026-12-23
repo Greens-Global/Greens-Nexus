@@ -1023,6 +1023,12 @@ def graph_recurrence(s: models.PerfOneOnOne) -> Optional[dict]:
     return {"pattern": pattern, "range": {"type": "noEnd", "startDate": start}}
 
 
+def meeting_slot(m: models.PerfMeeting) -> Optional[datetime]:
+    """The place in the series this meeting fills: its own time, or - when only
+    this one was moved - the time the series had for it."""
+    return parse_utc(getattr(m, "moved_from", "") or m.at)
+
+
 def ensure_upcoming(db: Session, s: models.PerfOneOnOne, now: Optional[datetime] = None) -> Optional[models.PerfMeeting]:
     """Keep one meeting row ahead: when no scheduled meeting is still to come
     (or under way), make the next one. Past meetings stay as history; a
@@ -1040,7 +1046,7 @@ def ensure_upcoming(db: Session, s: models.PerfOneOnOne, now: Optional[datetime]
         at = parse_utc(m.at)
         if at and at >= live_from and m.status == "scheduled":
             return None
-    latest = max((parse_utc(m.at) for m in rows if parse_utc(m.at)), default=None)
+    latest = max((meeting_slot(m) for m in rows if meeting_slot(m)), default=None)
     after = max(live_from, latest) if latest else live_from
     nxt = next_occurrence_after(s, after)
     if nxt is None:

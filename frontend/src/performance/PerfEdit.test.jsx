@@ -6,7 +6,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 // a goal or a 1:1 never throws typed work away without asking.
 const m = vi.hoisted(() => ({
   perfGoal: vi.fn(), perfCheckinUpdate: vi.fn(), perfOneOnOne: vi.fn(), perfActionUpdate: vi.fn(), perfActionRemove: vi.fn(),
-  perfAgendaUpdate: vi.fn(), getPeopleDirectory: vi.fn(),
+  perfAgendaUpdate: vi.fn(), perfOneOnOneMove: vi.fn(), getPeopleDirectory: vi.fn(),
 }));
 vi.mock('../api', () => ({ api: new Proxy({}, { get: (_t, k) => m[k] || (() => Promise.resolve({})) }), getActAsSessionId: () => '' }));
 
@@ -146,6 +146,42 @@ describe('a 1:1', () => {
     await waitFor(() => expect(screen.getByLabelText('Shared Notes').value).toBe('Old notes'));
     press(screen.getByRole('button', { name: 'Done' }));   // nothing is owed any more
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('changing the day or time of a 1:1', () => {
+  const mine = () => series({ side: 'manager', withName: 'Erin Test', cadence: 'weekly', durationMin: 30, title: 'Weekly' });
+  const open = async () => { m.perfOneOnOne.mockResolvedValue(mine()); render(<><DialogGuard /><OneOnOneModal seriesId="s1" onClose={() => {}} /></>); fireEvent.click(await screen.findByRole('button', { name: /Change Day or Time/ })); return within(screen.getByRole('dialog', { name: 'Change Day or Time' })); };
+
+  it('just this one: the day and time only', async () => {
+    m.perfOneOnOneMove.mockResolvedValue(mine());
+    const sheet = await open();
+    expect(sheet.getByRole('button', { name: /^Change 1:1/ })).toBeDisabled();   // nothing to change yet
+    expect(sheet.queryByText('Length')).toBeNull();
+    fireEvent.change(sheet.getByLabelText('Time'), { target: { value: '14:30' } });
+    fireEvent.click(sheet.getByRole('button', { name: /^Change 1:1/ }));
+    await waitFor(() => expect(m.perfOneOnOneMove).toHaveBeenCalled());
+    const [id, body] = m.perfOneOnOneMove.mock.calls[0];
+    expect([id, body.meeting_id, body.scope, body.start_local.slice(-5)]).toEqual(['s1', 'm1', 'one', '14:30']);
+    expect(body).not.toHaveProperty('cadence');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Change Day or Time' })).toBeNull());
+  });
+
+  it('every one after: the length, how often and the title too; a refusal stays on the sheet', async () => {
+    m.perfOneOnOneMove.mockRejectedValue(new Error('Microsoft did not move the Teams meeting (503), so nothing was changed.'));
+    const sheet = await open();
+    fireEvent.click(sheet.getByRole('radio', { name: /This One and Every One After/ }));
+    fireEvent.change(sheet.getByLabelText('Length'), { target: { value: '45' } });
+    fireEvent.change(sheet.getByLabelText('Repeats'), { target: { value: 'biweekly' } });
+    fireEvent.click(sheet.getByRole('button', { name: /^Change 1:1/ }));
+    expect(await sheet.findByText(/nothing was changed/)).toBeTruthy();
+    expect(m.perfOneOnOneMove.mock.calls[0][1]).toMatchObject({ scope: 'all', cadence: 'biweekly', duration_min: 45, title: 'Weekly' });
+  });
+
+  it('the report does not see it: it is on the manager\'s calendar', async () => {
+    render(<OneOnOneModal seriesId="s1" onClose={() => {}} />);
+    await screen.findByText('Action Items');
+    expect(screen.queryByRole('button', { name: /Change Day or Time/ })).toBeNull();
   });
 });
 
