@@ -410,14 +410,11 @@ export default function TasksWorkspace({ lockedProjectId = null, mine = false, t
             {lockedProject && <ProjectFollowControl project={lockedProject} />}
             {lockedProject && <ProjectAccessButton project={lockedProject} teams={teams} people={people} />}
             {lockedProject && exportMenu}
-            {canEditColors && (
-              <button onClick={() => setColorsOpen(true)} title="Color rows by their data"
-                style={{ ...btn('outline'), padding: '6px 10px', fontSize: 12, color: NX.dim }}>
-                <Palette size={14} />Row Colors
-              </button>
-            )}
             {lockedProject && <ProjectMoreMenu items={[
               { label: 'Edit Project', icon: Pencil, run: openProjectEdit },
+              // A project setting changed rarely: here, not a header button (Neil,
+              // 12/22/2026). Once rules exist the color key's Edit Rules opens it too.
+              ...(canEditColors ? [{ label: 'Row Colors...', icon: Palette, run: () => setColorsOpen(true) }] : []),
               { label: 'Save as Template', icon: LayoutTemplate, run: () => setTemplating(true) },
               { label: 'Duplicate', icon: Copy, run: () => setDuplicating(true) },
               ...(canImport ? [{ label: 'Import Tasks...', icon: Upload, run: () => setImporting(true) }] : []),
