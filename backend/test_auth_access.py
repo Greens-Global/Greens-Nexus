@@ -62,6 +62,7 @@ KNOWN_PUBLIC = {
     "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/nexus-mcp/mcp",
     "/.well-known/oauth-authorization-server",
     "/nexus-mcp/oauth/register", "/nexus-mcp/oauth/authorize", "/nexus-mcp/oauth/token",
+    "/nexus-mcp/pictures/{ticket}",        # a picture for a Teams post: HMAC-signed 15-minute ticket naming the person, checked before the body is read; stores, never reads (mcp_pictures.py)
     "/site-models/public/{pid}",           # customer unit finder (/map/<id>): geometry + unit numbers, never occupancy (routers/site_models.public_view)
     "/unit-map/t/{token}",                 # customer unit map (/find/<token>): HMAC-signed {model, unit}; one unit + geometry, never occupancy (routers/unit_map.py)
     "/unit-map/u",                         # Cubby template link: per-facility HMAC key -> the signed token; same customer view
