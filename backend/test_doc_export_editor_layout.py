@@ -65,5 +65,30 @@ class EditorLayoutTests(unittest.TestCase):
         self.assertAlmostEqual(pos["Item"][0], MARGIN + 36, delta=0.5)
 
 
+class TallTableRowTests(unittest.TestCase):
+    """12/23/2026: a job description kept in one table cell was taller than a
+    page, so the document - and the offer it goes with - could not be made."""
+
+    def _pages(self, body):
+        pdf = render_pdf("T", [], [tiptap_to_blocks({"type": "doc", "content": body}, {})], [], None, SETUP)
+        return [p.extract_text() for p in PdfReader(io.BytesIO(pdf)).pages]
+
+    def _cell(self, first, last):
+        rows = [{"type": "tableRow", "content": [{"type": "tableCell", "attrs": {}, "content": [
+            _p(f"Line {i} of the duties") for i in range(first, last)]}]}]
+        return {"type": "table", "content": rows}
+
+    def test_a_row_taller_than_a_page_runs_onto_the_next(self):
+        pages = self._pages([self._cell(0, 120)])
+        self.assertGreater(len(pages), 1)
+        for i in range(120):
+            self.assertEqual(sum(p.count(f"Line {i} of") for p in pages), 1, i)
+
+    def test_a_row_that_fits_a_page_is_never_cut(self):
+        pages = self._pages([_p(f"Intro {i}") for i in range(20)] + [self._cell(0, 20)])
+        self.assertEqual(len(pages), 2)
+        self.assertNotIn("of the duties", pages[0])
+
+
 if __name__ == "__main__":
     unittest.main()
