@@ -9,7 +9,7 @@
 // It is the ticket's reply box (12/11/2026, TicketComposer.jsx): the words
 // over ONE row - attach (a file or a voice note), formatting (the toolbar
 // only while it is on), dictation, Assign To and Comment.
-import { forwardRef, useRef, useState } from 'react';
+import { forwardRef, useEffect, useRef, useState } from 'react';
 import { AudioLines, Mic, Paperclip, Square, Type, X } from 'lucide-react';
 import { NX, btn } from '../theme';
 import { usePeople } from '../components';
@@ -19,11 +19,11 @@ import LoadingButton, { usePressed } from '../../ui/LoadingButton';
 import { canDictate, canRecord, clock, useVoiceRecorder, STOP_VOICE_FIRST } from '../../lib/voice';
 import {
   useCommentDraft, useCommentUploads, useFailureLine, commentFailure, onPasteStage,
-  PendingAttachments, FailedUploads, AssignToggle,
+  PendingAttachments, FailedUploads, AssignToggle, NotReachedLine,
 } from '../TaskDetailDrawer';
 
-const TaskComposer = forwardRef(function TaskComposer({ task, nameOf, addComment, onPosted, reloadAttachments, canComment = true }, ref) {
-  const { body, setBody, pending, setPending, assignTo, setAssignTo, clear: clearComment } = useCommentDraft(task.id);
+const TaskComposer = forwardRef(function TaskComposer({ task, nameOf, addComment, onPosted, reloadAttachments, canComment = true, notReached = '' }, ref) {
+  const { body, setBody, pending, setPending, assignTo, setAssignTo, clear: clearComment, restore } = useCommentDraft(task.id);
   const people = usePeople();
   const [busy, setBusy] = useState(false);
   // Why the comment did not post - said under the box, the words stay in it.
@@ -40,32 +40,50 @@ const TaskComposer = forwardRef(function TaskComposer({ task, nameOf, addComment
   const fileRef = useRef(null);
   const stage = (fs) => setPending((p) => [...p, ...fs]);
   // A voice note is a file like any other: it goes up with the comment.
-  const voice = useVoiceRecorder((f) => stage([f]));
+  // It belongs to the task it was started on: stepping to another one ends the
+  // recording there and then, and the clip waits in that task's box.
+  const stageOnItsTask = useRef(stage);
+  const shownId = useRef(task.id);
+  const voice = useVoiceRecorder((f) => stageOnItsTask.current([f]), { keepOnLeave: true });
+  const { stop: stopVoice } = voice;
+  useEffect(() => { shownId.current = task.id; return () => stopVoice(); }, [task.id, stopVoice]);
+  const recordVoice = async () => {
+    stageOnItsTask.current = stage;
+    await voice.start();
+    // Stepped away while the browser was asking for the microphone.
+    if (shownId.current !== task.id) voice.cancel();
+  };
   const voiceRec = boxRec || voice.recording;
 
-  // The button's ring and check: the box emptying is what says it posted.
-  const pressed = usePressed(busy, isEmptyDoc(body));
+  // The button's ring and check. Not the box emptying: it empties when the
+  // comment is sent, and may hold the next one by the time that posts.
+  const [posted, setPosted] = useState(false);
+  const pressed = usePressed(busy, posted);
   const submit = async () => {
     // Ctrl+Enter mid-recording waits too, or the note would ride on the next
     // comment once Stop is pressed.
     if (isEmptyDoc(body) || busy || voiceRec) return;
     pressed.press('post');
     setBusy(true);
+    setPosted(false);
     setPostError('');
+    // The box empties now, so what is typed while this posts is the next
+    // comment; refused, the words come back in front of it.
+    const sent = { text: body, assignTo, files: pending };
+    clearComment();
     let c;
     try {
-      c = await addComment(task.id, body, assignTo ? { assignee_email: assignTo } : {});
+      c = await addComment(task.id, sent.text, assignTo ? { assignee_email: assignTo } : {});
     } catch (e) {
+      restore(sent);
       setPostError(commentFailure(e));
       setBusy(false);
       return;
     }
+    setPosted(true);
     try {
-      // Cleared once it posted - a refused comment keeps its words.
-      const files = pending;
-      clearComment();
-      if (files.length) await uploads.upload(c.id, files);
-      onPosted?.();
+      if (sent.files.length) await uploads.upload(c.id, sent.files);
+      onPosted?.(c);
     } catch { /* a failed upload is listed under the box (FailedUploads) */ } finally { setBusy(false); }
   };
 
@@ -83,15 +101,16 @@ const TaskComposer = forwardRef(function TaskComposer({ task, nameOf, addComment
         {/* data-nx-noguard: the draft store and the sheet's own prompt look
             after this box, so the app-wide dialog guard does not ask too. */}
         <div data-nx-noguard onPaste={(e) => onPasteStage(e, setPending)} className="tsk-comp-box">
-          <RichDescription value={body} onChange={setBody} onSubmit={submit}
+          <RichDescription key={task.id} value={body} onChange={setBody} onSubmit={submit}
             mentionPeople={people} recordLinks minHeight={44} placeholder="Write a comment - @ to mention someone"
             toolbar={format} short bare dictateButton={false} handleRef={editorHandle} onDictationChange={setDictating}
-            onStageFiles={stage} onRecordingChange={setBoxRec} />
+            onStageFiles={stage} onRecordingChange={setBoxRec} keepVoiceOnLeave />
         </div>
         <div className="tsk-comp-under">
           <PendingAttachments files={pending} setFiles={setPending} />
           <FailedUploads failed={uploads.failed} onRetry={uploads.retry} onDismiss={uploads.dismiss} />
           {postError && <div role="alert" style={{ fontSize: 12, color: NX.redInk, marginTop: 6 }}>{postError}</div>}
+          <NotReachedLine text={notReached} />
         </div>
         {(voice.recording || voice.error) && (
           <div className={`tsk-status${voice.error ? ' is-bad' : ''}`} role={voice.error ? 'alert' : 'status'}>
@@ -113,7 +132,7 @@ const TaskComposer = forwardRef(function TaskComposer({ task, nameOf, addComment
               <Paperclip size={15} aria-hidden="true" /> Attach File
             </button>
             {canRecord() && (
-              <button type="button" role="menuitem" className="tsk-menu-row" disabled={voiceRec} onClick={() => { setAttachOpen(false); voice.start(); }}>
+              <button type="button" role="menuitem" className="tsk-menu-row" disabled={voiceRec} onClick={() => { setAttachOpen(false); recordVoice(); }}>
                 <AudioLines size={15} aria-hidden="true" /> Record a Voice Note
               </button>
             )}

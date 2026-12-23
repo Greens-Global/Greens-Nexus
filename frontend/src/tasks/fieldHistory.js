@@ -5,7 +5,7 @@
 // made. These helpers turn one side of a change into what a person reads:
 // current names first (a renamed option reads as it is called now), then the
 // stored name, then "Removed Option" and friends for something long gone.
-import { fmtDate, fmtHours } from './lib';
+import { fieldOption, fmtDate, fmtHours } from './lib';
 import { PRIORITY_META } from './theme';
 
 // The fields a drawer row can show history for, with the name the popover
@@ -74,7 +74,7 @@ function customParts(entry, v, ctx) {
   const labels = entry.labels || {};
   if (kind === 'select' || kind === 'multiselect') {
     return asList(v).map((id) => {
-      const live = (field?.options || []).find((o) => (o?.id ?? o) === id || (o?.label ?? o) === id);
+      const live = fieldOption(field, id);
       const label = (live && (live.label ?? live)) || labels[id]?.label;
       return { text: label || 'Removed Option', color: (live && live.color) || labels[id]?.color || '#64748b' };
     });

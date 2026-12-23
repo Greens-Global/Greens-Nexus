@@ -6552,9 +6552,13 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
         # to their supervisor, or to the fallback address if they have none
         # (Sagar, Sept 2 2026). See task_projects.resolve_handover_target.
         from routers.task_projects import handover_person, resolve_handover_target
+        # Not when the address still works here on another People record
+        # (12/22/2026): their work, teams and projects stay with them.
+        import leaver_cleanup
+        still_here = leaver_cleanup.works_elsewhere(db, row)
         to_email = resolve_handover_target(db, row.work_email,
                                            (off_block or {}).get("handoverTo", ""))
-        if to_email:
+        if to_email and not still_here:
             handover = handover_person(db, row.work_email, to_email,
                                        include_completed=bool((off_block or {}).get("handoverIncludeCompleted")),
                                        actor=actor)
@@ -6581,15 +6585,14 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
          .delete(synchronize_session=False))
         # Off every Task Team (Charmi, 12/14/2026); the names stay on this
         # status entry so a rehire can be put back by hand.
-        teams_left = leave_task_teams(db, row.work_email)
+        teams_left = [] if still_here else leave_task_teams(db, row.work_email)
         if entry is not None and teams_left:
             entry["teamsLeft"] = teams_left
         # Projects, shift teams, portfolios, followed tasks, Egnyte sign-in
         # (Pranshu, 12/22/2026). Its own savepoint: the offboarding goes on.
-        import leaver_cleanup
         try:
             with db.begin_nested():
-                cleared = leaver_cleanup.clear(db, row.work_email, to_email)
+                cleared = {} if still_here else leaver_cleanup.clear(db, row.work_email, to_email)
             if entry is not None and any(cleared.values()):
                 entry["cleared"] = cleared
         except Exception as e:   # noqa: BLE001
@@ -6597,7 +6600,7 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
         # Job role and Access Groups (Pranshu, 12/22/2026). A failure is said
         # on the exit (apply_separation_now), never passed over.
         try:
-            if not leaver_cleanup.works_elsewhere(db, row):
+            if not still_here:
                 with db.begin_nested():
                     access = leaver_cleanup.drop_access(db, row, actor)
                 if entry is not None and access:

@@ -192,8 +192,8 @@ export default function TasksWorkspace({ lockedProjectId = null, mine = false, t
   const visible = useMemo(
     () => sortTasks(personScoped(tasks, filter).filter((t) => matchesFilter(t, filter, store.taskById, formulas.formulaMatch)
       && (!importedIds || importedIds.has(t.id))), sort, activeFields,
-      { nameOf, projectName, teamName, formulaSortValue: formulas.formulaSortValue }),
-    [tasks, search, filters, sort, lockedProjectId, mine, myEmail, activeFields, store.taskById, nameOf, projectName, teamName, formulas, importedIds],
+      { nameOf, projectName, teamName, statusOrder: store.statusOrder, formulaSortValue: formulas.formulaSortValue }),
+    [tasks, search, filters, sort, lockedProjectId, mine, myEmail, activeFields, store.taskById, nameOf, projectName, teamName, store.statusOrder, formulas, importedIds],
   );
   // Only rows still in the list count (12/16/2026), as on My Tasks: a search
   // or a filter that hides a ticked row takes it out of the batch, so the
@@ -534,7 +534,7 @@ export default function TasksWorkspace({ lockedProjectId = null, mine = false, t
       )}
 
       {/* Bulk bar */}
-      <BulkActionBar selected={selected} clearSel={clearSel} store={store} people={people} lockedProjectId={lockedProjectId} isMobile={isMobile} sections={sec} />
+      {view === 'list' && <BulkActionBar selected={selected} clearSel={clearSel} store={store} people={people} lockedProjectId={lockedProjectId} isMobile={isMobile} sections={sec} />}
 
       {templating && lockedProject && (
         <SaveTemplateModal projectId={lockedProject.id} onClose={() => setTemplating(false)} />
@@ -560,7 +560,7 @@ export default function TasksWorkspace({ lockedProjectId = null, mine = false, t
       )}
 
       {/* While tasks are selected the bulk bar takes this bar's place. */}
-      {isMobile && selected.size === 0 && (
+      {isMobile && !(view === 'list' && selected.size > 0) && (
         <MobileTaskBar
           views={viewKinds} view={view} setView={switchView}
           onCreate={() => openCreate({ projectId: lockedProjectId || '' })}

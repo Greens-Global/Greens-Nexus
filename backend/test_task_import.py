@@ -614,6 +614,23 @@ class ValueTests(Base):
         self.assertEqual(labels, ["Design", "Build"])
         self.assertEqual(self.by_title()["c"].custom_field_values, {f.id: "Build"})
 
+    def test_an_option_name_that_is_another_options_old_id(self):
+        # "Phase 1" was renamed "Phase One" (it keeps its id) and another
+        # option took the name: a file saying "Phase 1" means that one.
+        f = models.TaskCustomField(id=gen_id(), name="Phase", type="select", project_ids=[self.p.id],
+                                   options=[{"id": "Phase 1", "label": "Phase One"}, {"id": "n2", "label": "Phase 1"}])
+        g = models.TaskCustomField(id=gen_id(), name="Stage", type="select", project_ids=[self.p.id],
+                                   options=[{"id": "Phase 1", "label": "Phase One"}])
+        self.db.add_all([f, g])
+        self.db.commit()
+        self.run_import([{"title": "a", "custom": {f.id: "Phase 1", g.id: "Phase 1"}},
+                         {"title": "b", "custom": {f.id: "Phase One", g.id: "Phase One"}}],
+                        user=MANAGER, add_missing_options=True)
+        self.db.expire_all()
+        t = self.by_title()
+        self.assertEqual(t["a"].custom_field_values, {f.id: "n2", g.id: "Phase 1 (2)"})
+        self.assertEqual(t["b"].custom_field_values, {f.id: "Phase 1", g.id: "Phase 1"})
+
     def test_sections_default_and_created(self):
         sec = models.TaskSection(id=gen_id(), project_id=self.p.id, name="Phase 1", position=1, custom=True)
         self.db.add(sec)

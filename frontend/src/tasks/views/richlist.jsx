@@ -41,6 +41,7 @@ import ChangeFlash from '../../components/ChangeFlash';
 import { changedRecently } from '../recentChanges';
 import { StatusLabel, PrioritySignal, PriorityMark } from '../../components/StatusLabel';
 import { useRowColor, rowColorAttrs, boldTitleStyle, srOnly, onTint } from '../rowColorState';
+import { assigneeLanePeople } from '../boardLayout';
 import { dialog } from '../../ui/dialog';
 
 const BASE_COLS = [
@@ -715,7 +716,7 @@ function AddFieldMenu({ createCustomField, allCustomFields, updateCustomField, l
     const ids = (f.projectIds || []).filter(Boolean);
     setAdding(f.id); setAddError('');
     try {
-      await updateCustomField(f.id, { projectIds: [...ids, lockedProjectId] });
+      await updateCustomField(f.id, { projectIds: [...ids, lockedProjectId], base_project_ids: ids });
       reset(); close();
     } catch (e) {
       setAdding('');
@@ -1352,17 +1353,24 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
   const [dropKey, setDropKey] = useState(null);
   const dropPatch = (key, g = null) => {
     if (g?.cubby) return null;   // only Cubby puts a task there
-    // Creating inside an assignee group assigns to that one person.
-    if (effGroup === 'assignee') return { assigneeIds: key === '-' ? [] : [key] };
+    // Let go in the group it was picked up in: a drag there only reorders.
+    if (key === dragFrom) return null;
+    // As between the Board's lanes: the person it came from is swapped for the
+    // one it lands on, and anyone else on it stays.
+    if (effGroup === 'assignee') {
+      const people = taskAssignees(draggedTask(dragId) || {});
+      if (!people.includes(dragFrom)) return { assigneeIds: key === '-' ? [] : [key] };
+      const next = assigneeLanePeople(people, dragFrom, key === '-' ? '__none' : key);
+      return next && { assigneeIds: next };
+    }
     if (effGroup === 'section') return customSections ? { section: key } : null;
     // A label MOVE (Oct 22 2026), as between a board's label lanes: the
     // label of the group the row was picked up in comes off, the label of
     // the group it lands in goes on - any other labels stay. Into No Label
-    // takes just the one off; out of it, adds one. Within its own group a
-    // drag only reorders.
+    // takes just the one off; out of it, adds one.
     if (effGroup === 'label') {
       const t = draggedTask(dragId);
-      if (!t || !dragFrom || key === dragFrom) return null;
+      if (!t || !dragFrom) return null;
       // The label the row came from, as the task spells it; the one it lands
       // in, as its group shows it ('-' is No Label: neither).
       const fromKey = dragFrom.startsWith('label:') ? dragFrom.slice(6) : '';
@@ -1418,8 +1426,11 @@ export default function RichListView({ visible, group, sort, setSort, ctx, store
     // Dropping into a DIFFERENT group also re-homes the task onto that group's
     // value (same rule the group-header drop already applies), so a manual
     // drag can move and reorder in one gesture.
-    const groupPatch = dropPatch(g.key, g);
-    store.updateTask(dragId, withTaskFields(draggedTask(dragId), { ...(groupPatch || {}), position: newPos })).catch(() => {});
+    // A Custom section is filed by its own rule (a personal one is not a field
+    // on the task at all), then the task takes its place in it.
+    const { section, ...groupPatch } = dropPatch(g.key, g) || {};
+    const place = () => store.updateTask(dragId, withTaskFields(draggedTask(dragId), { ...groupPatch, position: newPos }));
+    (section === undefined ? place() : customSections.move([dragId], section).then(place)).catch(() => {});
     setDragId(null); setDragFrom(null); setDropKey(null); setDropRow(null);
   };
 

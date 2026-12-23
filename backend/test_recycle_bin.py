@@ -145,7 +145,7 @@ class RecycleBinTests(_RecycleCase):
         # members (delete_team); the restore brought the team back with its
         # members listed and none of that access (12/16/2026).
         proj = self._project()
-        proj.member_emails = ["already@greensglobal.com"]
+        proj.owner_email = OWNER["email"]
         team = self._team(project_ids=[proj.id])
         team.member_emails = [OTHER["email"]]
         team.granted_emails = {proj.id: [OTHER["email"]]}
@@ -158,6 +158,21 @@ class RecycleBinTests(_RecycleCase):
         self.db.refresh(proj); self.db.refresh(team)
         self.assertEqual(proj.member_emails, ["already@greensglobal.com", OTHER["email"]])
         self.assertEqual(team.granted_emails, {proj.id: [OTHER["email"]]})
+
+    def test_restoring_a_personal_team_lets_nobody_into_a_project_no_longer_its_creators(self):
+        # Only the project's owner or a manager may share it (12/22/2026).
+        proj = self._project()
+        proj.owner_email = OTHER["email"]
+        team = self._team(project_ids=[proj.id])
+        team.member_emails = ["third@greensglobal.com"]
+        team.granted_emails = {proj.id: ["third@greensglobal.com"]}
+        proj.member_emails = ["third@greensglobal.com"]
+        self.db.commit()
+        delete_team(team.id, user=OWNER, db=self.db)
+        restore_from_recycle_bin("team", team.id, user=OWNER, db=self.db)
+        self.db.refresh(proj); self.db.refresh(team)
+        self.assertEqual(proj.member_emails or [], [])
+        self.assertEqual(team.granted_emails or {}, {})
 
     def test_restoring_an_approved_team_grants_nobody_by_name(self):
         proj = self._project()

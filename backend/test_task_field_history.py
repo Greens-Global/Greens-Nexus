@@ -246,7 +246,7 @@ class PatchTests(Base):
         self.assertEqual(sel[0]["labels"]["o1"], {"label": "Austin", "color": "#f00"})
         self.assertEqual(sel[0]["kind"], "select")
         # Clearing a value is a change to Empty.
-        self.patch(t, custom_field_values={"cf-select": "o2"})
+        self.patch(t, custom_field_values={"cf-select": "o2", "cf-text": ""})
         got = [c for c in self.changes(t) if c[0] == "cf-text"]
         self.assertEqual(got[-1][1:3], ("hello", None))
 

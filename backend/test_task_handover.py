@@ -197,6 +197,7 @@ class HandoverPersonTests(unittest.TestCase):
         self.db.commit()
 
         review = self.db.get(models.Task, out["taskId"])
+        self.assertEqual(review.access_level, "restricted")    # it names who left: not for everyone (12/22/2026)
         self.assertIsNotNone(review)
         self.assertEqual(review.assignee_email, KEEPER)
         self.assertEqual(review.assignee_emails, [KEEPER])
@@ -310,6 +311,14 @@ class ResolveHandoverTargetTests(unittest.TestCase):
         self._emp(LEAVER, status="offboarded", manager_email=BOSS)
         self._emp(BOSS, status="offboarded")
         self.assertEqual(resolve_handover_target(self.db, LEAVER, ""), HANDOVER_FALLBACK_EMAIL)
+
+    def test_a_rehired_supervisor_is_not_read_as_gone(self):
+        """An old Left row beside the one they work on now (12/22/2026)."""
+        self._emp(LEAVER, status="offboarded", manager_email=KEEPER)
+        self._emp(LEAVER, manager_email=BOSS)
+        self._emp(BOSS, status="offboarded")
+        self._emp(BOSS)
+        self.assertEqual(resolve_handover_target(self.db, LEAVER, ""), BOSS)
 
     def test_a_person_is_never_handed_their_own_work(self):
         self._emp(LEAVER, status="offboarded", manager_email=LEAVER)

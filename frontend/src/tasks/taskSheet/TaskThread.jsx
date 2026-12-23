@@ -19,13 +19,14 @@ import { useTasks } from '../TasksContext';
 import { NX, FONT } from '../theme';
 import { usePeople } from '../components';
 import CommentThread from '../CommentThread';
+import { CommentsNotLoaded } from '../TaskDetailDrawer';
 import { HistoryChange } from '../FieldHistoryPopover';
 import { useHistoryCtx } from '../fieldHistoryContext';
 import { SkeletonBlocks } from '../../components/AsyncState';
 import { formatTime } from '../../lib/datetime';
 import { buildTaskThread } from './threadModel';
 
-export default function TaskThread({ task, comments, nameOf, myEmail, attachments, handlers, focusComment = null, view = 'all' }) {
+export default function TaskThread({ task, comments, nameOf, myEmail, attachments, handlers, focusComment = null, view = 'all', readFailed = false, onRetry }) {
   const { customFields = [] } = useTasks();
   const people = usePeople();
   const ctx = useHistoryCtx(nameOf);
@@ -75,8 +76,10 @@ export default function TaskThread({ task, comments, nameOf, myEmail, attachment
     <CommentThread key={th.root.id} thread={th} taskId={task.id} nameOf={nameOf} myEmail={myEmail} people={people}
       attachments={attachments} recordLinks timeOnly={timeOnly} {...handlers} />
   );
-  const loading = comments === null || activity === null;
-  const empty = !loading && !pinned.length && !rows.length;
+  // Under Field Changes the comments are not on screen, read or not.
+  const unread = readFailed && view !== 'changes';
+  const loading = (comments === null && !readFailed) || activity === null;
+  const empty = !loading && !unread && !pinned.length && !rows.length;
 
   return (
     <div ref={listRef} className="tsk-thread" data-testid="task-thread">
@@ -96,6 +99,7 @@ export default function TaskThread({ task, comments, nameOf, myEmail, attachment
           </div>
         );
       })}
+      {unread && <CommentsNotLoaded onRetry={onRetry} kept={!!comments?.length} />}
       {loading && <SkeletonBlocks count={2} height={36} />}
       {empty && (
         <div style={{ fontFamily: FONT, fontSize: 13, color: NX.faint, padding: '4px 0 8px' }}>

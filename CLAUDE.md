@@ -1093,7 +1093,8 @@ keep the diff minimal.
   alone (`_clean_switches`; 12/16/2026 - it used to drop every one, so a
   choice lived only in the browser it was made in). A new per-person choice
   that is not a column arrangement uses a name the route already knows
-  (`view`, `layout`, `data`) - any other name is dropped without a word.
+  (`view`, `layout`, `data`) or gets its line in `task_prefs.SCREEN_NAMES` -
+  any other name is dropped, with a line in the server's log.
 - **Live accent (Neil, 11/02/2026, DESIGN.md "Live accent"):** green stays
   the brand (primary buttons, active nav, links, the N tile, anything done);
   orange means "in progress / now" only - a running shift, progress still
@@ -1445,6 +1446,32 @@ keep the diff minimal.
   and hold. Left as they are on purpose: a done task is never late (the
   12/10/2026 test), and "this week" is 7 days on My Tasks and 6 on Home,
   each matching its own label.
+- **Tasks, the 12/22/2026 review (Neil: "build all three").** The rules it
+  settled - keep them. MAKING A PROJECT PRIVATE MAKES ITS TASKS PRIVATE
+  (Neil: "yes"; `task_projects._make_tasks_private`): every task in it that is
+  open to everyone, its subtasks and its binned ones; opening the project
+  again changes no task, and a person may still open ONE task to everyone.
+  A change of project takes the whole subtree along, single or bulk
+  (`tasks._refile_subtree`, one step with Move To), and is refused when a
+  private subtask is not the mover's to open up. A feed, a file or a link
+  that NAMES a task asks who may open it first (`_openable_tasks` for many,
+  `may_be_named_on_task` for a person): thread replies, the Updates card, the
+  export, templates and the email links (`mail_actions._user_on`). An emailed
+  reply passes the drawer's own check (`require_task_role`); a refused one
+  from somebody on the task rings a bell, never an email. PATCH merges custom
+  field values - a field is cleared by sending it EMPTY, never by leaving it
+  out - and a select option keeps its id when it is renamed. The next copy of
+  a repeating task keeps who RAISED the work (never who ticked it), brings
+  every level of subtasks, and a finished copy somebody reopens stays open.
+  Every clock-out stops the task timer at its own time
+  (`tasks.stop_timer_at_clock_out`), after the punch is saved. A per-person
+  screen setting under a new name needs a line in `task_prefs.SCREEN_NAMES`
+  (`test_task_prefs.py` reads every `useTableValue` and fails one that is
+  missing); Reset Columns is one server call. Editors in the task sheet are
+  keyed by task, and typed words survive a refused save. A Cubby team's task
+  counts for its finisher in Performance and on the person page too
+  (`cubby_tasks.not_their_work`), and Cubby is READ before a push that failed
+  is sent again.
 - **The Tickets desk is queues, not tiles** (Neil, 10/31/2026): the main
   page's tabs (`tickets/queues.js`, in this order: Mine, Unassigned, Needs
   Reply, Due Soon, Waiting, All Open, Done, then To Route / To Approve /

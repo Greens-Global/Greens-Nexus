@@ -7,7 +7,8 @@ choices on top of it - and only on top: a key that is missing, or set to
 settings page keeps exactly what they had.
 
 Choices a person can make:
-  reminderHour / timezone  when the daily reminders (due soon, overdue) arrive
+  reminderHour / timezone  when the daily reminders (due soon, overdue) arrive;
+                           no zone picked = the person's own (item_due.zone_for)
   skipWeekends             no reminders on Saturday/Sunday (their local time)
   dueSoonDays              "company" | "off" | 0 (due date only) .. 7 days before
   overdueFrequency         "company" | "daily" | "every2" | "every3" | "weekly"
@@ -31,6 +32,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
+import item_due
 import models
 
 DEFAULT_TZ = "America/Los_Angeles"
@@ -71,6 +73,11 @@ def _valid_tz(tz: str) -> bool:
         return False
 
 
+def _picked_tz(raw) -> str:
+    tz = str((raw.get("timezone") if isinstance(raw, dict) else "") or "")
+    return tz if tz and _valid_tz(tz) else ""
+
+
 def normalize(raw: dict | None) -> dict:
     """Coerce whatever was stored or sent into a complete, valid prefs dict.
     Unknown keys are dropped; bad values fall back to the default."""
@@ -83,9 +90,7 @@ def normalize(raw: dict | None) -> dict:
             p["reminderHour"] = h
     except (TypeError, ValueError):
         pass
-    tz = str(raw.get("timezone") or "")
-    if tz and _valid_tz(tz):
-        p["timezone"] = tz
+    p["timezone"] = _picked_tz(raw) or DEFAULT_TZ
     p["skipWeekends"] = bool(raw.get("skipWeekends", False))
     ds = raw.get("dueSoonDays", "company")
     if ds in ("company", "off"):
@@ -115,14 +120,25 @@ def normalize(raw: dict | None) -> dict:
     return p
 
 
-def load(db: Session, email: str) -> dict:
-    row = db.query(models.TaskNotifyPref).filter(models.TaskNotifyPref.email == (email or "").lower()).first()
-    return normalize(row.prefs if row else None)
+def load(db: Session, email: str, zone_of=None) -> dict:
+    """The person's prefs, complete. Without a zone they picked here it is the
+    one Nexus reads for them everywhere else; `zone_of` (item_due.Zones.get)
+    answers that for a scan over many people."""
+    email = (email or "").lower()
+    row = db.query(models.TaskNotifyPref).filter(models.TaskNotifyPref.email == email).first()
+    p = normalize(row.prefs if row else None)
+    if not _picked_tz(row.prefs if row else None):
+        p["timezone"] = zone_of(email) if zone_of else item_due.zone_for(db, email)
+    return p
 
 
 def save(db: Session, email: str, raw: dict) -> dict:
     p = normalize(raw)
     email = (email or "").lower()
+    # The form (and mute_task) sends back the zone it was shown. Only one that
+    # differs from the person's own was picked; the rest keeps following it.
+    if not _picked_tz(raw) or p["timezone"] == item_due.zone_for(db, email):
+        p["timezone"] = ""
     row = db.query(models.TaskNotifyPref).filter(models.TaskNotifyPref.email == email).first()
     if not row:
         row = models.TaskNotifyPref(email=email)
@@ -130,7 +146,7 @@ def save(db: Session, email: str, raw: dict) -> dict:
     row.prefs = p
     row.updated_at = datetime.now(timezone.utc).isoformat()
     db.commit()
-    return p
+    return load(db, email)
 
 
 def mute_task(db: Session, email: str, task_id: str) -> dict:

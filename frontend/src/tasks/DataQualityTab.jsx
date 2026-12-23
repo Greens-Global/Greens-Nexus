@@ -21,7 +21,7 @@ import { Fragment, useMemo, useRef, useState, useEffect, useCallback } from 'rea
 import { AlertTriangle, CheckCircle2, Trash2, X } from 'lucide-react';
 import { NX, FONT, btn, chip, input as inputStyle, PRIORITY_META, PRIORITY_ORDER } from './theme';
 import { Avatar, DateField, EmptyState, SearchSelect, usePeople } from './components';
-import { teamInProject, taskAssignees, fieldsForTask, requiredByProjectsOf, isBlankValue, deleteSelectedTasks, todayISO, daysOverdue, STALE_DAYS } from './lib';
+import { effectiveProjectId, teamInProject, taskAssignees, fieldsForTask, requiredByProjectsOf, isBlankValue, deleteSelectedTasks, todayISO, daysOverdue, STALE_DAYS } from './lib';
 import TaskDetailDrawer from './TaskDetailDrawer';
 import { PillSelect } from './views/richlist';
 import { useTableColumns, TableHead, ResetColumnsButton } from './tableCols';
@@ -65,7 +65,8 @@ const cell = { minWidth: 0, display: 'flex', alignItems: 'center', justifyConten
 // text, but "unassigned" is what everyone actually calls this.
 const GAP_DEFS = [
   { key: 'dueOn', label: 'Due Date', test: (t) => !t.dueOn },
-  { key: 'projectId', label: 'Project', test: (t) => !t.projectId },
+  // A subtask carries no project of its own: its project is its parent's.
+  { key: 'projectId', label: 'Project', test: (t, projectId) => !projectId },
   { key: 'priority', label: 'Priority', test: (t) => !t.priority },
   { key: 'teamId', label: 'Team', test: (t) => !t.teamId },
   { key: 'assignee', label: 'Assignee', test: (t) => taskAssignees(t).length === 0, chipText: (n) => `${n} unassigned` },
@@ -97,10 +98,10 @@ function mandatoryGaps(customFields, t) {
     .map((f) => ({ key: `cf:${f.id}`, label: f.name, mandatory: true }));
 }
 
-function GapRow({ t, gaps, lateDays, store, onOpen, selected, toggleSel, cols }) {
+function GapRow({ t, projectId, gaps, lateDays, store, onOpen, selected, toggleSel, cols }) {
   const { projects, teams, nameOf } = store;
   const projOpts = useMemo(() => projectOptions(projects), [projects]);
-  const projectTeams = (teams || []).filter((tm) => teamInProject(tm, t.projectId));
+  const projectTeams = (teams || []).filter((tm) => teamInProject(tm, projectId));
   const team = projectTeams.find((tm) => tm.id === t.teamId) || (teams || []).find((tm) => tm.id === t.teamId);
   const assignees = taskAssignees(t);
   const isSel = selected.has(t.id);
@@ -144,9 +145,9 @@ function GapRow({ t, gaps, lateDays, store, onOpen, selected, toggleSel, cols })
     ),
     project: (
       <div style={cell} onClick={stop}>
-        <SearchSelect value={t.projectId || ''} placeholder="No project" searchPlaceholder="Search projects…"
+        <SearchSelect value={projectId} placeholder="No project" searchPlaceholder="Search projects…"
           emptyText="No projects yet." options={projOpts}
-          buttonStyle={{ border: 'none', borderRadius: 6, padding: '3px 6px', fontSize: 13, color: t.projectId ? NX.dim : NX.faint, background: 'transparent', fontFamily: FONT, width: '100%', height: 'auto', minHeight: 0, cursor: 'pointer', fontWeight: 400, justifyContent: 'center' }}
+          buttonStyle={{ border: 'none', borderRadius: 6, padding: '3px 6px', fontSize: 13, color: projectId ? NX.dim : NX.faint, background: 'transparent', fontFamily: FONT, width: '100%', height: 'auto', minHeight: 0, cursor: 'pointer', fontWeight: 400, justifyContent: 'center' }}
           onPick={(id) => store.updateTask(t.id, { projectId: id || null })} />
       </div>
     ),
@@ -214,7 +215,7 @@ export default function DataQualityTab({ store }) {
   // can span tasks from several different projects - a single bulk pick
   // could silently not apply, or apply to the wrong team. Per-row Team stays
   // the way to fix that gap.
-  const [selected, setSelected] = useState(new Set());
+  const [picked, setSelected] = useState(new Set());
   const toggleSel = useCallback((id) => setSelected((s) => {
     const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n;
   }), []);
@@ -227,12 +228,13 @@ export default function DataQualityTab({ store }) {
     const today = todayISO();
     for (const t of tasks) {
       if (t.completed) continue;
-      const gaps = [...mandatoryGaps(store.customFields, t), ...GAP_DEFS.filter((g) => g.test(t))];
+      const projectId = effectiveProjectId(t, store.taskById);
+      const gaps = [...mandatoryGaps(store.customFields, t), ...GAP_DEFS.filter((g) => g.test(t, projectId))];
       const lateDays = daysOverdue(t, today);
-      if (gaps.length || lateDays > STALE_DAYS) out.push({ t, gaps, lateDays });
+      if (gaps.length || lateDays > STALE_DAYS) out.push({ t, projectId, gaps, lateDays });
     }
     return out.sort((a, b) => String(a.t.title || '').localeCompare(String(b.t.title || ''), 'en', { sensitivity: 'base' }));
-  }, [tasks, store.customFields]);
+  }, [tasks, store.customFields, store.taskById]);
 
   // Every required field some task is missing, for its alert chip and the
   // filter - in the order first met.
@@ -254,13 +256,19 @@ export default function DataQualityTab({ store }) {
       : filterKey ? rows.filter((r) => r.gaps.some((g) => g.key === filterKey)) : rows;
     const teamName = (id) => (teams || []).find((tm) => tm.id === id)?.name || '';
     const by = SORTERS[sort.key]
-      || (sort.key === 'project' ? (r) => (projectName?.(r.t.projectId) || '').toLowerCase() : null)
+      || (sort.key === 'project' ? (r) => (projectName?.(r.projectId) || '').toLowerCase() : null)
       || (sort.key === 'team' ? (r) => teamName(r.t.teamId).toLowerCase() : null);
     // The long-overdue view leads with the oldest date until a header is clicked.
     if (!by) return filterKey === STALE_KEY ? [...list].sort((a, b) => b.lateDays - a.lateDays) : list;
     const dir = sort.dir === 'desc' ? -1 : 1;
     return [...list].sort((a, b) => { const x = by(a); const y = by(b); return x < y ? -dir : x > y ? dir : 0; });
   }, [rows, filterKey, sort, projectName, teams]);
+  // The batch is the ticked rows still listed (as TasksWorkspace and My Tasks
+  // do): a filter, or a fix that takes a row off the list, takes it out too.
+  const selected = useMemo(() => {
+    const listed = new Set(filteredRows.map((r) => r.t.id));
+    return new Set([...picked].filter((id) => listed.has(id)));
+  }, [picked, filteredRows]);
   const { cols, widths, template, startResize, resetWidth, autofitWidth, wrapRef, dragProps } = useTableColumns({
     table: 'dataquality', cols: COLUMNS,
   });
@@ -285,14 +293,16 @@ export default function DataQualityTab({ store }) {
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
   }, []);
-  // A new filter (or the task list itself changing) can land the old scroll
-  // position past the end of a now-shorter list - snap back to the top.
+  // A new filter or order starts at the top. The tasks changing (a poll, a gap
+  // fixed in its row) does not: that threw people back to the top mid-work.
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
     setScrollTop(0);
-  }, [filterKey, tasks, sort]);
+  }, [filterKey, sort]);
   const onScroll = useCallback((e) => setScrollTop(e.currentTarget.scrollTop), []);
-  const vStart = Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN);
+  // Held to the end of the list, which may have grown shorter under it.
+  const top = Math.min(scrollTop, Math.max(0, filteredRows.length * ROW_H - viewportH));
+  const vStart = Math.max(0, Math.floor(top / ROW_H) - OVERSCAN);
   const vEnd = Math.min(filteredRows.length, vStart + Math.ceil(viewportH / ROW_H) + OVERSCAN * 2);
   const vSlice = filteredRows.slice(vStart, vEnd);
   const padTop = vStart * ROW_H;
@@ -371,7 +381,7 @@ export default function DataQualityTab({ store }) {
               )))}
             </div>
             {padTop > 0 && <div style={{ height: padTop }} />}
-            {vSlice.map(({ t, gaps, lateDays }) => <GapRow key={t.id} t={t} gaps={gaps} lateDays={lateDays} store={store} onOpen={setOpenId} selected={selected} toggleSel={toggleSel} cols={cols} />)}
+            {vSlice.map(({ t, projectId, gaps, lateDays }) => <GapRow key={t.id} t={t} projectId={projectId} gaps={gaps} lateDays={lateDays} store={store} onOpen={setOpenId} selected={selected} toggleSel={toggleSel} cols={cols} />)}
             {padBot > 0 && <div style={{ height: padBot }} />}
           </div>
         )}

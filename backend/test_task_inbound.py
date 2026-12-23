@@ -370,6 +370,49 @@ class IngestTests(_MailboxCase):
         auth.invalidate_role_cache(SENDER)
         self.assertEqual(inbound.ingest_message(self.db, CFG, self._reply_to_task()), "posted")
 
+    def test_an_assignee_outside_the_project_can_answer_as_in_the_app(self):
+        self._lock_the_task_into_a_restricted_project()
+        self.task.assignee_emails = [SENDER]
+        self.db.commit()
+        self.assertEqual(inbound.ingest_message(self.db, CFG, self._reply_to_task()), "posted")
+
+    def test_a_private_task_takes_no_reply_from_someone_not_on_it(self):
+        """No project, so the project role said yes to everybody."""
+        self.task.access_level = "restricted"
+        self.db.commit()
+        self.assertEqual(inbound.ingest_message(self.db, CFG, self._reply_to_task()), "rejected")
+        self.assertIn("cannot open this task", self._row().reason)
+        self.assertEqual(self._comments(), [])
+        self.assertEqual(self.db.query(models.TaskNotification).count(), 0)   # nor its name
+
+    def test_a_guest_whose_access_expired_is_refused(self):
+        emp = self.db.query(models.NexusEmployee).filter_by(work_email=SENDER).one()
+        emp.identity_type, emp.expires_at = "guest", "2026-01-01"
+        self.task.assignee_emails = [SENDER]
+        self.db.commit()
+        self.assertEqual(inbound.ingest_message(self.db, CFG, self._reply_to_task()), "rejected")
+        self.assertIn("no longer has access", self._row().reason)
+
+    def test_a_refused_reply_from_someone_on_the_task_is_not_silent(self):
+        """A collaborator in a project they hold no role in: refused as in the
+        app, but they believe they answered - a bell says they did not."""
+        self._lock_the_task_into_a_restricted_project()
+        self.task.follower_emails = [SENDER]
+        self.db.commit()
+        self.assertEqual(inbound.ingest_message(self.db, CFG, self._reply_to_task()), "rejected")
+        [bell] = self.db.query(models.TaskNotification).all()
+        self.assertEqual((bell.for_email, bell.title), (SENDER, "Your Email Reply Was Not Posted"))
+
+    def test_a_yes_by_email_is_the_vote_it_is_in_the_app(self):
+        self.db.add(models.HrCandidate(id="cand", first_name="Dana", stage="decision",
+                                       decision_task_id=self.task.id))
+        self.db.commit()
+        self.addCleanup(lambda: (self.db.query(models.HrCandidate).delete(),
+                                 self.db.query(models.HrStageEvent).delete(), self.db.commit()))
+        self.assertEqual(inbound.ingest_message(self.db, CFG, self._reply_to_task(body="<div>Yes</div>")), "posted")
+        [ev] = self.db.query(models.HrStageEvent).filter_by(candidate_id="cand").all()
+        self.assertEqual((ev.kind, ev.by_email), ("vote", SENDER))
+
     # ── what is not a comment ────────────────────────────────────────────
     def test_an_out_of_office_is_ignored(self):
         msg = self._reply_to_task(headers={"Auto-Submitted": "auto-replied"},
@@ -611,6 +654,64 @@ class AttachmentTests(_MailboxCase):
         inbound.ingest_message(self.db, CFG, self._reply_to_task())
         self.assertEqual(self.fetched, [])
         self.assertEqual(self._attachments(), [])
+
+
+    def test_a_pasted_screenshot_counts_when_graph_says_no_attachments(self):
+        """hasAttachments is documented as false when a message carries only
+        inline images."""
+        self.detail = {"contentId": "shot@outlook"}
+        self.atts = [self._file(name="shot.png", inline=True, size=80_000)]
+        inbound.ingest_message(self.db, CFG, self._reply_to_task(
+            body='<div>Like this: <img src="cid:shot@outlook"></div>'))
+        self.assertEqual([a.name for a in self._attachments()], ["shot.png"])
+
+    def test_a_small_inline_logo_is_still_not_filed(self):
+        self.detail = {"contentId": "logo@outlook"}
+        self.atts = [self._file(name="image001.png", inline=True, size=4_000)]
+        inbound.ingest_message(self.db, CFG, self._reply_to_task(
+            body='<p>On it.</p><p>Sagar <img src="cid:logo@outlook"></p>'))
+        self.assertEqual(self._attachments(), [])
+        self.assertEqual(len(self._comments()), 1)
+
+    def _broken_listing(self):
+        def boom(*a):
+            raise RuntimeError("Graph GET 503")
+        inbound.list_attachments = boom
+
+    def test_a_fresh_reply_whose_files_cannot_be_listed_is_left_for_the_next_pass(self):
+        self._broken_listing()
+        msg = self._reply_to_task(has_attachments=True)
+        msg["receivedDateTime"] = now_iso()
+        handled = []
+        real = (inbound.list_unread, inbound.get_message, inbound.mark_handled)
+        self.addCleanup(lambda: [setattr(inbound, n, f) for n, f in
+                                 zip(("list_unread", "get_message", "mark_handled"), real)])
+        inbound.list_unread = lambda mbx: [{"id": msg["id"]}]
+        inbound.get_message = lambda mbx, mid: msg
+        inbound.mark_handled = lambda mbx, mid: handled.append(mid)
+        counts = {"seen": 0, "failed": 0}
+        inbound._drain_batch(self.db, CFG, MAILBOX, counts)
+        self.assertEqual((handled, self._comments(), counts["failed"]), ([], [], 1))
+        self.assertEqual(self.db.query(models.TaskInboundEmail).count(), 0)
+        # Graph answers on the next pass: the reply and its photo land together.
+        inbound.list_attachments = lambda mbx, mid: [self._file()]
+        inbound._drain_batch(self.db, CFG, MAILBOX, counts)
+        self.assertEqual((len(handled), len(self._comments()), len(self._attachments())), (1, 1, 1))
+
+    def test_after_an_hour_the_words_post_and_the_missing_files_are_said(self):
+        self._broken_listing()
+        self.task.assignee_emails = [SENDER]
+        self.db.commit()
+        self.assertEqual(inbound.ingest_message(self.db, CFG, self._reply_to_task(has_attachments=True)), "posted")
+        self.assertIn("could not be read", self._row().reason)
+        self.assertEqual([b.title for b in self.db.query(models.TaskNotification).filter_by(for_email=SENDER)],
+                         ["Files Not Added From Your Email Reply"])
+
+    def test_a_photo_only_reply_that_was_lost_is_a_failure_not_no_new_text(self):
+        self._broken_listing()
+        self.assertEqual(inbound.ingest_message(self.db, CFG, self._reply_to_task(has_attachments=True, body="")),
+                         "failed")
+        self.assertIn("could not be read", self._row().reason)
 
 
 class StorageNamingTests(unittest.TestCase):
