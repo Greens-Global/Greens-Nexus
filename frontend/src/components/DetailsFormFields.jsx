@@ -10,8 +10,8 @@ export default function DetailsFormFields({ form, values, onChange, inputStyle, 
   const set = (k, val) => onChange({ ...v, [k]: val });
   const common = (f) => ({
     id: `${idPrefix}-${f.key}`, className, style: { width: '100%', boxSizing: 'border-box', ...inputStyle },
-    value: v[f.key] || '', disabled: !!f.locked, required: !!f.required && !f.locked,
-    placeholder: f.locked ? 'Hidden - Pay & Benefits access only' : undefined,
+    value: v[f.key] || '', disabled: !!f.locked, required: !!f.required && !f.locked && !f.saved,
+    placeholder: f.locked ? 'Hidden - Pay & Benefits access only' : f.saved ? 'Saved - type to change it' : undefined,
     onChange: e => set(f.key, e.target.value),
   });
   return (
@@ -20,7 +20,7 @@ export default function DetailsFormFields({ form, values, onChange, inputStyle, 
         <div key={`h-${i}`} style={{ gridColumn: '1 / -1', fontSize: 13, fontWeight: 800, marginTop: 16, ...headingStyle }}>{f.label}</div>
       ) : (
         <div key={f.key} style={f.type === 'longtext' ? { gridColumn: '1 / -1' } : undefined}>
-          <label style={labelStyle} htmlFor={`${idPrefix}-${f.key}`}>{f.label}{f.required ? ' *' : ''}</label>
+          <label style={labelStyle} htmlFor={`${idPrefix}-${f.key}`}>{f.label}{f.required ? '' : ' (optional)'}</label>
           {f.type === 'longtext' ? <textarea rows={3} {...common(f)} style={{ ...common(f).style, resize: 'vertical', fontFamily: 'Inter,sans-serif' }} />
             : f.type === 'yesno' || f.type === 'choice' ? (
               <select {...common(f)}>

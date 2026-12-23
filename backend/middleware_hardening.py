@@ -226,7 +226,7 @@ class RequestRateLimit(BaseHTTPMiddleware):
     # Routes whose path IS the credential: the trip log names the prefix,
     # never the token (the security log is durable).
     TOKEN_PATH_PREFIXES = ("/timeclock/ical/", "/task-changelog-feed/", "/unit-map/", "/documents/word-file/",
-                           "/construction-outside/", "/vault-share/")
+                           "/construction-outside/", "/vault-share/", "/hr/intake/public/")
     SHARED_SOURCE_PER_MIN = int(os.getenv("NEXUS_RL_SHARED", "120"))
     SHARED_SOURCE_PREFIXES = ("/mail-actions/", "/briefing-actions/", "/webhooks/github",
                               "/webhooks/teams/",   # Graph change notifications (kudos on Teams, 11/12/2026)
@@ -238,7 +238,8 @@ class RequestRateLimit(BaseHTTPMiddleware):
     # careers resume is capped at 10 MB, the multipart form around it is small.
     BODY_CAPS_BYTES = (("/careers/apply/", 11 * 1024 * 1024),
                        # an outside answer (at most 3 files of 20 MB) or one Done photo
-                       ("/construction-outside/", 61 * 1024 * 1024))
+                       ("/construction-outside/", 61 * 1024 * 1024),
+                       ("/hr/intake/public/", 16 * 1024 * 1024))   # one ID or bank paper, 15 MB
     BODY_CAPS = tuple(p for p, _ in BODY_CAPS_BYTES)
     ENABLED = os.getenv("NEXUS_RATE_LIMIT", "on").strip().lower() not in ("off", "0", "false", "no")
     MAX_KEYS = 20000                 # bound memory under spoofed floods

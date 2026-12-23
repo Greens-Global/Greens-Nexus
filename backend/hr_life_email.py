@@ -767,8 +767,9 @@ def intake_email(db: Session, ev: HrLifeEvent, link: str) -> tuple:
         intro = _p(f"Thank you for accepting your offer for <b>{role}</b> at {escape(company)}. The next step is "
                    f"your onboarding paperwork: tell us your details once - your legal name, address, an emergency "
                    f"contact and the few things your documents ask for - and every document fills itself in.")
-        after = ("It takes a few minutes and works on your phone - no account or password needed. Your documents "
-                 "then come to you to sign in a separate email.")
+        asked = ", ".join(escape(r["label"]) for r in (ev.inputs or {}).get("wanted_docs") or [])
+        after = ("It takes a few minutes and works on your phone - no account or password needed. You sign your "
+                 "documents right after." + (f" Please have a photo or scan ready of: {asked}." if asked else ""))
     else:
         head = _heading(f"Hi {first}, almost there", accent)
         intro = _p(f"{escape(company)} is preparing your hiring documents for <b>{role}</b>. Please confirm your "

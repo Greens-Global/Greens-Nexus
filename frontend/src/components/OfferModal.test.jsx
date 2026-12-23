@@ -96,18 +96,18 @@ describe('OfferModal', () => {
     // Timings are always asked (Neil, 11/04/2026), whatever the letter prints.
     fireEvent.change(screen.getByLabelText('Or Describe The Timings'), { target: { value: 'Rotating shifts' } });
     next();
-    expect(screen.getByLabelText('Probation Period *')).toBeTruthy();       // the letter asks HR
+    expect(screen.getByLabelText('Probation Period')).toBeTruthy();       // the letter asks HR
     expect(screen.queryByText('Create Offer Letter')).toBeNull();            // only after the Preview
     next();
     expect(screen.getByText('Answer Probation Period.')).toBeTruthy();       // required, said at the field's step
-    fireEvent.change(screen.getByLabelText('Probation Period *'), { target: { value: '90 days' } });
-    fireEvent.change(screen.getByLabelText('Joining Bonus'), { target: { value: '$2,000' } });
+    fireEvent.change(screen.getByLabelText('Probation Period'), { target: { value: '90 days' } });
+    fireEvent.change(screen.getByLabelText('Joining Bonus (optional)'), { target: { value: '$2,000' } });
     // The Preview names what prints blank; Back keeps every answer.
     previewOffer.mockResolvedValueOnce({ pdf: btoa('%PDF-1.4'), unfilled: ['Employee Number'] });
     next();
     expect(await screen.findByText(/These print blank: Employee Number/)).toBeTruthy();
     fireEvent.click(screen.getByText('Back'));
-    expect(screen.getByLabelText('Probation Period *').value).toBe('90 days');
+    expect(screen.getByLabelText('Probation Period').value).toBe('90 days');
     await previewThenCreate();
     await waitFor(() => expect(onStarted).toHaveBeenCalledWith(expect.objectContaining({ id: 'ev-offer' })));
     const [cid, body] = startOffer.mock.calls[0];
@@ -136,7 +136,7 @@ describe('OfferModal', () => {
     await pickBackup();
     fireEvent.change(from, { target: { value: 'department_head' } });
     next();
-    fireEvent.change(screen.getByLabelText('Probation Period *'), { target: { value: '90 days' } });
+    fireEvent.change(screen.getByLabelText('Probation Period'), { target: { value: '90 days' } });
     await previewThenCreate();
     await waitFor(() => expect(startOffer).toHaveBeenCalled());
     expect(startOffer.mock.calls[0][1].inputs.offer_from).toBe('department_head');
@@ -163,7 +163,7 @@ describe('OfferModal', () => {
     expect(screen.queryByLabelText('Pay')).toBeNull();
     await pickBackup();
     next();
-    expect(screen.getByLabelText('Joining Bonus').disabled).toBe(true);
+    expect(screen.getByLabelText('Joining Bonus (optional)').disabled).toBe(true);
   });
 });
 
@@ -190,7 +190,7 @@ describe('OfferModal - the job description after the letter', () => {
     expect(screen.getByText('Analyst JD.pdf')).toBeTruthy();
     await pickBackup();
     next();
-    fireEvent.change(screen.getByLabelText('Probation Period *'), { target: { value: '90 days' } });
+    fireEvent.change(screen.getByLabelText('Probation Period'), { target: { value: '90 days' } });
     await previewThenCreate();
     await waitFor(() => expect(startOffer).toHaveBeenCalled());
     expect(startOffer.mock.calls[0][1].inputs.jd_template_id).toBe('');
@@ -225,7 +225,7 @@ describe('OfferModal - the job description after the letter', () => {
     expect(screen.queryByText(/has no job description yet/)).toBeNull();
     await pickBackup();
     next();
-    fireEvent.change(screen.getByLabelText('Probation Period *'), { target: { value: '90 days' } });
+    fireEvent.change(screen.getByLabelText('Probation Period'), { target: { value: '90 days' } });
     await previewThenCreate();
     await waitFor(() => expect(startOffer).toHaveBeenCalled());
     expect(startOffer.mock.calls[0][1].inputs.jd_template_id).toBe('');

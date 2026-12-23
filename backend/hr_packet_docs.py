@@ -1017,6 +1017,12 @@ def person_values(ev) -> dict:
     out = {k: str(i[k]).strip() for k in PERSON_KEYS if str(i.get(k) or "").strip()}
     if out.get("first_name") or out.get("last_name"):
         out["full_name"] = f"{out.get('first_name', '')} {out.get('last_name', '')}".strip()
+    # Date of Birth and Gender are asked once, on the form: a document prints
+    # them whatever it calls them.
+    import hr_life_events as hle
+    for field, v in (("dob", hle.us_date(i.get("dob") or "")), ("gender", i.get("gender") or "")):
+        if v:
+            out.update({k: v for k in hle._PROFILE_KEYS[field]})
     return out
 
 
@@ -1340,10 +1346,14 @@ def review_out(db: Session, ev, user: dict, *, can_see_pay: bool) -> dict:
            # ...and as whom, when it is not as the verifier: the screen says "Checked and sent by <them>".
            "sendsAs": ({"name": name_of(db, me) or me, "roleLabel": "made this offer"}
                        if sends and p["verifier"]["email"] != me else None),
-           "details": {k: v for k, v in (ev.intake or {}).items() if k != "answers"},
+           # A manager here through Hiring never reads the birthday or the gender.
+           "details": {k: v for k, v in (ev.intake or {}).items()
+                       if k != "answers" and not (user.get("hiring_reach") and k in ("dob", "gender"))},
            # The packet's Details Form with what was entered (Sensitive ones
            # only for Pay & Benefits), and the Signs Once steps (Oct 14).
-           "answers": ser_answers(p["form"], event_answers(ev), can_see_pay),
+           "answers": [{**a, "value": "", "locked": True}
+                       if user.get("hiring_reach") and (hle._asks(a, "dob") or hle._asks(a, "gender")) else a
+                       for a in ser_answers(p["form"], event_answers(ev), can_see_pay)],
            "signOnce": [{**s, "isMe": s["email"] == me} for s in p.get("signOnce") or []],
            "extra": dict((ev.inputs or {}).get("extra") or {}),
            "seen": {e["documentId"]: e.get("version", 1) for e in ev.documents or []}}
@@ -2403,9 +2413,10 @@ def intake_preview(db: Session, template_ids: list, details_form, entity_id: str
                       "replaces": [names[t] for t in ids if t not in mine and t in names],
                       "asks": [f["label"] for f in role_view.details_form
                                if f.get("key") not in asked and f.get("type") != "heading"]})
-    return {"standard": hle.intake_standard_fields(view.tokens),
+    form = hle.required_form(view.details_form)
+    return {"standard": hle.intake_standard_fields(view.tokens, form),
             "form": [{**f, "documents": printed_in(f.get("key")), "packetOnly": f.get("key") not in view.derived_keys}
-                     for f in view.details_form],
+                     for f in form],
             "hrAtOffer": [{**q, "documents": printed_in(q["token"])} for q in hr_questions(snaps)],
             # Every variable the documents print and who fills it (Nov 3 2026) - the table on the packet.
             "fields": field_rows(snaps, own, choices),
