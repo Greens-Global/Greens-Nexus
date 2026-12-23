@@ -112,7 +112,7 @@ export const DOCS = [
           'Click your photo (top right) and click What\'s New.',
           'Click For You to see only updates about the modules you use.',
           'Click Follow, pick modules and categories, and tick the Monday digest if you want an email. Matching updates land in your bell.',
-          'Click Feature Request, describe what you would like, and click Send Request. It becomes a Feature Request ticket and is posted to the Nexus team on Teams. Its status (New, Under Review, Planned, In Progress, Shipped or Declined) and the replies on its ticket show there, and your bell rings when it changes.',
+          'Click + New and pick Feature Request (when it is the only choice, + New opens it straight away), describe what you would like, and click Send Request. It becomes a Feature Request ticket and is posted to the Nexus team on Teams. Its status (New, Under Review, Planned, In Progress, Shipped or Declined) and the replies on its ticket show there, and your bell rings when it changes.',
         ],
       },
     ],
@@ -365,7 +365,7 @@ export const DOCS = [
     tagline: 'Clock in and out, check your hours and request time off.',
     where: 'Left menu > Workday',
     access: 'Everyone (employees)',
-    purpose: 'Workday is everything about your own time and HR record in one place. Overview opens with the Time Clock, so you punch in and out (with breaks) from the page you land on; beside it are your time off balances, one strip of actions (Ask HR, Reimbursements, Purchase Request and more), your week of shifts, your documents and your profile. Check your time sheet for the pay period, request time off, and keep your contact and emergency details up to date. Only you see your own Workday.',
+    purpose: 'Workday is everything about your own time and HR record in one place. Overview opens with one row of actions (Ask HR, Reimbursements, Purchase Request and more) and the Time Clock right under it, so you punch in and out (with breaks) from the page you land on; below them are your profile, your time off balances, your equipment, your week of shifts and your documents. Check your time sheet for the pay period, request time off, and keep your contact and emergency details up to date. Only you see your own Workday.',
     gains: [
       'Get paid correctly. Every punch is timestamped and tagged with where it happened.',
       'See your hours for this pay period, day by day, before payroll does.',
@@ -377,7 +377,7 @@ export const DOCS = [
       {
         title: 'Punch In for the Day',
         steps: [
-          'Open Workday from the left menu. The Time Clock is the first card on Overview.',
+          'Open Workday from the left menu. The Time Clock is on Overview, right under the row of actions (Ask HR, Reimbursements and the rest).',
           'Click Punch In (or punch from the Time Clock card on the Dashboard, or Play on the clock in the left menu). The first time, read the monitoring notice and acknowledge it. Write your Beginning of Day message when asked - unless you are exempt, Nexus does not clock you in without it.',
           'Allow location if your browser asks. On a phone this gives the most accurate location check.',
         ],
@@ -493,7 +493,7 @@ export const DOCS = [
       },
     ],
     features: [
-      { name: 'Overview', desc: 'Opens on the Time Clock. Your Time Off balances lead the left column (one row per balance - what you can still take). One strip of actions follows: My Tickets when maintenance work is assigned to you, Ask HR, Reimbursements, Purchase Request and Fill a Form when a form is yours to fill. Ask HR is the confidential HR desk: New Request offers Request a Letter (employment verification, salary, visa and more, when your company offers HR letters), Update a Document, Profile Change, Question for HR and Something Else. A request is a confidential HR ticket that only you, the people you add and HR can see. My Requests lists them with the answers from HR and your letters, and a red dot on Ask HR means HR has updated one you have not looked at yet (the request is marked Updated by HR). Under the strip: your profile card (who you report to, your start date, and your contact and emergency details with Edit), assigned equipment and checkouts, My Schedule and My Documents. On a phone the order is punch, this week\'s shifts, time off, actions, profile. Only you see this page.' },
+      { name: 'Overview', desc: 'Opens with one row of actions (any document waiting for your signature comes above it): My Tickets when maintenance work is assigned to you, Ask HR, Reimbursements, Purchase Request and Fill a Form when a form is yours to fill. Ask HR is the confidential HR desk: New Request offers Request a Letter (employment verification, salary, visa and more, when your company offers HR letters), Update a Document, Profile Change, Question for HR and Something Else. A request is a confidential HR ticket that only you, the people you add and HR can see. My Requests lists them with the answers from HR and your letters, and a red dot on Ask HR means HR has updated one you have not looked at yet (the request is marked Updated by HR). The Time Clock sits right under the row. Under the clock, the left column is your profile card (who you report to, your start date, and your contact and emergency details with Edit), then your Time Off balances (one row per balance - what you can still take), then assigned equipment and checkouts; beside it, My Schedule with My Documents under it. On a phone the order is punch, this week\'s shifts, time off, actions, profile. Only you see this page.' },
       { name: 'My Documents', desc: 'On the Overview: signed documents, the files HR keeps for you and your paystubs, by folder, all opened inside Nexus. California employees also see the Employee Handbook folder here.' },
       { name: 'Documents to Sign', desc: 'At the top of Overview whenever a Nexus Sign document is waiting on your signature (an offer letter, a policy, an HR form). Click Review & Sign to sign it right here - the bell and the email open it for you. Time Sheets to sign stay on the Time Sheet tab.' },
       { name: 'Time Clock', desc: 'On Overview: Punch In, Start Break, End Break and Punch Out (Punch Out and Start Break share one row) with a live dial for the shift you are on and where the punch was recorded. Beside it, your hours with a Today / This Week / Pay Period switch (it opens on Today and remembers your pick on this browser) - the total, days worked, daily average and breaks, then the punches of the day on a timeline or daily bars against an 8-hour line. Time Sheet opens every punch, day by day.' },
@@ -925,10 +925,10 @@ export const DOCS = [
       {
         title: 'Add a Task in One Line',
         steps: [
-          'Open Tasks (it opens on Home) and click the Tasks tab, your own list.',
-          'Click the one-line box at the top of the list and type the task the way you would say it, for example "Send the lease to Ana Friday high".',
+          'Open Tasks - it opens on Home. On the Tasks card, click + Create Task.',
+          'Type the task the way you would say it in the Write a task name box, for example "Send the lease to Ana Friday high".',
           'Check the chips that appear under the line before you press Enter - the due date, priority and assignee Nexus understood. Click the x on a chip to drop it; only a chip on screen is applied.',
-          'Press Enter. Paste a list of lines (or use Add Several on the full form) to add many tasks at once - you see them all before they are created.',
+          'Press Enter. Paste a list of lines (or use Add Several on the full form) to add many tasks at once - you see them all before they are created. On the Tasks tab, the Add task row at the foot of each group adds a task straight into that group.',
         ],
       },
       {
@@ -960,7 +960,7 @@ export const DOCS = [
     features: [
       { name: 'Home', desc: 'Its core is always there: Updates (what other people did lately on tasks you are on or follow, and comments that mention you - For You narrows it; on a wide window it leads on the left), Tasks (grouped Today, Tomorrow, This Week, Later, with No Due Date folded away; Today, This Week or This Month picks the window) and Bookmarks. Below them your own widgets: My Day, Week Ahead and By Priority (click a day or a bar to filter the Tasks card), Projects at Risk, Completed This Week, Teams, Team Workload and the Recycle Bin. Customize (in the module bar) adds, removes and moves widgets. On the Updates card, J and K move and E opens; C then T starts a new task anywhere in Tasks.' },
       { name: 'My Day', desc: 'A tab of the tasks you pick for today. It empties at midnight; the next day Nexus offers your open picks once (Add to Today or Not Today) - it never moves them by itself.' },
-      { name: 'Tasks', desc: 'Everything assigned to you across every project, with comment, attachment and subtask counts on each row. Switch between List, Board, Calendar, Dashboard, Files and Time (your logged time, a week at a time).' },
+      { name: 'Tasks', desc: 'Everything assigned to you across every project, with comment, attachment and subtask counts on each row. Switch between My Day, List, Waiting On Others (what you handed to someone else), Handed Out (what you gave out in the last three working days), Board, Calendar, Dashboard, Files and Time (your logged time, a week at a time).' },
       { name: 'Projects', desc: 'Related work in one place. You see a project if it is open to the company or you were added (directly or through a team).' },
       { name: 'Portfolios', desc: 'Groups of projects, so leads can follow progress across several at once.' },
       { name: 'Teams', desc: 'Named groups of people. Attach a team to a project to give everyone access in one move.' },
@@ -970,7 +970,9 @@ export const DOCS = [
       { name: 'Due Date Extensions', desc: 'The third and every later extension, or one more than a month past the first agreed date, waits for the requester or an assignee\'s manager to Approve it or Keep the old date. Until then the task keeps its date; Withdraw Request takes it back.' },
       { name: 'Subtasks', desc: 'New subtasks copy the main task\'s people, priority and fields, and each can have several assignees and its own due date. Drag the six dots to reorder them; Subtask of goes back to the main task.' },
       { name: 'Collaborators', desc: 'The Collaborators pickers list the people you share the most tasks with under Frequent, above All.' },
-      { name: 'Bulk Actions', desc: 'Select rows (Ctrl, Cmd or Shift+click) to Assign, Move To, Move to Section, Set Field or Duplicate them all at once.' },
+      { name: 'Bulk Actions', desc: 'Select rows (Ctrl, Cmd or Shift+click) and a bar along the bottom changes them all at once: Status, Priority, Assign, Move To, Set Field, Dates (shift by a number of days, set the due or start date, or clear the due date), Add Label and Remove Label, Move to Section (with custom sections), Duplicate and Delete. The bar stays on one line: on a narrow window Dates, Duplicate and Delete show as icons (hover for the name) and the label buttons read + Label and - Label.' },
+      { name: 'Row Colors', desc: 'Rules color the rows of the List, Board and Calendar by what is in the task - Overdue in red, for example, or a priority or a label - with an optional bold title. A key above the view names each rule in force and how many rows it colors, with your own Show Row Colors switch. A project\'s rules are kept by its editors under the project\'s "..." menu > Row Colors... and everyone in the project sees them. Your own rules for the Tasks tab are under Row Colors, beside Group, and only you see them.' },
+      { name: 'Comments', desc: 'Hover a comment for its tools: Reply, assign it to someone (it becomes an action item they Resolve), Pin, Edit or Delete your own, and the smiley to react. Reactions show under the comment once someone has reacted.' },
       { name: 'Time Tracking', desc: 'Start Timer or Log Time on a task to record effort (separate from the Time Clock). Each project\'s Time Tracking setting is Automatic, On or Off.' },
       { name: 'From Ticket', desc: 'A task made from a ticket links back to it (From Ticket on the task, and a From Ticket filter). The ticket\'s assignee is told when its last task is done.' },
       { name: 'Automatic Scheduling', desc: 'A task can be set to Automatic: its dates follow its subtasks (start at the earliest, due at the latest) or its predecessors, with a lag in working days (weekends and the company\'s holidays skipped). Moving one task moves the automatic tasks after it and says how many moved. Manual tasks never move, and every existing task starts Manual.' },
@@ -1016,8 +1018,8 @@ export const DOCS = [
       {
         title: 'Work Your Queue',
         steps: [
-          'Open Tickets. It lands on Mine - the tickets assigned to you, grouped by whose move it is: Your Move (the requester is owed an answer, it was reopened, or a waiting ticket came back), In Progress and Waiting.',
-          'Read each row: the requester\'s face, the reason it is your move and when it is due. Hover a row for its quick buttons - they open the ticket ready to act, nothing is sent from the list.',
+          'Open Tickets. It lands on Mine - the tickets assigned to you, grouped by whose move it is: Your Move (the requester is owed an answer, it was reopened, or a waiting ticket came back), In Progress and Waiting. A sentence over the list counts them ("2 tickets need you now. 1 is overdue."); click its in progress or waiting phrase to show only those, and click it again to show everything.',
+          'Read each row: the requester\'s face, the reason it is your move ("Bo Chen reopened this 2 hours ago") and, on the right, the next deadline ("Reply overdue 2h") or, for a waiting ticket, the day it comes back ("Back 12/29/2026"). Hover a row for its quick buttons - they open the ticket ready to act, nothing is sent from the list.',
           'Click a row to open the ticket, or press Enter. On a computer you can open it in a side pane beside the list (View > side pane) and step through the queue with the arrow keys or Previous / Next.',
         ],
       },
@@ -1050,7 +1052,7 @@ export const DOCS = [
         title: 'Save a Filtered View',
         steps: [
           'Click Filters and pick status, priority, type, SLA, department or service area.',
-          'Open the ... menu and click Save View, then name it.',
+          'Open the ... menu and click Save Current View..., then name it in the Save View box.',
           'Open it any time from the Other Queues dropdown.',
         ],
       },
@@ -1058,7 +1060,7 @@ export const DOCS = [
     features: [
       { name: 'Queues', tour: 'Tabs', desc: 'Four tabs: Mine (where the desk opens; someone off the desk with nothing assigned lands on Raised by Me), Unassigned, Needs Reply and All Open. The rest sit in one Other Queues dropdown: Due Soon, Waiting, Done, To Route, To Approve and Preventive (only when they have something), your saved views and Raised by Me. A tab\'s count is a plain number, red only when something in it is late.' },
       { name: 'Whose Move', desc: 'Every live ticket is Your Move, In Progress or Waiting, worked out from the ticket - nothing to set. Mine and Unassigned group by it as plain rows; Show This Queue as a Table (under View) brings back the table. The ticket\'s header line, the phone rows and My Work on the Dashboard say the same thing.' },
-      { name: 'Toolbar', desc: 'Search and Filters on the left; View (List or Board, the side pane, Group By, columns), ... (saved views, Export) and Create on the right. Reports is the last tab in the header.' },
+      { name: 'Toolbar', desc: 'Search and Filters on the left; on the right Full Width and Full Screen (two icons), View (the button names how the list is shown - List or Board - and holds the side pane, Group By and the columns), ... (saved views, Export) and + New, last, to raise a ticket. Reports is the last tab in the header.' },
       { name: 'The Ticket', desc: 'On a computer a ticket is one conversation: the request, replies and events in one thread (with a "New since you last looked" line), one reply box under it, and the details in a column beside it. Everything else is under "...". The requester\'s other open tickets and Solved Before (tickets on the same help topic) sit beside the thread. A phone keeps its card with the same sentence under the subject.' },
       { name: 'Unread', desc: 'A dot on a row means something changed since you last opened that ticket - it is per person.' },
       { name: 'Live Updates', desc: 'A change made by someone else shows on your list within a second or two. An unsent reply is kept as a draft for 7 days, even if you close the ticket.' },
@@ -1173,7 +1175,7 @@ export const DOCS = [
   {
     id: 'documents', name: 'Documents', group: 'Work', icon: 'FileText', view: 'documents', sub: 'documents-browse', grant: 'documents',
     tagline: 'Write documents and spreadsheets together, make them from templates, send them for e-signature and edit PDFs.',
-    where: 'Left menu > Files > Documents (Templates, Forms, Nexus Sign and PDF Tools are tabs beside it)',
+    where: 'Left menu > Files > Documents (Browse Files, Templates, Forms, Filing & Sorting, Nexus Sign and PDF Tools are tabs beside it)',
     access: 'Supervisors and above with the Files grant',
     purpose: 'Documents is where company paperwork gets made and signed. Write a document in a Word-grade editor or work in a spreadsheet, together and live; build a document from a template with merge fields filled in; send it through Nexus Sign for signature (inside or outside the company); and fix up PDFs with PDF Tools. Every signature has an audit trail.',
     gains: [
@@ -1190,7 +1192,7 @@ export const DOCS = [
           'The editor has the same tabs as Word: File (export, print, version history, page setup), Home (clipboard, font, paragraph, the styles gallery, find, dictate), Insert (page break, table, picture, drawing, text box, signature block, variables, links, bookmarks, table of contents, header and footer, page numbers, symbols), Layout (margins, orientation, size, columns, breaks, line numbers, indents and spacing, page color, watermark), References (table of contents), Review (spelling, word count, accessibility), View (separate pages, reading view, zoom, ruler, navigation) and Help.',
           'A page is a page: text stops at the bottom margin and carries on at the top of the next sheet, and the header, footer and page number repeat on every sheet. Click a thumbnail in the Pages rail to jump to a sheet.',
           'The status bar under the page shows Page X of Y, the word count and the zoom. Full Screen (top right) folds the left menu away.',
-          'Import a Word file with Import at the top of the editor, or with Import beside New Document on the Documents list: fonts, spacing, lists, tables, links, headers and footers come across as they were.',
+          'Import a Word file with Import at the top of the editor, or with + New > Open a File... on the Documents list: fonts, spacing, lists, tables, links, headers and footers come across as they were.',
           'An imported Word file lays out the way Word lays it out: the same words on each line, the same line spacing and the same page breaks. A font your computer does not have shows in the one Word would use in its place (Arial for most), so for an exact match the computer needs the document\'s own font - Aptos, the newer Office font, must be installed for an Aptos document to wrap exactly as in Word.',
           'Format Painter (Home tab), as in Word: put the cursor in text that looks right, click Format Painter, then select or click the text to paint. Double-click the button to paint several places; Esc stops.',
           'Pictures: click one and the Picture Format tab opens, with styles, a border color, Wrap Text (In Line with Text, Square Left, Square Right, Behind Text, In Front of Text), Align, Rotate and Flip, the size in inches with Lock aspect ratio, Crop (drag the edge handles; the picture keeps its size and the box shrinks; Esc finishes), Change Picture, Reset Picture and Alt Text. Right-click a picture for the same commands. All of it prints into the PDF and DOCX exports, and the crop, rotation, flips, border and wrap a Word file carries come across on import. A picture whose wrap is not In Line moves when you drag it; drag the corner grip to resize.',
@@ -1218,20 +1220,20 @@ export const DOCS = [
       {
         title: 'Send a Document for Signature',
         steps: [
-          'Open Files > Nexus Sign (or click Send for Signature on a document, a sheet or in PDF Tools - the file arrives attached and the wizard opens on Recipients & Fields).',
-          'Drop in a PDF or Word file, or click Start From a Template.',
-          'Add each signer\'s name and email, and a message.',
-          'Drag Signature, Initials, Date Signed and other fields onto the page for each signer.',
+          'Open Files > Nexus Sign and click Send for Signature, beside Inbox, Sent Requests and Drafts (or click Send for Signature on a document, a sheet or in PDF Tools - the file arrives attached and the wizard opens on Recipients & Fields). The wizard has three steps across the top: Document, Recipients & Fields, Review & Send.',
+          'On Document, drop a PDF or Word file in the box under Or Choose a PDF or Word Document (or click Choose from Egnyte), or pick a template under Start From a Template. Click Next. A template envelope has a Preview step as well.',
+          'On Recipients & Fields, add each signer\'s name and email in the panel beside the page (+ Signer; + CC (copy only) for someone who only gets a copy).',
+          'Pick the signer under Fields For, then drag Signature, Initials, Date Signed and other fields onto the page for them (or click a field, then click the page). Click Next.',
           'A PDF with no fields of its own gets Suggested Fields: Nexus reads its Signature, By, Date, Name and Initials lines and places a field on each, with one line saying what it placed and Undo.',
           'To send the same paper to many people, turn on Send To Many, paste or type the list (up to 100), place the fields once for Each Person and send - each person gets their own envelope. Anyone who could not be sent stays on the list with the reason.',
-          'Click Send. Signers get an email link and no login is needed. Nexus Sign then opens Sent Requests with your new envelope open.',
+          'On Review & Send, check the recipients, add a Message to Signers and an expiry date if you like, and click Send in the bar at the top. Signers get an email link and no login is needed. Nexus Sign then opens Sent Requests with your new envelope open.',
           'Signing: a bar pinned to the top of the screen always shows how many required fields are done (click it for the list of what is left) and Finish, which turns on once every required field is filled. The yellow START / NEXT tab walks through the fields, and Finish is also under the document.',
         ],
       },
       {
         title: 'Create a Document From a Template',
         steps: [
-          'Click New Document on the Documents tab, or Use Template on the Templates tab.',
+          'Click + New > From a Template... on the Documents tab, or Use Template on the Templates tab.',
           'Pick a template, or Blank Document, and who it is for. Its name fills in as the template and the person.',
           'Fill in the details. Merge fields fill themselves. It is made from the wording last published.',
           'It opens beside the list. Send it for signature from there, or put it in a folder.',
@@ -1740,7 +1742,7 @@ export const DOCS = [
     access: 'Everyone. Managing the catalog needs an Editor grant.',
     purpose: 'Item Management tracks every physical company item: laptops, tools, vehicles, keys. There are two kinds. Temporary items are borrowed and returned (checkouts). Permanent items are assigned to you to keep (assignments). Photos are taken at handover and return, so everyone has proof of condition.',
     gains: [
-      'Request equipment like online shopping: add to cart, check out.',
+      'Request equipment like online shopping: add to your cart, then request it.',
       'Always know what you have and when it is due back.',
       'Photo evidence at every handover protects you if something was already damaged.',
     ],
@@ -1749,50 +1751,51 @@ export const DOCS = [
       {
         title: 'Borrow an Item',
         steps: [
-          'Open Item Management and click Check Out an Item.',
-          'Find the item (search or filter) and click Add to Cart.',
-          'Click Cart (top right), give a reason and dates, and submit.',
-          'After approval, the allocator hands it over with a photo. Click Confirm Receipt when you have it.',
+          'Open Item Management and click the Borrow tab.',
+          'Find the item (search, or pick a type or location) and click Add. An item that is out says so instead (In Use, Overdue, In Repair or Requested), with the day it is due back.',
+          'The cart bar at the foot of the page says how many items are in your cart. Click Review and Request, pick a return date for each item, who it is for, who approves it (a manager\'s own request needs no approver) and Why Do You Need It?, then click Request 1 Item (or Request 2 Items, and so on).',
+          'After approval, the allocator hands it over with a photo. On Overview (My Items), click Confirm Receipt on the item\'s row when you have it.',
         ],
       },
       {
         title: 'Return or Extend',
         steps: [
-          'Click Return or Extend (or the My Checkouts tab).',
-          'Click Return Item and add a photo of its condition. Paste one with Ctrl+V if you like.',
-          'Or click Request Extension to ask for more time.',
+          'Open Overview (My Items). Everything you hold is listed, most urgent first: Overdue, Due Today, Your Action Needed, Waiting on Others, In Use.',
+          'Click Start Return on the item\'s row and add a photo of its condition. Paste one with Ctrl+V if you like.',
+          'Or click Extend to ask for more time: pick the new return date and say why, and a manager reviews it.',
         ],
       },
       {
         title: 'Accept Equipment Assigned to You',
         steps: [
-          'Click the bell alert about the assignment, or open My Checkouts > Permanent.',
-          'Click Confirm You Have It. A photo is optional.',
+          'Click the bell alert about the assignment, or open Overview (My Items) - it is under Your Action Needed.',
+          'Click Accept on its row (Decline beside it if it is not yours). A photo is optional.',
         ],
       },
       {
         title: 'Need Something Not in the Catalog?',
         steps: [
           'Purchase requests live in Workday now: click Purchase Request on the Workday Overview to open them in a popup.',
-          'Click New Purchase Request, fill in the item, quantity, reason and a reference link, then submit for approval.',
+          'Click + New, say what you need, the quantity and why, pick who should approve it (an expected cost, vendor, property and reference link are optional), then click Submit Request.',
         ],
       },
     ],
     features: [
-      { name: 'Browse Catalog', tour: ['Browse Catalog', 'Check Out an Item'], desc: 'Everything available to check out, with photos, filters and search.' },
-      { name: 'Cart', desc: 'Collect several items and request them in one go.' },
-      { name: 'My Checkouts', tour: ['My Checkouts', 'Return or Extend'], desc: 'Active, Past and Permanent tabs: what you have now, what you had, and what is assigned to you.' },
-      { name: 'Checkout Stages', desc: 'Requested, Approved, Awaiting Handover, In Use, Returned. The due date counts from handover, not from the request.' },
+      { name: 'Overview', tour: ['My Items'], desc: 'Titled My Items: everything you have borrowed or been assigned in one list, most urgent first, each row with its one next step (Confirm Receipt, Start Return, Extend, Accept). Finished ones sit under History.' },
+      { name: 'Borrow', tour: ['Add'], desc: 'Everything you can borrow, with photos, search and type and location filters. Add puts an item in your cart; an item that is out says In Use, Overdue, In Repair or Requested.' },
+      { name: 'Cart', tour: ['Review and Request'], desc: 'A bar at the foot of Borrow while it has something in it. Review and Request asks for a return date per item and why you need it, and requests them all in one go.' },
+      { name: 'Checkout Stages', desc: 'Requested, Approved, Handed Over, In Use (Overdue once it is late), Returned. The due date counts from handover, not from the request.' },
       { name: 'Permanent Returns', desc: 'Return an assigned item normally, report it dead, report it lost, or return it for reassignment.' },
-      { name: 'To Hand Over', desc: 'For allocators: items waiting for you to hand over with a photo.' },
+      { name: 'To Hand Over', desc: 'For allocators, on the Requests tab: items waiting for you to hand over with a photo.' },
     ],
     manager: {
       title: 'Managers, Supervisors & Admins',
       points: [
         'Managers approve or reject checkout requests. Supervisors hand items over and confirm returns.',
-        'Manage tab: + New (Item, or Import From a CSV...), Edit Item, Export Report, assign to a person or location, and the Recycle Bin.',
-        'Who Has What shows holdings by person or location. Send Alert nudges someone about an overdue item.',
-        'Activity Log records every change with who and when, and most changes can be undone.',
+        'Requests tab (managers and allocators): To Approve, To Hand Over, Returns, Overdue, In Use, Assignments and Done.',
+        'Inventory tab (items admins): + New (Item, or Import From a CSV...), Edit Item, Export Report, assign to a person or location, and the Recycle Bin.',
+        'Inventory > Who Has What shows holdings by person or location. Send Alert nudges someone about an overdue item.',
+        'The Activity tab records every change with who and when, and most changes can be undone.',
         'Admins set item types and custom fields in Settings > Items & Equipment.',
       ],
     },
@@ -2245,15 +2248,15 @@ export const DOCS = [
         title: 'Add a New Employee',
         steps: [
           'Open People. You land on the People tab.',
-          'Click Add Person.',
-          'Fill in their name, email, company, department, job title and manager.',
-          'Choose a Job Role. That decides which Nexus modules they get.',
+          'Click + New, then Person. The Add Person sheet opens on Who Are You Adding? - pick Employee, Independent Contractor, Guest or (administrators only) External.',
+          'Fill in their name, email, company, department, job title and who they Report To.',
+          'Administrators also choose a Job Role, which decides which Nexus modules they get - or leave it on Set later on the Access tab. Then click the Add button at the foot of the sheet (Add Employee for an employee).',
         ],
       },
       {
         title: 'Move a Candidate Through Hiring',
         steps: [
-          'Click the Hiring tab, then Add Candidate.',
+          'Click the Hiring tab, then + New. Add Candidate opens.',
           'Pick the hiring company, then the role: the list shows that company\'s own roles under its name, then Shared Roles (the ones every company uses). Other is for a role that does not exist yet: type its title and department and, on save, it becomes a real role of that company (with no access until an administrator sets it). The Hiring Setup button then shows a count until that role has hiring documents - open it and click Add Packet beside the role.',
           "Last name, personal email and phone are required on a new candidate - the interview invite and the offer go there. Expected Interview Date (five business days out to start with) is when the interview should happen; screening is due the business day before it, and the card shows it until an interview is booked.",
           'Under Interview, pick where things stand: Not Booked Yet (the expected date), Schedule It Now (book it with the invite in one go), Already Scheduled (it was booked outside Nexus - enter when, where and who; nothing is sent) or Already Happened (say how it went and pick the outcome: Make an Offer adds them at Decision and opens the offer straight away; Needs the Final Call leaves them at Decision for the department head).',
@@ -2744,8 +2747,8 @@ export const DOCS = [
         title: 'Use a Shortcut From How Do I...',
         steps: [
           'Open Help Center and look at the How Do I... tile - a question per row.',
-          'Click what you need - Request Time Off, a Reimbursement, a Purchase Request, a Time Sheet fix, Ask HR or Request Access.',
-          'Nexus takes you straight to the screen that does it, so you do not need a ticket for it.',
+          'Click what you need - Request Time Off, Submit a Reimbursement, Make a Purchase Request or Fix My Time Sheet. Its short answer opens right in the tile.',
+          'Click the button under the answer (for example Go to Time Off) and Nexus takes you straight to the screen that does it, so you do not need a ticket for it. Back returns to the list.',
         ],
       },
       {
@@ -2781,7 +2784,7 @@ export const DOCS = [
       { name: 'Ask Nexus', desc: 'The Ask Nexus card (it takes you to the search bar), and the answers in the search bar and the ? Help panel. Nexus answers only from this guide and the Knowledge Base pages you can read, cites its sources, and offers File a Ticket with your question filled in when it cannot help. It never reads tickets or anyone\'s records. Written answers need AI, which is off unless an administrator turns it on; the matching guide and Knowledge Base results always show.' },
       { name: 'Was This Helpful?', desc: 'Yes or No under every guide article and every Ask Nexus answer. The team sees what did not help and fixes the guide.' },
       { name: 'How Do I...', desc: 'Short answers to the common things, each with the button that does it: Request Time Off, Reimbursement, Purchase Request and a Time Sheet fix.' },
-      { name: 'Known Issues', desc: 'When something in Nexus is broken or slow, administrators post a Known Issues banner. It shows at the top of What\'s New, in the ? Help panel and on the ticket form, so you know before you file a ticket about it.' },
+      { name: 'Nexus Status', desc: 'When something in Nexus is broken, slow or down for planned work, IT posts it on What\'s New > Status. Every open incident shows in the ? Help panel and on the ticket form with Me Too - press it and you get one bell when it is fixed - and a module the post names shows one quiet line at the top, so you know before you file a ticket about it.' },
       { name: 'Submit a Ticket', desc: 'The same form the Tickets module uses, with routing and due dates set automatically, and Suggested Articles that may answer it first.' },
       { name: 'Bug Report', desc: 'A ticket type in Submit a Ticket, for anything broken in Nexus itself.' },
       { name: 'On Behalf Of', desc: 'Raise a ticket for a colleague by picking them as the Requester. They get the updates; you can still see it under Tickets I\'m Following.' },
@@ -2798,7 +2801,7 @@ export const DOCS = [
       title: 'Note',
       points: [
         'Ticket agents work the queue from the Tickets module. Help Center is the requester\'s side.',
-        'Administrators post and clear the Known Issues banner from What\'s New.',
+        'IT posts incidents and planned work, and marks them fixed, on What\'s New > Status (the Status grant; administrators always can).',
       ],
     },
     tips: [
@@ -2824,14 +2827,14 @@ export const DOCS = [
         title: 'Find an Answer',
         steps: [
           'Open Help Center and click Knowledge Base & Training. You land on the Library.',
-          'Type in "What do you need to know?" and press Enter to search the pages.',
+          'Type in "Search how-tos, SOPs, policies and references" and press Enter to search the pages.',
           'Click Ask (or press Shift+Enter) to ask Nexus instead. Nexus reads the pages that match and answers with its Sources; Not what you needed? lets you Request a Page.',
         ],
       },
       {
         title: 'Read and Sign a Policy',
         steps: [
-          'Open the page from Needs your signature on the Library, from My Training, or from the bell.',
+          'Open the page from Waiting on You on the Library (click Read and Sign), from My Learning on the Training tab, or from the bell.',
           'Read it to the end.',
           'Under Read, Then Sign Below, type your full name and sign. Some pages are signed in Nexus Sign instead.',
         ],
@@ -2839,7 +2842,7 @@ export const DOCS = [
       {
         title: 'Take a Course',
         steps: [
-          'Click the Training tab. My Training lists what is assigned to you, with due dates.',
+          'Click the Training tab. My Learning lists what is assigned to you, with due dates.',
           'Open the course and work through each lesson, clicking Mark Lesson Complete. Checkpoints along the way check you understood.',
           'Click Start the Quiz, answer every question and click Submit Answers. Pass to get your certificate (Download Certificate); otherwise Reread these shows what to go over before you Try Again.',
         ],
@@ -2847,7 +2850,7 @@ export const DOCS = [
       {
         title: 'Write a New Page',
         steps: [
-          'Click New Page on the Library (writers only), or Import to bring in a Word file, a PDF, pasted text or screenshots.',
+          'Click + New on the Library (writers only), or Import to bring in a Word file, a PDF, pasted text or screenshots.',
           'Give it a title, pick What kind of page and the collection, and write with Add Block (steps, checklists, callouts, tables, images, videos). Edit with Nexus suggests changes one at a time.',
           'Click Send for Review. The collection owner or the named reviewer publishes it or asks for changes. A published page edits as a revision: readers keep the live version until the revision is approved.',
         ],
@@ -2862,7 +2865,7 @@ export const DOCS = [
       },
     ],
     features: [
-      { name: 'Library', desc: 'Search first, then what waits on you (Needs your signature, You are the named reviewer, Continue), then the collections. Pin a page to keep it at the top.' },
+      { name: 'Library', desc: 'Search first, then Departments - one collection each, saying how many of its pages need review - then Waiting on You (policies to Read and Sign, courses to Start or Continue, pages to Review). Beside them: Your Drafts, Pinned (pin a page to keep it there) and Recently Updated.' },
       { name: 'Ask Nexus', desc: 'Answers only from published pages you can read, and lists its Sources (written answers need AI, which is off unless an administrator turns it on - search results always work). When nothing fits, Request a Page tells the collection owner.' },
       { name: 'Page', desc: 'A clean column with On This Page, the owner, the version and its review date. Share (Copy Link, Copy as Text), Print, Version History, Start as Task, Report a Problem (goes to the owner), and Was this page helpful? Yes or No.' },
       { name: 'Translations', desc: 'Switch a page to Español or हिन्दी where it has been translated (new translations need AI to be on). A translation is machine-made and the English page is the one that counts; an out-of-date translation says so.' },
@@ -2962,7 +2965,7 @@ export const DOCS = [
     tagline: 'Every setting for the organization or for one company, by subject, who can access what, and the audit trail.',
     where: 'Left menu > Settings',
     access: 'Administrator and Super Administrator, or anyone given the Settings grant. Each person sees only the subjects and groups they may change: a manager the ticket desk, task emails, item types, app ratings and unit rules; someone whose People access covers some companies, those companies with one picked in the Applies To box.',
-    purpose: 'Settings is where admins shape Nexus. One Settings tab, a list of subjects on the left in four sections - Organization, Communication, Workforce and Operations (each subject is under Subjects below) and an Applies To box at the top: Every Company shows what applies to all, picking a company shows that company\'s own profile, departments, holiday calendar, locations, job roles, checklists and workforce analytics policy. Every setting is on the page, open - nothing to expand. Tools holds actions rather than settings, such as the Microsoft 365 sync, and Logs record every change. Act As lives in your profile menu (top right), under Tools.',
+    purpose: 'Settings is where admins shape Nexus. The General tab holds every setting: a list of subjects on the left in four sections - Organization, Communication, Workforce and Operations (each subject is under Subjects below) and an Applies To box at the top: Every Company shows what applies to all, picking a company shows that company\'s own profile, departments, holiday calendar, locations, job roles, checklists and workforce analytics policy. Every setting is on the page, open - nothing to expand. Tools holds actions rather than settings, such as the Microsoft 365 sync, and Logs record every change. Act As lives in your profile menu (top right), under Tools.',
     gains: [
       'Change a setting once for the whole organization, or for just one company.',
       'Give someone exactly the access they need, in one place.',
@@ -2991,9 +2994,9 @@ export const DOCS = [
         title: 'Give Someone Access to a Module',
         steps: [
           'Open Settings and click People & Access in the subject list.',
-          'Pick a person.',
-          'Add them to an Access Group that grants the module, or click Change Role to give them a new job role (only their company\'s roles and shared roles are offered). Write the reason - it is kept in their Role History - and the change takes effect right away.',
-          'Pick the access level (Viewer, Editor or Full). Access Group and level changes save right away.',
+          'On the People tab, search for the person and click them. Their access opens in a sheet (Access - their name).',
+          'Under Extra Groups, pick an Access Group that grants the module from Add to a group... (it saves at once), or click Change Role to give them a new job role (only their company\'s roles and shared roles are offered). Write the reason - it is kept in their Role History - and the change takes effect right away.',
+          'The level (Viewer, Editor or Full) is set on the group, not on the person: on the Groups tab click the pencil on the group, pick the level beside the module and save the group. What They Can Do on the person\'s sheet shows each module, its level and where it comes from.',
         ],
       },
       {
