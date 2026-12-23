@@ -65,7 +65,8 @@ class OfferScreenTests(unittest.TestCase):
 
     def _details(self, **kw):
         return hle.offer_details(self.db, self.cand, {"worker_type": "employee", "start_date": "2030-11-04",
-                                                      "offer_expires": "2030-10-28", **kw})
+                                                      "offer_expires": "2030-10-28",
+                                                      "backup_manager_email": HR_HEAD, **kw})
 
     # ── who it comes from ──
     def test_a_named_person_sends_the_offer(self):
@@ -118,6 +119,24 @@ class OfferScreenTests(unittest.TestCase):
             self._details(manager_email=MANAGER, backup_manager_email="stranger@gmail.com")
         self.assertIn("backup manager must be someone in Nexus People", str(e.exception))
 
+    def test_an_offer_needs_a_backup_manager(self):
+        with self.assertRaises(hle.PacketError) as e:
+            self._details(backup_manager_email="")
+        self.assertIn("Pick the backup manager", str(e.exception))
+
+    def test_an_hourly_offer_reaches_people_as_bi_weekly(self):
+        pay = hle.clean_pay({"base": 20, "payBasis": "hourly"})
+        self.assertEqual(hle.compensation_from_pay(pay, "2030-11-04")["frequency"], "biweekly")
+        # A salary keeps its own, one of the older choices included.
+        for freq in ("monthly", "biweekly", "weekly"):
+            pay = hle.clean_pay({"base": 4000, "payBasis": "salary", "frequency": freq})
+            self.assertEqual(hle.compensation_from_pay(pay, "2030-11-04")["frequency"], freq)
+
+    def test_pacific_reads_pdt_in_summer_by_itself(self):
+        d = self._details(country="US", region="CA", start_date="2030-07-01", offer_expires="2030-06-20")
+        t = hpd.timings({**d, "work_start": "09:00", "work_end": "17:00", "work_days": ["mon"]})
+        self.assertEqual(t["work_hours"], "9:00 AM - 5:00 PM PDT")
+
     def test_the_ticked_locations_reach_the_email(self):
         d = self._details(work_location="Hybrid - Escondido (GSE), Poway Yard")
         d["job_title"] = "Analyst"
@@ -135,7 +154,7 @@ class OfferScreenTests(unittest.TestCase):
         d = self._details(country="US", region="CA")
         self.assertEqual((d["work_zone"], d["local_zone"]), ("America/Los_Angeles", "America/Los_Angeles"))
         t = hpd.timings({**d, "work_start": "09:00", "work_end": "17:00", "work_days": ["mon", "tue", "wed", "thu", "fri"]})
-        self.assertEqual(t["work_schedule"], "9:00 AM - 5:00 PM PT, Monday - Friday")
+        self.assertEqual(t["work_schedule"], "9:00 AM - 5:00 PM PST, Monday - Friday")
 
     def test_an_india_hire_reads_local_hours_with_company_time_beside_them(self):
         d = self._details(country="IN", region="")
@@ -143,7 +162,7 @@ class OfferScreenTests(unittest.TestCase):
         # 11/04/2030 is after the US clocks go back: 9:00 AM PST is 10:30 PM in India.
         t = hpd.timings({**d, "work_start": "09:00", "work_end": "17:00", "work_days": ["mon", "tue", "wed", "thu", "fri"]})
         self.assertEqual(t["work_hours"], "10:30 PM - 6:30 AM IST")
-        self.assertEqual(t["work_schedule"], "10:30 PM - 6:30 AM IST, Monday - Friday (9:00 AM - 5:00 PM PT)")
+        self.assertEqual(t["work_schedule"], "10:30 PM - 6:30 AM IST, Monday - Friday (9:00 AM - 5:00 PM PST)")
 
     def test_hours_typed_in_their_own_time_print_as_typed(self):
         d = self._details(country="IN", hours_in="local")
@@ -155,7 +174,7 @@ class OfferScreenTests(unittest.TestCase):
         d = self._details(country="IN")
         t = hpd.timings({**d, "work_start": "18:00", "work_end": "22:00", "work_days": ["mon", "fri"]})
         # 6:00 PM Monday in California is 7:30 AM Tuesday in India.
-        self.assertEqual(t["work_schedule"], "7:30 AM - 11:30 AM IST, Tuesday, Saturday (6:00 PM - 10:00 PM PT)")
+        self.assertEqual(t["work_schedule"], "7:30 AM - 11:30 AM IST, Tuesday, Saturday (6:00 PM - 10:00 PM PST)")
 
     def test_typed_timings_and_offers_made_before_zones_are_untouched(self):
         old = {"work_start": "09:00", "work_end": "17:00", "work_days": ["mon", "tue"]}
@@ -174,7 +193,7 @@ class OfferScreenTests(unittest.TestCase):
                                         party=SimpleNamespace(name="Jane Doe", email="jane@gmail.com", id="p1"),
                                         req=SimpleNamespace(id="", expires_on="", entity_id=CO, title="Offer", created_at=""))
         self.assertIn("Working hours", html)
-        self.assertIn("9:00 AM - 5:00 PM PT, Monday - Friday", html)
+        self.assertIn("9:00 AM - 5:00 PM PST, Monday - Friday", html)
 
     # ── a one-off document ──
     def _tpl(self, tid, status="active"):
@@ -189,6 +208,14 @@ class OfferScreenTests(unittest.TestCase):
         packet = SimpleNamespace(doc_template_ids=["t-nda"], team_blocks=[], role_blocks=[])
         self.assertEqual(hpd.template_ids_for(packet, d, "hire"), ["t-nda", "t-addendum"])
         self.assertNotIn("t-addendum", hpd.template_ids_for(packet, {**d, "jd_in_offer": True}, "offer"))
+
+    def test_an_upload_belongs_to_its_own_offer_only(self):
+        self.db.add(models.DocTemplate(id="t-up", name="Side letter", status=hpd.ONE_OFF, tags=["ev-1"], content={}))
+        self.db.commit()
+        self.assertEqual(hle.extra_docs(self.db, ["t-up"], "ev-1"), ["t-up"])
+        for other in ("ev-2", ""):
+            with self.assertRaises(hle.PacketError):
+                hle.extra_docs(self.db, ["t-up"], other)
 
     def test_an_archived_or_unknown_document_is_refused(self):
         self._tpl("t-old", status="archived")

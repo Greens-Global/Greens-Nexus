@@ -984,7 +984,8 @@ class LetterheadUpdate(BaseModel):
 
 def _get_template(db: Session, tid: str) -> DocTemplate:
     row = db.query(DocTemplate).filter(DocTemplate.id == tid).first()
-    if not row:
+    # A PDF uploaded for one hire is HR's, not the library's: templates are readable by everyone.
+    if not row or row.status == "one_off":
         raise HTTPException(404, "Template not found")
     return row
 
@@ -1183,7 +1184,7 @@ def list_templates(category: str = "", status: str = "", q: str = "", sort: str 
     """The template library. `sort=usage` puts the most-used first, which is
     what a picker wants: with 15-60 templates, the handful people actually send
     should be the ones at the top rather than whatever starts with "A"."""
-    query = db.query(DocTemplate)
+    query = db.query(DocTemplate).filter(DocTemplate.status != "one_off")
     if category:
         query = query.filter(DocTemplate.category == category)
     if status:
@@ -1738,9 +1739,7 @@ def seed_starter_templates(user: dict = Depends(get_current_user), db: Session =
 
 @router.get("/templates/{tid}")
 def get_template(tid: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    row = db.query(DocTemplate).filter(DocTemplate.id == tid).first()
-    if not row:
-        raise HTTPException(404, "Template not found")
+    row = _get_template(db, tid)
     out = _ser_template(row)
     out["mine"] = (row.created_by or "").lower() == (user.get("email") or "").lower()
     return out
@@ -1980,6 +1979,7 @@ def export_template_docx(tid: str, user: dict = Depends(get_current_user), db: S
 
 @router.get("/templates/{tid}/versions")
 def list_template_versions(tid: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    _get_template(db, tid)
     rows = (db.query(DocTemplateVersion).filter(DocTemplateVersion.template_id == tid)
             .order_by(DocTemplateVersion.version_no.desc()).all())
     return [{"id": v.id, "versionNo": v.version_no, "editedBy": v.edited_by, "editedAt": v.edited_at, "note": v.note}
@@ -1988,6 +1988,7 @@ def list_template_versions(tid: str, user: dict = Depends(get_current_user), db:
 
 @router.get("/templates/{tid}/versions/{vid}")
 def get_template_version(tid: str, vid: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    _get_template(db, tid)
     v = db.query(DocTemplateVersion).filter(DocTemplateVersion.id == vid, DocTemplateVersion.template_id == tid).first()
     if not v:
         raise HTTPException(404, "Version not found")
@@ -2148,6 +2149,7 @@ def search_documents(q: str = "", user: dict = Depends(get_current_user), db: Se
                         "subtitle": d.status, "updatedAt": d.updated_at})
 
     tpl_query = db.query(DocTemplate).filter(
+        DocTemplate.status != "one_off",
         or_(DocTemplate.name.ilike(like), DocTemplate.category.ilike(like), cast(DocTemplate.tags, SqlString).ilike(like)))
     for t in tpl_query.order_by(DocTemplate.updated_at.desc()).limit(20).all():
         results.append({"type": "template", "id": t.id, "title": t.name,

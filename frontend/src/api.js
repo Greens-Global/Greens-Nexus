@@ -2781,6 +2781,7 @@ export const api = {
   getPaperworkOf:      (email) => req(`/hr/paperwork?email=${encodeURIComponent(email || '')}`),
   setPaperworkOnFile:  (id, onFile = true) => req(`/hr/employees/${id}/paperwork-on-file`, { method: 'POST', body: JSON.stringify({ on_file: onFile }) }),
   getAddedWording:     (eid, tid) => req(`/hr/life-events/${eid}/added/${encodeURIComponent(tid)}/wording`),
+  uploadAddedDocument: (eid, file) => { const fd = new FormData(); fd.append('file', file); return req(`/hr/life-events/${eid}/added/upload`, { method: 'POST', body: fd, timeoutMs: 120_000 }); },
   saveAddedWording:    (eid, tid, content) => req(`/hr/life-events/${eid}/added/${encodeURIComponent(tid)}/wording`, { method: 'PUT', body: JSON.stringify({ content }) }),
   regeneratePacket:    (eid) => req(`/hr/life-events/${eid}/regenerate`, { method: 'POST' }),
   packetDocumentPdf:   (eid, did) => reqBlob(`/hr/life-events/${eid}/documents/${did}/pdf`),

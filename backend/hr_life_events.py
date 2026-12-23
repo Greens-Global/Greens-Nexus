@@ -226,8 +226,9 @@ def clean_pay(pay: Optional[dict]) -> dict:
 def compensation_from_pay(pay: dict, effective: str) -> dict:
     """The employee's compensation record (Pay & Benefits shape) from an
     offer's pay. Annual is stored as monthly, the coarsest frequency the
-    timecard's sync_rate_from_comp understands."""
-    base, freq = pay["base"], pay.get("frequency") or ""
+    timecard's sync_rate_from_comp understands. Hourly is paid bi-weekly
+    (Pranshu, 12/22/2026) - it used to reach People with no frequency."""
+    base, freq = pay["base"], pay.get("frequency") or ("biweekly" if pay["payBasis"] == "hourly" else "")
     if pay["payBasis"] == "salary" and freq == "annual":
         base, freq = round(base / 12, 2), "monthly"
     return {"base": base, "payBasis": pay["payBasis"], "frequency": freq,
@@ -1167,6 +1168,8 @@ def offer_details(db: Session, cand: HrCandidate, inputs: dict) -> dict:
     elif et in ("", "contractor"):
         et = "full_time"
     d = _hire_details(db, cand, {**inputs, "employment_type": et})
+    if not d["backup_manager_email"]:       # mandatory on an offer (Neil, 12/22/2026)
+        raise PacketError("Pick the backup manager - who covers when the manager is out.")
     country = re.sub(r"[^A-Za-z]", "", str(inputs.get("country") or "")).upper()[:2] or country_of(db, cand.company)
     # The state they work in (Neil, Oct 22: California and Texas get different
     # paperwork) - HR's answer, else the company's when it is the same country.
@@ -1212,13 +1215,16 @@ def work_zones(db: Session, company: str, country: str, region: str, hours_in) -
     return {"work_zone": own if hours_in == "local" else company_zone, "local_zone": own}
 
 
-def extra_docs(db: Session, ids) -> list:
-    """The one-off documents picked on an offer: active templates only."""
+def extra_docs(db: Session, ids, event_id: str = "") -> list:
+    """The one-off documents picked on an offer: active templates, and the
+    PDFs uploaded for this very event."""
+    from hr_packet_docs import ONE_OFF
     from models import DocTemplate
     out = []
-    for t in list(dict.fromkeys(str(x) for x in (ids or []) if x))[:10]:
+    for t in list(dict.fromkeys(str(x) for x in (ids or []) if x))[:MAX_ADDED_DOCS]:
         row = db.query(DocTemplate).filter(DocTemplate.id == t).first()
-        if row is None or row.status != "active":
+        mine = row is not None and row.status == ONE_OFF and event_id and event_id in (row.tags or [])
+        if row is None or not (row.status == "active" or mine):
             raise PacketError("A document you added is archived or gone - take it off and pick another.")
         out.append(t)
     return out
@@ -1306,9 +1312,8 @@ def offer_options(db: Session, cand: HrCandidate, worker_type: str, country: str
     # The hours' time zones, named as the letter will print them.
     from datetime import datetime
     from zoneinfo import ZoneInfo
-    from form_entry_pdf import zone_name
     z = work_zones(db, cand.company, country, region, "")
-    out["zones"] = {k: {"zone": z[key], "name": zone_name(z[key], datetime.now(ZoneInfo(z[key])))}
+    out["zones"] = {k: {"zone": z[key], "name": datetime.now(ZoneInfo(z[key])).strftime("%Z")}
                     for k, key in (("company", "work_zone"), ("local", "local_zone"))}
     if letter is None:
         out["missing"] = (f"No offer letter is set up for {kind_of_hire(wt, country, region)} at {company} yet - add one "
@@ -1878,7 +1883,7 @@ def patch_values(db: Session, ev: HrLifeEvent, user: dict, body: dict, *, can_se
         # Additional Documents, picked on the offer's review (Pranshu, 12/18/2026).
         if ev.kind not in ("offer", "promotion"):
             raise PacketError("Documents are added on an offer or a promotion letter - this packet follows its own settings.", 409)
-        inputs["extra_docs"] = extra_docs(db, new.get("extra_docs"))
+        inputs["extra_docs"] = extra_docs(db, new.get("extra_docs"), ev.id)
         # A document taken off takes its wording for this hire with it.
         gone = set((ev.inputs or {}).get("extra_docs") or []) - set(inputs["extra_docs"])
         if gone and inputs.get("own_wording"):
@@ -2076,7 +2081,47 @@ def _added_snap(db: Session, ev: HrLifeEvent, template_id: str):
     snaps, problems = hpd.load_snaps(db, [template_id])
     if not snaps:
         raise PacketError(problems[0] if problems else "That template is archived or gone - take it off and pick another.", 409)
+    import pdf_templates
+    if pdf_templates.is_pdf(snaps[0].content):
+        raise PacketError("This document is a PDF - its page cannot be reworded.", 409)
     return snaps[0]
+
+
+MAX_ADDED_DOCS = 10
+
+
+def add_uploaded_doc(db: Session, ev: HrLifeEvent, user: dict, blob: bytes, filename: str, *, can_see_pay: bool) -> None:
+    """Upload a PDF as an Additional Document for this person alone (Neil,
+    12/22/2026: "she has some custom things she just wants to do an upload").
+    Kept as a PDF template tied to this event and out of the library, so the
+    packet carries it like any other document. The caller holds the row lock;
+    patch_values commits."""
+    import pdf_templates
+    from models import DocTemplate, DocTemplateVersion
+    from hr_packet_docs import ONE_OFF
+    from routers.documents import _publish
+    if ev.status != "review" or ev.kind not in ("offer", "promotion"):
+        raise PacketError("Documents are added while an offer or a promotion letter is being reviewed.", 409)
+    now_added = list((ev.inputs or {}).get("extra_docs") or [])
+    if len(now_added) >= MAX_ADDED_DOCS:
+        raise PacketError(f"Up to {MAX_ADDED_DOCS} documents can be added - take one off first.", 409)
+    try:
+        content = pdf_templates.clean_content({}, pdf_templates.store(blob, filename or "document.pdf"))
+    except pdf_templates.PdfTemplateProblem as e:
+        raise PacketError(str(e))
+    by, now = user["email"].lower(), _now()
+    name = _safe_name(re.sub(r"\.pdf$", "", filename or "", flags=re.I))
+    tpl = DocTemplate(id=str(uuid.uuid4()), name=name, category="general", tags=[ev.id], content=content, field_defs=[],
+                      department="", doc_type="document", signer_roles=[], status=ONE_OFF, version=1,
+                      created_by=by, created_at=now, updated_by=by, updated_at=now)
+    db.add(tpl)
+    db.flush()
+    db.add(DocTemplateVersion(id=str(uuid.uuid4()), template_id=tpl.id, version_no=1, content=content,
+                              edited_by=by, edited_at=now, note="Uploaded for one hire"))
+    db.flush()
+    _publish(db, tpl, by)
+    db.flush()
+    patch_values(db, ev, user, {"inputs": {"extra_docs": [*now_added, tpl.id]}}, can_see_pay=can_see_pay)
 
 
 def added_wording_read(db: Session, ev: HrLifeEvent, template_id: str) -> dict:

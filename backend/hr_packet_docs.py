@@ -290,6 +290,11 @@ class Snap:
                                updated_at=t.published_at or t.updated_at, created_at=t.created_at)
 
 
+# DocTemplate.status of a PDF HR uploaded for one hire alone (Neil, 12/22/2026):
+# it goes with that packet and never shows in the template library.
+ONE_OFF = "one_off"
+
+
 def load_snaps(db: Session, template_ids: list) -> tuple:
     """(snaps, problems) for the templates, in order. A template that is
     missing, not active or never published is a problem, never empty output."""
@@ -300,7 +305,7 @@ def load_snaps(db: Session, template_ids: list) -> tuple:
         if not tpl:
             problems.append("A document in this packet no longer exists in Documents - remove it from the packet.")
             continue
-        if tpl.status != "active":
+        if tpl.status not in ("active", ONE_OFF):
             problems.append(f'"{tpl.name}" is {tpl.status} in Documents - publish it, or take it out of the packet.')
             continue
         try:
@@ -652,7 +657,6 @@ def _local_hours(inputs: dict):
         return None
     from datetime import date, datetime
     from zoneinfo import ZoneInfo
-    from form_entry_pdf import zone_name
     try:
         day = date.fromisoformat(str(inputs.get("start_date") or "")[:10])
     except ValueError:
@@ -666,7 +670,8 @@ def _local_hours(inputs: dict):
     la, lb = a.astimezone(dst), b.astimezone(dst)
     moved = la.utcoffset() != a.utcoffset()
     clock = lambda t: _clock(t.strftime("%H:%M"))   # noqa: E731
-    return (clock(la), clock(lb), zone_name(own or typed, la), zone_name(typed, a) if moved else "",
+    # PDT in summer, PST in winter, by the start date (Neil, 12/22/2026: "so that it auto updates").
+    return (clock(la), clock(lb), la.strftime("%Z"), a.strftime("%Z") if moved else "",
             (la.date() - a.date()).days)
 
 
@@ -711,11 +716,13 @@ def _added_docs(db: Session, ev, d: dict) -> dict:
                               for t in d.get("extra_docs") or []], "packetName": "", "packetDocIds": []}
     if ev.kind != "offer":
         return {}
-    names = {t.id: t.name for t in db.query(DocTemplate).filter(DocTemplate.id.in_(d.get("extra_docs") or [""])).all()}
+    rows = db.query(DocTemplate).filter(DocTemplate.id.in_(d.get("extra_docs") or [""])).all()
+    names, pdfs = {t.id: t.name for t in rows}, {t.id for t in rows if pdf_templates.is_pdf(t.content)}
     packet = (db.query(HrPacketSetting).filter(HrPacketSetting.id == d.get("hire_packet_id")).first()
               if d.get("hire_packet_id") else None)
     own = d.get("own_wording") or {}
-    return {"addedDocs": [{"id": t, "name": names.get(t, "A template that is archived or gone"), "reworded": t in own}
+    return {"addedDocs": [{"id": t, "name": names.get(t, "A template that is archived or gone"), "reworded": t in own,
+                           "isPdf": t in pdfs}
                           for t in d.get("extra_docs") or []],
             "packetName": (packet.name if packet is not None else "") or "",
             "packetDocIds": template_ids_for(packet, {**d, "extra_docs": []}, "hire") if packet is not None else []}

@@ -73,7 +73,8 @@ class OfferFromTests(unittest.TestCase):
 
     def _details(self, cand, **kw):
         return hle.offer_details(self.db, cand, {"worker_type": "employee", "start_date": "2030-11-02",
-                                                 "offer_expires": "2030-10-28", **kw})
+                                                 "offer_expires": "2030-10-28",
+                                                 "backup_manager_email": CONTACT, **kw})
 
     def test_the_offer_keeps_who_it_comes_from_head_of_hr_by_default(self):
         cand = self._cand()
