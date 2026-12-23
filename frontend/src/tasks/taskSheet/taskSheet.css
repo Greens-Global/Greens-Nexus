@@ -138,11 +138,9 @@
 .tsk .nx-cell[title] .nx-cell-tx { white-space: normal; line-height: 1.35; padding: 7px 0; }
 .tsk .nx-cell-chev { flex: none; color: var(--nx-faint); opacity: 0; transition: opacity .1s; }
 .tsk .nx-cell:hover .nx-cell-chev, .tsk .nx-cell:focus-visible .nx-cell-chev { opacity: 1; }
-/* Teams message and call beside a person, on hover. */
-.tsk .nx-cell-act { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: inline-flex; opacity: 0; transition: opacity .1s; }
-.tsk .nx-cell-line:hover .nx-cell-act, .tsk .nx-cell-act:focus-within { opacity: 1; }
-.tsk .nx-cell-act a, .tsk .nx-cell-act button { width: 26px !important; height: 26px !important; border-color: transparent !important; background: var(--nx-surface) !important; }
-.tsk .nx-cell-act a:hover, .tsk .nx-cell-act button:hover { background: var(--nx-hover) !important; }
+/* The x that takes a person off, at the end of their line. */
+.tsk .nx-cell-x { flex: none; width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; background: transparent; color: var(--nx-faint); cursor: pointer; }
+.tsk .nx-cell-x:hover, .tsk .nx-cell-x:focus-visible { background: var(--nx-hover); color: var(--nx-ink); }
 /* A browser select drawn as a plain line. */
 .tsk .nx-cell-sel { cursor: default; }
 .tsk .nx-cell-sel select { flex: 1; min-width: 0; appearance: none; -webkit-appearance: none; border: 0; background: transparent; padding: 0; margin: 0; font: inherit; font-weight: 500; color: var(--nx-ink); cursor: pointer; outline: none; }
@@ -156,7 +154,7 @@
 
 /* A touch screen has no hover: the quiet tools stay in view. */
 @media (hover: none) {
-  .tsk .tsk-hov, .tsk .nx-reorder-grip, .tsk .nx-cell-chev, .tsk .nx-cell-act, .tsk-thread [aria-label="Add Reaction"] { opacity: 1; }
+  .tsk .tsk-hov, .tsk .nx-reorder-grip, .tsk .nx-cell-chev, .tsk-thread [aria-label="Add Reaction"] { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .tsk-more svg { transition: none; }
