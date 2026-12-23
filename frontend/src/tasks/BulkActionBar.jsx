@@ -10,9 +10,10 @@ import { SearchSelect } from './components';
 import BulkDatesPanel from './BulkDatesPanel';
 import { CustomFieldInput } from './TaskDetailDrawer';
 import AnchoredMenu from '../components/AnchoredMenu';
-import LoadingButton from '../ui/LoadingButton';
 import { LabelPill, canonicalLabel, labelKey, labelsInUse, mergeLabelLists, useLabelColors } from './labels';
 import { dialog } from '../ui/dialog';
+
+const BAR_MAX = 1180;   // the bar on a computer is never wider than this
 
 const emptyFor = (f) => (f?.type === 'people' || f?.type === 'multiselect' ? [] : f?.type === 'checkbox' ? false : '');
 const isBlank = (v) => v == null || v === '' || (Array.isArray(v) && v.length === 0);
@@ -43,8 +44,12 @@ export default function BulkActionBar({ selected, clearSel, store, people, locke
     if (!bar || isMobile || typeof ResizeObserver === 'undefined') return undefined;
     const host = bar.offsetParent || document.body;
     const check = () => {
-      const room = host.clientWidth - 24;
-      if (!compact) { fullWidth.current = bar.scrollWidth; if (bar.scrollWidth > bar.clientWidth + 1) setCompact(true); }
+      if (!host.clientWidth) return;   // not on screen: nothing to measure
+      // ONE measure both ways, the bar's own cap included: judged by the
+      // window alone, a bar wider than its cap went compact and back until
+      // React stopped the screen.
+      const room = Math.min(host.clientWidth - 24, BAR_MAX);
+      if (!compact) { fullWidth.current = bar.scrollWidth; if (bar.scrollWidth > room) setCompact(true); }
       else if (fullWidth.current && fullWidth.current <= room) setCompact(false);
     };
     check();
@@ -94,7 +99,7 @@ export default function BulkActionBar({ selected, clearSel, store, people, locke
     // A computer: as wide as its controls, never wider than the list it sits
     // over (left/right + fit-content - 96vw ignored the left menu and Delete
     // went out of sight, 12/22/2026). `compact` keeps it to that width.
-    : { position: 'absolute', left: 12, right: 12, bottom: 22, width: 'fit-content', maxWidth: 1180, marginInline: 'auto', zIndex: 30, padding: '10px 14px' };
+    : { position: 'absolute', left: 12, right: 12, bottom: 22, width: 'fit-content', maxWidth: BAR_MAX, marginInline: 'auto', zIndex: 30, padding: '10px 14px' };
   const word = (text) => (compact ? null : text);
   const iconBtn = (label) => (compact ? { 'aria-label': label, title: label, style: { ...btn('ghost'), color: '#fff', flexShrink: 0, padding: 6 } } : { style: { ...btn('ghost'), color: '#fff', flexShrink: 0 } });
   return (
@@ -222,12 +227,7 @@ export default function BulkActionBar({ selected, clearSel, store, people, locke
             onPick={(id) => { sections.move([...selected], id).catch((e) => dialog.alert(e?.message || 'Could not move the tasks.')); clearSel(); }} />
         </span>
       )}
-      {compact ? (
-        <button onClick={duplicate} disabled={duplicating} {...iconBtn('Duplicate')}><Copy size={14} /></button>
-      ) : (
-        <LoadingButton className="" onClick={duplicate} busy={duplicating} busyLabel="Duplicating…" doneLabel="Duplicated" icon={<Copy size={14} />}
-          title="Duplicate the selected tasks" style={{ ...btn('ghost'), color: '#fff', flexShrink: 0 }}>Duplicate</LoadingButton>
-      )}
+      <button onClick={duplicate} disabled={duplicating} title="Duplicate the selected tasks" {...iconBtn('Duplicate')}><Copy size={14} />{word('Duplicate')}</button>
       <button onClick={async () => { if (await dialog.confirm(`Delete ${selected.size} task(s)?`, { title: 'Delete Tasks', confirmText: 'Delete', danger: true })) { const ids = [...selected]; clearSel(); deleteSelectedTasks(store, ids).catch(() => {}); } }} {...iconBtn('Delete')}><Trash2 size={15} />{word('Delete')}</button>
       <button onClick={clearSel} title="Clear Selection" aria-label="Clear Selection" style={{ ...btn('ghost'), color: '#fff', padding: 5, flexShrink: 0 }}><X size={16} /></button>
     </div>

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import BulkActionBar from './BulkActionBar';
 import { bulkFieldsFor } from './lib';
@@ -116,5 +116,36 @@ describe('BulkActionBar - Duplicate', () => {
     await act(async () => { waiting.shift()({ id: 'b2' }); });
     expect(createTask).toHaveBeenCalledTimes(2);
     expect(clearSel).toHaveBeenCalledTimes(1);
+  });
+});
+
+// A project with a section picker and custom fields needs more than the bar's
+// own 1180px: it went to icons, back to words and round again until React
+// stopped the Tasks screen (12/22/2026).
+describe('BulkActionBar - one line on a computer', () => {
+  const sized = (words, host) => {
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function w() {
+      return this.classList.contains('nx-scroll') ? (this.textContent.includes('Duplicate') ? words : 900) : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function w() {
+      return this.classList.contains('nx-scroll') ? Math.min(this.textContent.includes('Duplicate') ? words : 900, 1180) : host;
+    });
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  };
+  const show = () => render(<BulkActionBar selected={new Set(['a'])} clearSel={vi.fn()} people={[]}
+    store={{ tasks, customFields: [], bulkUpdate: vi.fn(), createTask: vi.fn(), statusOrder: [], statusMeta: {}, projects: [] }} />);
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  it('settles on icons when the words need more than the bar may have, however wide the window', () => {
+    sized(1240, 1700);
+    show();
+    expect(screen.queryByText('Duplicate')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Duplicate' })).toBeTruthy();
+  });
+
+  it('keeps the words when they fit', () => {
+    sized(1100, 1400);
+    show();
+    expect(screen.getByText('Duplicate')).toBeTruthy();
   });
 });
