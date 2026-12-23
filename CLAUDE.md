@@ -662,7 +662,9 @@ keep the diff minimal.
   confirm, an alert, a prompt, "Save your changes?", "Delete this?" - stays
   the centered card: `placement="center"` on the shared Modal, the class
   `nx-center` on a generic `.modal-content`, `center` on the credvault
-  Modal, and `ui/dialog.jsx` (DialogHost) as it is. A sheet opened over a
+  Modal, and `ui/dialog.jsx` (DialogHost) - a card sized to its
+  words, 440px wide at most (520 for a prompt), never the 72% popup (Neil,
+  12/23/2026: "this box is way too big"). A sheet opened over a
   sheet slides in on top and the one beneath recedes and goes `inert`
   (`lib/sheetStack.js`, `data-nx-under`) until the top one leaves; the top
   is what paints on top - highest z-index, then later in the document - so

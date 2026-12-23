@@ -142,3 +142,20 @@ describe('dialog.confirm extraText', () => {
     expect(await box.result).toBe(false);
   });
 });
+
+// A question is a small card sized to its words (Neil, 12/23/2026: "this box
+// is way too big") - never the 72% popup, which gave one sentence 1037 x 540.
+describe('the question card', () => {
+  it('is 440 wide at most, 520 for a prompt, and never the popup size', async () => {
+    render(<DialogHost />);
+    await open(() => dialog.confirm('Delete "Gate keypad" and its subtasks?', { title: 'Delete Task', confirmText: 'Delete', danger: true }));
+    let card = screen.getByRole('dialog');
+    expect(card.className).not.toContain('nx-popup');
+    expect(card.style.maxWidth).toBe('440px');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); });
+    await open(() => dialog.prompt('Why?', { multiline: true, confirmText: 'Send Back' }));
+    card = await screen.findByRole('dialog');
+    expect(card.className).not.toContain('nx-popup');
+    expect(card.style.maxWidth).toBe('520px');
+  });
+});
