@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { glMatches, useDimension, useGlAccounts, usePartners } from './AmaReclass';
 import { AMA_GL_PICKER_LIMIT } from './assumptions';
+import { bestFirst } from './entryEditor/entryModel';
 
 // One field's new value, typed where it stands (Neil, 12/22/2026): the box
 // takes the place of the words, the list drops from it, a pick ends it. The
@@ -12,15 +13,15 @@ import { AMA_GL_PICKER_LIMIT } from './assumptions';
 const plain = (v) => String(v || '').toLowerCase();
 const hits = (o, q) => !q || q.split(/\s+/).filter(Boolean).every((w) => plain(`${o.id} ${o.name}`).includes(w));
 
-function useChoices(source, q, skip) {
+export function useChoices(source, q, skip) {
   const partner = source === 'vendor' || source === 'customer';
   const partners = usePartners(partner ? source : '', q);
   const gl = useGlAccounts(source === 'gl');
   const dim = useDimension(source, !partner && source !== 'gl');
   return useMemo(() => {
-    if (source === 'gl') return { list: glMatches(gl?.accounts, q, { skip }), error: gl?.error || '', loading: gl === null };
-    if (partner) return { list: partners.list.map((p) => ({ id: p.id, name: p.displayName || p.name || '' })), error: partners.error, loading: partners.loading };
-    return { list: (dim?.list || []).filter((o) => !skip.has(o.id) && hits(o, plain(q.trim()))).slice(0, AMA_GL_PICKER_LIMIT), error: dim?.error || '', loading: dim === null };
+    if (source === 'gl') return { list: bestFirst(glMatches(gl?.accounts, q, { skip, limit: Infinity }), q).slice(0, AMA_GL_PICKER_LIMIT), error: gl?.error || '', loading: gl === null };
+    if (partner) return { list: bestFirst(partners.list.map((p) => ({ id: String(p.id), name: p.displayName || p.name || '' })), q), error: partners.error, loading: partners.loading };
+    return { list: bestFirst((dim?.list || []).filter((o) => !skip.has(o.id) && hits(o, plain(q.trim()))), q).slice(0, AMA_GL_PICKER_LIMIT), error: dim?.error || '', loading: dim === null };
   }, [source, partner, partners, gl, dim, q, skip]);
 }
 
