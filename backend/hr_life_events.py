@@ -223,6 +223,12 @@ def clean_pay(pay: Optional[dict]) -> dict:
             "currency": cur}
 
 
+def company_pay(db: Session, entity_id: str, pay: Optional[dict]) -> dict:
+    """A new hire's pay in the hiring company's own currency, whatever was sent
+    (Neil, 12/23/2026: rupees for the India company, dollars for the rest)."""
+    return clean_pay({**pay, "currency": "INR" if country_of(db, entity_id) == "IN" else "USD"} if pay else pay)
+
+
 def compensation_from_pay(pay: dict, effective: str) -> dict:
     """The employee's compensation record (Pay & Benefits shape) from an
     offer's pay. Annual is stored as monthly, the coarsest frequency the
@@ -462,7 +468,7 @@ def ser_setting(db: Session, s: HrPacketSetting) -> dict:
                 "fieldSources": {k: {**c, "source": hpd._source_for(s, str(c.get("source") or ""))}
                                  for k, c in (getattr(s, "field_sources", None) or {}).items() if isinstance(c, dict)},
                 # The federal forms sent after the documents (Neil, 11/02/2026).
-                "federalForms": list(getattr(s, "federal_forms", None) or []),
+                "federalForms": hpd.federal_forms_of(s, country_of(db, s.entity_id or "")),
                 # What the documents themselves ask (Oct 14): the person's
                 # questions go on their form by themselves; HR's are asked
                 # when the offer is made or the packet starts.
@@ -835,7 +841,7 @@ def plan_hire(db: Session, user: dict, cid: str, inputs: dict, pay: Optional[dic
         raise PacketError("Pick the hiring company on the candidate first.")
     details = _hire_details(db, cand, inputs or {})
     try:
-        clean = clean_pay(pay)
+        clean = company_pay(db, cand.company, pay)
     except ValueError as e:
         raise PacketError(str(e))
     former = rehire_record(db, cand)
@@ -1272,7 +1278,8 @@ def offer_from_people(db: Session, company: str, department: str) -> dict:
 
 
 def _describe(db: Session, s: Optional[HrPacketSetting], department: str = "", role_id: str = "",
-              kind: str = "offer", role_docs=None, offer_docs=None, country: str = "", region: str = "") -> Optional[dict]:
+              kind: str = "offer", role_docs=None, offer_docs=None, country: str = "", region: str = "",
+              forms=None) -> Optional[dict]:
     """What a letter or packet needs from HR, for the offer form - with the
     documents it adds for this person's team and role (a hiring packet with
     the role's own documents filled in)."""
@@ -1285,8 +1292,11 @@ def _describe(db: Session, s: Optional[HrPacketSetting], department: str = "", r
     snaps, problems = hpd.load_snaps(db, ids)
     snaps = hpd.with_sources(s, snaps)
     tokens = {t for snap in snaps for t in snap.tokens}
+    # A hiring packet's federal forms, listed after its documents (12/24/2026).
+    from federal_forms import FORMS
+    forms = [FORMS[k]["title"] for k in forms or []]
     return {"id": s.id, "name": s.name or "", "workerType": s.worker_type or "any", "country": s.country or "",
-            "documents": [snap.name for snap in snaps], "templateIds": [snap.tpl.id for snap in snaps], "problems": problems,
+            "documents": [snap.name for snap in snaps] + forms, "templateIds": [snap.tpl.id for snap in snaps], "problems": problems,
             "hrQuestions": hpd.hr_questions(snaps), "prints": sorted(tokens & set(OFFER_PRINTS)),
             "personQuestions": [f["label"] for f in hpd.template_form(snaps)],
             "printsPay": hpd.packet_prints_pay(s, snaps)}
@@ -1322,7 +1332,9 @@ def offer_options(db: Session, cand: HrCandidate, worker_type: str, country: str
     department = (role.department if role is not None else "") or department or cand.department or ""
     out["offerLetter"] = _describe(db, letter, department, role_id,
                                    offer_docs=role_paperwork(role)["role_offer_docs"])
+    import hr_packet_docs as hpd
     out["hiringPacket"] = _describe(db, packet, department, role_id, kind="hire",
+                                    forms=hpd.federal_kinds(packet, company_country, wt),
                                     role_docs=role_paperwork(role)["role_docs"], country=country, region=region)
     from hr_packet_docs import name_of
     out["offerFrom"] = {k: {"email": e, "name": name_of(db, e) if e else ""}
@@ -1365,7 +1377,7 @@ def plan_offer(db: Session, user: dict, cid: str, inputs: dict, pay: Optional[di
         raise PacketError("Pick the hiring company on the candidate first.")
     d = offer_details(db, cand, inputs or {})
     try:
-        clean = clean_pay(pay)
+        clean = company_pay(db, cand.company, pay)
     except ValueError as e:
         raise PacketError(str(e))
     former = rehire_record(db, cand)
@@ -2092,7 +2104,8 @@ def patch_values(db: Session, ev: HrLifeEvent, user: dict, body: dict, *, can_se
             raise PacketError("Entering pay needs Pay & Benefits access.", 403)
         if "pay" in body:
             try:
-                ev.pay = clean_pay(body.get("pay"))
+                ev.pay = (company_pay(db, ev.entity_id, body.get("pay")) if ev.kind in CANDIDATE_KINDS
+                          else clean_pay(body.get("pay")))
             except ValueError as e:
                 raise PacketError(str(e))
         if "pay_values" in body:

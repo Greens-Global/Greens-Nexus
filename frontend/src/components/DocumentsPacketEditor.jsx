@@ -512,11 +512,11 @@ export function DocumentsPacketEditor({ packet, event, eventLabel, companyId: st
           <div style={lbl}>Federal Forms</div>
           <div style={{ ...hint, marginTop: 0, marginBottom: 6 }}>Sent with the packet in Nexus Sign - the person signs first; HR completes the Form I-9's Section 2 after them. Nothing to make in Templates: one edition of each form is built into Nexus (Settings &gt; Hiring &amp; Onboarding &gt; Federal Forms says which).</div>
           {FEDERAL_FORMS.map(f => (
-            <label key={f.kind} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '7px 0', cursor: 'pointer' }}>
-              <input type="checkbox" checked={p.federalForms.includes(f.kind)} onChange={e => setFederal(f.kind, e.target.checked)} style={{ accentColor: 'var(--pine)', marginTop: 3 }} />
+            <label key={f.kind} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '7px 0', cursor: f.always ? 'default' : 'pointer' }}>
+              <input type="checkbox" checked={!!f.always || p.federalForms.includes(f.kind)} disabled={!!f.always} onChange={e => setFederal(f.kind, e.target.checked)} style={{ accentColor: 'var(--pine)', marginTop: 3 }} />
               <span>
                 <span style={{ fontSize: 13, fontWeight: 700 }}>{federalFormLabel(f)}</span>
-                <span style={{ display: 'block', fontSize: 12, color: 'var(--muted)', marginTop: 1 }}>{f.hint}</span>
+                <span style={{ display: 'block', fontSize: 12, color: 'var(--muted)', marginTop: 1 }}>{f.hint}{f.always ? ' Always sent to a US employee.' : ''}</span>
               </span>
             </label>
           ))}

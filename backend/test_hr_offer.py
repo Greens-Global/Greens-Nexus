@@ -16,6 +16,7 @@ Runs the real Nexus Sign engine on the review tests' fixture.
 import re
 import time
 import unittest
+from unittest import mock
 
 import database
 import hr_life_events as hle
@@ -184,6 +185,7 @@ class JourneyTests(OfferCase):
         self._sign(self._party(ev.sign_request_id, CAND))
         self.assertEqual(self._ev(offer["id"]).status, "completed", self._ev(offer["id"]).apply_note)
 
+    @mock.patch.object(hpd, "FEDERAL_ALWAYS", ())   # signing the W-4 and I-9 is test_federal_forms_packets.py's
     def test_offer_signed_hires_them_and_the_packet_follows_with_no_login(self):
         r = self._offer()
         self.assertEqual(r.status_code, 200, r.text)
@@ -200,6 +202,7 @@ class JourneyTests(OfferCase):
         self._send_and_sign(offer["id"])
         ev = self._ev(offer["id"])
         self.assertEqual(ev.status, "completed", ev.apply_note)
+        self.assertEqual(ev.pay["currency"], "USD")            # the company's own, whatever was sent
         # ONE document: the letter, then the job description - no tick box (12/15/2026).
         req = self.db.query(models.HrSignRequest).filter_by(id=ev.sign_request_id).first()
         self.assertEqual(req.documents or [], [])

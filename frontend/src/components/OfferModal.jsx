@@ -20,7 +20,6 @@ import { FileSignature, AlertTriangle, CheckCircle, ArrowRight, ArrowLeft, Check
 import { api } from '../api';
 import { WantedDocsList, namedDocs } from './hiring/WantedDocs';
 import { jdTemplates } from '../lib/templateCategories';
-import { currencyOptions } from '../asset/lib/currency';
 import { usePeopleDirectory } from '../lib/queries';
 import { Spinner } from './AsyncState';
 import PersonSearchSelect from './PersonSearchSelect';
@@ -110,12 +109,12 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
     // me | supervisor | hr | department_head | other (from_other).
     offer_from: 'me', from_other: '',
   }));
-  const [person, setPerson] = useState({ first_name: c.firstName || '', last_name: c.lastName || '', address: '' });
+  const [person, setPerson] = useState({ first_name: c.firstName || '', last_name: c.lastName || '' });
   // hours_in: the zone the hours are typed in - the company's, or the hire's own (12/18/2026).
   const [timing, setTiming] = useState({ work_start: '09:00', work_end: '17:00', work_days: ['mon', 'tue', 'wed', 'thu', 'fri'], timings_text: '', hours_in: 'company' });
   const [templates, setTemplates] = useState([]);      // every active template, for the role's own job description
-  // Per Month first (Pranshu, 12/16/2026: "it will be default to monthly, not yearly").
-  const [pay, setPay] = useState({ base: '', payBasis: 'salary', frequency: 'monthly', currency: 'USD' });
+  // Bi-Weekly first (Neil, 12/23/2026); a contractor in India is paid monthly. '' = not picked by hand.
+  const [pay, setPay] = useState({ base: '', payBasis: 'salary', frequency: '' });
   const [answers, setAnswers] = useState({});          // the documents' own HR Answers questions
   const [jdChoice, setJdChoice] = useState('');        // a job description document HR picked by hand
 
@@ -223,6 +222,9 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
   const zoneName = (k) => (zones ? seasonZoneName(hourAt(timing.work_start || '09:00'), zones[k].zone) || zones[k].name : '');
   const hoursIn = (k) => `${formatTimeIn(hourAt(timing.work_start), zones[k].zone)} - ${formatTimeIn(hourAt(timing.work_end), zones[k].zone)} ${zoneName(k)}`;
   const contractor = who.worker_type === 'contractor';
+  const frequency = pay.frequency || (contractor && who.country === 'IN' ? 'monthly' : 'biweekly');
+  // Paid in the hiring company's own currency - never a choice (Neil, 12/23/2026). The server sets the same one.
+  const currency = opts?.companyCountry === 'IN' ? 'INR' : 'USD';
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
   // Supervisor = the role's default, else the department head (Neil, Oct 22). One Nexus
   // filled in follows a role or department change; one HR picked by hand is kept.
@@ -287,9 +289,9 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
                 ...timing, hours_in: twoZones ? timing.hours_in : 'company',
                 jd_template_id: jdFile || jdOff ? '' : jdId, new_role_duties: isOther ? newDuties.trim() : '',
                 packet_id: chosenId, merge: plain, wanted_docs: namedDocs(wantedDocs) },
-      pay: canSeePay && String(pay.base).trim() ? { ...pay, base: Number(pay.base) } : null,
+      pay: canSeePay && String(pay.base).trim() ? { ...pay, frequency, currency, base: Number(pay.base) } : null,
       pay_values: Object.keys(payQs).length ? payQs : null,
-      details: { first_name: person.first_name.trim(), last_name: person.last_name.trim(), ...(prints.has('address') ? { address: person.address.trim() } : {}) },
+      details: { first_name: person.first_name.trim(), last_name: person.last_name.trim() },
     };
   };
 
@@ -499,10 +501,6 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
             <DateField value={f.offer_expires} onChange={x => set('offer_expires', x || '')} placeholder="MM/DD/YYYY" title="Offer expires" style={{ width: '100%' }} />
           </div>
           <div style={hint}>They can sign through this day.</div></div>
-        {prints.has('address') && (
-          <div style={{ gridColumn: '1 / -1' }}><label style={lbl} htmlFor="of-addr">Their Address</label>
-            <input id="of-addr" className="form-input" style={{ width: '100%' }} value={person.address} onChange={e => setPerson(p => ({ ...p, address: e.target.value }))} /></div>
-        )}
         <div style={{ gridColumn: '1 / -1' }}><label style={lbl} htmlFor="of-loc">Work Location(s)</label>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <select id="of-loc" className="form-input" style={{ flex: '0 1 220px' }} value={loc.kind} onChange={e => setLoc(l => ({ ...l, kind: e.target.value }))}>
@@ -585,18 +583,16 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
             </select></div>
           {pay.payBasis === 'salary' && (
             <div><label style={{ ...hint, marginTop: 0, marginBottom: 4, display: 'block' }} htmlFor="of-freq">Every</label>
-              <select id="of-freq" className="form-input" style={{ width: '100%' }} value={pay.frequency} onChange={e => setPay(p => ({ ...p, frequency: e.target.value }))}>
-                {payFrequencyOptions(pay.frequency).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              <select id="of-freq" className="form-input" style={{ width: '100%' }} value={frequency} onChange={e => setPay(p => ({ ...p, frequency: e.target.value }))}>
+                {payFrequencyOptions(frequency).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select></div>
           )}
           {pay.payBasis === 'hourly' && (
             <div><div style={{ ...hint, marginTop: 0, marginBottom: 4 }}>Every</div>
               <div style={{ fontSize: 13, minHeight: 38, display: 'flex', alignItems: 'center' }}>Bi-Weekly</div></div>
           )}
-          <div><label style={{ ...hint, marginTop: 0, marginBottom: 4, display: 'block' }} htmlFor="of-cur">Currency</label>
-            <select id="of-cur" className="form-input" style={{ width: '100%' }} value={pay.currency} onChange={e => setPay(p => ({ ...p, currency: e.target.value }))}>
-              {currencyOptions().map(x => <option key={x.code} value={x.code}>{x.label}</option>)}
-            </select></div>
+          <div><div style={{ ...hint, marginTop: 0, marginBottom: 4 }}>Currency</div>
+            <div style={{ fontSize: 13, minHeight: 38, display: 'flex', alignItems: 'center' }}>{currency === 'INR' ? 'INR - Indian Rupee' : 'USD - US Dollar'}</div></div>
         </div>
       ) : <div style={hint}>Pay &amp; Benefits access is needed to enter pay - whoever checks the offer adds it before sending.</div>}
 
@@ -707,7 +703,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
   const last = step === 'preview';
   // Anything answered here is not lost to a stray click outside (11/14/2026).
   const dirty = step !== 'who' || !!who.worker_type || !!String(pay.base || '').trim() || Object.keys(answers).length > 0
-    || !!newDuties.trim() || !!person.address.trim() || !!chosenId;
+    || !!newDuties.trim() || !!chosenId;
   const stepTabs = (
     <div role="tablist" aria-label="Offer steps" className="scroll-tabs" style={{ display: 'flex', gap: 4, marginTop: 16, borderBottom: '1px solid var(--line)', overflowX: 'auto' }}>
       {steps.map(([k, label], i) => {

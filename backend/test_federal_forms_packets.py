@@ -42,7 +42,7 @@ import job_switch  # noqa: E402
 import main  # noqa: E402
 import middleware_hardening  # noqa: E402
 import models  # noqa: E402
-from federal_forms import editions, watch  # noqa: E402
+from federal_forms import FORMS, editions, watch  # noqa: E402
 from routers import esign  # noqa: E402
 
 models.Base.metadata.create_all(bind=database.engine)
@@ -272,7 +272,7 @@ class PacketTests(FederalPacketCase):
         # The packet opens on its contents page (12/18/2026); the NDA follows it, then the forms.
         self.assertTrue(req.pdf_storage_path.endswith("/Contents.pdf"))
         self.assertEqual([d["name"] for d in req.documents],
-                         ["NDA - Jane Doe.pdf", "Form W-4 (2026).pdf", "Form I-9 (01/20/25).pdf",
+                         ["NDA - Jane Doe.pdf", "Form W-4 (2027).pdf", "Form I-9 (01/20/25).pdf",
                           "Direct Deposit Authorization (v1).pdf"])
         self.assertEqual(req.prints_pay, 1)                        # sensitive boxes restrict the envelope
         # The person first; an HR step added for the I-9, resolved to the HR contact.
@@ -382,6 +382,17 @@ class PacketTests(FederalPacketCase):
         i9 = self._by_kind(req)["i9"]
         self.assertEqual({f["role"] for f in i9["fields"] if f.get("source") == "hr"}, {"company"})
 
+    def test_a_contractor_on_the_same_packet_gets_no_forms_and_hr_no_empty_step(self):
+        self._setting(flow=[{"key": "employee", "role": "employee", "action": "sign"},
+                            {"key": "company", "role": "hr", "action": "sign"}])
+        eid = self._start(inputs={"job_title": "Analyst", "start_date": "2030-11-04", "offer_expires": "2030-10-28",
+                                  "manager_email": MGR, "employment_type": "contractor"})["id"]
+        r = self._verify(eid)
+        self.assertEqual(r.status_code, 200, r.text)
+        req = self._req(eid)
+        self.assertEqual(self._by_kind(req), {})
+        self.assertEqual([p.email for p in self._parties(req.id)], [CAND])
+
     def test_a_non_us_company_gets_no_forms(self):
         self._setting(entity=CO_IN)
         self.db.query(models.HrCandidate).filter_by(id="cand-1").update({"company": CO_IN})
@@ -392,13 +403,39 @@ class PacketTests(FederalPacketCase):
         self.assertEqual(self._by_kind(req), {})
         self.assertEqual(len(self._parties(req.id)), 1)
 
+    def test_a_us_employee_gets_the_w4_and_i9_with_nothing_ticked(self):
+        """Neil, 12/23/2026 - and HR's Signs Once signature never stands in
+        for the I-9's Section 2, which has to be typed."""
+        self._setting(forms=(), country="", flow=[
+            {"key": "employee", "role": "employee", "action": "sign"},
+            {"key": "company", "role": "hr", "action": "sign", "once": True}],
+            saved_signatures=[{"step": "company", "entityId": CO, "email": HR, "kind": "typed", "data": "Charmi Shah",
+                               "adoptedAt": "2026-10-01T00:00:00+00:00"}])
+        eid = self._start()["id"]
+        r = self._verify(eid)
+        self.assertEqual(r.status_code, 200, r.text)
+        req = self._req(eid)
+        docs = self._by_kind(req)
+        self.assertEqual(list(docs), ["w4", "i9"])
+        jane, charmi = self._parties(req.id)
+        self.assertEqual((charmi.email, charmi.auth_method or ""), (HR, ""))
+        self._gates(jane)
+        values = {**_fill(docs["w4"]["fields"], "employee"), **_fill(docs["i9"]["fields"], "employee"),
+                  "w4-filing_single": "true", "i9-citizen_us": "true"}
+        r = self._sign(jane, {k: v for k, v in values.items() if k != "w4-step3_total"})
+        self.assertEqual(r.status_code, 400, r.text)
+        self.assertIn("Step 3", r.text)
+        r = self._sign(jane, values)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertNotEqual(self._parties(req.id)[1].status, "signed")
+
     def test_an_expired_edition_is_refused_at_verify(self):
         self._setting(forms=("w4",))
         eid = self._start()["id"]
-        _Frozen.value = date(2027, 2, 1)     # January is the grace month; February is not
+        _Frozen.value = date(2028, 2, 1)     # January is the grace month; February is not
         r = self._verify(eid)
         self.assertEqual(r.status_code, 400, r.text)
-        self.assertEqual(r.json()["detail"], "The Form W-4 edition in Nexus (2026) expired on 01/31/2027. "
+        self.assertEqual(r.json()["detail"], "The Form W-4 edition in Nexus (2027) expired on 01/31/2028. "
                                              "Ask an administrator to update it before sending.")
         self.db.expire_all()
         self.assertEqual(self.db.query(models.HrLifeEvent).filter_by(id=eid).first().status, "review")
@@ -414,7 +451,7 @@ class PacketTests(FederalPacketCase):
         self.assertEqual(r.json()["federalForms"], ["w4", "i9"])         # registry order, de-duplicated
         r = self.client.put("/hr/packets/documents", json={**body, "id": r.json()["id"], "federal_forms": ["direct_deposit"]})
         self.assertEqual(r.status_code, 200, r.text)
-        self.assertEqual(r.json()["federalForms"], ["direct_deposit"])
+        self.assertEqual(r.json()["federalForms"], ["w4", "i9", "direct_deposit"])   # the W-4 and I-9 always go
 
 
 class StandaloneSendTests(FederalPacketCase):
@@ -477,10 +514,10 @@ class StandaloneSendTests(FederalPacketCase):
         self.assertEqual(list(forms), ["w4", "i9", "direct_deposit"])
         self.assertEqual((forms["i9"]["editionLabel"], forms["i9"]["expires"], forms["i9"]["state"]),
                          ("01/20/25", "05/31/2027", "ok"))
-        self.assertEqual((forms["w4"]["expires"], forms["w4"]["state"]), ("01/31/2027", "ok"))
+        self.assertEqual((forms["w4"]["expires"], forms["w4"]["state"]), ("01/31/2028", "ok"))
         self.assertTrue(forms["w4"]["sourceUrl"].startswith("https://www.irs.gov/"))
         self.assertEqual(r.json()["today"], "11/02/2026")
-        _Frozen.value = date(2026, 12, 15)
+        _Frozen.value = date(2027, 12, 15)
         self.assertEqual(self.client.get("/hr/federal-forms/status").json()["forms"][0]["state"], "expiring")
         self._as(MGR)
         cache.module_grants.invalidate()
@@ -488,6 +525,13 @@ class StandaloneSendTests(FederalPacketCase):
 
 
 class WatchTests(FederalPacketCase):
+    def setUp(self):
+        super().setUp()
+        # The edition these dates were written against.
+        p = mock.patch.dict(FORMS, {"w4": {**FORMS["w4"], "edition": "2026", "editionLabel": "2026"}})
+        p.start()
+        self.addCleanup(p.stop)
+
     def _refs(self):
         self.db.expire_all()
         return sorted((n.recipient, n.ref_id, n.title) for n in self.db.query(models.NexusNotification).all()

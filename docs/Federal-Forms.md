@@ -10,7 +10,7 @@ packet or sent one at a time from the person's record:
 
 | Form | Edition in Nexus | Who fills | Expires |
 |---|---|---|---|
-| Form W-4 (Employee's Withholding Certificate) | 2026 (IRS, released 12/11/2025) | The employee | 01/31/2027 - the IRS issues a new one most years; January is the grace month (Neil, 11/02/2026) |
+| Form W-4 (Employee's Withholding Certificate) | 2027 (IRS, created 12/17/2026) | The employee | 01/31/2028 - the IRS issues a new one most years; January is the grace month (Neil, 11/02/2026) |
 | Form I-9 (Employment Eligibility Verification) | 01/20/25 (USCIS) | Section 1 the employee, Section 2 HR | 05/31/2027 (printed on the form) |
 | Direct Deposit Authorization | v1 (ours) | The employee | never |
 
@@ -27,7 +27,7 @@ page. Nothing is re-typeset, so the signed PDF is the government form.
   edition in Nexus (01/20/25) expired on 05/31/2027. Ask an administrator to
   update it before sending." HR contacts and administrators get one bell 60
   days ahead ("Form I-9 Edition Expires 05/31/2027"), the W-4 bell on
-  12/01 ("2027 Form W-4 Due In January"), and one when sending pauses.
+  12/01 ("2028 Form W-4 Due In January"), and one when sending pauses.
   Settings > Hiring & Onboarding > Federal Forms shows each edition's state.
 - **Answers are checked** (`federal_forms/formats.py`, `rules.py`): SSN
   (9 digits, no 000 / 666 / 9xx area, no 00 group, no 0000 serial), ABA
@@ -59,7 +59,8 @@ page. Nothing is re-typeset, so the signed PDF is the government form.
 ## Where it shows up
 
 - **Hiring packet** (Settings > Hiring & Onboarding > Packets, Documents
-  step): "Federal Forms" checkboxes for a US employee packet. The forms are
+  step): the W-4 and the I-9 go with every US employee packet (Neil,
+  12/23/2026); the Direct Deposit Authorization is a checkbox. The forms are
   appended after the packet's documents in the same envelope; the person
   signs first, HR second (an HR sign step is added when the flow has none).
 - **Person record > Documents > Send Federal Form** (HR++): one form at a

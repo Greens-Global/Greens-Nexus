@@ -7,10 +7,12 @@ Clock notice, HR's Time Sheet line and the People list.
     python -m pytest test_hr_packet_chase.py
 """
 import re
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 
 import database
 import hr_packet_chase as chase
+import hr_packet_docs as hpd
 import hr_paperwork
 import hr_reminder_config
 import models
@@ -25,6 +27,10 @@ CFG = {"enabled": True, "text": True}
 class ChaseCase(OfferCase):
     def setUp(self):
         super().setUp()
+        # Signing the W-4 and I-9 is test_federal_forms_packets.py's.
+        forms = mock.patch.object(hpd, "FEDERAL_ALWAYS", ())
+        forms.start()
+        self.addCleanup(forms.stop)
         self.texts = []
         self._send_text, self._configured = sentdm.send_text, sentdm.configured
         sentdm.send_text = lambda phone, text: (self.texts.append((phone, text)), (True, "ok"))[1]

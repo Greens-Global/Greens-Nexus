@@ -1270,7 +1270,12 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
   const [sig, setSig] = useState(payload.mySignature
     ? { kind: payload.mySignature.kind, data: payload.mySignature.data }
     : null);
-  const [padOpen, setPadOpen] = useState(false);
+  // Each signature block is signed on its own (Pranshu, 12/24/2026: one click
+  // used to sign every block at once, the last page's too): the first opens
+  // the pad, every other one takes a click of its own and gets the same signature.
+  const [padFor, setPadFor] = useState('');            // the block the pad is open for
+  const [signedBoxes, setSignedBoxes] = useState({});
+  const signedHere = (id) => !!sig && (!!payload.mySignature || !!signedBoxes[id]);
   // Consent is no longer a checkbox beside the contract - it is step 1, taken
   // on its own screen and recorded server-side before the document is sent to
   // this browser. By the time anything below renders, it is an accomplished
@@ -1483,7 +1488,7 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
     const push = (f, page, doc = -1) => {
       if (!ACTIONABLE.includes(f.type)) return;
       out.push({ id: f.id, type: f.type, label: f.label || '',
-                 required: f.required !== false, page, doc, y: f.y || 0, x: f.x || 0 });
+                 required: f.type === 'sign' || f.required !== false, page, doc, y: f.y || 0, x: f.x || 0 });
     };
     if (isTemplate) {
       (payload.body || []).forEach((para, pi) => {
@@ -1516,7 +1521,7 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
     return out;
   }, [payload, myRole, isTemplate]);
 
-  const isDone = (t) => t.type === 'sign' ? !!sig
+  const isDone = (t) => t.type === 'sign' ? signedHere(t.id)
     : t.type === 'check' ? !!values[t.id]
       : t.type === 'upload' ? !!uploads[t.id]
         : String(values[t.id] || '').trim() !== '' || !!savedMask(t.id);
@@ -1583,6 +1588,14 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
   };
   const phoneNext = () => {
     goTo(nextTarget || outstanding[0]);
+  };
+  // A signed block opens the pad again, to change the signature.
+  const signBox = (id) => {
+    if (!payload.myTurn) return;
+    setStarted(true);
+    setCursorId(id);                   // Next goes on from here
+    if (!sig || signedHere(id)) setPadFor(id);
+    else setSignedBoxes(b => ({ ...b, [id]: true }));
   };
   const [moreOpen, setMoreOpen] = useState(false);
   // Back on the same link with answers saved: once every page is drawn, go to
@@ -1725,7 +1738,7 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
     : <span style={{ fontFamily: '"Segoe Script","Brush Script MT",cursive', fontSize: h * 0.55 }}>{sig?.data}</span>;
 
   const signHereTab = (key) => (
-    <button ref={el => { fieldRefs.current[key] = el; }} className="nx-press" onClick={() => payload.myTurn && setPadOpen(true)} disabled={!payload.myTurn}
+    <button ref={el => { fieldRefs.current[key] = el; }} className="nx-press" onClick={() => signBox(key)} disabled={!payload.myTurn}
       style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '10px 22px', borderRadius: 8,
         background: '#fbbf24', color: '#78350f', border: 'none', fontWeight: 800, fontSize: 13,
         cursor: payload.myTurn ? 'pointer' : 'default', fontFamily: 'Inter,sans-serif',
@@ -1748,13 +1761,13 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
         parts.push(
           <span key={key} style={{ display: 'block', margin: '12px 0' }}>
             {mine ? (
-              sig ? (
-                <button onClick={() => setPadOpen(true)} title="Change signature"
+              signedHere(`sig-${key}`) ? (
+                <button ref={el => { fieldRefs.current[`sig-${key}`] = el; }} onClick={() => signBox(`sig-${key}`)} title="Change signature"
                   style={{ display: 'inline-block', minWidth: 200, background: 'rgba(16,185,129,0.06)', border: '1.5px solid #10b981', borderRadius: 8, padding: '8px 16px', cursor: 'pointer', textAlign: 'left' }}>
                   {sigPreview(44)}
                   <span style={{ display: 'block', borderTop: '1px solid #111827', marginTop: 5, paddingTop: 3, fontSize: 11, color: 'var(--muted)', fontFamily: 'Inter,sans-serif' }}>{payload.myName}</span>
                 </button>
-              ) : signHereTab(`sig-${pi}-${m.index}`)
+              ) : signHereTab(`sig-${key}`)
             ) : othersSigned[role] ? (
               <span style={{ display: 'inline-block', minWidth: 200, padding: '8px 16px', borderRadius: 8, border: '1.5px solid rgba(21,128,61,0.3)', background: 'rgba(16,185,129,0.07)' }}>
                 {othersSigned[role].signatureKind === 'drawn' && String(othersSigned[role].signatureData || '').startsWith('data:image')
@@ -1830,10 +1843,11 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
             style={{ ...st, display: 'flex', alignItems: 'center', fontSize: 11 * zoom, color: '#111827', paddingLeft: 3, whiteSpace: 'nowrap', overflow: 'hidden', fontFamily: 'Helvetica,Arial,sans-serif' }}>{f.value || ''}</span>;
         }
         if (f.type === 'sign' && mine) {
+          const signed = signedHere(f.id);
           return (
-            <button key={f.id} ref={el => { fieldRefs.current[f.id] = el; }} onClick={() => payload.myTurn && setPadOpen(true)}
-              style={{ ...st, border: `2px solid ${sig ? '#10b981' : '#fbbf24'}`, background: sig ? 'rgba(16,185,129,0.08)' : 'rgba(251,191,36,0.28)', borderRadius: 6, cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', fontFamily: 'Inter,sans-serif', boxShadow: sig ? 'none' : '0 2px 8px rgba(245,158,11,0.4)' }}>
-              {sig?.kind === 'drawn' ? <img src={sig.data} alt="signature" style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} /> : sig ? sigPreview(28 * zoom) : <span style={{ fontSize: 11 * zoom, fontWeight: 800, color: 'var(--dk-amber-ink, #78350f)', display: 'inline-flex', alignItems: 'center', gap: 4 }}><PenTool size={11 * zoom} /> Sign</span>}
+            <button key={f.id} ref={el => { fieldRefs.current[f.id] = el; }} onClick={() => signBox(f.id)}
+              style={{ ...st, border: `2px solid ${signed ? '#10b981' : '#fbbf24'}`, background: signed ? 'rgba(16,185,129,0.08)' : 'rgba(251,191,36,0.28)', borderRadius: 6, cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', fontFamily: 'Inter,sans-serif', boxShadow: signed ? 'none' : '0 2px 8px rgba(245,158,11,0.4)' }}>
+              {signed && sig.kind === 'drawn' ? <img src={sig.data} alt="signature" style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} /> : signed ? sigPreview(28 * zoom) : <span style={{ fontSize: 11 * zoom, fontWeight: 800, color: 'var(--dk-amber-ink, #78350f)', display: 'inline-flex', alignItems: 'center', gap: 4 }}><PenTool size={11 * zoom} /> Sign</span>}
             </button>);
         }
         if (f.type === 'check' && mine) {
@@ -2485,8 +2499,8 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
         </Modal>
       )}
 
-      {padOpen && <SignaturePad name={payload.myName} zIndex={1400} onClose={() => setPadOpen(false)}
-        onAdopt={(s) => { setSig(s); setPadOpen(false); }} />}
+      {padFor && <SignaturePad name={payload.myName} zIndex={1400} onClose={() => setPadFor('')}
+        onAdopt={(s) => { setSig(s); setSignedBoxes(b => ({ ...b, [padFor]: true })); setPadFor(''); }} />}
 
       {declineOpen && declineModal}
       {paperStep > 0 && paperModal}

@@ -9,10 +9,12 @@ import io
 import json
 import re
 import unittest
+from unittest import mock
 
 from pypdf import PdfReader
 
 import auth
+import hr_packet_docs as hpd
 import models
 import pdf_templates as pt
 from federal_forms import formats
@@ -209,6 +211,7 @@ class InAHiringPacket(OfferCase):
         r = self.client.patch(f"/documents/templates/{t['id']}", json={"docType": "form"})
         self.assertEqual(r.status_code, 400, r.text)
 
+    @mock.patch.object(hpd, "FEDERAL_ALWAYS", ())   # signing the W-4 and I-9 is test_federal_forms_packets.py's
     def test_the_new_hire_fills_the_fields_while_signing(self):
         eid = self._offer().json()["id"]
         self._send_and_sign(eid)
