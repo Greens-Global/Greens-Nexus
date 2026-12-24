@@ -1,0 +1,54 @@
+/* People > Checklists (Neil, 12/24/2026: "the columns don't appear to be
+   aligned correctly"). Every row and the headings share ONE grid whose widths
+   never depend on a row's words. Hairlines, no card, no pills (the 11/17 rule). */
+.hrcl { container-type: inline-size; color: var(--wk-ink); }
+.hrcl-bar { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; min-height: 36px; margin-bottom: 12px; }
+.hrcl-part + .hrcl-part { margin-top: 36px; }
+.hrcl-title { margin: 0 0 8px; font-size: 15px; font-weight: 700; color: var(--wk-ink); }
+
+.hrcl-row {
+  width: 100%; box-sizing: border-box; display: grid; align-items: center; gap: 4px 24px; padding: 12px 8px;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.4fr) 76px 56px;
+  border: none; border-bottom: 1px solid var(--wk-line2); background: none; color: inherit; font: inherit; text-align: left;
+}
+.hrcl-head { padding-block: 6px; font-size: 12px; font-weight: 600; color: var(--wk-dim); border-bottom-color: var(--wk-line); }
+.hrcl-row--open { position: relative; }
+.hrcl-row--open:hover { background: var(--wk-hover); }
+.hrcl-open { justify-self: start; max-width: 100%; border: none; background: none; padding: 0; color: var(--wk-ink); font: inherit; font-size: 13px; font-weight: 600; text-align: left; cursor: pointer; }
+.hrcl-open::after { content: ''; position: absolute; inset: 0; }
+.hrcl-open:focus-visible { outline: none; }
+.hrcl-act { position: relative; justify-self: end; }
+.hrcl-cancel { min-height: 32px; border: none; background: none; padding: 0 6px; color: var(--wk-dim); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.hrcl-cancel:hover { color: var(--wk-red); text-decoration: underline; text-underline-offset: 3px; }
+.hrcl-cancel:focus-visible, .hrcl-row--open:has(.hrcl-open:focus-visible), .hrcl-who--link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: 6px; }
+
+.hrcl-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.hrcl-who--link { border: none; background: none; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.hrcl-who--link:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.hrcl-lines { display: grid; gap: 2px; min-width: 0; font-size: 12px; color: var(--wk-dim); }
+.hrcl-lines > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hrcl-lines > b { font-size: 13px; font-weight: 600; color: var(--wk-ink); }
+.hrcl-what svg { vertical-align: -2px; color: var(--wk-dim); }
+.hrcl .is-late { color: var(--wk-red); }
+.hrcl .is-done { color: var(--wk-green); }
+.hrcl .is-yours { color: var(--wk-brand-ink); font-weight: 600; }
+.hrcl-state { font-variant-numeric: tabular-nums; }
+
+/* Not on a checklist yet: the person under Person, the date under Checklist. */
+.hrcl-start { grid-column: 3 / -1; justify-self: end; }
+.hrcl-when { font-size: 13px; color: var(--wk-dim); }
+
+/* Too narrow for five columns (a phone, a small window): the person and what is
+   late on the first line, the rest under it. */
+@container (max-width: 1060px) {
+  .hrcl-head { display: none; }
+  .hrcl-row--open { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; }
+  .hrcl-row--open > * { grid-column: 1 / -1; }
+  .hrcl-row--open > .hrcl-who { grid-column: 1; }
+  .hrcl-row--open > .hrcl-state { grid-column: 2; grid-row: 1; justify-items: end; }
+  .hrcl-row--open > .hrcl-act { justify-self: start; }
+  .hrcl-cancel { padding-left: 0; }
+  .hrcl-row--none { grid-template-columns: minmax(0, 1fr) auto; }
+  .hrcl-row--none > .hrcl-when { grid-column: 1; grid-row: 2; padding-left: 46px; font-size: 12px; }
+  .hrcl-start { grid-column: 2; grid-row: 1 / span 2; }
+}

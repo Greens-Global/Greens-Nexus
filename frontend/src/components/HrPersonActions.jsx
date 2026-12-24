@@ -167,6 +167,9 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, asMan
   const [ack, setAck] = useState(false);
   const [busy, setBusy] = useState('');
   const [mail, setMail] = useState(null);
+  const [pv, setPv] = useState(null);         // the finished letter: {loading} | {url, unfilled} | {error}
+  const pvTurn = useRef(0);
+  useEffect(() => () => { if (pv?.url) URL.revokeObjectURL(pv.url); }, [pv]);
   // Existing Pay, read only, beside New Pay (Neil, 12/10/2026 - it replaced
   // Increase By: HR types the new pay and the letter says what it went up by).
   const [cur, setCur] = useState(null);       // their pay now; null = none on file, false = it did not load
@@ -203,13 +206,28 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, asMan
   const missing = (preview?.unresolved || []).filter(k => !(extra[k] || '').trim());
 
   async function review() {
+    pvTurn.current += 1; setPv(null);        // the last letter never stands under new answers
     setBusy('preview');
     try {
       const p = await api.previewPromotion(e.id, body());
       setPreview(p);
       setExtra(prev => Object.fromEntries((p.unresolved || []).map(k => [k, prev[k] || ''])));
+      if (p.engine === 'documents' && !(p.problems || []).length) loadLetter();
     } catch (err) { toastErr(err?.message || 'Could not build the letter.'); }
     setBusy('');
+  }
+  // The letter itself, as it will go out, before anything is started (Charmi,
+  // 12/23/2026). A slower, older build never lands on top.
+  async function loadLetter() {
+    const turn = ++pvTurn.current;
+    setPv({ loading: true });
+    try {
+      const b = body();
+      const out = await api.previewPromotionLetter(e.id, { inputs: b.inputs, pay: b.pay });
+      if (turn !== pvTurn.current) return;
+      const bytes = Uint8Array.from(atob(out.pdf || ''), ch => ch.charCodeAt(0));
+      setPv({ url: URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), unfilled: out.unfilled || [] });
+    } catch (err) { if (turn === pvTurn.current) setPv({ error: err?.message || 'Could not build the letter.' }); }
   }
   async function send() {
     setBusy('send');
@@ -317,7 +335,7 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, asMan
                 </div>
                 <div>
                   <div style={{ ...lbl, marginTop: 0 }}>Signing Order</div>
-                  {preview.recipients.map(r => <div key={`${r.order}-${r.email}`} style={{ fontSize: 13 }}>{r.order}. {r.name} ({r.isSubject ? 'the employee' : r.roleLabel}) - {r.actionLabel}</div>)}
+                  {preview.recipients.map(r => <div key={`${r.order}-${r.email}`} style={{ fontSize: 13 }}>{r.order}. {r.name} ({r.isSubject ? 'the employee' : r.roleLabel}) - {r.actionLabel}{r.email && <div style={{ ...hint, marginTop: 0, overflowWrap: 'anywhere' }}>{r.isSubject ? 'The letter goes to ' : ''}{r.email}</div>}</div>)}
                 </div>
                 <div>
                   <div style={{ ...lbl, marginTop: 0 }}>The Change</div>
@@ -329,6 +347,19 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, asMan
               </div>
               {(preview.signedPeriods || []).length > 0 && <Warn>Already signed for the new pay period: {preview.signedPeriods.map(p => p.label).join(', ')}. These will be flagged for HR to review - not repriced.</Warn>}
               {(preview.problems || []).map(p => <Problem key={p}>{p}</Problem>)}
+            </div>
+          )}
+          {preview && docsMode && pv && (
+            <div style={{ marginTop: 16 }}>
+              <div style={{ fontWeight: 800, fontSize: 13 }}>The Letter</div>
+              <div style={hint}>Exactly as {name} will get it. Nothing is saved yet - change an answer above and press Review Letter again.</div>
+              {pv.unfilled?.length > 0 && <Warn>These print blank: {pv.unfilled.join(', ')}. {asManager ? 'HR fills them before it is sent.' : 'You can fill them on the next screen.'}</Warn>}
+              {pv.error && <Warn>{pv.error}</Warn>}
+              {pv.error && <button type="button" className="secondary-btn" onClick={loadLetter} style={{ fontSize: 12, marginTop: 8 }}>Try Again</button>}
+              {!pv.error && <div style={{ height: 560, marginTop: 10, border: '1px solid var(--line)', borderRadius: 12, overflow: 'hidden', display: 'flex' }}>
+                {pv.url ? <iframe title="Letter preview" src={`${pv.url}#toolbar=0`} style={{ flex: 1, border: 'none' }} />
+                  : <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Spinner size="section" /></div>}
+              </div>}
             </div>
           )}
           {preview && !docsMode && (
@@ -401,7 +432,7 @@ export function MailboxHandoverSteps({ upn, trustees = [], nameOf = (x) => x, to
   return (
     <div>
       <div style={{ fontSize: 13, lineHeight: 1.5 }}>
-        Microsoft 365 cannot do this part by itself. In the Exchange admin center, convert the mailbox to a shared mailbox and give {trustees.length ? trustees.map(nameOf).join(', ') : 'the people you picked'} Full Access - or run the PowerShell below. Then tick Mailbox Handover done on the exit.
+        Microsoft 365 cannot do this part by itself. In the Exchange admin center, convert the mailbox to a shared mailbox and give {trustees.length ? trustees.map(nameOf).join(', ') : 'the people you picked'} Full Access - or run the PowerShell below. Then hold Mailbox Handover Done on the exit. Nexus releases the license only after the mailbox is shared, and renames the account to Z #Inactive and their name.
       </div>
       <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', margin: '8px 0 6px', display: 'flex', alignItems: 'center', gap: 8 }}>
         Run in Exchange PowerShell
@@ -430,11 +461,11 @@ export function OffboardModal({ employee: e, companyName, initial = null, onClos
     return () => { live = false; };
   }, [e.id]);
   const [reportsTo, setReportsTo] = useState('');
-  const [mailbox, setMailbox] = useState('remove');
+  // Kept by default (Pranshu, 12/24/2026) - someone with no work email has no mailbox to keep.
+  const [mailbox, setMailbox] = useState(e.workEmail ? 'share' : 'remove');
   const [trustees, setTrustees] = useState(() => (e.managerEmail ? [e.managerEmail.toLowerCase()] : []));
-  const [handoverTo, setHandoverTo] = useState('');
-  const [includeCompleted, setIncludeCompleted] = useState(false);
-  const [exportRequested, setExportRequested] = useState(false);
+  const [handoverTo, setHandoverTo] = useState((e.managerEmail || '').toLowerCase());
+  const [includeCompleted, setIncludeCompleted] = useState(true);
   const [extra, setExtra] = useState({});
   const [preview, setPreview] = useState(null);
   const [refused, setRefused] = useState('');
@@ -467,7 +498,7 @@ export function OffboardModal({ employee: e, companyName, initial = null, onClos
   const needsManager = reports.length > 0 && !reportsTo;
   const body = () => ({
     inputs: { ...f, send_package: sending, merge: extra, offboarding: { mailboxAction: mailbox, delegateTo: mailbox === 'share' ? trustees : [],
-      exportRequested, handoverTo, handoverIncludeCompleted: includeCompleted, reportsTo } },
+      handoverTo, handoverIncludeCompleted: includeCompleted, reportsTo } },
     excluded_ack: ack,
   });
   const missing = (preview?.unresolved || []).filter(k => !(extra[k] || '').trim());
@@ -508,7 +539,8 @@ export function OffboardModal({ employee: e, companyName, initial = null, onClos
         <button className="secondary-btn" onClick={onClose} disabled={!!busy}>Cancel</button>
         {!preview ? (
           <button className="primary-btn" onClick={review} disabled={!!busy || !ctx || !f.last_day || !f.exit_type || (mailbox === 'share' && !trustees.length) || needsManager}
-            title={!f.last_day ? 'Pick their last day first' : needsManager ? 'Pick who their direct reports report to' : undefined}
+            title={!f.last_day ? 'Pick their last day first' : needsManager ? 'Pick who their direct reports report to'
+              : mailbox === 'share' && !trustees.length ? 'Pick who gets their mail' : undefined}
             style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             {busy === 'preview' ? <Spinner size={14} /> : <FileSignature size={14} />} Review
           </button>
@@ -579,8 +611,7 @@ export function OffboardModal({ employee: e, companyName, initial = null, onClos
           {ctx?.failed && <Problem>Their direct reports could not be checked - close this and try again.</Problem>}
 
           <label style={lbl}>Their Mailbox</label>
-          {radio('remove', 'Block sign-in and release the license', 'Mail stops; the license goes back to the pool.')}
-          {radio('share', 'Keep it as a shared mailbox', 'Someone keeps reading their mail - pick who below.')}
+          {radio('share', 'Keep it as a shared mailbox and release the license', 'Someone keeps reading their mail - pick who below. IT converts the mailbox in Exchange; then Nexus releases the license and renames the account to Z #Inactive and their name.')}
           {mailbox === 'share' && (
             <div style={{ marginBottom: 8 }}>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
@@ -594,6 +625,7 @@ export function OffboardModal({ employee: e, companyName, initial = null, onClos
                 onPick={em => em && setTrustees(x => [...x, em])} />
             </div>
           )}
+          {radio('remove', 'Block sign-in and release the license', 'Mail stops and the mailbox is deleted; the license goes back to the pool.')}
           <label style={lbl}>Their Tasks Go To</label>
           {handoverTo ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>{nameOf(handoverTo)}
@@ -606,9 +638,6 @@ export function OffboardModal({ employee: e, companyName, initial = null, onClos
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 12 }}>
             <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, cursor: 'pointer' }}>
               <input type="checkbox" checked={includeCompleted} onChange={ev => { setIncludeCompleted(ev.target.checked); setPreview(null); }} style={{ accentColor: 'var(--pine)' }} /> Include their completed tasks
-            </label>
-            <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, cursor: 'pointer' }}>
-              <input type="checkbox" checked={exportRequested} onChange={ev => setExportRequested(ev.target.checked)} style={{ accentColor: 'var(--pine)' }} /> Export their mailbox first
             </label>
             <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, cursor: 'pointer' }}>
               <input type="checkbox" checked={f.start_checklist} onChange={ev => set('start_checklist', ev.target.checked)} style={{ accentColor: 'var(--pine)' }} /> Start the offboarding checklist
@@ -637,7 +666,7 @@ export function OffboardModal({ employee: e, companyName, initial = null, onClos
                     </div>
                   </div>
                   <div style={{ fontSize: 13, marginTop: 10, padding: '8px 11px', borderRadius: 10, background: 'var(--card)' }}>
-                    The offboarding goes ahead as set above. The package is generated from Documents and sent once <b>{preview.verifier?.name || 'HR'}</b> ({preview.verifier?.roleLabel || 'HR'}) has checked it.
+                    The offboarding goes ahead as set above. The package opens next: read each document, reword it for {name.split(' ')[0]} alone, add another document or a PDF, then <b>{preview.verifier?.name || 'HR'}</b> ({preview.verifier?.roleLabel || 'HR'}) sends it.
                   </div>
                   {(preview.problems || []).map(p => <Problem key={p}>{p}</Problem>)}
                 </>

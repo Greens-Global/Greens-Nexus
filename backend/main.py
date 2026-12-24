@@ -987,6 +987,7 @@ def _run_migrations():
             "ALTER TABLE nexus_groups ADD COLUMN bod_team_name VARCHAR DEFAULT ''",
             # Microsoft 365 contact info two-way (Oct 7) - see the Postgres list.
             "ALTER TABLE nexus_employees ADD COLUMN office_phone VARCHAR DEFAULT ''",
+            "ALTER TABLE nexus_employees ADD COLUMN other_phones JSON",   # person_phones.py (12/24/2026)
             "ALTER TABLE nexus_employees ADD COLUMN street_address VARCHAR DEFAULT ''",
             "ALTER TABLE nexus_employees ADD COLUMN city VARCHAR DEFAULT ''",
             "ALTER TABLE nexus_employees ADD COLUMN state VARCHAR DEFAULT ''",
@@ -1520,6 +1521,8 @@ def _run_migrations():
             # Federal forms in hiring packets (Neil, 11/02/2026) - see the Postgres list.
             "ALTER TABLE hr_packet_settings ADD COLUMN federal_forms JSON DEFAULT '[]'",
             "ALTER TABLE hr_packet_settings ADD COLUMN field_sources JSON DEFAULT '{}'",
+            # The intake form's order, per packet (12/24/2026). models.HrPacketSetting.intake_order.
+            "ALTER TABLE hr_packet_settings ADD COLUMN intake_order JSON DEFAULT '[]'",
             # Sign-in notices (Neil, 11/02/2026): where each session signed in
             # from (sign_in_watch.record). models.ServerSession.
             "ALTER TABLE server_sessions ADD COLUMN ip VARCHAR DEFAULT ''",
@@ -1600,6 +1603,8 @@ def _run_migrations():
             "ALTER TABLE nexus_groups ADD COLUMN jd_template_id VARCHAR DEFAULT ''",
             # A company's IT Support Contact (Nov 4 2026) - see the Postgres list.
             "ALTER TABLE hr_entities ADD COLUMN it_contact_email VARCHAR DEFAULT ''",
+            # The domain new work emails are made on (12/24/2026) - see the Postgres list.
+            "ALTER TABLE hr_entities ADD COLUMN work_email_domain VARCHAR DEFAULT ''",
             # A role's documents sent with the offer, in order (Nov 4 2026) - see the Postgres list.
             "ALTER TABLE nexus_groups ADD COLUMN offer_docs JSON DEFAULT '[]'",
             # MRI lease documents folder (Urmi, 11/03/2026) - see the Postgres list.
@@ -1819,6 +1824,9 @@ def _run_migrations():
             "ALTER TABLE time_punches ADD COLUMN fix_text VARCHAR DEFAULT ''",
             # 12/23/2026: every charge behind a combined AMA line (ama_card_memos.py).
             "ALTER TABLE accounting_ama_card_memos ADD COLUMN charges JSON",
+            # iPhone push (APNs, Dec 2026): the bell's type and ref_id ride the outbox - see the Postgres list.
+            "ALTER TABLE nexus_push_outbox ADD COLUMN ntype VARCHAR DEFAULT ''",
+            "ALTER TABLE nexus_push_outbox ADD COLUMN ref_id VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -2999,6 +3007,7 @@ def _run_migrations():
         # office phone, work street address, city, state, ZIP, plus the
         # three-way-merge base in m365_sync. models.NexusEmployee, m365_profile_sync.py.
         "ALTER TABLE nexus_employees ADD COLUMN IF NOT EXISTS office_phone VARCHAR DEFAULT ''",
+        "ALTER TABLE nexus_employees ADD COLUMN IF NOT EXISTS other_phones JSON",   # person_phones.py (12/24/2026)
         "ALTER TABLE nexus_employees ADD COLUMN IF NOT EXISTS street_address VARCHAR DEFAULT ''",
         "ALTER TABLE nexus_employees ADD COLUMN IF NOT EXISTS city VARCHAR DEFAULT ''",
         "ALTER TABLE nexus_employees ADD COLUMN IF NOT EXISTS state VARCHAR DEFAULT ''",
@@ -3014,6 +3023,12 @@ def _run_migrations():
         # models.NexusPushSubscription / NexusPushOutbox, push.py.
         "ALTER TABLE nexus_push_subscriptions ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE nexus_push_outbox ENABLE ROW LEVEL SECURITY",
+        # iPhone push (APNs, Dec 2026): the app's device tokens (new table -
+        # RLS per CLAUDE.md) and the bell's type / ref_id on each outbox row,
+        # which the iPhone payload carries. models.NexusApnsDevice, apns.py.
+        "ALTER TABLE nexus_apns_devices ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE nexus_push_outbox ADD COLUMN IF NOT EXISTS ntype VARCHAR DEFAULT ''",
+        "ALTER TABLE nexus_push_outbox ADD COLUMN IF NOT EXISTS ref_id VARCHAR DEFAULT ''",
         # HR life events (Neil, Oct 8): hiring packet / promotion / separation
         # through Nexus Sign, filed to the person's Egnyte folder. New tables -
         # RLS per CLAUDE.md. models.HrPacketSetting, models.HrLifeEvent.
@@ -3870,6 +3885,8 @@ def _run_migrations():
         "ALTER TABLE hr_packet_settings ADD COLUMN IF NOT EXISTS federal_forms JSONB DEFAULT '[]'::jsonb",
         # Who fills each variable, per packet (Nov 3 2026): models.HrPacketSetting.field_sources.
         "ALTER TABLE hr_packet_settings ADD COLUMN IF NOT EXISTS field_sources JSONB DEFAULT '{}'::jsonb",
+        # The intake form's order, per packet (12/24/2026). models.HrPacketSetting.intake_order.
+        "ALTER TABLE hr_packet_settings ADD COLUMN IF NOT EXISTS intake_order JSONB DEFAULT '[]'::jsonb",
         # Sign-in notices (Neil, 11/02/2026): where each session signed in from
         # (sign_in_watch.record) and the new nexus_sign_ins table's RLS.
         # models.ServerSession / NexusSignIn.
@@ -4013,6 +4030,8 @@ def _run_migrations():
         "ALTER TABLE nexus_groups ADD COLUMN IF NOT EXISTS jd_template_id VARCHAR DEFAULT ''",
         # A company's IT Support Contact (Nov 4 2026): models.HrEntity.it_contact_email.
         "ALTER TABLE hr_entities ADD COLUMN IF NOT EXISTS it_contact_email VARCHAR DEFAULT ''",
+        # The domain new work emails are made on (12/24/2026): models.HrEntity.work_email_domain.
+        "ALTER TABLE hr_entities ADD COLUMN IF NOT EXISTS work_email_domain VARCHAR DEFAULT ''",
         # A role's documents sent with the offer letter, in order (Nov 4 2026): models.NexusGroup.offer_docs.
         "ALTER TABLE nexus_groups ADD COLUMN IF NOT EXISTS offer_docs JSONB DEFAULT '[]'::jsonb",
         # MRI lease documents folder (Urmi, 11/03/2026, Teams Nexus -
@@ -5484,12 +5503,17 @@ async def lifespan(app: FastAPI):
         # bell feeds. Started only when the three VAPID settings exist, so a
         # server without keys spends nothing and says so once.
         try:
+            # iPhone push (APNs, Dec 2026) rides the same outbox: the loop
+            # starts when either sender is configured (APNS_KEY_ID /
+            # APNS_TEAM_ID / APNS_KEY or APNS_KEY_PATH for the iPhone).
+            import apns as _apns_mod
             import push as _push_mod
-            if _push_mod.configured():
+            if _push_mod.any_configured():
                 _tasks.append(_a.create_task(_push_mod.push_loop()))
-                print("[startup] web push on")
+                print(f"[startup] push on (web {'on' if _push_mod.configured() else 'off'}, "
+                      f"iPhone {'on' if _apns_mod.configured() else 'off'})")
             else:
-                print("[startup] web push off (NEXUS_VAPID_* not set)")
+                print("[startup] push off (NEXUS_VAPID_* and APNS_* not set)")
         except Exception as e:
             print(f"[startup] web push loop skipped: {e}")
         try:
@@ -5586,6 +5610,15 @@ async def lifespan(app: FastAPI):
             _tasks.append(_a.create_task(noshow_loop()))
         except Exception as e:
             print(f"[startup] no-show loop skipped: {e}")
+        try:
+            # Punch reminders (Neil, Dec 18 2026): every minute, a bell to the
+            # WORKER at start + 5 with no clock-in and at end + 30 still
+            # clocked in - once per shift, pushed to their phone. See
+            # punch_reminders.py.
+            from punch_reminders import punch_reminder_loop
+            _tasks.append(_a.create_task(punch_reminder_loop()))
+        except Exception as e:
+            print(f"[startup] punch reminder loop skipped: {e}")
         try:
             # Live overtime alert (Oct 17 2026): every five minutes, a quiet
             # bell to the manager when someone clocked in nears daily ('ca')
@@ -6254,6 +6287,13 @@ def health():
             return _p.configured()
         except Exception:
             return False
+
+    def _apns_health() -> bool:
+        try:
+            import apns as _ap
+            return _ap.configured()
+        except Exception:
+            return False
     return {"status": "ok",
             "secrets": {"vault_key": secret_box.KEY_CONFIGURED,
                         "app_url_explicit": bool(os.getenv("NEXUS_APP_URL", "").strip()),
@@ -6270,7 +6310,10 @@ def health():
                         "intacct_direct": intacct_client.configured(),
                         # Web Push to installed phones (push.py): the three
                         # NEXUS_VAPID_* settings. Off = the bell only.
-                        "push": _push_health()}}
+                        "push": _push_health(),
+                        # iPhone push (apns.py): APNS_KEY_ID, APNS_TEAM_ID and
+                        # APNS_KEY / APNS_KEY_PATH. Off = the iPhone gets the bell only.
+                        "apns": _apns_health()}}
 
 
 @app.get("/health/ready")

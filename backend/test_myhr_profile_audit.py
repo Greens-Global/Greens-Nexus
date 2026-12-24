@@ -79,6 +79,20 @@ class MyHrProfileAuditTests(unittest.TestCase):
                                               "emergency_phone": ["555-0199", "555-0122"]})
         self.assertEqual(details["source"], "My HR (self-service)")
 
+    def test_their_other_numbers(self):
+        # Neil, 12/24/2026: a second mobile, a direct line - and one only HR sees.
+        mine = [{"kind": "Work Mobile", "number": " +1  (555) 010-0142 "}, {"kind": "Home", "number": "+91 98765 09876", "hrOnly": True},
+                {"kind": "WhatsApp", "number": ""}, {"kind": "Pager", "number": "+1 555 010 0142"}]
+        r = self.client.put("/myhr/profile", json={"other_phones": mine})
+        self.assertEqual(r.status_code, 200, r.text)
+        kept = [{"kind": "Work Mobile", "number": "+1 (555) 010-0142", "hrOnly": False},
+                {"kind": "Home", "number": "+91 98765 09876", "hrOnly": True}]
+        self.assertEqual(r.json()["otherPhones"], kept)          # blank and repeated ones left out
+        self.assertEqual(r.json()["phone"], "555-0100")          # the sign-in number is untouched
+        self.assertIn("Home +91 98765 09876 (HR Only)", self._rows()[0].details)
+        self.assertEqual(self.client.put("/myhr/profile", json={"other_phones": [{"kind": "Home", "number": "call me"}]}).status_code, 400)
+        self.assertEqual(self.client.get("/myhr/profile").json()["otherPhones"], kept)
+
     def test_a_save_that_changes_nothing_writes_nothing(self):
         r = self.client.put("/myhr/profile", json={"phone": "555-0100", "emergency_name": "Sam"})
         self.assertEqual(r.status_code, 200, r.text)

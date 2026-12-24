@@ -30,11 +30,13 @@ import { setPendingOpen } from '../lib/pendingOpen';
 import { usePeopleDirectory, useEntities } from '../lib/queries';
 import { SkeletonBlocks, Spinner } from './AsyncState';
 import PersonSearchSelect from './PersonSearchSelect';
-import { Modal, DateField, ChipMultiSelect, localTodayISO } from '../tasks/components';
+import { Avatar as TaskAvatar, Modal, DateField, ChipMultiSelect, localTodayISO } from '../tasks/components';
 import { COUNTRIES, countryName } from '../lib/countries';
 import ProgressTrack from '../ui/ProgressTrack';
 import LoadingButton from '../ui/LoadingButton';
 import { SummaryLine, plural } from '../people/SummaryLine';
+import { Avatar as PhotoAvatar } from './ShiftScheduleExtras';
+import './hrChecklistBoard.css';
 
 // Work OS tokens (style.css --wk-*), so the light themes and dark mode come
 // for free. Status colors carry meaning only: red = late, orange = due soon,
@@ -157,11 +159,12 @@ export function WarnNote({ children, block = false }) {
   );
 }
 
-function Avatar({ name, empty }) {
+function Avatar({ email, name, empty }) {
+  if (!empty) return <TaskAvatar email={email} name={name} size={22} card={false} />;
   return (
     <span aria-hidden="true" style={{ width: 22, height: 22, borderRadius: '50%', flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700,
-      background: empty ? 'var(--warn-bg)' : 'var(--wk-brand-tint)', color: empty ? 'var(--warn-fg)' : 'var(--wk-brand-ink)', border: empty ? '1.5px dashed var(--warn-fg)' : 'none' }}>
-      {empty ? '?' : initials(name)}
+      background: 'var(--warn-bg)', color: 'var(--warn-fg)', border: '1.5px dashed var(--warn-fg)' }}>
+      ?
     </span>
   );
 }
@@ -250,7 +253,7 @@ function StepRow({ step, canEdit, canAct, people, roleOwners = [], onChanged, to
             )}
           </span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, flex: '0 1 190px', minWidth: 0, fontSize: 13, color: 'var(--wk-dim)' }}>
-            <Avatar name={step.ownerName || step.ownerEmail} empty={!step.ownerEmail} />
+            <Avatar email={step.ownerEmail} name={step.ownerName || step.ownerEmail} empty={!step.ownerEmail} />
             <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {ownerText(step) || <WarnNote>Unassigned</WarnNote>}
               <span style={{ color: 'var(--wk-faint)' }}> · {step.ownerRoleLabel}</span>
@@ -286,7 +289,7 @@ function StepRow({ step, canEdit, canAct, people, roleOwners = [], onChanged, to
             <div style={{ display: 'grid', gap: 8, maxWidth: '70ch' }} aria-label="Comments">
               {comments.map(c => (
                 <div key={c.id} style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-                  <Avatar name={c.authorName || c.author} />
+                  <Avatar email={c.author} name={c.authorName || c.author} />
                   <div style={{ flex: 1, minWidth: 0, padding: '7px 10px', background: 'var(--wk-card)', border: '1px solid var(--wk-line2)', borderRadius: 8 }}>
                     <div style={{ fontSize: 12, color: 'var(--wk-dim)', marginBottom: 3 }}>
                       <b style={{ fontWeight: 600, color: 'var(--wk-ink)' }}>{c.authorName || c.author}</b> · {formatDateTime(c.at)}{c.editedAt ? ' · Edited' : ''}
@@ -367,7 +370,7 @@ function PhaseBlock({ phase, isLast, state, defaultOpen, renderStep }) {
           <span style={{ fontSize: 12, fontWeight: 600, color: done === phase.steps.length ? 'var(--wk-green)' : 'var(--wk-faint)', fontVariantNumeric: 'tabular-nums' }}>
             {done}/{phase.steps.length}
           </span>
-          {late > 0 && pill({ label: `${late} Overdue`, ...STEP_META.overdue })}
+          {late > 0 && pill({ ...STEP_META.overdue, label: `${late} Overdue` })}
           {state === 'current' && <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--wk-brand-ink)' }}>Current</span>}
           <span style={{ flex: 1 }} />
           {open ? <ChevronDown size={16} color="var(--wk-faint)" /> : <ChevronRight size={16} color="var(--wk-faint)" />}
@@ -390,9 +393,44 @@ function Stat({ label, value, tone }) {
   );
 }
 
+// Cancel (Neil, 12/24/2026: HR had to ask for a developer to clear a test
+// person's checklist). It says what happens to the tasks and asks the one thing
+// only HR knows: whether the steps already done were real.
+function CancelChecklist({ id, name, kindLabel, total, done, onClose, onCanceled }) {
+  const [everything, setEverything] = useState(false);
+  const [err, setErr] = useState('');
+  const what = `${name ? `${name}'s ` : 'this '}${kindLabel.toLowerCase()} checklist`;
+  const go = () => api.cancelChecklist(id, everything).then(next => () => onCanceled(next), e => { setErr(e?.message || 'Could not cancel the checklist.'); throw e; });
+  const choice = (value, title, line) => (
+    <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '10px 0', cursor: 'pointer' }}>
+      <input type="radio" name="cancel-checklist" checked={everything === value} onChange={() => setEverything(value)} style={{ marginTop: 3 }} />
+      <span><b style={{ fontWeight: 600 }}>{title}</b><br /><span style={{ color: 'var(--wk-dim)' }}>{line}</span></span>
+    </label>
+  );
+  return (
+    <Modal title="Cancel Checklist" placement="center" width={480} onClose={onClose} noguard
+      footer={<>
+        <button type="button" onClick={onClose} style={ghostBtn}>Keep It</button>
+        <LoadingButton className="primary-btn" style={{ background: 'hsl(var(--color-red-solid))', borderColor: 'hsl(var(--color-red-solid))', fontSize: 13 }} onClick={go} busyLabel="Canceling…" doneLabel="Canceled">Cancel Checklist</LoadingButton>
+      </>}>
+      <div style={{ fontSize: 13, lineHeight: 1.55, color: 'var(--wk-ink)' }}>
+        <p style={{ margin: '0 0 6px' }}>Cancel {what}? Reminders stop, and its tasks leave everyone&apos;s list for the Recycle Bin. The checklist stays on their record as canceled, and Reopen brings it all back.</p>
+        {done > 0 && (
+          <div role="radiogroup" aria-label="Steps already done">
+            {choice(false, 'Keep the steps already done', `${done} of ${total} ${done === 1 ? 'is' : 'are'} done. Those tasks stay as completed work.`)}
+            {choice(true, 'Remove everything', 'It was a test, a duplicate or started by mistake.')}
+          </div>
+        )}
+        {err && <div role="alert" style={{ color: 'var(--bad-fg)', paddingTop: 6 }}>{err}</div>}
+      </div>
+    </Modal>
+  );
+}
+
 function ChecklistCard({ cl, canEdit, myEmail = '', people, onReplace, toastOk, toastErr, defaultOpen }) {
   const [open, setOpen] = useState(defaultOpen);
   const [filter, setFilter] = useState('all');
+  const [canceling, setCanceling] = useState(false);
   const look = KIND_LOOK[cl.kind] || KIND_LOOK.onboarding;
   const lm = LIST_META[cl.status] || LIST_META.open;
   const me = (myEmail || '').toLowerCase();
@@ -421,11 +459,12 @@ function ChecklistCard({ cl, canEdit, myEmail = '', people, onReplace, toastOk, 
     if (okMsg) toastOk(okMsg);
     if (checklistStatus === 'done' && cl.status !== 'done') toastOk(`${cl.kindLabel} checklist complete.`);
   }
-  async function cancel() {
-    if (!await dialog.confirm(`Cancel this ${cl.kindLabel.toLowerCase()} checklist? Its steps are kept as history and nobody is reminded any more.`,
-      { title: 'Cancel Checklist', confirmText: 'Cancel Checklist', cancelText: 'Keep It', danger: true })) return;
-    try { onReplace(await api.cancelChecklist(cl.id)); toastOk('Checklist canceled.'); }
-    catch (e) { toastErr(e?.message || 'Could not cancel the checklist.'); }
+  // Canceled before 12/24/2026, or with its finished steps kept: what is left goes too.
+  async function removeTasks() {
+    if (!await dialog.confirm(`Move what is left of this checklist's tasks to the Recycle Bin? The checklist stays here as history.`,
+      { title: 'Remove Its Tasks', confirmText: 'Remove Tasks', cancelText: 'Keep Them', danger: true })) return;
+    try { onReplace(await api.cancelChecklist(cl.id, true)); toastOk('Tasks moved to the Recycle Bin.'); }
+    catch (e) { toastErr(e?.message || 'Could not remove the tasks.'); }
   }
   async function reopen() {
     try { onReplace(await api.reopenChecklist(cl.id)); toastOk('Checklist reopened.'); }
@@ -467,7 +506,10 @@ function ChecklistCard({ cl, canEdit, myEmail = '', people, onReplace, toastOk, 
             </div>
           </div>
           {canEdit && <button onClick={downloadRecord} style={ghostBtn} title="Every step, its status, who or what closed it and when (CSV)"><Download size={13} /> Download Audit Record</button>}
-          {canEdit && cl.status === 'open' && <button onClick={cancel} style={ghostBtn}><X size={13} /> Cancel</button>}
+          {canEdit && cl.status === 'open' && <button onClick={() => setCanceling(true)} style={ghostBtn}><X size={13} /> Cancel Checklist</button>}
+          {canEdit && cl.status === 'cancelled' && cl.task && <button onClick={removeTasks} style={ghostBtn}><Trash2 size={13} /> Remove Its Tasks</button>}
+          {canceling && <CancelChecklist id={cl.id} kindLabel={cl.kindLabel} total={cl.total} done={cl.items.filter(s => s.status === 'done').length}
+            onClose={() => setCanceling(false)} onCanceled={next => { setCanceling(false); onReplace(next); toastOk('Checklist canceled.'); }} />}
           {canEdit && cl.status === 'cancelled' && <button onClick={reopen} style={ghostBtn}><RotateCcw size={13} /> Reopen</button>}
           <button onClick={() => setOpen(o => !o)} aria-expanded={open} aria-label={open ? 'Collapse checklist' : 'Expand checklist'}
             style={{ ...ghostBtn, padding: 6 }}>{open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</button>
@@ -761,19 +803,22 @@ function NoListYet({ people, onStarted, onOpen, canStart }) {
     : api.startOnboardingAudits([p.employeeId])
   ).then(() => { setFailed(''); return onStarted; }, e => { setFailed(e?.message || `Could not start a checklist for ${p.name}.`); throw e; });
   return (
-    <div data-no-list="" style={{ marginBottom: 18, fontSize: 13, color: 'var(--wk-ink)' }}>
-      <div style={{ fontWeight: 600, paddingBottom: 6 }}>
+    <section data-no-list="" className="hrcl-part" aria-label="No onboarding checklist">
+      <h3 className="hrcl-title">
         {people.length === 1 ? '1 person who joined lately has' : `${people.length} people who joined lately have`} no onboarding checklist
-      </div>
+      </h3>
       {people.map(p => (
-        <div key={p.employeeId} style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', minHeight: 44, borderTop: '1px solid var(--wk-line2)' }}>
-          <button type="button" onClick={() => onOpen?.(p.employeeId)} style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 600, color: 'var(--wk-brand)', cursor: 'pointer' }}>{p.name}</button>
-          <span style={{ color: 'var(--wk-dim)', flex: 1, minWidth: 130 }}>{p.startDate > localTodayISO() ? 'Starts' : 'Started'} {formatDate(p.startDate)}</span>
-          {canStart && <LoadingButton onClick={() => start(p)} doneLabel="Started" busyLabel="Starting…" style={ghostBtn}>{p.joining ? 'Start Checklist' : 'Start an Audit'}</LoadingButton>}
+        <div key={p.employeeId} className="hrcl-row hrcl-row--none">
+          <button type="button" className="hrcl-who hrcl-who--link" onClick={() => onOpen?.(p.employeeId)}>
+            <PhotoAvatar name={p.name} photoUrl={p.photoUrl} size={36} />
+            <span className="hrcl-lines"><b>{p.name}</b><span>{p.jobTitle || '-'}</span></span>
+          </button>
+          <span className="hrcl-when">{p.startDate > localTodayISO() ? 'Starts' : 'Started'} {formatDate(p.startDate)}</span>
+          <span className="hrcl-start">{canStart && <LoadingButton onClick={() => start(p)} doneLabel="Started" busyLabel="Starting…" style={ghostBtn}>{p.joining ? 'Start Checklist' : 'Start an Audit'}</LoadingButton>}</span>
         </div>
       ))}
       {failed && <div role="alert" style={{ color: 'var(--bad-fg)', paddingTop: 6 }}>{failed}</div>}
-    </div>
+    </section>
   );
 }
 
@@ -783,6 +828,7 @@ export function ChecklistBoard({ entities = [], onOpen, canStart = false }) {
   const [kind, setKind] = useState('all');
   const [company, setCompany] = useState('');
   const [focus, setFocus] = useState('');   // '' | 'overdue' | 'mine' | 'unassigned'
+  const [canceling, setCanceling] = useState(null);   // the row being canceled
   const load = useCallback(() => {
     api.getChecklistBoard().then(r => { setRows(r.rows || []); setMissing(r.missing || []); }).catch(() => setRows(false));
   }, []);
@@ -804,44 +850,42 @@ export function ChecklistBoard({ entities = [], onOpen, canStart = false }) {
   const unassigned = rows.reduce((n, r) => n + r.unassigned, 0);
   const shown = rows.filter(r => (kind === 'all' || r.kind === kind) && (!company || r.company === company)
     && (focus === 'overdue' ? r.overdue > 0 : focus === 'mine' ? r.mine > 0 : focus === 'unassigned' ? r.unassigned > 0 : true));
+  const canceled = r => {
+    setCanceling(null);
+    load();
+    dialog.undo(`${r.name}'s ${r.kindLabel.toLowerCase()} checklist canceled.`, () => api.reopenChecklist(r.checklistId).then(load));
+  };
   const companiesInUse = entities.filter(en => rows.some(r => r.company === en.id));
+  // A kind nobody is on is left out, unless it is the filter in force.
+  const kindPart = (key, words, title) => (count(key) > 0 || kind === key) && ({ key, words: `${count(key)} ${words}`, title, pressed: kind === key, onClick: () => pickKind(key) });
   const pickKind = k => { setKind(k === kind ? 'all' : k); setFocus(''); };
   const pickFocus = f => { setFocus(f === focus ? '' : f); setKind('all'); };
 
   return (
-    <div style={{ fontFamily: FONT }}>
-      {/* The counts as one sentence (12/09/2026, the 11/17 rule - six boxed
-          tiles before): each phrase filters the list, the one in force pressed. */}
-      <SummaryLine label="Checklist counts" style={{ marginBottom: 14 }} parts={[
-        { key: 'onboarding', words: `${count('onboarding')} onboarding`, title: 'People joining', pressed: kind === 'onboarding', onClick: () => pickKind('onboarding') },
-        { key: 'promotion', words: `${count('promotion')} ${plural(count('promotion'), 'promotion', 'promotions')}`, title: 'People moving up', pressed: kind === 'promotion', onClick: () => pickKind('promotion') },
-        { key: 'offboarding', words: `${count('offboarding')} offboarding`, title: 'People leaving', pressed: kind === 'offboarding', onClick: () => pickKind('offboarding') },
-        { key: 'inactive', words: `${count('inactive')} on leave`, title: 'Leave or suspension', pressed: kind === 'inactive', onClick: () => pickKind('inactive') },
-        { key: 'overdue', words: `${overdue} ${plural(overdue, 'step', 'steps')} overdue`, title: overdue ? 'Across everyone' : 'Nothing late', tone: overdue ? 'bad' : undefined, pressed: focus === 'overdue', onClick: () => pickFocus('overdue') },
-        { key: 'mine', words: `${mine} waiting on you`, title: unassigned ? `Your steps - ${unassigned} unassigned` : 'Your steps', pressed: focus === 'mine', onClick: () => pickFocus('mine') },
-      ]} />
+    <div className="hrcl" style={{ fontFamily: FONT }}>
+      {/* One line: the counts as a sentence (12/09/2026, the 11/17 rule), each
+          phrase a filter, and the company at its end. */}
+      <div className="hrcl-bar">
+        <SummaryLine label="Checklist counts" style={{ flex: '1 1 320px' }} parts={[
+          kindPart('onboarding', 'onboarding', 'People joining'),
+          kindPart('promotion', plural(count('promotion'), 'promotion', 'promotions'), 'People moving up'),
+          kindPart('offboarding', 'offboarding', 'People leaving'),
+          kindPart('inactive', 'on leave', 'Leave or suspension'),
+          { key: 'overdue', words: `${overdue} ${plural(overdue, 'step', 'steps')} overdue`, title: overdue ? 'Across everyone' : 'Nothing late', tone: overdue ? 'bad' : undefined, pressed: focus === 'overdue', onClick: () => pickFocus('overdue') },
+          { key: 'mine', words: `${mine} waiting on you`, title: 'Your steps', pressed: focus === 'mine', onClick: () => pickFocus('mine') },
+          (unassigned > 0 || focus === 'unassigned') && { key: 'unassigned', words: `${unassigned} with nobody assigned`, title: 'Steps nobody owns', tone: 'warn', pressed: focus === 'unassigned', onClick: () => pickFocus('unassigned') },
+          missing.length > 0 && { key: 'missing', words: `${missing.length} with no checklist`, title: 'Joined lately, no onboarding checklist', onClick: () => document.querySelector('[data-no-list]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) },
+        ]} />
+        {(kind !== 'all' || focus) && <button type="button" onClick={() => { setKind('all'); setFocus(''); }} style={ghostBtn}><X size={12} /> Show All</button>}
+        {companiesInUse.length > 1 && (
+          <select value={company} onChange={e => setCompany(e.target.value)} aria-label="Company" style={{ ...inputStyle, padding: '6px 8px' }}>
+            <option value="">All Companies</option>
+            {companiesInUse.map(en => <option key={en.id} value={en.id}>{en.name}</option>)}
+          </select>
+        )}
+      </div>
 
-      <NoListYet people={missing} onStarted={load} onOpen={onOpen} canStart={canStart} />
-
-      <section style={{ ...card, overflow: 'hidden' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '12px 16px', borderBottom: '1px solid var(--wk-line2)' }}>
-          <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: 'var(--wk-ink)', flex: '1 1 160px' }}>
-            In Progress <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--wk-faint)' }}>{shown.length}</span>
-          </h3>
-          {(kind !== 'all' || focus) && (
-            <button onClick={() => { setKind('all'); setFocus(''); }} style={ghostBtn}><X size={12} /> {focus === 'overdue' ? 'Overdue only' : focus === 'mine' ? 'Waiting on you' : KIND_LABEL_OF(kind)}</button>
-          )}
-          {unassigned > 0 && focus !== 'unassigned' && (
-            <button onClick={() => pickFocus('unassigned')} style={{ ...ghostBtn, color: 'var(--warn-fg)', background: 'var(--warn-bg)', borderColor: 'var(--warn-fg)' }}><AlertTriangle size={12} aria-hidden="true" /> {unassigned} Unassigned Step{unassigned === 1 ? '' : 's'}</button>
-          )}
-          {companiesInUse.length > 1 && (
-            <select value={company} onChange={e => setCompany(e.target.value)} aria-label="Company" style={{ ...inputStyle, padding: '6px 8px' }}>
-              <option value="">All Companies</option>
-              {companiesInUse.map(en => <option key={en.id} value={en.id}>{en.name}</option>)}
-            </select>
-          )}
-        </div>
-
+      <section className="hrcl-part" aria-label="In progress">
         {!rows.length ? (
           <div style={{ padding: '36px 20px', textAlign: 'center', display: 'grid', justifyItems: 'center', gap: 8 }}>
             <span className="dk-chip dk-chip--brand" style={{ width: 40, height: 40 }}><ListChecks /></span>
@@ -854,64 +898,60 @@ export function ChecklistBoard({ entities = [], onOpen, canStart = false }) {
           <div style={{ padding: '24px 16px', display: 'flex', alignItems: 'center', gap: 10, color: 'var(--wk-dim)', fontSize: 13 }}>
             <span className="dk-chip dk-chip--green"><Check /></span> Nothing matches - {focus === 'overdue' ? 'nobody is behind.' : 'try another filter.'}
           </div>
-        ) : shown.map(r => {
-          const look = KIND_LOOK[r.kind] || KIND_LOOK.onboarding;
-          const nextDays = daysFromToday(r.next?.dueDate);
-          return (
-            <button key={r.checklistId} type="button" onClick={() => onOpen?.(r.employeeId)}
-              style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', padding: '12px 16px', background: 'none', border: 'none', borderBottom: '1px solid var(--wk-line2)', cursor: 'pointer', textAlign: 'left', fontFamily: FONT }}
-              onMouseEnter={e => { e.currentTarget.style.background = 'var(--wk-hover)'; }}
-              onMouseLeave={e => { e.currentTarget.style.background = 'none'; }}>
-              {/* Who */}
-              <span style={{ display: 'flex', alignItems: 'center', gap: 10, flex: '1 1 220px', minWidth: 0 }}>
-                <span style={{ width: 34, height: 34, borderRadius: '50%', flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, background: 'var(--wk-brand-tint)', color: 'var(--wk-brand-ink)' }}>
-                  {initials(r.name)}
-                </span>
-                <span style={{ minWidth: 0, display: 'grid', gap: 1 }}>
-                  <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--wk-ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
-                  <span style={{ fontSize: 12, color: 'var(--wk-dim)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {[r.jobTitle, r.companyName].filter(Boolean).join(' · ') || '-'}
-                  </span>
-                </span>
-              </span>
-              {/* What and when */}
-              <span style={{ display: 'grid', gap: 3, flex: '1 1 190px', minWidth: 0 }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: 'var(--wk-ink)' }}>
-                  <look.Icon size={13} style={{ color: `var(--wk-${r.kind === 'onboarding' ? 'green' : r.kind === 'offboarding' ? 'orange' : r.kind === 'promotion' ? 'blue' : 'brand'})` }} />
-                  {r.kindLabel}{r.exitType ? ` · ${EXIT_LABEL[r.exitType] || r.exitType}` : ''}
-                </span>
-                <span style={{ fontSize: 12, color: 'var(--wk-dim)' }}>{anchorPhrase(r)}</span>
-              </span>
-              {/* Progress */}
-              <span style={{ flex: '1 1 150px', minWidth: 120 }}>
-                <ProgressBar done={r.done} total={r.total} overdue={r.overdue} />
-              </span>
-              {/* Next step */}
-              <span style={{ display: 'grid', gap: 2, flex: '1.4 1 240px', minWidth: 0 }}>
-                {r.next ? (
-                  <>
-                    <span style={{ fontSize: 12, color: 'var(--wk-faint)', fontWeight: 600 }}>Next Step</span>
-                    <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--wk-ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.next.title}</span>
-                    <span style={{ fontSize: 12, color: r.next.overdue ? 'var(--wk-red)' : 'var(--wk-dim)', fontWeight: r.next.overdue ? 600 : 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {r.next.ownerName || r.next.ownerEmail || <WarnNote>Unassigned</WarnNote>} ({r.next.ownerRoleLabel})
-                      {r.next.dueDate ? ` · ${relDue(nextDays)}` : ''}
-                    </span>
-                  </>
-                ) : <span style={{ fontSize: 13, color: 'var(--wk-green)', fontWeight: 600 }}>All steps done</span>}
-              </span>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-                {r.overdue > 0 && pill({ label: `${r.overdue} Overdue`, ...STEP_META.overdue })}
-                {r.mine > 0 && pill({ label: `${r.mine} Yours`, bg: 'var(--wk-brand-tint)', fg: 'var(--wk-brand)' })}
-                <ChevronRight size={15} color="var(--wk-faint)" aria-hidden="true" />
-              </span>
-            </button>
-          );
-        })}
+        ) : (
+          <>
+            <div className="hrcl-row hrcl-head" aria-hidden="true">
+              <span>Person</span><span>Checklist</span><span>Progress</span><span>Next Step</span><span>Overdue</span><span />
+            </div>
+            {shown.map(r => <BoardRow key={r.checklistId} r={r} onOpen={onOpen} onCancel={canStart ? setCanceling : null} />)}
+          </>
+        )}
       </section>
+
+      <NoListYet people={missing} onStarted={load} onOpen={onOpen} canStart={canStart} />
+      {canceling && <CancelChecklist id={canceling.checklistId} name={canceling.name} kindLabel={canceling.kindLabel} total={canceling.total} done={canceling.stepsDone ?? canceling.done}
+        onClose={() => setCanceling(null)} onCanceled={() => canceled(canceling)} />}
     </div>
   );
 }
-const KIND_LABEL_OF = k => ({ onboarding: 'Onboarding', promotion: 'Promotion', offboarding: 'Offboarding', inactive: 'On Leave' }[k] || 'All');
+
+// One checklist: every row on the same columns (hrChecklistBoard.css), so the
+// bars and the next steps line up whatever the words are. The name is the
+// button and covers the row; Cancel sits over it.
+function BoardRow({ r, onOpen, onCancel }) {
+  const look = KIND_LOOK[r.kind] || KIND_LOOK.onboarding;
+  return (
+    <div className="hrcl-row hrcl-row--open">
+      <span className="hrcl-who">
+        <PhotoAvatar name={r.name} photoUrl={r.photoUrl} size={36} />
+        <span className="hrcl-lines"><button type="button" className="hrcl-open" onClick={() => onOpen?.(r.employeeId)}>{r.name}</button><span>{[r.jobTitle, r.companyName].filter(Boolean).join(' · ') || '-'}</span></span>
+      </span>
+      <span className="hrcl-lines hrcl-what">
+        <b><look.Icon size={13} aria-hidden="true" /> {r.kindLabel}{r.exitType ? ` · ${EXIT_LABEL[r.exitType] || r.exitType}` : ''}</b>
+        <span>{anchorPhrase(r)}</span>
+      </span>
+      <span className="hrcl-progress"><ProgressBar done={r.done} total={r.total} overdue={r.overdue} status={r.status} /></span>
+      <span className="hrcl-lines hrcl-next">
+        {r.next ? (
+          <>
+            <b title={r.next.title}>{r.next.title}</b>
+            <span className={r.next.overdue ? 'is-late' : undefined}>
+              {r.next.ownerName || r.next.ownerEmail || <WarnNote>Unassigned</WarnNote>} ({r.next.ownerRoleLabel})
+              {r.next.dueDate ? ` · ${relDue(daysFromToday(r.next.dueDate))}` : ''}
+            </span>
+          </>
+        ) : <b className="is-done">All steps done</b>}
+      </span>
+      <span className="hrcl-lines hrcl-state">
+        {r.overdue > 0 ? <b className="is-late">{r.overdue} overdue</b> : <span>None</span>}
+        {r.mine > 0 && <span className="is-yours">{r.mine} yours</span>}
+      </span>
+      <span className="hrcl-act">
+        {onCancel && <button type="button" className="hrcl-cancel" onClick={() => onCancel(r)} aria-label={`Cancel ${r.name}'s ${r.kindLabel.toLowerCase()} checklist`}>Cancel</button>}
+      </span>
+    </div>
+  );
+}
 
 // --- My HR: steps I own ----------------------------------------------------
 
@@ -948,7 +988,7 @@ export function MyChecklistSteps() {
         <div>
           <div className="dash-card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <ListChecks size={16} /> My Checklist Steps
-            {late > 0 && pill({ label: `${late} Overdue`, ...STEP_META.overdue })}
+            {late > 0 && pill({ ...STEP_META.overdue, label: `${late} Overdue` })}
           </div>
           <div className="dash-card-sub">Onboarding and offboarding steps assigned to you</div>
         </div>

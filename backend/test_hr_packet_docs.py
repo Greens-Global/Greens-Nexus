@@ -184,13 +184,13 @@ class PacketDocsTests(unittest.TestCase):
             self.assertEqual(r.status_code, 400)
             self.assertIn("pick HR and Signs", r.json()["detail"])
 
-    def test_unticking_the_i9_says_what_to_do_with_hrs_step(self):
+    def test_hrs_step_always_has_the_i9_to_sign_for_a_us_employee(self):
         flow = [{"key": "company", "role": "hr", "action": "sign"},
                 {"key": "employee", "role": "employee", "action": "sign"},
                 {"key": "copy", "role": "hr", "action": "sign", "once": True}]
         us = dict(event="hire", country="US", worker_type="employee", flow=flow)
         self.assertEqual([p for p in self._problems(**us, federal_forms=["i9"]) if "HR is set" in p], [])
-        self.assertTrue(any("Tick Form I-9" in p for p in self._problems(**us, federal_forms=["w4"])))
+        self.assertEqual([p for p in self._problems(**us, federal_forms=[]) if "signature block" in p], [])
 
     def test_a_copied_role_packet_may_change_who_it_is_for_but_not_clash(self):
         """Copy From (Neil, Oct 22): the same role as employee and as contractor,
@@ -291,6 +291,17 @@ class PacketDocsTests(unittest.TestCase):
             self.assertEqual({a["role"] for a in anchors}, {"employee"})
         finally:
             db.close()
+
+    def test_the_federal_forms_stand_in_for_a_block_only_on_an_employees_packet(self):
+        """A packet that also goes to contractors sends them no W-4 or I-9, so
+        documents nobody signs are still reported."""
+        flow = [{"key": "nobody", "role": "employee", "action": "sign"}]
+
+        def missing(who):
+            return any("signature block for The Person" in x for x in
+                       self._problems(country="US", worker_type=who, flow=flow))
+        self.assertFalse(missing("employee"))
+        self.assertTrue(missing("any"))
 
     def test_blocks_and_steps_must_match(self):
         p = self._problems(flow=[{"key": "employee", "role": "employee", "action": "sign"}])

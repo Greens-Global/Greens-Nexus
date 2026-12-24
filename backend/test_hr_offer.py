@@ -13,9 +13,11 @@ Runs the real Nexus Sign engine on the review tests' fixture.
 
     python -m pytest test_hr_offer.py
 """
+import json
 import re
 import time
 import unittest
+from unittest import mock
 
 import database
 import hr_life_events as hle
@@ -184,6 +186,7 @@ class JourneyTests(OfferCase):
         self._sign(self._party(ev.sign_request_id, CAND))
         self.assertEqual(self._ev(offer["id"]).status, "completed", self._ev(offer["id"]).apply_note)
 
+    @mock.patch.object(hpd, "FEDERAL_ALWAYS", ())   # signing the W-4 and I-9 is test_federal_forms_packets.py's
     def test_offer_signed_hires_them_and_the_packet_follows_with_no_login(self):
         r = self._offer()
         self.assertEqual(r.status_code, 200, r.text)
@@ -200,6 +203,7 @@ class JourneyTests(OfferCase):
         self._send_and_sign(offer["id"])
         ev = self._ev(offer["id"])
         self.assertEqual(ev.status, "completed", ev.apply_note)
+        self.assertEqual(ev.pay["currency"], "USD")            # the company's own, whatever was sent
         # ONE document: the letter, then the job description - no tick box (12/15/2026).
         req = self.db.query(models.HrSignRequest).filter_by(id=ev.sign_request_id).first()
         self.assertEqual(req.documents or [], [])
@@ -228,7 +232,8 @@ class JourneyTests(OfferCase):
         self.assertEqual(page["prefill"]["first_name"], "Jen")          # what the offer already knew
         self.assertNotIn("salary", str(page))                            # never pay
         r = self.client.post(f"/hr/intake/public/{token}", json={"values": {
-            "first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St",
+            "first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St", "emergency_name": "John Doe",
+            "emergency_relationship": "Brother", "emergency_phone": "555-0199",
             "answers": {"pan_number": "ABCDE1234F"}}})
         self.assertEqual(r.status_code, 200, r.text)
         # Submit And Continue (Pranshu, 11/04/2026): the packet opens for signing at once - no HR
@@ -260,6 +265,42 @@ class JourneyTests(OfferCase):
         # still one person, still hired
         self.assertEqual(self.db.query(models.NexusEmployee).filter_by(personal_email=CAND).count()
                          + self.db.query(models.NexusEmployee).filter_by(work_email=CAND).count(), 1)
+
+    def test_a_separation_package_takes_a_document_and_wording_for_them(self):
+        # Pranshu, 12/24/2026: "the same UI like ... offer letter and promotion".
+        _tpl(self.db, "t-sep", "Separation Agreement", _doc(_p("Goodbye."), _sig("employee"), _sig("company")))
+        _tpl(self.db, "t-cobra", "COBRA Notice", _doc(_p("Benefits after your last day.")))
+        _setting(self.db, "s-sep", "separation", "Separation Package", ["t-sep"])
+        self.db.add(models.NexusEmployee(id="e-sep", first_name="Sam", last_name="Lee", work_email="", company=CO,
+                                         personal_email="sam@home.example", status="active", manager_email=MGR))
+        self.db.commit()
+        r = self.client.post("/hr/employees/e-sep/offboard", json={"excluded_ack": True, "inputs": {
+            "last_day": hle._today(), "exit_type": "resignation", "send_package": True, "start_checklist": False,
+            "offboarding": {"mailboxAction": "remove"}}})
+        self.assertEqual(r.status_code, 200, r.text)
+        eid = r.json()["id"]
+        r = self.client.patch(f"/hr/life-events/{eid}/values", json={"inputs": {"extra_docs": ["t-cobra"]}})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual([d["templateId"] for d in r.json()["documents"]], ["t-sep", "t-cobra"])
+        self.assertTrue(all(d["canReword"] for d in r.json()["documents"]))
+        review = self._review(eid)
+        self.assertTrue(review["canVerify"], review["problems"])
+        self.assertEqual(self._verify(eid, review).status_code, 200)
+        req = self.db.query(models.HrSignRequest).filter_by(id=self._ev(eid).sign_request_id).one()
+        self.assertIn("COBRA Notice", str(req.documents))
+
+    def test_the_locations_on_the_offer_become_theirs(self):
+        # Pranshu, 12/24/2026: "that location should be only applicable to that particular candidate".
+        for i in ("w-irvine", "w-poway"):
+            self.db.merge(models.HrWorkSite(id=i, name=i, latitude="1", longitude="1", radius_m=150))
+        self.db.commit()
+        r = self._offer(work_mode="hybrid", work_site_ids=["w-poway", "w-nowhere"])
+        self.assertEqual(r.status_code, 200, r.text)
+        self._send_and_sign(r.json()["id"])
+        self.db.expire_all()
+        cand = self.db.query(models.HrCandidate).filter_by(id="cand-1").first()
+        emp = self.db.query(models.NexusEmployee).filter_by(id=cand.employee_id).one()
+        self.assertEqual((emp.work_remote, json.loads(emp.work_site_ids)), (2, ["w-poway"]))
 
     def test_no_offer_goes_out_with_no_hiring_packet_to_follow_it(self):
         """Neil, Oct 22: a hire who signs and then waits on paperwork nobody set
@@ -555,7 +596,8 @@ class BuildingBlockTests(OfferCase):
         packet = self.db.query(models.HrLifeEvent).filter_by(candidate_id="cand-1", kind="hire").one()
         token = re.search(r"/intake/([A-Za-z0-9_\-]+)", self._wait_for_mail()[2]).group(1)
         r = self.client.post(f"/hr/intake/public/{token}", json={"values": {
-            "first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St",
+            "first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St", "emergency_name": "John Doe",
+            "emergency_relationship": "Brother", "emergency_phone": "555-0199",
             "answers": {"pan_number": "ABCDE1234F"}}})
         self.assertEqual(r.status_code, 200, r.text)
         titles = sorted(d.title for d in self.db.query(models.Document).filter_by(life_event_id=packet.id))
@@ -701,7 +743,8 @@ class SubmitAndContinueTests(OfferCase):
         html = self._wait_for_mail()[2]
         token = re.search(r"/intake/([A-Za-z0-9_\-]+)", html).group(1)
         r = self.client.post(f"/hr/intake/public/{token}", json={"values": {
-            "first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St",
+            "first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St", "emergency_name": "John Doe",
+            "emergency_relationship": "Brother", "emergency_phone": "555-0199",
             "answers": {"pan_number": "ABCDE1234F"}}})
         self.assertEqual(r.status_code, 200, r.text)
         packet = self.db.query(models.HrLifeEvent).filter_by(candidate_id="cand-1", kind="hire").one()

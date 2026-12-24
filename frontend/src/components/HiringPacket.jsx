@@ -20,7 +20,6 @@ import { jdTemplates } from '../lib/templateCategories';
 import { dialog } from '../ui/dialog';
 import HoldButton, { HOLD_MAJOR_MS } from '../ui/HoldButton';
 import { formatDateTime } from '../lib/datetime';
-import { currencyOptions } from '../asset/lib/currency';
 import { usePeopleDirectory } from '../lib/queries';
 import { Spinner, LoadingState } from './AsyncState';
 import PersonSearchSelect from './PersonSearchSelect';
@@ -208,6 +207,10 @@ function PacketRow({ row, onEdit, onDuplicate, onRemoved, toastErr, companyName 
   );
 }
 
+// Kept outside the panel: made inside it, every redraw was a new component and
+// the open packet editor started over, unsaved changes and all (12/24/2026).
+const PageShell = ({ children }) => <div className="nx-hd">{children}</div>;
+
 // `companyId` + `lockCompany` (Settings' scope picker, Oct 23): opened for
 // one company, with no company select of its own. `inline` (Pranshu,
 // 11/13/2026): Documents > Hiring Documents is a PAGE, not a popup - the same
@@ -264,7 +267,7 @@ export function PacketsModal({ onClose, toastOk = () => {}, toastErr = () => {},
   };
   const countFor = (key) => (data?.settings || []).filter(s => mine(s) && s.event === key).length;
 
-  const Shell = inline ? ({ children }) => <div className="nx-hd">{children}</div> : Overlay;
+  const Shell = inline ? PageShell : Overlay;
   const companyPicker = lockCompany ? (
     <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>{company}</span>
   ) : (
@@ -441,7 +444,7 @@ export function SendHiringPacketModal({ candidate: c, canSeePay, onClose, onSent
   }, []);
   const setD = (k, v) => setDetails(p => ({ ...p, [k]: v }));
   const [answers, setAnswers] = useState({});        // the packet's own Details Form (Oct 14)
-  const [pay, setPay] = useState({ base: '', payBasis: 'salary', frequency: 'monthly', currency: 'USD' });
+  const [pay, setPay] = useState({ base: '', payBasis: 'salary', frequency: '' })   // '' = not picked by hand;
   const [extra, setExtra] = useState({});          // fields the template needs that Nexus can't fill
   const [preview, setPreview] = useState(null);
   const [ack, setAck] = useState(false);
@@ -452,7 +455,7 @@ export function SendHiringPacketModal({ candidate: c, canSeePay, onClose, onSent
   useEffect(() => {
     if (!c.company) return;
     api.hiringOptions(c.company).then(o => {
-      setOpts({ roles: o.roles || [], departments: o.departments || [], leads: o.departmentLeads || {} });
+      setOpts({ roles: o.roles || [], departments: o.departments || [], leads: o.departmentLeads || {}, country: o.country || '' });
       const r = (o.roles || []).find(x => x.id === c.roleId);
       const d = r ? r.defaultManagerEmail : leadsFor(o.departmentLeads, c.roleId ? '' : c.department)[0];
       autoMgr.current = d || '';
@@ -473,11 +476,15 @@ export function SendHiringPacketModal({ candidate: c, canSeePay, onClose, onSent
     setF(withMgr({ ...f, role_id: id, department }, r ? r.defaultManagerEmail : id === OTHER_ROLE ? leadsFor(opts.leads, department)[0] : ''));
     setPreview(null);
   };
+  // Bi-Weekly, or monthly for a contractor in India, in the company's own currency (Neil, 12/23/2026) - as on the offer.
+  const inIndia = opts.country === 'IN';
+  const frequency = pay.frequency || (inIndia && f.employment_type === 'contractor' ? 'monthly' : 'biweekly');
+  const currency = inIndia ? 'INR' : 'USD';
   const setP = (k, v) => { setPay(p => ({ ...p, [k]: v })); setPreview(null); };
   const manager = people.find(p => p.email === f.manager_email);
   const body = () => ({
     inputs: { ...f, role_id: isOther ? '' : f.role_id, new_role_name: isOther ? f.new_role_name.trim() : '', merge: extra },
-    pay: canSeePay && String(pay.base).trim() ? { ...pay, base: Number(pay.base) } : null,
+    pay: canSeePay && String(pay.base).trim() ? { ...pay, frequency, currency, base: Number(pay.base) } : null,
     excluded_ack: ack,
   });
   const missing = (preview?.unresolved || []).filter(k => !(extra[k] || '').trim());
@@ -603,14 +610,12 @@ export function SendHiringPacketModal({ candidate: c, canSeePay, onClose, onSent
               </select></div>
             {pay.payBasis === 'salary' && (
               <div><label style={lbl}>Frequency</label>
-                <select className="form-input" style={{ width: '100%' }} value={pay.frequency} onChange={e => setP('frequency', e.target.value)}>
-                  {payFrequencyOptions(pay.frequency).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                <select className="form-input" style={{ width: '100%' }} value={frequency} onChange={e => setP('frequency', e.target.value)}>
+                  {payFrequencyOptions(frequency).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select></div>
             )}
-            <div><label style={lbl}>Currency</label>
-              <select className="form-input" style={{ width: '100%' }} value={pay.currency} onChange={e => setP('currency', e.target.value)}>
-                {currencyOptions().map(c => <option key={c.code} value={c.code}>{c.label}</option>)}
-              </select></div>
+            <div><div style={lbl}>Currency</div>
+              <div style={{ fontSize: 13, minHeight: 38, display: 'flex', alignItems: 'center' }}>{inIndia ? 'INR - Indian Rupee' : 'USD - US Dollar'}</div></div>
             {docsMode && (
               <div style={{ gridColumn: '1 / -1' }}><label style={lbl}>Or Pay As Written (Optional)</label>
                 <input className="form-input" style={{ width: '100%' }} value={payText} onChange={e => setPayText(e.target.value)}

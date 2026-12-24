@@ -233,9 +233,9 @@ export default function ProfilePanel({
           <CopyButton value={p.email} label="email" />
         </Row>
         {p.officePhone && (
-          <Row icon={Phone} label="Office">
+          <Row icon={Phone} label="Work">
             <a href={telHref(p.officePhone)} style={{ color: mobile ? NX.primaryInk : NX.ink, textDecoration: 'none' }}>{p.officePhone}</a>
-            <CopyButton value={p.officePhone} label="office phone" />
+            <CopyButton value={p.officePhone} label="work phone" />
           </Row>
         )}
         {p.mobile && (
@@ -244,6 +244,12 @@ export default function ProfilePanel({
             <CopyButton value={p.mobile} label="mobile" />
           </Row>
         )}
+        {(p.otherPhones || []).map((x) => (
+          <Row key={x.number} icon={Phone} label={x.kind}>
+            <a href={telHref(x.number)} style={{ color: mobile ? NX.primaryInk : NX.ink, textDecoration: 'none' }}>{x.number}</a>
+            <CopyButton value={x.number} label={x.kind.toLowerCase()} />
+          </Row>
+        ))}
         {(p.location || place || p.country) && (
           <Row icon={MapPin} label="Location">
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{[p.location, place, p.country].filter(Boolean).join(' · ')}</span>

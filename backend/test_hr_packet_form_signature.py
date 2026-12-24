@@ -52,6 +52,7 @@ class FormCase(ReviewCase):
         s = self.db.query(models.HrPacketSetting).filter_by(id="s-hire").first()
         s.doc_template_ids = ["t-offer", "t-nda", "t-india"]
         s.details_form = hpd.clean_form(FORM)
+        self.db.query(models.HrEntity).filter_by(id=CO).update({"country": "IN"})     # an India company pays in rupees
         self.db.commit()
 
     def _set_once(self, once=True):
@@ -122,7 +123,8 @@ class DetailsFormTests(FormCase):
         page = self.client.get(f"/hr/intake/public/{token}").json()
         self.assertEqual([f["label"] for f in page["form"]],
                          ["Identity", "PAN Number", "Aadhaar Number", "Date Of Birth", "Account Type"])
-        base = {"first_name": "Jane", "last_name": "Doe", "gender": "Female", "phone": "555-0100", "address": "12 Pine St"}
+        base = {"first_name": "Jane", "last_name": "Doe", "gender": "Female", "phone": "555-0100", "address": "12 Pine St", "emergency_name": "John Doe",
+            "emergency_relationship": "Brother", "emergency_phone": "555-0199"}
         r = self.client.post(f"/hr/intake/public/{token}", json={"values": {**base, "answers": {"date_of_birth": "1990-01-31"}}})
         self.assertEqual(r.status_code, 400, r.text)
         self.assertIn("PAN Number", r.text)

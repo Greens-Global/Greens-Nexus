@@ -386,6 +386,40 @@ class ChecklistTests(unittest.TestCase):
         finally:
             db.close()
 
+    def test_two_starts_at_once_make_one_checklist(self):
+        # 12/24/2026: two starts 2.6 seconds apart gave one person two lists. The
+        # second waits on the person's row, then finds the first one's list.
+        eid = self._person("emp-twice")
+        real = hc.one_at_a_time
+
+        def waited(db, employee_id):       # the other request commits while this one waits
+            hc.one_at_a_time = real
+            db.add(models.HrChecklist(id="cl-first", employee_id=employee_id, kind="onboarding", status="open"))
+            db.flush()
+        hc.one_at_a_time = waited
+        try:
+            r = self.client.post(f"/hr/checklists/employee/{eid}", json={"kind": "onboarding"})
+        finally:
+            hc.one_at_a_time = real
+        self.assertEqual(r.status_code, 400, r.text)
+        self.assertIn("already has an open", r.json()["detail"])
+
+    def test_board_carries_the_photo_of_someone_who_left(self):
+        eid = self._person("emp-photo")
+        self._start(eid)
+        lone = self._person("emp-photo-2", start=date.today().isoformat())
+        db = database.SessionLocal()
+        try:
+            for i in (eid, lone):
+                db.query(models.NexusEmployee).filter(models.NexusEmployee.id == i).update({"photo_url": f"https://x/{i}.jpg"})
+            db.query(models.NexusEmployee).filter(models.NexusEmployee.id == eid).update({"status": "offboarded"})
+            db.commit()
+        finally:
+            db.close()
+        b = self.client.get("/hr/checklists/board").json()
+        self.assertEqual([r["photoUrl"] for r in b["rows"] if r["employeeId"] == eid], [f"https://x/{eid}.jpg"])
+        self.assertEqual([m["photoUrl"] for m in b["missing"] if m["employeeId"] == lone], [f"https://x/{lone}.jpg"])
+
     def test_board_lists_open_checklists_most_urgent_first(self):
         late = self._person("emp-late", start=(date.today() - timedelta(days=2)).isoformat())
         later = self._person("emp-later", start=(date.today() + timedelta(days=40)).isoformat())
@@ -539,7 +573,7 @@ class ChecklistTests(unittest.TestCase):
     def _task(self, tid):
         db = database.SessionLocal()
         try:
-            return db.query(models.Task).filter_by(id=tid).one()
+            return db.query(models.Task).filter_by(id=tid).one_or_none()     # None = in the Recycle Bin
         finally:
             db.close()
 
@@ -578,8 +612,57 @@ class ChecklistTests(unittest.TestCase):
         self.assertFalse(self._task(rows[0].task_id).completed)
         _as(HR)
         self.client.post(f"/hr/checklists/{cl['id']}/cancel")
+        self.assertIsNone(self._task(rows[0].task_id))      # not done: off their list (12/24/2026), never "completed"
+
+    def _read(self, fn):
+        db = database.SessionLocal()
+        try:
+            return fn(db)
+        finally:
+            db.close()
+
+    def _binned(self, cid):
+        return self._read(lambda db: set(hc._own_tasks(db, db.get(models.HrChecklist, cid), binned=True)))
+
+    def test_cancel_removes_the_open_tasks_and_reopen_brings_them_back(self):
+        """Neil, 12/24/2026: canceling marked every task completed, so people
+        were credited with steps nobody did."""
+        cl = self._start(self._person("emp-cancel"))
+        pid = self._cl_task(cl["id"])
+        tasked = [i["id"] for i in cl["items"] if self._step(i["id"]).task_id]
+        done = tasked[0]
+        self.assertEqual(self.client.patch(f"/hr/checklists/items/{done}", json={"status": "done"}).status_code, 200)
+        closed = {i["id"] for i in self.client.get("/hr/checklists/employee/emp-cancel").json()["checklists"][0]["items"]
+                  if i["status"] == "done"} & set(tasked)
+        other = self._start(self._person("emp-bystander"))
+        self.assertEqual(self.client.post(f"/hr/checklists/{cl['id']}/cancel").status_code, 200)
+        # the finished step keeps its task, under the parent; the rest are in the bin
+        self.assertTrue(self._task(self._step(done).task_id).completed)
         self.assertTrue(self._task(pid).completed)
-        self.assertTrue(self._task(rows[0].task_id).completed)
+        self.assertEqual(self._task(pid).subtask_ids and set(self._task(pid).subtask_ids), {self._step(i).task_id for i in closed})
+        self.assertEqual(len(self._binned(cl["id"])), len(tasked) - len(closed))
+        self.assertEqual(self._binned(other["id"]), set())           # nobody else's
+        self.assertFalse(self._task(self._cl_task(other["id"])).completed)
+        # reopened: the same tasks, none made twice
+        before = self._read(lambda db: db.query(models.Task).execution_options(include_deleted=True).count())
+        self.assertEqual(self.client.post(f"/hr/checklists/{cl['id']}/reopen").status_code, 200)
+        self.assertEqual(self._binned(cl["id"]), set())
+        self.assertFalse(self._task(pid).completed)
+        self.assertEqual(set(self._task(pid).subtask_ids), {self._step(i).task_id for i in tasked})
+        self.assertEqual(self._read(lambda db: db.query(models.Task).execution_options(include_deleted=True).count()), before)
+
+    def test_cancel_everything_and_a_list_canceled_before(self):
+        cl = self._start(self._person("emp-test-user"))
+        tasked = [i["id"] for i in cl["items"] if self._step(i["id"]).task_id]
+        self.client.patch(f"/hr/checklists/items/{tasked[0]}", json={"status": "done"})
+        self.client.post(f"/hr/checklists/{cl['id']}/cancel")
+        self.assertIsNotNone(self._task(self._cl_task(cl["id"])))
+        self.assertEqual(self.client.post(f"/hr/checklists/{cl['id']}/cancel").status_code, 400)     # canceled already
+        r = self.client.post(f"/hr/checklists/{cl['id']}/cancel", json={"everything": True})          # what is left goes
+        self.assertEqual((r.status_code, r.json()["status"], r.json()["task"]), (200, "cancelled", None))
+        self.assertEqual(len(self._binned(cl["id"])), len(tasked) + 1)
+        self.client.get("/hr/checklists/employee/emp-test-user")      # opening the record makes none again
+        self.assertEqual(len(self._binned(cl["id"])), len(tasked) + 1)
 
     def test_an_owner_set_after_the_start_gets_their_task_at_once(self):
         cl = self._start(self._person("emp-late", company=CO_B))      # CO_B has no Accounting owner yet

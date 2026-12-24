@@ -1,6 +1,6 @@
 // Contact Directory -> PDF (Neil, 10/10): a contact sheet of the people on
 // screen - already filtered by company / office / quick chip / search - as a
-// printable, shareable file. Name and title, email, mobile, office phone, who
+// printable, shareable file. Name and title, email, mobile, work phone, who
 // they report to and where they sit, grouped by department with the lead
 // first; then the reporting line as an indented outline, which is the org
 // chart in a form that prints. Mobile numbers are included: they are shown to
@@ -35,11 +35,15 @@ export const ascii = (s) => String(s ?? '')
   .replace(/\u00a0/g, ' ')
   .replace(/[^\x20-\x7E\u00A1-\u00FF]/g, (ch) => ch.normalize('NFD').replace(/[^\x20-\x7E]/g, ''));
 
-const COLUMNS = (multiCompany) => [
+const otherText = (x) => `${x.kind} ${x.number}`;
+const COLUMNS = (multiCompany, others) => [
   { header: 'Name / Title', w: 24, get: (p) => p.name, sub: (p) => p.jobTitle },
   { header: 'Email', w: 24, get: (p) => p.email },
   { header: 'Mobile', w: 12, get: (p) => p.mobile },
-  { header: 'Office Phone', w: 12, get: (p) => p.officePhone },
+  { header: 'Work Phone', w: 12, get: (p) => p.officePhone },
+  // Only when somebody here has one: the first two, one over the other.
+  ...(others ? [{ header: 'Other Numbers', w: 19, get: (p) => (p.otherPhones?.[0] ? otherText(p.otherPhones[0]) : ''),
+    sub: (p) => (p.otherPhones?.[1] ? `${otherText(p.otherPhones[1])}${p.otherPhones.length > 2 ? ` +${p.otherPhones.length - 2}` : ''}` : '') }] : []),
   { header: 'Reports To', w: 16, get: (p) => p.managerName || (p.managerEmail ? p.managerEmail : '') },
   { header: 'Office', w: 14, get: (p) => [p.location, [p.city, p.state].filter(Boolean).join(', ')].filter(Boolean).join(' - ') },
   ...(multiCompany ? [{ header: 'Company', w: 12, get: (p) => p.companyName }] : []),
@@ -65,7 +69,7 @@ export async function directoryPdfBytes({ people, companyName = '', scope = '', 
   };
 
   const multiCompany = new Set(people.map((p) => p.companyName).filter(Boolean)).size > 1;
-  const columns = COLUMNS(multiCompany);
+  const columns = COLUMNS(multiCompany, people.some((p) => p.otherPhones?.length));
   const totalW = PAGE_W - MARGIN * 2;
   const sum = columns.reduce((a, c) => a + c.w, 0);
   const widths = columns.map((c) => (c.w / sum) * totalW);

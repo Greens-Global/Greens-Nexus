@@ -9,10 +9,12 @@ import io
 import json
 import re
 import unittest
+from unittest import mock
 
 from pypdf import PdfReader
 
 import auth
+import hr_packet_docs as hpd
 import models
 import pdf_templates as pt
 from federal_forms import formats
@@ -209,20 +211,22 @@ class InAHiringPacket(OfferCase):
         r = self.client.patch(f"/documents/templates/{t['id']}", json={"docType": "form"})
         self.assertEqual(r.status_code, 400, r.text)
 
+    @mock.patch.object(hpd, "FEDERAL_ALWAYS", ())   # signing the W-4 and I-9 is test_federal_forms_packets.py's
     def test_the_new_hire_fills_the_fields_while_signing(self):
         eid = self._offer().json()["id"]
         self._send_and_sign(eid)
         packet = self.db.query(models.HrLifeEvent).filter_by(candidate_id="cand-1", kind="hire").one()
         token = re.search(r"/intake/([A-Za-z0-9_\-]+)", self._wait_for_mail()[2]).group(1)
         r = self.client.post(f"/hr/intake/public/{token}", json={"values": {
-            "first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St"}})
+            "first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St",
+            "emergency_name": "John Doe", "emergency_relationship": "Brother", "emergency_phone": "555-0199"}})
         self.assertEqual(r.status_code, 200, r.text)
         self.assertIn("/sign/", r.json()["signUrl"])
         self.assertEqual(self._ev(packet.id).status, "sent", self._review(packet.id)["problems"])
 
         req = self.db.query(models.HrSignRequest).filter_by(id=self._ev(packet.id).sign_request_id).first()
         party = self._party(req.id, CAND)
-        first = req.documents[0]            # the PDF template, after the contents page (12/18/2026)
+        first = req.documents[1]            # the PDF template, after the contents page and Employee Details
         got = esign._storage_fetch(esign._DOC_BUCKET, first["path"])
         self.assertEqual(got.content, self.source)            # the format cannot break: it is the same file
         by = {f.get("label") or f.get("merge") or f["type"]: f for f in first["fields"]}
@@ -242,7 +246,7 @@ class InAHiringPacket(OfferCase):
         c.post(f"/esign/public/{party.token}/otp/request", json={"channel": "email"})
         c.post(f"/esign/public/{party.token}/otp/verify", json={"code": self.codes[party.email]})
         shown = c.get(f"/esign/public/{party.token}").json()
-        self.assertEqual(len(shown["documents"][0]["fields"]), len(first["fields"]))
+        self.assertEqual(len(shown["documents"][1]["fields"]), len(first["fields"]))
         sign = {"consent": True, "signature_kind": "typed", "signature_data": party.name,
                 "format_demonstrated": "pdf_rendered_in_session", "pages_viewed": 1, "pages_total": 1}
         # A required box left empty stops the signature; so does a number that is not one.
@@ -260,8 +264,8 @@ class InAHiringPacket(OfferCase):
         req = self.db.query(models.HrSignRequest).filter_by(id=req.id).first()
         sealed = esign._storage_fetch(esign._DOC_BUCKET, req.final_pdf_path).content
         pages = PdfReader(io.BytesIO(sealed)).pages
-        self.assertIn("1. Withholding Form Page 2", " ".join(pages[0].extract_text().split()))   # the contents page
-        text = " ".join(pages[1].extract_text().split())
+        self.assertIn("2. Withholding Form Page 3", " ".join(pages[0].extract_text().split()))   # the contents page
+        text = " ".join(pages[2].extract_text().split())
         for want in ("Withholding Certificate", "Jane Doe", "12 Pine St, Irvine", "04/09/1990", "Night", "Medium", "X"):
             self.assertIn(want, text)
 

@@ -22,7 +22,7 @@ const CHECKLIST = {
 };
 const BOARD = [
   { checklistId: 'cl-1', kind: 'onboarding', kindLabel: 'Onboarding', employeeId: 'emp-1', name: 'Jane Doe', jobTitle: 'Facility Manager', company: 'co-a', companyName: 'Greens',
-    anchorDate: '2099-01-05', exitType: '', total: 30, done: 7, overdue: 2, dueThisWeek: 3, unassigned: 1, mine: 1,
+    photoUrl: 'https://x.supabase.co/storage/v1/object/public/avatars/emp-1/a.jpg', anchorDate: '2099-01-05', exitType: '', total: 30, done: 7, overdue: 2, dueThisWeek: 3, unassigned: 1, mine: 1,
     next: { title: 'Microsoft 365 Account Provisioned', dueDate: '2026-10-01', overdue: true, ownerEmail: 'it@greensglobal.com', ownerName: 'Ivy Tech', ownerRoleLabel: 'IT' } },
   { checklistId: 'cl-2', kind: 'offboarding', kindLabel: 'Offboarding', employeeId: 'emp-2', name: 'Tom Baker', jobTitle: 'Site Supervisor', company: 'co-a', companyName: 'Greens',
     anchorDate: '2099-01-10', exitType: 'resignation', total: 26, done: 5, overdue: 0, dueThisWeek: 1, unassigned: 0, mine: 0,
@@ -49,6 +49,8 @@ vi.mock('../api', () => ({
         { id: 'c-2', author: 'hr@greensglobal.com', authorName: 'Hana Ross', body, at: '2026-10-30T17:30:00Z' }] },
       checklistStatus: 'open',
     })),
+    cancelChecklist: vi.fn(() => Promise.resolve({ ...CHECKLIST, status: 'cancelled' })),
+    reopenChecklist: vi.fn(() => Promise.resolve(CHECKLIST)),
     getMyChecklistSteps: vi.fn(() => Promise.resolve({ steps: [] })),
     getChecklistAuditCandidates: vi.fn(() => Promise.resolve({ people: [] })),
     startOnboardingAudits: vi.fn((ids) => Promise.resolve({ started: ids.map(id => ({ id, name: id, checklistId: `cl-${id}`, total: 30, onFile: 4 })), skipped: [] })),
@@ -80,7 +82,7 @@ vi.mock('../api', () => ({
     ] })),
   },
 }));
-vi.mock('../ui/dialog', () => ({ dialog: { confirm: vi.fn(() => Promise.resolve(true)), prompt: vi.fn(() => Promise.resolve('')) } }));
+vi.mock('../ui/dialog', () => ({ dialog: { confirm: vi.fn(() => Promise.resolve(true)), prompt: vi.fn(() => Promise.resolve('')), undo: vi.fn() } }));
 vi.mock('../lib/queries', () => ({ usePeopleDirectory: () => ({ data: [{ email: 'it@greensglobal.com', name: 'Ivy Tech' }] }), useEntities: () => ({ data: [] }) }));
 
 const { ChecklistSection, MyChecklistSteps, ChecklistSettings, ChecklistBoard, ChecklistChip, RoleChecklists } = await import('./HrChecklists');
@@ -247,12 +249,43 @@ describe('ChecklistBoard', () => {
     expect(screen.getByRole('button', { name: '2 steps overdue' })).toBeInTheDocument();
     expect(screen.getByText('Knowledge Handover Plan')).toBeInTheDocument();
     expect(screen.getByText('7 of 30 Done')).toBeInTheDocument();
+    // Neil, 12/24/2026: the person's own photo (initials with none on file), the
+    // count in "2 overdue", and headings over the one grid every row shares.
+    expect(screen.getByText('Jane Doe').closest('.hrcl-row').querySelector('img').src).toContain('/avatars/emp-1/a.jpg');
+    expect(screen.getByText('Tom Baker').closest('.hrcl-row')).toHaveTextContent('TB');
+    expect(screen.getByText('2 overdue')).toBeInTheDocument();
+    ['Person', 'Checklist', 'Progress', 'Next Step', 'Overdue'].forEach(h => expect(screen.getByText(h)).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: /0 promotions/ })).toBeNull();   // nobody on it, not said
     // The offboarding phrase narrows the list to leavers.
     fireEvent.click(screen.getByRole('button', { name: '1 offboarding' }));
     expect(screen.getByRole('button', { name: '1 offboarding' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByText('Jane Doe')).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('Tom Baker'));
     expect(onOpen).toHaveBeenCalledWith('emp-2');
+  });
+});
+
+describe('Canceling a checklist (Neil, 12/24/2026)', () => {
+  it('HR cancels from the board, chooses what happens to the done steps, and can undo it', async () => {
+    const { dialog } = await import('../ui/dialog');
+    const onOpen = vi.fn();
+    render(<ChecklistBoard canStart onOpen={onOpen} />);
+    fireEvent.click(await screen.findByRole('button', { name: "Cancel Tom Baker's offboarding checklist" }));
+    expect(onOpen).not.toHaveBeenCalled();
+    const box = screen.getByRole('dialog');
+    expect(within(box).getByRole('radio', { name: /Keep the steps already done/ })).toBeChecked();
+    fireEvent.click(within(box).getByRole('radio', { name: /Remove everything/ }));
+    fireEvent.click(within(box).getByRole('button', { name: 'Cancel Checklist' }));
+    await waitFor(() => expect(api.cancelChecklist).toHaveBeenCalledWith('cl-2', true));
+    await waitFor(() => expect(dialog.undo).toHaveBeenCalled());
+    await dialog.undo.mock.calls[0][1]();
+    expect(api.reopenChecklist).toHaveBeenCalledWith('cl-2');
+  });
+
+  it('a viewer has no Cancel', async () => {
+    render(<ChecklistBoard />);
+    await screen.findByText('Tom Baker');
+    expect(screen.queryByRole('button', { name: /^Cancel / })).toBeNull();
   });
 });
 

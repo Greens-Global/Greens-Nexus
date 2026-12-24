@@ -135,7 +135,9 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
   const added = o.addedDocs || [];
   // A promotion letter takes them too (Neil, 12/18/2026: "you now drive company truck 1") - there they
   // go out WITH the letter, so they are listed among its own documents above, where Remove is.
-  const withLetter = ev.kind === 'promotion';
+  // A separation package the same (Pranshu, 12/24/2026).
+  const withLetter = ['promotion', 'separation'].includes(ev.kind);
+  const main = ev.kind === 'separation' ? 'package' : 'letter';
   const showAdded = (ev.kind === 'offer' && (ev.status === 'review' || added.length > 0)) || (withLetter && ev.status === 'review');
   const leftOver = data.leftForThem || [];
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
@@ -336,8 +338,9 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
             </h3>
             {withLetter && (
               <div style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
-                {added.length ? `${added.length} added - listed with the letter above, where each can be edited for ${first} or removed.`
-                  : `None. Add one when the change comes with something more - a new duty, an addendum. It goes out with the letter, for ${first} to sign.`}
+                {added.length ? `${added.length} added - listed with the ${main} above, where each can be edited for ${first} or removed.`
+                  : ev.kind === 'separation' ? `None. Add one when ${first} needs something more - a benefits notice, an agreement. It goes out with the package.`
+                    : `None. Add one when the change comes with something more - a new duty, an addendum. It goes out with the letter, for ${first} to sign.`}
               </div>
             )}
             {!withLetter && added.length === 0 && (
@@ -484,7 +487,8 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
           {(data.recipients || []).map(r => (
             <div key={`${r.order}-${r.email}`} style={{ fontSize: 13, padding: '4px 0', display: 'flex', gap: 10 }}>
               <span style={{ width: 20, color: 'var(--muted)', fontWeight: 700 }}>{r.order}</span>
-              <span style={{ flex: 1 }}>{r.name} <span style={{ color: 'var(--muted)' }}>- {r.isSubject ? 'the person, no login needed' : r.roleLabel} - {r.action === 'copy' ? `gets a copy after ${first} signs` : r.actionLabel}</span></span>
+              <span style={{ flex: 1 }}>{r.name} <span style={{ color: 'var(--muted)' }}>- {r.isSubject ? 'the person, no login needed' : r.roleLabel} - {r.action === 'copy' ? `gets a copy after ${first} signs` : r.actionLabel}</span>
+                {r.isSubject && r.email && <span style={{ display: 'block', color: 'var(--muted)', overflowWrap: 'anywhere' }}>Goes to {r.email}</span>}</span>
             </div>
           ))}
           <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 8 }}>
@@ -558,11 +562,11 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
       </div>
       {preview && <DocPreview eventId={eventId} doc={preview} onClose={() => setPreview(null)} toastErr={toastErr} />}
       {adding && (
-        <AddDocumentsSheet chosen={added.map(x => x.id)} firstName={first === 'them' ? '' : first} packetName={o.packetName}
+        <AddDocumentsSheet chosen={added.map(x => x.id)} firstName={first === 'them' ? '' : first} packetName={o.packetName} goesWith={withLetter ? main : ''}
           inOffer={(data.documents || []).map(x => x.templateId).filter(Boolean)} inPacket={o.packetDocIds || []}
           toastErr={toastErr} onClose={() => setAdding(false)}
           onDone={(ids) => saveAdded(ids, !ids.length ? 'No additional documents.'
-            : `Added for ${first} - ${ids.length === 1 ? 'it goes' : 'they go'} out with the ${withLetter ? 'letter' : 'hiring packet'}.`)} />
+            : `Added for ${first} - ${ids.length === 1 ? 'it goes' : 'they go'} out with the ${withLetter ? main : 'hiring packet'}.`)} />
       )}
       {rewording && (
         <OwnWordingBuilder eventId={eventId} doc={rewording} firstName={first === 'them' ? '' : first} toastOk={toastOk} toastErr={toastErr}

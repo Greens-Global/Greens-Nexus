@@ -81,33 +81,34 @@ def works_elsewhere(db, emp) -> bool:
                                  E.status != "offboarded").first() is not None
 
 
-def drop_access(db, emp, actor: str = "") -> dict:
-    """Take a leaver out of their job role and every Access Group. What they
+def drop_access(db, emp, actor: str = "", reason: str = "Left the company", via: str = "offboard") -> dict:
+    """Take a leaver - or someone removed from Nexus - out of their job role and every Access Group. What they
     held is returned for the status entry (a rehire is set up again by hand,
     the checklist and the last Time Sheet still read it); {} = nothing held.
-    The tier goes back to Employee with the role, as Remove From Role does
+    The tier goes back to Employee, as Remove From Role does
     (jobroles.unassign_job_role). The caller commits, then clears the caches."""
     from routers.task_util import now_iso
     em = _low(emp.work_email)
     G, M, R = models.NexusGroup, models.NexusGroupMember, models.NexusRole
     held = (db.query(G).join(M, M.group_id == G.id).filter(func.lower(M.email) == em).order_by(G.name).all()
             if em else [])
-    if not held:
+    tier = db.query(R).filter(func.lower(R.email) == em).first() if em else None
+    above = tier is not None and tier.role != "employee"
+    if not held and not above:
         return {}
     role = next((g for g in held if g.is_job_role), None)
     out = {"jobRoleId": role.id if role else "", "jobRole": role.name if role else "",
            "groups": [g.name or "Group" for g in held if not g.is_job_role],
            "noTimeClock": next((g.name or "a role" for g in held if g.time_tracking_exempt == 1), "")}
     db.query(M).filter(func.lower(M.email) == em).delete(synchronize_session="fetch")
-    if role:
-        tier = db.query(R).filter(func.lower(R.email) == em).first()
-        if tier is not None and tier.role != "employee":
-            out["tier"] = tier.role
-            tier.role, tier.assigned_by, tier.tier_pinned = "employee", actor or "offboard", False
-        db.add(models.AuditLog(timestamp=now_iso(), user_email=_low(actor), user_role="", action="Changed role",
-                               resource_type="employee", resource_id=emp.id,
-                               details=json.dumps({"employee": em, "from": role.name, "to": "No role",
-                                                   "reason": "Left the company", "via": "offboard"})))
+    if above:      # set by hand too, with no job role behind it
+        out["tier"] = tier.role
+        tier.role, tier.assigned_by, tier.tier_pinned = "employee", actor or "offboard", False
+    db.add(models.AuditLog(timestamp=now_iso(), user_email=_low(actor), user_role="", action="Changed role",
+                           resource_type="employee", resource_id=emp.id,
+                           details=json.dumps({"employee": em, "from": out["jobRole"] or "No role", "to": "No role",
+                                               "groups": out["groups"], "tier": out.get("tier", ""),
+                                               "reason": reason, "via": via})))
     return out
 
 

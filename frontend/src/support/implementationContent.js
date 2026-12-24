@@ -324,7 +324,7 @@ export const IMPL_PHASES = [
       ]},
       { title: 'Complete Every Record', where: 'People > a person > Edit', view: 'hr', sub: 'hr-people', items: [
         'Company and department, employment type, start date, Reports To.',
-        'Office & Contact: office, mobile and office phone, street address, city, state, ZIP and country. Saved changes update Microsoft 365; changes made there come back within 15 minutes or with Sync Now.',
+        'Office & Contact: office, mobile and work phone, other numbers, street address, city, state, ZIP and country. Saved changes update Microsoft 365; changes made there come back within 15 minutes or with Sync Now.',
         'Role tab: give the job role. Their modules, tier, exemptions and Teams destination follow.',
         'Work Mode tab: On-Site, Remote or Hybrid (both - remote allowed, plus the usual locations they punch in at).',
       ]},
