@@ -51,9 +51,8 @@ CODE_MAX = 80
 _CODE = re.compile(r"^[^<>\r\n\t]{1,80}$")
 _ACCT = re.compile(r"^[A-Za-z0-9.\-]{1,24}$")
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,60}$")
+_JOURNAL = re.compile(r"^[A-Z0-9_-]{1,20}$")
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_CLEARED = {"t", "true", "yes", "y", "cleared", "reconciled", "1"}
-
 GL_MODULES = ("2.GL", "GL")
 
 
@@ -93,8 +92,22 @@ def is_card(batch: dict) -> bool:
     return bool(batch.get("charge"))
 
 
+def is_new(batch: dict) -> bool:
+    """An entry being written, not one Intacct has."""
+    return bool(batch.get("new"))
+
+
+def new_batch(journal: str, day: str) -> dict:
+    """The entry nobody has written yet (Neil, 12/24/2026: "make sure we can
+    CREATE a new journal entry using the same system too"): the same draft,
+    checks, review and read-back as a change, starting from nothing."""
+    return {"new": True, "recordNo": "", "journal": journal, "date": day, "title": "", "module": "2.GL", "state": "", "carry": {}, "uncarried": [], "lines": [], "source": "new"}
+
+
 def base_draft(batch: dict) -> dict:
     """The draft that changes nothing."""
+    if is_new(batch):
+        return {"header": {"date": batch["date"], "reference": "", "description": "", "journal": batch["journal"]}, "lines": []}
     if is_card(batch):
         t = batch["charge"]
         lines = []
@@ -120,8 +133,58 @@ def fingerprint(batch: dict) -> str:
     return ama_review.fingerprint(batch)
 
 
-def refusals(batch: dict, closed_through: str) -> list[str]:
+def closed_entities(day: str, locations, parents: dict, opens: Optional[dict]) -> list[tuple[str, str]]:
+    """[(entity, the day its books are open from)] for every entity of these
+    locations whose books are closed on `day`, by Intacct's own date."""
+    ents = sorted({ama_review.entity_of(loc, parents) for loc in locations if loc} - {""})
+    return [(e, opens[e]) for e in ents if (opens or {}).get(e) and day and day < opens[e]]
+
+
+def period(day: str, locations, closed_through: str, parents: dict, opens: Optional[dict]) -> dict:
+    """{state: closed | open | unknown, text}: what is known about the period
+    an entry is dated in. `open` is said only when every entity on the entry
+    answered (or the date set in AMA Settings covers it) - never assumed."""
+    if closed_through and day and day <= closed_through:
+        return {"state": "closed", "text": f"The books are closed through {us_day(closed_through)}."}
+    shut = closed_entities(day, locations, parents, opens)
+    if shut:
+        return {"state": "closed", "text": " ".join(f"Intacct's books for {e} are open from {us_day(d)}." for e, d in shut)}
+    ents = {ama_review.entity_of(loc, parents) for loc in locations if loc}
+    if day and ((ents and "" not in ents and all(e in (opens or {}) for e in ents)) or closed_through):
+        return {"state": "open", "text": ""}
+    return {"state": "unknown", "text": "Intacct did not say whether this period is closed."}
+
+
+def is_cleared(value) -> bool:
+    """Anything Intacct says but a plain no: an answer not known is held, never changed."""
+    return str(value or "").strip().lower() not in ama_review._UNCLEARED
+
+
+def status(batch: dict, facts: dict) -> dict:
+    """What the entry says about itself before anyone types: is its period
+    closed, which lines are reconciled or the bank's, and can it be changed."""
+    draft = base_draft(batch)
+    held = locks(batch, facts["kinds"])
+    lines = {}
+    for ln in [] if is_card(batch) else batch.get("lines") or []:
+        rec, why = str(ln["recordNo"]), held.get(f"r{ln['recordNo']}")
+        if why:
+            lines[rec] = {"kind": "reconciled" if is_cleared(ln.get("cleared")) else "bank", "on": ln.get("clearedOn") or "", "text": why}
+    charge = batch.get("charge") or {}
+    return {"known": batch.get("source") == "intacct", "lines": lines, "count": len(draft["lines"]),
+            "charge": {"state": charge.get("state") or "", "reconciled": is_cleared(charge.get("cleared")), "on": charge.get("clearedOn") or ""} if charge else None,
+            "period": period(draft["header"]["date"], [ln["location"] for ln in draft["lines"]], facts["closed_through"], facts["parents"], facts.get("opens"))}
+
+
+def refusals(batch: dict, closed_through: str, parents: Optional[dict] = None, opens: Optional[dict] = None) -> list[str]:
     """Why this entry cannot be edited from Nexus at all ([] = it can)."""
+    if is_new(batch):
+        return []
+    first = base_draft(batch)
+    shut = closed_entities(first["header"]["date"], [ln["location"] for ln in first["lines"]], parents or {}, opens)
+    if shut and not (closed_through and first["header"]["date"] <= closed_through):
+        e, d = shut[0]
+        return [f"This entry is dated {us_day(first['header']['date'])}, in a closed period: Intacct's books for {e} are open from {us_day(d)}. Open the period in Intacct first."]
     if is_card(batch):
         t = batch["charge"]
         out = ama_review.card_txn_problems(t, closed_through)
@@ -170,7 +233,7 @@ def locks(batch: dict, kinds: Optional[dict] = None) -> dict:
     found = any((kinds or {}).get(str(ln.get("accountNo") or "")) in ("bank", "card") for ln in batch.get("lines") or [])
     for ln in batch.get("lines") or []:
         rec = str(ln["recordNo"])
-        if str(ln.get("cleared") or "").strip().lower() in _CLEARED:
+        if is_cleared(ln.get("cleared")):
             out[f"r{rec}"] = "Reconciled in Intacct"
         elif rec in bank:
             out[f"r{rec}"] = "The bank's own line" if found else "Matched to the bank, and Nexus cannot tell which line is the bank's"
@@ -217,7 +280,7 @@ def clean(batch: dict, draft: dict) -> dict:
     base = base_draft(batch)
     was = {ln["record"]: ln for ln in base["lines"]}
     rows = draft.get("lines")
-    if not isinstance(rows, list) or not rows:
+    if not isinstance(rows, list) or (not rows and not is_new(batch)):
         raise DraftError("The entry has no lines.")
     if len(rows) > MAX_LINES:
         raise DraftError(f"An entry holds {MAX_LINES} lines at most here.")
@@ -267,11 +330,19 @@ def clean(batch: dict, draft: dict) -> dict:
             _date.fromisoformat(head["date"])
         except ValueError:
             raise DraftError("Pick the posting date.") from None
+    if is_new(batch):
+        head["journal"] = _s(h.get("journal"), 20).upper()
+        if head["journal"] and not _JOURNAL.match(head["journal"]):
+            raise DraftError("Pick the journal.")
     return {"header": head, "lines": out}
 
 
 def live(draft: dict) -> list[dict]:
     return [ln for ln in draft["lines"] if not ln.get("removed")]
+
+
+def _labels(batch: dict) -> dict:
+    return {**HEADER_LABELS, "journal": "Journal"} if is_new(batch) else HEADER_LABELS
 
 
 # ── What changed ─────────────────────────────────────────────────────────────
@@ -286,8 +357,8 @@ def changes(batch: dict, draft: dict) -> dict:
     needs a reason), `clears` (a field is emptied)."""
     base = base_draft(batch)
     was = {ln["record"]: ln for ln in base["lines"]}
-    head = [{"key": k, "label": HEADER_LABELS[k], "before": base["header"][k], "after": draft["header"][k]}
-            for k in HEADER_LABELS if draft["header"][k] != base["header"][k]]
+    head = [{"key": k, "label": w, "before": base["header"][k], "after": draft["header"][k]}
+            for k, w in _labels(batch).items() if draft["header"][k] != base["header"][k]]
     rows, amounts, lines, clears = [], False, False, False
     for ln in draft["lines"]:
         b = was.get(ln["record"])
@@ -362,12 +433,14 @@ def source_entity(batch: dict, draft: dict, parents: dict) -> tuple[str, list[st
     was, lost = entity_nets(base_draft(batch)["lines"], parents)
     if len(was) == 1 and not lost:
         return next(iter(was)), []
+    if is_new(batch):          # the entity on its first line pays or is paid for the others, as Intacct asks on its own screen
+        return ama_review.entity_of(live(draft)[0]["location"], parents), []
     words = ", ".join(f"entity {e} is {money(v)} {'over on debits' if v > 0 else 'over on credits'}" for e, v in sorted(off.items()))
     return "", [f"Each entity has to balance by itself, and {words}. Change the lines that balance the entities too."]
 
 
 def checks(batch: dict, draft: dict, *, closed_through: str, kinds: dict, parents: dict, reason: str, books_on: bool,
-           unusual: Optional[dict] = None) -> list[dict]:
+           unusual: Optional[dict] = None, opens: Optional[dict] = None) -> list[dict]:
     """Every reason this change cannot be posted, as [{code, text, lines}].
     [] = it may. `books_on` False = amounts, lines, dates and emptied fields
     are drafted but not posted yet (assumptions.ENTRY_EDIT_BOOKS)."""
@@ -375,11 +448,17 @@ def checks(batch: dict, draft: dict, *, closed_through: str, kinds: dict, parent
 
     def no(code, text, lines=()):
         out.append({"code": code, "text": text, "lines": list(lines)})
-    for p in refusals(batch, closed_through):
+    refused = refusals(batch, closed_through, parents, opens)
+    for p in refused:
         no("entry", p)
     ch = changes(batch, draft)
     if not ch["any"]:
-        no("nothing", "Nothing has changed.")
+        no("nothing", "There is nothing on the entry yet." if is_new(batch) else "Nothing has changed.")
+    if is_new(batch):
+        h = draft["header"]
+        gaps = [w for w, bad in (("a journal", not h["journal"]), ("a posting date", not h["date"]), ("a description", not h["description"])) if bad]
+        if gaps:
+            no("head", f"The entry needs {_and(gaps)}.")
     rows = live(draft)
     if len(rows) < (1 if is_card(batch) else 2):
         no("lines", "An entry needs at least two lines.")
@@ -408,12 +487,14 @@ def checks(batch: dict, draft: dict, *, closed_through: str, kinds: dict, parent
     for r in ch["lines"]:
         if r["id"] in held:
             no("locked", f"{held[r['id']]}: that line stays as it is.", [r["id"]])
-    if ch["date"]:
+    if ch["date"] or is_new(batch):
         why = fixed_date(batch, held)
         if why:
             no("date", why)
-        for p in ama_review.closed_problems(draft["header"]["date"], closed_through, "The new posting date"):
+        for p in ama_review.closed_problems(draft["header"]["date"], closed_through, "The entry" if is_new(batch) else "The new posting date"):
             no("closed", p)
+    for e, d in [] if refused else closed_entities(draft["header"]["date"], [ln["location"] for ln in rows], parents, opens):
+        no("closed", f"Intacct's books for {e} are open from {us_day(d)}, so nothing dated {us_day(draft['header']['date'])} can go there.")
     if (ch["amounts"] or ch["addsOrRemoves"]) and amounts_held(batch):
         no("amounts", amounts_held(batch))
     for lid, u in (unusual or {}).items():
@@ -421,10 +502,10 @@ def checks(batch: dict, draft: dict, *, closed_through: str, kinds: dict, parent
         if ln and not ln["ok"] and any(r["id"] == lid for r in ch["lines"]):
             no("unusual", f"Line {draft['lines'].index(ln) + 1}: {u}", [lid])
     if ch["any"] and not books_on and (ch["books"] or ch["clears"] or (is_card(batch) and ch["header"])):
-        what = [w for w, on in (("new or removed lines", ch["addsOrRemoves"]), ("amounts", ch["amounts"]), ("the posting date", ch["date"]),
+        what = ["new entries"] if is_new(batch) else [w for w, on in (("new or removed lines", ch["addsOrRemoves"]), ("amounts", ch["amounts"]), ("the posting date", ch["date"]),
                                 ("emptied fields", ch["clears"]), ("a card charge's description", is_card(batch) and bool(ch["header"]))) if on]
         no("switched-off", f"Posting {_and(what)} is switched off until it has been tested in Intacct. Your draft is kept.")
-    if ch["books"] and len(_s(reason, 1000)) < REASON_MIN:
+    if ch["books"] and not is_new(batch) and len(_s(reason, 1000)) < REASON_MIN:
         no("reason", "Say why you are changing it.")
     return out
 
@@ -505,6 +586,12 @@ def build_update(batch: dict, draft: dict, *, ref: str, by: str, reason: str, so
             items.append({"line": num, "fields": w, "empty": empty})
         return {"kind": "card-edit", "recordNo": t["recordNo"], "recordId": t.get("recordId") or "",
                 "description": draft["header"]["description"] if ch["header"] else None, "items": items}
+    if is_new(batch):
+        h = draft["header"]
+        head = {"JOURNAL": h["journal"], "BATCH_DATE": us_day(h["date"]), "BATCH_TITLE": h["description"], **({"REFERENCENO": h["reference"]} if h["reference"] else {})}
+        why = _s(reason, 700).rstrip(".")
+        return {"kind": "entry-new", "header": head, "state": "Posted", "lines": [_carry_line(ln, None, {"CURRENCY": "USD"})[0] for ln in live(draft)],
+                "historyComment": f"Nexus {ref}: entry made in Nexus by {by}.{f' {why}.' if why else ''}"[:1000], **({"sourceEntity": source} if source else {})}
     base = {ln["record"]: ln for ln in base_draft(batch)["lines"]}
     old = {str(ln["recordNo"]): {"line": ln, "draft": base[str(ln["recordNo"])]} for ln in batch["lines"]}
     like = (batch["lines"][0].get("carry") or {}) if batch.get("lines") else {}
@@ -593,6 +680,10 @@ def verify(before: dict, draft: dict, after: dict, parents: dict, source: str = 
     for k in (("description",) if is_card(before) else HEADER_LABELS):
         if was[k].strip() != now[k].strip():
             out.append(f"{HEADER_LABELS[k]}: {us_day(now[k]) or '(none)'} in Intacct, {us_day(was[k]) or '(none)'} sent.")
+    if is_new(before) and str(after.get("journal") or "").upper() != was["journal"]:
+        out.append(f"Journal: {after.get('journal') or '(none)'} in Intacct, {was['journal']} sent.")
+    if is_new(before) and str(after.get("state") or "") != "Posted":
+        out.append(f"The entry is {after.get('state') or 'not posted'} in Intacct, not Posted.")
     if is_card(before):
         a, b = (sum(signed(x) for x in base_draft(e)["lines"]) for e in (before, after))
         if a != b:

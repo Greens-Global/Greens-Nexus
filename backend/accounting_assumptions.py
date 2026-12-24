@@ -371,25 +371,19 @@ COMP_ANNUAL_HOURS = _env_int("NEXUS_COMP_ANNUAL_HOURS", 2080)
 # as it all remains in balance and works with Intacct as intended."
 # routers/accounting_entry_edit.py. Accounts, memos, the other fields, the
 # description and the reference number post through the update that has run
-# since 12/15/2026. What has NOT been proven in our own Intacct - a new or
-# removed line, an amount, the posting date, an emptied field - can be drafted
-# but is not posted until it has been tried on a throwaway entry:
-# NEXUS_ENTRY_EDIT_BOOKS=true turns it on for every bookkeeper; one or more
-# email addresses (commas between) turn it on for those people alone, which is
-# how it is tried: dev never writes to Intacct (dev_guard.py), so the test is a
-# throwaway entry in production by the person named. Neil says when.
-def _on_for(name: str):
-    """True, False, or the lower-case addresses it is on for."""
-    raw = os.getenv(name, "").strip().lower()
-    return frozenset(e.strip() for e in raw.split(",") if "@" in e) if "@" in raw else _flag(name, False)
+# since 12/15/2026. New and removed lines, amounts, the posting date, emptied
+# fields and new entries are ON for everyone who may push (Neil, 12/24/2026:
+# "turn it on in prod for those who should be able to edit anyways").
+# NEXUS_ENTRY_EDIT_BOOKS=false is the emergency switch: they are then drafted,
+# not posted.
+ENTRY_EDIT_BOOKS = _flag("NEXUS_ENTRY_EDIT_BOOKS", True)
 
-
-ENTRY_EDIT_BOOKS = _on_for("NEXUS_ENTRY_EDIT_BOOKS")
-
-
-def entry_books_on(email: str) -> bool:
-    on = ENTRY_EDIT_BOOKS
-    return on if isinstance(on, bool) else (email or "").strip().lower() in on
+# The journals a new entry may go on (Neil, 12/24/2026), the first the one it
+# starts on: GJCA, "General Journal - Cash and Accrual", holds 12,362 of 2026's
+# entries. The rest are the ones entries are keyed on by hand; a journal
+# Intacct's own bills, checks, receipts and sales write (APJ, CD, CR, SJI ...)
+# is left to them.
+ENTRY_JOURNALS = tuple(s.strip().upper() for s in (os.getenv("NEXUS_ENTRY_JOURNALS") or "GJCA,GJ,GJC,ADJ,AGJCA,PEJ,PIJ,PYRJ,IC,IEJ,FMVCA").split(",") if s.strip())
 
 # How long an entry stays one person's after they last touched it. The screen
 # says it is still open every minute; a closed laptop lets it go.

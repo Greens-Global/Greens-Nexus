@@ -148,6 +148,11 @@ export function changedKeys(line, was) {
   return out;
 }
 export function summary(base, draft) {
+  if (base.header.journal !== undefined) {                 // a new entry: what is on it, not what changed
+    const count = live(draft).length;
+    const head = ['reference', 'description', 'date', 'journal'].some((k) => draft.header[k] !== base.header[k]);
+    return { any: count > 0 || head, words: `${count || 'No'} ${count === 1 ? 'line' : 'lines'}` };
+  }
   const was = new Map(base.lines.map((l) => [l.record, l]));
   let fields = Object.keys(HEAD_LABEL).filter((k) => draft.header[k] !== base.header[k]).length;
   let added = 0; let removed = 0;
@@ -181,13 +186,30 @@ const nets = (lines, parents) => {
   return { out, unknown };
 };
 
+/** {state: closed | open | unknown, text} (backend entry_edit.period): `open`
+ *  only when every entity on the entry has answered - never assumed. */
+export function periodOf({ date, lines, closedThrough = '', opens = {}, parents = {}, fmtDate = (d) => d }) {
+  if (closedThrough && date && date <= closedThrough) return { state: 'closed', text: `Books are closed through ${fmtDate(closedThrough)}` };
+  const ents = [...new Set(lines.filter((l) => l.location).map((l) => entityOf(l.location, parents)))].sort();
+  const shut = ents.filter((e) => opens[e] && date && date < opens[e]);
+  if (shut.length) return { state: 'closed', text: `Closed period: the books for ${shut.map((e) => `${e} are open from ${fmtDate(opens[e])}`).join(' and for ')}` };
+  if (date && ((ents.length && ents.every((e) => e && e in opens)) || closedThrough)) return { state: 'open', text: 'Period open' };
+  return { state: 'unknown', text: 'Intacct did not say whether this period is closed' };
+}
+
 /** [{key, ok, text, lines, warn}] in reading order. `ok` false = it cannot be posted yet. */
-export function liveChecks({ base, draft, card, parents, locks, closedThrough, unusual = {}, booksOn = true, fmtDate = (d) => d }) {
+export function liveChecks({ base, draft, card, parents, locks, closedThrough, opens, unusual = {}, booksOn = true, fmtDate = (d) => d }) {
   const out = [];
   const no = new Map(draft.lines.map((l, i) => [l.id, i + 1]));
   const rows = live(draft);
   const owed = needed(draft, card);
   const s = sides(draft);
+  const fresh = base.header.journal !== undefined;
+  if (fresh) {
+    const gaps = [!draft.header.journal && 'a journal', !draft.header.date && 'a posting date', !draft.header.description.trim() && 'a description', rows.length < 2 && 'at least two lines'].filter(Boolean);
+    if (gaps.length) out.push({ key: 'head', ok: false, text: `Needs ${gaps.length > 1 ? `${gaps.slice(0, -1).join(', ')} and ${gaps[gaps.length - 1]}` : gaps[0]}` });
+    if (!rows.length) return out;
+  }
   if (card) out.push(owed ? { key: 'balance', ok: false, text: `${money(owed)} ${(owed > 0) === (card.total >= 0) ? 'under' : 'over'} the bank's charge of ${money(card.total)}` } : { key: 'balance', ok: true, text: `Adds up to the bank's charge, ${money(card.total)}` });
   else out.push(owed ? { key: 'balance', ok: false, text: `Out of balance by ${money(owed)}` } : { key: 'balance', ok: true, text: `In balance, ${money(s.debit)}` });
   if (!card && !owed) {
@@ -195,7 +217,7 @@ export function liveChecks({ base, draft, card, parents, locks, closedThrough, u
     const off = [...now].filter(([, v]) => v).sort();
     const was = nets(base.lines, parents);
     if (off.length && !unknown) {
-      if (was.out.size === 1 && !was.unknown) out.push({ key: 'entity', ok: true, warn: true, text: `Moves money between entities: Intacct adds the lines that balance ${off.map(([e]) => e).join(' and ')}` });
+      if (fresh || (was.out.size === 1 && !was.unknown)) out.push({ key: 'entity', ok: true, warn: true, text: `Moves money between entities: Intacct adds the lines that balance ${off.map(([e]) => e).join(' and ')}` });
       else out.push({ key: 'entity', ok: false, text: `${off.map(([e, v]) => `Entity ${e} is ${money(v)} out`).join(', ')}` });
     } else if (now.size > 1) out.push({ key: 'entity', ok: true, text: 'Each entity balances' });
   }
@@ -205,10 +227,10 @@ export function liveChecks({ base, draft, card, parents, locks, closedThrough, u
     key: 'complete', ok: false, lines: gaps.map((l) => l.id),
     text: gaps.length === 1 ? `Line ${no.get(gaps[0].id)} needs ${[!gaps[0].account && 'an account', !gaps[0].cents && 'an amount', !gaps[0].location && 'a location'].filter(Boolean).join(' and ')}` : `Lines ${gaps.map((l) => no.get(l.id)).join(', ')} are not complete`,
   } : { key: 'complete', ok: true, text: 'Every line complete' });
-  const shut = closedThrough && draft.header.date && draft.header.date <= closedThrough;
-  out.push(shut ? { key: 'period', ok: false, text: `Books are closed through ${fmtDate(closedThrough)}` } : { key: 'period', ok: true, text: 'Period open' });
+  const period = periodOf({ date: draft.header.date, lines: rows, closedThrough, opens, parents, fmtDate });
+  out.push({ key: 'period', ok: period.state !== 'closed', warn: period.state === 'unknown', text: period.text });
   const held = Object.keys(locks || {}).length;
-  out.push({ key: 'reconciled', ok: true, text: held ? `${held} ${held === 1 ? 'line stays' : 'lines stay'} as ${held === 1 ? 'it is' : 'they are'} (reconciled or the bank's)` : 'Nothing reconciled' });
+  if (!fresh) out.push({ key: 'reconciled', ok: true, text: held ? `${held} ${held === 1 ? 'line stays' : 'lines stay'} as ${held === 1 ? 'it is' : 'they are'} (reconciled or the bank's)` : 'Nothing reconciled' });
   const odd = rows.filter((l) => unusual[l.id] && !l.ok);
   if (!booksOn) {
     const was = new Map(base.lines.map((l) => [l.record, l]));

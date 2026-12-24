@@ -478,6 +478,7 @@ def _gl_line(row: dict) -> dict:
         "location": row.get("LOCATION", ""), "department": row.get("DEPARTMENT", ""), "memo": row.get("DESCRIPTION", ""),
         "vendorId": row.get("VENDORID", ""), "customerId": row.get("CUSTOMERID", ""),
         "currency": row.get("CURRENCY", ""), "baseCurrency": row.get("BASECURR", ""), "cleared": row.get("CLEARED", ""),
+        "clearedOn": _iso_us(row.get("RECON_DATE") or row.get("RECONDATE") or row.get("CLRDATE") or ""),
         "carry": {k: row[k] for k in ENTRY_CARRY if str(row.get(k) or "").strip()},
         "uncarried": _uncarried(row, ENTRY_CARRY),
     }
@@ -572,6 +573,43 @@ def glbatch_update_xml(update: dict) -> str:
     lines = "".join("<GLENTRY>" + (f"<RECORDNO>{escape(str(ids[n]))}</RECORDNO>" if keep and ids[n] else "")
                     + _carry_xml(_written(ln), ENTRY_CARRY, tuple(empty[n]) if n < len(empty) else ()) + "</GLENTRY>" for n, ln in enumerate(rows))
     return f"<update><GLBATCH>{head}<ENTRIES>{lines}</ENTRIES></GLBATCH></update>"
+
+
+def glbatch_create_xml(entry: dict) -> str:
+    """The <create><GLBATCH> function for a new entry from the entry editor
+    (Neil, 12/24/2026; pure). Its lines are written exactly as an update
+    writes a new line, the form 103 confirmed updates went through in."""
+    head = _carry_xml(entry.get("header") or {}, BATCH_CARRY)
+    if entry.get("sourceEntity"):
+        head += f"<BASELOCATION_NO>{escape(str(entry['sourceEntity']))}</BASELOCATION_NO>"
+    head += f"<STATE>{escape(entry['state'])}</STATE>"
+    if entry.get("historyComment"):
+        head += f"<HISTORY_COMMENT>{escape(entry['historyComment'][:1000])}</HISTORY_COMMENT>"
+    lines = "".join("<GLENTRY>" + _carry_xml(ln, ENTRY_CARRY) + "</GLENTRY>" for ln in entry.get("lines") or [])
+    return f"<create><GLBATCH>{head}<ENTRIES>{lines}</ENTRIES></GLBATCH></create>"
+
+
+def create_entry(entry: dict, post: Optional[Poster] = None) -> str:
+    """Create the entry and return its RECORDNO ('' when Intacct said yes
+    without naming it). IntacctUnsure = it may exist: look for it with
+    find_entries, never send it again."""
+    if len(entry.get("lines") or []) < 2:
+        raise IntacctError("A journal entry needs at least two lines. Nothing was sent.")
+    post_, url, creds, sess = _open(post, "changed")
+    data = _call(post_, url, creds, sess, glbatch_create_xml(entry)).find("data")
+    for el in data.iter() if data is not None else ():
+        if el.tag.upper() == "RECORDNO" and _NUM.match((el.text or "").strip()):
+            return el.text.strip()
+    return ""
+
+
+def find_entries(journal: str, day: str, post: Optional[Poster] = None) -> list:
+    """[{recordNo, title, reference}] of one journal's entries on one day:
+    what was there before a new entry was sent, and after. Reads only."""
+    if not _SYMBOL.match(journal or ""):
+        raise IntacctError("Pick the journal.")
+    rows = _query_all(_open(post, "read"), "GLBATCH", f"JOURNAL = '{journal}' AND BATCH_DATE = '{_us_day(day)}'", "RECORDNO,BATCH_TITLE,REFERENCENO")
+    return [{"recordNo": str(r.get("RECORDNO") or "").strip(), "title": str(r.get("BATCH_TITLE") or ""), "reference": str(r.get("REFERENCENO") or "")} for r in rows]
 
 
 _EXCH = ("EXCH_RATE_DATE", "EXCH_RATE_TYPE_ID", "EXCHANGE_RATE")
@@ -716,7 +754,21 @@ def _cc_read(conn, query: str) -> list:
         lines = sorted((_cc_line(r, card) for r in _query_all(conn, "CCTRANSACTIONENTRY", f"RECORDKEY = '{rec}'")), key=_line_sort)
         out.append({"recordNo": rec, "recordId": str(h.get("RECORDID") or ""), "date": _iso_us(h.get("WHENCREATED", "")),
                     "state": str(h.get("STATE") or ""), "description": str(h.get("DESCRIPTION") or ""),
-                    "card": str(h.get("FINANCIALENTITY") or ""), "lines": lines})
+                    "card": str(h.get("FINANCIALENTITY") or ""), "lines": lines,
+                    "cleared": str(h.get("CLEARED") or "").strip(), "clearedOn": _iso_us(h.get("CLRDATE") or h.get("RECON_DATE") or "")})
+    return out
+
+
+def read_open_books(post: Optional[Poster] = None) -> dict:
+    """{entity: the day its books are open from, YYYY-MM-DD ('' = never closed)}:
+    Intacct's own "Open books from" on each entity. An earlier day is in a
+    closed period. An entity whose answer has no such field is left out - not
+    known is never the same as open. Reads only."""
+    out = {}
+    for r in _query_all(_open(post, "read"), "LOCATIONENTITY", ""):
+        code = str(r.get("LOCATIONID") or "").strip()
+        if code and "STARTOPEN" in r:
+            out[code] = _iso_us(r.get("STARTOPEN") or "")
     return out
 
 

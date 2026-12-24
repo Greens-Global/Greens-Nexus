@@ -4,6 +4,7 @@ import { formatDate, formatDateTime } from '../../lib/datetime';
 import Amount from './Amount';
 import { AskButton } from './AskAccountantDialog';
 import { FieldPick, MemoBox } from './FieldPick';
+import { LineMark } from './EntryStatus';
 import { EDIT_FIELDS, glOpen } from './lineEdits';
 import { ColumnResizer } from './reportControls';
 import { useColumnWidths } from './tableHooks';
@@ -108,8 +109,9 @@ export function WasIs({ original, next }) {
 }
 
 /** The lines. `edit` + `lineOf(l)` (the editable line behind a ledger line)
- *  turn the cells into places to type; `onAsk` keeps the question mark. */
-export function EntryGrid({ lines, intacct = [], totals, edit = null, lineOf = null, isBookkeeper = false, amaCodes = null, onAsk = null }) {
+ *  turn the cells into places to type; `onAsk` keeps the question mark;
+ *  `marks` ({Intacct line number: {kind, on, text}}) names the reconciled lines. */
+export function EntryGrid({ lines, intacct = [], totals, edit = null, lineOf = null, isBookkeeper = false, amaCodes = null, onAsk = null, marks = null }) {
   // Each column drags wider or narrower, kept per person (the Accounting
   // report rule). A new name: the widths kept before 12/22/2026 were for the
   // old order and would bring the sideways scroll bar back.
@@ -121,7 +123,8 @@ export function EntryGrid({ lines, intacct = [], totals, edit = null, lineOf = n
   const cell = (l, g, line, locked, c, no) => {
     const at = `${l.id}:${c.key}`;
     const field = edit && line ? FIELD[c.key] : null;
-    const text = entryCell(l, g, c.key);
+    const mark = c.key === 'account' ? marks?.[l.intacct_record_no] : null;
+    const text = mark ? <>{entryCell(l, g, c.key)}<LineMark mark={mark} /></> : entryCell(l, g, c.key);
     if (!field) return <td key={c.key} className={c.num ? 'acct-num' : undefined}>{text}</td>;
     const st = edit.state(line, c.key);
     const words = st.next ? <WasIs original={st.original} next={st.next} /> : c.key === 'memo' ? st.original || text : text;
