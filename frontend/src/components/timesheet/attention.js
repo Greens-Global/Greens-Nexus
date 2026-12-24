@@ -29,6 +29,7 @@ export function collectAttention(rows, { self = false, isLive = () => false, cha
     missing_out: { tone: 'bad', label: 'Missing Out', act: 'Fix', refs: [] },
     missing_in: { tone: 'bad', label: 'Missing In', act: 'Fix', refs: [] },
     break_open: { tone: 'bad', label: 'Break Not Ended', act: 'Fix', refs: [] },
+    break_stray: { tone: 'warn', label: 'Break Not Counted', act: 'Fix', refs: [] },
     auto_out: { tone: 'bad', label: 'Auto Clock-Out', act: 'Fix', refs: [] },
     waiting: { tone: self ? 'info' : 'warn', label: '', act: 'Show', refs: [] },
     off_site: { tone: 'warn', label: 'Out of Location', act: 'Map', refs: [] },
@@ -49,6 +50,7 @@ export function collectAttention(rows, { self = false, isLive = () => false, cha
         else if (b.geo === 'location_off' || b.geoOut === 'location_off') kinds.loc_off.refs.push({ ds: r.ds, r });
       }
     } else if (r.type === 'line') {
+      if (r.line === 'stray') kinds.break_stray.refs.push({ ds: r.ds, r });
       if ((r.line === 'open' && !r.now) || (r.line === 'gap' && r.brk?.implicit)) kinds.break_open.refs.push({ ds: r.ds, r });
     } else if (r.type === 'auto') kinds.auto_out.refs.push({ ds: r.ds, r });
     else if (r.type === 'req') kinds.waiting.refs.push({ ds: r.ds, r });

@@ -26,6 +26,7 @@ from sqlalchemy import text
 import models
 from database import engine, DATABASE_URL
 from routers import timeclock
+from routers import shift_breaks
 from routers import time_history as time_history_router
 from routers import time_export as time_export_router
 from routers import tasks, purchases, accounting, operations, unifi, dashboard, requisitions, roles, notifications, audit, groups, items as items_router, hr, property_assets, esign, dashboards as dashboards_router, myhr, hr_interviews, outlook_addin, accounting_dashboard, accounting_saved, pfs, leasing
@@ -1809,6 +1810,11 @@ def _run_migrations():
             # 12/22/2026: the assistant a Google reply was posted with (nexus_mcp_marketing.py).
             "ALTER TABLE marketing_reviews ADD COLUMN replied_via VARCHAR DEFAULT ''",
             "ALTER TABLE marketing_review_actions ADD COLUMN via VARCHAR DEFAULT ''",
+            # 12/23/2026: one break change, decided as one (routers/shift_breaks.py).
+            "ALTER TABLE punch_requests ADD COLUMN fix_id VARCHAR DEFAULT ''",
+            "ALTER TABLE punch_requests ADD COLUMN fix_text VARCHAR DEFAULT ''",
+            "ALTER TABLE time_punches ADD COLUMN fix_id VARCHAR DEFAULT ''",
+            "ALTER TABLE time_punches ADD COLUMN fix_text VARCHAR DEFAULT ''",
             # 12/23/2026: every charge behind a combined AMA line (ama_card_memos.py).
             "ALTER TABLE accounting_ama_card_memos ADD COLUMN charges JSON",
         ]
@@ -4350,6 +4356,11 @@ def _run_migrations():
         "ALTER TABLE hr_perf_reviews ADD COLUMN IF NOT EXISTS second_reviews JSON DEFAULT '{}'",
         "ALTER TABLE hr_perf_kpis ADD COLUMN IF NOT EXISTS shared BOOLEAN DEFAULT TRUE",
         "ALTER TABLE cubby_daily_snapshots ADD COLUMN IF NOT EXISTS renters_total INTEGER DEFAULT 0",
+        # 12/23/2026: one break change, decided as one (routers/shift_breaks.py).
+        "ALTER TABLE punch_requests ADD COLUMN IF NOT EXISTS fix_id VARCHAR DEFAULT ''",
+        "ALTER TABLE punch_requests ADD COLUMN IF NOT EXISTS fix_text VARCHAR DEFAULT ''",
+        "ALTER TABLE time_punches ADD COLUMN IF NOT EXISTS fix_id VARCHAR DEFAULT ''",
+        "ALTER TABLE time_punches ADD COLUMN IF NOT EXISTS fix_text VARCHAR DEFAULT ''",
         # Push Reclasses > History > Undo (Neil, 12/21/2026): the push-log row a change puts back.
         "ALTER TABLE accounting_ama_line_reviews ADD COLUMN IF NOT EXISTS undo_of VARCHAR DEFAULT ''",
         "ALTER TABLE hr_perf_kpi_targets ENABLE ROW LEVEL SECURITY",
@@ -6378,6 +6389,7 @@ app.include_router(documents_router.router)
 app.include_router(doc_comments_router.router)   # comments on a Documents editor page (Nov 2026)
 app.include_router(doc_word_link_router.router)   # a signed link Word on the computer opens (Nov 2026)
 app.include_router(timeclock.router)
+app.include_router(shift_breaks.router)   # Edit Breaks (12/23/2026)
 app.include_router(time_history_router.router)   # SwipeClock history load, Super Administrators (12/01/2026)
 app.include_router(time_export_router.router)   # Time Sheet exports: a person, active, everyone (12/02/2026)
 app.include_router(myhr.router)

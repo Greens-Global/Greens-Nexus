@@ -51,6 +51,8 @@ import { applyTypedTime, orderIssue } from '../lib/timeTyping';
 import TimeText, { timeWords } from './timesheet/TimeText';
 import AttentionStrip from './timesheet/AttentionStrip';
 import ApproveBar from './timesheet/ApproveBar';
+import BreakEditor from './timesheet/BreakEditor';
+import { shiftBreaks, shiftsWithAsks, straysToShow } from '../lib/shiftBreaks';
 import ReviewMark, { REVIEW_MARK, reviewDone } from './timesheet/ReviewMark';
 import FoldedRail from './timesheet/FoldedRail';
 import FilterSelect from './filters/FilterSelect';
@@ -88,7 +90,7 @@ const monthName = (d) => d.toLocaleDateString('en-US', { month: 'long', year: 'n
 const hhmm = (min) => `${Math.floor((min || 0) / 60)}:${String((min || 0) % 60).padStart(2, '0')}`;
 const money = (n, cur = 'USD') => `${moneyPrefix(cur)}${(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 // Punch kinds as they read in a request line. Breaks are requestable too
-// (BreakFixModal), so nothing here may assume in/out.
+// (timesheet/BreakEditor), so nothing here may assume in/out.
 const PR_KIND_LABEL = { in: 'clock-in', out: 'clock-out', break_start: 'break start', break_end: 'break end' };
 const t12 = (iso) => iso ? formatTimeTz(iso) : '-';
 const utcToInput = (iso) => utcToInputTz(iso);
@@ -721,12 +723,9 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
   const [editDay, setEditDay] = useState(null);   // { date, seg? }
   const [addTime, setAddTime] = useState(false);   // Add Time (Oct 14): a run of shifts at once
   const [dupDay, setDupDay] = useState(false);     // Add Time From Record (Oct 27): HR keys in a record kept outside Nexus
-  // A missing/wrong BREAK punch. PunchEditModal only ever deals in clock-in and
-  // clock-out, so until now a break that never ended (or ended late, the phone
-  // case) had no self-service path at all - the card said "never ended" and the
-  // employee could do nothing about it. Backend already accepts break kinds
-  // (_PR_KINDS); this is the missing front door.
-  const [breakFix, setBreakFix] = useState(null);   // { date, breaks, focus } | null
+  // Edit Breaks (12/23/2026, timesheet/BreakEditor.jsx): one sheet for a
+  // shift's breaks. { date, shifts, at, add } | null
+  const [breakFix, setBreakFix] = useState(null);
   const [busy, setBusy] = useState(false);
   const [stepLocked, setStepLocked] = useState(false);   // payroll $ needs a fresh step-up
   const [exceptions, setExceptions] = useState([]);      // per-employee missing/exception counts (sidebar)
@@ -1134,17 +1133,26 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
   // employee's own card so they need not remember what they asked for, and on
   // the manager's with Approve / Reject.
   const reqsByDate = {};
-  (data?.pendingRequests || []).forEach(q => { (reqsByDate[q.localDate] = reqsByDate[q.localDate] || []).push(q); });
-  const decideReq = async (id, status) => {
+  // A change to a shift's breaks (routers/shift_breaks.py) is ONE line and one
+  // decision, whether it adds, removes or moves punches.
+  const fixesShown = new Set();
+  const showReq = (q) => {
+    if (q.fixId) { if (fixesShown.has(q.fixId)) return; fixesShown.add(q.fixId); }
+    (reqsByDate[q.localDate] = reqsByDate[q.localDate] || []).push(q);
+  };
+  (data?.pendingRequests || []).forEach(showReq);
+  Object.entries(data?.punchMeta || {}).filter(([, m]) => m.fixId && m.editStatus === 'pending' && m.pendingAt)
+    .forEach(([id, m]) => showReq({ id, isEdit: true, action: 'edit', fixId: m.fixId, fixText: m.fixText, reason: m.editReason, localDate: m.localDate }));
+  const decideReq = async (id, status, isEdit = false) => {
     let note = '';
     if (status === 'rejected') {
       note = await dialog.prompt('', { title: 'Reject request', message: 'The employee is notified.', placeholder: 'Reason (optional)', confirmText: 'Reject', danger: true });
       if (note === null) return;
     }
     try {
-      const res = await api.timeDecidePunchRequest(id, { status, note: note || '' });
+      const res = isEdit ? await api.timePunchEditDecide(id, { status, note: note || '' }) : await api.timeDecidePunchRequest(id, { status, note: note || '' });
       const extra = /Replaced|Also added/.test(res?.decisionNote || '') ? ` ${res.decisionNote}` : '';
-      toastOk?.(status === 'approved' ? `Punch added to the time sheet.${extra}` : 'Request rejected.');
+      toastOk?.(status === 'approved' ? (res?.fixId ? 'Breaks changed on the time sheet.' : `Punch added to the time sheet.${extra}`) : 'Request rejected.');
       load();
     } catch (e) { toastErr?.(e?.message || 'Could not update the request.'); }
   };
@@ -1244,6 +1252,9 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
             segFirst: n === 0, first: i === 0 && n === 0, last: i === segs.length - 1 && x.k === nWork - 1, sameCat, sameLoc });
           else rows.push({ type: 'line', line: x.kind, ds, brk: x.brk, at: x.at, now: x.now, min: x.min, base: seg, band });
         });
+        // Break punches the card never counted (12/23/2026) say so, on HR's and
+        // the manager's card: hidden, a fix looked like it had done nothing.
+        if (!self && !ownCard) straysToShow(shiftBreaks(seg, data?.punchMeta || {})).forEach(x => rows.push({ type: 'line', line: 'stray', ds, at: x.at, punchKind: x.kind, base: seg, band }));
         prevBase = seg;
       });
       // A shift Nexus auto-closed at end of day (no clock-out was recorded):
@@ -1302,10 +1313,25 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
   const dow = (ds) => `${new Date(ds + 'T00:00').toLocaleDateString('en-US', { weekday: 'short' })} ${formatMonthDayNumeric(ds, true)}`;
   const pm = data?.punchMeta || {};
   // What a row's Edit opens: the shift's form on the row that starts with the
-  // clock-in, the break fixer on a row that starts where a break ended.
+  // clock-in, Edit Breaks on a row that starts where a break ended.
   const isBreakRow = (r) => !!r.fromBreak;
-  const editRow = (r) => isBreakRow(r) ? setBreakFix({ date: r.ds, breaks: r.base?.breaks || [], shift: r.base }) : setEditDay({ date: r.ds, seg: r.base || r.seg });
-  const fixBreak = (r) => setBreakFix({ date: r.ds, breaks: r.base?.breaks || [], shift: r.base });
+  // An employee's own asked-for shift counts too: a break can be asked for
+  // inside it before the approver has decided.
+  const shiftsOn = (ds) => {
+    const real = (byDate[ds]?.segments || []).filter(s => s.in && s.inId);
+    if (!self) return real;
+    const next = isoDate(Date.parse(`${ds}T00:00:00Z`) + DAY);
+    return shiftsWithAsks(ds, [...(byDate[ds]?.segments || []).map(s => ({ ...s, day: ds })), ...(byDate[next]?.segments || []).map(s => ({ ...s, day: next }))],
+      data?.pendingRequests || []);
+  };
+  const openBreaks = (ds, seg, add = false) => {
+    const shifts = shiftsOn(ds);
+    if (!shifts.length) return false;
+    setBreakFix({ date: ds, shifts, at: Math.max(0, shifts.findIndex(s => s.inId === seg?.inId)), add });
+    return true;
+  };
+  const fixBreak = (r) => openBreaks(r.ds, r.base);
+  const editRow = (r) => isBreakRow(r) ? fixBreak(r) : setEditDay({ date: r.ds, seg: r.base || r.seg });
   const openGeo = (seg, ds) => { setGeoFocus({ seg, date: ds }); setGeoMap(data?.email || email || myEmail || ''); };
 
   // ── A day's pieces, drawn by BOTH the desktop grid and the phone day cards
@@ -1333,7 +1359,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
   );
   const hIn = (r) => (r.seg && !r.seg.in
     // A clock-out with no clock-in (Oct 1) - see the fixed-salary inCell.
-    ? missing(() => editRow(r), isBreakRow(r) ? (self ? 'The break was never ended - ask your approver to add its end' : 'The break was never ended - set its real end, or delete the break')
+    ? missing(() => editRow(r), isBreakRow(r) ? (self ? 'The break was never ended - ask your approver to add its end' : 'The break was never ended - set its real end, or remove the break')
       : self ? 'Add the missing clock-in - goes to your approver' : 'Add the missing clock-in, or delete the clock-out')
     : r.seg
     ? <InlineTime seg={r.seg} k="in" meta={pm[r.seg.inId]} showRaw={showRaw} locked={noEdit} onSaved={onTimeSaved} toastErr={toastErr} self={self} locateEmail={hourlyLocate} onLocate={() => setGeoMap(hourlyLocate)} day={r.ds} flash={!!r.seg.inId && flashPunch === r.seg.inId} />
@@ -1425,7 +1451,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
         <AlertTriangle size={10} /> Not Yet Approved
       </span>
       <span style={{ color: 'var(--dk-amber-ink, #b45309)', fontWeight: 700 }}>
-        {r.req.action === 'remove' ? 'Remove a punch' : `Add ${PR_KIND_LABEL[r.req.punchKind] || r.req.punchKind}`}{r.req.action === 'add' && r.req.at ? ` at ${timeWords(r.req.at)}` : ''}{r.req.category ? ` as ${r.req.category}` : ''}
+        {r.req.fixText ? `Change breaks from ${r.req.fixText}` : r.req.action === 'remove' ? 'Remove a punch' : `Add ${PR_KIND_LABEL[r.req.punchKind] || r.req.punchKind}`}{!r.req.fixText && r.req.action === 'add' && r.req.at ? ` at ${timeWords(r.req.at)}` : ''}{r.req.category ? ` as ${r.req.category}` : ''}
       </span>
       {r.req.reason && <span style={{ color: 'var(--dk-amber-ink, #b45309)', fontStyle: 'italic' }}>{self ? 'Your reason' : (r.req.employeeName || 'Employee')}: “{r.req.reason}”</span>}
       {r.req.createdAt && <span style={{ color: 'var(--muted)', fontSize: 11 }}>asked {formatDateTime(r.req.createdAt + (r.req.createdAt.endsWith('Z') ? '' : 'Z'))}</span>}
@@ -1434,9 +1460,9 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
         ? <span style={{ fontSize: 11, color: 'var(--muted)' }}>with your approver - not in your hours yet</span>
         : !noEdit && (
           <span style={{ display: 'inline-flex', gap: 6 }}>
-            <button onClick={() => decideReq(r.req.id, 'rejected')} title="Reject - the employee is notified"
+            <button onClick={() => decideReq(r.req.id, 'rejected', r.req.isEdit)} title="Reject - the employee is notified"
               style={{ borderRadius: 999, padding: '3px 12px', cursor: 'pointer', font: 'inherit', fontSize: 12, fontWeight: 700, border: '1px solid var(--wk-line2)', background: 'var(--card)', color: 'var(--ink)' }}>Reject</button>
-            <button onClick={() => decideReq(r.req.id, 'approved')} title="Approve - adds this punch to the time sheet"
+            <button onClick={() => decideReq(r.req.id, 'approved', r.req.isEdit)} title={r.req.fixText ? 'Approve - changes the breaks on the time sheet' : 'Approve - adds this punch to the time sheet'}
               style={{ borderRadius: 999, padding: '3px 12px', cursor: 'pointer', font: 'inherit', fontSize: 12, fontWeight: 700, border: 'none', background: 'hsl(var(--color-green-solid))', color: '#fff' }}>Approve</button>
           </span>
         )}
@@ -1542,7 +1568,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
     const first = it.refs[0]?.r;
     if (it.kind === 'missing_out' || it.kind === 'auto_out') return noEdit ? null : () => setEditDay({ date: first.ds, seg: first.base || first.seg });
     if (it.kind === 'missing_in') return noEdit ? null : () => editRow(first);
-    if (it.kind === 'break_open') return noEdit ? null : () => fixBreak(first);
+    if (it.kind === 'break_open' || it.kind === 'break_stray') return noEdit ? null : () => fixBreak(first);
     if (it.kind === 'off_site' || it.kind === 'loc_off') return () => openGeo(first.base || first.seg, first.ds);
     return () => jumpTo(it.refs[0].ds);
   };
@@ -1612,7 +1638,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
     };
     const phoneBreak = (r, key) => {
       const click = !noEdit && r.line !== 'auto' ? () => fixBreak(r) : null;
-      const lbl = r.line === 'auto' ? `Auto-Deducted ${breakLen(r.min)}` : r.line === 'open' ? (r.now ? 'On Break' : 'Break Not Ended') : `Break ${breakLen(r.brk.min)}`;
+      const lbl = r.line === 'auto' ? `Auto-Deducted ${breakLen(r.min)}` : r.line === 'stray' ? 'Not Counted' : r.line === 'open' ? (r.now ? 'On Break' : 'Break Not Ended') : `Break ${breakLen(r.brk.min)}`;
       const start0 = r.line === 'gap' ? r.brk.start : r.at;
       return (
         <div key={key} className="ts-pr is-brk">
@@ -1622,12 +1648,13 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
               <span className="ts-arrow" aria-hidden="true">·</span>
               <span>{r.line === 'gap' && !r.brk.implicit
                 ? <span className="ts-tc"><span className="ts-gsp" aria-hidden="true" /><TimeText iso={r.brk.end} day={r.ds} /></span>
+                : r.line === 'stray' ? <span className="ts-warn">{r.punchKind === 'break_start' ? 'Break Start' : 'Break End'}</span>
                 : <span className={r.now ? 'ts-live' : 'ts-warn'}>{r.now ? 'Now' : 'Not Ended'}</span>}</span>
             </>
           )}
           {r.line !== 'auto' && <span className="ts-pr-end">
             {click ? <button type="button" onClick={click} className="ts-log" style={{ padding: 0, fontWeight: 600 }}
-              title={self ? 'Ask your approver to fix or remove this break' : 'Fix the start or end of this break, or delete it'}>{lbl}</button>
+              title={self ? 'Ask your approver to change or remove this break' : 'Change the start or end of this break, or remove it'}>{lbl}</button>
               : <span className={r.line === 'open' && !r.now ? 'ts-warn' : undefined}>{lbl}</span>}
           </span>}
         </div>
@@ -1740,7 +1767,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
                             {worked.length > 1 && r.seg.in && r.seg.out && <span>{hhmm(r.seg.workedMin)}</span>}
                             {(!self || isBreakRow(r)) && !noEdit && r.seg.in && (r.seg.out || !missingOut(r)) && (
                               <button type="button" className="pr-dcard-icon" onClick={() => editRow(r)}
-                                title={isBreakRow(r) ? 'Fix or delete this break' : 'Edit punch'} aria-label={`Edit the punch on ${dow(ds)}`}>
+                                title={isBreakRow(r) ? 'Change or remove this break' : 'Edit punch'} aria-label={`Edit the punch on ${dow(ds)}`}>
                                 <Pencil size={14} />
                               </button>
                             )}
@@ -2140,12 +2167,17 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
       // A break is its own line: "Break" under the date, its start under In,
       // its end under Out, its length under Category - never the word unpaid.
       const click = !noEdit && r.line !== 'auto';
-      const fixTitle = self ? 'Ask your approver to fix or remove this break' : 'Fix the start or end of this break, or delete it';
+      const fixTitle = self ? 'Ask your approver to change or remove this break' : 'Change the start or end of this break, or remove it';
       const sp = <span className="ts-gsp" aria-hidden="true" />;
       let inC, outC, catC;
       if (r.line === 'auto') {
         inC = null; outC = null;
         catC = <span className="ts-bl">Auto-Deducted {breakLen(r.min)} · no break was punched</span>;
+      } else if (r.line === 'stray') {
+        const t = <span className="ts-tc">{sp}<TimeText iso={r.at} day={r.ds} /></span>;
+        inC = r.punchKind === 'break_start' ? t : null;
+        outC = r.punchKind === 'break_end' ? t : null;
+        catC = <span className="ts-bl is-warn">not counted - {r.punchKind === 'break_start' ? 'a break was already running' : 'no break start'}</span>;
       } else if (r.line === 'open') {
         inC = <span className="ts-tc">{sp}<TimeText iso={r.at} day={r.ds} /></span>;
         outC = <span className="ts-tc">{sp}{r.now ? <span className="ts-live">On Break</span> : <span className="ts-warn">Not Ended</span>}</span>;
@@ -2675,12 +2707,12 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
         <PunchEditModal day={editDay} email={email} busy={busy} setBusy={setBusy}
           categories={[...new Set(['Sick', 'Vacation', 'Personal', ...(data?.byCategory || []).map(c => c.category).filter(c => c && c !== 'Uncategorised')])]}
           onDone={() => { setEditDay(null); load(); }} onClose={() => setEditDay(null)}
+          onBreaks={shiftsOn(editDay.date).length ? () => { openBreaks(editDay.date, editDay.seg, !editDay.seg?.breaks?.length); setEditDay(null); } : null}
           toastOk={toastOk} toastErr={toastErr} self={self} />
       )}
       {breakFix && (
-        <BreakFixModal day={breakFix} email={email} self={self} busy={busy} setBusy={setBusy}
-          onDone={() => { setBreakFix(null); load(); }} onClose={() => setBreakFix(null)}
-          toastOk={toastOk} toastErr={toastErr} />
+        <BreakEditor {...breakFix} punchMeta={data?.punchMeta || {}} asks={data?.pendingRequests || []} name={self ? '' : (data?.name || nameFor(email))} self={self}
+          onDone={() => { setBreakFix(null); load(); }} onClose={(stale) => { setBreakFix(null); if (stale === true) load(); }} toastOk={toastOk} />
       )}
       {geoMap && (
         <Suspense fallback={null}>
@@ -2712,7 +2744,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
         ...(rounds ? [{ target: 'pr-rounding', title: 'Options: rounded vs raw times',
           body: 'SwipeClock computes pay from rounded times but keeps the raw punch - so does Nexus. Open Options to peek at raw times. During the comparison week, leave the rounding setting ON so the numbers can match 1:1.' }] : []),
         { target: 'pr-edit', title: 'Fix punches here',
-          body: 'Edit on a shift opens it - set the real in/out, location and Type, or delete a punch; a missing clock-out shows a red Add Clock-Out instead. Click a break line to fix or delete the break. Add on any day adds Regular, Break, Sick, Vacation or Personal time; days still ahead have no Add. Originals stay on record with who changed what, like SwipeClock\'s audit log.' },
+          body: 'Edit on a shift opens it - set the real in/out, location and Type, or delete a punch; a missing clock-out shows a red Add Clock-Out instead. Click a break line to change its times, add another break or remove it. Add on any day adds Regular, Break, Sick, Vacation or Personal time; days still ahead have no Add. Originals stay on record with who changed what, like SwipeClock\'s audit log.' },
         { target: 'pr-summary', title: 'Totals',
           body: 'Regular, overtime (1.5×) and double-time (2×) hours with wages, in hours and minutes.' },
         { target: 'pr-approve', title: 'Review and sign',
@@ -2992,236 +3024,7 @@ function InlineTime({ seg, k, meta, showRaw, locked, onSaved, toastErr, self, lo
   );
 }
 
-// Ask an approver for a BREAK punch that never recorded. Breaks are the half of
-// the timecard PunchEditModal has never covered: it works from seg.inId/seg.outId
-// and so can only ever offer clock-in and clock-out. A break punch lost on the
-// way to the server (see lib/punchQueue.js) therefore left the employee with a
-// day they could see was wrong and no way to say so - which is exactly what got
-// reported. Same gated route as every other fix: a PunchRequest, nothing moves
-// on pay until it is approved.
-// Sep 29: a manager (self = false) fixes the break straight on the card - the
-// same POST /timeclock/punches their "+ add" uses, so the employee is told and
-// the change is on record. An employee (self) still sends a request for their
-// approver, as before. Before this a break that never ended could not be fixed
-// by a manager at all, and it blocks sign-off.
-// "YYYY-MM-DDTHH:mm" (a datetime-local value) plus m minutes, in local time.
-function addMinutesInput(v, m) {
-  const d = new Date(v);
-  if (Number.isNaN(d.getTime())) return v;
-  d.setMinutes(d.getMinutes() + m);
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-}
-const BREAK_REASONS_SELF = ['Forgot to punch back in', 'A customer came in', 'Took a call', "It didn't record"];
-const BREAK_REASONS_MANAGER = ['Confirmed with the employee', 'Forgot to punch back in', 'A customer came in'];
-const QUICK_CHIP = { fontSize: 12, fontWeight: 600, padding: '3px 10px', borderRadius: 999, border: '1px solid var(--wk-line2)', background: 'var(--card)', color: 'var(--ink)', cursor: 'pointer', fontFamily: 'inherit' };
-const QUICK_CHIP_ON = { borderColor: 'var(--wk-brand)', color: 'var(--wk-brand-ink)', background: 'hsla(var(--color-green),0.08)' };
-
-export function BreakFixModal({ day, email = '', self = true, busy, setBusy, onDone, onClose, toastOk, toastErr }) {
-  // A break the day's clock-out closed (implicit) is one whose END never landed -
-  // by far the common case, so open on it with its start time already known.
-  const unended = (day.breaks || []).find(b => b.implicit);
-  // Adding a WHOLE break is the Add punch form with Type = Break (Neil, Oct 13).
-  const [kind, setKind] = useState(unended ? 'break_end' : 'break_start');
-  const [endAt, setEndAt] = useState(`${day.date}T12:30`);
-  // A break that never ended opens on 30 minutes after it started, with one-tap
-  // 30 min / 45 min / 1 hour - the weekly "I went to lunch, a customer came in,
-  // I never punched back in" (Charmi, Oct 19). It used to open on the break's
-  // own start time, which can never be saved, so every fix began with typing.
-  const unendedStart = unended?.start ? utcToInput(unended.start) : '';
-  const [at, setAt] = useState(() => {
-    if (unendedStart) return addMinutesInput(unendedStart, 30);
-    const anchor = (day.breaks || [])[0]?.end || '';
-    return anchor ? utcToInput(anchor) : `${day.date}T12:00`;
-  });
-  const [reason, setReason] = useState('');
-  // A missing reason or a refused save says why INSIDE the form, like
-  // PunchEditModal (11/17/2026): on a person's own Time Sheet the toast is an
-  // in-page message behind this dialog, so Send Request looked dead.
-  const [err, setErr] = useState('');
-  const fail = (m) => { setErr(m); toastErr?.(m); };
-  const label = kind === 'break_end' ? 'End Break' : 'Start Break';
-  // Delete a break (Charmi, Oct 15 2026): a break punched by mistake, or one
-  // that should never have counted. A manager voids its punches on the spot
-  // (kept on record with the reason, like any punch edit); an employee asks
-  // their approver to remove them. Only breaks the server named punches for.
-  const deletable = (day.breaks || []).filter(b => b.startId);
-  const [delIdx, setDelIdx] = useState(() => Math.max(0, deletable.findIndex(b => b.implicit)));
-  const isDelete = kind === 'delete';
-  const brLabel = (b) => `${t12(b.start)} - ${t12(b.end)} (${hhmm(b.min)})${b.implicit ? ' - never ended' : ''}`;
-
-  async function removeBreak() {
-    const b = deletable[delIdx];
-    if (!b) return;
-    // A manager's delete is immediate, so it asks first and says how to put it
-    // back (Charmi, Oct 19: "then I won't be able to add it back").
-    if (!self && !await dialog.confirm(
-      `Delete the ${brLabel(b)} break? Its punches come off the time sheet (the record keeps them). To put a break back later, use Add Punch with Type Break.`,
-      { title: 'Delete Break', confirmText: 'Delete Break', cancelText: 'Keep It', danger: true })) return;
-    // End first, then start: never leave a lone break_end behind.
-    const ids = [b.endId, b.startId].filter(Boolean);
-    setBusy(true);
-    try {
-      for (const id of ids) {
-        if (self) await api.timePunchRequestCreate({ action: 'remove', target_punch_id: id, reason: reason.trim() });
-        else await api.timeAdjustPunch(id, { void: true, adjust_note: reason.trim() });
-      }
-      toastOk?.(self ? 'Request sent - your approver decides whether the break comes off.' : 'Break deleted - the time sheet is updated.');
-      window.dispatchEvent(new CustomEvent('nexus:timeclock-changed'));
-      onDone();
-    } catch (e) { fail(e?.message || 'Could not delete the break.'); }
-    setBusy(false);
-  }
-
-  // AM / PM guard (Charmi, Oct 21): a break time more than 11 hours from the
-  // shift's clock-in (12:30 AM for 12:30 PM) is shown before it saves.
-  const [longWarn, setLongWarn] = useState(null);
-  useEffect(() => { setLongWarn(null); }, [at, endAt, kind]);
-  const shiftPunches = [day.shift?.in && { kind: 'in', at: utcToInput(day.shift.in) },
-    day.shift?.out && { kind: 'out', at: utcToInput(day.shift.out) }].filter(Boolean);
-
-  async function save(opts) {
-    setErr('');
-    if (!reason.trim()) { fail(self ? 'Add a reason so your approver can confirm it.' : 'Add a reason - it is kept on record.'); return; }
-    if (isDelete) { await removeBreak(); return; }
-    const confirmLong = opts?.confirmLong === true;
-    if (!confirmLong) {
-      const issue = checkTypedPunches(shiftPunches, kind === 'both'
-        ? [{ kind: 'break_start', at }, { kind: 'break_end', at: endAt }] : [{ kind, at }]);
-      if (issue) { setLongWarn(issue); return; }
-    }
-    setLongWarn(null);
-    if (kind === 'both') {
-      if (new Date(endAt) <= new Date(at)) { fail('The break end has to be after the break started.'); return; }
-      setBusy(true);
-      try {
-        await api.timeAddPunch({ employee_email: email, kind: 'break_start', at: inputToUtc(at), tz_offset_min: tzFor(at), note: reason.trim() });
-        await api.timeAddPunch({ employee_email: email, kind: 'break_end', at: inputToUtc(endAt), tz_offset_min: tzFor(endAt), note: reason.trim() });
-        toastOk?.('Break added - the time sheet is updated.');
-        window.dispatchEvent(new CustomEvent('nexus:timeclock-changed'));
-        onDone();
-      } catch (e) { fail(e?.message || 'Could not add the break.'); }
-      setBusy(false);
-      return;
-    }
-    // An end that isn't after its start can't be approved (the server re-checks
-    // the sequence), so catch it here rather than after a round trip.
-    if (kind === 'break_end' && unended?.start && new Date(at) <= new Date(utcToInput(unended.start))) {
-      fail('The break end has to be after the break started.'); return;
-    }
-    setBusy(true);
-    try {
-      if (self) {
-        await api.timePunchRequestCreate({ action: 'add', punch_kind: kind, at: inputToUtc(at), tz_offset_min: tzFor(at), reason: reason.trim(),
-          ...(confirmLong ? { confirm_long: true } : {}) });
-        toastOk?.('Request sent to your approver - it shows on your time sheet as Not Yet Approved until they decide.');
-      } else {
-        await api.timeAddPunch({ employee_email: email, kind, at: inputToUtc(at), tz_offset_min: tzFor(at), note: reason.trim() });
-        toastOk?.(kind === 'break_end' ? 'Break end added - the time sheet is updated.' : 'Break start added - the time sheet is updated.');
-      }
-      window.dispatchEvent(new CustomEvent('nexus:timeclock-changed'));
-      onDone();
-    } catch (e) { fail(e?.message || 'Could not send the request.'); }
-    setBusy(false);
-  }
-
-  const dirty = reason.trim() !== '';
-  const guard = useUnsavedGuard(dirty, onClose, save);
-
-  return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1400, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: 'var(--wk-font)' }}
-      onClick={e => e.target === e.currentTarget && guard.requestClose()}>
-      <div role="dialog" aria-modal="true" aria-label={isDelete ? (self ? 'Ask to remove a break' : 'Delete a break') : self ? 'Request a missing break punch' : kind === 'both' ? 'Add a break' : 'Fix a break punch'}
-        className="nx-popup" style={{ background: 'var(--card)', border: '1px solid var(--wk-line2)', borderRadius: 16, padding: 20, boxShadow: '0 24px 70px rgba(17,24,39,0.30)', display: 'flex', flexDirection: 'column' }}>
-        <div style={{ display: 'flex', alignItems: 'center', marginBottom: 4 }}>
-          <span style={{ fontSize: 15, fontWeight: 700, flex: 1 }}>{isDelete ? (self ? 'Ask to Remove a Break' : 'Delete a Break') : self ? 'Request a Missing Break Punch' : kind === 'both' ? 'Add a Break' : 'Fix a Break Punch'}</span>
-          <button onClick={guard.requestClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)' }}><X size={18} /></button>
-        </div>
-        <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 14 }}>{new Date(day.date + 'T00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</div>
-        {unended && !isDelete && (
-          <div style={{ fontSize: 12, lineHeight: 1.55, color: 'var(--dk-amber-ink, #b45309)', background: 'rgba(180,83,9,0.09)', border: '1px solid rgba(180,83,9,0.25)', borderRadius: 10, padding: '9px 12px', marginBottom: 12 }}>
-            {self ? 'Your' : 'The'} break started at {t12(unended.start)} and was never ended, so the clock-out closed it
-            and all {hhmm(unended.min)} of it counts as unpaid break. Set the time {self ? 'you' : 'they'} actually came back.
-          </div>
-        )}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 1, minHeight: 0, overflowY: 'auto' }}>
-          <label style={{ fontSize: 11, color: 'var(--muted)' }}>What needs fixing
-            <select className="form-input" value={kind} onChange={e => setKind(e.target.value)} style={{ width: '100%', fontSize: 13 }}>
-              <option value="break_end">{self ? 'End Break - I came back and it didn\'t record' : 'End Break - the break end is missing'}</option>
-              <option value="break_start">{self ? 'Start Break - my break start didn\'t record' : 'Start Break - the break start is missing'}</option>
-              {deletable.length > 0 && (
-                <option value="delete">{self ? 'Remove a break - it should not be there' : 'Delete a break - it should not be there'}</option>
-              )}
-            </select>
-          </label>
-          {isDelete ? (
-            <label style={{ fontSize: 11, color: 'var(--muted)' }}>Which break
-              <select className="form-input" value={delIdx} onChange={e => setDelIdx(Number(e.target.value))} style={{ width: '100%', fontSize: 13 }}>
-                {deletable.map((b, i) => <option key={b.startId} value={i}>{brLabel(b)}</option>)}
-              </select>
-              <span style={{ display: 'block', marginTop: 5, fontSize: 12, color: 'var(--muted)' }}>
-                {self ? 'Your approver decides; nothing changes until they approve.' : 'Its start and end punches come off the time sheet. The audit record keeps them, with who deleted them and why.'}
-              </span>
-            </label>
-          ) : (
-          <label style={{ fontSize: 11, color: 'var(--muted)' }}>{kind === 'both' ? 'Break start' : label} time
-            <input autoFocus type="datetime-local" className="form-input" value={at} onChange={e => setAt(e.target.value)} style={{ width: '100%', fontSize: 13 }} />
-            {kind === 'break_end' && unendedStart && (
-              <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
-                {[30, 45, 60].map(m => {
-                  const v = addMinutesInput(unendedStart, m);
-                  return (
-                    <button key={m} type="button" onClick={() => setAt(v)} aria-pressed={at === v}
-                      style={{ ...QUICK_CHIP, ...(at === v ? QUICK_CHIP_ON : {}) }}>
-                      Back After {m === 60 ? '1 Hour' : `${m} Min`}
-                    </button>
-                  );
-                })}
-              </span>
-            )}
-          </label>
-          )}
-          {kind === 'both' && (
-            <label style={{ fontSize: 11, color: 'var(--muted)' }}>Break end time
-              <input type="datetime-local" className="form-input" value={endAt} onChange={e => setEndAt(e.target.value)} style={{ width: '100%', fontSize: 13 }} />
-            </label>
-          )}
-          <label className="nx-fill" style={{ fontSize: 11, color: 'var(--muted)' }}>{self ? 'Reason (sent to your approver - not the time)' : 'Reason (kept on record and shown to the employee)'}
-            <textarea className="form-input" rows={3} value={reason} onChange={e => setReason(e.target.value)}
-              placeholder={self ? "Why it's missing - e.g. ended my break on my phone and it didn't record" : 'Why - e.g. confirmed with them they were back at 1:00 PM'} style={{ width: '100%', fontSize: 13, fontFamily: 'inherit' }} />
-            {!isDelete && (
-              <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
-                {(self ? BREAK_REASONS_SELF : BREAK_REASONS_MANAGER).map(r => (
-                  <button key={r} type="button" onClick={() => setReason(r)} aria-pressed={reason === r}
-                    style={{ ...QUICK_CHIP, ...(reason === r ? QUICK_CHIP_ON : {}) }}>{r}</button>
-                ))}
-              </span>
-            )}
-          </label>
-        </div>
-        {err && (
-          <div role="alert" style={{ marginTop: 12, color: 'hsl(var(--color-red))', fontSize: 13, fontWeight: 600 }}>{err}</div>
-        )}
-        <LongShiftWarning issue={longWarn} manager={!self} busy={busy}
-          onFix={() => setLongWarn(null)}
-          onUseSuggestion={(w) => { if (kind === 'both' && w.index === 1) setEndAt(w.suggest); else setAt(w.suggest); }}
-          onConfirm={() => save({ confirmLong: true })} />
-        <div style={{ display: 'flex', gap: 8, marginTop: 16, justifyContent: 'flex-end' }}>
-          <button className="secondary-btn" onClick={onClose}>Cancel</button>
-          <button className="primary-btn" onClick={save} disabled={busy}
-            style={isDelete && !self ? { background: '#b91c1c', borderColor: '#b91c1c' } : undefined}>
-            {busy ? '…' : self ? 'Send Request' : isDelete ? 'Delete Break' : kind === 'both' ? 'Add Break' : 'Save Break'}
-          </button>
-        </div>
-      </div>
-      {guard.confirming && (
-        <UnsavedChangesPrompt onKeepEditing={guard.keepEditing} onDiscard={onClose} onSave={guard.saveAndClose} saving={guard.saving || busy} />
-      )}
-    </div>
-  );
-}
-
-function PunchEditModal({ day, email, categories = [], busy, setBusy, onDone, onClose, toastOk, toastErr, self = false }) {
+function PunchEditModal({ day, email, categories = [], busy, setBusy, onDone, onClose, onBreaks = null, toastOk, toastErr, self = false }) {
   const seg = day.seg;
   // Defaults: keep an existing time; when ADDING the missing half of a pair, seed it
   // from the known half (a missing clock-out starts at the clock-in, not a random
@@ -3236,12 +3039,11 @@ function PunchEditModal({ day, email, categories = [], busy, setBusy, onDone, on
   // behind the dialog, so "Send Request" looked like it did nothing.
   const [err, setErr] = useState('');
   const fail = (m) => { setErr(m); toastErr?.(m); };
-  // Type (Neil, Oct 13): what this block of time is. Break is offered only when
-  // ADDING - its start and end are the two times above, saved as a Start Break /
-  // End Break pair. The leave types set the category.
+  // Type (Neil, Oct 13): what this block of time is. The leave types set the
+  // category. A break is not a Type any more (12/23/2026): it lives inside a
+  // shift, so Add a Break Instead opens Edit Breaks on the day's shift.
   const initialType = day.type || typeOfCategory(seg?.category);
   const [type, setType] = useState(initialType);
-  const isBreak = type === 'Break';
   // What's missing on this day and therefore addable (self can only ADD, not overwrite).
   const needIn = !seg?.inId, needOut = !seg?.outId;
   // Which missing punch to add (Pranshu, Oct 26): each one is ticked to be
@@ -3266,19 +3068,19 @@ function PunchEditModal({ day, email, categories = [], busy, setBusy, onDone, on
   async function save(opts) {
     setErr('');
     const confirmLong = opts?.confirmLong === true;
-    if (!isBreak && !(needIn && addIn) && !(needOut && addOut) && (self || !seg)) {
+    if (!(needIn && addIn) && !(needOut && addOut) && (self || !seg)) {
       fail(self ? 'Tick Clock In or Clock Out - whichever you are asking for.' : 'Tick Clock In or Clock Out to add.'); return;
     }
     // A punch is never in the future (the server refuses it too): that one is
     // still to come - leave it unticked and punch it as usual.
     const ahead = (v) => Date.parse(`${inputToUtc(v)}Z`) > Date.now() + 5 * 60000;
-    if (isBreak ? ahead(inAt) || ahead(outAt) : (hasIn && ahead(inAt)) || (hasOut && ahead(outAt))) {
-      fail(!isBreak && hasOut && ahead(outAt) && !(hasIn && ahead(inAt))
+    if ((hasIn && ahead(inAt)) || (hasOut && ahead(outAt))) {
+      fail(hasOut && ahead(outAt) && !(hasIn && ahead(inAt))
         ? 'That clock-out is still to come. Untick Clock Out and punch out as usual, or add it once it has happened.'
         : 'A punch cannot be in the future.');
       return;
     }
-    if (!isBreak && !confirmLong && hasIn && hasOut) {
+    if (!confirmLong && hasIn && hasOut) {
       const issue = checkTypedPunches([], [{ kind: 'in', at: inAt }, { kind: 'out', at: outAt }]);
       if (issue) { setLongWarn(issue); return; }
     }
@@ -3314,34 +3116,6 @@ function PunchEditModal({ day, email, categories = [], busy, setBusy, onDone, on
         throw err;
       }
     };
-    // A break: the two times are its start and end, inside a shift that day.
-    if (isBreak && canAddBreak && self) {
-      if (!reason.trim()) { fail('Add a reason so your approver can confirm it.'); return; }
-      setBusy(true);
-      try {
-        await sendRequests([
-          { action: 'add', punch_kind: 'break_start', at: inputToUtc(inAt), tz_offset_min: tzFor(inAt), reason: reason.trim() },
-          { action: 'add', punch_kind: 'break_end', at: inputToUtc(outAt), tz_offset_min: tzFor(outAt), reason: reason.trim() },
-        ]);
-        toastOk?.('Request sent to your approver - it shows on your time sheet as Not Yet Approved until they decide.');
-        window.dispatchEvent(new CustomEvent('nexus:timeclock-changed'));
-        onDone();
-      } catch (e) { fail(e?.message || 'Could not send the request.'); }
-      setBusy(false);
-      return;
-    }
-    if (isBreak && canAddBreak) {
-      setBusy(true);
-      try {
-        await api.timeAddPunch({ employee_email: email, kind: 'break_start', at: inputToUtc(inAt), tz_offset_min: tzFor(inAt), note: 'payroll edit' });
-        await api.timeAddPunch({ employee_email: email, kind: 'break_end', at: inputToUtc(outAt), tz_offset_min: tzFor(outAt), note: 'payroll edit' });
-        toastOk?.('Break added - the time sheet is updated.');
-        window.dispatchEvent(new CustomEvent('nexus:timeclock-changed'));
-        onDone();
-      } catch (e) { fail(e?.message || 'Could not add the break - it has to fall inside a shift that day.'); }
-      setBusy(false);
-      return;
-    }
     // Employees don't write the timecard directly - a missing punch becomes an
     // approver-confirmed REQUEST. Nothing moves on pay until it's approved.
     if (self) {
@@ -3433,16 +3207,27 @@ function PunchEditModal({ day, email, categories = [], busy, setBusy, onDone, on
   }
   const removeOut = () => voidPunches([seg?.outId], 'the clock-out');
   const removeIn = () => voidPunches([seg?.inId], 'the clock-in');
-  const removePair = () => voidPunches([seg?.inId, seg?.outId], 'this whole punch pair');
+  // The whole shift goes with its breaks, in one step on the server: the pair
+  // alone left its breaks behind, and they came back with the next shift.
+  async function removeShift() {
+    const n = shownBreaks.length;
+    if (!await dialog.confirm(`Delete this shift${n ? ` and its ${n === 1 ? 'break' : `${n} breaks`}` : ''}? It comes off the time sheet and out of the hours. The audit record keeps it, with who deleted it.`,
+      { title: 'Delete Shift', confirmText: 'Delete Shift', danger: true })) return;
+    setBusy(true);
+    try { await api.timeDeleteShift(seg.inId); toastOk?.('Shift deleted.'); onDone(); }
+    catch (e) { fail(e?.message || 'Could not delete the shift.'); }
+    setBusy(false);
+  }
+  const shownBreaks = seg?.breaks || [];
   // Picking a Type: a leave type sets the category; Regular clears a leave
-  // category (a job code stays); Break swaps the two times to a break window.
+  // category (a job code stays).
+  const addBreak = () => {
+    if (onBreaks) onBreaks(); else fail('A break goes inside a shift, and this day has none yet. Add the shift first, then its break.');
+  };
   const pickType = (t) => {
     setType(t);
     if (LEAVE_TYPES.includes(t)) setCat(t);
     else if (typeOfCategory(cat) !== 'Regular') setCat('');
-    if (t === 'Break' && inAt === initialInAt && outAt === initialOutAt) {
-      setInAt(`${day.date}T12:00`); setOutAt(`${day.date}T12:30`);
-    }
   };
 
   // seg/day are fixed for this modal instance's lifetime, so recomputing the
@@ -3454,7 +3239,7 @@ function PunchEditModal({ day, email, categories = [], busy, setBusy, onDone, on
   const guard = useUnsavedGuard(dirty, onClose, save);
 
   // A time box; a MISSING punch gets a tick to add it, and unticked it is
-  // left out of the save (a break is always both times).
+  // left out of the save.
   const timeRow = ({ text, pickText, value, set, missing, on, setOn, autoFocus, off = 'Not added.' }) => {
     const locked = self && !missing;
     const box = (
@@ -3462,15 +3247,12 @@ function PunchEditModal({ day, email, categories = [], busy, setBusy, onDone, on
         onChange={e => set(e.target.value)} style={{ width: '100%', fontSize: 13, opacity: locked ? 0.6 : 1 }} />
     );
     if (!missing) return <label style={{ fontSize: 11, color: 'var(--muted)' }}>{text}{box}</label>;
-    // One shape with or without the tick, so picking Break never remounts the box.
     return (
       <div style={{ fontSize: 11, color: 'var(--muted)', display: 'grid', gap: 4 }}>
-        {isBreak ? <span>{text}</span> : (
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>
-            <input type="checkbox" checked={on} onChange={e => setOn(e.target.checked)} style={{ margin: 0 }} /> {pickText}
-          </label>
-        )}
-        {on || isBreak ? box : <span style={{ fontSize: 12 }}>{off}</span>}
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>
+          <input type="checkbox" checked={on} onChange={e => setOn(e.target.checked)} style={{ margin: 0 }} /> {pickText}
+        </label>
+        {on ? box : <span style={{ fontSize: 12 }}>{off}</span>}
       </div>
     );
   };
@@ -3478,10 +3260,10 @@ function PunchEditModal({ day, email, categories = [], busy, setBusy, onDone, on
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1400, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: 'var(--wk-font)' }}
       onClick={e => e.target === e.currentTarget && guard.requestClose()}>
-      <div role="dialog" aria-modal="true" aria-label={self ? 'Request a missing punch' : seg ? 'Edit punch' : isBreak ? 'Add break' : 'Add punch'}
+      <div role="dialog" aria-modal="true" aria-label={self ? 'Request a missing punch' : seg ? 'Edit punch' : 'Add punch'}
         className="nx-popup" style={{ background: 'var(--card)', border: '1px solid var(--wk-line2)', borderRadius: 16, padding: 20, boxShadow: '0 24px 70px rgba(17,24,39,0.30)', display: 'flex', flexDirection: 'column' }}>
         <div style={{ display: 'flex', alignItems: 'center', marginBottom: 4 }}>
-          <span style={{ fontSize: 15, fontWeight: 700, flex: 1 }}>{self ? 'Request a Missing Punch' : seg ? 'Edit Punch' : isBreak ? 'Add Break' : 'Add Punch'}</span>
+          <span style={{ fontSize: 15, fontWeight: 700, flex: 1 }}>{self ? 'Request a Missing Punch' : seg ? 'Edit Punch' : 'Add Punch'}</span>
           <button onClick={guard.requestClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)' }}><X size={18} /></button>
         </div>
         <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 14 }}>{new Date(day.date + 'T00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</div>
@@ -3490,17 +3272,30 @@ function PunchEditModal({ day, email, categories = [], busy, setBusy, onDone, on
               shown (disabled) for context but can't be silently overwritten here. */}
           {showType && (
             <div style={{ fontSize: 11, color: 'var(--muted)' }}>Type
-              <ChoicePills label="Type" value={type} onChange={pickType}
-                options={['Regular', ...(canAddBreak ? ['Break'] : []), ...LEAVE_TYPES]} />
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 14 }}>
+                <ChoicePills label="Type" value={type} onChange={pickType} options={['Regular', ...LEAVE_TYPES]} />
+                {canAddBreak && (
+                  <button type="button" className="secondary-btn" style={{ fontSize: 13, minHeight: 36 }} onClick={addBreak}>Add a Break Instead</button>
+                )}
+              </div>
             </div>
           )}
-          {(!self || needIn) && timeRow({ text: isBreak ? 'Break start time' : 'Clock in time', pickText: 'Clock In', value: inAt, set: setInAt, missing: needIn, on: addIn, setOn: setAddIn, autoFocus: self && needIn })}
-          {(!self || needOut) && timeRow({ text: isBreak ? 'Break end time' : 'Clock out time', pickText: 'Clock Out', value: outAt, set: setOutAt, missing: needOut, on: addOut, setOn: setAddOut, autoFocus: self && needOut && !needIn,
+          {(!self || needIn) && timeRow({ text: 'Clock in time', pickText: 'Clock In', value: inAt, set: setInAt, missing: needIn, on: addIn, setOn: setAddIn, autoFocus: self && needIn })}
+          {(!self || needOut) && timeRow({ text: 'Clock out time', pickText: 'Clock Out', value: outAt, set: setOutAt, missing: needOut, on: addOut, setOn: setAddOut, autoFocus: self && needOut && !needIn,
             off: isToday ? 'Not added - it is still to come. Punch out as usual, or tick it once it has happened.' : 'Not added.' })}
           {self && (
             <label className="nx-fill" style={{ fontSize: 11, color: 'var(--muted)' }}>Reason (sent to your approver - not the time)
               <textarea className="form-input" rows={3} value={reason} onChange={e => setReason(e.target.value)} placeholder="Why you're adding it - e.g. forgot to clock out" style={{ width: '100%', fontSize: 13, fontFamily: 'inherit' }} />
             </label>
+          )}
+          {!self && seg?.inId && onBreaks && (
+            <div style={{ fontSize: 11, color: 'var(--muted)' }}>Breaks
+              <div data-edit-breaks style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', fontSize: 13, color: 'var(--ink)', marginTop: 3 }}>
+                <span>{shownBreaks.length ? shownBreaks.map(b => `${timeWords(b.start)} - ${b.implicit ? 'not ended' : timeWords(b.end)}`).join(', ') : 'None'}</span>
+                <button type="button" className="secondary-btn" style={{ fontSize: 13 }} disabled={dirty} onClick={onBreaks}
+                  title={dirty ? 'Save or cancel the changes above first' : undefined}>{shownBreaks.length ? 'Edit Breaks' : 'Add a Break'}</button>
+              </div>
+            </div>
           )}
           {!self && seg?.inId && (
             <label style={{ fontSize: 11, color: 'var(--muted)' }}>Location
@@ -3511,7 +3306,7 @@ function PunchEditModal({ day, email, categories = [], busy, setBusy, onDone, on
               <span style={{ fontSize: 11, color: 'var(--muted)' }}>Reassigning marks the punch as on-site at the chosen location.</span>
             </label>
           )}
-          {!self && !isBreak && (seg?.inId || needIn) && (
+          {!self && (seg?.inId || needIn) && (
             <label style={{ fontSize: 11, color: 'var(--muted)' }}>Category (job / cost code)
               <input list="pr-cats" className="form-input" value={cat} onChange={e => { setCat(e.target.value); setType(typeOfCategory(e.target.value)); }}
                 placeholder="e.g. Operations-GS" style={{ width: '100%', fontSize: 13 }} />
@@ -3543,9 +3338,6 @@ function PunchEditModal({ day, email, categories = [], busy, setBusy, onDone, on
                 disabled={busy || splitMin <= 0 || restMin <= 0 || split.first === split.second}>Split</button></div>
             </div>
           )}
-          {isBreak && (
-            <span style={{ fontSize: 11, color: 'var(--muted)', marginTop: -6 }}>An unpaid break. It has to fall inside a shift that day - add the shift first if there is none.</span>
-          )}
         </div>
         {err && (
           <div role="alert" style={{ marginTop: 12, padding: '8px 12px', borderRadius: 9, background: 'rgba(185,28,28,0.08)', border: '1px solid rgba(185,28,28,0.3)', color: 'var(--dk-red-ink, #b91c1c)', fontSize: 13, fontWeight: 600 }}>
@@ -3559,10 +3351,10 @@ function PunchEditModal({ day, email, categories = [], busy, setBusy, onDone, on
         <div style={{ display: 'flex', gap: 12, marginTop: 16, alignItems: 'center', flexWrap: 'wrap' }}>
           {!self && seg?.inId && <button onClick={removeIn} disabled={busy} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--dk-red-ink, #b91c1c)', cursor: 'pointer', fontSize: 12, fontWeight: 700, fontFamily: 'var(--wk-font)' }}>Delete In-Punch</button>}
           {!self && seg?.outId && <button onClick={removeOut} disabled={busy} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--dk-red-ink, #b91c1c)', cursor: 'pointer', fontSize: 12, fontWeight: 700, fontFamily: 'var(--wk-font)' }}>Delete Out-Punch</button>}
-          {!self && seg?.inId && seg?.outId && <button onClick={removePair} disabled={busy} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--dk-red-ink, #b91c1c)', cursor: 'pointer', fontSize: 12, fontWeight: 700, fontFamily: 'var(--wk-font)' }}>Delete Both</button>}
+          {!self && seg?.inId && (seg?.outId || shownBreaks.length > 0) && <button onClick={removeShift} disabled={busy} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--dk-red-ink, #b91c1c)', cursor: 'pointer', fontSize: 12, fontWeight: 700, fontFamily: 'var(--wk-font)' }}>Delete Shift</button>}
           <div style={{ flex: 1 }} />
           <button className="secondary-btn" onClick={onClose}>Cancel</button>
-          <button className="primary-btn" onClick={save} disabled={busy}>{busy ? '…' : self ? 'Send Request' : isBreak ? 'Add Break' : 'Save'}</button>
+          <button className="primary-btn" onClick={save} disabled={busy}>{busy ? '…' : self ? 'Send Request' : 'Save'}</button>
         </div>
       </div>
       {guard.confirming && (
