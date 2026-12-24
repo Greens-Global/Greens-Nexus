@@ -386,6 +386,112 @@ class ShiftBreaks(unittest.TestCase):
         self.assertEqual((m["editStatus"], m["pendingAt"], m["localDate"]), ("pending", utc("12:30"), DAY))
         self.assertIn("12:45 PM", m["fixText"])
 
+    # ── what the second review found ──
+    def test_back_to_back_shifts_keep_their_own_clock_out(self):
+        a = self.shift(start="6:00", end="12:00")
+        b = self.shift(("14:00", "14:10"), start="12:00", end="17:00")       # the same second
+        self.save(b["in"], ("14:00", "14:20", b["s0"], b["e0"]))
+        B.delete_worked_shift(b["in"], user=dict(ADMIN), db=self.db)
+        self.assertEqual(self.db.get(models.TimePunch, a["out"]).voided, 0)
+        self.assertEqual(self.live(), [])
+        self.assertEqual(self.day()["workedMin"], 360)
+
+    def test_a_shift_whose_times_changed_is_not_deleted_blind(self):
+        a = self.shift(end="")
+        out = self.punch("out", "14:30")
+        self.refused(lambda: B.delete_worked_shift(a["in"], B.DeleteShiftIn(out_id=""), user=dict(ADMIN), db=self.db), "changed while you had it open", 409)
+        self.assertEqual(B.delete_worked_shift(a["in"], B.DeleteShiftIn(out_id=out), user=dict(ADMIN), db=self.db)["removed"], 2)
+
+    def ask_punch(self, kind, at, day=DAY):
+        T.create_punch_request(T.PunchRequestIn(action="add", punch_kind=kind, at=utc(at, day), reason="Forgot", tz_offset_min=420), user=dict(ME), db=self.db)
+        return next(r for r in self.pending()[0] if r.at == utc(at, day) and r.punch_kind == kind)
+
+    def test_an_open_shift_leaves_another_days_asks_alone(self):
+        a = self.shift(end="")
+        later = (T.date.fromisoformat(DAY) + T.timedelta(days=4)).isoformat()
+        for kind, at in (("in", "9:00"), ("break_start", "12:00"), ("break_end", "12:30"), ("out", "17:30")):
+            self.ask_punch(kind, at, later)
+        self.save(a["in"], ("10:00", "10:10", "", ""))
+        self.assertEqual(len(self.pending()[0]), 4)
+        self.ask(a["in"], ("10:00", "10:20", *[p.id for p in sorted(
+            (p for p in self.db.query(models.TimePunch).all() if p.kind.startswith("break")), key=lambda p: p.at)]))
+        self.assertEqual(len(self.pending()[0]), 4)
+
+    def edit(self, pid, at):
+        return T.request_punch_edit(T.PunchEditIn(punch_id=pid, at=utc(at), reason="Later than that"), user=dict(ME), db=self.db)
+
+    def test_a_new_time_for_one_punch_replaces_the_whole_ask(self):
+        i = self.shift(("12:00", "12:30"))
+        self.ask(i["in"], ("11:00", "11:30", i["s0"], i["e0"]))
+        self.edit(i["e0"], "12:50")
+        self.assertEqual([p.id for p in self.pending()[1]], [i["e0"]])
+        self.assertEqual(T._serialize(self.pending()[1][0])["fixText"], "")       # nobody reads 11:30 and approves 12:50
+        self.decide("approved")
+        self.assertEqual(self.breaks(), [("12:00 PM", "12:50 PM")])
+
+    def test_a_decided_change_says_nothing_about_the_next_edit(self):
+        i = self.shift(("12:00", "12:30"))
+        self.ask(i["in"], ("13:00", "13:30", i["s0"], i["e0"]))
+        self.decide("approved")
+        self.edit(i["e0"], "13:10")
+        p = self.db.get(models.TimePunch, i["e0"])
+        self.assertEqual((p.fix_id, T._serialize(p)["fixText"]), ("", ""))
+        self.decide("approved")
+        self.assertEqual(self.breaks(), [("1:00 PM", "1:10 PM")])
+
+    def test_a_break_start_cannot_be_proposed_past_its_own_end(self):
+        i = self.shift(("12:00", "12:30"))
+        self.refused(lambda: self.edit(i["s0"], "13:00"), "Use Edit Breaks")
+
+    def test_an_added_break_is_refused_once_its_shift_is_shorter(self):
+        i = self.shift()
+        self.ask(i["in"], ("14:00", "14:15", "", ""))
+        T.adjust_punch(i["out"], T.PunchAdjust(at=utc("13:00")), user=dict(ADMIN), db=self.db)
+        self.refused(lambda: self.decide("approved"), "changed after they asked", 409)
+        self.assertEqual(self.live(), [])
+
+    def test_a_break_whose_shift_was_rejected_never_goes_in(self):
+        a, z = self.ask_punch("in", "9:00"), self.ask_punch("out", "17:00")
+        self.ask(a.id, ("12:00", "12:30", "", ""))
+        for r in (a, z):
+            T.decide_punch_request(r.id, T.PunchRequestDecision(status="rejected"), user=dict(ADMIN), db=self.db)
+        self.refused(lambda: self.decide("approved"), "changed after they asked", 409)
+        self.assertEqual(self.live(), [])
+
+    def test_a_finalized_night_shift_is_closed_to_its_morning_break(self):
+        i = self.shift(("25:00", "25:30"), start="22:00", end="30:00")
+        nxt = (T.date.fromisoformat(DAY) + T.timedelta(days=1)).isoformat()
+        for k in ("s0", "e0", "out"):
+            self.db.get(models.TimePunch, i[k]).local_date = nxt
+        self.db.commit()
+        self.ask(i["in"], ("25:00", "26:00", i["s0"], i["e0"]))
+        self.db.add(models.TimeApproval(id="f", employee_email=EMP, period_start=DAY, period_end=DAY, kind="final", revoked=0, note="{}"))
+        self.db.commit()
+        self.refused(lambda: self.decide("approved"), "finalized", 403)
+        self.assertEqual(self.breaks(), [("1:00 AM", "1:30 AM")])
+
+    def test_a_note_leaves_the_employees_ask_waiting(self):
+        i = self.shift(("12:00", "12:30"))
+        self.ask(i["in"], ("12:00", "12:45", i["s0"], i["e0"]))
+        T.adjust_punch(i["e0"], T.PunchAdjust(at=utc("12:30"), adjust_note="Gate 2"), user=dict(ADMIN), db=self.db)
+        self.assertEqual(len(self.pending()[1]), 1)
+
+    def test_a_break_the_clock_out_closed_does_not_block_lunch(self):
+        i = self.shift(("12:00", "12:30"), ("14:10", ""))
+        self.save(i["in"], ("11:00", "11:30", i["s0"], i["e0"]), ("14:10", "", i["s1"], ""))
+        self.assertEqual(self.breaks(), [("11:00 AM", "11:30 AM"), ("2:10 PM", "")])
+        # ...but taking an end off is not the same as never having had one.
+        self.refused(lambda: self.save(i["in"], ("11:00", "", i["s0"], "")), "Say when the break")
+
+    def test_another_fix_never_pulls_half_a_break_change_along(self):
+        i = self.shift(("10:00", "10:10"), end="")
+        out = self.ask_punch("out", "14:30")
+        self.ask(i["in"], ("9:00", "9:10", "", ""), ("10:00", "10:10", i["s0"], i["e0"]), ("12:00", "12:30", "", ""))
+        T.decide_punch_request(out.id, T.PunchRequestDecision(status="approved"), user=dict(ADMIN), db=self.db)
+        self.assertEqual(len(self.pending()[0]), 4)
+        self.decide("approved")
+        self.assertEqual(self.breaks(), [("9:00 AM", "9:10 AM"), ("10:00 AM", "10:10 AM"), ("12:00 PM", "12:30 PM")])
+
     # ── deleting a shift ──
     def test_delete_takes_the_breaks_too(self):
         i = self.shift(("12:00", "12:30"))

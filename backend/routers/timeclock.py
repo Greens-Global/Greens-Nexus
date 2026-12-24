@@ -985,6 +985,14 @@ def _is_stray_out(db: Session, punch) -> bool:
     return (b - a).total_seconds() > _MAX_SHIFT_MIN * 60
 
 
+def _fix_of(p) -> tuple:
+    """(id, words) of the break change this punch's proposed time is part of,
+    while it waits - a decided one says nothing about the next edit."""
+    if (p.edit_status or "") != "pending":
+        return "", ""
+    return getattr(p, "fix_id", "") or "", getattr(p, "fix_text", "") or ""
+
+
 def _serialize(p: TimePunch, geo: dict = None) -> dict:
     """`geo` = this punch's live verdict (_live_geo), when the caller has one."""
     out = {
@@ -1001,7 +1009,7 @@ def _serialize(p: TimePunch, geo: dict = None) -> dict:
         # Employee self-edit awaiting approval. pendingAt is the PROPOSED time; `at`
         # (above) is still the pay-effective time until the edit is approved.
         "pendingAt": p.pending_at or "", "editStatus": p.edit_status or "",
-        "fixId": getattr(p, "fix_id", "") or "", "fixText": getattr(p, "fix_text", "") or "",
+        "fixId": _fix_of(p)[0], "fixText": _fix_of(p)[1],
         "editReason": p.edit_reason or "", "editedBy": p.edited_by or "",
         "editedAt": p.edited_at or "", "editReviewedBy": p.edit_reviewed_by or "",
     }
@@ -3239,6 +3247,7 @@ def adjust_punch(punch_id: str, body: PunchAdjust,
     _refuse_own_time(user, row.employee_email, _OWN_EDIT)
     _guard_not_finalized(db, row.employee_email, row.local_date)
     _guard_review(db, row.employee_email, row.local_date, user["email"])
+    _was_at = row.at or ""
     if body.at is not None:
         t = _parse_iso(body.at)
         if t is None:
@@ -3282,7 +3291,7 @@ def adjust_punch(punch_id: str, body: PunchAdjust,
     row.adjusted_at = _now_iso()
     if body.adjust_note:
         row.adjust_note = body.adjust_note.strip()[:300]
-    if body.at is not None or body.void:
+    if body.void or row.at[:16] != _was_at[:16]:
         from routers import shift_breaks
         shift_breaks.overtaken(db, row, user["email"], row.adjusted_at)
     # Tell the employee their timecard was changed on their behalf - transparency,
@@ -5090,6 +5099,10 @@ def _apply_add_chain(db: Session, reqs: list, user: dict, now: str) -> list:
 
     before = _day_problems(db, email, [copy(p) for p in live], days)
     after_rows = simulate(set())
+    lost = _uncounted_breaks(after_rows)
+    if any(q.fix_id and (q.id in lost or _break_outside_shift(after_rows, q.id)) for q in reqs):
+        raise HTTPException(409, f"The shift {_first_name(db, email)} asked for this break in is not on the time sheet as it was. "
+                                 "Reject this, then set the breaks yourself with Edit Breaks.")
     new = _day_problems(db, email, after_rows, days) - before
     replaced = []
     pick = None
@@ -5158,12 +5171,6 @@ def _pending_partners(db: Session, r) -> list:
     if nxt is not None:
         q = q.filter(PunchRequest.at <= nxt.at)
     rows = [p for p in q.all() if p.at and p.punch_kind in _KIND_RANK]
-    if any(p.fix_id for p in rows):
-        # A break change that also moves or removes punches goes in whole, by
-        # itself - never its new punches alone, pulled along by another fix.
-        from routers import shift_breaks
-        whole = {f for f in {p.fix_id for p in rows if p.fix_id} if shift_breaks.touches_punches(db, f, r.employee_email)}
-        rows = [p for p in rows if p.fix_id not in whole]
     rows.sort(key=lambda p: (p.at, _KIND_RANK[p.punch_kind], p.created_at or ""))
     # Copies of the same fix are one fix: never chain a punch in twice (the
     # copies are closed as duplicates once the chain is applied).
@@ -5174,7 +5181,17 @@ def _pending_partners(db: Session, r) -> list:
         if key not in seen:
             seen.add(key)
             out.append(p)
-    return _same_shift(out, r)
+    chain = _same_shift(out, r)
+    if any(p.fix_id for p in [*chain, r]):
+        # A break change goes in whole or waits for its own decision - never
+        # the part of it another fix would pull along.
+        from routers import shift_breaks
+        ids = {p.id for p in [*chain, r]}
+        split = {f for f in {p.fix_id for p in [*chain, r] if p.fix_id} if shift_breaks.is_split(db, f, r.employee_email, ids)}
+        if r.fix_id in split and r.fix_id:
+            raise HTTPException(409, "This break is inside a shift that is still waiting. Approve the shift first, then the break.")
+        chain = [p for p in chain if p.fix_id not in split]
+    return chain
 
 
 def _same_shift(partners: list, r) -> list:
@@ -5317,8 +5334,8 @@ def decide_punch_request(req_id: str, body: PunchRequestDecision,
                     # _apply_add_chain writes nothing until every check passed.
                     voided_strays = _apply_add_chain(db, chain, user, now)
                 except HTTPException as chain_err:
-                    if chain_err.status_code != 409:
-                        raise
+                    if chain_err.status_code != 409 or r.fix_id:
+                        raise          # a break change never goes in by halves
                     # One stray request in the run (a clock-in asked for with
                     # no clock-out) sank every pair around it, and the request
                     # alone fails too - nothing could be approved (Pranshu,
@@ -5464,9 +5481,16 @@ def request_punch_edit(body: PunchEditIn, user: dict = Depends(get_current_user)
         _guard_not_finalized(db, row.employee_email, _new_day)
         _guard_review(db, row.employee_email, _new_day, email)
     _guard_punch_order(db, email, kind=row.kind, at=at, punch_id=row.id, local_date=_new_day)
+    _guard_break_counts(db, email, kind=row.kind, at=at, punch_id=row.id, local_date=_new_day, tz_offset_min=row.tz_offset_min or 0)
     _long = _long_shift_issue(db, email, kind=row.kind, at=at, tz_offset_min=row.tz_offset_min or 0,
                               punch_id=row.id, extra=_pending_add_pairs(db, email))
     _guard_long_shift(_long, bool(body.confirm_long), body.reason or "")
+    if row.fix_id:
+        # A new time for one punch of a break change still waiting replaces the
+        # whole change: the approver must never read one time and approve another.
+        from routers import shift_breaks
+        shift_breaks.take_back(db, row.fix_id, row.employee_email)
+        row.fix_id = row.fix_text = ""
     row.pending_at = at[:19]
     row.edit_reason = ((body.reason or "").strip() + _long_note(_long))[:300]
     row.edited_by, row.edited_at, row.edit_status = email, _now_iso(), "pending"
@@ -5492,6 +5516,10 @@ def decide_punch_edit(punch_id: str, body: PunchEditDecision,
     """Approver accepts or rejects an employee's pending punch-time edit. On
     approve, the proposed time becomes the pay-effective `at` (it now counts toward
     hours). On reject, the proposal is discarded and `at` is unchanged."""
+    _fix = db.query(TimePunch.fix_id, TimePunch.employee_email).filter(TimePunch.id == punch_id).first()
+    if _fix and _fix[0]:
+        # Requests are locked before punches everywhere a break change is touched.
+        db.query(PunchRequest.id).filter(PunchRequest.employee_email == _fix[1], PunchRequest.fix_id == _fix[0]).with_for_update().all()
     row = db.query(TimePunch).filter(TimePunch.id == punch_id).with_for_update().first()
     if not row:
         raise HTTPException(404, "Punch not found")
@@ -12696,7 +12724,7 @@ def _compute_timecard(db: Session, em: str, start: str, end: str, round_min: Opt
                          # so a pending edit on a break punch was saved but never
                          # shown (Miranda, Oct 20).
                          "pendingAt": p.pending_at or "", "editStatus": p.edit_status or "",
-                         "fixId": getattr(p, "fix_id", "") or "", "fixText": getattr(p, "fix_text", "") or "",
+                         "fixId": _fix_of(p)[0], "fixText": _fix_of(p)[1],
                          "localDate": p.local_date or "",
                          "editReason": p.edit_reason or "",
                          # The employee's edit and its decision, after the fact

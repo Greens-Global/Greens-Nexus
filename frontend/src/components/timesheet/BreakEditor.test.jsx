@@ -35,7 +35,7 @@ describe('Edit Breaks', () => {
     expect(document.querySelector('[data-break-total]').textContent).toContain('8h 30m on the clock, 30 min on break - 8h 00m worked');
     save();
     await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(api.timeSetShiftBreaks.mock.calls).toEqual([['in1', { note: '', seen: ['bs', 'be'], breaks: [{ start: u('11:00'), end: u('11:30'), start_id: 'bs', end_id: 'be' }] }]]);
+    expect(api.timeSetShiftBreaks.mock.calls).toEqual([['in1', { note: '', out_id: 'out1', seen: ['bs', 'be'], breaks: [{ start: u('11:00'), end: u('11:30'), start_id: 'bs', end_id: 'be' }] }]]);
   });
 
   it('removes a break on its row, with a way back, and saves none', async () => {
@@ -47,7 +47,7 @@ describe('Edit Breaks', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove break 1' }));
     save();
     await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(api.timeSetShiftBreaks).toHaveBeenCalledWith('in1', { note: '', seen: ['bs', 'be'], breaks: [] });
+    expect(api.timeSetShiftBreaks).toHaveBeenCalledWith('in1', { note: '', out_id: 'out1', seen: ['bs', 'be'], breaks: [] });
   });
 
   it('a break end with no start is a row that asks for its start, or comes off - never on its own', async () => {
@@ -70,7 +70,7 @@ describe('Edit Breaks', () => {
     fireEvent.click(screen.getByRole('button', { name: "It didn't record" }));
     save('Send Request');
     await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(api.timeAskShiftBreaks.mock.calls).toEqual([['in1', { note: "It didn't record", confirm_long: false, seen: ['x'],
+    expect(api.timeAskShiftBreaks.mock.calls).toEqual([['in1', { note: "It didn't record", confirm_long: false, out_id: 'out1', seen: ['x'],
       breaks: [{ start: u('12:00'), end: u('12:30'), start_id: '', end_id: 'x' }] }]]);
   });
 
@@ -127,8 +127,10 @@ describe('Edit Breaks', () => {
   it('a break that never ended takes its end in one tap', async () => {
     const m = { in1: meta.in1, bs: meta.bs, out1: meta.out1 };
     const { onDone } = open({ shifts: [{ ...seg, breaks: [{ start: u('12:00'), end: seg.out, implicit: true, startId: 'bs', endId: '' }] }], punchMeta: m });
+    // Left alone it blocks nothing: there is just nothing to save yet.
     save();
-    expect(row(1).getByRole('alert').textContent).toBe('Type when the break ended.');
+    expect(screen.getByRole('alert').textContent).toBe('Nothing has changed yet.');
+    expect(row(1).getByText(/This break was never ended/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Back After 45 Min' }));
     save();
     await waitFor(() => expect(onDone).toHaveBeenCalled());
@@ -194,6 +196,24 @@ describe('the edges', () => {
     save();
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(api.timeSetShiftBreaks.mock.calls[0][1].breaks[1]).toEqual({ start: m.s2.at, end: m.e2.at, start_id: 's2', end_id: 'e2' });
+  });
+
+  it('a break the clock-out closed does not block fixing lunch', async () => {
+    const { onDone } = open({ punchMeta: { ...meta, s2: { kind: 'break_start', at: u('14:10') } } });
+    type(1, 'Break End', '12:45');
+    save();
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(api.timeSetShiftBreaks.mock.calls[0][1].breaks[1]).toEqual({ start: u('14:10'), end: '', start_id: 's2', end_id: '' });
+  });
+
+  it('reads a time typed key by key as it would read it whole', () => {
+    const m = { in1: { kind: 'in', at: u('10:00') }, bs: { kind: 'break_start', at: u('20:00') }, be: { kind: 'break_end', at: u('22:45') }, out1: { kind: 'out', at: u('23:00') } };
+    open({ shifts: [{ in: u('10:00'), inId: 'in1', out: u('23:00'), outId: 'out1', breaks: [] }], punchMeta: m });
+    const box = row(1).getByLabelText('Break Start');
+    fireEvent.focus(box);
+    ['1', '10', '101', '1015'].forEach((v) => fireEvent.change(box, { target: { value: v } }));
+    fireEvent.blur(box);
+    expect(box.value).toBe('10:15 PM');
   });
 
   it('a break after midnight on a night shift with no clock-out', () => {

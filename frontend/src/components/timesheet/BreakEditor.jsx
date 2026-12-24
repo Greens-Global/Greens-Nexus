@@ -40,10 +40,13 @@ const freshRow = (start) => { const end = addMinutes(start, 30); return { key: n
 // Save would otherwise go through with the time that was there before.
 function TimeBox({ label, value, onChange, onBad, near, win, autoFocus, bad }) {
   const [text, setText] = useState(null);   // what is being typed; null = the value as it reads
+  // A time with no AM / PM is read against what the box held BEFORE typing:
+  // "101" on the way to "1015" must not turn 10:15 PM into 10:15 AM.
+  const from = useRef(value || near);
   const commit = (t) => {
     if (t === null) return;
     if (!t.trim()) { setText(null); onBad(false); if (value) onChange(''); return; }
-    const v = typedInShift(t, value || near, win);
+    const v = typedInShift(t, from.current, win);
     if (!v) { onBad(true); return; }
     setText(null); onBad(false);
     if (v !== value) onChange(v);
@@ -52,12 +55,12 @@ function TimeBox({ label, value, onChange, onBad, near, win, autoFocus, bad }) {
     <label style={{ display: 'grid', gap: 4, fontSize: 12, color: 'var(--muted)' }}>{label}
       <input type="text" className="form-input" autoFocus={autoFocus} aria-invalid={bad || undefined}
         value={text ?? inputToTyped(value)} placeholder="12:00 PM" autoComplete="off"
-        onFocus={(e) => e.currentTarget.select()}
+        onFocus={(e) => { from.current = value || near; e.currentTarget.select(); }}
         onChange={(e) => {
           const t = e.target.value;
           setText(t); onBad(false);
           // Read as it is typed, so the length and the total follow without leaving the box.
-          const v = typedInShift(t, value || near, win);
+          const v = typedInShift(t, from.current, win);
           if (v && /\d{3}|:\d\d|[ap]/i.test(t) && v !== value) onChange(v);
         }}
         onBlur={() => commit(text)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit(text); } }}
@@ -145,7 +148,7 @@ export default function BreakEditor({ date, shifts, at = 0, add = false, punchMe
     saving.current = true;
     let got;
     try {
-      const body = { note: reason.trim(), seen: [...ids], breaks: live.map((r) => ({
+      const body = { note: reason.trim(), seen: [...ids], out_id: seg.outId || '', breaks: live.map((r) => ({
         start: rawOf(r, 'start'), end: r.end ? rawOf(r, 'end') : '', start_id: r.startId, end_id: r.end ? r.endId : '' })) };
       got = self ? await api.timeAskShiftBreaks(seg.inId, { ...body, confirm_long: !!confirmed }) : await api.timeSetShiftBreaks(seg.inId, body);
     } catch (e) {

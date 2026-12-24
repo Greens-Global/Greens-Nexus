@@ -20,7 +20,7 @@ export function shiftBreaks(seg, punchMeta = {}) {
   const t0 = ms(seg.in), t1 = seg.out ? ms(seg.out) : Infinity;
   const all = Object.entries(punchMeta).filter(([, m]) => m?.at).map(([id, m]) => ({ id, kind: m.kind, at: m.at, t: ms(m.at) }));
   // A shift with no clock-out ends at the next clock-in or clock-out there is.
-  const after = seg.out ? null : all.filter((p) => (p.kind === 'in' || p.kind === 'out') && p.id !== seg.inId && p.t >= t0).sort((a, b) => a.t - b.t)[0];
+  const after = seg.out ? null : all.filter((p) => (p.kind === 'in' || p.kind === 'out') && p.id !== seg.inId && p.t > t0).sort((a, b) => a.t - b.t)[0];
   const next = after ? after.t : Infinity;
   const nextIn = after ? after.at : '';
   const mine = all.filter((p) => (p.kind === 'break_start' || p.kind === 'break_end') && p.t >= t0 && p.t <= t1 && p.t < next)
@@ -117,11 +117,13 @@ export function breakIssues(rows, win) {
   live.forEach((r, i) => {
     const prev = live[i - 1];
     const a = rawOf(r, 'start'), z = rawOf(r, 'end'), pz = prev ? rawOf(prev, 'end') : '';
-    const kept = untouched(r) && !!a && (!!z || (!win.out && i === live.length - 1));
+    // ...one the clock-out closed included: fixing lunch must not make anyone
+    // invent an end for the break before they left.
+    const kept = untouched(r) && !!a && (!!z || i === live.length - 1);
     if (r.badStart || r.badEnd) out[r.key] = 'Type a time like 12:00 PM or 1230p.';
     else if (!a) out[r.key] = 'Type when the break started, like 12:00 PM.';
     else if (!kept && a <= win.in) out[r.key] = `It has to start after the clock-in at ${clock(win.in)}.`;
-    else if (!z && (win.out || i < live.length - 1)) out[r.key] = 'Type when the break ended.';
+    else if (!z && !kept && (win.out || i < live.length - 1)) out[r.key] = 'Type when the break ended.';
     else if (!kept && z && z <= a) out[r.key] = 'The end has to be after the start.';
     else if (!kept && (z || a) >= win.limit) {
       out[r.key] = win.why === 'out' ? `It has to end before the clock-out at ${clock(win.out)}. If they never came back, move the clock-out instead.`

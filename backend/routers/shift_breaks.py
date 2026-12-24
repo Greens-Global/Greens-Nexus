@@ -58,7 +58,12 @@ class BreakWindowIn(BaseModel):
 class ShiftBreaksIn(BaseModel):
     breaks: List[BreakWindowIn] = []
     seen: Optional[List[str]] = None   # every break punch the sheet showed
+    out_id: Optional[str] = None       # the clock-out it showed the shift with ('' = none)
     note: Optional[str] = ""
+
+
+class DeleteShiftIn(BaseModel):
+    out_id: Optional[str] = None
 
 
 class BreakRequestIn(ShiftBreaksIn):
@@ -88,15 +93,23 @@ class Shift:
         return min(ends)
 
 
-def _around(db: Session, email: str, day: str) -> list:
+def _around(db: Session, email: str, day: str, lock: bool = False) -> list:
+    """The punches a shift of `day` can reach. `lock`: held, and read as they
+    are now, so an approval landing at the same moment waits its turn."""
     d = date.fromisoformat(day[:10])
+    if lock:
+        return (db.query(TimePunch).filter(TimePunch.employee_email == email, TimePunch.voided == 0,
+                                           TimePunch.local_date >= d.isoformat(),
+                                           TimePunch.local_date <= (d + timedelta(days=2)).isoformat())
+                .order_by(TimePunch.at, TimePunch.id).with_for_update().populate_existing().all())
     return T._live_punches(db, email, d.isoformat(), (d + timedelta(days=2)).isoformat())
 
 
 def _bounds(points: list, in_id: str, in_at: str):
     """The clock-out this clock-in is paired with (None when the card pairs
-    none) and the next clock-in or clock-out after it."""
-    after = [p for p in points if p.kind in ("in", "out") and p.id != in_id and p.at >= in_at]
+    none) and the next clock-in or clock-out after it. A clock-out at the very
+    second of the clock-in closes the shift BEFORE it, never this one."""
+    after = [p for p in points if p.kind in ("in", "out") and p.id != in_id and p.at > in_at]
     nxt = min(after, key=lambda p: p.at, default=None)
     if nxt is None or nxt.kind != "out":
         return None, nxt
@@ -114,26 +127,32 @@ def _shift(row, points: list, live: list, email: str) -> Shift:
                  out=out, row=row, brks=brks)
 
 
+def _same_shift(sh: Shift, out_id: Optional[str]) -> None:
+    if out_id is not None and out_id != (sh.out.id if sh.out is not None else ""):
+        raise HTTPException(409, "This shift's times changed while you had it open. Close this and open it again.")
+
+
 def _managed(db: Session, user: dict, in_id: str):
     """(the shift a manager or HR is editing, with adjust_punch's reach; what
     its employee has asked for). Requests are locked before punches here, in
     the employee's own ask and in the decision, so no two wait on each other."""
     who = db.query(TimePunch.employee_email).filter(TimePunch.id == in_id).scalar()
     asks = _asks(db, who) if who else []
-    row = db.query(TimePunch).filter(TimePunch.id == in_id, TimePunch.voided == 0).with_for_update().first()
+    row = (db.query(TimePunch).filter(TimePunch.id == in_id, TimePunch.voided == 0).with_for_update()
+           .populate_existing().first())
     if not row or row.kind != "in":
         raise HTTPException(404, GONE)
     scope = T._visible_emails(db, user)
     if scope is not None and row.employee_email not in scope:
         raise HTTPException(403, "You can only adjust your own team's punches.")
     T._refuse_own_time(user, row.employee_email, T._OWN_EDIT)
-    live = _around(db, row.employee_email, row.local_date)
+    live = _around(db, row.employee_email, row.local_date, lock=True)
     return _shift(row, live, live, row.employee_email), asks
 
 
 def _asks(db: Session, email: str) -> list:
     return (db.query(PunchRequest).filter(PunchRequest.employee_email == email, PunchRequest.status == "pending")
-            .with_for_update().all())
+            .order_by(PunchRequest.id).with_for_update().populate_existing().all())
 
 
 def _own(db: Session, email: str, in_id: str, asks: list) -> Shift:
@@ -146,7 +165,7 @@ def _own(db: Session, email: str, in_id: str, asks: list) -> Shift:
            .with_for_update().first()) or next((p for p in pending if p.id == in_id), None)
     if row is None or row.kind != "in":
         raise HTTPException(404, GONE)
-    live = _around(db, email, row.local_date)
+    live = _around(db, email, row.local_date, lock=True)
     return _shift(row, [*live, *pending], live, email)
 
 
@@ -184,19 +203,28 @@ def _plan(sh: Shift, body: ShiftBreaksIn) -> Plan:
         rows.append(ends)
     rows.sort(key=lambda r: r[0][3])
 
+    never_ended = _open_start(sh.brks)
+
     def same(r) -> bool:
-        """Left exactly as it was: what the clock recorded is never argued with."""
-        return all(p is not None and p.at[:19] == at for _k, p, at, _t in r)
+        """Left exactly as it was: what the clock recorded is never argued
+        with - a break the clock-out closed included (fixing lunch must not
+        make anyone invent an end for the one before they left)."""
+        (_k, a, a_at, _t), (_k2, z, z_at, _t2) = r
+        if a is None or a.at[:19] != a_at:
+            return False
+        return z.at[:19] == z_at if z is not None else (not z_at and a.id == never_ended)
 
     lo, hi = T._parse_iso(sh.in_at), sh.end()
     prev = None
     for i, r in enumerate(rows):
         a, z = r[0][3], r[1][3]
         said = T._us_time(r[0][2], sh.tz)
+        if z is None and i < len(rows) - 1:
+            raise HTTPException(400, f"Say when the break that started at {said} ended.")
         if not same(r):
             if a <= lo:
                 raise HTTPException(400, f"The break at {said} has to start after the clock-in at {T._us_time(sh.in_at, sh.tz)}.")
-            if z is None and (sh.out_at or i < len(rows) - 1):
+            if z is None and sh.out_at:
                 raise HTTPException(400, f"Say when the break that started at {said} ended.")
             if z is not None and z <= a:
                 raise HTTPException(400, f"The break at {said} has to end after it starts.")
@@ -225,6 +253,17 @@ def _plan(sh: Shift, body: ShiftBreaksIn) -> Plan:
             elif p.at[:19] != at:
                 plan.moves.append((p, at))
     return plan
+
+
+def _open_start(punches: list) -> str:
+    """The id of the break start that has no end of its own, else ''."""
+    start = None
+    for p in sorted(punches, key=lambda p: p.at or ""):
+        if p.kind == "break_start" and start is None:
+            start = p
+        elif p.kind == "break_end":
+            start = None
+    return start.id if start is not None else ""
 
 
 def _counted(punches: list) -> list:
@@ -278,9 +317,11 @@ def _write(db: Session, email: str, tz: int, plan: Plan, actor: str, now: str, n
 # ── What the employee already asked for on this shift ────────────────────────
 
 def _asked_here(sh: Shift, asks: list):
-    """(requests, punches with a proposed time) about this shift's breaks."""
+    """(requests, punches with a proposed time) about this shift's breaks -
+    never the ones of a later shift, on the card or still asked for."""
     ids = {p.id for p in sh.brks}
-    lo, hi = sh.in_at, sh.out_at or sh.next_in or "9999"
+    later = [r.at[:19] for r in asks if r.action == "add" and r.punch_kind == "in" and r.at and r.at[:19] > sh.in_at]
+    lo, hi = sh.in_at, min([sh.end().strftime("%Y-%m-%dT%H:%M:%S"), *later])
     mine = [r for r in asks if (r.action == "remove" and r.target_punch_id in ids)
             or (r.action == "add" and r.punch_kind in BREAKS and lo <= (r.at or "")[:19] <= hi)]
     return mine, [p for p in sh.brks if p.edit_status == "pending" and p.pending_at]
@@ -326,6 +367,7 @@ def _withdraw(db: Session, reqs: list, edits: list, email: str, now: str) -> Non
 def set_shift_breaks(in_id: str, body: ShiftBreaksIn, user: dict = Depends(T.require_team_write),
                      db: Session = Depends(get_db)):
     sh, asks = _managed(db, user, in_id)
+    _same_shift(sh, body.out_id)
     plan = _plan(sh, body)
     if not plan.any():
         return {"changed": False, "moved": 0, "added": 0, "removed": 0}
@@ -353,11 +395,13 @@ def set_shift_breaks(in_id: str, body: ShiftBreaksIn, user: dict = Depends(T.req
 
 
 @router.post("/worked-shifts/{in_id}/delete")
-def delete_worked_shift(in_id: str, user: dict = Depends(T.require_team_write), db: Session = Depends(get_db)):
+def delete_worked_shift(in_id: str, body: Optional[DeleteShiftIn] = None, user: dict = Depends(T.require_team_write),
+                        db: Session = Depends(get_db)):
     """The clock-in, its clock-out and every break between them, together.
     Deleting only the pair left its breaks behind with no shift: off the
     screen, and back again as soon as the shift was added back."""
     sh, asks = _managed(db, user, in_id)
+    _same_shift(sh, body.out_id if body is not None else None)
     going = [sh.row, *([sh.out] if sh.out is not None else []), *sh.brks]
     days = sorted({p.local_date for p in going})
     for day in days:
@@ -387,6 +431,7 @@ def request_shift_breaks(in_id: str, body: BreakRequestIn, user: dict = Depends(
     reason = (body.note or "").strip()
     asks = _asks(db, email)
     sh = _own(db, email, in_id, asks)
+    _same_shift(sh, body.out_id)
     plan = _plan(sh, body)
     if plan.adds and T._parse_iso(sh.in_at) < datetime.now(timezone.utc) - timedelta(days=45):
         raise HTTPException(400, "That date is too far back - ask HR to add it for you.")      # as create_punch_request
@@ -447,9 +492,11 @@ def request_shift_breaks(in_id: str, body: BreakRequestIn, user: dict = Depends(
 
 def _parts(db: Session, fix_id: str, email: str):
     reqs = (db.query(PunchRequest).filter(PunchRequest.employee_email == email, PunchRequest.fix_id == fix_id,
-                                          PunchRequest.status == "pending").with_for_update().all())
+                                          PunchRequest.status == "pending").order_by(PunchRequest.id)
+            .with_for_update().populate_existing().all())
     edits = (db.query(TimePunch).filter(TimePunch.employee_email == email, TimePunch.fix_id == fix_id,
-                                        TimePunch.edit_status == "pending", TimePunch.voided == 0).with_for_update().all())
+                                        TimePunch.edit_status == "pending", TimePunch.voided == 0).order_by(TimePunch.at)
+             .with_for_update().populate_existing().all())
     return reqs, [p for p in edits if p.pending_at]
 
 
@@ -463,7 +510,7 @@ def touches_punches(db: Session, fix_id: str, email: str) -> bool:
 def decided_whole(db: Session, fix_id: str, email: str, decision: str) -> bool:
     """False only for new breaks inside a shift that is itself still waiting:
     approving those goes through the ordinary chain, which puts the clock-in
-    and clock-out in with them."""
+    and clock-out in with them (and refuses a break left outside a shift)."""
     if decision == "rejected" or touches_punches(db, fix_id, email):
         return True
     reqs, _edits = _parts(db, fix_id, email)
@@ -473,7 +520,19 @@ def decided_whole(db: Session, fix_id: str, email: str, decision: str) -> bool:
     d = date.fromisoformat(lo)
     card = T._live_punches(db, email, (d - timedelta(days=1)).isoformat(), (d + timedelta(days=2)).isoformat())
     after = [*card, *(SimpleNamespace(id=r.id, kind=r.punch_kind, at=r.at[:19]) for r in reqs)]
-    return not any(T._break_outside_shift(after, r.id) for r in reqs)
+    if not any(T._break_outside_shift(after, r.id) for r in reqs):
+        return True
+    waiting = [SimpleNamespace(id=q.id, kind=q.punch_kind, at=q.at[:19]) for q in db.query(PunchRequest).filter(
+        PunchRequest.employee_email == email, PunchRequest.status == "pending", PunchRequest.action == "add",
+        PunchRequest.punch_kind.in_(("in", "out"))).all() if q.at]
+    # Outside even with the shifts still asked for: refused in words by decide().
+    return any(T._break_outside_shift([*after, *waiting], r.id) for r in reqs)
+
+
+def is_split(db: Session, fix_id: str, email: str, ids: set) -> bool:
+    """Part of the change is in `ids` and part is not."""
+    reqs, edits = _parts(db, fix_id, email)
+    return bool(edits) or not {r.id for r in reqs} <= ids
 
 
 def decide(db: Session, fix_id: str, email: str, user: dict, decision: str, note: str = "") -> None:
@@ -492,6 +551,7 @@ def decide(db: Session, fix_id: str, email: str, user: dict, decision: str, note
         plan = Plan(want=[], moves=[(p, p.pending_at[:19]) for p in edits], adds=[(r.punch_kind, r.at[:19]) for r in adds],
                     gone=list(targets.values()))
         tz = (adds[0].tz_offset_min if adds else edits[0].tz_offset_min if edits else 0) or 0
+        day = _shift_day(db, email, [at for _p, at in plan.moves] + [at for _k, at in plan.adds] + [p.at for p in plan.gone]) or day
         days = _days(SimpleNamespace(day=day, tz=tz), plan)
         for x in days:
             T._guard_not_finalized(db, email, x)
@@ -529,6 +589,16 @@ def decide(db: Session, fix_id: str, email: str, user: dict, decision: str, note
     db.commit()
 
 
+def _shift_day(db: Session, email: str, times: list) -> str:
+    """The day the hours belong to: the clock-in's, which for a break after
+    midnight is the day before - the one that may be finalized or signed."""
+    first = min(t[:19] for t in times)
+    row = (db.query(TimePunch.local_date).filter(TimePunch.employee_email == email, TimePunch.voided == 0,
+                                                 TimePunch.kind == "in", TimePunch.at <= first)
+           .order_by(TimePunch.at.desc()).first())
+    return row[0] if row else ""
+
+
 def _still_fits(db: Session, email: str, plan: Plan, days: list) -> None:
     """The card may have changed since it was asked: approving must never
     leave a break punch that counts for nothing."""
@@ -551,6 +621,7 @@ def overtaken(db: Session, row, actor: str, now: str) -> None:
     change it was part of - approving it later would undo the manager."""
     if row.edit_status != "pending" or not row.pending_at:
         return
+    db.flush()
     reqs, edits = _parts(db, row.fix_id, row.employee_email) if row.fix_id else ([], [])
     said = f"Time set by {T._display_name(db, actor)}."
     for r in reqs:

@@ -3214,7 +3214,7 @@ function PunchEditModal({ day, email, categories = [], busy, setBusy, onDone, on
     if (!await dialog.confirm(`Delete this shift${n ? ` and its ${n === 1 ? 'break' : `${n} breaks`}` : ''}? It comes off the time sheet and out of the hours. The audit record keeps it, with who deleted it.`,
       { title: 'Delete Shift', confirmText: 'Delete Shift', danger: true })) return;
     setBusy(true);
-    try { await api.timeDeleteShift(seg.inId); toastOk?.('Shift deleted.'); onDone(); }
+    try { await api.timeDeleteShift(seg.inId, seg.outId); toastOk?.('Shift deleted.'); onDone(); }
     catch (e) { fail(e?.message || 'Could not delete the shift.'); }
     setBusy(false);
   }
