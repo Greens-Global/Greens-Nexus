@@ -5,9 +5,9 @@
 // Users see "Form W-4", "Form I-9", "Direct Deposit Authorization" - never a
 // vendor or a file name.
 export const FEDERAL_FORMS = [
-  { kind: 'w4', title: 'Form W-4', editionLabel: '2026',
+  { kind: 'w4', title: 'Form W-4', editionLabel: '2027', always: true,
     hint: 'Federal tax withholding. The employee fills it in and signs.' },
-  { kind: 'i9', title: 'Form I-9', editionLabel: '01/20/25',
+  { kind: 'i9', title: 'Form I-9', editionLabel: '01/20/25', always: true,
     hint: 'Employment eligibility. The employee completes Section 1 and signs; HR completes Section 2 after them.' },
   { kind: 'direct_deposit', title: 'Direct Deposit Authorization', editionLabel: 'v1',
     hint: 'Bank details for pay. The employee signs; the account number is kept encrypted.' },

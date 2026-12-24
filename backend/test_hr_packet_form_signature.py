@@ -52,6 +52,7 @@ class FormCase(ReviewCase):
         s = self.db.query(models.HrPacketSetting).filter_by(id="s-hire").first()
         s.doc_template_ids = ["t-offer", "t-nda", "t-india"]
         s.details_form = hpd.clean_form(FORM)
+        self.db.query(models.HrEntity).filter_by(id=CO).update({"country": "IN"})     # an India company pays in rupees
         self.db.commit()
 
     def _set_once(self, once=True):

@@ -1,6 +1,6 @@
 """The federal onboarding forms Nexus Sign can send (Neil, 11/02/2026).
 
-Three forms, each pinned to ONE edition in code: the IRS Form W-4 (2026) and
+Three forms, each pinned to ONE edition in code: the IRS Form W-4 (2027) and
 the USCIS Form I-9 (edition 01/20/25) are the official PDFs bundled as
 published - US government works, public domain - and the Direct Deposit
 Authorization is our own one-page ACH form drawn by `make_direct_deposit.py`.
@@ -35,19 +35,19 @@ MERGE_KEYS = {
 FORMS = {
     "w4": {
         "title": "Form W-4",
-        "edition": "2026",
-        "editionLabel": "2026",
+        "edition": "2027",
+        "editionLabel": "2027",
         # A W-4 is good for its calendar year; editions.py works the dates out
         # from `edition` (the year) - nothing to keep here.
         "expires": "",
-        "pdf": "fw4-2026.pdf",
-        "map": "w4_2026.json",
+        "pdf": "fw4-2027.pdf",
+        "map": "w4_2027.json",
         "roles": ["employee"],
         "us_only": True,
         "worker_types": ["employee"],
         "source_url": "https://www.irs.gov/pub/irs-pdf/fw4.pdf",
-        "sha256": "92444d8856ce55d9e25dca8b6d1420634fc68b11e1ab1f760916ea29ddd312b2",
-        "pages": 5,
+        "sha256": "46313fcddfb5c3f0d842c79f9a511e1aa61f5c561f02f7f29ed8e55aa43c269f",
+        "pages": 8,
     },
     "i9": {
         "title": "Form I-9",

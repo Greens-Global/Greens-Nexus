@@ -6,8 +6,8 @@
 import re
 import types
 import unittest
-from contextlib import nullcontext
 from unittest import mock
+from contextlib import nullcontext
 
 import egnyte_wiring
 import hire_documents as hd
@@ -27,6 +27,13 @@ PDF = b"%PDF-1.4 a scan"
 
 
 class HireDocumentsCase(OfferCase):
+    def setUp(self):
+        super().setUp()
+        # Signing the W-4 and I-9 is test_federal_forms_packets.py's.
+        forms = mock.patch.object(hpd, "FEDERAL_ALWAYS", ())
+        forms.start()
+        self.addCleanup(forms.stop)
+
     def _hire(self, rows=(LICENSE, CHECK, FORKLIFT)):
         """Offer signed; returns (hire event id, details token)."""
         offer = self._offer(wanted_docs=list(rows)).json()

@@ -16,6 +16,9 @@ function Face({ p, photos }) {
   return <span aria-hidden="true" style={{ ...base, background: 'var(--bg)', border: '1px solid var(--line)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--muted)' }}><User size={12} /></span>;
 }
 
+// A narrow box (the offer's Backup Manager) still gets a list wide enough for a name, title and email.
+const MENU_MIN = 380;
+
 // A searchable people dropdown (Sep 29): click to browse the whole list, or type
 // to narrow it by name or email. `groups` = [{ label, people: [{ email, name }] }];
 // each non-empty group gets a caption. Picking fires onPick(email) - the caller
@@ -64,7 +67,7 @@ export default function PersonSearchSelect({ groups, onPick, placeholder = 'Sear
         <ChevronDown size={14} style={{ color: 'var(--muted)', flexShrink: 0 }} />
       </div>
       <AnchoredMenu anchorRef={boxRef} open={open} onClose={close} role="listbox"
-        style={{ width: boxWidth, maxHeight: 320, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 10, boxShadow: 'var(--shadow-lg)', padding: '4px 0' }}>
+        style={{ width: Math.max(boxWidth || 0, MENU_MIN), maxHeight: 320, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 10, boxShadow: 'var(--shadow-lg)', padding: '4px 0' }}>
         {flat.length === 0 ? (
           <div style={{ padding: '9px 12px', fontSize: 13, color: 'var(--muted)' }}>
             {query ? `No one matches "${q.trim()}".` : 'No one left to add.'}
@@ -79,9 +82,9 @@ export default function PersonSearchSelect({ groups, onPick, placeholder = 'Sear
                 <button key={p.email} type="button" role="option" aria-selected={i === hi}
                   onMouseDown={ev => { ev.preventDefault(); pick(p); }} onMouseEnter={() => setHi(i)} style={optionStyle(i === hi)}>
                   <Face p={p} photos={photos} />
-                  <span style={{ fontWeight: 600 }}>{p.name || p.email}</span>
+                  <span style={{ fontWeight: 600, flexShrink: 0, maxWidth: '60%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name || p.email}</span>
                   {/* Their job title next to the name (Neil, Oct 19), then the email. */}
-                  <span style={{ color: 'var(--muted)', fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{[p.title, p.email].filter(Boolean).join(' · ')}</span>
+                  <span style={{ color: 'var(--muted)', fontSize: 12, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{[p.title, p.email].filter(Boolean).join(' · ')}</span>
                 </button>
               );
             })}

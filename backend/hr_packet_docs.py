@@ -632,8 +632,11 @@ def config_problems(db: Session, setting: HrPacketSetting, snaps: Optional[list]
     blocks = {k for snap in snaps for k in snap.signature_roles}
     # The federal forms bring their own signature boxes (Neil, 11/02/2026):
     # the person signs each one, and HR signs the I-9's Section 2 - so a
-    # step those cover is not missing a block.
-    fed = list(getattr(setting, "federal_forms", None) or [])
+    # step those cover is not missing a block. Only on an employees' packet:
+    # one that also goes to contractors sends them no forms to sign.
+    import hr_life_events as hle
+    fed = (federal_forms_of(setting, hle.country_of(db, setting.entity_id or ""))
+           if setting.worker_type == "employee" else [])
     if snaps:
         for step in flow:
             if step["action"] != "sign" or step["key"] in blocks:
@@ -642,11 +645,6 @@ def config_problems(db: Session, setting: HrPacketSetting, snaps: Optional[list]
                 continue
             if step["role"] == SUBJECT_ROLE:
                 out.append(f'No document has a signature block for The Person ("{step["key"]}") - add one in Documents.')
-            elif step["role"] == "hr" and setting.event == "hire" and setting.country == "US" \
-                    and setting.worker_type == "employee":
-                # Usually Form I-9 was just unticked: HR's step was there to sign it.
-                out.append("HR is set to sign, but nothing in this packet needs HR's signature. Tick Form I-9 on the "
-                           "Documents step, or on Who Signs change HR to Gets A Copy or remove that step.")
             else:
                 out.append(f'{role_label(step["role"])} signs as "{step["key"]}", but no document has a signature '
                            f'block for "{step["key"]}" - add one in Documents, or make the step Approves or Gets A Copy.')
@@ -1874,8 +1872,8 @@ def build_envelope(db: Session, ev, setting: HrPacketSetting, user: dict, p: dic
     # added when the flow has none.
     rows = [dict(x) for x in p["parties"]]
     kinds = federal_kinds_for(db, ev, setting)
+    hr_row = None
     if kinds:
-        hr_row = None
         if "i9" in kinds:
             hr_row = next((x for x in rows if x["role"] == "hr" and x["action"] == "sign"), None)
             if hr_row is None:
@@ -1911,7 +1909,8 @@ def build_envelope(db: Session, ev, setting: HrPacketSetting, user: dict, p: dic
     me = (user["email"] or "").lower()
     # Signs Once: the adopted signature goes on when that step's turn comes -
     # after the person, who signs first (Neil, Oct 22 2026); never at send.
-    saved = {x["key"]: x["saved"] for x in p["parties"] if x.get("saved")}
+    # Never for whoever completes the I-9's Section 2: their part is typed, not only signed.
+    saved = {x["key"]: x["saved"] for x in p["parties"] if x.get("saved") and not (hr_row and x["key"] == hr_row["key"])}
     first = next((x for x in p["parties"] if not x.get("saved")), None)
     sender_first = bool(first and first["kind"] == "internal" and first["email"] == me
                         and first["partyRole"] != "cc")
@@ -1972,17 +1971,33 @@ def federal_applies(country: str, worker_type: str) -> bool:
     return (country or "").upper() == "US" and (worker_type or "employee") == "employee"
 
 
+# The W-4 and the I-9 go to every US employee, ticked or not (Neil, 12/23/2026).
+FEDERAL_ALWAYS = ("w4", "i9")
+
+
+def federal_forms_of(setting: HrPacketSetting, company_country: str = "") -> list:
+    """The forms a hiring packet carries: what is ticked, and always the W-4
+    and I-9 on a packet for US employees (its own country, else its company's)."""
+    kinds = list(getattr(setting, "federal_forms", None) or [])
+    always = (setting.event == "hire" and setting.worker_type != "contractor"
+              and (setting.country or company_country or "").upper() == "US")
+    return clean_federal_forms([*kinds, *(FEDERAL_ALWAYS if always else ())])
+
+
 def federal_kinds_for(db: Session, ev, setting: HrPacketSetting) -> list:
-    """Which forms THIS hire's packet sends: the setting's list, when the
-    company is in the US and the hire is an employee."""
+    """Which forms THIS hire's packet sends: none unless the company is in the
+    US and the hire is an employee; then the W-4, the I-9 and what is ticked."""
     import hr_life_events as hle
-    kinds = clean_federal_forms(getattr(setting, "federal_forms", None) or [])
-    if not kinds or ev.kind != "hire":
+    if ev.kind != "hire":
         return []
-    d = ev.inputs or {}
-    if not federal_applies(hle.country_of(db, ev.entity_id or ""), hle.worker_type_of(d.get("employment_type"))):
+    return federal_kinds(setting, hle.country_of(db, ev.entity_id or ""),
+                         hle.worker_type_of((ev.inputs or {}).get("employment_type")))
+
+
+def federal_kinds(setting: Optional[HrPacketSetting], company_country: str, worker_type: str) -> list:
+    if not federal_applies(company_country, worker_type):
         return []
-    return kinds
+    return clean_federal_forms([*(getattr(setting, "federal_forms", None) or []), *FEDERAL_ALWAYS])
 
 
 def federal_merge(entity: Optional[HrEntity], start_date: str) -> dict:

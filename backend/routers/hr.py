@@ -1135,7 +1135,7 @@ def hiring_options(company_id: str = "", all_roles: bool = False,
              if all_roles or not (r.company_id or "") or (r.company_id or "") == company_id]
     if all_roles and scope is not None:        # questionnaire links: every role HR can see
         roles = [r for r in roles if not (r.company_id or "") or r.company_id in scope]
-    depts, leads = [], {}
+    depts, leads, entity = [], {}, None
     if company_id:
         entity = db.query(HrEntity).filter(HrEntity.id == company_id).first()
         if entity:
@@ -1158,6 +1158,8 @@ def hiring_options(company_id: str = "", all_roles: bool = False,
                                                         HrJobOpening.status.in_(("draft", "open", "paused")))
                  .order_by(HrJobOpening.title).all()] if company_id else [])
     return {"openings": openings,
+            # Their pay is in this company's own currency (Neil, 12/23/2026).
+            "country": ((entity.country if entity else "") or "").strip().upper()[:2],
             "roles": [{"id": r.id, "name": r.name, "department": r.department or "",
                        "companyId": r.company_id or "", "companyName": names.get(r.company_id or "", ""),
                        # No default manager on the role: its department's head (Neil, Oct 22 -

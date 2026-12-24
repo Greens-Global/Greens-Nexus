@@ -12,8 +12,10 @@
 """
 import re
 import unittest
+from unittest import mock
 
 import hr_life_events as hle
+import hr_packet_docs as hpd
 import models
 from test_hr_offer import OfferCase, _tpl
 from test_hr_packet_review import CAND, CO, HR, _doc, _p, _sig
@@ -85,6 +87,7 @@ class TypedWhileSigningTests(OfferCase):
         self.db.expire_all()
         return packet, self.db.query(models.HrSignRequest).filter_by(id=self._ev(packet.id).sign_request_id).first()
 
+    @mock.patch.object(hpd, "FEDERAL_ALWAYS", ())   # signing the W-4 and I-9 is test_federal_forms_packets.py's
     def test_details_form_and_signing_answers_land_on_the_profile(self):
         packet, req = self._to_signing({"date_of_birth": "04/12/1990", "city": "Irvine, CA", "pin_code": "92618"})
         # The packet's first document follows its contents page (12/18/2026).

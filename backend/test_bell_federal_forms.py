@@ -67,6 +67,13 @@ class Base(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         _Frozen.value = date(2027, 4, 15)
+        self._renew("w4", edition="2026", editionLabel="2026")   # the edition these dates were written against
+
+    def _renew(self, kind, **spec):
+        """Ship the next edition: the registry entry the watch reads."""
+        p = mock.patch.dict(registry.FORMS, {kind: {**registry.FORMS[kind], **spec}})
+        p.start()
+        self.addCleanup(p.stop)
 
     def bell(self, to, title, ref, *, body="", by="", priority=1):
         n = N(id=str(uuid.uuid4()), type="custom_alert", recipient=to, title=title, body=body, ref_id=ref,
@@ -91,12 +98,6 @@ class Base(unittest.TestCase):
 
 
 class EditionTests(Base):
-    def _renew(self, kind, **spec):
-        """Ship the next edition: the registry entry the watch reads."""
-        p = mock.patch.dict(registry.FORMS, {kind: {**registry.FORMS[kind], **spec}})
-        p.start()
-        self.addCleanup(p.stop)
-
     def _open_edition_bells(self):
         self.db.expire_all()
         return sorted((n.recipient, n.ref_id) for n in self.db.query(N).filter(N.ref_id.like("fedform:%")).all()

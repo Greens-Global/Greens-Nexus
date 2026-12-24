@@ -8,9 +8,11 @@ the offer (pay excepted).
 """
 import io
 import re
+from unittest import mock
 
 from pypdf import PdfReader
 
+import hr_packet_docs as hpd
 import models
 from routers import esign
 from test_hr_offer import OfferCase, _tpl
@@ -100,6 +102,10 @@ def _blank_lines(page):
 class SigningBlankTests(OfferCase):
     def setUp(self):
         super().setUp()
+        # Signing the W-4 and I-9 is test_federal_forms_packets.py's.
+        forms = mock.patch.object(hpd, "FEDERAL_ALWAYS", ())
+        forms.start()
+        self.addCleanup(forms.stop)
         _tpl(self.db, "t-reg", "New Contractor Registration", REG, DEFS, category="hr")
         self.db.commit()
         hire = next(s for s in self.client.get("/hr/packets").json()["settings"] if s["id"] == "s-hire")
