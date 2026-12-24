@@ -952,17 +952,15 @@ def _version(db: Session, c: SimpleNamespace, res: dict, me: str) -> models.Acco
     return v
 
 
-def _help(res: dict) -> Optional[dict]:
+def _help(res: dict, base: dict) -> Optional[dict]:
     if not res["error"] or res["outcome"] == "held":
         return None
-    if re.search(r"partially editable transaction", res["error"], re.I):
-        return {"what": "Intacct has this charge paid or reconciled, so it only lets the account and the memo change here.",
-                "fix": "Put the other fields back and post again, or reopen the reconciliation in Intacct first.", "raw": res["error"]}
     if re.search(r"no longer active|only edit active accounts", res["error"], re.I):
         m = re.search(r"Account (\S+) on line", res["error"])
         return {"what": f"{f'Account {m.group(1)}' if m else 'An account'} on this entry is not active in Intacct any more, and Intacct takes no change to the entry while it is there.",
                 "fix": "Make the account active in Intacct, or move that line to another account, then post again.", "raw": res["error"]}
-    return ama_push_help.explain(res["error"], check=res["outcome"] == "check", row=None, other="")
+    return ama_push_help.explain(res["error"], check=res["outcome"] == "check", row=None, other="",
+                                 charge=ama_push_help.charge_of(base, res["sent"]) if (base or {}).get("charge") else None)
 
 
 def _finish(c: SimpleNamespace, res: dict, me: str, ledger: list, ama: set, was: str = POSTING) -> dict:
@@ -986,7 +984,7 @@ def _finish(c: SimpleNamespace, res: dict, me: str, ledger: list, ama: set, was:
         else:
             d.state, d.plan = EDITING, {}
         db.commit()
-        return {"outcome": out, "error": res["error"], "help": _help(res), "version": vid, "state": d.state, "rev": d.rev, "entryNo": d.entry_no}
+        return {"outcome": out, "error": res["error"], "help": _help(res, c.base), "version": vid, "state": d.state, "rev": d.rev, "entryNo": d.entry_no}
     finally:
         db.close()
 

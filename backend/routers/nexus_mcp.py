@@ -24,6 +24,7 @@ which stays Build Mode only, and shares no token with it.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -40,11 +41,12 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import auth
+import mcp_pictures
 import models
 import nexus_mcp_marketing as M
 import nexus_mcp_tools as T
 import nexus_mcp_write as W
-from database import get_db
+from database import SessionLocal, get_db
 
 log = logging.getLogger("nexus_mcp")
 router = APIRouter(prefix="/nexus-mcp", tags=["Nexus MCP"])
@@ -245,13 +247,15 @@ def _err(mid, code: int, message: str) -> dict:
 def _write(mid, name: str, args: dict, user: dict, db: Session, bg: BackgroundTasks, app: str = "", only=None) -> dict:
     """A write tool. W.call commits what it writes; a refusal comes back as
     the tool's error text, in words the assistant can pass on."""
-    text, failed = W.check_args(name, args), True
+    text, failed, look = W.check_args(name, args), True, None
     if not text:
         _audit(db, user, name, str(args.get("id") or args.get("task_id") or args.get("ticket_id") or ""),
                kind="update")
         db.commit()
         try:
-            text, failed = json.dumps(W.call(name, args, user, db, bg, app, only), default=str), False
+            out = W.call(name, args, user, db, bg, app, only)
+            look = out.pop("_look", None)     # a picture it just drew, for the assistant to check
+            text, failed = json.dumps(out, default=str), False
         except HTTPException as exc:
             text = str(exc.detail)
         except Exception:                     # noqa: BLE001 - never a stack trace to the caller
@@ -259,7 +263,8 @@ def _write(mid, name: str, args: dict, user: dict, db: Session, bg: BackgroundTa
             text = "Nexus could not make that change just now. Check Nexus before trying again."
         finally:
             db.rollback()
-    return _ok(mid, {"content": [{"type": "text", "text": text}], "isError": failed})
+    shown = [{"type": "image", "data": base64.b64encode(look).decode(), "mimeType": "image/jpeg"}] if look else []
+    return _ok(mid, {"content": [{"type": "text", "text": text}, *shown], "isError": failed})
 
 
 def _call(mid, params: Any, user: dict, db: Session, bg: BackgroundTasks | None = None) -> dict:
@@ -335,3 +340,27 @@ def mcp(background_tasks: BackgroundTasks, msg: Any = Body(default=None), user: 
 @router.get("/mcp")
 def mcp_stream(user: dict = Depends(require_mcp_token)):
     return Response(status_code=405, headers={"Allow": "POST"})
+
+
+# ── a picture for a Teams message (12/23/2026, mcp_pictures.py) ──────────────
+def _keep_picture(ticket: str, raw: bytes) -> dict:
+    email, pid = mcp_pictures.read_ticket(ticket)
+    with SessionLocal() as db:                # taken off a list since the ticket was made: refused
+        if not allowed(email, db) or not W.enabled_for(email):
+            raise HTTPException(403, "Making changes through an AI assistant is not turned on for you")
+    return mcp_pictures.store(email, pid, raw)
+
+
+@router.put("/pictures/{ticket}", status_code=201)
+async def put_picture(ticket: str, request: Request):
+    """The one-time address `add_picture` gives: the ticket in it is the
+    permission, so no token travels in a command line. Stores, never reads."""
+    if not enabled():
+        raise HTTPException(404, "Not Found")
+    mcp_pictures.read_ticket(ticket)          # before a byte of the body is read
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > mcp_pictures.MAX_UPLOAD:
+            raise HTTPException(413, "That picture is too large. Send one under 15 MB.")
+    return await asyncio.to_thread(_keep_picture, ticket, bytes(raw))

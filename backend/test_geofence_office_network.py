@@ -122,10 +122,10 @@ class OfficeNetworkTest(unittest.TestCase):
         self.assertFalse(timeclock._ip_in("not-an-ip", OFFICE_IP))
 
     # ── learned with no typing (Pranshu, 12/01/2026) ─────────────────────────
-    def _teach(self, ip, email, day, fix=PHONE, status="in_fence", site=None):
+    def _teach(self, ip, email, day, fix=PHONE, status="in_fence", site=None, dist=0):
         self.db.add(TimePunch(id=str(uuid.uuid4()), employee_email=email, kind="in", at=f"{day}T16:30:00",
                               local_date=day, tz_offset_min=0, lat=fix[0], lng=fix[1], accuracy_m=fix[2],
-                              ip=ip, geo_status=status, work_site_id=site or self.site,
+                              ip=ip, geo_status=status, work_site_id=site or self.site, distance_m=dist,
                               source="web", created_by=email, created_at=f"{day}T16:30:00"))
         self.db.commit()
         timeclock._learned_cache.clear()
@@ -155,8 +155,19 @@ class OfficeNetworkTest(unittest.TestCase):
         carrier = "4.2.5.22"
         for who in ("a@greensglobal.com", "b@greensglobal.com", "c@greensglobal.com"):
             self._teach(carrier, who, self._days_ago(2))
-        self._teach(carrier, "d@greensglobal.com", self._days_ago(1), fix=FAR_GPS, status="out_of_fence")
+        self._teach(carrier, "d@greensglobal.com", self._days_ago(1), fix=FAR_GPS, status="out_of_fence", dist=2000)
         self.assertEqual(self.judge(DESKTOP, carrier)["geo_status"], "out_of_fence")
+
+    def test_a_near_miss_from_the_office_desk_does_not_unlearn_it(self):
+        # Prod 12/15/2026: a desktop's 100 m guess, 416 m from GS Murrieta, from the store's
+        # own address, turned every later desk punch there "Out of Location".
+        store_ip = "4.2.5.26"
+        for who in ("a@greensglobal.com", "b@greensglobal.com"):
+            self._teach(store_ip, who, self._days_ago(3))
+        edge = (DESKTOP[0], DESKTOP[1], timeclock.ROUGH_FIX_M)
+        self._teach(store_ip, "c@greensglobal.com", self._days_ago(1), fix=edge, status="out_of_fence", dist=416)
+        self.assertEqual(self.judge(DESKTOP, store_ip)["geo_status"], "in_fence")
+        self.assertEqual(self.judge(None, store_ip)["geo_status"], "in_fence")
 
     def test_rough_punches_and_old_punches_never_teach(self):
         new_ip = "4.2.5.23"

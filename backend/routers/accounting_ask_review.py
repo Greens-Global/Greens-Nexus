@@ -44,7 +44,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -971,7 +971,7 @@ async def _plan(rvs: list[dict], use_intacct: bool, closed: str, me: str) -> lis
         key = str(batch.get("recordNo") or rv["entryId"])
         g = groups.get(key)
         if g is None:
-            g = groups[key] = {"key": key, "batch": batch, "targets": [], "problems": list(ama_review.entry_problems(batch, closed)), "done": [], "ids": []}
+            g = groups[key] = {"key": key, "batch": batch, "targets": [], "problems": list(ama_review.entry_problems(batch, closed, links_apart=True)), "done": [], "ids": []}
         elif ama_review.fingerprint(batch) != ama_review.fingerprint(g["batch"]):
             g["problems"].append("The entry changed while it was being read. Preview again.")
         g["ids"].append(rv["id"])
@@ -997,6 +997,7 @@ async def _plan(rvs: list[dict], use_intacct: bool, closed: str, me: str) -> lis
             g["problems"] += why
         else:
             update = ama_review.edit_update(b, g["targets"], by) if g["targets"] else {}
+            g["problems"] += ama_review.link_problems(b, g["targets"], update)
             if update and not ama_review.amounts_unchanged(b, update, memo_lines, changed):
                 g["problems"].append("The change would alter an amount or another field. Nothing was changed.")
             if update and (b.get("interEntity") or ama_review.moves_location(b, g["targets"])):
@@ -1087,9 +1088,10 @@ async def preview(body: PreviewBody, who: dict = Depends(caller)):
             "heldIds": sorted(set(ids) - set(push_ids)), "entries": [_public(e) for e in plan]}
 
 
-def _help(outcome: str, error: str, row: Optional[dict], before: Optional[dict]) -> Optional[dict]:
+def _help(outcome: str, error: str, row: Optional[dict], before: Optional[dict], sent: Optional[dict]) -> Optional[dict]:
     """What a push's error means and how to fix it (ama_push_help)."""
-    return ama_push_help.explain(error, check=outcome == "unconfirmed", row=row, other=ama_push_help.other_side(before, row))
+    return ama_push_help.explain(error, check=outcome == "unconfirmed", row=row, other=ama_push_help.other_side(before, row),
+                                 charge=ama_push_help.charge_of(before, sent))
 
 
 def _result(res: dict) -> dict:
@@ -1098,7 +1100,7 @@ def _result(res: dict) -> dict:
     row = {"amount": rv.get("amount"), "location": rv.get("entityCode") or "",
            "toLocation": (ama_review.field_changes(rv).get("LOCATION") or {}).get("id", "") if rv else ""}
     return {"entryNo": res["entry"].get("entryNo") or "", "key": res["entry"]["key"], "outcome": res["outcome"], "error": res["error"],
-            "help": _help(res["outcome"], res["error"], row, res.get("before"))}
+            "help": _help(res["outcome"], res["error"], row, res.get("before"), res.get("sent"))}
 
 
 def _log(db: Session, **kw) -> None:
@@ -1145,6 +1147,7 @@ async def _send_planned(f: dict, res: dict, live: bool) -> dict:
                 off = ama_review.verify_after(f["update"], after, set(f.get("memoLines") or []), changed, f.get("parents"))
                 if ama_review.records_moved(f["before"], after):       # only then is the chart asked which accounts are a bank's
                     off += ama_review.records_moved(f["before"], after, changed, await _bank_accounts())
+                off += ama_review.links_moved(f["before"], after)
                 res["outcome"], res["error"] = ("unconfirmed", " ".join(off)) if off else ("edited", "")
             except intacct_client.IntacctError as e:
                 res["outcome"], res["error"] = "unconfirmed", f"Intacct took the update, but reading the entry back failed: {e}"
@@ -1297,7 +1300,10 @@ async def push_batch(body: PushBody, who: dict = Depends(caller)):
         return _record(results, me, reach, preview_id, live, use_intacct)
     reviews = await asyncio.to_thread(finish)
     summary = [_result(res) for res in results]
-    if any(s["outcome"] in ("failed", "stale", "unconfirmed") for s in summary) and len(ids) == 1:
+    # An unconfirmed push is answered like any result, never as an error: Intacct
+    # took it, and an error read "Did not go through" and left the line ready to
+    # push again (Charmi, 12/23/2026, IA-1311080).
+    if any(s["outcome"] in ("failed", "stale") for s in summary) and len(ids) == 1:
         bad = summary[0]
         raise HTTPException(status_code=424 if bad["outcome"] != "stale" else 409, detail=ama_push_help.sentence(bad["help"]) or "The push did not go through.")
     return {"dryRun": not live, "results": summary, "reviews": reviews, **({"review": reviews[0]} if len(reviews) == 1 else {})}
@@ -1522,18 +1528,23 @@ def _ready_changes(r: models.AccountingAmaLineReview) -> list[dict]:
 
 
 def _last_read(db: Session, rows: list) -> dict:
-    """{review id: its entry as the last push read it}, for the changes whose
-    last push did not go through (it names the entry's other side)."""
+    """{review id: (its entry as the last push read it, what that push sent)},
+    for the changes whose last push did not go through (it names the entry's
+    other side and what Intacct held about a card charge). A charge pushed on
+    its own is logged under its card transaction, so its entry number is
+    looked for too."""
     keys = {re.sub(r"^IA-", "", r.entry_no or "") for r in rows} - {""}
+    numbers = {r.entry_no for r in rows if r.entry_no}
     if not keys:
         return {}
     out: dict = {}
     want = {r.id for r in rows}
-    for x in (db.query(models.AccountingAmaPushLog).filter(models.AccountingAmaPushLog.entry_key.in_(keys))
+    for x in (db.query(models.AccountingAmaPushLog)
+              .filter(or_(models.AccountingAmaPushLog.entry_key.in_(keys), models.AccountingAmaPushLog.entry_no.in_(numbers)))
               .order_by(models.AccountingAmaPushLog.at.desc()).all()):
         for i in x.review_ids or []:
             if i in want:
-                out.setdefault(i, x.before or {})
+                out.setdefault(i, (x.before or {}, x.sent or {}))
     return out
 
 
@@ -1565,7 +1576,7 @@ async def push_ready(who: dict = Depends(caller)):
                 o = ama_review.review_out(r, names, who_push)
                 o.pop("history", None)
                 if r.id in read:
-                    o["pushHelp"] = _help("unconfirmed" if r.reclass_status == CHECK else "", r.push_error, ama_push_help.row_of(r), read[r.id])
+                    o["pushHelp"] = _help("unconfirmed" if r.reclass_status == CHECK else "", r.push_error, ama_push_help.row_of(r), *read[r.id])
                 o["changes"] = _ready_changes(r)
                 o["undoOf"] = r.undo_of or ""
                 o["blocked"] = "Another bookkeeper has to approve a change you proposed." if own_blocked and (r.proposed_by or "").lower() == me else ""
@@ -1659,7 +1670,7 @@ def _history_rows(db: Session, logs: list, reach: Optional[set]) -> list[dict]:
         out.append({
             "id": x.id, "at": x.at, "day": _pacific_day(x.at), "by": x.by, "entryKey": x.entry_key, "entryNo": x.entry_no,
             "mode": x.mode, "source": x.source, "outcome": x.outcome, "group": OUTCOME_GROUP.get(x.outcome, x.outcome), "error": x.error or "",
-            "help": _help(x.outcome, x.error, ama_push_help.row_of(first) if first else None, x.before),
+            "help": _help(x.outcome, x.error, ama_push_help.row_of(first) if first else None, x.before, x.sent),
             "reviewIds": list(x.review_ids or []), "entity": (first.entity_code if first else "") or "",
             "description": (first.description if first else "") or "", "date": (first.entry_date if first else "") or "",
             "lines": [{"reviewId": c.get("reviewId") or "", "lineNo": c.get("lineNo") or "", "amount": c.get("amount") or 0,

@@ -207,8 +207,47 @@ def find_line(batch: dict, rv: dict, intacct_record: str = "") -> Optional[int]:
     return hits[0] if len(hits) == 1 else None
 
 
-def entry_problems(batch: dict, closed_through: str) -> list[str]:
-    """Why this entry may not be edited from Nexus at all ([] = it may)."""
+# ── An entry linked to a schedule (Urmi, 12/25/2026, IA-1311494) ─────────────
+# An amortization entry carries RPESENTRY and RPESENTRYGLBATCH on its header:
+# Intacct's own links to what made it. A change of the MEMO alone touches
+# neither: every line goes back by its own record number, so nothing is made
+# again, and the links are left off the update (Intacct keeps a header field
+# that is not sent). They are read back after the push all the same, and one
+# that moved is Check In Intacct, never Pushed. Any other change on such an
+# entry (account, vendor, location ...) could put the books out of step with
+# the schedule, so it is held.
+def _memo_only(rv: dict) -> bool:
+    return bool(new_memo(rv)) and target_account(rv) == rv["accountNo"] and not field_changes(rv)
+
+
+def link_problems(batch: dict, targets: list[tuple[int, dict]], update: dict) -> list[str]:
+    """Why a push on an entry with schedule links is held ([] = it may go)."""
+    links = batch.get("links") or {}
+    if not links or not targets:
+        return []
+    if all(_memo_only(rv) for _, rv in targets) and update.get("lineRecords"):
+        return []
+    return [f"This entry is linked to a schedule in Intacct, such as an amortization schedule ({', '.join(sorted(links))}). "
+            "Nexus can change only the memo on it. Make this change in Intacct."]
+
+
+def links_moved(before: dict, after: dict) -> list[str]:
+    """After a push on a linked entry: a link that changed, or a line that was
+    made again ([] = both are as they were)."""
+    was = before.get("links") or {}
+    if not was:
+        return []
+    now = after.get("links") or {}
+    out = [f"The schedule link {k} was {was.get(k) or '(none)'}, Intacct now reads {now.get(k) or '(none)'}."
+           for k in sorted(set(was) | set(now)) if was.get(k) != now.get(k)]
+    if [str(ln.get("recordNo")) for ln in before.get("lines") or []] != [str(ln.get("recordNo")) for ln in after.get("lines") or []]:
+        out.append("The lines of this scheduled entry have different record numbers in Intacct. Check that its schedule still shows it.")
+    return out
+
+
+def entry_problems(batch: dict, closed_through: str, links_apart: bool = False) -> list[str]:
+    """Why this entry may not be edited from Nexus at all ([] = it may).
+    `links_apart` = the caller asks link_problems about its schedule links."""
     if card_route(batch):
         return card_problems(batch, closed_through)
     out = []
@@ -217,8 +256,10 @@ def entry_problems(batch: dict, closed_through: str) -> list[str]:
         out.append("The entry has fewer than two lines.")
     if any(not str((ln.get("carry") or {}).get(k) or "").strip() for ln in lines for k in ("ACCOUNTNO", "TR_TYPE", "TRX_AMOUNT")):
         out.append("A line of the entry was read without its account, side or amount. Nothing was changed.")
-    if batch.get("uncarried"):
-        out.append(f"The entry carries {', '.join(batch['uncarried'])}, which Nexus does not send back. Make this change in Intacct.")
+    apart = (batch.get("links") or {}) if links_apart else {}
+    head = [f for f in batch.get("uncarried") or [] if f not in apart]
+    if head:
+        out.append(f"The entry carries {', '.join(head)}, which Nexus does not send back. Make this change in Intacct.")
     odd = sorted({f for ln in lines for f in ln.get("uncarried") or []})
     if odd:
         out.append(f"A line carries {', '.join(odd)}, which Nexus does not send back. Make this change in Intacct.")
@@ -366,6 +407,13 @@ def _card_hits(batch: dict, idx: int) -> list[tuple[int, int]]:
             if dept and w.get("DEPARTMENTID") and w["DEPARTMENTID"] != dept:
                 continue
             hits.append((ti, li))
+    if len(hits) > 1:
+        # A charge and a credit of the same amount (12/25/2026, IA-1213711: a
+        # 0.99 credit): on a card transaction a credit is the negative line, so
+        # the summary line's own side tells them apart. Two on the same side
+        # still answer twice, and nothing is sent.
+        side = signed(ln)
+        hits = [(t, i) for t, i in hits if _r2(batch["card"][t]["lines"][i]["write"].get("PAYMENTAMOUNT")) * side > 0] or hits
     return hits
 
 

@@ -103,6 +103,25 @@ class CardMemoTests(unittest.TestCase):
         self.assertEqual(cards.words_for(b, "9001"), AMAZON)
         self.assertIsNone(ama_review.card_line_of(b, 0)[0])      # a push still refuses to pick between them
 
+    def test_a_charge_and_a_credit_of_the_same_amount_are_told_apart_by_their_side(self):
+        """IA-1213711: 60.23 of charges, one of them 0.99, and a 0.99 credit."""
+        b = {"module": "11.CM", "prBatchKey": "777", "lines": [
+            {"recordNo": "9001", "accountNo": "63501", "trType": 1, "amount": 60.23, "location": "30001", "department": "1000"},
+            {"recordNo": "9002", "accountNo": "63501", "trType": -1, "amount": 0.99, "location": "30001", "department": "1000"}]}
+        charge, credit = card(0.99, "KINDLE", loc="30001", record="841"), card(-0.99, "POINTS", loc="30001", record="842")
+        b["card"] = [card(59.24, "OTHER", loc="30001", record="840"), charge, credit]
+        self.assertEqual(ama_review.card_line_of(b, 1), ((2, 0), ""))
+        self.assertEqual(cards.words_for(b, "9002"), "POINTS")
+        self.assertEqual([c["id"] for c in cards.charges_of(b, "9002")["list"]], ["cc:8421"])   # the list names the same one
+        b["lines"][1]["trType"] = 1
+        self.assertEqual(ama_review.card_line_of(b, 1), ((1, 0), ""))
+        # Alike on the same side, or no side to read: never a guess.
+        b["lines"][1]["trType"] = -1
+        b["card"] = [credit, card(-0.99, "POINTS", loc="30001", record="843"), charge]
+        self.assertIsNone(ama_review.card_line_of(b, 1)[0])
+        b["card"] = [charge, card(0.99, "KINDLE", loc="30001", record="844")]
+        self.assertIsNone(ama_review.card_line_of(b, 1)[0])
+
     def test_only_a_summary_line_with_no_words_is_looked_up(self):
         self.assertEqual(self.look([row(memo="Its own words"), row(description="Printer paper"), row(charge=True)]), 0)
         self.assertEqual(self.entries, [])

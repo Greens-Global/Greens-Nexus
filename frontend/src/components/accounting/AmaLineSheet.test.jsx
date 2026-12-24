@@ -44,6 +44,7 @@ vi.mock('../../api', () => ({
     previewAskPush: vi.fn(),
     pushAskBatch: vi.fn(),
     pushAskNow: vi.fn(),
+    markAskChecked: vi.fn(),
     getAccountingPrefs: vi.fn(async () => ({ prefs: {} })),
     saveAccountingPrefs: vi.fn(async () => ({})),
   },
@@ -158,6 +159,30 @@ describe('one line', () => {
     await waitFor(() => expect(body.getByText('Now in Intacct')).toBeTruthy());
     expect(body.getByText('63501 ? Ask My Accountant')).toBeTruthy();       // the original stays in view
     expect(onReviewSaved).toHaveBeenLastCalledWith('L1', expect.objectContaining({ status: 'Pushed' }));
+  });
+
+  // Charmi, 12/23/2026 (IA-1311080): "Did not go through. The change went through ..."
+  it('a push Intacct took but renumbered says so once, offers no second push, and is marked checked here', async () => {
+    const saved = review({ toAccount: '71100', toAccountTitle: 'General' });
+    const pushHelp = { what: 'The change went through, but Intacct renumbered a line.', fix: 'Do not push it again.', raw: '', inIntacct: true };
+    const check = { ...saved, status: 'Check In Intacct', readyToPush: false, pushError: 'new record numbers', pushHelp };
+    api.getAskEntryChanges.mockImplementation(async () => ({ changes: [saved], mayStage: true }));
+    api.previewAskPush.mockResolvedValue({ previewId: 'P1', pushIds: ['R1'], entries: [{ key: '4477', entryNo: '4477', problems: [] }], live: true });
+    api.pushAskBatch.mockResolvedValue({ results: [{ key: '4477', entryNo: '4477', outcome: 'unconfirmed', error: 'new record numbers', help: pushHelp }], reviews: [check] });
+    api.markAskChecked.mockResolvedValue({ ...check, status: 'Pushed', pushMode: 'edit', pushError: '', pushHelp: null });
+    sheet();
+    const body = within(screen.getByTestId('ama-line'));
+    const previewBtn = await body.findByRole('button', { name: 'Preview Change' });
+    await act(async () => { fireEvent.click(previewBtn); });
+    await act(async () => { fireEvent.click(body.getByRole('button', { name: 'Approve & Push To Intacct' })); });
+    expect(await body.findAllByText(/The change went through, but Intacct renumbered a line/)).toHaveLength(1);
+    expect(body.queryByText(/did not go through/i)).toBeNull();
+    expect(body.queryByRole('button', { name: 'Preview Change' })).toBeNull();
+    expect(body.queryByRole('button', { name: /Push To Intacct/ })).toBeNull();
+    await act(async () => { fireEvent.click(body.getByRole('button', { name: 'Checked In Intacct' })); });
+    expect(api.markAskChecked).toHaveBeenCalledWith('R1');
+    expect(body.queryByRole('button', { name: 'Checked In Intacct' })).toBeNull();
+    expect(body.getByText('Now in Intacct')).toBeTruthy();
   });
 
   it('asks before typed changes are lost', async () => {

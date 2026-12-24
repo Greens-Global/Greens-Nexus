@@ -592,7 +592,7 @@ def _ip_in(ip: str, spec: str) -> bool:
 # locations"): an address is a location's when PRECISE GPS punches from it put
 # people inside that location's fence - at least LEARN_MIN_PEOPLE different
 # people or LEARN_MIN_DAYS different days in the last LEARN_WINDOW_DAYS - and
-# no precise punch from it ever landed outside a fence. A phone carrier's
+# no precise punch from it ever landed far from every site. A phone carrier's
 # shared address (one person, one day, seen all over a region) never
 # qualifies; a rough punch never teaches, so the rule cannot feed itself.
 # Prod, 12/01/2026: every store's address qualifies (Temecula 5 people / 29
@@ -600,6 +600,11 @@ def _ip_in(ip: str, spec: str) -> bool:
 LEARN_WINDOW_DAYS = 60
 LEARN_MIN_PEOPLE = 2
 LEARN_MIN_DAYS = 3
+# Only a punch this far from the nearest site proves an address is shared. A
+# near miss from the office itself is a computer's guess at the edge of
+# "precise" (prod, 12/15/2026: one 100 m desktop fix 416 m from GS Murrieta,
+# from the store's own address, unlearned it for every desk punch there).
+SHARED_AWAY_M = 1000
 _LEARN_TTL_SEC = 600
 _learned_cache: dict = {}   # ip -> (expires, frozenset of site ids); per worker
 
@@ -611,14 +616,15 @@ def _learned_site_ids(db: Session, ip: str) -> frozenset:
     if hit and hit[0] > now:
         return hit[1]
     since = (datetime.now(timezone.utc) - timedelta(days=LEARN_WINDOW_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
-    rows = (db.query(TimePunch.work_site_id, TimePunch.geo_status, TimePunch.employee_email, TimePunch.local_date)
+    rows = (db.query(TimePunch.work_site_id, TimePunch.geo_status, TimePunch.employee_email, TimePunch.local_date,
+                     TimePunch.distance_m)
             .filter(TimePunch.ip == ip, TimePunch.voided == 0, TimePunch.at >= since,
                     TimePunch.lat != "", TimePunch.accuracy_m > 0, TimePunch.accuracy_m <= ROUGH_FIX_M)
             .all())
     seen: dict = {}
     shared = False
-    for site_id, status, email, day in rows:
-        if status in ("out_of_fence", "no_site"):
+    for site_id, status, email, day, dist in rows:
+        if status == "no_site" or (status == "out_of_fence" and int(dist or 0) > SHARED_AWAY_M):
             shared = True          # precise GPS put someone elsewhere on this address
             break
         if status == "in_fence" and site_id:
