@@ -959,7 +959,7 @@ async def _plan(rvs: list[dict], use_intacct: bool, closed: str, me: str) -> lis
         key = str(batch.get("recordNo") or rv["entryId"])
         g = groups.get(key)
         if g is None:
-            g = groups[key] = {"key": key, "batch": batch, "targets": [], "problems": list(ama_review.entry_problems(batch, closed)), "done": [], "ids": []}
+            g = groups[key] = {"key": key, "batch": batch, "targets": [], "problems": list(ama_review.entry_problems(batch, closed, links_apart=True)), "done": [], "ids": []}
         elif ama_review.fingerprint(batch) != ama_review.fingerprint(g["batch"]):
             g["problems"].append("The entry changed while it was being read. Preview again.")
         g["ids"].append(rv["id"])
@@ -985,6 +985,7 @@ async def _plan(rvs: list[dict], use_intacct: bool, closed: str, me: str) -> lis
             g["problems"] += why
         else:
             update = ama_review.edit_update(b, g["targets"], by) if g["targets"] else {}
+            g["problems"] += ama_review.link_problems(b, g["targets"], update)
             if update and not ama_review.amounts_unchanged(b, update, memo_lines, changed):
                 g["problems"].append("The change would alter an amount or another field. Nothing was changed.")
             if update and ama_review.moves_location(b, g["targets"]):
@@ -1132,6 +1133,7 @@ async def _send_planned(f: dict, res: dict, live: bool) -> dict:
                 changed = {int(i): set(v) for i, v in (f.get("changedFields") or {}).items()}
                 off = ama_review.verify_after(f["update"], after, set(f.get("memoLines") or []), changed, f.get("parents"))
                 off += ama_review.records_moved(f["before"], after)
+                off += ama_review.links_moved(f["before"], after)
                 res["outcome"], res["error"] = ("unconfirmed", " ".join(off)) if off else ("edited", "")
             except intacct_client.IntacctError as e:
                 res["outcome"], res["error"] = "unconfirmed", f"Intacct took the update, but reading the entry back failed: {e}"

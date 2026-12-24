@@ -379,6 +379,12 @@ _READ_ONLY_ENDINGS = ("NAME", "TITLE", "KEY", "DIMKEY", "_URL", "_NO")
 # with the entry; the JOURNAL itself is carried.
 _READ_ONLY_STARTS = ("MEGAENTITY", "WHEN", "CREATEDBY", "MODIFIEDBY", "BASE", "JOURNAL_")
 _NUM = re.compile(r"^\d{1,20}$")
+# Links Intacct keeps on an entry's HEADER to the schedule that made it
+# (12/25/2026, IA-1311494, an amortization entry). They stay in `uncarried` -
+# Nexus never writes them - and what they held is read into the entry's
+# `links`, so a memo-only push can leave them off and read them back
+# (ama_review.link_problems / links_moved).
+BATCH_LINKS = ("RPESENTRY", "RPESENTRYGLBATCH")
 
 
 def _uncarried(row: dict, carried: tuple) -> list:
@@ -498,7 +504,9 @@ def _read_batch(conn, batch_key: str) -> dict:
     head = heads[0]
     lines = sorted((_gl_line(r) for r in _query_all(conn, "GLENTRY", f"BATCHNO = '{batch_key}'")), key=_line_sort)
     carry = {k: head[k] for k in BATCH_CARRY if str(head.get(k) or "").strip()}
+    links = {k: str(head[k]).strip() for k in BATCH_LINKS if str(head.get(k) or "").strip()}
     return {
+        **({"links": links} if links else {}),
         "recordNo": head.get("RECORDNO", "") or batch_key, "batchNo": head.get("BATCHNO", "") or head.get("BATCH_NUMBER", ""),
         "journal": head.get("JOURNAL", ""), "date": _iso_us(head.get("BATCH_DATE", "")), "title": head.get("BATCH_TITLE", ""),
         "state": head.get("STATE", ""), "module": head.get("MODULE", ""), "whenModified": head.get("WHENMODIFIED", ""),
