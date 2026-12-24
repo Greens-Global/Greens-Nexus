@@ -5,9 +5,16 @@ Profile > Phone Notifications), lists their devices, or removes one. The
 config call tells the browser whether the server has keys at all and which
 public key to subscribe with. Everything is scoped to the caller's own email;
 nobody manages another person's devices.
+
+The iPhone app (Dec 2026) registers its APNs device token the same way:
+POST /push/apns after sign-in and on every launch (an upsert by token), POST
+/push/apns/remove at sign-out. A token is accepted whether or not the APNs
+key is on this server yet, so the devices are ready the day it is. Signed in
+by the app's Bearer ID token, like every other route it calls.
 """
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
@@ -17,10 +24,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+import apns
 import push
 from auth import get_current_user
 from database import get_db
-from models import NexusPushSubscription
+from models import NexusApnsDevice, NexusPushSubscription
 
 router = APIRouter(prefix="/push", tags=["push"])
 
@@ -115,3 +123,65 @@ def my_subscriptions(user: dict = Depends(get_current_user), db: Session = Depen
     rows = (db.query(NexusPushSubscription).filter(NexusPushSubscription.email == _me(user))
             .order_by(NexusPushSubscription.created_at).all())
     return [_row(s) for s in rows]
+
+
+# ── iPhone (APNs) ────────────────────────────────────────────────────────────
+
+_APNS_TOKEN = re.compile(r"^[0-9a-f]{32,200}$")
+
+
+class ApnsIn(BaseModel):
+    token: str
+    bundle_id: str
+    environment: str = "production"
+
+
+class ApnsRemoveIn(BaseModel):
+    token: str
+
+
+def _apns_token(raw: str) -> str:
+    tok = re.sub(r"[\s<>]", "", raw or "").lower()
+    if not _APNS_TOKEN.match(tok):
+        raise HTTPException(400, "That does not look like an iPhone device token.")
+    return tok
+
+
+@router.post("/apns")
+def register_apns(body: ApnsIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Upsert the caller's iPhone by token. A token that belonged to someone
+    else (a shared phone, a new sign-in) moves to the caller."""
+    tok = _apns_token(body.token)
+    bundle = (body.bundle_id or "").strip()
+    if bundle not in apns.BUNDLE_IDS:
+        raise HTTPException(400, "Unknown app")
+    env = (body.environment or "").strip().lower()
+    if env not in apns.ENVIRONMENTS:
+        raise HTTPException(400, "environment must be sandbox or production")
+    me = _me(user)
+    if not me:
+        raise HTTPException(401, "Not signed in")
+    now = datetime.now(timezone.utc).isoformat()
+    d = db.query(NexusApnsDevice).filter(NexusApnsDevice.token == tok).first()
+    if d is None:
+        d = NexusApnsDevice(id=f"ad_{uuid.uuid4().hex}", token=tok, created_at=now)
+        db.add(d)
+    d.email = me
+    d.bundle_id = bundle
+    d.environment = env
+    d.updated_at = now
+    d.last_error = ""
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/apns/remove")
+def remove_apns(body: ApnsRemoveIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Sign-out: forget the caller's row for this token (someone else's is
+    left alone; an unknown token is fine - it is already gone)."""
+    tok = re.sub(r"[\s<>]", "", body.token or "").lower()
+    d = db.query(NexusApnsDevice).filter(NexusApnsDevice.token == tok, NexusApnsDevice.email == _me(user)).first()
+    if d is not None:
+        db.delete(d)
+        db.commit()
+    return {"ok": True}
