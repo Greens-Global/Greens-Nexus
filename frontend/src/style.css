@@ -1222,7 +1222,8 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
    popover (white card, rounded, cobalt selection) instead of the OS-drawn menu.
    Everything inside @supports so other browsers keep the classic native list. */
 @supports (appearance: base-select) {
-  select.form-input, .form-select { appearance: base-select; }
+  /* A base-select is a flex box: without this its text sits at the top of any box taller than the line. */
+  select.form-input, .form-select { appearance: base-select; align-items: center; }
   select.form-input::picker-icon, .form-select::picker-icon { display: none; }
   select.form-input::picker(select), .form-select::picker(select) {
     appearance: base-select;
@@ -4341,6 +4342,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [contentedita
     .nx-tasks select,
     .nx-tasks-portal select {
       appearance: base-select !important;
+      align-items: center;
     }
     .nx-tasks select::picker-icon,
     .nx-tasks-portal select::picker-icon { display: none; }
@@ -11072,7 +11074,14 @@ a[data-type="recordLink"][data-ref]:hover { background: var(--wk-hover); }
 .pr-fact-value { font-size: var(--fs-body); color: var(--ink); line-height: 1.45; overflow-wrap: anywhere; white-space: pre-line; }
 .pr-fact-note { font-size: var(--fs-label); color: var(--muted); margin-top: 3px; line-height: 1.4; }
 .pr-fact-value .form-input, .pr-fact-value select.form-input { height: 34px; padding: 0 10px; font-size: var(--fs-body); border-radius: 8px; }
-.pr-fact-value textarea.form-input { height: auto; padding: 7px 10px; }
+.pr-fact-value textarea.form-input { height: auto; padding: 7px 10px; display: block; line-height: 1.45; }
+/* An open field stands a little further off its label than plain text does. */
+.pr-facts.is-edit .pr-fact-label { margin-bottom: 5px; }
+/* On a phone the date and people boxes match the typed ones (44px, gray, 16px); they carry inline styles, hence !important. */
+@media (max-width: 640px) {
+  .pr-facts.is-edit .pr-fact-value > :is(div, span), .pr-facts.is-edit .pr-fact-value > :is(div, span) > button { min-height: 44px; border-color: transparent !important; border-radius: 8px; background: var(--mist) !important; font-size: 16px !important; /* type-ok: iOS zooms a field under 16px */ }
+  .pr-facts.is-edit .pr-fact-value > :is(div, span) :is(input, .nx-cell) { font-size: 16px !important; /* type-ok: iOS zooms a field under 16px */ }
+}
 .pr-quiet { display: inline-flex; align-items: center; gap: 5px; padding: 2px 0; background: none; border: none; font: inherit; font-size: var(--fs-body); font-weight: 500; color: var(--muted); cursor: pointer; }
 .pr-quiet:hover:not(:disabled), .pr-quiet:focus-visible { color: var(--ink); }
 .pr-quiet:disabled { opacity: .55; cursor: default; }

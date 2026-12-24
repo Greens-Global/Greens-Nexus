@@ -191,5 +191,5 @@ export default function PersonHover({ email, name = '', children, disabled = fal
 const ACTION = {
   display: 'inline-flex', alignItems: 'center', gap: 5, flex: 1, justifyContent: 'center',
   padding: '5px 8px', borderRadius: 7, background: 'var(--mist)', color: 'var(--ink)',
-  fontSize: 12, fontWeight: 600, textDecoration: 'none', font: 'inherit',
+  fontSize: 12, fontWeight: 600, textDecoration: 'none', fontFamily: 'inherit',
 };
