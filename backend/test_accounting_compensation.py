@@ -31,8 +31,8 @@ import main  # noqa: E402
 import models  # noqa: E402
 from routers import accounting, accounting_allocations, accounting_compensation  # noqa: E402
 from routers.accounting_compensation import (as_years, build_report, by_period, by_vendor, comp_line, comp_part, employee_code, ledger_people,  # noqa: E402
-                                              like_for_like, month_end, month_list, paycheck_people, rate_in_force, summarize,
-                                              with_totals, year_slices)
+                                              like_for_like, month_end, month_list, move_memo_bonuses, paycheck_people, rate_in_force,
+                                              summarize, with_totals, year_slices)
 
 models.Base.metadata.create_all(bind=database.engine)
 
@@ -386,6 +386,47 @@ class LedgerReportTests(unittest.TestCase):
         self.assertEqual((wrong["nameMismatch"], wrong["inPeople"], wrong["hasRate"], wrong["cur"]["workersComp"], wrong["email"]), ("Valinda Cranfill", False, False, 0.0, ""))
 
 
+class MemoBonusTests(unittest.TestCase):
+    """Neil, 12/23/2026: "bonus" in the memo of a line carrying an employee is a bonus, not their main pay."""
+
+    @staticmethod
+    def row(acct, title, debit=0.0, credit=0.0, b="E-1--Pat Example", section="expense"):
+        return {"bucket": b, "section": section, "account_no": acct, "title": title, "debit": debit, "credit": credit}
+
+    @staticmethod
+    def line(acct, memo, debit=0.0, credit=0.0, emp="E-1", day="2026-10-20", vendor=""):
+        return {"gl_code": acct, "memo": memo, "debit": debit, "credit": credit, "employee_id": emp, "entry_date": day, "vendor_id": vendor}
+
+    def test_bonus_lines_leave_pay_fees_and_support_for_the_bonus_line(self):
+        rows = [self.row("61108", "Professional Services - General", 1000), self.row("61904", "Salary", 5000),
+                self.row("62102", "Medicare Company", 100), self.row("61601", "Office Expenses", 300),
+                self.row("63306", "Employee Advances", 500), self.row("61908", "Bonus", 250)]
+        lines = [self.line("61108", "Diwali Bonus", 200), self.line("61904", "Bonus", 400), self.line("61601", "$50 bonus from a manager", 50),
+                 self.line("62102", "Medicare on bonus", 10),        # an employer tax stays a tax
+                 self.line("63306", "Advance against bonus", 100),   # an advance stays an advance
+                 self.line("61908", "Bonus", 250),                   # already on the Bonus account
+                 self.line("61904", "Bonus Depreciation", 1),        # not a bonus
+                 self.line("61904", "Bonus", 999, emp="E-2"),        # somebody else's
+                 self.line("61108", "Bonus reversed", 0, 50)]        # a credit moves too
+        (p,) = ledger_people(move_memo_bonuses({"rows": rows}, lines, "employee")["rows"], {}).values()
+        L = p["lines"]
+        self.assertEqual((L["bonus"], L["payroll"], L["fees"], L["support"], L["medicare"], L["advances"]),
+                         (250 + 200 - 50 + 400 + 50, 4600, 850, 250, 100, 500))
+        self.assertEqual(sorted((a["account"], a["side"], a["amount"]) for a in p["accounts"]["bonus"]),
+                         [("61108", "b", 150), ("61601", "b", 50), ("61904", "b", 400), ("61908", "", 250)])
+        self.assertEqual([(a["account"], a["side"]) for a in p["accounts"]["payroll"]], [("61904", "n")])
+        self.assertEqual(sorted((a["account"], a["side"], a.get("part")) for a in p["accounts"]["otherBenefits"]),
+                         [("61108", "n", "fees"), ("61601", "n", "support"), ("63306", "", "advances")])
+        self.assertEqual(move_memo_bonuses({"rows": rows}, [], "employee")["rows"], rows, "no bonus lines, nothing moves")
+
+    def test_the_vendor_and_month_views_move_them_too(self):
+        vend = by_vendor(move_memo_bonuses({"rows": [self.row("61108", "Professional Services - General", 1000, b="V-9")]},
+                                           [self.line("61108", "New Year Bonus", 300, vendor="V-9")], "vendor"))
+        self.assertEqual([(v["amount"], v["accounts"][0]["side"]) for v in vend], [(700, "n")])
+        month = move_memo_bonuses({"rows": [self.row("61904", "Salary", 5000, b="2026-10-01")]}, [self.line("61904", "Bonus", 400)], "month")
+        self.assertEqual(sorted((r["debit"], bool(r.get("memoBonus"))) for r in month["rows"]), [(400, True), (4600, False)])
+
+
 class RouteTests(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(main.app)
@@ -428,6 +469,9 @@ class RouteTests(unittest.TestCase):
                     raise accounting.UpstreamError(500, accounting.TOO_MANY_LINES)
                 return {"ok": True, "values": [{"code": c, "name": ""} for c in self.codes]}
             self.assertTrue(path.endswith("/search"))
+            if params.get("q") == "bonus" and "account" not in params:   # the lines whose memo says bonus
+                rows = [x for x in self.memo_lines if params["from"] <= x["entry_date"] <= params["to"]]
+                return {"rows": rows, "total": len(rows)}
             if "account" not in params:                 # one employee's lines, the newest first
                 if self.first_line is None:
                     raise accounting.UpstreamError(500, accounting.TOO_MANY_LINES)
@@ -463,6 +507,7 @@ class RouteTests(unittest.TestCase):
         return {"ok": True, "rows": rows, "labels": {"E-0084": "Valinda Cranfill", "V-77": "Pala Vista Gas"}}
 
     payroll_down = False
+    memo_lines = []                                     # the ledger's lines whose memo says bonus
     first_line = "2025-06-05"                           # the employee's first line on this ledger; None = the search does not answer
     codes = ["E-0084"]                                  # every employee code on this ledger; None = the list does not answer
 
@@ -687,6 +732,31 @@ class RouteTests(unittest.TestCase):
                 db.commit()
             finally:
                 db.close()
+
+    def test_a_bonus_in_the_memo_is_a_bonus_in_the_report_and_on_the_person(self):
+        _as(FULL)
+        self.memo_lines = [{"gl_code": "61910", "memo": "Q3 Bonus", "debit": 1000.0, "credit": 0.0, "employee_id": "E-0084",
+                            "entry_date": "2026-01-15", "vendor_id": ""}]  # the fake files every month under January
+        (v,) = self.client.get("/accounting/compensation/report?from=2026-01&to=2026-12").json()["people"]
+        self.assertEqual((v["cur"]["payroll"], v["cur"]["bonus"]), (51123.06, 1850.0))
+        self.assertIn({"account": "61910", "title": "Salary", "side": "b", "amount": 1000.0}, v["accounts"]["cur"]["bonus"])
+        person = self.client.get("/accounting/compensation/person?code=E-0084&from=2026-01&to=2026-12").json()
+        (y2026,) = [y for y in person["years"] if y["key"].startswith("2026")]
+        (m,) = person["months"]
+        self.assertEqual((y2026["values"]["bonus"], m["values"]["bonus"], m["values"]["payroll"]), (1850.0, 1850.0, 51123.06))
+        # A line dated outside the period moves nothing.
+        self.memo_lines[0]["entry_date"] = "2024-09-30"
+        (v,) = self.client.get("/accounting/compensation/report?from=2026-01&to=2026-12").json()["people"]
+        self.assertEqual(v["cur"]["bonus"], 850.0)
+
+    def test_drill_down_splits_an_account_by_its_bonus_memos(self):
+        _as(FULL)
+        both = self.client.get("/accounting/compensation/lines?from=2026-01-01&to=2026-12-31&employees=E-0084&accounts=61908:b,61910:n").json()
+        searches = {p["account"]: p for path, p in self.calls if path.endswith("/search")}
+        self.assertEqual((searches["61908"]["q"], searches["61908"]["cols"]), ("bonus", '{"memo": "bonus"}'))
+        self.assertNotIn("q", searches["61910"])
+        # The fake ledger's one line says "Bonus": it is on the "b" side and left out of the "n" side.
+        self.assertEqual([x["gl_code"] for x in both["lines"]], ["61908"])
 
     def test_one_person_when_their_first_line_is_not_known(self):
         """The search did not answer: every year the books could have is read, the same page."""

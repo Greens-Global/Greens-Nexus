@@ -788,6 +788,7 @@ export function priorShort(report) {
 // it is asked for. [term, sentence].
 export const HOW_TO_READ = [
   ['Paid to Them', 'Gross pay and bonuses on the ledger lines that carry the person, plus fees paid for their work - also when the fee went through another vendor.'],
+  ['Bonus', 'The Bonus account, and any other line that carries the person and says bonus in its memo - a Diwali bonus booked as a fee is a bonus, not their pay.'],
   ['Company Paid on Top', "Employer payroll taxes, the company's health insurance and 401(k) lines, and workers' comp at the rate set in People."],
   ['Spent in Support', 'Every other expense line in Intacct that carries the person - fuel, tools, travel. Not pay.'],
   ['All In', 'The three together. A cash advance is not a cost and is left out.'],
