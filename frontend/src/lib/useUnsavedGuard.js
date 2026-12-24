@@ -18,7 +18,11 @@ import { isBypassing, confirmDiscard, hasDirtyDialog } from './dialogGuard';
 //     <button onClick={guard.requestClose} aria-label="Close" data-nx-asks=""><X/></button>
 //   </div>
 //   {guard.confirming && <UnsavedChangesPrompt onKeepEditing={guard.keepEditing} onDiscard={onClose} onSave={onSave ? guard.saveAndClose : undefined} saving={guard.saving} />}
-export function useUnsavedGuard(dirty, onClose, onSave) {
+//
+// `open`: a page that calls this for a popup it is not always showing says
+// whether it is up. A closed one must not listen: it answered Escape for
+// whatever popup was open instead, and that one asked twice (12/23/2026).
+export function useUnsavedGuard(dirty, onClose, onSave, open = true) {
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -33,10 +37,11 @@ export function useUnsavedGuard(dirty, onClose, onSave) {
   }, [dirty, onClose]);
 
   useEffect(() => {
+    if (!open) return undefined;
     const onKey = (e) => { if (e.key === 'Escape') requestClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [requestClose]);
+  }, [requestClose, open]);
 
   const keepEditing = useCallback(() => setConfirming(false), []);
 

@@ -734,7 +734,7 @@ export function ShiftTypesPanel({ toastOk, toastErr, company: scoped }) {
   const baseline = useRef(null);
   useEffect(() => { baseline.current = form || null; }, [!!form]);   // eslint-disable-line react-hooks/exhaustive-deps
   const dirty = !!form && baseline.current !== null && JSON.stringify(form) !== JSON.stringify(baseline.current);
-  const guard = useUnsavedGuard(dirty, () => setForm(null), save);
+  const guard = useUnsavedGuard(dirty, () => setForm(null), save, !!form);
 
   return (
     <div style={{ fontFamily: 'Inter,sans-serif' }}>
@@ -931,7 +931,7 @@ export function ShiftGroupsPanel({ toastOk, toastErr, company: scoped }) {
   const baseline = useRef(null);
   useEffect(() => { baseline.current = form || null; }, [!!form]);   // eslint-disable-line react-hooks/exhaustive-deps
   const dirty = !!form && baseline.current !== null && JSON.stringify(form) !== JSON.stringify(baseline.current);
-  const guard = useUnsavedGuard(dirty, () => setForm(null), save);
+  const guard = useUnsavedGuard(dirty, () => setForm(null), save, !!form);
   const openForm = (g) => {
     setQ('');
     setForm(g ? { id: g.id, name: g.name, members: g.members, schedulers: g.schedulers || [], teamsChatId: g.chatId || '', teamsChatName: g.chatName || '',

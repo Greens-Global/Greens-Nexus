@@ -1415,6 +1415,20 @@ keep the diff minimal.
   actions at the row's end, NO decimal hours anywhere a person reads hours
   (`lib/hoursText.js`; exports stay numeric). No timeline bars, no late /
   variance chips. The signed PDF (`timesheet_pdf.py`) follows the same layout.
+- **A shift's breaks are changed as one (Neil, 12/23/2026: "Adjusting breaks in
+  the time card was not working properly ... bulletproof";
+  `routers/shift_breaks.py`, `components/timesheet/BreakEditor.jsx`,
+  `test_shift_breaks.py`).** Edit Breaks shows every break of a shift with its
+  times; one save sends the breaks the shift SHOULD have, and the server moves,
+  adds and takes off punches in one transaction - never a lone break punch
+  added beside another (the card pairs one break at a time and hides the
+  other). `seen` = the punches the sheet showed: one pressed on the clock
+  meanwhile is a 409, never taken off. An employee's change is ONE request
+  (`fix_id` on its rows): any part decided or cancelled decides it all, asking
+  again replaces it, and a manager's save settles it. Delete Shift takes the
+  breaks with it. A punch pressed on the clock is always recorded; only typed
+  fixes are refused. No break is ever filled in unasked. A manager's reason is
+  optional, an employee's is required.
 
 - Task emails are BATCHED (Neil, Sep 24): an event that can wait goes into
   `task_email_queue`, and `task_notify.flush_batches` (every minute, inside

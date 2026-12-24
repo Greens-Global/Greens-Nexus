@@ -2524,6 +2524,9 @@ class TimePunch(Base):
     # stamp_jobsite). '' = no placement named one. NEVER folded into
     # `category`: the leave rule (_leave_class) reads category.
     jobsite          = Column(String, default="", index=True)
+    # The break change this punch's proposed time belongs to (PunchRequest.fix_id).
+    fix_id           = Column(String, default="")
+    fix_text         = Column(String, default="")
     # Add Time From Record (Oct 27 2026): where a punch came from when it was
     # not the clock - 'hr_record' = HR keyed it in from a paper time sheet or
     # another record (its batch is batch_id -> time_entry_batches). '' = as
@@ -3340,6 +3343,11 @@ class PunchRequest(Base):
     # When the employee cleared this decided request from their list - kept
     # on the server so it stays cleared on every device (Miranda, Oct 18).
     employee_dismissed_at = Column(String, default="")
+    # One change to a shift's breaks (12/23/2026, routers/shift_breaks.py): the
+    # requests and proposed times that go in or out together share an id, and
+    # each says what the breaks would be ("12:00 PM - 12:30 PM to ...").
+    fix_id         = Column(String, default="")
+    fix_text       = Column(String, default="")
 
 
 class MonitoringConsent(Base):

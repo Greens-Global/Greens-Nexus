@@ -1725,6 +1725,10 @@ export const api = {
   timeHistoryUndo:   (email)     => req('/timeclock/history/undo', { method: 'POST', body: JSON.stringify({ email }) }),
   timeSplitLeave:    (id, data)  => req(`/timeclock/punches/${id}/split-leave`, { method: 'POST', body: JSON.stringify(data) }),
   timeAddPunch:      (data)      => req('/timeclock/punches', { method: 'POST', body: JSON.stringify(data) }),
+  // A shift's breaks, all of them, saved together (Neil, 12/23/2026); and a shift taken off with its breaks.
+  timeSetShiftBreaks: (inId, data) => req(`/timeclock/worked-shifts/${inId}/breaks`, { method: 'PUT', body: JSON.stringify(data) }),
+  timeAskShiftBreaks: (inId, data) => req(`/timeclock/worked-shifts/${inId}/break-request`, { method: 'POST', body: JSON.stringify(data) }),
+  timeDeleteShift:   (inId, outId) => req(`/timeclock/worked-shifts/${inId}/delete`, { method: 'POST', body: JSON.stringify({ out_id: outId || '' }) }),
   // HR / Global Admin: the period's time sheet as a PDF to sign on paper (Neil, Oct 23).
   printTimeSheet:    (email, start) => reqBlob(`/timesheet-review/print?email=${encodeURIComponent(email || '')}&start=${encodeURIComponent(start || '')}`),
   // Time Sheet exports (12/02/2026): who = one | active | all, no dates = all time. Two minutes: all time is a big file.

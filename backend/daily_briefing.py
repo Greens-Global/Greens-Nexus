@@ -893,12 +893,18 @@ def _punch_fix_rows(db: Session, my_reports: dict) -> list:
 
     reports = list(my_reports)
     by_person: dict = {}
+    told: set = set()      # a break change is one line, however many punches it moves (routers/shift_breaks.py)
     for r in (db.query(models.PunchRequest)
               .filter(models.PunchRequest.status == "pending",
                       func.lower(models.PunchRequest.employee_email).in_(reports)).all()):
         if locked(r.employee_email, r.local_date):
             continue
+        if r.fix_id and r.fix_id in told:
+            continue
+        told.add(r.fix_id)
         what = (f"add a {_PUNCH_KIND.get(r.punch_kind, r.punch_kind)}" if r.action == "add" else "remove a punch")
+        if r.fix_id:
+            what = "change their breaks"
         got = by_person.setdefault((r.employee_email or "").lower(), {"req": [], "edit": [], "since": [], "ids": []})
         got["req"].append((r.local_date or "", f"{what} on {_fmt_date(r.local_date)}"))
         got["ids"].append((r.local_date or "", r.id))
@@ -908,8 +914,12 @@ def _punch_fix_rows(db: Session, my_reports: dict) -> list:
                       func.lower(models.TimePunch.employee_email).in_(reports)).all()):
         if p.voided or not p.pending_at or locked(p.employee_email, p.local_date):
             continue
+        if p.fix_id and p.fix_id in told:
+            continue
+        told.add(p.fix_id)
         got = by_person.setdefault((p.employee_email or "").lower(), {"req": [], "edit": [], "since": [], "ids": []})
-        got["edit"].append((p.local_date or "", f"a new {_PUNCH_KIND.get(p.kind, p.kind)} time on {_fmt_date(p.local_date)}"))
+        got["edit"].append((p.local_date or "", f"{'new breaks' if p.fix_id else 'a new ' + _PUNCH_KIND.get(p.kind, p.kind) + ' time'} "
+                                                f"on {_fmt_date(p.local_date)}"))
         got["since"].append(p.edited_at)
     rows = []
     for em, got in by_person.items():
