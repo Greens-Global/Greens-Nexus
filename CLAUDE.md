@@ -2366,6 +2366,15 @@ keep the diff minimal.
   (`skip_holidays`, on by default, `timeclock._holiday_days`) and say how
   many they skipped.
 
+- **Organizational Chart: who is on it (Neil, 12/24/2026, `OrgChartTab` in
+  `views/HR.jsx`, `components/orgchart/tree.js`).** A principal with no manager
+  (`isTop`, the server's `performance.PRINCIPAL_TITLES`) stands at the top, team
+  or not; No Manager lists only people who are NOT on the chart. External users
+  never clutter it: a card says "4 external" and opens just theirs, and the
+  External Users button opens the one list where any of them is placed (pick or
+  drag); "Show everyone on the chart" there is the old all-at-once view. Their
+  number never re-sorts the chart. The Contact Directory's chart stays staff
+  only.
 - **Settings is one tab (Neil, Oct 23 2026, plan
   https://claude.ai/artifact/UGtPmeFBrfU6wXhd474erx; `views/AdminConsole.jsx`).**
   Every setting has ONE scope - the organization, one company, or an
