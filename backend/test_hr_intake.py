@@ -138,7 +138,7 @@ class IntakeTests(unittest.TestCase):
         self.assertEqual(ev.documents, [])
         self.assertNotIn(token, (ev.intake_token_hash, str(ev.inputs)))       # only the hash is kept
         self.assertEqual(len(self.sent), 1)
-        to, subject, html = self.sent[0]
+        to, subject, html, _who = self.sent[0]
         self.assertEqual(to, CAND)
         self.assertIn(f"/intake/{token}", html)
         self.assertNotIn("85,000", html)

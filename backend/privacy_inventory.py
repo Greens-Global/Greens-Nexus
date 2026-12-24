@@ -354,6 +354,8 @@ NOT_PROCESSORS = {
     "988lifeline.org": "crisis resource link shown to a person",
     # links a person opens (bookmarks, social profiles, job boards, apps)
     "teams.microsoft.com": "link", "m365.cloud.microsoft": "link", "office.com": "link",
+    "apps.apple.com": "app store link", "play.google.com": "app store link",
+    "greensstorage.storlogixcloud.com": "link", "uhauldealer.com": "link",
     "my.jive.com": "link", "app.ramp.com": "link", "app.asana.com": "archived link (Asana removed)",
     "asana.com": "link", "www.americanexpress.com": "link", "www.bankofamerica.com": "link",
     "www.bmo.com": "link", "www.capitalone.com": "link", "www.fidelity.com": "link", "www.fmb.com": "link",

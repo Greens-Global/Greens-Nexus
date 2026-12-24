@@ -164,11 +164,34 @@ def run_rules(db) -> int:
     return made
 
 
+def _late_courses(db, plan: models.KbTrainingPlan, emp: models.NexusEmployee, have: models.KbPlanAssignment, *, by: str, rule_id: str) -> bool:
+    """A course published after an onboarding path was assigned still reaches
+    its new hires (Neil, 12/24/2026) - for their first 90 days, due the path's
+    own number of days from today, never a date already past."""
+    start, day = (emp.start_date or "")[:10], kb_core.today_for(db, emp.work_email or "")
+    if plan.kind != "onboarding" or not start or start < kb_core.add_days(day, -90):
+        return False
+    try:
+        items = json.loads(plan.items or "[]")
+    except ValueError:
+        return False
+    due, made = kb_core.add_days(max(start, day), int(plan.due_days or 30)), False
+    for it in items:
+        c = (db.query(models.KbCourse).filter(models.KbCourse.id == it.get("id"), models.KbCourse.status == "published").first()
+             if isinstance(it, dict) and it.get("kind") == "course" else None)
+        if c and _assign_course(db, c, emp, due=due, source="plan", plan_id=plan.id, by=by, rule_id=rule_id):
+            made = True
+    if made and have.completed_at:
+        have.completed_at = ""
+    return made
+
+
 def assign_plan(db, plan: models.KbTrainingPlan, emp: models.NexusEmployee, *, due_days: int, source: str, by: str,
                 due_date: str = "", rule_id: str = "") -> bool:
     email = (emp.work_email or "").lower()
-    if db.query(models.KbPlanAssignment).filter(models.KbPlanAssignment.plan_id == plan.id, models.KbPlanAssignment.user_email == email).first():
-        return False
+    have = db.query(models.KbPlanAssignment).filter(models.KbPlanAssignment.plan_id == plan.id, models.KbPlanAssignment.user_email == email).first()
+    if have:
+        return _late_courses(db, plan, emp, have, by=by, rule_id=rule_id)
     due = _due_for(db, emp, due_days, due_date)
     db.add(models.KbPlanAssignment(id=kb_core.new_id("pa"), plan_id=plan.id, user_email=email,
                                    user_name=(emp.display_name or f"{emp.first_name} {emp.last_name}").strip(), due_date=due,

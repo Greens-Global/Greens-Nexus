@@ -194,6 +194,8 @@ def jobs() -> list[dict]:
         _job("bell_reconcile", "Stale Notice Cleanup",
              "Takes a notice off the bar once nothing is owed on it any more - a signature done, a request decided, a packet voided.",
              "Every 30 minutes"),
+        _job("hr_setup_emails", "First Day Email",
+             "The welcome to a new person's work email, from 6 AM their time on their start date.", "Every 15 minutes"),
         _job("employee_code_sync", "Intacct Employee Codes", "Employee codes from Intacct, nightly.", "Daily",
              "pay:intacct-nightly"),
         _job("performance", "Performance Reminders", "1:1 agendas and overdue goal check-ins.", "Every 30 minutes",

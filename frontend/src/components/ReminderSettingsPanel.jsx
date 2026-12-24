@@ -158,7 +158,7 @@ function ReminderRow({ row, value, onChange, disabled }) {
         </div>
       )}
       {!on && (
-        <div style={{ fontSize: 12, color: NX.dim, marginTop: 8 }}>Off - nobody is reminded about this.</div>
+        <div style={{ fontSize: 12, color: NX.dim, marginTop: 8 }}>{row.off || 'Off - nobody is reminded about this.'}</div>
       )}
     </div>
   );

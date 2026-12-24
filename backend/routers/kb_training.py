@@ -445,6 +445,11 @@ def _finish(db: Session, c: models.KbCourse, prog: models.KbCourseProgress, emai
     for pa in db.query(models.KbPlanAssignment).filter(models.KbPlanAssignment.user_email == email, models.KbPlanAssignment.completed_at == "").all():
         if _plan_done(db, pa, email):
             pa.completed_at = kb_core.now()
+    # their onboarding checklist's step for this course ticks now, not at the nightly pass
+    emp = db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == email).first()
+    if emp is not None:
+        import hr_checklists
+        hr_checklists.refresh_person(db, emp.id, email)
 
 
 def _plan_items(db: Session, plan: models.KbTrainingPlan, email: str) -> list[dict]:

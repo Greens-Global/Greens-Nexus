@@ -49,6 +49,12 @@ const ROWS = [
   { key: 'hiringPacket', title: 'Hiring Paperwork Reminders',
     what: 'A new hire has not sent their details form or signed their hiring packet. Checked every morning, from the day after it went out, until it is done.',
     who: 'Goes to the new hire: one email a day to their personal address, and a short text when texting is on for the company. It stops once the packet is signed, declined, expired or voided.' },
+  { key: 'firstDayEmail', title: 'First Day Email', off: 'Off - new people do not get this email.',
+    what: 'A new person starts today. Sent from 6 AM their time, once they have a work account and a manager on their record.',
+    who: 'Goes to their work email: first steps, required training for their department, their apps, and who to ask for help.' },
+  { key: 'iphoneApp', title: 'Nexus iPhone App Link', off: 'Off - the email says how to add Nexus to the home screen.',
+    what: 'Adds the App Store link to the First Day Email. Turn it on once Apple has released the app - until then the email explains how to add Nexus to the home screen.',
+    who: 'Goes to new people, inside the First Day Email.' },
 ];
 
 export default function HrReminderSettings() {

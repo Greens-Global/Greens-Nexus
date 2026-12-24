@@ -381,7 +381,7 @@ class JourneyTests(JourneyCase):
         self.assertIn("Offer Letter", path)
 
         packet = self.db.query(models.HrLifeEvent).filter_by(candidate_id="cand-1", kind="hire").one()
-        _to, _subject, html = self._wait_for_mail()
+        _to, _subject, html, _who = self._wait_for_mail()
         token = re.search(r"/intake/([A-Za-z0-9_\-]+)", html).group(1)
         r = self.client.post(f"/hr/intake/public/{token}", json={"values": {
             "first_name": "Jen", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St", "emergency_name": "John Doe",

@@ -1221,7 +1221,7 @@ class HrProvisionStep(Base):
     __tablename__ = "hr_provision_steps"
     id      = Column(String, primary_key=True)
     run_id  = Column(String, nullable=False)
-    step    = Column(String, nullable=False)                  # m365_user|m365_license|m365_manager|asana|ignite|welcome_email
+    step    = Column(String, nullable=False)                  # m365_user|m365_license|m365_manager|asana|ignite|password_email|welcome_email
     status  = Column(String, default="pending")               # pending|ok|failed|skipped|manual
     detail  = Column(String, default="")
     ordinal = Column(Integer, default=0)
@@ -11872,3 +11872,21 @@ class AccountingEntryVersion(Base):
     after       = Column(JSON, default=dict)
     links       = Column(JSON, default=dict)
     error       = Column(Text, default="")
+
+
+class HrSetupEmail(Base):
+    """One setup email to a new person (Neil, 12/24/2026, hr_setup_send.py). The id
+    is `<employee>:<kind>:<start date>`, so the same one is never sent twice by
+    itself. Never the password: only that its email went. New table - RLS on dev
+    and prod."""
+    __tablename__ = "hr_setup_emails"
+    id          = Column(String, primary_key=True)
+    employee_id = Column(String, default="", index=True)
+    kind        = Column(String, default="")                   # password | account | first_day
+    status      = Column(String, default="")                   # sending | sent | failed | held
+    error       = Column(String, default="")
+    tries       = Column(Integer, default=0)
+    to_email    = Column(String, default="")
+    sent_at     = Column(String, default="")
+    sent_by     = Column(String, default="")
+    created_at  = Column(String, default="")

@@ -15,6 +15,8 @@ const DEFAULTS = {
   recordAudit: { enabled: true },
   hiringStalled: { enabled: true, afterDays: 3 },
   hiringPacket: { enabled: true, text: true },
+  firstDayEmail: { enabled: true },
+  iphoneApp: { enabled: false },
 };
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
@@ -90,6 +92,11 @@ describe('HrReminderSettings', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'HR Document Expiry reminders' }));
     expect(screen.getByText(/nobody is reminded about this/)).toBeInTheDocument();
     expect(saveBtn()).toBeEnabled();
+  });
+
+  it('the iPhone app link starts off and says what the email does instead', async () => {
+    render(<HrReminderSettings />);
+    expect(await screen.findByText('Off - the email says how to add Nexus to the home screen.')).toBeInTheDocument();
   });
 
   it('Reset to Defaults restores the starting days (and needs Save)', async () => {
