@@ -53,7 +53,7 @@ export const pickRows = (list) => {
     return true;
   }).map(e => ({ email: e.workEmail.toLowerCase(), name: fullName(e), external: isExternalPerson(e) }));
 };
-export const PICK_BOX = { height: 38, padding: '0 13px', borderRadius: 10, fontSize: 13, fontWeight: 400 };
+export const PICK_BOX = { height: 38, padding: '0 13px', borderRadius: 10, fontSize: 13, fontWeight: 400, lineHeight: 1.45 };
 
 export const FL = { fontSize: 12, fontWeight: 500, color: 'var(--muted)', display: 'block', marginBottom: 6 };
 export const BOX = { width: '100%', boxSizing: 'border-box' };

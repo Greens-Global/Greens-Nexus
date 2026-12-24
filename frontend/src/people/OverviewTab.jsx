@@ -15,7 +15,8 @@ import { AlertTriangle, CheckCircle, Pencil, RefreshCw } from 'lucide-react';
 const ACCOUNT_TYPES = [['internal', 'Internal (Microsoft 365 Staff)'], ['guest', 'Guest (Entra B2B Partner)'], ['external', 'External (No Microsoft 365 Login)']];
 const GENDERS = ['Male', 'Female', 'Other', 'Prefer not to say'];
 const RATE_TYPES = [['hourly', 'Hourly'], ['fixed_fee', 'Fixed Fee'], ['daily', 'Daily'], ['monthly', 'Monthly Retainer']];
-const DATE_IN = { ...DATE_BOX, height: 34, borderRadius: 8 };
+const DATE_IN = { ...DATE_BOX, height: 34, padding: '0 10px', borderRadius: 8 };
+const PICK_IN = { ...PICK_BOX, height: 34, padding: '0 10px', borderRadius: 8 };
 
 // Overview is ONE page (Neil, 12/16/2026: "Overview and Job ... no need to
 // bifurcate"; then "still disjointed ... make it better"). The facts about
@@ -158,7 +159,8 @@ export default function OverviewTab({
     return p ? fullName(p) : em;
   };
   const meEmail = (e.workEmail || '').toLowerCase();
-  const reports = meEmail ? employees.filter(r => (r.managerEmail || '').toLowerCase() === meEmail) : [];
+  // Left people are not direct reports (the server's hr_life_events.direct_reports rule).
+  const reports = meEmail ? employees.filter(r => r.status !== 'offboarded' && (r.managerEmail || '').toLowerCase() === meEmail) : [];
   const isContractor = (t.editing ? d.employment_type : e.employmentType) === 'contractor';
   const isExternal = ['external', 'guest'].includes(e.identityType || 'internal');
   const c = e.contractor || {};
@@ -181,7 +183,7 @@ export default function OverviewTab({
         <div className="pr-ov-main">
           <OvSection title="Job" aside={editBtn('job')}>
             {jobEditing ? (
-              <div className="pr-facts">
+              <div className="pr-facts is-edit">
                 {box('Job Title', 'job_title', { autoFocus: true })}
                 {/* Company first: departments come from the chosen company, and changing it clears the department. */}
                 <Fact label="Company" htmlFor="ov-company">
@@ -214,7 +216,7 @@ export default function OverviewTab({
                 {box('Employee Code', 'employee_code', { placeholder: 'e.g. GG-001' })}
                 <Fact label="Reports To" span={2}>
                   <PersonSelect value={d.manager_email || null} onChange={v => t.patch({ manager_email: v || '' })}
-                    people={managers} placeholder="No reporting line" noneLabel="No Reporting Line" ariaLabel="Reports To" style={PICK_BOX} />
+                    people={managers} placeholder="No reporting line" noneLabel="No Reporting Line" ariaLabel="Reports To" style={PICK_IN} />
                 </Fact>
                 {box('Designation', 'designation')}
                 {/* Backup Manager (Neil, Oct 13): covers this person when their manager is out, with the same rights over them. Blank = the default. */}
@@ -222,7 +224,7 @@ export default function OverviewTab({
                   <PersonSelect value={d.backup_manager_email || null} onChange={v => t.patch({ backup_manager_email: v || '' })}
                     people={managers.filter(m => m.email !== d.manager_email)}
                     placeholder="Default - their manager's manager" noneLabel="Use the Default"
-                    ariaLabel="Backup Manager" style={PICK_BOX} />
+                    ariaLabel="Backup Manager" style={PICK_IN} />
                 </Fact>
                 {/* Division lead: the Organizational Chart colors everyone under them (moved here from the chart's panel, 11/03/2026). */}
                 <Fact label="Division Lead Of" htmlFor="ov-division" note="Blank unless they lead one.">
@@ -241,8 +243,8 @@ export default function OverviewTab({
             ) : (
               <div className="pr-facts">
                 <Fact label="Job Title" value={e.jobTitle} />
-                <Fact label="Department" value={e.department} />
                 <Fact label="Company" value={companyName} />
+                <Fact label="Department" value={e.department} />
                 <Fact label="Employment Type" value={typeLabel[e.employmentType] || e.employmentType} />
                 <Fact label="Start Date" value={formatDate(e.startDate)} />
                 <Fact label="Employee Code" value={e.employeeCode} />
@@ -266,17 +268,17 @@ export default function OverviewTab({
             </>
           )}>
             {editing('contact') ? (
-              <div className="pr-facts">
+              <div className="pr-facts is-edit">
                 {box('First Name', 'first_name', { autoFocus: true })}
                 {box('Last Name', 'last_name')}
-                {box('Office Phone', 'office_phone', { type: 'tel' })}
-                {box('Work Email', 'work_email', { type: 'email', placeholder: 'empty until provisioned' }, 2)}
-                {box('Mobile Phone', 'phone', { type: 'tel' })}
-                {box('Personal Email', 'personal_email', { type: 'email' }, 2)}
                 <Fact label="Office" htmlFor="ov-location">
                   <input id="ov-location" className="form-input" style={BOX} value={d.location} onChange={set('location')} placeholder="e.g. San Clemente" list="ov-office-options" />
                   <datalist id="ov-office-options">{offices.map(o => <option key={o} value={o} />)}</datalist>
                 </Fact>
+                {box('Work Email', 'work_email', { type: 'email', placeholder: 'empty until provisioned' }, 2)}
+                {box('Mobile Phone', 'phone', { type: 'tel' })}
+                {box('Personal Email', 'personal_email', { type: 'email' }, 2)}
+                {box('Office Phone', 'office_phone', { type: 'tel' })}
                 {box('Street Address', 'street_address', { placeholder: 'Work address - shown in Outlook and Teams' }, 2)}
                 {box('City', 'city')}
                 {/* Country stands before State (12/02/2026): the states listed are
@@ -307,7 +309,7 @@ export default function OverviewTab({
 
           <OvSection title="Personal Details" aside={editBtn('personal')}>
             {editing('personal') ? (
-              <div className="pr-facts">
+              <div className="pr-facts is-edit">
                 <Fact label="Date of Birth">
                   <DateField value={d.personal.dob} onChange={v => setP('dob', v || '')} title="Date of Birth" placeholder="MM/DD/YYYY" max={localTodayISO()} typeable style={DATE_IN} />
                 </Fact>
@@ -347,7 +349,7 @@ export default function OverviewTab({
           {isContractor && (
             <OvSection title="Contractor Engagement" aside={editBtn('contract')}>
               {editing('contract') ? (
-                <div className="pr-facts">
+                <div className="pr-facts is-edit">
                   {cBox('Scope / Role', 'scope', { placeholder: 'what they are engaged to do' }, 'all')}
                   <Fact label="Contract Start">
                     <DateField value={d.contractor?.contract_start || ''} onChange={v => setC('contract_start', v || '')} title="Contract Start" placeholder="Pick a date" style={DATE_IN} />

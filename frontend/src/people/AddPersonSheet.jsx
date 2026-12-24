@@ -13,6 +13,7 @@
 // Schedule" (default on) is sent as `on_schedule`. A job role picked here sets
 // their access once they have a work email. One Save.
 import { useEffect, useState } from 'react';
+import { PICK_BOX } from './lib';
 import { UserPlus, RefreshCw, UserRound, Briefcase, Building2, Globe, Check, ChevronDown } from 'lucide-react';
 import { api } from '../api';
 import { Spinner } from '../components/AsyncState';
@@ -37,7 +38,6 @@ const EMPLOYEE_TYPES = [['full_time', 'Full-Time'], ['part_time', 'Part-Time'], 
 
 const FL = { fontSize: 12, fontWeight: 600, color: 'var(--muted)', display: 'block', marginBottom: 6 };
 const HINT = { fontSize: 12, color: 'var(--muted)', marginTop: 4, lineHeight: 1.5 };
-const PICK_BOX = { height: 38, padding: '0 13px', borderRadius: 10, fontSize: 13, fontWeight: 400 };
 const GRID = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 12 };
 const SECTION = { fontSize: 13, fontWeight: 700, color: 'var(--ink)', margin: '20px 0 10px', paddingTop: 16, borderTop: '1px solid var(--line)', display: 'flex', alignItems: 'center', gap: 8 };
 // A date box drawn like the inputs beside it (it read as loose text before).
