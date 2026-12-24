@@ -851,6 +851,60 @@ class EditOriginalTests(_Base):
         self.assertEqual((again["status"], again["toAccount"], again["newMemo"]), ("Awaiting Bookkeeper", "61000", ""))
         self.assertNotEqual(again["reclassRef"], rv["reclassRef"])
 
+    # Urmi, 12/25/2026 (IA-1311494): a memo on an amortization entry was held
+    # for the two links Intacct keeps on its header.
+    LINKS = {"RPESENTRY": "4417", "RPESENTRYGLBATCH": "4417"}
+
+    def _memo_on_a_scheduled_entry(self, **kw):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        self.fake.batches["5001"]["head"].update(self.LINKS)
+        _as(ANSWER)
+        r = self.client.post("/accounting/ask/lines/reclass", json={**body("L1"), "newMemo": "12/2026", **kw})
+        self.assertEqual(r.status_code, 200, r.text)
+        _as(BOOK)
+        return r.json()
+
+    def test_a_memo_alone_goes_to_an_entry_linked_to_a_schedule(self):
+        rv = self._memo_on_a_scheduled_entry()
+        _entry, res = self._push_one(rv)
+        self.assertEqual(res["results"][0]["outcome"], "edited", res)
+        sent = self.fake.updates()[0]
+        self.assertNotIn("RPESENTRY", sent)                                             # never written by Nexus
+        self.assertIn("<GLENTRY><RECORDNO>9001</RECORDNO>", sent)                        # changed in place
+        self.assertEqual(self.fake.batches["5001"]["lines"][0]["DESCRIPTION"], "12/2026")
+        self.assertEqual(self._log()[0][6]["links"], self.LINKS)                         # read back as they were
+
+    def test_any_other_change_on_a_scheduled_entry_is_held(self):
+        for kw in ({"toAccount": "61000"}, {"fields": {"vendor": {"id": "V01812", "name": "Greens Global, Inc."}}}):
+            rv = self._memo_on_a_scheduled_entry(**kw)
+            pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+            self.assertFalse(pv["ok"], kw)
+            self.assertIn("Nexus can change only the memo", " ".join(pv["entries"][0]["problems"]))
+            self.client.post(f"/accounting/ask/reviews/{rv['id']}/withdraw")
+        # A header field Nexus does not know still holds a memo.
+        self.fake.batches["5001"]["head"]["GLDIMFUND"] = "F-1"
+        rv = self._memo_on_a_scheduled_entry()
+        said = " ".join(self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()["entries"][0]["problems"])
+        self.assertIn("GLDIMFUND", said)
+        self.assertNotIn("RPESENTRY", said)
+        self.assertEqual(self.fake.updates(), [])
+
+    def test_a_schedule_link_that_moved_is_never_called_pushed(self):
+        rv = self._memo_on_a_scheduled_entry()
+        fake = self.fake
+
+        def drop_link(url, xml):                  # Intacct takes the update but loses a link
+            out = fake(url, xml)
+            if "<update><GLBATCH>" in xml:
+                fake.batches["5001"]["head"].pop("RPESENTRY")
+            return out
+        intacct_client._default_post = drop_link
+        r = self.client.post("/accounting/ask/reviews/push-now", json={"ids": [rv["id"]]})
+        self.assertEqual(r.json()["results"][0]["outcome"], "unconfirmed", r.text)
+        out = self._review(rv["id"])
+        self.assertEqual(out.reclass_status, "Check In Intacct")
+        self.assertIn("RPESENTRY was 4417, Intacct now reads (none)", out.push_error)
+
     def test_a_memo_change_is_refused_where_it_cannot_go(self):
         _as(ANSWER)
         post = lambda **kw: self.client.post("/accounting/ask/lines/reclass", json={**body("L1"), **kw})  # noqa: E731
