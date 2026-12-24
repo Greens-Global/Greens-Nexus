@@ -2083,6 +2083,31 @@ keep the diff minimal.
   person (`one_at_a_time`). The board's rows share one grid
   (`hrChecklistBoard.css`) and carry `photoUrl` themselves - the People
   directory leaves out who left.
+- **Onboarding emails are one series (Neil, 12/24/2026, `hr_life_email.py`,
+  `hr_setup_email.py`, `hr_setup_send.py`).** Offer, Paperwork, Account, First
+  Day: each shows its step at the top right of the green bar (`_tracker`; every
+  other HR letter leaves `step` at 0 and shows none). All are from Human
+  Resources and the company, never a person (`hr_sender`: From name, sign-off,
+  Reply-To the company's `HR_MAILBOX`); the offer LETTER is still signed by
+  whoever Offer Comes From names. Your People names the same three everywhere,
+  in this order: the manager (the primary point of contact), IT Support, then
+  HR by name at the company's mailbox with no phone. The footer strip names
+  nobody. GGCon only provides contractors to Greens Global, so its people get
+  the Greens Global message (`SPEAKS_AS`) - only an email with a document to
+  sign names GGCon. Never a tinted box with a colored bar down its side, here
+  or in any HR letter. The series keeps its cards and tiles.
+  Provision emails the temporary password on its own, then the username -
+  never both in one email, and the password is never stored, logged or left in
+  Sent Items (why that one email shows Nexus as its From name). The First Day
+  email goes from 6 AM their time, once (`hr_setup_emails`), and waits for a
+  manager. `test_hr_setup_email.py` and `test_hr_setup_send.py` pin it.
+- **Required training by department (Neil, 12/24/2026,
+  `hr_onboarding_training.py`):** the onboarding Learning Paths are the one
+  list. Training, the checklist's Required Training steps (signal
+  `course:<id>`, ticked when the course is passed) and the First Day email all
+  read it - employees and contractors alike, new hires only, and only a
+  PUBLISHED course. Change a path in Manage > Learning Paths, never a second
+  list in a checklist template or an email.
 - **Other numbers (Neil, 12/24/2026, `person_phones.py`,
   `people/OtherPhones.jsx`):** beyond Mobile Phone (sign-in codes and texts go
   there, never to another) and Work Phone (`office_phone`, the one Outlook
