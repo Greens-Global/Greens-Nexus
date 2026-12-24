@@ -61,4 +61,11 @@ export function countBelow(node, childrenOf) {
   return n;
 }
 
+// A principal reports to nobody by design (the server's list,
+// performance.PRINCIPAL_TITLES): with no manager they stand at the top of the
+// chart, a team drawn under them or not - never "no manager" (Neil, 12/24/2026).
+const PRINCIPAL_TITLES = new Set(['founding principal', 'managing principal', 'principal']);
+export const isTop = (jobTitle, managerEmail) => !(managerEmail || '').trim()
+  && PRINCIPAL_TITLES.has((jobTitle || '').trim().toLowerCase());
+
 export const clampZoom = (z) => Math.max(0.3, Math.min(1.6, +Number(z).toFixed(3)));

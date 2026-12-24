@@ -53,7 +53,7 @@ import PersonHover from '../components/PersonHoverCard';
 import EgnytePersonFolder from '../egnyte/EgnytePersonFolder';
 import InvestorChart from '../components/InvestorChart';
 import OrgChartCanvas, { ReportsPill } from '../components/orgchart/OrgChartCanvas';
-import { divisionColor as divColorFor, countBelow } from '../components/orgchart/tree';
+import { isTop, divisionColor as divColorFor, countBelow } from '../components/orgchart/tree';
 import { takePendingPerson, takePendingTab } from '../lib/personNav';
 import { pollWhileVisible } from '../lib/pollWhileVisible';
 import { TaskChecklist, punchTime } from '../components/WorkLogDrawer';
@@ -194,7 +194,7 @@ const hueFor = e => AVATAR_HUES[(e.employeeCode || e.id || '').split('').reduce(
 // target and a floating card would fight the row.
 function Avatar({ e, size = 38, card = true }) {
   const img = e.photoUrl
-    ? <img src={e.photoUrl} alt="" style={{ width: size, height: size, borderRadius: size * 0.28, objectFit: 'cover', flexShrink: 0 }} />
+    ? <img src={e.photoUrl} alt="" draggable={false} style={{ width: size, height: size, borderRadius: size * 0.28, objectFit: 'cover', flexShrink: 0 }} />
     : (
       <div style={{ width: size, height: size, borderRadius: size * 0.28, background: `hsla(${hueFor(e)},0.13)`, color: `hsl(${hueFor(e)})`, fontSize: size * 0.34, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
         {initials(e)}
@@ -2169,7 +2169,8 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
       st.target = detach ? '__none__'
         : (em && em !== (st.person.workEmail || '').toLowerCase()) ? em : null;
       setOverKey(st.target);
-      setDragGhost({ name: fullName(st.person), x: m.clientX, y: m.clientY });
+      const to = st.target && byEmail.get(st.target);
+      setDragGhost({ name: fullName(st.person), to: to ? fullName(to) : '', x: m.clientX, y: m.clientY });
     };
     const up = () => {
       window.removeEventListener('pointermove', move);
@@ -2187,7 +2188,10 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
           const inCanvas = c && st.last.x >= c.left && st.last.x <= c.right
             && st.last.y >= c.top && st.last.y <= c.bottom;
           if (inCanvas && st.person.managerEmail) drop('__none__', st.person);
-          else { setDraggingId(null); setOverKey(null); }
+          else {
+            setDraggingId(null); setOverKey(null);
+            if (inCanvas) toastErr(`Drop ${fullName(st.person)} on the person they report to.`);
+          }
         }
       } else if (st) {
         setSelected(st.person);    // no meaningful movement → treat as a tap
@@ -2272,17 +2276,17 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
   for (const e of visible) totals.set(e.id, countBelow(e, visChildrenOf));
   // The biggest tree leads, so the chart opens on the company's own top and
   // the smaller separate trees follow it to the right.
-  const visRoots = visible.filter(e => !visHasManager(e) && visChildrenOf(e).length > 0)
+  // A principal with nobody under them on this chart still stands on it, after
+  // the trees (Shivani: every report is an external user, hidden by default).
+  const onTop = e => !isExternalPerson(e) && isTop(e.jobTitle, e.managerEmail);
+  const visRoots = visible.filter(e => !visHasManager(e) && (visChildrenOf(e).length > 0 || onTop(e)))
     .sort((a, b) => (totals.get(b.id) - totals.get(a.id)) || fullName(a).localeCompare(fullName(b)));
-  const loose = visible.filter(e => !visHasManager(e) && !(visChildren.get((e.workEmail || '').toLowerCase()) || []).length);
+  const loose = visible.filter(e => !visHasManager(e) && !visChildrenOf(e).length && !onTop(e));
   // No Manager = no "Reports to" at all; a manager who is only off screen
   // (a filter, External Users off, inactive) is not "no manager".
-  // The top of every other tree has no manager either - a team that never
-  // joined the company's tree (Neil, 12/23/2026: Shivani, whose reports are
-  // external users) - so it is listed here too, with its Reports To picker.
-  // The biggest tree's top is the company's own top and stays off the list.
-  const visUnlinked = [...loose.filter(e => !(e.managerEmail || '').trim()),
-    ...visRoots.slice(1).filter(e => !(e.managerEmail || '').trim())];
+  // Only people who are NOT on the chart: the top of a tree is on it already
+  // (Neil, 12/24/2026), and moves by dragging their card.
+  const visUnlinked = loose.filter(e => !(e.managerEmail || '').trim());
   const visManagerHidden = loose.filter(e => (e.managerEmail || '').trim());
   const entityName = id => (entities || []).find(en => en.id === id)?.name || '';
   const filtered = !!(orgCompany || orgDept || q);
@@ -2526,7 +2530,7 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
           background: 'var(--ink)', color: 'var(--card)', fontSize: 12, fontWeight: 600, padding: '5px 11px', borderRadius: 8,
           boxShadow: 'var(--shadow-lg)', whiteSpace: 'nowrap' }}>
           {dragGhost.name}
-          <span style={{ opacity: 0.7, fontWeight: 500 }}>{overKey === '__none__' ? ' → unlink' : overKey ? ' → drop to re-assign' : ''}</span>
+          <span style={{ opacity: 0.7, fontWeight: 500 }}>{overKey === '__none__' ? ' → no manager' : dragGhost.to ? ` → reports to ${dragGhost.to}` : ''}</span>
         </div>
       )}
 
