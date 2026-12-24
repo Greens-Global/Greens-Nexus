@@ -12059,6 +12059,11 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 /* Computers: the header stays white. The active tab's line is ink, not the
    brand, and the initials avatar is midnight. */
 .top-header .tab-ink--line { background: linear-gradient(var(--wk-ink), var(--wk-ink)) bottom / 100% 2.5px no-repeat; }
+/* A second solid button beside the green one: People's Provision (Neil, 12/23/2026). */
+.primary-btn.is-midnight { background: var(--wk-midnight); }
+.primary-btn.is-midnight:hover { background: var(--wk-midnight-deep); }
+[data-theme="dark"] .primary-btn.is-midnight { background: var(--wk-midnight-light); }
+[data-theme="dark"] .primary-btn.is-midnight:hover { background: var(--wk-midnight); }
 .top-header .header-avatar { background: var(--wk-midnight); }
 [data-theme="dark"] .top-header .header-avatar { background: var(--wk-midnight-light); }
 

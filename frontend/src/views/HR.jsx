@@ -534,7 +534,7 @@ function ProvisionModal({ employee: e, onClose, onDone, toastErr }) {
       onClick={ev => ev.target === ev.currentTarget && !busy && onClose()}>
       <div style={{ background: 'var(--card)', borderRadius: 16, width: 'max(min(100%, 560px), 72vw)', maxWidth: '100%', minHeight: 'min(60vh, 90dvh)', maxHeight: '90dvh', display: 'flex', flexDirection: 'column', boxShadow: 'var(--shadow-lg)' }}>
         <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--line)', display: 'flex', alignItems: 'center', flexShrink: 0 }}>
-          <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, flex: 1 }}>Provision Accounts - {fullName(e)}</h3>
+          <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, flex: 1 }}>Provision - {fullName(e)}</h3>
           <button aria-label="Close" onClick={onClose} disabled={busy} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
         </div>
         <div style={{ overflowY: 'auto', flex: 1, padding: '18px 24px', display: 'flex', flexDirection: 'column' }}>
@@ -1118,8 +1118,8 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
             </button>
           )}
           {!isRemoved && !teamView && !e.m365Id && (
-            <button className="primary-btn" onClick={() => setProvisionOpen(true)} style={HEAD_BTN}>
-              <CheckCircle size={13} /> Provision Accounts
+            <button className="primary-btn is-midnight" title="Create their Microsoft 365 account" onClick={() => setProvisionOpen(true)} style={HEAD_BTN}>
+              <CheckCircle size={13} /> Provision
             </button>
           )}
           {actions.length > 0 && <ActionsMenu items={actions} />}
