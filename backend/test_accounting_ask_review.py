@@ -944,6 +944,20 @@ class EditOriginalTests(_Base):
         self.assertEqual([x["ACCOUNTNO"] for x in self.fake.batches["5001"]["lines"]], ["62410", "11000", "21503", "13517"])       # two of Intacct's, never four
         self.assertNotEqual(before, ama_review.fingerprint(after))
 
+    def test_a_changed_line_with_a_new_number_is_no_alarm_when_the_banks_line_kept_its_own(self):
+        def ln(rec, acct, cleared="F"):
+            return {"recordNo": rec, "accountNo": acct, "cleared": cleared}
+        before = {"transactionSource": "BANK", "lines": [ln("1", "11301", "T"), ln("2", "63501")]}
+        after = {"lines": [ln("1", "11301", "T"), ln("9", "71601")]}
+        moved, banks, ch = ama_review.records_moved, {"11301"}, {1: {"ACCOUNTNO"}}
+        self.assertEqual(moved(before, after, ch, banks), [])                                       # IA-1273253 and ten more
+        self.assertTrue(moved(before, after, ch, None))                                             # the chart did not answer
+        self.assertTrue(moved(before, after, ch, {"22201"}))                                        # no line known to be the bank's
+        self.assertTrue(moved(before, after, {}, banks))                                            # a line nobody changed
+        self.assertTrue(moved(before, {"lines": [ln("8", "11301"), ln("2", "63501")]}, {0: set()}, banks))      # the bank's own line
+        cleared = {**before, "lines": [ln("1", "11301", "T"), ln("2", "63501", "T")]}
+        self.assertTrue(moved(cleared, after, ch, banks))                                           # a reconciled line
+
     def test_the_source_of_an_entry_across_entities(self):
         def own(*locs):
             return {"lines": [], "interEntity": [{"carry": {"LOCATION": x}} for x in locs]}
