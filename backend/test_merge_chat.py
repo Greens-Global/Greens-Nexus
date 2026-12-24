@@ -106,7 +106,7 @@ class MergeChatTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         r = rows[0]
         self.assertEqual(r.ticket_id, "github-pr:dev:42")
-        self.assertIn("Merged to Dev", r.html)
+        self.assertIn("Greens Nexus: Merged to DEV", r.html)
         self.assertIn("Ship &lt;it&gt;", r.html)              # escaped
         self.assertIn("https://github.com/x/y/pull/42", r.html)
         self.assertIn("Merged by Visesh Lodha from feature/ship-it", r.html)
@@ -137,8 +137,42 @@ class MergeChatTests(unittest.TestCase):
 
     def test_production_wording(self):
         html = merge_chat.chat_html(_pr(branch="main")["pull_request"], "main")
-        self.assertIn("Merged to Production", html)
+        self.assertIn("Greens Nexus: Merged to PRODUCTION", html)
         self.assertIn("nexus.greensglobal.com", html)
+
+    # ── Other projects (Neil, 12/23/2026) ─────────────────────────────────
+    def _storage(self, number=42, branch="dev", merged=True):
+        p = _pr(number, branch, merged)
+        p["repository"] = {"full_name": "Greens-Global/Greens-Storage"}
+        return p
+
+    def test_the_storage_website_posts_its_own_notice_and_nothing_else(self):
+        with mock.patch.dict(os.environ, {"WEBSITE_SITE_NAME": "greens-nexus-api"}), \
+             mock.patch("github_notify.notify_global_admins") as bell, \
+             mock.patch("routers.dev_notes.mark_fixed_for_pr") as pins:
+            self._hook(_pr(42, "dev"))                       # Nexus PR #42
+            self._hook(self._storage(42, "dev"))             # the website's PR #42 is another PR
+            self._hook(self._storage(43, "main"))
+            self._hook(self._storage(43, "main"))            # redelivered
+            self._hook(self._storage(44, "dev", merged=False))
+        rows = {r.ticket_id: r.html for r in self._rows()}
+        self.assertEqual(sorted(rows), ["github-pr:dev:42", "github-pr:greens-storage:dev:42",
+                                        "github-pr:greens-storage:main:43"])
+        self.assertIn("Greens Storage Website: Merged to DEV", rows["github-pr:greens-storage:dev:42"])
+        self.assertIn("dev.greens-storage.pages.dev", rows["github-pr:greens-storage:dev:42"])
+        self.assertIn("Greens Storage Website: Merged to PRODUCTION", rows["github-pr:greens-storage:main:43"])
+        self.assertIn("Greens Nexus: Merged to DEV", rows["github-pr:dev:42"])
+        self.assertEqual(bell.call_count, 0)                 # production's bell is for main only
+        pins.assert_not_called()
+        self.assertEqual(github_webhook._schedule_draft.await_count, 0)   # no What's New draft for the website
+
+    def test_an_unknown_repository_and_the_dev_api_post_nothing(self):
+        other = _pr()
+        other["repository"] = {"full_name": "Greens-Global/greens-accounting"}
+        self._hook(other)
+        with mock.patch.dict(os.environ, {"WEBSITE_SITE_NAME": "greens-nexus-api-dev"}):
+            self._hook(self._storage())
+        self.assertEqual(self._rows(), [])
 
     # ── Delivery ───────────────────────────────────────────────────────────
     def _deliver(self, tokens, channel="channel|team-1|19:abc@thread.tacv2"):
