@@ -18,10 +18,10 @@ _REF = re.compile(r"\bR-[0-9a-f]{8}: ", re.I)
 _CROSS = re.compile(r"source entity|balanced? (?:across|within each|for) entit", re.I)
 _MISMATCH = re.compile(r"Line (\d+): ([A-Z_]+) (.+?) in Intacct, (.+?) sent\.")
 _MISSING = re.compile(r"missing the (.+?) dimension for the Account (\S+) on line no\. (\d+)", re.I)
-_MOVED = "new record numbers"
+_MOVED = "The entry's lines have new record numbers"      # ama_review.records_moved
 _NO_RETRY_IT = "Pushing again won't help. Send it to IT."
-_BANK_CHECK = ("In Cash Management > Bank transactions, find the amount. If it says Matched or Cleared, "
-               "press Checked In Intacct.")
+_BANK_CHECK = ("Do not push it again. In Cash Management > Bank transactions, find the amount. If it does not say "
+               "Matched or Cleared, match it again there. Then press Checked In Intacct.")
 # Since 12/24/2026 the push names the source entity (ama_review.inter_entity).
 _AGAIN = ("Push again: Nexus now asks Intacct to add the lines that balance each entity. "
           "If it's still refused, book it in Intacct as an inter-entity entry,")
@@ -74,6 +74,13 @@ def _own_words(text: str) -> str:
     return s if not s or s[-1] in ".!?" else s + "."
 
 
+def _only_moved(text: str) -> bool:
+    """The new record numbers are ALL that differed: everything sent is in
+    Intacct. With anything before it (an entity that does not balance, 12/23/2026)
+    that comes first and is said instead."""
+    return text.startswith(_MOVED)
+
+
 def _took_it(text: str) -> tuple[str, str]:
     """Intacct took the update, but it did not read back as sent."""
     hit = _MISMATCH.search(text)
@@ -87,7 +94,7 @@ def _took_it(text: str) -> tuple[str, str]:
                     "Push again; this was fixed on 12/23/2026.")
         return (f"The change went through, but Intacct {left} on line {n} ({sent} was sent).",
                 f"Open the entry in Intacct, set {name} on line {n}, then press Checked In Intacct.")
-    if _MOVED in text:
+    if _only_moved(text):
         return "The change went through, but Intacct renumbered a line.", _BANK_CHECK
     if "back failed" in text:
         return ("Intacct took the change, but Nexus could not read the entry back to confirm it.",
@@ -208,12 +215,15 @@ def explain(error: str, *, check: bool = False, row: Optional[dict] = None, othe
     """{what, fix, raw} for a push error, None when there is none. `check` =
     Intacct took the update (Check In Intacct). `row` = {amount, location,
     toLocation}. `charge` = charge_of, for a card charge. `raw` is Intacct's
-    own message, '' when the words are Nexus's."""
+    own message, '' when the words are Nexus's. `inIntacct` (only when true):
+    all of the change is there, so no screen offers to push it again - a person
+    checks the bank match and says so."""
     text = str(error or "").strip()
     if not text:
         return None
     what, fix = _took_it(text) if check else _refused(text, row or {}, other, charge)
-    return {"what": what, "fix": fix, "raw": text if text.lower().startswith("intacct:") else ""}
+    out = {"what": what, "fix": fix, "raw": text if text.lower().startswith("intacct:") else ""}
+    return {**out, "inIntacct": True} if check and _only_moved(text) else out
 
 
 def sentence(help_: Optional[dict]) -> str:

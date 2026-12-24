@@ -1300,7 +1300,10 @@ async def push_batch(body: PushBody, who: dict = Depends(caller)):
         return _record(results, me, reach, preview_id, live, use_intacct)
     reviews = await asyncio.to_thread(finish)
     summary = [_result(res) for res in results]
-    if any(s["outcome"] in ("failed", "stale", "unconfirmed") for s in summary) and len(ids) == 1:
+    # An unconfirmed push is answered like any result, never as an error: Intacct
+    # took it, and an error read "Did not go through" and left the line ready to
+    # push again (Charmi, 12/23/2026, IA-1311080).
+    if any(s["outcome"] in ("failed", "stale") for s in summary) and len(ids) == 1:
         bad = summary[0]
         raise HTTPException(status_code=424 if bad["outcome"] != "stale" else 409, detail=ama_push_help.sentence(bad["help"]) or "The push did not go through.")
     return {"dryRun": not live, "results": summary, "reviews": reviews, **({"review": reviews[0]} if len(reviews) == 1 else {})}

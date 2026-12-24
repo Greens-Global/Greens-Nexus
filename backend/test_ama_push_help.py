@@ -111,6 +111,13 @@ class Explain(unittest.TestCase):
         moved = h.explain("The entry's lines have new record numbers in Intacct. Check that its bank transaction is still matched.", check=True)
         self.assertEqual(moved["what"], "The change went through, but Intacct renumbered a line.")
         self.assertIn("Matched or Cleared", moved["fix"])
+        self.assertIn("Do not push it again", moved["fix"])
+        self.assertTrue(moved["inIntacct"])
+        # An entity out of balance is never hidden behind the new numbers.
+        both = h.explain("The inter-entity lines Intacct adds could not be confirmed: entity 12000 is 29.76 out, entity 30000 is 29.76 out. "
+                         "The entry's lines have new record numbers in Intacct. Check that its bank transaction is still matched.", check=True)
+        self.assertIn("entity 12000 is 29.76 out", both["what"])
+        self.assertNotIn("inIntacct", both)
         blank = h.explain("Line 2: ITEMID (none) in Intacct, HC01 sent.", check=True)
         self.assertEqual(blank["what"], "The change went through, but Intacct left Item blank on line 2 (HC01 was sent).")
         project = h.explain("Line 2: PROJECTID (none) in Intacct, 3000-5 sent.", check=True)

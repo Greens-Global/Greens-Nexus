@@ -177,7 +177,10 @@ function ReviewWords({ rv, edit, lineKey, isBookkeeper }) {
   return (
     <div className="ama-hist">
       {rv.status === 'Sent Back' && rv.reviewNote && <p role="note" className="ama-note is-bad" style={{ marginTop: 0 }}>Sent back: {rv.reviewNote}</p>}
-      {rv.pushError && (rv.status === AWAITING || rv.status === CHECK) && !edit.error && <div role="alert" className="ama-note" style={{ marginTop: 0 }}><PushHelp help={rv.pushHelp} error={rv.pushError} lead={rv.status === CHECK ? '' : 'The last push did not go through. '} /></div>}
+      {rv.pushError && (rv.status === AWAITING || rv.status === CHECK) && !edit.error && !edit.result && <div role="alert" className="ama-note" style={{ marginTop: 0 }}><PushHelp help={rv.pushHelp} error={rv.pushError} lead={rv.status === CHECK ? '' : 'The last push did not go through. '} /></div>}
+      {isBookkeeper && rv.status === CHECK && (
+        <button type="button" className="secondary-btn ama-btn" disabled={!!edit.busy} onClick={() => edit.markChecked(lineKey)} style={{ margin: '4px 0 8px' }}>{edit.busy === 'check' ? 'Marking...' : 'Checked In Intacct'}</button>
+      )}
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
         <span>Changed by <AvatarName email={rv.proposedBy} name={person(rv.proposedByName, rv.proposedBy)} size={18}><strong>{person(rv.proposedByName, rv.proposedBy)}</strong></AvatarName>{rv.proposedAt ? ` ${formatDateTime(rv.proposedAt)}` : ''}</span>
         {rv.status === 'Pushed' && <span>, approved by <AvatarName email={rv.approvedBy} name={person(rv.approvedByName, rv.approvedBy)} size={18}><strong>{person(rv.approvedByName, rv.approvedBy)}</strong></AvatarName>{rv.approvedAt ? ` ${formatDateTime(rv.approvedAt)}` : ''}</span>}

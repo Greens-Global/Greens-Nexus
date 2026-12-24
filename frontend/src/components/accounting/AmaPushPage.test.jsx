@@ -99,10 +99,14 @@ describe('AmaPushPage - Ready', () => {
   });
 
   it('a change waiting on a check in Intacct is marked checked', async () => {
-    api.getAskPushReady.mockResolvedValue({ mayPush: true, limit: 2, live: true, rows: [ready('rv-1', { status: 'Check In Intacct', pushError: 'new record numbers' })] });
+    api.getAskPushReady.mockResolvedValue({ mayPush: true, limit: 2, live: true, rows: [ready('rv-1', { status: 'Check In Intacct', pushError: 'new record numbers',
+      pushHelp: { what: 'The change went through, but Intacct renumbered a line.', fix: 'Do not push it again.', raw: '', inIntacct: true } })] });
     api.markAskChecked.mockResolvedValue({});
     render(<AmaPushPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Checked In Intacct' }));
+    const done = await screen.findByRole('button', { name: 'Checked In Intacct' });
+    expect(screen.getByLabelText('Pick entry IA-rv-1').disabled).toBe(true);       // already in Intacct: not for another push
+    expect(screen.getByLabelText('Select All - up to 2').disabled).toBe(true);
+    fireEvent.click(done);
     await waitFor(() => expect(api.markAskChecked).toHaveBeenCalledWith('rv-1'));
   });
 
