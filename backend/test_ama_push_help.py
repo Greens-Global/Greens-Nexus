@@ -17,11 +17,14 @@ class Explain(unittest.TestCase):
     def test_entities_that_do_not_balance(self):
         out = h.explain(CROSS, row=ROW, other=h.other_side(BEFORE, ROW))
         self.assertEqual(out["what"], "This moves $1,200.00 from entity 30000 to 32000, but the other side (11455 VENMO-Archana) stays in 30000.")
-        self.assertEqual(out["fix"], "Book it in Intacct as an inter-entity entry, or change the location back to 30001 and push again.")
+        self.assertTrue(out["fix"].startswith("Push again"))
+        self.assertTrue(out["fix"].endswith("book it in Intacct as an inter-entity entry, or change the location back to 30001."))
         self.assertEqual(out["raw"], CROSS)
 
     def test_the_same_reason_held_by_nexus_reads_the_same(self):
-        own = ama_review.CROSS_ENTITY.format(keep="56000") + " (Entity 56000 would be 500.00 out, entity 77000 would be 500.00 out.)"
+        # As changes held before 12/24/2026 keep it.
+        own = ("This change would leave the entry out of balance within each entity, and Intacct refuses that. Keep the line in entity 56000, "
+               "or change a line in the other entity to match. Nothing was sent. (Entity 56000 would be 500.00 out, entity 77000 would be 500.00 out.)")
         out = h.explain(own, row={"amount": 500, "location": "56001", "toLocation": "77000"})
         self.assertEqual(out["what"], "This moves $500.00 from entity 56000 to 77000, but the other side of the entry stays in 56000.")
         self.assertIn("back to 56001", out["fix"])

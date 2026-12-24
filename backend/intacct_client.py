@@ -539,6 +539,10 @@ def glbatch_update_xml(update: dict) -> str:
     line fields}]} - built by ama_review.edit_update and shown to the
     bookkeeper as the preview before it is ever sent."""
     head = f"<RECORDNO>{escape(str(update['recordNo']))}</RECORDNO>" + _carry_xml(update.get("header") or {}, BATCH_CARRY)
+    if update.get("sourceEntity"):
+        # An entry across two entities (Charmi, 12/24/2026): with its source
+        # entity named, Intacct adds the inter-entity lines itself.
+        head += f"<BASELOCATION_NO>{escape(str(update['sourceEntity']))}</BASELOCATION_NO>"
     if update.get("state"):
         head += f"<STATE>{escape(update['state'])}</STATE>"
     if update.get("historyComment"):
