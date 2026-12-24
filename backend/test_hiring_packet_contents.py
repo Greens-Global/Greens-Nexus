@@ -92,16 +92,20 @@ class ContentsTests(ContentsCase):
         self.assertEqual(req.fields or [], [])
         # Every document goes exactly as before, after it: the packet's, the role's for this hire, the forms.
         self.assertEqual([d["name"] for d in req.documents],
-                         ["NDA - Jane Doe.pdf", "Employee Handbook - Jane Doe.pdf", "Remote Work Addendum - Jane Doe.pdf", "California Notice - Jane Doe.pdf"]
+                         ["Employee Details.pdf", "NDA - Jane Doe.pdf", "Employee Handbook - Jane Doe.pdf", "Remote Work Addendum - Jane Doe.pdf", "California Notice - Jane Doe.pdf"]
                          + [d["name"] for d in req.documents if d.get("formKind")])
         self.assertEqual([d.get("formKind") for d in req.documents][-3:], ["w4", "i9", "direct_deposit"])
         expected = self._expected(req)
         self.assertEqual(expected[0][2], 2)                          # the documents start on page 2
-        self.assertGreater(expected[1][3] - expected[1][2], 0)        # the handbook runs several pages
+        self.assertGreater(expected[2][3] - expected[2][2], 0)        # the handbook runs several pages
         self._assert_contents_lists(req, expected)
+        # Page 2 lists what she answered, section by section.
+        details = _text(_pdf(req.documents[0]["path"]), 0)
+        for words in ("Employee Details", "About You", "Legal First Name Jane", "Address"):
+            self.assertIn(words, details)
         # The signing email lists the documents, not the contents page.
         self.assertNotIn("Contents.pdf", hr_life_email._docs_of(req))
-        self.assertEqual(hr_life_email._docs_of(req)[0], "NDA - Jane Doe.pdf")
+        self.assertEqual(hr_life_email._docs_of(req)[:2], ["Employee Details.pdf", "NDA - Jane Doe.pdf"])
 
         # Jane signs everything, HR signs Section 2: the sealed copy keeps the same page numbers.
         parties = self._parties(req.id)
@@ -132,9 +136,9 @@ class ContentsTests(ContentsCase):
         for n, name, first, last in expected:
             if name in marks:
                 self.assertIn(marks[name], _text(sealed, first - 1), f"{name} should start on page {first}")
-        self.assertIn("Handbook section 90.", _text(sealed, expected[1][3] - 1))   # and end where it says
+        self.assertIn("Handbook section 90.", _text(sealed, expected[2][3] - 1))   # and end where it says
         # The forms start where the contents says, too: the same page as the form sent.
-        for n, name, first, last in expected[4:]:
+        for n, name, first, last in expected[5:]:
             sent = _pdf(next(d["path"] for d in req.documents if d["name"][:-4] == name))   # forms carry no name
             self.assertEqual(len(sent.pages), last - first + 1)
             head = _text(sent, 0)[:40]
@@ -145,7 +149,7 @@ class ContentsTests(ContentsCase):
         # No role documents, only the W-4: those are all it lists.
         self._setting(doc_template_ids=["t-nda"], forms=("w4",))
         _eid, req = self._send()
-        self.assertEqual([d["name"].split(" (")[0] for d in req.documents], ["NDA - Jane Doe.pdf", "Form W-4"])
+        self.assertEqual([d["name"].split(" (")[0] for d in req.documents], ["Employee Details.pdf", "NDA - Jane Doe.pdf", "Form W-4"])
         expected = self._expected(req)
         text = self._assert_contents_lists(req, expected)
         for gone in ("Employee Handbook", "Remote Work Addendum", "California Notice", "Form I-9", "Direct Deposit"):
@@ -155,7 +159,7 @@ class ContentsTests(ContentsCase):
     def test_no_forms_still_lists_the_documents(self):
         self._setting(doc_template_ids=["t-nda", "t-ca"], forms=())
         _eid, req = self._send()
-        self.assertEqual([d["name"] for d in req.documents], ["NDA - Jane Doe.pdf", "California Notice - Jane Doe.pdf"])
+        self.assertEqual([d["name"] for d in req.documents], ["Employee Details.pdf", "NDA - Jane Doe.pdf", "California Notice - Jane Doe.pdf"])
         self._assert_contents_lists(req, self._expected(req))
 
 

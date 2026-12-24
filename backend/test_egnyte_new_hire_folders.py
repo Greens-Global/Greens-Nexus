@@ -384,7 +384,8 @@ class JourneyTests(JourneyCase):
         _to, _subject, html = self._wait_for_mail()
         token = re.search(r"/intake/([A-Za-z0-9_\-]+)", html).group(1)
         r = self.client.post(f"/hr/intake/public/{token}", json={"values": {
-            "first_name": "Jen", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St",
+            "first_name": "Jen", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St", "emergency_name": "John Doe",
+            "emergency_relationship": "Brother", "emergency_phone": "555-0199",
             "answers": {"pan_number": "ABCDE1234F"}}})
         self.assertEqual(r.status_code, 200, r.text)
         ev = self._ev(packet.id)

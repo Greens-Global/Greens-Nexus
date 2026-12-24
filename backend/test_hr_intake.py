@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 import auth  # noqa: E402
 import cache  # noqa: E402
 import database  # noqa: E402
+import hr_life_events  # noqa: E402
 import main  # noqa: E402
 import models  # noqa: E402
 import role_change as rc  # noqa: E402
@@ -104,7 +105,7 @@ class IntakeTests(unittest.TestCase):
 
     def _values(self, **kw):
         v = {"first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St",
-             "emergency_name": "John Doe"}
+             "emergency_name": "John Doe", "emergency_relationship": "Brother", "emergency_phone": "555-0199"}
         v.update(kw)
         return {"values": v}
 
@@ -123,10 +124,10 @@ class IntakeTests(unittest.TestCase):
         page = self.client.get(f"/hr/intake/public/{token}").json()
         self.assertEqual(page["kind"], "hire")            # the page words itself for the event
         req = {f["key"] for f in page["fields"] if f["required"]}
-        self.assertEqual(req, {"first_name", "last_name", "dob", "gender", "phone", "address", "emergency_phone"})
-        r = self.client.post(f"/hr/intake/public/{token}", json=self._values())
+        self.assertEqual({f["key"] for f in page["fields"]} - req, {"preferred_name", "street2"})     # everything else
+        r = self.client.post(f"/hr/intake/public/{token}", json=self._values(emergency_phone=""))
         self.assertEqual(r.status_code, 400, r.text)
-        self.assertIn("emergency phone", r.json()["detail"])
+        self.assertIn("Emergency Contact Phone", r.json()["detail"])
         r = self.client.post(f"/hr/intake/public/{token}", json=self._values(emergency_phone="555-0199"))
         self.assertEqual(r.status_code, 200, r.text)
 
@@ -161,6 +162,69 @@ class IntakeTests(unittest.TestCase):
         # used once
         self.assertEqual(self.client.post(f"/hr/intake/public/{token}", json=self._values()).status_code, 409)
         self.assertEqual(self.client.get(f"/hr/intake/public/{token}").json()["state"], "submitted")
+
+    def test_the_address_is_asked_in_parts_and_prints_on_one_line(self):
+        out, token = self._start()
+        page = self.client.get(f"/hr/intake/public/{token}").json()
+        self.assertNotIn("address", {f["key"] for f in page["fields"]})
+        self.assertEqual(next(s["keys"] for s in page["sections"] if s["title"] == "Address"),
+                         ["street", "street2", "city", "state", "zip", "country", "permanent_address"])
+        parts = {"street": "12 Pine St", "street2": "Apt 4", "city": "Irvine", "state": "CA", "zip": "92618",
+                 "country": "United States", "same_address": True}
+        r = self.client.post(f"/hr/intake/public/{token}", json=self._values(**{**parts, "zip": ""}))
+        self.assertEqual((r.status_code, r.json()["detail"]), (400, "Please fill in: ZIP Code."))
+        r = self.client.post(f"/hr/intake/public/{token}", json=self._values(**parts))
+        self.assertEqual(r.status_code, 200, r.text)
+        i = self._ev(out["id"]).intake
+        self.assertEqual((i["address"], i["permanent_address"], i["city"]),
+                         ("12 Pine St, Apt 4, Irvine, CA 92618",) * 2 + ("Irvine",))
+        self.assertEqual(hr_life_events.clean_intake({**i, "address": "9 Elm St"}).get("city"), None)      # HR retyped the line
+
+    def test_no_part_of_the_address_is_dropped_from_the_printed_line(self):
+        from hire_details import one_line
+        self.assertEqual(one_line({"street": "500 San Jose Ave", "street2": "5", "city": "San Jose", "state": "CA", "zip": "95112"}),
+                         "500 San Jose Ave, 5, San Jose, CA 95112")
+        self.assertEqual(one_line({"street": "12 Pine St, Irvine, CA 92618", "city": "Irvine", "state": "CA", "zip": "92618"}),
+                         "12 Pine St, Irvine, CA 92618")
+
+    def test_hr_retyping_the_address_moves_the_packets_own_city_and_zip(self):
+        db = database.SessionLocal()
+        db.query(models.HrPacketSetting).filter_by(id="s-hire").update({"details_form": [
+            {"key": "city", "label": "City", "type": "text", "required": True},
+            {"key": "zip_code", "label": "ZIP Code", "type": "text", "required": True},
+            {"key": "apartment", "label": "Apartment", "type": "text", "required": True}]})
+        db.commit()
+        db.close()
+        out, token = self._start()
+        page = self.client.get(f"/hr/intake/public/{token}").json()
+        self.assertTrue(next(f["required"] for f in page["fields"] if f["key"] == "street2"))      # HR's own tick
+        r = self.client.post(f"/hr/intake/public/{token}", json=self._values(
+            street="12 Pine St", street2="4", city="Irvine", state="CA", zip="92618", country="United States", same_address=True))
+        self.assertEqual(r.status_code, 200, r.text)
+        i = self._ev(out["id"]).intake
+        self.assertEqual(i["answers"], {"city": "Irvine", "zip_code": "92618", "apartment": "4"})
+        r = self.client.patch(f"/hr/life-events/{out['id']}/values", json={
+            "details": {**i, "address": "9 Elm St, Fresno, CA 93650"}})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self._ev(out["id"]).intake["answers"], {"city": "Fresno", "zip_code": "93650"})
+
+    def test_the_questions_follow_the_order_hr_dragged_them_into(self):
+        # A variable the address already answers is not asked again; one HR never placed goes to its usual section.
+        form = [{"label": "PAN Number"}, {"label": "City"}, {"label": "Bank Name"}]
+        body = {"doc_template_ids": ["t-offer"], "entity_id": CO, "country": "IN", "details_form": form,
+                "intake_order": [{"title": "About You", "keys": ["phone", "pan_number", "first_name", "gone"]}]}
+        out = self.client.post("/hr/packets/intake-preview", json=body).json()
+        self.assertEqual([f["key"] for f in out["form"]], ["pan_number", "bank_name"])
+        self.assertEqual([s["title"] for s in out["sections"]], ["About You", "Address", "Emergency Contact", "Bank Details"])
+        self.assertEqual(out["sections"][0]["keys"], ["phone", "pan_number", "first_name", "last_name", "preferred_name", "dob", "gender"])
+        self.assertEqual(next(f["label"] for f in out["standard"] if f["key"] == "zip"), "PIN Code")
+        db = database.SessionLocal()
+        db.query(models.HrPacketSetting).filter_by(id="s-hire").update({"intake_order": body["intake_order"]})
+        db.commit()
+        db.close()
+        _out, token = self._start()
+        page = self.client.get(f"/hr/intake/public/{token}").json()
+        self.assertEqual(page["sections"][0]["keys"][:2], ["phone", "first_name"])
 
     def test_asking_again_kills_the_old_link(self):
         out, old = self._start()

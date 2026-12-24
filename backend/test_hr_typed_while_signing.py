@@ -81,7 +81,8 @@ class TypedWhileSigningTests(OfferCase):
         packet = self.db.query(models.HrLifeEvent).filter_by(candidate_id="cand-1", kind="hire").one()
         token = re.search(r"/intake/([A-Za-z0-9_\-]+)", self._wait_for_mail()[2]).group(1)
         r = self.client.post(f"/hr/intake/public/{token}", json={"values": {
-            "first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St",
+            "first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St", "emergency_name": "John Doe",
+            "emergency_relationship": "Brother", "emergency_phone": "555-0199",
             "answers": answers}})
         self.assertEqual(r.status_code, 200, r.text)
         self.db.expire_all()
@@ -90,8 +91,8 @@ class TypedWhileSigningTests(OfferCase):
     @mock.patch.object(hpd, "FEDERAL_ALWAYS", ())   # signing the W-4 and I-9 is test_federal_forms_packets.py's
     def test_details_form_and_signing_answers_land_on_the_profile(self):
         packet, req = self._to_signing({"date_of_birth": "04/12/1990", "city": "Irvine, CA", "pin_code": "92618"})
-        # The packet's first document follows its contents page (12/18/2026).
-        boxes = {f["label"]: f for f in req.documents[0]["fields"] if f.get("type") == "text"}
+        # The packet's first document follows its contents and Employee Details pages.
+        boxes = {f["label"]: f for f in req.documents[1]["fields"] if f.get("type") == "text"}
         self.assertEqual(boxes["Ifsc Code"]["token"], "ifsc_code")        # each box knows its variable
         party = self._party(req.id, CAND)
         c = self.client
@@ -121,9 +122,9 @@ class TypedWhileSigningTests(OfferCase):
     def test_an_envelope_sent_before_boxes_knew_their_variable_is_read_by_label(self):
         """Packets already out on 12/16/2026 carry no token - the label still matches."""
         packet, req = self._to_signing({"date_of_birth": "04/12/1990"})
-        first = req.documents[0]           # the first document, after the contents page (12/18/2026)
+        first = req.documents[1]           # the first document, after the contents and Employee Details pages
         first = {**first, "fields": [{k: v for k, v in f.items() if k != "token"} for f in first["fields"]]}
-        req.documents = [first] + list(req.documents[1:])
+        req.documents = [req.documents[0], first] + list(req.documents[2:])
         party = self._party(req.id, CAND)
         boxes = {f["label"]: f["id"] for f in first["fields"] if f.get("type") == "text"}
         party.field_values = {boxes["Bank Account Number"]: "777", boxes["Ifsc Code"]: "021000021"}

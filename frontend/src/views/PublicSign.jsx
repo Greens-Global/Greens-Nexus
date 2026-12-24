@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { FileSignature, CheckCircle, XCircle, AlertTriangle, Lock, Download, Clock, Mail, Phone } from 'lucide-react';
 import { API_BASE } from '../api';
 import { SigningDoc } from '../components/ESign';
@@ -9,6 +9,7 @@ import { formatDate } from '../lib/datetime';
 import { useIsMobile } from '../lib/useIsMobile';
 import { Spinner } from '../components/AsyncState';
 import { prefersReducedMotion } from '../lib/motion';
+import PublicIntake from './PublicIntake';
 
 // ── Nexus Sign - public signing page, /sign/{token} ───────────────────────────
 // Renders OUTSIDE the MSAL gate (external signers have no login); the URL token
@@ -51,6 +52,7 @@ export default function PublicSign({ token }) {
   // standing so the person can fix what it names and try again (Sagar,
   // Sep 22 2026).
   const [actionError, setActionError] = useState('');
+  const unsavedDetails = useRef(false);
   const [fieldError, setFieldError] = useState(null);   // a 422 naming one field - shown under it
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');       // '' | 'signed' | 'signed-final' | 'declined'
@@ -164,6 +166,8 @@ export default function PublicSign({ token }) {
   };
 
   async function submit(data) {
+    // A corrected detail that was never saved would sign the old one.
+    if (unsavedDetails.current) { setActionError('You changed your details on the Employee Details page. Click Save My Details there first, or reload this page to keep the old answers.'); return; }
     setBusy(true);
     setActionError('');
     setFieldError(null);
@@ -421,7 +425,8 @@ export default function PublicSign({ token }) {
         )}
       </div>
       {narrow ? (!phoneSigning && senderLines && <div style={{ margin: '-6px 0 10px' }}>{senderLines}</div>) : senderCard(payload.sender)}
-      {payload.canEditDetails && !gated && payload.myTurn && (
+      {/* A packet sent before the Employee Details page existed has no form of its own to correct. */}
+      {payload.canEditDetails && !gated && payload.myTurn && !(payload.documents || []).some(d => d.details) && (
         <div style={{ margin: phoneSigning ? '10px 2px' : '-6px 0 12px' }}>
           <a href={`/intake/${encodeURIComponent(token)}?edit=1`} style={{ fontSize: 13, fontWeight: 600, color: 'var(--dk-green-ink, #15803d)' }}>Edit My Details</a>
         </div>
@@ -468,6 +473,7 @@ export default function PublicSign({ token }) {
       <SigningDoc payload={payload} busy={busy} onSubmit={submit} onAct={act} onDecline={decline}
         gateApi={gateApi} onCleared={() => load()} uploadApi={uploadApi} paperApi={paperApi}
         historyApi={historyApi} saveApi={saveApi} copyApi={copyApi} fieldError={fieldError} finishSlot={finishSlot}
+        detailsForm={payload.canEditDetails && payload.myTurn ? <PublicIntake token={token} edit inPacket onChanged={on => { unsavedDetails.current = on; }} /> : null}
         about={phoneSigning ? <>{senderLines}{details}</> : null} />
     </>,
     gated ? 760 : 1140);

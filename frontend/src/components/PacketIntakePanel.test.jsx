@@ -10,11 +10,11 @@ const preview = vi.fn();
 vi.mock('../api', () => ({ api: { packetIntakePreview: (...a) => preview(...a) } }));
 const PacketIntakePanel = (await import('./PacketIntakePanel')).default;
 
-const STANDARD = ['first_name', 'last_name', 'preferred_name', 'phone', 'address', 'permanent_address',
-  'emergency_name', 'emergency_relationship', 'emergency_phone']
-  .map(key => ({ key, required: ['first_name', 'last_name', 'phone', 'address'].includes(key) }));
+const STANDARD = [['first_name', 'Legal First Name'], ['preferred_name', 'Preferred Name'], ['phone', 'Phone']]
+  .map(([key, label]) => ({ key, label, required: key !== 'preferred_name' }));
 const RESULT = {
   standard: STANDARD,
+  sections: [{ title: 'About You', keys: ['first_name', 'preferred_name', 'phone', 'nationality'] }, { title: 'Tax and ID', keys: ['pan_number'] }],
   form: [
     { key: 'nationality', label: 'Nationality', type: 'text', required: true, documents: [], packetOnly: true },
     { key: 'pan_number', label: 'PAN Number', type: 'text', required: true, sensitive: true, documents: ['NDA', 'Offer Letter'], packetOnly: false },
@@ -53,7 +53,7 @@ describe('PacketIntakePanel', () => {
     expect(screen.getByTestId('field-address').textContent).toContain('The New Hire - Always Asked');   // locked
     expect(screen.queryByTestId('field-nationality')).toBeNull();          // packet-only: under Also Ask
     expect(screen.getByTestId('intake-summary').textContent).toMatch(
-      /answers 11 questions on the intake form \(1 private\) and fills 2 in the documents while signing\. HR enters 1 pay field at the offer\./);
+      /answers 5 questions on the intake form \(1 private\) and fills 2 in the documents while signing\. HR enters 1 pay field at the offer\./);
     expect(screen.getByText('Also Ask (Saved To Their Record, Not Printed In A Document)')).toBeTruthy();
     expect(screen.getByText('EDITABLE EXTRAS')).toBeTruthy();
     expect(screen.getByText('Pay, Entered At The Offer By HR')).toBeTruthy();
@@ -66,10 +66,29 @@ describe('PacketIntakePanel', () => {
     fireEvent.click(screen.getByText('Preview Intake Form'));
     const dialog = screen.getByRole('dialog', { name: 'Intake form preview' });
     expect(dialog.textContent).toContain('Your Onboarding Details');
-    expect(dialog.textContent).toContain('For Your Documents');
+    expect(dialog.textContent).toContain('Tax and ID');
     expect(dialog.querySelector('#f-first_name')).toBeTruthy();
     expect(dialog.querySelector('form').hasAttribute('inert')).toBe(true);
     expect(screen.getByText(/Preview Only - Nothing Is Sent/)).toBeTruthy();
+  });
+
+  it('the preview arranges the questions: dragged, or moved with the buttons, and back to the usual order', async () => {
+    const onOrder = vi.fn();
+    const props = { docIds: ['t1'], extraDocs: [], detailsForm: [], onOrder };
+    const { rerender } = render(<PacketIntakePanel {...props} />);
+    await waitFor(() => expect(screen.getByTestId('field-pan_number')).toBeTruthy());
+    fireEvent.click(screen.getByText('Preview Intake Form'));
+    fireEvent.click(screen.getByRole('button', { name: 'Move Phone up' }));
+    expect(onOrder.mock.lastCall[0][0].keys).toEqual(['first_name', 'phone', 'preferred_name', 'nationality']);
+    const dataTransfer = { setData: () => {}, effectAllowed: '' };
+    fireEvent.dragStart(document.querySelector('[data-question="pan_number"]'), { dataTransfer });
+    fireEvent.drop(document.querySelector('[data-question="first_name"]'), { dataTransfer });
+    const order = onOrder.mock.lastCall[0];
+    expect(order).toEqual([{ title: 'About You', keys: ['pan_number', 'first_name', 'phone', 'preferred_name', 'nationality'] }]);
+    rerender(<PacketIntakePanel {...props} order={order} />);
+    await waitFor(() => expect(preview.mock.lastCall[0].intake_order).toEqual(order));
+    fireEvent.click(screen.getByText('Use The Usual Order'));
+    expect(onOrder).toHaveBeenLastCalledWith([]);
   });
 
   it('lists what each role’s own documents add, and says so when no role has any', async () => {
@@ -95,7 +114,7 @@ describe('PacketIntakePanel', () => {
     fireEvent.click(screen.getByLabelText('PAN Number: Intake Form'));                   // untick: they type it while signing
     expect(onFieldSources).toHaveBeenLastCalledWith({ pan_number: { source: 'signing', value: undefined, required: true, sensitive: true } });
     fireEvent.click(screen.getByLabelText('Client Name: Intake Form'));                  // tick: on the intake form
-    expect(onFieldSources).toHaveBeenLastCalledWith({ client_name: expect.objectContaining({ source: 'person' }) });
+    expect(onFieldSources).toHaveBeenLastCalledWith({ client_name: expect.objectContaining({ source: 'person', required: true }) });
     fireEvent.click(screen.getByLabelText('Client Name: Same For Everyone'));
     expect(onFieldSources).toHaveBeenLastCalledWith({ client_name: expect.objectContaining({ source: 'same' }) });
     const choice = { client_name: { source: 'same', value: '' } };

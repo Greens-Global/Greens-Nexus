@@ -54,8 +54,10 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
+import hire_details
 import hr_checklists as hc
 import pdf_templates
+from countries import country_name
 from models import DocLetterhead, DocTemplate, Document, HrEntity, HrPacketSetting, NexusEmployee
 
 # ── vocabulary ───────────────────────────────────────────────────────────────
@@ -1038,8 +1040,11 @@ def person_values(ev) -> dict:
     if out.get("first_name") or out.get("last_name"):
         out["full_name"] = f"{out.get('first_name', '')} {out.get('last_name', '')}".strip()
     # Date of Birth and Gender are asked once, on the form: a document prints
-    # them whatever it calls them.
+    # them whatever it calls them - and so are the parts of the address.
     import hr_life_events as hle
+    for part in hire_details.ADDRESS_PARTS:
+        if i.get(part):
+            out.update({k: str(i[part]) for k in hire_details._PART_NAMES[part]})
     for field, v in (("dob", hle.us_date(i.get("dob") or "")), ("gender", i.get("gender") or "")):
         if v:
             out.update({k: v for k in hle._PROFILE_KEYS[field]})
@@ -1771,6 +1776,48 @@ def contents_document(db: Session, ev, docs: list) -> dict:
     return {"name": CONTENTS_NAME, "path": path, "fields": [], "pages": page_count(pdf)}
 
 
+def details_document(db: Session, ev, setting: Optional[HrPacketSetting]) -> Optional[dict]:
+    """The packet's Employee Details page (Neil, 12/23/2026: the registration
+    form every packet carried asked it all again): what the person answered,
+    in the form's own order, made at send and stored after the contents page.
+    An ID or account number prints as its last four."""
+    import uuid
+    import hr_life_events as hle
+    from routers import esign
+    given = ev.intake or {}
+    info = hle.intake_layout(db, ev, setting)
+    answers = event_answers(ev)
+    if not any(k not in ("first_name", "last_name") and v for k, v in given.items()):
+        return None                    # HR started it with a name alone - nothing to list
+    form = {f["key"]: f for f in info["form"] if f.get("key")}
+    standard = {f["key"]: f for f in info["fields"]}
+
+    def answer(key):
+        if key in standard:
+            v = str(given.get(key) or "").strip()
+            return hle.us_date(v) if key == "dob" else v
+        v, f = str(answers.get(key) or "").strip(), form[key]
+        named = hle._private_answer(f, "")               # private by its name or HR's tick, not by its digits
+        if v and (named or ("@" not in v and hle._private_answer(f, v))):
+            digits = len(re.findall(r"\d", v))
+            return mask_last4(v) if digits >= 4 and "@" not in v else "On File"
+        return hle.us_date(v) if f.get("type") == "date" else v
+    groups = []
+    for s in info["sections"]:
+        rows = [((standard.get(k) or form.get(k))["label"], v) for k in s["keys"] if (v := answer(k))]
+        if "street" in s["keys"] and not given.get("street") and given.get("address"):
+            rows.insert(0, ("Current Address", str(given["address"])))           # typed by HR on one line
+        if rows:
+            groups.append((s["title"], rows))
+    entity = db.query(HrEntity).filter(HrEntity.id == ev.entity_id).first() if ev.entity_id else None
+    company = ((entity.legal_name or entity.name) if entity else "") or ""
+    pdf = hire_details.details_pdf(groups, person=(ev.subject_name or "").strip(), company=company.strip())
+    path = f"esign/{uuid.uuid4()}/{hire_details.DETAILS_NAME}"
+    if not esign._storage_put(esign._DOC_BUCKET, path, pdf, "application/pdf").is_success:
+        raise hle.PacketError("Could not store the documents - try again in a minute.", 502)
+    return {"name": hire_details.DETAILS_NAME, "path": path, "fields": [], "pages": page_count(pdf)}
+
+
 def promotion_with_jd(ev, rendered: list) -> list:
     """A promotion letter (the first document) with the new role's job
     description folded in after it (Pranshu, 12/07/2026: "same like Offer
@@ -1904,6 +1951,9 @@ def build_envelope(db: Session, ev, setting: HrPacketSetting, user: dict, p: dic
             raise hle.PacketError(str(e), 400)
     if ev.kind == "hire" and docs:
         try:
+            details = details_document(db, ev, setting)
+            if details:
+                docs.insert(0, details)
             docs.insert(0, contents_document(db, ev, docs))
         except hle.PacketError:
             federal_discard(docs)
@@ -2417,7 +2467,7 @@ def form_view(db: Session, setting: Optional[HrPacketSetting], template_ids: Opt
 
 def intake_preview(db: Session, template_ids: list, details_form, entity_id: str = "",
                    role_ids: Optional[list] = None, field_sources=None,
-                   country: str = "", region: str = "") -> dict:
+                   country: str = "", region: str = "", intake_order: Optional[list] = None) -> dict:
     """What the new hire will be asked, for a packet as its editor has it now
     (saved or not): the SAME FormView the intake page reads, each field with
     the documents that print it, plus what HR answers at the offer - and what
@@ -2455,7 +2505,11 @@ def intake_preview(db: Session, template_ids: list, details_form, entity_id: str
                       "asks": [f["label"] for f in role_view.details_form
                                if f.get("key") not in asked and f.get("type") != "heading"]})
     form = hle.required_form(view.details_form)
-    return {"standard": hle.intake_standard_fields(view.tokens, form),
+    place = country or hle.country_of(db, entity_id)
+    standard = hle.intake_standard_fields(view.tokens, form, place)
+    form = [f for f in form if not hire_details.address_part(f)]        # asked once, in the address
+    return {"standard": standard, "sections": hire_details.sections(standard, form, intake_order),
+            "country": country_name(place),
             "form": [{**f, "documents": printed_in(f.get("key")), "packetOnly": f.get("key") not in view.derived_keys}
                      for f in form],
             "hrAtOffer": [{**q, "documents": printed_in(q["token"])} for q in hr_questions(snaps)],

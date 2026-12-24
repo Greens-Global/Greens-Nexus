@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CheckCircle, AlertTriangle, Send, Lock, User, MapPin, HeartPulse, FileText, ArrowRight } from 'lucide-react';
+import { CheckCircle, AlertTriangle, Send, ArrowRight, ArrowUp, ArrowDown, GripVertical } from 'lucide-react';
 import { fetchPublicIntake, submitPublicIntake, publicIntake } from '../api';
 import { formatDate } from '../lib/datetime';
 import { Spinner, LoadingState } from '../components/AsyncState';
@@ -20,34 +20,57 @@ import HireUploads from './HireUploads';
 //
 // `preview` (Oct 23): the packet editor's Preview Intake Form renders this
 // same page from the packet's computed form (POST /hr/packets/intake-preview)
-// - inert, nothing is fetched or sent - so HR sees exactly what the hire sees.
+// - nothing is fetched or sent - so HR sees exactly what the hire sees. With
+// `onArrange` (12/24/2026) HR drags the questions into the order they want
+// there, or moves them with the up and down buttons; the packet keeps it.
 //
 // `edit` (12/22/2026): Edit My Details, opened from the signing page with the
 // signing token - the same form, and saving it makes their documents again.
+// `inPacket` (12/24/2026) is that form drawn on the packet's own Employee
+// Details page: every answer is an open field, and Save appears on a change.
 
-export const LABELS = {
-  first_name: 'Legal First Name', last_name: 'Legal Last Name', preferred_name: 'Preferred Name',
-  dob: 'Date of Birth', gender: 'Gender',
-  phone: 'Phone', address: 'Current Address', permanent_address: 'Permanent Address',
-  emergency_name: 'Name', emergency_relationship: 'Relationship', emergency_phone: 'Phone',
-};
-export const SECTIONS = [
-  ['About You', User, ['first_name', 'last_name', 'preferred_name', 'dob', 'gender', 'phone']],
-  ['Your Address', MapPin, ['address', 'permanent_address']],
-  ['Emergency Contact', HeartPulse, ['emergency_name', 'emergency_relationship', 'emergency_phone']],
-];
-const WIDE = ['address', 'permanent_address'];
+// The questions, their labels and their sections are the server's
+// (hire_details.sections) - one list for this page, its preview and the packet.
+export const sectionsOf = (page) => page?.sections || [{ title: 'Your Details',
+  keys: [...(page?.fields || []), ...(page?.form || [])].map(f => f.key).filter(Boolean) }];
+
+/** `key` moved to where `onto` stands (after it when coming from above in the
+ *  same section, as a dragged row does), or last in the section `title`. */
+export function moveQuestion(sections, key, { onto = '', title = '' }) {
+  if (key === onto) return sections;
+  return sections.map(s => {
+    const keys = s.keys.filter(k => k !== key);
+    const down = s.keys.includes(key) && s.keys.indexOf(key) < s.keys.indexOf(onto);
+    if (onto && keys.includes(onto)) keys.splice(keys.indexOf(onto) + (down ? 1 : 0), 0, key);
+    else if (!onto && s.title === title) keys.push(key);
+    return { ...s, keys };
+  }).filter(s => s.keys.length);
+}
+/** One step up (-1) or down (1), on into the section above or below. */
+export function stepQuestion(sections, key, by) {
+  const at = sections.findIndex(s => s.keys.includes(key));
+  const { keys } = sections[at];
+  const i = keys.indexOf(key) + by;
+  if (i >= 0 && i < keys.length) return moveQuestion(sections, key, { onto: keys[i] });
+  const next = sections[at + by];
+  if (!next) return sections;
+  return moveQuestion(sections, key, by < 0 ? { title: next.title } : { onto: next.keys[0] });
+}
+const WIDE = ['street', 'street2', 'permanent_address'];
 // A promotion or separation details page (Oct 23) names its own documents.
 const DOCS_FOR = { promotion: 'your promotion letter', separation: 'your separation documents' };
-const AUTO = { first_name: 'given-name', last_name: 'family-name', phone: 'tel', address: 'street-address', emergency_phone: 'tel' };
+const AUTO = { first_name: 'given-name', last_name: 'family-name', phone: 'tel', street: 'address-line1', street2: 'address-line2',
+  city: 'address-level2', state: 'address-level1', zip: 'postal-code', country: 'country-name' };
 const ink = 'var(--ink, #111827)';
 const muted = 'var(--muted, #6b7280)';
 const lbl = { fontSize: 12, fontWeight: 700, color: muted, display: 'block', margin: '12px 0 5px' };
 const input = { width: '100%', boxSizing: 'border-box', border: '1px solid var(--line, #d1d5db)', borderRadius: 10, padding: '11px 12px', fontSize: /* type-ok: iOS zooms a field under 16px */ 16, fontFamily: 'Inter,sans-serif', background: 'var(--card, #fff)', color: ink };
-const head = { display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 800, color: ink, margin: '22px 0 2px', paddingTop: 14, borderTop: '1px solid var(--line, #e5e7eb)' };
+const head = { fontSize: 15, fontWeight: 800, color: ink, margin: '22px 0 2px', paddingTop: 14, borderTop: '1px solid var(--line, #e5e7eb)' };
+const moveBtn = { background: 'none', border: 0, padding: 6, cursor: 'pointer', color: muted, display: 'flex' };
 
-export default function PublicIntake({ token, preview, edit }) {
-  const [page, setPage] = useState(preview || null);
+export default function PublicIntake({ token, preview, edit, inPacket = false, onChanged, onArrange }) {
+  const [loaded, setPage] = useState(null);
+  const page = preview || loaded;
   const [error, setError] = useState('');
   const [v, setV] = useState({});
   const [sameAddress, setSameAddress] = useState(true);
@@ -55,6 +78,10 @@ export default function PublicIntake({ token, preview, edit }) {
   const [problem, setProblem] = useState('');
   const [done, setDone] = useState(false);
   const [back, setBack] = useState(false);           // Back To My Details, from the upload step
+  const [changed, setChangedState] = useState(false);
+  const setChanged = (on) => { setChangedState(on); onChanged?.(on); };
+  const [dragging, setDragging] = useState('');
+  const [over, setOver] = useState('');              // the question (or section) a dragged one would land on
 
   useEffect(() => {
     if (preview) return;
@@ -65,13 +92,14 @@ export default function PublicIntake({ token, preview, edit }) {
         setV({ first_name: p.firstName || '', last_name: p.lastName || '', phone: p.phone || '', ...known,
           dob: known.dob ? formatDate(known.dob) : '', answers: p.answers || {} });
         setSameAddress(!known.permanent_address || known.permanent_address === known.address);
+        setChanged(false);
       })
       .catch(e => setError(e.message || 'This link is not valid - please contact HR.'));
   }, [token, preview, edit]);
 
   const required = useMemo(() => new Set((page?.fields || []).filter(f => f.required).map(f => f.key)), [page]);
   const keys = useMemo(() => new Set((page?.fields || []).map(f => f.key)), [page]);
-  // The documents' own questions, with a note on the private ones.
+  // The packet's own questions, with a note on the private ones.
   const docForm = useMemo(() => (page?.form || []).map(f => (f.type === 'heading' ? f : {
     ...f, saved: (page?.savedPrivate || []).includes(f.key), help: [f.help, f.sensitive ? 'Private - only the payroll team sees it.' : ''].filter(Boolean).join(' '),
   })), [page]);
@@ -83,7 +111,9 @@ export default function PublicIntake({ token, preview, edit }) {
     e.preventDefault();
     if (preview) return;
     setBusy(true); setProblem('');
-    const values = { ...v, ...(sameAddress ? { permanent_address: v.address || '' } : {}) };
+    // The printed address is made from its parts by the server.
+    const { address: _line, ...typed } = v;
+    const values = { ...typed, same_address: sameAddress };
     try {
       const out = edit ? await publicIntake.editSave(token, values) : await submitPublicIntake(token, values);
       // Submit And Continue (Pranshu, 11/04/2026): the hiring packet opens in the same flow - no second email.
@@ -95,7 +125,7 @@ export default function PublicIntake({ token, preview, edit }) {
     setBusy(false);
   }
 
-  const shell = (children) => (
+  const shell = (children) => inPacket ? <div style={{ fontFamily: 'Inter,sans-serif', maxWidth: 760, margin: '0 auto', background: 'var(--card, #fff)', padding: '18px 16px 22px' }}>{children}</div> : (
     <div style={{ minHeight: preview ? 0 : '100dvh', background: 'var(--bg, #f3f4f6)', fontFamily: 'Inter,sans-serif', padding: '24px 16px 40px' }}>
       <div style={{ maxWidth: 640, margin: '0 auto' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
@@ -151,41 +181,84 @@ export default function PublicIntake({ token, preview, edit }) {
       onDone={out => { if (out?.signUrl) window.location.assign(out.signUrl); else setDone(true); }} />);
   }
 
-  const field = (key) => {
-    if (!keys.has(key)) return null;
-    if (key === 'permanent_address' && sameAddress) return null;
+  const std = new Map((page.fields || []).map(f => [f.key, f]));
+  const own = new Map(docForm.filter(f => f.key).map(f => [f.key, f]));
+  const set = (patch) => { setChanged(true); setV(p => ({ ...p, ...patch })); };
+  const label = (key) => std.get(key)?.label || own.get(key)?.label || key;
+
+  const standardField = (key) => {
+    const id = `f-${key}`;
+    const need = required.has(key);
+    if (key === 'permanent_address') {
+      return (<>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: ink, margin: '14px 0 2px', cursor: 'pointer' }}>
+          <input type="checkbox" checked={sameAddress} onChange={e => { setChanged(true); setSameAddress(e.target.checked); }} style={{ width: 18, height: 18, accentColor: '#15803d' }} />
+          My permanent address is the same
+        </label>
+        {!sameAddress && (<>
+          <label style={lbl} htmlFor={id}>{label(key)}{need ? '' : ' (optional)'}</label>
+          <textarea id={id} rows={2} style={{ ...input, resize: 'vertical' }} value={v[key] || ''} required={need} autoComplete="off" onChange={e => set({ [key]: e.target.value })} />
+        </>)}
+      </>);
+    }
+    return (<>
+      <label style={lbl} htmlFor={id}>{label(key)}{need ? '' : ' (optional)'}</label>
+      {key === 'dob' ? (
+        <input id={id} style={input} value={v.dob || ''} required={need} inputMode="numeric" placeholder="MM/DD/YYYY" pattern="\d{2}/\d{2}/\d{4}"
+          title="MM/DD/YYYY" autoComplete="off" onChange={e => set({ dob: applyMask('date_mmddyyyy', e.target.value) })} />
+      ) : key === 'gender' ? (
+        <select id={id} style={input} value={v.gender || ''} required={need} autoComplete="sex" onChange={e => set({ gender: e.target.value })}>
+          <option value="">Choose...</option>
+          {GENDERS.map(g => <option key={g} value={g}>{g}</option>)}
+        </select>
+      ) : (
+        <input id={id} style={input} value={v[key] || ''} required={need} type={key.endsWith('phone') ? 'tel' : 'text'}
+          autoComplete={AUTO[key] || 'off'} onChange={e => set({ [key]: e.target.value })} />
+      )}
+    </>);
+  };
+  const layout = sectionsOf(page);
+  const drop = (to) => (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (dragging) onArrange(moveQuestion(layout, dragging, to));
+    setDragging(''); setOver('');
+  };
+  const hover = (id) => (e) => { if (dragging) { e.preventDefault(); e.stopPropagation(); if (over !== id) setOver(id); } };
+  const question = (key) => {
+    const body = std.has(key) ? standardField(key) : own.has(key) ? (
+      <DetailsFormFields form={[own.get(key)]} values={v.answers} idPrefix="a" onChange={answers => set({ answers })}
+        inputStyle={input} labelStyle={lbl} gridMin={0} />
+    ) : null;
+    if (!body) return null;
+    const wide = WIDE.includes(key) || own.get(key)?.type === 'longtext';
+    const cell = wide ? { gridColumn: '1 / -1' } : { minWidth: 0 };
+    if (!onArrange) return <div key={key} style={cell}>{body}</div>;
+    const name = key === 'permanent_address' ? 'Permanent Address' : label(key);
     return (
-      <div key={key} style={WIDE.includes(key) ? { gridColumn: '1 / -1' } : undefined}>
-        <label style={lbl} htmlFor={`f-${key}`}>{LABELS[key] || key}{required.has(key) ? '' : ' (optional)'}</label>
-        {key === 'dob' ? (
-          <input id="f-dob" style={input} value={v.dob || ''} required={required.has(key)} inputMode="numeric" placeholder="MM/DD/YYYY" pattern="\d{2}/\d{2}/\d{4}"
-            title="MM/DD/YYYY" autoComplete="off" onChange={e => setV(p => ({ ...p, dob: applyMask('date_mmddyyyy', e.target.value) }))} />
-        ) : key === 'gender' ? (
-          <select id="f-gender" style={input} value={v.gender || ''} required={required.has(key)} autoComplete="sex" onChange={e => setV(p => ({ ...p, gender: e.target.value }))}>
-            <option value="">Choose...</option>
-            {GENDERS.map(g => <option key={g} value={g}>{g}</option>)}
-          </select>
-        ) : WIDE.includes(key) ? (
-          <textarea id={`f-${key}`} rows={2} style={{ ...input, resize: 'vertical' }} value={v[key] || ''} required={required.has(key)}
-            autoComplete={AUTO[key] || 'off'} onChange={e => setV(p => ({ ...p, [key]: e.target.value }))} />
-        ) : (
-          <input id={`f-${key}`} style={input} value={v[key] || ''} required={required.has(key)} type={key.endsWith('phone') ? 'tel' : 'text'}
-            autoComplete={AUTO[key] || 'off'} onChange={e => setV(p => ({ ...p, [key]: e.target.value }))} />
-        )}
+      <div key={key} data-question={key} draggable onDragStart={e => { setDragging(key); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', key); }}
+        onDragEnd={() => { setDragging(''); setOver(''); }} onDragOver={hover(key)} onDrop={drop({ onto: key })}
+        style={{ ...cell, display: 'flex', alignItems: 'flex-end', gap: 4, cursor: 'grab', opacity: dragging === key ? 0.45 : 1,
+          outline: over === key && dragging !== key ? '2px solid var(--dk-green-ink, #15803d)' : 'none', outlineOffset: 2, borderRadius: 6 }}>
+        <GripVertical size={16} aria-hidden="true" style={{ color: muted, flexShrink: 0, marginBottom: 14 }} />
+        <div inert style={{ flex: 1, minWidth: 0, pointerEvents: 'none' }}>{body}</div>
+        <div style={{ display: 'flex', flexShrink: 0, marginBottom: 7 }}>
+          <button type="button" style={moveBtn} aria-label={`Move ${name} up`} title="Move Up" onClick={() => onArrange(stepQuestion(layout, key, -1))}><ArrowUp size={14} /></button>
+          <button type="button" style={moveBtn} aria-label={`Move ${name} down`} title="Move Down" onClick={() => onArrange(stepQuestion(layout, key, 1))}><ArrowDown size={14} /></button>
+        </div>
       </div>
     );
   };
 
   return shell(
-    <form onSubmit={submit} inert={!!preview}>
-      <div style={{ fontSize: 18, fontWeight: 800, color: ink }}>{edit ? 'Edit Your Details' : page.afterOffer ? 'Your Onboarding Details' : 'Complete Your Details'}</div>
+    <form onSubmit={submit} inert={!!preview && !onArrange}>
+      <div style={{ fontSize: 18, fontWeight: 800, color: ink }}>{inPacket ? 'Employee Details' : edit ? 'Edit Your Details' : page.afterOffer ? 'Your Onboarding Details' : 'Complete Your Details'}</div>
       <div style={{ fontSize: 14, color: muted, marginTop: 6, lineHeight: 1.6 }}>
-        {edit ? 'Correct anything that is wrong. Saving makes your documents again, so anything you already typed or signed in them is cleared and you sign from the start. Documents you uploaded stay.' : page.afterOffer
+        {inPacket ? 'Check your answers and correct anything right here.' : edit ? 'Correct anything that is wrong. Saving makes your documents again, so anything you already typed or signed in them is cleared and you sign from the start. Documents you uploaded stay.' : page.afterOffer
           ? <>Welcome aboard{page.role ? <> as <b>{page.role}</b></> : null}! Answer once - every onboarding document fills itself in from what you enter here. {page.documents?.length ? 'You upload a few documents next, then sign.' : 'You sign them next.'}</>
           : <>HR uses these to prepare {DOCS_FOR[page.kind] || 'your hiring documents'}{page.role ? <> for <b>{page.role}</b></> : null}. You will sign {page.kind === 'promotion' ? 'it' : 'them'} in a separate email.</>}
         {page.expiresOn && !edit ? ` This link works through ${formatDate(page.expiresOn)}.` : ''}
       </div>
-      {toAnswer.length > 0 && (
+      {toAnswer.length > 0 && !inPacket && !onArrange && (
         <div style={{ marginTop: 12 }}>
           <div style={{ height: 6, borderRadius: 3, background: 'var(--mist, #eef0f2)', overflow: 'hidden' }}>
             <div style={{ height: '100%', width: `${Math.round((answered / toAnswer.length) * 100)}%`, background: '#15803d', transition: 'width .2s' }} />
@@ -194,47 +267,33 @@ export default function PublicIntake({ token, preview, edit }) {
         </div>
       )}
 
-      {SECTIONS.map(([title, Icon, list]) => list.some(k => keys.has(k)) && (
-        <div key={title}>
-          <div style={head}><Icon size={16} style={{ color: 'var(--dk-green-ink, #15803d)' }} /> {title}</div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '0 14px' }}>
-            {list.map(field)}
-            {title === 'Your Address' && keys.has('permanent_address') && (
-              <label style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: ink, marginTop: 10, cursor: 'pointer' }}>
-                <input type="checkbox" checked={sameAddress} onChange={e => setSameAddress(e.target.checked)} style={{ width: 18, height: 18, accentColor: '#15803d' }} />
-                My permanent address is the same
-              </label>
-            )}
+      {layout.map(({ title, keys: list }) => (
+        <div key={title} {...(onArrange ? { onDragOver: hover(`s:${title}`), onDrop: drop({ title }) } : {})}>
+          <div style={head}>{title}</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(230px, 100%), 1fr))', gap: '0 14px', alignItems: 'start' }}>
+            {list.map(question)}
           </div>
         </div>
       ))}
-
-      {docForm.length > 0 && (
-        <div>
-          <div style={head}><FileText size={16} style={{ color: 'var(--dk-green-ink, #15803d)' }} /> For Your Documents</div>
-          <div style={{ fontSize: 13, color: muted, marginTop: 2 }}>
-            Your documents need these too.{docForm.some(f => f.sensitive) && <> <Lock size={11} style={{ verticalAlign: 'middle' }} /> Private answers are seen only by the payroll team.</>}
-          </div>
-          <DetailsFormFields form={docForm} values={v.answers} idPrefix="a"
-            onChange={answers => setV(p => ({ ...p, answers }))}
-            inputStyle={input} labelStyle={lbl} gridMin={230}
-            headingStyle={{ fontSize: 14, color: ink, marginTop: 18 }} />
-        </div>
-      )}
 
       {problem && (
         <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', background: 'hsla(30,80%,48%,0.1)', color: 'hsl(30,80%,40%)', borderRadius: 10, padding: '9px 12px', fontSize: 13, marginTop: 14 }}>
           <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 1 }} /><span>{problem}</span>
         </div>
       )}
-      <button type="submit" disabled={busy}
-        style={{ marginTop: 22, width: '100%', border: 'none', borderRadius: 12, padding: '13px 16px', background: '#14532d', color: '#fff', fontSize: 15, fontWeight: 700, cursor: busy ? 'default' : 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontFamily: 'Inter,sans-serif', opacity: busy ? 0.7 : 1 }}>
-        {busy ? <Spinner size={16} /> : page.afterOffer ? <ArrowRight size={16} /> : <Send size={16} />} {preview ? 'Preview Only - Nothing Is Sent' : edit ? 'Save And Go Back To Signing' : page.afterOffer ? 'Submit And Continue' : 'Send To HR'}
-      </button>
-      {edit && <div style={{ textAlign: 'center', marginTop: 12 }}><a href={`/sign/${encodeURIComponent(token)}`} style={{ fontSize: 13, fontWeight: 600, color: muted }}>Go Back Without Changing Anything</a></div>}
-      <div style={{ fontSize: 12, color: muted, textAlign: 'center', marginTop: 12, lineHeight: 1.5 }}>
+      {inPacket && changed && (
+        <div role="status" style={{ fontSize: 13, color: ink, marginTop: 18, lineHeight: 1.55 }}>
+          Saving makes your documents again with these answers, so anything you already typed or signed below is cleared.
+        </div>
+      )}
+      {(!inPacket || changed) && !onArrange && <button type="submit" disabled={busy}
+        style={{ marginTop: inPacket ? 10 : 22, width: '100%', border: 'none', borderRadius: 12, padding: '13px 16px', background: '#14532d', color: '#fff', fontSize: 15, fontWeight: 700, cursor: busy ? 'default' : 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontFamily: 'Inter,sans-serif', opacity: busy ? 0.7 : 1 }}>
+        {busy ? <Spinner size={16} /> : page.afterOffer ? <ArrowRight size={16} /> : <Send size={16} />} {preview ? 'Preview Only - Nothing Is Sent' : inPacket ? 'Save My Details' : edit ? 'Save And Go Back To Signing' : page.afterOffer ? 'Submit And Continue' : 'Send To HR'}
+      </button>}
+      {edit && !inPacket && <div style={{ textAlign: 'center', marginTop: 12 }}><a href={`/sign/${encodeURIComponent(token)}`} style={{ fontSize: 13, fontWeight: 600, color: muted }}>Go Back Without Changing Anything</a></div>}
+      {!inPacket && !onArrange && <div style={{ fontSize: 12, color: muted, textAlign: 'center', marginTop: 12, lineHeight: 1.5 }}>
         No account or password needed. This link is unique to you - please do not share it.
-      </div>
+      </div>}
     </form>,
   );
 }

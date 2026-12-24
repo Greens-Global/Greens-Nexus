@@ -22,7 +22,8 @@ LICENSE = {"id": "dl_front", "label": "Driver's License - Front", "required": Tr
 CHECK = {"id": "voided_check", "label": "Voided Check", "required": True, "swap": False}
 FORKLIFT = {"label": "Forklift License", "required": False}
 PERSON = {"first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100",
-          "address": "12 Pine St", "answers": {"pan_number": "ABCDE1234F"}}
+          "address": "12 Pine St", "emergency_name": "John Doe",
+            "emergency_relationship": "Brother", "emergency_phone": "555-0199", "answers": {"pan_number": "ABCDE1234F"}}
 PDF = b"%PDF-1.4 a scan"
 
 
@@ -131,7 +132,7 @@ class UploadTests(HireDocumentsCase):
 
     def test_a_missing_birthday_or_gender_is_asked_for(self):
         self._hire(rows=())
-        for kw, word in (({"dob": ""}, "date of birth"), ({"dob": "2999-01-01"}, "date of birth"), ({"gender": ""}, "gender")):
+        for kw, word in (({"dob": ""}, "Date of Birth"), ({"dob": "2999-01-01"}, "Date of Birth"), ({"gender": ""}, "Gender")):
             r = self._details(**kw)
             self.assertEqual(r.status_code, 400)
             self.assertIn(word, r.json()["detail"])
@@ -242,7 +243,11 @@ class EditTests(HireDocumentsCase):
         old = self._signing()
         self.assertEqual(self.client.get(self.edit).status_code, 409)         # before consent and the code
         with mock.patch.object(esign, "_gate_state", return_value=""):
-            self.assertTrue(self.client.get(f"/esign/public/{self.sign}").json()["canEditDetails"])
+            signing = self.client.get(f"/esign/public/{self.sign}").json()
+            self.assertTrue(signing["canEditDetails"])
+            # Their answers are the packet's page 2, drawn as a form they can correct in place.
+            self.assertEqual([(d["name"], d["details"], d["pages"]) for d in signing["documents"]][0], ("Employee Details.pdf", True, 1))
+            self.assertFalse(any(d["details"] for d in signing["documents"][1:]))
             page = self.client.get(self.edit).json()
             self.assertEqual((page["state"], page["prefill"]["last_name"]), ("open", "Do"))
             self.assertNotIn("ABCDE1234F", str(page))

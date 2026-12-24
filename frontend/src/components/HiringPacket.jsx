@@ -207,6 +207,10 @@ function PacketRow({ row, onEdit, onDuplicate, onRemoved, toastErr, companyName 
   );
 }
 
+// Kept outside the panel: made inside it, every redraw was a new component and
+// the open packet editor started over, unsaved changes and all (12/24/2026).
+const PageShell = ({ children }) => <div className="nx-hd">{children}</div>;
+
 // `companyId` + `lockCompany` (Settings' scope picker, Oct 23): opened for
 // one company, with no company select of its own. `inline` (Pranshu,
 // 11/13/2026): Documents > Hiring Documents is a PAGE, not a popup - the same
@@ -263,7 +267,7 @@ export function PacketsModal({ onClose, toastOk = () => {}, toastErr = () => {},
   };
   const countFor = (key) => (data?.settings || []).filter(s => mine(s) && s.event === key).length;
 
-  const Shell = inline ? ({ children }) => <div className="nx-hd">{children}</div> : Overlay;
+  const Shell = inline ? PageShell : Overlay;
   const companyPicker = lockCompany ? (
     <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>{company}</span>
   ) : (

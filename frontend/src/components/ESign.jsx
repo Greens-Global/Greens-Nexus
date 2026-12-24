@@ -1250,6 +1250,12 @@ function UploadField({ field, style, innerRef, record, busy, disabled, error,
 // own high layer must pass it: Workday's time sheet signing sits at z 4000
 // and the pad (1400) opened BEHIND it - "I click Sign and nothing happens"
 // (Miranda, 11/04/2026).
+// A packet page drawn as a form still counts toward the page numbers after it.
+function CountPages({ pages, onCount }) {
+  useEffect(() => { onCount(pages); }, [pages]);   // eslint-disable-line react-hooks/exhaustive-deps -- a new function each render
+  return null;
+}
+
 export function SigningDoc({ layer = 0, ...props }) {
   // `layer` lifts EVERY popup this screen opens - the consent disclosure, the
   // pad, Decline, Paper, History, More - through the shared Modal's LayerLift,
@@ -1260,7 +1266,7 @@ export function SigningDoc({ layer = 0, ...props }) {
   return <LayerLift.Provider value={Math.max(layer, outer)}><SigningDocBody {...props} /></LayerLift.Provider>;
 }
 
-function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, onCleared, uploadApi, paperApi, historyApi, copyApi, onReportBreak, saveApi, fieldError = null, finishSlot = null, about = null }) {
+function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, onCleared, uploadApi, paperApi, historyApi, copyApi, onReportBreak, saveApi, fieldError = null, finishSlot = null, about = null, detailsForm = null }) {
   // Phone widths: the action bar's one row of controls does not fit, and the
   // signer should never have to scroll back up to finish (Sagar, Sep 22 2026).
   const narrow = useIsMobile('(max-width: 720px)');
@@ -2386,7 +2392,13 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
         </div>
         )}
         {/* Packet documents - attached PDFs signed in the same session */}
-        {(payload.documents || []).map((d, di) => (
+        {(payload.documents || []).map((d, di) => d.details && detailsForm ? (
+          // Their own answers, page 2 of the hiring packet: open fields, not a picture of them.
+          <div key={di} data-details-form style={{ marginTop: 16 }}>
+            <CountPages pages={d.pages || 1} onCount={countPages(di)} />
+            {detailsForm}
+          </div>
+        ) : (
           <div key={di} style={{ marginTop: 16 }}>
             <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink)', margin: '0 0 8px', display: 'flex', alignItems: 'center', gap: 6 }}>
               <FileText size={13} /> {d.name || `Document ${di + 2}`}

@@ -269,10 +269,10 @@ class PacketTests(FederalPacketCase):
         docs = self._by_kind(req)
         # Three more documents after the packet's own, in the registry's order.
         self.assertEqual(list(docs), ["w4", "i9", "direct_deposit"])
-        # The packet opens on its contents page (12/18/2026); the NDA follows it, then the forms.
+        # The packet opens on its contents page, then Employee Details; the NDA follows, then the forms.
         self.assertTrue(req.pdf_storage_path.endswith("/Contents.pdf"))
         self.assertEqual([d["name"] for d in req.documents],
-                         ["NDA - Jane Doe.pdf", "Form W-4 (2027).pdf", "Form I-9 (01/20/25).pdf",
+                         ["Employee Details.pdf", "NDA - Jane Doe.pdf", "Form W-4 (2027).pdf", "Form I-9 (01/20/25).pdf",
                           "Direct Deposit Authorization (v1).pdf"])
         self.assertEqual(req.prints_pay, 1)                        # sensitive boxes restrict the envelope
         # The person first; an HR step added for the I-9, resolved to the HR contact.

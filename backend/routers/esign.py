@@ -95,6 +95,7 @@ require_deleter = _hr_or_documents(require_hr_delete, "full")    # delete a temp
 from app_url import app_url as _app_url_fn
 import email_theme
 import esign_formats
+import hire_details
 import secret_box
 
 # ── Local-dev storage fallback (E-Sign only) ──────────────────────────────────
@@ -1523,6 +1524,8 @@ def _clean_documents(documents: list) -> list:
         # Server-built: a merge box here already carries what it prints.
         entry = {"name": d["name"], "path": d["path"],
                  "fields": _clean_fields(list(d.get("fields") or []), allow_merge=True)}
+        if d.get("pages"):
+            entry["pages"] = int(d["pages"])
         if "formKind" in d:
             entry["formKind"] = d.get("formKind")
         out.append(_clean_form_kind(entry))
@@ -3300,7 +3303,9 @@ def _render_payload(db: Session, req: HrSignRequest, party: HrSignParty) -> dict
     docs = []
     for d in (req.documents or []):
         docs.append({"name": d.get("name", "document.pdf"), "pdfUrl": sign_url(d.get("path", "")),
-                     "fields": d.get("fields") or []})
+                     "fields": d.get("fields") or [], "pages": d.get("pages") or 0,
+                     # Their own answers, shown as a form they can correct while that is allowed.
+                     "details": bool(payload.get("canEditDetails")) and d.get("name") == hire_details.DETAILS_NAME})
         payload["myFields"] = payload.get("myFields", []) + \
             [f for f in (d.get("fields") or []) if f.get("role") == party.role_key]
     payload["documents"] = docs
