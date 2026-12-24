@@ -42,7 +42,7 @@ class Explain(unittest.TestCase):
             (f"Intacct: You do not have permission for API operation UPDATE on objects of type glbatch {SID}", "login isn't allowed", "Send it to IT"),
             (f"Intacct: API operation 'UPDATE' cannot be performed on objects of type cctransaction {SID}", "login isn't allowed", "Send it to IT"),
             (f"Intacct: Field Department key on line 1 is one of many fields that cannot be changed in a partially editable transaction. {SID}",
-             "so Department can't be changed", "see what is locking it"),
+             "refused Department on line 1", "If you picked a new Department, put the old one back and push again"),
         ]
         for error, what, fix in cases:
             out = h.explain(error)
@@ -50,6 +50,16 @@ class Explain(unittest.TestCase):
             self.assertIn(fix, out["fix"])
             self.assertEqual(out["raw"], error)
             self.assertNotIn("Support ID", out["what"] + out["fix"])
+
+    def test_locked_is_said_only_when_intacct_says_it(self):
+        """Charmi, 12/24/2026 (IA-1056361): nothing was locked in Intacct."""
+        for field in ("Field Department key on line 1 is one of many fields", "These are fields"):
+            out = h.explain(f"Intacct: {field} that cannot be changed in a partially editable transaction. {SID}")
+            self.assertIn("allows only some fields", out["what"])
+            self.assertNotIn("is locked", h.sentence(out))
+            self.assertNotIn("locking", h.sentence(out))
+        real = h.explain(f"Intacct: This transaction is locked by another user. {SID}")
+        self.assertEqual(real["what"], "This transaction is locked by another user.")
 
     def test_an_error_nobody_has_seen_keeps_intaccts_sentence(self):
         out = h.explain(f"Intacct: The widget is not valid {SID} - Could not update")
