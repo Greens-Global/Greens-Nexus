@@ -163,10 +163,19 @@ def send_emails(batch: list) -> None:
     """Runs after the response (BackgroundTasks). One failure never stops the
     rest; the bell is already there either way. The failure line names no
     address and no error text (which can echo one): careers confirmations
-    go through here, and an applicant's email does not belong in the log."""
+    go through here, and an applicant's email does not belong in the log.
+    A fourth value, {"name", "reply_to"}, sends it from that name (the hiring
+    details email, from Human Resources - Neil, 12/24/2026)."""
     import graph_mail
-    for i, (to, subject, html) in enumerate(batch):
+    for i, (to, subject, html, *who) in enumerate(batch):
         try:
+            if who and who[0]:
+                from routers import esign
+                ok, _detail = esign._graph_send_mail(from_addr=graph_mail.DEFAULT_FROM_EMAIL, display_name=who[0]["name"], to_email=to,
+                                                     subject=subject, html=html, reply_to=who[0]["reply_to"])
+                if not ok:
+                    print(f"[role-change] email {i + 1} of {len(batch)} failed")
+                continue
             graph_mail.send_mail(from_email=graph_mail.DEFAULT_FROM_EMAIL, to=[to], cc=None, subject=subject, html=html)
         except Exception as e:   # noqa: BLE001 - never fail the batch for one address
             print(f"[role-change] email {i + 1} of {len(batch)} failed: {type(e).__name__}")

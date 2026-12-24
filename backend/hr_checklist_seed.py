@@ -111,7 +111,7 @@ ONBOARDING = [
     _row("ON-16", P2, "Teams, Distribution Lists And Shared Mailboxes", "it", "S", -1),
 
     _row("ON-17", P3, "Temporary Password Delivered And First Sign-In", "it", "S", 0,
-         hint="By phone or in person, never in the same email as the username."),
+         hint="Emailed to their personal email on its own, never in the same email as the username. They set their own at first sign-in."),
     _row("ON-18", P3, "Form I-9 Section 1", "employee", "S", 0, applies=US_EMP, signal="envelope:i9_s1",
          hint="Signed in Nexus Sign with the hiring packet, or sent from the person's record, by the end of the "
               "first day. (Neil, 11/02/2026)"),

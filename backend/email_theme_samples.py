@@ -26,7 +26,6 @@ SAMPLE_LABELS = {
     "signin_code":    "Sign-In Code",
     "esign_request":  "Signature Request",
     "esign_complete": "Signature Completed",
-    "welcome":        "Welcome Email",
 }
 
 _BASE = "https://nexus.example"
@@ -119,19 +118,11 @@ def _esign_complete() -> str:
     return with_footer + internal
 
 
-def _welcome() -> str:
-    from routers import hr
-    emp = SimpleNamespace(first_name="Jane", last_name="Roe", job_title="Site Coordinator",
-                          department="Operations", start_date="10/01/2026", location="Escondido office")
-    return hr._welcome_html(emp, "jane.roe@example.com")
-
-
 _RENDERERS = {
     "task": _task, "task_digest": _task_digest, "task_batch": _task_batch,
     "ticket": _ticket, "ticket_comment": _ticket_comment,
     "invite": _invite, "signin_code": _signin_code,
     "esign_request": _esign_request, "esign_complete": _esign_complete,
-    "welcome": _welcome,
 }
 
 

@@ -57,6 +57,10 @@ DEFAULTS = {
     # A hiring packet waiting on the new hire (Neil, 12/18/2026): one email a
     # day to them, and a short text when `text` is on (hr_packet_chase.py).
     "hiringPacket":   {"enabled": True, "text": True},
+    # The First Day email to a new person's work address (Neil, 12/24/2026, hr_setup_send.py).
+    "firstDayEmail":  {"enabled": True},
+    # The Nexus iPhone app's App Store link in that email. Off until Apple releases it.
+    "iphoneApp":      {"enabled": False},
 }
 
 # Which list fields each type accepts.
@@ -78,6 +82,8 @@ _LABELS = {
     "recordAudit": "Records audit",
     "hiringStalled": "Hiring steps waiting",
     "hiringPacket": "Hiring paperwork reminders",
+    "firstDayEmail": "First day email",
+    "iphoneApp": "Nexus iPhone app link",
 }
 
 

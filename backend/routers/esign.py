@@ -1239,7 +1239,7 @@ def _send_sign_email(party: HrSignParty, req: HrSignRequest, sender: dict, custo
         return False, "no recipient email" if not party.email else "NEXUS_FROM_EMAIL not set"
     link = _sign_link(party, req)
     if custom:
-        return _graph_send_mail(from_addr=from_addr, display_name=_from_display(sender.get("name") or ""),
+        return _graph_send_mail(from_addr=from_addr, display_name=sender.get("from") or _from_display(sender.get("name") or ""),
                                 to_email=party.email, subject=custom[0], html=custom[1],
                                 reply_to=(sender.get("email") or ""))
     # "Action needed" first, the document named after it - the subject line
@@ -1282,7 +1282,7 @@ def _send_sealed_email(to_name: str, to_email: str, req: HrSignRequest, pdf: byt
     # sent them.
     return _graph_send_mail(
         from_addr=from_addr,
-        display_name=_from_display(sender["name"]) if (sender and sender.get("name")) else _SOR_NAME,
+        display_name=(sender or {}).get("from") or (_from_display(sender["name"]) if (sender and sender.get("name")) else _SOR_NAME),
         to_email=to_email,
         subject=custom[0] if custom else f"Completed: All Parties Have Signed {req.title}",
         html=custom[1] if custom else html,
@@ -1372,8 +1372,9 @@ def _notify_party(db: Session, party: HrSignParty, req: HrSignRequest, sender_na
         try:
             import hr_life_email
             custom = hr_life_email.invite_email(db, req, party, sender, _sign_link(party))
-            if custom:      # Offer Comes From (Neil, Oct 22): the From name and Reply-To too
-                sender = hr_life_email.offer_sender(db, req) or sender
+            if custom:      # Human Resources on an offer or packet (Neil, 12/24/2026): the From name and Reply-To too
+                sender = (hr_life_email.email_sender(db, req, party, "invite", sender)
+                          or hr_life_email.offer_sender(db, req) or sender)
         except Exception as e:      # the generic invite still goes out
             print(f"[nexus-sign] life-event email not built: {type(e).__name__}: {e}")
     ok, detail = _send_sign_email(party, req, sender, custom) if custom else _send_sign_email(party, req, sender)
@@ -6177,18 +6178,20 @@ def _finalize(db: Session, req: HrSignRequest) -> None:
         emailed.add(key)
         # The person an HR life event is about gets its own "it's official"
         # email (hr_life_email.py) - same signed PDF attached.
-        custom = None
+        custom, frm = None, sender
         if (getattr(req, "link_kind", "") or "") == "life_event" and by_id.get(party_id) is not None:
             try:
                 import hr_life_email
                 custom = hr_life_email.completed_email(db, req, by_id[party_id], sender, open_link)
+                if custom:
+                    frm = hr_life_email.email_sender(db, req, by_id[party_id], "completed", sender) or sender
             except Exception as e:
                 print(f"[nexus-sign] life-event completion email not built: {type(e).__name__}: {e}")
         kw = {"custom": custom} if custom else {}
         ok, detail = _send_sealed_email(name, email, req, final, open_link, view_link,
                                         note=(egnyte_note if egnyte_ok and egnyte_note
                                               and email == req.created_by else ""),
-                                        sender=sender, party=by_id.get(party_id),
+                                        sender=frm, party=by_id.get(party_id),
                                         restricted=restricted, **kw)
         _log(db, req.id, "sent", f"sealed copy emailed to {name or email}"
              + ("" if ok else f" - email failed: {detail}"), party_id=party_id)

@@ -710,6 +710,15 @@ def template_rows(db, kind: str, company: str, role_id: str) -> tuple:
     return tpl, rows
 
 
+def training_rows(db, emp: NexusEmployee, kind: str) -> list:
+    """One step per course the person's onboarding learning paths require
+    (Neil, 12/24/2026) - read from the paths, never kept in a template."""
+    if kind != "onboarding":
+        return []
+    import hr_onboarding_training
+    return hr_onboarding_training.checklist_rows(db, emp)
+
+
 class _StepContext:
     """What turning a template row into a person's step needs: holidays,
     owners, the company and the country - looked up once per checklist."""
@@ -763,6 +772,7 @@ def reconcile(db, cl: HrChecklist, emp: NexusEmployee = None, by: str = "nexus")
     if cl.role_id is None:               # started before Oct 23: the role they hold now
         cl.role_id, changed = role_for(db, emp) or "", True
     _, rows = template_rows(db, cl.kind, cl.company or "", cl.role_id)
+    rows += training_rows(db, emp, cl.kind)
     ctx = _StepContext(db, cl, emp)
     every = {r["key"] for r in rows}
     rows = [r for r in rows if _applies(r, emp, ctx.country, cl.exit_type)]
@@ -896,6 +906,9 @@ def start(db, emp: NexusEmployee, kind: str, *, anchor_date: str = "", exit_type
 
     role_id = role_for(db, emp) if role_id is None else role_id
     tpl, rows = template_rows(db, kind, emp.company or "", role_id)
+    extra = training_rows(db, emp, kind)
+    at = next((i for i, r in enumerate(rows) if r.get("phase") == hr_checklist_seed.P4), len(rows))
+    rows[at:at] = extra                  # right after Day 1, before the first 90 days
     cl = HrChecklist(id=str(uuid.uuid4()), employee_id=emp.id, kind=kind, template_id=tpl.id,
                      company=emp.company or "", anchor_date=anchor_date[:10], exit_type=exit_type,
                      status="open", created_by=by, created_at=_now(), role_id=role_id or "", audit=bool(audit))
@@ -1382,6 +1395,11 @@ def _consent(key):
     return lambda db, emp, arg: bool(((emp.compliance or {}).get("consents") or {}).get(key))
 
 
+def _sig_course(db, emp, arg):
+    import hr_onboarding_training
+    return hr_onboarding_training.passed(db, emp, arg)
+
+
 def _status_is(value):
     return lambda db, emp, arg: emp.status == value
 
@@ -1404,6 +1422,7 @@ SIGNALS = {
     "work_auth_verified": _sig_work_auth,
     "consent_background": _consent("bgCheck"),
     "consent_handbook": _consent("handbook"),
+    "course": _sig_course,
     # HR confirmed the probation on the profile (hr_probation.py, Oct 27 2026),
     # or it passed by itself at the end with no decision (Oct 29 2026).
     "probation_confirmed": lambda db, emp, arg: (emp.probation or {}).get("status") in ("confirmed", "passed"),
@@ -1427,6 +1446,7 @@ SIGNAL_LABELS = {
     "work_auth_verified": "Work authorization is Verified on the Compliance tab (not expired)",
     "consent_background": "Background check consent is ticked on the Compliance tab",
     "consent_handbook": "Handbook acknowledgment is ticked on the Compliance tab",
+    "course": "The course is passed in Training",
     "probation_confirmed": "Probation is Confirmed or Passed on the profile",
 }
 

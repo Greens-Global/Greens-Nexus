@@ -77,7 +77,7 @@ class DetailsReminderTests(ChaseCase):
 
         self._age(ev, intake_sent_at=YESTERDAY)
         self.assertTrue(self._remind(ev))
-        to, subject, html = self.mails[-1]
+        to, subject, html, *_who = self.mails[-1]
         self.assertEqual(to, CAND)
         self.assertTrue(subject.startswith("Reminder: "), subject)
         self.assertIn("This link replaces the one in our earlier email.", html)

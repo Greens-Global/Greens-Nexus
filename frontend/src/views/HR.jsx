@@ -494,7 +494,8 @@ function DocumentsSection({ employeeId, employee, onSent, toastOk, toastErr }) {
 // ── Provisioning modal (Phase 4) ──────────────────────────────────────────────
 const STEP_LABEL = {
   m365_user: 'Microsoft 365 account', m365_license: 'License + mailbox',
-  m365_manager: 'Reporting line in Entra', asana: 'Asana', ignite: 'Ignite', welcome_email: 'Welcome email',
+  m365_manager: 'Reporting line in Entra', asana: 'Asana', ignite: 'Ignite',
+  password_email: 'Temporary password email', welcome_email: 'Account email',
 };
 const STEP_COLOR = { ok: '--color-green', failed: '--color-red', manual: '--color-orange', skipped: null, pending: null };
 
@@ -552,9 +553,9 @@ function ProvisionModal({ employee: e, onClose, onDone, toastErr }) {
         <div style={{ overflowY: 'auto', flex: 1, padding: '18px 24px', display: 'flex', flexDirection: 'column' }}>
           {!result ? (<>
             <p style={{ fontSize: 13, color: 'var(--muted)', margin: '0 0 16px', lineHeight: 1.55 }}>
-              Creates the Microsoft 365 account (with a temp password shown once to you), assigns the license - which
-              is what creates the Outlook mailbox - sets the Entra reporting line, and emails a welcome note to their
-              personal address. Ignite stays a manual checklist item for now.
+              Creates the Microsoft 365 account, assigns the license - which is what creates the Outlook mailbox - and
+              sets the Entra reporting line. Their personal address gets the temporary password, then how to sign in,
+              in two separate emails. Ignite stays a manual checklist item for now.
             </p>
             <label style={FL} htmlFor="prov-email">WORK EMAIL (becomes their sign-in) *</label>
             <input id="prov-email" className="form-input" style={{ width: '100%' }} value={email} onChange={ev => setTyped(ev.target.value)} placeholder="first.last@company.com" />
@@ -606,7 +607,7 @@ function ProvisionModal({ employee: e, onClose, onDone, toastErr }) {
                   <button className="secondary-btn" style={{ fontSize: 12, padding: '4px 10px' }}
                     onClick={() => navigator.clipboard?.writeText(result.tempPassword)}>Copy</button>
                 </div>
-                <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 5 }}>Share it with {e.firstName} directly - they must change it on first sign-in. It is not stored anywhere.</div>
+                <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 5 }}>{result.steps.find(s => s.step === 'password_email')?.status === 'ok' ? `Emailed to ${e.firstName}. Keep it only if they cannot find that email` : `The email did not go. Share it with ${e.firstName} yourself`} - they must change it on first sign-in. It is not stored anywhere.</div>
               </div>
             )}
           </>)}
@@ -1063,11 +1064,11 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
         } catch (err) { toastErr(err?.message || 'Could not push to Microsoft 365.'); }
         setPushBusy(false);
       } },
-    !!(e.m365Id && e.personalEmail) && { label: welcomeBusy ? 'Sending Welcome Email…' : 'Resend Welcome Email', Icon: Mail, disabled: welcomeBusy, title: 'Send the branded welcome email to their personal address again',
+    !!(e.m365Id && e.personalEmail) && { label: welcomeBusy ? 'Sending Account Email…' : 'Send Account Email', Icon: Mail, disabled: welcomeBusy, title: 'Send their username and how to sign in to their personal address',
       onClick: async () => {
         setWelcomeBusy(true);
-        try { const r = await api.resendWelcome(e.id); toastOk(`Welcome email sent to ${r.sentTo}.`); }
-        catch (err) { toastErr(err?.message || 'Could not send welcome email.'); }
+        try { const r = await api.resendWelcome(e.id); toastOk(`Account email sent to ${r.sentTo}.`); }
+        catch (err) { toastErr(err?.message || 'Could not send the account email.'); }
         setWelcomeBusy(false);
       } },
     // One exit at a time (Neil, 11/14/2026): with an exit scheduled the menu
