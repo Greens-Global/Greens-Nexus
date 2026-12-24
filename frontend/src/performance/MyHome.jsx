@@ -17,6 +17,7 @@ import { GiveKudosModal } from './Kudos';
 import { GoalFormModal, GoalList } from './Goals';
 import { KpiLine } from './Kpis';
 import MyNumbers from './MyNumbers';
+import { RowButtons } from './EditLine';
 import ScoreCard from './Score';
 import { measureText, muted } from './lib';
 
@@ -64,14 +65,15 @@ export function GoalLine({ g, onOpen, onAccept, onTalk }) {
 }
 
 // One line typed in place, sent, gone - Talk It Over, Add a Win, Ask for a 1:1.
-export function QuickLine({ label, placeholder, sendLabel, optional = false, onSend, onClose }) {
-  const [text, setText] = useState('');
+// `value`: words already there, being changed (a win).
+export function QuickLine({ label, placeholder, sendLabel, value = '', busyLabel = 'Sending…', doneLabel = 'Sent', optional = false, onSend, onClose }) {
+  const [text, setText] = useState(value);
   const send = async () => { if (!optional && text.trim().length < 3) return false; await onSend(text.trim()); return () => onClose(); };
   return (
     <form className="nx-me-quick" onSubmit={(e) => { e.preventDefault(); Promise.resolve(send()).then((f) => { if (typeof f === 'function') f(); }).catch(() => {}); }}>
       <input className="form-input" autoFocus value={text} onChange={(e) => setText(e.target.value.slice(0, 300))} aria-label={label} placeholder={placeholder}
         onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }} style={{ fontSize: /* type-ok: iOS zooms a field under 16px */ 16 }} />
-      <LoadingButton type="button" onClick={send} busyLabel="Sending…" doneLabel="Sent" disabled={!optional && text.trim().length < 3}>{sendLabel}</LoadingButton>
+      <LoadingButton type="button" onClick={send} busyLabel={busyLabel} doneLabel={doneLabel} disabled={!optional && text.trim().length < 3}>{sendLabel}</LoadingButton>
       <button type="button" className="secondary-btn" onClick={onClose}>Cancel</button>
     </form>
   );
@@ -79,13 +81,15 @@ export function QuickLine({ label, placeholder, sendLabel, optional = false, onS
 
 const WIN_ICON = { goal: Target, kudos: Award, kpi: PartyPopper, own: Star };
 
-export function WinLine({ w, onRemove }) {
+export function WinLine({ w, onEdit, onRemove }) {
   const Icon = WIN_ICON[w.kind] || Star;
+  const [editing, setEditing] = useState(false);
+  if (editing) return <QuickLine label="Change This Win" placeholder="What went well?" sendLabel="Save" busyLabel="Saving…" doneLabel="Saved" value={w.title} onClose={() => setEditing(false)} onSend={(t) => onEdit(w, t)} />;
   return (
     <div className="nx-me-win" data-win={w.kind}>
       <Icon size={16} aria-hidden="true" />
       <div style={{ minWidth: 0 }}><div style={{ fontSize: 14, fontWeight: 600, overflowWrap: 'anywhere' }}>{w.title}</div><div className="nx-me-sub" style={{ overflowWrap: 'anywhere' }}>{w.line}</div></div>
-      {w.mine && onRemove && <button type="button" className="nx-perf-icon-btn" aria-label={`Remove ${w.title}`} title="Remove" onClick={() => onRemove(w)}><X size={14} /></button>}
+      {w.mine && onRemove && <RowButtons what={w.title} onEdit={onEdit ? () => setEditing(true) : null} onRemove={() => onRemove(w)} />}
     </div>
   );
 }
@@ -188,7 +192,8 @@ export default function MyHome({ ctx, round = 0, onOpenGoal, onChanged, toastOk,
           <section aria-label="My Wins">
             <Head title="My Wins" note="Saved for your next review" />
             {!home ? <SkeletonBlocks count={2} height={44} /> : wins.map((w) => (
-              <WinLine key={w.id} w={w} onRemove={(x) => act(api.perfWinRemove(x.id.replace(/^own:/, ''))).catch(() => {})} />
+              <WinLine key={w.id} w={w} onEdit={(x, t) => act(api.perfWinUpdate(x.id.replace(/^own:/, ''), t))}
+                onRemove={(x) => act(api.perfWinRemove(x.id.replace(/^own:/, ''))).catch(() => {})} />
             ))}
             {home && !wins.length && <div style={{ ...muted, padding: '14px 0 4px' }}>Goals you reach and kudos you get land here by themselves.</div>}
             {winning ? <QuickLine label="A win" placeholder="What went well?" sendLabel="Add" onClose={() => setWinning(false)} onSend={(t) => act(api.perfWinAdd(t))} />

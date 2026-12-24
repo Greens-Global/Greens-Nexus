@@ -5,6 +5,8 @@
 // employee's own goal is Proposed until their manager approves it. At most
 // five open goals each. The server decides who may see and change what.
 import { useEffect, useMemo, useState } from 'react';
+import { confirmDiscard, hasDirtyDialog } from '../lib/dialogGuard';
+import { EditLine, RowButtons } from './EditLine';
 import { Target, Plus, Archive, Award, Pencil, ArrowUpRight, Check, Sparkles } from 'lucide-react';
 import { api } from '../api';
 import { Modal, DateField, PersonSelect, PersonMultiSelect, usePeople } from '../tasks/components';
@@ -150,7 +152,9 @@ export function GoalFormModal({ ctx, goal = null, defaults = {}, parents = [], p
   const ownerChoices = useMemo(() => (ctx?.isHr ? people : forChoices), [ctx, people, forChoices]);
   const parentChoices = parents.filter(p => p.id !== goal?.id && !p.archived);
   const needsTarget = !!metric || f.measure === 'number';
-  const dirty = !!(f.title || f.description);
+  // Anything changed since it opened - a KPI, a person or a date as much as words.
+  const [opened] = useState(() => JSON.stringify([f, sites]));
+  const dirty = JSON.stringify([f, sites]) !== opened;
   const forMe = !pick && (!f.owners.length || (f.owners.length === 1 && f.owners[0] === ctx?.email));
 
   async function save() {
@@ -181,7 +185,7 @@ export function GoalFormModal({ ctx, goal = null, defaults = {}, parents = [], p
   const toggleOwner = (email) => setF(p => ({ ...p, owners: p.owners.includes(email) ? p.owners.filter(x => x !== email) : [...p.owners, email] }));
 
   return (
-    <Modal title={editing ? 'Edit Goal' : 'Add Goal'} onClose={onClose} isDirty={dirty && !editing}
+    <Modal title={editing ? 'Edit Goal' : 'Add Goal'} onClose={onClose} isDirty={dirty && !busy} onSave={save} saveText={editing ? 'Save Changes' : 'Add Goal'}
       footer={<>
         <button type="button" className="secondary-btn" onClick={onClose} disabled={busy}>Cancel</button>
         <button type="button" className="primary-btn" onClick={save} disabled={busy}>{busy ? 'Saving…' : editing ? 'Save' : 'Add Goal'}</button>
@@ -320,7 +324,7 @@ function CheckinForm({ goal, onSaved, toastErr }) {
     finally { setBusy(false); }
   }
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 14, border: '1px solid var(--line)', borderRadius: 12, flex: 1, minHeight: 0 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 14, border: '1px solid var(--line)', borderRadius: 12, flex: '1 0 auto' }}>
       <div style={{ fontSize: 13, fontWeight: 700 }}>Update Progress</div>
       {goal.measure === 'done' ? (
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 14, minHeight: 44 }}>
@@ -342,10 +346,37 @@ function CheckinForm({ goal, onSaved, toastErr }) {
   );
 }
 
+// A progress update corrected by whoever wrote it. The number only on the
+// newest one: that is where the goal stands.
+function CheckinEdit({ goal, item, onSave, onClose }) {
+  const [value, setValue] = useState(item.value ?? '');
+  const [note, setNote] = useState(item.note || '');
+  const number = item.newest && !goal.measuredByNexus;
+  return (
+    <EditLine label="Edit Update" disabled={number && value === ''} onClose={onClose}
+      onSave={() => onSave({ note, ...(number ? { value: Number(value) } : {}) })}>
+      {number && (goal.measure === 'done' ? (
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 14, minHeight: 36 }}>
+          <input type="checkbox" checked={Number(value) >= 1} onChange={e => setValue(e.target.checked ? 1 : 0)} /> Done
+        </label>
+      ) : (
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13, flexWrap: 'wrap' }}>
+          <span style={LBL}>{goal.measure === 'percent' ? 'Percent Done' : `Number${goal.unit ? ` (${goal.unit})` : ''}`}</span>
+          <input className="form-input" type="number" inputMode="decimal" value={value} onChange={e => setValue(e.target.value)} style={{ width: 120, fontSize: /* type-ok: iOS zooms a field under 16px */ 16 }} />
+        </label>
+      ))}
+      <textarea className="form-input" rows={3} value={note} onChange={e => setNote(e.target.value)} aria-label="Note" placeholder="What moved, what is in the way?" style={{ fontFamily: 'inherit', fontSize: /* type-ok: iOS zooms a field under 16px */ 16 }} />
+    </EditLine>
+  );
+}
+
 export function GoalDetailModal({ goalId, ctx, parents = [], onClose, onChanged, onThank, toastOk, toastErr }) {
   const [g, setG] = useState(null);
   const [err, setErr] = useState('');
   const [editing, setEditing] = useState(false);
+  const [fix, setFix] = useState('');              // the update being corrected
+  // The edit form takes this sheet's place, a typed progress note with it.
+  const startEdit = () => { if (hasDirtyDialog()) confirmDiscard().then((ok) => { if (ok) setEditing(true); }); else setEditing(true); };
   useEffect(() => {
     let live = true;
     api.perfGoal(goalId).then(r => { if (live) setG(r); }).catch(e => { if (live) setErr(e?.message || 'Could not load the goal.'); });
@@ -385,12 +416,12 @@ export function GoalDetailModal({ goalId, ctx, parents = [], onClose, onChanged,
             <Archive size={14} /> {g.archived ? 'Restore' : 'Archive'}
           </button>
         )}
-        {g.canEdit && !g.archived && <button type="button" className="secondary-btn" onClick={() => setEditing(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Pencil size={14} /> Edit</button>}
+        {g.canEdit && !g.archived && <button type="button" className="secondary-btn" onClick={startEdit} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Pencil size={14} /> Edit</button>}
         {g.canApprove && <button type="button" className="primary-btn" onClick={approve} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Check size={14} /> Approve</button>}
         <button type="button" className={g.canApprove ? 'secondary-btn' : 'primary-btn'} onClick={onClose}>Done</button>
       </> : <button type="button" className="primary-btn" onClick={onClose}>Done</button>}>
       {err ? <ErrorBanner message={err} /> : !g ? <LoadingState size="section" label="Loading the goal" /> : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1, minHeight: 0 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: '1 0 auto' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <GoalStatus status={g.status} size="md" />
             {g.proposed && <StatusLabel label="Proposed" color="#64748b" size="md" />}
@@ -442,10 +473,21 @@ export function GoalDetailModal({ goalId, ctx, parents = [], onClose, onChanged,
               <div style={{ ...LBL, marginBottom: 6 }}>Updates</div>
               {!g.checkins?.length ? <div style={muted}>No updates yet.</div> : (
                 <div style={{ display: 'grid', gap: 8 }}>
-                  {g.checkins.map(c => (
+                  {g.checkins.map(c => c.id === fix ? (
                     <div key={c.id} style={{ borderTop: '1px solid var(--line)', padding: '8px 0 0' }}>
-                      <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                        {formatDateTime(c.at)} · {c.byName}{c.value !== null && c.value !== undefined ? ` · ${measureText({ ...g, currentValue: c.value })}` : ''}
+                      <CheckinEdit goal={g} item={c} onClose={() => setFix('')} onSave={async (data) => {
+                        try { changed(await api.perfCheckinUpdate(g.id, c.id, data)); toastOk?.('Update changed.'); }
+                        catch (e) { toastErr?.(e?.message || 'Could not change the update.'); throw e; }
+                      }} />
+                    </div>
+                  ) : (
+                    <div key={c.id} style={{ borderTop: '1px solid var(--line)', padding: '8px 0 0' }}>
+                      <div style={{ fontSize: 12, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{ flex: 1, minWidth: 0 }}>
+                          {formatDateTime(c.at)} · {c.byName}{c.value !== null && c.value !== undefined ? ` · ${measureText({ ...g, currentValue: c.value })}` : ''}
+                          {c.editedAt && <span title={`Edited ${formatDateTime(c.editedAt)}`}> · edited</span>}
+                        </span>
+                        {c.mine && !g.archived && <RowButtons what={`the update of ${formatDate(c.at)}`} onEdit={() => setFix(c.id)} />}
                       </div>
                       {c.note && <div style={{ fontSize: 13, whiteSpace: 'pre-wrap', marginTop: 2 }}>{c.note}</div>}
                     </div>

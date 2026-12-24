@@ -87,7 +87,7 @@ export function DeletedItemsModal({ onClose, onRestored, toast, highlightId }) {
                 <RotateCcw size={13} /> Restore {selected.size}
               </button>
             )}
-            <button onClick={onClose} style={{ background:'none', border:'none', cursor:'pointer', color:'var(--muted)', display:'flex', padding:4 }}><X size={18} /></button>
+            <button aria-label="Close" onClick={onClose} style={{ background:'none', border:'none', cursor:'pointer', color:'var(--muted)', display:'flex', padding:4 }}><X size={18} /></button>
           </div>
         </div>
         <div style={{ overflowY:'auto', flex:1, padding:'8px 24px 16px' }}>

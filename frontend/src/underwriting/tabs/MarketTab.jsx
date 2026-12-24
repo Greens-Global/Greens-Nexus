@@ -40,7 +40,7 @@ function CompetitorSheet({ c, market, canEdit, set, onRemove, onClose }) {
   const coming = c.status === 'construction' || c.status === 'planned';
   const label = (text) => <td className="uw-ro" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{text}</td>;
   return (
-    <Modal title={c.name || 'New Competitor'} onClose={onClose} saveText={null}
+    <Modal title={c.name || 'New Competitor'} noguard onClose={onClose} saveText={null}
       footer={(close) => (
         <>
           {canEdit && <button type="button" className="secondary-btn" style={{ marginRight: 'auto' }} onClick={() => { onRemove(); close(); }}>Remove Competitor</button>}

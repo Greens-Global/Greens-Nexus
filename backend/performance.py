@@ -876,6 +876,49 @@ def goal_out(db: Session, user: dict, g: models.PerfGoal, *, names: Optional[dic
     }
 
 
+def _progress_value(g: models.PerfGoal, value) -> float:
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "The progress must be a number.")
+    if g.measure == "percent":
+        return max(0.0, min(100.0, value))
+    if g.measure == "done":
+        return 1.0 if value >= 1 else 0.0
+    return value
+
+
+def latest_checkin(db: Session, g: models.PerfGoal) -> Optional[models.PerfGoalCheckin]:
+    C = models.PerfGoalCheckin
+    return db.query(C).filter(C.goal_id == g.id).order_by(C.at.desc()).first()
+
+
+def edit_checkin(db: Session, g: models.PerfGoal, c: models.PerfGoalCheckin, by: str, value, note) -> None:
+    """Whoever wrote a progress update corrects it (Neil, 12/22/2026). The
+    number only on the newest one - that is where the goal stands, so the goal
+    moves with it; an older number is where it stood then."""
+    if _low(c.by_email) != _low(by):
+        raise HTTPException(403, "Only whoever wrote an update can change it.")
+    words = c.note or "" if note is None else (note or "").strip()[:4000]
+    number = c.value
+    if value is not None:
+        number = _progress_value(g, value)
+        if number != c.value:
+            if getattr(g, "metric_key", ""):
+                raise HTTPException(400, "This goal is measured by Nexus - its number updates by itself.")
+            last = latest_checkin(db, g)
+            if last is None or last.id != c.id:
+                raise HTTPException(409, "Only the newest update's number can change - an older one is where the goal stood then.")
+    if number == c.value and words == (c.note or ""):
+        return
+    if number != c.value:
+        c.value = g.current_value = number
+        g.status = c.status = computed_status(g)
+        settle_reached(db, g, g.status)
+    c.note = words
+    c.edited_at = g.updated_at = now_iso()
+
+
 def apply_checkin(db: Session, g: models.PerfGoal, by: str, value, status: str, note: str) -> models.PerfGoalCheckin:
     """A by-hand goal's new number and a note. The status is worked out from
     the number (computed_status) - a status a caller sends is ignored. A
@@ -883,15 +926,7 @@ def apply_checkin(db: Session, g: models.PerfGoal, by: str, value, status: str, 
     if getattr(g, "metric_key", ""):
         raise HTTPException(400, "This goal is measured by Nexus - its number updates by itself.")
     if value is not None:
-        try:
-            value = float(value)
-        except (TypeError, ValueError):
-            raise HTTPException(400, "The progress must be a number.")
-        if g.measure == "percent":
-            value = max(0.0, min(100.0, value))
-        elif g.measure == "done":
-            value = 1.0 if value >= 1 else 0.0
-        g.current_value = value
+        g.current_value = _progress_value(g, value)
     g.status = computed_status(g)
     now = now_iso()
     g.last_checkin_at = now
@@ -988,6 +1023,12 @@ def graph_recurrence(s: models.PerfOneOnOne) -> Optional[dict]:
     return {"pattern": pattern, "range": {"type": "noEnd", "startDate": start}}
 
 
+def meeting_slot(m: models.PerfMeeting) -> Optional[datetime]:
+    """The place in the series this meeting fills: its own time, or - when only
+    this one was moved - the time the series had for it."""
+    return parse_utc(getattr(m, "moved_from", "") or m.at)
+
+
 def ensure_upcoming(db: Session, s: models.PerfOneOnOne, now: Optional[datetime] = None) -> Optional[models.PerfMeeting]:
     """Keep one meeting row ahead: when no scheduled meeting is still to come
     (or under way), make the next one. Past meetings stay as history; a
@@ -1005,7 +1046,7 @@ def ensure_upcoming(db: Session, s: models.PerfOneOnOne, now: Optional[datetime]
         at = parse_utc(m.at)
         if at and at >= live_from and m.status == "scheduled":
             return None
-    latest = max((parse_utc(m.at) for m in rows if parse_utc(m.at)), default=None)
+    latest = max((meeting_slot(m) for m in rows if meeting_slot(m)), default=None)
     after = max(live_from, latest) if latest else live_from
     nxt = next_occurrence_after(s, after)
     if nxt is None:

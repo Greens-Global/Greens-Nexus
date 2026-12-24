@@ -280,9 +280,10 @@ def get_goal(gid: str, user: dict = Depends(get_current_user), db: Session = Dep
     for c in hist:
         if c.by_email not in names:
             names[c.by_email] = perf.name_of(db, c.by_email)
-    out["checkins"] = [{"id": c.id, "at": c.at, "by": c.by_email, "byName": names[c.by_email],
+    me = (user.get("email") or "").strip().lower()
+    out["checkins"] = [{"id": c.id, "mine": out["canEdit"] and (c.by_email or "") == me, "newest": i == 0, "editedAt": c.edited_at or "", "at": c.at, "by": c.by_email, "byName": names[c.by_email],
                         "value": c.value, "status": c.status, "statusLabel": perf.STATUS_LABELS.get(c.status, c.status),
-                        "note": c.note or ""} for c in hist]
+                        "note": c.note or ""} for i, c in enumerate(hist)]
     kids = (db.query(models.PerfGoal).filter(models.PerfGoal.parent_id == g.id, models.PerfGoal.archived_at == "").all())
     today = perf.local_today()
 
@@ -571,6 +572,21 @@ def check_in(gid: str, body: CheckinIn, user: dict = Depends(get_current_user), 
     return get_goal(gid, user, db)
 
 
+@router.patch("/goals/{gid}/checkins/{cid}")
+def edit_check_in(gid: str, cid: str, body: CheckinIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Correct a progress update you wrote (performance.edit_checkin)."""
+    me = _me(user)
+    g = _goal_or_404(db, user, gid)
+    if not perf.can_edit_goal(db, user, g):
+        raise HTTPException(403, "You can't change this goal.")
+    c = db.get(models.PerfGoalCheckin, cid)
+    if c is None or c.goal_id != g.id:
+        raise HTTPException(404, "Update not found")
+    perf.edit_checkin(db, g, c, me, body.value, body.note)
+    db.commit()
+    return get_goal(gid, user, db)
+
+
 @router.post("/goals/{gid}/archive")
 def archive_goal(gid: str, restore: bool = False, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """Goals are never deleted - archived (and restored) instead."""
@@ -737,6 +753,15 @@ def add_win(body: WinIn, user: dict = Depends(get_current_user), db: Session = D
     w = perf_wins.add(db, user, body.text)
     db.commit()
     return {"id": f"own:{w.id}"}
+
+
+@router.patch("/wins/{wid}")
+def reword_win(wid: str, body: WinIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    _me(user)
+    import perf_wins
+    perf_wins.reword(db, user, wid, body.text)
+    db.commit()
+    return {"ok": True}
 
 
 @router.delete("/wins/{wid}")
@@ -919,6 +944,15 @@ class ActionIn(BaseModel):
 
 class ActionPatch(BaseModel):
     done: Optional[bool] = None
+    text: Optional[str] = None
+    owner_email: Optional[str] = None
+    due_on: Optional[str] = None
+
+
+def _may_edit_action(s: models.PerfOneOnOne, a: models.PerfActionItem, me: str) -> bool:
+    """Who rewords, hands over, re-dates or takes off an action item: whoever
+    added it, whoever it is for, or the manager."""
+    return me in (a.by_email, a.owner_email, s.manager_email)
 
 
 def _series_or_404(db: Session, user: dict, sid: str) -> tuple:
@@ -945,7 +979,7 @@ def _task_done(db: Session, a: models.PerfActionItem) -> bool:
 
 def _meeting_out(db: Session, s: models.PerfOneOnOne, m: models.PerfMeeting, side: str, names: dict, *, full: bool) -> dict:
     out = {"id": m.id, "at": m.at, "label": perf.local_label(m.at, s.time_zone), "status": m.status,
-           "doneAt": m.done_at or ""}
+           "doneAt": m.done_at or "", "movedFrom": m.moved_from or ""}
     if not full:
         return out
     agenda = (db.query(models.PerfAgendaItem).filter(models.PerfAgendaItem.meeting_id == m.id)
@@ -961,7 +995,9 @@ def _meeting_out(db: Session, s: models.PerfOneOnOne, m: models.PerfMeeting, sid
         "agenda": [{"id": a.id, "text": a.text or "", "by": a.by_email, "byName": names.get(a.by_email, a.by_email),
                     "done": bool(a.done), "mine": a.by_email == (s.manager_email if side == "manager" else s.report_email)}
                    for a in agenda],
-        "actions": [{"id": a.id, "text": a.text or "", "owner": a.owner_email, "ownerName": names.get(a.owner_email, a.owner_email),
+        "actions": [{"id": a.id, "text": a.text or "",
+                     "canEdit": _may_edit_action(s, a, s.manager_email if side == "manager" else s.report_email),
+                     "owner": a.owner_email, "ownerName": names.get(a.owner_email, a.owner_email),
                      "dueOn": a.due_on or "", "taskId": a.task_id or "",
                      "taskCode": (tasks[a.task_id].code if a.task_id in tasks else ""),
                      "done": bool(tasks[a.task_id].completed) if a.task_id in tasks else bool(a.done)}
@@ -1047,21 +1083,7 @@ def create_one_on_one(body: OneOnOneIn, user: dict = Depends(get_current_user), 
     import notify_rollup as _nr
     _nr.resolve_rollup(db, recipient=me, key=f"{perf.ONE_ON_ONE_ASK}{report}", title="1:1 Set Up",
                        line=f"Your 1:1 with {perf.name_of(db, report)} is set up.")
-    # Graph (blocking HTTP) - this is a sync endpoint, so FastAPI already runs
-    # it in a worker thread, never on the event loop.
-    from routers.hr_interviews import _graph_create_meeting
-    try:
-        meeting = _graph_create_meeting(
-            me, s.title,
-            f"1:1 between {perf.name_of(db, me)} and {perf.name_of(db, report)}. "
-            "The shared agenda and notes are in Nexus: Workday > Performance.",
-            report, perf.name_of(db, report), local.strftime("%Y-%m-%dT%H:%M:00"), duration,
-            time_zone=tz, recurrence=perf.graph_recurrence(s))
-        s.event_id, s.join_url = meeting.get("eventId", ""), meeting.get("joinUrl", "")
-    except HTTPException as e:
-        s.graph_error = str(e.detail)[:400]
-    except Exception as e:   # noqa: BLE001 - Graph down must never lose the 1:1
-        s.graph_error = f"Teams did not answer ({type(e).__name__})"
+    s.graph_error = _teams_invite(db, s)
     import notify_rollup
     notify_rollup.upsert_rollup(
         db, recipient=report, key=f"perf-1on1:{s.id}", title="1:1 Scheduled",
@@ -1070,6 +1092,27 @@ def create_one_on_one(body: OneOnOneIn, user: dict = Depends(get_current_user), 
         action={"view": "myhr", "sub": f"performance:1on1:{s.id}"}, company=s.company_id or "", replace=True)
     db.commit()
     return _series_out(db, s, "manager", meetings=True)
+
+
+def _teams_invite(db: Session, s: models.PerfOneOnOne) -> str:
+    """Put the 1:1 on both calendars as its row says (a series when it
+    repeats). '' = done, else why there is no Teams meeting. Graph is blocking
+    HTTP; every caller is a sync endpoint, so FastAPI already runs it in a
+    worker thread, never on the event loop."""
+    from routers.hr_interviews import _graph_create_meeting
+    try:
+        meeting = _graph_create_meeting(
+            s.manager_email, s.title,
+            f"1:1 between {perf.name_of(db, s.manager_email)} and {perf.name_of(db, s.report_email)}. "
+            "The shared agenda and notes are in Nexus: Workday > Performance.",
+            s.report_email, perf.name_of(db, s.report_email), perf.parse_local(s.first_local).strftime("%Y-%m-%dT%H:%M:00"),
+            s.duration_min or 30, time_zone=s.time_zone, recurrence=perf.graph_recurrence(s))
+        s.event_id, s.join_url = meeting.get("eventId", ""), meeting.get("joinUrl", "")
+        return ""
+    except HTTPException as e:
+        return str(e.detail)[:400]
+    except Exception as e:   # noqa: BLE001 - Graph down must never lose the 1:1
+        return f"Teams did not answer ({type(e).__name__})"
 
 
 class AskIn(BaseModel):
@@ -1103,8 +1146,9 @@ def get_one_on_one(sid: str, user: dict = Depends(get_current_user), db: Session
     return _series_out(db, s, side, meetings=True)
 
 
-def _graph_end_series(s: models.PerfOneOnOne) -> str:
-    """Take the 1:1 off both calendars from today on: a recurring series gets
+def _graph_end_series(s: models.PerfOneOnOne, last_day: Optional[date] = None) -> str:
+    """Take the 1:1 off both calendars from today on (after `last_day`, when a
+    changed 1:1 gives up its old days): a recurring series gets
     an end date (its past meetings stay on the calendars, as they happened);
     a one-off still to come is withdrawn. '' = ok, else why not."""
     if not s.event_id:
@@ -1118,7 +1162,7 @@ def _graph_end_series(s: models.PerfOneOnOne) -> str:
         return _graph_cancel_meeting(s.manager_email, s.event_id)
     import httpx
     from routers.hr import _GRAPH, _graph_token
-    end = datetime.now(timezone.utc).astimezone(perf.zone(s.time_zone)).date()
+    end = last_day or datetime.now(timezone.utc).astimezone(perf.zone(s.time_zone)).date()
     start = date.fromisoformat(rec["range"]["startDate"])
     if end < start:
         return _graph_cancel_meeting(s.manager_email, s.event_id)
@@ -1161,18 +1205,17 @@ def end_one_on_one(sid: str, user: dict = Depends(get_current_user), db: Session
     return _series_out(db, s, side, meetings=True)
 
 
-def _graph_cancel_occurrence(s: models.PerfOneOnOne, m: models.PerfMeeting) -> str:
-    """Take ONE meeting of a 1:1 off both calendars (Cancel This One): a
+def _graph_occurrence(s: models.PerfOneOnOne, m: models.PerfMeeting) -> tuple:
+    """(event id, error) of ONE meeting of a 1:1 on the manager's calendar: a
     one-off is the event itself; a meeting of a series is its occurrence,
-    found by its start. '' = ok, else why not."""
+    found by its start. ('', '') = not on the calendar."""
     if not s.event_id:
-        return ""
-    from routers.hr_interviews import _graph_cancel_meeting
+        return "", ""
     if s.cadence == "once":
-        return _graph_cancel_meeting(s.manager_email, s.event_id)
+        return s.event_id, ""
     at = perf.parse_utc(m.at)
     if at is None:
-        return ""
+        return "", ""
     import httpx
     from datetime import timedelta
     from routers.hr import _GRAPH, _graph_token
@@ -1183,13 +1226,149 @@ def _graph_cancel_occurrence(s: models.PerfOneOnOne, m: models.PerfMeeting) -> s
                               "$select": "id,start"},
                       headers={"Authorization": f"Bearer {_graph_token()}"}, timeout=20)
         if r.status_code != 200:
-            return f"Teams meeting not canceled ({r.status_code})"
+            return "", str(r.status_code)
         items = (r.json() or {}).get("value") or []
-    except Exception as e:   # noqa: BLE001 - the meeting is canceled in Nexus either way
-        return f"Teams meeting not canceled ({type(e).__name__})"
-    if not items:
+    except Exception as e:   # noqa: BLE001 - the caller says what it means for the 1:1
+        return "", type(e).__name__
+    return (items[0].get("id", "") if items else ""), ""
+
+
+def _graph_cancel_occurrence(s: models.PerfOneOnOne, m: models.PerfMeeting) -> str:
+    """Take ONE meeting of a 1:1 off both calendars (Cancel This One) - it is
+    canceled in Nexus either way. '' = ok, else why not."""
+    event, err = _graph_occurrence(s, m)
+    if err:
+        return f"Teams meeting not canceled ({err})"
+    if not event:
         return ""
-    return _graph_cancel_meeting(s.manager_email, items[0].get("id", ""))
+    from routers.hr_interviews import _graph_cancel_meeting
+    return _graph_cancel_meeting(s.manager_email, event)
+
+
+def _graph_change(organizer: str, event: str, fields: dict) -> str:
+    """Change an event; Outlook tells the attendee. '' = ok, else why not."""
+    import httpx
+    from routers.hr import _GRAPH, _graph_token
+    try:
+        r = httpx.patch(f"{_GRAPH}/users/{organizer}/events/{event}",
+                        headers={"Authorization": f"Bearer {_graph_token()}", "Content-Type": "application/json"},
+                        json=fields, timeout=20)
+        return "" if r.status_code == 200 else str(r.status_code)
+    except Exception as e:   # noqa: BLE001
+        return type(e).__name__
+
+
+def _graph_when(local: datetime, minutes: int, tz: str) -> dict:
+    at = local.replace(tzinfo=None)
+    return {"start": {"dateTime": at.strftime("%Y-%m-%dT%H:%M:00"), "timeZone": tz},
+            "end": {"dateTime": (at + timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:00"), "timeZone": tz}}
+
+
+class RescheduleIn(BaseModel):
+    meeting_id: str
+    start_local: str                      # YYYY-MM-DDTHH:MM on `time_zone`'s clock
+    time_zone: Optional[str] = perf.DEFAULT_TZ
+    scope: Optional[str] = "one"          # one | all (this one and every one after)
+    cadence: Optional[str] = None         # the rest: with `all`, or a one-off
+    duration_min: Optional[int] = None
+    title: Optional[str] = None
+
+
+@router.post("/one-on-ones/{sid}/reschedule")
+def reschedule_one_on_one(sid: str, body: RescheduleIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Change the day or time (Neil, 12/22/2026: a 1:1 had to be ended and set
+    up again). One meeting, or it and every one after. The meeting keeps its
+    agenda, notes and action items. The calendars move first: when Microsoft
+    refuses, nothing changes in Nexus either, so the two never disagree.
+
+    "Every one after" ends the old Teams series the day before and makes a new
+    one, so the meetings that already happened stay on both calendars."""
+    import notify_rollup
+    me = _me(user)
+    s, side = _series_or_404(db, user, sid)
+    if side != "manager":
+        raise HTTPException(403, "Only the manager can move a 1:1 - it is on their calendar.")
+    perf.require_live(db, s)
+    # Two changes at once: the second reads what the first left.
+    db.query(models.PerfOneOnOne.id).filter(models.PerfOneOnOne.id == s.id).with_for_update().first()
+    m = db.get(models.PerfMeeting, body.meeting_id)
+    if m is None or m.series_id != s.id:
+        raise HTTPException(404, "Meeting not found")
+    now = datetime.now(timezone.utc)
+    if m.status != "scheduled" or (perf.parse_utc(m.at) or now) <= now:
+        raise HTTPException(409, "Only a meeting still to come can be moved.")
+    tz = (body.time_zone or perf.DEFAULT_TZ).strip()
+    local = perf.parse_local(body.start_local)
+    new = perf.to_utc(local, tz)
+    if new <= now:
+        raise HTTPException(400, "Pick a time that is still to come.")
+    others = db.query(models.PerfMeeting).filter(models.PerfMeeting.series_id == s.id, models.PerfMeeting.id != m.id).all()
+    old_label, refused = perf.local_label(m.at, s.time_zone), "Microsoft did not move the Teams meeting ({}), so nothing was changed. Try again in a moment."
+
+    if s.cadence != "once" and (body.scope or "one") == "one":
+        slot = perf.meeting_slot(m)
+        after = perf.next_occurrence_after(s, slot)
+        if after is not None and new >= after:
+            raise HTTPException(400, f"That is past the next one ({perf.local_label(perf.utc_str(after), s.time_zone)}). "
+                                     "Cancel this one, or change every one after it too.")
+        before = max((perf.parse_utc(o.at) for o in others if o.status != "canceled" and perf.meeting_slot(o) < slot), default=None)
+        if before is not None and new <= before:
+            raise HTTPException(400, "That is before the last one you had.")
+        if perf.utc_str(new) == m.at:
+            return _series_out(db, s, side, meetings=True)
+        event, err = _graph_occurrence(s, m)
+        if not err and event:
+            err = _graph_change(s.manager_email, event, _graph_when(new, s.duration_min or 30, "UTC"))
+        if err:
+            raise HTTPException(502, refused.format(err))
+        m.moved_from = "" if new == slot else perf.utc_str(slot)
+        m.at = perf.utc_str(new)
+        what = f"moved your 1:1 from {old_label} to {perf.local_label(m.at, tz)}"
+    else:
+        cadence = (body.cadence or s.cadence).strip()
+        if cadence not in perf.CADENCES:
+            raise HTTPException(400, "Pick how often it repeats.")
+        if cadence == "monthly" and local.day > 28:
+            raise HTTPException(400, "Start a monthly 1:1 on the 1st to the 28th - every month has those days.")
+        duration = max(15, min(240, int(body.duration_min or s.duration_min or 30)))
+        title = ((body.title or "").strip() or s.title or "")[:200]
+        slot, first = perf.meeting_slot(m), local.strftime("%Y-%m-%dT%H:%M")
+        same_days = cadence == s.cadence and tz == s.time_zone and new == slot and not m.moved_from
+        if same_days and duration == (s.duration_min or 30) and title == (s.title or ""):
+            return _series_out(db, s, side, meetings=True)
+        if s.event_id and (same_days or (cadence == "once" and s.cadence == "once")):
+            # The same event: its words, its length, or a one-off's new time.
+            starts = perf.parse_local(s.first_local) if same_days else local
+            err = _graph_change(s.manager_email, s.event_id, {"subject": title, **_graph_when(starts, duration, tz)})
+            if err:
+                raise HTTPException(502, refused.format(err))
+            s.graph_error = ""
+        else:
+            old = models.PerfOneOnOne(manager_email=s.manager_email, report_email=s.report_email, event_id=s.event_id, cadence=s.cadence,
+                                      first_local=s.first_local, time_zone=s.time_zone, duration_min=s.duration_min)
+            last = min(now.astimezone(perf.zone(s.time_zone)).date(),
+                       min(slot, perf.parse_utc(m.at)).astimezone(perf.zone(s.time_zone)).date() - timedelta(days=1))
+            s.first_local, s.time_zone, s.cadence, s.duration_min, s.title = first, tz, cadence, duration, title
+            err = _teams_invite(db, s)
+            if err and old.event_id:
+                db.rollback()
+                raise HTTPException(502, refused.format(err))
+            # The new one is on both calendars; an old one that would not go is said on the 1:1.
+            left = "" if err else _graph_end_series(old, last)
+            s.graph_error = (err or (left and f"The old Teams meeting is still on your calendar - delete it in Outlook ({left})."))[:400]
+        s.time_zone, s.cadence, s.duration_min, s.title = tz, cadence, duration, title
+        if not same_days:
+            s.first_local, m.at, m.moved_from = first, perf.utc_str(new), ""
+        what = (f"changed your 1:1 - {perf.CADENCE_LABELS[cadence].lower()}, {duration} minutes, "
+                f"{'next' if cadence != 'once' else 'now'} on {perf.local_label(m.at, tz)}")
+    m.agenda_nudged_at = ""                # tomorrow's reminder is about the new day
+    s.updated_at = perf.now_iso()
+    notify_rollup.upsert_rollup(
+        db, recipient=s.report_email, key=f"perf-1on1:{s.id}", title="1:1 Changed", replace=True,
+        line=f"{perf.name_of(db, me)} {what}. The agenda and notes came along.",
+        action={"view": "myhr", "sub": f"performance:1on1:{s.id}"}, company=s.company_id or "")
+    db.commit()
+    return _series_out(db, s, side, meetings=True)
 
 
 @router.patch("/meetings/{mid}")
@@ -1326,23 +1505,66 @@ def add_action(mid: str, body: ActionIn, background_tasks: BackgroundTasks,
 @router.patch("/actions/{aid}")
 def update_action(aid: str, body: ActionPatch, background_tasks: BackgroundTasks,
                   user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Tick an action item. One that is a Task is completed through the task
-    module's own update, so the task's rules (who may complete it) apply."""
-    _me(user)
+    """Tick, reword, hand over or re-date an action item (Neil, 12/22/2026:
+    "a way to edit all actions"). One that is a Task changes through the task
+    module's own update, so the task's rules apply and the two never disagree."""
+    me = _me(user)
     a = db.get(models.PerfActionItem, aid)
     if a is None:
         raise HTTPException(404, "Not found")
     m, s, side = _meeting_or_404(db, user, a.meeting_id)
     perf.require_live(db, s)
-    if body.done is None:
+    data = body.model_dump(exclude_unset=True)
+    new, task = {}, {}
+    if data.get("text") is not None:
+        text = data["text"].strip()[:2000]
+        if not text:
+            raise HTTPException(400, "Type the action item.")
+        if text != (a.text or ""):
+            new["text"], task["title"] = text, text[:300]
+    if data.get("owner_email") is not None:
+        owner = data["owner_email"].strip().lower()
+        if owner not in (s.manager_email, s.report_email):
+            raise HTTPException(400, "An action item belongs to one of the two of you.")
+        if owner != a.owner_email:
+            new["owner_email"] = owner
+            task["assignee_emails"] = [owner]
+            task["follower_emails"] = [s.report_email if owner == s.manager_email else s.manager_email]
+    if "due_on" in data:
+        due = _day(data["due_on"])
+        if due != (a.due_on or ""):
+            new["due_on"], task["due_on"] = due, due or None
+    if new and not _may_edit_action(s, a, me):
+        raise HTTPException(403, "Only whoever added it, whoever it is for, or the manager can change an action item.")
+    if data.get("done") is not None:
+        new["done"] = bool(data["done"])
+        task["status"] = "completed" if new["done"] else "not_started"
+    if not new:
         return _series_out(db, s, side, meetings=True)
     t = db.get(models.Task, a.task_id) if a.task_id else None
-    if t is not None:
+    if t is not None and not t.deleted_at:
         from routers import tasks as tasks_router
-        tasks_router.update_task(t.id, tasks_router.TaskUpdate(status="completed" if body.done else "not_started"),
-                                 background_tasks, user, db)
+        tasks_router.update_task(t.id, tasks_router.TaskUpdate(**task), background_tasks, user, db)
     a = db.get(models.PerfActionItem, aid)
-    a.done = bool(body.done)
+    for k, v in new.items():
+        setattr(a, k, v)
+    db.commit()
+    return _series_out(db, s, side, meetings=True)
+
+
+@router.delete("/actions/{aid}")
+def remove_action(aid: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Take an action item off the 1:1. Its Task, when it has one, stays in
+    Tasks - it is deleted there, by the task's own rules."""
+    me = _me(user)
+    a = db.get(models.PerfActionItem, aid)
+    if a is None:
+        raise HTTPException(404, "Not found")
+    m, s, side = _meeting_or_404(db, user, a.meeting_id)
+    perf.require_live(db, s)
+    if not _may_edit_action(s, a, me):
+        raise HTTPException(403, "Only whoever added it, whoever it is for, or the manager can take an action item off.")
+    db.delete(a)
     db.commit()
     return _series_out(db, s, side, meetings=True)
 

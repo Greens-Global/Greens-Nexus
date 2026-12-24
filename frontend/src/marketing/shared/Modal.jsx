@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { isBypassing } from '../../lib/dialogGuard'
+import { isBypassing, confirmDiscard, dialogIsDirty } from '../../lib/dialogGuard'
 import { focusables, trapTab } from '../../lib/useDialogFocus'
 import { useExit, MOTION } from '../../lib/motion'
 import { useIsMobile } from '../../lib/useIsMobile'
@@ -41,7 +41,13 @@ export default function Modal({ title, onClose, children, width, isDirty = false
   // Exit motion (lib/motion.js): a close the Modal performs itself plays the
   // exit first - a sheet's slide-out runs --dur-md (220ms), a card's 150.
   const [closing, exit] = useExit(onClose, sheet ? MOTION.md : MOTION.exit)
-  const requestClose = () => { if (isDirty && !isBypassing()) setConfirming(true); else exit() }
+  const overlayRef = useRef(null)
+  const requestClose = () => {
+    if (isBypassing()) { exit(); return }
+    if (isDirty) { setConfirming(true); return }
+    if (dialogIsDirty(overlayRef.current)) { confirmDiscard().then((ok) => { if (ok) exit() }); return }
+    exit()
+  }
   // z 4000, the shared Modal's (tasks/components.jsx). It was 50 and inside
   // the page, under the app header (z 110) and the left menu (z 100), which
   // covered the title row and the X and stayed clickable.
@@ -89,7 +95,11 @@ export default function Modal({ title, onClose, children, width, isDirty = false
   return createPortal(
     <div className="mktg-root" style={{ animation: 'none' }}>
     <div
+      ref={overlayRef}
       className={`nx-overlay${closing ? ' is-closing' : ''}`}
+      data-nx-backdrop=""
+      data-nx-dirty={isDirty ? '1' : undefined}
+      data-nx-asks={isDirty ? '' : undefined}
       style={{
         position: 'fixed',
         inset: 0,
@@ -137,6 +147,8 @@ export default function Modal({ title, onClose, children, width, isDirty = false
           <h2 style={{ fontSize: 15, fontWeight: 600, color: C.gray900, margin: 0 }}>{title}</h2>
           <button
             onClick={requestClose}
+            aria-label="Close"
+            data-nx-asks=""
             style={{
               width: 28,
               height: 28,
@@ -162,9 +174,9 @@ export default function Modal({ title, onClose, children, width, isDirty = false
           style={{ position: 'fixed', inset: 0, zIndex: 4600, display: 'flex', alignItems: 'center', justifyContent: 'center', background: alpha(C.black, 0.2) }}
           onClick={(e) => e.stopPropagation()}>
           <div className="nx-popup nx-center" style={{ width: '100%', maxWidth: 440, background: C.white, borderRadius: 14, padding: 20, boxShadow: '0 20px 25px -5px rgba(0,0,0,0.15)', display: 'flex', flexDirection: 'column' }}>
-            <div style={{ fontSize: 15, fontWeight: 600, color: C.gray900, marginBottom: 6 }}>Save your changes?</div>
+            <div style={{ fontSize: 15, fontWeight: 600, color: C.gray900, marginBottom: 6 }}>{onSave ? 'Save your changes?' : 'Discard Unsaved Changes?'}</div>
             <div style={{ fontSize: 13, color: C.gray500, lineHeight: 1.5, marginBottom: 18 }}>
-              You have unsaved changes. Closing now will discard them.
+              You have unsaved changes. If you close now, they will be lost.
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap', marginTop: 'auto' }}>
               <button onClick={() => setConfirming(false)} style={{ background: C.gray100, color: C.gray700, border: 'none', borderRadius: 8, padding: '8px 14px', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>Keep Editing</button>

@@ -90,7 +90,7 @@ export function OverdueAlertModal({ checkouts, onClose, toast }) {
               <p style={{ margin:0, fontSize:12, color:'var(--muted)' }}>Bell notification + email, one per person, listing their overdue items</p>
             </div>
           </div>
-          <button onClick={guard.requestClose} style={{ background:'none', border:'none', cursor:'pointer', color:'var(--muted)', display:'flex', padding:4 }}><X size={18} /></button>
+          <button data-nx-asks="" aria-label="Close" onClick={guard.requestClose} style={{ background:'none', border:'none', cursor:'pointer', color:'var(--muted)', display:'flex', padding:4 }}><X size={18} /></button>
         </div>
         <div style={{ overflowY:'auto', flex:1, padding:'16px 24px', display:'flex', flexDirection:'column', gap:14 }}>
           {groups.length === 0 ? (

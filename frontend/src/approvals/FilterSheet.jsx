@@ -45,7 +45,7 @@ export default function FilterSheet({ filters, setFilters, clearFilters, onClose
   return (
     // Done leaves through the Modal's exit, like the X. Clear Filters stays:
     // it resets the choices in place, so the next one is a tap away.
-    <Modal title="Filter" onClose={onClose} footer={(close) => (
+    <Modal title="Filter" noguard onClose={onClose} footer={(close) => (
       <>
         <button type="button" className="secondary-btn apv-ph-fbtn" onClick={clearFilters}>Clear Filters</button>
         <button type="button" className="primary-btn apv-ph-fbtn" onClick={() => close()}>Done</button>

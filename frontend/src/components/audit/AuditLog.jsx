@@ -490,7 +490,7 @@ export default function AuditLog() {
       )}
 
       {isMobile && sheet && (
-        <div role="dialog" aria-modal="true" aria-label="Filters"
+        <div role="dialog" aria-modal="true" aria-label="Filters" data-nx-noguard=""
           style={{ position: 'fixed', inset: 0, zIndex: 3400, background: 'var(--card)', display: 'flex', flexDirection: 'column', fontFamily: 'Inter, sans-serif' }}>
           <div style={{ display: 'flex', alignItems: 'center', padding: '14px 16px', borderBottom: '1px solid var(--line)' }}>
             <div style={{ flex: 1, fontSize: 15, fontWeight: 700 }}>Filters</div>

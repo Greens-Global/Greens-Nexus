@@ -36,7 +36,7 @@ const Head = ({ title, sub, onClose }) => (
       <div style={{ fontWeight: 800, fontSize: 15 }}>{title}</div>
       {sub && <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 1 }}>{sub}</div>}
     </div>
-    <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
+    <button aria-label="Close" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
   </div>
 );
 const STATUS_CHIP = {
@@ -443,7 +443,7 @@ export function InterviewPanel({ candidate: c, onClose, onDecision, toastOk, toa
             interviewers answer Yes or No and the department head decides. */}
         {sel?.status === 'completed' && <span style={{ marginRight: 'auto', fontSize: 13, color: 'var(--muted)' }}>
           Interview over - the interviewers answer Yes or No on their &quot;Decide on&quot; task.</span>}
-        <button className="secondary-btn" onClick={guard.requestClose}>Close</button>
+        <button data-nx-asks="" className="secondary-btn" onClick={guard.requestClose}>Close</button>
         {sel?.status === 'scheduled' && (
           <button className="primary-btn" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }} disabled={!!busy}
             onClick={run('live', async () => refreshSel(await api.ivPatch(sel.id, { status: 'live' })), 'Interview started - the questions are live')}>

@@ -67,7 +67,7 @@ export default function TemplateFieldsPanel({ fieldDefs = [], tokens = [], highl
 
   return (
     <div style={overlay} onClick={onClose}>
-      <div className="nx-popup" style={card} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Template Fields">
+      <div className="nx-popup" style={card} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Template Fields" data-nx-noguard="">
         <div style={{ padding: '16px 20px 12px', borderBottom: '1px solid var(--line)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div>
             <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--ink)' }}>Template Fields</div>

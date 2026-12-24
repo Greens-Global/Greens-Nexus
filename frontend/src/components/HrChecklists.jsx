@@ -1240,7 +1240,7 @@ function TemplateRowEditor({ r, i, total, kind, meta, set, move, remove, setAppl
         <button onClick={() => move(i, 1)} disabled={i === total - 1} style={ghostBtn}><ArrowDown size={13} /> Move Down</button>
         <button onClick={() => remove(i)} style={{ ...ghostBtn, color: 'var(--wk-red)', borderColor: 'var(--wk-red-bg)' }}><Trash2 size={13} /> Delete Step</button>
         <span style={{ flex: 1 }} />
-        <button className="primary-btn" onClick={onDone} disabled={!r.title.trim()} style={{ fontSize: 13 }}>Done</button>
+        <button data-nx-keeps="" className="primary-btn" onClick={onDone} disabled={!r.title.trim()} style={{ fontSize: 13 }}>Done</button>
       </div>
     </div>
   );

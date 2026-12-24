@@ -549,7 +549,7 @@ export default function FillForm({ templateId, template: given = null, preview =
   const footer = sent ? (
     <>
       <button type="button" style={btn('outline')} onClick={fillAnother}>Fill Another</button>
-      <button type="button" style={btn('primary')} onClick={() => onClose?.()}>Done</button>
+      <button data-nx-keeps="" type="button" style={btn('primary')} onClick={() => onClose?.()}>Done</button>
     </>
   ) : preview ? (
     <button type="button" style={btn('primary')} onClick={() => onClose?.()}>Close</button>

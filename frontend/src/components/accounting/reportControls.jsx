@@ -274,7 +274,7 @@ export function EntitiesPicker({ entities, value, onChange, limited = false, sho
       <PopoverPanel anchor={ref} open={open} setOpen={setOpen} align={align} role="listbox" aria-label="Entities" aria-multiselectable="true" style={fillPanel(540)}>
         <OptionList options={options} value={value} onChange={onChange} allLabel={all} codeFirst fill
           placeholder="Search entity by name or code" empty="No entities on the ledger yet."
-          searchEnd={<button type="button" className="primary-btn" style={{ fontSize: '0.75rem', padding: '3px 12px', flexShrink: 0 }} onClick={() => setOpen(false)}>Done</button>} />
+          searchEnd={<button data-nx-keeps="" type="button" className="primary-btn" style={{ fontSize: '0.75rem', padding: '3px 12px', flexShrink: 0 }} onClick={() => setOpen(false)}>Done</button>} />
         <div style={{ marginTop: 8, flexShrink: 0, fontSize: 12, color: 'var(--text-muted)' }}>
           {value.length > 1 ? 'Several entities add together.' : showHistorical ? 'An entity includes its sub-entities.' : 'An entity includes its sub-entities. Customize > Show Historical Entities lists the (H) ones too.'}
         </div>
@@ -510,7 +510,7 @@ export function FiltersButton({ dims, onChange, onNames, showHistorical = false,
             <strong style={{ fontSize: 13 }}>{kind.label}{picked.length ? ` · ${picked.length} selected` : ''}</strong>
             <span style={{ display: 'inline-flex', gap: 10, alignItems: 'center' }}>
               {picked.length > 0 && <button type="button" style={link} onClick={() => onChange({ ...dims, [kind.key]: [] })}>Clear</button>}
-              <button type="button" className="primary-btn" style={{ fontSize: '0.75rem', padding: '3px 12px' }} onClick={() => setOpen(false)}>Done</button>
+              <button data-nx-keeps="" type="button" className="primary-btn" style={{ fontSize: '0.75rem', padding: '3px 12px' }} onClick={() => setOpen(false)}>Done</button>
             </span>
           </div>
           {unavailable ? (
@@ -562,7 +562,7 @@ export function AccountsPicker({ accounts, value, onChange, showHistorical = fal
           placeholder="Search account by name or GL code" empty="No accounts with activity for this selection." />
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
           <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Totals add up the picked accounts only.{showHistorical ? '' : ' Customize > Show historical accounts lists the (H) ones too.'}</span>
-          <button type="button" className="primary-btn" style={{ fontSize: '0.75rem', padding: '3px 12px' }} onClick={() => setOpen(false)}>Done</button>
+          <button data-nx-keeps="" type="button" className="primary-btn" style={{ fontSize: '0.75rem', padding: '3px 12px' }} onClick={() => setOpen(false)}>Done</button>
         </div>
       </PopoverPanel>
     </div>
@@ -590,7 +590,7 @@ export function ValuesPicker({ values, value, onChange, allLabel, noun, ariaLabe
       </button>
       <PopoverPanel anchor={ref} open={open} setOpen={setOpen} align={align} role="listbox" aria-label={ariaLabel} aria-multiselectable="true" style={fillPanel(360)}>
         <OptionList options={options} value={value} onChange={onChange} allLabel={allLabel} fill placeholder={placeholder} empty={empty}
-          searchEnd={<button type="button" className="primary-btn" style={{ fontSize: '0.75rem', padding: '3px 12px', flexShrink: 0 }} onClick={() => setOpen(false)}>Done</button>} />
+          searchEnd={<button data-nx-keeps="" type="button" className="primary-btn" style={{ fontSize: '0.75rem', padding: '3px 12px', flexShrink: 0 }} onClick={() => setOpen(false)}>Done</button>} />
       </PopoverPanel>
     </div>
   );

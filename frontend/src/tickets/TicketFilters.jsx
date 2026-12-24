@@ -61,7 +61,7 @@ function TicketMobileFilters({
   // MobileTaskBar renders filterSheet(...) raw - the caller supplies the sheet
   // chrome (same contract as the task module's MobileFilters).
   return (
-    <BottomSheet title="Filter, Sort & Group" onClose={onClose}>
+    <BottomSheet title="Filter, Sort & Group" noguard onClose={onClose}>
       {/* Phones have no column headers to tap, so the sort the desktop list
           takes from its headers lives here - the same `sort` state. Only the
           list is sorted (Board and Reports get the unsorted set), so like

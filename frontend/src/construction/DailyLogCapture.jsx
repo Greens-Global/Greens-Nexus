@@ -419,7 +419,7 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
             <b style={{ fontSize: 14 }}>Saved on This Phone</b>
             <span style={{ flex: 1, fontSize: 13, color: 'var(--text-secondary)' }}>The log, its photos and your signature go out when there is signal.</span>
             <SyncState id={queuedSubmit} />
-            <button className="primary-btn" onClick={onSubmitted}>Done</button>
+            <button data-nx-keeps="" className="primary-btn" onClick={onSubmitted}>Done</button>
           </div>
         )}
 

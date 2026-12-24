@@ -805,7 +805,7 @@ export function DocumentsPacketEditor({ packet, event, eventLabel, companyId: st
             <button type="button" className="secondary-btn" onClick={() => goTo(STEPS[stepIndex - 1][0])} style={smallBtn}><ArrowLeft size={13} /> Back</button>
           )}
           <span style={{ flex: 1 }} />
-          <button type="button" className="secondary-btn" onClick={onClose}>{step === 'ready' ? 'Done' : 'Cancel'}</button>
+          <button data-nx-keeps="" type="button" className="secondary-btn" onClick={onClose}>{step === 'ready' ? 'Done' : 'Cancel'}</button>
           {step === 'ready' ? (
             <button type="button" className="secondary-btn" onClick={() => goTo('who')} style={smallBtn}>Change Setup</button>
           ) : last || p.id ? (

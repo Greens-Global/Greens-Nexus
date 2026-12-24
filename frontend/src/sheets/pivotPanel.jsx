@@ -151,7 +151,7 @@ export function PivotPanel({ cfg, fields, srcA1, canEdit, valuesOf, onChange, on
   );
 
   return (
-    <SidePanel title="Pivot Table Editor" onClose={onClose}
+    <SidePanel title="Pivot Table Editor" live onClose={onClose}
       foot={canEdit && <button type="button" className="secondary-btn" onClick={onDelete}><Trash2 size={14} /> Delete Pivot Table</button>}>
       <label className="nxs-field"><span>Data Range</span>
         <input className="form-input" value={src} spellCheck={false} disabled={!canEdit} onChange={(e) => setSrc(e.target.value)}

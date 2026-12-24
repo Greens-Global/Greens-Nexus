@@ -873,6 +873,24 @@ keep the diff minimal.
   production CSS drops the header's unprefixed backdrop-filter, so "fixed"
   lands below the screen in Chrome). Still off on purpose (Neil, Oct 29
   2026): 1:1s, Ask HR, Passwords, Send for Signature, Workflows.
+- **Closing a popup never loses work without asking (Neil, 12/22/2026: "if we
+  click done without save it doesn't ask us if we want to discard or keep
+  editing ... make sure this is not an issue across anything in nexus").** ONE
+  guard for the whole app, `lib/dialogGuard.js`: a click outside, Escape, the
+  X, Close and DONE all ask "Discard Unsaved Changes?" while the popup holds
+  work a save has not taken. What counts is `lib/dialogEdits.js`: each field
+  against what it held before, cleared when a write carrying its value lands
+  (`api.js`) or the popup's own Save was pressed - so a popup whose work is
+  saved closes without a word. A new popup gets it for free; what it must do:
+  its X is named (`aria-label="Close"`, `scripts/check-close-buttons.mjs` in
+  `npm run lint`), work its fields cannot show (a picked card, a KPI) is said
+  with the Modal's `isDirty`, and a picker that is not a form field calls
+  `noteEdit`. A Done that loses nothing (a finished step, a picker's own Done)
+  carries `data-nx-keeps`; a sheet of filters or of choices that apply as they
+  are made takes the Modal's `noguard`; one that asks in its own words (the
+  ticket sheet) takes `asks`. The question offers Save only when the popup
+  passed `onSave` - never a Save button that only closes. Cancel does not ask:
+  it says what it does. Never a second guard per screen.
 - **Hold to confirm (Neil, Oct 30 2026, plan
   https://claude.ai/artifact/MU1RMFQ9nHYxSB31XjDwQ1, PRs #883-#884):** an
   action that cannot be taken back (delete forever, void, offboard, end
@@ -1890,6 +1908,21 @@ keep the diff minimal.
   (`performance.may_remind`). A principal may write a review in the manager's
   place or add a SECOND REVIEW beside it (`PerfReview.second_reviews`) - the
   manager's rating is the official one. `test_perf_people_kpis.py` pins it.
+  CHANGED AFTER THE FACT (Neil, 12/22/2026: "Set up a way to edit all actions
+  in performance"; `EditLine.jsx`): a pencil on the row, edited where it is
+  read. A 1:1's action item - words, whose it is, due date, or taken off - by
+  whoever added it, whoever it is for, or the manager; its Task changes with
+  it through the task module's own update, and stays in Tasks when the item is
+  taken off. A 1:1's day and time by the manager: just this one, or it and
+  every one after (length, how often and title with it). The meeting keeps
+  its agenda, notes and items; Teams moves FIRST and a refusal changes
+  nothing in Nexus; "every one after" ends the old Teams series the day
+  before and makes a new one, so past ones stay on both calendars. One moved
+  by itself keeps its place in the series (`moved_from`) - the next one never
+  lands on the slot it left. A talking point and a win by whoever wrote it. A goal's progress
+  update by whoever wrote it, nobody else: the note on any, the number on the
+  newest only (the goal moves with it), and it says "edited". Reviews,
+  feedback, kudos and started plans are records and keep their own rules.
 - **Federal forms (Neil, 11/02/2026, `backend/federal_forms/`,
   `docs/Federal-Forms.md`):** Form W-4, Form I-9 (Section 2 by HR) and the
   Direct Deposit Authorization are filled and signed in Nexus Sign - from
