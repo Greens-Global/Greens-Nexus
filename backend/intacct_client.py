@@ -64,6 +64,12 @@ class IntacctError(Exception):
     """Intacct could not be read. The message is safe to show to a user."""
 
 
+class IntacctUnsure(IntacctError):
+    """No answer that says what happened: a timeout, a dropped connection, an
+    HTTP error or a page that is not Intacct's. A WRITE that ends this way may
+    have gone through, so it is read back and never simply sent again."""
+
+
 def _creds() -> dict:
     return {k: os.getenv(k, "").strip() for k in (*REQUIRED_ENV, ENTITY_ENV)}
 
@@ -121,11 +127,11 @@ def _parse(text: str):
     # when defusedxml is not installed.
     head = text[:4096].upper()
     if "<!DOCTYPE" in head or "<!ENTITY" in head:
-        raise IntacctError("Intacct answered with an unexpected document. Nothing was read.")
+        raise IntacctUnsure("Intacct answered with an unexpected document. Nothing was read.")
     try:
         return _ET.fromstring(text)
     except Exception as e:   # noqa: BLE001 - ParseError or a defusedxml refusal
-        raise IntacctError("Intacct answered with something that is not valid XML. Nothing was read.") from e
+        raise IntacctUnsure("Intacct answered with something that is not valid XML. Nothing was read.") from e
 
 
 def _error_text(node, creds: dict) -> str:
@@ -143,16 +149,19 @@ def _call(post: Poster, url: str, creds: dict, auth_xml: str, function_xml: str)
     try:
         r = post(url, _request(creds, auth_xml, function_xml))
     except httpx.HTTPError as e:
-        raise IntacctError(f"Could not reach Intacct ({type(e).__name__}). Try again in a few minutes.") from e
+        raise IntacctUnsure(f"Could not reach Intacct ({type(e).__name__}). Try again in a few minutes.") from e
+    if r.status_code == 403 and "Refused on dev" in r.text:
+        # dev_guard.py stopped it before it left: nothing was sent, so there is nothing to check.
+        raise IntacctError("This is the dev site, and it never writes to Intacct. Nothing was sent.")
     if r.status_code != 200:
-        raise IntacctError(f"Intacct answered HTTP {r.status_code}. Try again in a few minutes.")
+        raise IntacctUnsure(f"Intacct answered HTTP {r.status_code}. Try again in a few minutes.")
     root = _parse(r.text)
     control = root.find("control")
     if control is not None and (control.findtext("status") or "").strip().lower() == "failure":
         raise IntacctError(f"Intacct: {_error_text(root, creds)}")
     op = root.find("operation")
     if op is None:
-        raise IntacctError(f"Intacct: {_error_text(root, creds)}")
+        raise IntacctUnsure(f"Intacct: {_error_text(root, creds)}")
     auth = op.find("authentication")
     if auth is not None and (auth.findtext("status") or "").strip().lower() == "failure":
         if creds.get("_reused") and not creds.get("_retried"):
@@ -164,7 +173,7 @@ def _call(post: Poster, url: str, creds: dict, auth_xml: str, function_xml: str)
         raise IntacctError(f"Intacct sign-in failed: {_error_text(op, creds)}")
     result = op.find("result")
     if result is None:
-        raise IntacctError(f"Intacct: {_error_text(op, creds)}")
+        raise IntacctUnsure(f"Intacct: {_error_text(op, creds)}")
     if (result.findtext("status") or "").strip().lower() != "success":
         raise IntacctError(f"Intacct: {_error_text(result, creds)}")
     return result
@@ -469,6 +478,7 @@ def _gl_line(row: dict) -> dict:
         "location": row.get("LOCATION", ""), "department": row.get("DEPARTMENT", ""), "memo": row.get("DESCRIPTION", ""),
         "vendorId": row.get("VENDORID", ""), "customerId": row.get("CUSTOMERID", ""),
         "currency": row.get("CURRENCY", ""), "baseCurrency": row.get("BASECURR", ""), "cleared": row.get("CLEARED", ""),
+        "clearedOn": _iso_us(row.get("RECON_DATE") or row.get("RECONDATE") or row.get("CLRDATE") or ""),
         "carry": {k: row[k] for k in ENTRY_CARRY if str(row.get(k) or "").strip()},
         "uncarried": _uncarried(row, ENTRY_CARRY),
     }
@@ -521,10 +531,15 @@ def reread_gl_batch(batch_key: str, post: Optional[Poster] = None) -> dict:
     return _read_batch(_open(post, "read"), str(batch_key))
 
 
-def _carry_xml(fields: dict, order: tuple) -> str:
+def _carry_xml(fields: dict, order: tuple, empty: tuple = ()) -> str:
+    """`empty` names the fields a person emptied: they go as an empty element,
+    because Intacct keeps a field that is only left out."""
     out = []
     for k in order:
         v = fields.get(k)
+        if k in empty:
+            out.append(f"<{k}></{k}>")
+            continue
         if v is None or not str(v).strip():
             continue
         if k == "TRX_AMOUNT":
@@ -538,7 +553,7 @@ def glbatch_update_xml(update: dict) -> str:
     {carried header fields as read}, state, historyComment, lines: [{carried
     line fields}]} - built by ama_review.edit_update and shown to the
     bookkeeper as the preview before it is ever sent."""
-    head = f"<RECORDNO>{escape(str(update['recordNo']))}</RECORDNO>" + _carry_xml(update.get("header") or {}, BATCH_CARRY)
+    head = f"<RECORDNO>{escape(str(update['recordNo']))}</RECORDNO>" + _carry_xml(update.get("header") or {}, BATCH_CARRY, tuple(update.get("headerEmpty") or ()))
     if update.get("sourceEntity"):
         # An entry across two entities (Charmi, 12/24/2026): with its source
         # entity named, Intacct adds the inter-entity lines itself.
@@ -549,10 +564,52 @@ def glbatch_update_xml(update: dict) -> str:
         head += f"<HISTORY_COMMENT>{escape(update['historyComment'][:1000])}</HISTORY_COMMENT>"
     ids = update.get("lineRecords") or []
     rows = update.get("lines") or []
-    keep = len(ids) == len(rows) and all(_NUM.match(str(i)) for i in ids)
-    lines = "".join("<GLENTRY>" + (f"<RECORDNO>{escape(str(ids[n]))}</RECORDNO>" if keep else "") + _carry_xml(_written(ln), ENTRY_CARRY)
-                    + "</GLENTRY>" for n, ln in enumerate(rows))
+    # The entry editor (Neil, 12/23/2026) adds lines: a new one has '' for its
+    # record and goes without one, while EVERY line already there still names
+    # its own - dropping them all would make Intacct write the whole entry
+    # again, reconciled lines included.
+    keep = len(ids) == len(rows) and any(ids) and all(i == "" or _NUM.match(str(i)) for i in ids)
+    empty = update.get("lineEmpty") or []
+    lines = "".join("<GLENTRY>" + (f"<RECORDNO>{escape(str(ids[n]))}</RECORDNO>" if keep and ids[n] else "")
+                    + _carry_xml(_written(ln), ENTRY_CARRY, tuple(empty[n]) if n < len(empty) else ()) + "</GLENTRY>" for n, ln in enumerate(rows))
     return f"<update><GLBATCH>{head}<ENTRIES>{lines}</ENTRIES></GLBATCH></update>"
+
+
+def glbatch_create_xml(entry: dict) -> str:
+    """The <create><GLBATCH> function for a new entry from the entry editor
+    (Neil, 12/24/2026; pure). Its lines are written exactly as an update
+    writes a new line, the form 103 confirmed updates went through in."""
+    head = _carry_xml(entry.get("header") or {}, BATCH_CARRY)
+    if entry.get("sourceEntity"):
+        head += f"<BASELOCATION_NO>{escape(str(entry['sourceEntity']))}</BASELOCATION_NO>"
+    head += f"<STATE>{escape(entry['state'])}</STATE>"
+    if entry.get("historyComment"):
+        head += f"<HISTORY_COMMENT>{escape(entry['historyComment'][:1000])}</HISTORY_COMMENT>"
+    lines = "".join("<GLENTRY>" + _carry_xml(ln, ENTRY_CARRY) + "</GLENTRY>" for ln in entry.get("lines") or [])
+    return f"<create><GLBATCH>{head}<ENTRIES>{lines}</ENTRIES></GLBATCH></create>"
+
+
+def create_entry(entry: dict, post: Optional[Poster] = None) -> str:
+    """Create the entry and return its RECORDNO ('' when Intacct said yes
+    without naming it). IntacctUnsure = it may exist: look for it with
+    find_entries, never send it again."""
+    if len(entry.get("lines") or []) < 2:
+        raise IntacctError("A journal entry needs at least two lines. Nothing was sent.")
+    post_, url, creds, sess = _open(post, "changed")
+    data = _call(post_, url, creds, sess, glbatch_create_xml(entry)).find("data")
+    for el in data.iter() if data is not None else ():
+        if el.tag.upper() == "RECORDNO" and _NUM.match((el.text or "").strip()):
+            return el.text.strip()
+    return ""
+
+
+def find_entries(journal: str, day: str, post: Optional[Poster] = None) -> list:
+    """[{recordNo, title, reference}] of one journal's entries on one day:
+    what was there before a new entry was sent, and after. Reads only."""
+    if not _SYMBOL.match(journal or ""):
+        raise IntacctError("Pick the journal.")
+    rows = _query_all(_open(post, "read"), "GLBATCH", f"JOURNAL = '{journal}' AND BATCH_DATE = '{_us_day(day)}'", "RECORDNO,BATCH_TITLE,REFERENCENO")
+    return [{"recordNo": str(r.get("RECORDNO") or "").strip(), "title": str(r.get("BATCH_TITLE") or ""), "reference": str(r.get("REFERENCENO") or "")} for r in rows]
 
 
 _EXCH = ("EXCH_RATE_DATE", "EXCH_RATE_TYPE_ID", "EXCHANGE_RATE")
@@ -697,7 +754,22 @@ def _cc_read(conn, query: str) -> list:
         lines = sorted((_cc_line(r, card) for r in _query_all(conn, "CCTRANSACTIONENTRY", f"RECORDKEY = '{rec}'")), key=_line_sort)
         out.append({"recordNo": rec, "recordId": str(h.get("RECORDID") or ""), "date": _iso_us(h.get("WHENCREATED", "")),
                     "state": str(h.get("STATE") or ""), "description": str(h.get("DESCRIPTION") or ""),
-                    "card": str(h.get("FINANCIALENTITY") or ""), "lines": lines})
+                    "card": str(h.get("FINANCIALENTITY") or ""), "lines": lines,
+                    "cleared": str(h.get("CLEARED") or "").strip(), "clearedOn": _iso_us(h.get("CLRDATE") or h.get("RECON_DATE") or "")})
+    return out
+
+
+def read_open_books(post: Optional[Poster] = None) -> dict:
+    """{entity: the day its books are open from, YYYY-MM-DD}: Intacct's own
+    "Open books from" on each entity. An earlier day is in a closed period. An
+    entity Intacct gives no day for is left out: not known is never the same
+    as open. Reads only."""
+    out = {}
+    for r in _query_all(_open(post, "read"), "LOCATIONENTITY", ""):
+        code = str(r.get("LOCATIONID") or "").strip()
+        day = _iso_us(r.get("STARTOPEN") or "")
+        if code and re.match(r"^\d{4}-\d{2}-\d{2}$", day):
+            out[code] = day
     return out
 
 
@@ -768,10 +840,13 @@ CC_LEGACY_ORDER = ("GLACCOUNTNO", "DESCRIPTION", "PAYMENTAMOUNT", "DEPARTMENTID"
                    "EMPLOYEEID", "PROJECTID", "ITEMID", "CLASSID", "CONTRACTID", "WAREHOUSEID", "BILLABLE")
 
 
-def _cc_item_xml(line: dict) -> str:
+def _cc_item_xml(line: dict, empty: tuple = ()) -> str:
     out = []
     for k in CC_LEGACY_ORDER:
         v = line.get(k)
+        if k in empty:
+            out.append(f"<{k.lower()}></{k.lower()}>")
+            continue
         if v is None or not str(v).strip():
             continue
         if k == "PAYMENTAMOUNT":
@@ -780,15 +855,31 @@ def _cc_item_xml(line: dict) -> str:
     return "".join(out)
 
 
+def card_edit_xml(update: dict) -> str:
+    """The entry editor's change to one card charge (entry_edit.build_update,
+    pure): update_cctransaction with the charge's description when it changed,
+    each changed line by its number (updateccpayitem) and each new line as a
+    ccpayitem - the two may stand in one list (developer.intacct.com, Charge
+    Card Transactions). Lines left out stay as they are."""
+    items = []
+    for it in update.get("items") or []:
+        inner = _cc_item_xml(it["fields"], tuple(it.get("empty") or ()))
+        items.append(f'<updateccpayitem line_num="{int(it["line"])}">{inner}</updateccpayitem>' if it.get("line") else f"<ccpayitem>{inner}</ccpayitem>")
+    said = "" if update.get("description") is None else f"<description>{escape(update['description'])}</description>"
+    body = f"<updateccpayitems>{''.join(items)}</updateccpayitems>" if items else ""
+    return f'<update_cctransaction key="{escape(str(update["recordNo"]), {chr(34): "&quot;"})}">{said}{body}</update_cctransaction>'
+
+
 def update_card_transaction(update: dict, post: Optional[Poster] = None) -> str:
     """Send one CCTRANSACTION update and return Intacct's answer. Callers read
     the transaction again afterwards to confirm."""
     if not _NUM.match(str(update.get("recordNo") or "")):
         raise IntacctError("The card transaction has no Intacct record number. Nothing was changed.")
-    if not update.get("lines"):
+    edit = update.get("kind") == "card-edit"
+    if not (update.get("lines") or (edit and (update.get("items") or update.get("description") is not None))):
         raise IntacctError("The card transaction has no lines to send. Nothing was changed.")
     post_, url, creds, sess = _open(post, "changed")
-    result = _call(post_, url, creds, sess, cctransaction_update_xml(update))
+    result = _call(post_, url, creds, sess, card_edit_xml(update) if edit else cctransaction_update_xml(update))
     data = result.find("data")
     if data is not None:
         for el in data.iter():

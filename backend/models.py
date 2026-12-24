@@ -11774,3 +11774,74 @@ class AccountingTaxReturn(Base):
     rev        = Column(Integer, default=1)
     updated_by = Column(String, default="")
     updated_at = Column(String, default="")
+
+
+class AccountingEntryDraft(Base):
+    """The journal entry editor (Neil, 12/23/2026): one Intacct entry being
+    changed, kept as it is typed. ONE open row per entry (`open_key`, unique,
+    emptied when it is posted or cancelled), so two people never edit the same
+    entry: `lock_by` / `lock_at` say whose it is and when they last touched
+    it. `base` is the entry exactly as Intacct answered when it was opened and
+    `draft` the whole entry as it should read (entry_edit.py). `state`:
+    editing -> posting -> posted, or `check` when Intacct's answer could not
+    be confirmed - never sent again until it has been read. `plan` is what a
+    post sent, so a check after a restart knows what to look for.
+    routers/accounting_entry_edit.py. New table - RLS on dev and prod."""
+    __tablename__ = "accounting_entry_drafts"
+    id          = Column(String, primary_key=True)             # uuid
+    open_key    = Column(String, unique=True, nullable=True)   # gl:<RECORDNO> | card:<RECORDNO> | new:<id>, NULL once closed
+    entry_key   = Column(String, default="", index=True)       # the same, kept
+    kind        = Column(String, default="gl")                 # gl | card | new (written in Nexus; entry_key is gl:<RECORDNO> once made)
+    entry_id    = Column(String, default="", index=True)       # the ledger entry it was opened from
+    entry_no    = Column(String, default="", index=True)       # IA-1305120
+    entities    = Column(String, default="")                   # comma list of its locations, for the reach check
+    ref         = Column(String, default="")                   # E-xxxxxxxx, in Intacct's history
+    state       = Column(String, default="editing", index=True)  # editing | posting | check | posted | cancelled
+    lock_by     = Column(String, default="")
+    lock_at     = Column(String, default="")
+    lock_id     = Column(String, default="")                   # which window holds it, so an older one never lets it go
+    rev         = Column(Integer, default=0)
+    base        = Column(JSON, default=dict)
+    base_print  = Column(String, default="")                   # entry_edit.fingerprint(base)
+    draft       = Column(JSON, default=dict)
+    reason      = Column(Text, default="")
+    files       = Column(JSON, default=list)                   # [{name, url, size}]
+    restores    = Column(String, default="")                   # Put Back: the version it returns to
+    review_key  = Column(String, default="")                   # what the last review showed (entry_edit.update_key)
+    review_at   = Column(String, default="")
+    plan        = Column(JSON, default=dict)
+    problem     = Column(Text, default="")                     # why the last post did not finish
+    created_by  = Column(String, default="")
+    created_at  = Column(String, default="")
+    updated_at  = Column(String, default="")
+
+
+class AccountingEntryVersion(Base):
+    """One change to an Intacct entry made in the journal entry editor (Neil,
+    12/23/2026), kept for good: who, when, why, the entry before, exactly what
+    was sent, Intacct's answer, the entry read again after, and where each line
+    went (`links`: the line's Intacct number before -> after), which is what
+    Put Back follows. APPEND-ONLY: never updated or deleted by code.
+    routers/accounting_entry_edit.py. New table - RLS on dev and prod."""
+    __tablename__ = "accounting_entry_versions"
+    id          = Column(String, primary_key=True)             # uuid
+    at          = Column(String, default="", index=True)
+    by          = Column(String, default="")
+    draft_id    = Column(String, default="", index=True)
+    ref         = Column(String, default="")
+    entry_key   = Column(String, default="", index=True)
+    entry_id    = Column(String, default="", index=True)
+    entry_no    = Column(String, default="", index=True)
+    entities    = Column(String, default="")
+    outcome     = Column(String, default="")                   # posted | check | failed | dry_run
+    reason      = Column(Text, default="")
+    changes     = Column(JSON, default=dict)                   # entry_edit.changes
+    files       = Column(JSON, default=list)
+    restores    = Column(String, default="")
+    before      = Column(JSON, default=dict)
+    sent        = Column(JSON, default=dict)
+    sent_xml    = Column(Text, default="")
+    response    = Column(Text, default="")
+    after       = Column(JSON, default=dict)
+    links       = Column(JSON, default=dict)
+    error       = Column(Text, default="")

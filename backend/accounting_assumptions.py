@@ -364,3 +364,31 @@ AMA_OFFSET_BATCH_MAX = 100
 # x 12. It is the pay SETUP carried over a year, not what was paid - the
 # ledger columns say that. A currency is never converted or added to another.
 COMP_ANNUAL_HOURS = _env_int("NEXUS_COMP_ANNUAL_HOURS", 2080)
+
+
+# ── The journal entry editor (Neil, 12/23/2026) ──────────────────────────────
+# "We want to be able to change, add lines, change amounts, everything, as long
+# as it all remains in balance and works with Intacct as intended."
+# routers/accounting_entry_edit.py. Accounts, memos, the other fields, the
+# description and the reference number post through the update that has run
+# since 12/15/2026. New and removed lines, amounts, the posting date, emptied
+# fields and new entries are ON for everyone who may push (Neil, 12/24/2026:
+# "turn it on in prod for those who should be able to edit anyways").
+# NEXUS_ENTRY_EDIT_BOOKS=false is the emergency switch: they are then drafted,
+# not posted.
+ENTRY_EDIT_BOOKS = _flag("NEXUS_ENTRY_EDIT_BOOKS", True)
+
+# The journals a new entry may go on (Neil, 12/24/2026), the first the one it
+# starts on: GJCA, "General Journal - Cash and Accrual", holds 12,362 of 2026's
+# entries. The rest are the ones entries are keyed on by hand; a journal
+# Intacct's own bills, checks, receipts and sales write (APJ, CD, CR, SJI ...)
+# is left to them.
+ENTRY_JOURNALS = tuple(s.strip().upper() for s in (os.getenv("NEXUS_ENTRY_JOURNALS") or "GJCA,GJ,GJC,ADJ,AGJCA,PEJ,PIJ,PYRJ,IC,IEJ,FMVCA").split(",") if s.strip())
+
+# How long an entry stays one person's after they last touched it. The screen
+# says it is still open every minute; a closed laptop lets it go.
+ENTRY_LOCK_MINUTES = _env_int("NEXUS_ENTRY_LOCK_MINUTES", 10)
+
+# After a post nobody answered, an entry that still reads as before is not
+# called "not taken" until this long after it was sent: Intacct may be working.
+ENTRY_CHECK_WAIT_SECONDS = _env_int("NEXUS_ENTRY_CHECK_WAIT_SECONDS", 60)

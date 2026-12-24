@@ -172,7 +172,7 @@ describe('one line', () => {
 
 describe('the whole entry', () => {
   it("opens in the same sheet, in Intacct's order, the card side locked, and shares one set of changes", async () => {
-    sheet();
+    sheet({ isBookkeeper: false });          // someone who may not push proposes here; a bookkeeper gets the editor (below)
     await waitFor(() => expect(api.getAskEntryChanges).toHaveBeenCalled());
     await pick(within(screen.getByTestId('ama-line')), 'GL Account', '71101', /71101/);
     const dlg = await wholeEntry();
@@ -190,29 +190,23 @@ describe('the whole entry', () => {
     expect(screen.getByRole('group', { name: "The line's fields" }).textContent).toContain('71101 Activities');
   });
 
-  it('stages another line through Reclassify Transactions, and pushes card charges one after another', async () => {
-    api.proposeAskReclass.mockResolvedValue(review({ toAccount: '71101', toAccountTitle: 'Activities' }));
-    const second = review({ id: 'R2', lineId: 'L2', fields: { department: { id: '4100', name: 'Real Estate' } } });
-    api.getAskEntryChanges.mockImplementation(async () => ({ changes: api.stageReclassify.mock.calls.length ? [second] : [], mayStage: true }));
-    const okay = (id) => ({ previewId: `P-${id}`, entries: [{ key: id, entryNo: 'IA-1304937', problems: [], lines: [] }], live: true });
-    api.previewAskPush.mockImplementation(async (ids) => (ids.length > 1
-      ? { previewId: '', entries: [{ key: 'x', entryNo: 'IA-1304937', problems: ['These lines are on different credit card transactions. Push them one at a time.'], lines: [] }] } : okay(ids[0])));
-    api.pushAskNow.mockImplementation(async ([id]) => ({ results: [{ key: id, entryNo: 'IA-1304937', outcome: 'ok' }], reviews: [{ ...(id === 'R1' ? review({ toAccount: '71101' }) : second), status: 'Pushed', pushMode: 'edit' }] }));
+  it('is the journal entry editor for a bookkeeper, in the same sheet, with what was picked on the line already in it', async () => {
+    const L = (record, account, side, cents) => ({ id: `r${record}`, record, account, side, cents, memo: '', department: '', location: '', project: '', customer: '', vendor: '', employee: '', item: '', removed: false, ok: false });
+    const base = { header: { date: '2026-12-01', reference: '', description: 'Batch' }, lines: [L('11', '63501', 1, 5000), L('12', '22204', -1, 5000)] };
+    api.openEntryEdit = vi.fn(async () => ({ id: 'd', rev: 1, hold: 'h', state: 'editing', kind: 'gl', entryId: E1, entryNo: 'IA-1304937', mine: true, base, draft: structuredClone(base), reason: '', files: [], locks: { r12: 'Reconciled in Intacct' }, refusals: [],
+      amountsHeld: '', dateHeld: '', card: null, closedThrough: '', parents: {}, entities: {}, journal: 'GJ', live: true, booksOn: true, waiting: 0, amaAccounts: ['63501'], names: {}, ledger: { L1: '11' } }));
+    api.closeEntryEdit = vi.fn(async () => ({})); api.saveEntryEdit = vi.fn(async (_, b) => ({ rev: b.rev + 1 }));
     sheet();
-    const dlg = await wholeEntry();
-    const cell = (n, label) => within(dlg).getByRole('button', { name: new RegExp(`^Change the ${label} on line ${n}`) });
-    fireEvent.click(cell(1, 'GL Account'));
-    fireEvent.change(screen.getByRole('combobox', { name: 'GL Account' }), { target: { value: '71101' } });
-    fireEvent.click(await screen.findByRole('option', { name: /71101/ }));
-    fireEvent.click(cell(2, 'Department'));
-    fireEvent.click(await screen.findByRole('option', { name: /4100/ }));
-    expect(dlg.textContent).toContain('2 changes on 2 lines, not saved yet');
-    await act(async () => { fireEvent.click(within(dlg).getByRole('button', { name: 'Preview Change' })); });
-    expect(api.stageReclassify).toHaveBeenCalledWith({ lines: [expect.objectContaining({ id: 'L2', entryId: E1, accountNo: '71100', amount: 50 })], to: { account: '', accountTitle: '', memo: '', department: { id: '4100', name: 'Real Estate' } } });
-    await waitFor(() => expect(api.previewAskPush.mock.calls.map((c) => c[0])).toEqual([['R1', 'R2'], ['R1'], ['R2']]));
-    await act(async () => { fireEvent.click(await within(dlg).findByRole('button', { name: 'Approve & Push To Intacct (2)' })); });
-    expect(api.pushAskNow.mock.calls.map((c) => c[0])).toEqual([['R1'], ['R2']]);
-    expect(api.pushAskBatch).not.toHaveBeenCalled();
+    await pick(within(screen.getByTestId('ama-line')), 'GL Account', '71101', /71101/);
+    fireEvent.click(screen.getByRole('button', { name: /Open Journal Entry/ }));
+    const box = await screen.findByLabelText('Account, line 1');
+    expect(api.openEntryEdit).toHaveBeenCalledWith({ entryId: E1, entryNo: 'IA-1304937', chargeLine: '', charge: '', fresh: false });
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);                 // never a second sheet
+    await waitFor(() => expect(box.value).toBe('71101 Activities'));
+    expect(screen.getByLabelText('Credit, line 2').disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: /Back To SP ACME FITNESS/ }));
+    expect(screen.getByRole('group', { name: "The line's fields" }).textContent).toContain('71101 Activities');
+    await waitFor(() => expect(api.closeEntryEdit).toHaveBeenCalled());
   });
 
   it("the line's own view never saves or pushes another line", async () => {
@@ -220,8 +214,7 @@ describe('the whole entry', () => {
     api.previewAskPush.mockResolvedValue({ previewId: 'P1', entries: [], live: true });
     api.getAskEntryChanges.mockImplementation(async () => ({ changes: [review({ id: 'R9', lineId: 'L2', fields: { department: { id: '4100', name: 'Real Estate' } } })], mayStage: true }));
     sheet();
-    const dlg = await wholeEntry();
-    fireEvent.click(within(dlg).getByRole('button', { name: /Back to/ }));
+    await waitFor(() => expect(api.getAskEntryChanges).toHaveBeenCalled());
     const body = within(screen.getByTestId('ama-line'));
     expect(body.queryByRole('button', { name: 'Preview Change' })).toBeNull();     // nothing of this line's to push
     await pick(body, 'GL Account', '71101', /71101/);

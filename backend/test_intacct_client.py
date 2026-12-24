@@ -236,5 +236,19 @@ class ErrorTests(Base):
         self.assertIn("did not open a session", self._err([(200, body)]))
 
 
+class RefusedOnDevTest(unittest.TestCase):
+    def test_a_write_stopped_on_dev_was_never_sent(self):
+        import dev_guard
+
+        def stopped(url, body):
+            return httpx.Response(403, json=dev_guard._REFUSED)
+        with self.assertRaises(ic.IntacctError) as cm:
+            ic._call(stopped, "https://api.intacct.com/x", ENV, "", "<update/>")
+        self.assertNotIsInstance(cm.exception, ic.IntacctUnsure)          # nothing to check in Intacct
+        self.assertIn("Nothing was sent", str(cm.exception))
+        with self.assertRaises(ic.IntacctUnsure):
+            ic._call(lambda url, body: httpx.Response(403, text="no"), "https://api.intacct.com/x", ENV, "", "<update/>")
+
+
 if __name__ == "__main__":
     unittest.main()

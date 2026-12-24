@@ -15,8 +15,10 @@ import { AnswerByCell } from './AmaAnswerBy';
 import { AWAITING, CHECK, NoteCell, OtherSideCell, PreviewTable, PushHelp, PushResult, amaSheetWidth, holdPush, reclassLabel } from './AmaReclass';
 import AskAccountantDialog, { PersonSelect, amountText, defaultAccountant, lineFromEntry } from './AskAccountantDialog';
 import { EntryGrid, EntryHead, entryFacts } from './EntryGrid';
+import EntryStatus, { useEntryStatus } from './EntryStatus';
 import { FieldPick, MemoBox } from './FieldPick';
-import { EDIT_FIELDS, changeWords, glOpen, useLineEdits } from './lineEdits';
+import EntryEditor from './entryEditor/EntryEditor';
+import { EDIT_FIELDS, changeSetOf, changeWords, glOpen, useLineEdits } from './lineEdits';
 import { control } from './reportControls';
 import '../../tasks/taskSheet/taskSheet.css';
 import './accountingEntry.css';
@@ -36,7 +38,10 @@ import './accountingEntry.css';
 //     ("not changeable and shouldn't be").
 //   - Open Journal Entry WIDENS this sheet to the whole entry (EntryGrid,
 //     Intacct's order) - never a second sheet on top. Both read one set of
-//     changes (lineEdits.js), so Back finds what was typed there.
+//     changes (lineEdits.js), so Back finds what was typed there. For the
+//     people who may push (Neil, 12/23/2026) that wider sheet is the journal
+//     entry editor (entryEditor/EntryEditor.jsx): the whole entry, amounts and
+//     lines too, with what was picked on this line already in it.
 // A phone keeps ThreadPanel and Change This Line (AskAccountantTab.jsx), and
 // so does a server that makes new reclass entries.
 
@@ -261,7 +266,7 @@ export function matchLine(lines, row) {
 }
 
 /** The whole entry, in this same sheet. */
-function WholeEntry({ row, data, error, edit, lines, isBookkeeper, anyGl, amaCodes, live, onBack, onClose, onAsk }) {
+function WholeEntry({ row, status, data, error, edit, lines, isBookkeeper, anyGl, amaCodes, live, onBack, onClose, onAsk }) {
   const facts = useMemo(() => entryFacts(data), [data]);
   const byLedger = useMemo(() => new Map(lines.map((l) => [l.ledgerId, l])), [lines]);
   const keys = lines.map((l) => l.key);
@@ -282,11 +287,11 @@ function WholeEntry({ row, data, error, edit, lines, isBookkeeper, anyGl, amaCod
           <span style={TONE.now}>{words ? words : 'click a field to change it'}</span>.
         </p>
       </div>
-      {facts.entry && <div className="ama-entry-top"><EntryHead facts={facts} /></div>}
+      {facts.entry && <div className="ama-entry-top"><EntryHead facts={facts} /><div style={{ marginTop: 10 }}><EntryStatus {...status} numbers={Object.fromEntries(facts.lines.map((l, i) => [l.intacct_record_no, i + 1]))} /></div></div>}
       <div className="ama-entry-body">
         {error && <p role="alert" className="ama-note is-bad">{error}</p>}
         {!data && !error && <SkeletonBlocks count={6} />}
-        {data && <EntryGrid lines={facts.lines} intacct={facts.intacct} totals={totals} edit={edit} lineOf={(l) => byLedger.get(String(l.id)) || null} isBookkeeper={anyGl} amaCodes={amaCodes} onAsk={onAsk} />}
+        {data && <EntryGrid lines={facts.lines} intacct={facts.intacct} totals={totals} edit={edit} lineOf={(l) => byLedger.get(String(l.id)) || null} isBookkeeper={anyGl} amaCodes={amaCodes} onAsk={onAsk} marks={status.st?.lines} />}
         {data && !even && <p className="ama-note is-bad">This entry is out of balance by {amountText({ debit: totals.debit, credit: totals.credit })}.</p>}
         <Outcome edit={edit} />
       </div>
@@ -296,6 +301,7 @@ function WholeEntry({ row, data, error, edit, lines, isBookkeeper, anyGl, amaCod
 }
 
 const UUID = /^[0-9a-f-]{36}$/i;
+const CHARGE = /^cc:(\d+)$/;      // one card charge of a combined line (backend ama_review.CHARGE)
 
 export default function AmaLineSheet({
   row: given, rows = [], me, people = [], canEdit = false, isBookkeeper = false, pushToIntacct = false, amaCodes, onClose, onChanged, onReviewSaved, onNoteSaved, onAnswerSaved, onAsked, splitCharges = null, reclassed = null,
@@ -330,8 +336,10 @@ export default function AmaLineSheet({
     Promise.resolve(api.getAskEntryChanges(entryId)).then((d) => { if (alive && d?.changes) setKept({ changes: d.changes, mayStage: !!d.mayStage }); }).catch(() => { /* the row's own change still shows */ });
     return () => { alive = false; };
   }, [entryId]);
+  // Reconciled? Closed? (Neil, 12/24/2026) Said before anyone types a change.
+  const status = useEntryStatus({ entryId, entryNo: row.entryNo, chargeLine: CHARGE.exec(row.lineId || '')?.[1] || '' });
   // The entry is read the first time it is opened.
-  const wantEntry = whole && !entry.data;
+  const wantEntry = whole && !entry.data && !(isBookkeeper && entryId);
   useEffect(() => {
     if (!wantEntry || !row.entryId) return undefined;
     let alive = true;
@@ -376,7 +384,14 @@ export default function AmaLineSheet({
   const own = lines.find((l) => l.key === (row.lineId || row.id)) || lines[0];
 
   // A preview is what THIS view would push: the other view starts without it.
-  const show = (entire) => { edit.clear(); setWhole(entire); };
+  const [seed, setSeed] = useState(null);
+  const show = (entire) => {
+    // What is picked on this line, or waits on it, goes into the whole entry with it.
+    const set = edit.drafts[own.key] || (all.reviews[own.key]?.status === AWAITING ? changeSetOf(all.reviews[own.key]) : null);
+    if (entire) setSeed(set && Object.keys(set).length ? { ledgerId: String(row.lineId || ''), fields: set } : null);
+    edit.clear();
+    setWhole(entire);
+  };
 
   // What is typed is asked about before the sheet goes (click off, Escape, X).
   const [leaving, setLeaving] = useState(false);
@@ -392,7 +407,7 @@ export default function AmaLineSheet({
   const closeRef = useRef(tryClose);
   useEffect(() => { closeRef.current = () => (whole ? show(false) : tryClose()); });
   useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape' && !asking) closeRef.current(); };
+    const onKey = (e) => { if (e.key === 'Escape' && !asking && !document.querySelector('[data-ee-card]')) closeRef.current(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [asking]);
@@ -436,6 +451,7 @@ export default function AmaLineSheet({
         </div>
         <h3 className="tsk-title ama-title">{blank ? 'Question' : lineTitle(row)}</h3>
         <p className="tsk-sentence" data-testid="ama-sentence" style={{ marginTop: 8 }}>{blank ? (error ? '' : 'Opening the question...') : <>{amountText(t)}{t.date ? ` on ${formatDate(t.date)}` : ''}, <span style={TONE[where.tone]}>{where.text}</span>.</>}</p>
+        {!blank && <div style={{ marginTop: 8 }}><EntryStatus {...status} /></div>}
       </div>
       <div className="tsk-body">
         <div className="tsk-conv">
@@ -490,8 +506,10 @@ export default function AmaLineSheet({
     <div className="modal-overlay" role="presentation" onClick={tryClose}>
       <aside className="modal-content nx-popup ama-sheet" role="dialog" aria-modal="true" aria-label={whole ? `Journal Entry ${row.entryNo || ''}`.trim() : 'Ask My Accountant Question'} onClick={(e) => e.stopPropagation()}
         style={{ width: whole ? 'min(1600px, 100vw)' : amaSheetWidth(), maxWidth: '100vw' }}>
-        {whole ? (
-          <WholeEntry row={row} data={entry.data} error={entry.error} edit={edit} lines={lines} isBookkeeper={isBookkeeper} anyGl={stages} amaCodes={amaCodes} live={pushToIntacct}
+        {whole && isBookkeeper && entryId ? (
+          <EntryEditor entryId={entryId} entryNo={row.entryNo} chargeLine={CHARGE.exec(row.lineId || '')?.[1] || ''} seed={seed} backTo={lineTitle(row)} onClose={() => show(false)} onPosted={() => { edit.discard(); onChanged?.(); }} />
+        ) : whole ? (
+          <WholeEntry row={row} status={status} data={entry.data} error={entry.error} edit={edit} lines={lines} isBookkeeper={isBookkeeper} anyGl={stages} amaCodes={amaCodes} live={pushToIntacct}
             onBack={() => show(false)} onClose={tryClose} onAsk={(l, g) => setAsking(lineFromEntry(l, g, { ...(entry.data?.entry || {}), id: row.entryId }, entryFacts(entry.data).journal))} />
         ) : line}
       </aside>

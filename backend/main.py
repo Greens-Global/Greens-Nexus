@@ -4378,6 +4378,9 @@ def _run_migrations():
         "ALTER TABLE accounting_ama_line_reviews ADD COLUMN IF NOT EXISTS answer_set_at VARCHAR DEFAULT ''",
         # Tax Returns (Neil, 12/22/2026): two new tables, RLS at boot.
         "ALTER TABLE accounting_tax_profiles ENABLE ROW LEVEL SECURITY",
+        # The journal entry editor (Neil, 12/23/2026): two new tables, RLS at boot.
+        "ALTER TABLE accounting_entry_drafts ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE accounting_entry_versions ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE accounting_tax_returns ENABLE ROW LEVEL SECURITY",
         # 12/22/2026: the assistant a Google reply was posted with (nexus_mcp_marketing.py).
         "ALTER TABLE marketing_reviews ADD COLUMN IF NOT EXISTS replied_via VARCHAR DEFAULT ''",
@@ -6747,3 +6750,5 @@ from routers import hire_documents as hire_documents_router  # noqa: E402 - new 
 app.include_router(hire_documents_router.router)  # Documents We Need From Them: the list per country, a hire's uploads, Edit My Details (12/22/2026)
 from routers import accounting_tax_returns  # noqa: E402
 app.include_router(accounting_tax_returns.router)  # Accounting > Tax Returns: what each company files, the CPA's numbers, notes and estimates (Neil, 12/22/2026)
+from routers import accounting_entry_edit  # noqa: E402 - new tables accounting_entry_drafts / _versions: create_all + RLS lines above
+app.include_router(accounting_entry_edit.router)  # Accounting > a journal entry > Edit Entry: the whole entry changed, in balance, posted to Intacct and read back (Neil, 12/23/2026)

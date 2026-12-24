@@ -1,0 +1,479 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ArrowLeft, Check, Copy, Lock, MessageCircleQuestion, Plus, Split, X } from 'lucide-react';
+import { api } from '../../../api';
+import { formatDate, formatTime } from '../../../lib/datetime';
+import { DateField } from '../../../tasks/components';
+import LoadingButton from '../../../ui/LoadingButton';
+import { dialog } from '../../../ui/dialog';
+import { SkeletonBlocks } from '../../AsyncState';
+import { useDimension, useGlAccounts } from '../AmaReclass';
+import AskAccountantDialog from '../AskAccountantDialog';
+import EntryStatus, { LineMark } from '../EntryStatus';
+import { FieldPick, MemoBox } from '../FieldPick';
+import { ColumnResizer } from '../reportControls';
+import { useColumnWidths } from '../tableHooks';
+import { CodeCell, MoneyCell, TextCell } from './EntryCells';
+import { ReviewCard, SplitCard, SupportHistory } from './EntryPanels';
+import {
+  COLUMNS, HEAD_LABEL, applyPaste, changedKeys, live, liveChecks, matchChoice, money, needed, newId, newLine, outOf, pasteColumns, readTable, removeLines,
+  setLines, sides, signed, splitLine, summary, withAmount,
+} from './entryModel';
+import { useEntryEditor } from './useEntryEditor';
+import '../accountingEntry.css';
+import './entryEditor.css';
+
+// Edit Entry (Neil, 12/23/2026): "Make editing an entry feel like the Intacct
+// standard journal entry style and allow to add lines and select everything
+// ... change amounts, everything, as long as it all remains in balance."
+//
+// The whole entry in Intacct's own order, every cell open. What is typed is
+// kept as it is typed; nothing reaches Intacct until Review & Post, which
+// shows exactly what will change and reads the entry back after it lands.
+// The rules that decide are the server's (backend/entry_edit.py); the checks
+// under the lines say the same while you type.
+//
+// `fresh` ({draftId, journal}) starts a NEW entry in the same editor (Neil,
+// 12/24/2026: "make sure we can CREATE a new journal entry using the same
+// system too"): the journal is picked, the lines are typed or pasted, and
+// once it is posted this is the entry Intacct made. A line that is reconciled
+// and a period that is closed say so in words (EntryStatus).
+
+const PARTNERS = new Set(['vendor', 'customer']);
+const BLANK = 'blank';
+const EMPTY_ROWS = 4;                                       // a new entry opens with room to type, as Intacct's does
+const time = (iso) => (iso ? formatTime(iso) : '');
+
+/** Every pick list the grid and a paste match against. */
+function useLists() {
+  const gl = useGlAccounts(true);
+  const department = useDimension('department', true);
+  const location = useDimension('location', true);
+  const project = useDimension('project', true);
+  const employee = useDimension('employee', true);
+  const item = useDimension('item', true);
+  return useMemo(() => ({
+    account: (gl?.accounts || []).map((a) => ({ id: String(a.code), name: a.title || '' })),
+    department: department?.list || [], location: location?.list || [], project: project?.list || [], employee: employee?.list || [], item: item?.list || [],
+  }), [gl, department, location, project, employee, item]);
+}
+const partnerRows = (kind, q) => api.getAccountingPartners(kind, q).then((d) => (d?.partners || []).map((p) => ({ id: String(p.id), name: p.displayName || p.name || '' })));
+
+export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', seed = null, fresh = null, backTo = 'The Entry', onClose, onPosted, onLeft = null }) {
+  const ed = useEntryEditor({ entryId, entryNo, chargeLine, seed, fresh, onLeft });
+  const { opened, doc, names, learn, editable } = ed;
+  const lists = useLists();
+  const cw = useColumnWidths('acct-entry-editor', {}, { min: 48 });
+  const [picked, setPicked] = useState(() => new Set());
+  const [setting, setSetting] = useState('');             // the field being set on every picked line
+  const [side, setSide] = useState(false);
+  const [review, setReview] = useState(null);
+  const [splitting, setSplitting] = useState('');
+  const [asking, setAsking] = useState(null);
+  const [note, setNote] = useState('');                    // what the last paste, post or put back said
+  const [missed, setMissed] = useState([]);
+  const [trouble, setTrouble] = useState('');
+  const grid = useRef(null);
+  const focusOn = useRef('');
+  const lastPick = useRef('');
+  const undos = useRef(0);                                 // an Undo drops the look-ups still under way
+  const [looking, setLooking] = useState(0);
+
+  const nameOf = useCallback((kind, id) => names[kind]?.[id] || lists[kind]?.find((o) => o.id === id)?.name || '', [names, lists]);
+  const words = useCallback((kind, id) => {
+    if (!id) return '';
+    const n = nameOf(kind, id);
+    return kind === 'account' || PARTNERS.has(kind) ? `${id}${n && n !== id ? ` ${n}` : ''}` : n || id;
+  }, [nameOf]);
+
+  useEffect(() => {
+    if (!focusOn.current) return;
+    const [id, col] = focusOn.current.split('|');
+    const at = COLUMNS.findIndex((c) => c.key === (col || 'account'));
+    const el = grid.current?.querySelector(`[data-line="${id}"]`)?.querySelectorAll('input.ee-box')[at];
+    if (!el) return;
+    focusOn.current = '';
+    // After the key that made the line has done its own moving (Tab).
+    setTimeout(() => el.focus(), 0);
+  });
+
+  const base = opened?.base;
+  const draft = doc?.draft;
+  const card = opened?.card || null;
+  const isNew = opened ? opened.kind === 'new' : !!fresh;
+  const was = useMemo(() => new Map((base?.lines || []).map((l) => [l.record, l])), [base]);
+  const sum = useMemo(() => (base && draft ? summary(base, draft) : { any: false, words: '' }), [base, draft]);
+  const checks = useMemo(() => (opened && draft ? liveChecks({ base, draft, card, parents: opened.parents, locks: opened.locks, closedThrough: opened.closedThrough, opens: opened.opens, unusual: ed.unusual, booksOn: opened.booksOn, fmtDate: formatDate }) : []), [opened, base, draft, card, ed.unusual]);
+
+  const top = (sentence, acts = null) => (
+    <div className="ee-top">
+      <div>
+        <button type="button" className="ee-quiet ee-back" onClick={onClose}><ArrowLeft size={15} aria-hidden="true" /> Back To {backTo}</button>
+        <h3>{opened?.kind === 'card' ? `Card Charge ${opened.base.header.reference || ''}` : isNew ? 'New Journal Entry' : `Journal Entry ${opened?.entryNo || entryNo}`}</h3>
+        <p role="status">{sentence}</p>
+      </div>
+      {acts}
+      <button type="button" className="ee-icon ee-close" onClick={onClose} aria-label="Close" title="Close"><X size={19} /></button>
+    </div>
+  );
+
+  if (ed.error) return <div className="ee">{top('')}<div className="ee-note is-bad" role="alert">{ed.error}</div></div>;
+  if (ed.choose) {
+    return (
+      <div className="ee">
+        {top('This entry sums up several card charges. Pick the one to change.')}
+        <ul className="ee-choose">
+          {ed.choose.choose.map((c) => (
+            <li key={c.charge}>
+              <span>{formatDate(c.date)}</span><span>{c.description || 'No description'}</span><span>{c.accounts.map((a) => words('account', a)).join(', ')}</span>
+              <b>{money(c.cents)}</b><button type="button" className="secondary-btn ee-btn" onClick={() => ed.open({ charge: c.charge })}>Edit This Charge</button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+  if (!opened || !draft) return <div className="ee">{top(isNew ? 'Opening a new entry.' : 'Reading the entry from Intacct.')}<div className="ee-body"><SkeletonBlocks count={6} /></div></div>;
+
+  // ── Changing it ──
+  const locks = opened.locks || {};
+  const amountsStay = opened.amountsHeld;
+  const stays = (l) => !editable || l.removed || !!locks[l.id];
+  const put = (id, key, value) => ed.edit((d) => setLines(d, new Set([id]), key === 'account' ? { account: value, ok: false } : { [key]: value }));
+  const amount = (id, key, cents) => ed.edit((d) => setLines(d, new Set([id]), (l) => withAmount(l, key, cents)));
+  const above = (d, id) => { const at = id ? d.lines.findIndex((l) => l.id === id) : d.lines.length - 1; for (let i = at; i >= 0; i -= 1) if (!d.lines[i].removed) return [d.lines[i], at]; return [null, at]; };
+  const addAfter = (id = '', make = {}, like = null) => {
+    const line = newLine(like || above(draft, id)[0], draft, card, like ? { project: like.project, customer: like.customer, employee: like.employee, item: like.item } : {});
+    const next = typeof make === 'function' ? make(line) : { ...line, ...make };
+    ed.edit((d) => { const at = id ? above(d, id)[1] + 1 : d.lines.length; return { ...d, lines: [...d.lines.slice(0, at), next, ...d.lines.slice(at)] }; });
+    return next.id;
+  };
+  /** The cursor follows a line made in the blank row to its next cell. */
+  const goOn = (id, key) => { focusOn.current = `${id}|${COLUMNS[Math.min(COLUMNS.findIndex((c) => c.key === key) + 1, COLUMNS.length - 1)].key}`; };
+  const addLine = (id = '') => { focusOn.current = addAfter(id); };
+  const take = (ids) => { ed.edit((d) => removeLines(d, ids)); setPicked(new Set()); };
+  const pickable = draft.lines.filter((l) => !stays(l)).map((l) => l.id);
+  const on = pickable.filter((id) => picked.has(id));
+  const pick = (id, range) => setPicked((p) => {
+    const next = new Set(p); const to = !p.has(id);
+    const [a, b] = [pickable.indexOf(lastPick.current), pickable.indexOf(id)];
+    (range && a >= 0 ? pickable.slice(Math.min(a, b), Math.max(a, b) + 1) : [id]).forEach((x) => (to ? next.add(x) : next.delete(x)));
+    lastPick.current = id;
+    return next;
+  });
+  const duplicate = () => ed.edit((d) => ({ ...d, lines: d.lines.flatMap((l) => (on.includes(l.id) ? [l, { ...l, id: newId(), record: '' }] : [l])) }));
+  const setAll = (key, v) => { if (v && typeof v === 'object') learn(key, v.id, v.name); const value = typeof v === 'string' ? v : v.id; ed.edit((d) => setLines(d, new Set(on), key === 'account' ? { account: value, ok: false } : { [key]: value })); };
+
+  const look = (kind, typed) => {
+    if (!PARTNERS.has(kind)) return Promise.resolve(matchChoice(lists[kind === 'gl' ? 'account' : kind], typed));
+    const at = undos.current;
+    setLooking((n) => n + 1);
+    return partnerRows(kind, typed).then((rows) => { if (at !== undos.current) throw Object.assign(new Error('undone'), { dropped: true }); return matchChoice(rows, typed); })
+      .finally(() => setLooking((n) => n - 1));
+  };
+  const paste = async (e, id, key) => {
+    const table = readTable(e.clipboardData?.getData('text/plain'));
+    if (!table) return;
+    e.preventDefault();
+    if (!editable) return;
+    const { columns, rows } = pasteColumns(table, key);
+    if (amountsStay && columns.some((c) => c === 'debit' || c === 'credit')) { setTrouble(amountsStay); return; }
+    setNote('Matching what you pasted.'); setMissed([]); setTrouble('');
+    const at = undos.current;
+    setLooking((n) => n + 1);
+    const found = {};
+    for (const kind of PARTNERS) {
+      const at = columns.indexOf(kind);
+      if (at < 0) continue;
+      const asked = [...new Set(rows.map((r) => r[at]).filter(Boolean))].slice(0, 100);
+      for (const w of asked) {
+        const hit = matchChoice(await partnerRows(kind, w).catch(() => []), w) || matchChoice(await partnerRows(kind, w.split(/\s+/)[0]).catch(() => []), w);
+        if (hit) { found[`${kind}|${w}`] = hit; learn(kind, hit.id, hit.name); }
+      }
+    }
+    const find = (kind, w) => (PARTNERS.has(kind) ? found[`${kind}|${w}`] : matchChoice(lists[kind], w)) || null;
+    setLooking((n) => n - 1);
+    if (at !== undos.current) { setNote(''); return; }
+    let said = null;
+    ed.edit((d) => { said = applyPaste(d, { rows, columns, rowId: id, locked: locks, card, find }); return said.draft; });
+    if (said) { setNote(`${said.used} ${said.used === 1 ? 'row' : 'rows'} pasted.${said.missed.length ? ` ${said.missed.length} ${said.missed.length === 1 ? 'value was' : 'values were'} not found and left empty:` : ''}`); setMissed(said.missed); }
+  };
+
+  // ── Sending it ──
+  const startReview = async () => {
+    setTrouble('');
+    if (!(await ed.flush())) { setTrouble(ed.saveError || 'The draft could not be kept, so it cannot be posted yet.'); return false; }
+    try { setReview(await api.reviewEntryEdit(opened.id, ed.rev())); return true; } catch (e) { setTrouble(e?.message || 'Could not review the change.'); throw e; }
+  };
+  /** The reason is part of what is reviewed, so it is kept and checked again before anything is sent. */
+  const post = async (reason) => {
+    ed.change((d) => (d.reason === reason ? d : { ...d, reason }), { undo: false });
+    if (!(await ed.flush())) throw new Error(ed.saveError || 'The draft could not be kept. Nothing was sent.');
+    const r = await api.reviewEntryEdit(opened.id, ed.rev());
+    if (r.problems.length || !r.key) { setReview(r); return null; }
+    let got;
+    try { got = await api.postEntryEdit(opened.id, ed.rev(), r.key); } catch (e) {
+      if (e?.status && e.status < 500) throw e;
+      // The answer was lost on the way here. The server finishes and writes down what happened: read that, never send again.
+      return { outcome: 'check', error: 'The connection dropped while it was being posted.', help: { what: 'The connection dropped while it was being posted.', fix: 'Close this review: the entry is read again and says whether it went through.' } };
+    }
+    ed.settle(got);
+    if (got.outcome === 'posted') { setNote(''); setMissed([]); }
+    return got;
+  };
+  const posted = async () => { setReview(null); setPicked(new Set()); await ed.open(); setNote(isNew ? 'Posted. This is the entry as Intacct made it, matched line by line. Reports here show it after the next Intacct sync.' : 'Posted and matched to Intacct. The version before this one is in History. Reports here show it after the next Intacct sync.'); onPosted?.(); };
+  const checkNow = async () => {
+    const got = await api.checkEntryEdit(opened.id);
+    ed.settle(got);
+    if (got.outcome === 'posted') { await posted(); return true; }
+    if (got.outcome === 'failed') { await ed.open(); setNote(got.error); return true; }
+    setTrouble(got.error);
+    return false;
+  };
+  const drop = () => api.cancelEntryEdit(opened.id).then(() => onClose()).catch((e) => setTrouble(e?.message || 'Could not cancel.'));
+  const cancel = () => {
+    if (!sum.any) { onClose(); return; }
+    dialog.confirm(isNew ? 'What you typed is thrown away. Nothing is in Intacct.' : 'Your changes to this entry are thrown away. Intacct stays as it is.', { title: isNew ? 'Discard This Entry?' : 'Cancel This Change?', confirmText: 'Discard', cancelText: 'Keep Editing', danger: true }).then((ok) => { if (ok) drop(); });
+  };
+  const startOver = () => ed.open({ fresh: true }).then(() => setNote('Started over from what Intacct has now.'));
+
+  const lost = ed.saving === 'lost';
+  let sentence;
+  if (opened.state === 'posting') sentence = 'This change is being posted to Intacct right now. Look again in a minute.';
+  else if (opened.state === 'check') sentence = <span className="is-bad">Check this entry in Intacct. {opened.problem}</span>;
+  else if (!opened.mine) sentence = <><b>{opened.lockedBy || 'Someone else'}</b> has this entry open{opened.lockedAt ? ` since ${time(opened.lockedAt)}` : ''}. You can read it; it opens for you when they are done.</>;
+  else if (lost) sentence = <span className="is-bad">{ed.saveError}</span>;
+  else if (opened.changedInIntacct) sentence = <span className="is-bad">This entry was changed in Intacct after this draft was started, so the draft cannot be posted.</span>;
+  else if (opened.refusals.length && opened.status?.period.state === 'closed') sentence = 'This entry can only be read. What was changed on it before is in Support & History.';
+  else if (opened.refusals.length) sentence = <span className="is-bad">{opened.refusals.join(' ')}</span>;
+  else if (isNew) sentence = <>{sum.any ? <><b>{sum.words}</b>, not in Intacct yet. {ed.saving === 'saving' ? 'Saving the draft.' : ed.saving === 'failed' ? <span className="is-bad">The draft is not saved: {ed.saveError}</span> : 'Draft saved. You can close this and finish it later.'}</> : 'Type the lines, or paste them from Excel. Nothing is in Intacct until you post it.'}</>;
+  else {
+    sentence = (
+      <>{sum.any ? <><b>{sum.words}</b>, not posted yet. {ed.saving === 'saving' ? 'Saving the draft.' : ed.saving === 'failed' ? <span className="is-bad">The draft is not saved: {ed.saveError}</span> : 'Draft saved.'}</> : 'Type in any cell to change it.'} Locked to you while you edit.
+        {opened.waiting > 0 && ` ${opened.waiting === 1 ? 'A change to one of its lines is' : `${opened.waiting} changes to its lines are`} also waiting in Ask My Accountant.`}</>
+    );
+  }
+  const blocked = checks.some((c) => !c.ok);
+  const acts = (
+    <div className="ee-acts">
+      {editable && <button type="button" className="ee-quiet" onClick={() => { undos.current += 1; ed.undo(); }} disabled={!ed.undone && !looking}>Undo</button>}
+      {editable && <button type="button" className="secondary-btn ee-btn" onClick={cancel}>Cancel</button>}
+      {opened.changedInIntacct && opened.mine && <button type="button" className="primary-btn ee-btn" onClick={startOver}>Start Over From Intacct</button>}
+      <button type="button" className="secondary-btn ee-btn" onClick={() => setSide((v) => !v)} aria-expanded={side}>Support &amp; History</button>
+      {opened.state === 'posting' && <LoadingButton className="primary-btn ee-btn" onClick={() => ed.open()} busyLabel="Looking…" doneLabel="Read">Look Again</LoadingButton>}
+      {opened.state === 'check' && opened.mine && <LoadingButton className="primary-btn ee-btn" onClick={checkNow} busyLabel="Checking…" doneLabel="Checked">Check In Intacct</LoadingButton>}
+      {opened.state === 'check' && opened.mine && trouble && isNew && <button type="button" className="secondary-btn ee-btn" onClick={drop}>Discard This Draft</button>}
+      {opened.state === 'check' && opened.mine && trouble && !isNew && <button type="button" className="secondary-btn ee-btn" onClick={() => api.cancelEntryEdit(opened.id).then(startOver).catch((e) => setTrouble(e?.message || 'Could not start over.'))}>Start Over From Intacct</button>}
+      {editable && <LoadingButton className="primary-btn ee-btn" onClick={startReview} disabled={!sum.any || blocked || looking > 0} title={blocked ? checks.filter((c) => !c.ok).map((c) => c.text).join('. ') : undefined} busyLabel="Reviewing…" doneLabel="Reviewed">Review &amp; Post</LoadingButton>}
+    </div>
+  );
+
+  // ── The lines ──
+  const cell = (l, c, n) => {
+    const b = was.get(l.record);
+    const ch = b && !l.removed ? changedKeys(l, b) : new Set();
+    const label = `${c.label}, line ${n}`;
+    const off = stays(l);
+    const mark = c.key === 'account' ? opened.status?.lines?.[l.record] : null;
+    const common = { label, title: locks[l.id] || undefined, onPaste: (e) => paste(e, l.id, c.key) };
+    const cls = `${c.num ? 'acct-num ' : ''}${ch.has(c.key) ? 'is-changed ' : ''}`;
+    if (c.key === 'debit' || c.key === 'credit') {
+      const s = c.key === 'debit' ? 1 : -1;
+      const of = (x) => (x.side === s ? x.cents : 0);
+      return <td key={c.key} className={cls}><MoneyCell {...common} cents={of(l)} was={ch.has(c.key) ? (of(b) ? money(of(b)) : '0.00') : undefined} disabled={off || !!amountsStay} title={amountsStay || common.title} onAmount={(v) => amount(l.id, c.key, v)} /></td>;
+    }
+    if (c.key === 'memo') return <td key={c.key} className={cls}><TextCell {...common} value={l.memo} was={ch.has('memo') ? b.memo : undefined} disabled={off} onText={(v) => put(l.id, 'memo', v)} /></td>;
+    let under = null; let before = null;
+    if (c.key === 'account' && !l.removed) {
+      const h = ed.habitOf(l); const u = ed.unusual[l.id];
+      before = h ? (h.here.length ? h.here : h.all) : null;
+      if (u && !l.ok) under = <span className="ee-under is-warn">Usually {u.account} here, {u.count} of {u.count} times</span>;
+      else if (!off && before?.length && opened.amaAccounts?.includes(l.account)) under = <button type="button" className="ee-under" tabIndex={-1} onClick={(e) => { const box = e.currentTarget.closest('td').querySelector('input.ee-box'); box.focus(); box.click(); }}>See past accounts</button>;
+    }
+    return (
+      <td key={c.key} className={cls}>
+        <CodeCell {...common} source={c.source} value={l[c.key]} name={nameOf(c.key, l[c.key])} words={words(c.key, l[c.key])} was={ch.has(c.key) ? words(c.key, b[c.key]) : undefined}
+          disabled={off} before={before} under={mark ? <LineMark mark={mark} /> : under} look={look} onPick={(o) => { learn(c.key, o.id, o.name); put(l.id, c.key, o.id); }} />
+      </td>
+    );
+  };
+  const tot = sides(draft);
+  const owed = needed(draft, card);
+  const adds = editable && !amountsStay;
+
+  return (
+    <div className={`ee${side ? ' has-side' : ''}`} data-nx-noguard="">
+      {top(sentence, acts)}
+      {!isNew && opened.status && <div className="ee-stands"><EntryStatus st={opened.status} changing={editable} numbers={Object.fromEntries(draft.lines.map((l, i) => [l.record, i + 1]))} /></div>}
+      <div className={`ee-head${isNew ? ' is-new' : ''}`}>
+        {isNew ? (
+          <label><span>Journal</span>
+            <select value={draft.header.journal} disabled={!editable} onChange={(e) => { const v = e.target.value; ed.edit((d) => ({ ...d, header: { ...d.header, journal: v } })); }}>
+              {!draft.header.journal && <option value="">Pick one</option>}
+              {(opened.journals || []).map((j) => <option key={j.symbol} value={j.symbol}>{j.symbol}{j.title ? ` ${j.title}` : ''}</option>)}
+            </select>
+          </label>
+        ) : <div><span>Journal</span><b>{card ? 'Credit card' : opened.journal || '-'}</b></div>}
+        <div><span>Transaction No.</span><b>{(opened.entryNo || entryNo).replace(/^IA-/, '') || (isNew ? 'Intacct gives it' : '-')}</b></div>
+        <div><span>{HEAD_LABEL.date}</span>{editable && !opened.dateHeld
+          ? <div className="ee-date"><DateField value={draft.header.date} typeable title={HEAD_LABEL.date} onChange={(v) => v && ed.edit((d) => ({ ...d, header: { ...d.header, date: v } }))} /></div>
+          : <b title={opened.dateHeld || undefined}>{formatDate(draft.header.date)}</b>}</div>
+        {['reference', 'description'].map((k) => (
+          <label key={k}><span>{HEAD_LABEL[k]}</span>
+            {editable && !(card && k === 'reference')
+              ? <HeadBox value={draft.header[k]} was={isNew ? draft.header[k] : base.header[k]} max={k === 'reference' ? 100 : 400} onText={(v) => ed.edit((d) => ({ ...d, header: { ...d.header, [k]: v } }))} />
+              : <b>{draft.header[k] || '-'}</b>}
+          </label>
+        ))}
+      </div>
+
+      {on.length > 0 ? (
+        <div className="ee-bar is-on" role="toolbar" aria-label="Picked lines">
+          <strong>{on.length} {on.length === 1 ? 'line' : 'lines'} selected</strong>
+          <span>Set on all:</span>
+          {COLUMNS.filter((c) => !c.num).map((c) => (setting === c.key
+            ? <span key={c.key} className="ee-set">{c.key === 'memo' ? <MemoBox value="" label="Memo on every picked line" onKeep={(v) => v && setAll('memo', v)} onDone={() => setSetting('')} />
+              : <FieldPick source={c.source} label={c.key === 'account' ? 'GL Account' : c.label} onPick={(o) => setAll(c.key, o)} onDone={() => setSetting('')} />}</span>
+            : <button key={c.key} type="button" className="ee-quiet is-set" onClick={() => setSetting(c.key)}>{c.label}</button>))}
+          <i />
+          {adds && on.length === 1 && draft.lines.find((l) => l.id === on[0])?.cents > 0 && <button type="button" className="ee-quiet" onClick={() => setSplitting(on[0])}><Split size={14} aria-hidden="true" /> Split</button>}
+          {adds && <button type="button" className="ee-quiet" onClick={duplicate}><Copy size={14} aria-hidden="true" /> Duplicate</button>}
+          {adds && (!card || on.every((id) => !draft.lines.find((l) => l.id === id)?.record)) && <button type="button" className="ee-quiet is-bad" onClick={() => take(new Set(on))}><X size={14} aria-hidden="true" /> Remove</button>}
+          <button type="button" className="ee-quiet" onClick={() => setPicked(new Set())}>Clear</button>
+        </div>
+      ) : (
+        <div className="ee-bar">
+          <strong>Entries</strong>
+          {adds && <button type="button" className="secondary-btn ee-btn" onClick={() => addLine()}><Plus size={14} aria-hidden="true" /> Add Line</button>}
+          {editable && pickable.length > 0 && <button type="button" className="ee-quiet" onClick={() => setPicked(new Set(pickable))}>Select All</button>}
+          <i />
+          {adds && <span>Paste rows from Excel into any cell. Amounts take sums, like =750/3.</span>}
+          {editable && amountsStay && <span>{amountsStay}</span>}
+        </div>
+      )}
+
+      <div className="ee-body">
+        {(note || trouble) && (
+          <div className={`ee-note${trouble ? ' is-bad' : ''}`} role={trouble ? 'alert' : 'status'}>{trouble || note}
+            {!trouble && missed.length > 0 && <> {missed.slice(0, 8).map((m, i) => <span key={`${m.line}${m.label}${m.value}`}>{i > 0 && ', '}{m.label} <b>{m.value}</b> on line {m.line}</span>)}{missed.length > 8 && ` and ${missed.length - 8} more`}.</>}
+            <button type="button" className="ee-quiet" onClick={() => { setNote(''); setMissed([]); setTrouble(''); }}>Dismiss</button>
+          </div>
+        )}
+        <div className="ee-wrap">
+          <table className="ee-grid" ref={grid}>
+            <colgroup><col style={{ width: 32 }} /><col style={{ width: 48 }} />{COLUMNS.map((c) => <col key={c.key} style={{ width: cw.width(c.key) || c.width }} />)}<col style={{ width: 76 }} /></colgroup>
+            <thead>
+              <tr>
+                <th scope="col" className="ee-c">{editable && <input type="checkbox" aria-label="Select every line" checked={on.length > 0 && on.length === pickable.length} ref={(el) => { if (el) el.indeterminate = on.length > 0 && on.length < pickable.length; }} onChange={(e) => setPicked(new Set(e.target.checked ? pickable : []))} />}</th>
+                <th scope="col" className="ee-c">#</th>
+                {COLUMNS.map((c) => <th key={c.key} scope="col" className={c.num ? 'acct-num' : undefined}>{c.label}<ColumnResizer {...cw.resizer(c.key, c.label)} /></th>)}
+                <th scope="col" aria-label="Line actions" />
+              </tr>
+            </thead>
+            <tbody>
+              {draft.lines.map((l, i) => (
+                <tr key={l.id} data-line={l.id} className={[!l.record && !isNew && 'is-new', l.removed && 'is-gone', locks[l.id] && 'is-locked', picked.has(l.id) && 'is-picked'].filter(Boolean).join(' ') || undefined}>
+                  <td className="ee-c">{editable && !stays(l) && <input type="checkbox" aria-label={`Select line ${i + 1}`} checked={picked.has(l.id)} onChange={(e) => pick(l.id, e.nativeEvent.shiftKey)} />}</td>
+                  <td className="ee-c" title={locks[l.id] || undefined}>{locks[l.id] ? <Lock size={12} aria-label={locks[l.id]} /> : i + 1}{!l.record && !isNew && <b>New</b>}{l.removed && <b className="is-bad">Off</b>}</td>
+                  {COLUMNS.map((c) => cell(l, c, i + 1))}
+                  <td className="ee-do">
+                    {l.record && !l.removed && opened.kind === 'gl' && <button type="button" className="ee-icon" aria-label={`Ask My Accountant about line ${i + 1}`} title="Ask My Accountant about this line" onClick={() => setAsking(askLine(l, opened, words))}><MessageCircleQuestion size={14} /></button>}
+                    {adds && !l.removed && <button type="button" className="ee-icon" aria-label={`Add a line under line ${i + 1}`} title="Add a line under this one" onClick={() => addLine(l.id)}><Plus size={14} /></button>}
+                    {adds && !stays(l) && !(card && l.record) && <button type="button" className="ee-icon" aria-label={`Remove line ${i + 1}`} title="Remove this line" onClick={() => take(new Set([l.id]))}><X size={14} /></button>}
+                    {editable && l.removed && <button type="button" className="ee-quiet" onClick={() => ed.edit((d) => setLines(d, new Set([l.id]), { removed: false }))}>Keep</button>}
+                  </td>
+                </tr>
+              ))}
+              {adds && (
+                Array.from({ length: isNew ? Math.max(1, EMPTY_ROWS - draft.lines.length) : 1 }, (_, n) => <tr className="is-blank" data-line={BLANK} key={`blank${n}`}>
+                  <td /><td className="ee-c" aria-hidden="true">+</td>
+                  {COLUMNS.map((c) => {
+                    const p = { label: `${c.label}, new line`, onPaste: (e) => paste(e, BLANK, c.key) };
+                    if (c.num) return <td key={c.key} className="acct-num"><MoneyCell {...p} cents={0} onAmount={(v) => { if (v) goOn(addAfter('', (l) => withAmount(l, c.key, v)), c.key); }} /></td>;
+                    if (c.key === 'memo') return <td key={c.key}><TextCell {...p} value="" onText={(v) => { if (v.trim()) goOn(addAfter('', { memo: v }), c.key); }} /></td>;
+                    return <td key={c.key}><CodeCell {...p} source={c.source} value="" name="" words={c.key === 'account' && !n ? 'Type here to add a line' : ''} look={look} onPick={(o) => { if (o.id) { learn(c.key, o.id, o.name); goOn(addAfter('', { [c.key]: o.id }), c.key); } }} /></td>;
+                  })}
+                  <td />
+                </tr>)
+              )}
+              {card && (
+                <tr className="is-locked"><td /><td className="ee-c"><Lock size={12} aria-label="The card's own side" /></td><td><span className="ee-words">{words('account', card.account) || card.account}</span></td>
+                  <td className="acct-num"><span className="ee-words">{card.total < 0 ? money(card.total) : ''}</span></td><td className="acct-num"><span className="ee-words">{card.total >= 0 ? money(card.total) : ''}</span></td><td colSpan={9}><span className="ee-words">The card, as the bank has it</span></td></tr>
+              )}
+            </tbody>
+            <tfoot><tr><td /><td /><th scope="row">Total</th><td className="acct-num">{money(tot.debit + (card && card.total < 0 ? -card.total : 0))}</td><td className="acct-num">{money(tot.credit + (card && card.total >= 0 ? card.total : 0))}</td><td colSpan={9} /></tr></tfoot>
+          </table>
+        </div>
+
+        <ul className="ee-checks" aria-label="Checks">
+          {checks.map((c) => <li key={c.key} className={c.ok ? (c.warn ? 'is-warn' : undefined) : 'is-bad'}>{c.ok && !c.warn ? <Check size={14} aria-label="Yes" /> : <b aria-label="Look">!</b>}{c.text}</li>)}
+        </ul>
+        {adds && owed !== 0 && (
+          <div className="ee-look"><span>{card ? 'The lines have to add up to the bank\u2019s charge.' : `${owed > 0 ? 'Credits' : 'Debits'} are ${money(owed)} more than ${owed > 0 ? 'debits' : 'credits'}.`} {isNew ? '' : ' Posting waits until this is right.'}</span>
+            <button type="button" className="secondary-btn ee-btn" onClick={() => { focusOn.current = addAfter('', {}, outOf(base, draft)); }}>Put {money(owed)} On A New Line</button></div>
+        )}
+        {live(draft).filter((l) => ed.unusual[l.id] && !l.ok).map((l) => {
+          const u = ed.unusual[l.id]; const n = draft.lines.indexOf(l) + 1;
+          const mineToo = !l.record || changedKeys(l, was.get(l.record)).size > 0;
+          return (
+            <div className="ee-look" key={l.id}><span><b>Line {n}:</b> {nameOf('vendor', l.vendor) || l.vendor} at {words('location', l.location)} went to {u.account} {u.title} all {u.count} times before.{mineToo ? ' Pick one before you post.' : ' You have not changed this line, so it does not hold you up.'}</span>
+              {!stays(l) && <><button type="button" className="secondary-btn ee-btn" onClick={() => { learn('account', u.account, u.title); put(l.id, 'account', u.account); }}>Use {u.account}</button>
+                <button type="button" className="secondary-btn ee-btn" onClick={() => ed.edit((d) => setLines(d, new Set([l.id]), { ok: true }))}>This Is Right</button></>}
+            </div>
+          );
+        })}
+      </div>
+
+      {side && <SupportHistory opened={opened} doc={doc} ed={ed} editable={editable} words={words} changed={sum.any} onClose={() => setSide(false)} onPutBack={(r) => { ed.replace(r); setSide(false); setNote('The entry as it was, ready to review. Nothing is posted yet.'); }} />}
+      {splitting && draft.lines.some((l) => l.id === splitting) && (
+        <SplitCard line={draft.lines.find((l) => l.id === splitting)} words={words} nameOf={nameOf} onClose={() => setSplitting('')}
+          onSplit={(parts) => { parts.forEach((p) => learn('location', p.location, p.name)); ed.edit((d) => splitLine(d, splitting, parts)); setSplitting(''); setPicked(new Set()); }} />
+      )}
+      {review && <ReviewCard review={review} opened={opened} draft={draft} words={words} reason={doc.reason} onClose={() => setReview(null)} onPost={post} onPosted={posted} onStopped={() => { setReview(null); ed.open(); }} />}
+      {asking && createPortal(<div role="presentation" onClick={(e) => e.stopPropagation()}><AskAccountantDialog line={asking} onClose={() => setAsking(null)} onAsked={() => { setAsking(null); setNote('Question sent. It is under Questions in Support & History.'); }} /></div>, document.body)}
+    </div>
+  );
+}
+
+/** The entry's own words, kept when the box is left - one Undo each. */
+function HeadBox({ value, was, max, onText }) {
+  const [q, setQ] = useState(null);
+  const settle = () => { if (q !== null && q !== value) onText(q); setQ(null); };
+  return <input type="text" className={value !== was ? 'is-changed' : undefined} value={q ?? value} maxLength={max} title={value !== was ? `Was ${was || 'empty'}` : undefined}
+    onChange={(e) => setQ(e.target.value)} onBlur={settle} onKeyDown={(e) => { if (e.key === 'Enter') settle(); else if (e.key === 'Escape' && q !== null) { e.stopPropagation(); setQ(null); } }} />;
+}
+
+/** A line as Ask My Accountant takes a question on it: as it stands in Intacct, not as it is being typed. */
+function askLine(l, opened, words) {
+  const b = opened.base.lines.find((x) => x.record === l.record);
+  const ledgerId = Object.entries(opened.ledger || {}).find(([, rec]) => rec === l.record)?.[0] || '';
+  const w = (k) => words(k, b[k]);
+  return {
+    entityCode: b.location, entityName: w('location'), entryId: opened.entryId, entryNo: opened.entryNo, lineId: ledgerId, lineNo: '', accountNo: b.account,
+    accountTitle: w('account').replace(`${b.account} `, ''), date: opened.base.header.date, debit: b.side > 0 ? signed(b) / 100 : 0, credit: b.side < 0 ? -signed(b) / 100 : 0,
+    description: b.memo || opened.base.header.description, memo: b.memo, journal: opened.journal, party: w('vendor') || w('customer') || w('employee'),
+    department: w('department'), vendor: w('vendor'), custom: w('project'), customer: w('customer'), employee: w('employee'), item: w('item'), project: '', docNo: opened.base.header.reference,
+  };
+}
+
+/** The editor as a sheet of its own, for an entry opened from any Accounting screen. */
+export function EntryEditorSheet({ onClose, ...props }) {
+  const close = useRef(onClose);
+  const sheet = useRef(null);
+  useEffect(() => { close.current = onClose; });
+  useEffect(() => {
+    // Escape goes to whatever is on top: a cell being typed in, then a card, then this sheet.
+    const key = (e) => { if (e.key === 'Escape' && [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].pop() === sheet.current) close.current(); };
+    window.addEventListener('keydown', key);
+    // The keyboard comes into the sheet, and goes back to where it was after.
+    const from = document.activeElement;
+    sheet.current?.focus({ preventScroll: true });
+    return () => { window.removeEventListener('keydown', key); from?.focus?.({ preventScroll: true }); };
+  }, []);
+  return createPortal(
+    <div className="modal-overlay" role="presentation" onClick={(e) => e.stopPropagation()}>
+      <aside ref={sheet} className="modal-content nx-popup ama-sheet ee-sheet" role="dialog" aria-modal="true" aria-label={props.fresh ? 'New Journal Entry' : 'Edit Entry'} tabIndex={-1} style={{ width: 'min(1600px, 100vw)', maxWidth: '100vw' }}>
+        <EntryEditor {...props} onClose={onClose} />
+      </aside>
+    </div>, document.body);
+}

@@ -8,7 +8,9 @@ import { useAccountingPrefs } from './prefs';
 import { formatAmount } from './Amount';
 import AskAccountantDialog, { AskButton, lineFromEntry } from './AskAccountantDialog';
 import { ENTRY_COLUMNS, EntryGrid, EntryHead, entryCell, entryFacts } from './EntryGrid';
+import EntryStatus, { LineMark, useEntryStatus } from './EntryStatus';
 import SidePanel from './SidePanel';
+import { EntryEditorSheet } from './entryEditor/EntryEditor';
 
 // One journal entry, opened from the entry number on a search result or a
 // report drill-down (Charmi, Sep 24: "we should be able to click on the entry
@@ -50,6 +52,9 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
   // Oct 15 (Neil): "Ask My Accountant" on any line of the entry.
   const [asking, setAsking] = useState(null);
   const [asked, setAsked] = useState(null);
+  // Edit Entry (Neil, 12/23/2026): the whole entry, for the people who may push. Not on a phone.
+  const [editing, setEditing] = useState(false);
+  const [reads, setReads] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -66,14 +71,14 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
       })
       .catch((e) => { if (alive) setError(e?.message || 'Could not load the entry.'); });
     return () => { alive = false; };
-  }, [entryId]);
+  }, [entryId, reads]);
 
   useEffect(() => {
-    // Escape closes the Ask dialog first, not the entry under it.
-    const onKey = (e) => { if (e.key === 'Escape' && !asking) onClose(); };
+    // Escape closes the Ask dialog or the editor first, not the entry under it.
+    const onKey = (e) => { if (e.key === 'Escape' && !asking && !editing) onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, asking]);
+  }, [onClose, asking, editing]);
 
   const facts = entryFacts(data);
   const { entry, lines, intacct, batch, journal, doc, title, books } = facts;
@@ -86,6 +91,16 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
     books.length === 1 ? BOOK_LABEL[books[0]] || '' : '',
   ].filter(Boolean).join(' · ') : '';
 
+  // Reconciled? Closed? (Neil, 12/24/2026) Asked of Intacct while the entry is read here.
+  const status = useEntryStatus({ entryId, entryNo: entryNo || entry?.entry_no || '', tick: reads, off: !data });
+  const marks = status.st?.lines;
+  const stands = data && <div className="acct-entry-stands"><EntryStatus {...status} numbers={Object.fromEntries(lines.map((l, i) => [l.intacct_record_no, i + 1]))} /></div>;
+
+  const mayEdit = !isPhone && !!data?.mayEdit;
+  const shut = status.st?.canChange === false;             // a closed period: there is only its history to open
+  const editButton = mayEdit && <button type="button" className="secondary-btn" onClick={() => setEditing(true)} style={{ height: 32, padding: '0 12px', fontSize: 13, whiteSpace: 'nowrap' }}>{shut ? 'See History' : 'Edit Entry'}</button>;
+  const editor = editing && <EntryEditorSheet entryId={entryId} entryNo={entryNo || entry?.entry_no || ''} onClose={() => setEditing(false)} onPosted={() => setReads((n) => n + 1)} />;
+
   const body = (
     <div className={isPhone || panel ? undefined : 'acct-entry-body'} style={panel ? { minWidth: 0 } : { padding: isPhone ? '10px 12px 16px' : '12px 18px 16px', overflow: isPhone ? 'auto' : undefined }}>
       {error && <div style={{ border: '1px solid var(--bad-fg, #dc2626)', color: 'var(--bad-fg, #dc2626)', borderRadius: 8, padding: '10px 12px', fontSize: 13, marginBottom: 12 }}>{error}</div>}
@@ -94,6 +109,7 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
           {asked.merged ? 'Added to the open question on this line' : 'Question sent'} to {asked.accountantName || asked.accountant}. It is on the AMA screen under Accounting - Reporting.
         </div>
       )}
+      {stands}
       {!data && !error && <SkeletonBlocks count={3} />}
       {data && isPhone && (
         <div style={{ border: '1px solid var(--border-color)', borderRadius: 10, overflow: 'hidden' }}>
@@ -103,7 +119,7 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
             return (
               <div key={l.id} style={{ padding: '10px 12px', borderBottom: '1px solid var(--border-color)' }}>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
-                  <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600 }}>{entryCell(l, g, 'account')}</span>
+                  <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600 }}>{entryCell(l, g, 'account')}<LineMark mark={marks?.[l.intacct_record_no]} /></span>
                   <span style={{ fontSize: 14, fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
                     {Number(l.debit) > 0 ? formatAmount(l.debit) : Number(l.credit) > 0 ? `(${formatAmount(l.credit)})` : '0.00'}
                   </span>
@@ -127,7 +143,7 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
       {data && (
         <>
           {!isPhone && <div className="acct-lines-wrap acct-entry-box" data-testid="entry-lines-box" style={{ maxHeight: 'none' }}>
-            <EntryGrid lines={lines} intacct={intacct} totals={data.totals} onAsk={ask} />
+            <EntryGrid lines={lines} intacct={intacct} totals={data.totals} onAsk={ask} marks={marks} />
           </div>}
           {Math.abs(data.totals.debit - data.totals.credit) >= 0.01 && (
             <div style={{ marginTop: 8, fontSize: 13, color: 'var(--bad-fg, #dc2626)' }}>This entry is out of balance by {formatAmount(data.totals.debit - data.totals.credit)}.</div>
@@ -150,9 +166,10 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
       <>
         <SidePanel label={`Journal entry ${entryNo || ''}`.trim()} wide title={`Journal Entry ${entryNo || entry?.entry_no || ''}`.trim()}
           caption={entry ? `${formatAmount(data.totals.debit)} on ${formatDate(entry.entry_date)}` : 'Loading the entry...'} onClose={onClose}>
-          <EntryHead facts={facts} />
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16 }}><div style={{ flex: 1, minWidth: 0 }}><EntryHead facts={facts} /></div>{editButton}</div>
           {body}
         </SidePanel>
+        {editor}
         {asking && <AskAccountantDialog line={asking} onClose={() => setAsking(null)} onAsked={(t) => { setAsking(null); setAsked(t); }} />}
       </>
     );
@@ -174,6 +191,7 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{entry ? quiet : 'Loading the entry...'}</div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+            {editButton}
             {!isPhone && (
               <button type="button" onClick={() => setPrefs({ entryFull: !full })} aria-pressed={full} aria-label={full ? 'Back to window size' : 'Fill the screen'} title={full ? 'Back to window size' : 'Fill the screen'}
                 style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', padding: 5 }}>
@@ -188,6 +206,7 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
         {!isPhone && entry && <div style={{ padding: '10px 18px 0', flexShrink: 0 }}><EntryHead facts={facts} /></div>}
         {body}
         {asking && <AskAccountantDialog line={asking} onClose={() => setAsking(null)} onAsked={(t) => { setAsking(null); setAsked(t); }} />}
+        {editor}
       </div>
     </div>
   );
