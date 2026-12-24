@@ -3787,9 +3787,10 @@ export default function HR({ activeSub, onSubChange }) {
   // the Time routes are the Manager tier's, so that tab is left out for them.
   // The top bar's order (Neil, 12/10/2026): People, Time, Hiring, Incidents,
   // Exits, Checklists, Analytics, Reports - for HR and the manager tier alike
-  // (it replaces the 12/09/2026 manager order). Org Chart, Investor Chart and
-  // Performance ride the People dropdown.
-  const SUBS = hrTeam ? ['hr-people', 'hr-time', 'hr-hiring', 'hr-incidents', 'hr-exits'].filter(k => k !== 'hr-time' || myLevel >= 3) : ['hr-people', 'hr-org', 'hr-investors', 'hr-performance', 'hr-time', 'hr-hiring', 'hr-incidents', 'hr-exits', 'hr-checklists', 'hr-analytics', 'hr-reports', 'hr-tools'];
+  // (it replaces the 12/09/2026 manager order). Org Chart and Investor Chart
+  // ride the People dropdown; Performance is its own tab after Incidents
+  // (Neil, 12/23/2026).
+  const SUBS = hrTeam ? ['hr-people', 'hr-time', 'hr-hiring', 'hr-incidents', 'hr-exits'].filter(k => k !== 'hr-time' || myLevel >= 3) : ['hr-people', 'hr-org', 'hr-investors', 'hr-time', 'hr-hiring', 'hr-incidents', 'hr-performance', 'hr-exits', 'hr-checklists', 'hr-analytics', 'hr-reports', 'hr-tools'];
   const sub = TIME_DEEP_LINKS[activeSub] ? 'hr-time'
     : SUBS.includes(activeSub) ? activeSub : 'hr-people';
   const isMobile = useIsMobile();
@@ -4128,7 +4129,7 @@ export default function HR({ activeSub, onSubChange }) {
   };
 
   // People is a dropdown (Neil, 11/03/2026): the directory itself, the
-  // Organizational Chart and Performance sit under it; a click on the tab
+  // Organizational Chart and the Investor Chart sit under it; a click on the tab
   // still opens the directory. The sub keys are unchanged, so every deep
   // link lands where it did.
   const PEOPLE_ITEMS = [
@@ -4137,10 +4138,11 @@ export default function HR({ activeSub, onSubChange }) {
     // The investor book by relationship owner (Neil, Aug 11) - its own entry
     // since 11/07/2026, not a switch inside the org chart.
     { key: 'hr-investors', label: 'Investor Chart', Icon: Briefcase },
-    { key: 'hr-performance', label: 'Performance', Icon: Target },
+    // Performance is its own tab after Incidents (Neil, 12/23/2026), no
+    // longer under the People dropdown.
   ].filter(t => SUBS.includes(t.key));
   // Drawn in SUBS order (Neil, 12/10/2026: People, Time, Hiring, Incidents,
-  // Exits, Checklists, Analytics, Reports) - listed here in the same order.
+  // then Performance (12/23/2026), Exits, Checklists, Analytics, Reports).
   const FLAT_TABS = [
     { key: 'hr-people', label: 'People',    Icon: Users },
     { key: 'hr-org',    label: 'Organizational Chart', Icon: Network },
