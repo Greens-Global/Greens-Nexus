@@ -364,3 +364,23 @@ AMA_OFFSET_BATCH_MAX = 100
 # x 12. It is the pay SETUP carried over a year, not what was paid - the
 # ledger columns say that. A currency is never converted or added to another.
 COMP_ANNUAL_HOURS = _env_int("NEXUS_COMP_ANNUAL_HOURS", 2080)
+
+
+# ── The journal entry editor (Neil, 12/23/2026) ──────────────────────────────
+# "We want to be able to change, add lines, change amounts, everything, as long
+# as it all remains in balance and works with Intacct as intended."
+# routers/accounting_entry_edit.py. Accounts, memos, the other fields, the
+# description and the reference number post through the update that has run
+# since 12/15/2026. What has NOT been proven in our own Intacct - a new or
+# removed line, an amount, the posting date, an emptied field - can be drafted
+# but is not posted until it has been tried on a throwaway entry:
+# NEXUS_ENTRY_EDIT_BOOKS=true turns it on. Neil says when.
+ENTRY_EDIT_BOOKS = _flag("NEXUS_ENTRY_EDIT_BOOKS", False)
+
+# How long an entry stays one person's after they last touched it. The screen
+# says it is still open every minute; a closed laptop lets it go.
+ENTRY_LOCK_MINUTES = _env_int("NEXUS_ENTRY_LOCK_MINUTES", 10)
+
+# After a post nobody answered, an entry that still reads as before is not
+# called "not taken" until this long after it was sent: Intacct may be working.
+ENTRY_CHECK_WAIT_SECONDS = _env_int("NEXUS_ENTRY_CHECK_WAIT_SECONDS", 60)
