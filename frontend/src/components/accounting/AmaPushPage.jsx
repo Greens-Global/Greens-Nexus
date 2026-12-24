@@ -42,7 +42,7 @@ const OUTCOMES = [
 // A log row's outcome in words (the server's OUTCOME_GROUP), and its color.
 const OUTCOME_WORDS = {
   edited: 'Pushed', already_done: 'Pushed - Already So In Intacct', failed: 'Failed', stale: 'Failed - Changed In Intacct Since The Preview',
-  unconfirmed: 'Check In Intacct', dry_run: 'Dry Run - Nothing Sent',
+  held: 'Held - Nothing Was Sent', unconfirmed: 'Check In Intacct', dry_run: 'Dry Run - Nothing Sent',
 };
 const OUTCOME_TONE = { pushed: 'var(--ok-fg, #15803d)', failed: 'var(--bad-fg, #dc2626)', check: 'var(--warn-fg, #b45309)', dry_run: 'var(--text-secondary)' };
 const UNDO_WORDS = { waiting: 'Undo waiting to be pushed', pushing: 'Undo being pushed', pushed: 'Undone', check: 'Undo pushed - check it in Intacct', withdrawn: 'Undo withdrawn' };

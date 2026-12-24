@@ -167,6 +167,13 @@ describe('AmaPushPage - History', () => {
     expect(within(row).getByRole('button', { name: /Edit & Push Again/ })).toBeTruthy();
   });
 
+  it('an entry that was held says so in words', async () => {
+    api.getAskPushHistory.mockResolvedValue({ total: 1, rows: [historyRow({ outcome: 'held', group: 'failed', error: 'The entry is in a closed period.', lines: [], mayUndo: false, mayEdit: false })], limitPerPush: 2, live: true, people: [] });
+    render(<AmaPushPage initialView="history" />);
+    expect(await screen.findByText('Held - Nothing Was Sent')).toBeTruthy();
+    expect(screen.getByText('The entry is in a closed period.')).toBeTruthy();
+  });
+
   it('switching to History writes it in the address', async () => {
     render(<AmaPushPage />);
     await screen.findByText('IA-rv-1');
