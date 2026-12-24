@@ -112,3 +112,4 @@
 .acct-line-mark { display: flex; align-items: center; gap: 4px; margin-top: 1px; font-size: var(--fs-meta); font-weight: 600; color: var(--text-secondary); }
 .acct-line-mark.is-reconciled { color: var(--warn-fg); }
 .acct-entry-stands { margin: 0 0 12px; }
+.acct-entry-stands .acct-entry-status + .acct-entry-status { margin-top: 6px; }

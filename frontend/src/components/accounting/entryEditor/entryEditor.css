@@ -79,6 +79,7 @@ span.ee-under { cursor: default; pointer-events: none; }
 @media (hover: hover) { .ee-grid .ee-do .ee-icon { opacity: 0; } .ee-grid tr:hover .ee-do .ee-icon, .ee-grid .ee-do .ee-icon:focus-visible { opacity: 1; } }
 .ee-grid tfoot th, .ee-grid tfoot td { padding: 0 7px; height: 34px; text-align: left; font-size: var(--fs-body); font-weight: 700; color: var(--text-primary); }
 .ee-grid tfoot td.acct-num { text-align: right; }
+.ee-grid tfoot tr.ee-own td { height: auto; padding: 5px 7px; font-weight: 400; color: var(--text-secondary); vertical-align: top; }
 
 .ee-checks { display: flex; flex-wrap: wrap; gap: 6px 22px; list-style: none; margin: 14px 0 0; padding: 0; font-weight: 600; }
 .ee-checks li { display: inline-flex; align-items: center; gap: 6px; }

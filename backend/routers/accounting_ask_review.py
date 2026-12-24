@@ -987,7 +987,7 @@ async def _plan(rvs: list[dict], use_intacct: bool, closed: str, me: str) -> lis
             update = ama_review.edit_update(b, g["targets"], by) if g["targets"] else {}
             if update and not ama_review.amounts_unchanged(b, update, memo_lines, changed):
                 g["problems"].append("The change would alter an amount or another field. Nothing was changed.")
-            if update and ama_review.moves_location(b, g["targets"]):
+            if update and (b.get("interEntity") or ama_review.moves_location(b, g["targets"])):
                 # Entry 94919 (12/18/2026): a line moved into another entity needs
                 # the entry's source entity, or Intacct refuses it.
                 if parents is None:

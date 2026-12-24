@@ -198,7 +198,7 @@ export function periodOf({ date, lines, closedThrough = '', opens = {}, parents 
 }
 
 /** [{key, ok, text, lines, warn}] in reading order. `ok` false = it cannot be posted yet. */
-export function liveChecks({ base, draft, card, parents, locks, closedThrough, opens, unusual = {}, booksOn = true, fmtDate = (d) => d }) {
+export function liveChecks({ base, draft, card, parents, locks, closedThrough, opens, unusual = {}, booksOn = true, across = false, fmtDate = (d) => d }) {
   const out = [];
   const no = new Map(draft.lines.map((l, i) => [l.id, i + 1]));
   const rows = live(draft);
@@ -217,9 +217,10 @@ export function liveChecks({ base, draft, card, parents, locks, closedThrough, o
     const off = [...now].filter(([, v]) => v).sort();
     const was = nets(base.lines, parents);
     if (off.length && !unknown) {
-      if (fresh || (was.out.size === 1 && !was.unknown)) out.push({ key: 'entity', ok: true, warn: true, text: `Moves money between entities: Intacct adds the lines that balance ${off.map(([e]) => e).join(' and ')}` });
+      if (fresh || across || (was.out.size === 1 && !was.unknown)) out.push({ key: 'entity', ok: true, warn: true, text: `Moves money between entities: Intacct adds the lines that balance ${off.map(([e]) => e).join(' and ')}` });
       else out.push({ key: 'entity', ok: false, text: `${off.map(([e, v]) => `Entity ${e} is ${money(v)} out`).join(', ')}` });
-    } else if (now.size > 1) out.push({ key: 'entity', ok: true, text: 'Each entity balances' });
+    } else if (unknown && across) out.push({ key: 'entity', ok: false, text: 'Nexus cannot tell which entity a location belongs to, so it cannot ask Intacct to balance the entities again' });
+    else if (now.size > 1) out.push({ key: 'entity', ok: true, text: 'Each entity balances' });
   }
   const touched = rows.filter((l) => !l.record || changedKeys(l, base.lines.find((b) => b.record === l.record)).size);
   const gaps = touched.filter((l) => !l.account || !l.cents || !l.location);

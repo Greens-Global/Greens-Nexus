@@ -242,6 +242,12 @@ def _settle_stale_post(d: models.AccountingEntryDraft) -> None:
         d.state, d.problem = CHECK, "Nexus stopped before Intacct answered. Check whether it went through."
 
 
+def _own_lines(batch: dict) -> list:
+    """The due-to / due-from lines Intacct added, to be read beside the entry's own."""
+    return [{"record": str(ln["recordNo"]), "account": ln.get("accountNo") or "", "title": ln.get("accountTitle") or "", "location": ln.get("location") or "",
+             "side": ln["trType"], "cents": entry_edit.cents(ln["amount"]) or 0, "memo": ln.get("memo") or ""} for ln in batch.get("interEntity") or []]
+
+
 def _shown(d: models.AccountingEntryDraft, me: str, names: dict, facts: dict, extra: Optional[dict] = None) -> dict:
     batch, kinds = d.base, facts["kinds"]
     held = entry_edit.locks(batch, kinds)
@@ -253,6 +259,7 @@ def _shown(d: models.AccountingEntryDraft, me: str, names: dict, facts: dict, ex
         "base": entry_edit.base_draft(batch), "draft": d.draft, "reason": d.reason or "", "files": d.files or [], "restores": d.restores or "",
         "problem": d.problem or "", "journal": batch.get("journal") or "", "intacctState": batch.get("state") or charge.get("state") or "",
         "source": batch.get("source") or "", "fromBank": str(batch.get("transactionSource") or "").upper() == "BANK",
+        "transactionNo": str(batch.get("batchNo") or "") if batch.get("source") == "intacct" else "", "interEntity": _own_lines(batch),
         "card": {"account": charge.get("card") or "", "total": sum(entry_edit.signed(x) for x in entry_edit.base_draft(batch)["lines"])} if d.kind == "card" else None,
         "refusals": entry_edit.refusals(batch, facts["closed_through"], facts["parents"], facts["opens"]), "locks": held, "status": entry_edit.status(batch, facts),
         "opens": facts["opens"], "dateHeld": entry_edit.fixed_date(batch, held),
@@ -351,7 +358,8 @@ async def entry_status(entryId: str = Query(max_length=64), entryNo: str = Query
     else:
         batch = found[1]
     _must_reach(batch, reach)
-    return {**entry_edit.status(batch, facts), "canChange": not entry_edit.refusals(batch, facts["closed_through"], facts["parents"], facts["opens"])}
+    why = entry_edit.refusals(batch, facts["closed_through"], facts["parents"], facts["opens"])
+    return {**entry_edit.status(batch, facts), "canChange": not why, "why": " ".join(why), "transactionNo": str(batch.get("batchNo") or "") if batch.get("source") == "intacct" else ""}
 
 
 @router.post("/open")
