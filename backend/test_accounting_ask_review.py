@@ -510,6 +510,7 @@ class FakeIntacct:
     def __init__(self):
         self.calls, self.fail_update, self.ignore_update = [], "", False
         self.renumber = False      # True = Intacct makes new lines whatever RECORDNO it is sent
+        self.inter_entity = True   # False = Intacct takes a source entity but adds no balancing lines
         self.cards = {}            # credit card transactions (CCTRANSACTION) by RECORDNO
         self.batches = {"5001": {
             "head": {"RECORDNO": "5001", "BATCHNO": "1294340", "JOURNAL": "IA", "BATCH_DATE": "09/30/2026", "BATCH_TITLE": "DDA Withdrawal",
@@ -569,6 +570,14 @@ class FakeIntacct:
                     fields = dict(_re.findall(r"<(\w+)>([^<]*)</\1>", g))
                     new.append({"RECORDNO": str(9900 + n), "BATCHNO": key, "LINE_NO": str(n), **fields,
                                 **({"RECORDNO": str(9900 + n)} if self.renumber else {})})
+                source = _re.search(r"<BASELOCATION_NO>(\d+)</BASELOCATION_NO>", fn)
+                if source and self.inter_entity:      # Intacct's own due-to / due-from lines
+                    s = source.group(1)
+                    for x in [x for x in new if x["LOCATION"][:2] != s[:2]]:
+                        back = "-1" if x["TR_TYPE"] == "1" else "1"
+                        for acct, tr, loc in (("21503", back, x["LOCATION"]), ("13517", x["TR_TYPE"], s)):
+                            new.append({"RECORDNO": str(9950 + len(new)), "BATCHNO": key, "LINE_NO": str(len(new) + 1), "ACCOUNTNO": acct,
+                                        "TR_TYPE": tr, "TRX_AMOUNT": x["TRX_AMOUNT"], "LOCATION": loc})
                 b["lines"] = new
                 b["head"]["WHENMODIFIED"] = "10/23/2026 12:00:00"
             return httpx.Response(200, text=self._ok(f"<data><glbatch><RECORDNO>{key}</RECORDNO></glbatch></data>"))
@@ -894,25 +903,49 @@ class EditOriginalTests(_Base):
         self.assertEqual([(x["ACCOUNTNO"], x["LOCATION"], x["TRX_AMOUNT"]) for x in lines], [("63501", "15001", "3000.00"), ("11000", "15000", "3000.00")])
 
     # Entry 94919 (Charmi, 12/18/2026): Intacct refused a line moved into
-    # another entity - "must be balanced across entities". It stops at Preview.
-    def test_a_line_moved_into_another_entity_stops_at_preview(self):
+    # another entity - "add the missing source entity". 12/24/2026: "they
+    # should be also be able to be pushed" - the update names it.
+    def _to_another_entity(self):
         assumptions.AMA_PUSH_TO_INTACCT = True
         _as(ANSWER)
-        r = self.client.post("/accounting/ask/lines/reclass", json={**body("L1"), "fields": {"location": {"id": "56000"}}})
+        r = self.client.post("/accounting/ask/lines/reclass", json={**body("L1"), "toAccount": "61000", "fields": {"location": {"id": "56000"}}})
         self.assertEqual(r.status_code, 200, r.text)
-        rv = r.json()
         _as(BOOK)
-        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
-        self.assertFalse(pv["ok"])
-        problems = " ".join(pv["entries"][0]["problems"])
-        self.assertIn("out of balance within each entity", problems)
-        self.assertIn("Keep the line in entity 15000", problems)
-        self.assertIn("Entity 15000 would be 3,000.00 out, entity 56000 would be 3,000.00 out", problems)
-        self.assertNotIn("\u2014", problems)
-        if pv["previewId"]:
-            r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": [rv["id"]]})
-        self.assertEqual(self.fake.updates(), [])                                         # never sent
-        self.assertEqual(self.fake.batches["5001"]["lines"][0]["LOCATION"], "15000")
+        return r.json()
+
+    def test_a_line_moved_into_another_entity_goes_as_an_inter_entity_entry(self):
+        rv = self._to_another_entity()
+        entry, res = self._push_one(rv)
+        self.assertEqual(entry["update"]["sourceEntity"], "15000")
+        self.assertEqual(res["results"][0]["outcome"], "edited", res)
+        sent = self.fake.updates()[0]
+        self.assertIn("<BASELOCATION_NO>15000</BASELOCATION_NO>", sent.split("<ENTRIES>")[0])
+        self.assertEqual(sent.count("<GLENTRY>"), 2)                                      # Intacct makes the other two
+        self.assertEqual([(x["ACCOUNTNO"], x["LOCATION"], x["TR_TYPE"]) for x in self.fake.batches["5001"]["lines"]],
+                         [("61000", "56000", "1"), ("11000", "15000", "-1"), ("21503", "56000", "-1"), ("13517", "15000", "1")])
+        self.assertEqual(self._review(rv["id"]).reclass_status, "Pushed")
+
+    def test_push_now_sends_it_the_same_way(self):
+        rv = self._to_another_entity()
+        r = self.client.post("/accounting/ask/reviews/push-now", json={"ids": [rv["id"]]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["results"][0]["outcome"], "edited", r.text)
+        self.assertIn("<BASELOCATION_NO>15000</BASELOCATION_NO>", self.fake.updates()[0])
+
+    def test_without_the_balancing_lines_it_is_never_called_pushed(self):
+        self.fake.inter_entity = False
+        rv = self._to_another_entity()
+        r = self.client.post("/accounting/ask/reviews/push-now", json={"ids": [rv["id"]]})
+        self.assertEqual(r.json()["results"][0]["outcome"], "unconfirmed", r.text)
+        out = self._review(rv["id"])
+        self.assertEqual(out.reclass_status, "Check In Intacct")
+        self.assertIn("entity 15000 is 3,000.00 out, entity 56000 is 3,000.00 out", out.push_error)
+
+    def test_a_move_inside_one_entity_names_no_source_entity(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        rv = self._propose(fields={"location": {"id": "15001"}})
+        self._push_one(rv)
+        self.assertNotIn("BASELOCATION_NO", self.fake.updates()[0])
 
     def test_intacct_refusing_across_entities_reads_plainly(self):
         assumptions.AMA_PUSH_TO_INTACCT = True
@@ -948,18 +981,26 @@ class EditOriginalTests(_Base):
         rv = {"id": "r", "reclassRef": "R-1", "accountNo": "63501", "toAccount": "40212", "amount": -1200, "fields": {"location": {"id": "32001"}}}
         self.assertTrue(ama_review.moves_location(batch, [(1, rv)]))
         upd = ama_review.edit_update(batch, [(1, rv)], "me")
-        why = ama_review.entity_balance_problems(batch, upd, parents)
-        self.assertEqual(len(why), 1)
-        self.assertIn("Keep the line in entity 30000", why[0])
-        self.assertIn("Entity 30000 would be 1,200.00 out, entity 32000 would be 1,200.00 out", why[0])
+        self.assertEqual(ama_review.inter_entity(batch, upd, parents), ("30000", []))
         same = {**rv, "fields": {"location": {"id": "30002"}}}                              # another location of 30000: fine
-        self.assertEqual(ama_review.entity_balance_problems(batch, ama_review.edit_update(batch, [(1, same)], "me"), parents), [])
+        self.assertEqual(ama_review.inter_entity(batch, ama_review.edit_update(batch, [(1, same)], "me"), parents), ("", []))
         # A location whose entity cannot be told is left to Intacct, which refuses an unbalanced entry whole (12/23/2026).
-        self.assertEqual(ama_review.entity_balance_problems(batch, ama_review.edit_update(batch, [(1, same)], "me"), {}), [])
+        self.assertEqual(ama_review.inter_entity(batch, ama_review.edit_update(batch, [(1, same)], "me"), {}), ("", []))
         # No location moved: the entry goes back as Intacct already holds it, nothing to check.
         plain = {**rv, "fields": {}}
         self.assertFalse(ama_review.moves_location(batch, [(1, plain)]))
-        self.assertEqual(ama_review.entity_balance_problems(batch, ama_review.edit_update(batch, [(1, plain)], "me"), {}), [])
+        self.assertEqual(ama_review.inter_entity(batch, ama_review.edit_update(batch, [(1, plain)], "me"), {}), ("", []))
+
+    def test_an_entry_already_across_entities_is_held(self):
+        # It carries Intacct's own inter-entity lines: moving a line again would double them up.
+        batch = ama_review.ledger_entry({"entry": {"id": "E", "entry_no": "1"}, "lines": [
+            {"id": "a", "gl_code": "61000", "debit": 5, "location": "56000"}, {"id": "b", "gl_code": "11000", "credit": 5, "location": "15000"},
+            {"id": "c", "gl_code": "21503", "credit": 5, "location": "56000"}, {"id": "d", "gl_code": "13517", "debit": 5, "location": "15000"}]})
+        rv = {"id": "r", "reclassRef": "R-1", "accountNo": "61000", "toAccount": "", "amount": 5, "fields": {"location": {"id": "15000"}}}
+        source, why = ama_review.inter_entity(batch, ama_review.edit_update(batch, [(0, rv)], "me"), {})
+        self.assertEqual((source, len(why)), ("", 1))
+        self.assertIn("Make this change in Intacct", why[0])
+        self.assertNotIn("\u2014", why[0])
 
     def test_a_location_may_change_only_when_asked(self):
         batch = ama_review.ledger_entry({"entry": {"id": "E", "entry_no": "1"}, "lines": [

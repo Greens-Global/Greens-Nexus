@@ -988,10 +988,14 @@ async def _plan(rvs: list[dict], use_intacct: bool, closed: str, me: str) -> lis
             if update and not ama_review.amounts_unchanged(b, update, memo_lines, changed):
                 g["problems"].append("The change would alter an amount or another field. Nothing was changed.")
             if update and ama_review.moves_location(b, g["targets"]):
-                # Entry 94919 (12/18/2026): a line moved into another entity is refused by Intacct.
+                # Entry 94919 (12/18/2026): a line moved into another entity needs
+                # the entry's source entity, or Intacct refuses it.
                 if parents is None:
                     parents = await _location_parents()
-                g["problems"] += ama_review.entity_balance_problems(b, update, parents)
+                source, why = ama_review.inter_entity(b, update, parents)
+                g["problems"] += why
+                if source:
+                    update["sourceEntity"] = source
         out.append({
             "key": g["key"], "entryNo": b.get("batchNo") or next((rv["entryNo"] for _, rv in g["targets"]), ""), "journal": b.get("journal") or "",
             "date": b.get("date") or "", "state": b.get("state") or "", "title": b.get("title") or "", "source": b.get("source") or "",
@@ -1000,7 +1004,7 @@ async def _plan(rvs: list[dict], use_intacct: bool, closed: str, me: str) -> lis
             "alreadyDone": len(g["done"]) == len(g["targets"]) and bool(g["targets"]), "problems": g["problems"],
             "reviewIds": sorted(rv["id"] for _, rv in g["targets"]), "memoLines": sorted(memo_lines),
             "changedFields": {str(i): sorted(f) for i, f in changed.items()},
-            "ids": sorted(g["ids"]),
+            "ids": sorted(g["ids"]), "parents": parents or {},
         })
     for u in unread:
         rv = u["rv"]
@@ -1126,7 +1130,7 @@ async def _send_planned(f: dict, res: dict, live: bool) -> dict:
                 after = await asyncio.to_thread(intacct_client.reread_gl_batch, f["update"]["recordNo"])
                 res["after"] = after
                 changed = {int(i): set(v) for i, v in (f.get("changedFields") or {}).items()}
-                off = ama_review.verify_after(f["update"], after, set(f.get("memoLines") or []), changed)
+                off = ama_review.verify_after(f["update"], after, set(f.get("memoLines") or []), changed, f.get("parents"))
                 off += ama_review.records_moved(f["before"], after)
                 res["outcome"], res["error"] = ("unconfirmed", " ".join(off)) if off else ("edited", "")
             except intacct_client.IntacctError as e:
