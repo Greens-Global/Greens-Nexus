@@ -1720,7 +1720,7 @@ function FolderModal({
           ) : (
             <h3>{folder.name}</h3>
           )}
-          <button className="close-btn" onClick={requestClose}><X size={16} /></button>
+          <button aria-label="Close" className="close-btn" onClick={requestClose}><X size={16} /></button>
         </div>
         {draggingHere && (
           <p style={{ margin: '10px 24px 0', fontSize: 12, color: 'var(--wk-brand-ink)', fontWeight: 600, textAlign: 'center' }}>
@@ -2191,7 +2191,7 @@ function NameModal({ title, label = 'View name', initial = '', cta = 'Save', onS
       <div className="nx-popup" style={{ background: 'var(--card)', border: '1px solid var(--wk-line2)', borderRadius: 16, boxShadow: '0 24px 70px rgba(17,24,39,0.30)', fontFamily: 'var(--wk-font)' }}>
         <div style={{ padding: '15px 20px', borderBottom: '1px solid var(--line)', display: 'flex', alignItems: 'center' }}>
           <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, flex: 1 }}>{title}</h3>
-          <button onClick={guard.requestClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex' }}><X size={18} /></button>
+          <button data-nx-asks="" aria-label="Close" onClick={guard.requestClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex' }}><X size={18} /></button>
         </div>
         <div style={{ padding: 18 }}>
           <label style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 6 }}>{label}</label>
@@ -2342,7 +2342,7 @@ function LinkModal({ modal, setModal, save, saving, departments, categories, com
       <div className="modal-content nx-popup" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
           <h3>{mode === 'add' ? 'Add Link' : 'Edit Link'}</h3>
-          <button className="close-btn" onClick={guard.requestClose}><X size={16} /></button>
+          <button data-nx-asks="" aria-label="Close" className="close-btn" onClick={guard.requestClose}><X size={16} /></button>
         </div>
         <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div className="form-group">
@@ -2571,7 +2571,7 @@ function ManageModal({
       <div className="modal-content nx-popup" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
           <h3>Manage Links</h3>
-          <button className="close-btn" onClick={onClose}><X size={16} /></button>
+          <button aria-label="Close" className="close-btn" onClick={onClose}><X size={16} /></button>
         </div>
 
         <div style={{ display: 'flex', gap: 4, padding: '12px 24px 0' }}>
@@ -3188,7 +3188,7 @@ function TaxonomyModal({ taxonomy, onAdd, onRename, onDelete, onClose }) {
       <div className="modal-content nx-popup" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
           <h3>Departments &amp; Categories</h3>
-          <button className="close-btn" onClick={onClose}><X size={16} /></button>
+          <button aria-label="Close" className="close-btn" onClick={onClose}><X size={16} /></button>
         </div>
         <div style={{ padding: '20px 24px' }}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
@@ -3420,7 +3420,7 @@ function ImportModal({ onClose, onImported, departmentNames, categoryNames }) {
       <div className="modal-content nx-popup" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
           <h3>Batch Import Links</h3>
-          <button className="close-btn" onClick={guard.requestClose}><X size={16} /></button>
+          <button data-nx-asks="" aria-label="Close" className="close-btn" onClick={guard.requestClose}><X size={16} /></button>
         </div>
         <div style={{ padding: '18px 24px', display: 'flex', flexDirection: 'column', gap: 12 }}>
           {!result ? (
@@ -3509,7 +3509,7 @@ function ImportModal({ onClose, onImported, departmentNames, categoryNames }) {
               </button>
             </>
           ) : (
-            <button className="primary-btn" onClick={onClose}>Done</button>
+            <button data-nx-keeps="" className="primary-btn" onClick={onClose}>Done</button>
           )}
         </div>
       </div>

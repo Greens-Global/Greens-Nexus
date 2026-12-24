@@ -631,7 +631,7 @@ export function ViewOptionsDialog({ prefs, onPrefs, query, onQuery, groupBy, onG
   const set = (k, v) => onPrefs({ ...prefs, [k]: v });
   return (
     <div style={MODAL_BACK} onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-label="Customize" className="nx-popup" style={MODAL_CARD}>
+      <div role="dialog" aria-label="Customize" data-nx-noguard="" className="nx-popup" style={MODAL_CARD}>
         <DialogHead title="Customize" onClose={onClose} />
         <div style={{ display: 'grid', gap: 14, marginTop: 8 }}>
           <label style={{ display: 'flex', alignItems: 'center', gap: 6, border: '1px solid var(--line)', borderRadius: 8, padding: '5px 10px' }}>

@@ -64,7 +64,7 @@ export function EquipmentPicker({ params, takenIds = [], onPick, onClose, busy =
         <input ref={inputRef} aria-label="Search equipment" value={q} onChange={(e) => setQ(e.target.value)}
           placeholder="Search by name, serial number or person…"
           style={{ ...inputStyle, flex: 1 }} />
-        <button type="button" onClick={onClose} style={btn('ghost')}>Done</button>
+        <button data-nx-keeps="" type="button" onClick={onClose} style={btn('ghost')}>Done</button>
       </div>
       <div role="listbox" aria-label="Equipment" style={{ maxHeight: 240, overflowY: 'auto', marginTop: 6 }}>
         {loading && items.length === 0 && <SkeletonBlocks count={3} height={34} />}

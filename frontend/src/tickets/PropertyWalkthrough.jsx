@@ -389,7 +389,7 @@ export default function PropertyWalkthrough({ onClose, property = null, onDone =
       <Modal title="Batch Create" onClose={onClose} minHeight="60vh" footer={<>
         {left > 0 && <button style={{ ...btn('primary'), marginLeft: 'auto' }} onClick={continueLeftover}>
           Start a Batch With the {left} Unfiled Line{left === 1 ? '' : 's'}</button>}
-        <button style={{ ...btn(left > 0 ? 'outline' : 'primary'), ...(left > 0 ? null : { marginLeft: 'auto' }) }} onClick={onClose}>Done</button>
+        <button data-nx-keeps="" style={{ ...btn(left > 0 ? 'outline' : 'primary'), ...(left > 0 ? null : { marginLeft: 'auto' }) }} onClick={onClose}>Done</button>
       </>}>
         <div role="status" style={{ fontSize: 14, color: NX.ink, marginBottom: 12, fontFamily: FONT }}>
           This batch was already filed with <b>{n} ticket{n === 1 ? '' : 's'}</b>{at(mismatch.property)}.
@@ -408,7 +408,7 @@ export default function PropertyWalkthrough({ onClose, property = null, onDone =
     return (
       <Modal title="Batch Create" onClose={onClose} minHeight="60vh" footer={<>
         <button style={{ ...btn('outline'), marginLeft: 'auto' }} onClick={startOver}>Start Another Batch</button>
-        <button style={btn('primary')} onClick={onClose}>Done</button>
+        <button data-nx-keeps="" style={btn('primary')} onClick={onClose}>Done</button>
       </>}>
         <div role="status" style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginBottom: 14, fontFamily: FONT }}>
           <CheckCircle2 size={22} style={{ color: NX.green, flexShrink: 0 }} />

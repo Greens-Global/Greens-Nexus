@@ -76,7 +76,7 @@ export default function EnrolPhone({ employees = [], onClose, toastErr }) {
           <Smartphone size={18} style={{ color: 'var(--pine)' }} />
           <strong style={{ fontSize: 15 }}>Enroll a Phone</strong>
           <div style={{ flex: 1 }} />
-          <button onClick={guard.requestClose} style={{ background: 'none', border: 0, cursor: 'pointer', color: 'var(--muted)' }}><X size={18} /></button>
+          <button data-nx-asks="" aria-label="Close" onClick={guard.requestClose} style={{ background: 'none', border: 0, cursor: 'pointer', color: 'var(--muted)' }}><X size={18} /></button>
         </div>
 
         {!pairing ? (
@@ -121,7 +121,7 @@ export default function EnrolPhone({ employees = [], onClose, toastErr }) {
             </div>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 14 }}>
               <button className="secondary-btn" onClick={() => { setPairing(null); setEmail(''); }} style={{ fontSize: 12 }}>Enroll Another</button>
-              <button className="primary-btn" onClick={onClose} style={{ fontSize: 12 }}>Done</button>
+              <button data-nx-keeps="" className="primary-btn" onClick={onClose} style={{ fontSize: 12 }}>Done</button>
             </div>
           </>
         )}

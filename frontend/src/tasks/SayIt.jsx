@@ -81,7 +81,7 @@ export default function SayIt({ people, myEmail, snapshot, onFill, compact = fal
         </div>
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
           <button type="button" onClick={cancel} style={btn('ghost')}>Cancel</button>
-          <button type="button" onClick={() => d.stop()} style={btn('primary')}>Done</button>
+          <button data-nx-keeps="" type="button" onClick={() => d.stop()} style={btn('primary')}>Done</button>
         </div>
       </div>
     );

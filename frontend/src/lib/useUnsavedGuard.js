@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { isBypassing } from './dialogGuard';
+import { isBypassing, confirmDiscard, hasDirtyDialog } from './dialogGuard';
 
 // Shared "did this modal get closed with unsaved changes" guard for the many
 // hand-rolled modals across Nexus that don't go through one of the module
@@ -15,7 +15,7 @@ import { isBypassing } from './dialogGuard';
 //   const guard = useUnsavedGuard(dirty, onClose, onSave);
 //   <div className="modal-overlay" onClick={e => { if (e.target === e.currentTarget) guard.requestClose(); }}>
 //     ...
-//     <button onClick={guard.requestClose}><X/></button>
+//     <button onClick={guard.requestClose} aria-label="Close" data-nx-asks=""><X/></button>
 //   </div>
 //   {guard.confirming && <UnsavedChangesPrompt onKeepEditing={guard.keepEditing} onDiscard={onClose} onSave={onSave ? guard.saveAndClose : undefined} saving={guard.saving} />}
 export function useUnsavedGuard(dirty, onClose, onSave) {
@@ -25,7 +25,11 @@ export function useUnsavedGuard(dirty, onClose, onSave) {
   const requestClose = useCallback(() => {
     // A Discard already confirmed by the app-wide guard (lib/dialogGuard.js)
     // replays the close with isBypassing() set - do not ask twice.
-    if (dirty && !isBypassing()) setConfirming(true); else onClose();
+    if (isBypassing()) { onClose(); return; }
+    if (dirty) { setConfirming(true); return; }
+    // Something typed the form did not count as a change (lib/dialogEdits.js).
+    if (hasDirtyDialog()) { confirmDiscard().then((ok) => { if (ok) onClose(); }); return; }
+    onClose();
   }, [dirty, onClose]);
 
   useEffect(() => {

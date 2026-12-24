@@ -59,7 +59,7 @@ export function ActivitySheet({ logs, canOpen, onOpen, onClose }) {
           {months.map((m, i) => <span key={m.month}><strong>{m.label}{i === 0 ? " so far" : ""}:</strong> {m.words}</span>)}
         </div>
       )}
-      <div className="cv-act-filters">
+      <div className="cv-act-filters" data-nx-noguard="">
         <label className="search-bar cv-dir-search">
           <Search size={13} style={{ flexShrink: 0 }} />
           <input placeholder="Search activity…" aria-label="Search activity" value={filter.query} onChange={(e) => setFilter((f) => ({ ...f, query: e.target.value }))} />

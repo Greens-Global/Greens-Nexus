@@ -136,7 +136,7 @@ export function ImportItemsModal({ onClose, onImport, onRestoreConflicts, custom
                 {importErr && <p style={{ fontSize:13, color:'var(--bad-fg)', margin:'8px 0 0' }}>{importErr}</p>}
               </div>
             )}
-            <div style={{ display:'flex', justifyContent:'flex-end' }}><button className="primary-btn" onClick={onClose}>Done</button></div>
+            <div style={{ display:'flex', justifyContent:'flex-end' }}><button data-nx-keeps="" className="primary-btn" onClick={onClose}>Done</button></div>
           </>
         ) : (
           <>

@@ -81,7 +81,7 @@ export function AddItemModal({ onClose, onSave, initial = {}, types = ITEM_TYPES
       </span>}
       footer={<>
         {added > 0 && <span style={{ marginRight: 'auto', fontSize: 13, color: 'var(--muted)' }}>{added} added so far</span>}
-        <button className="secondary-btn" onClick={onClose} disabled={saving}>{added ? 'Done' : 'Cancel'}</button>
+        <button data-nx-keeps="" className="secondary-btn" onClick={onClose} disabled={saving}>{added ? 'Done' : 'Cancel'}</button>
         {allowAddAnother && (
           <button className="secondary-btn" disabled={!ready} onClick={() => submit(true)}>Save and Add Another</button>
         )}

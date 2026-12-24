@@ -47,7 +47,7 @@ export default function NewPostSheet({ property = ALL_PROPERTIES, onClose }) {
             <p style={{ fontSize: FS.read, color: C.gray900, margin: '0 0 12px' }}>Posted to {posted}. It shows on the Google profile once Google has checked it.</p>
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="button" className="primary-btn" onClick={() => { setPosted(''); setRound((n) => n + 1) }}>Post Another</button>
-              <button type="button" className="secondary-btn" onClick={onClose}>Done</button>
+              <button data-nx-keeps="" type="button" className="secondary-btn" onClick={onClose}>Done</button>
             </div>
           </div>
         ) : (

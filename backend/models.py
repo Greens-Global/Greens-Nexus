@@ -9362,8 +9362,10 @@ class PerfGoal(Base):
 
 
 class PerfGoalCheckin(Base):
-    """One progress check-in on a goal - the value, the status and a note.
-    Append-only: the goal's history."""
+    """One progress check-in on a goal - the value, the status and a note: the
+    goal's history. Whoever wrote one may correct it (Neil, 12/22/2026) and
+    `edited_at` says so; nobody else's words are ever changed and none is
+    deleted."""
     __tablename__ = "hr_perf_goal_checkins"
     id          = Column(String, primary_key=True)                     # uuid
     goal_id     = Column(String, nullable=False, index=True)
@@ -9372,6 +9374,7 @@ class PerfGoalCheckin(Base):
     value       = Column(Float, nullable=True)                         # the measure after this check-in
     status      = Column(String, default="")                           # the status after this check-in
     note        = Column(Text, default="")
+    edited_at   = Column(String, default="")                           # corrected by its author, '' = as written
 
 
 class PerfOneOnOne(Base):
@@ -9413,6 +9416,7 @@ class PerfMeeting(Base):
     notes_at         = Column(String, default="")
     done_at          = Column(String, default="")
     agenda_nudged_at = Column(String, default="")                      # "your 1:1 tomorrow has no agenda" sent
+    moved_from       = Column(String, default="")                      # the series' own slot (UTC) when only this one was moved
     created_at       = Column(String, default="")
 
 

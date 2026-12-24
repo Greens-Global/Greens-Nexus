@@ -157,7 +157,7 @@ export function ImportModal({ employees, busy, onImport, onClose }) {
           </ul>
         )}
         <div style={{ display: 'flex', gap: 8, marginTop: 16, justifyContent: 'flex-end' }}>
-          <button type="button" className="secondary-btn" onClick={onClose}>{result ? 'Done' : 'Cancel'}</button>
+          <button data-nx-keeps="" type="button" className="secondary-btn" onClick={onClose}>{result ? 'Done' : 'Cancel'}</button>
           {!result && (
             <button type="button" className="primary-btn" onClick={go} disabled={busy || !parsed?.rows.length}
               style={{ opacity: busy || !parsed?.rows.length ? 0.55 : 1 }}>{busy ? '…' : 'Import Shifts'}</button>

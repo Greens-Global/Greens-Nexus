@@ -85,7 +85,7 @@ export default function CleanUpSheet({ tasks, store, people, myEmail, onOpen, on
               </p>
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
-              <button type="button" onClick={done} disabled={busy} style={{ ...btn('primary'), opacity: busy ? 0.6 : 1 }}>
+              <button data-nx-keeps="" type="button" onClick={done} disabled={busy} style={{ ...btn('primary'), opacity: busy ? 0.6 : 1 }}>
                 <Check size={15} /> Done
               </button>
               <DateField value="" onChange={move} noPast quick placeholder="New Date" title="Pick a new due date" disabled={busy}

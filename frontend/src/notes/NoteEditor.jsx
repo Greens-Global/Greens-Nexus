@@ -165,7 +165,7 @@ function MediaStatus({ voice, dictation, busy, error, onDismiss }) {
       <div className="nt-rec is-listening" role="status">
         <span className="nt-rec-dot" aria-hidden="true" />
         <span className="nt-rec-text">{dictation.interim ? <i>{dictation.interim}</i> : 'Listening - start talking'}</span>
-        <button type="button" className="nt-rec-btn is-primary" onMouseDown={(e) => e.preventDefault()} onClick={dictation.stop}>Done</button>
+        <button data-nx-keeps="" type="button" className="nt-rec-btn is-primary" onMouseDown={(e) => e.preventDefault()} onClick={dictation.stop}>Done</button>
       </div>
     );
   }

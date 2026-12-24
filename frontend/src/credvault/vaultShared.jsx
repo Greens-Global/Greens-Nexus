@@ -79,8 +79,8 @@ export function Modal({ children, onClose, center = false, label = "" }) {
   useDialogFocus(panel);
   useEscapeLayer(() => onClose());
   return (
-    <div className="cv-modal-overlay">
-      <div className="cv-modal-backdrop" onClick={onClose} />
+    <div className="cv-modal-overlay" data-nx-backdrop="">
+      <div className="cv-modal-backdrop" data-nx-scrim="" onClick={onClose} />
       {/* 72% of the screen (CLAUDE.md popup rule) via .nx-popup. */}
       <div className={`cv-modal cv-root nx-popup${center ? " nx-center" : ""}`} role="dialog" aria-modal="true" aria-label={label || undefined}
         ref={panel} tabIndex={-1} onKeyDown={trapTab}>

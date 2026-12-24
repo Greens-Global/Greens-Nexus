@@ -130,7 +130,7 @@ export default function FieldTicketSheet({ project, today, onClose, onSent }) {
             <b>Saved on This Phone</b>
             <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>The ticket, its photos and the signature are kept here and go out when there is signal.</span>
             <SyncState id={queued} />
-            <div><button className="primary-btn" onClick={() => onSent?.(null)}>Done</button></div>
+            <div><button data-nx-keeps="" className="primary-btn" onClick={() => onSent?.(null)}>Done</button></div>
           </div>
         ) : (
           <div className="nx-scroll nx-fill" style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14, minHeight: 0 }}>

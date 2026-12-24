@@ -4,6 +4,7 @@ import { BFF_MODE, csrfToken, bffLogin } from './bffAuth';
 import { rewriteResponseText, restoreRequestBody, fromViewUrl } from './lib/storageView';
 import { sessionDead401 } from './lib/session401';
 import { isDevRefusal, markRefused } from './lib/devSite';
+import { noteWrite } from './lib/dialogEdits';
 
 // Recover a dead session app-wide. When even a FORCE-refreshed token still 401s,
 // MSAL's silent hidden-iframe renewal is failing - modern browsers block the
@@ -311,7 +312,19 @@ export function withFreshReads(fn) {
 }
 const freshPath = (path) => (/[?&]fresh=/.test(path) ? path : `${path}${path.includes('?') ? '&' : '?'}fresh=1`);
 
+// Every write tells the popups what it carried (lib/dialogEdits.js), so what is
+// saved is no longer asked about when the popup closes.
 async function req(path, options = {}, attempt = 1, tokenRefreshed = false) {
+  if (attempt > 1 || tokenRefreshed || (options.method || 'GET').toUpperCase() === 'GET') return send(path, options, attempt, tokenRefreshed);
+  const landed = noteWrite(path, options.body);
+  try {
+    const out = await send(path, options, attempt, tokenRefreshed);
+    landed();
+    return out;
+  } catch (e) { landed.failed(); throw e; }
+}
+
+async function send(path, options, attempt, tokenRefreshed) {
   if (_freshReads > 0 && attempt === 1 && !tokenRefreshed && (!options.method || options.method === 'GET') && freshScoped(path)) path = freshPath(path);
   const authHeader = await getAuthHeader(tokenRefreshed);
   const timeoutMs = options.timeoutMs ?? FETCH_TIMEOUT_MS;
@@ -3447,6 +3460,7 @@ export const api = {
   perfGoalCreate: (data) => req("/performance/goals", { method: "POST", body: JSON.stringify(data) }),
   perfGoalUpdate: (id, data) => req(`/performance/goals/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) }),
   perfGoalCheckin: (id, data) => req(`/performance/goals/${encodeURIComponent(id)}/checkins`, { method: "POST", body: JSON.stringify(data) }),
+  perfCheckinUpdate: (goalId, id, data) => req(`/performance/goals/${encodeURIComponent(goalId)}/checkins/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) }),
   perfGoalArchive: (id, restore = false) => req(`/performance/goals/${encodeURIComponent(id)}/archive?restore=${restore ? "true" : "false"}`, { method: "POST" }),
   perfTeam: () => req("/performance/team"),
   perfPeople: () => req("/performance/people"),
@@ -3454,6 +3468,7 @@ export const api = {
   // The teammate's page, goals answered, wins and KPIs (12/21/2026) - perf_wins.py, perf_kpis.py.
   perfHome: () => req("/performance/home"),
   perfWinAdd: (text) => req("/performance/wins", { method: "POST", body: JSON.stringify({ text }) }),
+  perfWinUpdate: (id, text) => req(`/performance/wins/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ text }) }),
   perfWinRemove: (id) => req(`/performance/wins/${encodeURIComponent(id)}`, { method: "DELETE" }),
   perfGoalAccept: (id) => req(`/performance/goals/${encodeURIComponent(id)}/accept`, { method: "POST" }),
   perfGoalTalk: (id, note = "") => req(`/performance/goals/${encodeURIComponent(id)}/talk`, { method: "POST", body: JSON.stringify({ note }) }),
@@ -3469,12 +3484,14 @@ export const api = {
   perfOneOnOne: (id) => req(`/performance/one-on-ones/${encodeURIComponent(id)}`),
   perfOneOnOneCreate: (data) => req("/performance/one-on-ones", { method: "POST", body: JSON.stringify(data), timeoutMs: 60000 }),
   perfOneOnOneEnd: (id) => req(`/performance/one-on-ones/${encodeURIComponent(id)}/end`, { method: "POST", timeoutMs: 60000 }),
+  perfOneOnOneMove: (id, data) => req(`/performance/one-on-ones/${encodeURIComponent(id)}/reschedule`, { method: "POST", body: JSON.stringify(data), timeoutMs: 60000 }),
   perfMeetingUpdate: (id, data) => req(`/performance/meetings/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) }),
   perfAgendaAdd: (meetingId, text) => req(`/performance/meetings/${encodeURIComponent(meetingId)}/agenda`, { method: "POST", body: JSON.stringify({ text }) }),
   perfAgendaUpdate: (id, data) => req(`/performance/agenda/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) }),
   perfAgendaRemove: (id) => req(`/performance/agenda/${encodeURIComponent(id)}`, { method: "DELETE" }),
   perfActionAdd: (meetingId, data) => req(`/performance/meetings/${encodeURIComponent(meetingId)}/actions`, { method: "POST", body: JSON.stringify(data) }),
   perfActionUpdate: (id, data) => req(`/performance/actions/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) }),
+  perfActionRemove: (id) => req(`/performance/actions/${encodeURIComponent(id)}`, { method: "DELETE" }),
   perfSettings: (company = "") => req(`/performance/settings?company=${encodeURIComponent(company || "")}`),
   perfSettingsSave: (data) => req("/performance/settings", { method: "PUT", body: JSON.stringify(data) }),
   // KPI scorecards per department (Charmi, 10/30/2026) - routers/perf_scorecards.py.

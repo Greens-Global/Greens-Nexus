@@ -108,6 +108,23 @@ async def github_webhook(request: Request, background_tasks: BackgroundTasks,
     except ValueError:
         return {"ok": True}
 
+    # ── Another project (merge_chat.PROJECTS): its merge is announced in
+    # Teams and nothing else - no bell, no What's New draft, no Build Mode pin
+    # (its PR numbers are not ours).
+    import merge_chat
+    repo = merge_chat.project_of((payload.get("repository") or {}).get("full_name"))
+    if repo != merge_chat.NEXUS:
+        pr = payload.get("pull_request") or {}
+        base_ref = ((pr.get("base") or {}).get("ref") or "")
+        if (not repo or event != "pull_request" or payload.get("action") != "closed"
+                or not pr.get("merged") or base_ref not in _SITE_FOR_BRANCH
+                or deployment_branch() == "dev"):
+            return {"ok": True, "ignored": repo or "unknown repository"}
+        row = await asyncio.to_thread(merge_chat.queue, db, pr, base_ref, repo)
+        if row is not None:
+            background_tasks.add_task(merge_chat.deliver_now, row.id)
+        return {"ok": True, "repo": repo, "branch": base_ref}
+
     # ── A push straight to the tracked branch: draft, nobody to announce ──
     if event == "push":
         branch = str(payload.get("ref") or "").removeprefix("refs/heads/")
@@ -135,7 +152,6 @@ async def github_webhook(request: Request, background_tasks: BackgroundTasks,
     # production alone: dev may not post to Teams (dev_guard.py). Queued off
     # the loop; the post goes after the answer.
     if env_branch != "dev":
-        import merge_chat
         row = await asyncio.to_thread(merge_chat.queue, db, pr, base_ref)
         if row is not None:
             background_tasks.add_task(merge_chat.deliver_now, row.id)
