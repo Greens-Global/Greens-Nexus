@@ -1694,6 +1694,65 @@ class PushPageTests(_Base):
         self.assertEqual(r.status_code, 409, r.text)
         self.assertIn("caught up", r.json()["detail"])
 
+    # 12/24/2026 (Priyanka: "is not working as expected"): a push edits the
+    # entry, so the ledger drops its copy (a new id when it is stored again).
+    # Undo and Edit & Push Again read the line from Intacct then.
+    def _pushed_and_gone_from_the_ledger(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        b = self.fake.batches.pop("5001")
+        b["head"]["RECORDNO"] = "1294340"
+        for line in b["lines"]:
+            line["BATCHNO"] = "1294340"
+        self.fake.batches["1294340"] = b
+        self._push_now([self._propose()["id"]])
+        real = accounting._acct_get
+
+        async def gone(path, params):
+            if path.endswith("/entry") and params.get("id") == ENTRY_A:
+                raise accounting.UpstreamError(404, "Accounting service: entry not found")
+            return await real(path, params)
+        accounting._acct_get = gone            # tearDown puts the real one back
+        return self._history()["rows"][0]
+
+    def _accounts_in_intacct(self):
+        return [line["ACCOUNTNO"] for line in self.fake.batches["1294340"]["lines"]]
+
+    def test_undo_when_the_ledger_no_longer_has_the_pushed_entry(self):
+        log = self._pushed_and_gone_from_the_ledger()
+        self.assertEqual(self._accounts_in_intacct(), ["61000", "11000"])
+        r = self.client.post(f"/accounting/ask/push-log/{log['id']}/undo")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(len(self.fake.updates()), 1)       # staged only
+        res = self.client.post("/accounting/ask/reviews/push-now", json={"ids": r.json()["reviewIds"]})
+        self.assertEqual([x["outcome"] for x in res.json()["results"]], ["edited"], res.text)
+        self.assertEqual(self._accounts_in_intacct(), ["63501", "11000"])
+        self.assertEqual([x["TRX_AMOUNT"] for x in self.fake.batches["1294340"]["lines"]], ["3000.00", "3000.00"])
+        self.assertEqual(self._history()["rows"][1]["undo"]["state"], "pushed")
+
+    def test_edit_when_the_ledger_no_longer_has_the_pushed_entry(self):
+        log = self._pushed_and_gone_from_the_ledger()
+        r = self.client.post(f"/accounting/ask/push-log/{log['id']}/edit", json={"lines": [{"reviewId": log["lines"][0]["reviewId"], "account": {"id": "40100"}}]})
+        self.assertEqual(r.status_code, 200, r.text)
+        res = self.client.post("/accounting/ask/reviews/push-now", json={"ids": r.json()["reviewIds"]})
+        self.assertEqual([x["outcome"] for x in res.json()["results"]], ["edited"], res.text)
+        self.assertEqual(self._accounts_in_intacct(), ["40100", "11000"])
+
+    def test_undo_is_refused_when_the_line_was_changed_again_in_intacct(self):
+        log = self._pushed_and_gone_from_the_ledger()
+        self.fake.batches["1294340"]["lines"][0]["ACCOUNTNO"] = "70000"
+        r = self.client.post(f"/accounting/ask/push-log/{log['id']}/undo")
+        self.assertEqual(r.status_code, 409, r.text)
+        self.assertEqual(len(self.fake.updates()), 1)
+
+    def test_a_held_entry_is_found_under_failed(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        assumptions.AMA_BOOKS_CLOSED_THROUGH = "2026-09-30"
+        rv = self._propose()
+        res = self.client.post("/accounting/ask/reviews/push-now", json={"ids": [rv["id"]]})
+        self.assertEqual([x["outcome"] for x in res.json()["results"]], ["held"], res.text)
+        h = self._history("?outcome=failed")
+        self.assertEqual([(x["outcome"], x["group"], x["mayUndo"]) for x in h["rows"]], [("held", "failed", False)])
+
     def test_a_field_empty_before_cannot_be_undone_here(self):
         assumptions.AMA_PUSH_TO_INTACCT = True
         self._push_now([self._propose(partyKind="vendor", partyId="V05126", partyName="Home Depot")["id"]])
