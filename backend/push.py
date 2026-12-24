@@ -33,6 +33,12 @@ Design calls
   - A send waits SEND_TIMEOUT seconds at most; one hung push service must
     not hold the whole outbox (the loop awaits the thread).
   - Workflows > Automations lists the loop as `push`; off = the outbox waits.
+  - iPhone (Dec 2026): the same outbox row also goes to every iPhone the
+    person registered (nexus_apns_devices, apns.py) - one pipeline, two
+    senders. Each side is on only with its own settings (VAPID for the
+    browsers, APNS_* for the iPhone): a person is queued when they have a
+    device on a side that is on. The row carries the bell's type and ref_id
+    for the iPhone payload. A token Apple says is gone is deleted.
 """
 from __future__ import annotations
 
@@ -45,6 +51,7 @@ from datetime import datetime, timezone
 from sqlalchemy import event
 from sqlalchemy.orm import Session
 
+import apns
 import database
 import dev_guard
 import job_switch
@@ -69,24 +76,36 @@ def configured() -> bool:
     return all(os.getenv(k, "").strip() for k in (VAPID_PRIVATE, VAPID_PUBLIC, VAPID_SUBJECT))
 
 
+def any_configured() -> bool:
+    """Either sender is on: Web Push (VAPID) or the iPhone (APNs)."""
+    return configured() or apns.configured()
+
+
 def public_key() -> str:
     return os.getenv(VAPID_PUBLIC, "").strip()
 
 
 # ── queueing ────────────────────────────────────────────────────────────────
 
-def queue_push(db: Session, recipients: list, title: str, body: str, url: str = "", tag: str = "") -> int:
-    """Write one outbox row per recipient who has at least one live device.
-    Returns the rows written. Does not commit: the caller's transaction does
-    (the after_insert hook runs inside the notice's own flush)."""
-    if not configured():
+def queue_push(db: Session, recipients: list, title: str, body: str, url: str = "", tag: str = "",
+               ntype: str = "", ref_id: str = "") -> int:
+    """Write one outbox row per recipient who has at least one live device
+    (a browser while Web Push is on, an iPhone while APNs is on). Returns the
+    rows written. Does not commit: the caller's transaction does (the
+    after_insert hook runs inside the notice's own flush)."""
+    if not any_configured():
         return 0
     emails = sorted({(e or "").strip().lower() for e in (recipients or []) if (e or "").strip()})
     if not emails:
         return 0
-    subscribed = {r[0] for r in db.query(models.NexusPushSubscription.email)
-                  .filter(models.NexusPushSubscription.email.in_(emails),
-                          models.NexusPushSubscription.disabled.is_(False)).distinct().all()}
+    subscribed: set = set()
+    if configured():
+        subscribed |= {r[0] for r in db.query(models.NexusPushSubscription.email)
+                       .filter(models.NexusPushSubscription.email.in_(emails),
+                               models.NexusPushSubscription.disabled.is_(False)).distinct().all()}
+    if apns.configured():
+        subscribed |= {r[0] for r in db.query(models.NexusApnsDevice.email)
+                       .filter(models.NexusApnsDevice.email.in_(emails)).distinct().all()}
     now = _now_iso()
     n = 0
     for em in emails:
@@ -94,7 +113,8 @@ def queue_push(db: Session, recipients: list, title: str, body: str, url: str = 
             continue
         db.add(models.NexusPushOutbox(id=f"po_{uuid.uuid4().hex}", email=em, title=(title or "")[:200],
                                       body=(body or "")[:500], url=(url or "")[:500], tag=(tag or "")[:80],
-                                      created_at=now, sent_at="", error=""))
+                                      created_at=now, sent_at="", error="",
+                                      ntype=(ntype or "")[:80], ref_id=(ref_id or "")[:200]))
         n += 1
     return n
 
@@ -129,7 +149,7 @@ def _queue_for_notice(mapper, connection, target):   # noqa: ARG001 - SQLAlchemy
     the notice's own transaction aborted, so the except below could not keep
     its promise - with the savepoint the push row is what rolls back, and the
     bell still commits."""
-    if not configured():
+    if not any_configured():
         return
     rcpt = (target.recipient or "").strip().lower()
     if not rcpt:
@@ -140,7 +160,8 @@ def _queue_for_notice(mapper, connection, target):   # noqa: ARG001 - SQLAlchemy
         # rows - the outer transaction (the bell) is never touched.
         sess = Session(bind=connection, join_transaction_mode="create_savepoint")
         try:
-            queue_push(sess, [rcpt], target.title or "Nexus", target.body or "", _url_for(target), _tag_for(target))
+            queue_push(sess, [rcpt], target.title or "Nexus", target.body or "", _url_for(target), _tag_for(target),
+                       ntype=target.type or "", ref_id=target.ref_id or "")
             sess.commit()
         except Exception:
             sess.rollback()
@@ -179,12 +200,15 @@ def _send_one(sub: models.NexusPushSubscription, payload: dict) -> tuple[bool, s
 
 def _send_batch(db: Session | None = None) -> int:
     """One pass over the outbox: send every waiting row to each of the
-    person's live devices. Returns the rows handled. Runs in a thread."""
-    if not configured() or job_switch.off("push"):
+    person's live devices - browsers (Web Push) and iPhones (APNs). Returns
+    the rows handled. Runs in a thread."""
+    if not any_configured() or job_switch.off("push"):
         return 0
     own = db is None
     db = db or database.SessionLocal()
     handled = 0
+    client = None       # one HTTP/2 connection to Apple for the whole pass (False = could not open)
+    client_err = ""
     try:
         rows = (db.query(models.NexusPushOutbox).filter(models.NexusPushOutbox.sent_at == "")
                 .order_by(models.NexusPushOutbox.created_at).limit(BATCH).all())
@@ -193,10 +217,14 @@ def _send_batch(db: Session | None = None) -> int:
         emails = sorted({r.email for r in rows})
         subs = (db.query(models.NexusPushSubscription)
                 .filter(models.NexusPushSubscription.email.in_(emails),
-                        models.NexusPushSubscription.disabled.is_(False)).all())
+                        models.NexusPushSubscription.disabled.is_(False)).all()) if configured() else []
         by_email: dict = {}
         for s in subs:
             by_email.setdefault(s.email, []).append(s)
+        phones: dict = {}
+        if apns.configured():
+            for d in db.query(models.NexusApnsDevice).filter(models.NexusApnsDevice.email.in_(emails)).all():
+                phones.setdefault(d.email, []).append(d)
         now = _now_iso()
         dead: set = set()   # subscriptions deleted or disabled earlier in THIS pass: not sent to again
         for row in rows:
@@ -227,6 +255,29 @@ def _send_batch(db: Session | None = None) -> int:
                         sub.disabled = True
                         dead.add(sub.id)
                     errors.append(err)
+            for dev in phones.get(row.email, []):
+                if dev.id in dead:
+                    continue
+                if client is None:
+                    try:
+                        client = apns.make_client()
+                    except Exception as e:   # h2 missing, say so on the row; the browsers still went
+                        client, client_err = False, f"apns client: {e}"[:300]
+                if client is False:
+                    dev.last_error = client_err
+                    errors.append(client_err)
+                    continue
+                apayload = apns.payload_for(row.title, row.body, row.url or "/", row.ntype or "", row.ref_id or "")
+                with dev_guard.allow_push():
+                    ok, err, gone = apns.send(client, dev, apayload)
+                if ok:
+                    dev.last_error = ""
+                elif gone:
+                    db.delete(dev)
+                    dead.add(dev.id)
+                else:
+                    dev.last_error = err
+                    errors.append(err)
             row.sent_at = now
             row.error = "; ".join(errors)[:500]
             handled += 1
@@ -237,6 +288,11 @@ def _send_batch(db: Session | None = None) -> int:
         print(f"[push] send pass failed: {e}")
         return handled
     finally:
+        if client:
+            try:
+                client.close()
+            except Exception:   # noqa: BLE001
+                pass
         if own:
             db.close()
 

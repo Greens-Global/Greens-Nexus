@@ -1787,6 +1787,9 @@ def _run_migrations():
             "ALTER TABLE leases ADD COLUMN space VARCHAR DEFAULT ''",
             # A Time Sheet closed early (Neil, 12/16/2026) - see the Postgres list.
             "ALTER TABLE timesheet_reviews ADD COLUMN closed_early JSON DEFAULT '{}'",
+            # iPhone push (APNs, Dec 2026): the bell's type and ref_id ride the outbox - see the Postgres list.
+            "ALTER TABLE nexus_push_outbox ADD COLUMN ntype VARCHAR DEFAULT ''",
+            "ALTER TABLE nexus_push_outbox ADD COLUMN ref_id VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -2981,6 +2984,12 @@ def _run_migrations():
         # models.NexusPushSubscription / NexusPushOutbox, push.py.
         "ALTER TABLE nexus_push_subscriptions ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE nexus_push_outbox ENABLE ROW LEVEL SECURITY",
+        # iPhone push (APNs, Dec 2026): the app's device tokens (new table -
+        # RLS per CLAUDE.md) and the bell's type / ref_id on each outbox row,
+        # which the iPhone payload carries. models.NexusApnsDevice, apns.py.
+        "ALTER TABLE nexus_apns_devices ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE nexus_push_outbox ADD COLUMN IF NOT EXISTS ntype VARCHAR DEFAULT ''",
+        "ALTER TABLE nexus_push_outbox ADD COLUMN IF NOT EXISTS ref_id VARCHAR DEFAULT ''",
         # HR life events (Neil, Oct 8): hiring packet / promotion / separation
         # through Nexus Sign, filed to the person's Egnyte folder. New tables -
         # RLS per CLAUDE.md. models.HrPacketSetting, models.HrLifeEvent.
@@ -5397,12 +5406,17 @@ async def lifespan(app: FastAPI):
         # bell feeds. Started only when the three VAPID settings exist, so a
         # server without keys spends nothing and says so once.
         try:
+            # iPhone push (APNs, Dec 2026) rides the same outbox: the loop
+            # starts when either sender is configured (APNS_KEY_ID /
+            # APNS_TEAM_ID / APNS_KEY or APNS_KEY_PATH for the iPhone).
+            import apns as _apns_mod
             import push as _push_mod
-            if _push_mod.configured():
+            if _push_mod.any_configured():
                 _tasks.append(_a.create_task(_push_mod.push_loop()))
-                print("[startup] web push on")
+                print(f"[startup] push on (web {'on' if _push_mod.configured() else 'off'}, "
+                      f"iPhone {'on' if _apns_mod.configured() else 'off'})")
             else:
-                print("[startup] web push off (NEXUS_VAPID_* not set)")
+                print("[startup] push off (NEXUS_VAPID_* and APNS_* not set)")
         except Exception as e:
             print(f"[startup] web push loop skipped: {e}")
         try:
@@ -5499,6 +5513,15 @@ async def lifespan(app: FastAPI):
             _tasks.append(_a.create_task(noshow_loop()))
         except Exception as e:
             print(f"[startup] no-show loop skipped: {e}")
+        try:
+            # Punch reminders (Neil, Dec 18 2026): every minute, a bell to the
+            # WORKER at start + 5 with no clock-in and at end + 30 still
+            # clocked in - once per shift, pushed to their phone. See
+            # punch_reminders.py.
+            from punch_reminders import punch_reminder_loop
+            _tasks.append(_a.create_task(punch_reminder_loop()))
+        except Exception as e:
+            print(f"[startup] punch reminder loop skipped: {e}")
         try:
             # Live overtime alert (Oct 17 2026): every five minutes, a quiet
             # bell to the manager when someone clocked in nears daily ('ca')
@@ -6167,6 +6190,13 @@ def health():
             return _p.configured()
         except Exception:
             return False
+
+    def _apns_health() -> bool:
+        try:
+            import apns as _ap
+            return _ap.configured()
+        except Exception:
+            return False
     return {"status": "ok",
             "secrets": {"vault_key": secret_box.KEY_CONFIGURED,
                         "app_url_explicit": bool(os.getenv("NEXUS_APP_URL", "").strip()),
@@ -6183,7 +6213,10 @@ def health():
                         "intacct_direct": intacct_client.configured(),
                         # Web Push to installed phones (push.py): the three
                         # NEXUS_VAPID_* settings. Off = the bell only.
-                        "push": _push_health()}}
+                        "push": _push_health(),
+                        # iPhone push (apns.py): APNS_KEY_ID, APNS_TEAM_ID and
+                        # APNS_KEY / APNS_KEY_PATH. Off = the iPhone gets the bell only.
+                        "apns": _apns_health()}}
 
 
 @app.get("/health/ready")

@@ -10228,6 +10228,26 @@ class NexusPushOutbox(Base):
     created_at  = Column(String, default="", index=True)
     sent_at     = Column(String, default="", index=True)           # '' = waiting
     error       = Column(String, default="")
+    # The bell row's type and ref_id (Dec 2026): the iPhone payload carries
+    # them so the app can group (thread-id) and route a tap. '' on older rows.
+    ntype       = Column(String, default="")
+    ref_id      = Column(String, default="")
+
+
+# Apple Push for the Nexus iPhone app (punch reminders + every bell, Dec 2026):
+# one row per device token the app registered (POST /push/apns), removed at
+# sign-out (POST /push/apns/remove) or when Apple says the token is gone.
+# push.py sends each outbox row to these beside the Web Push subscriptions.
+class NexusApnsDevice(Base):
+    __tablename__ = "nexus_apns_devices"
+    id          = Column(String, primary_key=True)                 # ad_ + hex
+    email       = Column(String, nullable=False, index=True)       # lowercased
+    token       = Column(String, nullable=False, unique=True)      # hex device token
+    bundle_id   = Column(String, default="")                       # com.greensglobal.nexus[.beta|.dev]
+    environment = Column(String, default="production")             # sandbox | production
+    created_at  = Column(String, default="")
+    updated_at  = Column(String, default="")
+    last_error  = Column(String, default="")
 
 
 class DocFormEntry(Base):

@@ -7,6 +7,8 @@ sqlalchemy==2.0.35
 psycopg2-binary==2.9.9
 python-multipart==0.0.31
 httpx==0.27.0
+# HTTP/2 for httpx - Apple Push (apns.py) accepts HTTP/2 only (iPhone push, Dec 2026).
+h2==4.1.0
 python-dotenv==1.2.2
 openpyxl==3.1.2
 pillow==12.3.0

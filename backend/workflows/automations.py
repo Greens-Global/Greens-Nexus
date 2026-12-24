@@ -160,6 +160,10 @@ def jobs() -> list[dict]:
              "shifts:shift-weather"),
         _job("noshow", "No-Show Scan", "One bell per team and day for anyone not clocked in past start + grace.",
              "Every minute", "shifts:shift-attendance"),
+        _job("punch_reminders", "Punch Reminders",
+             "A bell and phone push to the worker 5 minutes after a shift starts with no clock-in, and 30 "
+             "minutes after it ends while still clocked in. Once per shift.", "Every minute",
+             "shifts:shift-attendance"),
         _job("meal_watch", "Meal Break Reminder", "The California meal reminder at 4.5 hours.", "Every minute",
              "shifts:shift-attendance"),
         _job("overtime_watch", "Overtime Alert", "A quiet bell when someone clocked in nears overtime.",

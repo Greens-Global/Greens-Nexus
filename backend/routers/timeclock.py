@@ -1645,6 +1645,11 @@ def punch(body: PunchIn, request: Request,
             timesheet_review.after_live_punch(db, email, row.local_date)
         except Exception as _ce_err:  # noqa: BLE001 - a notice never costs a punch
             print(f"[timesheet-review] closed-early notice for {email}: {_ce_err}")
+    if body.kind in ("in", "out"):
+        # Punch reminders (punch_reminders.py): the clock-in / clock-out
+        # reminder this punch answers is settled. Never raises.
+        import punch_reminders
+        punch_reminders.settle_on_punch(db, email, body.kind)
     db.commit()
     return {"punch": _serialize(row), "allowed": _allowed_kinds(body.kind),
             "firstInToday": first_in_today, "promptEod": prompt_eod,
