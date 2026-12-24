@@ -2535,7 +2535,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
                 {showPay && isFixed && <th title="What the day does to the salary: a deduction, weekend pay or Extra Time">Effect on Pay</th>}
                 {showPay && !isFixed && <th title="The rate in effect that day">{data.contractor ? 'Rate' : 'Pay Rate'}</th>}
                 {showPay && !isFixed && <th>{data.contractor ? 'Amount' : 'Wage'}</th>}
-                <th><span className="dk-sr-only">Actions</span></th>
+                <th className="ts-act"><span className="dk-sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>

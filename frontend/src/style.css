@@ -10557,6 +10557,9 @@ body:has(.apv-phone) { overflow-x: clip; }
 .ts-num-warn { color: #b45309; font-weight: 700; }
 .ts-num-bad { color: #b91c1c; font-weight: 700; }
 .ts-grid td.ts-act { text-align: right; width: 1%; }
+/* Pinned right like Date on the left: a wide month (an India contractor's Credit, Pool and Extra Time) scrolls between them and never hides Edit (Neil, 12/23/2026). */
+.ts-grid td.ts-act, .ts-grid th.ts-act { position: sticky; right: 0; z-index: 2; box-shadow: inset 1px 0 0 var(--wk-line2); }
+.ts-grid th.ts-act { z-index: 4; }
 .ts-acts { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
 .ts-btn { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border-radius: 999px; border: 1.5px solid color-mix(in srgb, var(--wk-brand) 40%, transparent); background: var(--card); color: var(--wk-brand-ink); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
 .ts-btn:hover { background: color-mix(in srgb, var(--wk-brand) 8%, var(--card)); }

@@ -93,5 +93,60 @@ class MergeTests(unittest.TestCase):
         self.assertEqual(e.m365_sync["base"]["country"], "IN")
 
 
+class _Denied:
+    is_success = False
+    status_code = 403
+    text = '{"error":{"code":"Authorization_RequestDenied","message":"Insufficient privileges to complete the operation."}}'
+
+
+class AdminAccountTests(unittest.TestCase):
+    """An account with an Entra admin role: Microsoft refuses an app's write of
+    its phones (Graph's sensitive properties) and the whole PATCH with them -
+    the rest is sent again without them (Neil, 12/23/2026)."""
+
+    def _graph_for_admin(self, calls):
+        def fake(url, headers=None, json=None, timeout=None):
+            calls.append(dict(json))
+            return _Denied() if set(json) & set(sync.ADMIN_LOCKED) else _Resp()
+        return fake
+
+    def test_the_rest_lands_and_the_phones_wait_with_the_reason(self):
+        calls = []
+        e = _emp(phone="949-555-0100", job_title="CEO", m365_sync={"base": {"phone": "", "job_title": ""}})
+        with mock.patch.object(sync.httpx, "patch", side_effect=self._graph_for_admin(calls)):
+            pushed = sync.push("tok", e, ["phone", "job_title"])
+        self.assertEqual(pushed, ["jobTitle"])
+        self.assertEqual(calls[-1], {"jobTitle": "CEO"})
+        self.assertEqual(e.m365_sync["base"]["job_title"], "CEO")
+        self.assertEqual(e.m365_sync["base"]["phone"], "")      # still waiting, so the next pull does not undo it
+        self.assertEqual(e.m365_sync["error"], sync.ADMIN_LOCKED_NOTE)
+
+    def test_only_phones_sends_nothing_twice(self):
+        calls = []
+        with mock.patch.object(sync.httpx, "patch", side_effect=self._graph_for_admin(calls)):
+            left = sync.patch_user("tok", "g1", {"mobilePhone": "1"})
+        self.assertEqual(left, ["mobilePhone"])
+        self.assertEqual(len(calls), 1)
+
+    def test_a_refusal_of_the_rest_still_raises(self):
+        with mock.patch.object(sync.httpx, "patch", return_value=_Denied()):
+            with self.assertRaises(RuntimeError):
+                sync.patch_user("tok", "g1", {"mobilePhone": "1", "jobTitle": "CEO"})
+
+    def test_a_save_reports_what_was_left_out(self):
+        from routers import hr
+        calls = []
+        e = _emp(first_name="Neil", last_name="K", phone="949-555-0100", office_phone="949-555-0101",
+                 job_title="CEO", department="", location="", employee_code="", employment_type="",
+                 company="", start_date="")
+        left = []
+        with mock.patch.object(sync.httpx, "patch", side_effect=self._graph_for_admin(calls)):
+            written = hr._graph_writeback("tok", e, None, left)
+        self.assertEqual(left, ["mobilePhone", "businessPhones"])
+        self.assertIn("jobTitle", written)
+        self.assertNotIn("mobilePhone", written)
+        self.assertNotIn("mobilePhone", calls[-1])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -67,7 +67,9 @@ async function openLeo() {
   await screen.findByRole('button', { name: 'Time & Scheduling' });
 }
 const tabNames = () => [...screen.getByRole('button', { name: 'Time & Scheduling' }).parentElement.querySelectorAll(':scope > button')].map(b => b.textContent.trim());
-const tab = (name) => fireEvent.click(screen.getByRole('button', { name }));
+// The record's own tab, not the module's header tab of the same name
+// (Performance is both since 12/23/2026).
+const tab = (name) => fireEvent.click(screen.getAllByRole('button', { name }).find(b => !b.classList.contains('module-tab-inline-btn')));
 
 describe('Person record - HR', () => {
   it('shows the tabs in the new order, with no More Details or Work Mode tab', async () => {
@@ -86,9 +88,9 @@ describe('Person record - HR', () => {
     expect(await screen.findByText('Their performance is open to their reporting line and HR.')).toBeTruthy();
   }, 30000);
 
-  it("the module's top bar reads People, Time, Hiring, Incidents, Exits, Checklists, Analytics, Reports (Neil, 12/10/2026)", async () => {
+  it("the module's top bar reads People, Time, Hiring, Incidents, Performance, Exits, Checklists, Analytics, Reports (Neil, 12/10/2026 and 12/23/2026)", async () => {
     await openLeo();
-    const order = ['People', 'Time', 'Hiring', 'Incidents', 'Exits', 'Checklists', 'Analytics', 'Reports', 'Tools'];
+    const order = ['People', 'Time', 'Hiring', 'Incidents', 'Performance', 'Exits', 'Checklists', 'Analytics', 'Reports', 'Tools'];
     const seen = screen.getAllByRole('button').map(b => b.textContent.trim()).filter(x => order.includes(x));
     expect([...new Set(seen)]).toEqual(order);
   }, 30000);
