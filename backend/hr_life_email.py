@@ -829,7 +829,9 @@ def intake_email(db: Session, ev: HrLifeEvent, link: str) -> tuple:
     import email_theme
     company, _location, _manager = _context(db, ev)
     ent = db.query(HrEntity).filter(HrEntity.id == ev.entity_id).first() if ev.entity_id else None
-    sender = hr_sender(ent, "invite", {"entity": company, "entityLogo": (ent.logo_url if ent else "") or ""})
+    lent = ent is not None and ent.name in SPEAKS_AS       # nothing to sign here: a GGCon hire reads Greens Global
+    company = SPEAKS_AS[ent.name] if lent else company
+    sender = hr_sender(ent, "completed", {"entity": company, "entityLogo": "" if lent else (ent.logo_url if ent else "") or ""})
     accent = email_theme.current().color("#15803d")
     first = escape(((ev.intake or {}).get("first_name") or (ev.subject_name or "").split(" ")[0] or "there"))
     role = escape((ev.inputs or {}).get("job_title") or "your new role")
@@ -865,7 +867,7 @@ def intake_email(db: Session, ev: HrLifeEvent, link: str) -> tuple:
 def intake_from(db: Session, ev: HrLifeEvent) -> dict:
     """The From name and Reply-To of that email, for role_change.send_emails."""
     ent = db.query(HrEntity).filter(HrEntity.id == ev.entity_id).first() if ev.entity_id else None
-    s = hr_sender(ent, "invite", {})
+    s = hr_sender(ent, "completed", {})
     return {"name": s["from"], "reply_to": s["email"]}
 
 
