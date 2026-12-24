@@ -49,16 +49,15 @@ export function allBranchKeys(roots, childrenOf, keyOf) {
   return out;
 }
 
-// Direct and indirect reports under a node.
+// Direct and indirect reports under a node. Each is counted once: two people
+// who report to each other must not send it round forever.
 export function countBelow(node, childrenOf) {
-  let n = 0;
-  const stack = [...(childrenOf(node) || [])];
+  const seen = new Set([node]);
+  const stack = [node];
   while (stack.length) {
-    const k = stack.pop();
-    n += 1;
-    for (const c of childrenOf(k) || []) stack.push(c);
+    for (const c of childrenOf(stack.pop()) || []) if (!seen.has(c)) { seen.add(c); stack.push(c); }
   }
-  return n;
+  return seen.size - 1;
 }
 
 // A principal reports to nobody by design (the server's list,

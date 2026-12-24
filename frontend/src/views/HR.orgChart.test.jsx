@@ -59,7 +59,10 @@ describe('Org chart externals and four-line cards', () => {
     const toggle = screen.getByRole('button', { name: /External Users/ });
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
     expect(within(toggle).getByText('1')).toBeTruthy();   // one active external; the deactivated one is not counted
-    fireEvent.click(toggle);
+    fireEvent.click(toggle);                                  // the list beside the chart (12/24/2026)
+    expect(within(screen.getByRole('region', { name: 'Organizational Chart' })).queryByText('Jane Doe')).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show everyone on the chart' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close External Users' }));
     const card = cardOf('Jane Doe');
     expect(card.textContent).toContain('Field · External');   // the designation rides the department line
     expect(within(card).getByText('Site Foreman')).toBeTruthy();
@@ -131,12 +134,12 @@ describe('Organizational Chart pass', () => {
   it('search finds by name or title and Enter steps through every match', async () => {
     await renderChart();
     const box = screen.getByRole('textbox', { name: 'Find a person on the chart' });
-    fireEvent.change(box, { target: { value: 'i' } });           // Val (Director), Mia
-    expect(screen.getByText('1 of 2')).toBeTruthy();
+    fireEvent.change(box, { target: { value: 'i' } });           // Val (Director), Mia, and Jane (Site Foreman), who is not showing
+    expect(screen.getByText('1 of 3')).toBeTruthy();
     fireEvent.keyDown(box, { key: 'Enter' });
-    expect(screen.getByText('2 of 2')).toBeTruthy();
+    expect(screen.getByText('2 of 3')).toBeTruthy();
     fireEvent.keyDown(box, { key: 'Enter', shiftKey: true });
-    expect(screen.getByText('1 of 2')).toBeTruthy();
+    expect(screen.getByText('1 of 3')).toBeTruthy();
     fireEvent.change(box, { target: { value: 'zzz' } });
     expect(screen.getByText('No match')).toBeTruthy();
   }, 20000);

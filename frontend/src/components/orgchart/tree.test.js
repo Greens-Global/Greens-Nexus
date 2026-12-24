@@ -28,4 +28,10 @@ describe('org chart tree helpers', () => {
     expect(clampZoom(9)).toBe(1.6);
     expect(clampZoom(1.23456)).toBe(1.235);
   });
+
+  it('counts each person once when two people report to each other', () => {
+    const a = { id: 'a' }, b = { id: 'b' }, c = { id: 'c' };
+    const kidsOf = (x) => ({ a: [b, c], b: [a], c: [] }[x.id]);
+    expect(countBelow(a, kidsOf)).toBe(2);
+  });
 });
