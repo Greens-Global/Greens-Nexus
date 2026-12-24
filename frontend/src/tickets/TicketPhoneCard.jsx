@@ -474,7 +474,7 @@ export default function TicketPhoneCard(p) {
 
   return (
     <>
-      <Modal title={ticketNo(t.code) || 'Ticket'} onClose={onRequestClose} header={header} footer={footer}
+      <Modal title={ticketNo(t.code) || 'Ticket'} asks onClose={onRequestClose} header={header} footer={footer}
         bodyStyle={{ padding: '12px 16px 16px' }}
         footerStyle={{ padding: composing ? '8px 12px' : '8px 12px calc(8px + env(safe-area-inset-bottom))', display: 'block' }}>
         <div data-testid="ticket-drawer" data-layout="phone" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd}

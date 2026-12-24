@@ -647,6 +647,8 @@ def _punch_fixes(db: Session, user: dict, ctx: dict) -> list:
     for r in reversed(list_punch_requests(status="pending", user=u, db=db)):
         key = (f"{r['employeeEmail'].lower()}|{r['punchKind']}|{(r['at'] or '')[:16]}"
                if r["action"] == "add" and r["at"] else r["id"])
+        if r.get("fixId"):
+            key = r["fixId"]        # one break change, one decision (routers/shift_breaks.py)
         if key in seen:
             continue
         seen.add(key)
@@ -655,6 +657,8 @@ def _punch_fixes(db: Session, user: dict, ctx: dict) -> list:
             title = f"Punch Fix - {day} {_KIND_WORD.get(r['punchKind'], r['punchKind'])} {_clock(r['at'], r.get('timeZone') or '')}".rstrip()
         else:
             title = f"Punch Fix - Remove A Punch On {day}"
+        if r.get("fixText"):
+            title = f"Break Change - {day} {r['fixText']}"
         out.append(row("punch_fix", r["id"], person_email=r["employeeEmail"], person_name=r.get("employeeName") or "",
                        title=title, detail=_short(r.get("reason") or ""), created_at=r.get("createdAt"),
                        actions=(A_APPROVE, A_REJECT),
@@ -662,12 +666,19 @@ def _punch_fixes(db: Session, user: dict, ctx: dict) -> list:
                        for_name=r.get("forName") or "",
                        facts=(("Day", day),
                               ("Punch", (f"{_KIND_WORD.get(r['punchKind'], r['punchKind'])} at {_clock(r['at'], r.get('timeZone') or '')}"
-                                         if r["action"] == "add" else "Remove a punch")),
+                                         if r["action"] == "add" else "Remove a punch")
+                               if not r.get("fixText") else f"Breaks from {r['fixText']}"),
                               ("Reason", r.get("reason") or ""))))
     for p in list_pending_punch_edits(user=u, db=db):
+        if p.get("fixId"):
+            if p["fixId"] in seen:
+                continue
+            seen.add(p["fixId"])
         off = int(p.get("tzOffsetMin") or 0)
         title = (f"Punch Edit - {_us_day(p.get('localDate') or '')} {_KIND_WORD.get(p['kind'], p['kind'])} "
                  f"{_clock(p['at'], offset_min=off)} to {_clock(p['pendingAt'], offset_min=off)}")
+        if p.get("fixText"):
+            title = f"Break Change - {_us_day(p.get('localDate') or '')} {p['fixText']}"
         out.append(row("punch_edit", p["id"], person_email=p["email"], person_name=p.get("employeeName") or "",
                        title=title, detail=_short(p.get("editReason") or ""), created_at=p.get("editedAt"),
                        actions=(A_APPROVE, A_REJECT), link={"view": "hr", "sub": "hr-time"},

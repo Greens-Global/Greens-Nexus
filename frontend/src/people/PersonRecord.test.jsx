@@ -14,6 +14,9 @@ const LEO = { id: 'e2', firstName: 'Leo', lastName: 'Low', workEmail: 'leo@x.com
 const MIA = { id: 'e1', firstName: 'Mia', lastName: 'Mid', workEmail: 'mia@x.com', managerEmail: 'val@x.com', status: 'active',
   jobTitle: 'Lead', company: 'co1', identityType: 'internal', employmentType: 'full_time', compliance: {}, contractor: {}, personal: {} };
 
+// Left, and still carrying Mia as the manager on record.
+const GIL = { ...LEO, id: 'e3', firstName: 'Gil', lastName: 'Gone', workEmail: 'gil@x.com', status: 'offboarded' };
+
 const role = { team: false };
 vi.mock('@azure/msal-react', () => ({ useMsal: () => ({ instance: {}, accounts: [] }) }));
 vi.mock('../contexts/RoleContext', async (importOriginal) => ({
@@ -33,7 +36,7 @@ const updateEmployee = vi.fn((id, body) => Promise.resolve({ ...LEO, ...(body.jo
 const setOnSchedule = vi.fn((email, on) => Promise.resolve({ email, on, openedShiftIds: ['s1', 's2'], openedCount: 2 }));
 vi.mock('../api', () => {
   const data = {
-    getEmployees: [LEO, MIA], getEntities: [{ id: 'co1', name: 'Greens Co' }],
+    getEmployees: [LEO, MIA, GIL], getEntities: [{ id: 'co1', name: 'Greens Co' }],
     get getCompensation() {
       return { compensation: { base: 5200, currency: 'USD', payBasis: 'salary', frequency: 'monthly', benefits: [] },
         bank: [], payroll: { country: pay.country }, rateHistory: [], gstin: '', pan: pay.pan };
@@ -64,7 +67,9 @@ async function openLeo() {
   await screen.findByRole('button', { name: 'Time & Scheduling' });
 }
 const tabNames = () => [...screen.getByRole('button', { name: 'Time & Scheduling' }).parentElement.querySelectorAll(':scope > button')].map(b => b.textContent.trim());
-const tab = (name) => fireEvent.click(screen.getByRole('button', { name }));
+// The record's own tab, not the module's header tab of the same name
+// (Performance is both since 12/23/2026).
+const tab = (name) => fireEvent.click(screen.getAllByRole('button', { name }).find(b => !b.classList.contains('module-tab-inline-btn')));
 
 describe('Person record - HR', () => {
   it('shows the tabs in the new order, with no More Details or Work Mode tab', async () => {
@@ -83,9 +88,9 @@ describe('Person record - HR', () => {
     expect(await screen.findByText('Their performance is open to their reporting line and HR.')).toBeTruthy();
   }, 30000);
 
-  it("the module's top bar reads People, Time, Hiring, Incidents, Exits, Checklists, Analytics, Reports (Neil, 12/10/2026)", async () => {
+  it("the module's top bar reads People, Time, Hiring, Incidents, Performance, Exits, Checklists, Analytics, Reports (Neil, 12/10/2026 and 12/23/2026)", async () => {
     await openLeo();
-    const order = ['People', 'Time', 'Hiring', 'Incidents', 'Exits', 'Checklists', 'Analytics', 'Reports', 'Tools'];
+    const order = ['People', 'Time', 'Hiring', 'Incidents', 'Performance', 'Exits', 'Checklists', 'Analytics', 'Reports', 'Tools'];
     const seen = screen.getAllByRole('button').map(b => b.textContent.trim()).filter(x => order.includes(x));
     expect([...new Set(seen)]).toEqual(order);
   }, 30000);
@@ -194,4 +199,31 @@ describe('Person record - a manager on their team', () => {
     tab('Time & Scheduling');
     expect(screen.getByRole('switch', { name: 'On the Schedule' }).disabled).toBe(true);
   }, 30000);
+});
+
+describe('People list and direct reports (Neil, 12/23/2026)', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('leaves people who left out of Direct Reports, on the Overview and in the summary line', async () => {
+    await openLeo();
+    fireEvent.click(screen.getAllByText('Mia Mid')[0]);
+    const value = (await screen.findByText('Direct Reports')).nextElementSibling;
+    expect(value.textContent).toBe('Leo Low');
+    expect(screen.getByText('1 direct report')).toBeTruthy();
+  }, 60000);
+
+  it('keeps the search and the open record when nobody matches, and folds to pictures', async () => {
+    await openLeo();
+    const box = () => screen.queryByPlaceholderText('Search people…');
+    fireEvent.change(box(), { target: { value: 'zzz' } });
+    expect(await screen.findByText('No matches.')).toBeTruthy();
+    expect(box().value).toBe('zzz');
+    expect(screen.getByRole('button', { name: 'Time & Scheduling' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show Pictures Only' }));
+    expect(box()).toBeNull();
+    fireEvent.click(within(screen.getByTestId('rail-folded')).getByRole('button', { name: /^Mia Mid/ }));
+    expect(await screen.findByText('1 direct report')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show Names' }));
+    expect(box().value).toBe('');
+  }, 60000);
 });

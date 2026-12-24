@@ -85,6 +85,11 @@ function UndoToast() {
   );
 }
 
+// A question is a centered card sized to its words, never the 72% popup
+// (Neil, 12/23/2026: "this box is way too big") - the same card as
+// UnsavedChangesPrompt. Phones still get it as a bottom sheet (style.css).
+const QUESTION_SIZE = { width: '100%', maxWidth: 440, maxHeight: '85vh', overflowY: 'auto', boxSizing: 'border-box' };
+
 export function DialogHost() {
   return (
     <>
@@ -247,8 +252,10 @@ function DialogCard() {
           role="dialog"
           aria-modal="true"
           tabIndex={-1}
-          className="nx-panel nx-popup"
+          className="nx-panel"
+          data-nx-question=""
           style={{
+            ...QUESTION_SIZE,
             background: 'var(--card, var(--paper, #fff))',
             border: '1px solid var(--line, #e6e8e2)',
             borderRadius: 16, padding: '24px 24px 20px', display: 'flex', flexDirection: 'column',
@@ -292,8 +299,11 @@ function DialogCard() {
         role="dialog"
         aria-modal="true"
         tabIndex={-1}
-        className="nx-panel nx-popup"
+        className="nx-panel"
+        data-nx-question=""
         style={{
+          ...QUESTION_SIZE,
+          ...(isPrompt ? { maxWidth: 520 } : null),
           background: 'var(--card, var(--paper, #fff))',
           border: '1px solid var(--line, #e6e8e2)',
           borderRadius: 16, padding: '24px 24px 20px', display: 'flex', flexDirection: 'column',
@@ -313,14 +323,13 @@ function DialogCard() {
 
         {isPrompt && (
           item.multiline ? (
-            // nx-fill: the note grows into the popup's 72% height (CLAUDE.md).
-            <div className="nx-fill" style={{ marginTop: 14 }}>
+            <div style={{ marginTop: 14 }}>
               <textarea
                 ref={inputRef}
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
                 placeholder={item.placeholder || ''}
-                rows={3}
+                rows={4}
                 style={{
                   width: '100%', padding: '10px 12px', borderRadius: 9,
                   border: '1px solid var(--line, #e6e8e2)', background: 'var(--paper, #fff)',

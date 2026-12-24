@@ -66,7 +66,7 @@ export function BatchEditModal({ selectedItems, usingSelection, onSwitchTab, onC
       <div className="modal-content nx-popup" style={{ display:'flex', flexDirection:'column', padding:'22px 28px 20px' }}>
         <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:14 }}>
           <BatchTabs tab="fields" onTab={onSwitchTab} />
-          <button onClick={guard.requestClose} style={{ background:'none', border:'none', cursor:'pointer', color:'var(--muted)', display:'flex', padding:4 }}><X size={18} /></button>
+          <button data-nx-asks="" aria-label="Close" onClick={guard.requestClose} style={{ background:'none', border:'none', cursor:'pointer', color:'var(--muted)', display:'flex', padding:4 }}><X size={18} /></button>
         </div>
         <h3 style={{ margin:'0 0 6px', fontSize:15, fontWeight:700 }}>
           Edit {selectedItems.length} {usingSelection ? 'selected' : 'shown'} item{selectedItems.length !== 1 ? 's' : ''}

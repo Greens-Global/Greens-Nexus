@@ -64,7 +64,7 @@ export default function MyWorkSheet({ onClose, initial = null }) {
                   </button>
                 )}
                 {r.mine && (
-                  <button type="button" className="primary-btn" onClick={() => setFinishing(r)}
+                  <button data-nx-keeps="" type="button" className="primary-btn" onClick={() => setFinishing(r)}
                     style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 42 }}>
                     <CheckCircle2 size={14} /> Done
                   </button>

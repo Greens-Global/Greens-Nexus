@@ -221,6 +221,71 @@ def test_update_task_shows_before_and_after_and_undo_puts_it_back():
         assert (db.get(m.Task, "t1").due_on, db.get(m.Task, "t1").priority) == ("2026-12-01", "medium")
 
 
+# ── people: found by name, added and taken off as collaborators (Neil, 12/23/2026) ──
+def _people():
+    _add(m.NexusEmployee(id="pn", first_name="Priya", last_name="Nair", display_name="Priya Nair", work_email="priya@greensglobal.com",
+                         job_title="Site Manager", department="Operations", status="active"),
+         m.NexusEmployee(id="ps", first_name="Priya", last_name="Shah", work_email="pshah@greensglobal.com", status="active"),
+         m.NexusEmployee(id="ol", first_name="Olin", last_name="Gone", work_email="olin@greensglobal.com", status="offboarded"),
+         m.NexusEmployee(id="gu", first_name="Gil", last_name="Guest", work_email="gil@gmail.com", status="active", identity_type="guest"))
+
+
+def test_find_people_reads_the_pickers_own_list():
+    _people()
+    hdr = _hdr(can_write=False)                                                     # a read only connection finds people too
+    got = _tool(hdr, "find_people", query="priya nair")[1]["people"]
+    assert [(p["name"], p["email"], p["title"]) for p in got] == [("Priya Nair", "priya@greensglobal.com", "Site Manager")]
+    assert len(_tool(hdr, "find_people", query="priya")[1]["people"]) == 2
+    assert _tool(hdr, "find_people", query="site man")[1]["people"][0]["name"] == "Priya Nair"
+    assert _tool(hdr, "find_people", query="olin")[1]["people"] == []                # left
+    assert _tool(hdr, "find_people", query="gil")[1]["people"][0]["external"] is True   # an Editor in Tasks may assign to a guest
+    GRANTS[ANA] = {"tasks": auth._MODULE_LEVEL_RANK["viewer"]}
+    assert _tool(hdr, "find_people", query="gil")[1]["people"] == []                 # a Viewer may not, so is not shown one
+
+
+def test_collaborators_are_shown_added_by_name_taken_off_and_put_back():
+    _people()
+    _add(_task(follower_emails=[BO]))
+    hdr, priya = _hdr(), "priya@greensglobal.com"
+    seen = _tool(hdr, "get_task", id="t1")[1]
+    assert seen["collaborators"] == [BO] and seen["names"][BO] == "bo X"
+    err, why = _tool(hdr, "update_task", id="t1", add_collaborators=["Priya"])
+    assert err and "Priya Nair (priya@greensglobal.com)" in why and "Priya Shah" in why
+    pv = _tool(hdr, "update_task", id="t1", add_collaborators=["Priya Nair", CY])[1]
+    assert f"collaborators: {BO} -> {BO}, {priya}, {CY}" in pv["wouldDo"]
+    assert _tool(hdr, "get_task", id="t1")[1]["collaborators"] == [BO]               # a preview adds nobody
+    assert _tool(hdr, "update_task", id="t1", add_collaborators=["Priya Nair", CY], confirm=pv["confirm"])[1]["done"]
+    assert _tool(hdr, "get_task", id="t1")[1]["collaborators"] == [BO, priya, CY]
+    pv = _tool(hdr, "update_task", id="t1", remove_collaborators=["priya"])[1]
+    assert _tool(hdr, "update_task", id="t1", remove_collaborators=["priya"], confirm=pv["confirm"])[1]["done"]
+    assert _tool(hdr, "get_task", id="t1")[1]["collaborators"] == [BO, CY]
+    assert _tool(hdr, "undo_last")[1]["done"]
+    assert _tool(hdr, "get_task", id="t1")[1]["collaborators"] == [BO, priya, CY]
+    assert _tool(hdr, "get_task", id="t1")[1]["assignees"] == [ANA]                  # nobody else moved
+
+
+def test_a_collaborator_who_left_can_come_off_but_not_go_on():
+    _people()
+    _add(_task(follower_emails=["olin@greensglobal.com"]))
+    hdr = _hdr()
+    assert _tool(hdr, "update_task", id="t1", add_collaborators=["olin@greensglobal.com"])[0] is True
+    assert _tool(hdr, "update_task", id="t1", remove_collaborators=["Cy"])[0] is True   # not on this task
+    pv = _tool(hdr, "update_task", id="t1", remove_collaborators=["Olin Gone"])[1]
+    assert _tool(hdr, "update_task", id="t1", remove_collaborators=["Olin Gone"], confirm=pv["confirm"])[1]["done"]
+    assert _tool(hdr, "get_task", id="t1")[1]["collaborators"] == []
+
+
+def test_create_task_with_a_collaborator_by_name():
+    _people()
+    hdr = _hdr()
+    args = {"title": "Paint the fence", "assignee_emails": ["Priya Nair"], "collaborators": [BO]}
+    pv = _tool(hdr, "create_task", **args)[1]
+    assert "assigned to priya@greensglobal.com" in pv["wouldDo"] and f"with {BO} as collaborators" in pv["wouldDo"]
+    tid = _tool(hdr, "create_task", **args, confirm=pv["confirm"])[1]["id"]
+    got = _tool(hdr, "get_task", id=tid)[1]
+    assert got["assignees"] == ["priya@greensglobal.com"] and BO in got["collaborators"]
+
+
 def test_update_needs_edit_rights():
     _add(m.TaskProject(id="p1", name="Private", access_level="private", owner_email=BO),
          _task("t2", project_id="p1", access_level="private", assignee_email=BO, assignee_emails=[BO], created_by=BO))

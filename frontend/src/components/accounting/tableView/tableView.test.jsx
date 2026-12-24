@@ -480,6 +480,11 @@ describe('resetOnce', () => {
     expect(prefs.tableViews.t.active).toBeUndefined();
     expect(prefs.tableViews.t.draft).toBeUndefined();
     expect(prefs.tableViews.t.list.map((v) => v.name)).toEqual(['Mine']);
+    // The widths a person set stay through a later reset (12/23/2026).
+    prefs = { tableViews: { t: { draft: { order: ['b', 'a'], vis: { a: false }, widths: { a: 210 } }, reset: 'r0' } } };
+    rerender(<Host ready />);
+    await waitFor(() => expect(prefs.tableViews.t.reset).toBe('r1'));
+    expect(prefs.tableViews.t.draft).toMatchObject({ order: [], vis: {}, widths: { a: 210 } });
     // A change made after the reset stays.
     prefs = { tableViews: { t: { ...prefs.tableViews.t, draft: { order: ['b', 'a'] } } } };
     rerender(<Host ready />);

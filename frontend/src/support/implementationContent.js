@@ -330,7 +330,7 @@ export const IMPL_PHASES = [
       ]},
       { title: 'Add People Who Are Not in the Directory Yet', where: 'People > Add Person', view: 'hr', sub: 'hr-people', items: [
         'Add Employee or Add Independent Contractor (scope, SOW and rate live on the same record).',
-        'Provision Accounts creates their Microsoft 365 account and licenses; send the welcome email.',
+        'Provision creates their Microsoft 365 account and licenses; send the welcome email.',
       ]},
       { title: 'Invite Externals', where: 'People > Add Person > Add External', view: 'hr', sub: 'hr-people', items: [
         'Email, name and partner company. They sign in with a code sent by email (or text once their phone is verified).',

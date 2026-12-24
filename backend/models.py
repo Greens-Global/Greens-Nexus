@@ -2524,6 +2524,9 @@ class TimePunch(Base):
     # stamp_jobsite). '' = no placement named one. NEVER folded into
     # `category`: the leave rule (_leave_class) reads category.
     jobsite          = Column(String, default="", index=True)
+    # The break change this punch's proposed time belongs to (PunchRequest.fix_id).
+    fix_id           = Column(String, default="")
+    fix_text         = Column(String, default="")
     # Add Time From Record (Oct 27 2026): where a punch came from when it was
     # not the clock - 'hr_record' = HR keyed it in from a paper time sheet or
     # another record (its batch is batch_id -> time_entry_batches). '' = as
@@ -3340,6 +3343,11 @@ class PunchRequest(Base):
     # When the employee cleared this decided request from their list - kept
     # on the server so it stays cleared on every device (Miranda, Oct 18).
     employee_dismissed_at = Column(String, default="")
+    # One change to a shift's breaks (12/23/2026, routers/shift_breaks.py): the
+    # requests and proposed times that go in or out together share an id, and
+    # each says what the breaks would be ("12:00 PM - 12:30 PM to ...").
+    fix_id         = Column(String, default="")
+    fix_text       = Column(String, default="")
 
 
 class MonitoringConsent(Base):
@@ -9354,8 +9362,10 @@ class PerfGoal(Base):
 
 
 class PerfGoalCheckin(Base):
-    """One progress check-in on a goal - the value, the status and a note.
-    Append-only: the goal's history."""
+    """One progress check-in on a goal - the value, the status and a note: the
+    goal's history. Whoever wrote one may correct it (Neil, 12/22/2026) and
+    `edited_at` says so; nobody else's words are ever changed and none is
+    deleted."""
     __tablename__ = "hr_perf_goal_checkins"
     id          = Column(String, primary_key=True)                     # uuid
     goal_id     = Column(String, nullable=False, index=True)
@@ -9364,6 +9374,7 @@ class PerfGoalCheckin(Base):
     value       = Column(Float, nullable=True)                         # the measure after this check-in
     status      = Column(String, default="")                           # the status after this check-in
     note        = Column(Text, default="")
+    edited_at   = Column(String, default="")                           # corrected by its author, '' = as written
 
 
 class PerfOneOnOne(Base):
@@ -9405,6 +9416,7 @@ class PerfMeeting(Base):
     notes_at         = Column(String, default="")
     done_at          = Column(String, default="")
     agenda_nudged_at = Column(String, default="")                      # "your 1:1 tomorrow has no agenda" sent
+    moved_from       = Column(String, default="")                      # the series' own slot (UTC) when only this one was moved
     created_at       = Column(String, default="")
 
 

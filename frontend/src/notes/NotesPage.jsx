@@ -1264,7 +1264,7 @@ export default function NotesPage({ activeSub, onSubChange }) {
   const counts = data?.counts || {};
 
   return (
-    <div ref={pageRef} className={`nt-page${full ? ' is-full' : ''}${fit ? ' is-fit' : ''}`}>
+    <div ref={pageRef} data-nx-noguard="" className={`nt-page${full ? ' is-full' : ''}${fit ? ' is-fit' : ''}`}>
       {!full && (
         <div className="nt-bar">
           <div className="nt-month" aria-label="Month">

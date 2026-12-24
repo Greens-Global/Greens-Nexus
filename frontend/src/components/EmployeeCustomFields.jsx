@@ -120,7 +120,7 @@ function MoreDetailsBody({ load, save, readOnly = false, showVisibility = false,
           : err ? <div style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{err}</div>
             : !fields.length ? <div style={{ fontSize: 13, color: 'var(--muted)' }}>{emptyText}</div>
               : (
-                <div className="pr-facts">
+                <div className={editing ? 'pr-facts is-edit' : 'pr-facts'}>
                   {fields.map((f) => {
                     const live = editing && f.editable;
                     const shown = formatFieldValue(f, values[f.fieldKey]);

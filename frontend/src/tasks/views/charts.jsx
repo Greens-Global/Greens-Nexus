@@ -408,7 +408,7 @@ function AddChartModal({ tasks, store, initial, onClose, onSave }) {
         style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', borderRadius: isMobile ? 0 : 16, border: `1px solid ${NX.border}`, background: NX.surface, boxShadow: '0 24px 60px rgba(0,0,0,0.28)', ...(isMobile ? { height: '100%', maxHeight: '100%' } : null) }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '13px 20px', borderBottom: `1px solid ${NX.border}`, flexShrink: 0 }}>
           <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>{initial ? 'Edit Chart' : 'Add Chart'}</h2>
-          <button onClick={guard.requestClose} aria-label="Close" title="Close" style={{ ...btn('ghost'), padding: 6 }}><X size={18} /></button>
+          <button data-nx-asks="" onClick={guard.requestClose} aria-label="Close" title="Close" style={{ ...btn('ghost'), padding: 6 }}><X size={18} /></button>
         </div>
         {/* nx-fill grows into the popup's height; flexDirection row (inline)
             keeps the preview and the controls side by side. */}

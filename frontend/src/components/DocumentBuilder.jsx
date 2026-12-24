@@ -3137,7 +3137,7 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
         <div style={{ padding: 4 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
             <span style={{ fontSize: 13, fontWeight: 700 }}>New Letterhead</span>
-            <button onClick={() => setNewLhOpen(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'flex' }}><X size={14} /></button>
+            <button aria-label="Close" onClick={() => setNewLhOpen(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'flex' }}><X size={14} /></button>
           </div>
           <input value={newLhName} onChange={e => setNewLhName(e.target.value)} placeholder="Name (e.g. IT Department)"
             style={{ width: '100%', fontSize: 13, padding: '7px 9px', border: '1px solid var(--line)', borderRadius: 7, marginBottom: 6, fontFamily: 'Inter, sans-serif' }} />
@@ -3560,7 +3560,7 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
                 className={`doc-ribbon-tab is-context${shownTab === 'shape' ? ' is-active' : ''}`}>Shape Format</button>
             )}
             {isMobile
-              ? <button type="button" className="doc-ribbon-done" onClick={() => setPhoneRibbon(false)}>Done</button>
+              ? <button data-nx-keeps="" type="button" className="doc-ribbon-done" onClick={() => setPhoneRibbon(false)}>Done</button>
               : <RibbonDisplay mode={ribbonMode} onMode={setRibbonMode} onToggle={toggleRibbon} />}
           </div>
           )}

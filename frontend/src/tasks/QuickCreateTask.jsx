@@ -232,7 +232,7 @@ export default function QuickCreateTask({ defaults = {}, onClose, onFullDetails,
       <BottomSheet title={PICKER_TITLE[view]} onClose={onClose} onBack={back} dirty={dirty}
         footer={view === 'people' ? (
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <button type="button" onClick={back} style={{ ...btn('primary'), minHeight: 44, padding: '0 22px' }}>
+            <button data-nx-keeps="" type="button" onClick={back} style={{ ...btn('primary'), minHeight: 44, padding: '0 22px' }}>
               Done{taskWho.length ? ` (${taskWho.length})` : ''}
             </button>
           </div>

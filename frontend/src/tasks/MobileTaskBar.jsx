@@ -11,7 +11,7 @@ import { useIsMobile } from '../lib/useIsMobile';
 import { useScrollLock } from '../lib/useScrollLock';
 import { useDialogFocus, dialogKeyDown } from '../lib/useDialogFocus';
 import { useBackToClose } from '../lib/useBackToClose';
-import { isBypassing, confirmDiscard } from '../lib/dialogGuard';
+import { isBypassing, confirmDiscard, dialogIsDirty } from '../lib/dialogGuard';
 
 // useVisualViewport (lib/useVisualViewport.js): the part of the screen the user
 // can actually see. iOS Safari slides the keyboard OVER the layout viewport
@@ -28,14 +28,14 @@ import { isBypassing, confirmDiscard } from '../lib/dialogGuard';
 // the X or Escape asks first (the Back button already did).
 // `layered`: something of the sheet's own is open over it (the composer's Add
 // menu) - Escape and Back belong to that, so the sheet stands down.
-export function BottomSheet({ title, onClose, onBack, children, footer = null, dirty = false, bodyStyle = null, layered = null }) {
+export function BottomSheet({ title, onClose, onBack, children, footer = null, dirty = false, bodyStyle = null, layered = null, noguard = false }) {
   const vv = useVisualViewport();
   const isMobile = useIsMobile();
   const overlayRef = useRef(null);
   const panelRef = useRef(null);
   const titleId = useId();
   const requestClose = () => {
-    if (dirty && !isBypassing()) { confirmDiscard().then((ok) => { if (ok) onClose(); }); return; }
+    if (!isBypassing() && (dirty || dialogIsDirty(overlayRef.current))) { confirmDiscard().then((ok) => { if (ok) onClose(); }); return; }
     onClose();
   };
   // Escape belongs to the topmost layer (components.useEscapeLayer): with a
@@ -49,11 +49,7 @@ export function BottomSheet({ title, onClose, onBack, children, footer = null, d
   useBackToClose(isMobile, () => {
     if (layered) { layered(); return; }
     if (onBack) { onBack(); return; }
-    if (overlayRef.current?.hasAttribute('data-nx-dirty') && !isBypassing()) {
-      confirmDiscard().then((ok) => { if (ok) onClose(); });
-      return;
-    }
-    onClose();
+    requestClose();
   });
   // AFTER useBackToClose on purpose: its history entry must be pushed while
   // the page is still at its real scroll offset. Pushed under the lock, the
@@ -62,7 +58,7 @@ export function BottomSheet({ title, onClose, onBack, children, footer = null, d
   // the top on close).
   useScrollLock(isMobile);
   return createPortal(
-    <div ref={overlayRef} className="nx-tasks-portal" onClick={requestClose} data-nx-dirty={dirty ? '1' : undefined} style={{
+    <div ref={overlayRef} className="nx-tasks-portal" onClick={requestClose} data-nx-dirty={dirty ? '1' : undefined} data-nx-noguard={noguard ? '' : undefined} style={{
       position: 'fixed', left: 0, right: 0,
       ...(vv ? { top: vv.top, height: vv.height } : { top: 0, bottom: 0 }),
       background: 'rgba(17,24,39,0.45)', zIndex: 4000,
@@ -86,7 +82,7 @@ export function BottomSheet({ title, onClose, onBack, children, footer = null, d
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '13px 18px', borderBottom: `1px solid ${NX.border}`, flexShrink: 0 }}>
           {onBack && <button onClick={onBack} style={{ ...btn('ghost'), padding: 6, marginLeft: -6 }} aria-label="Back"><ChevronLeft size={18} /></button>}
           <div id={titleId} style={{ fontSize: 15, fontWeight: 700, color: NX.ink }}>{title}</div>
-          <button onClick={requestClose} style={{ ...btn('ghost'), padding: 6, marginLeft: 'auto' }} aria-label="Close"><X size={18} /></button>
+          <button onClick={requestClose} data-nx-asks="" style={{ ...btn('ghost'), padding: 6, marginLeft: 'auto' }} aria-label="Close"><X size={18} /></button>
         </div>
         {/* minHeight 0 is what lets this scroll: a flex child defaults to
             min-height auto, so without it the body grew past maxHeight and

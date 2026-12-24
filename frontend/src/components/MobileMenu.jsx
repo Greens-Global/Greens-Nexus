@@ -89,7 +89,6 @@ export const SUBMENUS = {
     { sub: 'hr-people', label: 'People' },
     { sub: 'hr-org',    label: 'Organizational Chart' },
     { sub: 'hr-investors', label: 'Investor Chart' },
-    { sub: 'hr-performance', label: 'Performance' },
     { sub: 'hr-hiring', label: 'Hiring' },
     // People > Leave became Time > Time Off (leave depth, Oct 27 2026).
     { sub: 'hr-time-off', label: 'Time Off' },
@@ -97,6 +96,7 @@ export const SUBMENUS = {
     { sub: 'hr-analytics', label: 'Analytics' },
     { sub: 'hr-exits', label: 'Exits' },
     { sub: 'hr-incidents', label: 'Incidents' },
+    { sub: 'hr-performance', label: 'Performance' },
   ],
   marketing: [
     { sub: 'marketing-ads',        label: 'Google Ads Performance' },

@@ -4,9 +4,14 @@
 // dozens of hand-rolled popups across its modules; rather than wiring each
 // one, this watches the whole document once:
 //
-//   - Dirty tracking: any `input` / `change` inside a dialog marks that
-//     dialog's backdrop as dirty (data-nx-dirty). Search boxes and anything
-//     under [data-nx-noguard] are ignored - filtering a list is not work.
+//   - Dirty tracking: every `input` / `change` inside a dialog is kept against
+//     what the field held before, until a save takes it (lib/dialogEdits.js).
+//     Search boxes and anything under [data-nx-noguard] are ignored -
+//     filtering a list is not work. A dialog that works its own answer out
+//     says so with data-nx-dirty on its backdrop.
+//   - Done, Close and the X (Neil, 12/22/2026: Done on a goal threw a progress
+//     note away without a word) are intercepted the same way a click outside
+//     is - see leaveButton(). Cancel is not: it says what it does.
 //   - Backdrop clicks and Escape are intercepted in the capture phase,
 //     before any dialog's own handler, when the topmost dialog is dirty.
 //     The shared prompt (components/DialogGuard.jsx) asks; on Discard the
@@ -23,6 +28,15 @@
 // the viewport - which is how every inline-styled overlay in the app is
 // built, so no popup has to opt in.
 //
+// What a popup may say about itself:
+//   data-nx-dirty   it has unsaved work the fields cannot show (a picked KPI)
+//   data-nx-asks    it asks about that work itself, and can offer to save it:
+//                   the backdrop, Escape and X are left to it. On a button:
+//                   its own handler asks (guard.requestClose). "all": every
+//                   way out of it does (the task and the ticket sheet)
+//   data-nx-keeps   on a Done or Close that loses nothing (a picker's Done, a
+//                   section folded away): never asked about
+//
 // Two things a backdrop is NOT (11/17/2026):
 //   - a popup that is closed but still in the page (the bell's panel on a
 //     phone: full screen, `inert`, slid off the side). It is not open, and
@@ -34,6 +48,8 @@
 //     guard stands down (it used to ask about the popup UNDER the layer, and
 //     left the layer open).
 
+import { noteReach, noteInput, notePick, noteSavePress, noteCancel, savesUnderWay, hasEdits, dropEdits, editedPopups } from './dialogEdits';
+
 const BACKDROP_SEL = '.modal-overlay, .nx-tasks-portal, [data-nx-backdrop]';
 const NOGUARD_SEL = '[data-nx-noguard], input[type="search"], [role="searchbox"], input[type="checkbox"][data-nx-filter]';
 // A menu open over the dialog (components/AnchoredMenu.jsx) or any other layer
@@ -43,7 +59,6 @@ const ESC_LAYER_SEL = '.nx-anchored:not(.is-closing), [data-nx-esc-layer]';
 let bypass = false;
 let pending = null; // { resolve(boolean) }
 const subs = new Set();
-const known = new Set(); // backdrops seen dirty, for topmost() lookups
 
 // A fresh object each time, so a subscriber re-renders when what is unsaved changes.
 function emit() { const p = pending && { ...pending }; subs.forEach(fn => fn(p)); }
@@ -62,11 +77,14 @@ function isBackdrop(el) {
 }
 function backdropOf(el) {
   let n = el instanceof Element ? el : null;
+  // A drawer whose dimmed page is a sibling, not its parent: the panel is the popup.
+  let panel = null;
   while (n && n !== document.body) {
     if (isBackdrop(n)) return n;
+    if (!panel && n.matches('[role="dialog"][aria-modal="true"]')) panel = n;
     n = n.parentElement;
   }
-  return null;
+  return panel;
 }
 function isSearchLike(el) {
   if (!(el instanceof Element)) return false;
@@ -88,7 +106,7 @@ function isOpen(el) {
   if (!el.isConnected) return false;
   if (!isShut(el)) return true;
   el.removeAttribute('data-nx-dirty');
-  known.delete(el);
+  dropEdits(el);
   return false;
 }
 
@@ -96,15 +114,27 @@ function isOpen(el) {
 // ones still attached and open (portals append to body, so document order is
 // stack order for every shell in the app).
 function topmost() {
-  const all = [...document.querySelectorAll(BACKDROP_SEL), ...known].filter(isOpen);
+  const all = [...document.querySelectorAll(BACKDROP_SEL), ...editedPopups()].filter(isOpen);
   if (!all.length) return null;
   all.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
   // The prompt itself sits on top while it is open; look under it.
   return all.reverse().find(el => !el.hasAttribute('data-nx-prompt')) || null;
 }
-export function hasDirtyDialog() {
-  const top = topmost();
-  return !!(top && top.hasAttribute('data-nx-dirty'));
+// Does this popup (its backdrop element) hold work that closing would lose?
+export function dialogIsDirty(el) {
+  return !!el && (el.hasAttribute('data-nx-dirty') || hasEdits(el));
+}
+// The person chose to lose what is typed but the popup stays (a 1:1 moving to
+// another meeting): nothing is owed any more.
+export function dropWork() { dropEdits(topmost()); }
+export function hasDirtyDialog() { return dialogIsDirty(topmost()); }
+
+// A shared picker that is not a form field (DateField, PersonSelect) tells the
+// popup it sits in what was picked.
+export function noteEdit(el, before, after) {
+  if (!(el instanceof Element) || isSearchLike(el)) return;
+  const bd = backdropOf(el);
+  if (bd && !ownsItself(bd)) notePick(bd, el, before, after);
 }
 
 // Inline forms with unsaved work - the Settings groups (lib/groupDirty.js):
@@ -218,38 +248,84 @@ export function confirmDiscard() {
   return promise;
 }
 
+// An Escape layer answers for itself (the shared prompt asks about its own
+// typed text): it is never this guard's to ask about.
+const ownsItself = (bd) => bd.hasAttribute('data-nx-prompt') || bd.hasAttribute('data-nx-esc-layer');
+
 function markDirty(e) {
   if (isSearchLike(e.target)) return;
   const bd = backdropOf(e.target);
-  // An Escape layer answers for itself (the shared prompt asks about its own
-  // typed text): it is never this guard's to ask about.
-  if (!bd || bd.hasAttribute('data-nx-prompt') || bd.hasAttribute('data-nx-esc-layer')) return;
-  bd.setAttribute('data-nx-dirty', '1');
-  known.add(bd);
+  if (bd && !ownsItself(bd)) noteInput(bd, e.target);
 }
+
+// The button under a press that closes its popup without saving: Done, Close or
+// the X (which is named Close - scripts/check-close-buttons.mjs). A Done inside
+// a menu or a picker closes that, not the popup; one that sends the form saves.
+const LEAVES = /^(done|close)$/i;
+function nameOf(b) {
+  return (b.getAttribute('aria-label') || b.textContent || b.getAttribute('title') || '').trim();
+}
+function leaveButton(target) {
+  const b = target instanceof Element ? target.closest('button, [role="button"]') : null;
+  if (!b || b.disabled || !LEAVES.test(nameOf(b)) || b.closest('[data-nx-keeps]')) return null;
+  if (b.type === 'submit' && b.form) return null;
+  return b.closest(`${ESC_LAYER_SEL}, [role="menu"], [role="listbox"]`) ? null : b;
+}
+const SAVES = /^(save|update|submit)/i;   // no \b: a LoadingButton holds all its labels at once
+const CANCELS = /^(cancel|discard)/i;
+function noteSave(target) {
+  const b = target instanceof Element ? target.closest('button, [role="button"]') : null;
+  const name = b ? nameOf(b) : '';
+  const bd = SAVES.test(name) || CANCELS.test(name) ? backdropOf(b) : null;
+  if (bd) (CANCELS.test(name) ? noteCancel : noteSavePress)(bd);
+}
+function onSubmitCapture(e) { const bd = backdropOf(e.target); if (bd) noteSavePress(bd); }
 
 // Where the press behind a click began. A text selection dragged out of the
 // popup and let go on the backdrop arrives as a click ON the backdrop (the
 // browser sends it to the common ancestor); nobody meant to close anything.
 let pressOn = null;
-function onPressCapture(e) { pressOn = e.target; }
+function onPressCapture(e) {
+  pressOn = e.target;
+  noteReach(e.target);
+  if (bypass || e.button !== 0) return;
+  // A popup that closes on the press itself (onMouseDown on its backdrop) would
+  // be gone before the click could ask: the press stops here, the click asks.
+  const bd = scrimOf(e.target);
+  if (bd && dialogIsDirty(bd) && !leftToItself(bd) && bd === topmost()) e.stopPropagation();
+}
+// The backdrop a press landed on: the backdrop itself, or the empty layer some
+// shells draw inside it as the dimmed page ([data-nx-scrim]).
+function scrimOf(el) {
+  if (!(el instanceof Element)) return null;
+  if (el.hasAttribute('data-nx-scrim')) return backdropOf(el.parentElement);
+  return isBackdrop(el) ? el : null;
+}
+// It asks about its own unsaved work, and has some.
+const leftToItself = (bd) => bd.hasAttribute('data-nx-asks');
 
 function onClickCapture(e) {
   const from = pressOn;
   pressOn = null;
   if (bypass || e.button !== 0) return;
-  const bd = e.target;
-  if (!isBackdrop(bd) || !bd.hasAttribute('data-nx-dirty') || bd.hasAttribute('data-nx-prompt')) return;
-  if (bd !== topmost()) return;
+  noteSave(e.target);
+  const leave = leaveButton(e.target);
+  const bd = leave ? backdropOf(leave) : scrimOf(e.target);
+  if (!bd || bd.hasAttribute('data-nx-prompt') || !dialogIsDirty(bd) || bd !== topmost()) return;
+  if (leave ? leave.hasAttribute('data-nx-asks') || bd.getAttribute('data-nx-asks') === 'all' : leftToItself(bd)) return;
   e.stopPropagation();
   e.preventDefault();
   // A drag that began inside the popup: dropped, with nothing to ask.
-  if (from instanceof Node && from !== bd && bd.contains(from)) return;
+  if (!leave && from instanceof Node && from !== e.target && bd.contains(from)) return;
+  const on = leave || e.target;
   confirmDiscard().then(ok => {
-    if (!ok || !bd.isConnected) return;
+    if (!ok || !on.isConnected) return;
     bypass = true;
-    try { bd.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window })); }
-    finally { bypass = false; }
+    try {
+      if (leave) { leave.click(); return; }
+      on.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      if (on.isConnected) on.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    } finally { bypass = false; }
   });
 }
 
@@ -261,7 +337,7 @@ function onKeyCapture(e) {
   // The same for every other layer above the popup (ESC_LAYER_SEL).
   if (document.querySelector(ESC_LAYER_SEL)) return;
   const top = topmost();
-  if (!top || !top.hasAttribute('data-nx-dirty')) return;
+  if (!top || !dialogIsDirty(top) || leftToItself(top)) return;
   e.stopImmediatePropagation();
   e.preventDefault();
   confirmDiscard().then(ok => {
@@ -278,7 +354,7 @@ function onKeyCapture(e) {
 }
 
 function onBeforeUnload(e) {
-  if (!hasUnsavedWork()) return;
+  if (!hasUnsavedWork() && !savesUnderWay()) return;
   e.preventDefault();
   e.returnValue = '';
 }
@@ -289,6 +365,8 @@ export function installDialogGuard() {
   installed = true;
   document.addEventListener('input', markDirty, true);
   document.addEventListener('change', markDirty, true);
+  document.addEventListener('focusin', (e) => noteReach(e.target), true);
+  document.addEventListener('submit', onSubmitCapture, true);
   document.addEventListener('mousedown', onPressCapture, true);
   document.addEventListener('click', onClickCapture, true);
   window.addEventListener('keydown', onKeyCapture, true);

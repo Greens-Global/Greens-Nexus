@@ -133,7 +133,8 @@ function weekRange(offset = 0) {
 
 // One punch fix = one person + one punch kind + one minute. An employee who
 // files the same fix twice made one request (the server closes the copies).
-const punchReqKey = (r) => (r.action === 'add' && r.at)
+// A break change (`fixId`) is one request too, however many punches it moves.
+const punchReqKey = (r) => r.fixId ? r.fixId : (r.action === 'add' && r.at)
   ? `${(r.employeeEmail || '').toLowerCase()}|${r.punchKind}|${r.at.slice(0, 16)}`
   : r.id;
 
@@ -513,12 +514,12 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
   const editBaselineRef = useRef(null);
   useEffect(() => { editBaselineRef.current = edit || null; }, [!!edit]);
   const editDirty = !!edit && editBaselineRef.current !== null && JSON.stringify(edit) !== JSON.stringify(editBaselineRef.current);
-  const editGuard = useUnsavedGuard(editDirty, () => setEdit(null), saveEdit);
+  const editGuard = useUnsavedGuard(editDirty, () => setEdit(null), saveEdit, !!edit);
 
   const addBaselineRef = useRef(null);
   useEffect(() => { addBaselineRef.current = addFor ? addP : null; }, [!!addFor]);
   const addDirty = !!addFor && addBaselineRef.current !== null && JSON.stringify(addP) !== JSON.stringify(addBaselineRef.current);
-  const addGuard = useUnsavedGuard(addDirty, () => setAddFor(null), saveAdd);
+  const addGuard = useUnsavedGuard(addDirty, () => setAddFor(null), saveAdd, !!addFor);
 
   // The week/date range controls - one definition, two homes: Insights keeps
   // the old standalone row; in the B world the Action Log carries them on its
@@ -882,6 +883,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
           return `Your time: ${mine.date}, ${mine.time}`;
         };
         const verb = (r) => {
+          if (r.fixText) return `Change breaks from ${r.fixText}`;
           const kindLabel = { in: 'clock-in', out: 'clock-out', break_start: 'break start', break_end: 'break end' }[r.punchKind] || r.punchKind;
           return r.action === 'add' ? `Add a ${kindLabel}${r.category ? ` as ${r.category}` : ''}` : 'Remove a punch';
         };
@@ -1054,9 +1056,9 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
                       {cb(rowSel, on => toggle(rowIds, on), `Select request from ${g.name}`)}
                       <span style={pill('var(--wk-hover)', 'var(--ink)')}>Request</span>
                       <div style={{ flex: 1, minWidth: 240, display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
-                        <span title={yourTime(r.at, r.timeZone)} style={{ fontSize: 13, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{fmtAt(r.at, r.timeZone) || 'No time'}</span>
+                        <span title={yourTime(r.at, r.timeZone)} style={{ fontSize: 13, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{r.fixText ? formatDate(r.localDate) : fmtAt(r.at, r.timeZone) || 'No time'}</span>
                         <span style={{ fontSize: 13, color: 'var(--ink)' }}>{verb(r)}</span>
-                        {rowIds.length > 1 && (
+                        {rowIds.length > 1 && !r.fixId && (
                           <span title="The employee asked for the same punch more than once. Approving or rejecting it closes every copy."
                             style={pill('var(--wk-line2)', 'var(--ink)')}>
                             {rowIds.length} Requests - Same Punch
@@ -1138,7 +1140,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
                   <div style={{ fontSize: 15, fontWeight: 800 }}>{p.name}</div>
                   <div style={{ fontSize: 12, color: 'var(--muted)' }}>{p.email} · {formatDate(start)} - {formatDate(end)}</div>
                 </div>
-                <button onClick={() => setPerson(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
+                <button aria-label="Close" onClick={() => setPerson(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
               </div>
 
               <div style={{ flex: 1, overflowY: 'auto', padding: '16px 22px' }}>
@@ -1209,7 +1211,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
             <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--line)', display: 'flex', alignItems: 'center', gap: 8 }}>
               <span className="wkc-chip"><Clock size={14} /></span>
               <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, flex: 1 }}>Adjust punch - {KIND_LABEL[edit.kind]}</h3>
-              <button onClick={editGuard.requestClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex' }}><X size={16} /></button>
+              <button data-nx-asks="" aria-label="Close" onClick={editGuard.requestClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex' }}><X size={16} /></button>
             </div>
             <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 10, flex: 1, minHeight: 0, overflowY: 'auto' }}>
               {edit.originalAt && (
@@ -1259,7 +1261,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
             <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--line)', display: 'flex', alignItems: 'center', gap: 8 }}>
               <span className="wkc-chip"><Plus size={14} /></span>
               <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, flex: 1 }}>Add punch - {addFor}</h3>
-              <button onClick={addGuard.requestClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex' }}><X size={16} /></button>
+              <button data-nx-asks="" aria-label="Close" onClick={addGuard.requestClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex' }}><X size={16} /></button>
             </div>
             <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 10, flex: 1, minHeight: 0, overflowY: 'auto' }}>
               <div><label style={FL}>Kind</label>

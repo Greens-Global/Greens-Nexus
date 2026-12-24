@@ -101,7 +101,7 @@ export default function ProjectLookPicker({ color, icon, onChange, size = 38 }) 
               style={{ ...btn('ghost'), padding: '4px 0', fontSize: 13, color: isDefault ? NX.faint : NX.dim, cursor: isDefault ? 'default' : 'pointer' }}>
               Reset to Default
             </button>
-            <button type="button" onClick={() => { setOpen(false); setQuery(''); }} style={{ ...btn('primary'), padding: '6px 14px', fontSize: 13 }}>Done</button>
+            <button data-nx-keeps="" type="button" onClick={() => { setOpen(false); setQuery(''); }} style={{ ...btn('primary'), padding: '6px 14px', fontSize: 13 }}>Done</button>
           </div>
         </div>
       </AnchoredMenu>

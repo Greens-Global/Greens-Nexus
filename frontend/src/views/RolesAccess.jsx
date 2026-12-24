@@ -24,6 +24,7 @@ import RoleHiringDocs from '../components/RoleHiringDocs';
 import TeamsTargetPicker, { EMPTY_TEAMS_TARGET, teamsTargetLabel } from '../components/TeamsTargetPicker';
 import { registerTour } from '../lib/tours';
 import PageTrail from '../components/PageTrail';
+import { isBypassing, confirmDiscard, hasDirtyDialog } from '../lib/dialogGuard';
 
 // ── Roles & Access - people-first restructure (Jul 27) ───────────────────────
 // One rule: a person's access = their ONE job role (baseline) + extra groups
@@ -1733,7 +1734,13 @@ function Modal({ title, children, onClose, size, isDirty = false, onSave, closeR
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
   const [me] = useState(() => ({}));   // this Modal's token on modalStack
-  const requestClose = () => { if (isDirty) setConfirming(true); else onClose(); };
+  // Work the caller did not declare but the fields hold asks too (lib/dialogGuard.js).
+  const requestClose = () => {
+    if (isBypassing()) { onClose(); return; }
+    if (isDirty) { setConfirming(true); return; }
+    if (hasDirtyDialog()) { confirmDiscard().then((ok) => { if (ok) onClose(); }); return; }
+    onClose();
+  };
   useEffect(() => { if (closeRef) closeRef.current = requestClose; });
   useEffect(() => { modalStack.push(me); return () => { modalStack.splice(modalStack.indexOf(me), 1); }; }, [me]);
   useEffect(() => {
@@ -1755,16 +1762,16 @@ function Modal({ title, children, onClose, size, isDirty = false, onSave, closeR
       }}>
         <div style={{ display: 'flex', alignItems: 'center', marginBottom: 14 }}>
           <h3 style={{ fontSize: 15, fontWeight: 800, flex: 1 }}>{title}</h3>
-          <button onClick={requestClose} style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--muted)' }}><X size={18} /></button>
+          <button aria-label="Close" data-nx-asks="" onClick={requestClose} style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--muted)' }}><X size={18} /></button>
         </div>
         {children}
       </div>
       {confirming && (
         <div onClick={e => e.stopPropagation()} style={{ position: 'fixed', inset: 0, zIndex: 1300, display: 'grid', placeItems: 'center', background: 'rgba(0,0,0,0.25)' }}>
-          <div className="nx-popup" style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 14, boxShadow: 'var(--shadow-lg)', padding: 20 }}>
-            <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 6 }}>Save your changes?</div>
+          <div className="nx-popup nx-center" style={{ width: 'min(440px, calc(100vw - 32px))', background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 14, boxShadow: 'var(--shadow-lg)', padding: 20 }}>
+            <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 6 }}>{onSave ? 'Save your changes?' : 'Discard Unsaved Changes?'}</div>
             <div style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.5, marginBottom: 18 }}>
-              You have unsaved changes. Closing now will discard them.
+              You have unsaved changes. If you close now, they will be lost.
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
               <button className="secondary-btn" onClick={() => setConfirming(false)}>Keep Editing</button>
