@@ -177,7 +177,7 @@ export default function InvestorChart({ employees = [], toastOk, toastErr }) {
   };
 
   const addDirty = !!(adding && (adding.name.trim() || adding.email.trim() || adding.owner));
-  const addGuard = useUnsavedGuard(addDirty, () => setAdding(null), saveAdd);
+  const addGuard = useUnsavedGuard(addDirty, () => setAdding(null), saveAdd, !!adding);
 
   if (denied) return (
     <div style={{ textAlign: 'center', padding: '48px 20px', color: 'var(--muted)', border: '1px dashed var(--line)', borderRadius: 14 }}>

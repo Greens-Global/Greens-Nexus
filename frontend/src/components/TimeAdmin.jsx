@@ -514,12 +514,12 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
   const editBaselineRef = useRef(null);
   useEffect(() => { editBaselineRef.current = edit || null; }, [!!edit]);
   const editDirty = !!edit && editBaselineRef.current !== null && JSON.stringify(edit) !== JSON.stringify(editBaselineRef.current);
-  const editGuard = useUnsavedGuard(editDirty, () => setEdit(null), saveEdit);
+  const editGuard = useUnsavedGuard(editDirty, () => setEdit(null), saveEdit, !!edit);
 
   const addBaselineRef = useRef(null);
   useEffect(() => { addBaselineRef.current = addFor ? addP : null; }, [!!addFor]);
   const addDirty = !!addFor && addBaselineRef.current !== null && JSON.stringify(addP) !== JSON.stringify(addBaselineRef.current);
-  const addGuard = useUnsavedGuard(addDirty, () => setAddFor(null), saveAdd);
+  const addGuard = useUnsavedGuard(addDirty, () => setAddFor(null), saveAdd, !!addFor);
 
   // The week/date range controls - one definition, two homes: Insights keeps
   // the old standalone row; in the B world the Action Log carries them on its
