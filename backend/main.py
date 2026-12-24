@@ -1602,6 +1602,8 @@ def _run_migrations():
             "ALTER TABLE nexus_groups ADD COLUMN jd_template_id VARCHAR DEFAULT ''",
             # A company's IT Support Contact (Nov 4 2026) - see the Postgres list.
             "ALTER TABLE hr_entities ADD COLUMN it_contact_email VARCHAR DEFAULT ''",
+            # The domain new work emails are made on (12/24/2026) - see the Postgres list.
+            "ALTER TABLE hr_entities ADD COLUMN work_email_domain VARCHAR DEFAULT ''",
             # A role's documents sent with the offer, in order (Nov 4 2026) - see the Postgres list.
             "ALTER TABLE nexus_groups ADD COLUMN offer_docs JSON DEFAULT '[]'",
             # MRI lease documents folder (Urmi, 11/03/2026) - see the Postgres list.
@@ -4017,6 +4019,8 @@ def _run_migrations():
         "ALTER TABLE nexus_groups ADD COLUMN IF NOT EXISTS jd_template_id VARCHAR DEFAULT ''",
         # A company's IT Support Contact (Nov 4 2026): models.HrEntity.it_contact_email.
         "ALTER TABLE hr_entities ADD COLUMN IF NOT EXISTS it_contact_email VARCHAR DEFAULT ''",
+        # The domain new work emails are made on (12/24/2026): models.HrEntity.work_email_domain.
+        "ALTER TABLE hr_entities ADD COLUMN IF NOT EXISTS work_email_domain VARCHAR DEFAULT ''",
         # A role's documents sent with the offer letter, in order (Nov 4 2026): models.NexusGroup.offer_docs.
         "ALTER TABLE nexus_groups ADD COLUMN IF NOT EXISTS offer_docs JSONB DEFAULT '[]'::jsonb",
         # MRI lease documents folder (Urmi, 11/03/2026, Teams Nexus -

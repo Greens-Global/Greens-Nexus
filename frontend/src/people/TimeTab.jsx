@@ -216,7 +216,7 @@ function GeofenceSection({ employee, toastOk, toastErr }) {
       const r = await api.setGeofence(employee.id, { work_site_ids: ids });
       setData(d => ({ ...(d || {}), geofence: r }));
       const names = sites.filter(x => ids.includes(x.id)).map(x => x.name || 'Unnamed site');
-      toastOk(ids.length ? `${firstName}'s usual locations: ${names.join(', ')}. A punch at any company location still counts as on-site.` : `${firstName} may punch from any company location.`);
+      toastOk(ids.length ? `${firstName}'s locations: ${names.join(', ')}. A punch at any company location still counts as on-site.` : `${firstName} may punch from any company location.`);
     } catch (e) { toastErr(e?.message || 'Could not save the locations.'); }
     finally { setBusy(false); }
   };
@@ -287,17 +287,17 @@ function GeofenceSection({ employee, toastOk, toastErr }) {
 
           {mode !== 'remote' && (
             <div style={{ border: '1px solid var(--line)', borderRadius: 12, padding: '12px 14px', marginBottom: 14 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6 }}>{firstName}'s Usual Locations</div>
+              <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6 }}>{firstName}'s Locations</div>
               {sites.length > 0 && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--muted)', marginBottom: 10, flexWrap: 'wrap' }}>
                   <span>
                     {allowed.length
-                      ? `${allowed.length === 1 ? 'This is' : `These ${allowed.length} locations are`} ${firstName}'s usual location${allowed.length === 1 ? '' : 's'} and win where two locations overlap. A punch at any company location counts as on-site; outside all of them is ${mode === 'hybrid' ? 'Remote' : 'Out of Location'}.`
-                      : 'Any company location counts as on-site. Click locations to mark the usual ones - they only matter where two locations overlap.'}
+                      ? `${allowed.length === 1 ? 'This is' : `These ${allowed.length} locations are`} where ${firstName} works, and win where two locations overlap. A punch at any company location counts as on-site; outside all of them is ${mode === 'hybrid' ? 'Remote' : 'Out of Location'}.`
+                      : `None picked, so any company location counts as on-site.${canEdit ? ` Add the ones ${firstName} works at.` : ''}`}
                   </span>
                   {allowed.length > 0 && canEdit && (
                     <button type="button" className="secondary-btn" disabled={busy} onClick={() => saveSites([])}
-                      style={{ fontSize: 12, padding: '3px 10px' }}>Clear Usual Locations</button>
+                      style={{ fontSize: 12, padding: '3px 10px' }}>Remove All</button>
                   )}
                 </div>
               )}
@@ -306,22 +306,28 @@ function GeofenceSection({ employee, toastOk, toastErr }) {
                   No company location is placed on the map yet, so no punch can be judged on-site. Place them in Settings - Location Library.
                 </div>
               ) : (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {sites.map(st => {
-                    const picked = allowed.includes(st.id);
-                    const on = !allowed.length || picked;
-                    return (
-                      <button key={st.id} type="button" aria-pressed={picked} disabled={!canEdit || busy} onClick={() => toggleSite(st.id)}
-                        title={`${st.radiusM} m fence${canEdit ? (picked ? ' - click to remove' : ' - click to allow') : ''}`}
-                        style={{ fontSize: 12, fontWeight: 600, padding: '3px 9px', borderRadius: 20, fontFamily: 'inherit', cursor: canEdit && !busy ? 'pointer' : 'default',
-                          background: picked ? 'var(--mist)' : 'transparent', border: `1px solid ${picked ? 'var(--pine)' : 'var(--line)'}`,
-                          color: on ? 'var(--ink)' : 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                        {picked && <CheckCircle size={11} style={{ color: 'var(--pine)' }} />}
-                        {st.name || 'Unnamed location'} · {st.radiusM} m
-                      </button>
-                    );
-                  })}
-                </div>
+                <>
+                  {/* Only their own (Pranshu, 12/24/2026) - the rest of the library is behind Add. */}
+                  <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+                    {sites.filter(st => allowed.includes(st.id)).map((st, i) => (
+                      <li key={st.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, padding: '7px 0', borderTop: i ? '1px solid var(--line)' : 'none' }}>
+                        <MapPin size={13} style={{ color: 'var(--pine)', flexShrink: 0 }} />
+                        <span style={{ flex: 1, minWidth: 0 }}>{st.name || 'Unnamed location'} <span style={{ color: 'var(--muted)' }}>- {st.radiusM} m fence</span></span>
+                        {canEdit && (
+                          <button type="button" className="secondary-btn" disabled={busy} onClick={() => toggleSite(st.id)}
+                            aria-label={`Remove ${st.name || 'location'}`} style={{ fontSize: 12, padding: '3px 10px' }}>Remove</button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                  {canEdit && sites.some(st => !allowed.includes(st.id)) && (
+                    <select className="form-input" aria-label="Add a location" disabled={busy} value="" onChange={ev => ev.target.value && toggleSite(ev.target.value)}
+                      style={{ marginTop: 8, maxWidth: 320, width: '100%' }}>
+                      <option value="">+ Add a Location...</option>
+                      {sites.filter(st => !allowed.includes(st.id)).map(st => <option key={st.id} value={st.id}>{st.name || 'Unnamed location'}</option>)}
+                    </select>
+                  )}
+                </>
               )}
             </div>
           )}

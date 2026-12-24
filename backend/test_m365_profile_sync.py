@@ -28,7 +28,7 @@ import m365_profile_sync as sync  # noqa: E402
 def _emp(**kw):
     base = dict(id="e1", work_email="a@x.com", m365_id="g1", phone="", office_phone="", location="",
                 street_address="", city="", state="", postal_code="", country="", job_title="",
-                department="", m365_sync={})
+                department="", m365_sync={}, status="active")
     base.update(kw)
     return SimpleNamespace(**base)
 

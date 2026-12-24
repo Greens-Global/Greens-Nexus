@@ -10,7 +10,7 @@ import { Modal } from '../../tasks/components';
 import { LoadingState, Spinner } from '../AsyncState';
 import { TemplateList } from '../roleDocs/TemplatePicker';
 
-export default function AddDocumentsSheet({ chosen, inOffer, inPacket, firstName, packetName, onDone, onClose, toastErr }) {
+export default function AddDocumentsSheet({ chosen, inOffer, inPacket, firstName, packetName, goesWith = '', onDone, onClose, toastErr }) {
   const [templates, setTemplates] = useState(null);
   const [ticked, setTicked] = useState(chosen);
   const [busy, setBusy] = useState(false);
@@ -40,11 +40,11 @@ export default function AddDocumentsSheet({ chosen, inOffer, inPacket, firstName
         </button>
       </>)}>
       <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 14, lineHeight: 1.5 }}>
-        Tick every document {who} should also get. {packetName ? `They go out with ${packetName}` : 'They go out with the hiring packet'}, once the offer is signed. It is for this hire only.
+        Tick every document {who} should also get. {goesWith ? `They go out with the ${goesWith}, to ${who} only.` : <>{packetName ? `They go out with ${packetName}` : 'They go out with the hiring packet'}, once the offer is signed. It is for this hire only.</>}
       </div>
       {!templates ? <LoadingState /> : (
         <TemplateList templates={templates}
-          dim={t => (inOffer.includes(t.id) ? 'already goes with the offer' : inPacket.includes(t.id) ? 'already in the hiring packet'
+          dim={t => (inOffer.includes(t.id) ? `already goes with the ${goesWith || 'offer'}` : inPacket.includes(t.id) ? 'already in the hiring packet'
             : !t.publishedVersion ? 'a draft - publish it in Documents before it can go out' : '')}
           action={t => (
             <input type="checkbox" aria-label={`Add ${t.name}`} checked={ticked.includes(t.id)}

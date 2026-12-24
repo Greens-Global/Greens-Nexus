@@ -13,6 +13,7 @@ Runs the real Nexus Sign engine on the review tests' fixture.
 
     python -m pytest test_hr_offer.py
 """
+import json
 import re
 import time
 import unittest
@@ -264,6 +265,42 @@ class JourneyTests(OfferCase):
         # still one person, still hired
         self.assertEqual(self.db.query(models.NexusEmployee).filter_by(personal_email=CAND).count()
                          + self.db.query(models.NexusEmployee).filter_by(work_email=CAND).count(), 1)
+
+    def test_a_separation_package_takes_a_document_and_wording_for_them(self):
+        # Pranshu, 12/24/2026: "the same UI like ... offer letter and promotion".
+        _tpl(self.db, "t-sep", "Separation Agreement", _doc(_p("Goodbye."), _sig("employee"), _sig("company")))
+        _tpl(self.db, "t-cobra", "COBRA Notice", _doc(_p("Benefits after your last day.")))
+        _setting(self.db, "s-sep", "separation", "Separation Package", ["t-sep"])
+        self.db.add(models.NexusEmployee(id="e-sep", first_name="Sam", last_name="Lee", work_email="", company=CO,
+                                         personal_email="sam@home.example", status="active", manager_email=MGR))
+        self.db.commit()
+        r = self.client.post("/hr/employees/e-sep/offboard", json={"excluded_ack": True, "inputs": {
+            "last_day": hle._today(), "exit_type": "resignation", "send_package": True, "start_checklist": False,
+            "offboarding": {"mailboxAction": "remove"}}})
+        self.assertEqual(r.status_code, 200, r.text)
+        eid = r.json()["id"]
+        r = self.client.patch(f"/hr/life-events/{eid}/values", json={"inputs": {"extra_docs": ["t-cobra"]}})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual([d["templateId"] for d in r.json()["documents"]], ["t-sep", "t-cobra"])
+        self.assertTrue(all(d["canReword"] for d in r.json()["documents"]))
+        review = self._review(eid)
+        self.assertTrue(review["canVerify"], review["problems"])
+        self.assertEqual(self._verify(eid, review).status_code, 200)
+        req = self.db.query(models.HrSignRequest).filter_by(id=self._ev(eid).sign_request_id).one()
+        self.assertIn("COBRA Notice", str(req.documents))
+
+    def test_the_locations_on_the_offer_become_theirs(self):
+        # Pranshu, 12/24/2026: "that location should be only applicable to that particular candidate".
+        for i in ("w-irvine", "w-poway"):
+            self.db.merge(models.HrWorkSite(id=i, name=i, latitude="1", longitude="1", radius_m=150))
+        self.db.commit()
+        r = self._offer(work_mode="hybrid", work_site_ids=["w-poway", "w-nowhere"])
+        self.assertEqual(r.status_code, 200, r.text)
+        self._send_and_sign(r.json()["id"])
+        self.db.expire_all()
+        cand = self.db.query(models.HrCandidate).filter_by(id="cand-1").first()
+        emp = self.db.query(models.NexusEmployee).filter_by(id=cand.employee_id).one()
+        self.assertEqual((emp.work_remote, json.loads(emp.work_site_ids)), (2, ["w-poway"]))
 
     def test_no_offer_goes_out_with_no_hiring_packet_to_follow_it(self):
         """Neil, Oct 22: a hire who signs and then waits on paperwork nobody set
