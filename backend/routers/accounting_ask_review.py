@@ -1182,7 +1182,7 @@ def _record(results: list, me: str, reach: Optional[set], preview_id: str, live:
                     r.reclass_status, r.approved_by, r.approved_at = ama_review.PUSHED, me, now
                     bell_accounting.settle_reclass(db, r.id)
                     r.push_mode, r.intacct_ref, r.push_error = "edit", entry["key"], ""
-                    event = (f"Edited the original entry in Intacct - {what}" if res["outcome"] == "edited"
+                    event = (f"{ama_review.EDITED_EVENT} - {what}" if res["outcome"] == "edited"
                              else f"Already so in Intacct - {what}; marked pushed")
                     ama_review.log(r, me, event, now)
                     # A memo change alone does not answer the question: the line is still on the AMA account.
@@ -1194,7 +1194,7 @@ def _record(results: list, me: str, reach: Optional[set], preview_id: str, live:
                     ama_review.log(r, me, f"Dry run (the Intacct push is switched off) - would change {what}; nothing was sent", now)
                 elif res["outcome"] == "unconfirmed":
                     r.reclass_status, r.push_error = CHECK, res["error"][:500]
-                    ama_review.log(r, me, f"Intacct took the update but the entry read back differently - check entry {entry.get('entryNo') or entry['key']} in Intacct: {why}", now)
+                    ama_review.log(r, me, f"{ama_review.TOOK_EVENT} but the entry read back differently - check entry {entry.get('entryNo') or entry['key']} in Intacct: {why}", now)
                 elif res["outcome"] == "held":
                     r.reclass_status, r.push_error = rv.get("status") or ama_review.AWAITING, res["error"][:500]
                     ama_review.log(r, me, f"Held - nothing was sent: {why}", now)
