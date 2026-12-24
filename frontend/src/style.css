@@ -11050,6 +11050,10 @@ a[data-type="recordLink"][data-ref]:hover { background: var(--wk-hover); }
 .pr-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
 .pr-tab { padding: 8px 12px; font-size: 13px; font-weight: 500; font-family: inherit; color: var(--muted); background: none; border: none; border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; white-space: nowrap; }
 .pr-tab[aria-current="page"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--wk-brand, var(--pine)); }
+/* Larger on a computer (Neil, 12/24/2026). The sides give up what the words
+   take, so all nine still fit wherever they did at 13px. A phone keeps its
+   size: larger, the third tab ends at the edge and hides that there are more. */
+@media (min-width: 901px) { .pr-tab { font-size: var(--fs-title); padding: 8px 7px; } }
 .pr-h3 { margin: 26px 0 8px; font-size: 14px; font-weight: 600; color: var(--ink); }
 .pr-status-btn { background: none; border: none; padding: 0; cursor: pointer; display: inline-flex; }
 /* Overview, one page (Neil, 12/16/2026: "still disjointed"). The facts on
