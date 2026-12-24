@@ -18,7 +18,7 @@ _PART_NAMES = {
     "street2": {"street2", "street_2", "address_line_2", "address_2", "apartment"},
     "city": {"city", "town"},
     "state": {"state", "province", "state_province"},
-    "zip": {"zip", "zip_code", "zipcode", "postal_code", "postcode", "pin", "pin_code", "pincode"},
+    "zip": {"zip", "zip_code", "zipcode", "postal_code", "postcode", "pin_code", "pincode"},
     "country": {"country"},
 }
 LABELS = {
@@ -62,7 +62,8 @@ def one_line(parts: dict) -> str:
     get = {k: str(parts.get(k) or "").strip() for k in ADDRESS_PARTS}
     line = get["street"]
     for piece in (get["street2"], get["city"], " ".join(x for x in (get["state"], get["zip"]) if x)):
-        if piece and piece.lower() not in line.lower():
+        # The whole address typed into Street Address 1 is not repeated.
+        if piece and piece.lower() not in [x.strip().lower() for x in line.split(",")]:
             line = f"{line}, {piece}" if line else piece
     return line[:300]
 

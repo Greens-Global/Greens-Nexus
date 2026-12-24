@@ -635,14 +635,16 @@ def config_problems(db: Session, setting: HrPacketSetting, snaps: Optional[list]
     # The federal forms bring their own signature boxes (Neil, 11/02/2026):
     # the person signs each one, and HR signs the I-9's Section 2 - so a
     # step those cover is not missing a block. A contractor on the same packet
-    # gets no forms, and HR no empty step (build_envelope).
+    # gets no forms: they still need something to sign, and HR gets no empty
+    # step (build_envelope).
     import hr_life_events as hle
     fed = federal_forms_of(setting, hle.country_of(db, setting.entity_id or ""))
     if snaps:
         for step in flow:
             if step["action"] != "sign" or step["key"] in blocks:
                 continue
-            if fed and (step["role"] == SUBJECT_ROLE or (step["role"] == "hr" and "i9" in fed)):
+            if fed and ((step["role"] == SUBJECT_ROLE and setting.worker_type == "employee")
+                        or (step["role"] == "hr" and "i9" in fed)):
                 continue
             if step["role"] == SUBJECT_ROLE:
                 out.append(f'No document has a signature block for The Person ("{step["key"]}") - add one in Documents.')
@@ -1800,8 +1802,10 @@ def details_document(db: Session, ev, setting: Optional[HrPacketSetting]) -> Opt
             v = str(given.get(key) or "").strip()
             return hle.us_date(v) if key == "dob" else v
         v, f = str(answers.get(key) or "").strip(), form[key]
-        if v and "@" not in v and hle._private_answer(f, v):
-            return mask_last4(v) or "On File"
+        named = hle._private_answer(f, "")               # private by its name or HR's tick, not by its digits
+        if v and (named or ("@" not in v and hle._private_answer(f, v))):
+            digits = len(re.findall(r"\d", v))
+            return mask_last4(v) if digits >= 4 and "@" not in v else "On File"
         return hle.us_date(v) if f.get("type") == "date" else v
     groups = []
     for s in info["sections"]:
