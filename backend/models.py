@@ -1036,6 +1036,7 @@ class NexusEmployee(Base):
     # MS, it updates in Nexus"). phone = mobile, location = office, country =
     # ISO code (M365 holds the name). See m365_profile_sync.py.
     office_phone             = Column(String, default="")       # businessPhones[0]
+    other_phones             = Column(JSON, default=list)       # [{kind, number, hrOnly}] - person_phones.py
     street_address           = Column(String, default="")       # the WORK street address M365 shows - not the home address in `personal`
     city                     = Column(String, default="")
     state                    = Column(String, default="")

@@ -2421,7 +2421,8 @@ export const api = {
   saveChecklistStepDepartments: (entityId, departmentIds) => req(`/hr/checklists/step-departments?entity_id=${encodeURIComponent(entityId || '')}`, { method: 'PUT', body: JSON.stringify({ department_ids: departmentIds }) }),
   getEmployeeChecklists:  (empId)     => req(`/hr/checklists/employee/${empId}`),
   startChecklist:         (empId, d)  => req(`/hr/checklists/employee/${empId}`, { method: 'POST', body: JSON.stringify(d) }),
-  cancelChecklist:        (id)        => req(`/hr/checklists/${id}/cancel`, { method: 'POST' }),
+  // everything: the finished steps' tasks go too (a test, a duplicate, a mistake).
+  cancelChecklist:        (id, everything = false) => req(`/hr/checklists/${id}/cancel`, { method: 'POST', body: JSON.stringify({ everything }) }),
   reopenChecklist:        (id)        => req(`/hr/checklists/${id}/reopen`, { method: 'POST' }),
   updateChecklistItem:    (id, d)     => req(`/hr/checklists/items/${id}`, { method: 'PATCH', body: JSON.stringify(d) }),
   addChecklistComment:    (id, body)  => req(`/hr/checklists/items/${id}/comments`, { method: 'POST', body: JSON.stringify({ body }) }),
