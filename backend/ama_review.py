@@ -366,6 +366,13 @@ def _card_hits(batch: dict, idx: int) -> list[tuple[int, int]]:
             if dept and w.get("DEPARTMENTID") and w["DEPARTMENTID"] != dept:
                 continue
             hits.append((ti, li))
+    if len(hits) > 1:
+        # A charge and a credit of the same amount (12/25/2026, IA-1213711: a
+        # 0.99 credit): on a card transaction a credit is the negative line, so
+        # the summary line's own side tells them apart. Two on the same side
+        # still answer twice, and nothing is sent.
+        side = signed(ln)
+        hits = [(t, i) for t, i in hits if _r2(batch["card"][t]["lines"][i]["write"].get("PAYMENTAMOUNT")) * side > 0] or hits
     return hits
 
 
