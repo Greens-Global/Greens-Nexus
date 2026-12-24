@@ -118,9 +118,14 @@ def _refused(text: str, row: dict, other: str) -> tuple[str, str]:
         return ("Intacct refused the exchange rate Nexus sent.",
                 "Push again; this was fixed on 12/22/2026. If it comes back, send it to IT.")
     if "partially editable" in low:
-        f = re.search(r"Field (.+?)(?: key)? on line", text)
-        return (f"Part of this card transaction is locked in Intacct, so {f.group(1) if f else 'a field'} can't be changed.",
-                "Pushing again won't help. Open the card transaction in Intacct to see what is locking it, and make the change there.")
+        # Not a lock (Charmi, 12/24/2026, IA-1056361: "could not find any card
+        # transactions are locked"): Intacct names a field it will not take and
+        # does not say why, so neither do we.
+        f = re.search(r"Field (.+?)(?: key)? on line (\d+)", text)
+        name = f.group(1) if f else "one of the fields"
+        return (f"Intacct allows only some fields of this transaction to be edited, and refused {name}{f' on line {f.group(2)}' if f else ''}. Nothing was changed.",
+                f"If you picked a new {f.group(1) if f else 'value for it'}, put the old one back and push again. If not, open the transaction in Intacct "
+                "and check whether it was reconciled or paid, which can limit editing without showing as locked.")
     if "do not have permission" in low or "cannot be performed on objects" in low:
         return "Nexus's Intacct login isn't allowed to change this kind of entry.", _NO_RETRY_IT
     return _own_words(text), "Nothing was changed. Try once more, then send IT the details."
