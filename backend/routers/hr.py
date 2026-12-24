@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from typing import Optional
 from database import get_db
+import person_phones
 import workflows
 from notify_company import notification_company
 from auth import require_module_grant, require_owner, hr_scope, is_team_scope, get_current_user, hr_team_limited, admits_blank
@@ -120,6 +121,7 @@ class EmployeeUpdate(BaseModel):
     location:        Optional[str] = None
     country:         Optional[str] = None
     office_phone:    Optional[str] = None
+    other_phones:    Optional[list[dict]] = None   # person_phones.py
     street_address:  Optional[str] = None
     city:            Optional[str] = None
     state:           Optional[str] = None
@@ -241,6 +243,7 @@ def _serialize(e: NexusEmployee, db: Session = None, tiers: dict = None, countri
                            else _person_country(db, e) if db is not None
                            else (e.country or "").strip().upper()),
         "officePhone":    e.office_phone or "",
+        "otherPhones":    person_phones.of(e),
         "streetAddress":  e.street_address or "",
         "city":           e.city or "",
         "state":          e.state or "",
@@ -448,6 +451,7 @@ def _team_view(row: dict) -> dict:
     """An employee as a manager sees them in People (Oct 6): Overview as is,
     but no Compliance records and no contractor rate - never pay."""
     row["compliance"] = {}
+    row["otherPhones"] = person_phones.shared(row.get("otherPhones"))     # never an HR Only number
     row["contractor"] = {k: v for k, v in (row.get("contractor") or {}).items() if k not in _CONTRACTOR_PAY}
     # The National ID / SSN / Aadhaar stays HR-side (People pass, 11/16/2026):
     # the screen masked it, but the JSON carried it whole to every manager.
@@ -649,6 +653,13 @@ def apply_profile_update(db: Session, row: NexusEmployee, fields: dict, user: di
             value = _norm_contractor(value)
         elif key == "compliance":
             value = _norm_compliance(value)
+        elif key == "other_phones":
+            if is_team_scope(scope):      # a manager's screen never had the HR Only ones: they stay
+                value = [*value, *(p for p in person_phones.of(row) if p.get("hrOnly"))]
+            try:
+                value = person_phones.clean(value)
+            except ValueError as e:
+                raise HTTPException(400, str(e))
         before = getattr(row, key, None)
         if before != value:
             changes[key] = (before, value)

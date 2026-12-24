@@ -122,6 +122,26 @@ class DirectoryTests(unittest.TestCase):
         for leak in ("private@example.com", "1990-01-01", "5200", "000123456789", "personalEmail", "compensation", "bank", "_id"):
             self.assertNotIn(leak, text, leak)
 
+    def test_an_hr_only_number_never_leaves_hr(self):
+        # Neil, 12/24/2026 (person_phones.py): the card shows the shared ones only.
+        from routers import hr
+        db = database.SessionLocal()
+        try:
+            e = db.query(models.NexusEmployee).filter(models.NexusEmployee.id == "e-staff").first()
+            e.other_phones = [{"kind": "Work Mobile", "number": "+1 (555) 010-0142", "hrOnly": False},
+                              {"kind": "Home", "number": "+91 98765 09876", "hrOnly": True}]
+            db.commit()
+            record = hr._serialize(e, db=db)
+        finally:
+            db.close()
+        cache.contact_directory.invalidate()
+        shared = [{"kind": "Work Mobile", "number": "+1 (555) 010-0142"}]
+        r = self._get(BOSS)
+        self.assertEqual(next(p for p in r.json()["people"] if p["email"] == STAFF)["otherPhones"], shared)
+        self.assertNotIn("98765", r.text)
+        self.assertEqual(len(record["otherPhones"]), 2)                       # HR's record has both
+        self.assertEqual(hr._team_view(record)["otherPhones"], shared)        # their manager's does not
+
     def test_department_lead_is_flagged_from_the_department_row(self):
         body = self._get(STAFF).json()
         boss = next(p for p in body["people"] if p["email"] == BOSS)

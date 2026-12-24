@@ -987,6 +987,7 @@ def _run_migrations():
             "ALTER TABLE nexus_groups ADD COLUMN bod_team_name VARCHAR DEFAULT ''",
             # Microsoft 365 contact info two-way (Oct 7) - see the Postgres list.
             "ALTER TABLE nexus_employees ADD COLUMN office_phone VARCHAR DEFAULT ''",
+            "ALTER TABLE nexus_employees ADD COLUMN other_phones JSON",   # person_phones.py (12/24/2026)
             "ALTER TABLE nexus_employees ADD COLUMN street_address VARCHAR DEFAULT ''",
             "ALTER TABLE nexus_employees ADD COLUMN city VARCHAR DEFAULT ''",
             "ALTER TABLE nexus_employees ADD COLUMN state VARCHAR DEFAULT ''",
@@ -3006,6 +3007,7 @@ def _run_migrations():
         # office phone, work street address, city, state, ZIP, plus the
         # three-way-merge base in m365_sync. models.NexusEmployee, m365_profile_sync.py.
         "ALTER TABLE nexus_employees ADD COLUMN IF NOT EXISTS office_phone VARCHAR DEFAULT ''",
+        "ALTER TABLE nexus_employees ADD COLUMN IF NOT EXISTS other_phones JSON",   # person_phones.py (12/24/2026)
         "ALTER TABLE nexus_employees ADD COLUMN IF NOT EXISTS street_address VARCHAR DEFAULT ''",
         "ALTER TABLE nexus_employees ADD COLUMN IF NOT EXISTS city VARCHAR DEFAULT ''",
         "ALTER TABLE nexus_employees ADD COLUMN IF NOT EXISTS state VARCHAR DEFAULT ''",

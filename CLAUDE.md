@@ -2083,6 +2083,14 @@ keep the diff minimal.
   person (`one_at_a_time`). The board's rows share one grid
   (`hrChecklistBoard.css`) and carry `photoUrl` themselves - the People
   directory leaves out who left.
+- **Other numbers (Neil, 12/24/2026, `person_phones.py`,
+  `people/OtherPhones.jsx`):** beyond Mobile Phone (sign-in codes and texts go
+  there, never to another) and Work Phone (`office_phone`, the one Outlook
+  shows), a person may have up to ten (`nexus_employees.other_phones`), each
+  with a kind and Everyone / HR Only (Home and Personal Mobile start as
+  HR Only). HR edits them on the record, the person in Workday. `shared()` is
+  the one rule for everybody else - an HR Only number never reaches the
+  Contact Directory, an export or a manager's team view.
 - Probation (Neil, Oct 27 2026, `hr_probation.py`): JSON on the person
   (`nexus_employees.probation`); `{}` = Not Tracked. Only new employees, by
   start date: new hires (a hired candidate, or added in People with a start

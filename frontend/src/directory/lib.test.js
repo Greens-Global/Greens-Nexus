@@ -81,6 +81,9 @@ describe('directory helpers', () => {
   });
 
   it('exports a vCard and CSV with escaping', () => {
+    const other = [{ kind: 'Work Mobile', number: '+1 (555) 010-0142' }];
+    expect(vCardOf({ ...bo, otherPhones: other })).toContain('TEL;TYPE=CELL,WORK,VOICE:+1 (555) 010-0142');
+    expect(csvOf([{ ...bo, otherPhones: other }])).toContain('Work Mobile +1 (555) 010-0142');
     const v = vCardOf({ ...bo, mobile: '(760) 555-0101', companyName: 'Greens, Inc' });
     expect(v).toContain('FN:Bo Boss');
     expect(v).toContain('ORG:Greens\\, Inc;Accounting');

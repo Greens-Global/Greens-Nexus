@@ -13,7 +13,7 @@ const P = (email, name, dept, mgr = '', extra = {}) => ({
 describe('directory PDF', () => {
   it('writes a multi-page contact sheet with the reporting outline and survives odd characters', async () => {
     const bo = P('bo@x', 'Bo Boss', 'Accounting', '', { departmentRole: 'lead', jobTitle: 'Controller — Finance 💼' });
-    const people = [bo, P('sam@x', 'Sam “S” Staff', 'Accounting', 'bo@x', { managerName: 'Bo Boss' }), P('lee@x', 'Lee Leave', 'IT', 'bo@x', { managerName: 'Bo Boss', companyName: 'Other Co' }),
+    const people = [bo, P('sam@x', 'Sam “S” Staff', 'Accounting', 'bo@x', { managerName: 'Bo Boss', otherPhones: ['Work Mobile', 'WhatsApp', 'Other'].map((kind, i) => ({ kind, number: `+1 (555) 010-014${i}` })) }), P('lee@x', 'Lee Leave', 'IT', 'bo@x', { managerName: 'Bo Boss', companyName: 'Other Co' }),
       P('solo@x', 'Sol Solo', '')];
     const bytes = await directoryPdfBytes({ people, companyName: 'Greens Global', scope: 'Office: Escondido', generatedAt: new Date('2026-10-10T17:30:00Z') });
     expect(String.fromCharCode(...bytes.slice(0, 5))).toBe('%PDF-');
