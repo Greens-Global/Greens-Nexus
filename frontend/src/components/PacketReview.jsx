@@ -562,7 +562,7 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
       </div>
       {preview && <DocPreview eventId={eventId} doc={preview} onClose={() => setPreview(null)} toastErr={toastErr} />}
       {adding && (
-        <AddDocumentsSheet chosen={added.map(x => x.id)} firstName={first === 'them' ? '' : first} packetName={o.packetName}
+        <AddDocumentsSheet chosen={added.map(x => x.id)} firstName={first === 'them' ? '' : first} packetName={o.packetName} goesWith={withLetter ? main : ''}
           inOffer={(data.documents || []).map(x => x.templateId).filter(Boolean)} inPacket={o.packetDocIds || []}
           toastErr={toastErr} onClose={() => setAdding(false)}
           onDone={(ids) => saveAdded(ids, !ids.length ? 'No additional documents.'

@@ -432,7 +432,7 @@ export function MailboxHandoverSteps({ upn, trustees = [], nameOf = (x) => x, to
   return (
     <div>
       <div style={{ fontSize: 13, lineHeight: 1.5 }}>
-        Microsoft 365 cannot do this part by itself. In the Exchange admin center, convert the mailbox to a shared mailbox and give {trustees.length ? trustees.map(nameOf).join(', ') : 'the people you picked'} Full Access - or run the PowerShell below. Then tick Mailbox Handover done on the exit. Nexus releases the license only after the mailbox is shared, and renames the account to Z #Inactive and their name.
+        Microsoft 365 cannot do this part by itself. In the Exchange admin center, convert the mailbox to a shared mailbox and give {trustees.length ? trustees.map(nameOf).join(', ') : 'the people you picked'} Full Access - or run the PowerShell below. Then hold Mailbox Handover Done on the exit. Nexus releases the license only after the mailbox is shared, and renames the account to Z #Inactive and their name.
       </div>
       <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', margin: '8px 0 6px', display: 'flex', alignItems: 'center', gap: 8 }}>
         Run in Exchange PowerShell
