@@ -42,7 +42,7 @@ class Explain(unittest.TestCase):
             (f"Intacct: You do not have permission for API operation UPDATE on objects of type glbatch {SID}", "login isn't allowed", "Send it to IT"),
             (f"Intacct: API operation 'UPDATE' cannot be performed on objects of type cctransaction {SID}", "login isn't allowed", "Send it to IT"),
             (f"Intacct: Field Department key on line 1 is one of many fields that cannot be changed in a partially editable transaction. {SID}",
-             "refused Department on line 1", "If you picked a new Department, put the old one back and push again"),
+             "refused Department on line 1", "If you picked a new Department, you can put the old one back and try again, but only if the old one is right"),
         ]
         for error, what, fix in cases:
             out = h.explain(error)
@@ -60,6 +60,40 @@ class Explain(unittest.TestCase):
             self.assertNotIn("locking", h.sentence(out))
         real = h.explain(f"Intacct: This transaction is locked by another user. {SID}")
         self.assertEqual(real["what"], "This transaction is locked by another user.")
+
+    # Charmi and Priyanka, 12/24/2026 (entries IA-1056361 and 2249).
+    PARTIAL = f"Intacct: Field Department key on line 1 is one of many fields that cannot be changed in a partially editable transaction. {SID}"
+    WAS = {"GLACCOUNTNO": "63501", "PAYMENTAMOUNT": "45.68", "LOCATIONID": "12001", "DEPARTMENTID": "1000"}
+
+    def _said(self, now, **txn):
+        t = {"recordNo": "801", "state": "Posted", "cleared": "", "clearedOn": "", "lines": [{"write": self.WAS}], **txn}
+        sent = {"kind": "card", "recordNo": "801", "changed": [0], "lines": [{**self.WAS, **now}]}
+        return h.explain(self.PARTIAL, charge=h.charge_of({"card": [{"recordNo": "800", "state": "Draft"}, t]}, sent))
+
+    def test_a_refused_card_field_says_what_intacct_held(self):
+        move = {"GLACCOUNTNO": "63116", "LOCATIONID": "12027", "DEPARTMENTID": "4300", "ITEMID": "HC27-10"}
+        out = self._said(move, state="Paid")
+        self.assertIn("refused Department on line 1 (1000 to 4300). Nothing was changed", out["what"])
+        self.assertIn("shows it as Paid. A charge can be paid without being reconciled", out["what"])
+        self.assertIn("book a journal entry", out["fix"])
+        self.assertIn("back to 1000 and try again only if that is right for location 12027", out["fix"])
+        out = self._said(move, cleared="T", clearedOn="2026-04-30")
+        self.assertIn("reconciled on 04/30/2026", out["what"])
+        out = self._said(move)
+        self.assertIn("shows it as Posted and does not say why", out["what"])
+        self.assertNotIn("reconciled", out["what"])
+        self.assertNotIn("paid", self._said(move, state="Unpaid")["what"].replace("Unpaid", ""))
+
+    def test_a_field_nobody_changed_is_not_blamed_on_the_person(self):
+        out = self._said({"GLACCOUNTNO": "63116"})
+        self.assertIn("did not touch Department", out["what"])
+        self.assertNotIn("back to", out["fix"])
+
+    def test_the_entry_editors_card_change_reads_the_same(self):
+        t = {"recordNo": "801", "state": "Posted", "lines": [{"write": self.WAS}]}
+        sent = {"kind": "card-edit", "recordNo": "801", "items": [{"line": 1, "fields": {**self.WAS, "DEPARTMENTID": "4300"}, "empty": []}]}
+        self.assertEqual(h.explain(self.PARTIAL, charge=h.charge_of({"charge": t}, sent)), self._said({"DEPARTMENTID": "4300"}))
+        self.assertIsNone(h.charge_of(BEFORE, {"recordNo": "5001", "lines": []}))
 
     def test_an_error_nobody_has_seen_keeps_intaccts_sentence(self):
         out = h.explain(f"Intacct: The widget is not valid {SID} - Could not update")

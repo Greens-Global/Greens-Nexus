@@ -1321,6 +1321,32 @@ class EditOriginalTests(_Base):
         self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": ids})
         self.assertEqual([ln["ACCOUNTNO"] for ln in lines], ["63501", "63501"])
 
+    # Charmi and Priyanka, 12/24/2026 (IA-1056361, 2249): the refusal says what
+    # Intacct held about the charge, on every screen, and nothing is pushed.
+    def test_a_charge_intacct_edits_only_partly_says_its_state(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        self.fake.card_summary()
+        self.fake.cards["801"]["head"]["STATE"] = "Paid"
+        rv = self._charge("cc:8011", 3000.0, fields={"department": {"id": "4300", "name": "Operations"}})
+        real_call = self.fake.__class__.__call__
+
+        def refuse(url, body):
+            if "<update_cctransaction " not in body:
+                return real_call(self.fake, url, body)
+            return httpx.Response(200, text=("<response><control><status>success</status></control><operation><authentication><status>success</status>"
+                                             "</authentication><result><status>failure</status><errormessage><error><description2>Field Department key on "
+                                             "line 1 is one of many fields that cannot be changed in a partially editable transaction."
+                                             "</description2></error></errormessage></result></operation></response>"))
+        intacct_client._default_post = refuse
+        res = self.client.post("/accounting/ask/reviews/push-now", json={"ids": [rv["id"]]}).json()["results"][0]
+        self.assertEqual(res["outcome"], "failed", res)
+        self.assertIn("Department on line 1 (4100 to 4300)", res["help"]["what"])
+        self.assertIn("shows it as Paid", res["help"]["what"])
+        ready = next(r for r in self.client.get("/accounting/ask/push-ready").json()["rows"] if r["id"] == rv["id"])
+        self.assertEqual(ready["pushHelp"], res["help"])
+        self.assertEqual(self.client.get("/accounting/ask/push-history").json()["rows"][0]["help"], res["help"])
+        self.assertEqual(self.fake.cards["801"]["lines"][0]["ACCOUNTNO"], "63501")
+
     def test_a_charge_that_changed_moved_or_is_gone_is_refused(self):
         assumptions.AMA_PUSH_TO_INTACCT = True
         self.fake.card_summary()
