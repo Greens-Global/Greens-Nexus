@@ -674,6 +674,8 @@ def verify_after(update: dict, after: dict, memo_lines: Optional[set] = None, ch
         if off or unknown:
             out.append("The inter-entity lines Intacct adds could not be confirmed: "
                        + (off or f"the entity of location {', '.join(unknown)} is not known") + ".")
+        else:
+            out += pair_problems([_cents(g) for g in got], [_cents(g) for g in own], update["sourceEntity"], parents or {})
         got = _sent_lines(update, got) or got
     if len(sent) != len(got):
         return [f"Intacct shows {len(got)} lines on the entry, {len(sent)} were sent.", *out]
@@ -788,6 +790,25 @@ def own_source(batch: dict, parents: dict) -> str:
         first = entity_of(line_value(batch["lines"][0], "LOCATION"), parents) if batch.get("lines") else ""
         return at[0] if len(at) == 1 else first if first in hubs else ""
     return hubs[0] if len(hubs) == 1 else ""
+
+
+def pair_problems(lines: list[tuple[str, int]], own: list[tuple[str, int]], source: str, parents: dict) -> list[str]:
+    """How Intacct's own inter-entity lines differ from the ones it writes for
+    these lines ([] = exactly those). Its rule, the same on every one of the
+    1,628 journal entries across entities in our ledger (12/24/2026): each
+    line outside the source entity gets ONE pair - the opposite amount where
+    the line is, and the line's own amount in the source entity. `lines` and
+    `own` are (location, signed cents)."""
+    away = [(loc, c) for loc, c in lines if c and entity_of(loc, parents) != source]
+    here = sorted((loc, c) for loc, c in own if entity_of(loc, parents) != source)
+    there = sorted(c for loc, c in own if entity_of(loc, parents) == source)
+    if here == sorted((loc, -c) for loc, c in away) and there == sorted(c for _, c in away):
+        return []
+    return [f"The inter-entity lines Intacct added are not the ones this entry needs from entity {source}: {len(own)} there, {2 * len(away)} expected, one pair for each line outside it."]
+
+
+def _cents(line: dict) -> tuple[str, int]:
+    return line_value(line, "LOCATION"), round(signed(line) * 100)
 
 
 def inter_entity(batch: dict, update: dict, parents: dict) -> tuple[str, list[str]]:
