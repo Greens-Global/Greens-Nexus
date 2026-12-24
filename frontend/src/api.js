@@ -4520,3 +4520,17 @@ api.whatsNewRelease = () => req('/whats-new/release');
 // Nexus keeps on one entry's lines, and a saved change taken back before it is pushed.
 api.getAskEntryChanges = (entryId) => req(`/accounting/ask/entries/${encodeURIComponent(entryId)}/changes`);
 api.withdrawAskReclass = (id) => req(`/accounting/ask/reviews/${encodeURIComponent(id)}/withdraw`, { method: 'POST' });
+// The journal entry editor (Neil, 12/23/2026, routers/accounting_entry_edit.py): one Intacct entry, whole - read,
+// kept as it is typed, reviewed, posted once and read back.
+const entryEdit = (id, step, body, more) => req(`/accounting/entry-editor/${encodeURIComponent(id)}${step}`, { method: 'POST', body: JSON.stringify(body || {}), ...more });
+api.openEntryEdit = (body) => req('/accounting/entry-editor/open', { method: 'POST', body: JSON.stringify(body), timeoutMs: 120_000 });
+api.saveEntryEdit = (id, body) => req(`/accounting/entry-editor/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) });
+api.pingEntryEdit = (id, hold) => entryEdit(id, '/ping', { hold });
+api.closeEntryEdit = (id, hold) => entryEdit(id, '/close', { hold });
+api.cancelEntryEdit = (id) => entryEdit(id, '/cancel');
+api.reviewEntryEdit = (id, rev) => entryEdit(id, '/review', { rev }, { timeoutMs: 120_000 });
+api.postEntryEdit = (id, rev, key) => entryEdit(id, '/post', { rev, key }, { timeoutMs: 180_000 });
+api.checkEntryEdit = (id) => entryEdit(id, '/check', {}, { timeoutMs: 120_000 });
+api.entryEditHistory = (id) => req(`/accounting/entry-editor/${encodeURIComponent(id)}/history`);
+api.putBackEntryEdit = (id, rev, versionId) => entryEdit(id, '/put-back', { rev, versionId });
+api.vendorHabits = ({ vendor, location = '', side = 1, date = '', entryNo = '' }) => req(`/accounting/entry-editor/habits?${new URLSearchParams({ vendor, location, side, date, entryNo })}`);
