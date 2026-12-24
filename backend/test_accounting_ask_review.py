@@ -577,7 +577,7 @@ class FakeIntacct:
                         back = "-1" if x["TR_TYPE"] == "1" else "1"
                         for acct, tr, loc in (("21503", back, x["LOCATION"]), ("13517", x["TR_TYPE"], s)):
                             new.append({"RECORDNO": str(9950 + len(new)), "BATCHNO": key, "LINE_NO": str(len(new) + 1), "ACCOUNTNO": acct,
-                                        "TR_TYPE": tr, "TRX_AMOUNT": x["TRX_AMOUNT"], "LOCATION": loc})
+                                        "TR_TYPE": tr, "TRX_AMOUNT": x["TRX_AMOUNT"], "LOCATION": loc, "IETYPE": "1", "DESCRIPTION": f"Inter-entity due {'to' if tr == back else 'from'}: {s}"})
                 b["lines"] = new
                 b["head"]["WHENMODIFIED"] = "10/23/2026 12:00:00"
             return httpx.Response(200, text=self._ok(f"<data><glbatch><RECORDNO>{key}</RECORDNO></glbatch></data>"))
@@ -924,6 +924,50 @@ class EditOriginalTests(_Base):
         self.assertEqual([(x["ACCOUNTNO"], x["LOCATION"], x["TR_TYPE"]) for x in self.fake.batches["5001"]["lines"]],
                          [("61000", "56000", "1"), ("11000", "15000", "-1"), ("21503", "56000", "-1"), ("13517", "15000", "1")])
         self.assertEqual(self._review(rv["id"]).reclass_status, "Pushed")
+
+    def test_an_entry_already_across_entities_is_pushed_again(self):
+        # IA-1296478 (12/24/2026): refused twice, "A line carries IETYPE", for the lines Intacct itself had added.
+        self._push_one(self._to_another_entity())
+        self.assertEqual(len(self.fake.batches["5001"]["lines"]), 4)
+        self.fake.batches["5001"]["head"]["BASELOCATION_NO"] = "15000"
+        before = ama_review.fingerprint(intacct_client.reread_gl_batch("5001"))
+        batch = intacct_client.reread_gl_batch("5001")
+        self.assertEqual((len(batch["lines"]), [ln["accountNo"] for ln in batch["interEntity"]]), (2, ["21503", "13517"]))
+        self.assertEqual((ama_review.entry_problems(batch, ""), ama_review.own_source(batch, {})), ([], "15000"))
+        rv = {"id": "r", "reclassRef": "R-2", "accountNo": "61000", "toAccount": "62410", "amount": 3000, "fields": {}}
+        up = ama_review.edit_update(batch, [(0, rv)], "me")
+        self.assertEqual(ama_review.inter_entity(batch, up, {}), ("15000", []))
+        up["sourceEntity"] = "15000"
+        intacct_client.update_gl_batch(up)
+        after = intacct_client.reread_gl_batch("5001")
+        self.assertEqual(ama_review.verify_after(up, after, set(), {0: {"ACCOUNTNO"}}, {}), [])
+        self.assertEqual([x["ACCOUNTNO"] for x in self.fake.batches["5001"]["lines"]], ["62410", "11000", "21503", "13517"])       # two of Intacct's, never four
+        self.assertNotEqual(before, ama_review.fingerprint(after))
+
+    def test_a_changed_line_with_a_new_number_is_no_alarm_when_the_banks_line_kept_its_own(self):
+        def ln(rec, acct, cleared="F"):
+            return {"recordNo": rec, "accountNo": acct, "cleared": cleared}
+        before = {"transactionSource": "BANK", "lines": [ln("1", "11301", "T"), ln("2", "63501")]}
+        after = {"lines": [ln("1", "11301", "T"), ln("9", "71601")]}
+        moved, banks, ch = ama_review.records_moved, {"11301"}, {1: {"ACCOUNTNO"}}
+        self.assertEqual(moved(before, after, ch, banks), [])                                       # IA-1273253 and ten more
+        self.assertTrue(moved(before, after, ch, None))                                             # the chart did not answer
+        self.assertTrue(moved(before, after, ch, {"22201"}))                                        # no line known to be the bank's
+        self.assertTrue(moved(before, after, {}, banks))                                            # a line nobody changed
+        self.assertTrue(moved(before, {"lines": [ln("8", "11301"), ln("2", "63501")]}, {0: set()}, banks))      # the bank's own line
+        cleared = {**before, "lines": [ln("1", "11301", "T"), ln("2", "63501", "T")]}
+        self.assertTrue(moved(cleared, after, ch, banks))                                           # a reconciled line
+
+    def test_the_source_of_an_entry_across_entities(self):
+        def own(*locs):
+            return {"lines": [], "interEntity": [{"carry": {"LOCATION": x}} for x in locs]}
+        up = {"57001": "57000", "30001": "30000", "32001": "32000"}
+        self.assertEqual(ama_review.own_source(own("12000", "57001"), up), "12000")
+        self.assertEqual(ama_review.own_source(own("30000", "32001"), up), "30000")
+        self.assertEqual(ama_review.own_source(own("57001", "12000", "30001", "12000"), up), "12000")      # the one in every pair
+        self.assertEqual(ama_review.own_source({**own("57000", "12000"), "sourceEntity": "57000"}, up), "57000")   # Intacct's own word first
+        self.assertEqual(ama_review.own_source(own("57001", "99-1"), up), "")
+        self.assertEqual(ama_review.own_source(own("57000", "12000"), up), "")                             # either, and nothing says which
 
     def test_push_now_sends_it_the_same_way(self):
         rv = self._to_another_entity()

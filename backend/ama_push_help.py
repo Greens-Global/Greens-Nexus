@@ -17,6 +17,7 @@ _SUPPORT = re.compile(r"\s*\[Support ID:[^\]]*\]", re.I)
 _REF = re.compile(r"\bR-[0-9a-f]{8}: ", re.I)
 _CROSS = re.compile(r"source entity|balanced? (?:across|within each|for) entit", re.I)
 _MISMATCH = re.compile(r"Line (\d+): ([A-Z_]+) (.+?) in Intacct, (.+?) sent\.")
+_MISSING = re.compile(r"missing the (.+?) dimension for the Account (\S+) on line no\. (\d+)", re.I)
 _MOVED = "new record numbers"
 _NO_RETRY_IT = "Pushing again won't help. Send it to IT."
 _BANK_CHECK = ("In Cash Management > Bank transactions, find the amount. If it says Matched or Cleared, "
@@ -110,6 +111,14 @@ def _refused(text: str, row: dict, other: str) -> tuple[str, str]:
     if not low.startswith("intacct:"):
         # Nexus's own reason (a closed period, an allocation ...) already says both.
         return _REF.sub("", text).strip(), ""
+    if re.search(r"inter-?entity", low) and re.search(r"mapping|relationship|not (?:been )?(?:set up|defined|found|configured)", low):
+        return ("Intacct has no inter-entity accounts set up between these two entities, so it cannot add the lines that balance them. Nothing was changed.",
+                "Set up the pair in Intacct (Company > Inter-entity account mapping), then send it again.")
+    gap = _MISSING.search(text)
+    if gap:                                           # the live test, 12/24/2026
+        dim, account, n = gap.groups()
+        return (f"Intacct needs a {dim} on every line of account {account}, and line {n} has none. Nothing was changed.",
+                f"Pick the {dim} on line {n}, then send it again.")
     if "reconciled" in low:
         day = re.search(r"reconciled on (\d{2}/\d{2}/\d{4})", text)
         return (f"This entry was reconciled{f' on {day.group(1)}' if day else ''}, and Intacct won't change it.",

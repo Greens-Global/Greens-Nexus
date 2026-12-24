@@ -935,6 +935,18 @@ async def _location_parents() -> dict:
     return {str(e.get("code") or ""): str(e.get("parent_code") or "") for e in data.get("entities") or [] if e.get("code")}
 
 
+async def _bank_accounts() -> Optional[set]:
+    """The accounts a bank or card feeds, from the chart. None when it does
+    not answer: nothing may then be taken for granted about a bank's line."""
+    try:
+        data = await accounting._acct_get("/api/internal/accounts", {"status": "all"})
+    except Exception:   # noqa: BLE001 - asked after the change went in: it must still be written down
+        return None
+    rows = data.get("accounts") if isinstance(data.get("accounts"), list) else data.get("rows") or []
+    return {str(r.get("account_no") or "") for r in rows if isinstance(r, dict)
+            and (r.get("bank_kind") or str(r.get("category") or "").lower().startswith("cash and cash") or r.get("account_type") in ("cash_bank", "petty_cash"))} or None
+
+
 async def _plan(rvs: list[dict], use_intacct: bool, closed: str, me: str) -> list[dict]:
     """Each entry the lines sit on, read, checked, with its one update."""
     groups: dict[str, dict] = {}
@@ -987,7 +999,7 @@ async def _plan(rvs: list[dict], use_intacct: bool, closed: str, me: str) -> lis
             update = ama_review.edit_update(b, g["targets"], by) if g["targets"] else {}
             if update and not ama_review.amounts_unchanged(b, update, memo_lines, changed):
                 g["problems"].append("The change would alter an amount or another field. Nothing was changed.")
-            if update and ama_review.moves_location(b, g["targets"]):
+            if update and (b.get("interEntity") or ama_review.moves_location(b, g["targets"])):
                 # Entry 94919 (12/18/2026): a line moved into another entity needs
                 # the entry's source entity, or Intacct refuses it.
                 if parents is None:
@@ -1131,7 +1143,8 @@ async def _send_planned(f: dict, res: dict, live: bool) -> dict:
                 res["after"] = after
                 changed = {int(i): set(v) for i, v in (f.get("changedFields") or {}).items()}
                 off = ama_review.verify_after(f["update"], after, set(f.get("memoLines") or []), changed, f.get("parents"))
-                off += ama_review.records_moved(f["before"], after)
+                if ama_review.records_moved(f["before"], after):       # only then is the chart asked which accounts are a bank's
+                    off += ama_review.records_moved(f["before"], after, changed, await _bank_accounts())
                 res["outcome"], res["error"] = ("unconfirmed", " ".join(off)) if off else ("edited", "")
             except intacct_client.IntacctError as e:
                 res["outcome"], res["error"] = "unconfirmed", f"Intacct took the update, but reading the entry back failed: {e}"

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
+import { pairsOf, sourceOf,
   applyPaste, bestFirst, changedKeys, entityOf, liveChecks, matchChoice, money, needed, newLine, outOf, parseAmount, pasteColumns, periodOf, readTable, removeLines, shares, signed, splitLine, summary, total, withAmount,
 } from './entryModel';
 
@@ -7,6 +7,20 @@ import {
 const line = (o = {}) => ({ id: `r${o.record || '1'}`, record: '1', account: '62410', side: 1, cents: 10000, memo: '', department: '4100', location: '15000', project: '', customer: '', vendor: 'V1', employee: '', item: '', removed: false, ok: false, ...o });
 const base = () => ({ header: { date: '2026-12-15', reference: 'R1', description: 'D' }, lines: [line({ record: '1' }), line({ record: '2', id: 'r2', account: '13100', side: -1 })] });
 const PARENTS = { 15001: '15000', 30001: '30000' };
+it('previews the pairs Intacct adds from the source entity, the picked one first', () => {
+  const parents = { 57001: '57000', 12001: '12000', 30001: '30000' };
+  const line = (id, location, side, cents) => ({ id, record: '', account: '1', side, cents, location, removed: false });
+  const blankBase = { header: { journal: 'GJCA' }, lines: [] };
+  // Entry 97445 as Intacct wrote it (12/24/2026): source 12000, the other line a 2.00 credit at 57001.
+  const two = { header: {}, lines: [line('a', '12001', 1, 200), line('b', '57001', -1, 200)] };
+  expect(sourceOf({ base: blankBase, draft: two, parents })).toEqual({ source: '12000', choices: ['12000', '57000'] });
+  expect(pairsOf(two, '12000', parents).map((p) => [p.location, p.side, p.cents, p.memo])).toEqual([['57001', 1, 200, 'Inter-entity due from: 12000'], ['12000', -1, 200, 'Inter-entity due to: 57000']]);
+  const three = { header: { source: '30000' }, lines: [line('a', '12001', 1, 100), line('b', '57001', 1, 300), line('c', '30001', -1, 400)] };
+  expect(sourceOf({ base: blankBase, draft: three, parents }).source).toBe('30000');
+  expect(pairsOf(three, '30000', parents)).toHaveLength(4);
+  expect(sourceOf({ base: blankBase, draft: { header: {}, lines: [line('a', '12001', 1, 5), line('b', '12000', -1, 5)] }, parents })).toEqual({ source: '', choices: [] });
+});
+
 const check = (draft, more = {}) => Object.fromEntries(liveChecks({ base: base(), draft, parents: PARENTS, locks: {}, closedThrough: '', ...more }).map((c) => [c.key, c]));
 
 describe('amounts', () => {
@@ -60,7 +74,7 @@ describe('the checks as you type', () => {
   it('each entity balances by itself', () => {
     const b = { ...base(), lines: [...base().lines, line({ record: '3', id: 'r3', location: '30000' }), line({ record: '4', id: 'r4', location: '30001', side: -1 })] };
     const d = { ...b, lines: b.lines.map((l) => (l.id === 'r1' ? { ...l, location: '30000' } : l)) };
-    expect(check(d, { base: b }).entity).toMatchObject({ ok: false, text: 'Entity 15000 is 100.00 out, Entity 30000 is 100.00 out' });
+    expect(check(d, { base: b }).entity).toMatchObject({ ok: false, text: 'Entity 15000 is 100.00 out, Entity 30000 is 100.00 out. Change the lines, or pick the Source Entity' });
     expect(check(b, { base: b }).entity.ok).toBe(true);
   });
   it('a card charge adds up to the bank\u2019s', () => {

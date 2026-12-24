@@ -21,6 +21,12 @@ What Intacct does with the update (measured on 56 pushes, 12/15 - 12/23/2026):
     asks that every line NOT changed kept its number.
 Every one of the 7,281 money entries since 07/01/2026 balances inside each
 entity, not only in total, so a change that leaves an entity out is refused.
+
+The live test (12/24/2026, entries 97445 and 97446): an entry moved across
+entities comes back with Intacct's own due-to / due-from lines. They are never
+on the draft (batch["interEntity"]): the update leaves them out and names the
+source entity, and Intacct writes them again. Changing amounts, the date and
+taking a line off in one post gave every CHANGED line a new RECORDNO.
 """
 from __future__ import annotations
 
@@ -330,6 +336,9 @@ def clean(batch: dict, draft: dict) -> dict:
             _date.fromisoformat(head["date"])
         except ValueError:
             raise DraftError("Pick the posting date.") from None
+    head["source"] = _s(h.get("source"), 24)          # which entity the others owe or are owed by ('' = the rule in source_entity)
+    if head["source"] and not _CODE.match(head["source"]):
+        raise DraftError("Pick the Source Entity.")
     if is_new(batch):
         head["journal"] = _s(h.get("journal"), 20).upper()
         if head["journal"] and not _JOURNAL.match(head["journal"]):
@@ -428,15 +437,26 @@ def source_entity(batch: dict, draft: dict, parents: dict) -> tuple[str, list[st
         return "", []
     nets, unknown = entity_nets(live(draft), parents)
     off = {e: v for e, v in nets.items() if v}
+    own = batch.get("interEntity") or []
+    if unknown and own:
+        return "", [f"Nexus cannot tell which entity location {', '.join(sorted(set(unknown)))} belongs to, so it cannot ask Intacct to balance the entities again. Make this change in Intacct."]
     if not off or unknown:
         return "", []          # balanced, or a location the books do not place: Intacct checks it (12/23/2026)
+    pick = draft["header"].get("source") or ""
+    if pick:                   # the person's own choice, as on Intacct's screen (Neil, 12/24/2026: "interentity postings correctly like Intacct")
+        return (pick, []) if pick in nets else ("", [f"No line is in the Source Entity {pick}. Pick one of the entities on the entry."])
+    if own:                    # it crossed entities already: the same source, or the first line's when that entity is off the entry now
+        src = ama_review.own_source(batch, parents)
+        if not src:
+            return "", ["Nexus cannot tell which entity this entry starts from. Make this change in Intacct."]
+        return src if src in nets else ama_review.entity_of(live(draft)[0]["location"], parents), []
     was, lost = entity_nets(base_draft(batch)["lines"], parents)
     if len(was) == 1 and not lost:
         return next(iter(was)), []
     if is_new(batch):          # the entity on its first line pays or is paid for the others, as Intacct asks on its own screen
         return ama_review.entity_of(live(draft)[0]["location"], parents), []
     words = ", ".join(f"entity {e} is {money(v)} {'over on debits' if v > 0 else 'over on credits'}" for e, v in sorted(off.items()))
-    return "", [f"Each entity has to balance by itself, and {words}. Change the lines that balance the entities too."]
+    return "", [f"Each entity has to balance by itself, and {words}. Change the lines that balance the entities too, or pick the Source Entity and Intacct adds the lines."]
 
 
 def checks(batch: dict, draft: dict, *, closed_through: str, kinds: dict, parents: dict, reason: str, books_on: bool,
@@ -651,7 +671,7 @@ def verify(before: dict, draft: dict, after: dict, parents: dict, source: str = 
             if g:
                 take(ln, g)
     for ln in want:                                   # 3. what is left, in order, to say what differs
-        if ln["id"] not in links and left and not source:
+        if ln["id"] not in links and left:
             take(ln, left[0])
     by_rec = {g["record"]: g for g in got}
     for ln in want:
@@ -669,12 +689,17 @@ def verify(before: dict, draft: dict, after: dict, parents: dict, source: str = 
             out.append(f"Line {n}: the memo in Intacct is not the one sent.")
         if ln["record"] and ln["id"] not in touched and g["record"] != ln["record"]:
             out.append(f"Line {n} was not changed, but Intacct wrote it again. Check that it is still reconciled.")
+    own = base_draft({**after, "lines": after.get("interEntity") or []})["lines"] if after.get("interEntity") else []
     if source:
-        nets, unknown = entity_nets(got, parents)
+        nets, unknown = entity_nets([*got, *own], parents)
         off = [f"entity {e} is {money(v)} out" for e, v in sorted(nets.items()) if v]
         if off or unknown:
             out.append(f"The inter-entity lines Intacct adds could not be confirmed: {', '.join(off) or 'the entity of a location is not known'}.")
-    elif left:
+        else:
+            out += ama_review.pair_problems([(g["location"], signed(g)) for g in got], [(g["location"], signed(g)) for g in own], source, parents)
+    elif own:
+        out.append(ama_review.LEFT_OVER)
+    if left:
         out.append(f"Intacct has {len(left)} more line{'s' if len(left) != 1 else ''} on the entry than were sent.")
     was, now = draft["header"], base_draft(after)["header"]
     for k in (("description",) if is_card(before) else HEADER_LABELS):

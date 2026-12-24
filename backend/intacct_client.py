@@ -484,6 +484,15 @@ def _gl_line(row: dict) -> dict:
     }
 
 
+def is_inter_entity(ln: dict) -> bool:
+    """A due-to / due-from line Intacct wrote by itself to balance an entry
+    across entities (12/24/2026, entries 97445 and 97446: IETYPE is set and
+    the memo is Intacct's own "Inter-entity due to: 57000"). A line that only
+    half looks like one stays an ordinary line, and its IETYPE refuses the
+    entry."""
+    return ln["uncarried"] == ["IETYPE"] and str(ln["memo"]).startswith("Inter-entity due ")
+
+
 def _line_sort(ln: dict):
     try:
         return (0, int(ln.get("lineNo") or 0), str(ln.get("recordNo")))
@@ -497,6 +506,10 @@ def _read_batch(conn, batch_key: str) -> dict:
         raise IntacctError(f"Intacct has no single journal entry with record number {batch_key}. Nothing was changed.")
     head = heads[0]
     lines = sorted((_gl_line(r) for r in _query_all(conn, "GLENTRY", f"BATCHNO = '{batch_key}'")), key=_line_sort)
+    # Intacct's own inter-entity lines stand apart: an update leaves them out
+    # and names the source entity, and Intacct writes them again.
+    own = [ln for ln in lines if is_inter_entity(ln)]
+    lines = [ln for ln in lines if not is_inter_entity(ln)]
     carry = {k: head[k] for k in BATCH_CARRY if str(head.get(k) or "").strip()}
     return {
         "recordNo": head.get("RECORDNO", "") or batch_key, "batchNo": head.get("BATCHNO", "") or head.get("BATCH_NUMBER", ""),
@@ -505,6 +518,7 @@ def _read_batch(conn, batch_key: str) -> dict:
         "modifiedBy": head.get("MODIFIEDBY", ""), "transactionSource": str(head.get("TRANSACTIONSOURCE") or "").strip(),
         "prBatchKey": str(head.get("PRBATCHKEY") or "").strip(), "carry": carry,
         "uncarried": _uncarried(head, BATCH_CARRY), "lines": lines, "source": "intacct",
+        **({"interEntity": own, "sourceEntity": str(head.get("BASELOCATION_NO") or "").strip()} if own else {}),
     }
 
 
@@ -519,7 +533,7 @@ def read_gl_batch_of_line(glentry_record: str, post: Optional[Poster] = None) ->
     if len(found) != 1 or not _NUM.match(str(found[0].get("BATCHNO") or "")):
         raise IntacctError(f"Intacct has no journal line with record number {rec}. Nothing was read.")
     batch = _read_batch(conn, found[0]["BATCHNO"])
-    if not any(ln["recordNo"] == rec for ln in batch["lines"]):
+    if not any(ln["recordNo"] == rec for ln in (*batch["lines"], *batch.get("interEntity", []))):
         raise IntacctError(f"Intacct's entry {batch['recordNo']} does not hold line {rec}. Nothing was read.")
     return batch
 

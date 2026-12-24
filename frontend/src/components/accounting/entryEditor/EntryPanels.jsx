@@ -18,7 +18,7 @@ const FILE_MAX = 50 * 1024 * 1024;
 const FILES_MAX = 20;
 
 /** Everything that will change in Intacct, what it moves on the books, every check, and why. */
-export function ReviewCard({ review, opened, draft, words, reason: first, onClose, onPost, onPosted, onStopped }) {
+export function ReviewCard({ review, opened, draft, pairs = [], words, reason: first, onClose, onPost, onPosted, onStopped }) {
   const [reason, setReason] = useState(first || '');
   const [res, setRes] = useState(null);
   const [error, setError] = useState('');
@@ -87,6 +87,13 @@ export function ReviewCard({ review, opened, draft, words, reason: first, onClos
               <ul key={k} aria-label={k === 'account' ? 'By account' : 'By location'}>{review.moves[k].map((m) => <li key={m.code}><span>{words(k, m.code) || 'No location'}</span><b>{plusMinus(m.change)}</b></li>)}</ul>
             )))}
           </div>
+        )}
+        {pairs.length > 0 && (
+          <>
+            <h4>Lines Intacct Will Add</h4>
+            <p className="ee-dim">From {words('location', review.sourceEntity) || review.sourceEntity}, one pair for each line in another entity. They are checked one by one after the post.</p>
+            <ul className="ee-list">{pairs.map((p) => <li key={p.key}><span>{p.side > 0 ? 'Debit' : 'Credit'}</span><span>{money(p.cents)}</span><span>{words('location', p.location)}, {p.memo.replace('Inter-entity due', 'due').replace(/: (\S+)$/, (_, e) => ` ${words('location', e)}`)}</span></li>)}</ul>
+          </>
         )}
         <h4>Checks</h4>
         <ul className="ee-ticks">{checks.map((c) => <li key={c.text} className={c.ok ? undefined : 'is-warn'}>{c.ok ? <Check size={15} aria-label="Yes" /> : <b aria-label="Look">!</b>}<span>{c.text}</span></li>)}</ul>

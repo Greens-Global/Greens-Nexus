@@ -16,8 +16,8 @@ import { useColumnWidths } from '../tableHooks';
 import { CodeCell, MoneyCell, TextCell } from './EntryCells';
 import { ReviewCard, SplitCard, SupportHistory } from './EntryPanels';
 import {
-  COLUMNS, HEAD_LABEL, applyPaste, changedKeys, live, liveChecks, matchChoice, money, needed, newId, newLine, outOf, pasteColumns, readTable, removeLines,
-  setLines, sides, signed, splitLine, summary, withAmount,
+  COLUMNS, HEAD_LABEL, applyPaste, changedKeys, live, liveChecks, matchChoice, money, needed, newId, newLine, outOf, pairsOf, pasteColumns, readTable, removeLines,
+  setLines, sides, signed, sourceOf, splitLine, summary, withAmount,
 } from './entryModel';
 import { useEntryEditor } from './useEntryEditor';
 import '../accountingEntry.css';
@@ -103,7 +103,7 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
   const isNew = opened ? opened.kind === 'new' : !!fresh;
   const was = useMemo(() => new Map((base?.lines || []).map((l) => [l.record, l])), [base]);
   const sum = useMemo(() => (base && draft ? summary(base, draft) : { any: false, words: '' }), [base, draft]);
-  const checks = useMemo(() => (opened && draft ? liveChecks({ base, draft, card, parents: opened.parents, locks: opened.locks, closedThrough: opened.closedThrough, opens: opened.opens, unusual: ed.unusual, booksOn: opened.booksOn, fmtDate: formatDate }) : []), [opened, base, draft, card, ed.unusual]);
+  const checks = useMemo(() => (opened && draft ? liveChecks({ base, draft, card, parents: opened.parents, locks: opened.locks, closedThrough: opened.closedThrough, opens: opened.opens, unusual: ed.unusual, booksOn: opened.booksOn, across: !!opened.interEntity?.length, fmtDate: formatDate }) : []), [opened, base, draft, card, ed.unusual]);
 
   const top = (sentence, acts = null) => (
     <div className="ee-top">
@@ -300,6 +300,11 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
   const tot = sides(draft);
   const owed = needed(draft, card);
   const adds = editable && !amountsStay;
+  // Across entities (Neil, 12/24/2026: "Make sure it does interentity postings correctly like Intacct"): the source
+  // entity is the person's to pick, and the lines Intacct adds for it are on screen before anything is posted.
+  const from = sourceOf({ base, draft, card, parents: opened.parents, ownSource: opened.ownSource });
+  const has = opened.interEntity || [];                    // Intacct's own due-to / due-from lines: read, never sent
+  const own = sum.any ? pairsOf(draft, from.source, opened.parents) : has.map((l) => ({ ...l, key: l.record }));
 
   return (
     <div className={`ee${side ? ' has-side' : ''}`} data-nx-noguard="">
@@ -314,7 +319,7 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
             </select>
           </label>
         ) : <div><span>Journal</span><b>{card ? 'Credit card' : opened.journal || '-'}</b></div>}
-        <div><span>Transaction No.</span><b>{(opened.entryNo || entryNo).replace(/^IA-/, '') || (isNew ? 'Intacct gives it' : '-')}</b></div>
+        <div><span>Transaction No.</span><b>{opened.transactionNo || (opened.entryNo || entryNo).replace(/^IA-/, '') || (isNew ? 'Intacct gives it' : '-')}</b></div>
         <div><span>{HEAD_LABEL.date}</span>{editable && !opened.dateHeld
           ? <div className="ee-date"><DateField value={draft.header.date} typeable title={HEAD_LABEL.date} onChange={(v) => v && ed.edit((d) => ({ ...d, header: { ...d.header, date: v } }))} /></div>
           : <b title={opened.dateHeld || undefined}>{formatDate(draft.header.date)}</b>}</div>
@@ -326,6 +331,19 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
           </label>
         ))}
       </div>
+
+      {editable && from.choices.length > 0 && (
+        <div className="ee-from">
+          <label><span>Source Entity</span>
+            <select value={from.source} onChange={(e) => { const v = e.target.value; ed.edit((d) => ({ ...d, header: { ...d.header, source: v } })); }}>
+              {!from.source && <option value="">Pick one</option>}
+              {from.source && !from.choices.includes(from.source) && <option value={from.source}>{from.source}, not on the entry</option>}
+              {from.choices.map((c) => <option key={c} value={c}>{c} {nameOf('location', c)}</option>)}
+            </select>
+          </label>
+          <span>This entry crosses {from.choices.length} entities. The others owe this one, or are owed by it, as in Intacct.</span>
+        </div>
+      )}
 
       {on.length > 0 ? (
         <div className="ee-bar is-on" role="toolbar" aria-label="Picked lines">
@@ -401,7 +419,10 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
                   <td className="acct-num"><span className="ee-words">{card.total < 0 ? money(card.total) : ''}</span></td><td className="acct-num"><span className="ee-words">{card.total >= 0 ? money(card.total) : ''}</span></td><td colSpan={9}><span className="ee-words">The card, as the bank has it</span></td></tr>
               )}
             </tbody>
-            <tfoot><tr><td /><td /><th scope="row">Total</th><td className="acct-num">{money(tot.debit + (card && card.total < 0 ? -card.total : 0))}</td><td className="acct-num">{money(tot.credit + (card && card.total >= 0 ? card.total : 0))}</td><td colSpan={9} /></tr></tfoot>
+            <tfoot><tr><td /><td /><th scope="row">Total</th><td className="acct-num">{money(tot.debit + (card && card.total < 0 ? -card.total : 0))}</td><td className="acct-num">{money(tot.credit + (card && card.total >= 0 ? card.total : 0))}</td><td colSpan={9} /></tr>
+              {own.length > 0 && <tr className="ee-own"><td /><td className="ee-c"><Lock size={12} aria-hidden="true" /></td><td colSpan={12}>{sum.any ? `Intacct will add these ${own.length} lines to balance the entities, on its own due to and due from accounts.` : <>Intacct added these {own.length} lines to balance the entities, so they are not yours to change.{editable ? ' It writes them again when you post.' : ''}</>}</td></tr>}
+              {own.map((l) => <tr key={l.key} className="ee-own"><td /><td /><td>{l.account ? `${l.account} ${l.title}` : `Due ${l.side < 0 ? 'to' : 'from'}`}</td><td className="acct-num">{l.side > 0 ? money(l.cents) : ''}</td><td className="acct-num">{l.side < 0 ? money(l.cents) : ''}</td><td /><td>{words('location', l.location)}</td><td>{l.memo}</td><td colSpan={6} /></tr>)}
+            </tfoot>
           </table>
         </div>
 
@@ -429,7 +450,7 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
         <SplitCard line={draft.lines.find((l) => l.id === splitting)} words={words} nameOf={nameOf} onClose={() => setSplitting('')}
           onSplit={(parts) => { parts.forEach((p) => learn('location', p.location, p.name)); ed.edit((d) => splitLine(d, splitting, parts)); setSplitting(''); setPicked(new Set()); }} />
       )}
-      {review && <ReviewCard review={review} opened={opened} draft={draft} words={words} reason={doc.reason} onClose={() => setReview(null)} onPost={post} onPosted={posted} onStopped={() => { setReview(null); ed.open(); }} />}
+      {review && <ReviewCard review={review} opened={opened} draft={draft} pairs={pairsOf(draft, review.sourceEntity, opened.parents)} words={words} reason={doc.reason} onClose={() => setReview(null)} onPost={post} onPosted={posted} onStopped={() => { setReview(null); ed.open(); }} />}
       {asking && createPortal(<div role="presentation" onClick={(e) => e.stopPropagation()}><AskAccountantDialog line={asking} onClose={() => setAsking(null)} onAsked={() => { setAsking(null); setNote('Question sent. It is under Questions in Support & History.'); }} /></div>, document.body)}
     </div>
   );
