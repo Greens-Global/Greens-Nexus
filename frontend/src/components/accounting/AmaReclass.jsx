@@ -441,6 +441,11 @@ export function PreviewTable({ preview }) {
               A credit card summary entry: the change goes on credit card transaction {e.update.recordId || e.update.recordNo}, and Intacct makes the summary again.
             </div>
           )}
+          {e.update?.sourceEntity && (
+            <div style={{ padding: '6px 10px', fontSize: 13 }}>
+              This moves money between two entities. It goes as an inter-entity entry from {e.update.sourceEntity}, and Intacct adds the lines that balance each entity.
+            </div>
+          )}
           {(e.problems || []).length > 0 && (
             <div role="alert" style={{ ...bad, border: 'none', borderRadius: 0 }}>{e.problems.map((p) => <div key={p}>{p}</div>)}</div>
           )}
