@@ -824,7 +824,8 @@ _OWN_TODO_SOURCES = {"timesheet_sign", "nexus_sign", "shift_peer", "assignment_a
 # Which part of the email a registry source reads under.
 _TODO_MODULE = {"schedule_confirm": "shifts", "weather_ack": "shifts", "announcement_ack": "announcements",
                 "interview": "hiring", "vendor_paper": "construction", "construction_rfi_response": "construction",
-                "perf_review": "performance", "perf_feedback": "performance", "perf_plan": "performance"}
+                "perf_review": "performance", "perf_feedback": "performance", "perf_plan": "performance",
+                "perf_goal_answer": "performance"}
 
 
 def _yours_to_do_rows(db: Session, email: str) -> list:
@@ -2762,6 +2763,8 @@ def _scan_once() -> int:
         employees = (db.query(models.NexusEmployee)
                      .filter(models.NexusEmployee.work_email != "").all())
         for emp in employees:
+            if (emp.status or "") == "offboarded":   # usual hours outlive them; the email must not (12/22/2026)
+                continue
             try:
                 # Each employee gets its own short transaction so the lock is
                 # held only for this employee's check, not the whole scan -

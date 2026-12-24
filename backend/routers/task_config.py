@@ -23,7 +23,7 @@ from json_response import rendered_in_thread
 from notify_company import notification_company
 from auth import get_current_user, require_level, require_manager, require_any_module_grant, module_owner_acts_as
 from routers.task_util import (now_iso, gen_id, is_manager, require_project_access, assert_row_wall,
-                               config_admits, config_company_for_new, assert_config_editable)
+                               config_admits, config_company_for_new, assert_config_editable, require_task_creator)
 from changelog_prs import known_developer, people_only
 import ai_switch
 import task_automation
@@ -366,7 +366,10 @@ def save_task_as_template(task_id: str, body: SaveAsTemplateBody, user: dict = D
                 .filter(models.Task.parent_task_id == t.id,
                         (models.Task.deleted_at == "") | (models.Task.deleted_at.is_(None)))
                 .order_by(models.Task.position).all())
-        for s in kids:
+        # A subtask kept private from the caller stays out of a blueprint
+        # everybody can read.
+        from routers.tasks import _openable_tasks
+        for s in _openable_tasks(db, user, kids):
             sub = {"title": s.title, "priority": s.priority or "medium", "type": s.type or "task",
                    "dueOffsetDays": _days_between(t.due_on, s.due_on) if (t.due_on and s.due_on) else None,
                    "estimateHours": s.estimate_hours}
@@ -407,7 +410,7 @@ class UseTemplateBody(BaseModel):
 
 @router.post("/task-templates/{template_id}/use", status_code=201)
 def use_template(template_id: str, body: UseTemplateBody, background_tasks: BackgroundTasks,
-                 user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+                 user: dict = Depends(require_task_creator), db: Session = Depends(get_db)):
     """Start a task from a template: the main task through create_task (its
     permission, required-field and notification rules), and its subtasks and
     checklists in the same commit. Subtask due dates land as far from the new
@@ -573,8 +576,19 @@ def normalize_field_options(options, ) -> list:
     editors still send plain strings today, so both shapes have to read back the
     same or every existing select field would render blank. A missing color is
     assigned from the palette by position rather than left empty, so a field
-    always has usable chips."""
+    always has usable chips.
+
+    An option with no id takes its label as one - unless a renamed option was
+    made with that very name (it keeps its id, and tasks still store it)."""
     out = []
+    taken = {str(o["id"]) for o in (options or []) if isinstance(o, dict) and o.get("id")}
+
+    def new_id(label: str) -> str:
+        oid, n = label, 2
+        while oid in taken:
+            oid, n = f"{label} ({n})", n + 1
+        return oid
+
     for i, o in enumerate(options or []):
         if o is None:
             continue   # str(None) is "None", which would become a real option
@@ -582,7 +596,7 @@ def normalize_field_options(options, ) -> list:
             label = str(o.get("label") or o.get("id") or "").strip()
             if not label:
                 continue
-            opt = {"id": str(o.get("id") or label), "label": label,
+            opt = {"id": str(o.get("id") or new_id(label)), "label": label,
                    "color": o.get("color") or _FIELD_PALETTE[i % len(_FIELD_PALETTE)]}
             # An Intacct entity number beside the name (Neil, 12/17/2026:
             # type the entity's number to pick it - tasks/entityCodes.js).
@@ -593,7 +607,7 @@ def normalize_field_options(options, ) -> list:
         else:
             label = str(o).strip()
             if label:
-                out.append({"id": label, "label": label, "color": _FIELD_PALETTE[i % len(_FIELD_PALETTE)]})
+                out.append({"id": new_id(label), "label": label, "color": _FIELD_PALETTE[i % len(_FIELD_PALETTE)]})
     return out
 
 
@@ -821,6 +835,34 @@ class CustomFieldBody(BaseModel):
     # Formula columns (Oct 22 2026) - type "formula" only.
     formula: Optional[str] = None
     formula_format: Optional[dict] = None
+    # PATCH only: the project lists the screen started from (see _merge_projects).
+    base_project_ids: Optional[list] = None
+    base_required_project_ids: Optional[list] = None
+
+
+def _merge_projects(f: models.TaskCustomField, data: dict) -> None:
+    """Put the caller's change to a field's projects on top of the projects it
+    is on NOW. A screen sends the whole list, read when its tab loaded, so a
+    project somebody else added the field to since would be taken off it. With
+    the list it started from, only what the caller added or took off is
+    applied. An empty list is "every project", never "none left"."""
+    def ids(v):
+        return [p for p in (v or []) if p]
+    base, base_req = data.pop("base_project_ids", None), data.pop("base_required_project_ids", None)
+    if base is None or "project_ids" not in data:
+        return
+    base, sent, now = ids(base), ids(data["project_ids"]), ids(f.project_ids)
+    if set(sent) == set(base) or (base and not now and set(base) <= set(sent)):
+        data["project_ids"] = now          # they changed nothing, or it is on theirs already
+    elif sent and set(now) != set(base):
+        merged = [p for p in now if p in sent or p not in base] + [p for p in sent if p not in base and p not in now]
+        if not (now and base and merged):
+            raise HTTPException(409, "This field's projects were changed by someone else. Reload the page and try again.")
+        data["project_ids"] = merged
+    if (sent or not base) and "required_project_ids" in data and base_req is not None:
+        old, new, cur = ids(base_req), ids(data["required_project_ids"]), ids(f.required_project_ids)
+        data["required_project_ids"] = ([p for p in cur if p in new or p not in old]
+                                        + [p for p in new if p not in old and p not in cur])
 
 
 def _co(row) -> str:
@@ -1018,10 +1060,12 @@ def create_custom_field(body: CustomFieldBody, user: dict = Depends(get_current_
 @router.patch("/task-custom-fields/{field_id}")
 def update_custom_field(field_id: str, body: CustomFieldBody, user: dict = Depends(get_current_user),
                         db: Session = Depends(get_db)):
-    f = db.query(models.TaskCustomField).filter(models.TaskCustomField.id == field_id).first()
+    f = (db.query(models.TaskCustomField).filter(models.TaskCustomField.id == field_id)
+         .with_for_update().populate_existing().first())
     if not f:
         raise HTTPException(404, "Custom field not found")
     data = body.model_dump(exclude_unset=True, exclude={"id"})
+    _merge_projects(f, data)
     # Only what actually CHANGES is an edit (Oct 21 2026). The Manage > Fields
     # form sends the whole field back - name, type, options and all - so
     # without this a walled manager ticking one of their own projects on a

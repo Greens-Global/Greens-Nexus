@@ -121,7 +121,7 @@ class SigningReminderTests(ChaseCase):
         html = self.mails[-1][2]
         token = re.search(r"/intake/([A-Za-z0-9_\-]+)", html).group(1)
         r = self.client.post(f"/hr/intake/public/{token}", json={"values": {
-            "first_name": "Jane", "last_name": "Doe", "phone": "+1 (555) 010-0123", "address": "12 Pine St",
+            "first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "+1 (555) 010-0123", "address": "12 Pine St",
             "answers": {"pan_number": "ABCDE1234F"}}})
         self.assertEqual(r.status_code, 200, r.text)
         self.db.expire_all()
@@ -267,7 +267,7 @@ class CompanySignerTests(ChaseCase):
             ev = self._packet_out()
             token = re.search(r"/intake/([A-Za-z0-9_\-]+)", self.mails[-1][2]).group(1)
             r = self.client.post(f"/hr/intake/public/{token}", json={"values": {
-                "first_name": "Jane", "last_name": "Doe", "phone": "+1 (555) 010-0123", "address": "12 Pine St",
+                "first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "+1 (555) 010-0123", "address": "12 Pine St",
                 "answers": {"pan_number": "ABCDE1234F"}}})
             self.assertEqual(r.status_code, 200, r.text)
             ev = self._ev(ev.id)
@@ -304,7 +304,7 @@ class CompanySignerTests(ChaseCase):
         ev = self._packet_out()
         token = re.search(r"/intake/([A-Za-z0-9_\-]+)", self.mails[-1][2]).group(1)
         self.client.post(f"/hr/intake/public/{token}", json={"values": {
-            "first_name": "Jane", "last_name": "Doe", "phone": "+1 (555) 010-0123", "address": "12 Pine St",
+            "first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "+1 (555) 010-0123", "address": "12 Pine St",
             "answers": {"pan_number": "ABCDE1234F"}}})
         rid = self._ev(ev.id).sign_request_id
         self._sign(self._party(rid, CAND))

@@ -6,7 +6,7 @@ import { formatDate, formatDateTime } from '../../lib/datetime';
 import { formatAmount } from './Amount';
 import { control } from './reportControls';
 import { Chip } from './LoanSetupDialog';
-import { downloadBlob } from './reportModel';
+import { downloadBlob, isHistoricalEntity } from './reportModel';
 import { AvatarName, RECORD_SHEET_WIDTH } from '../../tasks/components';
 import { useBackdropClose } from './LoanDialogs';
 import { LineFacts } from './AskAccountantDialog';
@@ -18,7 +18,7 @@ import { EdgeTable } from './columnEdges';
 // AMA, change request 13 (Charmi, Oct 22 call):
 //   - Other Side: the account(s) the money came from or went to, read from
 //     the line's journal entry, on the first screen (no two clicks).
-//   - Nexus Note: typed in the grid, saved per line, seen by the bookkeeper.
+//   - Note (Nexus Note until Neil, 12/22/2026: "Change Nexus Note to Note"): typed in the grid, saved per line, seen by the bookkeeper.
 //     It stays in Nexus - nothing sends it to Intacct.
 //   - Memo (Neil, 12/02/2026: "the memo would be able to go back to
 //     Intacct"): the line's own memo, corrected in the same dialog as the GL
@@ -189,7 +189,7 @@ export function MemoCell({ row, onOpen }) {
   return <FieldCell row={row} kind="memo" text={row.memo || row.cardMemo || ''} onOpen={onOpen} />;
 }
 
-/** The Nexus Note, typed in the grid; saved when the box loses focus or on Enter.
+/** The Note, typed in the grid; saved when the box loses focus or on Enter.
  *  It stays in Nexus - never sent to Intacct.
  *  Keyed by the row and its saved note, so a reload shows the stored text. */
 export function NoteCell({ row, onSaved }) {
@@ -206,7 +206,7 @@ export function NoteCell({ row, onSaved }) {
   return (
     <input type="text" value={v} maxLength={4000} onChange={(e) => { setV(e.target.value); setState(''); }} onBlur={save}
       onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); }}
-      aria-label={`Nexus Note for ${row.entryNo || row.accountNo || 'line'}`} placeholder="Add a Nexus Note" title={err || v || 'Stays in Nexus - not sent to Intacct'}
+      aria-label={`Note for ${row.entryNo || row.accountNo || 'line'}`} placeholder="Add a Note" title={err || v || 'Stays in Nexus - not sent to Intacct'}
       style={{ ...control, height: 26, width: '100%', minWidth: 180, boxSizing: 'border-box', fontSize: 13, ...(err ? { borderColor: 'var(--bad-fg, #dc2626)' } : {}), ...(state === 'saving' ? { opacity: 0.6 } : {}) }} />
   );
 }
@@ -361,7 +361,7 @@ export function GlCell({ row, isBookkeeper, reclassMode = AMA_RECLASS_MODE_DEFAU
 }
 
 let glCache = null;
-function useGlAccounts(on = true) {
+export function useGlAccounts(on = true) {
   const [state, setState] = useState(() => (glCache ? { accounts: glCache, error: '' } : null));
   useEffect(() => {
     if (glCache || !on) return undefined;
@@ -375,7 +375,7 @@ function useGlAccounts(on = true) {
 }
 
 /** Vendors or customers matching what is typed (Vendors & Customers' list). */
-function usePartners(kind, q) {
+export function usePartners(kind, q) {
   const [res, setRes] = useState({ key: '', list: [], error: '' });
   const key = `${kind}|${q.trim()}`;
   useEffect(() => {
@@ -397,7 +397,20 @@ function usePartners(kind, q) {
 // server reads each Intacct entry in full and answers exactly what a push
 // would change; Push is offered only once that preview is on screen and
 // pushes exactly it (the server refuses anything else).
+// A preview is read to check exactly what changes: its cells wrap instead of
+// ending in "..." (12/21/2026: "Location: 30001 -> 301", "Department: 9500 -> 1(").
+const wrapCell = { whiteSpace: 'normal', overflowWrap: 'anywhere' };
 const party = (before, after) => (before === after ? (before || '-') : `${before || '(none)'} -> ${after || '(none)'}`);
+
+/** What a preview holds back, in words ('' when every line can go). */
+function heldWords(preview) {
+  const held = (preview?.heldIds || []).length;
+  if (!held) return '';
+  const go = (preview.pushIds || []).length;
+  const lines = (n) => `${n} ${n === 1 ? 'line' : 'lines'}`;
+  if (!go) return `None of these lines can be pushed - each entry says why below. Nothing will be sent.`;
+  return `Push sends ${go} of ${go + held} lines. ${lines(held)} with a problem shown in red ${held === 1 ? 'stays' : 'stay'} waiting and ${held === 1 ? 'is' : 'are'} not sent.`;
+}
 
 /** One preview: per entry, each changed line before -> after, and anything
  *  that stops the push. */
@@ -411,6 +424,7 @@ export function PreviewTable({ preview }) {
           : 'The Intacct push is switched off on this server: Push runs every check and records what it would send. Nothing changes in Intacct.'}
         {preview.source === 'ledger' ? ' Read from the Nexus ledger copy (Intacct is not set up here).' : ' Read from Intacct just now.'}
       </div>
+      {heldWords(preview) && <div role="status" style={{ fontSize: 13, color: 'var(--bad-fg, #dc2626)' }}>{heldWords(preview)}</div>}
       {(preview.entries || []).map((e) => (
         <div key={e.key} style={{ border: '1px solid var(--border-color)', borderRadius: 8, overflow: 'hidden' }}>
           <div style={{ padding: '6px 10px', fontSize: 13, background: 'var(--bg-secondary)', display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -420,6 +434,7 @@ export function PreviewTable({ preview }) {
             {e.state && <span>{e.state}</span>}
             <span style={{ color: 'var(--text-muted)' }}>{e.lineCount} lines · Intacct record {e.key}</span>
             {e.alreadyDone && <Chip tone="ok">Already Done In Intacct</Chip>}
+            {(e.problems || []).length > 0 && preview.previewId && <span style={{ color: 'var(--bad-fg, #dc2626)' }}>Stays Waiting - Not Pushed</span>}
           </div>
           {e.update?.kind === 'card' && (
             <div style={{ padding: '6px 10px', fontSize: 13 }}>
@@ -435,13 +450,13 @@ export function PreviewTable({ preview }) {
               {(e.changes || []).map((c) => (
                 <tr key={c.reviewId}>
                   <td>{c.lineNo}</td>
-                  <td>{c.accountAfter && c.accountAfter !== c.accountBefore
+                  <td style={wrapCell}>{c.accountAfter && c.accountAfter !== c.accountBefore
                     ? <><span className="acct-code">{c.accountBefore}</span>{c.accountBeforeTitle} {'->'} <strong><span className="acct-code">{c.accountAfter}</span>{c.accountAfterTitle}</strong></>
                     : <><span className="acct-code">{c.accountBefore}</span>{c.accountBeforeTitle}</>}</td>
-                  <td>{party(c.vendorBefore, c.vendorAfter)}</td>
-                  <td>{party(c.customerBefore, c.customerAfter)}</td>
-                  <td>{c.memoAfter === undefined || c.memoAfter === c.memoBefore ? (c.memoBefore || '-') : <>{c.memoBefore || '(none)'} {'->'} <strong>{c.memoAfter}</strong></>}</td>
-                  <td>{(c.fields || []).length ? c.fields.map((f) => <div key={f.kind}>{f.label}: {f.before || '(none)'} {'->'} <strong>{f.after}{f.afterName ? ` ${f.afterName}` : ''}</strong></div>) : '-'}</td>
+                  <td style={wrapCell}>{party(c.vendorBefore, c.vendorAfter)}</td>
+                  <td style={wrapCell}>{party(c.customerBefore, c.customerAfter)}</td>
+                  <td style={wrapCell}>{c.memoAfter === undefined || c.memoAfter === c.memoBefore ? (c.memoBefore || '-') : <>{c.memoBefore || '(none)'} {'->'} <strong>{c.memoAfter}</strong></>}</td>
+                  <td style={wrapCell}>{(c.fields || []).length ? c.fields.map((f) => <div key={f.kind}>{f.label}: {f.before || '(none)'} {'->'} <strong>{f.after}{f.afterName ? ` ${f.afterName}` : ''}</strong></div>) : '-'}</td>
                   <td className="acct-num">{c.amount < 0 ? `(${formatAmount(-c.amount)})` : formatAmount(c.amount)}</td>
                 </tr>
               ))}
@@ -468,7 +483,7 @@ export function usePushFlow(onDone) {
   const push = () => {
     if (!preview?.previewId) return Promise.resolve(null);
     setBusy('push'); setError('');
-    return api.pushAskBatch(preview.previewId, preview.ids)
+    return api.pushAskBatch(preview.previewId, preview.pushIds || preview.ids)
       .then((r) => { setResult(r); setPreview(null); onDone?.(r); return r; })
       .catch((e) => { const msg = e?.message || 'The push did not go through.'; setError(msg); setPreview(null); onDone?.(null, msg); return null; })
       .finally(() => setBusy(''));
@@ -476,21 +491,98 @@ export function usePushFlow(onDone) {
   return { preview, busy, error, result, load, push, reset: () => { setPreview(null); setResult(null); setError(''); } };
 }
 
+/** ONE press (Neil, 12/23/2026: "fold into push"): each entry is read from
+ *  Intacct, checked and sent in the same step. The picked lines go to the
+ *  server PUSH_NOW_EACH at a time, one call after another, and the count
+ *  moves as they land ("40 of 120"). An entry with a reason not to go is held
+ *  and named; the rest still go. */
+export const PUSH_NOW_EACH = 10;
+export function usePushNow(onDone) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState(null);
+  const [progress, setProgress] = useState(null);   // {done, total}
+  const run = async (ids) => {
+    const all = [...new Set(ids)];
+    if (!all.length) return null;
+    setBusy(true); setError(''); setResult(null); setProgress({ done: 0, total: all.length });
+    const out = { dryRun: false, results: [], reviews: [] };
+    try {
+      for (let i = 0; i < all.length; i += PUSH_NOW_EACH) {
+        const part = all.slice(i, i + PUSH_NOW_EACH);
+        try {
+          const r = await api.pushAskNow(part);
+          out.dryRun = !!r.dryRun;
+          out.results.push(...(r.results || []));
+          out.reviews.push(...(r.reviews || []));
+        } catch (e) {
+          out.results.push({ key: `part-${i}`, entryNo: '', outcome: 'failed', error: `${part.length} lines not pushed: ${e?.message || 'the push did not go through'}` });
+        }
+        setProgress({ done: Math.min(all.length, i + part.length), total: all.length });
+        setResult({ ...out, results: [...out.results] });
+      }
+      onDone?.(out);
+      return out;
+    } catch (e) {
+      setError(e?.message || 'The push did not go through.');
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, error, result, progress, run, reset: () => { setResult(null); setError(''); setProgress(null); } };
+}
+
+/** "Pushing 40 of 120 lines" - one quiet line, the working ring beside it. */
+export function PushProgress({ progress, busy }) {
+  if (!progress || !busy) return null;
+  return <div role="status" style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Pushing {progress.done} of {progress.total} {progress.total === 1 ? 'line' : 'lines'} - each entry is read from Intacct, checked and sent.</div>;
+}
+
 // A live push edits the books in Intacct: press and hold (11/11/2026 Accounting
 // pass, picture 10). One reclass holds HOLD_RECORD_MS, several HOLD_MAJOR_MS.
-const holdPush = (count, go) => dialog.confirm(
+export const holdPush = (count, go) => dialog.confirm(
   count > 1 ? `Push ${count} reclass changes to Intacct? This edits the books and cannot be taken back here.` : 'Push this reclass to Intacct? This edits the books and cannot be taken back here.',
   { title: 'Push To Intacct?', hold: true, holdMs: count > 1 ? HOLD_MAJOR_MS : HOLD_RECORD_MS, confirmText: 'Push To Intacct', doneText: 'Pushed', holdIcon: Send, onConfirm: go });
 
-const OUTCOME = { edited: 'Edited in Intacct', already_done: 'Already done in Intacct - marked pushed', dry_run: 'Recorded what would be sent (push switched off)', failed: 'Did not go through', stale: 'Changed in Intacct since the preview - nothing sent', unconfirmed: 'Sent, but Intacct reads back differently - check it in Intacct', not_tried: 'Not tried' };
+const OUTCOME = { edited: 'Edited in Intacct', already_done: 'Already done in Intacct - marked pushed', dry_run: 'Recorded what would be sent (push switched off)', failed: 'Did not go through', stale: 'Changed in Intacct since the preview - nothing sent', unconfirmed: 'Check it in Intacct', not_tried: 'Not tried', held: 'Held - nothing was sent' };
 
+const OK_OUTCOMES = ['edited', 'already_done', 'dry_run'];
+
+/** A push error in words: what happened, how to fix it, and Intacct's own
+ *  message behind a link (Visesh, 12/23/2026). `help` is the server's
+ *  (ama_push_help.explain) - the one place the words are written. */
+export function PushHelp({ help, error, lead = '', tone = 'var(--bad-fg, #dc2626)' }) {
+  const [open, setOpen] = useState(false);
+  if (!help && !error) return null;
+  const { what, fix, raw } = help || { what: error };
+  return (
+    <span style={{ display: 'block', fontSize: 13, overflowWrap: 'anywhere' }}>
+      <span style={{ color: tone }}>{lead}{what}</span>
+      {fix && <span style={{ display: 'block', color: 'var(--text-primary)' }}><strong>How to fix it: </strong>{fix}</span>}
+      {raw && (
+        <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}
+          style={{ display: 'block', background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 12, color: 'var(--text-secondary)', textDecoration: 'underline' }}>
+          {open ? "Hide Intacct's Message" : "Intacct's Message"}
+        </button>
+      )}
+      {raw && open && <span style={{ display: 'block', fontSize: 12, color: 'var(--text-secondary)' }}>{raw}</span>}
+    </span>
+  );
+}
 export function PushResult({ result }) {
   if (!result) return null;
+  const rows = result.results || [];
+  const ok = rows.filter((x) => OK_OUTCOMES.includes(x.outcome)).length;
+  const shown = rows.length > 8 ? rows.filter((x) => !OK_OUTCOMES.includes(x.outcome)) : rows;
   return (
     <div role="status" style={{ fontSize: 13, display: 'grid', gap: 2 }}>
-      {(result.results || []).map((x) => (
-        <div key={x.key} style={{ color: ['edited', 'already_done', 'dry_run'].includes(x.outcome) ? 'var(--ok-fg, #15803d)' : 'var(--bad-fg, #dc2626)' }}>
-          Entry {x.entryNo || x.key}: {OUTCOME[x.outcome] || x.outcome}{x.error ? ` - ${x.error}` : ''}
+      {rows.length > 8 && <div>{ok} of {rows.length} entries went through{rows.length - ok ? ` - ${rows.length - ok} did not, listed below` : ''}.</div>}
+      {shown.map((x) => (
+        <div key={x.key} style={{ color: OK_OUTCOMES.includes(x.outcome) ? 'var(--ok-fg, #15803d)' : 'var(--bad-fg, #dc2626)', padding: x.error ? '2px 0 4px' : 0 }}>
+          {x.error
+            ? <PushHelp help={x.help} error={x.error} lead={`Entry ${x.entryNo || x.key}: ${OUTCOME[x.outcome] || x.outcome}. `} />
+            : <>Entry {x.entryNo || x.key}: {OUTCOME[x.outcome] || x.outcome}</>}
         </div>
       ))}
     </div>
@@ -537,8 +629,8 @@ export function PushBatchDialog({ rows, limit, live, onClose, onDone }) {
         <div className="modal-footer" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', padding: '10px 24px 16px' }}>
           <button type="button" className="secondary-btn" onClick={onClose} style={small}>Close</button>
           <button type="button" className="secondary-btn" disabled={!picked.length || !!flow.busy} onClick={() => flow.load(picked)} style={small}>{flow.busy === 'preview' ? 'Reading Intacct...' : 'Preview Change'}</button>
-          <button type="button" className="primary-btn" disabled={!flow.preview?.previewId || !!flow.busy} onClick={() => { const go = () => flow.push().then((r) => { if (r) setPicked([]); }); return live ? holdPush(picked.length, go) : go(); }}
-            style={{ ...small, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Send size={13} /> {flow.busy === 'push' ? 'Pushing...' : live ? 'Push To Intacct' : 'Record Dry Run'}</button>
+          <button type="button" className="primary-btn" disabled={!flow.preview?.previewId || !!flow.busy} onClick={() => { const held = flow.preview.heldIds || []; const go = () => flow.push().then((r) => { if (r) setPicked(held); }); return live ? holdPush((flow.preview.pushIds || picked).length, go) : go(); }}
+            style={{ ...small, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Send size={13} /> {flow.busy === 'push' ? 'Pushing...' : `${live ? 'Push To Intacct' : 'Record Dry Run'}${(flow.preview?.heldIds || []).length && (flow.preview?.pushIds || []).length ? ` (${flow.preview.pushIds.length})` : ''}`}</button>
         </div>
       </div>
     </div>
@@ -567,7 +659,7 @@ export const LINE_FIELDS = [
   { kind: 'project', label: 'Project-Job' },
   { kind: 'item', label: 'Item' },
 ];
-const FIELD_LABEL = Object.fromEntries(LINE_FIELDS.map((f) => [f.kind, f.label]));
+export const FIELD_LABEL = Object.fromEntries(LINE_FIELDS.map((f) => [f.kind, f.label]));
 
 /** {kind: {id, name}} a review sets (its fields, and the older vendor / customer pick). */
 export function picksOf(rv) {
@@ -578,7 +670,7 @@ export function picksOf(rv) {
   return out;
 }
 const pickKey = (picks) => Object.keys(picks).sort().map((k) => `${k}=${picks[k].id}`).join('|');
-const idName = (v) => (v ? `${v.id}${v.name ? ` ${v.name}` : ''}` : '');
+export const idName = (v) => (v ? `${v.id}${v.name ? ` ${v.name}` : ''}` : '');
 
 /** What a review changes, in words: "61000, Vendor, Memo". */
 export function changeSummary(rv) {
@@ -591,11 +683,13 @@ export function changeSummary(rv) {
 
 const dimCache = {};
 /** A ledger dimension's values ({code, name}), read once. The locations are
- *  the entity list, already narrowed to the entities the person can read. */
+ *  the entity list, already narrowed to the entities the person can read,
+ *  without the historical (H) ones (Neil, 12/22/2026: "remove historical
+ *  entities from locations in AMA"). */
 const readDimension = (kind) => (kind === 'location'
-  ? api.getAccountingLocations().then((d) => ({ values: (d?.entities || []).map((e) => ({ code: e.code, name: e.name || '' })) }))
+  ? api.getAccountingLocations().then((d) => ({ values: (d?.entities || []).filter((e) => !isHistoricalEntity(e)).map((e) => ({ code: e.code, name: e.name || '' })) }))
   : api.getAccountingDimensionValues(kind));
-function useDimension(kind, on) {
+export function useDimension(kind, on) {
   const [state, setState] = useState(null);
   useEffect(() => {
     if (!on || dimCache[kind]) return undefined;
@@ -614,7 +708,7 @@ const matches = (o, q) => !q || q.split(/\s+/).filter(Boolean).every((w) => plai
 
 /** One field's new value: a search box with its list under it, or what was
  *  picked with a way back to "keep it as it is". */
-function SearchPick({ id, source, label, value, onChange, placeholder, exclude = '' }) {
+export function SearchPick({ id, source, label, value, onChange, placeholder, exclude = '' }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const partner = source === 'vendor' || source === 'customer';
@@ -770,7 +864,7 @@ export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassM
             <h3 style={{ margin: 0 }}>Change This Line</h3>
             <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>
               {editMode
-                ? `Pick what this line should say in Intacct. ${isBookkeeper ? 'No approval needed - you preview the change and make it' : 'A bookkeeper reviews it, previews the change and makes it'} on the original entry - the amount and the date never change. The Nexus Note stays in Nexus.`
+                ? `Pick what this line should say in Intacct. ${isBookkeeper ? 'No approval needed - you preview the change and make it' : 'A bookkeeper reviews it, previews the change and makes it'} on the original entry - the amount and the date never change. The Note stays in Nexus.`
                 : `Pick where this line belongs. ${isBookkeeper ? 'No approval needed - you push' : 'A bookkeeper reviews it and pushes'} a new reclass entry - the original entry is never changed.`}
               {status && !afresh && <span style={{ color: status === 'Sent Back' || status === CHECK ? 'var(--bad-fg, #dc2626)' : 'var(--text-primary)', fontWeight: 600 }}> {reclassLabel(rv)}.</span>}
             </div>
@@ -784,10 +878,10 @@ export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassM
             <div style={{ fontSize: 13, marginTop: 4 }}>
               <strong>Source Account: </strong>{side?.all?.length ? side.all.map((o) => `${acct(o)} ${o.amount < 0 ? `(${formatAmount(-o.amount)})` : formatAmount(o.amount)}`).join('; ') : '-'}
             </div>
-            {row.note && <div style={{ fontSize: 13, marginTop: 4 }}><strong>Nexus Note: </strong>{row.note}</div>}
+            {row.note && <div style={{ fontSize: 13, marginTop: 4 }}><strong>Note: </strong>{row.note}</div>}
           </div>
           {status === 'Sent Back' && rv.reviewNote && <div role="note" style={{ ...bad, color: 'var(--text-primary)' }}>Sent back: {rv.reviewNote}</div>}
-          {rv?.pushError && (status === AWAITING || status === CHECK) && !flow.error && <div role="alert" style={bad}>The last push did not go through: {rv.pushError}</div>}
+          {rv?.pushError && (status === AWAITING || status === CHECK) && !flow.error && <div role="alert"><PushHelp help={rv.pushHelp} error={rv.pushError} lead={status === CHECK ? '' : 'The last push did not go through. '} /></div>}
           {flow.error && <div role="alert" style={bad}>{flow.error}</div>}
           <PushResult result={flow.result} />
           {flow.preview && !dirty && <PreviewTable preview={flow.preview} />}

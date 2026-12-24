@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { crisisCheck } from '../../lib/crisisSupport';
-import { CalendarDays, ListChecks, MessageCircleQuestion, Plus, Send, Settings, Trash2, UserRound, X } from 'lucide-react';
+import { BookOpen, CalendarDays, ListChecks, MessageCircleQuestion, Plus, Send, Settings, Trash2, UserCheck, UserRound, X } from 'lucide-react';
 import { api } from '../../api';
 import { formatDate, formatDateTime } from '../../lib/datetime';
 import Amount, { formatAmount } from './Amount';
@@ -15,15 +15,18 @@ import { notAvailable } from './LoansTab';
 import { downloadBlob } from './reportModel';
 import { ColumnFilterRow, columnFilterSet, columnFiltersActive, filterRowsByColumns, useColumnFilters } from './columnFilters';
 import { linesFile } from './linesExport';
+import AmaLineSheet from './AmaLineSheet';
 import EntryDetail from './EntryDetail';
 import { takePendingOpen } from '../../lib/pendingOpen';
 import AskAccountantDialog, { LineFacts, PersonSelect, amountText, usePeople } from './AskAccountantDialog';
-import { AWAITING, FieldCell, GlCell, amaSheetWidth, cellEditable, MemoCell, changeSummary, NoteCell, OtherSideCell, PushBatchDialog, ReclassCell, ReclassDialog, missingEntries, otherSideText, reclassLabel, sideFor, useOffsets } from './AmaReclass';
-import { AMA_PUSH_BATCH_LIMIT_DEFAULT, AMA_RECLASS_MODE_DEFAULT, AMA_SHOW_ACCOUNT_COLUMN } from './assumptions';
+import { AWAITING, FieldCell, GlCell, amaSheetWidth, cellEditable, MemoCell, changeSummary, NoteCell, OtherSideCell, ReclassCell, ReclassDialog, missingEntries, otherSideText, reclassLabel, sideFor, useOffsets } from './AmaReclass';
+import { AMA_RECLASS_MODE_DEFAULT, AMA_SHOW_ACCOUNT_COLUMN } from './assumptions';
 import { Avatar, DateField } from '../../tasks/components';
 import { dialog } from '../../ui/dialog';
 import LoadingButton from '../../ui/LoadingButton';
 import { isBypassing } from '../../lib/dialogGuard';
+import { useIsMobile } from '../../lib/useIsMobile';
+import { ANSWER_KEYS, AnswerByCell, answerMatches, answerOptions } from './AmaAnswerBy';
 
 // Accounting -> Reporting -> AMA, Ask My Accountant (Neil, 10/15: "AMA means
 // Ask My Accountant"; the agreements screen first built under the name is
@@ -111,11 +114,11 @@ export const lineText = (r) => r.memo || r.cardMemo || r.description || '';
 // field Ledger Search shows for a line is a column here (the rarer ones start
 // hidden, one tick away under Columns). Memo is the LINE memo, the one field
 // that may go back to Intacct (a bookkeeper-approved change, AmaReclass.jsx);
-// Description is the entry's own; Nexus Note never leaves Nexus.
+// Description is the entry's own; the Note never leaves Nexus.
 // The default order (Neil, 12/14/2026: "It's a mess"): what the line is -
 // Date, the Source Account the money came from or went to, the Description,
 // Vendor and Customer - then its Amount and Pick GL Account, the decision, then
-// the rest of the dimensions, the Nexus Note and the question. The Memo repeats
+// the rest of the dimensions, the Note and the question. The Memo repeats
 // the Description on these lines, and Entity and Entry are lookups, so the
 // three start hidden, one tick away under Columns. The keys never change, so a person's own
 // arrangement and saved views still hold.
@@ -144,7 +147,9 @@ export const GRID_COLUMNS = [
   { key: 'item', label: 'Item', text: (r) => r.item || '', width: 140, off: true },
   { key: 'project', label: 'Project-Job', text: (r) => r.project || '', width: 170, off: true },
   // Kept in Nexus only - never sent to Intacct (Neil, 12/02/2026); the Memo is what goes back.
-  { key: 'notes', label: 'Nexus Note', text: (r) => r.note || '', width: 180 },
+  { key: 'notes', label: 'Note', text: (r) => r.note || '', width: 180 },
+  // Who Should Answer (Neil, 12/21/2026): a person per line, kept in Nexus only.
+  { key: 'answerBy', label: 'Who Should Answer', text: (r) => person(r.answerByName, r.answerBy), width: 200 },
   { key: 'question', label: 'Question', text: (r) => r.question || '', width: 240 },
   { key: 'askedBy', label: 'Asked By', text: (r) => person(r.askedByName, r.askedBy) },
   { key: 'accountant', label: 'Accountant', text: (r) => person(r.accountantName, r.accountant) },
@@ -199,7 +204,7 @@ const MINE = {
 // boxes, so a refresh, Back or a link sent to someone opens the same view. The
 // period stays the person's own, saved with their layout. A value at its
 // default is left out, and other screens' words in the address are kept.
-const URL_KEYS = ['entity', 'status', 'whose', 'q', 'cols'];
+const URL_KEYS = ['entity', 'status', 'whose', 'q', 'cols', 'answer'];
 
 /** The filters an address carries (anything unknown falls back to the default). */
 export function amaFiltersFrom(search) {
@@ -220,17 +225,25 @@ export function amaFiltersFrom(search) {
     mine: whose && MINE[whose] ? whose : 'all',
     text: (p.get('q') || '').slice(0, 200),
     cols,
+    // Who Should Answer: me, nobody or a person's email; anything else is anyone.
+    answer: answerPick(p.get('answer')),
   };
 }
 
+const answerPick = (v) => {
+  const x = String(v || '').trim().toLowerCase().slice(0, 200);
+  return x === 'me' || x === 'nobody' || /^[^@\s]+@[^@\s]+$/.test(x) ? x : 'all';
+};
+
 /** The address's query for these filters, keeping every other word in it. */
-export function amaSearchFor(search, { entity = '', status = 'Open', mine = 'all', text = '', cols = {} } = {}) {
+export function amaSearchFor(search, { entity = '', status = 'Open', mine = 'all', text = '', cols = {}, answer = 'all' } = {}) {
   const p = new URLSearchParams(search || '');
   URL_KEYS.forEach((k) => p.delete(k));
   if (entity) p.set('entity', entity);
   if (status && status !== 'Open') p.set('status', status);
   if (mine && mine !== 'all') p.set('whose', mine);
   if (text.trim()) p.set('q', text);
+  if (answer && answer !== 'all') p.set('answer', answer);
   const set = Object.fromEntries(Object.entries(cols || {}).filter(([k, v]) => columnFilterSet(GRID_COLUMNS.find((c) => c.key === k), v)));
   if (Object.keys(set).length) p.set('cols', JSON.stringify(set));
   const out = p.toString();
@@ -242,11 +255,12 @@ const onAmaPage = () => typeof window !== 'undefined' && /\/ama\/?$/.test(window
 const firstFilters = () => (onAmaPage() ? amaFiltersFrom(window.location.search) : amaFiltersFrom(''));
 
 /** The rows a status, a "mine" choice and the filter box let through. */
-export function visibleRows(rows, { status = 'Open', mine = 'all', me = '', text = '' } = {}) {
+export function visibleRows(rows, { status = 'Open', mine = 'all', me = '', text = '', answer = 'all' } = {}) {
   const q = text.trim().toLowerCase();
   return (rows || []).filter((r) => (status === 'All' || r.status === status)
     && (mine === 'all' || !MINE[mine] || MINE[mine](r, me))
-    && (!q || [r.entityCode, r.entryNo, r.accountNo, r.accountTitle, r.description, r.memo, r.cardMemo, r.party, r.department, r.vendor, r.customer, r.employee, r.item, r.project, r.docNo, r.journal, r.custom, r.question, r.askedByName, r.askedBy, r.accountantName, r.accountant, String(r.amount), r.note, otherSideText(r.otherSide)]
+    && answerMatches(r, answer, me)
+    && (!q || [r.entityCode, r.entryNo, r.accountNo, r.accountTitle, r.description, r.memo, r.cardMemo, r.party, r.department, r.vendor, r.customer, r.employee, r.item, r.project, r.docNo, r.journal, r.custom, r.question, r.askedByName, r.askedBy, r.accountantName, r.accountant, r.answerByName, r.answerBy, String(r.amount), r.note, otherSideText(r.otherSide)]
       .some((v) => String(v || '').toLowerCase().includes(q))));
 }
 
@@ -315,7 +329,17 @@ export function SplitCharges({ row, canMove, busy, onMove }) {
   );
 }
 
-// ── The side panel: the line, the thread, a reply ───────────────────────────
+/** The ledger has moved the line off Ask My Accountant: say so, with Resolve. */
+const Reclassed = ({ thread: t, isThread, canClose, busy, onResolve }) => (t.reclassed && t.status !== 'Resolved' ? (
+  <div role="note" style={{ fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}>
+    <span style={{ flex: 1 }}>This line is no longer on the Ask My Accountant account in the ledger - it was reclassed in Intacct.</span>
+    {isThread && canClose && (
+      <button type="button" className="primary-btn" disabled={!!busy} onClick={onResolve} style={{ fontSize: 12, height: 28, padding: '0 10px' }}>Resolve</button>
+    )}
+  </div>
+) : null);
+
+// ── The side panel on a phone: the line, the thread, a reply (a computer has AmaLineSheet) ──
 export function ThreadPanel({ row, me, canEdit, onClose, onChanged, onAsk, onReclass, canMoveGl = true }) {
   const isThread = row.kind === 'thread';
   const [thread, setThread] = useState(null);
@@ -377,7 +401,6 @@ export function ThreadPanel({ row, me, canEdit, onClose, onChanged, onAsk, onRec
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', borderBottom: '1px solid var(--border-color)' }}>
           <MessageCircleQuestion size={16} style={{ color: 'var(--wk-brand-ink, #2b45e1)' }} />
           <h3 style={{ margin: 0, fontSize: 15, flex: 1 }}>{isThread ? 'Question' : 'Ask My Accountant Line'}</h3>
-          <StatusChips r={t} />
           <button type="button" onClick={tryClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
         </div>
         <div className="nx-fill" style={{ overflowY: 'auto', padding: '12px 16px', display: 'grid', gap: 12, alignContent: 'start' }}>
@@ -387,11 +410,11 @@ export function ThreadPanel({ row, me, canEdit, onClose, onChanged, onAsk, onRec
             {row.otherSide?.all?.length > 0 && (
               <div style={{ fontSize: 13, marginTop: 4 }}><strong>Source Account: </strong><OtherSideCell side={{ ...row.otherSide, shown: row.otherSide.all }} /></div>
             )}
-            {row.note && <div style={{ fontSize: 13, marginTop: 4 }}><strong>Nexus Note: </strong>{row.note}</div>}
+            {row.note && <div style={{ fontSize: 13, marginTop: 4 }}><strong>Note: </strong>{row.note}</div>}
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginTop: 6 }}>
               {t.entryId && (
-                <button type="button" className="acct-drill" onClick={() => setEntry({ id: t.entryId, no: t.entryNo })} style={{ fontSize: 13 }}>
-                  Open the Journal Entry
+                <button type="button" className="secondary-btn" onClick={() => setEntry({ id: t.entryId, no: t.entryNo })} style={{ fontSize: 13, height: 30, padding: '0 10px', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <BookOpen size={14} aria-hidden="true" /> Open Journal Entry
                 </button>
               )}
               {onReclass && <ReclassCell row={row} canMoveGl={canMoveGl} onOpen={onReclass} />}
@@ -399,14 +422,7 @@ export function ThreadPanel({ row, me, canEdit, onClose, onChanged, onAsk, onRec
           </div>
           {isThread && <SplitCharges row={row} canMove={canClose} busy={busy}
             onMove={(c) => act(`relink:${c.lineId}`, () => api.relinkAskThread(t.id, c))} />}
-          {t.reclassed && t.status !== 'Resolved' && (
-            <div role="note" style={{ fontSize: 13, display: 'flex', gap: 8, alignItems: 'center' }}>
-              <span style={{ flex: 1 }}>This line is no longer on the Ask My Accountant account in the ledger - it was reclassed in Intacct.</span>
-              {isThread && canClose && (
-                <button type="button" className="primary-btn" disabled={!!busy} onClick={() => resolve('')} style={{ fontSize: 12, height: 28, padding: '0 10px' }}>Resolve</button>
-              )}
-            </div>
-          )}
+          <Reclassed thread={t} isThread={isThread} canClose={canClose} busy={busy} onResolve={() => resolve('')} />
           {!isThread ? (
             <div style={{ fontSize: 13, color: 'var(--text-secondary)', display: 'grid', gap: 8 }}>
               <span>This line is parked on the Ask My Accountant account and nobody has asked about it yet.</span>
@@ -650,6 +666,9 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
   const [status, setStatus] = useState(start.status);
   const [mine, setMine] = useState(start.mine);
   const [text, setText] = useState(start.text);
+  // Who Should Answer (Neil, 12/21/2026); the bell's Open My Lines picks Me.
+  const [answer, setAnswer] = useState(() => (takePendingOpen('amaAnswerBy') ? 'me' : start.answer));
+  const people = usePeople();
   const [reloads, setReloads] = useState(0);
   const [res, setRes] = useState({ key: null, data: null, error: null });
   // The row in the side panel. The bell's "Open AMA" names a question
@@ -664,12 +683,17 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
   // CR-13: Notes and reclasses saved since the list was read (no ledger
   // re-read for each), the line in the GL Reclass dialog, and the Other
   // Side read for the rows on screen.
-  const [saved, setSaved] = useState({ notes: {}, reclasses: {} });
+  const [saved, setSaved] = useState({ notes: {}, reclasses: {}, answers: {} });
   const [reclassing, setReclassing] = useState(null);
   const offsets = useOffsets();
 
   useEffect(() => {
     api.getAccountingLocations?.().then((x) => setEntities(x?.entities || [])).catch(() => setEntities([]));
+  }, []);
+  useEffect(() => {
+    const onMine = () => { takePendingOpen('amaAnswerBy'); setAnswer('me'); };
+    window.addEventListener('nexus:ama-answer-by', onMine);
+    return () => window.removeEventListener('nexus:ama-answer-by', onMine);
   }, []);
   useEffect(() => {
     const onOpen = (e) => { const id = e.detail?.id; if (id) { takePendingOpen('amaThread'); setOpen({ id, kind: 'thread', status: '' }); } };
@@ -694,7 +718,7 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
   useEffect(() => {
     let alive = true;
     ts.read(() => api.getAskItems({ entity, from, to }))
-      .then((d) => { if (alive) { setRes({ key, data: d, error: null }); setSaved({ notes: {}, reclasses: {} }); } })
+      .then((d) => { if (alive) { setRes({ key, data: d, error: null }); setSaved({ notes: {}, reclasses: {}, answers: {} }); } })
       .catch((e) => { if (alive) setRes({ key, data: null, error: e }); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -708,28 +732,29 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
     ...r,
     note: r.id in saved.notes ? saved.notes[r.id] : (r.note || ''),
     reclass: r.id in saved.reclasses ? saved.reclasses[r.id] : (r.reclass || null),
+    ...(saved.answers[r.id] || {}),
     otherSide: sideFor(r, offsets.map),
   })), [data, saved, offsets.map]);
   // Whose, the filter box, the column filters and the standard table view
   // (10/23 meeting, item 01) narrow the rows; the status tabs count what they
   // leave, so a count is always what its tab shows. Newest first unless the
   // view sorts otherwise.
-  const shownLines = useMemo(() => visibleRows(all, { status: 'All', mine, me, text }), [all, mine, me, text]);
+  const shownLines = useMemo(() => visibleRows(all, { status: 'All', mine, me, text, answer }), [all, mine, me, text, answer]);
   // The column filters (Oct 22; columnFilters.jsx, shared with MRE).
   const { typed, setFilter, clear: clearTyped, filtering, rows: boxed } = useColumnFilters(shownLines, GRID_COLUMNS, start.cols);
   useEffect(() => {
     if (!onAmaPage()) return;
     try {
-      const url = `${window.location.pathname}${amaSearchFor(window.location.search, { entity, status, mine, text, cols: typed })}${window.location.hash}`;
+      const url = `${window.location.pathname}${amaSearchFor(window.location.search, { entity, status, mine, text, cols: typed, answer })}${window.location.hash}`;
       if (url !== `${window.location.pathname}${window.location.search}${window.location.hash}`) window.history.replaceState(window.history.state, '', url);
     } catch { /* not in a browser */ }
-  }, [entity, status, mine, text, typed]);
+  }, [entity, status, mine, text, typed, answer]);
   // The 12/14/2026 order reaches everyone once (Neil: "Everyone's ask my
   // accountant should reset to the new default once"); saved views are kept.
   const view = useTableView('ama-questions', AMA_VIEW_COLUMNS, boxed, { sort: AMA_SORT, resetOnce: AMA_LAYOUT_RESET, ready: accountingPrefsLoaded() });
   const narrowed = view.rows;
   const rows = useMemo(() => narrowed.filter((r) => status === 'All' || r.status === status), [narrowed, status]);
-  const paged = usePaged(rows, custom.pageSize, [status, mine, text, entity, from, to, typed, view.state]);
+  const paged = usePaged(rows, custom.pageSize, [status, mine, text, answer, entity, from, to, typed, view.state]);
   // The dimensions with nothing in the lines in view fold away until Show All
   // Columns (12/14/2026, FOLDABLE); a column being filtered or sorted by stays.
   const [allCols, setAllCols] = useState(false);
@@ -764,6 +789,12 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
   const bookkeeper = !!data?.isBookkeeper;
   // CR-13 rework: the push edits the original entry, a few lines at a time.
   const reclassMode = data?.reclassMode || AMA_RECLASS_MODE_DEFAULT;
+  // A computer has one slide-out for a line - its question and its changes
+  // together (AmaLineSheet, Neil, 12/22/2026). A phone keeps the panel and
+  // Change This Line, and so does a server that makes new reclass entries.
+  const isPhone = useIsMobile('(max-width: 640px)');
+  const oneSheet = !isPhone && reclassMode !== 'new_entry';
+  const sheetRow = oneSheet ? open || reclassing : null;
   const awaiting = useMemo(() => all.filter((r) => r.reclass?.status === AWAITING), [all]);
   useEffect(() => {
     if (!wantReclass?.id || loading || !data) return;
@@ -779,7 +810,7 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
     else dialog.alert('That change is not among the lines on screen. Check the entity and the filters.', { title: 'Change Not Found' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wantReclass, loading, data, all]);
-  const [pushing, setPushing] = useState(false);
+  const openPushPage = () => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'accounting', sub: 'ama-push' } }));
   const exportAs = async (format) => {
     setBusy(format);
     try {
@@ -803,6 +834,12 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
       .finally(() => setBusy(''));
   };
   const noteSaved = (r, rv) => setSaved((s) => ({ ...s, notes: { ...s.notes, [r.id]: rv?.note ?? '' } }));
+  const answerSaved = (r, rv) => setSaved((s) => ({ ...s, answers: { ...s.answers, [r.id]: Object.fromEntries(ANSWER_KEYS.map((k) => [k, rv?.[k] || ''])) } }));
+  // The people the lines name, Me and Nobody Yet; a person picked from an address stays in the list.
+  const answerChoices = useMemo(() => {
+    const opts = answerOptions(all, me);
+    return opts.some((o) => o.value === answer) ? opts : [...opts, { value: answer, label: answer }];
+  }, [all, me, answer]);
   const reclassSaved = (r, rv) => {
     setSaved((s) => ({ ...s, reclasses: { ...s.reclasses, [r.id]: rv } }));
     if (rv?.status === 'Pushed') load();        // the line (and any question on it) is Resolved now
@@ -842,6 +879,10 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
         {/* One dropdown, not four chips (Neil, 12/02/2026: "removing the chips and putting them into a dropdown so we get more room"). */}
         <MenuPicker ariaLabel="Status" value={status} onChange={setStatus} Icon={ListChecks}
           options={STATUS_FILTERS.map((st) => ({ value: st, label: st === 'All' ? 'All Lines' : st, count: counts[st] ?? (loading ? '' : 0) }))} />
+        {/* Who Should Answer (Neil, 12/21/2026): on the first line, never folded into More. */}
+        <MenuPicker ariaLabel="Who Should Answer" value={answer} onChange={setAnswer} Icon={UserCheck} active={answer !== 'all'}
+          title={answer === 'all' ? 'Who Should Answer: Anyone' : `Who Should Answer: ${answerChoices.find((o) => o.value === answer)?.label || answer}`}
+          options={answerChoices} />
         <BarMore level={2} active={mine !== 'all' ? 1 : 0}>
         <MenuPicker ariaLabel="Whose" value={mine} onChange={setMine} Icon={UserRound} active={mine !== 'all'}
           options={Object.entries(WHOSE).map(([k, v]) => ({ value: k, label: v }))} />
@@ -849,12 +890,15 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
         <TableViewBar view={view} />
         <div className="acct-bar-end">
           {/* The bookkeeper's work waiting stays on the row longest, as MRE's Exceptions. */}
-          {bookkeeper && reclassMode !== 'new_entry' && awaiting.length > 0 && (
-            <BarMore level={3}>
-            <button type="button" className="secondary-btn" onClick={() => setPushing(true)} title="Push Reclasses" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, height: 30, padding: '0 10px' }}>
-              <Send size={14} /> <span className="acct-bar-label">Push Reclasses</span> ({awaiting.length})
+          {bookkeeper && reclassMode !== 'new_entry' && (
+            // Always on the row, never folded into More (Neil, 12/22/2026: "the
+            // push to Intacct button is getting hidden on smaller screens").
+            // It opens Push Reclasses, a page of its own (Neil, 12/21/2026:
+            // "instead of making this pop up ... a totally different page") -
+            // with nothing waiting it still opens the push history.
+            <button type="button" className="secondary-btn" onClick={openPushPage} title="Push Reclasses" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, height: 30, padding: '0 10px', flexShrink: 0 }}>
+              <Send size={14} /> Push<span className="acct-bar-label"> Reclasses</span>{awaiting.length > 0 ? ` (${awaiting.length})` : ''}
             </button>
-            </BarMore>
           )}
           <BarMore level={4}>
           <SyncButton onSync={ts.sync} busy={loading && !!data} syncedAt={ts.syncedAt} />
@@ -977,6 +1021,7 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
                         custom: <td style={w('custom')} title={r.custom || undefined}>{r.custom || dash}</td>,
                         amount: <td style={w('amount', num)}><Amount value={r.amount} /></td>,
                         notes: <td style={w('notes', {})}><NoteCell key={`${r.id}:${r.note}`} row={r} onSaved={noteSaved} /></td>,
+                        answerBy: <td style={w('answerBy', {})}><AnswerByCell row={r} people={people} onSaved={answerSaved} /></td>,
                         reclass: <td style={w('reclass', { minWidth: 220 })}>{amaCodes.has(r.accountNo) && cellEditable(r.reclass, bookkeeper)
                           ? <GlCell row={r} isBookkeeper={bookkeeper} reclassMode={reclassMode} skip={amaCodes} onSaved={reclassSaved} onMore={setReclassing} />
                           : amaCodes.has(r.accountNo) || r.reclass ? <ReclassCell row={r} canMoveGl={amaCodes.has(r.accountNo)} onOpen={setReclassing} /> : dash}</td>,
@@ -996,15 +1041,18 @@ export default function AskAccountantTab({ canEdit = false, limited = false }) {
         </div>
       )}
 
-      {open && <ThreadPanel key={`thread:${open.id}`} row={all.find((r) => r.id === open.id) || open} me={me} canEdit={editor} onClose={() => setOpen(null)} onChanged={load} onAsk={(r) => setAsking(r)}
+      {sheetRow && (
+        <AmaLineSheet key={`line:${sheetRow.id}`} row={all.find((r) => r.id === sheetRow.id) || sheetRow} rows={all} me={me} people={people} canEdit={editor} isBookkeeper={bookkeeper}
+          pushToIntacct={!!data?.pushToIntacct} amaCodes={amaCodes} splitCharges={SplitCharges} reclassed={Reclassed}
+          onClose={() => { setOpen(null); setReclassing(null); }} onChanged={load} onNoteSaved={noteSaved} onAnswerSaved={answerSaved}
+          onReviewSaved={(id, rv) => { const r = all.find((x) => x.lineId === id || x.id === id); if (r) reclassSaved(r, rv); }}
+          onAsked={(t) => { setReclassing(null); setOpen({ ...t, kind: 'thread' }); load(); }} />
+      )}
+      {!oneSheet && open && <ThreadPanel key={`thread:${open.id}`} row={all.find((r) => r.id === open.id) || open} me={me} canEdit={editor} onClose={() => setOpen(null)} onChanged={load} onAsk={(r) => setAsking(r)}
         onReclass={changeOf(open)} canMoveGl={amaCodes.has(open.accountNo)} />}
-      {reclassing && (
+      {!oneSheet && reclassing && (
         <ReclassDialog key={`reclass:${reclassing.id}`} row={all.find((r) => r.id === reclassing.id) || reclassing} side={(all.find((r) => r.id === reclassing.id) || reclassing).otherSide}
           isBookkeeper={bookkeeper} pushToIntacct={!!data?.pushToIntacct} reclassMode={reclassMode} canMoveGl={amaCodes.has(reclassing.accountNo)} onClose={() => setReclassing(null)} onSaved={(rv) => reclassSaved(reclassing, rv)} />
-      )}
-      {pushing && (
-        <PushBatchDialog rows={awaiting} limit={data?.pushBatchLimit || AMA_PUSH_BATCH_LIMIT_DEFAULT} live={!!data?.pushToIntacct}
-          onClose={() => setPushing(false)} onDone={(r) => { (r?.reviews || []).forEach((rv) => { const row = all.find((x) => x.reclass?.id === rv.id); if (row) reclassSaved(row, rv); }); }} />
       )}
       {asking && (
         <AskAccountantDialog line={asking} onClose={() => setAsking(null)}

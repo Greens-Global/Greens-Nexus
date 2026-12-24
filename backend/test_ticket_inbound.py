@@ -29,6 +29,7 @@ import os
 import tempfile
 import unittest
 import uuid
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 _tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
@@ -635,6 +636,24 @@ class AttachmentTests(_Base):
             self.ingest(_msg(has_attachments=True))
         self.assertEqual(self._attachments(self.tickets()[0].id), [])
         self.assertIn("spec.docx", self.row().reason)
+
+
+    def test_a_pasted_screenshot_counts_when_graph_says_no_attachments(self):
+        self.detail = {"contentId": "shot@outlook"}
+        self.atts = [{**self._file(name="shot.png"), "isInline": True, "size": 80_000}]
+        self.ingest(_msg(body='<div>Like this <img src="cid:shot@outlook"></div>'))
+        self.assertEqual([a.name for a in self._attachments(self.tickets()[0].id)], ["shot.png"])
+
+    def test_files_that_cannot_be_listed_wait_an_hour_then_are_named(self):
+        def boom(*a):
+            raise RuntimeError("Graph GET 503")
+        msg = _msg(has_attachments=True)
+        with patch.object(inbound, "list_attachments", side_effect=boom):
+            with self.assertRaises(RuntimeError):      # stays unread, retried
+                self.ingest({**msg, "receivedDateTime": datetime.now(timezone.utc).isoformat()})
+            self.assertEqual((self.rows(), self.tickets()), ([], []))
+            self.assertEqual(self.ingest(msg), "created")
+        self.assertIn("could not be read", self.row().reason)
 
 
 # ── The gate ─────────────────────────────────────────────────────────────────

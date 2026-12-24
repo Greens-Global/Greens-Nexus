@@ -30,7 +30,9 @@ import { HOLD_MAJOR_MS, HOLD_RECORD_MS } from '../ui/HoldButton';
 import LoadingButton from '../ui/LoadingButton';
 import SignTextField from './esign/SignTextField';
 import { PdfDoc } from './esign/PdfDoc';
-import { rcolor } from './esign/signerColors';
+import { rcolor, SIGN_GREEN } from './esign/signerColors';
+import useSignProgress from './esign/useSignProgress';
+import { trimInk } from './esign/trimInk';
 import EnvelopeDocument from './esign/EnvelopeDocument';
 import SendManyPanel from './esign/SendManyPanel';
 import { suggestFromPdf, fieldsFor, linesNamed } from './esign/suggestFields';
@@ -546,7 +548,7 @@ export function SignaturePad({ name = '', onAdopt, onClose, zIndex = 1400 }) {
   function adopt() {
     if (tab === 'draw') {
       if (!strokes.current.length) return;
-      onAdopt({ kind: 'drawn', data: canvasRef.current.toDataURL('image/png') });
+      onAdopt({ kind: 'drawn', data: trimInk(canvasRef.current).toDataURL('image/png') });
     } else {
       if (!typed.trim()) return;
       // Typed signatures render the chosen style to a PNG so the sealed PDF
@@ -558,15 +560,18 @@ export function SignaturePad({ name = '', onAdopt, onClose, zIndex = 1400 }) {
       ctx.scale(scale, scale);
       ctx.fillStyle = '#111827';
       ctx.font = `52px ${SIG_FONTS[font]}, cursive`;
+      // A long name is made smaller, never cut off or wrapped.
+      const wide = ctx.measureText(typed.trim()).width;
+      if (wide > SIG_W - 40) ctx.font = `${Math.floor(52 * (SIG_W - 40) / wide)}px ${SIG_FONTS[font]}, cursive`;
       ctx.textBaseline = 'middle';
       ctx.fillText(typed.trim(), 12, 70);
-      onAdopt({ kind: 'drawn', data: c.toDataURL('image/png'), typedName: typed.trim() });
+      onAdopt({ kind: 'drawn', data: trimInk(c).toDataURL('image/png'), typedName: typed.trim() });
     }
   }
 
   const seg = (id, label, Icon) => (
     <button key={id} onClick={() => setTab(id)}
-      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 20px', borderRadius: 9, fontSize: 13, fontWeight: 700, fontFamily: 'Inter,sans-serif', cursor: 'pointer', border: '1px solid var(--line)', background: tab === id ? 'var(--pine)' : 'var(--card)', color: tab === id ? '#fff' : 'var(--ink)' }}>
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 20px', borderRadius: 9, fontSize: 13, fontWeight: 700, fontFamily: 'Inter,sans-serif', cursor: 'pointer', border: '1px solid var(--line)', background: tab === id ? 'var(--wk-brand)' : 'var(--card)', color: tab === id ? '#fff' : 'var(--ink)' }}>
       <Icon size={14} /> {label}
     </button>
   );
@@ -584,7 +589,7 @@ export function SignaturePad({ name = '', onAdopt, onClose, zIndex = 1400 }) {
       onSave={() => { if (canAdopt) adopt(); }}
       title={(
         <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <PenTool size={17} style={{ color: 'var(--pine)', flexShrink: 0 }} />
+          <PenTool size={17} style={{ color: 'var(--wk-brand)', flexShrink: 0 }} />
           <span>
             <span style={{ display: 'block', fontSize: 15, fontWeight: 800 }}>Adopt Your Signature</span>
             <span style={{ display: 'block', fontSize: 12, fontWeight: 400, color: 'var(--muted)', marginTop: 2 }}>This becomes your legal signature on this document.</span>
@@ -597,7 +602,7 @@ export function SignaturePad({ name = '', onAdopt, onClose, zIndex = 1400 }) {
           <div style={{ display: 'flex', gap: 10 }}>
             <button className="secondary-btn" onClick={() => close()}>Cancel</button>
             <button className="primary-btn" onClick={adopt} disabled={!canAdopt}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, opacity: canAdopt ? 1 : 0.55 }}>
+              style={{ ...SIGN_GREEN, display: 'inline-flex', alignItems: 'center', gap: 6, opacity: canAdopt ? 1 : 0.55 }}>
               <CheckCircle size={14} /> Adopt &amp; Sign
             </button>
           </div>
@@ -624,8 +629,8 @@ export function SignaturePad({ name = '', onAdopt, onClose, zIndex = 1400 }) {
               <div style={{ display: 'grid', gap: 8, marginTop: 12 }}>
                 {SIG_FONTS.map((ff, i) => (
                   <button key={i} onClick={() => setFont(i)}
-                    style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 12, cursor: 'pointer', textAlign: 'left', background: '#fff', border: font === i ? '2px solid var(--pine)' : '1.5px solid var(--line)' }}>
-                    <span style={{ width: 16, height: 16, borderRadius: '50%', border: font === i ? '5px solid var(--pine)' : '2px solid var(--line)', flexShrink: 0, boxSizing: 'border-box' }} />
+                    style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 12, cursor: 'pointer', textAlign: 'left', background: '#fff', border: font === i ? '2px solid var(--wk-brand)' : '1.5px solid var(--line)' }}>
+                    <span style={{ width: 16, height: 16, borderRadius: '50%', border: font === i ? '5px solid var(--wk-brand)' : '2px solid var(--line)', flexShrink: 0, boxSizing: 'border-box' }} />
                     <span style={{ fontFamily: `${ff}, cursive`, fontSize: 26, color: '#111827', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{typed || 'Your name'}</span>{/* type-ok: a signature preview */}
                   </button>
                 ))}
@@ -743,7 +748,7 @@ function ConsentGatePhone({ payload, busy, onAccept, onDecline }) {
           style={{ display: 'flex', gap: 12, alignItems: 'center', cursor: 'pointer', minHeight: 44 }}>
           <input type="checkbox" checked={agreed} disabled={!read} aria-describedby={read ? undefined : 'nx-consent-hint'}
             onChange={e => setAgreed(e.target.checked)}
-            style={{ width: 22, height: 22, flexShrink: 0, accentColor: 'var(--pine, #166534)' }} />
+            style={{ width: 22, height: 22, flexShrink: 0, accentColor: 'var(--wk-brand, #166534)' }} />
           <span style={{ fontSize: 15, lineHeight: 1.4, opacity: read ? 1 : 0.6 }}>
             I Agree to use electronic records and signatures.
           </span>
@@ -852,7 +857,7 @@ function ConsentGateWide({ payload, busy, onAccept, onDecline }) {
           <label style={{ display: 'flex', gap: 9, alignItems: 'flex-start', cursor: read ? 'pointer' : 'not-allowed', opacity: read ? 1 : 0.55 }}>
             <input type="checkbox" checked={agreed} disabled={!read}
               onChange={e => setAgreed(e.target.checked)}
-              style={{ width: 15, height: 15, marginTop: 1, flexShrink: 0, accentColor: 'var(--pine, #166534)' }} />
+              style={{ width: 15, height: 15, marginTop: 1, flexShrink: 0, accentColor: 'var(--wk-brand, #166534)' }} />
             <span style={{ fontSize: 13, lineHeight: 1.5 }}>
               I Agree to use electronic records and signatures for this document.
             </span>
@@ -964,12 +969,12 @@ function OtpGate({ payload, busy, onRequest, onVerify, error, resumed = false })
                 <div style={{ display: 'flex', gap: 10, marginBottom: 16, flexWrap: 'wrap' }}>
                   {channels.map(c => (
                     <label key={c.channel} style={{ display: 'flex', alignItems: 'center', gap: 9, flex: '1 1 190px', cursor: 'pointer',
-                      border: `1.5px solid ${channel === c.channel ? 'var(--pine, #166534)' : 'var(--line, #e5e7eb)'}`,
+                      border: `1.5px solid ${channel === c.channel ? 'var(--wk-brand, #166534)' : 'var(--line, #e5e7eb)'}`,
                       background: channel === c.channel ? 'rgba(22,101,52,0.06)' : 'transparent',
                       borderRadius: 10, padding: '11px 13px' }}>
                       <input type="radio" name="otp-channel" checked={channel === c.channel}
                         onChange={() => setChannel(c.channel)}
-                        style={{ width: 15, height: 15, accentColor: 'var(--pine, #166534)' }} />
+                        style={{ width: 15, height: 15, accentColor: 'var(--wk-brand, #166534)' }} />
                       <span>
                         <span style={{ display: 'block', fontSize: 13, fontWeight: 700 }}>{chLabel(c.channel)}</span>
                         <span style={{ display: 'block', fontSize: 12, color: 'var(--muted, #6b7280)' }}>{c.masked}</span>
@@ -995,7 +1000,7 @@ function OtpGate({ payload, busy, onRequest, onVerify, error, resumed = false })
               <p style={{ fontSize: 13, margin: '0 0 14px', lineHeight: 1.6 }}>
                 We sent a 6-digit code to <b>{sent.masked}</b>. It expires in 10 minutes.
               </p>
-              <input autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+              <input autoFocus inputMode="numeric" autoComplete="one-time-code"
                 value={code} onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 placeholder="000000"
                 style={{ width: narrow ? '100%' : 200, textAlign: 'center', fontSize: 24, fontWeight: 700, letterSpacing: 10,
@@ -1170,7 +1175,7 @@ export function OtherPartyField({ field: f, style, payload }) {
     }
     return signed.signatureKind === 'drawn' && String(signed.signatureData || '').startsWith('data:image')
       ? <span style={tint}><img src={signed.signatureData} alt={`${signed.name} signature`}
-          style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} /></span>
+          style={{ width: '100%', height: '100%', objectFit: 'contain' }} /></span>
       : label(signed.signatureData || signed.name, { fontFamily: '"Segoe Script",cursive', fontSize: 13, justifyContent: 'center' });
   }
   if (f.type === 'date') {
@@ -1255,7 +1260,7 @@ export function SigningDoc({ layer = 0, ...props }) {
   return <LayerLift.Provider value={Math.max(layer, outer)}><SigningDocBody {...props} /></LayerLift.Provider>;
 }
 
-function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, onCleared, uploadApi, paperApi, historyApi, copyApi, onReportBreak, fieldError = null, finishSlot = null, about = null }) {
+function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, onCleared, uploadApi, paperApi, historyApi, copyApi, onReportBreak, saveApi, fieldError = null, finishSlot = null, about = null }) {
   // Phone widths: the action bar's one row of controls does not fit, and the
   // signer should never have to scroll back up to finish (Sagar, Sep 22 2026).
   const narrow = useIsMobile('(max-width: 720px)');
@@ -1315,11 +1320,20 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
   // A federal form's text box may arrive prefilled by the server (`value`:
   // the first day of employment, the employer block - 11/02/2026); it is the
   // initial value, and the signer may still change it.
-  const [values, setValues] = useState(() => {
-    const v = { ...(payload.myValues || {}) };
-    for (const f of (payload.fields || [])) if (f.type === 'text' && f.value != null && f.value !== '' && (v[f.id] == null || v[f.id] === '')) v[f.id] = String(f.value);
+  const seedValues = (pl) => {
+    const v = { ...(pl.myValues || {}) };
+    for (const f of (pl.fields || [])) if (f.type === 'text' && f.value != null && f.value !== '' && (v[f.id] == null || v[f.id] === '')) v[f.id] = String(f.value);
     return v;
-  });
+  };
+  const [values, setValues] = useState(() => seedValues(payload));
+  // Saved answers and prefilled boxes arrive only once the gates are cleared,
+  // when this screen is already up. What was typed here since always wins.
+  const [seededFrom, setSeededFrom] = useState(payload);
+  if (seededFrom !== payload) { setSeededFrom(payload); setValues(v => ({ ...seedValues(payload), ...v })); }
+  // A private answer from an earlier visit: only its mask comes back, until
+  // the signer types a new one.
+  const savedMask = (id) => (values[id] === undefined ? payload.savedMasks?.[id] || '' : '');
+  const progress = useSignProgress({ values, save: payload.myTurn && !needsGate ? saveApi : null });
   // Upload fields, keyed by field id. Seeded from the server so a signer who
   // comes back to the link sees what they already attached rather than an
   // empty box they would dutifully fill again; the server row is the truth,
@@ -1364,7 +1378,9 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
   const zoomMax = narrow ? 3 : 2;
   const touch = useIsMobile('(pointer: coarse)');
   const { pinchRef, pinchStyle } = usePinchZoom({ zoom, setZoom, min: zoomMin, max: zoomMax, enabled: touch });
-  const [docPages, setDocPages] = useState(0);
+  // Pages of each document once it is drawn, so a packet counts as one run.
+  const [pageCounts, setPageCounts] = useState({});
+  const countPages = (i) => (n) => setPageCounts(c => ({ ...c, [i]: n }));
   // Download and Print both want the same bytes: the document itself, without
   // the Certificate of Completion (that one is behind Download Signed Copy).
   // Fetched through copyApi rather than pointed at with an <a href>, because
@@ -1446,7 +1462,7 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
     el?.scrollIntoView?.({ behavior: scrollBehavior(), block: 'center' });
     el?.focus?.({ preventScroll: true });
   }, [fieldError]);
-  const setVal = (k, v) => { setValues(p => ({ ...p, [k]: v })); if (fieldErr && fieldErr.field === k) setDismissed(fieldErr); };
+  const setVal = (k, v) => { progress.touch(); setValues(p => ({ ...p, [k]: v })); if (fieldErr && fieldErr.field === k) setDismissed(fieldErr); };
 
   // Every actionable field of mine, in document order, with a completion check.
   const ACTIONABLE = ['sign', 'check', 'text', 'dropdown', 'radio', 'upload'];
@@ -1464,10 +1480,10 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
     // mandatory one could be left blank and the document signed anyway. Older
     // envelopes have no flag, and default to required, which is how the placer
     // creates them.
-    const push = (f, page) => {
+    const push = (f, page, doc = -1) => {
       if (!ACTIONABLE.includes(f.type)) return;
       out.push({ id: f.id, type: f.type, label: f.label || '',
-                 required: f.required !== false, page });
+                 required: f.required !== false, page, doc, y: f.y || 0, x: f.x || 0 });
     };
     if (isTemplate) {
       (payload.body || []).forEach((para, pi) => {
@@ -1491,13 +1507,19 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
       (d.fields || []).filter(f => f.role === myRole)
         .forEach(f => push(f, f.page, di));
     });
+    // Down the page, whatever order the sender placed them in. Boxes on one
+    // line (within about 1.5% of the page) read left to right.
+    const line = (t) => Math.round((t.y ?? 0) * 66);
+    if (!isTemplate || out.some(t => t.doc >= 0)) {
+      out.sort((a, b) => (a.doc ?? -1) - (b.doc ?? -1) || (a.page ?? 0) - (b.page ?? 0) || line(a) - line(b) || (a.x ?? 0) - (b.x ?? 0));
+    }
     return out;
   }, [payload, myRole, isTemplate]);
 
   const isDone = (t) => t.type === 'sign' ? !!sig
     : t.type === 'check' ? !!values[t.id]
       : t.type === 'upload' ? !!uploads[t.id]
-        : String(values[t.id] || '').trim() !== '';
+        : String(values[t.id] || '').trim() !== '' || !!savedMask(t.id);
   const required = tasks.filter(t => t.required);
   const outstanding = required.filter(t => !isDone(t));
   const doneCount = required.length - outstanding.length;
@@ -1524,14 +1546,16 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
   // promise about the click rather than a label for the box beside it
   // (Sagar, Sep 22 2026). Before START it is parked at the top of the page,
   // and at the last field it becomes END, which goes to the finish bar.
-  const cursorTask = required.find(t => t.id === cursorId) || null;
-  const cursorIdx = cursorTask ? required.indexOf(cursorTask) : -1;
+  // Every empty box is a stop, optional ones too (Neil, 12/22/2026: it went
+  // straight to END past them); only required ones hold Finish back.
+  const cursorTask = tasks.find(t => t.id === cursorId) || null;
+  const cursorIdx = cursorTask ? tasks.indexOf(cursorTask) : -1;
   // Strictly what comes AFTER the tab, in document order. No wrapping back to
   // a field above: at the last field the tab reads END, and anything skipped
   // is still named by the counter and by the bar under the document.
   const nextTarget = started
-    ? required.slice(cursorIdx + 1).find(t => !isDone(t)) || null
-    : outstanding[0] || null;
+    ? tasks.slice(cursorIdx + 1).find(t => !isDone(t)) || null
+    : tasks.find(t => !isDone(t)) || null;
   const atEnd = started && !nextTarget;
 
   const jumpNext = () => {
@@ -1550,15 +1574,29 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
   // The phone's one button (Neil, 12/10/2026, after DocuSign's Next): it is
   // not beside any field, so it simply goes to the next empty one after the
   // last it went to, and round again to one that was skipped.
-  const phoneNext = () => {
-    const after = started ? required.slice(cursorIdx + 1).find(t => !isDone(t)) : null;
-    const t = after || outstanding[0];
+  const goTo = (t) => {
     if (!t) return;
+    setBarHidden(true);
     setStarted(true);
     setCursorId(t.id);
     jumpTo(t);
   };
+  const phoneNext = () => {
+    goTo(nextTarget || outstanding[0]);
+  };
   const [moreOpen, setMoreOpen] = useState(false);
+  // Back on the same link with answers saved: once every page is drawn, go to
+  // the first box still empty - unless the signer is already moving.
+  const docsTotal = (payload.source === 'template' ? 0 : 1) + (payload.documents || []).length;
+  const docsReady = !needsGate && Object.keys(pageCounts).length >= docsTotal;
+  const cameBack = payload.myTurn && payload.myStatus !== 'signed'
+    && !!(Object.keys(payload.myValues || {}).length || Object.keys(payload.savedMasks || {}).length);
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (!docsReady || !cameBack || resumed.current) return;
+    resumed.current = true;
+    if (!started && !barHidden) phoneNext();
+  });
   // Not every party signs. An approver approves and a certified-delivery
   // recipient acknowledges: the server has always refused a signature from
   // them ("an approver does not sign this document"), but the screen offered
@@ -1609,7 +1647,7 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
     return () => window.removeEventListener('scroll', onScroll, { capture: true });
   }, [payload.myTurn, barHidden]);
   useEffect(() => {
-    if (!payload.myTurn || (!nextTask && !started)) { setTabTop(null); return undefined; }
+    if (!payload.myTurn || (!nextTarget && !started)) { setTabTop(null); return undefined; }
     let raf = 0;
     const place = () => {
       raf = 0;
@@ -1644,7 +1682,7 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
       window.removeEventListener('scroll', onMove, { capture: true });
       window.removeEventListener('resize', onMove);
     };
-  }, [payload.myTurn, started, cursorTask, nextTarget, nextTask, zoom]);
+  }, [payload.myTurn, started, cursorTask, nextTarget, zoom]);
 
   // The floating zoom rises above the bar under the document once that bar
   // is on screen - it sat over that bar's Finish (B7, 12/10/2026).
@@ -1794,8 +1832,8 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
         if (f.type === 'sign' && mine) {
           return (
             <button key={f.id} ref={el => { fieldRefs.current[f.id] = el; }} onClick={() => payload.myTurn && setPadOpen(true)}
-              style={{ ...st, border: `2px solid ${sig ? '#10b981' : '#fbbf24'}`, background: sig ? 'rgba(16,185,129,0.08)' : 'rgba(251,191,36,0.28)', borderRadius: 6, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', fontFamily: 'Inter,sans-serif', boxShadow: sig ? 'none' : '0 2px 8px rgba(245,158,11,0.4)' }}>
-              {sig ? sigPreview(28 * zoom) : <span style={{ fontSize: 11 * zoom, fontWeight: 800, color: 'var(--dk-amber-ink, #78350f)', display: 'inline-flex', alignItems: 'center', gap: 4 }}><PenTool size={11 * zoom} /> Sign</span>}
+              style={{ ...st, border: `2px solid ${sig ? '#10b981' : '#fbbf24'}`, background: sig ? 'rgba(16,185,129,0.08)' : 'rgba(251,191,36,0.28)', borderRadius: 6, cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', fontFamily: 'Inter,sans-serif', boxShadow: sig ? 'none' : '0 2px 8px rgba(245,158,11,0.4)' }}>
+              {sig?.kind === 'drawn' ? <img src={sig.data} alt="signature" style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} /> : sig ? sigPreview(28 * zoom) : <span style={{ fontSize: 11 * zoom, fontWeight: 800, color: 'var(--dk-amber-ink, #78350f)', display: 'inline-flex', alignItems: 'center', gap: 4 }}><PenTool size={11 * zoom} /> Sign</span>}
             </button>);
         }
         if (f.type === 'check' && mine) {
@@ -1805,7 +1843,7 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
         if (f.type === 'text' && mine) {
           // A `format` (ssn, routing, date_mmddyyyy ...) masks the box as the
           // signer types; the server's 422 sentence shows under it.
-          return <SignTextField key={f.id} field={f} innerRef={el => { fieldRefs.current[f.id] = el; }} value={values[f.id]} disabled={!payload.myTurn}
+          return <SignTextField key={f.id} field={f} innerRef={el => { fieldRefs.current[f.id] = el; }} value={values[f.id]} disabled={!payload.myTurn} saved={savedMask(f.id)}
             onChange={v => setVal(f.id, v)} style={st} inputStyle={zoomSafe} error={fieldErr?.field === f.id ? fieldErr.message : ''} />;
         }
         if (f.type === 'dropdown' && mine) {
@@ -2012,7 +2050,7 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
   );
 
   if (needsGate) return (
-    <>
+    <div style={SIGN_GREEN}>
       <SigningGate payload={payload} gateApi={gateApi} onCleared={onCleared}
         resumed={payload.gate === 'otp' && sawDoc}
         onDecline={() => (paperApi ? setPaperStep(1) : setDeclineOpen(true))} />
@@ -2021,9 +2059,13 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
       {historyOpen && historyApi && (
         <HistoryPanel loadHistory={historyApi} zIndex={1450} onClose={() => setHistoryOpen(false)} />
       )}
-    </>
+    </div>
   );
 
+  // One count for the whole packet, matching its contents page. A typed letter
+  // has no pages until it is sealed, so its documents keep their own counts.
+  const docPages = docsReady && !isTemplate ? Object.values(pageCounts).reduce((n, c) => n + c, 0) : 0;
+  const firstPageOf = (di) => 1 + (pageCounts.main || 0) + (payload.documents || []).slice(0, di).reduce((n, _, i) => n + (pageCounts[i] || 0), 0);
   const inHeader = !!finishSlot;
   const phoneBar = narrow && inHeader;
   const onGreen = phoneBar && finishSlot?.dataset?.tone === 'green';
@@ -2097,9 +2139,17 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
     </button>
   ) : (
     <button data-phone-primary onClick={phoneNext} className="nx-press"
-      aria-label={started ? `Next field: ${taskName(required.slice(cursorIdx + 1).find(t => !isDone(t)) || outstanding[0])}` : 'Start signing'}
+      aria-label={started ? `Next field: ${taskName(nextTarget || outstanding[0])}` : 'Start signing'}
       style={{ ...barBtn, background: '#fbbf24', color: '#78350f', boxShadow: '0 1px 4px rgba(0,0,0,0.18)' }}>
       {started ? 'Next' : 'Start'} <ArrowRight size={15} />
+    </button>
+  );
+  // Everything required is in: Finish leads, and the optional boxes left are
+  // still one tap away.
+  const phoneOptional = allDone && !actsNotSigns && nextTarget && (
+    <button type="button" onClick={phoneNext} aria-label={`Next field: ${taskName(nextTarget)} (Optional)`}
+      style={{ ...barBtn, padding: '0 8px', background: 'none', color: 'inherit', fontWeight: 700 }}>
+      Next
     </button>
   );
   const moreButton = (
@@ -2117,7 +2167,7 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
     </button>
   );
   return (
-    <div>
+    <div style={SIGN_GREEN}>
       {/* The Finish bar (Neil, Oct 22: "I absolutely hate that Finish is all
           the way at the bottom ... a bar at the top that lets you click
           Finish so you don't miss it"). Where the screen has a header of its
@@ -2134,6 +2184,7 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
           style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, minWidth: 0 }}>
           <div data-phone-bar={phoneBar ? '' : undefined} style={{ display: 'flex', alignItems: 'center', gap: narrow ? 8 : 14, ...(onGreen ? { color: '#fff' } : {}) }}>
             {!(phoneBar && (allDone || actsNotSigns)) && progressControl}
+            {phoneBar && phoneOptional}
             {phoneBar ? phonePrimary : finishButton}
             {phoneBar && moreButton}
           </div>
@@ -2228,6 +2279,12 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
           <span>{uploadErr.message}</span>
         </div>
       )}
+      {saveApi && payload.myTurn && tasks.some(t => t.type !== 'sign') && (
+        <div role="status" data-save-line style={{ fontSize: 12, color: 'var(--muted)', margin: phoneBar ? '10px 6px' : '0 0 14px' }}>
+          {progress.failed ? 'Your last answers are not saved yet - trying again.'
+            : 'Your answers save as you go. You can leave and come back with the same link.'}
+        </div>
+      )}
       {tasks.some(t => t.type === 'upload') && payload.myTurn && (
         <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 14, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <Paperclip size={12} />
@@ -2240,15 +2297,15 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
         {/* The guide tab: plain START until it is first used, then NEXT with
             the name of the field it will take you to. Fixed to the left edge,
             level with that field's own row (see the effect above). */}
-        {payload.myTurn && (nextTask || started) && !phoneBar && (
+        {payload.myTurn && (nextTarget || started) && !phoneBar && (
           <button onClick={jumpNext} className="nx-press"
             aria-label={!started ? 'Start signing'
-              : atEnd ? 'Go to the end of the document' : `Next field: ${taskName(nextTarget)}`}
+              : atEnd ? 'Go to the end of the document' : `Next field: ${taskName(nextTarget)}${nextTarget.required ? '' : ' (Optional)'}`}
             style={{ position: 'fixed', left: tabLeft, top: tabTop ?? 120, zIndex: 25, display: 'inline-flex', alignItems: 'center', gap: 5, background: '#fbbf24', color: '#78350f', border: 'none', fontWeight: 800, fontSize: 12, padding: '8px 14px 8px 10px', cursor: 'pointer', fontFamily: 'Inter,sans-serif', borderRadius: '0 8px 8px 0', boxShadow: '0 2px 10px rgba(245,158,11,0.55)', maxWidth: '62vw' }}>
             {!started ? 'START' : atEnd ? 'END' : 'NEXT'}
             {started && !atEnd && (
               <span style={{ fontWeight: 600, opacity: .85, maxWidth: 130, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {taskName(nextTarget)}
+                {taskName(nextTarget)}{nextTarget.required ? '' : ' (Optional)'}
               </span>
             )}
             <ArrowRight size={13} />
@@ -2310,7 +2367,7 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
             ...(phoneBar ? { border: 'none', borderRadius: 0, margin: '0 -6px', padding: isTemplate ? '18px 14px' : '4px 0', background: isTemplate ? '#fff' : 'transparent' } : {}), ...pinchStyle }}>
           {isTemplate
             ? (payload.body || []).map(renderPara)
-            : <PdfDoc url={payload.pdfUrl} zoom={zoom} onPageCount={setDocPages} maxWidth={980 * zoom}
+            : <PdfDoc url={payload.pdfUrl} zoom={zoom} onPageCount={countPages('main')} maxWidth={980 * zoom} links totalPages={docPages}
                 renderOverlay={signingOverlay(payload.fields)} onPageSeen={notePageSeen} />}
         </div>
         )}
@@ -2323,7 +2380,8 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
             <div ref={pinchRef} data-sign-doc
               style={{ border: '1px solid var(--line)', borderRadius: 12, padding: narrow ? '10px 4px' : '24px 12px', background: 'var(--mist)', overflowX: 'auto',
                 ...(phoneBar ? { border: 'none', borderRadius: 0, margin: '0 -6px', padding: '4px 0', background: 'transparent' } : {}), ...pinchStyle }}>
-              <PdfDoc url={d.pdfUrl} zoom={zoom} maxWidth={980 * zoom} renderOverlay={signingOverlay(d.fields)} onPageSeen={notePageSeen} />
+              <PdfDoc url={d.pdfUrl} zoom={zoom} maxWidth={980 * zoom} links onPageCount={countPages(di)}
+                {...(docPages ? { firstPage: firstPageOf(di), totalPages: docPages } : {})} renderOverlay={signingOverlay(d.fields)} onPageSeen={notePageSeen} />
             </div>
           </div>
         ))}
@@ -2358,10 +2416,10 @@ function SigningDocBody({ payload, busy, onSubmit, onAct, onDecline, gateApi, on
               : allDone ? 'All fields complete' : `${doneCount}/${required.length} fields`}
           </span>
           {!allDone && nextTask && (
-            <button onClick={jumpNext}
+            <button onClick={() => goTo(nextTask)}
               style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'Inter,sans-serif',
                 fontSize: 12, fontWeight: 700, color: 'var(--dk-amber-ink, #b45309)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              Go to {taskName(nextTarget || nextTask)} <ArrowRight size={12} />
+              Go to {taskName(nextTask)} <ArrowRight size={12} />
             </button>
           )}
           <span style={{ flex: 1 }} />
@@ -2513,10 +2571,11 @@ export function SignModal({ partyId, onClose, onDone, toastOk, toastErr, layer =
     return api.mySignUpload(partyId, fd);
   };
   const historyApi = useCallback(() => api.mySignHistory(partyId), [partyId]);
+  const saveApi = useCallback((field_values, opts) => api.mySignProgress(partyId, { field_values }, opts), [partyId]);
 
   return (
     <LayerLift.Provider value={Math.max(layer, outerLift)}>
-    <div ref={boxRef} style={fillPanelStyle(boxH)}>
+    <div ref={boxRef} style={{ ...fillPanelStyle(boxH), ...SIGN_GREEN }}>
       <div style={{ padding: narrow ? '10px 12px' : '12px 22px', borderBottom: '1px solid var(--line)', display: 'flex', alignItems: 'center', gap: narrow ? 8 : 12, background: 'var(--card)', flexShrink: 0 }}>
         <button className="secondary-btn" onClick={onClose} aria-label="Back" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13, flexShrink: 0 }}><ChevronLeft size={14} />{!narrow && ' Back'}</button>
         {!narrow && <FileSignature size={18} style={{ color: 'var(--pine)', flexShrink: 0 }} />}
@@ -2532,7 +2591,7 @@ export function SignModal({ partyId, onClose, onDone, toastOk, toastErr, layer =
             ? <LoadingState />
             : <SigningDoc payload={payload} busy={busy} onSubmit={submit} onAct={act} onDecline={decline}
                 gateApi={gateApi} onCleared={() => load().catch(() => {})} uploadApi={uploadApi}
-                historyApi={historyApi} fieldError={fieldError} layer={layer} finishSlot={finishSlot}
+                historyApi={historyApi} saveApi={saveApi} fieldError={fieldError} layer={layer} finishSlot={finishSlot}
                 onReportBreak={payload.breakAttestation?.reviewId && payload.breakAttestation.canReport !== false
                   ? () => setReporting(true) : undefined} />}
           {/* CA-rule staff: Report a Missed Break instead of signing - the

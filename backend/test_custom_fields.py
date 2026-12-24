@@ -53,6 +53,13 @@ class NormalizeOptionsTests(unittest.TestCase):
         self.assertEqual([o.get("code") for o in out], ["56000", "12000-1", None, None])
         self.assertEqual(out[0]["id"], "MCD Service Inc.")   # the stored value stays the name
 
+    def test_a_new_option_never_takes_the_id_of_a_renamed_one(self):
+        # "Phase 1" was renamed "Phase One" and tasks still store its id; a new
+        # option called "Phase 1" is a different option.
+        got = normalize_field_options([{"id": "Phase 1", "label": "Phase One"}, {"label": "Phase 1"}, "Phase 1"])
+        self.assertEqual([(o["id"], o["label"]) for o in got],
+                         [("Phase 1", "Phase One"), ("Phase 1 (2)", "Phase 1"), ("Phase 1 (2)", "Phase 1")])
+
     def test_blank_options_are_dropped(self):
         self.assertEqual(normalize_field_options(["", "  ", {"label": ""}, None]), [])
 
@@ -111,6 +118,13 @@ class CoerceValuesTests(unittest.TestCase):
         """The task editors have always sent plain labels - accepting them keeps
         existing clients working while normalizing what lands in the column."""
         self.assertEqual(coerce_custom_field_values(self.db, {"f-sel": "Build"}), {"f-sel": "s2"})
+
+    def test_two_options_that_swapped_names_keep_their_own_values(self):
+        f = self.db.get(models.TaskCustomField, "f-sel")
+        f.options = [{"id": "Design", "label": "Build"}, {"id": "Build", "label": "Design"}]
+        self.db.commit()
+        self.assertEqual(coerce_custom_field_values(self.db, {"f-sel": "Design"}), {"f-sel": "Design"})
+        self.assertEqual(coerce_custom_field_values(self.db, {"f-sel": "Build"}), {"f-sel": "Build"})
 
     def test_select_value_that_is_no_longer_an_option_is_dropped(self):
         """Editing a field used to leave tasks holding dead option labels that no

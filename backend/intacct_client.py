@@ -27,6 +27,8 @@ from __future__ import annotations
 
 import os
 import re
+import threading
+import time
 import uuid
 from typing import Callable, Optional
 from urllib.parse import urlparse
@@ -74,7 +76,7 @@ def configured() -> bool:
 def _scrub(text: str, creds: dict) -> str:
     out = str(text or "")
     for v in creds.values():
-        if v and len(v) >= 3:
+        if isinstance(v, str) and len(v) >= 3:
             out = out.replace(v, "***")
     return " ".join(out.split())[:500]
 
@@ -153,6 +155,12 @@ def _call(post: Poster, url: str, creds: dict, auth_xml: str, function_xml: str)
         raise IntacctError(f"Intacct: {_error_text(root, creds)}")
     auth = op.find("authentication")
     if auth is not None and (auth.findtext("status") or "").strip().lower() == "failure":
+        if creds.get("_reused") and not creds.get("_retried"):
+            # A kept session Intacct no longer takes: nothing ran - sign in
+            # again and send the same request once.
+            _forget_session()
+            post2, url2, creds2, sess2 = _open(post, "sent", fresh=True)
+            return _call(post2, url2, {**creds2, "_retried": True}, sess2, function_xml)
         raise IntacctError(f"Intacct sign-in failed: {_error_text(op, creds)}")
     result = op.find("result")
     if result is None:
@@ -380,17 +388,45 @@ def _uncarried(row: dict, carried: tuple) -> list:
     return sorted(out)
 
 
-def _open(post: Optional[Poster], verb: str):
+# 12/23/2026 (Neil: "we need to up the speed"): every read and every update
+# signed in to Intacct again - one extra round trip each, four or five a
+# pushed entry. A session is kept for SESSION_KEEP_SECONDS and shared by the
+# server's threads; one Intacct refuses is dropped and the request sent once
+# more on a new one (a refused sign-in ran nothing). Only with the real
+# poster - a test's own poster always signs in.
+SESSION_KEEP_SECONDS = 300
+_kept: dict = {}
+_kept_lock = threading.Lock()
+
+
+def _forget_session() -> None:
+    with _kept_lock:
+        _kept.clear()
+
+
+def _open(post: Optional[Poster], verb: str, fresh: bool = False):
     creds = _creds()
     if not all(creds[k] for k in REQUIRED_ENV):
         raise IntacctError("Intacct is not configured on this server.")
+    keep = post is None or post is _default_post
     post = post or _default_post
+    who = tuple(creds.get(k) or "" for k in sorted(creds))
+    if keep and not fresh:
+        with _kept_lock:
+            k = _kept.get("s")
+            # The same sign-in through the same sender: a test that swaps the
+            # sender (a fake Intacct) never reuses another one's session.
+            if k and k["who"] == who and k.get("post") is post and time.monotonic() - k["at"] < SESSION_KEEP_SECONDS:
+                return post, k["url"], {**creds, "_session": k["sid"], "_reused": True}, f"<sessionid>{escape(k['sid'])}</sessionid>"
     session = _call(post, DEFAULT_ENDPOINT, creds, _login_xml(creds), "<getAPISession/>")
     api = session.find("data/api")
     sid = (api.findtext("sessionid") if api is not None else "") or ""
     if not sid.strip():
         raise IntacctError(f"Intacct did not open a session. Nothing was {verb}.")
     url = _allowed_endpoint(((api.findtext("endpoint") or "").strip() if api is not None else "") or DEFAULT_ENDPOINT)
+    if keep:
+        with _kept_lock:
+            _kept["s"] = {"who": who, "post": post, "sid": sid.strip(), "url": url, "at": time.monotonic()}
     creds = {**creds, "_session": sid.strip()}   # scrubbed from any error text too
     return post, url, creds, f"<sessionid>{escape(sid.strip())}</sessionid>"
 
@@ -510,9 +546,30 @@ def glbatch_update_xml(update: dict) -> str:
     ids = update.get("lineRecords") or []
     rows = update.get("lines") or []
     keep = len(ids) == len(rows) and all(_NUM.match(str(i)) for i in ids)
-    lines = "".join("<GLENTRY>" + (f"<RECORDNO>{escape(str(ids[n]))}</RECORDNO>" if keep else "") + _carry_xml(ln, ENTRY_CARRY)
+    lines = "".join("<GLENTRY>" + (f"<RECORDNO>{escape(str(ids[n]))}</RECORDNO>" if keep else "") + _carry_xml(_written(ln), ENTRY_CARRY)
                     + "</GLENTRY>" for n, ln in enumerate(rows))
     return f"<update><GLBATCH>{head}<ENTRIES>{lines}</ENTRIES></GLBATCH></update>"
+
+
+_EXCH = ("EXCH_RATE_DATE", "EXCH_RATE_TYPE_ID", "EXCHANGE_RATE")
+
+
+def _written(line: dict) -> dict:
+    """A line as an update writes it. 12/23/2026 (entries 89993 and 92557, Neil
+    and Urmi): Intacct READS a line in the books' own currency with rate type
+    -1 and rate 1, and REFUSES -1 on a write ("Exchange Rate Type is not
+    valid"). A line at a rate of 1 leaves the three exchange fields off -
+    Intacct keeps them as they are; every one of the 21 journal edits that went
+    through was sent without them. A line at any other rate is a real foreign
+    currency and keeps them, as read."""
+    rate = str(line.get("EXCHANGE_RATE") or "").strip()
+    try:
+        at_one = rate == "" or float(rate) == 1.0
+    except ValueError:
+        at_one = False
+    if not at_one:
+        return line
+    return {k: v for k, v in line.items() if k not in _EXCH}
 
 
 def update_gl_batch(update: dict, post: Optional[Poster] = None) -> str:
@@ -563,6 +620,33 @@ _CC_READ_ONLY = _READ_ONLY | {
     "RELEASETOPAY", "PAYMENTPRIORITY", "SUBTOTAL", "PRENTRYKEY", "OFFSETACCOUNTNO", "OFFSETGLACCOUNTNO",
 }
 _CC_MODULES = ("11.CM", "CM", "CASH MANAGEMENT")
+# Four more fields Intacct answers on EVERY card line (12/21/2026, entries
+# 4520, 4358, 4496 and 4524: every card summary was refused for them). None
+# is written on an update, so each is let through only where leaving it off
+# cannot change the line - otherwise it still refuses, with its value:
+#   TOTALEXPENSED   Intacct's own running total of the line - always.
+#   ISTAX           the "tax line" flag - only while it is false.
+#   FINANCIALENTITY the card account - only when it is the transaction's own
+#                   card (the update never touches the transaction's card).
+#   DEPT            Intacct's copy of the department - only when the line
+#                   also reads a DEPARTMENTID, which is written back.
+# What they held is kept on the line (`kept`) and read back after a push:
+# a card line whose kept fields moved is Unconfirmed, never Edited.
+_CC_KEPT = ("DEPT", "FINANCIALENTITY", "ISTAX", "TOTALEXPENSED")
+_FALSE = {"", "false", "f", "0", "no", "n"}
+
+
+def _cc_kept_ok(name: str, value: str, write: dict, card: str) -> bool:
+    v = str(value or "").strip()
+    if name == "TOTALEXPENSED":
+        return True
+    if name == "ISTAX":
+        return v.lower() in _FALSE
+    if name == "FINANCIALENTITY":
+        return bool(card) and v == card
+    if name == "DEPT":
+        return bool(write.get("DEPARTMENTID"))
+    return False
 
 
 def is_card_summary(batch: dict) -> bool:
@@ -570,7 +654,7 @@ def is_card_summary(batch: dict) -> bool:
     return str(batch.get("module") or "").strip().upper() in _CC_MODULES and _NUM.match(str(batch.get("prBatchKey") or "")) is not None
 
 
-def _cc_line(row: dict) -> dict:
+def _cc_line(row: dict, card: str = "") -> dict:
     write = {}
     for k, w in CC_LINE_FIELDS.items():
         v = row.get(k)
@@ -582,9 +666,20 @@ def _cc_line(row: dict) -> dict:
         amount = round(float(write.get("PAYMENTAMOUNT") or 0), 2)
     except ValueError:
         amount = 0.0
-    odd = [k for k in _uncarried(row, tuple(CC_LINE_FIELDS)) if k.split(".")[-1].upper() not in _CC_READ_ONLY]
+    card = str(card or "").strip()
+    odd, values, kept = [], {}, {}
+    for k in _uncarried(row, tuple(CC_LINE_FIELDS)):
+        name = k.split(".")[-1].upper()
+        if name in _CC_READ_ONLY:
+            continue
+        if name in _CC_KEPT and _cc_kept_ok(name, row.get(k), write, card):
+            if name != "TOTALEXPENSED":          # a total Intacct works out again - not compared
+                kept[name] = str(row.get(k) or "").strip()
+            continue
+        odd.append(k)
+        values[k] = str(row.get(k) or "").strip()[:40]
     return {"recordNo": str(row.get("RECORDNO") or ""), "lineNo": str(row.get("LINE_NO") or ""), "accountNo": write.get("GLACCOUNTNO", ""),
-            "amount": amount, "write": write, "uncarried": odd}
+            "amount": amount, "write": write, "uncarried": odd, "uncarriedValues": values, "kept": kept}
 
 
 def _cc_read(conn, query: str) -> list:
@@ -594,7 +689,8 @@ def _cc_read(conn, query: str) -> list:
         rec = str(h.get("RECORDNO") or "").strip()
         if not _NUM.match(rec):
             raise IntacctError("Intacct answered a card transaction without its record number. Nothing was changed.")
-        lines = sorted((_cc_line(r) for r in _query_all(conn, "CCTRANSACTIONENTRY", f"RECORDKEY = '{rec}'")), key=_line_sort)
+        card = str(h.get("FINANCIALENTITY") or "").strip()
+        lines = sorted((_cc_line(r, card) for r in _query_all(conn, "CCTRANSACTIONENTRY", f"RECORDKEY = '{rec}'")), key=_line_sort)
         out.append({"recordNo": rec, "recordId": str(h.get("RECORDID") or ""), "date": _iso_us(h.get("WHENCREATED", "")),
                     "state": str(h.get("STATE") or ""), "description": str(h.get("DESCRIPTION") or ""),
                     "card": str(h.get("FINANCIALENTITY") or ""), "lines": lines})
@@ -623,22 +719,35 @@ def reread_card_transaction(record_no: str, post: Optional[Poster] = None) -> di
 
 
 def cctransaction_update_xml(update: dict) -> str:
-    """The <update><CCTRANSACTION> function (pure): the card transaction's
-    RECORDNO and EVERY line, as read but for the changed fields."""
-    items = "".join("<CCPAYITEM>" + _cc_item_xml(ln) + "</CCPAYITEM>" for ln in update.get("lines") or [])
-    return (f"<update><CCTRANSACTION><RECORDNO>{escape(str(update['recordNo']))}</RECORDNO>"
-            f"<CCPAYITEMS>{items}</CCPAYITEMS></CCTRANSACTION></update>")
+    """The legacy <update_cctransaction> function (pure). 12/23/2026: Intacct
+    refuses the generic <update><CCTRANSACTION> ("API operation 'UPDATE'
+    cannot be performed on objects of type cctransaction", entry 4417) - a
+    card transaction is changed only through update_cctransaction, its lines
+    by line number (updateccpayitem line_num, 1 = the first line). Only the
+    CHANGED lines are sent, each with every field it was read with; the lines
+    left out stay as they are, and the push reads every line back."""
+    lines = update.get("lines") or []
+    changed = update.get("changed")
+    picks = range(len(lines)) if changed is None else sorted(int(i) for i in changed)
+    items = "".join(f'<updateccpayitem line_num="{i + 1}">' + _cc_item_xml(lines[i]) + "</updateccpayitem>" for i in picks)
+    return (f'<update_cctransaction key="{escape(str(update["recordNo"]), {chr(34): "&quot;"})}">'
+            f"<updateccpayitems>{items}</updateccpayitems></update_cctransaction>")
+
+
+# The legacy update writes these, lower case, in this order (no allocation).
+CC_LEGACY_ORDER = ("GLACCOUNTNO", "DESCRIPTION", "PAYMENTAMOUNT", "DEPARTMENTID", "LOCATIONID", "CUSTOMERID", "VENDORID",
+                   "EMPLOYEEID", "PROJECTID", "ITEMID", "CLASSID", "CONTRACTID", "WAREHOUSEID", "BILLABLE")
 
 
 def _cc_item_xml(line: dict) -> str:
     out = []
-    for k in CC_WRITE_ORDER:
+    for k in CC_LEGACY_ORDER:
         v = line.get(k)
         if v is None or not str(v).strip():
             continue
         if k == "PAYMENTAMOUNT":
             v = _amount(v)
-        out.append(f"<{k}>{escape(str(v))}</{k}>")
+        out.append(f"<{k.lower()}>{escape(str(v))}</{k.lower()}>")
     return "".join(out)
 
 

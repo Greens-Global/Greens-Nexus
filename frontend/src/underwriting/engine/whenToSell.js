@@ -27,7 +27,7 @@ export function whenToSell(model, opts = {}) {
   const rows = sellYearRange(plan).map((y) => {
     const m = clone(model);
     m.general.holdYears = y;
-    const res = runModel(normalizeModel(m), { normalized: true, market: opts.market || null, today: opts.today });
+    const res = runModel(normalizeModel(m), { normalized: true, market: opts.market || null, rates: opts.rates || null, today: opts.today });
     const musts = evaluateCriteria(res).filter((c) => c.must);
     const k = res.metrics;
     return {

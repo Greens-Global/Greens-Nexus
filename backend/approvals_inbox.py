@@ -1245,9 +1245,10 @@ def _task_date_asks(db: Session, user: dict, ctx: dict) -> list:
     """Due-date asks put to the caller (task_due, Oct 13 / 21 2026 - the
     people the module's bell goes to, the Updates card's date_ask_for_me):
     an extension held for approval, where the caller is one of the
-    proposal's approvers (the requester, an assignee's manager); or a new
-    date an assignee proposed, where the caller asked for the work
-    (task_due.requester_of). Never the caller's own ask, and never an
+    proposal's approvers (the requester, an assignee's manager), or takes
+    their place once all of them have left; or a new date an assignee
+    proposed, where the caller answers for the work (task_due.deciders_of).
+    Never the caller's own ask, and never an
     extension on their own task unless they are a manager (respond_due
     refuses it). Approve / Decline with an optional note through POST
     /tasks/{id}/due/respond; suggesting a third date is on the task."""
@@ -1258,15 +1259,21 @@ def _task_date_asks(db: Session, user: dict, ctx: dict) -> list:
         return []
     T = models.Task
     cands = []
-    for t in (db.query(T).filter(T.due_agreement.in_((task_due.REQUESTED, "proposed")),
-                                 or_(T.deleted_at == "", T.deleted_at.is_(None))).all()):
-        p = t.due_proposal if isinstance(t.due_proposal, dict) else None
-        if not p or (p.get("by") or "").lower() == me:
-            continue
+    asks = [t for t in (db.query(T).filter(T.due_agreement.in_((task_due.REQUESTED, "proposed")),
+                                           or_(T.deleted_at == "", T.deleted_at.is_(None))).all())
+            if isinstance(t.due_proposal, dict) and t.due_proposal
+            and (t.due_proposal.get("by") or "").lower() != me]
+    people = task_due.people_on(db, asks) if asks else {}
+    for t in asks:
+        p = t.due_proposal
         ext = t.due_agreement == task_due.REQUESTED
-        if ext and me not in [(x or "").lower() for x in (p.get("approvers") or [])]:
-            continue
-        if not ext and task_due.requester_of(t) != me:
+        if ext:
+            named = [(x or "").lower() for x in (p.get("approvers") or [])]
+            who = (named if any(not task_due.has_left(people, x) for x in named)
+                   else task_due.approvers_of(db, t, people))
+        else:
+            who = task_due.deciders_of(db, t, people)
+        if me not in who:
             continue
         cands.append((t, p, ext))
     if not cands:
@@ -1639,6 +1646,7 @@ def _ama_reclasses(db: Session, user: dict, ctx: dict) -> list:
     Review opens the line's Change This Line on Accounting > AMA, where the
     preview and the held Push live; nothing is pushed from this list."""
     import json
+    import ama_push_help
     import ama_review
     from auth import require_module_grant
     from routers.accounting import entity_scope
@@ -1680,7 +1688,7 @@ def _ama_reclasses(db: Session, user: dict, ctx: dict) -> list:
                        facts=(("Entry", r.entry_no or ""), ("Entity", r.entity_code or ""),
                               ("Date", _us_day(r.entry_date) if r.entry_date else ""), ("Amount", amount),
                               ("Change", what), ("To Account", f"{r.to_account} {r.to_account_title or ''}".strip() if r.to_account else ""),
-                              ("Status", r.reclass_status or ""), ("Intacct Said", r.push_error or ""),
+                              ("Status", r.reclass_status or ""), ("Last Push", ama_push_help.sentence(ama_push_help.explain(r.push_error, check=check, row=ama_push_help.row_of(r)))),
                               ("Reference", r.reclass_ref or ""))))
     return out
 
@@ -2067,6 +2075,23 @@ def _perf_goals(db: Session, user: dict, ctx: dict) -> list:
                        created_at=g.created_at, actions=(A_APPROVE, a_open("Open")),
                        link={"view": "myhr", "sub": f"performance:goal:{g.id}"}, due=due,
                        facts=(("Goal", g.title), ("Due", _us_day(due) if due else ""))))
+    return out
+
+
+@source("perf_goal_answer", "Goals Set With You", "people", acts=True)
+def _perf_goal_answer(db: Session, user: dict, ctx: dict) -> list:
+    """A goal somebody set with the caller, waiting on I'm In or Talk It Over
+    (Neil, 12/21/2026 - performance.goals_to_answer)."""
+    import performance as perf
+    if user.get("external"):
+        return []
+    out = []
+    for g in perf.goals_to_answer(db, user.get("email")):
+        due = g.period_end or g.due_on or ""
+        by = _name(db, ctx, g.asked_by)
+        out.append(row("perf_goal_answer", g.id, title="A Goal Set With You", for_name=by, detail=f"{by}: {_short(g.title)}",
+                       created_at=g.updated_at or g.created_at, actions=(a_open("Answer"),), scope="act",
+                       link={"view": "myhr", "sub": "performance"}, facts=(("Goal", g.title), ("Due", _us_day(due) if due else ""))))
     return out
 
 

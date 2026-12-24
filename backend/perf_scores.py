@@ -155,17 +155,22 @@ def rate(db, user: dict, email: str, kpi_key: str, month: str, value, reason: st
     person's scorecard that month."""
     email = (email or "").lower()
     me = (user.get("email") or "").lower()
-    if not (perf.is_above(db, me, email) or perf.hr_for_person(db, user, email)):
+    if not (perf.over(db, me, email) or perf.hr_for_person(db, user, email)):
         raise HTTPException(403, "Only the person's manager chain or HR rates a manual KPI")
     today = today or perf_metrics.local_today()
     start, _ = month_bounds(month, today)
     period = start[:7]
     role = sc.role_of_person(db, email)
     version = sc.active_for(db, role.id, date.fromisoformat(start)) if role else None
-    if not version or kpi_key not in {it["kpi"] for it in sc.items_of(db, version)}:
-        raise HTTPException(400, "That KPI is not on this person's scorecard for the month")
+    import perf_kpis
+    on_card = version is not None and kpi_key in {it["kpi"] for it in sc.items_of(db, version)}
+    if not on_card and kpi_key not in {t.kpi_key for t in perf_kpis.live_targets(db, [email]).get(email, [])}:
+        raise HTTPException(400, "That KPI is not one of this person's for the month")
     emp = perf.employee(db, email)
-    k = sc.library_map(db, (emp.company if emp else "") or version.company_id).get(kpi_key)
+    k = sc.library_map(db, (emp.company if emp else "") or (version.company_id if version else "")).get(kpi_key)
+    if k is None:
+        r = perf_kpis.manual_row(db, kpi_key)
+        k = {"source": "manual", "unit": r.unit or "rating"} if r is not None else None
     if not k or k["source"] != "manual":
         raise HTTPException(400, "Only a manual KPI is rated by hand - Nexus measures the others")
     if not (reason or "").strip():

@@ -36,6 +36,15 @@ describe('sortTasks - columns that had no sorter', () => {
   });
 });
 
+describe('sortTasks - status', () => {
+  it('built-in, then custom in their own order, then unknown; Missed with Completed', () => {
+    const list = ['gone', 'hold', 'missed', 'completed', 'review', 'hold', 'recurring', 'not_started', 'in_progress'].map((status) => ({ status }));
+    const order = ['not_started', 'in_progress', 'recurring', 'completed', 'review', 'hold'];
+    expect(sortTasks(list, { key: 'status', dir: 'asc' }, [], { statusOrder: order }).map((t) => t.status))
+      .toEqual(['not_started', 'in_progress', 'recurring', 'completed', 'missed', 'review', 'hold', 'hold', 'gone']);
+  });
+});
+
 describe('sortTasks - id columns sort by the name on screen', () => {
   it('sorts Person by display name, not email', () => {
     const list = [{ title: 'a', assigneeId: 'a@x.com' }, { title: 'z', assigneeId: 'z@x.com' }];

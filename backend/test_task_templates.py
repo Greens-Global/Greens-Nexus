@@ -101,6 +101,15 @@ class TaskTemplateTests(unittest.TestCase):
         self.assertEqual(tpl["patch"]["recurrence"], {"freq": "yearly", "monthOfYear": 4, "dayOfMonth": 15})
         self.assertEqual(tpl["checklist"], [{"title": "Confirm the entity list", "assigneeId": ""}])
 
+    def test_a_subtask_private_from_the_person_saving_it_is_left_out(self):
+        main = self._add(title="Open", access_level="org")
+        self._add(title="Shared step", parent_task_id=main.id, position=0.0)
+        self._add(title="Salary step", parent_task_id=main.id, position=1.0, access_level="restricted")
+        tpl = C.save_task_as_template(main.id, C.SaveAsTemplateBody(),
+                                      user={"email": "viral@greensglobal.com", "level": 1}, db=self.db)
+        self.assertEqual(tpl["subtaskTitles"], ["Shared step"])
+        self.assertEqual(self._save(main)["subtaskTitles"], ["Shared step", "Salary step"])
+
     def test_parts_left_out_are_not_kept(self):
         tpl = self._save(self._tax_return(), parts=["subtasks"])
         self.assertNotIn("assigneeIds", tpl["patch"])

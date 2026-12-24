@@ -107,6 +107,27 @@ class AutomationTests(unittest.TestCase):
         with self.assertRaises(HTTPException):
             self._rule("Bad", {"type": "created"}, [{"type": "assign_to", "value": ""}])
 
+    def test_a_rule_names_only_somebody_who_works_here(self):
+        # As the same edit by hand: an outside address got sight of the task.
+        for kind in ("assign_to", "add_assignee", "add_follower"):
+            with self.assertRaises(HTTPException) as cm:
+                self._rule("Bad", {"type": "created"}, [{"type": kind, "value": "someone@gmail.com"}])
+            self.assertEqual(cm.exception.status_code, 422)
+            self.assertIn("not in the Nexus directory", cm.exception.detail)
+
+    def test_a_person_who_left_since_is_never_put_on_a_task(self):
+        self._rule("To Priya", {"type": "created"}, [
+            {"type": "assign_to", "value": PRIYA}, {"type": "add_follower", "value": PRIYA},
+            {"type": "set_priority", "value": "high"}])
+        self.db.query(models.NexusEmployee).filter_by(work_email=PRIYA).update({"status": "offboarded"})
+        self.db.commit()
+        t = self._row(self._create(assignee_emails=[SAM])["id"])
+        self.assertEqual((task_assignees(t), t.priority), ([SAM], "high"), "who the creator picked stays")
+        self.assertNotIn(PRIYA, t.follower_emails or [])
+        run = self._runs()[-1]
+        self.assertEqual(run.status, "partial")
+        self.assertIn(f"could not assign to {PRIYA}: has left", run.actions)
+
     # ── created ─────────────────────────────────────────────────────────────
     def test_created_trigger_sets_priority_and_logs_a_run(self):
         self._rule("Everything new is high", {"type": "created"}, [{"type": "set_priority", "value": "high"}])
@@ -371,6 +392,23 @@ class AutomationTests(unittest.TestCase):
             models.TaskNotification.task_id == t["id"], models.TaskNotification.for_email == PRIYA,
             models.TaskNotification.kind == "task_assigned").first()
         self.assertIsNotNone(bell, "the new assignee gets a bell")
+
+    def test_scheduled_due_move_carries_its_followers_and_its_checklist_step(self):
+        self._rule("Push a week", {"type": "due_date_arrives", "value": 0}, [{"type": "shift_due_days", "value": 7}])
+        parent = self._create(title="Onboarding")
+        t = self._create(title="Laptop", due_on=TODAY.isoformat(), parent_task_id=parent["id"])
+        nxt = self._create(title="Set up", start_on=TODAY.isoformat(), due_on=TODAY.isoformat())
+        self._patch(nxt["id"], blocked_by_ids=[t["id"]], schedule_mode="auto")
+        placed = self._row(nxt["id"]).due_on
+        self.db.add(models.HrChecklistItem(id="step", checklist_id="none", key="k", title="Laptop",
+                                           task_id=t["id"], due_date=TODAY.isoformat()))
+        self.db.commit()
+        task_automation.run_scheduled(self.db, TODAY.isoformat())
+        moved = self._row(t["id"]).due_on
+        self.assertEqual(moved, (TODAY + timedelta(days=7)).isoformat())
+        self.assertGreater(self._row(nxt["id"]).start_on, moved)
+        self.assertGreater(self._row(nxt["id"]).due_on, placed)
+        self.assertEqual(self.db.get(models.HrChecklistItem, "step").due_date, moved)
 
     def test_scheduled_due_move_is_in_the_due_history(self):
         self._rule("Push a week", {"type": "due_date_arrives", "value": 0},

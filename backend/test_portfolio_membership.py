@@ -81,6 +81,18 @@ class PortfolioMembershipTests(unittest.TestCase):
         pr = mk_project("Fresh", portfolio_id=pf["id"])
         self.assertIn(pr["id"], portfolio(pf["id"])["projectIds"])
 
+    def test_a_project_linked_only_from_its_own_side_can_be_removed(self):
+        pf = mk_portfolio("Older")
+        pr = mk_project("Linked one way")
+        db = database.SessionLocal()
+        db.get(models.TaskProject, pr["id"]).portfolio_id = pf["id"]
+        db.commit()
+        db.close()
+        self.assertEqual(portfolio(pf["id"])["projectIds"], [pr["id"]])
+        c.patch(f"/task-portfolios/{pf['id']}", json={"project_ids": []})
+        self.assertEqual(portfolio(pf["id"])["projectIds"], [])
+        self.assertIsNone(project(pr["id"])["portfolioId"])
+
     def test_clearing_the_portfolio_removes_it_from_the_list(self):
         pf = mk_portfolio("Temporary")
         pr = mk_project("Movable", portfolio_id=pf["id"])

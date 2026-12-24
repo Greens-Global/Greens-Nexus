@@ -2076,6 +2076,9 @@ class HrSignParty(Base):
     signed_at            = Column(String, default="")
     decline_reason       = Column(String, default="")
     field_values         = Column(JSON, default=dict)         # filled text/check/date/initials values
+    # Answers typed before signing (Neil, 12/22/2026): {field id: value}, a
+    # private one as "enc:<token>". Only its own signer ever gets it back.
+    draft_values         = Column(JSON, default=dict)
     # signer | countersigner | witness | approver | certified_delivery | cc.
     # Each behaves differently in the engine - see _ACTING_ROLES in esign.py.
     party_role           = Column(String, default="signer")
@@ -5990,6 +5993,8 @@ class HrChecklistItem(Base):
     # Which condition ticked it when done_by is "Nexus" (Oct 23 2026), e.g.
     # "An ID document is on file" - the proof of what was on record and when.
     done_reason  = Column(String, default="")
+    # Someone unticked it after Nexus did: its conditions never tick it again.
+    signal_off   = Column(Boolean, default=False)
 
 
 class AccountingLoanSchedule(Base):
@@ -6278,6 +6283,7 @@ class MarketingReview(Base):
     replied_by       = Column(String, default="")
     replied_at       = Column(String, default="")
     synced_at        = Column(String, default="")
+    replied_via      = Column(String, default="")        # the assistant it was posted with ("Claude"), blank = by hand
 
 
 class MarketingReviewAction(Base):
@@ -6292,6 +6298,7 @@ class MarketingReviewAction(Base):
     ok          = Column(Boolean, default=True)
     error       = Column(String, default="")
     at          = Column(String, default="")
+    via         = Column(String, default="")    # the assistant it was made with ("Claude"), blank = by hand
 
 
 class MarketingListingAction(Base):
@@ -6826,6 +6833,7 @@ class CubbyDailySnapshot(Base):
     vacant_potential_cents = Column(BigInteger, default=0)
     past_due_cents         = Column(BigInteger, default=0)
     past_due_tenants       = Column(Integer, default=0)
+    renters_total          = Column(Integer, default=0)          # rented units with mailboxes - what autopay_count is out of
     autopay_count          = Column(Integer, default=0)
     captured_at            = Column(String, default="")          # UTC iso of the last pull that day
 
@@ -7438,6 +7446,17 @@ class AccountingAmaLineReview(Base):
     # ama_review.LINE_FIELDS (department, vendor, customer, employee, project,
     # item). {} = none. Same review, preview and push as the GL and the memo.
     field_changes    = Column(JSON, default=dict)
+    # Neil, 12/21/2026 (Charmi agreed): "one more column that says who should
+    # answer. And then it gets literally assigned to the individual". The
+    # person (work email, '' = nobody yet), who set it and when. Kept in Nexus
+    # only - never sent to Intacct, never part of a push.
+    answer_by        = Column(String, default="", index=True)
+    answer_set_by    = Column(String, default="")
+    answer_set_at    = Column(String, default="")
+    # Neil, 12/21/2026 ("we need an option for undo"): the push-log row this
+    # change puts back (Push Reclasses > History > Undo), '' for any other
+    # change. Cleared whenever the line gets a new change of its own.
+    undo_of          = Column(String, default="")
 
 
 class ShiftNoShowAlert(Base):
@@ -8954,16 +8973,16 @@ class DevNoteToken(Base):
 
 
 class AccountingTaxLine(Base):
-    """Which line of a tax form one GL account adds into (Neil, Viral, 10/27
-    triage item 18: Schedule C first; Schedule E, Form 4562 and the 1040 /
-    1120 / 1120-S / 1065 forms later). Kept in Nexus only - the figures stay
+    """Which line of a tax form one GL account goes on, when a person says
+    something other than the Greens account map (Accounting > Tax Returns; the
+    table is 10/27's). Kept in Nexus only - the figures stay
     on the ledger, nothing is written to Intacct. `entity` '' is the mapping
     for every entity; an entity's own row overrides it. `line` is the form's
-    line number ("8", "16a", "27b") or "skip" (not on this form). New table -
+    line id ("r9", "p21", "s12" - tax_forms.py) or "skip" (left off). New table -
     create_all builds it; RLS by the line in main.py and the startup sweep."""
     __tablename__ = "accounting_tax_lines"
     id         = Column(String, primary_key=True)                # uuid
-    form       = Column(String, default="schedule_c", index=True)
+    form       = Column(String, default="form_1065", index=True)
     entity     = Column(String, default="", index=True)          # "" = every entity
     account_no = Column(String, default="", index=True)
     line       = Column(String, default="")
@@ -9318,6 +9337,20 @@ class PerfGoal(Base):
     period_end       = Column(String, default="")                      # YYYY-MM-DD (due_on mirrors it)
     approved_at      = Column(String, default="")                      # '' = Proposed
     approved_by      = Column(String, default="")
+    # A goal is a KPI's to measure and the person's to agree to (Neil,
+    # 12/21/2026). metric_key also takes a site figure ("site:occupancy") or
+    # an entered KPI ("manual:<slug>") - perf_kpis.py; kpi_site is the Cubby
+    # facility ids a site figure reads (comma list). asked_by = who set these
+    # terms when it was not the person: they answer I'm In (accepted_at) or
+    # Talk It Over (talk_at). reached_at = the day it was first met.
+    kpi_site         = Column(String, default="")
+    asked_by         = Column(String, default="")
+    accepted_at      = Column(String, default="")
+    talk_at          = Column(String, default="")
+    talk_note        = Column(Text, default="")
+    reached_at       = Column(String, default="")
+    reached_note     = Column(Text, default="")                        # what made the difference - the person's words
+    celebrated_at    = Column(String, default="")                      # they have seen the "You did it" card
 
 
 class PerfGoalCheckin(Base):
@@ -9487,6 +9520,10 @@ class PerfReview(Base):
     calibrated_from      = Column(String, default="")
     calibrated_by        = Column(String, default="")
     calibrated_at        = Column(String, default="")
+    # A principal's second review beside the manager's (Neil, 12/22/2026: the
+    # manager's rating is the official one): {email: {answers, rating,
+    # submittedAt, updatedAt}}, one per principal.
+    second_reviews       = Column(JSON, default=dict)
 
 
 class ExtraTimeClaim(Base):
@@ -10318,6 +10355,7 @@ class PerfKpi(Base):
     unit        = Column(String, default="rating")                 # % | count | per100 | rating
     direction   = Column(String, default="high")                   # high | low (which way is better)
     active      = Column(Boolean, default=True)                    # retired KPIs stay on past versions
+    shared      = Column(Boolean, default=True)                    # False = a manager's own, for their people (perf_kpis.py)
     created_by  = Column(String, default="")
     created_at  = Column(String, default="")
 
@@ -11598,3 +11636,145 @@ class DevGuardSkip(Base):
     target  = Column(String, default="")               # host and path, no query string
     people  = Column(String, default="")               # the addresses it would have reached
     summary = Column(String, default="")               # an email's subject, a chat's id
+
+
+# ── Performance: KPIs for a person or a role, and wins (Neil, 12/21/2026) ────
+# perf_kpis.py / perf_wins.py. New tables - RLS on dev and prod at release
+# (explicit lines in main.py too).
+
+class PerfKpiTarget(Base):
+    """A KPI given to ONE person (email) or to everyone holding a job role
+    (role_id), with its target. Set by whoever leads the person; for a role,
+    by HR or a principal. Never deleted - ended, so last month still reads
+    against the target it had."""
+    __tablename__ = "hr_perf_kpi_targets"
+    id         = Column(String, primary_key=True)                  # uuid
+    company_id = Column(String, default="", index=True)
+    email      = Column(String, default="", index=True)            # '' = the role's
+    role_id    = Column(String, default="", index=True)            # NexusGroup.id (is_job_role)
+    kpi_key    = Column(String, nullable=False)                    # perf_metrics key | site:<x> | manual:<slug>
+    target     = Column(Float, default=0)
+    kpi_site   = Column(String, default="")                        # site figures: Cubby facility ids (comma list), '' = the person's own
+    created_by = Column(String, default="")
+    created_at = Column(String, default="")
+    ended_at   = Column(String, default="")
+    ended_by   = Column(String, default="")
+
+
+class PerfWin(Base):
+    """A win a person wrote down themselves. The rest of My Wins - goals
+    reached, kudos, a KPI's best month - is read from where it lives."""
+    __tablename__ = "hr_perf_wins"
+    id         = Column(String, primary_key=True)                  # uuid
+    company_id = Column(String, default="", index=True)
+    email      = Column(String, default="", index=True)
+    text       = Column(Text, default="")
+    on_day     = Column(String, default="")                        # YYYY-MM-DD
+    created_at = Column(String, default="")
+    removed_at = Column(String, default="")
+
+
+class AccountingReclassBatch(Base):
+    """Reclassify Transactions (Neil, 12/18/2026; built 12/22/2026): one
+    bulk change made from Accounting > Trackers > Reclassify Transactions -
+    many ledger lines given a new account, department or location at once.
+    Each line's change IS an AccountingAmaLineReview (the one change record,
+    preview and push AMA uses - never a second write path); this row keeps
+    the batch together: who, when, what changed, and every line as it was
+    BEFORE (`lines`: [{reviewId, reclassRef, lineId, entryId, entryNo, date,
+    amount, description, vendor, entity, department, account, accountTitle}])
+    so a bookkeeper can put it back (Undo) or change it again. Its state is
+    worked out from the reviews when read, never stored. `undo_of` /
+    `edit_of` name the batch an Undo or an Edit & Push Again came from.
+    routers/accounting_reclassify.py. New table - RLS on dev and prod."""
+    __tablename__ = "accounting_reclass_batches"
+    id            = Column(String, primary_key=True)            # uuid
+    ref           = Column(String, default="", index=True)      # B-xxxxxxxx
+    created_by    = Column(String, default="", index=True)
+    created_at    = Column(String, default="")
+    from_account  = Column(String, default="")
+    from_title    = Column(String, default="")
+    to_account    = Column(String, default="")                  # '' = the account stays
+    to_title      = Column(String, default="")
+    changes       = Column(JSON, default=dict)                  # {department: {id, name}, location: {id, name}}
+    lines         = Column(JSON, default=list)
+    line_count    = Column(Integer, default=0)
+    total         = Column(Float, default=0.0)
+    entities      = Column(String, default="")                  # comma list, for the reach check
+    undo_of       = Column(String, default="", index=True)
+    edit_of       = Column(String, default="", index=True)
+
+
+class HrHireFile(Base):
+    """A paper a new hire uploaded before signing their hiring packet
+    (12/22/2026, hire_documents.py) - a driver's license, a PAN card, a voided
+    check - or their word that they will show HR another one. ONE row per
+    document per hire: a new file replaces the one before it, and the replaced
+    file is deleted from storage. The bytes live in the private Nexus Sign
+    bucket, then the person's Egnyte folder. New table - RLS on dev and prod."""
+    __tablename__ = "hr_hire_files"
+    __table_args__ = (UniqueConstraint("event_id", "doc_id", name="uq_hr_hire_files_doc"),)
+    id              = Column(String, primary_key=True)            # uuid
+    event_id        = Column(String, nullable=False, index=True)  # the hiring packet's HrLifeEvent
+    doc_id          = Column(String, nullable=False)              # its row in inputs.wanted_docs
+    label           = Column(String, default="")
+    name            = Column(String, default="")                  # their own file name
+    storage_path    = Column(String, default="")
+    content_type    = Column(String, default="")
+    size_bytes      = Column(Integer, default=0)
+    sha256          = Column(String, default="")
+    show_another    = Column(Integer, default=0)                  # 1 = they show HR another document
+    uploaded_at     = Column(String, default="")
+    filing_status   = Column(String, default="", index=True)      # '' | pending | filed | failed
+    filing_path     = Column(String, default="")
+    filing_error    = Column(String, default="")
+    filing_next_at  = Column(String, default="")
+    filing_attempts = Column(Integer, default=0)
+
+
+class AccountingTaxProfile(Base):
+    """What one company files (Accounting > Tax Returns, Neil 12/22/2026):
+    the form, the book the return is prepared on, whether its income is rent
+    (Form 8825) or a business of its own, its home state for the state tax
+    line, and the MM-DD its tax year ends ('' = 12-31). `form` is one of
+    tax_forms.FILES - 'person' (files a Form 1040, not here yet) and 'none'
+    (no US return) keep an entity off the list. Set once from the filed 2025
+    returns (tax_profile_seed.py), then by a person. New table - RLS on dev
+    and prod (main.py line too)."""
+    __tablename__ = "accounting_tax_profiles"
+    entity   = Column(String, primary_key=True)     # Intacct entity code
+    form     = Column(String, default="")
+    book     = Column(String, default="")           # '' (not set) | cash | accrual
+    activity = Column(String, default="")           # form_1065: rental | business
+    state    = Column(String, default="")           # CA, TX ... ('' = not set)
+    year_end = Column(String, default="")           # MM-DD, '' = 12-31
+    set_by   = Column(String, default="")
+    set_at   = Column(String, default="")
+
+
+class AccountingTaxReturn(Base):
+    """One company's tax year as Nexus keeps it beside the books (Neil,
+    12/22/2026): the CPA's own numbers by line id (`cpa`), read from their PDF
+    in the browser or typed - the PDF itself is never uploaded or kept, a
+    return carries Social Security numbers; each account's figure the day the
+    CPA's return was added (`snapshot`), so a later change in the books can be
+    named; what was written on each question (`notes`: {key: {text, done, by,
+    at}}); and a projection's typed estimates (`estimates`: {lineId: amount}).
+    Never a figure of our own - those are the ledger's, read live. `rev`
+    guards two people saving at once. New table - RLS on dev and prod."""
+    __tablename__ = "accounting_tax_returns"
+    __table_args__ = (UniqueConstraint("entity", "year", name="uq_accounting_tax_return"),)
+    id         = Column(String, primary_key=True)   # uuid
+    entity     = Column(String, nullable=False, index=True)
+    year       = Column(Integer, nullable=False, index=True)
+    form       = Column(String, default="")         # the form `cpa` was read for
+    cpa        = Column(JSON, default=dict)
+    cpa_source = Column(String, default="")         # the PDF's file name, or "Typed"
+    cpa_by     = Column(String, default="")
+    cpa_at     = Column(String, default="")
+    snapshot   = Column(JSON, default=dict)
+    notes      = Column(JSON, default=dict)
+    estimates  = Column(JSON, default=dict)
+    rev        = Column(Integer, default=1)
+    updated_by = Column(String, default="")
+    updated_at = Column(String, default="")

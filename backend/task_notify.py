@@ -31,13 +31,14 @@ import email_theme
 import models
 from database import SessionLocal
 import graph_mail
+import item_due
 import task_mail_templates as tmpl
 import task_mail_actions as mail_actions
 import task_notify_prefs as prefs_mod
 import task_project_follow as project_follow
 from app_url import app_url
 from task_inbound_parse import reply_address, reply_mailbox
-from routers.task_util import log_activity, task_assignees
+from routers.task_util import log_activity, may_be_named_on_task, task_assignees
 import job_switch
 
 _SETTINGS_KEY = "task_notify_config"
@@ -230,7 +231,12 @@ def _recipients_for(db: Session, t: models.Task, event_type: str, actor_email: s
         for f in followers:
             add(f, "follower")
     elif event_type == "assigned":
-        add_assignees()
+        # Only the people this change added - the others already hold the task.
+        # An event that does not say who is new tells every assignee.
+        new = extra.get("new_assignees")
+        for _a in assignees:
+            if new is None or _a in new:
+                add(_a, "assignee")
     elif event_type in ("due_soon", "overdue"):
         add_assignees()
     elif event_type == "completed":
@@ -529,11 +535,12 @@ def notify_task_event(task_id: str, event_type: str, actor_email: str, **kw) -> 
         logo_url = cfg.get("logoUrl") or ""
         version = _next_event_version(db, task_id, event_type)
 
+        zones = item_due.Zones(db).expect(who for who, _ in recipients)
         for recipient, role in recipients:
             # The person's own email settings: events they turned off, muted
             # tasks/projects, and at most one "Updated" email per task per N
             # minutes (task_notify_prefs). Assigned/mentioned always pass.
-            p = prefs_mod.load(db, recipient)
+            p = prefs_mod.load(db, recipient, zone_of=zones.get)
             logo_url = email_theme.logo_for(db, cfg.get("logoUrl") or "", recipient)
             if not prefs_mod.wants_event(p, event_type, t):
                 continue
@@ -681,8 +688,9 @@ def _due_reminders_once(db: Session, now_utc: datetime | None = None) -> None:
             if sendable[who]:
                 by_person.setdefault(who, []).append(t)
 
+    zones = item_due.Zones(db).expect(by_person)
     for who, items in by_person.items():
-        p = prefs_mod.load(db, who)
+        p = prefs_mod.load(db, who, zone_of=zones.get)
         logo_url = email_theme.logo_for(db, cfg.get("logoUrl") or "", who)
         if not prefs_mod.reminders_due_now(p, now_utc):
             continue
@@ -709,7 +717,12 @@ def _due_reminders_once(db: Session, now_utc: datetime | None = None) -> None:
                 # halves: "only once" mailed daily forever, and with a 3-day
                 # repeat the first overdue day itself was silent.)
                 overdue_days = -days_left          # 1 == first day overdue
-                if overdue_days > 1 and (not repeat or (overdue_days - 1) % repeat != 0):
+                # Weekends skipped: what fell on Saturday or Sunday is due on
+                # Monday, or a task due on a Friday would never remind at all.
+                counted = [overdue_days]
+                if p["skipWeekends"] and today.weekday() == 0:
+                    counted += [overdue_days - 1, overdue_days - 2]
+                if not any(d == 1 or (d > 1 and repeat and (d - 1) % repeat == 0) for d in counted):
                     continue
                 picked.append((t, days_left, "overdue"))
             elif soon_window is not None and days_left <= soon_window:
@@ -1078,10 +1091,11 @@ def queue_bulk_assignments(db: Session, actor_email: str, assigned: dict, send_n
         if instant and not send_now_if_instant:
             return
         queued = []
+        zones = item_due.Zones(db).expect(assigned)
         for who, tasks in assigned.items():
             if not _is_sendable(db, who):
                 continue
-            p = prefs_mod.load(db, who)
+            p = prefs_mod.load(db, who, zone_of=zones.get)
             for t in tasks:
                 if prefs_mod.wants_event(p, "assigned", t):
                     _enqueue(db, recipient=who, role="assignee", task_id=t.id, event_type="assigned",
@@ -1126,6 +1140,12 @@ def _drop_reason(db: Session, q, t, p: dict, follow: dict | None = None) -> str:
         follow["projects"][q.id] = proj
     if t.completed and q.event_type in ("created", "assigned", "modified", "follower_added"):
         return "task already completed"
+    if q.event_type == "completed" and not t.completed:
+        return "task was reopened"
+    # Someone who only wrote in the thread, not on the task: taken off it (or
+    # out of its project) in the window, they may not read the reply.
+    if q.role == "thread" and not may_be_named_on_task(db, t, who):
+        return "cannot see the task"
     if not prefs_mod.wants_event(p, q.event_type, t):
         return "turned off or muted"
     if _briefing_only(db, t, q.event_type, who, q.role):
@@ -1219,12 +1239,29 @@ def _task_lines(rows: list, name_of) -> list[str]:
 
 
 def _reclaim_stale(db: Session, now: datetime) -> None:
+    """Rows claimed by a worker that died go back in line - unless their email
+    already has its delivery row (written before the send, _send_one): then it
+    went out, or _retry_failed_once sends it, and a new batch would be the
+    same email again."""
     cutoff = (now - timedelta(seconds=_CLAIM_STALE_SEC)).isoformat()
-    n = (db.query(models.TaskEmailQueue)
-         .filter(models.TaskEmailQueue.status == "claimed", models.TaskEmailQueue.updated_at < cutoff)
-         .update({"status": "pending", "batch_id": ""}, synchronize_session=False))
-    if n:
-        db.commit()
+    Q, L = models.TaskEmailQueue, models.TaskEmailLog
+    stale = (db.query(Q).filter(Q.status == "claimed", Q.updated_at < cutoff)
+             .with_for_update(skip_locked=True).all())
+    if not stale:
+        return
+
+    def keys(q):   # _flush_recipient's two sends: the batch, and the batch of one
+        return (f":batch:{q.batch_id}:{q.recipient}",
+                f"{q.task_id}:{q.event_type}:batch-{q.batch_id}:{q.recipient}")
+
+    logged = {k for (k,) in db.query(L.idempotency_key)
+              .filter(L.idempotency_key.in_([k for q in stale for k in keys(q)])).all()}
+    for q in stale:
+        if any(k in logged for k in keys(q)):
+            q.status, q.sent_at, q.updated_at = "sent", now.isoformat(), now.isoformat()
+        else:
+            q.status, q.batch_id = "pending", ""
+    db.commit()
 
 
 def _ready_recipients(db: Session, window: int, now: datetime) -> list[str]:
@@ -1268,6 +1305,7 @@ def _flush_recipient(db: Session, recipient: str, cfg: dict, now: datetime) -> i
     db.commit()
 
     p = prefs_mod.load(db, recipient)
+    gone = not _is_sendable(db, recipient)   # left, or their access ended, since it was queued
     tasks = {}
     kept = []
     follow = {"people": {}, "projects": {}}   # project-follower answers for this flush
@@ -1278,7 +1316,7 @@ def _flush_recipient(db: Session, recipient: str, cfg: dict, now: datetime) -> i
             stand_in = _import_anchor(db, q, tasks[q.task_id], p, follow)
             if stand_in is not None:
                 tasks[stand_in.id] = stand_in
-        reason = _drop_reason(db, q, tasks[q.task_id], p, follow)
+        reason = "no longer has access" if gone else _drop_reason(db, q, tasks[q.task_id], p, follow)
         if reason:
             q.status, q.drop_reason, q.updated_at = "dropped", reason, stamp
         else:

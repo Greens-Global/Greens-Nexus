@@ -260,7 +260,8 @@ PROCESSORS = [
      "env": ["NEXUS_MCP"], "where": "your own AI assistant", "admin_configured": True,
      "purpose": "Reading Nexus from an AI assistant you connect yourself under Profile > Security.",
      "data": "What you ask it to read, from what you can already open: your work, tasks, tickets and "
-             "Knowledge Base pages. Confidential HR tickets are never included.",
+             "Knowledge Base pages, and with Marketing access your locations' Google reviews. Confidential HR tickets "
+             "are never included.",
      # Sign-in from Claude's connector list returns to these (routers/nexus_mcp_oauth.py, 12/07/2026);
      # ChatGPT's only while NEXUS_MCP_CHATGPT=true (12/17/2026) - what it reads then goes to OpenAI.
      "hosts": ["claude.ai", "claude.com", "chatgpt.com"]},
@@ -301,9 +302,19 @@ PROCESSORS = [
      "hosts": ["date.nager.at", "calendar.google.com"]},
     {"key": "rates", "name": "Federal Reserve Bank of New York and US Treasury", "group": "public",
      "always": True, "env": [], "where": "server",
-     "purpose": "Published interest rates for loan schedules.",
+     "purpose": "Published interest rates for loan schedules and Markets & Rates.",
      "data": "None.",
      "hosts": ["markets.newyorkfed.org", "home.treasury.gov", "www.newyorkfed.org"]},
+    {"key": "mortgage_rates", "name": "Freddie Mac", "group": "public",
+     "always": True, "env": [], "where": "server",
+     "purpose": "The weekly 30-year mortgage rate on Markets & Rates.",
+     "data": "None.",
+     "hosts": ["www.freddiemac.com"]},
+    {"key": "fred", "name": "Federal Reserve Bank of St. Louis (FRED)", "group": "public",
+     "always": True, "env": [], "where": "server",
+     "purpose": "Stock index closes (S&P 500, Dow, Nasdaq, VIX) on Markets & Rates.",
+     "data": "None.",
+     "hosts": ["fred.stlouisfed.org"]},
     {"key": "pwned", "name": "Have I Been Pwned", "group": "public", "always": True, "env": [],
      "where": "server",
      "purpose": "Warning when a saved password appears in a known breach.",

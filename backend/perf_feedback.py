@@ -73,7 +73,7 @@ class Seat:
         self.giver = me == _low(f.giver_email)
         self.asker = me == _low(f.requested_by)
         self.subject = me == _low(f.subject_email)
-        above = not self.subject and perf.is_above(db, me, f.subject_email)
+        above = not self.subject and perf.over(db, me, f.subject_email)
         hr = not self.subject and perf.hr_for(db, user, f.company_id or "")
         # Self-asked feedback is the person's own; a manager's ask is the
         # chain's and HR's, never the person's.
@@ -92,9 +92,10 @@ def seat_or_404(db: Session, user: dict, f: Optional[models.PerfFeedback]) -> Se
 
 
 def may_ask_about(db: Session, user: dict, subject: str) -> bool:
-    """Yourself, or someone below you by Reports To, or anyone HR looks after."""
+    """Yourself, someone on your team (all the way down; anyone, for a
+    principal), or anyone HR looks after."""
     me = _low(user.get("email"))
-    return subject == me or perf.is_above(db, me, subject) or perf.hr_for_person(db, user, subject)
+    return subject == me or perf.over(db, me, subject) or perf.hr_for_person(db, user, subject)
 
 
 def request(db: Session, user: dict, *, subject: str, givers: list, note: str = "", review_id: str = "") -> list:

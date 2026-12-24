@@ -177,12 +177,13 @@ function CommentRow({ c, taskId = '', isReply, nameOf, myEmail, people, attachme
   const mine = c.authorId === myEmail;
   const resolved = !!c.resolvedAt;
   const assignedToMe = c.assigneeId && c.assigneeId === myEmail;
+  const hasReactions = Object.values(c.reactions || {}).some((who) => Array.isArray(who) && who.length);
   const act = (title, Icon, onClick, color = NX.faint) => (
     <button key={title} onClick={onClick} title={title} aria-label={title} style={{ ...btn('ghost'), padding: 4, color }}><Icon size={12} /></button>
   );
   return (
     <div data-comment-id={c.id} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
-      style={{ display: 'flex', gap: 10, padding: 8, borderRadius: 10,
+      style={{ display: 'flex', gap: 10, padding: '6px 8px', borderRadius: 10,
         // No tint for a pinned comment and no bar beside a reply (the 11/17
         // rule, Neil 12/11/2026): "Pinned" is a word on the name line and a
         // reply is set in under its comment.
@@ -219,11 +220,14 @@ function CommentRow({ c, taskId = '', isReply, nameOf, myEmail, people, attachme
             {onPin && act(c.pinned ? 'Unpin' : 'Pin', Pin, onPin)}
             {mine && act('Edit', Pencil, () => { setEdit({ text: displayBody, original: displayBody }); setEditing(true); })}
             {mine && act('Delete', Trash2, onDelete)}
+            {/* With no reactions yet, the way to add one waits here on hover -
+                not on a line of its own under every comment (12/22/2026). */}
+            {!hasReactions && <CommentReactions reactions={c.reactions} myEmail={myEmail} nameOf={nameOf} onToggle={(e) => onReact?.(c, e)} />}
           </div>
         </div>
         <CommentBody c={c} nameOf={nameOf} editing={editing} text={text} setText={setText} attachments={attachments} recordLinks={recordLinks}
           error={editError} onSave={saveEdit} onCancel={() => { clearEdit(); setEditError(''); setEditing(false); }} />
-        <CommentReactions reactions={c.reactions} myEmail={myEmail} nameOf={nameOf} onToggle={(e) => onReact?.(c, e)} />
+        {hasReactions && <CommentReactions reactions={c.reactions} myEmail={myEmail} nameOf={nameOf} onToggle={(e) => onReact?.(c, e)} />}
       </div>
     </div>
   );

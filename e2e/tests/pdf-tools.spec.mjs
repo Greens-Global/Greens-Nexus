@@ -2850,3 +2850,85 @@ test.describe('17. the 12/17/2026 review', () => {
     expect(await lefts(), 'both boxes, where they were before the nudge').toEqual(before);
   });
 });
+
+// ═════════════════════════════════════════════════════════════════════════════
+// 18. A typed date sits on the form's line, not across it (12/22/2026)
+// ═════════════════════════════════════════════════════════════════════════════
+test.describe('18. typed text and printed lines', () => {
+  const LINE = 0.5, BASELINE = 1.13 * (1 - 0.222);   // the line's height on the page; Fabric's first baseline, in font sizes
+  // A signature block: a hairline across the middle with "Date" printed under it.
+  async function dateForm() {
+    const d = await PDFDocument.create();
+    const font = await d.embedFont(StandardFonts.TimesRoman);
+    const p = d.addPage([612, 792]);
+    p.drawText('I agree with and accept the within terms and conditions:', { x: 72, y: 500, size: 12, font });
+    p.drawLine({ start: { x: 72, y: 396 }, end: { x: 320, y: 396 }, thickness: 0.5 });
+    p.drawText('Date', { x: 72, y: 382, size: 12, font });
+    return Buffer.from(await d.save());
+  }
+  async function openForm(browser) {
+    const page = await openEngine(browser, await dateForm(), 'agreement.pdf', { query: HOOKS });
+    await editView(page);
+    return page;
+  }
+  async function typeAt(page, xr, yr, words = '12/21/2026') {
+    await group(page, 'Edit & Mark Up');
+    await page.click('#textTool');
+    await setColor(page, '#0000ff');
+    const [x, y] = await canvasPoint(page, xr, yr);
+    await page.mouse.click(x, y);
+    await page.keyboard.type(words);
+    await settle(page, 150);
+  }
+  // Where the words stand against the line, in font sizes: above 0 = clear of it.
+  const clearance = (page) => page.evaluate(([line, base]) => {
+    const f = window.__hooks.fabric(), t = f.getObjects().find((o) => o.type === 'textbox');
+    const size = t.fontSize * t.scaleY;
+    return (line * f.getHeight() - (t.top + size * base)) / size;
+  }, [LINE, BASELINE]);
+  const onTheLine = (c, why) => { expect(c, `${why}: above the line`).toBeGreaterThan(0.05); expect(c, `${why}: close to it`).toBeLessThan(0.3); };
+  const select = async (page) => { await page.evaluate(() => { const f = window.__hooks.fabric(), t = f.getObjects().find((o) => o.type === 'textbox'); t.exitEditing(); document.getElementById('selectTool').click(); f.discardActiveObject(); f.setActiveObject(t); f.renderAll(); }); await settle(page, 150); };
+
+  for (const [where, dy] of [['on the line', 0], ['just above it', -0.012], ['a text height above it', -0.024]]) {
+    test(`a click ${where}: the date sits on the line, in the saved file too`, async ({ browser }) => {
+      const page = await openForm(browser);
+      await typeAt(page, 0.2, LINE + dy);
+      onTheLine(await clearance(page), where);
+      const { buf } = await saved(page);
+      const v = await verifier(browser);
+      const ink = await colorBox(v, buf, 1, '(r,g,b)=>b>150&&r<120&&g<120', { scale: 2 });
+      expect(ink.n).toBeGreaterThan(50);
+      expect(ink.y1, 'the slashes may touch the line, the figures never cross it').toBeLessThan(LINE + 0.002);
+      expect(ink.y1).toBeGreaterThan(LINE - 0.015);
+    });
+  }
+
+  test('making it bigger grows it up from the line; dropping it across the line lifts it back; arrow keys move it freely', async ({ browser }) => {
+    const page = await openForm(browser);
+    await typeAt(page, 0.2, LINE);
+    await select(page);
+    for (let i = 0; i < 6; i++) await page.click('#tbFontInc');
+    const bigger = await clearance(page);
+    expect(bigger, 'still above the line').toBeGreaterThan(0.03);
+
+    const box = () => page.evaluate(() => { const f = window.__hooks.fabric(), t = f.getObjects().find((o) => o.type === 'textbox'); return { x: (t.left + 20) / f.getWidth(), y: (t.top + t.height / 2) / f.getHeight(), size: t.fontSize / f.getHeight() }; });
+    const b = await box();
+    await drag(page, [b.x, b.y], [b.x + 0.03, b.y + b.size * 0.4]);
+    onTheLine(await clearance(page), 'dropped across the line');
+
+    await page.evaluate(() => document.activeElement && document.activeElement.blur());
+    const before = await clearance(page);
+    for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowDown');
+    await settle(page, 600);
+    expect(await clearance(page), 'a nudge stays where it was put').toBeLessThan(before - 0.1);
+  });
+
+  test('away from a line, and on a line of words, text goes exactly where it was clicked', async ({ browser }) => {
+    for (const y of [0.75, 1 - 503 / 792]) {
+      const page = await openForm(browser);
+      await typeAt(page, 0.2, y);
+      const top = await page.evaluate(() => { const f = window.__hooks.fabric(); return f.getObjects().find((o) => o.type === 'textbox').top / f.getHeight(); });
+      expect(Math.abs(top - y)).toBeLessThan(0.002);
+    }
+  });
+});

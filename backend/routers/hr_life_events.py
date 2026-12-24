@@ -497,6 +497,7 @@ def save_documents_packet(body: DocumentsPacketIn, user: dict = Depends(require_
     # signers in the signing order.
     ids = list(row.doc_template_ids or []) + [t for t in hpd.all_block_ids(row) if t not in (row.doc_template_ids or [])]
     snaps, snap_problems = hpd.load_snaps(db, ids)
+    row.flow = hpd.claim_blocks(row.flow, snaps)
     # Who fills each variable (Nov 3 2026), checked against the documents it now holds.
     # A save that does not send them (an older screen) keeps the stored ones.
     sent = body.field_sources is not None
@@ -1103,6 +1104,22 @@ def patch_packet_values(eid: str, body: PacketValuesIn, user: dict = Depends(req
     return hpd.review_out(db, ev, user, can_see_pay=_offer_pay(user, db, ev))
 
 
+@router.post("/life-events/{eid}/added/upload")
+def upload_added_document(eid: str, file: UploadFile = File(...), user: dict = Depends(require_hr_write),
+                          db: Session = Depends(get_db)):
+    """A PDF of HR's own, for this person's packet only - never in the library."""
+    import pdf_templates
+    blob = file.file.read(pdf_templates.MAX_BYTES + 1)
+    ev = _locked_event(db, eid, user)
+    can_see_pay = _offer_pay(user, db, ev)
+    try:
+        hle.add_uploaded_doc(db, ev, user, blob, file.filename or "", can_see_pay=can_see_pay)
+    except hle.PacketError as e:
+        db.rollback()
+        _raise(e)
+    return hpd.review_out(db, ev, user, can_see_pay=can_see_pay)
+
+
 class OwnWordingIn(BaseModel):
     content: Optional[dict] = None       # None = back to the role's own wording
 
@@ -1593,7 +1610,8 @@ def offboard_context(eid: str, user: dict = Depends(require_hr_write), db: Sessi
     return {"reports": hle.direct_reports(db, emp), "rolesHeld": hle.roles_held(db, emp.work_email),
             "today": hle._today(),
             "scheduled": ({"eventId": sched.id, "lastDay": sched.effective_date} if sched is not None else None),
-            "livePackage": hle.live_package(db, emp.id) is not None}
+            "livePackage": hle.live_package(db, emp.id) is not None,
+            "packageReady": hle.separation_package_ready(db, emp)}
 
 
 class LastDayIn(BaseModel):

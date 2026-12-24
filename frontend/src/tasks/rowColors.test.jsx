@@ -15,7 +15,7 @@ vi.mock('../api', () => ({
     getTaskTablePrefs: () => Promise.resolve({ prefs: {} }),
     saveTaskTablePrefs: (...a) => saveTaskTablePrefs(...a),
     resetTaskTablePrefs: () => Promise.resolve({}),
-    resetAllTaskTablePrefs: () => Promise.resolve({}),
+    resetTaskTableColumns: () => Promise.resolve({}),
     getPeopleDirectory: () => Promise.resolve([]),
   },
 }));

@@ -103,7 +103,7 @@ class IntakeTests(unittest.TestCase):
             db.close()
 
     def _values(self, **kw):
-        v = {"first_name": "Jane", "last_name": "Doe", "phone": "555-0100", "address": "12 Pine St",
+        v = {"first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St",
              "emergency_name": "John Doe"}
         v.update(kw)
         return {"values": v}
@@ -123,7 +123,7 @@ class IntakeTests(unittest.TestCase):
         page = self.client.get(f"/hr/intake/public/{token}").json()
         self.assertEqual(page["kind"], "hire")            # the page words itself for the event
         req = {f["key"] for f in page["fields"] if f["required"]}
-        self.assertEqual(req, {"first_name", "last_name", "phone", "address", "emergency_phone"})
+        self.assertEqual(req, {"first_name", "last_name", "dob", "gender", "phone", "address", "emergency_phone"})
         r = self.client.post(f"/hr/intake/public/{token}", json=self._values())
         self.assertEqual(r.status_code, 400, r.text)
         self.assertIn("emergency phone", r.json()["detail"])

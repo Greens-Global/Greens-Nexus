@@ -2811,6 +2811,8 @@ def void_request(rid: str, user: dict = Depends(require_voider), db: Session = D
     if req.status not in ("pending",):
         raise HTTPException(409, f"Request is already {req.status}")
     req.status = "voided"
+    # What a signer typed but never submitted goes with it.
+    db.query(HrSignParty).filter(HrSignParty.request_id == req.id).update({HrSignParty.draft_values: {}})
     _log(db, rid, "voided", f"by {user['email']}")
     _link_hook("voided", db, req, user["email"])
     db.commit()
@@ -2848,6 +2850,8 @@ def reroute_party(db: Session, req: HrSignRequest, party: HrSignParty, *, email:
         changes.append(f"email {party.email} → {new_email}")
     if new_kind != (party.kind or "internal"):
         changes.append(f"signs {'on their own link' if new_kind == 'external' else 'inside Nexus'} now")
+    if new_email != party.email:
+        party.draft_values = {}     # another mailbox never gets the first one's answers
     party.email, party.kind = new_email, new_kind
     party.token = secrets.token_urlsafe(32)   # old link must stop working
     party.viewed_at = ""
@@ -3269,6 +3273,15 @@ def _render_payload(db: Session, req: HrSignRequest, party: HrSignParty) -> dict
     if gate:
         payload["parties"] = others
         return payload
+    if party.status != "signed" and party.draft_values:
+        # What they typed before leaving, only past the consent and code gates.
+        # A private answer comes back as its mask; its value stays here.
+        payload["myValues"], payload["savedMasks"] = _draft_for_screen(req, party)
+
+    if (getattr(req, "link_kind", "") or "") == "life_event":
+        # Edit My Details on a hiring packet nobody has signed yet (12/22/2026).
+        import hr_life_events as hle
+        payload["canEditDetails"] = hle.signer_edit(db, req, party) is not None
 
     def sign_url(path):
         resp = _storage_signed_url(_DOC_BUCKET, path)
@@ -3739,6 +3752,80 @@ def _checked_field_values(req: HrSignRequest, party: HrSignParty, values: dict) 
     return values
 
 
+# -- Answers saved before signing (Neil, 12/22/2026: leave halfway, come back
+# with the same link, and what was typed is still there) ----------------------
+_DRAFT_MAX_CHARS = 5000
+
+
+class ProgressIn(BaseModel):
+    field_values: dict
+    access_code:  Optional[str] = ""
+
+
+def _fillable_ids(req: HrSignRequest, party: HrSignParty) -> set:
+    ids = {str(f.get("id", "")) for f in _party_text_fields(req, party)
+           if f.get("type") in ("text", "check", "dropdown", "radio")}
+    return ids | {f"{f['type']}:{f.get('label') or ''}" for f in _fields_in_body(req.body_snapshot or [])
+                  if f["role"] == party.role_key and f["type"] in ("text", "check")}
+
+
+def _draft_for_screen(req: HrSignRequest, party: HrSignParty) -> tuple:
+    """(plain answers, {field id: mask}) - a private value is never sent back."""
+    plain, masks = {}, {}
+    sensitive = _sensitive_fields(req)
+    for key, val in (party.draft_values or {}).items():
+        if key in sensitive or (isinstance(val, str) and val.startswith("enc:")):
+            try:
+                masks[key] = esign_formats.mask(sensitive.get(key, ""), secret_box.decrypt(str(val)[4:]))
+            except (ValueError, RuntimeError):
+                continue            # a key that cannot open it: they type it again
+        else:
+            plain[key] = val
+    return plain, masks
+
+
+def _with_draft_private(req: HrSignRequest, party: HrSignParty, values: dict) -> dict:
+    """A private box the screen left out was answered on an earlier visit: use
+    the saved value. One sent blank was cleared, and stays blank."""
+    values = dict(values)
+    for key, val in (party.draft_values or {}).items():
+        if key not in values and isinstance(val, str) and val.startswith("enc:"):
+            try:
+                values[key] = secret_box.decrypt(val[4:])
+            except (ValueError, RuntimeError):
+                continue
+    return values
+
+
+def _apply_progress(db: Session, req: HrSignRequest, party: HrSignParty, values: dict) -> dict:
+    # The envelope lock signing takes, so a late save never lands on a signed party.
+    db.query(HrSignRequest).filter(HrSignRequest.id == req.id).with_for_update().first()
+    db.expire_all()
+    req = db.query(HrSignRequest).filter(HrSignRequest.id == req.id).first()
+    party = db.query(HrSignParty).filter(HrSignParty.id == party.id).first()
+    if not req or not party:
+        raise HTTPException(404, "Not found")
+    _check_expiry(db, req)
+    _require_consented(db, req, party)
+    if not _signs(party) or not _its_their_turn(req, party):
+        raise HTTPException(409, "There is nothing to save on this document right now.")
+    if sign_otp.verified_challenge(db, party) is None:
+        raise HTTPException(403, "Verify the one-time code sent to you before filling this in.")
+    sensitive, mine = _sensitive_fields(req), _fillable_ids(req, party)
+    # A private box the screen leaves out keeps what an earlier visit saved.
+    draft = {k: v for k, v in (party.draft_values or {}).items() if k in sensitive and k not in values}
+    for key, val in values.items():
+        if key not in mine or not isinstance(val, (str, bool)) or len(str(val)) > _DRAFT_MAX_CHARS:
+            continue
+        if key not in sensitive:
+            draft[key] = val
+        elif str(val).strip() and not esign_formats.check(sensitive[key], str(val).strip()):
+            draft[key] = "enc:" + secret_box.encrypt(str(val).strip())   # half a number is not kept
+    party.draft_values = draft
+    db.commit()
+    return {"ok": True}
+
+
 def _apply_signature(db: Session, req: HrSignRequest, party: HrSignParty, body: SignIn,
                      ip: str, ua: str) -> dict:
     """The shared engine: record the signature, advance the order, finalize when done.
@@ -3779,7 +3866,7 @@ def _apply_signature(db: Session, req: HrSignRequest, party: HrSignParty, body: 
         raise HTTPException(403, "Verify the one-time code sent to you before signing.")
     if not party.consent_at:
         raise HTTPException(403, "Accept the electronic records disclosure before signing.")
-    submitted = _with_defaults(req, party, body.field_values or {})
+    submitted = _with_defaults(req, party, _with_draft_private(req, party, body.field_values or {}))
     missing = _missing_required(req, party, submitted, bool(body.signature_data), db)
     if missing:
         shown = ", ".join(missing[:5]) + ("…" if len(missing) > 5 else "")
@@ -3796,6 +3883,7 @@ def _apply_signature(db: Session, req: HrSignRequest, party: HrSignParty, body: 
     party.consent_at = now
     party.consent_text_version = _CONSENT_VERSION
     party.field_values = stored_values
+    party.draft_values = {}
     party.ip, party.user_agent = ip, ua
     party.signed_at = now
     party.status = "signed"
@@ -3849,6 +3937,16 @@ def my_render(party_id: str, request: Request, user: dict = Depends(get_current_
     return _render_payload(db, req, party)
 
 
+@router.post("/mine/{party_id}/progress")
+def my_progress(party_id: str, body: ProgressIn, user: dict = Depends(get_current_user),
+                db: Session = Depends(get_db)):
+    party = db.query(HrSignParty).filter(HrSignParty.id == party_id).first()
+    if not party or party.email != user["email"].lower():
+        raise HTTPException(404, "Not found")
+    req = db.query(HrSignRequest).filter(HrSignRequest.id == party.request_id).first()
+    return _apply_progress(db, req, party, body.field_values)
+
+
 @router.post("/mine/{party_id}/sign")
 def my_sign(party_id: str, body: SignIn, request: Request,
             user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -3885,6 +3983,7 @@ def _apply_decline(db: Session, req: HrSignRequest, party: HrSignParty, reason: 
     if party.status == "signed":
         raise HTTPException(409, "You have already signed")
     party.status = "declined"
+    party.draft_values = {}
     party.decline_reason = (reason or "").strip()[:400]
     req.status = "declined"
     _log(db, req.id, "declined", f"{party.name}: {party.decline_reason or 'no reason given'}",
@@ -4249,6 +4348,14 @@ def public_otp_verify(token: str, body: OtpVerifyIn, request: Request,
         raise HTTPException(403, "Wrong access code")
     ip, ua = _client_meta(request)
     return _apply_otp_verify(db, req, party, body.code or "", ip, ua)
+
+
+@router.post("/public/{token}/progress")
+def public_progress(token: str, body: ProgressIn, request: Request, db: Session = Depends(get_db)):
+    req, party = _party_by_token(db, token, request)
+    if not _check_access_code(db, req, party, body.access_code or "", request):
+        raise HTTPException(403, "Wrong access code")
+    return _apply_progress(db, req, party, body.field_values)
 
 
 @router.post("/public/{token}/sign")
@@ -4857,17 +4964,33 @@ def public_verify(verify_token: str, request: Request, db: Session = Depends(get
 
 # ── Finalize: sealed PDF + Certificate of Completion ──────────────────────────
 
+def _trimmed_signature(raw: bytes) -> bytes:
+    """The ink alone: the pad's blank margins shrank the signature inside its
+    box (Neil, 12/22/2026). Drawing only - the stored image and its digest are
+    untouched, so signatures adopted before this come out right too."""
+    from PIL import Image as PILImage
+    try:
+        img = PILImage.open(io.BytesIO(raw)).convert("RGBA")
+        box = img.getchannel("A").getbbox()
+        if not box or box == (0, 0, *img.size):
+            return raw
+        out = io.BytesIO()
+        img.crop(box).save(out, "PNG")
+        return out.getvalue()
+    except Exception:
+        return raw
+
+
 def _sig_flowable(party: HrSignParty, width_mm: float = 58):
     """A signature rendering: the drawn PNG or the typed name in oblique."""
     from reportlab.lib.units import mm
     from reportlab.platypus import Image, Paragraph
     from reportlab.lib.styles import ParagraphStyle
     if party.signature_kind == "drawn" and party.signature_data.startswith("data:image/png;base64,"):
-        raw = base64.b64decode(party.signature_data.split(",", 1)[1])
-        img = Image(io.BytesIO(raw))
-        ratio = img.imageHeight / float(img.imageWidth or 1)
-        img.drawWidth = width_mm * mm
-        img.drawHeight = max(10, min(30, width_mm * ratio)) * mm
+        raw = _trimmed_signature(base64.b64decode(party.signature_data.split(",", 1)[1]))
+        img = Image(io.BytesIO(raw), hAlign="LEFT")
+        scale = min(width_mm * mm / (img.imageWidth or 1), 18 * mm / (img.imageHeight or 1))
+        img.drawWidth, img.drawHeight = img.imageWidth * scale, img.imageHeight * scale
         return img
     style = ParagraphStyle("sig", fontName="Helvetica-Oblique", fontSize=18, leading=22)
     return Paragraph(_pesc(party.signature_data or party.name), style)
@@ -5004,7 +5127,7 @@ def _stamp_pdf(source: bytes, fields: list, parties: List[HrSignParty],
                 if ftype == "sign" and p.signature_kind == "drawn" and \
                         p.signature_data.startswith("data:image/png;base64,"):
                     from reportlab.lib.utils import ImageReader
-                    raw = base64.b64decode(p.signature_data.split(",", 1)[1])
+                    raw = _trimmed_signature(base64.b64decode(p.signature_data.split(",", 1)[1]))
                     c.drawImage(ImageReader(io.BytesIO(raw)), x, y, width=w, height=h,
                                 preserveAspectRatio=True, mask="auto")
                 elif ftype == "sign":

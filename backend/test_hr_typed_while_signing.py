@@ -79,7 +79,7 @@ class TypedWhileSigningTests(OfferCase):
         packet = self.db.query(models.HrLifeEvent).filter_by(candidate_id="cand-1", kind="hire").one()
         token = re.search(r"/intake/([A-Za-z0-9_\-]+)", self._wait_for_mail()[2]).group(1)
         r = self.client.post(f"/hr/intake/public/{token}", json={"values": {
-            "first_name": "Jane", "last_name": "Doe", "phone": "555-0100", "address": "12 Pine St",
+            "first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St",
             "answers": answers}})
         self.assertEqual(r.status_code, 200, r.text)
         self.db.expire_all()
@@ -117,7 +117,7 @@ class TypedWhileSigningTests(OfferCase):
 
     def test_an_envelope_sent_before_boxes_knew_their_variable_is_read_by_label(self):
         """Packets already out on 12/16/2026 carry no token - the label still matches."""
-        packet, req = self._to_signing({})
+        packet, req = self._to_signing({"date_of_birth": "04/12/1990"})
         first = req.documents[0]           # the first document, after the contents page (12/18/2026)
         first = {**first, "fields": [{k: v for k, v in f.items() if k != "token"} for f in first["fields"]]}
         req.documents = [first] + list(req.documents[1:])

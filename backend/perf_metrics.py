@@ -228,8 +228,11 @@ def _tasks(db: Session, emails: list, start: str, end: str, today: str) -> dict:
     if len(emails) == 1:
         q = q.filter(or_(func.lower(T.assignee_email) == emails[0], cast(T.assignee_emails, String).ilike(f'%"{emails[0]}"%')))
     by: dict = {e: [] for e in emails}
-    for t in q.all():
-        for em in set(task_assignees(t)) & want:
+    import cubby_tasks
+    theirs = [(t, who) for t in q.all() if (who := set(task_assignees(t)) & want)]
+    others = cubby_tasks.not_their_work(db, [t for t, _ in theirs])   # a Cubby team's task is its finisher's
+    for t, who in theirs:
+        for em in who - others.get(t.id, set()):
             by[em].append(t)
     res = {}
     for em, mine in by.items():

@@ -38,6 +38,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 import accounting_assumptions as assumptions
+import legal_entities
 import models
 
 AWAITING = "Awaiting Bookkeeper"
@@ -259,7 +260,7 @@ def closed_problems(day, closed_through: str, what: str = "The entry") -> list[s
 # account, same amount, and the same location and department where the
 # summary carries them - or nothing is sent.
 _CARD_FIELD = {"ACCOUNTNO": "GLACCOUNTNO", "DESCRIPTION": "DESCRIPTION", "LOCATION": "LOCATIONID", "DEPARTMENT": "DEPARTMENTID",
-               "VENDORID": "VENDORID", "CUSTOMERID": "CUSTOMERID", "EMPLOYEEID": "EMPLOYEEID", "PROJECTID": "PROJECTID", "ITEMID": "ITEMID"}
+               "VENDORID": "VENDORID", "CUSTOMERID": "CUSTOMERID", "EMPLOYEEID": "EMPLOYEEID", "CLASSID": "CLASSID", "ITEMID": "ITEMID"}
 
 
 def card_route(batch: dict) -> bool:
@@ -274,14 +275,24 @@ def card_problems(batch: dict, closed_through: str) -> list[str]:
     if not batch.get("card"):
         out.append("Intacct has no credit card transaction behind this summary entry. Make this change in Intacct.")
     out += closed_problems(batch.get("date"), closed_through)
-    for t in batch.get("card") or []:
-        out += closed_problems(t.get("date"), closed_through, f"Card transaction {t.get('recordId') or t.get('recordNo')}")
-        odd = sorted({f for ln in t.get("lines") or [] for f in ln.get("uncarried") or []})
-        if odd:
-            out.append(f"Card transaction {t.get('recordId') or t.get('recordNo')} has a line carrying {', '.join(odd)}, "
-                       "which Nexus does not send back. Make this change in Intacct.")
-        if any(not ln["write"].get("GLACCOUNTNO") or not ln["write"].get("PAYMENTAMOUNT") for ln in t.get("lines") or []):
-            out.append(f"A line of card transaction {t.get('recordId') or t.get('recordNo')} was read without its account or amount. Nothing was changed.")
+    return out
+
+
+def card_txn_problems(t: dict, closed_through: str) -> list[str]:
+    """Why this ONE card transaction cannot be updated. Asked only of the
+    transaction a push changes (12/21/2026: entry 4524 listed all 14 card
+    transactions behind its summary although only 27035 was being changed)."""
+    name = t.get("recordId") or t.get("recordNo")
+    out = closed_problems(t.get("date"), closed_through, f"Card transaction {name}")
+    odd: dict = {}
+    for ln in t.get("lines") or []:
+        for f in ln.get("uncarried") or []:
+            odd.setdefault(f, (ln.get("uncarriedValues") or {}).get(f, ""))
+    if odd:
+        said = ", ".join(f"{f} ({v})" if v else f for f, v in sorted(odd.items()))
+        out.append(f"Card transaction {name} has a line carrying {said}, which Nexus does not send back. Make this change in Intacct.")
+    if any(not ln["write"].get("GLACCOUNTNO") or not ln["write"].get("PAYMENTAMOUNT") for ln in t.get("lines") or []):
+        out.append(f"A line of card transaction {name} was read without its account or amount. Nothing was changed.")
     return out
 
 
@@ -320,7 +331,7 @@ def card_line_of(batch: dict, idx: int) -> tuple[Optional[tuple[int, int]], str]
     return None, f"{len(hits)} credit card lines match this summary line. Make this change in Intacct so the right one is changed."
 
 
-def card_update(batch: dict, targets: list[tuple[int, dict]]) -> tuple[dict, list[str]]:
+def card_update(batch: dict, targets: list[tuple[int, dict]], closed_through: str = "") -> tuple[dict, list[str]]:
     """The one card transaction update for these summary lines, and why it
     cannot be made. Every line of the card transaction goes back as read but
     for the fields the proposal changes; amounts never change."""
@@ -340,6 +351,7 @@ def card_update(batch: dict, targets: list[tuple[int, dict]]) -> tuple[dict, lis
         return {}, ["These lines are on different credit card transactions. Push them one at a time."]
     ti = txns.pop()
     t = batch["card"][ti]
+    why += card_txn_problems(t, closed_through)
     lines = []
     for li, c in enumerate(t["lines"]):
         w = dict(c["write"])
@@ -354,10 +366,18 @@ def card_update(batch: dict, targets: list[tuple[int, dict]]) -> tuple[dict, lis
                 else:
                     why.append(f"{rv['reclassRef']}: {f} is not a field of a card transaction line. Make this change in Intacct.")
         lines.append(w)
+    for (_, li) in picks:
+        if str(t["lines"][li]["write"].get("ALLOCATION") or "").strip():
+            why.append("This card line is split by an allocation, which Intacct does not let Nexus change. Make this change in Intacct.")
     for c, w in zip(t["lines"], lines):
         if abs(_r2(c["write"].get("PAYMENTAMOUNT")) - _r2(w.get("PAYMENTAMOUNT"))) >= 0.005:
             why.append("The change would alter an amount. Nothing was changed.")
-    return ({"kind": "card", "recordNo": t["recordNo"], "recordId": t.get("recordId") or "", "lines": lines,
+    # What Intacct keeps on each line by itself, to be read back unchanged -
+    # Intacct's copy of the department only where the department stays.
+    kept = [{k: v for k, v in (c.get("kept") or {}).items()
+             if k != "DEPT" or str(w.get("DEPARTMENTID") or "") == str(c["write"].get("DEPARTMENTID") or "")}
+            for c, w in zip(t["lines"], lines)]
+    return ({"kind": "card", "recordNo": t["recordNo"], "recordId": t.get("recordId") or "", "lines": lines, "kept": kept,
              "changed": sorted(li for (_, li) in picks)} if not why else {}), why
 
 
@@ -375,6 +395,11 @@ def verify_card_after(update: dict, after: dict) -> list[str]:
                     out.append(f"Line {n}: the amount differs from what was sent.")
             elif str(w.get(f) or "").strip() != str(v or "").strip():
                 out.append(f"Line {n}: {f} {w.get(f) or '(none)'} in Intacct, {v or '(none)'} sent.")
+    for n, (k, g) in enumerate(zip(update.get("kept") or [], got), start=1):
+        now = g.get("kept") or {}
+        for f, v in k.items():
+            if str(now.get(f) or "").strip() != str(v or "").strip():
+                out.append(f"Line {n}: {f} was {v or '(none)'}, Intacct now reads {now.get(f) or '(none)'}.")
     return out
 
 
@@ -406,7 +431,9 @@ LINE_FIELDS = {
     "vendor": ("VENDORID", "Vendor"),
     "customer": ("CUSTOMERID", "Customer"),
     "employee": ("EMPLOYEEID", "Employee"),
-    "project": ("PROJECTID", "Project-Job"),
+    # Our Project-Job is Intacct's CLASS dimension, renamed (12/23/2026, entry
+    # 93307: sent as PROJECTID, Intacct took the entry and left it blank).
+    "project": ("CLASSID", "Project-Job"),
     "item": ("ITEMID", "Item"),
 }
 _TOP = {"VENDORID": "vendorId", "CUSTOMERID": "customerId", "DEPARTMENT": "department", "LOCATION": "location"}
@@ -596,8 +623,103 @@ def records_moved(before: dict, after: dict) -> list[str]:
     return ["The entry's lines have new record numbers in Intacct. Check that its bank transaction is still matched."]
 
 
+# ── Each entity must still balance (12/22/2026, entry 94919) ────────────────
+# Intacct refused Charmi's push of entry 94919 on 12/18/2026: "Journal
+# entries typically require a source entity, or must be balanced across
+# entities." The entry was 1,200.00 debit in 30000 and 1,200.00 credit in
+# 30001 (a location of entity 30000 - one entity, balanced); the reclass
+# moved the credit line to location 32001 (entity 32000), so 30000 and 32000
+# were each 1,200.00 out. Nexus now works the entities out before anything
+# is sent: a change of location that leaves any entity out of balance stops
+# at Preview, and a location whose entity cannot be told stops too. Nexus
+# never adds a source entity of its own - that is an inter-entity entry, a
+# person's call in Intacct.
+CROSS_ENTITY = ("This change would leave the entry out of balance within each entity, and Intacct refuses that. "
+                "Keep the line in entity {keep}, or change a line in the other entity to match. Nothing was sent.")
+
+
+def entity_of(code: str, parents: dict) -> str:
+    """The legal entity a location rolls up to ('' when it cannot be told):
+    a code ending in 000 is its own entity; a location goes up the books'
+    parents (legal_entities.main_of)."""
+    code = str(code or "").strip()
+    if not code:
+        return ""
+    if legal_entities.is_main_code(code):
+        return code
+    return legal_entities.main_of(code, parents or {})
+
+
+def _nets(lines: list[tuple[str, float]], parents: dict) -> tuple[dict, list[str]]:
+    nets, unknown = {}, []
+    for loc, amt in lines:
+        ent = entity_of(loc, parents)
+        if not ent:
+            unknown.append(loc or "(none)")
+            continue
+        nets[ent] = round(nets.get(ent, 0.0) + amt, 2)
+    return nets, unknown
+
+
+def entity_balance_problems(batch: dict, update: dict, parents: dict) -> list[str]:
+    """Why an update must not be sent because of its entities ([] = fine).
+    Asked only when the update moves a line to another location: an entry
+    sent back with every location as read is the entry Intacct already took."""
+    before = batch.get("lines") or []
+    after = update.get("lines") or []
+    if len(before) != len(after):
+        return []          # amounts_unchanged refuses this already
+    if all(str(line_value(b, "LOCATION")) == str(a.get("LOCATION") or "").strip() for b, a in zip(before, after)):
+        return []
+    rows = []
+    for a in after:
+        try:
+            amt = round(float(a.get("TRX_AMOUNT") or 0), 2)
+        except ValueError:
+            amt = 0.0
+        rows.append((str(a.get("LOCATION") or "").strip(), amt * (-1 if str(a.get("TR_TYPE")) == "-1" else 1)))
+    nets, unknown = _nets(rows, parents)
+    if unknown:
+        # 12/23/2026 (IA-1293974, IA-1296090): a location the books' list does
+        # not place held good changes. Intacct checks every entity balances
+        # itself and refuses the whole entry, changing nothing, when one does
+        # not (entry 94919) - so Nexus leaves that one to Intacct.
+        return []
+    off = {e: v for e, v in nets.items() if abs(v) >= 0.005}
+    if not off:
+        return []
+    was, _ = _nets([(line_value(b, "LOCATION"), signed(b)) for b in before], parents)
+    keep = ", ".join(sorted(e for e in was if e)) or "it was in"
+    words = ", ".join(f"entity {e} would be {abs(v):,.2f} out" for e, v in sorted(off.items()))
+    return [CROSS_ENTITY.format(keep=keep) + f" ({words[0].upper() + words[1:]}.)"]
+
+
+def moves_location(batch: dict, targets: list[tuple[int, dict]]) -> bool:
+    """A reclass in `targets` changes a line's location."""
+    return any("LOCATION" in field_changes(rv) and field_changes(rv)["LOCATION"]["id"] != line_value(batch["lines"][i], "LOCATION")
+               for i, rv in targets)
+
+
 # ── Shapes ───────────────────────────────────────────────────────────────────
+def ledger_line_id(x: dict) -> str:
+    """A ledger line's id (the entry read names it `id`, older reads `line_id`)."""
+    return str(x.get("id") or x.get("line_id") or "")
+
+
+def line_now(lines: list[dict], line_id: str, account: str, amount) -> Optional[dict]:
+    """A pushed line as the books hold it now, among its entry's ledger lines:
+    by its line id, else - a push can give the line a new id - the ONE line on
+    `account` with the same amount. None when it cannot be told. Shared by
+    Reclassify's Undo / Edit and Push Reclasses' Undo / Edit."""
+    hit = next((x for x in lines if ledger_line_id(x) == line_id), None)
+    if hit is None:
+        cands = [x for x in lines if str(x.get("gl_code") or "") == account and _r2(_r2(x.get("debit")) - _r2(x.get("credit"))) == _r2(amount)]
+        hit = cands[0] if len(cands) == 1 else None
+    return hit
+
+
 def review_out(r: models.AccountingAmaLineReview, names: dict, pusher_list=None) -> dict:
+    import ama_push_help          # it reads this module's LINE_FIELDS
     n = lambda e: names.get((e or "").lower(), "")  # noqa: E731
     return {
         # Proposed by someone who may push: no approval, theirs to push.
@@ -607,6 +729,10 @@ def review_out(r: models.AccountingAmaLineReview, names: dict, pusher_list=None)
         "lineId": r.line_id or "", "accountNo": r.account_no or "", "accountTitle": r.account_title or "", "date": r.entry_date or "",
         "amount": _r2(r.amount), "description": r.description or "", "departmentId": r.department_id or "",
         "note": r.note or "", "noteBy": r.note_by or "", "noteByName": n(r.note_by), "noteAt": r.note_at or "",
+        # Who Should Answer (Neil, 12/21/2026): Nexus only, never in a push.
+        "answerBy": getattr(r, "answer_by", "") or "", "answerByName": n(getattr(r, "answer_by", "")),
+        "answerSetBy": getattr(r, "answer_set_by", "") or "", "answerSetByName": n(getattr(r, "answer_set_by", "")),
+        "answerSetAt": getattr(r, "answer_set_at", "") or "",
         "status": r.reclass_status or "", "reclassRef": r.reclass_ref or "",
         "toAccount": r.to_account or "", "toAccountTitle": r.to_account_title or "",
         "partyKind": r.party_kind or "", "partyId": r.party_id or "", "partyName": r.party_name or "", "reclassMemo": r.reclass_memo or "",
@@ -616,12 +742,14 @@ def review_out(r: models.AccountingAmaLineReview, names: dict, pusher_list=None)
         "reviewNote": r.review_note or "",
         "approvedBy": r.approved_by or "", "approvedByName": n(r.approved_by), "approvedAt": r.approved_at or "",
         "pushMode": r.push_mode or "", "intacctRef": r.intacct_ref or "", "pushError": r.push_error or "",
+        "pushHelp": ama_push_help.explain(r.push_error, check=(r.reclass_status or "") == CHECK, row=ama_push_help.row_of(r)),
         "history": list(r.history or []),
     }
 
 
 def review_names(r: models.AccountingAmaLineReview) -> list:
-    return [r.note_by, r.proposed_by, r.approved_by, *[h.get("by") for h in (r.history or []) if isinstance(h, dict)]]
+    return [r.note_by, r.proposed_by, r.approved_by, getattr(r, "answer_by", ""), getattr(r, "answer_set_by", ""),
+            *[h.get("by") for h in (r.history or []) if isinstance(h, dict)]]
 
 
 def log(r: models.AccountingAmaLineReview, by: str, event: str, at: Optional[str] = None) -> None:
@@ -718,6 +846,10 @@ def load_reviews(db: Session, reach: Optional[set], names_of) -> list[dict]:
     return [review_out(r, names, who_push) for r in rows]
 
 
+# Who Should Answer, as every AMA row carries it ('' = nobody yet).
+ANSWER_KEYS = ("answerBy", "answerByName", "answerSetBy", "answerSetByName", "answerSetAt")
+
+
 def apply_reviews(rows: list[dict], reviews: list[dict]) -> None:
     """Each AMA row gets its Notes and reclass (`note`, `reclass`). A pushed
     reclass resolves a bare line; the reclass entry's own AMA line is Resolved
@@ -727,6 +859,8 @@ def apply_reviews(rows: list[dict], reviews: list[dict]) -> None:
     for r in rows:
         rv = by_ref.get(row_ref(r))
         r["note"] = rv["note"] if rv else ""
+        for k in ANSWER_KEYS:
+            r[k] = rv[k] if rv else ""
         r["reclass"] = rv if rv and rv["status"] else None
         # A memo change alone leaves the line on the AMA account: still open.
         if rv and rv["status"] == PUSHED and rv.get("toAccount") and r.get("kind") == "line":

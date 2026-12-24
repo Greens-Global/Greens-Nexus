@@ -149,7 +149,7 @@ export default function PacketIntakePanel({ docIds, extraDocs, detailsForm, comp
           <div key={title} style={row}>
             <b style={{ minWidth: 140 }}>{title}</b>
             <span style={{ color: 'var(--muted)' }}>
-              {keys.map(k => `${LABELS[k]}${required.has(k) ? ' *' : ''}`).join(', ')}
+              {keys.map(k => `${LABELS[k]}${required.has(k) ? '' : ' (optional)'}`).join(', ')}
             </span>
           </div>
         ))}
@@ -194,7 +194,7 @@ export default function PacketIntakePanel({ docIds, extraDocs, detailsForm, comp
         <div style={{ fontSize: 13, color: 'var(--muted)' }}>Entered on the Make An Offer form with Pay & Benefits access - never typed by the new hire.</div>
         {data.hrAtOffer.map(q => (
           <div key={q.token} style={row}>
-            <span style={{ fontWeight: 600 }}>{q.label}{q.required ? ' *' : ''}</span>
+            <span style={{ fontWeight: 600 }}>{q.label}{q.required ? '' : ' (optional)'}</span>
             {q.pay && <span style={chip}>Pay</span>}
             {docNote(q.documents)}
           </div>

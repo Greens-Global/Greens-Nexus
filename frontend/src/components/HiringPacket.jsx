@@ -24,11 +24,14 @@ import { currencyOptions } from '../asset/lib/currency';
 import { usePeopleDirectory } from '../lib/queries';
 import { Spinner, LoadingState } from './AsyncState';
 import PersonSearchSelect from './PersonSearchSelect';
-import { TimeField } from '../tasks/components';
+import { DateField, TimeField } from '../tasks/components';
 import { leadsFor } from './HiringSchedule';
+import { payFrequencyOptions } from '../lib/payFrequency';
 import { REPORTS_TO } from './OfferModal';
 import { SignModal } from './ESign';
 import DetailsFormFields from './DetailsFormFields';
+import WantedDocsCard from './hiring/WantedDocs';
+import { GENDERS } from '../lib/genders';
 import { PacketEditor, describeRoles } from './PacketTemplates';
 import PacketCoverage from './PacketCoverage';
 import { DocumentsPacketEditor, packetCopy } from './DocumentsPacketEditor';
@@ -76,7 +79,6 @@ export function EmailPreviewModal({ event, entityId = '', templateId = '', note 
   );
 }
 const EMPLOYMENT_TYPES = [['full_time', 'Full-Time'], ['part_time', 'Part-Time'], ['contractor', 'Contractor'], ['intern', 'Intern']];
-const FREQUENCIES = [['annual', 'Per Year'], ['monthly', 'Per Month'], ['semimonthly', 'Twice A Month'], ['biweekly', 'Every Two Weeks'], ['weekly', 'Per Week']];
 
 const lbl = { fontSize: 11, fontWeight: 700, color: 'var(--muted)', display: 'block', margin: '12px 0 4px', textTransform: 'uppercase', letterSpacing: '.04em' };
 const hint = { fontSize: 12, color: 'var(--muted)', marginTop: 4, lineHeight: 1.5 };
@@ -432,14 +434,14 @@ export function SendHiringPacketModal({ candidate: c, canSeePay, onClose, onSent
   const [jdId, setJdId] = useState('');
   const [payText, setPayText] = useState('');
   const [fills, setFills] = useState('hr');           // who fills in the details: 'hr' now, or 'candidate' (a link)
-  const [details, setDetails] = useState({ first_name: c.firstName || '', last_name: c.lastName || '', preferred_name: '', phone: c.phone || '',
+  const [details, setDetails] = useState({ first_name: c.firstName || '', last_name: c.lastName || '', preferred_name: '', dob: '', gender: '', phone: c.phone || '',
     address: '', permanent_address: '', emergency_name: '', emergency_relationship: '', emergency_phone: '' });
   useEffect(() => {
     api.getDocTemplates({ status: 'active' }).then(r => setJds(jdTemplates(Array.isArray(r) ? r : []))).catch(() => setJds([]));
   }, []);
   const setD = (k, v) => setDetails(p => ({ ...p, [k]: v }));
   const [answers, setAnswers] = useState({});        // the packet's own Details Form (Oct 14)
-  const [pay, setPay] = useState({ base: '', payBasis: 'salary', frequency: 'annual', currency: 'USD' });
+  const [pay, setPay] = useState({ base: '', payBasis: 'salary', frequency: 'monthly', currency: 'USD' });
   const [extra, setExtra] = useState({});          // fields the template needs that Nexus can't fill
   const [preview, setPreview] = useState(null);
   const [ack, setAck] = useState(false);
@@ -602,7 +604,7 @@ export function SendHiringPacketModal({ candidate: c, canSeePay, onClose, onSent
             {pay.payBasis === 'salary' && (
               <div><label style={lbl}>Frequency</label>
                 <select className="form-input" style={{ width: '100%' }} value={pay.frequency} onChange={e => setP('frequency', e.target.value)}>
-                  {FREQUENCIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  {payFrequencyOptions(pay.frequency).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select></div>
             )}
             <div><label style={lbl}>Currency</label>
@@ -659,16 +661,25 @@ export function SendHiringPacketModal({ candidate: c, canSeePay, onClose, onSent
                 ))}
               </div>
               {fills === 'candidate' ? (
-                <div style={hint}>{c.firstName || 'They'} gets an email at {c.email || 'their personal email'} with a link to enter their legal name, address, phone and an emergency contact. The documents are generated the moment they send them, and HR is asked to verify.</div>
+                <div style={hint}>{c.firstName || 'They'} gets an email at {c.email || 'their personal email'} with a link to enter their legal name, date of birth, gender, address, phone and an emergency contact. The documents are generated the moment they send them, and HR is asked to verify.</div>
               ) : <div style={hint}>Printed in the documents and saved on People when they sign. Use their legal name.</div>}
               {fills === 'hr' && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0 14px' }}>
-                {[['Legal First Name *', 'first_name'], ['Legal Last Name *', 'last_name'], ['Preferred Name', 'preferred_name'], ['Phone', 'phone']].map(([l, k]) => (
+                {[['Legal First Name', 'first_name'], ['Legal Last Name', 'last_name'], ['Preferred Name (optional)', 'preferred_name'], ['Phone', 'phone']].map(([l, k]) => (
                   <div key={k}><label style={lbl}>{l}</label><input className="form-input" style={{ width: '100%' }} value={details[k]} onChange={e => setD(k, e.target.value)} /></div>
                 ))}
-                {[['Current Address', 'address'], ['Permanent Address', 'permanent_address']].map(([l, k]) => (
+                <div><label style={lbl}>Date of Birth (optional)</label>
+                  <div className="form-input" style={{ width: '100%', display: 'flex', alignItems: 'center' }}>
+                    <DateField value={details.dob} onChange={x => setD('dob', x || '')} placeholder="MM/DD/YYYY" title="Date of birth" style={{ width: '100%' }} />
+                  </div></div>
+                <div><label style={lbl} htmlFor="hp-gender">Gender (optional)</label>
+                  <select id="hp-gender" className="form-input" style={{ width: '100%' }} value={details.gender} onChange={e => setD('gender', e.target.value)}>
+                    <option value="">Choose...</option>
+                    {GENDERS.map(g => <option key={g} value={g}>{g}</option>)}
+                  </select></div>
+                {[['Current Address', 'address'], ['Permanent Address (optional)', 'permanent_address']].map(([l, k]) => (
                   <div key={k} style={{ gridColumn: '1 / -1' }}><label style={lbl}>{l}</label><input className="form-input" style={{ width: '100%' }} value={details[k]} onChange={e => setD(k, e.target.value)} /></div>
                 ))}
-                {[['Emergency Contact', 'emergency_name'], ['Relationship', 'emergency_relationship'], ['Emergency Phone', 'emergency_phone']].map(([l, k]) => (
+                {[['Emergency Contact (optional)', 'emergency_name'], ['Relationship (optional)', 'emergency_relationship'], ['Emergency Phone (optional)', 'emergency_phone']].map(([l, k]) => (
                   <div key={k}><label style={lbl}>{l}</label><input className="form-input" style={{ width: '100%' }} value={details[k]} onChange={e => setD(k, e.target.value)} /></div>
                 ))}
               </div>}
@@ -1023,9 +1034,11 @@ export function LifeEventCard({ ev, onSignNow, onChanged, toastOk, toastErr, hid
         <div style={{ fontSize: 13, marginTop: 6, color: 'var(--muted)' }}>
           {ev.status === 'review'
             ? `${(ev.documents || []).length} document${(ev.documents || []).length === 1 ? '' : 's'} generated - nothing is sent until HR verifies them.`
-            : `Waiting for ${ev.subjectName} to fill in their details.`}
+            : ev.inputs?.details_saved_at ? `${ev.subjectName} saved their details - waiting for their documents.`
+              : `Waiting for ${ev.subjectName} to fill in their details.`}
         </div>
       )}
+      <WantedDocsCard ev={ev} onChanged={onChanged} toastOk={toastOk} toastErr={toastErr} />
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
         {['intake', 'review'].includes(ev.status) && (
           <button className="primary-btn" onClick={() => setReviewOpen(true)} style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>

@@ -8,8 +8,10 @@
 // (16px type scaled to the 11px look on phones). The note wraps (a 422
 // sentence can run 60 characters) and a box on the right half of the page
 // anchors its note to the page's right edge, so it never runs off the page.
+// `saved`: the mask of a private answer kept from an earlier visit - the box
+// stays empty and says so; typing replaces it.
 import { useState } from 'react';
-import { applyMask, formatCount, formatPlaceholder, formatInputMode } from '../../lib/fieldFormats';
+import { applyMask, fieldFormat, formatCount, formatPlaceholder, formatInputMode } from '../../lib/fieldFormats';
 
 // Where the note sits: under the box, left-aligned with it on the left half
 // of the page, hugging the page's right edge on the right half.
@@ -19,8 +21,8 @@ function noteAnchor(style) {
   return Number.isFinite(left) && left > 50 ? { right: 0, top } : { left: style?.left, top };
 }
 
-export default function SignTextField({ field: f, value, onChange, disabled = false, style, inputStyle, error = '', innerRef }) {
-  const fmt = f.format || '';
+export default function SignTextField({ field: f, value, onChange, disabled = false, style, inputStyle, error = '', innerRef, saved = '' }) {
+  const fmt = fieldFormat(f);
   const [focused, setFocused] = useState(false);
   const count = fmt && !error && focused ? formatCount(fmt, value) : '';
   const note = error || count;
@@ -29,7 +31,7 @@ export default function SignTextField({ field: f, value, onChange, disabled = fa
   return (
     <>
       <input ref={innerRef} value={value || ''} disabled={disabled} aria-label={label} aria-invalid={error ? 'true' : undefined}
-        placeholder={formatPlaceholder(fmt) || f.label || 'Text'} inputMode={mode || undefined}
+        placeholder={saved ? `Saved ${saved}` : formatPlaceholder(fmt) || f.label || 'Text'} inputMode={mode || undefined}
         autoComplete={f.sensitive ? 'off' : undefined}
         onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
         onChange={e => onChange(fmt ? applyMask(fmt, e.target.value) : e.target.value)}

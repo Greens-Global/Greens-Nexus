@@ -2609,7 +2609,7 @@ export function CompanyDepartments({ entity, toastOk, toastErr }) {
       <p style={{ fontSize: 13, color: 'var(--muted)', margin: '0 0 14px' }}>
         Departments for <strong>{entity.name}</strong>. These are the only choices when picking a department for someone in this company.
         The department head is the one head Nexus uses everywhere: ticket escalations, hiring screening, equipment reminders and the Directory.
-        The head and the backup both get the HR, IT and Accounting steps of every checklist, so set a backup for anyone who can be out.
+        The head gets the HR, IT and Accounting steps of every checklist, and the backup takes over when the head is no longer active. HR&apos;s head hears about any step 3 days late, and HR&apos;s backup about the head&apos;s own.
         Weather Calls: rain advisories and weather calls apply only to the people of departments with it on - on for Construction by default.
       </p>
       <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
@@ -3986,6 +3986,7 @@ export default function HR({ activeSub, onSubChange }) {
       .then(rows => setPendingRoles(Object.fromEntries((rows || []).map(r => [r.employeeId, r]))))
       .catch(() => {});
   }, [sub, selectedId, employees, roleDecisionId]);
+  const canStartChecklists = canAccessModule('hr', 'administrator', 'editor');
   const openChecklistOf = (id) => { setOpenTab('checklists'); setSelectedId(id); onSubChange?.('hr-people'); };
   const entityName = id => entities.find(en => en.id === id)?.name || '';
 
@@ -4254,7 +4255,7 @@ export default function HR({ activeSub, onSubChange }) {
           <div style={{ fontSize: 13, color: 'var(--wk-dim)', marginBottom: 14 }}>
             Steps are set up in Settings &gt; Hiring &amp; Onboarding: the Checklist Library for the standard ones, each company&apos;s Checklists with that company picked, and Team &gt; Role Checklists for a role&apos;s own steps.
           </div>
-          <ChecklistBoard entities={entities} onOpen={openChecklistOf} />
+          <ChecklistBoard entities={entities} onOpen={openChecklistOf} canStart={canStartChecklists} />
         </>
       )}
 
@@ -4572,7 +4573,7 @@ export default function HR({ activeSub, onSubChange }) {
         <div role={toast.kind === 'error' ? 'alert' : 'status'}
           onMouseEnter={() => clearTimeout(toastTimer.current)}
           onMouseLeave={() => { clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(null), 4000); }}
-          style={{ position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)', background: toast.kind === 'error' ? 'hsl(var(--color-red-solid))' : 'hsl(var(--color-green-solid))', color: '#fff', borderRadius: 10, padding: '10px 10px 10px 18px', fontSize: 13, fontWeight: 600, zIndex: 1300, boxShadow: 'var(--shadow-lg)', maxWidth: 'min(640px, 90vw)', display: 'flex', alignItems: 'flex-start', gap: 10, lineHeight: 1.45 }}>
+          style={{ position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)', background: toast.kind === 'error' ? 'hsl(var(--color-red-solid))' : 'hsl(var(--color-green-solid))', color: '#fff', borderRadius: 10, padding: '10px 10px 10px 18px', fontSize: 13, fontWeight: 600, zIndex: 9000 /* over every sheet (4000 and up): a refusal under one is never read */, boxShadow: 'var(--shadow-lg)', maxWidth: 'min(640px, 90vw)', display: 'flex', alignItems: 'flex-start', gap: 10, lineHeight: 1.45 }}>
           <span style={{ flex: 1 }}>{toast.msg}</span>
           <button type="button" aria-label="Dismiss" onClick={() => { clearTimeout(toastTimer.current); setToast(null); }}
             style={{ background: 'rgba(255,255,255,0.18)', border: 'none', color: '#fff', borderRadius: 6, width: 22, height: 22, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0 }}>

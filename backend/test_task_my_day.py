@@ -5,7 +5,8 @@
 - A due-today task I take off stays off (dismissed) until I add it back.
 - I may add any task I can see, assigned or not. A restricted task, one over
   the company wall, and a deleted one are refused on add and dropped on read.
-- The day is my local date: a real date within a day of the server's.
+- The day is my local date: a real date within a day of the server's, else
+  today where I work.
 - Suggestions: Overdue / Due Tomorrow / In Progress / Recently Assigned, ten
   each, never a task already on the list, each task in one group.
 - Two tabs never lose each other's change; a tab still on yesterday cannot
@@ -27,6 +28,7 @@ from fastapi import HTTPException
 
 import cache
 import database
+import item_due
 import models
 from routers import task_my_day as M
 from routers import tasks as T
@@ -48,7 +50,19 @@ BOSS = {"email": "boss@greensglobal.com", "level": 3}
 BEMP = {"email": "bemp@greensglobal.com", "level": 1}
 COA, COB = "co-a", "co-b"
 
-_UTC = datetime.now(timezone.utc).date()
+# One clock for the whole file: a run that crosses midnight UTC would leave
+# TODAY a day behind the server's (GitHub, 12/22/2026).
+_NOW = datetime.now(timezone.utc)
+
+
+class _Clock(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return _NOW.astimezone(tz) if tz else _NOW.replace(tzinfo=None)
+
+
+M.datetime = item_due.datetime = _Clock
+_UTC = _NOW.date()
 TODAY = _UTC.isoformat()
 TOMORROW = (_UTC + timedelta(days=1)).isoformat()
 YESTERDAY = (_UTC - timedelta(days=1)).isoformat()
@@ -78,7 +92,8 @@ class Base(unittest.TestCase):
             self.db.query(m).execution_options(include_deleted=True).delete()
         for u, co in ((ME, COA), (OTHER, COA), (BOSS, COA), (BEMP, COB)):
             self.db.add(models.NexusEmployee(id=gen_id(), work_email=u["email"], status="active",
-                                             first_name=u["email"].split("@")[0], company=co))
+                                             first_name=u["email"].split("@")[0], company=co,
+                                             time_zone="UTC"))      # TODAY below is UTC's
         self.db.commit()
         cache.settings_config.invalidate()
 
@@ -186,6 +201,37 @@ class ListTests(Base):
         self.assertEqual(self.code(lambda: self.remove(a, day=YESTERDAY)), 409)
         self.assertEqual(self.ids(self.get()), [a.id])
 
+    def test_a_list_started_on_tomorrows_date_never_costs_today(self):
+        # West again after a day abroad (or a clock that was wrong): today was
+        # locked with a 409 until midnight, and its picks were gone.
+        a = self.task(title="A", access_level="org")
+        b = self.task(title="B", access_level="org")
+        c = self.task(title="C", access_level="org")
+        self.add(a)
+        self.add(b, day=TOMORROW)
+        self.assertEqual(self.ids(self.get()), [b.id, a.id])
+        self.assertEqual(self.ids(self.add(c)), [c.id, b.id, a.id])
+        self.assertEqual(self.ids(self.get()), [c.id, b.id, a.id])
+
+    def test_under_act_as_the_day_is_the_persons_not_the_browsers(self):
+        self.db.query(models.NexusEmployee).filter_by(work_email=ME["email"]).update({"time_zone": "Pacific/Pago_Pago"})
+        self.db.commit()
+        mine = item_due.local_today("Pacific/Pago_Pago").isoformat()         # UTC-11
+        a = self.task(title="A", access_level="org")
+        b = self.task(title="B", access_level="org")
+        self.add(a, day=mine)
+        actor = {**ME, "acting_as": True, "real_email": BOSS["email"]}
+        later = (_UTC + timedelta(days=1)).isoformat()                       # the actor's browser, far east
+        got = self.add(b, user=actor, day=later)
+        self.assertEqual((got["day"], self.ids(got)), (mine, [b.id, a.id]))
+        # A list their own browser started on a later day than the zone on
+        # file says is the one to use.
+        self.db.query(models.TaskTablePref).delete()
+        self.db.commit()
+        self.add(a, day=later)
+        got = self.add(b, user=actor, day=mine)
+        self.assertEqual((got["day"], self.ids(got)), (later, [b.id, a.id]))
+
     def test_dismissed_due_today_task_stays_off_until_added_back(self):
         t = self.task(assignee=ME, due_on=TODAY)
         got = self.remove(t)
@@ -267,9 +313,10 @@ class AccessTests(Base):
 
     def test_day_validation(self):
         t = self.task(access_level="org")
+        # Nothing or nonsense is the person's own day, never a refusal.
         for bad in ("", "today", "2026-1-5", "2026-02-30", "1999-01-01", (_UTC + timedelta(days=3)).isoformat()):
-            self.assertEqual(self.code(lambda: self.get(day=bad)), 400, bad)
-            self.assertEqual(self.code(lambda: self.add(t, day=bad)), 400, bad)
+            self.assertEqual(self.get(day=bad)["day"], TODAY, bad)
+            self.assertEqual(self.add(t, day=bad)["day"], TODAY, bad)
         for ok in (YESTERDAY, TODAY, TOMORROW):            # every time zone's today
             self.get(day=ok)
 
@@ -290,6 +337,15 @@ class SuggestionTests(Base):
         self.assertEqual(self.group(got, "dueTomorrow"), [tomorrow.id])
         self.assertEqual(self.group(got, "inProgress"), [doing.id])
         self.assertEqual(self.group(got, "recentlyAssigned"), [recent.id])
+
+    def test_the_subtasks_a_repeating_task_brings_along_are_not_handed_over(self):
+        # They name whoever raised them, even when I ticked the last one done.
+        made = _days_ago(1)
+        main = self.task(title="Weekly close", assignee=ME, created_at=made, recurrence={"freq": "weekly"})
+        step = self.task(title="Step", assignee=ME, created_at=made, parent_task_id=main.id)
+        self.task(title="Sub-step", assignee=ME, created_at=made, parent_task_id=step.id)
+        added = self.task(title="Added since", assignee=ME, created_at=_days_ago(0.5), parent_task_id=main.id)
+        self.assertEqual(self.group(self.get(), "recentlyAssigned"), [added.id])
 
     def test_reassigned_to_me_recently_by_someone_else(self):
         handed = self.task(title="Handed over", assignee=ME, created_at=_days_ago(40))
@@ -514,8 +570,10 @@ class GuestAndRouteTests(Base):
             r = client.post("/tasks/my-day/remove", json={"day": TODAY, "task_id": t.id})
             self.assertEqual(r.status_code, 200, r.text)
             self.assertEqual(r.json()["tasks"], [])
-            # A bad day is My Day's own 400, not a task route's 404 / 405.
-            self.assertEqual(client.get("/tasks/my-day?day=nope").status_code, 400)
+            # A bad or missing day is My Day's own today, not a task route's 404 / 405.
+            for q in ("?day=nope", ""):
+                r = client.get(f"/tasks/my-day{q}")
+                self.assertEqual((r.status_code, "suggestions" in r.json()), (200, True), r.text)
         auth.invalidate_role_cache()
 
 
@@ -593,6 +651,19 @@ class CarryOverTests(Base):
         row.my_day = {**row.my_day, "day": (_UTC - timedelta(days=M.CARRY_DAYS)).isoformat()}
         self.db.commit()
         self.assertEqual(self.get()["carryOver"]["count"], 1)
+
+    def test_a_day_with_no_picks_of_its_own_does_not_use_up_the_offer(self):
+        a = self.task(title="Monday's", access_level="org")
+        due = self.task(title="Due", assignee=ME, due_on=YESTERDAY, access_level="org")
+        monday = (_UTC - timedelta(days=2)).isoformat()
+        self.store([a.id], day=monday)
+        self.remove(due, day=YESTERDAY)                          # Tuesday: only took something off
+        self.assertEqual(self.get()["carryOver"]["day"], monday)
+        self.add(self.task(title="Wednesday's", access_level="org"))
+        self.assertEqual([t["id"] for t in self.get()["carryOver"]["tasks"]], [a.id])
+        # ... and an answer still ends it, however empty the day after is.
+        self.carry(False)
+        self.assertNotIn(a.id, [t["id"] for t in self.get(day=TOMORROW)["carryOver"]["tasks"]])
 
     def test_nobody_elses_offer(self):
         a = self.task(title="A", access_level="org")

@@ -173,7 +173,7 @@ describe('AdminConsole', () => {
     expect(screen.getByLabelText('Applies To')).toHaveValue('');
     const names = within(rail()).getAllByRole('button').filter(b => b.classList.contains('nx-set-rail-item')).map(b => b.textContent);
     expect(names).toEqual(['Companies', 'Locations', 'People & Access', 'Security', 'Branding & Email', 'Connections', 'Emails & Reminders',
-      'Tickets', 'Time & Pay', 'Time Off & Leave', 'Workforce Analytics', 'Shifts & Scheduling', 'Hiring & Onboarding', 'Performance', 'Items & Equipment', 'Operations', 'Workflows', 'Notes & Boards', 'Marketing']);
+      'Tickets', 'Time & Pay', 'Time Off & Leave', 'Workforce Analytics', 'Shifts & Scheduling', 'Hiring & Onboarding', 'Performance', 'Items & Equipment', 'Operations', 'Accounting', 'Workflows', 'Notes & Boards', 'Marketing']);
     expect(screen.queryByText('For every company')).not.toBeInTheDocument();
   });
 

@@ -707,6 +707,22 @@ function CalendarPopover({ value, onChange, onClose, anchorRect, anchorRef, min 
   );
 }
 
+/** A date typed by a person, read as MM/DD/YYYY - "09/19/1967",
+ *  "9/19/1967", "9-19-1967", "9.19.1967" or "09191967" - to YYYY-MM-DD.
+ *  Anything else (a two-digit year, a day the month does not have, 13/01)
+ *  is null: never guessed. */
+export function parseTypedDate(text) {
+  const t = String(text || '').trim();
+  let m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(t);
+  if (!m) m = /^(\d{2})(\d{2})(\d{4})$/.exec(t);
+  if (!m) return null;
+  const mo = Number(m[1]), d = Number(m[2]), y = Number(m[3]);
+  if (y < 1000 || mo < 1 || mo > 12 || d < 1) return null;
+  const dt = new Date(y, mo - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
+  return `${y}-${pad2(mo)}-${pad2(d)}`;
+}
+
 // `compact` = a table/list cell rather than a form field (My Tasks, the rich
 // Task List, the Task Detail drawer's Due Date row, Data Quality): an unset
 // date shows Asana's own empty-state - a calendar glyph inside a dashed
@@ -719,10 +735,17 @@ function CalendarPopover({ value, onChange, onClose, anchorRect, anchorRef, min 
 // displays as it is; it just cannot be moved to another past day.
 // `repeat`: { on, label, render({ back, close }) } adds a Repeat button to the
 // calendar's footer that opens the caller's repeat controls in its place.
-export function DateField({ value, onChange, placeholder = '-', color, style, title, disabled, compact = false, noPast = false, max = '', repeat = null, min: minDate = '', monthOnly = false, relative = false, quick = false, cell = false }) {
+// `typeable` (Charmi, 12/18/2026: "easier if we can add DOB by typing"): the
+// date is a text box as well - 09/19/1967, 9/19/1967 or 09191967 is read as
+// MM/DD/YYYY on Enter or when the box is left; the calendar icon still opens
+// the calendar. A date that cannot be read is never handed on: the box turns
+// red and says how to type it (Escape puts the saved date back).
+export function DateField({ value, onChange, placeholder = '-', color, style, title, disabled, compact = false, noPast = false, max = '', repeat = null, min: minDate = '', monthOnly = false, relative = false, quick = false, cell = false, typeable = false }) {
   // `min` (YYYY-MM-DD, Items return dates 11/02/2026): the earliest pickable day; noPast is today.
   const min = minDate && (!noPast || minDate > localTodayISO()) ? minDate : noPast ? localTodayISO() : '';
   const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(null); // typed words, null = showing the saved date
+  const [bad, setBad] = useState(false);
   const [rect, setRect] = useState(null);
   const btnRef = useRef(null);
   // Opened with Enter / Space on the box (not a mouse, not a finger): focus
@@ -756,6 +779,44 @@ export function DateField({ value, onChange, placeholder = '-', color, style, ti
           <span className={`nx-cell-tx${value ? '' : ' is-empty'}`} style={color ? { color } : undefined}>{value ? fmtDate(value) : placeholder}</span>
         </button>
         {open && rect && <CalendarPopover value={value} onChange={onChange} onClose={() => setOpen(false)} anchorRect={rect} anchorRef={btnRef} min={min} max={max} repeat={repeat} autoFocus={keyed} quick={quick} />}
+      </span>
+    );
+  }
+
+  if (typeable && !monthOnly && !compact) {
+    const shown = draft ?? (value ? fmtDate(value) : '');
+    const commit = () => {
+      if (draft === null) return;
+      const typed = draft.trim();
+      if (!typed) { setDraft(null); setBad(false); if (value) onChange(null); return; }
+      const iso = parseTypedDate(typed);
+      if (!iso || (min && iso < min) || (max && iso > max)) { setBad(true); return; }
+      setDraft(null); setBad(false);
+      if (iso !== value) onChange(iso);
+    };
+    const hint = min && max ? `between ${fmtDate(min)} and ${fmtDate(max)}` : min ? `on or after ${fmtDate(min)}` : max ? `on or before ${fmtDate(max)}` : '';
+    return (
+      <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', ...style, ...(bad ? { boxShadow: `inset 0 0 0 1px ${NX.red}` } : null) }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}>
+          <input type="text" inputMode="numeric" autoComplete="off" disabled={disabled}
+            aria-label={title || 'Date'} aria-invalid={bad || undefined} placeholder={placeholder === '-' ? 'MM/DD/YYYY' : placeholder}
+            value={shown}
+            onChange={(e) => { setDraft(e.target.value); if (bad) setBad(false); }}
+            onBlur={commit}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') { e.preventDefault(); commit(); }
+              else if (e.key === 'Escape' && draft !== null) { e.stopPropagation(); setDraft(null); setBad(false); }
+            }}
+            style={{ flex: 1, minWidth: 0, border: 'none', background: 'transparent', padding: 0, margin: 0,
+              fontFamily: FONT, fontSize: 'inherit', fontWeight: 'inherit', color: bad ? NX.red : (color || NX.ink) }} />
+          <button ref={btnRef} type="button" title="Pick from a calendar" aria-label="Pick from a calendar" disabled={disabled}
+            onClick={toggle} onKeyDown={onKeyDown} onPointerDown={onPointerDown}
+            style={{ display: 'inline-flex', border: 'none', background: 'transparent', padding: 0, margin: 0, cursor: disabled ? 'default' : 'pointer', color: NX.faint }}>
+            <CalendarDays size={15} strokeWidth={2} aria-hidden="true" />
+          </button>
+        </span>
+        {bad && <span role="alert" style={{ position: 'absolute', top: '100%', left: 0, marginTop: 2, fontSize: 12, color: NX.red, whiteSpace: 'nowrap' }}>Type the date as MM/DD/YYYY{hint ? `, ${hint}` : ''}</span>}
+        {open && rect && <CalendarPopover value={value} onChange={(v) => { setDraft(null); setBad(false); onChange(v); }} onClose={() => setOpen(false)} anchorRect={rect} anchorRef={btnRef} min={min} max={max} repeat={repeat} autoFocus={keyed} quick={quick} />}
       </span>
     );
   }
@@ -1012,7 +1073,10 @@ function ShareProjectModal({ project, teams, people, onClose }) {
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState('editor');
   const [inviteTeam, setInviteTeam] = useState('');
-  const [teamRole, setTeamRole] = useState('editor');
+  // '' = the role the team already has. A team has ONE role, on every project
+  // it is on, so adding it here changes that role only when it is picked.
+  const [teamRole, setTeamRole] = useState('');
+  const [roleOf, setRoleOf] = useState('');   // the team whose role the panel just changed
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -1041,21 +1105,28 @@ function ShareProjectModal({ project, teams, people, onClose }) {
     });
   });
 
-  const setTeamRoleFor = (team, role) => run(() => updateTeam(team.id, { access_role: role }));
+  const setTeamRoleFor = (team, role) => run(async () => {
+    await updateTeam(team.id, { access_role: role });
+    setRoleOf(teamProjectIds(team).length > 1 ? team.name : '');
+  });
 
   // Granting a team access = adding this project to the team's project list.
   // Teams the project already has are filtered out of the picker, so the same
   // team can't be added twice.
   const availableTeams = (teams || []).filter((t) => !teamInProject(t, project.id));
+  const picked = availableTeams.find((t) => t.id === inviteTeam);
+  const pickedRole = picked?.accessRole || 'editor';
+  const newRole = teamRole && picked && teamRole !== pickedRole ? teamRole : '';
+  const roleTeam = newRole && teamProjectIds(picked).length ? picked.name : roleOf;
   const addTeam = () => {
-    const team = availableTeams.find((t) => t.id === inviteTeam);
+    const team = picked;
     if (!team) return;
     run(async () => {
       await updateTeam(team.id, {
         project_ids: [...teamProjectIds(team), project.id],
-        access_role: teamRole,
+        ...(newRole ? { access_role: newRole } : {}),
       });
-      setInviteTeam('');
+      setInviteTeam(''); setTeamRole('');
     });
   };
   // Drop THIS project only. Sending project_id:'' would clear the team's whole
@@ -1099,22 +1170,29 @@ function ShareProjectModal({ project, teams, people, onClose }) {
           how a whole department is granted a project in one step instead of
           inviting each person. */}
       <div style={{ fontSize: 13, fontWeight: 700, color: NX.ink, marginBottom: 8 }}>Add a Team</div>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 16, alignItems: 'flex-start' }}>
+      <div style={{ display: 'flex', gap: 8, marginBottom: roleTeam ? 6 : 16, alignItems: 'flex-start' }}>
         <div style={{ flex: 1 }}>
-          <TeamPicker teams={availableTeams} value={inviteTeam} onChange={setInviteTeam}
+          <TeamPicker teams={availableTeams} value={inviteTeam} onChange={(id) => { if (inviteTeam) setTeamRole(''); setInviteTeam(id); setRoleOf(''); }}
             placeholder={availableTeams.length ? 'Search teams…' : 'Every team already has access'} />
         </div>
-        <RolePicker value={teamRole} onChange={setTeamRole} />
+        <RolePicker value={teamRole || pickedRole} onChange={setTeamRole} />
         <button type="button" disabled={busy || !inviteTeam} onClick={addTeam} style={btn('primary')}>Add</button>
       </div>
+      {roleTeam && <div style={{ fontSize: 12, color: NX.dim, marginBottom: 16 }}>The role applies to every project {roleTeam} is on.</div>}
 
       <div style={{ fontSize: 13, fontWeight: 700, color: NX.ink, marginBottom: 8 }}>Access Settings</div>
       <select value={project.accessLevel || 'org'} disabled={busy}
         onChange={(e) => run(() => updateProject(project.id, { access_level: e.target.value }))}
-        style={{ ...inputStyle, width: '100%', marginBottom: 16 }}>
+        style={{ ...inputStyle, width: '100%', marginBottom: (project.accessLevel || 'org') === 'org' ? 8 : 16 }}>
         <option value="restricted">Private - only people/teams listed below</option>
         <option value="org">Org-wide - everyone at Nexus can see this project</option>
       </select>
+      {/* Neil, 12/22/2026: a project made private takes its tasks with it. */}
+      {(project.accessLevel || 'org') === 'org' && (
+        <div style={{ fontSize: 13, color: NX.dim, lineHeight: 1.5, marginBottom: 16 }}>
+          If you make this project private, the tasks in it go private too.
+        </div>
+      )}
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
         <span style={{ fontSize: 13, fontWeight: 700, color: NX.ink }}>Who Has Access</span>

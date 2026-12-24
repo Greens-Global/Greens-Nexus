@@ -217,9 +217,20 @@ export function DocumentsPacketEditor({ packet, event, eventLabel, companyId: st
   };
   const move = (list, i, d) => { const n = [...list]; const j = i + d; if (j < 0 || j >= n.length) return list; [n[i], n[j]] = [n[j], n[i]]; return n; };
   const setFlowStep = (i, patch) => set('flow', p.flow.map((s, j) => j === i ? { ...s, ...patch } : s));
+  // A step is named by its role (Pranshu, 12/23/2026): pick HR and it is HR, never "Copy".
+  // One that already signs a document's own signature spot keeps that spot.
+  const stepKey = (role, others) => {
+    let key = role; let n = 1;
+    while (others.some(s => s.key === key)) { n += 1; key = `${role}_${n}`; }
+    return key;
+  };
+  const setStepRole = (i, role) => {
+    const { key } = p.flow[i];
+    const signsSpot = docs.some(d => (d.signs || []).includes(key));
+    setFlowStep(i, { role, key: signsSpot ? key : stepKey(role, p.flow.filter((_, j) => j !== i)) });
+  };
   const addFlowStep = () => {
-    let key = 'copy'; let n = 1;
-    while (p.flow.some(s => s.key === key)) { n += 1; key = `copy_${n}`; }
+    const key = stepKey('hr', p.flow);
     const at = p.flow.findIndex(s => s.role === 'employee');
     const row = { key, role: 'hr', action: 'copy' };
     set('flow', at >= 0 && event !== 'promotion' ? [...p.flow.slice(0, at), row, ...p.flow.slice(at)] : [...p.flow, row]);
@@ -274,7 +285,7 @@ export function DocumentsPacketEditor({ packet, event, eventLabel, companyId: st
     // Everything checked before saving - the first problem opens its step.
     const bad = STEPS.find(([k]) => stepProblems(k).length);
     if (bad) { setStep(bad[0]); setTried(true); return; }
-    setBusy(true);
+    setBusy(true); setServerProblems([]);
     try {
       const saved = await api.saveDocumentsPacket({
         id: p.id, entity_id: companyId || '', event, name: p.name.trim(), role_ids: p.roleIds,
@@ -289,7 +300,7 @@ export function DocumentsPacketEditor({ packet, event, eventLabel, companyId: st
         ...(event === 'hire' ? { field_sources: p.fieldSources } : {}),
       });
       // Stay open on the checklist: what is still missing shows at once.
-      setP(x => ({ ...x, id: saved.id }));
+      setP(x => ({ ...x, id: saved.id, flow: saved.flow || x.flow }));
       setReadiness(saved.readiness || []);
       setStep('ready'); setTried(false);
       onSaved(saved);
@@ -620,13 +631,13 @@ export function DocumentsPacketEditor({ packet, event, eventLabel, companyId: st
       <div style={{ marginTop: 16 }}>
         {p.flow.length === 0 && <div style={{ fontSize: 13, color: 'var(--muted)' }}>Add a document first - each signature spot in it becomes a step here.</div>}
         {p.flow.map((s, i) => (
-          <div key={s.key} style={{ ...card, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div key={i} style={{ ...card, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <span style={{ width: 24, height: 24, borderRadius: '50%', background: 'var(--mist)', fontSize: 12, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{i + 1}</span>
             <div style={{ flex: '1 1 140px', minWidth: 0 }}>
-              <div style={{ fontSize: 13, fontWeight: 700 }} title={`Signature spots for "${s.key}"`}>{keyLabel(s.key)}</div>
+              <div style={{ fontSize: 13, fontWeight: 700 }} title={`Signature spots for "${s.key}"`}>{roleOpts.find(o => o.key === s.role)?.label || keyLabel(s.key)}</div>
               <div style={{ fontSize: 12, color: 'var(--muted)' }}>{today(s.role)}</div>
             </div>
-            <select className="form-input" style={{ width: 180 }} value={s.role} onChange={e => setFlowStep(i, { role: e.target.value })} aria-label="Role">
+            <select className="form-input" style={{ width: 180 }} value={s.role} onChange={e => setStepRole(i, e.target.value)} aria-label="Role">
               {roleOpts.map(o => <option key={o.key} value={o.key}>{o.label}</option>)}
             </select>
             <select className="form-input" style={{ width: 130 }} value={s.action} onChange={e => setFlowStep(i, { action: e.target.value })} aria-label="Action">
@@ -780,8 +791,14 @@ export function DocumentsPacketEditor({ packet, event, eventLabel, companyId: st
 
         <div style={{ overflowY: 'auto', flex: 1, padding: '0 28px 24px' }}>
           {body}
-          {shown.map(x => <Problem key={x}>{x}</Problem>)}
         </div>
+
+        {/* Above Save, never at the end of the scroll: a refused save looked like nothing happened (12/23/2026). */}
+        {shown.length > 0 && (
+          <div role="alert" style={{ padding: '0 28px 12px', maxHeight: '30%', overflowY: 'auto', flexShrink: 0 }}>
+            {shown.map(x => <Problem key={x}>{x}</Problem>)}
+          </div>
+        )}
 
         <div style={{ padding: '14px 28px', borderTop: '1px solid var(--line)', display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0 }}>
           {stepIndex > 0 && step !== 'ready' && (

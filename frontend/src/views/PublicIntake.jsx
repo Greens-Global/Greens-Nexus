@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle, AlertTriangle, Send, Lock, User, MapPin, HeartPulse, FileText, ArrowRight } from 'lucide-react';
-import { fetchPublicIntake, submitPublicIntake } from '../api';
+import { fetchPublicIntake, submitPublicIntake, publicIntake } from '../api';
 import { formatDate } from '../lib/datetime';
 import { Spinner, LoadingState } from '../components/AsyncState';
 import DetailsFormFields from '../components/DetailsFormFields';
+import { applyMask } from '../lib/fieldFormats';
+import { GENDERS } from '../lib/genders';
+import HireUploads from './HireUploads';
 
 // ── A new hire's details form - /intake/{token} (Oct 14) ────────────────────
 // Neil: "make a Nexus workflow that collects this data ... a massive intake
@@ -18,14 +21,18 @@ import DetailsFormFields from '../components/DetailsFormFields';
 // `preview` (Oct 23): the packet editor's Preview Intake Form renders this
 // same page from the packet's computed form (POST /hr/packets/intake-preview)
 // - inert, nothing is fetched or sent - so HR sees exactly what the hire sees.
+//
+// `edit` (12/22/2026): Edit My Details, opened from the signing page with the
+// signing token - the same form, and saving it makes their documents again.
 
 export const LABELS = {
   first_name: 'Legal First Name', last_name: 'Legal Last Name', preferred_name: 'Preferred Name',
+  dob: 'Date of Birth', gender: 'Gender',
   phone: 'Phone', address: 'Current Address', permanent_address: 'Permanent Address',
   emergency_name: 'Name', emergency_relationship: 'Relationship', emergency_phone: 'Phone',
 };
 export const SECTIONS = [
-  ['About You', User, ['first_name', 'last_name', 'preferred_name', 'phone']],
+  ['About You', User, ['first_name', 'last_name', 'preferred_name', 'dob', 'gender', 'phone']],
   ['Your Address', MapPin, ['address', 'permanent_address']],
   ['Emergency Contact', HeartPulse, ['emergency_name', 'emergency_relationship', 'emergency_phone']],
 ];
@@ -39,7 +46,7 @@ const lbl = { fontSize: 12, fontWeight: 700, color: muted, display: 'block', mar
 const input = { width: '100%', boxSizing: 'border-box', border: '1px solid var(--line, #d1d5db)', borderRadius: 10, padding: '11px 12px', fontSize: /* type-ok: iOS zooms a field under 16px */ 16, fontFamily: 'Inter,sans-serif', background: 'var(--card, #fff)', color: ink };
 const head = { display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 800, color: ink, margin: '22px 0 2px', paddingTop: 14, borderTop: '1px solid var(--line, #e5e7eb)' };
 
-export default function PublicIntake({ token, preview }) {
+export default function PublicIntake({ token, preview, edit }) {
   const [page, setPage] = useState(preview || null);
   const [error, setError] = useState('');
   const [v, setV] = useState({});
@@ -47,27 +54,29 @@ export default function PublicIntake({ token, preview }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const [done, setDone] = useState(false);
+  const [back, setBack] = useState(false);           // Back To My Details, from the upload step
 
   useEffect(() => {
     if (preview) return;
-    fetchPublicIntake(token)
+    (edit ? publicIntake.editPage(token) : fetchPublicIntake(token))
       .then(p => {
         setPage(p);
         const known = p.prefill || {};
-        setV({ first_name: p.firstName || '', last_name: p.lastName || '', phone: p.phone || '', ...known });
+        setV({ first_name: p.firstName || '', last_name: p.lastName || '', phone: p.phone || '', ...known,
+          dob: known.dob ? formatDate(known.dob) : '', answers: p.answers || {} });
         setSameAddress(!known.permanent_address || known.permanent_address === known.address);
       })
       .catch(e => setError(e.message || 'This link is not valid - please contact HR.'));
-  }, [token, preview]);
+  }, [token, preview, edit]);
 
   const required = useMemo(() => new Set((page?.fields || []).filter(f => f.required).map(f => f.key)), [page]);
   const keys = useMemo(() => new Set((page?.fields || []).map(f => f.key)), [page]);
   // The documents' own questions, with a note on the private ones.
   const docForm = useMemo(() => (page?.form || []).map(f => (f.type === 'heading' ? f : {
-    ...f, help: [f.help, f.sensitive ? 'Private - only the payroll team sees it.' : ''].filter(Boolean).join(' '),
+    ...f, saved: (page?.savedPrivate || []).includes(f.key), help: [f.help, f.sensitive ? 'Private - only the payroll team sees it.' : ''].filter(Boolean).join(' '),
   })), [page]);
   // A permanent address the documents print is required; "same as current" answers it.
-  const toAnswer = [...[...keys].filter(k => required.has(k) && !(k === 'permanent_address' && sameAddress)), ...docForm.filter(f => f.type !== 'heading' && f.required).map(f => `a:${f.key}`)];
+  const toAnswer = [...[...keys].filter(k => required.has(k) && !(k === 'permanent_address' && sameAddress)), ...docForm.filter(f => f.type !== 'heading' && f.required && !f.saved).map(f => `a:${f.key}`)];
   const answered = toAnswer.filter(k => (k.startsWith('a:') ? String(v.answers?.[k.slice(2)] || '').trim() : String(v[k] || '').trim())).length;
 
   async function submit(e) {
@@ -76,10 +85,11 @@ export default function PublicIntake({ token, preview }) {
     setBusy(true); setProblem('');
     const values = { ...v, ...(sameAddress ? { permanent_address: v.address || '' } : {}) };
     try {
-      const out = await submitPublicIntake(token, values);
+      const out = edit ? await publicIntake.editSave(token, values) : await submitPublicIntake(token, values);
       // Submit And Continue (Pranshu, 11/04/2026): the hiring packet opens in the same flow - no second email.
       if (out?.signUrl) { window.location.assign(out.signUrl); return; }
-      setDone(true);
+      if (!edit && page.documents?.length) { setPage(await fetchPublicIntake(token)); setBack(false); window.scrollTo?.(0, 0); }
+      else setDone(true);
     }
     catch (err) { setProblem(err.message || 'Could not send your details - please try again.'); }
     setBusy(false);
@@ -111,7 +121,7 @@ export default function PublicIntake({ token, preview }) {
     </div>,
   );
 
-  if (error) return message(AlertTriangle, 'hsl(30,80%,48%)', 'This Link Is Not Valid', error);
+  if (error) return message(AlertTriangle, 'hsl(30,80%,48%)', edit ? 'Your Details Cannot Be Changed Here' : 'This Link Is Not Valid', error);
   if (!page) return shell(<LoadingState />);
   if (page.state === 'submitted' && page.signUrl) {
     // Back on this link before signing: carry on where they left off.
@@ -135,13 +145,27 @@ export default function PublicIntake({ token, preview }) {
   if (page.state === 'expired') return message(AlertTriangle, 'hsl(30,80%,48%)', 'This Link Has Expired', 'Please contact HR for a new one.');
   if (page.state !== 'open') return message(AlertTriangle, 'hsl(30,80%,48%)', 'This Link Is No Longer Active', 'Please contact HR.');
 
+  if (page.detailsSaved && page.documents?.length && !back && !preview && !edit) {
+    return shell(<HireUploads token={token} documents={page.documents}
+      onBack={() => fetchPublicIntake(token).then(setPage).catch(() => {}).finally(() => setBack(true))}
+      onDone={out => { if (out?.signUrl) window.location.assign(out.signUrl); else setDone(true); }} />);
+  }
+
   const field = (key) => {
     if (!keys.has(key)) return null;
     if (key === 'permanent_address' && sameAddress) return null;
     return (
       <div key={key} style={WIDE.includes(key) ? { gridColumn: '1 / -1' } : undefined}>
-        <label style={lbl} htmlFor={`f-${key}`}>{LABELS[key] || key}{required.has(key) ? ' *' : ''}</label>
-        {WIDE.includes(key) ? (
+        <label style={lbl} htmlFor={`f-${key}`}>{LABELS[key] || key}{required.has(key) ? '' : ' (optional)'}</label>
+        {key === 'dob' ? (
+          <input id="f-dob" style={input} value={v.dob || ''} required={required.has(key)} inputMode="numeric" placeholder="MM/DD/YYYY" pattern="\d{2}/\d{2}/\d{4}"
+            title="MM/DD/YYYY" autoComplete="off" onChange={e => setV(p => ({ ...p, dob: applyMask('date_mmddyyyy', e.target.value) }))} />
+        ) : key === 'gender' ? (
+          <select id="f-gender" style={input} value={v.gender || ''} required={required.has(key)} autoComplete="sex" onChange={e => setV(p => ({ ...p, gender: e.target.value }))}>
+            <option value="">Choose...</option>
+            {GENDERS.map(g => <option key={g} value={g}>{g}</option>)}
+          </select>
+        ) : WIDE.includes(key) ? (
           <textarea id={`f-${key}`} rows={2} style={{ ...input, resize: 'vertical' }} value={v[key] || ''} required={required.has(key)}
             autoComplete={AUTO[key] || 'off'} onChange={e => setV(p => ({ ...p, [key]: e.target.value }))} />
         ) : (
@@ -154,12 +178,12 @@ export default function PublicIntake({ token, preview }) {
 
   return shell(
     <form onSubmit={submit} inert={!!preview}>
-      <div style={{ fontSize: 18, fontWeight: 800, color: ink }}>{page.afterOffer ? 'Your Onboarding Details' : 'Complete Your Details'}</div>
+      <div style={{ fontSize: 18, fontWeight: 800, color: ink }}>{edit ? 'Edit Your Details' : page.afterOffer ? 'Your Onboarding Details' : 'Complete Your Details'}</div>
       <div style={{ fontSize: 14, color: muted, marginTop: 6, lineHeight: 1.6 }}>
-        {page.afterOffer
-          ? <>Welcome aboard{page.role ? <> as <b>{page.role}</b></> : null}! Answer once - every onboarding document fills itself in from what you enter here. You sign them next, in a separate email.</>
+        {edit ? 'Correct anything that is wrong. Saving makes your documents again, so anything you already typed or signed in them is cleared and you sign from the start. Documents you uploaded stay.' : page.afterOffer
+          ? <>Welcome aboard{page.role ? <> as <b>{page.role}</b></> : null}! Answer once - every onboarding document fills itself in from what you enter here. {page.documents?.length ? 'You upload a few documents next, then sign.' : 'You sign them next.'}</>
           : <>HR uses these to prepare {DOCS_FOR[page.kind] || 'your hiring documents'}{page.role ? <> for <b>{page.role}</b></> : null}. You will sign {page.kind === 'promotion' ? 'it' : 'them'} in a separate email.</>}
-        {page.expiresOn ? ` This link works through ${formatDate(page.expiresOn)}.` : ''}
+        {page.expiresOn && !edit ? ` This link works through ${formatDate(page.expiresOn)}.` : ''}
       </div>
       {toAnswer.length > 0 && (
         <div style={{ marginTop: 12 }}>
@@ -205,8 +229,9 @@ export default function PublicIntake({ token, preview }) {
       )}
       <button type="submit" disabled={busy}
         style={{ marginTop: 22, width: '100%', border: 'none', borderRadius: 12, padding: '13px 16px', background: '#14532d', color: '#fff', fontSize: 15, fontWeight: 700, cursor: busy ? 'default' : 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontFamily: 'Inter,sans-serif', opacity: busy ? 0.7 : 1 }}>
-        {busy ? <Spinner size={16} /> : page.afterOffer ? <ArrowRight size={16} /> : <Send size={16} />} {preview ? 'Preview Only - Nothing Is Sent' : page.afterOffer ? 'Submit And Continue' : 'Send To HR'}
+        {busy ? <Spinner size={16} /> : page.afterOffer ? <ArrowRight size={16} /> : <Send size={16} />} {preview ? 'Preview Only - Nothing Is Sent' : edit ? 'Save And Go Back To Signing' : page.afterOffer ? 'Submit And Continue' : 'Send To HR'}
       </button>
+      {edit && <div style={{ textAlign: 'center', marginTop: 12 }}><a href={`/sign/${encodeURIComponent(token)}`} style={{ fontSize: 13, fontWeight: 600, color: muted }}>Go Back Without Changing Anything</a></div>}
       <div style={{ fontSize: 12, color: muted, textAlign: 'center', marginTop: 12, lineHeight: 1.5 }}>
         No account or password needed. This link is unique to you - please do not share it.
       </div>

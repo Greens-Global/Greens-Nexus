@@ -123,7 +123,7 @@ describe('AMA grid (CR-13)', () => {
   it('saves Notes typed in the grid without opening the row', async () => {
     api.saveAskNote.mockImplementation(async (b) => review({ status: '', note: b.note }));
     render(<AskAccountantTab />);
-    const box = await screen.findByRole('textbox', { name: 'Nexus Note for IA-1294340' });
+    const box = await screen.findByRole('textbox', { name: 'Note for IA-1294340' });
     fireEvent.click(box);
     fireEvent.change(box, { target: { value: 'Paid the laborers' } });
     fireEvent.blur(box);
@@ -139,18 +139,21 @@ describe('AMA grid (CR-13)', () => {
     render(<AskAccountantTab />);
     // The cell takes a typed GL (12/17/2026); the sheet with every field is behind More.
     fireEvent.click((await screen.findAllByRole('button', { name: 'More changes to IA-1294340' }))[0]);
-    const dlg = await screen.findByRole('dialog', { name: 'Change This Line' });
+    const dlg = await screen.findByRole('dialog', { name: 'Ask My Accountant Question' });
     expect(within(dlg).queryByRole('button', { name: /Approve/ })).toBeNull();
-    fireEvent.change(within(dlg).getByLabelText('GL Account'), { target: { value: 'repa' } });
-    fireEvent.click(await within(dlg).findByRole('option', { name: /61000/ }));
-    fireEvent.change(within(dlg).getByLabelText('Vendor'), { target: { value: 'gre' } });
-    fireEvent.click(await within(dlg).findByRole('option', { name: /V01812/ }));
-    expect(within(dlg).getByRole('button', { name: 'Keep the vendor as it is' })).toBeTruthy();
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Change the GL Account' }));
+    fireEvent.change(within(dlg).getByRole('combobox', { name: 'GL Account' }), { target: { value: 'repa' } });
+    fireEvent.click(await screen.findByRole('option', { name: /61000/ }));
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Change the Vendor' }));
+    fireEvent.change(within(dlg).getByRole('combobox', { name: 'Vendor' }), { target: { value: 'gre' } });
+    fireEvent.click(await screen.findByRole('option', { name: /V01812/ }));
+    expect(within(dlg).getByRole('button', { name: 'Undo the Vendor change' })).toBeTruthy();
+    expect(within(dlg).getByTestId('ama-sentence').textContent).toMatch(/2 changes, not saved yet/);
     fireEvent.click(within(dlg).getByRole('button', { name: 'Send To Bookkeeper' }));
     await waitFor(() => expect(api.proposeAskReclass).toHaveBeenCalledWith(expect.objectContaining({
       lineId: 'L1', toAccount: '61000', partyKind: '', fields: { vendor: { id: 'V01812', name: 'Greens Global, Inc.' } } })));
-    expect(await within(dlg).findByText(/This change is with the bookkeeper/)).toBeTruthy();
-    expect(within(dlg).getByText(/V01812 Greens Global, Inc\./)).toBeTruthy();
+    await waitFor(() => expect(within(dlg).getByTestId('ama-sentence').textContent).toMatch(/2 changes with the bookkeeper/));
+    expect(within(dlg).getByText('V01812 Greens Global, Inc.')).toBeTruthy();
     expect(within(dlg).queryByRole('button', { name: /Push/ })).toBeNull();
     expect(api.pushAskReclass).not.toHaveBeenCalled();
     // The row shows it waiting, the vendor column too.
@@ -185,14 +188,19 @@ describe('AMA grid (CR-13)', () => {
 
   // Neil, 12/14/2026: "In ask my accountant we don't get the option to change the location".
   it('the location can be changed, picked from the entities the person can read', async () => {
-    api.getAccountingLocations.mockImplementation(async () => ({ entities: [{ code: '12001', name: 'Greens Escondido' }, { code: '56000', name: 'MCD Services' }] }));
+    // A historical (H) entity is never offered (Neil, 12/22/2026).
+    api.getAccountingLocations.mockImplementation(async () => ({ entities: [{ code: '12001', name: 'Greens Escondido' }, { code: '56000', name: 'MCD Services' },
+      { code: '56100', name: 'MCD Old Storage (H)' }, { code: 'H5620', name: 'MCD Closed' }] }));
     api.proposeAskReclass.mockImplementation(async (b) => review({ toAccount: '', fields: b.fields }));
     render(<ReclassDialog row={line({ entityName: 'Greens Escondido' })} side={null} isBookkeeper={false} pushToIntacct={false} canMoveGl={false} onClose={() => {}} />);
     const dlg = await screen.findByRole('dialog', { name: 'Change This Line' });
     expect(within(dlg).getByTitle('12001 Greens Escondido')).toBeTruthy();      // where it is now
     expect(within(dlg).queryByText(/the entity never change/)).toBeNull();
     fireEvent.change(within(dlg).getByLabelText('Location'), { target: { value: 'mcd' } });
-    fireEvent.click(await within(dlg).findByRole('option', { name: /56000/ }));
+    expect(await within(dlg).findByRole('option', { name: /56000/ })).toBeTruthy();
+    expect(within(dlg).queryByRole('option', { name: /56100/ })).toBeNull();
+    expect(within(dlg).queryByRole('option', { name: /H5620/ })).toBeNull();
+    fireEvent.click(within(dlg).getByRole('option', { name: /56000/ }));
     fireEvent.click(within(dlg).getByRole('button', { name: 'Keep the location as it is' }));
     fireEvent.focus(within(dlg).getByLabelText('Location'));
     expect(await within(dlg).findByRole('option', { name: /56000/ })).toBeTruthy();
@@ -273,18 +281,8 @@ describe('AMA grid (CR-13)', () => {
     expect(screen.getByRole('button', { name: /Approve & Push To Intacct/ }).disabled).toBe(true);
   });
 
-  it('the batch push never lets more lines be picked than the server allows', async () => {
-    api.getAskItems.mockImplementation(async () => items({ isBookkeeper: true, pushBatchLimit: 1,
-      rows: [line({ reclass: review() }), line({ id: 'line:L2', lineId: 'L2', entryId: E2, entryNo: 'IA-1293973', amount: -2000, reclass: review({ id: 'R2' }) })] }));
-    render(<AskAccountantTab />);
-    fireEvent.click(await screen.findByRole('button', { name: /Push Reclasses \(2\)/ }));
-    const dlg = await screen.findByRole('dialog', { name: 'Push Reclasses' });
-    const a = within(dlg).getByRole('checkbox', { name: 'Push IA-1294340' });
-    const b = within(dlg).getByRole('checkbox', { name: 'Push IA-1293973' });
-    fireEvent.click(a);
-    expect(b.disabled).toBe(true);
-    expect(within(dlg).getByRole('button', { name: /Record Dry Run/ }).disabled).toBe(true);
-  });
+  // The batch push (the limit; the clean picks go and the held ones wait) is
+  // its own page since 12/22/2026: AmaPushPage.test.jsx covers both.
 
   it('a bookkeeper sends it back with a note', async () => {
     api.sendBackAskReclass.mockImplementation(async (_id, note) => review({ status: 'Sent Back', reviewNote: note }));
@@ -302,7 +300,7 @@ describe('AMA grid (CR-13)', () => {
 describe('Ask My Accountant, 12/17/2026', () => {
   it('the Nexus Note box fills its column, never narrower than before', () => {
     render(<NoteCell row={line()} />);
-    const box = screen.getByRole('textbox', { name: 'Nexus Note for IA-1294340' });
+    const box = screen.getByRole('textbox', { name: 'Note for IA-1294340' });
     expect(box.style.width).toBe('100%');
     expect(box.style.minWidth).toBe('180px');
   });
@@ -353,8 +351,8 @@ describe('Ask My Accountant, 12/17/2026', () => {
 
   it('the filters read from and write to the address, keeping other words', () => {
     expect(amaFiltersFrom('?entity=30001&status=Answered&whose=asked&q=chase&cols=%7B%22vendor%22%3A%22home%22%7D')).toEqual({
-      entity: '30001', status: 'Answered', mine: 'asked', text: 'chase', cols: { vendor: 'home' } });
-    expect(amaFiltersFrom('?status=Nope&whose=x&cols=bad')).toEqual({ entity: '', status: 'Open', mine: 'all', text: '', cols: {} });
+      entity: '30001', status: 'Answered', mine: 'asked', text: 'chase', cols: { vendor: 'home' }, answer: 'all' });
+    expect(amaFiltersFrom('?status=Nope&whose=x&cols=bad')).toEqual({ entity: '', status: 'Open', mine: 'all', text: '', cols: {}, answer: 'all' });
     expect(amaSearchFor('?event=7', { entity: '30001', status: 'Open', mine: 'all', text: '', cols: { vendor: 'home', memo: '' } }))
       .toBe('?event=7&entity=30001&cols=%7B%22vendor%22%3A%22home%22%7D');
     expect(amaSearchFor('?entity=30001&status=All', {})).toBe('');
@@ -377,8 +375,12 @@ describe('Ask My Accountant, 12/17/2026', () => {
 // not close. The two sheets carried the same React key (the line's id), so
 // closing the top one mounted a second line sheet under the first - X closed
 // one and the other stayed.
-describe('the line sheet after Change This Line', () => {
+// A computer has one slide-out for both since 12/22/2026 (AmaLineSheet); a
+// phone keeps the two.
+describe('the line sheet after Change This Line, on a phone', () => {
   it('closes with one press once Change This Line has been closed', async () => {
+    const real = window.matchMedia;
+    vi.spyOn(window, 'matchMedia').mockImplementation((q) => ({ ...real(q), matches: q === '(max-width: 640px)' }));
     api.getAskItems.mockImplementation(async () => items({ canEdit: true, isBookkeeper: true }));
     render(<AskAccountantTab />);
     fireEvent.click((await screen.findByText('DDA Withdrawal')).closest('tr'));
@@ -390,5 +392,6 @@ describe('the line sheet after Change This Line', () => {
     expect(screen.getAllByRole('dialog', { name: 'Ask My Accountant Question' })).toHaveLength(1);
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Ask My Accountant Question' })).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Ask My Accountant Question' })).toBeNull());
+    window.matchMedia.mockRestore();
   });
 });

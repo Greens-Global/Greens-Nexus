@@ -515,6 +515,9 @@ def create_employee(body: EmployeeIn, user: dict = Depends(require_hr_write), db
     # added without one, it starts when the start date is filled in.
     import hr_probation
     hr_probation.start_for_new_hire(db, row, user["email"], "Added in People")
+    # And their onboarding checklist, as from Hiring (Neil, 12/21/2026).
+    import hr_checklists
+    hr_checklists.start_when_added(db, row, user["email"])
     workflows.emit(db, "employee.hired", subject=row, actor=user["email"], extra={"how": "people"})
     # If this person was previously removed from Nexus, clear the tombstone so a
     # deliberate re-add is honored and future M365 syncs treat them normally.
@@ -5769,6 +5772,10 @@ def adopt_pending_role(db: Session, emp: NexusEmployee, by: str, ev=None) -> Non
                 .filter(NexusGroupMember.email == email, NexusGroup.is_job_role == 1).first())
     if has_role:
         return
+    # Offboard took their role away: a rehire's role is picked by hand, never
+    # handed back by a profile save (12/22/2026). A new packet (`ev`) still is.
+    if ev is None and any(isinstance(x, dict) and x.get("access") for x in (emp.status_log or [])):
+        return
     if ev is None:
         # The signed offer letter (Oct 14) or the hiring packet - whichever
         # signed last carries the role they were hired into.
@@ -6324,9 +6331,8 @@ def _graph_revoke_sessions(token: str, m365_id: str) -> None:
 
 def leave_task_teams(db: Session, email: str) -> list:
     """Take a leaver off every Task Team roster (Charmi, 12/14/2026); the
-    teams stay. Access Groups are NOT touched here - they are an
-    Administrator's own press and hold on Offboard (Neil, 12/05/2026,
-    person_holds.leave_groups). Caller commits. Returns the team names."""
+    teams stay. Job role and Access Groups: leaver_cleanup.drop_access.
+    Caller commits. Returns the team names."""
     from models import TaskTeam
     em = (email or "").strip().lower()
     if not em:
@@ -6516,6 +6522,7 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
     # Management. Items owns the transition; we stamp the counts on the log entry.
     items_returned = None
     teams_left = []
+    cleared, access = {}, {}
     handover = None
     if did_change and body.status == "offboarded" and row.work_email:
         from routers.items import force_return_person
@@ -6545,9 +6552,13 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
         # to their supervisor, or to the fallback address if they have none
         # (Sagar, Sept 2 2026). See task_projects.resolve_handover_target.
         from routers.task_projects import handover_person, resolve_handover_target
+        # Not when the address still works here on another People record
+        # (12/22/2026): their work, teams and projects stay with them.
+        import leaver_cleanup
+        still_here = leaver_cleanup.works_elsewhere(db, row)
         to_email = resolve_handover_target(db, row.work_email,
                                            (off_block or {}).get("handoverTo", ""))
-        if to_email:
+        if to_email and not still_here:
             handover = handover_person(db, row.work_email, to_email,
                                        include_completed=bool((off_block or {}).get("handoverIncludeCompleted")),
                                        actor=actor)
@@ -6574,9 +6585,29 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
          .delete(synchronize_session=False))
         # Off every Task Team (Charmi, 12/14/2026); the names stay on this
         # status entry so a rehire can be put back by hand.
-        teams_left = leave_task_teams(db, row.work_email)
+        teams_left = [] if still_here else leave_task_teams(db, row.work_email)
         if entry is not None and teams_left:
             entry["teamsLeft"] = teams_left
+        # Projects, shift teams, portfolios, followed tasks, Egnyte sign-in
+        # (Pranshu, 12/22/2026). Its own savepoint: the offboarding goes on.
+        try:
+            with db.begin_nested():
+                cleared = {} if still_here else leaver_cleanup.clear(db, row.work_email, to_email)
+            if entry is not None and any(cleared.values()):
+                entry["cleared"] = cleared
+        except Exception as e:   # noqa: BLE001
+            print(f"[hr] leaver clean-up skipped for {row.id}: {e}")
+        # Job role and Access Groups (Pranshu, 12/22/2026). A failure is said
+        # on the exit (apply_separation_now), never passed over.
+        try:
+            if not still_here:
+                with db.begin_nested():
+                    access = leaver_cleanup.drop_access(db, row, actor)
+                if entry is not None and access:
+                    entry["access"] = access
+        except Exception as e:   # noqa: BLE001
+            access = {"error": True}
+            print(f"[hr] access not removed for {row.id}: {e}")
     row.status = body.status
     row.status_log = log
     row.updated_at = now
@@ -6655,7 +6686,9 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
     # a minute later (auth._external_record keeps its answer for 60 seconds).
     if did_change and row.work_email and "offboarded" in (body.status, prev_status):
         import auth
+        import leaver_cleanup
         auth.invalidate_external_cache(row.work_email)
+        leaver_cleanup.forget([row.work_email])
     if did_change and row.m365_id and body.status in ("active", "onboarding") \
             and prev_status in ("inactive", "offboarded"):
         # Coming back from inactive/left - restore sign-in (best-effort). Only
@@ -6673,7 +6706,7 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
         egnyte_wiring.place_folder_later(row.id)
 
     return {**_serialize(row, db=db), "m365": m365, "items": items_returned, "handover": handover,
-            "teamsLeft": teams_left}
+            "teamsLeft": teams_left, "cleared": cleared, "access": access}
 
 
 # ---------------------------------------------------------------------------

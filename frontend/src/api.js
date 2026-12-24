@@ -595,6 +595,8 @@ export const api = {
   taskAiRephrase: (data) => req("/task-ai/rephrase", { method: "POST", body: JSON.stringify(data), timeoutMs: 120000 }),
   taskAiStatus: () => req("/task-ai/status"),
   getTaskAttachments: (id) => req(`/tasks/${id}/attachments`),
+  // The files of up to 500 tasks in one read (the Files view).
+  getTaskAttachmentsOf: (taskIds) => req("/tasks/attachments/list", { method: "POST", body: JSON.stringify({ taskIds }) }),
   addTaskAttachment: (id, data) => req(`/tasks/${id}/attachments`, { method: "POST", body: JSON.stringify(data) }),
   deleteTaskAttachment: (aid) => req(`/tasks/attachments/${aid}`, { method: "DELETE" }),
   // File versions + Egnyte links (Oct 22 2026) - routers/tasks.py.
@@ -1655,6 +1657,7 @@ export const api = {
   mySignConsent:      (pid, data) => req(`/esign/mine/${pid}/consent`, { method: 'POST', body: JSON.stringify(data) }),
   mySignOtpRequest:   (pid, data) => req(`/esign/mine/${pid}/otp/request`, { method: 'POST', body: JSON.stringify(data) }),
   mySignOtpVerify:    (pid, data) => req(`/esign/mine/${pid}/otp/verify`, { method: 'POST', body: JSON.stringify(data) }),
+  mySignProgress:     (pid, data, opts = {}) => req(`/esign/mine/${pid}/progress`, { method: 'POST', body: JSON.stringify(data), ...opts }),
   mySignSubmit:       (pid, data) => req(`/esign/mine/${pid}/sign`, { method: 'POST', body: JSON.stringify(data) }),
   mySignDecline:      (pid, data) => req(`/esign/mine/${pid}/decline`, { method: 'POST', body: JSON.stringify(data) }),
   // Approvers and certified-delivery recipients do NOT sign - they act.
@@ -2232,7 +2235,7 @@ export const api = {
   getTaskTablePrefs:   ()             => req("/task-prefs"),
   saveTaskTablePrefs:  (table, data)  => req(`/task-prefs/${encodeURIComponent(table)}`, { method: "PUT", body: JSON.stringify(data) }),
   resetTaskTablePrefs: (table)        => req(`/task-prefs/${encodeURIComponent(table)}`, { method: "DELETE" }),
-  resetAllTaskTablePrefs: ()          => req("/task-prefs", { method: "DELETE" }),
+  resetTaskTableColumns: ()           => req("/task-prefs/reset-columns", { method: "POST" }),
 
   // Guided-tour "seen" state - server-side so it follows the PERSON, not the
   // browser (a localStorage flag re-triggered the auto-tour on every new
@@ -2274,6 +2277,9 @@ export const api = {
   // ── Weather widget (Sep 29) - Open-Meteo through the API, see routers/weather.py ──
   weather:          (lat, lon, units = 'imperial') => req(`/weather?lat=${lat}&lon=${lon}&units=${units}`),
   weatherPlaces:    (q)         => req(`/weather/places?q=${encodeURIComponent(q)}`),
+  // Markets & Rates (12/21/2026) - backend/routers/markets.py
+  markets:          ()          => req('/markets'),
+  saveRefiSpread:   (pct)       => req('/markets/refi-spread', { method: 'PUT', body: JSON.stringify({ pct }) }),
   weatherPlaceName: (lat, lon)  => req(`/weather/place-name?lat=${lat}&lon=${lon}`),
 
   // ── Timecard Notes column (Charmi, Sep 29) - manager/HR note per day; read
@@ -2321,8 +2327,10 @@ export const api = {
     req(`/accounting/manual-entries?from=${from}&to=${to}${locations.length ? `&locations=${encodeURIComponent(locations.join(','))}` : ''}${journals.length ? `&journals=${encodeURIComponent(journals.join(','))}` : ''}${user ? `&user=${encodeURIComponent(user)}` : ''}${edited ? '' : '&edited=false'}`, { timeoutMs: 120_000 }),
   getAccountingFluxNotes:  (entity, period) => req(`/accounting/flux-notes?entity=${encodeURIComponent(entity || 'all')}&period=${encodeURIComponent(period)}`),
   saveAccountingFluxNote:  (body)           => req('/accounting/flux-notes', { method: 'PUT', body: JSON.stringify(body) }),
-  // 10/27 item 18: Schedule C (Draft) account-to-line mapping, kept in Nexus only. entity '' = every entity.
-  getAccountingTaxLines:   (form = 'schedule_c', entity = '') => req(`/accounting/tax-lines?form=${encodeURIComponent(form)}${entity ? `&entity=${encodeURIComponent(entity)}` : ''}`),
+  // Accounting > Tax Returns (Neil, 12/22/2026): what each company files, the CPA's numbers, notes and estimates, and a person's own line for an account.
+  getAccountingTaxReturns: (year)           => req(`/accounting/tax-returns?year=${year}`),
+  saveAccountingTaxProfile: (code, body)    => req(`/accounting/tax-returns/profiles/${encodeURIComponent(code)}`, { method: 'PUT', body: JSON.stringify(body) }),
+  saveAccountingTaxReturn: (code, year, body) => req(`/accounting/tax-returns/${encodeURIComponent(code)}/${year}`, { method: 'PUT', body: JSON.stringify(body) }),
   saveAccountingTaxLines:  (body)           => req('/accounting/tax-lines', { method: 'PUT', body: JSON.stringify(body) }),
 
   // ── Accounting, Oct 2 (Charmi and Neil, 10/01 call) ──
@@ -2691,6 +2699,8 @@ export const api = {
   getAskOffsets:       (entryIds) => req(`/accounting/ask/offsets?entries=${encodeURIComponent(entryIds.join(','))}`, { timeoutMs: 120_000 }),
   getAskGlAccounts:    ()         => req('/accounting/ask/gl-accounts'),
   saveAskNote:         (body)     => req('/accounting/ask/lines/note', { method: 'PUT', body: JSON.stringify(body) }),
+  // Who Should Answer a line (Neil, 12/21/2026): Nexus only, never sent to Intacct.
+  saveAskAnswerBy:     (body)     => req('/accounting/ask/lines/answer-by', { method: 'PUT', body: JSON.stringify(body) }),
   proposeAskReclass:   (body)     => req('/accounting/ask/lines/reclass', { method: 'POST', body: JSON.stringify(body) }),
   sendBackAskReclass:  (id, note = '') => req(`/accounting/ask/reviews/${encodeURIComponent(id)}/send-back`, { method: 'POST', body: JSON.stringify({ note }) }),
   pushAskReclass:      (id, previewId = '') => req(`/accounting/ask/reviews/${encodeURIComponent(id)}/push`, { method: 'POST', body: JSON.stringify({ previewId }), timeoutMs: 120_000 }),
@@ -2698,8 +2708,16 @@ export const api = {
   // a preview first, then the push of exactly that preview, and its log.
   previewAskPush:      (ids)      => req('/accounting/ask/reviews/preview', { method: 'POST', body: JSON.stringify({ ids }), timeoutMs: 120_000 }),
   pushAskBatch:        (previewId, ids) => req('/accounting/ask/reviews/push', { method: 'POST', body: JSON.stringify({ previewId, ids }), timeoutMs: 180_000 }),
+  pushAskNow:          (ids)      => req('/accounting/ask/reviews/push-now', { method: 'POST', body: JSON.stringify({ ids }), timeoutMs: 300_000 }),
+  markAskChecked:      (id)       => req(`/accounting/ask/reviews/${id}/checked`, { method: 'POST' }),
   getAskPushLog:       (reviewId = '') => req(`/accounting/ask/push-log${reviewId ? `?review=${encodeURIComponent(reviewId)}` : ''}`),
   exportAskReclasses:  (id = '')  => reqBlob(`/accounting/ask/reviews/export.csv${id ? `?id=${encodeURIComponent(id)}` : ''}`),
+  // Push Reclasses as its own page (Neil, 12/21/2026): what waits, the push
+  // history, and Undo / Edit & Push Again (they stage; the push is the one above).
+  getAskPushReady:     ()         => req('/accounting/ask/push-ready'),
+  getAskPushHistory:   (p = {})   => req(`/accounting/ask/push-history?${new URLSearchParams(Object.entries(p).filter(([, v]) => v !== '' && v !== null && v !== undefined))}`),
+  undoAskPush:         (id)       => req(`/accounting/ask/push-log/${encodeURIComponent(id)}/undo`, { method: 'POST', timeoutMs: 120_000 }),
+  editAskPush:         (id, body) => req(`/accounting/ask/push-log/${encodeURIComponent(id)}/edit`, { method: 'POST', body: JSON.stringify(body), timeoutMs: 120_000 }),
   // ── Dashboard Essentials tiles (Oct 7): My Work, My Team, Announcements.
   //    routers/my_work.py, my_team.py (supervisor+), announcements.py.
   //    My Day reads getMyBriefing / actOnMyBriefing; My Time reads
@@ -2764,6 +2782,7 @@ export const api = {
   getPaperworkOf:      (email) => req(`/hr/paperwork?email=${encodeURIComponent(email || '')}`),
   setPaperworkOnFile:  (id, onFile = true) => req(`/hr/employees/${id}/paperwork-on-file`, { method: 'POST', body: JSON.stringify({ on_file: onFile }) }),
   getAddedWording:     (eid, tid) => req(`/hr/life-events/${eid}/added/${encodeURIComponent(tid)}/wording`),
+  uploadAddedDocument: (eid, file) => { const fd = new FormData(); fd.append('file', file); return req(`/hr/life-events/${eid}/added/upload`, { method: 'POST', body: fd, timeoutMs: 120_000 }); },
   saveAddedWording:    (eid, tid, content) => req(`/hr/life-events/${eid}/added/${encodeURIComponent(tid)}/wording`, { method: 'PUT', body: JSON.stringify({ content }) }),
   regeneratePacket:    (eid) => req(`/hr/life-events/${eid}/regenerate`, { method: 'POST' }),
   packetDocumentPdf:   (eid, did) => reqBlob(`/hr/life-events/${eid}/documents/${did}/pdf`),
@@ -3426,6 +3445,22 @@ export const api = {
   perfGoalCheckin: (id, data) => req(`/performance/goals/${encodeURIComponent(id)}/checkins`, { method: "POST", body: JSON.stringify(data) }),
   perfGoalArchive: (id, restore = false) => req(`/performance/goals/${encodeURIComponent(id)}/archive?restore=${restore ? "true" : "false"}`, { method: "POST" }),
   perfTeam: () => req("/performance/team"),
+  perfPeople: () => req("/performance/people"),
+  perfPeopleNumbers: () => req("/performance/people/numbers"),
+  // The teammate's page, goals answered, wins and KPIs (12/21/2026) - perf_wins.py, perf_kpis.py.
+  perfHome: () => req("/performance/home"),
+  perfWinAdd: (text) => req("/performance/wins", { method: "POST", body: JSON.stringify({ text }) }),
+  perfWinRemove: (id) => req(`/performance/wins/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  perfGoalAccept: (id) => req(`/performance/goals/${encodeURIComponent(id)}/accept`, { method: "POST" }),
+  perfGoalTalk: (id, note = "") => req(`/performance/goals/${encodeURIComponent(id)}/talk`, { method: "POST", body: JSON.stringify({ note }) }),
+  perfGoalCelebrated: (id, note = "") => req(`/performance/goals/${encodeURIComponent(id)}/celebrated`, { method: "POST", body: JSON.stringify({ note }) }),
+  perfKpiOptions: (people = [], site = "") => req(`/performance/kpi-options?${new URLSearchParams({ people: people.join(","), site }).toString()}`),
+  perfKpiRoles: () => req("/performance/kpi-roles"),
+  perfPersonKpis: (person = "") => req(`/performance/person-kpis?person=${encodeURIComponent(person || "")}`),
+  perfKpiGive: (data) => req("/performance/kpi-targets", { method: "POST", body: JSON.stringify(data) }),
+  perfKpiEnd: (id) => req(`/performance/kpi-targets/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  perfOneOnOneAsk: (note = "") => req("/performance/one-on-ones/ask", { method: "POST", body: JSON.stringify({ note }) }),
+  perfReviewSecond: (id, data) => req(`/performance/reviews/${encodeURIComponent(id)}/second`, { method: "PUT", body: JSON.stringify(data) }),
   perfOneOnOnes: () => req("/performance/one-on-ones"),
   perfOneOnOne: (id) => req(`/performance/one-on-ones/${encodeURIComponent(id)}`),
   perfOneOnOneCreate: (data) => req("/performance/one-on-ones", { method: "POST", body: JSON.stringify(data), timeoutMs: 60000 }),
@@ -3650,6 +3685,15 @@ export const api = {
   // MRI / MRE > Untracked Recurring (12/01/2026): what posts most months and has no line.
   getMreCoverage:      () => req('/accounting/mre/coverage', { timeoutMs: 60_000 }),
   getLeasingCoverage:  () => req('/accounting/leasing/coverage', { timeoutMs: 60_000 }),
+  // Reclassify Transactions (Neil, 12/18/2026; routers/accounting_reclassify.py):
+  // any account's lines, many at once, through AMA's own preview and push
+  // (previewAskPush / pushAskBatch).
+  getReclassifyAccounts: (p = {}) => req(`/accounting/reclassify/accounts?${new URLSearchParams(Object.entries(p).filter(([, v]) => v))}`, { timeoutMs: 60_000 }),
+  getReclassifyLines:  (p = {}) => req(`/accounting/reclassify/lines?${new URLSearchParams(Object.entries(p).filter(([, v]) => v !== '' && v !== null && v !== undefined))}`, { timeoutMs: 60_000 }),
+  stageReclassify:     (body) => req('/accounting/reclassify/stage', { method: 'POST', body: JSON.stringify(body), timeoutMs: 120_000 }),
+  getReclassifyHistory: () => req('/accounting/reclassify/batches'),
+  getReclassifyLinesNow: (id) => req(`/accounting/reclassify/batches/${encodeURIComponent(id)}/lines-now`, { timeoutMs: 120_000 }),
+  undoReclassify:      (id) => req(`/accounting/reclassify/batches/${encodeURIComponent(id)}/undo`, { method: 'POST', timeoutMs: 120_000 }),
 };
 
 // Workflows' query strings (Oct 28 2026): "" for nothing, "?a=1&b=2" with
@@ -3704,8 +3748,8 @@ export const API_BASE = BASE;
 
 // A candidate's details page (/intake/{token}, Oct 14) - no Nexus login; the
 // link's token is the credential, so these are plain fetches.
-async function _publicIntake(token, init) {
-  const res = await fetch(`${BASE}/hr/intake/public/${encodeURIComponent(token)}`, init);
+async function _publicIntake(token, init, path = '') {
+  const res = await fetch(`${BASE}/hr/intake/public/${encodeURIComponent(token)}${path}`, init);
   if (!res.ok) {
     let detail = '';
     try { detail = (await res.json())?.detail; } catch { /* not JSON */ }
@@ -3717,6 +3761,16 @@ export const fetchPublicIntake = (token) => _publicIntake(token);
 export const submitPublicIntake = (token, values) => _publicIntake(token, {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values }),
 });
+// Upload Documents on that same link, and Edit My Details, which carries the
+// person's own signing token instead (12/22/2026, routers/hire_documents.py).
+export const publicIntake = {
+  upload: (token, id, file) => { const fd = new FormData(); fd.append('file', file); return _publicIntake(token, { method: 'POST', body: fd }, `/files/${encodeURIComponent(id)}`); },
+  removeFile: (token, id) => _publicIntake(token, { method: 'DELETE' }, `/files/${encodeURIComponent(id)}`),
+  showAnother: (token, id) => _publicIntake(token, { method: 'POST' }, `/another/${encodeURIComponent(id)}`),
+  finish: (token) => _publicIntake(token, { method: 'POST' }, '/finish'),
+  editPage: (token) => _publicIntake(token, undefined, '/edit'),
+  editSave: (token, values) => _publicIntake(token, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values }) }, '/edit'),
+};
 
 // A login shared OUTSIDE Nexus (/vault-share/{token}, 11/13/2026): no login -
 // the emailed link plus a one-time code (routers/vault_share.py).
@@ -4206,6 +4260,11 @@ api.nexusMcpOauthApprove = (reqToken, allow, canWrite = false) => req('/nexus-mc
 api.nexusMcpGrantRevoke = (id) => req(`/nexus-mcp/grants/${encodeURIComponent(id)}`, { method: 'DELETE' });
 // Settings > Hiring & Onboarding > Employee Handbook (Neil, 12/02/2026): the link California employees open from My Documents.
 api.employeeHandbook = () => req('/hr/employee-handbook');
+api.documentsWanted = () => req('/hr/documents-wanted');
+api.documentsWantedSave = (lists) => req('/hr/documents-wanted', { method: 'PUT', body: JSON.stringify({ lists }) });
+api.saveWantedDocs = (eid, rows) => req(`/hr/life-events/${eid}/wanted-docs`, { method: 'PUT', body: JSON.stringify({ rows }) });
+api.retryHireFiles = (eid) => req(`/hr/life-events/${eid}/hire-files/retry`, { method: 'POST' });
+api.hireFileUrl = (fid) => req(`/hr/hire-files/${fid}/url`);
 api.employeeHandbookSave = (url) => req('/hr/employee-handbook', { method: 'PUT', body: JSON.stringify({ url }) });
 api.myHrHandbook = () => req('/myhr/handbook');   // the handbook folder's files; each opens through myhrEgnyteFile
 // Asset Management placed from a Google Maps link (Neil, 12/02/2026): the work-site reader behind the asset edit gate.
@@ -4432,3 +4491,9 @@ api.saveAssetMapLink = (id, link) => req(`/property-assets/${encodeURIComponent(
   .then((r) => { _getCache.delete('/property-assets/place-index'); return r; });
 // What's New > Builders (Neil, 12/16/2026): who built Nexus, counted from git by the API deploy. Administrators only.
 api.whatsNewBuilders = () => req('/whats-new/builders');
+// What's New > Release (Neil, 12/21/2026): is dev ready for production - Super Administrators only, read only.
+api.whatsNewRelease = () => req('/whats-new/release');
+// Ask My Accountant's slide-out and entry editor (Neil, 12/22/2026, routers/accounting_ask_review.py): the changes
+// Nexus keeps on one entry's lines, and a saved change taken back before it is pushed.
+api.getAskEntryChanges = (entryId) => req(`/accounting/ask/entries/${encodeURIComponent(entryId)}/changes`);
+api.withdrawAskReclass = (id) => req(`/accounting/ask/reviews/${encodeURIComponent(id)}/withdraw`, { method: 'POST' });

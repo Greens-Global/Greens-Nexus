@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   Activity, ArrowLeftRight, Banknote, BookOpen, Building2, Calculator, ChartColumn, CheckSquare, CreditCard, Database, FileStack, FileText,
   Hammer, HandCoins, Handshake, KeyRound, Landmark, LayoutGrid, Library, ListChecks, MessageCircleQuestion, PieChart, Receipt,
-  ReceiptText, Scale, ShieldCheck, Split, Target, TrendingUp, Upload, UserPen, Users, Wallet, Wrench,
+  ReceiptText, Scale, ShieldCheck, Shuffle, Split, Target, TrendingUp, Upload, UserPen, Users, Wallet, Wrench,
 } from 'lucide-react';
 import { api } from '../api';
 import { useRole } from '../contexts/RoleContext';
@@ -53,6 +53,12 @@ const AllocationsTab = screen(() => import('../components/accounting/Allocations
 const ManagementFeesTab = screen(() => import('../components/accounting/ManagementFeesTab'));
 // Oct 15 (Neil): AMA is Ask My Accountant; the agreements are Management Fees.
 const AskAccountantTab = screen(() => import('../components/accounting/AskAccountantTab'));
+// 12/22/2026 (Neil, 12/18): Reclassify Transactions - many lines to a new account at once.
+const ReclassifyTab = screen(() => import('../components/accounting/ReclassifyTab'));
+// 12/22/2026 (Neil): Tax Returns - every company's return from our books, checked against the CPA's.
+const TaxReturns = screen(() => import('../components/accounting/tax/TaxReturns'));
+// Push Reclasses, Ask My Accountant's own page (Neil, 12/21/2026: "turn this into a totally different page").
+const AmaPushPage = screen(() => import('../components/accounting/AmaPushPage'));
 // Oct 15 (Charmi + Neil): Profitability and Employee Compensation under Reporting.
 const ProfitabilityReport = screen(() => import('../components/accounting/ProfitabilityReport'));
 const CompensationReport = screen(() => import('../components/accounting/CompensationReport'));
@@ -187,19 +193,7 @@ const BASE_TABS = [
       // Oct 23 (Neil, CR-09): QuickBooks' Payroll Summary, from the PYRJ import.
       { key: 'payroll-summary', label: 'Payroll Summary', Icon: ReceiptText },
     ] },
-    // 10/27 item 18 (Neil, Viral): tax forms from the ledger - Schedule C
-    // first; the rest 11/19/2026 (Charmi: "We need Sch C, Sch E, 1040, 1065,
-    // form 568, 1120"), one engine (accounting/taxForms/).
-    { key: 'grp-tax', label: 'Tax', Icon: Landmark, items: [
-      rpt('schedule-c', 'Schedule C (Draft)', FileText),
-      rpt('schedule-e', 'Schedule E (Draft)', FileText),
-      rpt('tax-1040', 'Form 1040 (Draft)', FileText),
-      rpt('tax-1065', 'Form 1065 (Draft)', FileText),
-      rpt('tax-1065-l', 'Form 1065 Schedule L (Draft)', FileText),
-      rpt('tax-568', 'CA Form 568 (Draft)', FileText),
-      rpt('tax-1120', 'Form 1120 (Draft)', FileText),
-      rpt('tax-1120-l', 'Form 1120 Schedule L (Draft)', FileText),
-    ] },
+    { key: 'tax-returns', label: 'Tax Returns', Icon: Calculator },
   ] },
   // 11/11/2026 (picture 2): the day-to-day working tools, not reports - full
   // names. Management Fees is placed here by REPORT_MENU_PLACEMENT.
@@ -213,6 +207,10 @@ const BASE_TABS = [
     // Oct 15 (Neil: "AMA means Ask My Accountant"): questions on ledger lines
     // and the lines parked on the Ask My Accountant account.
     { key: 'ama', label: 'Ask My Accountant', Icon: MessageCircleQuestion },
+    // 12/22/2026 (Neil, 12/18; Urmi): QuickBooks' Reclassify Transactions - any
+    // account's lines, many at once, through AMA's own preview and push.
+    // Accounting at Full only.
+    { key: 'reclassify', label: 'Reclassify Transactions', Icon: Shuffle },
     // Oct 2 (Charmi and Neil, 10/01 call): a budget per entity and year.
     { key: 'budget', label: 'Budgets', Icon: Calculator },
   ] },
@@ -279,9 +277,13 @@ function placeItems(items, placement = REPORT_MENU_PLACEMENT) {
 }
 const TABS = placeItems(BASE_TABS);
 // Every `rpt-` key (a statement or a quick view) is Reports, open to a limited person too.
-const LIMITED_TABS = ['reports', 'report-builder', 'packages', 'mri', 'mre', 'loans', 'budget', 'partners', 'customers', 'imports', 'ama', 'mgmt-fees', 'profitability', 'gl-accounts', 'entities', 'manual-je', 'recurring'];
+const LIMITED_TABS = ['reports', 'report-builder', 'packages', 'mri', 'mre', 'loans', 'budget', 'partners', 'customers', 'imports', 'ama', 'mgmt-fees', 'profitability', 'gl-accounts', 'entities', 'manual-je', 'recurring', 'tax-returns'];
 // Links made before a rename still land; a group's own key opens its first item.
-const ALIAS = { leasing: 'mri', financing: 'loans' };
+const ALIAS = { leasing: 'mri', financing: 'loans',
+  // The eight draft tax reports became Tax Returns (Neil, 12/22/2026).
+  ...Object.fromEntries(['schedule-c', 'schedule-e', 'tax-1040', 'tax-1065', 'tax-1065-l', 'tax-568', 'tax-1120', 'tax-1120-l'].map((k) => [`rpt-${k}`, 'tax-returns'])) };
+// Tax Returns: `tax-returns:<year>` and `tax-returns:<year>:<entity>` (read through the entity scope, so open to a limited person too).
+const isTax = (key) => String(key || '').split(':')[0] === 'tax-returns';
 const leafKeys = (items) => items.flatMap((t) => (t.items ? leafKeys(t.items) : [t.key]));
 /**
  * The statements screen (ReportsTab): a `rpt-` key. Oct 23 (Neil, item 05):
@@ -293,7 +295,9 @@ const isReports = (key) => String(key || '').startsWith('rpt-');
 // The part before any `:` - an activity report's account rides after it.
 const rptKey = (key) => (String(key || '').startsWith('rpt-') ? key.slice(4).split(':')[0] : null);
 /** The menu item a sub key lights: `rpt-bank-activity:11310` lights Bank Activity. */
-const menuKey = (key) => (String(key || '').startsWith('rpt-') ? key.split(':')[0] : entityOf(key) ? 'entities' : key);
+// Push Reclasses (`ama-push`) is a page of Ask My Accountant: it lights AMA and opens wherever AMA does.
+const AMA_PUSH = 'ama-push';
+const menuKey = (key) => (String(key || '').startsWith('rpt-') ? key.split(':')[0] : entityOf(key) ? 'entities' : isTax(key) ? 'tax-returns' : key === AMA_PUSH ? 'ama' : key);
 
 /** The statement a `rpt-` key opens: its own, or its quick view's. Unknown -> null. */
 const reportOf = (key) => {
@@ -312,11 +316,11 @@ const SCREEN_OF = {
   dashboard: OverviewTab, reporting: ReportCenter, overview: OverviewTab, cash: CashTab, performance: PerformanceTab, close: CloseTab, reports: ReportCenter,
   'report-builder': ReportBuilder, packages: PackagesTab, mri: MriTab, loans: LoansTab, pfs: PfsTab, data: DataTab,
   intercompany: DataTab, investments: DataTab, access: AccessTab, budget: BudgetTab, partners: PartnersTab,
-  customers: PartnersTab, allocations: AllocationsTab, mre: MreTab, imports: ImportHub, ama: AskAccountantTab,
+  customers: PartnersTab, allocations: AllocationsTab, mre: MreTab, imports: ImportHub, ama: AskAccountantTab, reclassify: ReclassifyTab, [AMA_PUSH]: AmaPushPage,
   'mgmt-fees': ManagementFeesTab, profitability: ProfitabilityReport, compensation: CompensationReport,
   'payroll-summary': PayrollSummary, 'gl-accounts': GlAccountsTab, entities: EntitiesTab, 'manual-je': ManualJournalEntries, recurring: RecurringOverview,
 };
-const screenOf = (key) => (isReports(key) ? ReportsTab : journalOf(key) ? JournalTab : entityOf(key) ? EntityPage : SCREEN_OF[key]);
+const screenOf = (key) => (isReports(key) ? ReportsTab : journalOf(key) ? JournalTab : entityOf(key) ? EntityPage : isTax(key) ? TaxReturns : SCREEN_OF[key]);
 
 export default function Accounting({ activeSub, onSubChange }) {
   // The accounting app is its own grant ("Nexus Accounting App" in Roles &
@@ -378,7 +382,7 @@ export default function Accounting({ activeSub, onSubChange }) {
   const dashDensity = dashDensityOf(prefs);
   // Data, Intercompany and Investments are the editable reference grids (editors and up).
   const allowed = (key) => (key === 'pfs' ? canPfs : journalOf(key) || entityOf(key) ? true : limited ? LIMITED_TABS.includes(key) || !!reportOf(key)
-    : (!['data', 'intercompany', 'investments'].includes(key) || canEdit) && (key !== 'access' || canManage) && (key !== 'compensation' || canManage) && (key !== 'payroll-summary' || canPayrollSummary));
+    : (!['data', 'intercompany', 'investments'].includes(key) || canEdit) && (key !== 'access' || canManage) && (key !== 'compensation' || canManage) && (key !== 'reclassify' || canManage) && (key !== 'payroll-summary' || canPayrollSummary));
   // Groups (and the flyouts inside them) keep only the items this person may
   // open; an empty one goes, and a top-level group left with one item is a
   // plain tab under the group's name.
@@ -399,7 +403,7 @@ export default function Accounting({ activeSub, onSubChange }) {
   };
   const wanted = group ? firstOf(group) : (ALIAS[activeSub] || activeSub);
   // Any statement or quick view lands, in the menu or not (an old rpt-pnl link).
-  const reachable = (k) => leaves.includes(k) || (!!reportOf(k) && allowed(k)) || (!!entityOf(k) && leaves.includes('entities'));
+  const reachable = (k) => leaves.includes(k) || (!!reportOf(k) && allowed(k)) || (!!entityOf(k) && leaves.includes('entities')) || (isTax(k) && leaves.includes('tax-returns')) || (k === AMA_PUSH && leaves.includes('ama'));
   const sub = reachable(wanted) ? wanted : (tabs[0] ? firstOf(tabs[0]) : leaves[0]);
   useEffect(() => { if (access && sub !== activeSub) onSubChange?.(sub); }, [access, sub, activeSub, onSubChange]);
 
@@ -469,6 +473,7 @@ export default function Accounting({ activeSub, onSubChange }) {
       {sub === 'gl-accounts' && <GlAccountsTab />}
       {sub === 'entities' && <EntitiesTab onOpen={(code) => onSubChange?.(`${ENTITY_SUB}${code}`)} />}
       {entityOf(sub) && <EntityPage key={sub} code={entityOf(sub)} onSubChange={onSubChange} />}
+      {isTax(sub) && <TaxReturns sub={sub} onSubChange={onSubChange} canEdit={canEdit} limited={limited} />}
       {journalOf(sub) && <JournalTab key={sub} symbol={journalOf(sub)} />}
       {sub === 'manual-je' && <ManualJournalEntries />}
     </>
@@ -571,6 +576,7 @@ export default function Accounting({ activeSub, onSubChange }) {
             {sub === 'recurring' && <RecurringOverview />}
             {sub === 'imports' && <ImportHub />}
             {sub === 'ama' && <AskAccountantTab canEdit={canEdit} limited />}
+            {sub === AMA_PUSH && <AmaPushPage />}
             {sub === 'mgmt-fees' && <ManagementFeesTab canEdit={canEdit} />}
             {sub === 'profitability' && <ProfitabilityReport limited />}
           </Suspense>
@@ -601,6 +607,8 @@ export default function Accounting({ activeSub, onSubChange }) {
                 {sub === 'recurring' && <RecurringOverview />}
                 {sub === 'imports' && <ImportHub />}
                 {sub === 'ama' && <AskAccountantTab canEdit={canEdit} />}
+                {sub === AMA_PUSH && <AmaPushPage />}
+                {sub === 'reclassify' && canManage && <ReclassifyTab />}
                 {sub === 'mgmt-fees' && <ManagementFeesTab canEdit={canEdit} />}
                 {sub === 'profitability' && <ProfitabilityReport />}
                 {sub === 'compensation' && canManage && <CompensationReport />}

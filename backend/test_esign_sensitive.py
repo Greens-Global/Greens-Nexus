@@ -216,6 +216,84 @@ class SensitiveFieldTests(unittest.TestCase):
         finally:
             db.close()
 
+    # ── answers saved before signing ────────────────────────────────────────
+
+    def _save(self, token, values):
+        return self.client.post(f"/esign/public/{token}/progress", json={"field_values": values})
+
+    def test_progress_comes_back_and_keeps_private_answers_private(self):
+        rid, parties = self._open_sensitive()
+        _, token, email, _ = parties[0]
+        ids = [f["id"] for f in SENSITIVE_FIELDS if f["role"] == "a"]
+        ssn = next(f["id"] for f in SENSITIVE_FIELDS if f.get("format") == "ssn")
+        plain = next(f["id"] for f in SENSITIVE_FIELDS
+                     if f["role"] == "a" and f["type"] == "text" and not f.get("sensitive"))
+        self.assertIn(ssn, ids)
+        # Half a number is not kept; a box that is not theirs is dropped.
+        self.assertEqual(self._save(token, {plain: "Ana", ssn: "123-4", "not-mine": "x"}).status_code, 200)
+        self.assertEqual(self._req(rid)[1].draft_values, {plain: "Ana"})
+        self.assertEqual(self._save(token, {plain: "Ana", ssn: GOOD_SSN}).status_code, 200)
+        stored = self._req(rid)[1].draft_values
+        self.assertTrue(stored[ssn].startswith("enc:"))
+        self.assertNotIn(GOOD_SSN, json.dumps(stored))
+        r = self.client.get(f"/esign/public/{token}")
+        self.assertEqual(r.json()["myValues"], {plain: "Ana"})
+        self.assertTrue(r.json()["savedMasks"][ssn].endswith(GOOD_SSN[-4:]))
+        self.assertNotIn(GOOD_SSN, r.text)
+        # Left out = still saved; sent blank = cleared.
+        self._save(token, {plain: "Ana B"})
+        self.assertIn(ssn, self._req(rid)[1].draft_values)
+        self._save(token, {plain: "Ana B", ssn: ""})
+        self.assertNotIn(ssn, self._req(rid)[1].draft_values)
+
+    def test_a_saved_private_answer_signs_and_the_draft_is_gone(self):
+        rid, parties = self._open_sensitive()
+        _, token, _, _ = parties[0]
+        values = {f["id"]: GOOD_VALUES[f["id"]] for f in SENSITIVE_FIELDS if f["id"] in GOOD_VALUES}
+        self.assertEqual(self._save(token, values).status_code, 200)
+        private = {f["id"] for f in SENSITIVE_FIELDS if f.get("sensitive")}
+        r = self._sign(token, {k: v for k, v in values.items() if k not in private})
+        self.assertEqual(r.status_code, 200, r.text)
+        party = self._req(rid)[1]
+        self.assertEqual(party.draft_values, {})
+        self.assertEqual(set(values) - set(party.field_values), set())
+        self.assertGreaterEqual(self._save(token, values).status_code, 400)
+
+    def test_progress_needs_the_gates_and_never_follows_a_new_email(self):
+        rid = self._send(SENSITIVE_FIELDS).json()["id"]
+        _, token, email, pid = self._parties(rid)[0]
+        plain = next(f["id"] for f in SENSITIVE_FIELDS
+                     if f["role"] == "a" and f["type"] == "text" and not f.get("sensitive"))
+        self.assertGreaterEqual(self._save(token, {plain: "Ana"}).status_code, 400)
+        self._clear_gates(token, email)
+        self.assertEqual(self._save(token, {plain: "Ana"}).status_code, 200)
+        db = database.SessionLocal()
+        try:
+            req = db.query(models.HrSignRequest).filter(models.HrSignRequest.id == rid).first()
+            party = db.query(models.HrSignParty).filter(models.HrSignParty.id == pid).first()
+            esign.reroute_party(db, req, party, email="someone.else@partner.example", by="t@x.com")
+            db.commit()
+            self.assertEqual(party.draft_values, {})
+        finally:
+            db.close()
+
+    def test_voiding_clears_what_was_typed(self):
+        rid, parties = self._open_sensitive()
+        self._save(parties[0][1], {"zip": "92626", "ssn": GOOD_SSN})
+        self.assertTrue(self._req(rid)[1].draft_values)
+        r = self.client.post(f"/esign/requests/{rid}/void", json={"reason": "Wrong person"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self._req(rid)[1].draft_values, {})
+
+    def test_a_signature_is_drawn_without_its_blank_pad(self):
+        from PIL import Image as PILImage
+        pad = PILImage.new("RGBA", (1320, 432), (0, 0, 0, 0))
+        pad.paste((17, 24, 39, 255), (20, 100, 320, 200))
+        buf = io.BytesIO()
+        pad.save(buf, "PNG")
+        self.assertEqual(PILImage.open(io.BytesIO(esign._trimmed_signature(buf.getvalue()))).size, (300, 100))
+        self.assertEqual(esign._trimmed_signature(b"not a picture"), b"not a picture")
+
     # ── the formats module ──────────────────────────────────────────────────
 
     def test_formats_check_and_mask(self):

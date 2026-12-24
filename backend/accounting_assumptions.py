@@ -271,7 +271,9 @@ AMA_RECLASS_MODE = (os.getenv("NEXUS_AMA_RECLASS_MODE") or "edit_original").stri
 # a push may ever take. The step is the default here, so it goes live with a
 # release; the setting on the server still overrides it.
 AMA_PUSH_BATCH_MAX = 200
-AMA_PUSH_BATCH_LIMIT = min(AMA_PUSH_BATCH_MAX, max(1, _env_int("NEXUS_AMA_PUSH_BATCH_LIMIT", 5)))
+# 12/23/2026 (Visesh, Neil's last step): 200. One press reads and pushes the
+# lines in turns of PUSH_NOW_MAX (routers/accounting_ask_review.py).
+AMA_PUSH_BATCH_LIMIT = min(AMA_PUSH_BATCH_MAX, max(1, _env_int("NEXUS_AMA_PUSH_BATCH_LIMIT", 200)))
 
 # CR-13 (assumption, Charmi to confirm): how long a preview stays good for a
 # push. Chosen 15 minutes - long enough to read it, short enough to be fresh

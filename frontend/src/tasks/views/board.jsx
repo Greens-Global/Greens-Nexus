@@ -162,6 +162,16 @@ export default function BoardView({
   );
   const customStatusIds = useMemo(() => new Set(projectStatuses.map((s) => s.id)), [projectStatuses]);
   const statuses = useMemo(() => [...STATUS_ORDER, ...projectStatuses.map((s) => s.id)], [projectStatuses]);
+  // A card in a status that belongs to another project (My Tasks, a second
+  // project's board) still gets its column, after the board's own - it used to
+  // be left off the board. Missed is the system's own and never a column.
+  const otherStatuses = useMemo(() => {
+    const known = new Set([...statuses, 'missed']);
+    return [...new Set(visible.map((t) => t.status))].filter((s) => s && !known.has(s));
+  }, [visible, statuses]);
+  // Whether task `t` may take status `s`: one of the board's, or its own project's.
+  const statusFits = (s, t) => !otherStatuses.includes(s) || t.status === s
+    || statusesForProject(store.customStatuses, effectiveProjectId(t, store.taskById)).some((x) => x.id === s);
   const statusMeta = (key) => STATUS_META[key]
     || (() => { const c = store.customStatuses.find((s) => s.id === key); return c ? { label: c.label, color: c.color, tint: `${c.color}1a` } : { label: key, color: NX.dim, tint: NX.border2 }; })();
 
@@ -185,9 +195,9 @@ export default function BoardView({
         ...(sectionList || []).map((x, i) => ({ key: x.id, label: x.name, color: SECTION_PALETTE[i % SECTION_PALETTE.length], match: (t) => of(t) === x.id })),
       ];
     }
-    return statuses.map((s) => { const m = statusMeta(s); return { key: s, label: m.label, color: m.color, status: true, match: (t) => t.status === s }; });
+    return [...statuses, ...otherStatuses].map((s) => { const m = statusMeta(s); return { key: s, label: m.label, color: m.color, status: true, other: otherStatuses.includes(s), match: (t) => t.status === s }; });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [colKind, today, sectionList, sectionOf, statuses, store.customStatuses]);
+  }, [colKind, today, sectionList, sectionOf, statuses, otherStatuses, store.customStatuses]);
 
   // From Cubby (Neil, 12/14/2026), as on the List (lib.groupTasks): the open
   // tasks that came in from Cubby stand apart from the rest - a row of their
@@ -223,11 +233,18 @@ export default function BoardView({
   // said "Add Section" and Asana sections are a real, different thing that also
   // syncs (Task.section_id) - so the label was claiming to be something it
   // wasn't. Renamed to "Add Column"; the internals keep the older names.
-  const createSection = () => {
-    if (!sectionName.trim()) return;
+  // On a project's board the new status is that project's, not every one's.
+  const createSection = async () => {
+    const label = sectionName.trim();
+    if (!label) return;
     const color = SECTION_PALETTE[store.customStatuses.length % SECTION_PALETTE.length];
-    store.createCustomStatus({ label: sectionName.trim(), color }).catch(() => {});
-    setSectionName(''); setAddingSection(false);
+    try {
+      await store.createCustomStatus({ label, color, projectIds: lockedProjectId ? [lockedProjectId] : [] });
+      setSectionName(''); setAddingSection(false);
+    } catch (e) {
+      // The name stays in the box. A level gate's refusal is a 401.
+      dialog.alert([401, 403].includes(e?.status) ? 'Only a manager can add a column to the board.' : e?.message || 'The column could not be added.');
+    }
   };
 
   const deleteSection = (status) => dialog.confirm(`Delete "${statusMeta(status).label}"? Tasks in it move back to Not Started.`, {
@@ -361,8 +378,8 @@ export default function BoardView({
   const canDrag = (t) => canEditTask(t) && !(colKind === 'due' && (t.completed || awaitingFirstDate(t)));
   // A column that will not take this card: Overdue takes none, and No Date
   // will not take the live occurrence of a repeating series (it keeps its
-  // date - the server refuses it too).
-  const refuses = (col, t) => !!col.noDrop || (colKind === 'due' && col.key === 'none' && !!t && clearingStopsSeries(t));
+  // date - the server refuses it too). Nor does another project's status.
+  const refuses = (col, t) => !!col.noDrop || (!!col.other && !!t && !statusFits(col.key, t)) || (colKind === 'due' && col.key === 'none' && !!t && clearingStopsSeries(t));
 
   // Card `t` into column `col` (and lane `lane`, coming from lane `from`) -
   // a drop, or the card's Move To menu from the keyboard.
@@ -397,7 +414,7 @@ export default function BoardView({
   const moveGroups = (t) => {
     const statusGroup = {
       title: 'Status', current: t.status,
-      options: statuses.map((s) => { const m = statusMeta(s); return { key: s, label: m.label, color: m.color }; }),
+      options: [...statuses, ...otherStatuses.filter((s) => statusFits(s, t))].map((s) => { const m = statusMeta(s); return { key: s, label: m.label, color: m.color }; }),
       onPick: (s) => { if (s !== t.status) Promise.resolve(store.setStatus(t.id, s)).catch(() => {}); },
     };
     if (colKind === 'status' || !canDrag(t) || (colKind === 'section' && t.parentTaskId)) return [statusGroup];
@@ -549,7 +566,7 @@ export default function BoardView({
             <button onClick={() => deleteSection(col.key)} title="Delete Column" style={{ ...btn('ghost'), padding: 4, color: NX.faint }}><Trash2 size={14} /></button>
           )}
           {/* With swimlanes each lane's cell has its own Add. */}
-          {!col.noDrop && !cubby && swimlane === 'none' && (
+          {!col.noDrop && !col.other && !cubby && swimlane === 'none' && (
             <button onClick={() => setAddIn(`all:${col.key}`)} title="Add Task" style={{ ...btn('ghost'), padding: 4, color: NX.faint }}><Plus size={15} /></button>
           )}
           {swimlane === 'none' && (
@@ -686,7 +703,7 @@ export default function BoardView({
                         {tasks.slice(0, MAX_BOARD_CARDS).map((t) => renderCard(t, lane.key))}
                         {tasks.length > MAX_BOARD_CARDS && <MoreCards n={tasks.length - MAX_BOARD_CARDS} />}
                         {addIn === zoneKey && <AddCard onAdd={(title) => addTask(col, lane.key, title)} onCancel={() => setAddIn(null)} />}
-                        {!col.noDrop && !lane.cubby && addIn !== zoneKey && (
+                        {!col.noDrop && !col.other && !lane.cubby && addIn !== zoneKey && (
                           <button onClick={() => setAddIn(zoneKey)} style={{ ...btn('ghost'), justifyContent: 'center', border: `1px dashed ${NX.border}`, fontSize: 11, color: NX.faint, padding: '6px 0' }}><Plus size={12} />Add</button>
                         )}
                       </div>

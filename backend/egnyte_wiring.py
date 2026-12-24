@@ -1062,6 +1062,35 @@ def place_person_folder(emp, db) -> str:
     return dest
 
 
+def rename_person_folder(emp_id: str, was: str) -> str:
+    """A new hire corrected their legal name (12/22/2026): the folder made under
+    the old spelling takes the new one, so their papers stay in one place. A
+    pinned folder, someone else's, or a new name already taken is left alone.
+    Runs in a worker thread. Returns the new path ('' = nothing renamed)."""
+    from types import SimpleNamespace
+    from models import NexusEmployee
+    from services import egnyte as svc
+    if not svc.configured():
+        return ""
+    db = SessionLocal()
+    try:
+        emp = db.query(NexusEmployee).filter(NexusEmployee.id == emp_id).first()
+        if emp is None:
+            return ""
+        old = SimpleNamespace(**{**{c.name: getattr(emp, c.name) for c in emp.__table__.columns}, "display_name": was})
+        found = resolve_person_folder("people.person-folder", old, db)
+        parent, _, leaf = svc.norm(found["folder"] or "").rpartition("/")
+        if not parent or found["source"] in ("override", "discovered") or _fold(leaf) != _fold(was):
+            return ""
+        dest = f"{parent}/{_person_context(emp, db)['person']}"
+        if _exists(dest):
+            return ""
+        svc.move_item(f"{parent}/{leaf}", dest)
+        return dest
+    finally:
+        db.close()
+
+
 def _tell_hr(emp_id: str, title: str, text: str) -> None:
     """A bell to the person's HR (the company's HR contact, else the Super
     Administrators) that opens their Documents tab."""

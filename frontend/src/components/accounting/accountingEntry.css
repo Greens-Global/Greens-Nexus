@@ -1,0 +1,101 @@
+/* A journal entry and Ask My Accountant's slide-out (Neil, 12/22/2026). The
+   sheet wears the Tasks sheet's own classes (tasks/taskSheet/taskSheet.css);
+   what is here is the entry, and the original beside the change. The
+   11/17/2026 rule: hairlines and type, no boxes, no pills. Sizes are on the
+   type scale. */
+
+/* ── The entry's facts, in one line across the top ──────────────────────── */
+.acct-entry-facts { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0; }
+.acct-entry-facts > div { min-width: 0; }
+.acct-entry-facts dt { font-size: var(--fs-meta); color: var(--text-muted); }
+.acct-entry-facts dd { margin: 0; font-size: var(--fs-body); font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+/* ── The lines: every column fits, words wrap ───────────────────────────── */
+.acct-entry-grid { width: 100%; --acct-row-py: 4px; }
+/* The slide-out stands outside .acct-module, so its headings say it here. */
+.acct-lines.acct-entry-grid th, .ama-sheet .acct-lines th { font-size: var(--fs-label); font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-secondary); }
+.acct-entry-grid .icon-btn { padding: 0 !important; min-width: 0; min-height: 0; width: 22px; height: 18px; align-items: center; justify-content: center; }
+.acct-entry-grid th, .acct-entry-grid td { padding-left: 7px; padding-right: 7px; }
+.acct-entry-grid td { overflow-wrap: anywhere; }
+.acct-entry-grid td.acct-num { overflow-wrap: normal; white-space: nowrap; }
+.acct-entry-grid .acct-entry-no { color: var(--text-muted); text-align: right; padding-left: 0; }
+.acct-entry-grid .is-locked td { color: var(--text-muted); }
+@media (max-width: 1700px) { .acct-entry-grid { font-size: var(--fs-label); } .acct-entry-grid th, .acct-entry-grid td { padding-left: 6px; padding-right: 6px; } }
+
+/* A cell that takes a change: the words are the button. */
+.acct-entry-grid td.acct-cell-edit { position: relative; padding: 0; }
+.acct-cell-edit > button:first-child { display: block; width: 100%; min-height: 0; padding: var(--acct-row-py) 7px; border: 0; background: transparent; font: inherit; line-height: 1.35; color: inherit; text-align: left; cursor: text; overflow-wrap: anywhere; }
+.acct-cell-edit > button:first-child:hover { box-shadow: inset 0 0 0 1px var(--wk-brand); }
+/* The keyboard's ring, inside the cell so the next one never covers it. */
+.acct-cell-edit > button:first-child:focus-visible, .acct-pick-box:focus-visible, .ama-pick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.acct-cell-none { color: var(--text-muted); opacity: .6; }
+.acct-entry-grid td.is-open { padding: 2px; }
+.acct-cell-undo { position: absolute; right: 4px; top: 3px; border: 0; padding: 1px 5px; border-radius: 5px; background: var(--bg-card); font: inherit; font-size: var(--fs-meta); font-weight: 600; color: var(--text-secondary); cursor: pointer; opacity: 0; }
+.acct-cell-edit:hover .acct-cell-undo, .acct-cell-undo:focus-visible { opacity: 1; }
+@media (hover: none) { .acct-cell-undo { opacity: 1; } }
+
+/* ── The original and the change ────────────────────────────────────────── */
+.acct-was-is { display: flex; flex-direction: column; line-height: 1.3; }
+.acct-was-is s { font-size: var(--fs-meta); color: var(--text-muted); }
+.acct-was-is b { font-weight: 600; color: var(--ok-fg); }
+.acct-lines tbody tr td.is-changed, .acct-lines tbody tr:nth-child(even) td.is-changed { background: color-mix(in srgb, var(--ok-fg) 10%, var(--bg-card)); }
+
+/* The box a change is typed in, and its list. */
+.acct-pick-box { width: 100%; box-sizing: border-box; height: 28px; padding: 0 8px; border: 1.5px solid var(--wk-brand); border-radius: 7px; background: var(--bg-card); color: var(--text-primary); font: inherit; }
+.acct-pick-list { position: fixed; z-index: 1300; max-height: 240px; overflow-y: auto; background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 8px; box-shadow: var(--shadow-md, 0 8px 24px rgba(15, 23, 42, .14)); font-size: var(--fs-body); font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+.acct-pick-list [role="option"] { padding: 6px 10px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acct-pick-list [role="option"][aria-selected="true"] { background: var(--bg-secondary); }
+.acct-pick-list .acct-code { color: var(--text-muted); margin-right: 8px; }
+
+/* ── The slide-out's nine fields ────────────────────────────────────────── */
+.ama-fields { font-size: var(--fs-body); }
+.ama-row { display: grid; grid-template-columns: 116px minmax(0, 1fr) 26px minmax(0, 1.25fr); align-items: center; min-height: 36px; border-top: 1px solid var(--nx-border2); }
+.ama-row.is-head { min-height: 26px; border-top: 0; font-size: var(--fs-label); font-weight: 600; color: var(--nx-dim); }
+.ama-row.is-head > :last-child { padding-left: 10px; }
+.ama-label { color: var(--nx-dim); }
+.ama-was { font-weight: 500; overflow-wrap: anywhere; }
+.ama-none { color: var(--nx-faint); font-weight: 400; }
+.ama-row.is-changed .ama-label { color: var(--nx-ink); font-weight: 600; }
+.ama-row.is-changed .ama-was { color: var(--nx-faint); }
+.ama-row.is-changed .ama-was:not(.ama-none) { text-decoration: line-through; }
+.ama-arrow { display: inline-flex; color: var(--ok-fg); }
+.ama-to { display: flex; align-items: center; gap: 8px; min-height: 30px; border-radius: 7px; }
+.ama-row.is-changed .ama-to { background: color-mix(in srgb, var(--ok-fg) 10%, var(--nx-surface)); }
+.ama-pick { flex: 1; min-width: 0; min-height: 30px; padding: 4px 10px; display: flex; align-items: center; gap: 8px; border: 0; border-radius: 7px; background: transparent; font: inherit; color: var(--nx-faint); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.ama-pick > span { flex: 1; min-width: 0; }
+.ama-row:not(.is-changed) .ama-pick:hover, .ama-pick:focus-visible { background: var(--nx-hover); color: var(--nx-ink); }
+.ama-row.is-changed .ama-pick { color: var(--ok-fg); font-weight: 600; }
+.ama-still { padding: 4px 10px; color: var(--nx-faint); overflow-wrap: anywhere; }
+.ama-row.is-changed .ama-still { color: var(--ok-fg); font-weight: 600; }
+.ama-undo { display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent; padding: 4px 10px; font: inherit; font-size: var(--fs-label); font-weight: 600; color: var(--nx-dim); cursor: pointer; }
+.ama-undo:hover { color: var(--nx-ink); }
+.ama-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ama-bar-do { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+.ama-bar-words { flex: 1 1 200px; font-size: var(--fs-label); color: var(--nx-dim); }
+.ama-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; font-size: var(--fs-body); }
+.ama-quiet { border: 0; background: transparent; padding: 7px 8px; font: inherit; font-size: var(--fs-body); font-weight: 600; color: var(--nx-dim); cursor: pointer; }
+.ama-quiet:hover { color: var(--nx-ink); }
+
+/* The list's own Note and Who Should Answer boxes, at the column's width. */
+.tsk-det .ama-own { display: block; }
+.tsk-det .ama-own, .tsk-det .ama-own > * { min-width: 0 !important; width: 100%; box-sizing: border-box; }
+
+/* The question box's ring is its frame's, as in Tasks (.tsk-comp:focus-within). */
+.ama-words:focus-visible { outline: none; }
+
+/* The sheet itself: the Tasks sheet's width for a line, the window's for an entry. */
+.ama-sheet { scrollbar-gutter: auto; display: flex; flex-direction: column; overflow: hidden; transition: width .22s var(--ease-out, ease-out); }
+.ama-entry-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 6px 24px 16px; }
+.ama-entry-top { flex: none; padding: 10px 24px 12px 26px; border-bottom: 1px solid var(--nx-border); }
+.ama-entry-foot { flex: none; padding: 10px 24px 12px; border-top: 1px solid var(--nx-border); }
+.tsk-title.ama-title { display: block; margin: 0; padding: 0; overflow-wrap: anywhere; }
+.ama-note { margin: 10px 0 0; font-size: var(--fs-body); color: var(--nx-dim); }
+.ama-note.is-bad { color: var(--bad-fg); }
+.ama-hist { margin: 10px 0 0; font-size: var(--fs-label); color: var(--nx-dim); }
+@media (prefers-reduced-motion: reduce) { .ama-sheet { transition: none; } }
+
+/* An entry opened beside a list (EntryDetail): as wide as its eleven columns need. */
+.acct-side-panel.is-entry { width: min(1500px, 100vw); }
+.acct-side-panel.is-entry.is-full { width: 100vw; }
+.is-entry .acct-side-panel-body { background: var(--bg-card); }
+@media (max-width: 1500px) { .is-entry .acct-open-full { display: none !important; } }

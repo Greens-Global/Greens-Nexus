@@ -50,8 +50,8 @@ describe('Accounting view', () => {
     expect(tabNames()).toEqual(expect.arrayContaining(['Reports', 'Trackers']));
     const keys = (g) => g.items.map((i) => i.key);
     const byKey = Object.fromEntries(center.groups.map((g) => [g.key, g]));
-    expect(center.groups.map((g) => g.key)).toEqual(['grp-center', 'grp-financial', 'grp-banking', 'grp-budget', 'grp-audit', 'grp-payroll', 'grp-tax', 'trackers']);
-    expect(keys(byKey['grp-center'])).toEqual(['reports', 'report-builder', 'packages']);
+    expect(center.groups.map((g) => g.key)).toEqual(['grp-center', 'grp-financial', 'grp-banking', 'grp-budget', 'grp-audit', 'grp-payroll', 'trackers']);
+    expect(keys(byKey['grp-center'])).toEqual(['reports', 'report-builder', 'packages', 'tax-returns']);
     // One flyout inside a flyout, and only one: the Income Statement's views
     // (Neil, 12/10/2026 - "it's all related to the income statement").
     const nested = center.groups.flatMap((g) => g.items.filter((i) => i.items).map((i) => i.key));
@@ -65,7 +65,7 @@ describe('Accounting view', () => {
     expect(keys(byKey['grp-audit'])).toEqual(['rpt-flux', 'profitability']);
     expect(byKey.trackers.items.map((i) => [i.key, i.label])).toEqual([
       ['recurring', 'Recurring Overview'], ['mri', 'Income Roll'], ['mre', 'Expense Roll'],
-      ['mgmt-fees', 'Management Fees'], ['ama', 'Ask My Accountant'], ['budget', 'Budgets'],
+      ['mgmt-fees', 'Management Fees'], ['ama', 'Ask My Accountant'], ['reclassify', 'Reclassify Transactions'], ['budget', 'Budgets'],
     ]);
   });
   it('lands on Overview with every tab when the reader is not limited', async () => {

@@ -129,11 +129,16 @@ const asUtc = (v) => (typeof v === 'string' && /T\d{2}:\d{2}/.test(v) && !/(Z|[+
 // "PDT" in summer, "PST" in winter (for that instant, not today). Not
 // zoneAbbr below, which names Pacific "PT" for the shift screens.
 export function pacificZoneName(v) {
+  return seasonZoneName(v, COMPANY_TIME_ZONE);
+}
+
+// The same for any zone: "PDT" / "PST", "CDT" / "CST", "IST".
+export function seasonZoneName(v, timeZone) {
   const d = toDate(asUtc(v));
-  if (!d) return '';
-  const part = new Intl.DateTimeFormat('en-US', { timeZone: COMPANY_TIME_ZONE, timeZoneName: 'short' })
-    .formatToParts(d).find((p) => p.type === 'timeZoneName');
-  return part ? part.value : '';
+  if (!d || !timeZone) return '';
+  const name = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'short' })
+    .formatToParts(d).find((p) => p.type === 'timeZoneName')?.value || '';
+  return /^(GMT|UTC)/.test(name) ? zoneAbbr(timeZone, d) || name : name;
 }
 
 // "10/20/2026, 11:08 AM PDT" - an instant on Pacific time, zone named.

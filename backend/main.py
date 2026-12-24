@@ -201,6 +201,7 @@ def _run_migrations():
             "ALTER TABLE hr_sign_parties ADD COLUMN auth_method VARCHAR DEFAULT ''",
             "ALTER TABLE hr_sign_parties ADD COLUMN auth_factors JSON",
             "ALTER TABLE hr_sign_parties ADD COLUMN failed_auth_count INTEGER DEFAULT 0",
+            "ALTER TABLE hr_sign_parties ADD COLUMN draft_values JSON",
             "ALTER TABLE hr_sign_parties ADD COLUMN signature_digest VARCHAR DEFAULT ''",
             "ALTER TABLE hr_sign_parties ADD COLUMN ial VARCHAR DEFAULT ''",
             "ALTER TABLE hr_sign_parties ADD COLUMN aal VARCHAR DEFAULT ''",
@@ -1340,6 +1341,7 @@ def _run_migrations():
             "ALTER TABLE nexus_groups ADD COLUMN hiring_docs JSON DEFAULT '[]'",
             # Checklist steps ticked by Nexus say why (Oct 23 2026) - see the Postgres list.
             "ALTER TABLE hr_checklist_items ADD COLUMN done_reason VARCHAR DEFAULT ''",
+            "ALTER TABLE hr_checklist_items ADD COLUMN signal_off BOOLEAN DEFAULT 0",
             # A checklist remembers its job role (Oct 23 2026) - see the Postgres list.
             "ALTER TABLE hr_checklists ADD COLUMN role_id VARCHAR",
             # One task per checklist (Oct 23 2026) - see the Postgres list.
@@ -1787,6 +1789,26 @@ def _run_migrations():
             "ALTER TABLE leases ADD COLUMN space VARCHAR DEFAULT ''",
             # A Time Sheet closed early (Neil, 12/16/2026) - see the Postgres list.
             "ALTER TABLE timesheet_reviews ADD COLUMN closed_early JSON DEFAULT '{}'",
+            # Performance: a goal's KPI, say-so and finish, second reviews, a manager's own KPIs (Neil, 12/21/2026).
+            "ALTER TABLE hr_perf_goals ADD COLUMN kpi_site VARCHAR DEFAULT ''",
+            "ALTER TABLE hr_perf_goals ADD COLUMN asked_by VARCHAR DEFAULT ''",
+            "ALTER TABLE hr_perf_goals ADD COLUMN accepted_at VARCHAR DEFAULT ''",
+            "ALTER TABLE hr_perf_goals ADD COLUMN talk_at VARCHAR DEFAULT ''",
+            "ALTER TABLE hr_perf_goals ADD COLUMN reached_at VARCHAR DEFAULT ''",
+            "ALTER TABLE hr_perf_goals ADD COLUMN celebrated_at VARCHAR DEFAULT ''",
+            "ALTER TABLE hr_perf_goals ADD COLUMN talk_note TEXT DEFAULT ''",
+            "ALTER TABLE hr_perf_goals ADD COLUMN reached_note TEXT DEFAULT ''",
+            "ALTER TABLE hr_perf_reviews ADD COLUMN second_reviews JSON DEFAULT '{}'",
+            "ALTER TABLE hr_perf_kpis ADD COLUMN shared BOOLEAN DEFAULT 1",
+            "ALTER TABLE cubby_daily_snapshots ADD COLUMN renters_total INTEGER DEFAULT 0",
+            # Ask My Accountant: Who Should Answer a line (Neil, 12/21/2026) - see the Postgres list.
+            "ALTER TABLE accounting_ama_line_reviews ADD COLUMN answer_by VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_ama_line_reviews ADD COLUMN answer_set_by VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_ama_line_reviews ADD COLUMN answer_set_at VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_ama_line_reviews ADD COLUMN undo_of VARCHAR DEFAULT ''",
+            # 12/22/2026: the assistant a Google reply was posted with (nexus_mcp_marketing.py).
+            "ALTER TABLE marketing_reviews ADD COLUMN replied_via VARCHAR DEFAULT ''",
+            "ALTER TABLE marketing_review_actions ADD COLUMN via VARCHAR DEFAULT ''",
             # iPhone push (APNs, Dec 2026): the bell's type and ref_id ride the outbox - see the Postgres list.
             "ALTER TABLE nexus_push_outbox ADD COLUMN ntype VARCHAR DEFAULT ''",
             "ALTER TABLE nexus_push_outbox ADD COLUMN ref_id VARCHAR DEFAULT ''",
@@ -2021,6 +2043,7 @@ def _run_migrations():
         "ALTER TABLE hr_sign_parties ADD COLUMN IF NOT EXISTS auth_method TEXT DEFAULT ''",
         "ALTER TABLE hr_sign_parties ADD COLUMN IF NOT EXISTS auth_factors JSONB DEFAULT '[]'::jsonb",
         "ALTER TABLE hr_sign_parties ADD COLUMN IF NOT EXISTS failed_auth_count INTEGER DEFAULT 0",
+        "ALTER TABLE hr_sign_parties ADD COLUMN IF NOT EXISTS draft_values JSONB DEFAULT '{}'::jsonb",
         "ALTER TABLE hr_sign_parties ADD COLUMN IF NOT EXISTS signature_digest TEXT DEFAULT ''",
         "ALTER TABLE hr_sign_parties ADD COLUMN IF NOT EXISTS ial TEXT DEFAULT ''",
         "ALTER TABLE hr_sign_parties ADD COLUMN IF NOT EXISTS aal TEXT DEFAULT ''",
@@ -3479,6 +3502,7 @@ def _run_migrations():
         # Checklist steps ticked by Nexus say which condition did it (Neil, Oct
         # 22: several conditions per step). models.HrChecklistItem.done_reason.
         "ALTER TABLE hr_checklist_items ADD COLUMN IF NOT EXISTS done_reason VARCHAR DEFAULT ''",
+        "ALTER TABLE hr_checklist_items ADD COLUMN IF NOT EXISTS signal_off BOOLEAN DEFAULT FALSE",
         # A checklist remembers its job role so a role's template change reaches
         # it (Oct 23 2026). No default on purpose: NULL = started before this,
         # filled lazily by hr_checklists.reconcile. models.HrChecklist.role_id.
@@ -3568,6 +3592,7 @@ def _run_migrations():
         # HR letters an employee requests from My HR (Neil, Oct 27 2026,
         # hr_letters.py). New table - explicit RLS. models.HrLetterRequest.
         "ALTER TABLE hr_letter_requests ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE hr_hire_files ENABLE ROW LEVEL SECURITY",   # a new hire's ID and bank papers (12/22/2026)
         # Duplicate Day (Oct 27 2026): the HR batch that replaced (voided) a
         # punch, so undoing the batch restores it. models.TimePunch.
         "ALTER TABLE time_punches ADD COLUMN IF NOT EXISTS replaced_by_batch TEXT DEFAULT ''",
@@ -4320,6 +4345,35 @@ def _run_migrations():
         # day worked and how it is signed. models.TimesheetReview.closed_early,
         # timesheet_review.close_early.
         "ALTER TABLE timesheet_reviews ADD COLUMN IF NOT EXISTS closed_early JSONB DEFAULT '{}'::jsonb",
+        # Performance: a goal's KPI, say-so and finish, second reviews, a manager's own KPIs (Neil, 12/21/2026).
+        "ALTER TABLE hr_perf_goals ADD COLUMN IF NOT EXISTS kpi_site VARCHAR DEFAULT ''",
+        "ALTER TABLE hr_perf_goals ADD COLUMN IF NOT EXISTS asked_by VARCHAR DEFAULT ''",
+        "ALTER TABLE hr_perf_goals ADD COLUMN IF NOT EXISTS accepted_at VARCHAR DEFAULT ''",
+        "ALTER TABLE hr_perf_goals ADD COLUMN IF NOT EXISTS talk_at VARCHAR DEFAULT ''",
+        "ALTER TABLE hr_perf_goals ADD COLUMN IF NOT EXISTS reached_at VARCHAR DEFAULT ''",
+        "ALTER TABLE hr_perf_goals ADD COLUMN IF NOT EXISTS celebrated_at VARCHAR DEFAULT ''",
+        "ALTER TABLE hr_perf_goals ADD COLUMN IF NOT EXISTS talk_note TEXT DEFAULT ''",
+        "ALTER TABLE hr_perf_goals ADD COLUMN IF NOT EXISTS reached_note TEXT DEFAULT ''",
+        "ALTER TABLE hr_perf_reviews ADD COLUMN IF NOT EXISTS second_reviews JSON DEFAULT '{}'",
+        "ALTER TABLE hr_perf_kpis ADD COLUMN IF NOT EXISTS shared BOOLEAN DEFAULT TRUE",
+        "ALTER TABLE cubby_daily_snapshots ADD COLUMN IF NOT EXISTS renters_total INTEGER DEFAULT 0",
+        # Push Reclasses > History > Undo (Neil, 12/21/2026): the push-log row a change puts back.
+        "ALTER TABLE accounting_ama_line_reviews ADD COLUMN IF NOT EXISTS undo_of VARCHAR DEFAULT ''",
+        "ALTER TABLE hr_perf_kpi_targets ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE hr_perf_wins ENABLE ROW LEVEL SECURITY",
+        # Reclassify Transactions (12/22/2026): a new table, RLS at boot.
+        "ALTER TABLE accounting_reclass_batches ENABLE ROW LEVEL SECURITY",
+        # Ask My Accountant: Who Should Answer a line, who set it and when (Neil,
+        # 12/21/2026) - kept in Nexus only, never sent to Intacct.
+        "ALTER TABLE accounting_ama_line_reviews ADD COLUMN IF NOT EXISTS answer_by VARCHAR DEFAULT ''",
+        "ALTER TABLE accounting_ama_line_reviews ADD COLUMN IF NOT EXISTS answer_set_by VARCHAR DEFAULT ''",
+        "ALTER TABLE accounting_ama_line_reviews ADD COLUMN IF NOT EXISTS answer_set_at VARCHAR DEFAULT ''",
+        # Tax Returns (Neil, 12/22/2026): two new tables, RLS at boot.
+        "ALTER TABLE accounting_tax_profiles ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE accounting_tax_returns ENABLE ROW LEVEL SECURITY",
+        # 12/22/2026: the assistant a Google reply was posted with (nexus_mcp_marketing.py).
+        "ALTER TABLE marketing_reviews ADD COLUMN IF NOT EXISTS replied_via VARCHAR DEFAULT ''",
+        "ALTER TABLE marketing_review_actions ADD COLUMN IF NOT EXISTS via VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -4836,6 +4890,17 @@ def _tier_seeds():
         except Exception as e:
             db.rollback()
             print(f"[startup] Build Mode access seed skipped: {e}")
+        try:
+            import tax_profile_seed   # what each company files, from its 2025 return (Neil, 12/22/2026)
+            res = tax_profile_seed.apply_once(db)
+            if res is not None:
+                print(f"[startup] tax profiles set for {res['made']} entities")
+            res = tax_profile_seed.apply_confirmed_once(db)   # the methods Neil confirmed, 12/23/2026
+            if res is not None:
+                print(f"[startup] tax profiles filled for {res['filled']} entities")
+        except Exception as e:
+            db.rollback()
+            print(f"[startup] tax profile seed skipped: {e}")
         try:
             import dev_access   # Dev is its own access (Neil, 12/18/2026)
             res = dev_access.apply_once(db)
@@ -6435,7 +6500,7 @@ app.include_router(accounting_mre.router)          # Accounting > Reporting > MR
 from routers import accounting_mre_months  # noqa: E402
 app.include_router(accounting_mre_months.router)   # MRE: a note on one month, the Exceptions review, a task for it (Neil, 12/02/2026)
 from routers import accounting_tax_lines  # noqa: E402
-app.include_router(accounting_tax_lines.router)    # Accounting > Reports > Schedule C (draft): account-to-line mapping, Nexus only (10/27 item 18)
+app.include_router(accounting_tax_lines.router)    # Accounting > Tax Returns: a person's own line for an account, Nexus only
 from routers import pfs_access, pfs_affiliates  # noqa: E402
 app.include_router(pfs_access.router)              # Accounting > PFS: one-time code per file, borrower notice, access log (Charmi, 10/04)
 app.include_router(pfs_affiliates.router)          # Accounting > PFS > Affiliated Entities + co-borrower executive profile (Charmi, 10/04)
@@ -6685,3 +6750,13 @@ from routers import ir_underwriting as ir_underwriting_router  # noqa: E402 - no
 app.include_router(ir_underwriting_router.router)  # /investor-relations/underwriting: Start the Raise from an Underwriting deal under contract (Neil, 12/10/2026)
 from routers import builders as builders_router  # noqa: E402 - no table: a file the deploy wrote
 app.include_router(builders_router.router)  # GET /whats-new/builders: who built Nexus, Administrators only (Neil, 12/16/2026)
+from routers import markets as markets_router  # noqa: E402 - no table: public rates, read and kept in memory
+app.include_router(markets_router.router)  # GET /markets: today's US rates and the stock indexes, everyone signed in (Neil, 12/21/2026)
+from routers import release_readiness as release_router  # noqa: E402 - no table: reads GitHub, writes nothing
+app.include_router(release_router.router)  # GET /whats-new/release: is dev ready for production, Super Administrators only (Neil, 12/21/2026)
+from routers import accounting_reclassify  # noqa: E402
+app.include_router(accounting_reclassify.router)  # Accounting > Trackers > Reclassify Transactions: many lines to a new account at once, through AMA's push (Neil, 12/18/2026)
+from routers import hire_documents as hire_documents_router  # noqa: E402 - new table hr_hire_files: create_all + RLS line above
+app.include_router(hire_documents_router.router)  # Documents We Need From Them: the list per country, a hire's uploads, Edit My Details (12/22/2026)
+from routers import accounting_tax_returns  # noqa: E402
+app.include_router(accounting_tax_returns.router)  # Accounting > Tax Returns: what each company files, the CPA's numbers, notes and estimates (Neil, 12/22/2026)

@@ -13,11 +13,12 @@
 // template was published meanwhile) this screen asks for one regenerate and
 // reloads - it never treats the read as a writer.
 import { useEffect, useRef, useState } from 'react';
-import { X, FileText, Eye, Send, Ban, CheckCircle, AlertTriangle, Pencil, Lock, RefreshCw, Copy, Mail, PenTool, Info, Printer, Plus, FilePlus } from 'lucide-react';
+import { X, FileText, Eye, Send, Ban, CheckCircle, AlertTriangle, Pencil, Lock, RefreshCw, Copy, Mail, PenTool, Info, Printer, Plus, FilePlus, Upload } from 'lucide-react';
 import { api } from '../api';
 import { formatDate, formatDateTime, formatHHMM } from '../lib/datetime';
 import { Spinner, LoadingState } from './AsyncState';
 import DetailsFormFields from './DetailsFormFields';
+import { GENDERS } from '../lib/genders';
 import SignOnceModal from './SignOnceModal';
 import OwnWordingBuilder from './hiring/OwnWordingBuilder';
 import AddDocumentsSheet from './hiring/AddDocumentsSheet';
@@ -102,6 +103,7 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
   const [rewording, setRewording] = useState(null);    // the job description being reworded for this candidate (12/09/2026)
   const [adding, setAdding] = useState(false);          // the Add a Document list is open
   const regenerated = useRef(false);
+  const uploadRef = useRef(null);
 
   const load = () => api.getPacketReview(eventId).then(setData).catch(e => { toastErr?.(e?.message || 'Could not load the packet.'); onClose(); });
   useEffect(() => { load(); }, [eventId]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -190,6 +192,18 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
       setAdding(false);
       toastOk?.(ok);
     } catch (e) { toastErr?.(e?.message || 'Could not save the documents.'); }
+    setBusy('');
+  }
+
+  // Upload a PDF for this hire alone - never in Documents (Neil, 12/22/2026).
+  async function uploadAdded(file) {
+    if (!file) return;
+    setBusy('added');
+    try {
+      setData(await api.uploadAddedDocument(eventId, file));
+      setChecked(false);
+      toastOk?.(`${file.name} added for this hire only.`);
+    } catch (e) { toastErr?.(e?.message || 'Could not upload the document.'); }
     setBusy('');
   }
 
@@ -308,8 +322,17 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
           <>
             <h3 style={h3}>
               {num(2)} Additional documents <span style={{ fontWeight: 500, fontSize: 13, color: 'var(--muted)' }}>(optional)</span>
-              {inReview && <button type="button" className="secondary-btn" onClick={() => setAdding(true)} disabled={!!busy || !!editing}
-                style={{ marginLeft: 'auto', fontSize: 13, padding: '4px 12px', display: 'inline-flex', alignItems: 'center', gap: 5 }}><Plus size={12} /> Add a Document</button>}
+              {inReview && (
+                <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button type="button" className="secondary-btn" onClick={() => setAdding(true)} disabled={!!busy || !!editing}
+                    style={{ fontSize: 13, padding: '4px 12px', display: 'inline-flex', alignItems: 'center', gap: 5 }}><Plus size={12} /> Add a Document</button>
+                  <button type="button" className="secondary-btn" onClick={() => uploadRef.current?.click()} disabled={!!busy || !!editing}
+                    style={{ fontSize: 13, padding: '4px 12px', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    {busy === 'added' ? <Spinner size={12} /> : <Upload size={12} />} Upload a PDF</button>
+                  <input ref={uploadRef} type="file" accept="application/pdf,.pdf" hidden aria-label="Upload a PDF for this hire"
+                    onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; uploadAdded(file); }} />
+                </span>
+              )}
             </h3>
             {withLetter && (
               <div style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
@@ -340,8 +363,8 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
                       </div>
                     )}
                   </div>
-                  {/* The same Edit as the offer's own documents (Pranshu, 12/18/2026). */}
-                  {inReview && (
+                  {/* The same Edit as the offer's own documents (Pranshu, 12/18/2026) - a PDF has no wording to edit. */}
+                  {inReview && !doc.isPdf && (
                     <button type="button" className="secondary-btn" disabled={!!busy || !!editing} title={`Change the wording for ${first} only`}
                       onClick={() => setRewording({ documentId: doc.id, templateName: doc.name, title: doc.name, added: true })}
                       style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Pencil size={13} /> Edit For {first}</button>
@@ -370,6 +393,14 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
               {field('Legal First Name', 'first_name')}
               {field('Legal Last Name', 'last_name')}
               {field('Preferred Name', 'preferred_name')}
+              {!isOffer && isHire && dateBox('Date of Birth', 'dob')}
+              {!isOffer && isHire && (
+                <div><label style={lbl} htmlFor="rv-gender">Gender</label>
+                  <select id="rv-gender" className="form-input" style={{ width: '100%' }} value={form.gender || ''} onChange={e => set('gender', e.target.value)}>
+                    <option value="">Choose...</option>
+                    {GENDERS.map(g => <option key={g} value={g}>{g}</option>)}
+                  </select></div>
+              )}
               {field('Phone', 'phone')}
               <div style={{ gridColumn: '1 / -1' }}>{field('Current Address', 'address')}</div>
               {!isOffer && <div style={{ gridColumn: '1 / -1' }}>{field('Permanent Address', 'permanent_address')}</div>}
@@ -432,6 +463,8 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
               <div>
                 <Row k="Legal Name" v={[d.first_name, d.last_name].filter(Boolean).join(' ')} />
                 {d.preferred_name && <Row k="Preferred Name" v={d.preferred_name} />}
+                {d.dob && <Row k="Date of Birth" v={formatDate(d.dob)} />}
+                {d.gender && <Row k="Gender" v={d.gender} />}
                 <Row k="Phone" v={d.phone} />
                 <Row k="Address" v={d.address} />
                 {d.permanent_address && <Row k="Permanent Address" v={d.permanent_address} />}

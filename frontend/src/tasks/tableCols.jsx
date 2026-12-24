@@ -109,9 +109,8 @@ function clearTable(table) {
  *  but are not what the button offers to restore; wiping them sent someone who
  *  straightened one column back to the default view on every screen at once.
  *
- *  The server holds one document per person with no partial delete, so this
- *  drops it and puts the non-column half straight back. A failed restore costs
- *  the remembered view, never the reset the person asked for. */
+ *  One server call that takes just the columns off: dropping the document and
+ *  sending the rest back table by table lost whatever did not land. */
 export function resetAllTablePrefs() {
   const keep = {};
   for (const [table, prefs] of Object.entries(cache || {})) {
@@ -121,9 +120,7 @@ export function resetAllTablePrefs() {
   cache = keep;
   writeCache(cache);
   emit();
-  return api.resetAllTaskTablePrefs()
-    .then(() => Promise.all(Object.entries(keep).map(([table, prefs]) => api.saveTaskTablePrefs(table, prefs))))
-    .catch(() => {});
+  return Promise.resolve().then(() => api.resetTaskTableColumns()).catch(() => {});
 }
 
 // Test seam: lets a test start from a known document without a server.

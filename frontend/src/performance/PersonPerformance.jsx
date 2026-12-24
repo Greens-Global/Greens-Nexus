@@ -9,6 +9,7 @@ import { api } from '../api';
 import { SkeletonBlocks, ErrorBanner } from '../components/AsyncState';
 import MyNumbers from './MyNumbers';
 import ScoreCard from './Score';
+import { PersonKpis } from './Kpis';
 import { GoalList, GoalFormModal, GoalDetailModal, AddGoalButton } from './Goals';
 import { ReviewList, ReviewModal } from './Reviews';
 import { card, cardHead, HD, LBL, muted } from './lib';
@@ -36,7 +37,8 @@ function Card({ Icon, title, action, children, label }) {
 // Neil, 12/16/2026: "should be full width and under My Score so it's more
 // prominent").
 export default function PersonPerformance({ ctx, email = '', name = '', reviews = null, canAdd = true, openGoalId = '',
-  openReviewId = '', onChanged, toastOk, toastErr, aside = null, wide = true, extra = null, top = null, under = null }) {
+  openReviewId = '', onChanged, toastOk, toastErr, aside = null, wide = true, extra = null, top = null, under = null, people = null, onThank }) {
+  const [scored, setScored] = useState(false);   // a scorecard has weights and a bonus behind it - shown only when there is one
   const self = !email || email === ctx?.email;
   const [goals, setGoals] = useState(null);
   const [err, setErr] = useState('');
@@ -115,7 +117,8 @@ export default function PersonPerformance({ ctx, email = '', name = '', reviews 
   return (
     <div style={{ display: 'grid', gap: 14, minWidth: 0 }}>
       <MyNumbers email={self ? '' : email} title={self ? 'My Numbers' : `${first ? `${first}'s` : 'Their'} Numbers`} />
-      <ScoreCard email={self ? '' : email} title={self ? 'My Score' : `${first ? `${first}'s` : 'Their'} Score`} canRate={!self} toastOk={toastOk} toastErr={toastErr} />
+      <PersonKpis ctx={ctx} email={email || ctx?.email || ''} name={name} people={people} onCard={setScored} toastOk={toastOk} toastErr={toastErr} />
+      {scored && <ScoreCard email={self ? '' : email} title={self ? 'My Score' : `${first ? `${first}'s` : 'Their'} Score`} canRate={!self} toastOk={toastOk} toastErr={toastErr} />}
       {under}
       {aside ? (
         <div style={{ display: 'grid', gridTemplateColumns: wide ? 'minmax(0, 3fr) minmax(0, 2fr)' : 'minmax(0, 1fr)', gap: 14, alignItems: 'start' }}>
@@ -128,7 +131,7 @@ export default function PersonPerformance({ ctx, email = '', name = '', reviews 
           onClose={() => setForm(false)} onSaved={() => { setForm(false); toastOk?.('Goal added.'); refresh(); }} />
       )}
       {openGoal && (
-        <GoalDetailModal goalId={openGoal} ctx={ctx} parents={goals || []} onClose={() => setOpenGoal('')}
+        <GoalDetailModal goalId={openGoal} ctx={ctx} parents={goals || []} onThank={onThank} onClose={() => setOpenGoal('')}
           onChanged={refresh} toastOk={toastOk} toastErr={toastErr} />
       )}
       {openReview && (

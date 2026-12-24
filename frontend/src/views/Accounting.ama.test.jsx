@@ -15,7 +15,8 @@ vi.mock('../api', () => ({
       k === 'getMyAccountingAccess' ? { limited: false }
         : k === 'getAskItems' ? { rows: [], counts: {}, accounts: [], me: 'me@x.com' }
           : k === 'getAskThread' ? THREAD
-            : k === 'getAccountingPrefs' ? { prefs: {} } : {}))),
+            : k === 'getAccountingPrefs' ? { prefs: {} }
+              : k === 'getAskPushReady' ? { mayPush: true, limit: 5, live: true, rows: [] } : {}))),
   }),
 }));
 vi.mock('../contexts/RoleContext', () => ({ useRole: () => ({ myEmail: 'me@x.com', canAccessModule: () => true }) }));
@@ -28,9 +29,10 @@ import { setPendingOpen } from '../lib/pendingOpen';
 // panel and ledger lines with it, and a cold first load passed findBy's 1s wait.
 // Load it up front so the test times the landing, not the module transform.
 import '../components/accounting/AskAccountantTab';
+import '../components/accounting/AmaPushPage';
 
-function Harness() {
-  const [sub, setSub] = useState('ama');
+function Harness({ start = 'ama' }) {
+  const [sub, setSub] = useState(start);
   return <Accounting activeSub={sub} onSubChange={setSub} />;
 }
 
@@ -41,6 +43,15 @@ describe('Accounting > AMA from the bell', () => {
     // The lit tab names the page (12/09/2026); the screen has no heading of its own.
     expect((await screen.findByRole('button', { name: /^Trackers/ })).textContent).toBe('TrackersAsk My Accountant');
     expect(await screen.findByRole('dialog', { name: 'Ask My Accountant Question' })).toBeTruthy();
-    expect(await screen.findByText('Charge Card Transaction')).toBeTruthy();
+    // The slide-out's title; the same words are the line's Memo too (12/22/2026).
+    expect(await screen.findByRole('heading', { name: 'Charge Card Transaction' })).toBeTruthy();
+  });
+});
+
+describe('Accounting > Push Reclasses', () => {
+  it('is a page of its own that lights Ask My Accountant and stays on its address', async () => {
+    render(<Harness start="ama-push" />);
+    expect((await screen.findByRole('button', { name: /^Trackers/ })).textContent).toBe('TrackersAsk My Accountant');
+    expect(await screen.findByText(/Nothing is waiting to be pushed/)).toBeTruthy();
   });
 });

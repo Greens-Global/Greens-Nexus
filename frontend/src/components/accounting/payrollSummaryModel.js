@@ -185,3 +185,42 @@ export function yearBack(iso) {
   const last = new Date(y - 1, m, 0).getDate();
   return `${y - 1}-${String(m).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`;
 }
+
+// Photos in the employee filter (Neil, 10/27/2026). The summary knows each
+// employee by the ledger's employee ID and name; the People directory (the
+// one every picker reads) by work email and name, with the photo. A ledger
+// name is matched to People the way Employee Compensation's fallback does
+// (`accounting_compensation._name_key` / `match_person`): "Shah, Nishita",
+// "E-0047--Nishita Shah" and "nishita  shah" read alike, and only a name ONE
+// person in People has is a match - two people who share a name, or none,
+// get no email, so the face is the initials, never somebody else's photo.
+export function nameKey(s) {
+  let t = String(s || '');
+  if (t.includes('--')) t = t.split('--').slice(1).join('--');
+  t = t.split(/\s+/).filter(Boolean).join(' ');
+  if ((t.match(/,/g) || []).length === 1) {
+    const [last, first] = t.split(',');
+    t = `${first} ${last}`;
+  }
+  return t.toLowerCase().replace(/[^\p{L}\p{N}_ ]/gu, '').split(/\s+/).filter(Boolean).join(' ');
+}
+
+/** employee key -> work email, for the employees whose ledger name only one person in People has. */
+export function emailsByEmployee(employees, people) {
+  const byName = new Map();
+  for (const p of people || []) {
+    if (!p?.email) continue;
+    const k = nameKey(p.name);
+    if (!k) continue;
+    const hits = byName.get(k) || new Set();
+    hits.add(String(p.email).toLowerCase());
+    byName.set(k, hits);
+  }
+  const out = {};
+  for (const e of employees || []) {
+    if (e.key === NO_EMPLOYEE) continue;
+    const hits = byName.get(nameKey(e.name));
+    if (hits && hits.size === 1) out[e.key] = [...hits][0];
+  }
+  return out;
+}

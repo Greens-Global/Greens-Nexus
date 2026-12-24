@@ -89,6 +89,7 @@ import {
   Megaphone,
   Link2,
   FlaskConical,
+  Landmark,
 } from 'lucide-react';
 import BoardIcon from '../components/icons/BoardIcon';
 import { api } from '../api';
@@ -146,6 +147,7 @@ const EmployeeCustomFieldsSettings = lazy(() => import('../components/EmployeeCu
 // Probation (Oct 27 2026): the length, the reminder and the letters - a default, and each company's own.
 const ProbationSettings = lazy(() => import('../components/HrProbation').then(m => ({ default: m.ProbationSettings })));
 // Employee Handbook (Neil, 12/02/2026): the link California employees open from Workday > My Documents.
+const DocumentsWantedSettings = lazy(() => import('../components/DocumentsWantedSettings'));
 const EmployeeHandbookSettings = lazy(() => import('../components/EmployeeHandbookSettings'));
 // Offboarding Handover (12/05/2026): who a leaver's open work goes to when nobody is named.
 const OffboardHandoverSettings = lazy(() => import('../components/OffboardHandoverSettings'));
@@ -198,6 +200,7 @@ const LetterheadsPanel = lazy(() => import('../components/DocumentTemplates').th
 const fromPanels = lazyFrom(() => import('./SettingsPanels'));
 const TicketPropertyRulesPanel = fromPanels('TicketPropertyRulesPanel');
 const UnitRulesPanel = fromPanels('UnitRulesPanel');
+const RefiSpreadPanel = fromPanels('RefiSpreadPanel');
 const AppRatingsPanel = fromPanels('AppRatingsPanel');
 // Weather Alerts (Weather Call, Oct 2026): the per-company switch and the rain thresholds.
 const WeatherSettingsPanel = lazy(() => import('../components/shifts/WeatherSettings'));
@@ -289,6 +292,9 @@ const SUBJECTS = [
     desc: 'The catalog options used when adding items.' },
   { key: 'operations', section: 'ops', label: 'Operations',          Icon: Warehouse, faces: 'org',
     desc: 'How the storage facilities screens work with Cubby.' },
+  // Accounting (Neil, 12/21/2026): what the Loans screen prices a refinance at.
+  { key: 'accounting', section: 'ops', label: 'Accounting',          Icon: Landmark, faces: 'org',
+    desc: 'The spread Accounting > Loans uses to price a loan coming due.' },
   // Performance (Oct 27 2026): goals and 1:1s - Workday > Performance.
   { key: 'performance', section: 'work', label: 'Performance',         Icon: Target, faces: 'both',
     desc: 'Goal and 1:1 reminders, the review rating scale and the company values.' },
@@ -602,6 +608,10 @@ const GROUPS = [
     needs: { role: 'administrator', grant: ['hr', 'editor'], people: true },
     sub: 'How long new hires are on probation, when the manager and the HR contact are reminded before it ends, and the confirmation and extension letters the employee signs.',
     keywords: 'probation length months reminder confirmation extension letter end employment new hire trial period' },
+  { id: 'documents-wanted', subject: 'hiring', face: 'org', scope: 'org', icon: Upload, title: 'Documents We Need From Them', flush: true,
+    needs: { role: 'administrator', grant: ['hr', 'editor'], people: true },
+    sub: 'The ID and bank papers a new hire uploads before signing their hiring packet, one list per country. Make An Offer starts from it and can change it for that person.',
+    keywords: 'documents upload required optional id driver license social security pan aadhaar voided check bank proof new hire country' },
   { id: 'employee-handbook', subject: 'hiring', face: 'org', scope: 'org', icon: FileText, title: 'Employee Handbook', flush: true,
     needs: { role: 'administrator', grant: ['hr', 'editor'], people: true },
     sub: 'The handbook link California employees open from Workday > My Documents. Contractors, and employees in any other state or country, never see it.',
@@ -649,6 +659,10 @@ const GROUPS = [
     needs: { role: 'administrator', grant: ['operations', 'full'] },
     sub: 'Cubby\'s tasks come into Nexus Tasks after each Cubby sync - each facility\'s into the project you pick here, tasks assigned to people to those people. Completing one in Nexus can complete it in Cubby, behind its own switch.',
     keywords: 'cubby tasks sync facility project map assignee operations to-do workload close complete switch' },
+  { id: 'accounting-refi-spread', subject: 'accounting', face: 'org', scope: 'org', icon: Landmark, title: 'Refinance Spread',
+    needs: { role: 'administrator', grant: ['accounting', 'full'] },
+    sub: 'What a loan coming due would be refinanced at on Accounting > Loans: today\'s 10-Year Treasury plus this spread.',
+    keywords: 'refinance spread loans 10-year treasury rate interest accounting markets debt maturity' },
   { id: 'ops-unit-rules', subject: 'operations', face: 'org', scope: 'org', icon: Warehouse, title: 'Unit Rules',
     needs: { role: 'manager', grant: ['operations', 'editor'] },
     sub: 'Which Cubby unit types are mailboxes, and which records are not units at all, by the words in the unit type name.',
@@ -2247,6 +2261,7 @@ function SettingsBody({ subject, group, company, home = false, onNavigate, onDir
       case 'hiring-setup':         return <LazyPanelSection key={key} id={id} Panel={HiringSetupCheck} chrome={chrome} />;
       case 'interview-questionnaires': return <HiringSetupSection key={key} id={id} Modal={QuestionnairesModal} label="Open Questionnaires" chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'checklist-library':    return <LazyPanelSection key={key} id={id} Panel={ChecklistLibrary} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
+      case 'documents-wanted':     return <LazyPanelSection key={key} id={id} Panel={DocumentsWantedSettings} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'employee-handbook':    return <LazyPanelSection key={key} id={id} Panel={EmployeeHandbookSettings} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'offboard-handover':    return <LazyPanelSection key={key} id={id} Panel={OffboardHandoverSettings} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'probation':            return <LazyPanelSection key={key} id={id} Panel={ProbationSettings} chrome={chrome} {...layered} toastOk={toastOk} toastErr={toastErr} company={company} />;
@@ -2273,6 +2288,7 @@ function SettingsBody({ subject, group, company, home = false, onNavigate, onDir
       case 'federal-forms':        return <LazyPanelSection key={key} id={id} Panel={FederalFormsStatus} chrome={chrome} />;
       case 'ticket-property-rules': return <LazyPanelSection key={key} id={id} Panel={TicketPropertyRulesPanel} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'ops-unit-rules':       return <LazyPanelSection key={key} id={id} Panel={UnitRulesPanel} chrome={chrome} />;
+      case 'accounting-refi-spread': return <LazyPanelSection key={key} id={id} Panel={RefiSpreadPanel} chrome={chrome} />;
       case 'connections-google':   return <LazyPanelSection key={key} id={id} Panel={MarketingConnectionsPanel} chrome={chrome} />;
       case 'marketing-location-groups': return <LazyPanelSection key={key} id={id} Panel={LocationGroupsSettingsPanel} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'app-ratings':          return <LazyPanelSection key={key} id={id} Panel={AppRatingsPanel} chrome={chrome} />;

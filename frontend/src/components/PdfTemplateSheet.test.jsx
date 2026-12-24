@@ -78,6 +78,22 @@ describe('PdfTemplateSheet', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
   });
 
+  it('a text field takes letters and numbers, and each field is required or optional', async () => {
+    render(<PdfTemplateSheet file={file} defaultName="i-9" onClose={vi.fn()} onSaved={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Text And Numbers/ }));
+    clickPage(300, 200);                                              // required, as a new field starts
+    fireEvent.change(screen.getByLabelText('New Fields Are'), { target: { value: 'optional' } });
+    clickPage(300, 300);                                              // optional from the start
+    clickPage(300, 400);
+    fireEvent.change(screen.getByLabelText('Required Or Optional'), { target: { value: 'required' } });   // changed on the field itself
+    expect([...page().querySelectorAll('[data-field]')].map(b => b.textContent.includes('*'))).toEqual([true, false, true]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save Template' }));
+    await waitFor(() => expect(api.createPdfTemplate).toHaveBeenCalledTimes(1));
+    const sent = JSON.parse(api.createPdfTemplate.mock.calls[0][0].get('fields'));
+    expect(sent.map(f => [f.type, f.format || '', f.required])).toEqual([['text', '', true], ['text', '', false], ['text', '', true]]);
+  });
+
   it('says why it cannot save instead of sending', async () => {
     render(<PdfTemplateSheet file={file} defaultName="" onClose={vi.fn()} onSaved={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Save Template' }));

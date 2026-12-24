@@ -63,7 +63,10 @@ turns the request rate limiter off for pytest runs; its own tests switch it on.
 - One branch = one task, not one module. Born from fresh `dev`, merged via PR
   within a day or two, then deleted. If it can't merge by tomorrow evening, the
   task was too big — split it.
-- Announce in team chat before merging to `dev` (someone may be mid-testing).
+- Every merge into `dev` or `main` posts itself to Teams, IT > -Announcements
+  (Neil, 12/22/2026, `backend/merge_chat.py`, `docs/Merge-Notices.md`), as the
+  person who merged. Never also post a merge by hand; start the PR description
+  with a plain sentence of what changed - that first paragraph is the post.
 - Never commit directly to `dev`/`main`. Never commit `.env*` files.
 
 ## File ownership
@@ -776,7 +779,7 @@ keep the diff minimal.
   other side of an account are Offsets so every band reads one way; an income
   statement whose steps go below zero is drawn as what came in and what it
   paid for, and says so. A report that is a list of balances (Balance Sheet,
-  Trial Balance, ledgers, tax forms) stays a table - a new Flow is one
+  Trial Balance, ledgers) stays a table - a new Flow is one
   builder in `flowModel.js` and one `FLOW_REPORTS` entry. Exports stay the
   table. Colors are the `.acct-flow` tokens (the underwriting kit's checked
   steps); no box, no tiles.
@@ -1090,7 +1093,8 @@ keep the diff minimal.
   alone (`_clean_switches`; 12/16/2026 - it used to drop every one, so a
   choice lived only in the browser it was made in). A new per-person choice
   that is not a column arrangement uses a name the route already knows
-  (`view`, `layout`, `data`) - any other name is dropped without a word.
+  (`view`, `layout`, `data`) or gets its line in `task_prefs.SCREEN_NAMES` -
+  any other name is dropped, with a line in the server's log.
 - **Live accent (Neil, 11/02/2026, DESIGN.md "Live accent"):** green stays
   the brand (primary buttons, active nav, links, the N tile, anything done);
   orange means "in progress / now" only - a running shift, progress still
@@ -1122,6 +1126,18 @@ keep the diff minimal.
   holds create actions only - never Set Budget, Edit Campaign or a "Quick
   Actions" list. The 11/17 look applies: sentences, not tiles; `.mktg-card`
   is a top hairline, never a box.
+
+- **Google reviews from a person's own Claude or ChatGPT (Neil, 12/22/2026,
+  `backend/nexus_mcp_marketing.py`, `docs/Nexus-MCP.md` "Google Reviews", plan
+  https://claude.ai/artifact/X6kgu7zb5dTixzUfJWzDBh).** An assistant has
+  EXACTLY its person's Nexus access (Neil: "only same access that they would
+  have in nexus"): the Marketing grant and `marketing_reach`, asked at every
+  call - never an assistant-only setting or a second rule. A reply is previewed,
+  confirmed with a one-use code, and stopped when the review changed on Google
+  meanwhile; several at once are 10 at most, 3 stars and up. No AI mark on
+  Google; Nexus says "using Claude" (`replied_via`). ChatGPT reaches Marketing's
+  tools and NOTHING else (`MARKETING_ONLY`). Leads, posts, photos, the listing
+  and ad changes are not on the MCP.
 
 - **The Nexus Map (Neil, 12/09/2026, plan
   https://claude.ai/artifact/UzreP78WktssPAv7TMBEv3; `frontend/scripts/nexus-map/`,
@@ -1291,6 +1307,25 @@ keep the diff minimal.
   and more professional" - never fold the quiet modules away. Phones keep
   their cards and their own header (a follow-up). Tests that need the phone
   layout call `changelogTestWindow.onPhone()`.
+- **Dev is told apart, and the release stays on GitHub (Neil, 12/21/2026,
+  `components/DevBar.jsx`, `lib/devTab.js`, `release/ReleaseTab.jsx`,
+  `release_readiness.py`).** On the dev site only (the SERVER says,
+  `lib/devSite.js`): the blue Development Environment bar - never a close
+  button (Neil) - with the updates not in production, the alerts dev held back
+  in the last 7 days (Administrators) and Open in Production (a phone gets one
+  thin line - Neil: "I don't want it so big" - whose name opens the same facts,
+  `components/DevSheet.jsx`); and the browser
+  tab reads "DEV · Nexus" with a blue icon. How many updates are on `dev` and
+  not on `main` is ONE count, `testingTotal` on `GET /nexus-map/pulls` - the
+  bar, What's New > Latest (Coming Next) and Release read it, never a second
+  one. What's New > Release (Super Administrators, `GET /whats-new/release`)
+  says whether dev is ready: the checks on dev, production fixes missing from
+  dev, new database tables, what is waiting and who built it. It READS only: a
+  part GitHub would not answer is named and is never "ready". A person merges
+  the release on GitHub - never add a "sync to production" button, a merge to
+  `main` or a token that can write to it (the dev site is the thing being
+  tested), and never a copy of production into dev on demand (it would wipe
+  testing under way).
 - **What's New > Builders (Neil, 12/16/2026: "Administrators", "its own" tab,
   keep Written With Claude; `builders/BuildersTab.jsx`,
   `routers/builders.py`).** Who built Nexus: share of the code in Nexus
@@ -1423,6 +1458,42 @@ keep the diff minimal.
   and hold. Left as they are on purpose: a done task is never late (the
   12/10/2026 test), and "this week" is 7 days on My Tasks and 6 on Home,
   each matching its own label.
+- **Tasks, the 12/22/2026 review (Neil: "build all three").** The rules it
+  settled - keep them. MAKING A PROJECT PRIVATE MAKES ITS TASKS PRIVATE
+  (Neil: "yes"; `task_projects._make_tasks_private`): every task in it that is
+  open to everyone, its subtasks and its binned ones; opening the project
+  again changes no task, and a person may still open ONE task to everyone.
+  A change of project takes the whole subtree along, single or bulk
+  (`tasks._refile_subtree`, one step with Move To), and is refused when a
+  private subtask is not the mover's to open up. A feed, a file or a link
+  that NAMES a task asks who may open it first (`_openable_tasks` for many,
+  `may_be_named_on_task` for a person): thread replies, the Updates card, the
+  export, templates and the email links (`mail_actions._user_on`). An emailed
+  reply passes the drawer's own check (`require_task_role`); a refused one
+  from somebody on the task rings a bell, never an email. PATCH merges custom
+  field values - a field is cleared by sending it EMPTY, never by leaving it
+  out - and a select option keeps its id when it is renamed. The next copy of
+  a repeating task keeps who RAISED the work (never who ticked it), brings
+  every level of subtasks, and a finished copy somebody reopens stays open.
+  Every clock-out stops the task timer at its own time
+  (`tasks.stop_timer_at_clock_out`), after the punch is saved. A per-person
+  screen setting under a new name needs a line in `task_prefs.SCREEN_NAMES`
+  (`test_task_prefs.py` reads every `useTableValue` and fails one that is
+  missing); Reset Columns is one server call. Editors in the task sheet are
+  keyed by task, and typed words survive a refused save. A Cubby team's task
+  counts for its finisher in Performance and on the person page too
+  (`cubby_tasks.not_their_work`), and Cubby is READ before a push that failed
+  is sent again.
+- **Tasks screens, 12/22/2026 (Neil, PR #1631).** The bulk action bar is ONE
+  line, always (Neil: "still keep it one line"): when the words do not fit,
+  Dates, Duplicate and Delete become icons (named on hover) and the label
+  buttons read + Label / - Label - measured (`BulkActionBar.jsx`), never
+  wrapped onto two lines and never cut off. Row Colors is not a header
+  button: a project's rules are under the project's "..." menu > Row
+  Colors... (its editors), My Tasks' own beside Group (List, Board and
+  Calendar). A comment with no reactions has no reaction line: Add Reaction
+  waits in the comment's hover tools, and the reactions show under the
+  comment once there is one.
 - **The Tickets desk is queues, not tiles** (Neil, 10/31/2026): the main
   page's tabs (`tickets/queues.js`, in this order: Mine, Unassigned, Needs
   Reply, Due Soon, Waiting, All Open, Done, then To Route / To Approve /
@@ -1775,8 +1846,45 @@ keep the diff minimal.
   Documents under My Schedule"). A phone's order is `TimeClock.jsx`'s and did
   not change. Performance: Kudos is the full width of the page right under
   the score ("should be full width and under My Score so it's more
-  prominent") - `PersonPerformance`'s `under`, on a person's own page and on
-  a team member's - never back in the right column with My 1:1s.
+  prominent") - on a person's own page under My KPIs, where the score was
+  (`MyHome`'s `under`), and on a team member's (`PersonPerformance`'s) - never
+  back in the right column with My 1:1s.
+- **Performance: whose, KPIs, and a page that feels like a win (Neil,
+  12/21-22/2026: "not just your direct reports, although that should be
+  directly at the top"; "make this feel fun and exciting and not horrible ...
+  compliant but the culture of it should be good and feel like a real win").**
+  WHOSE: `performance.over` is the ONE question "may this person lead that one
+  here" - a goal, a KPI, a 1:1, feedback, a plan: anyone above them in the
+  line (every manager, all the way down), or a PRINCIPAL for anyone on staff
+  (`performance.principal`: the job title on People is Founding Principal,
+  Managing Principal or Principal; never a guest). Never `is_direct_manager`
+  for a new rule. It never opens PAY: a bonus line and a bonus plan keep
+  `is_above` / HR. An improvement plan is read by its writer, the manager, HR
+  and a principal, not the whole line. My Team (`TeamPeople.jsx`,
+  `teamTree.js`, `GET /performance/people`) is one list: Direct Reports first,
+  each opening to their team, then Everyone Else for a principal; Add Goal is
+  on every row; a column nobody has anything in is not drawn.
+  KPIS are ONE list (`perf_kpis.py`, `Kpis.jsx`) behind a goal's measure, a
+  person's page and their review: Nexus's own numbers (`perf_metrics`), a
+  storage site's (`site:*`, from the daily Cubby counts - percents and counts
+  only) and ones entered once a month (`manual:*`). A manager, a principal or
+  HR gives one to their own people; a whole ROLE is HR's or a principal's
+  only. The role's scorecard (bonuses) wins over a person's target, which
+  wins over a role's. The site is never guessed: Nexus suggests, whoever saves
+  confirms. A goal on a site figure or an entered KPI runs from where it stood
+  and is done the day it gets there; a Nexus rate is judged over its period.
+  THE PAGE (`MyHome.jsx`, `perf_wins.py`): opens on what went well by RULES (no
+  AI) and praises only what happened - someone on an improvement plan reads
+  the facts, never "Good quarter". A goal somebody else set asks I'm In or
+  Talk It Over (`asked_by` / `accepted_at` / `talk_at`; new terms ask again);
+  a goal reached is stamped once, tells the manager and shows one card with
+  confetti; My Wins fills itself and starts the self review. The teammate
+  reads the SAME status their manager reads, in plain words without red -
+  never softened into something else, never a ranking against other people.
+  A reminder to somebody on a time clock waits until they are on it
+  (`performance.may_remind`). A principal may write a review in the manager's
+  place or add a SECOND REVIEW beside it (`PerfReview.second_reviews`) - the
+  manager's rating is the official one. `test_perf_people_kpis.py` pins it.
 - **Federal forms (Neil, 11/02/2026, `backend/federal_forms/`,
   `docs/Federal-Forms.md`):** Form W-4, Form I-9 (Section 2 by HR) and the
   Direct Deposit Authorization are filled and signed in Nexus Sign - from
@@ -1896,6 +2004,24 @@ keep the diff minimal.
   HR letters (`hr_letters.py`) are signed by the company signatory only and
   the employee never signs (Neil, Oct 27 2026) - a letter is the company's
   statement, not a pre-signed document sent for the employee's signature.
+- **Checklists reach everyone and have one owner (Neil, 12/21/2026,
+  `hr_checklists.py`, `components/HrChecklists.jsx`).** Onboarding starts from
+  Hiring AND when someone is added in People (`start_when_added`: ours, with a
+  company, starting soon or started in the last 14 days); the board names
+  anyone who joined in the last 90 days with none (`without_list`) and starts
+  it, or an Onboarding Audit once they are settled in. A step has ONE owner:
+  the department's head, the backup only when the head is not active (never
+  both), HR for a department with nobody, and one Global Admin last - never
+  all of them; two people share a step only when someone picks two. A step 3
+  days late (`ESCALATE_DAYS`) is on the head of HR's reminder too, and HR's
+  backup's when it is the head's own. An employee's own step is their
+  manager's once they left, and on any exit but a resignation or retirement:
+  scheduling a termination must never reach the person. Nobody who left keeps
+  a step, a reminder or an open onboarding list (`close_for_leaver`, the daily
+  pass). What a person does sticks: a step handed over in Tasks
+  (`task_reassigned`), one unticked after Nexus ticked it (`signal_off`).
+  Paper from before someone last left never ticks a rehire's steps
+  (`evidence_since`). A checklist's day is Pacific, never UTC.
 - Probation (Neil, Oct 27 2026, `hr_probation.py`): JSON on the person
   (`nexus_employees.probation`); `{}` = Not Tracked. Only new employees, by
   start date: new hires (a hired candidate, or added in People with a start
@@ -2993,6 +3119,63 @@ keep the diff minimal.
   Completeness, which keeps to how the line is set up. Never add a second
   note store, a state beyond the two, or a fix that applies by itself.
 
+- **Tax Returns (Neil, 12/22/2026, `components/accounting/tax/`,
+  `routers/accounting_tax_returns.py`): our books on the lines of each
+  company's return, to project a year and to check the CPA.** It replaced the
+  eight draft tax reports (their links land here). Reports > Tax Returns,
+  `tax-returns:<year>:<entity>`. Our figures are NEVER stored: the ledger is
+  read live and laid on the form by ONE engine (`engine.js buildReturn`), a
+  form is one data file (`forms/*.json`: Form 1065 with the December 2025 Form
+  8825, 1120-S, 1120, CA 568 for a single-owner LLC), an account's line is by
+  account NUMBER (`accountMap.js`, from the workpapers behind the filed 2025
+  returns) unless a person changed it (`accounting_tax_lines`: this company's
+  row, then every company's). A new form or line = the JSON file and
+  `backend/tax_forms.py` together (`test_tax_forms.py`). What a company files
+  and on which book is `accounting_tax_profiles` (seeded once from its 2025
+  return, then changed on the screen); a company with no book set shows no
+  figures - never guess one. The CPA's PDF is read IN THE BROWSER
+  (`readReturn.js`, rules, no AI) and is never uploaded or kept - a return
+  carries Social Security numbers, and the server refuses text that looks like
+  one; only the line amounts a person saw are saved, with their notes and
+  typed estimates (`accounting_tax_returns`, rev guarded, both tables RLS).
+  Why a line differs (`explain`) and what to ask (`checks.js`) are rules, and
+  each is a question for the CPA - never a verdict or a change to a figure. A
+  projection is the closed months as posted plus, for each month left, what is
+  already posted or the same month last year (`project.js`). The page reads
+  like the form (`tax.css`): number, dots, figure, a quiet check when the CPA
+  agrees, words only where a line differs. Round two (Neil, 12/23/2026: "make this functional and amazing"):
+  the running year's list says where EVERY company is heading (each read by
+  month, four at a time, `readRunning`, laid by `projectReturn`), never "so
+  far". Add CPA Returns takes every PDF at once (`manySheets.jsx`): whose it is
+  is the name at the head of most of its pages (`companyOf`), its form, year and
+  book are on the paper, a person looks and saves, and each goes through the
+  single return's own save - still nothing uploaded. Worth Asking opens every
+  open question in one place to copy; nothing is sent. The books are read once a
+  company and year; the map, a typed figure and a form line are worked out in
+  the browser. A typed "rest of the year" is KEPT as the line's whole year, so a
+  month closing never counts it twice. Only years with whole books are offered
+  (`yearsOf`: six companies' Intacct books begin January 2024). `netGap` is the
+  one answer to "how far is net income", null when a return does not say - never
+  a guess. A new layout of the CPA's PDF is a made-up case in `tax.test.js`,
+  never a real return in the repository. Personal returns (Form 1040) are
+  not here yet - Neil's phase two. Nothing is written to Intacct, sent or
+  filed.
+
+- **Reclassify Transactions (Neil, 12/18/2026; Urmi asked, built 12/22/2026,
+  `routers/accounting_reclassify.py`, `components/accounting/ReclassifyTab.jsx`).**
+  Accounting > Trackers, beside Ask My Accountant, for Accounting at Full only:
+  any account's lines for a period (This Year by default), many ticked at once
+  and given a new account, department or location. Neil's calls: any GL
+  account, no second approver, the push limit is AMA's setting (200 at most),
+  every batch kept (`accounting_reclass_batches`: who, when, each line as it
+  was), and a bookkeeper (the AMA Bookkeepers list - Nexus has no Controller
+  role) may Undo or Edit & Push Again. There is ONE write path: a batch stages
+  AMA's own change records (`AccountingAmaLineReview`) and goes through AMA's
+  preview and push, editing the ORIGINAL Intacct entry and reading it back -
+  never an amount or a date, never a second push. Undo is a new batch that
+  puts each line back as the batch found it, previewed and pushed the same
+  way. Never add a reclass write around it.
+
 - **Nexus Status (Neil, 12/10/2026, `routers/status.py`, `frontend/src/status/`,
   `docs/Nexus-Status.md`, plan https://claude.ai/artifact/NxH8dvarVc2NXHxorNEj8L).**
   What is broken or planned, told once by IT: What's New > Status (everyone
@@ -3522,6 +3705,29 @@ carry, with construction and phase planning.
   `uw_packages`, `uw_readings`): made on dev and prod with RLS on
   (12/09/2026, ahead of the first deploy). A NEW `uw_` table still needs RLS
   on both at its release.
+
+## Markets & Rates
+
+**Today's US rates and the stock indexes are ONE read (Neil, 12/21/2026,
+`backend/routers/markets.py`, `frontend/src/lib/marketRates.js`): `GET
+/markets`.** The Dashboard's Markets & Rates widget (everyone signed in may add
+it - the data is public; never placed on a board by itself), Underwriting (the
+Capital tab's lines, four rule figures, the package's "Rates on" line) and
+Accounting > Loans ("variable rates under today's SOFR", the refinance line)
+all read it through `readMarkets` / `useMarketRates` - never a second fetch of
+a rate. Rates are the New York Fed, the Treasury and Freddie Mac; the indexes are the
+last close from the St. Louis Fed's FRED, a day behind and said so - all free,
+no key (Neil, 12/21/2026: "I want a free solution nothing chargeable": never a
+paid market data feed or key). FRED stalls a User-Agent it does not know, so
+its read sends httpx's own. It must never
+fail (Neil: "bulletproof and doesn't fail ever"): sources read at once with
+short timeouts, each keeping its last good value for a day, one read at a time
+per worker, a failed source left alone for five minutes, every number checked
+on the server (`rate`) and again in the browser (`cleanMarkets`), and the route
+always answers 200. A new source is one `SOURCES` row with a parser that raises
+on anything it does not recognize. Read only: nothing is stored but the
+Refinance Spread (Settings > Accounting, `accounting.refi_spread_pct`, default
+2.00%, Accounting Full or an Administrator).
 
 ## Gotchas
 

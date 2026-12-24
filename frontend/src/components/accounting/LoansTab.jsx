@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Calculator, ChevronDown, ChevronRight, Database, FileText, FolderOpen, FolderUp, Gauge, Landmark, ListFilter, Mail, MoreHorizontal, PenLine, Pencil } from 'lucide-react';
 import { api } from '../../api';
+import { getCached, putCached } from '../../lib/offline/store';
 import Amount, { formatAmount, parseAmountInput } from './Amount';
-import { formatDate } from '../../lib/datetime';
+import { formatDate, formatDateTime } from '../../lib/datetime';
 import { BarMore, BarSearch, ControlBar, CustomizeButton, DENSITIES, EntitiesPicker, ExportMenu, Pager, PeriodStepper, SyncButton, ValuesPicker, control, fitSelect, widest } from './reportControls';
 import { useCustomizePrefs, useFitHeight, usePaged } from './tableHooks';
 import { TableViewBar, ViewHead, useTableView, viewCells, viewTable } from './tableView';
@@ -13,7 +14,7 @@ import { requestReportDrill } from './drill';
 import LinesPanel from './LinesPanel';
 import NewButton from '../NewButton';
 import AnchoredMenu from '../AnchoredMenu';
-import { GROUPS, NEEDS, STATUSES, expectedPaid, groupLoans, maturityWords, missingTerms, needsOk, owedTotal, owing, periodMonths, statusOk, summaryParts } from './loansView';
+import { GROUPS, NEEDS, STATUSES, expectedPaid, groupLoans, marketLine, maturityWords, missingTerms, needsOk, owedTotal, owing, periodMonths, statusOk, summaryParts, underIndex } from './loansView';
 import { downloadBlob, iso, presetRange } from './reportModel';
 import { useAccountingPrefs } from './prefs';
 import { linesFile } from './linesExport';
@@ -32,6 +33,7 @@ import { offerBody, offersFor } from './loanTermModel';
 import { WarnMark } from './warnMark';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import { createPortal } from 'react-dom';
+import { useMarketRates } from '../../lib/marketRates';
 
 // Accounting -> Loans & Financing (Neil and Charmi, 10/02: "Nothing has been
 // done on Loans & Financing for me to review"). The loans table was empty on
@@ -492,11 +494,23 @@ export default function LoansTab({ canEdit = false }) {
   const [box, setBox] = useState(null);
   const fit = useFitHeight(box);   // item 05: the loans scroll inside their own box
   const key = JSON.stringify([period.from, period.to, picked, reloads, ts.tick]);
+  // The accounting audit, 12/22/2026 (item 8): the first open waited about 40
+  // seconds on the ledger. The last answer for the same start and entities is
+  // kept on this device for this person (the offline store: cleared on sign
+  // out and Act As) and shown at once, said in a quiet line, while the fresh
+  // one is read - the fresh answer always replaces it, so a loan added
+  // anywhere still shows (Oct 6).
+  const keptName = `accounting:loans-review:${period.from}|${[...picked].sort().join(',')}`;
   useEffect(() => {
     let alive = true;
+    if (!res.data) {
+      getCached(keptName).then((hit) => {
+        if (alive && hit?.data) setRes((cur) => (cur.data ? cur : { key: 'kept', data: hit.data, error: null, keptAt: hit.savedAt }));
+      });
+    }
     const read = api.getLoansReviewSlow || api.getLoansReview;
     ts.read(() => read({ from: period.from, to: period.to, entities: picked }))
-      .then((d) => { if (alive) setRes({ key, data: d, error: null }); })
+      .then((d) => { if (alive) { setRes({ key, data: d, error: null }); putCached(keptName, d); } })
       .catch((e) => { if (alive) setRes({ key, data: null, error: e }); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -518,7 +532,8 @@ export default function LoansTab({ canEdit = false }) {
   const error = loading ? null : res.error;      // Error | null
   const review = res.data;
 
-  const all = useMemo(() => review?.loans || [], [review]);
+  const rates = useMarketRates();
+  const all = useMemo(() => (review?.loans || []).map((r) => (underIndex(r, rates) ? { ...r, underIndex: true } : r)), [review, rates]);
   const asOf = review?.to || period.to;
   const filtered = useMemo(() => visibleLoans(all, { type, text, status, needs, lenders, matures, asOf }), [all, type, text, status, needs, lenders, matures, asOf]);
   // Neil, 12/11/2026: Entities, Lenders and Internal or External are on the bar;
@@ -928,6 +943,7 @@ export default function LoansTab({ canEdit = false }) {
               <button type="button" className="pick" onClick={clearSentencePicks}>Show All</button>
             </span>
           )}
+          {rates?.t10 && <div className="quiet" style={{ marginTop: 4, fontSize: 12 }}>{marketLine(all, rates, { asOf })}</div>}
         </div>
       ) : loading ? <span className="nx-skel" role="status" aria-label="Loading" style={{ display: 'block', width: 420, maxWidth: '100%', height: 12, borderRadius: 6 }} /> : null)}
 
@@ -937,6 +953,7 @@ export default function LoansTab({ canEdit = false }) {
           <button type="button" onClick={() => setSent(null)} style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontSize: 12, color: 'var(--text-muted)', cursor: 'pointer', textDecoration: 'underline' }}>Dismiss</button>
         </div>
       )}
+      {loading && res.keptAt && <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Showing the copy from {formatDateTime(res.keptAt)} - reading the ledger again.</div>}
       {(review?.notes || []).length > 0 && <div style={{ fontSize: 13, color: 'var(--warn-fg)' }}><WarnMark />{review.notes.join(' · ')} - open again to retry.</div>}
       {view === 'loans' && offersOpen && offers.length > 0 && <LoanTermOffers offers={offers} busy={filling} onApply={fillOffers} onClose={() => setOffersOpen(false)} />}
 

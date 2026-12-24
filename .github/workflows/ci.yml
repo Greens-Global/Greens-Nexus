@@ -71,10 +71,17 @@ jobs:
   # query behind batched task emails, broken on Postgres for weeks. ONE FILE
   # PER PROCESS (CLAUDE.md): most files bind `database` to their own throwaway
   # SQLite at import, so files sharing a process work on the first one's.
-  test-backend-all:
-    name: Backend Tests (every file, one per process)
+  # 12/22/2026: the one job took 30-45 minutes. The files are split over
+  # SHARDS machines (still ONE FILE PER PROCESS, four at a time on each);
+  # the job below keeps the name the branch rules require.
+  test-backend-shard:
+    name: Backend Tests (part ${{ matrix.shard }} of 6)
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     defaults:
       run:
         working-directory: backend
@@ -86,20 +93,36 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - run: pip install -r requirements.txt pytest
-      - name: Run every test file in its own process
+      - name: Run this part's test files, each in its own process
         env:
           NEXUS_SKIP_AUTH: "true"
           NEXUS_RATE_LIMIT: "off"
+          SHARD: ${{ matrix.shard }}
+          SHARDS: "6"
         run: |
           mkdir -p /tmp/bt
-          ls test_*.py | xargs -P 4 -I{} sh -c \
-            'timeout 900 python -m pytest {} -q -p no:cacheprovider --no-header --tb=short > /tmp/bt/{}.log 2>&1 || echo {} >> /tmp/bt/failed.txt'
-          echo "$(ls test_*.py | wc -l) test files run"
+          ls test_*.py | awk -v n="$SHARDS" -v k="$SHARD" '(NR - 1) % n == k - 1' > /tmp/bt/mine.txt
+          xargs -P 4 -I{} sh -c \
+            'timeout 900 python -m pytest {} -q -p no:cacheprovider --no-header --tb=short > /tmp/bt/{}.log 2>&1 || echo {} >> /tmp/bt/failed.txt' < /tmp/bt/mine.txt
+          echo "$(wc -l < /tmp/bt/mine.txt) of $(ls test_*.py | wc -l) test files run in part $SHARD"
           if [ -s /tmp/bt/failed.txt ]; then
             for f in $(sort /tmp/bt/failed.txt); do
               echo "::group::FAILED $f"; tail -60 "/tmp/bt/$f.log"; echo "::endgroup::"
             done
             echo "::error::$(wc -l < /tmp/bt/failed.txt) backend test file(s) failed: $(sort /tmp/bt/failed.txt | tr '\n' ' ')"
+            exit 1
+          fi
+
+  test-backend-all:
+    name: Backend Tests (every file, one per process)
+    runs-on: ubuntu-latest
+    needs: test-backend-shard
+    if: always()
+    steps:
+      - name: Every part passed
+        run: |
+          if [ "${{ needs.test-backend-shard.result }}" != "success" ]; then
+            echo "::error::A part of the backend tests did not pass (${{ needs.test-backend-shard.result }})."
             exit 1
           fi
 

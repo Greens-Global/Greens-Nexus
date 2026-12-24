@@ -62,8 +62,8 @@ export default function HeadCodeModal({ scopes, action, onDone, onCancel }) {
             <span className="cv-label">Code</span>
             <span style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 5 }}>
               <KeyRound size={15} style={{ opacity: 0.6 }} />
-              <input className="cv-ipt" inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus
-                value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} onKeyDown={(e) => { if (e.key === "Enter") verify(); }}
+              <input className="cv-ipt" inputMode="numeric" autoComplete="one-time-code" autoFocus
+                value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} onKeyDown={(e) => { if (e.key === "Enter") verify(); }}
                 aria-label="Code from the department head" placeholder="6 digits" />
             </span>
           </label>

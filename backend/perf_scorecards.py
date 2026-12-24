@@ -79,6 +79,10 @@ def builtin_kpis() -> list:
 def manual_kpis(db, company_id: str, include_inactive: bool = False) -> list:
     rows = (db.query(models.PerfKpi).filter(models.PerfKpi.company_id.in_(["", company_id or ""]))
             .order_by(models.PerfKpi.name).all())
+    # A manager's own KPI (shared False, perf_kpis.py) is for their people -
+    # it is not in HR's library, but one already on a scorecard still reads.
+    if not include_inactive:
+        rows = [k for k in rows if k.shared is not False]
     return [{"id": k.id, "key": k.key, "name": k.name, "description": k.description or "", "unit": k.unit or "rating",
              "direction": k.direction or "high", "kind": "manual", "source": "manual", "active": bool(k.active),
              "companyId": k.company_id or ""} for k in rows if include_inactive or k.active]
@@ -92,7 +96,7 @@ def library_map(db, company_id: str) -> dict:
     return {k["key"]: k for k in library(db, company_id, include_inactive=True)}
 
 
-def create_manual_kpi(db, user: dict, company_id: str, name: str, description: str, unit: str, direction: str):
+def create_manual_kpi(db, user: dict, company_id: str, name: str, description: str, unit: str, direction: str, shared: bool = True):
     name = (name or "").strip()
     if not name:
         raise HTTPException(400, "The KPI needs a name")
@@ -106,7 +110,7 @@ def create_manual_kpi(db, user: dict, company_id: str, name: str, description: s
         key = f"{MANUAL_PREFIX}{slug}-{n}"
         n += 1
     row = models.PerfKpi(id=str(uuid.uuid4()), company_id=company_id or "", key=key, name=name,
-                         description=(description or "").strip(), unit=unit, direction=direction, active=True,
+                         description=(description or "").strip(), unit=unit, direction=direction, active=True, shared=shared,
                          created_by=(user.get("email") or "").lower(), created_at=_now())
     db.add(row)
     return row
@@ -197,15 +201,19 @@ def versions(db, role_id: str) -> list:
             .order_by(models.PerfScorecard.effective_from.desc(), models.PerfScorecard.version.desc()).all())
 
 
-def active_for(db, role_id: str, on: date | None = None):
-    on = on or date.today()
+def in_force(rows: list, on: date):
+    """The version in force on a day among one role's rows, newest first."""
     ms = month_start(on)
-    for v in versions(db, role_id):
+    for v in rows:
         if v.status == "retired":
             continue
         if v.effective_from <= ms and (not v.effective_to or v.effective_to >= ms):
             return v
     return None
+
+
+def active_for(db, role_id: str, on: date | None = None):
+    return in_force(versions(db, role_id), on or date.today())
 
 
 def upcoming_for(db, role_id: str, on: date | None = None):
