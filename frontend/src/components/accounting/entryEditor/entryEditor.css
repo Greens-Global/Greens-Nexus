@@ -136,3 +136,6 @@ span.ee-under { cursor: default; pointer-events: none; }
 .ee-head.is-new { grid-template-columns: 300px 120px 150px 170px minmax(200px, 1fr); }
 .ee-head select { width: 100%; box-sizing: border-box; height: 32px; padding: 0 9px; border: 1px solid var(--border-color); border-radius: 7px; background: var(--bg-card); color: inherit; font: inherit; }
 .ee-grid td > .acct-line-mark { position: absolute; left: 7px; bottom: 4px; z-index: 2; margin: 0; white-space: nowrap; pointer-events: none; }
+.ee-from { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; padding: 10px 24px 0; font-size: var(--fs-body); color: var(--text-secondary); }
+.ee-from label { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text-primary); }
+.ee-from select { height: 34px; padding: 0 8px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-card); color: var(--text-primary); font: inherit; font-weight: 400; }

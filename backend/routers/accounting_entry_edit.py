@@ -260,6 +260,7 @@ def _shown(d: models.AccountingEntryDraft, me: str, names: dict, facts: dict, ex
         "problem": d.problem or "", "journal": batch.get("journal") or "", "intacctState": batch.get("state") or charge.get("state") or "",
         "source": batch.get("source") or "", "fromBank": str(batch.get("transactionSource") or "").upper() == "BANK",
         "transactionNo": str(batch.get("batchNo") or "") if batch.get("source") == "intacct" else "", "interEntity": _own_lines(batch),
+        "ownSource": ama_review.own_source(batch, facts["parents"]) if batch.get("interEntity") else "",
         "card": {"account": charge.get("card") or "", "total": sum(entry_edit.signed(x) for x in entry_edit.base_draft(batch)["lines"])} if d.kind == "card" else None,
         "refusals": entry_edit.refusals(batch, facts["closed_through"], facts["parents"], facts["opens"]), "locks": held, "status": entry_edit.status(batch, facts),
         "opens": facts["opens"], "dateHeld": entry_edit.fixed_date(batch, held),
@@ -610,7 +611,7 @@ async def _plan(d: SimpleNamespace, who: dict) -> dict:
             problems.append({"code": "twin", "text": f"Intacct already has this exact entry: IA-{twin['recordNo']}, with the same day, description and lines. Change the description if it is meant to be there twice.", "lines": []})
     if stale:
         problems = [{"code": "stale", "text": "This entry was changed in Intacct after you opened it. Start over from what Intacct has now.", "lines": []}]
-    source = entry_edit.source_entity(d.base, d.draft, facts["parents"])[0] if not problems else ""
+    source = entry_edit.source_entity(d.base, d.draft, facts["parents"])[0]          # said on the review whatever else is still missing (a reason not typed yet)
     update = entry_edit.build_update(d.base, d.draft, ref=d.ref, by=d.name, reason=d.reason, source=source) if not problems else {}
     return {"batch": batch, "problems": problems, "unusual": unusual, "update": update, "source": source, "parents": facts["parents"],
             "key": entry_edit.update_key(batch, update, d.reason) if update else ""}

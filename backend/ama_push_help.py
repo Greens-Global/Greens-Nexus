@@ -111,6 +111,9 @@ def _refused(text: str, row: dict, other: str) -> tuple[str, str]:
     if not low.startswith("intacct:"):
         # Nexus's own reason (a closed period, an allocation ...) already says both.
         return _REF.sub("", text).strip(), ""
+    if re.search(r"inter-?entity", low) and re.search(r"mapping|relationship|not (?:been )?(?:set up|defined|found|configured)", low):
+        return ("Intacct has no inter-entity accounts set up between these two entities, so it cannot add the lines that balance them. Nothing was changed.",
+                "Set up the pair in Intacct (Company > Inter-entity account mapping), then send it again.")
     gap = _MISSING.search(text)
     if gap:                                           # the live test, 12/24/2026
         dim, account, n = gap.groups()

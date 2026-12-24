@@ -68,8 +68,19 @@ whether its **period is closed**.
   day is noted before the post, and a lost answer is settled by finding the
   entry that was not there, with exactly these lines. It is never sent again
   by itself, and an entry Intacct already has, line for line, is refused.
-- Across entities, the entity of the first line is the source entity and
-  Intacct adds the lines that balance the others.
+- Across entities, the person picks the Source Entity, as on Intacct's own
+  screen: who paid, or was paid, for the others. Until they pick, a new entry
+  starts from its first line's entity and one that already crosses keeps the
+  source it had.
+- What Intacct adds, measured on all 1,628 of our journal entries that cross
+  entities (12/24/2026): ONE pair for each line outside the source entity -
+  the opposite amount where that line is, and the line's own amount in the
+  source entity. The credit is "due to", the debit "due from". The editor and
+  the review show those lines before the post (`entryModel.js pairsOf`), and
+  after it every one is checked (`ama_review.pair_problems`), not only that
+  each entity balances. In 50 entries across three entities or more, the
+  source was the first line's entity in 24 and the bank's in 23, so it is
+  never guessed silently.
 - Once made it is an entry like any other, and it is on Manual Journal
   Entries under the person who wrote it (Intacct names the Web Services user).
 

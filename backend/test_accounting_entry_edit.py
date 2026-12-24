@@ -944,6 +944,47 @@ class Editor(base._Base):
         self.assertEqual([(x["ACCOUNTNO"], x["TRX_AMOUNT"]) for x in self.fake.batches["5001"]["lines"]],
                          [("63501", "2500.00"), ("11000", "2500.00"), ("21503", "2500.00"), ("13517", "2500.00")])
 
+    def test_the_source_entity_is_the_persons_to_pick_as_in_intacct(self):
+        async def parents():
+            return PARENTS
+        self.addCleanup(setattr, ed, "_location_parents", ed._location_parents)
+        ed._location_parents = parents
+        # One company paid for two others, but its line was typed last.
+        d, s = self.fresh(new("61000", cents_=100, lid="n1", loc="32000"), new("62411", cents_=300, lid="n2", loc="30001"), new("11000", side=-1, cents_=400, lid="n3"))
+        self.assertEqual(self.call(f"{d['id']}/review", rev=s["rev"])["sourceEntity"], "32000")          # the rule: the first line's
+        d2 = self.call("new", draftId=d["id"])
+        d2["draft"]["header"]["source"] = "57000"
+        s = self.save(d2, d2["draft"], reason="")
+        self.assertEqual([p["code"] for p in self.call(f"{d['id']}/review", rev=s["rev"])["problems"]], ["entity"])
+        d2["draft"]["header"]["source"] = "15000"
+        s = self.save(d2, d2["draft"], reason="", rev=s["rev"])
+        self.assertEqual(self.call(f"{d['id']}/review", rev=s["rev"])["sourceEntity"], "15000")
+        self.send(d, s["rev"])
+        got = next(b for k, b in self.fake.batches.items() if k.startswith("7"))["lines"]
+        self.assertEqual([(x["LOCATION"], x["TR_TYPE"], x["TRX_AMOUNT"], x["DESCRIPTION"]) for x in got if x.get("IETYPE")],
+                         [("32000", "-1", "1.00", "Inter-entity due to: 15000"), ("15000", "1", "1.00", "Inter-entity due from: 15000"),
+                          ("30001", "-1", "3.00", "Inter-entity due to: 15000"), ("15000", "1", "3.00", "Inter-entity due from: 15000")])
+
+    def test_every_line_intacct_adds_is_checked_not_only_that_the_entities_balance(self):
+        lines = [("12000", -400), ("32000", 100), ("30001", 300)]
+        good = [("32000", -100), ("12000", 100), ("30001", -300), ("12000", 300)]
+        p = {"30001": "30000", "12001": "12000"}
+        self.assertEqual(ama_review.pair_problems(lines, good, "12000", p), [])
+        self.assertEqual(ama_review.pair_problems([*lines, ("30001", 50), ("30001", -50)], [*good, ("30001", -50), ("12000", 50), ("30001", 50), ("12000", -50)], "12000", p), [])
+        # Balanced in every entity, but owed through the wrong one: 30000 owes 32000 instead of 12000.
+        wrong = [("12000", 400), ("30001", -400), ("30001", 100), ("32000", -100)]
+        self.assertEqual({e: sum(c for loc, c in [*lines, *wrong] if ama_review.entity_of(loc, p) == e) for e in ("12000", "30000", "32000")}, {"12000": 0, "30000": 0, "32000": 0})
+        self.assertIn("not the ones this entry needs", ama_review.pair_problems(lines, wrong, "12000", p)[0])
+
+    def test_entities_that_were_balanced_by_hand_can_be_given_a_source(self):
+        e = entry(gl(9001, "62410", 1, 5000, "15000"), gl(9002, "11301", -1, 5000, "15001"), gl(9003, "62410", 1, 700, "30000"), gl(9004, "21503", -1, 700, "30001"))
+        d = ee.base_draft(e)
+        d["lines"][0]["location"] = "30000"
+        self.assertEqual(codes(e, d), ["entity"])
+        d["header"]["source"] = "15000"
+        self.assertEqual(codes(e, d), [])
+        self.assertEqual(ee.source_entity(e, ee.clean(e, d), PARENTS), ("15000", []))
+
     def test_an_entry_across_entities_goes_back_into_one(self):
         d = self.crossed()
         v = self.client.get(f"/accounting/entry-editor/{d['id']}/history").json()["rows"][-1]
@@ -952,6 +993,14 @@ class Editor(base._Base):
         self.assertEqual(self.call(f"{d['id']}/review", rev=s["rev"])["sourceEntity"], "")
         self.send(d, s["rev"])
         self.assertEqual([(x["ACCOUNTNO"], x["LOCATION"]) for x in self.fake.batches["5001"]["lines"]], [("63501", "15000"), ("11000", "15000")])
+
+    def test_the_review_names_the_source_before_a_reason_is_typed(self):
+        d = self.crossed()
+        for ln in d["draft"]["lines"]:
+            ln["cents"] += 100
+        s = self.save(d, d["draft"], reason="")
+        rv = self.call(f"{d['id']}/review", rev=s["rev"])
+        self.assertEqual(([p["code"] for p in rv["problems"]], rv["sourceEntity"], rv["key"]), (["reason"], "15000", ""))
 
     def test_what_intacct_leaves_between_entities_is_never_called_posted(self):
         d = self.crossed()
