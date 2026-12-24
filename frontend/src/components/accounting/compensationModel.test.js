@@ -313,7 +313,7 @@ describe('compensationModel - the period, the comparison and the sentence (12/17
   });
 
   it('keeps How to Read This as term and sentence rows, the five ways of reading first', () => {
-    expect(HOW_TO_READ.map(([term]) => term).slice(0, 5)).toEqual(['Paid to Them', 'Company Paid on Top', 'Spent in Support', 'All In', 'Against Before']);
+    expect(HOW_TO_READ.map(([term]) => term).slice(0, 5)).toEqual(['Paid to Them', 'Bonus', 'Company Paid on Top', 'Spent in Support', 'All In']);
     HOW_TO_READ.forEach(([term, text]) => { expect(term).toBeTruthy(); expect(text).toMatch(/\.$/); expect(text).not.toMatch(/\u2014/); });
   });
 });

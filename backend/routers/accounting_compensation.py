@@ -128,6 +128,7 @@ ledger in production; the rules are written for what is really booked.
   company contribution still every line on its account.
 """
 import asyncio
+import json
 import re
 import time
 from datetime import date, datetime, timedelta, timezone
@@ -557,13 +558,14 @@ def ledger_people(rows: list[dict], labels: dict) -> dict[str, dict]:
             continue
         acct = str(r.get("account_no") or "").strip()
         title = r.get("title") or ""
-        line = comp_line(r.get("section") or "", acct, title)
+        line = "bonus" if r.get("memoBonus") else comp_line(r.get("section") or "", acct, title)
         if line not in COST_LINES:
             continue
         debit, credit = _r2(r.get("debit")), _r2(r.get("credit"))
         # The company's premium is the debit (the credit is the employee's share, off the paycheck).
         side, amt = ("d", debit) if line == "health" else ("", _r2(debit - credit))
-        part = comp_part(line, acct, title)
+        side = "b" if r.get("memoBonus") else "n" if r.get("memoMoved") else side
+        part = "" if r.get("memoBonus") else comp_part(line, acct, title)
         p = out.setdefault(code, {"code": code, "name": _own_name(r.get("bucket"), labels), "lines": {}, "accounts": {}})
         adds = [(line, amt)] + ([(part, amt)] if part else [])
         if part == "advances":
@@ -954,6 +956,81 @@ async def _buckets(scope_loc, f: str, t: str, by: str, payroll: bool = False, em
     return await _in_time(params)
 
 
+# ── A bonus said in the memo (Neil, 12/23/2026: "if you find the word bonus in
+# the memo as it relates to an employee it should count as a bonus too and not
+# part of their main pay") ─────────────────────────────────────────────────
+# Production then: holiday bonuses booked as Professional Services (61101 /
+# 61107 / 61108), and others on Vacation Leave and Office Expenses. A line carrying an
+# employee whose memo says bonus (_BONUS: never "Bonus Depreciation") leaves
+# pay, fees or support for the Bonus line; employer taxes, 401(k), health and
+# advances stay where they are. The moved part of an account is side "b", what
+# is left of it side "n", so a figure's drill-down lists exactly its lines.
+MEMO_BONUS_FROM = ("payroll", "overtime", "otherBenefits")
+MEMO_BONUS_PAGES = 10
+TOO_MANY_BONUS_LINES = ("More ledger lines say bonus in their memo than the report reads at once, so it was stopped rather "
+                        "than show pay that may hold bonuses. Pick fewer months and run it again.")
+
+
+def _bucket_key(bucket, by: str) -> str:
+    b = str(bucket or "").strip()
+    return employee_code(b).upper() if by == "employee" else b[:7] if by == "month" else b
+
+
+def _line_key(x: dict, by: str) -> str:
+    if by == "employee":
+        return str(x.get("employee_id") or "").strip().upper()
+    if by == "month":
+        return str(x.get("entry_date") or "")[:7]
+    return str(x.get("vendor_id") or "").strip()
+
+
+def move_memo_bonuses(answer: dict, lines: list, by: str) -> dict:
+    """A buckets answer (by employee, month or vendor) with each ledger line in
+    `lines` whose memo says bonus taken off its account's row and put on a row
+    of its own marked `memoBonus` (the row it left is marked `memoMoved`).
+    Only lines of a cost account that is pay, overtime or Other Benefits (not
+    an advance) move. Pure."""
+    rows = [dict(r) for r in (answer or {}).get("rows") or []]
+    added: dict[tuple, dict] = {}
+    for x in lines or []:
+        key, acct = _line_key(x, by), str(x.get("gl_code") or "").strip()
+        if not key or not acct or not _BONUS.search(x.get("memo") or ""):
+            continue
+        r = next((r for r in rows if str(r.get("account_no") or "").strip() == acct and _bucket_key(r.get("bucket"), by) == key), None)
+        if r is None:
+            continue
+        line = comp_line(r.get("section") or "", acct, r.get("title") or "")
+        if line not in MEMO_BONUS_FROM or comp_part(line, acct, r.get("title") or "") == "advances":
+            continue
+        d, c = _r2(x.get("debit")), _r2(x.get("credit"))
+        r["debit"], r["credit"], r["memoMoved"] = _r2(_r2(r.get("debit")) - d), _r2(_r2(r.get("credit")) - c), True
+        b = added.setdefault((acct, r.get("bucket")), {**{k: v for k, v in r.items() if k != "memoMoved"}, "debit": 0.0, "credit": 0.0, "memoBonus": True})
+        b["debit"], b["credit"] = _r2(b["debit"] + d), _r2(b["credit"] + c)
+    return {**(answer or {}), "rows": rows + list(added.values())}
+
+
+def in_dates(lines: list, f: str, t: str) -> list:
+    return [x for x in lines or [] if f <= str(x.get("entry_date") or "")[:10] <= t]
+
+
+async def _memo_bonus_lines(scope_loc, f: str, t: str, employee: str = "") -> list:
+    """Every ledger line between two dates whose memo says bonus (one employee
+    code, several with commas, or '' for all). Refused (424) past
+    MEMO_BONUS_PAGES pages rather than leaving some out."""
+    location, locs = scope_loc
+    out: list = []
+    for page in range(MEMO_BONUS_PAGES):
+        params = {"q": "bonus", "cols": json.dumps({"memo": "bonus"}), "from": f, "to": t, "location": location, "locations": locs,
+                  "offset": page * DRILL_PAGE, "limit": DRILL_PAGE, **({"employee": employee} if employee else {})}
+        async with _read_sem():
+            data = await accounting._acct_get("/api/internal/search", params)
+        got = data.get("rows") or []
+        out += got
+        if not got or len(out) >= int(data.get("total") or 0):
+            return out
+    raise HTTPException(status_code=424, detail=TOO_MANY_BONUS_LINES)
+
+
 def _or_none(answer):
     """A read gathered with return_exceptions: its answer, or None when it failed."""
     return None if isinstance(answer, BaseException) else answer
@@ -976,11 +1053,13 @@ async def compensation_report(from_: str = Query(alias="from"), to: str = Query(
     codes = await _ledger_codes()
     answers = await asyncio.gather(
         *[_buckets(where, f, t, "employee", employee=codes) for (_k, _y, f, t) in slices],
-        *[_buckets(where, f, t, "employee", payroll=True, employee=codes) for (_k, _y, f, t) in slices], return_exceptions=True)
-    full, pj = answers[:len(slices)], [_or_none(a) for a in answers[len(slices):]]
-    for a in full:
+        *[_buckets(where, f, t, "employee", payroll=True, employee=codes) for (_k, _y, f, t) in slices],
+        _memo_bonus_lines(where, min(s[2] for s in slices), max(s[3] for s in slices), codes), return_exceptions=True)
+    full, pj, memo = answers[:len(slices)], [_or_none(a) for a in answers[len(slices):-1]], answers[-1]
+    for a in [*full, memo]:
         if isinstance(a, BaseException):
             raise a
+    full = [move_memo_bonuses(a, in_dates(memo, f, t), "employee") for a, (_k, _y, f, t) in zip(full, slices)]
     people, rates = await asyncio.to_thread(_people_and_rates)
     rows = build_report([(k, y, a, j) for (k, y, _f, _t), a, j in zip(slices, full, pj)], rates, people)
     prior_first = f"{_year_back(months[0])}-01"
@@ -1036,11 +1115,11 @@ def by_vendor(answer: dict) -> list[dict]:
         line = comp_line(r.get("section") or "", acct, title)
         part = comp_part(line, acct, title)
         amt = _r2(_r2(r.get("debit")) - _r2(r.get("credit")))
-        if not vendor or part not in OTHER_PARTS or not amt:
+        if not vendor or part not in OTHER_PARTS or not amt or r.get("memoBonus"):
             continue
         v = out.setdefault((vendor, part), {"vendor": vendor, "name": str(labels.get(vendor) or vendor), "part": part, "amount": 0.0, "accounts": []})
         v["amount"] = _r2(v["amount"] + amt)
-        v["accounts"].append({"account": acct, "title": title, "side": "", "amount": amt, "part": part})
+        v["accounts"].append({"account": acct, "title": title, "side": "n" if r.get("memoMoved") else "", "amount": amt, "part": part})
     return sorted(out.values(), key=lambda v: -abs(v["amount"]))
 
 
@@ -1186,15 +1265,23 @@ async def compensation_person(code: str = Query(...), from_: str = Query(alias="
         reads += [_buckets(where, first, through, "month", employee=code),
                   _buckets(where, first, through, "month", payroll=True, employee=code),
                   _buckets(where, first, through, "vendor", employee=code)]
+    spans = [(f, t) for _y, f, t in years_on] + ([(first, through)] if period else [])
+    if spans:
+        reads.append(_memo_bonus_lines(where, min(f for f, _t in spans), max(t for _f, t in spans), code))
     answers = await asyncio.gather(*reads, return_exceptions=True)
-    for a in answers[:n]:
+    memo = answers.pop() if spans else []
+    for a in [*answers[:n], memo]:
         if isinstance(a, BaseException):
             raise a
     keys = [y for y, _f, _t in years_on]
-    years = as_years(list(zip(keys, answers[:n])), code)
+    years = as_years([(y, move_memo_bonuses(a, in_dates(memo, f, t), "employee")) for (y, f, t), a in zip(years_on, answers[:n])], code)
     pj = [_or_none(a) for a in answers[n:2 * n]]
     pj_years = None if any(a is None for a in pj) else as_years(list(zip(keys, pj)), code)
     by_month, pj_months, vendors = ([_or_none(a) for a in answers[2 * n:]] + [None] * 3)[:3]
+    if period:
+        moved = in_dates(memo, first, through)
+        by_month = by_month and move_memo_bonuses(by_month, moved, "month")
+        vendors = vendors and move_memo_bonuses(vendors, moved, "vendor")
     ledger_name = next((name for a in answers[:n] for r in a.get("rows") or [] if (name := _own_name(r.get("bucket"), a.get("labels") or {}))), "")
     info, entries, held, failed = await asyncio.to_thread(_person_side, code.upper(), ledger_name)
     if pj_years is None or (period and pj_months is None):
@@ -1213,7 +1300,7 @@ async def compensation_person(code: str = Query(...), from_: str = Query(alias="
     }
 
 
-_SPEC = re.compile(r"^[A-Za-z0-9._-]{1,24}(:[dc])?$")
+_SPEC = re.compile(r"^[A-Za-z0-9._-]{1,24}(:[dcbn])?$")
 _EMP = re.compile(r"^[A-Za-z0-9 ._-]{1,40}$")
 MAX_DRILL_ACCOUNTS = 60
 MAX_DRILL_PEOPLE = 500
@@ -1279,12 +1366,16 @@ async def compensation_lines(from_: str = Query(alias="from"), to: str = Query(.
             params.update(debit_op="gt", debit_v=0)
         elif side == "c":
             params.update(credit_op="gt", credit_v=0)
+        elif side == "b":       # the lines whose memo says bonus (move_memo_bonuses)
+            params.update(q="bonus", cols=json.dumps({"memo": "bonus"}))
         return side, await accounting._acct_get("/api/internal/search", params)
 
     lines, truncated = [], False
     for side, data in await asyncio.gather(*[one(s) for s in specs]):
         got = data.get("rows") or []
         truncated = truncated or int(data.get("total") or 0) > len(got)
+        if side in ("b", "n"):  # "n": the rest of the account, its bonus lines left out
+            got = [x for x in got if bool(_BONUS.search(x.get("memo") or "")) == (side == "b")]
         lines.extend(drill_line(x, side) for x in got)
     lines.sort(key=lambda r: (r["entry_date"], r["entry_no"], r["gl_code"]))
     return {"from": from_, "to": to, "lines": lines, "total": _r2(sum(r["amount"] for r in lines)), "truncated": truncated}
