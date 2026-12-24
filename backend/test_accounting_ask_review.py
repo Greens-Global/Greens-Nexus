@@ -851,6 +851,60 @@ class EditOriginalTests(_Base):
         self.assertEqual((again["status"], again["toAccount"], again["newMemo"]), ("Awaiting Bookkeeper", "61000", ""))
         self.assertNotEqual(again["reclassRef"], rv["reclassRef"])
 
+    # Urmi, 12/25/2026 (IA-1311494): a memo on an amortization entry was held
+    # for the two links Intacct keeps on its header.
+    LINKS = {"RPESENTRY": "4417", "RPESENTRYGLBATCH": "4417"}
+
+    def _memo_on_a_scheduled_entry(self, **kw):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        self.fake.batches["5001"]["head"].update(self.LINKS)
+        _as(ANSWER)
+        r = self.client.post("/accounting/ask/lines/reclass", json={**body("L1"), "newMemo": "12/2026", **kw})
+        self.assertEqual(r.status_code, 200, r.text)
+        _as(BOOK)
+        return r.json()
+
+    def test_a_memo_alone_goes_to_an_entry_linked_to_a_schedule(self):
+        rv = self._memo_on_a_scheduled_entry()
+        _entry, res = self._push_one(rv)
+        self.assertEqual(res["results"][0]["outcome"], "edited", res)
+        sent = self.fake.updates()[0]
+        self.assertNotIn("RPESENTRY", sent)                                             # never written by Nexus
+        self.assertIn("<GLENTRY><RECORDNO>9001</RECORDNO>", sent)                        # changed in place
+        self.assertEqual(self.fake.batches["5001"]["lines"][0]["DESCRIPTION"], "12/2026")
+        self.assertEqual(self._log()[0][6]["links"], self.LINKS)                         # read back as they were
+
+    def test_any_other_change_on_a_scheduled_entry_is_held(self):
+        for kw in ({"toAccount": "61000"}, {"fields": {"vendor": {"id": "V01812", "name": "Greens Global, Inc."}}}):
+            rv = self._memo_on_a_scheduled_entry(**kw)
+            pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+            self.assertFalse(pv["ok"], kw)
+            self.assertIn("Nexus can change only the memo", " ".join(pv["entries"][0]["problems"]))
+            self.client.post(f"/accounting/ask/reviews/{rv['id']}/withdraw")
+        # A header field Nexus does not know still holds a memo.
+        self.fake.batches["5001"]["head"]["GLDIMFUND"] = "F-1"
+        rv = self._memo_on_a_scheduled_entry()
+        said = " ".join(self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()["entries"][0]["problems"])
+        self.assertIn("GLDIMFUND", said)
+        self.assertNotIn("RPESENTRY", said)
+        self.assertEqual(self.fake.updates(), [])
+
+    def test_a_schedule_link_that_moved_is_never_called_pushed(self):
+        rv = self._memo_on_a_scheduled_entry()
+        fake = self.fake
+
+        def drop_link(url, xml):                  # Intacct takes the update but loses a link
+            out = fake(url, xml)
+            if "<update><GLBATCH>" in xml:
+                fake.batches["5001"]["head"].pop("RPESENTRY")
+            return out
+        intacct_client._default_post = drop_link
+        r = self.client.post("/accounting/ask/reviews/push-now", json={"ids": [rv["id"]]})
+        self.assertEqual(r.json()["results"][0]["outcome"], "unconfirmed", r.text)
+        out = self._review(rv["id"])
+        self.assertEqual(out.reclass_status, "Check In Intacct")
+        self.assertIn("RPESENTRY was 4417, Intacct now reads (none)", out.push_error)
+
     def test_a_memo_change_is_refused_where_it_cannot_go(self):
         _as(ANSWER)
         post = lambda **kw: self.client.post("/accounting/ask/lines/reclass", json={**body("L1"), **kw})  # noqa: E731
@@ -1089,8 +1143,8 @@ class EditOriginalTests(_Base):
         intacct_client._default_post = keep_old_department
         pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
         r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": [rv["id"]]})
-        self.assertEqual(r.status_code, 424)
-        self.assertIn("kept Department 4100 on line 1 (4200 was sent)", r.json()["detail"])
+        self.assertEqual((r.status_code, r.json()["results"][0]["outcome"]), (200, "unconfirmed"), r.text)
+        self.assertIn("kept Department 4100 on line 1 (4200 was sent)", r.json()["results"][0]["help"]["what"])
         self.assertEqual(self._review(rv["id"]).reclass_status, "Check In Intacct")
 
     def test_only_the_asked_fields_may_change(self):
@@ -1195,7 +1249,7 @@ class EditOriginalTests(_Base):
         rv = self._propose()
         pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
         r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": [rv["id"]]})
-        self.assertEqual(r.status_code, 424)
+        self.assertEqual((r.status_code, r.json()["results"][0]["outcome"]), (200, "unconfirmed"), r.text)
         self.assertEqual(self._review(rv["id"]).reclass_status, "Check In Intacct")
         self.assertEqual(self._log()[0][0], "unconfirmed")
         # Nothing more is picked or sent on it until it is previewed again.
@@ -1296,8 +1350,11 @@ class EditOriginalTests(_Base):
             self.assertTrue(pv["ok"], pv)
             r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": [rv["id"]]})
             self.assertEqual(len(self.fake.updates()), 1)
-            self.assertEqual(r.status_code, 424, r.text)
+            # The change is in Intacct: a result, never an error the screen calls "Did not go through".
+            self.assertEqual((r.status_code, r.json()["results"][0]["outcome"]), (200, "unconfirmed"), r.text)
             self.assertIn("Intacct renumbered a line", r.text)
+            self.assertEqual(r.json()["review"]["status"], "Check In Intacct")
+            self.assertTrue(r.json()["review"]["pushHelp"]["inIntacct"])
             self.assertEqual(self._review(rv["id"]).reclass_status, "Check In Intacct")
         finally:
             assumptions.AMA_EDIT_BANK_SOURCE = False
@@ -1365,6 +1422,32 @@ class EditOriginalTests(_Base):
         self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": ids})
         self.assertEqual([ln["ACCOUNTNO"] for ln in lines], ["63501", "63501"])
 
+    # Charmi and Priyanka, 12/24/2026 (IA-1056361, 2249): the refusal says what
+    # Intacct held about the charge, on every screen, and nothing is pushed.
+    def test_a_charge_intacct_edits_only_partly_says_its_state(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        self.fake.card_summary()
+        self.fake.cards["801"]["head"]["STATE"] = "Paid"
+        rv = self._charge("cc:8011", 3000.0, fields={"department": {"id": "4300", "name": "Operations"}})
+        real_call = self.fake.__class__.__call__
+
+        def refuse(url, body):
+            if "<update_cctransaction " not in body:
+                return real_call(self.fake, url, body)
+            return httpx.Response(200, text=("<response><control><status>success</status></control><operation><authentication><status>success</status>"
+                                             "</authentication><result><status>failure</status><errormessage><error><description2>Field Department key on "
+                                             "line 1 is one of many fields that cannot be changed in a partially editable transaction."
+                                             "</description2></error></errormessage></result></operation></response>"))
+        intacct_client._default_post = refuse
+        res = self.client.post("/accounting/ask/reviews/push-now", json={"ids": [rv["id"]]}).json()["results"][0]
+        self.assertEqual(res["outcome"], "failed", res)
+        self.assertIn("Department on line 1 (4100 to 4300)", res["help"]["what"])
+        self.assertIn("shows it as Paid", res["help"]["what"])
+        ready = next(r for r in self.client.get("/accounting/ask/push-ready").json()["rows"] if r["id"] == rv["id"])
+        self.assertEqual(ready["pushHelp"], res["help"])
+        self.assertEqual(self.client.get("/accounting/ask/push-history").json()["rows"][0]["help"], res["help"])
+        self.assertEqual(self.fake.cards["801"]["lines"][0]["ACCOUNTNO"], "63501")
+
     def test_a_charge_that_changed_moved_or_is_gone_is_refused(self):
         assumptions.AMA_PUSH_TO_INTACCT = True
         self.fake.card_summary()
@@ -1407,6 +1490,24 @@ class EditOriginalTests(_Base):
         pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
         self.assertIn("closed period", " ".join(pv["entries"][0]["problems"]))
         self.assertEqual(self.fake.updates(), [])
+
+    # Vinod, IA-1213711: a card credit and a charge of the same amount.
+    def test_a_card_credit_is_pushed_on_the_credit_not_the_charge_of_the_same_amount(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        self.fake.card_summary()
+        self.fake.batches["5002"]["head"].update({"MODULE": "11.CM", "PRBATCHKEY": "777"})
+        lines = self.fake.cards["801"]["lines"]
+        lines[0].update(TRX_AMOUNT="2000.00", AMOUNT="2000.00")
+        lines[1].update(ACCOUNTNO="63501", TRX_AMOUNT="-2000.00", AMOUNT="-2000.00")
+        rv = self._propose("L2")                                             # the ledger line is a 2,000.00 credit
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+        self.assertTrue(pv["ok"], pv)
+        self.assertEqual(pv["entries"][0]["update"]["changed"], [1])
+        r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": [rv["id"]]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual([(ln["ACCOUNTNO"], ln["TRX_AMOUNT"]) for ln in lines], [("63501", "2000.00"), ("61000", "-2000.00")])
+        self.assertNotIn('line_num="1"', self.fake.updates()[0])
+        self.assertEqual(self._review(rv["id"]).reclass_status, "Pushed")
 
     # 12/21/2026 (entries 4520, 4358, 4496, 4524 on production): Intacct answers
     # DEPT, FINANCIALENTITY, ISTAX and TOTALEXPENSED on every card line, and
@@ -1477,7 +1578,7 @@ class EditOriginalTests(_Base):
             return out
         intacct_client._default_post = lambda url, body: moved(self.fake, url, body)
         r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": [rv["id"]]})
-        self.assertEqual(r.status_code, 424, r.text)
+        self.assertEqual((r.status_code, r.json()["results"][0]["outcome"]), (200, "unconfirmed"), r.text)
         self.assertIn("Line 2: DEPT was 4100, Intacct now reads 9999.", r.text)
         self.assertEqual(self._log()[-1][0], "unconfirmed")
         self.assertNotEqual(self._review(rv["id"]).reclass_status, "Pushed")

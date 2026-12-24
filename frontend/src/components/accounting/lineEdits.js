@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api';
-import { AWAITING, CHECK, FIELD_LABEL, LINE_FIELDS, idName, lineBody, memoOnlyDone, picksOf, reclassLabel } from './AmaReclass';
+import { AWAITING, CHECK, FIELD_LABEL, LINE_FIELDS, idName, lineBody, memoOnlyDone, picksOf, reclassLabel, inIntacct } from './AmaReclass';
 
 // The changes to a journal entry's lines (Neil, 12/22/2026: "How do I see
 // original and the change?" and "When the journal entry opens it should be
@@ -193,7 +193,7 @@ export function useLineEdits({ lines, reviews: given, isBookkeeper = false, onSa
   const save = (only) => run('save', async () => { reset(); return saveAll(only); });
 
   /** The lines a push would send, once saved. */
-  const readyIds = (over = {}, only = null) => lines.filter((l) => !only || only.includes(l.key)).map((l) => over[l.key] || reviews[l.key]).filter((rv) => rv?.id && (rv.status === AWAITING || rv.status === CHECK)).map((rv) => rv.id);
+  const readyIds = (over = {}, only = null) => lines.filter((l) => !only || only.includes(l.key)).map((l) => over[l.key] || reviews[l.key]).filter((rv) => rv?.id && (rv.status === AWAITING || (rv.status === CHECK && !inIntacct(rv)))).map((rv) => rv.id);
   /** Save what is not saved, then read from Intacct exactly what a push would change.
    *  Card charges are each their own card transaction, which Intacct takes one at a time. */
   const preview = (only) => run('preview', async () => {
@@ -241,6 +241,15 @@ export function useLineEdits({ lines, reviews: given, isBookkeeper = false, onSa
     return rv;
   });
 
+  /** A person looked in Intacct and the change is there: marked pushed, nothing sent. */
+  const markChecked = (key) => run('check', async () => {
+    const rv = await api.markAskChecked(reviews[key].id);
+    keep(key, rv);
+    onSaved?.(key, rv);
+    reset();
+    return rv;
+  });
+
   const changesOn = (key) => Object.keys(setOf(key)).length;
   /** What Save, Preview and Push act on: `only` these lines, or the whole entry.
    *  The line's own view never saves or pushes another line. */
@@ -249,7 +258,7 @@ export function useLineEdits({ lines, reviews: given, isBookkeeper = false, onSa
     return { dirty, waitingCount: readyIds({}, only).length, pushCount, busy, push, save: () => save(only), preview: () => preview(only), discard: () => discard(only) };
   };
   return {
-    drafts, reviews, busy, error, previews, result, pushCount, dirtyKeys, setField, discard, save, preview, push, sendBack, changesOn, scope, clear: reset,
+    drafts, reviews, busy, error, previews, result, pushCount, dirtyKeys, setField, discard, save, preview, push, sendBack, markChecked, changesOn, scope, clear: reset,
     dirty: dirtyKeys.length > 0, waitingCount: readyIds().length,
     state: (line, field) => fieldState(line, reviews[line.key], drafts[line.key], field),
     locked: (line) => lockedWhy(line, reviews[line.key], { isBookkeeper }),
