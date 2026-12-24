@@ -370,6 +370,7 @@ class JourneyTests(JourneyCase):
     """Offer -> signed -> hired -> the folder -> the signed offer and the
     hiring packet filed in it, through the real routes."""
 
+    @mock.patch("hr_packet_docs.FEDERAL_ALWAYS", ())   # signing the W-4 and I-9 is test_federal_forms_packets.py's
     def test_hired_by_signing_the_offer_gets_the_folder_and_both_signatures_land_in_it(self):
         offer = self._offer().json()
         self._send_and_sign(offer["id"])
