@@ -130,9 +130,10 @@ def _clear_bells(db: Session, req) -> None:
     ).update({"actioned": True}, synchronize_session=False)
 
 
-def _email(heading: str, intro: str, rows: list, button: str, url: str, footer: str) -> str:
+def _email(heading: str, intro: str, rows: list, button: str, url: str, footer: str, company=None) -> str:
+    """`company` (an HrEntity): the mail wears that company's name and logo."""
     import email_theme
-    theme = email_theme.current()
+    theme = email_theme.for_company(email_theme.current(), company)
     band = theme.color("#0f3d2e")
     cells = "".join(
         f'<tr><td style="padding:8px 12px;font-size:12px;color:#6b7280;width:130px;vertical-align:top;border-top:1px solid #e5e7eb">{escape(k)}</td>'

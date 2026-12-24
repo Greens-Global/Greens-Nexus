@@ -484,6 +484,23 @@ class HiringPacketTests(LifeEventCase):
         hle.run_filing(self.db, ev)
         self.assertEqual(self._ev(ev.id).filing_status, "filed")
 
+    def test_a_busy_egnyte_is_never_given_up_on(self):
+        ev = self._send()
+        self._sign(self._party(ev.sign_request_id, CAND_EMAIL))
+        self._sign(self._party(ev.sign_request_id, HR))
+        real = egnyte_wiring.provision_person_folder
+        def over(*_a, **_k):
+            raise svc.EgnyteError("Developer Over Rate", 429)
+        egnyte_wiring.provision_person_folder = over
+        try:
+            ev = self._ev(ev.id)
+            for _ in range(len(hle.FILING_BACKOFF_MIN) + 2):
+                hle.run_filing(self.db, ev)
+        finally:
+            egnyte_wiring.provision_person_folder = real
+        self.assertEqual((ev.filing_status, ev.filing_error), ("pending", hle.EGNYTE_BUSY))
+        self.assertTrue(ev.filing_next_at)
+
     def test_file_manually_when_the_wired_folder_cannot_be_made(self):
         # Oct 15 2026: the entity's HR folders are missing, so automatic filing
         # fails; HR names a folder that exists and the packet is filed there.
@@ -493,6 +510,13 @@ class HiringPacketTests(LifeEventCase):
                              "does not exist in Egnyte yet - create the entity's HR folders there first.")
         egnyte_wiring.provision_person_folder = no_parent
         egnyte_wiring._match_path = lambda path: "/Shared/HR Manual/Dana Diaz" if "hr manual" in path.lower() else None
+        real_exists, busy = egnyte_wiring._exists, {"on": False, "calls": 0}
+        def exists(path):
+            if busy["on"]:
+                busy["calls"] += 1
+                raise svc.EgnyteError("Developer Over Rate", 429)
+            return False
+        egnyte_wiring._exists = exists
         try:
             ev = self._send()
             self._sign(self._party(ev.sign_request_id, CAND_EMAIL))
@@ -506,6 +530,12 @@ class HiringPacketTests(LifeEventCase):
             self.assertIn("There is no folder", str(cm.exception))
             with self.assertRaises(hle.PacketError):                 # no folder at all
                 hle.file_by_hand(self.db, ev, "  ", HR)
+            busy["on"] = True                    # a busy Egnyte is never "there is no folder" (12/23/2026)
+            with self.assertRaises(hle.PacketError) as cm:
+                hle.file_by_hand(self.db, self._ev(ev.id), "/shared/hr manual/dana diaz", HR)
+            self.assertIn("Egnyte is busy", str(cm.exception))
+            self.assertNotIn("There is no folder", str(cm.exception))
+            busy["on"] = False
             hle.file_by_hand(self.db, self._ev(ev.id), "/shared/hr manual/dana diaz", HR)
             ev = self._ev(ev.id)
             self.assertEqual(ev.filing_status, "filed")
@@ -516,6 +546,7 @@ class HiringPacketTests(LifeEventCase):
                 hle.file_by_hand(self.db, ev, "/shared/hr manual/dana diaz", HR)
         finally:
             egnyte_wiring.provision_person_folder, egnyte_wiring._match_path = real_prov, real_match
+            egnyte_wiring._exists = real_exists
 
     def test_a_hook_bug_never_costs_the_signer_their_signature(self):
         ev = self._send()
