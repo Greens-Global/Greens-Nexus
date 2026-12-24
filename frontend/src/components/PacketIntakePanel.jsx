@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Eye, X, AlertTriangle, ClipboardList, FileText } from 'lucide-react';
 import { api } from '../api';
 import { Spinner } from './AsyncState';
-import PublicIntake, { LABELS, SECTIONS } from '../views/PublicIntake';
+import PublicIntake, { sectionsOf } from '../views/PublicIntake';
 
 // What The New Hire Will Be Asked (Pranshu, Oct 23: "I don't know how that
 // intake form is going to be in the hiring packet"). One place that lists,
@@ -29,6 +29,10 @@ const docNote = (docs) => <span style={{ fontSize: 12, color: 'var(--muted)' }}>
 // offer - only pay. Same For Everyone = one value printed for every hire.
 const LOCKED = { standard: 'The New Hire - Always Asked', nexus: 'Nexus Fills It', pay: 'HR At The Offer (Pay & Benefits)', form: 'The New Hire - Also Ask, Below' };
 
+// Everything asked is required unless HR unticks it, but a bank account may
+// follow later (Neil, 12/23/2026).
+const OFTEN_EMPTY = /bank|account|ifsc|routing|branch|upi|middle|optional|if applicable|if different/i;
+
 function FieldRow({ r, choice, onChange }) {
   const c = choice || { source: r.fill, value: r.value, required: r.required, sensitive: r.sensitive };
   const same = c.source === 'same';
@@ -49,7 +53,7 @@ function FieldRow({ r, choice, onChange }) {
         {r.editable ? (<>
           <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center' }}>
             {box(intake, 'Intake Form', 'Ticked: asked on the intake form. Not ticked: they fill it in the document while signing.',
-              on => onChange({ ...c, source: on ? 'person' : 'signing' }))}
+              on => onChange({ ...c, source: on ? 'person' : 'signing', ...(on ? { required: !OFTEN_EMPTY.test(r.label) } : {}) }))}
             {!same && box(!!c.required, 'Required', 'They cannot go on without it', on => onChange({ ...c, required: on }))}
             {!same && box(!!c.sensitive, 'Private', 'Only people with Pay & Benefits access see the answer', on => onChange({ ...c, sensitive: on }))}
             {box(same, 'Same For Everyone', 'One value printed for every hire - nobody types it',
@@ -69,7 +73,7 @@ function FieldRow({ r, choice, onChange }) {
   );
 }
 
-const payload = (docIds, extraDocs, detailsForm, companyId, roleIds, fieldSources, place) => ({
+const payload = (docIds, extraDocs, detailsForm, companyId, roleIds, fieldSources, place, order) => ({
   doc_template_ids: docIds,
   // The packet's place: a role document kept for another place is not this packet's.
   country: place?.country || '', region: place?.region || '',
@@ -81,13 +85,14 @@ const payload = (docIds, extraDocs, detailsForm, companyId, roleIds, fieldSource
     .map(({ key, label, type, required, sensitive, last4, options, help }) => ({
       key: key || '', label, type, required: !!required, sensitive: !!sensitive, last4: !!last4, options: options || [], help: help || '' })),
   field_sources: fieldSources || {},
+  intake_order: order || [],
 });
 
-export default function PacketIntakePanel({ docIds, extraDocs, detailsForm, companyId, roleIds, companyName, fieldSources = {}, onFieldSources, place, children }) {
+export default function PacketIntakePanel({ docIds, extraDocs, detailsForm, companyId, roleIds, companyName, fieldSources = {}, onFieldSources, order = [], onOrder, place, children }) {
   const [data, setData] = useState(null);
   const [problem, setProblem] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
-  const key = JSON.stringify(payload(docIds, extraDocs, detailsForm, companyId, roleIds, fieldSources, place));
+  const key = JSON.stringify(payload(docIds, extraDocs, detailsForm, companyId, roleIds, fieldSources, place, order));
 
   useEffect(() => {
     let live = true;
@@ -109,11 +114,13 @@ export default function PacketIntakePanel({ docIds, extraDocs, detailsForm, comp
     if (c) next[token] = c; else delete next[token];
     onFieldSources?.(next);
   };
-  const required = new Set((data?.standard || []).filter(f => f.required).map(f => f.key));
   const page = data && {
     state: 'open', company: companyName || '', role: '', expiresOn: '', prefill: {}, afterOffer: true,
-    fields: data.standard, form,
+    fields: data.standard, form, sections: data.sections,
   };
+  const standard = new Map((data?.standard || []).map(f => [f.key, f]));
+  // Shown at once; the server lays the form out again from the same order.
+  const arrange = (sections) => { setData(d => ({ ...d, sections })); onOrder(sections); };
 
   return (
     <div style={card}>
@@ -145,11 +152,11 @@ export default function PacketIntakePanel({ docIds, extraDocs, detailsForm, comp
 
       {data && (<>
         <div style={sub}>Always Asked</div>
-        {SECTIONS.map(([title, , keys]) => (
+        {sectionsOf(page).map(({ title, keys }) => [title, keys.filter(k => standard.has(k))]).filter(([, keys]) => keys.length).map(([title, keys]) => (
           <div key={title} style={row}>
             <b style={{ minWidth: 140 }}>{title}</b>
             <span style={{ color: 'var(--muted)' }}>
-              {keys.map(k => `${LABELS[k]}${required.has(k) ? '' : ' (optional)'}`).join(', ')}
+              {keys.map(k => `${standard.get(k).label}${standard.get(k).required ? '' : ' (optional)'}`).join(', ')}
             </span>
           </div>
         ))}
@@ -206,15 +213,19 @@ export default function PacketIntakePanel({ docIds, extraDocs, detailsForm, comp
           style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 1400, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
           <div className="nx-popup" role="dialog" aria-label="Intake form preview"
             style={{ background: 'var(--card)', borderRadius: 16, display: 'flex', flexDirection: 'column', boxShadow: 'var(--shadow-lg)', fontFamily: 'Inter,sans-serif' }}>
-            <div style={{ padding: '12px 18px', borderBottom: '1px solid var(--line)', display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ padding: '12px 18px', borderBottom: '1px solid var(--line)', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <div style={{ flex: '1 1 240px', minWidth: 0 }}>
                 <div style={{ fontWeight: 800, fontSize: 14 }}>Intake Form - Preview</div>
-                <div style={{ fontSize: 12, color: 'var(--muted)' }}>Exactly what the new hire sees on their link. Nothing here is sent.</div>
+                <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                  {onOrder ? 'Drag a question to where it should go, or use its up and down buttons. The new hire sees this order once you click Save Packet.'
+                    : 'Exactly what the new hire sees on their link. Nothing here is sent.'}
+                </div>
               </div>
+              {onOrder && order.length > 0 && <button type="button" className="secondary-btn" onClick={() => onOrder([])} style={{ fontSize: 13, flexShrink: 0 }}>Use The Usual Order</button>}
               <button type="button" onClick={() => setPreviewOpen(false)} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
             </div>
-            <div className="nx-fill" style={{ overflowY: 'auto' }}>
-              <PublicIntake preview={page} />
+            <div className="nx-fill" style={{ overflowY: 'auto', display: 'block' }}>
+              <PublicIntake preview={page} onArrange={onOrder ? arrange : undefined} />
             </div>
           </div>
         </div>

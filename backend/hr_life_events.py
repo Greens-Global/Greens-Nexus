@@ -37,9 +37,11 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
+import hire_details
 import hire_documents
 import hr_checklist_seed
 import workflows
+from countries import country_name
 from currency import is_currency, money_prefix
 from models import (HrCandidate, HrEntity, HrLifeEvent, HrPacketSetting, HrSignParty,
                     HrSignRequest, HrSignTemplate, HrStageEvent, NexusEmployee, NexusNotification)
@@ -467,6 +469,7 @@ def ser_setting(db: Session, s: HrPacketSetting) -> dict:
                 # Who fills each variable, for this packet (Nov 3 2026).
                 "fieldSources": {k: {**c, "source": hpd._source_for(s, str(c.get("source") or ""))}
                                  for k, c in (getattr(s, "field_sources", None) or {}).items() if isinstance(c, dict)},
+                "intakeOrder": list(getattr(s, "intake_order", None) or []),
                 # The federal forms sent after the documents (Neil, 11/02/2026).
                 "federalForms": hpd.federal_forms_of(s, country_of(db, s.entity_id or "")),
                 # What the documents themselves ask (Oct 14): the person's
@@ -1008,10 +1011,11 @@ def send_hire(db: Session, user: dict, cid: str, inputs: dict, pay: Optional[dic
 # Verify And Send (hr_packet_docs.verify_and_send). Nothing reaches Nexus Sign
 # before the verifier has checked it.
 
-INTAKE_FIELDS = ("first_name", "last_name", "preferred_name", "dob", "gender", "phone", "address", "permanent_address",
-                 "emergency_name", "emergency_relationship", "emergency_phone")
-INTAKE_REQUIRED = ("first_name", "last_name", "dob", "gender", "phone", "address")
-_INTAKE_MAX = {"address": 300, "permanent_address": 300}
+INTAKE_FIELDS = ("first_name", "last_name", "preferred_name", "dob", "gender", "phone", "address", *hire_details.ADDRESS_PARTS,
+                 "permanent_address", "emergency_name", "emergency_relationship", "emergency_phone")
+# Everything but a preferred name and the address' second line (Neil, 12/23/2026).
+INTAKE_OPTIONAL = ("preferred_name", "street2")
+_INTAKE_MAX = {"address": 300, "permanent_address": 300, "street": 200}
 
 
 def clean_intake(values: Optional[dict]) -> dict:
@@ -1029,6 +1033,11 @@ def clean_intake(values: Optional[dict]) -> dict:
             v = next((g for g in _GENDERS if g.lower() == v.lower()), "")
         if v:
             out[k] = v[:_INTAKE_MAX.get(k, 120)]
+    line = hire_details.one_line(out)
+    if out.get("street") and not out.get("address"):
+        out["address"] = line                               # what every document and the profile print
+    elif out.get("address") and out["address"] != line:     # HR retyped the line: the old parts are not its parts
+        out = {k: v for k, v in out.items() if k not in hire_details.ADDRESS_PARTS}
     return out
 
 
@@ -1711,13 +1720,33 @@ def _asks(f: dict, field: str) -> bool:
     return f.get("type") != "heading" and bool({str(f.get("key") or ""), _slug(f.get("label"))} & set(_PROFILE_KEYS[field]))
 
 
-def intake_standard_fields(prints=(), form=()) -> list:
+def intake_standard_fields(prints=(), form=(), country: str = "") -> list:
     """The details every intake form asks, whatever the packet. One the
     packet's documents print is required too - left empty it would stop the
     packet at review as an unfilled detail (Neil, 10/22 56:42). Date of Birth
-    and Gender are left to the packet's own question when it has one."""
-    return [{"key": k, "required": k in INTAKE_REQUIRED or k in prints} for k in INTAKE_FIELDS
-            if k not in ("dob", "gender") or not any(_asks(f, k) for f in form)]
+    and Gender are left to the packet's own question when it has one, the
+    address is asked in its parts."""
+    return [{"key": k, "label": hire_details.label_for(k, country), "required": k not in INTAKE_OPTIONAL or k in prints}
+            for k in INTAKE_FIELDS
+            if k != "address" and (k not in ("dob", "gender") or not any(_asks(f, k) for f in form))]
+
+
+def intake_layout(db: Session, ev: HrLifeEvent, setting) -> dict:
+    """{fields, form, sections, country}: every question this packet asks its
+    person, each once, in the order HR arranged. An employee's name and
+    address are on People already - a promotion asks only its documents' own."""
+    import hr_packet_docs as hpd
+    view = hpd.event_form(db, ev, setting)
+    questions = [f for f in view.details_form if isinstance(f, dict)]
+    standard, place = [], (getattr(setting, "country", "") or country_of(db, ev.entity_id))
+    if ev.kind in CANDIDATE_KINDS:
+        questions = required_form(questions)
+        standard = intake_standard_fields(view.tokens, questions, place)
+        questions = [f for f in questions if not hire_details.address_part(f)]
+    form = [{k: f.get(k) for k in ("key", "label", "type", "required", "options", "last4", "help", "sensitive",
+                                   "fromTemplate")} for f in questions]
+    return {"fields": standard, "form": form, "country": country_name(place),
+            "sections": hire_details.sections(standard, form, getattr(setting, "intake_order", None))}
 
 
 def required_form(form: list) -> list:
@@ -1749,17 +1778,21 @@ def intake_public(db: Session, ev: HrLifeEvent, editing: bool = False) -> dict:
     setting = hpd.event_setting(db, ev)
     # The packet's Details Form plus every Ask The Person variable of its
     # documents (Oct 14) - one form, each question once.
-    view = hpd.event_form(db, ev, setting)
-    questions = [f for f in view.details_form if isinstance(f, dict)]
-    if ev.kind in CANDIDATE_KINDS:
-        questions = required_form(questions)
-    form = [{k: f.get(k) for k in ("key", "label", "type", "required", "options", "last4", "help", "sensitive",
-                                   "fromTemplate")} for f in questions]
+    layout = intake_layout(db, ev, setting)
+    form = layout["form"]
     # What is already known - from the offer, or an earlier round of this
     # form - so the person confirms instead of typing it again. A private
     # answer is only named as saved, never sent back.
     given = {f["key"]: f for f in form if state == "open" and f.get("key") and str(hpd.event_answers(ev).get(f["key"]) or "").strip()}
     known = {k: str((ev.intake or {}).get(k) or "") for k in INTAKE_FIELDS if state == "open" and str((ev.intake or {}).get(k) or "").strip()}
+    if not known.get("street") and known.get("address"):
+        known.update(hire_details.parts_from_line(known["address"]))
+    if state == "open" and layout["fields"] and not known.get("country") and layout["country"]:
+        known["country"] = layout["country"]
+    answers = {k: hpd.event_answers(ev)[k] for k, f in given.items() if not _private_answer(f, hpd.event_answers(ev)[k])}
+    if state == "open":                    # their own email, which the link was sent to
+        answers.update({f["key"]: ev.subject_email for f in form if ev.subject_email and not given.get(f.get("key"))
+                        and str(f.get("key") or "") in ("email", "email_address", "personal_email")})
     return {"state": state, "company": (entity.legal_name or entity.name) if entity else "",
             "firstName": (cand.first_name if cand else "") or "", "lastName": (cand.last_name if cand else "") or "",
             "phone": (cand.phone if cand else "") or "", "role": (ev.inputs or {}).get("job_title", ""),
@@ -1767,9 +1800,7 @@ def intake_public(db: Session, ev: HrLifeEvent, editing: bool = False) -> dict:
             "afterOffer": bool((ev.inputs or {}).get("after_offer")), "kind": ev.kind or "",
             # Submit And Continue (11/04/2026): back on this link, they carry on signing.
             "signUrl": hpd.subject_sign_link(db, ev) if ev.intake_submitted_at else "",
-            # An employee's name and address are on People already - only the documents' questions.
-            "fields": intake_standard_fields(view.tokens, form) if ev.kind in CANDIDATE_KINDS else [],
-            "answers": {k: hpd.event_answers(ev)[k] for k, f in given.items() if not _private_answer(f, hpd.event_answers(ev)[k])},
+            "fields": layout["fields"], "sections": layout["sections"], "answers": answers,
             "savedPrivate": [k for k, f in given.items() if _private_answer(f, hpd.event_answers(ev)[k])],
             # Upload Documents, once the details are saved (12/22/2026).
             "detailsSaved": bool((ev.inputs or {}).get("details_saved_at")),
@@ -1792,12 +1823,25 @@ def _save_details(db: Session, ev: HrLifeEvent, info: dict, values: dict) -> Non
     """Check what the person typed and keep it on the packet, the candidate
     card and their profile's name. A private answer left empty stays as saved."""
     import hr_packet_docs as hpd
+    values = dict(values or {})
+    if str(values.get("street") or "").strip():
+        values.pop("address", None)                       # the printed line is made from the parts
     person = clean_intake(values)
-    missing = [{"dob": "date of birth"}.get(f["key"], f["key"].replace("_", " "))
-               for f in info["fields"] if f["required"] and not person.get(f["key"])]
+    if values.get("same_address") and person.get("address"):
+        person["permanent_address"] = person["address"]
+    # A page opened before the address had parts sends it on one line.
+    whole = bool(person.get("address")) and not person.get("street")
+    missing = [f["label"] for f in info["fields"] if f["required"] and not person.get(f["key"])
+               and not (whole and f["key"] in (*hire_details.ADDRESS_PARTS, "permanent_address"))]
     if missing:
         raise PacketError("Please fill in: " + ", ".join(missing) + ".")
-    typed = dict((values or {}).get("answers") or {})
+    typed = dict(values.get("answers") or {})
+    # City, State, ZIP... a document asks for are the address' own parts.
+    if info["fields"]:
+        for f in hpd.form_fields(hpd.event_form(db, ev, hpd.event_setting(db, ev))):
+            part = hire_details.address_part(f)
+            if part and person.get(part):
+                typed[f["key"]] = person[part]
     keep = tuple(k for k in info["savedPrivate"] if not str(typed.get(k) or "").strip())
     try:
         answers = hpd.clean_answers(hpd.event_form(db, ev, hpd.event_setting(db, ev)), typed, hpd.event_answers(ev),

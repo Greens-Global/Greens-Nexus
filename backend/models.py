@@ -6720,6 +6720,9 @@ class HrPacketSetting(Base):
     # for every hire), value, required, sensitive}}. A token not here keeps
     # what its template says; the templates themselves are never changed.
     field_sources    = Column(JSON, default=dict)
+    # The intake form as HR arranged it for this packet (12/24/2026):
+    # [{title, keys}] - [] = the usual sections (hire_details.sections).
+    intake_order     = Column(JSON, default=list)
     # Signs Once (Oct 14): the company signature a step marked `once` applies
     # to every packet, adopted ONCE by whoever holds that role for the
     # company. [{step, entityId, email, name, kind, data, digest, adoptedAt,

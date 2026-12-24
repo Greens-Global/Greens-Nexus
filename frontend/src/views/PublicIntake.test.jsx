@@ -7,8 +7,9 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 // a link can be in. Never any pay.
 
 let page = { state: 'open', company: 'Greens Test, LLC', firstName: 'Jen', lastName: 'Doe', phone: '', role: 'Analyst',
-  expiresOn: '2030-10-28', fields: ['first_name', 'last_name', 'preferred_name', 'dob', 'gender', 'phone', 'address', 'permanent_address',
-    'emergency_name', 'emergency_relationship', 'emergency_phone'].map(key => ({ key, required: ['first_name', 'last_name', 'phone', 'address'].includes(key) })) };
+  expiresOn: '2030-10-28', fields: Object.entries({ first_name: 'Legal First Name', last_name: 'Legal Last Name', preferred_name: 'Preferred Name',
+    dob: 'Date of Birth', gender: 'Gender', phone: 'Phone', street: 'Street Address 1', street2: 'Street Address 2', permanent_address: 'Permanent Address' })
+    .map(([key, label]) => ({ key, label, required: ['first_name', 'last_name', 'phone', 'street'].includes(key) })) };
 const submit = vi.fn(() => Promise.resolve({ ok: true }));
 const hire = vi.hoisted(() => ({ upload: vi.fn(), removeFile: vi.fn(), showAnother: vi.fn(), finish: vi.fn(), editPage: vi.fn(), editSave: vi.fn() }));
 vi.mock('../api', () => ({
@@ -16,7 +17,7 @@ vi.mock('../api', () => ({
   submitPublicIntake: (...a) => submit(...a),
   publicIntake: hire,
 }));
-const { default: PublicIntake } = await import('./PublicIntake');
+const { default: PublicIntake, moveQuestion, stepQuestion } = await import('./PublicIntake');
 
 describe('PublicIntake', () => {
   it('asks for the details and thanks them once sent', async () => {
@@ -26,14 +27,15 @@ describe('PublicIntake', () => {
     expect(screen.getByText(/10\/28\/2030/)).toBeTruthy();
     expect(screen.getByLabelText('Legal First Name').value).toBe('Jen');
     fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '555-0100' } });
-    fireEvent.change(screen.getByLabelText('Current Address'), { target: { value: '12 Pine St' } });
+    fireEvent.change(screen.getByLabelText('Street Address 1'), { target: { value: '12 Pine St' } });
     fireEvent.click(screen.getByText('Send To HR'));
     await waitFor(() => expect(screen.getByText(/^Thank You/)).toBeTruthy());
-    expect(submit.mock.calls[0][1]).toMatchObject({ first_name: 'Jen', phone: '555-0100', address: '12 Pine St' });
+    expect(submit.mock.calls[0][1]).toMatchObject({ first_name: 'Jen', phone: '555-0100', street: '12 Pine St', same_address: true });
   });
 
   it("asks for the packet's own Details Form and sends the answers", async () => {
-    page = { ...page, state: 'open', form: [
+    page = { ...page, state: 'open', sections: [{ title: 'Bank Details', keys: ['account_type', 'pan_number', 'aadhaar_number'] },
+      { title: 'About You', keys: page.fields.map(f => f.key) }], form: [
       { key: '', label: 'Bank Details', type: 'heading' },
       { key: 'pan_number', label: 'PAN Number', type: 'text', required: true },
       { key: 'aadhaar_number', label: 'Aadhaar Number', type: 'text', last4: true },
@@ -44,7 +46,9 @@ describe('PublicIntake', () => {
     await waitFor(() => expect(screen.getByText('Bank Details')).toBeTruthy());
     expect(screen.getByText('Only the last 4 characters are kept.')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '555-0100' } });
-    fireEvent.change(screen.getByLabelText('Current Address'), { target: { value: '12 Pine St' } });
+    fireEvent.change(screen.getByLabelText('Street Address 1'), { target: { value: '12 Pine St' } });
+    // the order HR gave the packet, not the order the documents print them in
+    expect([...document.querySelectorAll('input, select')].slice(0, 2).map(x => x.id)).toEqual(['a-account_type', 'a-pan_number']);
     fireEvent.change(screen.getByLabelText('PAN Number'), { target: { value: 'ABCDE1234F' } });
     fireEvent.change(screen.getByLabelText('Account Type (optional)'), { target: { value: 'Current' } });
     fireEvent.click(screen.getByText('Send To HR'));
@@ -53,28 +57,29 @@ describe('PublicIntake', () => {
   });
 
   it('after a signed offer: prefilled, in sections, private questions marked, no login', async () => {
-    page = { ...page, state: 'open', afterOffer: true, prefill: { address: '12 Pine St' }, form: [
+    page = { ...page, state: 'open', afterOffer: true, prefill: { address: '12 Pine St', street: '12 Pine St' }, form: [
       { key: 'pan_number', label: 'PAN Number', type: 'text', required: true, sensitive: true, fromTemplate: 'Onboarding Requirements' },
-    ] };
+    ], sections: [{ title: 'About You', keys: page.fields.map(f => f.key) }, { title: 'Tax and ID', keys: ['pan_number'] }] };
     submit.mockClear();
     render(<PublicIntake token="tok" />);
     await waitFor(() => expect(screen.getByText('Your Onboarding Details')).toBeTruthy());
     expect(screen.getByText('About You')).toBeTruthy();
-    expect(screen.getByText('For Your Documents')).toBeTruthy();
+    expect(screen.getByText('Tax and ID')).toBeTruthy();
+    expect(screen.queryByText('For Your Documents')).toBeNull();
     expect(screen.getByText(/Private - only the payroll team sees it/)).toBeTruthy();
-    expect(screen.getByLabelText('Current Address').value).toBe('12 Pine St');
+    expect(screen.getByLabelText('Street Address 1').value).toBe('12 Pine St');
     expect(screen.queryByLabelText(/^Permanent Address/)).toBeNull();          // "the same" is ticked
     fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '555-0100' } });
     fireEvent.change(screen.getByLabelText('PAN Number'), { target: { value: 'ABCDE1234F' } });
     fireEvent.click(screen.getByText('Submit And Continue'));
     await waitFor(() => expect(screen.getByText(/no account or password needed/)).toBeTruthy());   // HR's check, then an email
-    expect(submit.mock.calls[0][1]).toMatchObject({ address: '12 Pine St', permanent_address: '12 Pine St',
+    expect(submit.mock.calls[0][1]).toMatchObject({ street: '12 Pine St', same_address: true,
       answers: { pan_number: 'ABCDE1234F' } });
   });
 
   // Pranshu, 11/04/2026: the hiring packet opens in the same flow - no second email.
   it('Submit And Continue goes straight to signing the hiring packet', async () => {
-    page = { ...page, state: 'open', afterOffer: true, prefill: { address: '12 Pine St' }, form: [] };
+    page = { ...page, state: 'open', afterOffer: true, prefill: { street: '12 Pine St' }, form: [] };
     submit.mockImplementationOnce(() => Promise.resolve({ ok: true, signUrl: 'https://nexus.test/sign/abc' }));
     const assign = vi.fn();
     const real = window.location;
@@ -120,7 +125,7 @@ describe('PublicIntake', () => {
       { id: 'ssc', label: 'Forklift License', required: false, swap: false, fileName: '', another: false }];
     page = { ...page, state: 'open', afterOffer: true, kind: 'hire', form: [], documents: docs, detailsSaved: false,
       fields: page.fields.map(f => (f.key === 'dob' ? { ...f, required: true } : f)),
-      prefill: { phone: '555-0100', address: '12 Pine St', dob: '1990-04-12' } };
+      prefill: { phone: '555-0100', street: '12 Pine St', dob: '1990-04-12' } };
     submit.mockImplementationOnce(() => { page = { ...page, detailsSaved: true }; return Promise.resolve({ ok: true, signUrl: '' }); });
     render(<PublicIntake token="tok" />);
     expect((await screen.findByLabelText('Date of Birth')).value).toBe('04/12/1990');
@@ -144,7 +149,7 @@ describe('PublicIntake', () => {
   });
 
   it('Edit My Details warns first and never shows a private answer', async () => {
-    hire.editPage.mockResolvedValue({ ...page, documents: [], prefill: { first_name: 'Jane', last_name: 'Do', phone: '1', address: 'x', dob: '1990-04-12' },
+    hire.editPage.mockResolvedValue({ ...page, documents: [], prefill: { first_name: 'Jane', last_name: 'Do', phone: '1', address: 'x', street: 'x', dob: '1990-04-12' },
       fields: page.fields, form: [{ key: 'pan_number', label: 'PAN Number', type: 'text', required: true }], answers: {}, savedPrivate: ['pan_number'] });
     hire.editSave.mockResolvedValueOnce({ ok: true, signUrl: '' });
     render(<PublicIntake token="sig" edit />);
@@ -155,5 +160,34 @@ describe('PublicIntake', () => {
     fireEvent.change(screen.getByLabelText('Legal Last Name'), { target: { value: 'Doe' } });
     fireEvent.click(screen.getByText('Save And Go Back To Signing'));
     await waitFor(() => expect(hire.editSave.mock.calls[0]).toMatchObject(['sig', { last_name: 'Doe' }]));
+    expect(hire.editSave.mock.calls[0][1]).not.toHaveProperty('address');       // the server makes the line from its parts
+  });
+
+  // Pranshu, 12/24/2026: "it should look like an editable form".
+  it('on the packet page every answer is an open field, and Save appears only on a change', async () => {
+    hire.editPage.mockResolvedValue({ ...page, documents: [], prefill: { first_name: 'Jane', last_name: 'Do', phone: '1', street: 'x', dob: '1990-04-12' }, form: [], sections: undefined });
+    hire.editSave.mockReset().mockResolvedValueOnce({ ok: true, signUrl: '' });
+    const onChanged = vi.fn();
+    render(<PublicIntake token="sig" edit inPacket onChanged={onChanged} />);
+    const last = await screen.findByLabelText('Legal Last Name');
+    expect(last.disabled).toBe(false);
+    expect(screen.queryByText('Save My Details')).toBeNull();
+    fireEvent.change(last, { target: { value: 'Doe' } });
+    expect(onChanged).toHaveBeenLastCalledWith(true);          // Finish waits for Save while it is true
+    expect(screen.getByRole('status').textContent).toMatch(/typed or signed below is cleared/);
+    fireEvent.click(screen.getByText('Save My Details'));
+    await waitFor(() => expect(hire.editSave.mock.calls[0]).toMatchObject(['sig', { last_name: 'Doe' }]));
+  });
+
+  it('a question moves where it is dropped, and steps into the next section', () => {
+    const s = [{ title: 'A', keys: ['x', 'y', 'z'] }, { title: 'B', keys: ['q'] }];
+    const keys = (out) => out.map(r => r.keys.join(''));
+    expect(keys(moveQuestion(s, 'z', { onto: 'x' }))).toEqual(['zxy', 'q']);
+    expect(keys(moveQuestion(s, 'x', { onto: 'z' }))).toEqual(['yzx', 'q']);
+    expect(keys(moveQuestion(s, 'y', { title: 'B' }))).toEqual(['xz', 'qy']);
+    expect(keys(stepQuestion(s, 'x', 1))).toEqual(['yxz', 'q']);
+    expect(keys(stepQuestion(s, 'z', 1))).toEqual(['xy', 'zq']);
+    expect(keys(stepQuestion(s, 'q', -1))).toEqual(['xyzq']);
+    expect(stepQuestion(s, 'x', -1)).toBe(s);
   });
 });

@@ -1520,6 +1520,8 @@ def _run_migrations():
             # Federal forms in hiring packets (Neil, 11/02/2026) - see the Postgres list.
             "ALTER TABLE hr_packet_settings ADD COLUMN federal_forms JSON DEFAULT '[]'",
             "ALTER TABLE hr_packet_settings ADD COLUMN field_sources JSON DEFAULT '{}'",
+            # The intake form's order, per packet (12/24/2026). models.HrPacketSetting.intake_order.
+            "ALTER TABLE hr_packet_settings ADD COLUMN intake_order JSON DEFAULT '[]'",
             # Sign-in notices (Neil, 11/02/2026): where each session signed in
             # from (sign_in_watch.record). models.ServerSession.
             "ALTER TABLE server_sessions ADD COLUMN ip VARCHAR DEFAULT ''",
@@ -3870,6 +3872,8 @@ def _run_migrations():
         "ALTER TABLE hr_packet_settings ADD COLUMN IF NOT EXISTS federal_forms JSONB DEFAULT '[]'::jsonb",
         # Who fills each variable, per packet (Nov 3 2026): models.HrPacketSetting.field_sources.
         "ALTER TABLE hr_packet_settings ADD COLUMN IF NOT EXISTS field_sources JSONB DEFAULT '{}'::jsonb",
+        # The intake form's order, per packet (12/24/2026). models.HrPacketSetting.intake_order.
+        "ALTER TABLE hr_packet_settings ADD COLUMN IF NOT EXISTS intake_order JSONB DEFAULT '[]'::jsonb",
         # Sign-in notices (Neil, 11/02/2026): where each session signed in from
         # (sign_in_watch.record) and the new nexus_sign_ins table's RLS.
         # models.ServerSession / NexusSignIn.

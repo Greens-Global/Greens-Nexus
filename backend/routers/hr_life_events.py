@@ -11,6 +11,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Re
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+import hire_details
 import hr_life_events as hle
 import hr_packet_docs as hpd
 import role_change as rc
@@ -415,6 +416,7 @@ class DocumentsPacketIn(BaseModel):
     egnyte_subfolder: Optional[str] = ""
     details_form:     Optional[list] = None        # the packet's own Details Form (hiring packets)
     field_sources:    Optional[dict] = None        # who fills each variable, for this packet (Nov 3 2026)
+    intake_order:     Optional[list] = None        # the intake form as HR arranged it: [{title, keys}]
     country:          Optional[str] = ""           # where the person works: US, IN ... ('' = any)
     region:           Optional[str] = ""           # the state inside it: CA, TX ... ('' = anywhere in the country)
     extra_docs:       Optional[list] = None        # documents for a team or role: [{match, value, templateIds}]
@@ -489,6 +491,8 @@ def save_documents_packet(body: DocumentsPacketIn, user: dict = Depends(require_
     except hpd.PacketProblem as e:
         db.rollback()
         raise HTTPException(400, str(e))
+    if body.intake_order is not None:              # an older screen does not send it: the stored order stays
+        row.intake_order = hire_details.clean_order(body.intake_order) if body.event == "hire" else []
     row.updated_by, row.updated_at = user["email"], now
     if row.worker_type not in hle.WORKER_TYPES:
         db.rollback()
@@ -585,6 +589,7 @@ class IntakePreviewIn(BaseModel):
     extra_docs:       Optional[list] = None      # [{templateIds}] - the team / role documents
     details_form:     Optional[list] = None
     field_sources:    Optional[dict] = None      # the editor's Filled By choices, unsaved (Nov 3 2026)
+    intake_order:     Optional[list] = None      # the order HR dragged the questions into, unsaved
     entity_id:        Optional[str] = None       # the packet's company - its roles' own documents
     role_ids:         Optional[list] = None      # the packet's roles, when it is for some only
     country:          Optional[str] = None       # the packet's place - a role document kept for another is left out
@@ -602,7 +607,7 @@ def packet_intake_preview(body: IntakePreviewIn, user: dict = Depends(require_hr
     try:
         return hpd.intake_preview(db, ids, body.details_form or [], entity_id=body.entity_id or "",
                                   role_ids=[str(r) for r in (body.role_ids or []) if r],
-                                  field_sources=body.field_sources or {},
+                                  field_sources=body.field_sources or {}, intake_order=body.intake_order or [],
                                   country=body.country or "", region=body.region or "")
     except hpd.PacketProblem as e:
         raise HTTPException(400, str(e))

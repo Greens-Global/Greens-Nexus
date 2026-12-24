@@ -129,6 +129,8 @@ const fromPacket = (packet, event = '', eventLabel = '') => ({
   detailsForm: (packet?.detailsForm || []).map(f => ({ ...f, options: f.options || [] })),
   // Who fills each variable, for this packet (Pranshu, 11/03/2026): {token: {source, value, required, sensitive}}.
   fieldSources: packet?.fieldSources || {},
+  // The intake form's questions in the order HR dragged them into: [{title, keys}], [] = the usual order.
+  intakeOrder: packet?.intakeOrder || [],
   verifyRole: packet?.verifyRole || 'hr',
   letterheadId: packet?.letterheadId || '',
   payMode: packet?.payMode || '',
@@ -297,7 +299,7 @@ export function DocumentsPacketEditor({ packet, event, eventLabel, companyId: st
         details_form: event === 'hire' ? p.detailsForm.map(({ key, label, type, required, sensitive, last4, options, help }) => ({
           key: key || '', label, type, required: !!required, sensitive: !!sensitive, last4: !!last4, options: options || [], help: help || '',
         })) : [],
-        ...(event === 'hire' ? { field_sources: p.fieldSources } : {}),
+        ...(event === 'hire' ? { field_sources: p.fieldSources, intake_order: p.intakeOrder } : {}),
       });
       // Stay open on the checklist: what is still missing shows at once.
       setP(x => ({ ...x, id: saved.id, flow: saved.flow || x.flow }));
@@ -579,7 +581,7 @@ export function DocumentsPacketEditor({ packet, event, eventLabel, companyId: st
 
       {event === 'hire' && (
         <PacketIntakePanel docIds={p.docIds} extraDocs={p.extraDocs} detailsForm={p.detailsForm} companyId={companyId} roleIds={p.roleIds} companyName={companyName}
-          fieldSources={p.fieldSources} onFieldSources={v => set('fieldSources', v)} place={{ country: p.country, region: p.country === 'US' ? p.region : '' }}>
+          fieldSources={p.fieldSources} onFieldSources={v => set('fieldSources', v)} order={p.intakeOrder} onOrder={v => set('intakeOrder', v)} place={{ country: p.country, region: p.country === 'US' ? p.region : '' }}>
           {p.detailsForm.map((f, i) => f.type === 'heading' ? (
             <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12 }}>
               <Heading size={14} style={{ color: 'var(--muted)' }} />
