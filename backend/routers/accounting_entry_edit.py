@@ -6,6 +6,9 @@ and works with Intacct as intended. Absolute accuracy 100%."
 
 The rules are entry_edit.py's (pure). This file reads, keeps and sends:
 
+  - GET  /accounting/entry-editor/status          reconciled? closed? for an entry being read
+  - POST /accounting/entry-editor/new             a new entry, or one of the caller's not posted yet
+  - GET  /accounting/entry-editor/drafts          those
   - POST /accounting/entry-editor/open            read the entry from Intacct, take it, answer its draft
   - PUT  /accounting/entry-editor/{id}            save as it is typed (rev guarded)
   - POST /accounting/entry-editor/{id}/ping       still open (keeps the entry theirs)
@@ -25,23 +28,28 @@ How a post cannot go wrong quietly:
      the update exactly the one reviewed, or nothing is sent;
   3. an answer that never came is never taken for a refusal: the entry is
      read back, and it stays in `check` until Intacct has said what it holds;
-  4. every line, amount, field and line number is compared after it lands.
+  4. every line, amount, field and line number is compared after it lands;
+  5. a new entry has no number until it exists, so what its journal held that
+     day is noted first: a lost answer is settled by finding it, never by
+     sending it again, and the same entry never goes in twice.
 
 Who: the people who may push (ama_review.pushers), inside their entity access,
 on every entity the entry touches. Amounts, lines, dates and emptied fields
-are not posted until assumptions.ENTRY_EDIT_BOOKS is on.
+are posted while assumptions.ENTRY_EDIT_BOOKS is on (Neil, 12/24/2026: it is).
 """
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import re
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -60,6 +68,7 @@ from routers.accounting_ask import _accounts, _load_settings, _names, _reach, ca
 from routers.accounting_ask_review import _closed_through, _get_or_new, _location_parents, _pacific_day, _resolve_threads
 
 router = APIRouter(prefix="/accounting/entry-editor", tags=["accounting"])
+log = logging.getLogger("nexus.accounting")
 
 _UUID = re.compile(r"^[0-9a-fA-F-]{36}$")
 _IA = re.compile(r"^IA-(\d{1,20})$")
@@ -99,8 +108,11 @@ def _as_charge(txn: dict) -> dict:
     return {"charge": txn, "recordNo": txn["recordNo"], "date": txn.get("date") or "", "title": txn.get("description") or "", "source": "intacct"}
 
 
-async def _read(key: str) -> dict:
-    """The entry or charge read again by its own Intacct number."""
+async def _read(key: str, base: Optional[dict] = None) -> dict:
+    """The entry or charge read again by its own Intacct number (one not
+    written yet is what it was: nothing)."""
+    if key.startswith("new:"):
+        return base or {}
     kind, rec = key.split(":", 1)
     if kind == "card":
         return _as_charge(await _in_thread(intacct_client.reread_card_transaction, rec))
@@ -153,8 +165,27 @@ async def _kinds(who: dict) -> dict:
 
 async def _facts(who: dict) -> dict:
     """What every check needs besides the entry."""
-    kinds, parents, closed = await asyncio.gather(_kinds(who), _location_parents(), asyncio.to_thread(_closed))
-    return {"kinds": kinds, "parents": parents, "closed_through": closed}
+    kinds, parents, closed, opens = await asyncio.gather(_kinds(who), _location_parents(), asyncio.to_thread(_closed), _opens())
+    return {"kinds": kinds, "parents": parents, "closed_through": closed, "opens": opens}
+
+
+_OPENS: dict = {"at": 0.0, "for": 0, "value": {}}
+
+
+async def _opens() -> dict:
+    """Intacct's "Open books from" of every entity, kept ten minutes. {} when
+    Intacct does not answer: the screen then says it is not known."""
+    if not intacct_client.configured():
+        return {}
+    if _OPENS["at"] and time.monotonic() - _OPENS["at"] < _OPENS["for"]:
+        return _OPENS["value"]
+    try:
+        value, keep = await asyncio.to_thread(intacct_client.read_open_books), 600
+    except intacct_client.IntacctError as e:
+        log.warning("open books not read: %s", e)
+        value, keep = {}, 60
+    _OPENS.update({"at": time.monotonic(), "for": keep, "value": value})
+    return value
 
 
 def _closed() -> str:
@@ -223,7 +254,8 @@ def _shown(d: models.AccountingEntryDraft, me: str, names: dict, facts: dict, ex
         "problem": d.problem or "", "journal": batch.get("journal") or "", "intacctState": batch.get("state") or charge.get("state") or "",
         "source": batch.get("source") or "", "fromBank": str(batch.get("transactionSource") or "").upper() == "BANK",
         "card": {"account": charge.get("card") or "", "total": sum(entry_edit.signed(x) for x in entry_edit.base_draft(batch)["lines"])} if d.kind == "card" else None,
-        "refusals": entry_edit.refusals(batch, facts["closed_through"]), "locks": held, "dateHeld": entry_edit.fixed_date(batch, held),
+        "refusals": entry_edit.refusals(batch, facts["closed_through"], facts["parents"], facts["opens"]), "locks": held, "status": entry_edit.status(batch, facts),
+        "opens": facts["opens"], "dateHeld": entry_edit.fixed_date(batch, held),
         "amountsHeld": entry_edit.amounts_held(batch), "closedThrough": facts["closed_through"],
         "entities": {loc: ama_review.entity_of(loc, facts["parents"]) for loc in {ln["location"] for ln in entry_edit.base_draft(batch)["lines"]}},
         "parents": facts["parents"], "live": bool(assumptions.AMA_PUSH_TO_INTACCT), "booksOn": bool(assumptions.ENTRY_EDIT_BOOKS),
@@ -299,6 +331,27 @@ async def _find(body: OpenBody, who: dict) -> tuple[str, dict, dict, list]:
             return "", batch, ledger, txns
         return f"card:{txns[0]['recordNo']}", _as_charge(txns[0]), ledger, []
     return f"gl:{batch['recordNo']}", batch, ledger, []
+
+
+@router.get("/status")
+async def entry_status(entryId: str = Query(max_length=64), entryNo: str = Query("", max_length=40), chargeLine: str = Query("", max_length=20), who: dict = Depends(caller)):
+    """Reconciled? Closed? Asked of Intacct for an entry being READ, by anyone
+    who may open it. Never an error on the screen: `known` false says Intacct
+    did not answer, and the period is then judged by the ledger's own copy."""
+    reach = await _reach(who)
+    body = OpenBody(entryId=entryId, entryNo=entryNo, chargeLine=chargeLine)
+    found, facts = await asyncio.gather(_find(body, who), _facts(who), return_exceptions=True)
+    if isinstance(facts, BaseException):
+        raise facts
+    if isinstance(found, BaseException):
+        if not isinstance(found, HTTPException) or found.status_code not in (409, 424):
+            raise found
+        ledger = await accounting.ledger_entry(entryId, who)
+        batch = ama_review.ledger_entry(ledger)
+    else:
+        batch = found[1]
+    _must_reach(batch, reach)
+    return {**entry_edit.status(batch, facts), "canChange": not entry_edit.refusals(batch, facts["closed_through"], facts["parents"], facts["opens"])}
 
 
 @router.post("/open")
@@ -534,12 +587,19 @@ async def _unusual(who: dict, d_entry_no: str, draft: dict) -> dict:
 # ── Review and post ──────────────────────────────────────────────────────────
 async def _plan(d: SimpleNamespace, who: dict) -> dict:
     """The entry read again, every check, and the one update it makes."""
-    batch, facts, unusual = await asyncio.gather(_read(d.entry_key), _facts(who), _unusual(who, d.entry_no, d.draft))
+    batch, facts, unusual, journals = await asyncio.gather(_read(d.entry_key, d.base), _facts(who), _unusual(who, d.entry_no, d.draft), _journals(who) if d.kind == "new" else _none())
     reach = await _reach(who)
     _must_reach(batch, reach)
     _draft_in_reach(d.draft, reach)
     stale = entry_edit.fingerprint(batch) != d.base_print
     problems = entry_edit.checks(d.base, d.draft, reason=d.reason, books_on=bool(assumptions.ENTRY_EDIT_BOOKS), unusual=unusual, **facts)
+    if journals and d.draft["header"]["journal"] not in {j["symbol"] for j in journals}:
+        problems.append({"code": "head", "text": "Pick a journal that takes journal entries.", "lines": []})
+    if d.kind == "new" and not problems and assumptions.AMA_PUSH_TO_INTACCT and intacct_client.configured():
+        # The same entry twice, or one whose answer was lost and came in late.
+        twin, _ = await _look_for(d, None, facts["parents"], entry_edit.source_entity(d.base, d.draft, facts["parents"])[0])
+        if twin:
+            problems.append({"code": "twin", "text": f"Intacct already has this exact entry: IA-{twin['recordNo']}, with the same day, description and lines. Change the description if it is meant to be there twice.", "lines": []})
     if stale:
         problems = [{"code": "stale", "text": "This entry was changed in Intacct after you opened it. Start over from what Intacct has now.", "lines": []}]
     source = entry_edit.source_entity(d.base, d.draft, facts["parents"])[0] if not problems else ""
@@ -636,20 +696,21 @@ async def _run(c: SimpleNamespace, key: str, who: dict, me: str) -> dict:
         if plan["problems"] or plan["key"] != key:
             res["outcome"], res["error"] = "held", " ".join(p["text"] for p in plan["problems"]) or "The change is not the one you reviewed. Review it again."
         else:
-            res["sent"], res["parents"] = plan["update"], plan["parents"]
             card = c.kind == "card"
-            res["xml"] = intacct_client.card_edit_xml(plan["update"]) if card else intacct_client.glbatch_update_xml(plan["update"])
-            if not assumptions.AMA_PUSH_TO_INTACCT or c.entry_key.startswith("ledger:"):
+            live = assumptions.AMA_PUSH_TO_INTACCT and not c.entry_key.startswith("ledger:")
+            seen = await _there(c) if live and c.kind == "new" else []          # before anything is sent
+            res["sent"], res["parents"] = plan["update"], plan["parents"]
+            res["xml"] = (intacct_client.card_edit_xml if card else intacct_client.glbatch_create_xml if c.kind == "new" else intacct_client.glbatch_update_xml)(plan["update"])
+            if not live:
                 res["outcome"] = "dry_run"
             else:
-                await asyncio.to_thread(_note_plan, c.id, {"update": plan["update"], "parents": plan["parents"], "by": me})
-                await _send(c, plan, res, card)
+                await asyncio.to_thread(_note_plan, c.id, {"update": plan["update"], "parents": plan["parents"], "by": me, "seen": seen})
+                await (_make(c, plan, res, seen) if c.kind == "new" else _send(c, plan, res, card))
     except HTTPException as e:
         res["outcome"], res["error"] = res["outcome"] or ("check" if res["sent"] else "held"), str(e.detail)
     except Exception:   # noqa: BLE001 - whatever happened, the entry must not be left posting
         res["outcome"], res["error"] = "check" if res["sent"] else "held", "Something went wrong in Nexus. " + ("Check the entry in Intacct." if res["sent"] else "Nothing was sent.")
-        import logging
-        logging.getLogger("nexus.accounting").exception("entry editor post %s", c.id)
+        log.exception("entry editor post %s", c.id)
     ledger = await _ledger_lines(c)
     return await asyncio.to_thread(_finish, c, res, me, ledger, await _ama_or_none(who))
 
@@ -700,6 +761,174 @@ async def _send(c: SimpleNamespace, plan: dict, res: dict, card: bool) -> None:
     res["outcome"], res["error"] = ("check", " ".join(off)) if off else ("posted", "")
 
 
+# ── A new entry (Neil, 12/24/2026) ───────────────────────────────────────────
+# Intacct names an entry only once it exists, so an answer that never came
+# leaves nothing to read back by number. What the journal held that day is
+# therefore noted BEFORE the entry is sent: afterwards, the one entry that was
+# not there and holds exactly these lines is ours. It is never sent twice.
+LOOK_AT = 60          # entries made on one journal while one post was under way, at most
+
+
+async def _none() -> list:
+    return []
+
+
+async def _journals(who: dict) -> list:
+    """The journals an entry can be written on (assumptions.ENTRY_JOURNALS), by
+    the names the ledger has for them."""
+    try:
+        rows = {r["symbol"]: r["title"] for r in (await accounting.list_journals(who)).get("journals") or []}
+    except HTTPException:
+        rows = {}
+    return [{"symbol": s, "title": rows.get(s, "")} for s in assumptions.ENTRY_JOURNALS if s in rows or not rows]
+
+
+async def _there(c: SimpleNamespace) -> list:
+    h = c.draft["header"]
+    return [x["recordNo"] for x in await _in_thread(intacct_client.find_entries, h["journal"], h["date"])]
+
+
+def _same(a: str, b: str) -> bool:
+    return " ".join(str(a or "").split()) == " ".join(str(b or "").split())
+
+
+async def _look_for(c: SimpleNamespace, seen: Optional[list], parents: dict, source: str) -> tuple[Optional[dict], list]:
+    """(the entry on the journal that holds exactly this, how each other one
+    that could be it differs). With `seen`, every entry that was not there
+    before the post is read, whatever it is called: one with our lines and
+    another description is still ours to look at, never "it was not made"."""
+    h = c.draft["header"]
+    rows = [(x, _same(x["title"], h["description"]) and _same(x["reference"], h["reference"]))
+            for x in await _in_thread(intacct_client.find_entries, h["journal"], h["date"]) if x["recordNo"] not in set(seen or [])]
+    ours, odd = [], []
+    for x, named in [r for r in rows if r[1] or seen is not None][-LOOK_AT:]:
+        after = await _in_thread(intacct_client.reread_gl_batch, x["recordNo"])
+        off, _ = entry_edit.verify(c.base, c.draft, after, parents, source)
+        if not off:
+            ours.append(after)
+        elif named or all(o.startswith(("Description", "Reference")) for o in off):
+            odd.append(f"IA-{x['recordNo']}: {' '.join(off)}")
+    if len(ours) > 1 and seen is not None:
+        return None, [f"Intacct has {len(ours)} new entries exactly like this one ({', '.join('IA-' + str(a['recordNo']) for a in ours)}). Reverse the extra ones in Intacct."]
+    return (ours[0], []) if ours else (None, odd)
+
+
+def _born(c: SimpleNamespace, after: dict) -> None:
+    c.entry_key, c.entry_no = f"gl:{after['recordNo']}", f"IA-{after['recordNo']}"
+
+
+async def _make(c: SimpleNamespace, plan: dict, res: dict, seen: list) -> None:
+    rec = ""
+    try:
+        rec = res["response"] = await asyncio.to_thread(intacct_client.create_entry, plan["update"])
+    except intacct_client.IntacctUnsure as e:
+        res["response"] = str(e)
+    except intacct_client.IntacctError as e:
+        res["outcome"], res["error"], res["response"] = "failed", str(e), str(e)
+        return
+    if rec:
+        await asyncio.to_thread(_note_plan, c.id, {"record": rec})
+    try:
+        if rec:
+            after = await _read(f"gl:{rec}")
+            _born(c, after)
+            res["after"] = after
+            off, res["links"] = entry_edit.verify(c.base, c.draft, after, plan["parents"], plan["source"])
+            res["outcome"], res["error"] = ("check", " ".join(off)) if off else ("posted", "")
+            return
+        after, odd = await _look_for(c, seen, plan["parents"], plan["source"])
+    except HTTPException as e:
+        res["outcome"], res["error"] = "check", f"{'Intacct made the entry' if rec else 'Intacct did not answer'}, and reading it back failed: {e.detail}"
+        return
+    if after:
+        _born(c, after)
+        res["after"], res["outcome"] = after, "posted"
+    else:
+        res["outcome"], res["error"] = "check", " ".join(odd) or "Intacct did not answer, and it does not show the entry yet. Wait a minute, then check again."
+
+
+async def _check_new(c: SimpleNamespace, res: dict) -> None:
+    """Did the entry get made? Settled by what Intacct holds, never by sending again."""
+    parents, source, rec = c.plan.get("parents") or await _location_parents(), res["sent"].get("sourceEntity") or "", c.plan.get("record") or ""
+    if not res["sent"]:                       # Nexus stopped before anything was noted, and it is noted before it is sent
+        res["outcome"], res["error"] = "failed", "Nexus stopped before the entry was sent. You can post it again."
+        return
+    if rec:
+        after = await _read(f"gl:{rec}")
+        off, res["links"] = entry_edit.verify(c.base, c.draft, after, parents, source)
+        odd = [" ".join(off)] if off else []
+    else:
+        after, odd = await _look_for(c, c.plan.get("seen") or [], parents, source)
+    if after:
+        _born(c, after)
+        res["after"] = after
+    if odd or after:
+        res["outcome"], res["error"] = ("check", " ".join(odd)) if odd else ("posted", "")
+    elif _minutes_since(c.plan.get("at") or "") * 60 < assumptions.ENTRY_CHECK_WAIT_SECONDS:
+        _no(409, "Intacct may still be working on it: it does not show the entry yet. Check again in a minute.")
+    else:
+        res["outcome"], res["error"] = "failed", "Intacct did not make the entry. You can post it again."
+
+
+class NewBody(BaseModel):
+    draftId: Optional[str] = ""
+    journal: Optional[str] = ""               # the one it was started from
+
+
+@router.post("/new")
+async def new_entry(body: NewBody, who: dict = Depends(caller)):
+    """A new journal entry, or one of the caller's own not posted yet. It
+    belongs to the person writing it; Intacct hears of it when it is posted."""
+    me = who["email"]
+    await asyncio.to_thread(_must_push, me)
+    reach = await _reach(who)
+    facts, settings, journals = await asyncio.gather(_facts(who), asyncio.to_thread(_load_settings), _journals(who))
+    ama, _ = await _accounts(who, settings["accounts"])
+    known = [j["symbol"] for j in journals]
+    first = body.journal if body.journal in known else known[0] if known else ""
+
+    def work():
+        db = SessionLocal()
+        try:
+            now, hold = _now(), uuid.uuid4().hex
+            if body.draftId:
+                d = _row(db, body.draftId, reach, lock=True)
+                if d.created_by != me or not d.open_key or not d.open_key.startswith("new:"):
+                    _no(404, "This draft is not there any more.")
+                _settle_stale_post(d)
+                d.lock_by, d.lock_at, d.lock_id = me, now, hold
+            else:
+                did = str(uuid.uuid4())
+                batch = entry_edit.new_batch(first, _pacific_day(now))
+                d = models.AccountingEntryDraft(id=did, open_key=f"new:{did}", entry_key=f"new:{did}", kind="new", entry_id=did, entry_no="", ref="E-" + did[:8], state=EDITING,
+                                                lock_by=me, lock_at=now, lock_id=hold, rev=0, created_by=me, created_at=now, updated_at="")
+                _start(d, batch, entry_edit.fingerprint(batch))
+                db.add(d)
+            db.commit()
+            return _shown(d, me, _names(db, [me]), facts, {"changedInIntacct": False, "waiting": 0, "amaAccounts": [a["code"] for a in ama], "names": {}, "ledger": {}, "journals": journals})
+        finally:
+            db.close()
+    return await asyncio.to_thread(work)
+
+
+@router.get("/drafts")
+async def drafts(who: dict = Depends(caller)):
+    """May the caller write entries, and their own new ones not posted yet."""
+    me = who["email"]
+
+    def work():
+        db = SessionLocal()
+        try:
+            D = models.AccountingEntryDraft
+            rows = db.query(D).filter(D.created_by == me, D.kind == "new", D.state.in_((EDITING, POSTING, CHECK)), D.open_key.isnot(None)).order_by(D.created_at.desc()).limit(30).all()
+            return {"may": ama_review.may_push(db, me), "journals": list(assumptions.ENTRY_JOURNALS), "drafts": [
+                {"id": d.id, "description": d.draft["header"]["description"], "date": d.draft["header"]["date"], "state": d.state, "savedAt": d.updated_at or d.created_at,
+                 "cents": sum(ln["cents"] for ln in entry_edit.live(d.draft) if ln["side"] > 0)} for d in rows]}
+        finally:
+            db.close()
+    return await asyncio.to_thread(work)
+
+
 def _links(c: SimpleNamespace, links: dict) -> dict:
     """{the line's Intacct number before: after} for the lines that were there."""
     return {ln["record"]: links[ln["id"]] for ln in c.draft["lines"] if ln["record"] and links.get(ln["id"])}
@@ -739,6 +968,7 @@ def _finish(c: SimpleNamespace, res: dict, me: str, ledger: list, ama: set, was:
         if out != "held":
             vid = _version(db, c, res, me).id
         d.review_key, d.updated_at, d.problem = "", _now(), res["error"][:2000]
+        d.entry_key, d.entry_no = c.entry_key, c.entry_no          # a new entry has its Intacct number from here on
         if out == "posted":
             d.state, d.open_key, d.lock_by, d.lock_at, d.lock_id = POSTED, None, "", "", ""
             _settle_ama(db, c, me, ledger, ama)
@@ -747,7 +977,7 @@ def _finish(c: SimpleNamespace, res: dict, me: str, ledger: list, ama: set, was:
         else:
             d.state, d.plan = EDITING, {}
         db.commit()
-        return {"outcome": out, "error": res["error"], "help": _help(res), "version": vid, "state": d.state, "rev": d.rev}
+        return {"outcome": out, "error": res["error"], "help": _help(res), "version": vid, "state": d.state, "rev": d.rev, "entryNo": d.entry_no}
     finally:
         db.close()
 
@@ -808,9 +1038,12 @@ async def check(draft_id: str, who: dict = Depends(caller)):
         finally:
             db.close()
     c = await asyncio.to_thread(take)
-    after = await _read(c.entry_key)
-    res = {"outcome": "", "error": "", "sent": c.plan.get("update") or {}, "xml": "", "response": "Read again in Intacct.", "after": after, "links": {}}
-    if entry_edit.fingerprint(after) == c.base_print:
+    res = {"outcome": "", "error": "", "sent": c.plan.get("update") or {}, "xml": "", "response": "Read again in Intacct.", "after": {}, "links": {}}
+    if c.kind != "new":
+        after = res["after"] = await _read(c.entry_key)
+    if c.kind == "new":
+        await _check_new(c, res)
+    elif entry_edit.fingerprint(after) == c.base_print:
         if _minutes_since(c.plan.get("at") or "") * 60 < assumptions.ENTRY_CHECK_WAIT_SECONDS:
             _no(409, "Intacct may still be working on it: the entry reads as it did before. Check again in a minute.")
         res["outcome"], res["error"] = "failed", "Intacct did not take the change: the entry reads exactly as it did before. You can post it again."
@@ -887,7 +1120,7 @@ async def history(draft_id: str, who: dict = Depends(caller)):
                           "replyBy": (names.get((said[t.id].author_email or "").lower()) or said[t.id].author_email or "") if t.id in said else ""} for t in asked]
             # A failed or dry post changed nothing, so there is nothing to put back.
             return {"questions": questions, "rows": [{**{k: r[k] for k in ("id", "at", "by", "outcome", "reason", "ref", "files", "changes", "restores", "error")},
-                              "byName": names.get(r["by"]) or r["by"], "canPutBack": r["outcome"] == "posted"} for r in reversed(rows)]}
+                              "byName": names.get(r["by"]) or r["by"], "made": entry_edit.is_new(r["before"]), "canPutBack": r["outcome"] == "posted" and not entry_edit.is_new(r["before"])} for r in reversed(rows)]}
         finally:
             db.close()
     return await asyncio.to_thread(work)
@@ -910,7 +1143,7 @@ async def put_back(draft_id: str, body: PutBackBody, who: dict = Depends(caller)
             d = _row(db, draft_id, reach, lock=True)
             _editing(d, me, body.rev)
             rows = _timeline(db, d)
-            at = next((i for i, r in enumerate(rows) if r["id"] == body.versionId and r["outcome"] == "posted"), None)
+            at = next((i for i, r in enumerate(rows) if r["id"] == body.versionId and r["outcome"] == "posted" and not entry_edit.is_new(r["before"])), None)
             if at is None:
                 _no(404, "That change is not in this entry's history.")
             # One change, one step: a post that had to be checked stands twice in

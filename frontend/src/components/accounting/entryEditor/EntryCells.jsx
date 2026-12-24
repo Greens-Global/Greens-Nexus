@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useChoices } from '../FieldPick';
 import { formatDate } from '../../../lib/datetime';
@@ -27,6 +27,15 @@ const atEdge = (el, key) => (key === 'ArrowLeft' ? el.selectionStart === 0 && el
 function sideways(el, by) {
   const boxes = [...el.closest('tr').querySelectorAll('input.ee-box:not(:disabled)')];
   boxes[boxes.indexOf(el) + by]?.focus();
+}
+
+/** What is being typed (null = nothing), and the same to read at once: Enter
+ *  settles a cell and then moves on, and leaving it must not settle it twice. */
+function useTyped() {
+  const [q, set] = useState(null);
+  const now = useRef(null);
+  const setQ = useCallback((v) => { now.current = v; set(v); }, []);
+  return [q, setQ, now];
 }
 
 function Box({ text, was, label, disabled, title, invalid, onPaste, children = null, under = null, inputRef, ...input }) {
@@ -82,7 +91,7 @@ function Choices({ anchor, source, label, q, hi, setHi, listRef, onPick, before 
 
 /** An account, location, vendor ... : typed by code or name, picked from a list that drops from it. */
 export function CodeCell({ value, name, words, was, source, label, disabled, title, before, onPick, onPaste, under, placeholder, look = null }) {
-  const [q, setQ] = useState(null);               // null = not typing: the box shows what the line holds
+  const [q, setQ, now] = useTyped();
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
   const [bad, setBad] = useState('');
@@ -94,8 +103,8 @@ export function CodeCell({ value, name, words, was, source, label, disabled, tit
   const pick = (o) => { setBad(''); onPick(o); done(); };
   /** What was typed, settled. Leaving never guesses: an exact code or the one match, else the line keeps what it had and says so. */
   const settle = (byKey) => {
-    if (q === null) { done(); return true; }
-    const typed = q.trim();
+    if (now.current === null) { done(); return true; }
+    const typed = now.current.trim();
     if (!typed) { if (value) pick({ id: '', name: '' }); else done(); return true; }
     if (typed === full) { done(); return true; }
     const hits = list.current;
@@ -126,7 +135,7 @@ export function CodeCell({ value, name, words, was, source, label, disabled, tit
   };
   return (
     <Box inputRef={setBox} text={finding || words} was={was} label={label} disabled={disabled || !!finding} title={bad || title} invalid={!!bad} under={under} placeholder={placeholder}
-      role="combobox" aria-expanded={open} aria-autocomplete="list" value={q ?? full} onPaste={onPaste}
+      role="combobox" aria-expanded={open} aria-autocomplete="list" value={q ?? full} onPaste={onPaste && ((e) => { onPaste(e); if (e.defaultPrevented) done(); })}
       onFocus={(e) => e.target.select()} onClick={() => setOpen(true)} onChange={(e) => { setQ(e.target.value); setOpen(true); setHi(0); setBad(''); }} onKeyDown={keys} onBlur={() => settle(false)}>
       {bad && <span className="ee-bad" role="alert">{bad}</span>}
       {finding && <span className="ee-finding" role="status">Looking for it</span>}
@@ -137,12 +146,13 @@ export function CodeCell({ value, name, words, was, source, label, disabled, tit
 
 /** Debit or Credit: a number or a sum; it is kept when the box is left. */
 export function MoneyCell({ cents, was, label, disabled, title, onAmount, onPaste }) {
-  const [q, setQ] = useState(null);
+  const [q, setQ, now] = useTyped();
   const [bad, setBad] = useState(false);
   const shown = cents ? money(cents) : '';
   const settle = () => {
-    if (q === null || q === shown) { setQ(null); setBad(false); return true; }
-    const c = parseAmount(q);
+    const typed = now.current;
+    if (typed === null || typed === shown) { setQ(null); setBad(false); return true; }
+    const c = parseAmount(typed);
     if (c === null) { setBad(true); return false; }
     setQ(null); setBad(false);
     onAmount(c);
@@ -162,8 +172,8 @@ export function MoneyCell({ cents, was, label, disabled, title, onAmount, onPast
 }
 
 export function TextCell({ value, was, label, disabled, title, onText, onPaste }) {
-  const [q, setQ] = useState(null);
-  const settle = () => { if (q !== null && q !== value) onText(q); setQ(null); };
+  const [q, setQ, now] = useTyped();
+  const settle = () => { const typed = now.current; setQ(null); if (typed !== null && typed !== value) onText(typed); };
   const keys = (e) => {
     if (e.key === 'Escape') { if (q !== null) { e.stopPropagation(); setQ(null); } }
     else if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); settle(); step(e.target, e.key === 'ArrowUp' || e.shiftKey ? -1 : 1); }

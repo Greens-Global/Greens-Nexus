@@ -6,6 +6,11 @@ remains in balance and works with Intacct as intended. Absolute accuracy
 100%"). A bookkeeper opening a journal entry from Ask My Accountant gets the
 same editor in the same sheet. Computers only; a phone reads the entry.
 
+Two more from 12/24/2026 (Neil): **+ New** on Reports > Manual Journal Entries
+and on each journal's page under Records > Journals writes a NEW entry in the
+same editor, and every entry says in words whether it is **reconciled** and
+whether its **period is closed**.
+
 ## Where things are
 
 | What | Where |
@@ -14,7 +19,8 @@ same editor in the same sheet. Computers only; a phone reads the entry.
 | The routes: open, save, review, post, check, history, put back | `backend/routers/accounting_entry_edit.py` |
 | What Intacct is sent | `backend/intacct_client.py` (`glbatch_update_xml`, `card_edit_xml`) |
 | Drafts and history | `accounting_entry_drafts`, `accounting_entry_versions` |
-| The screen | `frontend/src/components/accounting/entryEditor/` |
+| The screen | `frontend/src/components/accounting/entryEditor/` (`NewEntryButton.jsx` is + New) |
+| Reconciled and closed, in words | `frontend/src/components/accounting/EntryStatus.jsx`, `GET /accounting/entry-editor/status` |
 | Tests | `backend/test_accounting_entry_edit.py`, `entryEditor/*.test.*` |
 
 ## What must stay true
@@ -39,35 +45,64 @@ same editor in the same sheet. Computers only; a phone reads the entry.
   entries for the vendor at the location, all on one account (right 99.2% of
   the time on 2,572 charges since 07/01/2026).
 
+## Reconciled and closed
+
+- A period is closed by Intacct's own "Open books from" on the entity
+  (`LOCATIONENTITY.STARTOPEN`), or by the date set in AMA Settings. An entry
+  is Open only when every entity on it has answered. When Intacct gives no
+  day, or does not answer, the screen says it is not known - never "open".
+- A line is reconciled when Intacct's CLEARED on it is anything but a plain
+  no. The date shown is Intacct's own. The bank's own line is held too.
+- It is said in the read view, the Ask My Accountant sheet and the editor, by
+  the one component. A closed entry offers See History, not Edit Entry.
+
+## A new entry
+
+- It is a draft (`kind` new) of the person writing it, kept as it is typed
+  and listed under + New until it is posted. The same checks, review and
+  read-back as a change; the description says what it is for, so no reason is
+  asked.
+- Journals: `assumptions.ENTRY_JOURNALS`, GJCA first. The ones Intacct's own
+  bills, checks, receipts and sales write are not offered.
+- Intacct names an entry only once it exists. So what the journal held that
+  day is noted before the post, and a lost answer is settled by finding the
+  entry that was not there, with exactly these lines. It is never sent again
+  by itself, and an entry Intacct already has, line for line, is refused.
+- Across entities, the entity of the first line is the source entity and
+  Intacct adds the lines that balance the others.
+- Once made it is an entry like any other, and it is on Manual Journal
+  Entries under the person who wrote it (Intacct names the Web Services user).
+
 ## Switches (Azure app settings, the API)
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `NEXUS_ENTRY_EDIT_BOOKS` | off | Posting new and removed lines, amounts, the posting date, emptied fields and a card charge's description. Off = they can be drafted, not posted. |
+| `NEXUS_ENTRY_EDIT_BOOKS` | on | The emergency switch. `false` = new entries, new and removed lines, amounts, the posting date and emptied fields can be drafted, not posted. On for every bookkeeper (Neil, 12/24/2026). |
+| `NEXUS_ENTRY_JOURNALS` | the list above | The journals a new entry may go on, commas between, the first the default. |
 | `NEXUS_ENTRY_LOCK_MINUTES` | 10 | How long an entry stays one person's after they last touched it. |
 | `NEXUS_AMA_INTACCT_PUSH` | as Ask My Accountant | Off = a post writes down what it would send. |
 
-## Before NEXUS_ENTRY_EDIT_BOOKS goes on
+## The live test
 
-These have not been tried in our own Intacct. Neil approves the test first.
-Make a throwaway entry in an open period (two accounts nobody reports on,
-1.00 each side, one entity), turn the switch on for the DEV API only, and
-check each result in Intacct as well as in Nexus:
+Neil approved it on 12/24/2026: a 1.00 throwaway entry, in PRODUCTION right
+after the release - the dev API never writes to Intacct (`backend/dev_guard.py`,
+Neil, 12/18/2026), and that guard stays as it is. Check each result in Intacct
+as well as in Nexus:
 
-1. Split the debit into 0.60 and 0.40. The credit line keeps its record
+1. + New: two accounts nobody reports on, 1.00 each side, one entity, an open
+   period. It comes back with Intacct's number and reads the same there.
+2. Split the debit into 0.60 and 0.40. The credit line keeps its record
    number; Intacct's History shows the reason.
-2. Change both sides to 2.00. Then remove a line and rebalance.
-3. Empty the department on a line. Intacct shows it empty.
-4. Move the posting date one day, inside the open period.
-5. Reconcile the credit line, then split the debit. The line stays reconciled.
+3. Change both sides to 2.00. Then remove a line and rebalance.
+4. Empty the department on a line. Intacct shows it empty.
+5. Move the posting date one day, inside the open period.
 6. Move one line to another entity. Intacct adds the inter-entity lines and
    Nexus confirms them. Put it back, and no inter-entity line is left behind.
-7. A small bank-made entry: split its expense line. The bank match holds.
-8. A small Posted card charge: split it in two, then change its description.
-9. Put Back each one, then reverse the throwaway entry.
+7. Put Back, then reverse the throwaway entry.
+8. An entry that is reconciled, and one before the open date: both say so.
 
-Anything that does not come back exactly is shown as Check In Intacct. Fix
-the rule before the switch goes on in production.
+Anything that does not come back exactly is shown as Check In Intacct. If the
+rule is wrong, set `NEXUS_ENTRY_EDIT_BOOKS=false` until it is fixed.
 
 ## Not here
 

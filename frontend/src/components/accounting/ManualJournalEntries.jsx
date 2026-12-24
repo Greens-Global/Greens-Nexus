@@ -5,6 +5,7 @@ import { SkeletonBlocks } from '../AsyncState';
 import { formatDate, formatDateTime } from '../../lib/datetime';
 import Amount, { formatAmount } from './Amount';
 import EntryDetail from './EntryDetail';
+import NewEntryButton from './entryEditor/NewEntryButton';
 import { BarMore, BarSearch, ControlBar, EntitiesPicker, ExportMenu, FiltersButton, PeriodStepper, SyncButton, control, fitSelect } from './reportControls';
 import { DIM_KINDS, countDims, downloadBlob, resolveConfig } from './reportModel';
 import { linesFile } from './linesExport';
@@ -189,6 +190,7 @@ export default function ManualJournalEntries() {
           <BarMore level={3}>
           <SyncButton onSync={ts.sync} busy={loading && !!data} syncedAt={ts.syncedAt} />
           </BarMore>
+          <NewEntryButton backTo="Manual Journal Entries" onPosted={ts.sync} />
         </div>
       </ControlBar>
 

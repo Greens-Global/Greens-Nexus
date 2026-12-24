@@ -99,3 +99,16 @@
 .acct-side-panel.is-entry.is-full { width: 100vw; }
 .is-entry .acct-side-panel-body { background: var(--bg-card); }
 @media (max-width: 1500px) { .is-entry .acct-open-full { display: none !important; } }
+
+/* Reconciled and closed, in words (Neil, 12/24/2026). */
+.acct-entry-status { display: flex; flex-wrap: wrap; gap: 4px 26px; margin: 0; font-size: var(--fs-read); line-height: 1.4; color: var(--text-secondary); }
+.acct-entry-status > span { display: inline-flex; align-items: flex-start; gap: 6px; }
+.acct-entry-status svg { flex: none; margin-top: 2px; }
+.acct-entry-status b { font-weight: 700; color: var(--text-primary); }
+.acct-entry-status.is-quiet { align-items: center; gap: 6px; }
+.acct-entry-status .is-closed > svg, .acct-entry-status .is-closed b { color: var(--bad-fg); }
+.acct-entry-status .is-open > svg { color: var(--ok-fg); }
+.acct-entry-status .is-cleared > svg, .acct-entry-status .is-cleared b { color: var(--warn-fg); }
+.acct-line-mark { display: flex; align-items: center; gap: 4px; margin-top: 1px; font-size: var(--fs-meta); font-weight: 600; color: var(--text-secondary); }
+.acct-line-mark.is-reconciled { color: var(--warn-fg); }
+.acct-entry-stands { margin: 0 0 12px; }

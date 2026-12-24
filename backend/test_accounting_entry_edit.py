@@ -17,11 +17,15 @@ import httpx
 
 import accounting_assumptions as assumptions
 import ama_review
+import subprocess
+import sys
+
 import database
 import entry_edit as ee
 import intacct_client
 import models
 import test_accounting_ask_review as base
+from routers import accounting_entry_edit as ed
 from test_accounting_ask_review import ANSWER, BOOK, BOOK2, _as
 
 PARENTS = {"15000": "", "15001": "15000", "30000": "", "30001": "30000", "32000": ""}
@@ -295,12 +299,24 @@ class StrictIntacct(base.FakeIntacct):
         self.lose_answer = False       # the change goes in, the answer never comes
         self.never_arrives = False     # the request never gets there
         self.renumber_changed = False
+        self.create_says = ""          # Intacct says yes to a new entry without naming it
+        self.opens = {"15000": "09/01/2026", "30000": "01/01/2026"}     # LOCATIONENTITY's STARTOPEN
+        self.no_opens = False
         self.batches["5001"]["head"]["TRANSACTIONSOURCE"] = ""
         self.batches["5001"]["lines"][1]["CLEARED"] = "T"
 
     def __call__(self, url, body):
         fn = re.search(r'<function controlid="[^"]+">(.*)</function>', body, re.S).group(1)
-        write = fn.startswith("<update>") or fn.startswith("<update_cctransaction ")
+        write = fn.startswith(("<update>", "<update_cctransaction ", "<create>"))
+        if fn.startswith("<readByQuery><object>LOCATIONENTITY</object>"):
+            self.calls.append(fn)
+            if self.no_opens:
+                raise httpx.ReadTimeout("no answer")
+            return httpx.Response(200, text=self._ok(self._data("LOCATIONENTITY", [{"LOCATIONID": k, "STARTOPEN": v} for k, v in self.opens.items()])))
+        m = re.search(r"^<readByQuery><object>GLBATCH</object>.*JOURNAL = '(\w+)' AND BATCH_DATE = '([\d/]+)'", fn)
+        if m:
+            self.calls.append(fn)
+            return httpx.Response(200, text=self._ok(self._data("GLBATCH", [b["head"] for b in self.batches.values() if (b["head"]["JOURNAL"], b["head"]["BATCH_DATE"]) == m.groups()])))
         if write and self.never_arrives:
             self.calls.append(fn)
             raise httpx.ReadTimeout("no answer")
@@ -326,6 +342,15 @@ class StrictIntacct(base.FakeIntacct):
                         ln["RECORDNO"] = str(9700 + n)
                 for k in [k for k, v in ln.items() if v == ""]:
                     ln.pop(k)
+        elif fn.startswith("<create><GLBATCH>") and not self.fail_update:
+            self.calls.append(fn)
+            r = httpx.Response(200, text=self._ok("" if self.create_says == "nothing" else f"<data><glbatch><RECORDNO>{self.make(fn)}</RECORDNO></glbatch></data>"))
+            if self.create_says == "nothing":
+                self.make(fn)
+        elif fn.startswith("<create><GLBATCH>"):
+            self.calls.append(fn)
+            r = httpx.Response(200, text=("<response><control><status>success</status></control><operation><authentication><status>success</status></authentication><result>"
+                                          f"<status>failure</status><errormessage><error><description2>{self.fail_update}</description2></error></errormessage></result></operation></response>"))
         elif fn.startswith("<update_cctransaction "):
             r = super().__call__(url, body)
             key = re.search(r'key="(\d+)"', fn).group(1)
@@ -338,6 +363,21 @@ class StrictIntacct(base.FakeIntacct):
         if self.lose_answer:
             raise httpx.ReadTimeout("no answer")
         return r
+
+    def make(self, fn):
+        """A new entry as Intacct keeps it: its own number, its own line numbers."""
+        head, rows = fn.split("<ENTRIES>")
+        key = str(7000 + len(self.batches))
+        fields = dict(re.findall(r"<(\w+)>([^<]*)</\1>", head))
+        lines = [{"RECORDNO": f"{key}{n}", "BATCHNO": key, "LINE_NO": str(n), "CLEARED": "F", "BASECURR": "USD", **dict(re.findall(r"<(\w+)>([^<]*)</\1>", g))}
+                 for n, g in enumerate(re.findall(r"<GLENTRY>(.*?)</GLENTRY>", rows), start=1)]
+        source = fields.pop("BASELOCATION_NO", "")
+        for x in [x for x in lines if source and x["LOCATION"][:2] != source[:2]]:
+            back = "-1" if x["TR_TYPE"] == "1" else "1"
+            for acct, tr, loc in (("21503", back, x["LOCATION"]), ("13517", x["TR_TYPE"], source)):
+                lines.append({"RECORDNO": f"{key}{len(lines) + 1}", "BATCHNO": key, "LINE_NO": str(len(lines) + 1), "ACCOUNTNO": acct, "TR_TYPE": tr, "TRX_AMOUNT": x["TRX_AMOUNT"], "LOCATION": loc})
+        self.batches[key] = {"head": {**fields, "RECORDNO": key, "BATCHNO": "99" + key, "MODULE": "2.GL", "WHENMODIFIED": "12/24/2026 09:00:00"}, "lines": lines}
+        return key
 
 
 class Editor(base._Base):
@@ -367,6 +407,7 @@ class Editor(base._Base):
         base.accounting._acct_get = fake_get
         self.eid = next(x for x in self.lines if x["line_id"] == "L1")["entry_id"]
         self._wipe()
+        ed._OPENS.update({"at": 0.0, "value": {}})
         _as(BOOK)
 
     def tearDown(self):
@@ -442,6 +483,13 @@ class Editor(base._Base):
         d["draft"]["lines"][0]["account"] = "61000"
         self.send(d, self.save(d, d["draft"], reason="")["rev"])
         self.assertEqual(self.fake.batches["5001"]["lines"][0]["ACCOUNTNO"], "61000")
+
+    def test_the_switch_is_on_for_every_bookkeeper_unless_the_server_says_no(self):
+        # Neil, 12/24/2026: "turn it on in prod for those who should be able to edit anyways".
+        code = "import accounting_assumptions as a; print(a.ENTRY_EDIT_BOOKS)"
+        for raw, says in ((None, "True"), ("false", "False"), ("true", "True")):
+            env = {k: v for k, v in os.environ.items() if k != "NEXUS_ENTRY_EDIT_BOOKS"} | ({"NEXUS_ENTRY_EDIT_BOOKS": raw} if raw else {})
+            self.assertEqual(subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, cwd=os.path.dirname(os.path.abspath(__file__))).stdout.strip(), says)
 
     def test_a_line_off_ask_my_accountant_is_answered(self):
         _as(ANSWER)
@@ -698,6 +746,202 @@ class Editor(base._Base):
         self.send(d, self.save(d, self.split(d))["rev"], "dry_run")
         self.assertEqual(self.fake.updates(), [])
         self.assertIn("<GLBATCH>", self.versions()[0].sent_xml)
+
+    # ── Reconciled and closed, said plainly (Neil, 12/24/2026) ──
+    def status(self, expect=200, **kw):
+        r = self.client.get("/accounting/entry-editor/status", params={"entryId": self.eid, **kw})
+        self.assertEqual(r.status_code, expect, r.text)
+        return r.json()
+
+    def test_the_entry_says_what_is_reconciled_and_that_its_period_is_open(self):
+        self.fake.batches["5001"]["lines"][1]["CLRDATE"] = "10/31/2026"
+        _as(ANSWER)                                   # anyone who may open it, not only a bookkeeper
+        st = self.status()
+        self.assertEqual((st["known"], st["canChange"], st["period"]["state"]), (True, True, "open"))
+        self.assertEqual({k: (v["kind"], v["on"]) for k, v in st["lines"].items()}, {"9002": ("reconciled", "2026-10-31")})
+
+    def test_a_closed_period_is_said_and_holds_the_entry(self):
+        self.fake.opens["15000"] = "10/01/2026"
+        st = self.status()
+        self.assertEqual((st["period"]["state"], st["canChange"]), ("closed", False))
+        self.assertIn("closed before 10/01/2026", st["period"]["text"])
+        d = self.open()
+        self.assertEqual((len(d["refusals"]), d["status"]["period"]["state"]), (1, "closed"))
+        s = self.save(d, self.split(d))
+        self.assertEqual(self.call(f"{d['id']}/review", rev=s["rev"])["key"], "")
+        self.assertEqual(self.fake.updates(), [])
+
+    def test_a_period_intacct_does_not_answer_for_is_never_called_open(self):
+        self.fake.no_opens = True
+        st = self.status()
+        self.assertEqual((st["period"]["state"], st["canChange"]), ("unknown", True))
+        ed._OPENS.update({"at": 0.0})
+        self.fake.no_opens, self.fake.opens = False, {"15000": "", "30000": "01/01/2026"}      # no day given for the entry's own entity
+        self.assertEqual(self.status()["period"]["state"], "unknown")
+
+    def test_an_entry_never_moves_into_a_closed_period(self):
+        d = self.open()
+        d["draft"]["header"]["date"] = "2026-08-31"
+        rv = self.call(f"{d['id']}/review", rev=self.save(d, d["draft"])["rev"])
+        self.assertIn("closed", [p["code"] for p in rv["problems"]])
+
+    # ── A new entry (Neil, 12/24/2026) ──
+    def fresh(self, *lines, day="2026-09-30", **head):
+        d = self.call("new")
+        d["draft"]["header"].update({"date": day, "description": "Nexus test entry", **head})
+        d["draft"]["lines"] = list(lines) or [new("61000", cents_=100, lid="n1", memo="test"), new("62411", side=-1, cents_=100, lid="n2", memo="test")]
+        return d, self.save(d, d["draft"], reason="")
+
+    def test_a_new_entry_goes_in_once_and_is_read_back(self):
+        d, s = self.fresh()
+        self.assertEqual((d["kind"], d["base"]["lines"], d["draft"]["header"]["journal"], d["status"]["lines"]), ("new", [], "GJCA", {}))
+        got = self.send(d, s["rev"])
+        self.assertEqual((got["entryNo"], got["state"], len(self.fake.creates()), self.fake.updates()), ("IA-7002", "posted", 1, []))
+        b = self.fake.batches["7002"]
+        self.assertEqual((b["head"]["JOURNAL"], b["head"]["BATCH_DATE"], b["head"]["BATCH_TITLE"], b["head"]["STATE"]), ("GJCA", "09/30/2026", "Nexus test entry", "Posted"))
+        self.assertIn(f"Nexus {d['ref']}: entry made in Nexus by ", b["head"]["HISTORY_COMMENT"])
+        self.assertEqual([(x["ACCOUNTNO"], x["TR_TYPE"], x["TRX_AMOUNT"], x["CURRENCY"], x["LOCATION"]) for x in b["lines"]],
+                         [("61000", "1", "1.00", "USD", "15000"), ("62411", "-1", "1.00", "USD", "15000")])
+        v = self.versions()[0]
+        self.assertEqual((v.outcome, v.by, v.entry_key, v.entry_no, v.before["lines"]), ("posted", BOOK, "gl:7002", "IA-7002", []))
+        self.assertEqual(self.client.get("/accounting/entry-editor/drafts").json()["drafts"], [])
+
+    def test_once_made_it_is_an_entry_like_any_other(self):
+        d, s = self.fresh()
+        self.send(d, s["rev"])
+        keep = base.accounting._acct_get                       # Nexus's own copy has it after its next sync; it opens by its number now
+
+        async def not_yet(path, params):
+            if path.endswith("/entry"):
+                raise base.accounting.UpstreamError(404, "gone")
+            return await keep(path, params)
+        base.accounting._acct_get = not_yet
+        try:
+            e = self.call("open", entryId=d["id"], entryNo="IA-7002")
+        finally:
+            base.accounting._acct_get = keep
+        self.assertEqual((e["kind"], [ln["cents"] for ln in e["draft"]["lines"]]), ("gl", [100, 100]))
+        rows = self.client.get(f"/accounting/entry-editor/{e['id']}/history").json()["rows"]
+        self.assertEqual([(r["made"], r["canPutBack"]) for r in rows], [(True, False)])
+        self.call(f"{e['id']}/put-back", 404, rev=e["rev"], versionId=rows[0]["id"])
+
+    def test_a_new_entry_needs_everything_an_entry_needs(self):
+        d = self.call("new")
+        rv = self.call(f"{d['id']}/review", rev=self.save(d, d["draft"], reason="")["rev"])
+        self.assertEqual({p["code"] for p in rv["problems"]}, {"nothing", "head", "lines"})
+        d, s = self.fresh(new("61000", cents_=101, lid="n1"), new("62411", side=-1, cents_=100, lid="n2"))
+        self.assertIn("balance", [p["code"] for p in self.call(f"{d['id']}/review", rev=s["rev"])["problems"]])
+        d, s = self.fresh(day="2026-08-31")
+        self.assertIn("closed", [p["code"] for p in self.call(f"{d['id']}/review", rev=s["rev"])["problems"]])
+        d, s = self.fresh(journal="")
+        self.assertIn("head", [p["code"] for p in self.call(f"{d['id']}/review", rev=s["rev"])["problems"]])
+        self.assertEqual(self.fake.creates(), [])
+
+    def test_a_lost_answer_finds_the_new_entry_and_never_makes_a_second(self):
+        self.fake.lose_answer = True
+        d, s = self.fresh()
+        self.assertEqual(self.send(d, s["rev"])["entryNo"], "IA-7002")
+        self.assertEqual(len(self.fake.creates()), 1)
+
+    def test_a_yes_without_a_number_is_found_too(self):
+        self.fake.create_says = "nothing"
+        d, s = self.fresh()
+        self.assertEqual(self.send(d, s["rev"])["entryNo"], "IA-7002")
+
+    def test_a_new_entry_that_never_arrived_can_be_posted_again(self):
+        self.fake.never_arrives = True
+        d, s = self.fresh()
+        self.assertEqual(self.send(d, s["rev"], outcome="check")["state"], "check")
+        self.call(f"{d['id']}/check", 409)                     # too soon to say
+        self._age_plan(d["id"])
+        self.fake.never_arrives = False
+        got = self.call(f"{d['id']}/check")
+        self.assertEqual((got["outcome"], got["state"]), ("failed", "editing"))
+        self.assertEqual(self.send(d, got["rev"])["entryNo"], "IA-7002")
+        self.assertEqual(sum(1 for b in self.fake.batches.values() if b["head"]["BATCH_TITLE"] == "Nexus test entry"), 1)
+
+    def test_an_entry_made_under_another_name_is_never_called_not_made(self):
+        # Intacct cuts the description short and the answer is lost: it is there, so it may not be sent again.
+        self.fake.never_arrives = True
+        d, s = self.fresh()
+        self.send(d, s["rev"], outcome="check")
+        self.fake.never_arrives = False
+        key = self.fake.make(self.fake.creates()[0])
+        self.fake.batches[key]["head"]["BATCH_TITLE"] = "Nexus test"
+        self._age_plan(d["id"])
+        got = self.call(f"{d['id']}/check")
+        self.assertEqual(got["outcome"], "check")
+        self.assertIn("IA-7002: Description: Nexus test in Intacct, Nexus test entry sent.", got["error"])
+
+    def test_an_answer_that_comes_in_late_never_makes_the_entry_twice(self):
+        self.fake.never_arrives = True
+        d, s = self.fresh()
+        self.send(d, s["rev"], outcome="check")
+        self._age_plan(d["id"])
+        self.fake.never_arrives = False
+        rev = self.call(f"{d['id']}/check")["rev"]
+        self.fake.make(self.fake.creates()[0])                 # only now does Intacct finish it
+        rv = self.call(f"{d['id']}/review", rev=rev)
+        self.assertEqual(([p["code"] for p in rv["problems"]], rv["key"]), (["twin"], ""))
+        self.assertIn("IA-7002", rv["problems"][0]["text"])
+
+    def test_a_new_entry_intacct_refuses_stays_a_draft(self):
+        self.fake.fail_update = "Location 15000 is not allowed"
+        d, s = self.fresh()
+        got = self.send(d, s["rev"], outcome="failed")
+        self.assertEqual((got["state"], got["entryNo"]), ("editing", ""))
+        mine = self.client.get("/accounting/entry-editor/drafts").json()
+        self.assertEqual((mine["may"], [(x["id"], x["cents"]) for x in mine["drafts"]]), (True, [(d["id"], 100)]))
+        self.assertEqual(self.call("new", draftId=d["id"])["draft"]["lines"][0]["account"], "61000")
+        _as(BOOK2)                                             # another bookkeeper's draft is theirs
+        self.call("new", 404, draftId=d["id"])
+        self.assertEqual(self.client.get("/accounting/entry-editor/drafts").json()["drafts"], [])
+        _as(ANSWER)
+        self.call("new", 403)
+        self.assertFalse(self.client.get("/accounting/entry-editor/drafts").json()["may"])
+
+    def test_a_new_entry_across_entities_names_the_first_lines_entity(self):
+        d, s = self.fresh(new("61000", cents_=100, lid="n1"), new("62411", side=-1, cents_=100, lid="n2", loc="30000"))
+        rv = self.call(f"{d['id']}/review", rev=s["rev"])
+        self.assertEqual((rv["problems"], rv["sourceEntity"]), ([], "15000"))
+        self.send(d, s["rev"])
+        self.assertEqual(len(self.fake.batches["7002"]["lines"]), 4)
+
+    def test_a_new_entry_takes_only_a_journal_that_is_there(self):
+        keep = base.accounting._acct_get
+
+        async def journals(path, params):
+            if path.endswith("/journals"):
+                return {"ok": True, "journals": [{"symbol": "GJ", "title": "General Journal", "kind": "accrual"}, {"symbol": "GJCA", "title": "Cash and Accrual", "kind": "both"},
+                                                 {"symbol": "STAT", "title": "Statistical", "kind": "statistical"}]}
+            return await keep(path, params)
+        base.accounting._acct_get = journals
+        try:
+            d, s = self.fresh(journal="STAT")
+            self.assertEqual([j["symbol"] for j in d["journals"]], ["GJCA", "GJ"])
+            self.assertEqual([p["code"] for p in self.call(f"{d['id']}/review", rev=s["rev"])["problems"]], ["head"])
+        finally:
+            base.accounting._acct_get = keep
+
+    def test_a_new_entry_left_empty_leaves_nothing_behind(self):
+        d = self.call("new")
+        self.call(f"{d['id']}/close", hold=d["hold"])
+        self.assertEqual(self.client.get("/accounting/entry-editor/drafts").json()["drafts"], [])
+
+    def test_a_new_entry_is_on_the_manual_list_under_the_person(self):
+        from routers import accounting_manual_je as mje
+        d, s = self.fresh()
+        self.send(d, s["rev"])
+        self.assertEqual(mje._made_in_nexus(), {"7002": BOOK})
+
+    def _age_plan(self, did):
+        db = database.SessionLocal()
+        try:
+            d = db.query(models.AccountingEntryDraft).filter(models.AccountingEntryDraft.id == did).first()
+            d.plan = {**d.plan, "at": "2026-12-01T00:00:00+00:00"}
+            db.commit()
+        finally:
+            db.close()
 
 
 if __name__ == "__main__":

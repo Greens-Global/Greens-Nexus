@@ -131,4 +131,58 @@ describe('the journal entry editor', () => {
     const css = readFileSync('src/components/accounting/entryEditor/entryEditor.css', 'utf8');
     expect(css).not.toMatch(/text-transform:\s*uppercase|border-left:\s*[2-9]|border-top:\s*[2-9]|border-radius:\s*(99|1\d\d)/);
   });
+
+  it('says reconciled and open in words, on the entry and on the line', async () => {
+    await show({ locks: { r2: 'Reconciled in Intacct' }, opens: { 15000: '2026-12-01' }, status: { known: true, charge: null, count: 2, lines: { 2: { kind: 'reconciled', on: '2026-12-20', text: 'Reconciled in Intacct' } }, period: { state: 'open', text: '' } } });
+    expect(screen.getByTestId('entry-status').textContent).toContain('Line 2 was reconciled in Intacct on 12/20/2026 and stays as it is');
+    expect(screen.getByText('Reconciled 12/20/2026')).toBeTruthy();
+    expect(screen.getByText('Period open')).toBeTruthy();
+  });
+
+  const NEW = () => { const base = { header: { date: '2026-12-24', reference: '', description: '', journal: 'GJCA' }, lines: [] }; return { ...opened(), id: 'n9', kind: 'new', entryId: 'n9', entryNo: '', base, draft: structuredClone(base), ledger: {}, opens: { 15000: '2026-12-01' }, journals: [{ symbol: 'GJCA', title: 'Cash and Accrual' }, { symbol: 'GJ', title: 'Accrual' }] }; };
+  it('makes a new entry: typed, reviewed, posted once, then opened as the entry Intacct made', async () => {
+    api.newEntryEdit = vi.fn(async () => NEW());
+    api.openEntryEdit = vi.fn(async () => ({ ...opened(), entryNo: 'IA-77' }));
+    api.postEntryEdit = vi.fn(async () => ({ outcome: 'posted', state: 'posted', rev: 9, entryNo: 'IA-77' }));
+    render(<EntryEditor fresh={{ journal: '' }} onClose={vi.fn()} />);
+    await screen.findByText('Needs a description and at least two lines');
+    const name = screen.getByLabelText('Description');
+    fireEvent.change(name, { target: { value: 'Test entry' } }); fireEvent.blur(name);
+    fireEvent.change(screen.getByLabelText('Journal'), { target: { value: 'GJ' } });
+    type(screen.getAllByLabelText('Account, new line')[0], '62420');
+    await screen.findByLabelText('Debit, line 1');
+    type(cell('Debit, line 1'), '1'); type(cell('Location, line 1'), '15000', 'Tab');
+    await screen.findByText('Every line complete');                       // Enter in an empty row makes one line, not two
+    fireEvent.click(screen.getByRole('button', { name: 'Put 1.00 On A New Line' }));
+    type(cell('Account, line 2'), '63501');
+    await screen.findByText('In balance, 1.00');
+    await waitFor(() => expect(screen.getByRole('button', { name: /Review & Post/ }).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: /Review & Post/ }));
+    await screen.findByLabelText(/A note for the history/);
+    const post = screen.getByRole('button', { name: 'Post To Intacct' });
+    expect(post.disabled).toBe(false);
+    fireEvent.click(post);
+    await screen.findByText('Journal Entry IA-77', {}, { timeout: 4000 });
+    expect(api.openEntryEdit.mock.calls).toEqual([[expect.objectContaining({ entryId: 'n9', entryNo: 'IA-77' })]]);
+    expect(api.postEntryEdit).toHaveBeenCalledTimes(1);
+    const sent = api.saveEntryEdit.mock.calls.at(-1)[1].draft;
+    expect([sent.header.journal, sent.header.description, sent.lines.map((l) => [l.account, l.side * l.cents, l.location])]).toEqual(['GJ', 'Test entry', [['62420', 100, '15000'], ['63501', -100, '15000']]]);
+  });
+
+  it('offers + New to a bookkeeper alone, with what they have not posted', async () => {
+    const { default: NewEntryButton } = await import('./NewEntryButton');
+    api.entryDrafts = vi.fn(async () => ({ may: false, journals: ['GJCA'], drafts: [] }));
+    const { rerender } = render(<NewEntryButton key="a" />);
+    await waitFor(() => expect(api.entryDrafts).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: 'New' })).toBeNull();
+    api.entryDrafts = vi.fn(async () => ({ may: true, journals: ['GJCA'], drafts: [{ id: 'n9', description: 'Rent', date: '2026-12-24', state: 'editing', cents: 100 }] }));
+    rerender(<NewEntryButton key="b" journal="APJ" />);
+    await waitFor(() => expect(api.entryDrafts).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: 'New' })).toBeNull();                 // a journal the bills write by themselves
+    rerender(<NewEntryButton key="c" journal="GJCA" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New' }));
+    api.newEntryEdit = vi.fn(async () => NEW());
+    fireEvent.click(screen.getByRole('menuitem', { name: /Rent/ }));
+    await waitFor(() => expect(api.newEntryEdit).toHaveBeenCalledWith({ draftId: 'n9', journal: '' }));
+  });
 });

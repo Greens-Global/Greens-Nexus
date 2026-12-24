@@ -11815,9 +11815,9 @@ class AccountingEntryDraft(Base):
     routers/accounting_entry_edit.py. New table - RLS on dev and prod."""
     __tablename__ = "accounting_entry_drafts"
     id          = Column(String, primary_key=True)             # uuid
-    open_key    = Column(String, unique=True, nullable=True)   # gl:<RECORDNO> | card:<RECORDNO>, NULL once closed
+    open_key    = Column(String, unique=True, nullable=True)   # gl:<RECORDNO> | card:<RECORDNO> | new:<id>, NULL once closed
     entry_key   = Column(String, default="", index=True)       # the same, kept
-    kind        = Column(String, default="gl")                 # gl | card
+    kind        = Column(String, default="gl")                 # gl | card | new (written in Nexus; entry_key is gl:<RECORDNO> once made)
     entry_id    = Column(String, default="", index=True)       # the ledger entry it was opened from
     entry_no    = Column(String, default="", index=True)       # IA-1305120
     entities    = Column(String, default="")                   # comma list of its locations, for the reach check
