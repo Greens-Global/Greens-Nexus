@@ -59,8 +59,8 @@ function useLists() {
 }
 const partnerRows = (kind, q) => api.getAccountingPartners(kind, q).then((d) => (d?.partners || []).map((p) => ({ id: String(p.id), name: p.displayName || p.name || '' })));
 
-export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', seed = null, fresh = null, backTo = 'The Entry', onClose, onPosted }) {
-  const ed = useEntryEditor({ entryId, entryNo, chargeLine, seed, fresh });
+export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', seed = null, fresh = null, backTo = 'The Entry', onClose, onPosted, onLeft = null }) {
+  const ed = useEntryEditor({ entryId, entryNo, chargeLine, seed, fresh, onLeft });
   const { opened, doc, names, learn, editable } = ed;
   const lists = useLists();
   const cw = useColumnWidths('acct-entry-editor', {}, { min: 48 });
@@ -244,6 +244,7 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
   else if (!opened.mine) sentence = <><b>{opened.lockedBy || 'Someone else'}</b> has this entry open{opened.lockedAt ? ` since ${time(opened.lockedAt)}` : ''}. You can read it; it opens for you when they are done.</>;
   else if (lost) sentence = <span className="is-bad">{ed.saveError}</span>;
   else if (opened.changedInIntacct) sentence = <span className="is-bad">This entry was changed in Intacct after this draft was started, so the draft cannot be posted.</span>;
+  else if (opened.refusals.length && opened.status?.period.state === 'closed') sentence = 'This entry can only be read. What was changed on it before is in Support & History.';
   else if (opened.refusals.length) sentence = <span className="is-bad">{opened.refusals.join(' ')}</span>;
   else if (isNew) sentence = <>{sum.any ? <><b>{sum.words}</b>, not in Intacct yet. {ed.saving === 'saving' ? 'Saving the draft.' : ed.saving === 'failed' ? <span className="is-bad">The draft is not saved: {ed.saveError}</span> : 'Draft saved. You can close this and finish it later.'}</> : 'Type the lines, or paste them from Excel. Nothing is in Intacct until you post it.'}</>;
   else {
@@ -320,7 +321,7 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
         {['reference', 'description'].map((k) => (
           <label key={k}><span>{HEAD_LABEL[k]}</span>
             {editable && !(card && k === 'reference')
-              ? <HeadBox value={draft.header[k]} was={base.header[k]} max={k === 'reference' ? 100 : 400} onText={(v) => ed.edit((d) => ({ ...d, header: { ...d.header, [k]: v } }))} />
+              ? <HeadBox value={draft.header[k]} was={isNew ? draft.header[k] : base.header[k]} max={k === 'reference' ? 100 : 400} onText={(v) => ed.edit((d) => ({ ...d, header: { ...d.header, [k]: v } }))} />
               : <b>{draft.header[k] || '-'}</b>}
           </label>
         ))}
@@ -371,9 +372,9 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
             </thead>
             <tbody>
               {draft.lines.map((l, i) => (
-                <tr key={l.id} data-line={l.id} className={[!l.record && 'is-new', l.removed && 'is-gone', locks[l.id] && 'is-locked', picked.has(l.id) && 'is-picked'].filter(Boolean).join(' ') || undefined}>
+                <tr key={l.id} data-line={l.id} className={[!l.record && !isNew && 'is-new', l.removed && 'is-gone', locks[l.id] && 'is-locked', picked.has(l.id) && 'is-picked'].filter(Boolean).join(' ') || undefined}>
                   <td className="ee-c">{editable && !stays(l) && <input type="checkbox" aria-label={`Select line ${i + 1}`} checked={picked.has(l.id)} onChange={(e) => pick(l.id, e.nativeEvent.shiftKey)} />}</td>
-                  <td className="ee-c" title={locks[l.id] || undefined}>{locks[l.id] ? <Lock size={12} aria-label={locks[l.id]} /> : i + 1}{!l.record && <b>New</b>}{l.removed && <b className="is-bad">Off</b>}</td>
+                  <td className="ee-c" title={locks[l.id] || undefined}>{locks[l.id] ? <Lock size={12} aria-label={locks[l.id]} /> : i + 1}{!l.record && !isNew && <b>New</b>}{l.removed && <b className="is-bad">Off</b>}</td>
                   {COLUMNS.map((c) => cell(l, c, i + 1))}
                   <td className="ee-do">
                     {l.record && !l.removed && opened.kind === 'gl' && <button type="button" className="ee-icon" aria-label={`Ask My Accountant about line ${i + 1}`} title="Ask My Accountant about this line" onClick={() => setAsking(askLine(l, opened, words))}><MessageCircleQuestion size={14} /></button>}

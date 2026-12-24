@@ -148,7 +148,7 @@ def period(day: str, locations, closed_through: str, parents: dict, opens: Optio
         return {"state": "closed", "text": f"The books are closed through {us_day(closed_through)}."}
     shut = closed_entities(day, locations, parents, opens)
     if shut:
-        return {"state": "closed", "text": " ".join(f"Intacct's books for {e} are open from {us_day(d)}." for e, d in shut)}
+        return {"state": "closed", "text": " ".join(f"The books for entity {e} are closed before {us_day(d)}." for e, d in shut)}
     ents = {ama_review.entity_of(loc, parents) for loc in locations if loc}
     if day and ((ents and "" not in ents and all(e in (opens or {}) for e in ents)) or closed_through):
         return {"state": "open", "text": ""}
@@ -184,7 +184,7 @@ def refusals(batch: dict, closed_through: str, parents: Optional[dict] = None, o
     shut = closed_entities(first["header"]["date"], [ln["location"] for ln in first["lines"]], parents or {}, opens)
     if shut and not (closed_through and first["header"]["date"] <= closed_through):
         e, d = shut[0]
-        return [f"This entry is dated {us_day(first['header']['date'])}, in a closed period: Intacct's books for {e} are open from {us_day(d)}. Open the period in Intacct first."]
+        return [f"This entry is dated {us_day(first['header']['date'])}, in a closed period: the books for entity {e} are closed before {us_day(d)}. Open the period in Intacct first."]
     if is_card(batch):
         t = batch["charge"]
         out = ama_review.card_txn_problems(t, closed_through)
@@ -494,7 +494,7 @@ def checks(batch: dict, draft: dict, *, closed_through: str, kinds: dict, parent
         for p in ama_review.closed_problems(draft["header"]["date"], closed_through, "The entry" if is_new(batch) else "The new posting date"):
             no("closed", p)
     for e, d in [] if refused else closed_entities(draft["header"]["date"], [ln["location"] for ln in rows], parents, opens):
-        no("closed", f"Intacct's books for {e} are open from {us_day(d)}, so nothing dated {us_day(draft['header']['date'])} can go there.")
+        no("closed", f"The books for entity {e} are closed before {us_day(d)}, so nothing dated {us_day(draft['header']['date'])} can go there.")
     if (ch["amounts"] or ch["addsOrRemoves"]) and amounts_held(batch):
         no("amounts", amounts_held(batch))
     for lid, u in (unusual or {}).items():

@@ -192,7 +192,7 @@ export function periodOf({ date, lines, closedThrough = '', opens = {}, parents 
   if (closedThrough && date && date <= closedThrough) return { state: 'closed', text: `Books are closed through ${fmtDate(closedThrough)}` };
   const ents = [...new Set(lines.filter((l) => l.location).map((l) => entityOf(l.location, parents)))].sort();
   const shut = ents.filter((e) => opens[e] && date && date < opens[e]);
-  if (shut.length) return { state: 'closed', text: `Closed period: the books for ${shut.map((e) => `${e} are open from ${fmtDate(opens[e])}`).join(' and for ')}` };
+  if (shut.length) return { state: 'closed', text: `Closed period: the books for ${shut.map((e) => `entity ${e} are closed before ${fmtDate(opens[e])}`).join(' and for ')}` };
   if (date && ((ents.length && ents.every((e) => e && e in opens)) || closedThrough)) return { state: 'open', text: 'Period open' };
   return { state: 'unknown', text: 'Intacct did not say whether this period is closed' };
 }

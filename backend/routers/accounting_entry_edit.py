@@ -766,6 +766,9 @@ async def _send(c: SimpleNamespace, plan: dict, res: dict, card: bool) -> None:
 # leaves nothing to read back by number. What the journal held that day is
 # therefore noted BEFORE the entry is sent: afterwards, the one entry that was
 # not there and holds exactly these lines is ours. It is never sent twice.
+LOOK_AT = 60          # entries made on one journal while one post was under way, at most
+
+
 async def _none() -> list:
     return []
 
@@ -791,15 +794,20 @@ def _same(a: str, b: str) -> bool:
 
 async def _look_for(c: SimpleNamespace, seen: Optional[list], parents: dict, source: str) -> tuple[Optional[dict], list]:
     """(the entry on the journal that holds exactly this, how each other one
-    with its description differs), leaving out what was there before."""
+    that could be it differs). With `seen`, every entry that was not there
+    before the post is read, whatever it is called: one with our lines and
+    another description is still ours to look at, never "it was not made"."""
     h = c.draft["header"]
-    rows = [x for x in await _in_thread(intacct_client.find_entries, h["journal"], h["date"])
-            if x["recordNo"] not in set(seen or []) and _same(x["title"], h["description"]) and _same(x["reference"], h["reference"])]
+    rows = [(x, _same(x["title"], h["description"]) and _same(x["reference"], h["reference"]))
+            for x in await _in_thread(intacct_client.find_entries, h["journal"], h["date"]) if x["recordNo"] not in set(seen or [])]
     ours, odd = [], []
-    for x in rows[:10]:
+    for x, named in [r for r in rows if r[1] or seen is not None][-LOOK_AT:]:
         after = await _in_thread(intacct_client.reread_gl_batch, x["recordNo"])
         off, _ = entry_edit.verify(c.base, c.draft, after, parents, source)
-        odd.append(f"IA-{x['recordNo']}: {' '.join(off)}") if off else ours.append(after)
+        if not off:
+            ours.append(after)
+        elif named or all(o.startswith(("Description", "Reference")) for o in off):
+            odd.append(f"IA-{x['recordNo']}: {' '.join(off)}")
     if len(ours) > 1 and seen is not None:
         return None, [f"Intacct has {len(ours)} new entries exactly like this one ({', '.join('IA-' + str(a['recordNo']) for a in ours)}). Reverse the extra ones in Intacct."]
     return (ours[0], []) if ours else (None, odd)

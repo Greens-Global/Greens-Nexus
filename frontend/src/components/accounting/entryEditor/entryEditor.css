@@ -131,6 +131,7 @@ span.ee-under { cursor: default; pointer-events: none; }
 /* The sheet itself takes the keyboard when it opens; the ring belongs to its controls. */
 .ee-sheet:focus { outline: none; }
 .ee-stands { flex: none; padding: 10px 24px; border-bottom: 1px solid var(--border-color); }
-.ee-head.is-new { grid-template-columns: 260px 120px 150px 170px minmax(200px, 1fr); }
+
+.ee-head.is-new { grid-template-columns: 300px 120px 150px 170px minmax(200px, 1fr); }
 .ee-head select { width: 100%; box-sizing: border-box; height: 32px; padding: 0 9px; border: 1px solid var(--border-color); border-radius: 7px; background: var(--bg-card); color: inherit; font: inherit; }
 .ee-grid td > .acct-line-mark { position: absolute; left: 7px; bottom: 4px; z-index: 2; margin: 0; white-space: nowrap; pointer-events: none; }

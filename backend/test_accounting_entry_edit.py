@@ -764,7 +764,7 @@ class Editor(base._Base):
         self.fake.opens["15000"] = "10/01/2026"
         st = self.status()
         self.assertEqual((st["period"]["state"], st["canChange"]), ("closed", False))
-        self.assertIn("open from 10/01/2026", st["period"]["text"])
+        self.assertIn("closed before 10/01/2026", st["period"]["text"])
         d = self.open()
         self.assertEqual((len(d["refusals"]), d["status"]["period"]["state"]), (1, "closed"))
         s = self.save(d, self.split(d))
@@ -776,7 +776,7 @@ class Editor(base._Base):
         st = self.status()
         self.assertEqual((st["period"]["state"], st["canChange"]), ("unknown", True))
         ed._OPENS.update({"at": 0.0})
-        self.fake.no_opens, self.fake.opens = False, {"30000": "01/01/2026"}      # the entry's own entity is not among them
+        self.fake.no_opens, self.fake.opens = False, {"15000": "", "30000": "01/01/2026"}      # no day given for the entry's own entity
         self.assertEqual(self.status()["period"]["state"], "unknown")
 
     def test_an_entry_never_moves_into_a_closed_period(self):
@@ -859,6 +859,19 @@ class Editor(base._Base):
         self.assertEqual((got["outcome"], got["state"]), ("failed", "editing"))
         self.assertEqual(self.send(d, got["rev"])["entryNo"], "IA-7002")
         self.assertEqual(sum(1 for b in self.fake.batches.values() if b["head"]["BATCH_TITLE"] == "Nexus test entry"), 1)
+
+    def test_an_entry_made_under_another_name_is_never_called_not_made(self):
+        # Intacct cuts the description short and the answer is lost: it is there, so it may not be sent again.
+        self.fake.never_arrives = True
+        d, s = self.fresh()
+        self.send(d, s["rev"], outcome="check")
+        self.fake.never_arrives = False
+        key = self.fake.make(self.fake.creates()[0])
+        self.fake.batches[key]["head"]["BATCH_TITLE"] = "Nexus test"
+        self._age_plan(d["id"])
+        got = self.call(f"{d['id']}/check")
+        self.assertEqual(got["outcome"], "check")
+        self.assertIn("IA-7002: Description: Nexus test in Intacct, Nexus test entry sent.", got["error"])
 
     def test_an_answer_that_comes_in_late_never_makes_the_entry_twice(self):
         self.fake.never_arrives = True

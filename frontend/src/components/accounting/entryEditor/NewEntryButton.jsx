@@ -24,7 +24,7 @@ export default function NewEntryButton({ journal = '', backTo, onPosted }) {
   return (
     <>
       <NewButton items={items} menuLabel="New Journal Entry" onPick={(k) => setFresh(k === 'new' ? { journal } : { draftId: k })} style={{ fontSize: 13, height: 30, padding: '0 12px' }} />
-      {fresh && <EntryEditorSheet fresh={fresh} backTo={backTo} onClose={() => { setFresh(null); setTimeout(read, 600); }} onPosted={onPosted} />}
+      {fresh && <EntryEditorSheet fresh={fresh} backTo={backTo} onClose={() => setFresh(null)} onLeft={read} onPosted={onPosted} />}
     </>
   );
 }

@@ -14,7 +14,7 @@ const HABITS_AT_ONCE = 4;
 const isLost = (e) => e?.status === 409 || e?.status === 404 || e?.status === 403;
 const habitKey = (l) => `${l.vendor}|${l.location}|${l.side}`;
 
-export function useEntryEditor({ entryId, entryNo = '', chargeLine = '', seed = null, fresh: start = null }) {
+export function useEntryEditor({ entryId, entryNo = '', chargeLine = '', seed = null, fresh: start = null, onLeft = null }) {
   const [opened, setOpened] = useState(null);       // the server's answer to open
   const [choose, setChoose] = useState(null);
   const [error, setError] = useState('');
@@ -25,6 +25,8 @@ export function useEntryEditor({ entryId, entryNo = '', chargeLine = '', seed = 
   const [names, setNames] = useState({});
   const [habits, setHabits] = useState({});
   const s = useRef({ id: '', rev: 0, doc: null, kept: null, run: null, timer: 0, alive: true, seeded: false, asked: new Set(), charge: '', made: null });
+
+  useEffect(() => { s.current.onLeft = onLeft; });
 
   const learn = useCallback((kind, id, name) => { if (id && name) setNames((n) => (n[kind]?.[id] ? n : { ...n, [kind]: { ...(n[kind] || {}), [id]: name } })); }, []);
 
@@ -114,7 +116,7 @@ export function useEntryEditor({ entryId, entryNo = '', chargeLine = '', seed = 
       clearInterval(ping);
       document.removeEventListener('visibilitychange', hide);
       // Leaving keeps the draft and lets the entry go to whoever needs it next.
-      push().finally(() => { if (c.id && c.mine) api.closeEntryEdit(c.id, c.hold).catch(() => { /* its hold runs out by itself */ }); });
+      push().finally(() => { return c.id && c.mine ? api.closeEntryEdit(c.id, c.hold).catch(() => { /* its hold runs out by itself */ }) : null; }).finally(() => c.onLeft?.());
     };
     // One opening per entry: the caller keys this by the entry.
     // eslint-disable-next-line react-hooks/exhaustive-deps

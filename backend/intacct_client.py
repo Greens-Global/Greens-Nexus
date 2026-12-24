@@ -760,15 +760,16 @@ def _cc_read(conn, query: str) -> list:
 
 
 def read_open_books(post: Optional[Poster] = None) -> dict:
-    """{entity: the day its books are open from, YYYY-MM-DD ('' = never closed)}:
-    Intacct's own "Open books from" on each entity. An earlier day is in a
-    closed period. An entity whose answer has no such field is left out - not
-    known is never the same as open. Reads only."""
+    """{entity: the day its books are open from, YYYY-MM-DD}: Intacct's own
+    "Open books from" on each entity. An earlier day is in a closed period. An
+    entity Intacct gives no day for is left out: not known is never the same
+    as open. Reads only."""
     out = {}
     for r in _query_all(_open(post, "read"), "LOCATIONENTITY", ""):
         code = str(r.get("LOCATIONID") or "").strip()
-        if code and "STARTOPEN" in r:
-            out[code] = _iso_us(r.get("STARTOPEN") or "")
+        day = _iso_us(r.get("STARTOPEN") or "")
+        if code and re.match(r"^\d{4}-\d{2}-\d{2}$", day):
+            out[code] = day
     return out
 
 
